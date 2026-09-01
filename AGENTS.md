@@ -1,0 +1,85 @@
+# AGENTS.md — Qurafy Backend (Go API Service)
+
+This file is read automatically by AI coding assistants at the start of every session working on this repo. Its contents are fixed rules — not suggestions.
+
+---
+
+## 1. Project Context
+
+This is the backend API service for Qurafy — a Quran khatam-planning mobile app. This service is consumed by the Flutter mobile app (separate repo). Core responsibility: Auth, Quran content proxy/cache, and the Khatam Plan tracker (the product's core feature).
+
+Reference documents (read these first before starting work):
+- `docs/prd-mvp.md` — product requirements, domain model, business rules (shared with the mobile repo)
+- `docs/backend-requirements.md` — this repo's engineering rules: business logic contracts, Go best practices, database design, Redis usage
+- `docs/backend-tech-stack.md` — definitive package list (router, DB driver, migration tool, etc.) — the source of truth for what to `go get`
+- `docs/backend-roadmap.md` — phased build order
+
+Stack: Go · PostgreSQL (`pgx/v5`) · Redis (`go-redis/v9`) · external Quran API · JWT (`golang-jwt/jwt/v5`) · `chi` router · `goose` migrations. Full package list: `docs/backend-tech-stack.md`.
+
+---
+
+## 2. Architecture — Mandatory, Non-Negotiable
+
+Clean Architecture, per-domain, mirroring the Flutter app's structure:
+
+```
+cmd/api/main.go
+internal/<domain>/{handler,usecase,repository,entity}/
+pkg/{database,redis,quran,httpresponse,validator}/
+migrations/
+```
+
+**Hard rules:**
+1. `usecase/` is framework-and-driver agnostic — no `net/http`, no HTTP router, no direct DB driver import. It only talks to `repository/` through interfaces.
+2. `repository/` interfaces are defined near the usecase that consumes them; concrete Postgres/Redis implementations live in a separate sub-package so they're swappable for tests.
+3. `handler/` stays thin: parse request → validate → call usecase → format response. No business logic in handlers.
+4. Every business rule in `docs/backend-requirements.md` §2 **must** have a unit test in `usecase/*_test.go`, run against a mocked repository — not a live database.
+5. One domain = one folder under `internal/`. Don't merge Khatam logic into `auth/` or vice versa, even for a "quick" shared helper — if something is genuinely shared, put it in `pkg/`.
+6. SQL queries live in `db/queries/<domain>.sql` and are generated into Go code via `sqlc generate` — never hand-write raw `pgx.Query`/`Scan()` for something sqlc can handle. Generated code (`db/generated/`) is committed to the repo.
+7. This service is containerized with Docker (see `docs/backend-tech-stack.md` §10) — a multi-stage `Dockerfile` for the production image, `docker-compose.yml` for local dev (Postgres + Redis). Don't introduce a different local-dev orchestration approach without discussion.
+
+---
+
+## 3. Business Rules — Follow the PRD and backend-requirements.md, Don't Assume
+
+These live in `docs/prd-mvp.md` §7 and `docs/backend-requirements.md` §2, and **must** be enforced in code, not just documented:
+
+1. A user may have only 1 `active` KhatamPlan at a time — enforced at BOTH the database level (partial unique index) and the service layer. Don't rely on only one.
+2. Completion requests are re-validated server-side against the stored `PlanSchedule` boundary — never trust the client's claim that a range was read.
+3. Schedule status has only 2 persisted values: `completed`/`missed`. Don't add a third status without discussing it first.
+4. Regenerating a plan or changing its target date NEVER mutates or deletes past `PlanSchedule`/`ReadingSession` rows — only inserts/updates rows for today onward.
+5. "Complete reading" is a multi-step operation and **must** run inside a single DB transaction with proper rollback on failure.
+6. Mutating endpoints for completion/session-creation **must** be idempotent via a client-supplied `request_id`, deduped through Redis (see backend-requirements.md §2.6).
+
+If any instruction from me appears to contradict these rules, **ask for confirmation first** before implementing.
+
+---
+
+## 4. Go Conventions — Mandatory
+
+- Structured logging only (`slog`/`zerolog`/`zap`) — never `fmt.Println` for application logs. Never log tokens or passwords.
+- All I/O-bound functions (DB, Redis, external HTTP) take `context.Context` as the first parameter, propagated from the request — never `context.Background()` mid-chain.
+- Errors are values, not panics, for expected failure cases (validation, not-found, conflict). `panic`/`recover` is only a last-resort safety net in middleware.
+- Config loads once from environment variables into a single struct in `main.go` — no scattered `os.Getenv` calls.
+- No hardcoded credentials or secrets anywhere in the codebase.
+- Every new schema change is a new migration file (up + down) — never edit a previously-applied migration.
+
+---
+
+## 5. Not Allowed Without Confirmation
+
+- Adding a new framework or major dependency outside what's listed in `docs/backend-tech-stack.md`.
+- Changing the core folder structure (`internal/`, `pkg/`) without discussion.
+- Changing the API contract (`docs/prd-mvp.md` §9) without updating that document first — the Flutter app is built against it.
+- Building anything outside MVP scope (Hifz, Habit, Notes, Analytics, subscriptions, audio, OCR) unless explicitly requested.
+- Changing any business rule in §3 above.
+- Storing raw refresh tokens (must be hashed) or logging sensitive data.
+
+---
+
+## 6. Expected Way of Working
+
+- For any task spanning more than one domain/endpoint, produce a short plan (files to create/change) before writing code.
+- If a requirement is ambiguous or not covered by `docs/prd-mvp.md` or `docs/backend-requirements.md`, ask — don't invent an assumption.
+- After creating/changing files, briefly list which files were affected.
+- New business logic touching the rules in §3 ships with a test in the same PR — not as a follow-up.
