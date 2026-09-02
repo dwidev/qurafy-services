@@ -1,0 +1,17 @@
+services:
+  api:
+    profiles:
+      - containerized
+
+  db:
+    env_file:
+      - .env.local
+    ports:
+      - ${DB_PORT}:${DB_PORT}
+    networks:
+      - internal-net
+
+networks:
+  internal-net:
+    driver: bridge
+    internal: false
