@@ -1,0 +1,51 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: qurafy-api:${APP_VERSION}-latest
+    container_name: qurafy-api
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - internal-net
+      - public-net
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "wget",
+          "--no-verbose",
+          "--tries=1",
+          "--spider",
+          "http://localhost:${PORT}/health",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  db:
+    image: postgres:18-alpine
+    container_name: qurafy-postgres
+    restart: unless-stopped
+    volumes:
+      - qurafy-pgdata:/var/lib/postgresql
+    networks:
+      - internal-net
+    healthcheck:
+      test:
+        ["CMD", "pg_isready", "-U", "${POSTGRES_USER}", "-d", "${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+volumes:
+  qurafy-pgdata:
+
+networks:
+  internal-net:
+    driver: bridge
+    internal: true
+  public-net:
