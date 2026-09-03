@@ -38,15 +38,16 @@ jobs:
       - name: Deploy Service to Server
         uses: appleboy/ssh-action@v1
         env:
-          TAG: "uat:${{ github.sha }}"
+          UAT_SHA: "uat-${{ github.sha }}"
         with:
           host: ${{ secrets.QURAFY_UAT_SERVER_HOST }}
           username: ${{ secrets.QURAFY_UAT_SERVER_USER }}
           key: ${{ secrets.QURAFY_UAT_SERVER_SSH_RSA_KEY }}
+          envs: UAT_SHA
           scripts: |
             cd /opt/qurafy
 
-            sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$TAG/" .env.uat
+            sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$UAT_SHA/" .env.uat
 
             # Pulling Image
             docker compose --env-file .env.uat -f docker-compose.yaml -f docker-compose.uat.yaml pull
