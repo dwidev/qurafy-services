@@ -41,7 +41,7 @@ jobs:
           TAG: "uat:${{ github.sha }}"
         with:
           host: ${{ secrets.QURAFY_UAT_SERVER_HOST }}
-          user: ${{ secrets.QURAFY_UAT_SERVER_USER }}
+          username: ${{ secrets.QURAFY_UAT_SERVER_USER }}
           key: ${{ secrets.QURAFY_UAT_SERVER_SSH_RSA_KEY }}
           scripts: |
             cd /opt/qurafy
