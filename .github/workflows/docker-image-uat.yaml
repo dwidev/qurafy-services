@@ -44,7 +44,7 @@ jobs:
           username: ${{ secrets.QURAFY_UAT_SERVER_USER }}
           key: ${{ secrets.QURAFY_UAT_SERVER_SSH_RSA_KEY }}
           envs: UAT_SHA
-          scripts: |
+          script: |
             cd /opt/qurafy
 
             sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$UAT_SHA/" .env.uat
