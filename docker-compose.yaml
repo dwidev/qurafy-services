@@ -15,8 +15,11 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: qurafy-api:${APP_VERSION}-latest
+    image: qurafy-api:${APP_VERSION}
     container_name: qurafy-api
+    environment:
+      - APP_VERSION=${APP_VERSION}
+      - PORT=${PORT}
     restart: unless-stopped
     depends_on:
       db:
@@ -43,6 +46,12 @@ services:
     image: postgres:18-alpine
     container_name: qurafy-postgres
     restart: unless-stopped
+    environment:
+      - DB_HOST=${DB_HOST}
+      - DB_PORT=${DB_PORT}
+      - POSTGRES_USER=${POSTGRES_USER}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+      - POSTGRES_DB=${POSTGRES_DB}
     volumes:
       - qurafy-pgdata:/var/lib/postgresql
     networks:
