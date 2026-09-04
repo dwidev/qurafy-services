@@ -24,6 +24,6 @@ RUN chown -R appuser:appgroup /app
 
 USER appuser
 
-EXPOSE 8000
+EXPOSE 5000
 
 CMD ["./qurafy-app"]
