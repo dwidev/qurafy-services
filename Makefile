@@ -7,7 +7,7 @@ _compose:
 	@echo "Composing env [$(ENV)] using [$(ENV_FILE)]..."
 	@docker compose --env-file $(ENV_FILE) $(COMPOSE_FILES) $(ARGS)
 
-.PHONY: up run down uat-up uat-deploy logs-db ps help
+.PHONY: up run down uat-up uat-up-api logs-db ps help
 
 # =========================
 # COMMON
@@ -27,7 +27,7 @@ help:
 	@echo "Usage:"
 	@echo "  make run                 Local development"
 	@echo "  make uat-up              Start UAT"
-	@echo "  make uat-deploy          Deploy API to UAT"
+	@echo "  make uat-up-api          Deploy API to UAT"
 	@echo "  make down ENV=uat        Stop UAT"
 	@echo "  make logs-db ENV=uat     DB logs"
 	@echo "  make ps ENV=uat          Show containers"
@@ -54,6 +54,6 @@ uat-up:
 	@echo "Starting UAT..."
 	@$(MAKE) _compose ENV=uat ARGS="up -d --build"
 
-uat-deploy:
+uat-up-api:
 	@echo "Deploying API to UAT..."
 	@$(MAKE) _compose ENV=uat ARGS="up -d --build api"

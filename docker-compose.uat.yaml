@@ -2,8 +2,6 @@ services:
   api:
     env_file:
       - .env.uat
-    ports:
-      - "8000:5000"
 
   db:
     env_file:
