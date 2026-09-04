@@ -34,6 +34,20 @@ jobs:
           push: true
           tags: |
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:uat-${{ github.sha }}
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Copy deploy file
+        uses: appleboy/scp-action@v1
+        with:
+          host: ${{ secrets.QURAFY_UAT_SERVER_HOST }}
+          port: ${{ secrets.QURAFY_UAT_SERVER_PORT }}
+          username: ${{ secrets.QURAFY_UAT_SERVER_USER }}
+          key: ${{ secrets.QURAFY_UAT_SERVER_SSH_RSA_KEY }}
+          source: "/deploy/uat/*"
+          target: "/opt/qurafy"
+          strip_components: 2
 
       - name: Deploy Service to Server
         uses: appleboy/ssh-action@v1
@@ -46,8 +60,10 @@ jobs:
           key: ${{ secrets.QURAFY_UAT_SERVER_SSH_RSA_KEY }}
           envs: UAT_SHA
           script: |
+            # Go to qurafy app
             cd /opt/qurafy
 
+            # Create image tag
             sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$UAT_SHA/" .env.uat
 
             # Pulling Image

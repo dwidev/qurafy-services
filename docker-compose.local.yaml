@@ -1,7 +1,4 @@
 services:
-  nginx:
-    profiles:
-      - containerized
   api:
     profiles:
       - containerized

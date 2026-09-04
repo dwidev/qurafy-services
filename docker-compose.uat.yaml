@@ -1,7 +1,0 @@
-services:
-  api:
-    image: ghcr.io/dwidev/qurafy-services:${IMAGE_TAG}
-
-  db:
-    env_file:
-      - .env.uat
