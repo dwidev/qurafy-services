@@ -41,6 +41,7 @@ jobs:
           UAT_SHA: "uat-${{ github.sha }}"
         with:
           host: ${{ secrets.QURAFY_UAT_SERVER_HOST }}
+          port: ${{ secrets.QURAFY_UAT_SERVER_PORT }}
           username: ${{ secrets.QURAFY_UAT_SERVER_USER }}
           key: ${{ secrets.QURAFY_UAT_SERVER_SSH_RSA_KEY }}
           envs: UAT_SHA
