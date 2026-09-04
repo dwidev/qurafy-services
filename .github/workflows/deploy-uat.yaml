@@ -38,6 +38,9 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
       - name: Copy deploy file
         uses: appleboy/scp-action@v1
         with:
@@ -67,7 +70,7 @@ jobs:
             sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$UAT_SHA/" .env.uat
 
             # Pulling Image
-            docker compose --env-file .env.uat -f docker-compose.yaml -f docker-compose.uat.yaml pull
+            docker compose --env-file .env.uat -f docker-compose.yaml pull
 
             # Up service container
-            docker compose --env-file .env.uat -f docker-compose.yaml -f docker-compose.uat.yaml up -d
+            docker compose --env-file .env.uat -f docker-compose.yaml up -d --no-build
