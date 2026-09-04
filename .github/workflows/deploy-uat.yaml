@@ -48,7 +48,7 @@ jobs:
           port: ${{ secrets.QURAFY_UAT_SERVER_PORT }}
           username: ${{ secrets.QURAFY_UAT_SERVER_USER }}
           key: ${{ secrets.QURAFY_UAT_SERVER_SSH_RSA_KEY }}
-          source: "deploy/uat/docker-compose.yaml,deploy/uat/default.conf"
+          source: "deploy/uat/docker-compose.yaml,deploy/uat/nginx/default.conf"
           target: "/opt/qurafy"
           strip_components: 2
 
