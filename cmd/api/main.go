@@ -2,60 +2,82 @@ package main
 
 import (
 	"context"
-	"fmt"
-	"log"
+	"errors"
+	"log/slog"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
+	"time"
 
-	"github.com/go-chi/chi/v5"
-	"github.com/go-chi/chi/v5/middleware"
-	"github.com/jackc/pgx/v5"
 	"github.com/joho/godotenv"
+
+	appconfig "qurafy-services/internal/config"
+	"qurafy-services/internal/httpserver"
+	"qurafy-services/pkg/database"
+	redispkg "qurafy-services/pkg/redis"
 )
 
 func main() {
 	_ = godotenv.Load(".env.local", ".env.uat", ".env")
-
-	r := chi.NewRouter()
-	r.Use(middleware.RequestID)
-
-	r.Get("/", func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte("hallo v1 updated 1"))
-	})
-
-	r.Get("/health", func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte("Server already run"))
-	})
-
-	r.Get("/crash", func(w http.ResponseWriter, r *http.Request) {
-		log.Fatal("TEST CRASH NIH")
-	})
-
-	r.Get("/db", func(w http.ResponseWriter, r *http.Request) {
-		url := os.Getenv("DATABASE_URL")
-		fmt.Println(url)
-		conn, err := pgx.Connect(context.Background(), url)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Unable to connect to database: %v\n", err)
-			os.Exit(1)
-		}
-		defer conn.Close(context.Background())
-
-		var greeting string
-		err = conn.QueryRow(context.Background(), "select 'Hello, world!'").Scan(&greeting)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "QueryRow failed: %v\n", err)
-			os.Exit(1)
-		}
-
-		w.Write([]byte("Database already run"))
-	})
-
-	port := os.Getenv("PORT")
-	fmt.Println("Starting server on port:", port)
-
-	if err := http.ListenAndServe(fmt.Sprintf(":%s", port), r); err != nil {
-		fmt.Println("Server error:", err)
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	config, err := appconfig.Load()
+	if err != nil {
+		logger.Error("load configuration", "error", err)
 		os.Exit(1)
+	}
+	startupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	dbPool, err := database.NewPool(startupCtx, config.DatabaseURL)
+	if err != nil {
+		logger.Error("initialize database", "error", err)
+		os.Exit(1)
+	}
+	defer dbPool.Close()
+	if err := database.Ping(startupCtx, dbPool); err != nil {
+		logger.Error("database is unavailable", "error", err)
+		os.Exit(1)
+	}
+	redis, err := redispkg.NewClient(config.RedisURL)
+	if err != nil {
+		logger.Error("initialize redis", "error", err)
+		os.Exit(1)
+	}
+	defer redis.Close()
+	if err := redis.Ping(startupCtx); err != nil {
+		logger.Error("redis is unavailable", "error", err)
+		os.Exit(1)
+	}
+
+	server := &http.Server{
+		Addr:              ":" + config.Port,
+		Handler:           httpserver.NewRouter(logger, httpserver.Dependencies{DB: dbPool, Redis: redis}),
+		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
+		WriteTimeout: 30 * time.Second,
+		IdleTimeout:  60 * time.Second,
+	}
+	serverErr := make(chan error, 1)
+	go func() {
+		logger.Info("starting http server", "port", config.Port, "version", config.AppVersion)
+		serverErr <- server.ListenAndServe()
+	}()
+
+	shutdownCtx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	select {
+	case err := <-serverErr:
+		if !errors.Is(err, http.ErrServerClosed) {
+			logger.Error("http server stopped unexpectedly", "error", err)
+			os.Exit(1)
+		}
+	case <-shutdownCtx.Done():
+		ctx, cancel := context.WithTimeout(context.Background(), config.ShutdownTimeout)
+		defer cancel()
+		if err := server.Shutdown(ctx); err != nil {
+			logger.Error("graceful shutdown failed", "error", err)
+			os.Exit(1)
+		}
+		logger.Info("http server stopped")
 	}
 }

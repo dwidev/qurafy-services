@@ -6,14 +6,14 @@ Urutan pengerjaan mengikuti dependency alami: infra dasar → auth (semua endpoi
 
 ## Phase 0 — Foundation & Infra
 
-- [ ] Init repo, Go module, folder structure sesuai `docs/backend-requirements.md` §3.1
-- [ ] Setup `pgx` connection pool + config loading dari env
-- [ ] Setup Redis client
-- [ ] Setup migration tool (`golang-migrate`/`goose`), jalankan migration awal: `users`, `user_settings`
-- [ ] Structured logger (`slog`) + middleware request logging
-- [ ] Error response format standar (`httpresponse` package) sesuai kontrak PRD §9
-- [ ] Health check endpoint (`GET /healthz`)
-- [ ] Docker Compose untuk local dev (Postgres + Redis)
+- [x] Init repo, Go module, folder structure sesuai `docs/backend-requirements.md` §3.1
+- [x] Setup `pgx` connection pool + config loading dari env
+- [x] Setup Redis client
+- [x] Setup migration tool (`goose`), jalankan migration awal: `users`, `user_settings`
+- [x] Structured logger (`slog`) + middleware request logging
+- [x] Error response format standar (`httpresponse` package) sesuai kontrak PRD §9
+- [x] Health check endpoint (`GET /healthz`)
+- [x] Docker Compose untuk local dev (Postgres + Redis)
 
 **Exit criteria:** service bisa jalan lokal, connect ke DB & Redis, health check hijau.
 
