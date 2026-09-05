@@ -3,6 +3,8 @@ package httpresponse
 import (
 	"encoding/json"
 	"net/http"
+
+	"qurafy-services/pkg/apperror"
 )
 
 type Error struct {
@@ -18,4 +20,9 @@ func JSON(w http.ResponseWriter, status int, value any) {
 
 func ErrorJSON(w http.ResponseWriter, status int, code, message string) {
 	JSON(w, status, Error{Code: code, Message: message})
+}
+
+func AppError(w http.ResponseWriter, err error) {
+	appErr := apperror.As(err)
+	ErrorJSON(w, appErr.HTTPStatus, appErr.Code, appErr.Message)
 }

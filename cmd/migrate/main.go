@@ -31,11 +31,23 @@ func main() {
 	}
 	defer db.Close()
 
+	command := "up"
+	if len(os.Args) > 1 {
+		command = os.Args[1]
+	}
+
+	ctx := context.Background()
 	var migrationErr error
-	if len(os.Args) > 1 && os.Args[1] == "down" {
-		migrationErr = goose.DownContext(context.Background(), db, "migrations")
-	} else {
-		migrationErr = goose.UpContext(context.Background(), db, "migrations")
+	switch command {
+	case "up":
+		migrationErr = goose.UpContext(ctx, db, "migrations")
+	case "down":
+		migrationErr = goose.DownContext(ctx, db, "migrations")
+	case "status":
+		migrationErr = goose.StatusContext(ctx, db, "migrations")
+	default:
+		fmt.Fprintf(os.Stderr, "unknown migration command %q; use up, down, or status\n", command)
+		os.Exit(2)
 	}
 	if migrationErr != nil && !errors.Is(migrationErr, goose.ErrNoNextVersion) {
 		fmt.Fprintln(os.Stderr, migrationErr)

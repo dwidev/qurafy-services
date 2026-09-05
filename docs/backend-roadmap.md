@@ -21,13 +21,13 @@ Urutan pengerjaan mengikuti dependency alami: infra dasar → auth (semua endpoi
 
 ## Phase 1 — Auth
 
-- [ ] Migration: `refresh_tokens`
-- [ ] Google ID token verification
-- [ ] `POST /api/v1/auth/google` — verify token, find-or-create user, issue access + refresh token
-- [ ] `POST /api/v1/auth/refresh` — validasi refresh token, rotate, issue access token baru
-- [ ] `POST /api/v1/auth/logout` — revoke refresh token, blacklist access token di Redis
-- [ ] JWT middleware (validasi access token di setiap protected route)
-- [ ] Unit test: token issuance, refresh rotation, blacklist check
+- [x] Migration: `refresh_tokens`
+- [x] Firebase ID token verification untuk Google Sign-In
+- [x] `POST /api/v1/auth/google` — verify token, find-or-create user, issue access + refresh token
+- [x] `POST /api/v1/auth/refresh` — validasi refresh token, rotate, issue access token baru
+- [x] `POST /api/v1/auth/logout` — revoke refresh token, blacklist access token di Redis
+- [x] JWT middleware (validasi access token di setiap protected route)
+- [ ] Unit test: token issuance, refresh rotation, blacklist check (ditunda)
 
 **Exit criteria:** Flutter app bisa login via Google, dapat token, dan token divalidasi di protected endpoint dummy.
 

@@ -10,7 +10,7 @@ Dokumen ini adalah rule tetap untuk implementasi backend — dibaca bersama `AGE
 ## 1. Scope MVP (selaras PRD)
 
 Backend MVP HANYA melayani 3 domain:
-1. **Auth** — Google Sign-In, JWT issuance/refresh, logout/blacklist.
+1. **Auth** — Firebase Authentication dengan Google provider, JWT issuance/refresh, logout/blacklist.
 2. **Quran Proxy/Cache** — proxy ke Quran API eksternal, cache di Redis.
 3. **Khatam Tracker** — KhatamPlan, PlanSchedule, ReadingSession (core product).
 
@@ -96,7 +96,7 @@ docker-compose.yml
 
 **Aturan keras** (selaras `internal/<domain>/{handler,usecase,repository,entity}`, mirroring struktur `features/<fitur>/{presentation,domain,data}` di Flutter):
 1. `usecase/` tidak boleh import package HTTP framework (`net/http`, `gin`, `echo`, dll) atau driver DB langsung — hanya bicara ke `repository` lewat interface.
-2. `repository/` mendefinisikan interface di file yang sama/dekat dengan `usecase` yang memakainya (dependency inversion) — implementasi konkret (Postgres/Redis) ada di sub-folder terpisah, bisa di-swap untuk testing (mock).
+2. `repository/` mendefinisikan interface dan implementasi contract domain (`UserRepository`, `AuthRepository`, dan seterusnya). Detail koneksi PostgreSQL tetap berada di `pkg/database`, sehingga repository domain tidak membutuhkan folder adapter database tambahan.
 3. `handler/` setipis mungkin — parse request → validasi format → panggil usecase → format response. Tidak ada business logic di handler.
 4. Domain rules di §2 di atas WAJIB ada unit test di `usecase/*_test.go`, dijalankan tanpa dependency database nyata (pakai mock repository).
 5. Query SQL ditulis di `db/queries/<domain>.sql`, di-generate lewat `sqlc generate` — jangan tulis raw `pgx.Query`/`Scan()` manual untuk query yang bisa dihandle sqlc. Kode hasil generate (`db/generated/`) **di-commit ke repo** (bukan di-gitignore), supaya build tidak butuh `sqlc` CLI ter-install di setiap environment CI/deploy.
@@ -108,13 +108,21 @@ docker-compose.yml
   ```json
   { "code": "KHATAM_PLAN_ALREADY_ACTIVE", "message": "..." }
   ```
-- Definisikan sentinel error/custom error type per domain (`ErrPlanAlreadyActive`, `ErrScheduleNotFound`, dst) di `entity/` atau `usecase/`, map ke HTTP status code di layer handler — jangan hardcode status code di usecase.
+- Semua sentinel/custom application error dan mapping default `code`, `message`, serta HTTP status didefinisikan terpusat di `pkg/apperror/errors.go`. Domain baru menambahkan error ke package tersebut, bukan membuat var error yang tersebar di handler atau usecase.
+- Handler, middleware, dan router mengirim error melalui `pkg/httpresponse.AppError`. Error yang tidak dikenal dipetakan ke `INTERNAL_SERVER_ERROR` tanpa membocorkan detail internal.
+- Gunakan `apperror.WithMessage` hanya untuk memperjelas pesan error input tanpa mengubah code atau HTTP status.
 - `panic`/`recover` hanya di middleware paling luar sebagai safety net, bukan flow control normal.
 
 ### 3.3 Context & Cancellation
 - Semua fungsi usecase/repository yang I/O-bound (DB, Redis, HTTP eksternal) menerima `context.Context` sebagai parameter pertama — propagate dari request HTTP, jangan `context.Background()` di tengah call chain.
 
-### 3.4 Configuration
+### 3.4 Firebase Integration
+- Firebase Admin client berada di `internal/firebase/` sebagai integration layer aplikasi. Client yang sama dapat diperluas untuk Firebase Auth dan Firebase Cloud Messaging.
+- Backend menerima Firebase ID Token dari Flutter pada endpoint auth, bukan Google ID Token mentah.
+- Firebase ID Token diverifikasi dengan Firebase Admin SDK dan `context.Context`; jangan memverifikasi signature secara manual atau mempercayai claim dari client.
+- Firebase project ID dibaca dari `FIREBASE_PROJECT_ID`. Credential menggunakan Application Default Credentials atau `GOOGLE_APPLICATION_CREDENTIALS`; service-account JSON tidak boleh masuk repository atau log.
+
+### 3.5 Configuration
 - Config dari environment variables, di-load sekali di `main.go` ke satu struct config, di-inject ke dependency lain — jangan baca `os.Getenv` tersebar di banyak file.
 - Tidak ada credential/secret hardcoded di kode.
 
@@ -148,7 +156,7 @@ Skema ini adalah representasi relasional dari domain model di `docs/prd-mvp.md` 
 -- ============================================
 CREATE TABLE users (
     id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    google_id   TEXT NOT NULL UNIQUE,
+    firebase_uid TEXT NOT NULL UNIQUE,
     name        TEXT NOT NULL,
     email       TEXT NOT NULL UNIQUE,
     image       TEXT,

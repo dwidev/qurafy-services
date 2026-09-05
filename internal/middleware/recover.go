@@ -5,8 +5,10 @@ import (
 	"net/http"
 	"runtime/debug"
 
-	"github.com/go-chi/chi/v5/middleware"
+	"qurafy-services/pkg/apperror"
 	"qurafy-services/pkg/httpresponse"
+
+	"github.com/go-chi/chi/v5/middleware"
 )
 
 func Recoverer(logger *slog.Logger) func(http.Handler) http.Handler {
@@ -19,7 +21,7 @@ func Recoverer(logger *slog.Logger) func(http.Handler) http.Handler {
 						"panic", recovered,
 						"stack", string(debug.Stack()),
 					)
-					httpresponse.ErrorJSON(w, http.StatusInternalServerError, "INTERNAL_SERVER_ERROR", "internal server error")
+					httpresponse.AppError(w, apperror.ErrInternal)
 				}
 			}()
 			next.ServeHTTP(w, r)

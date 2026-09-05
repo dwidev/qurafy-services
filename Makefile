@@ -4,7 +4,7 @@ COMPOSE_FILES := -f docker-compose.yaml -f docker-compose.$(ENV).yaml
 GO ?= go
 GO_CMD := GOCACHE=$(CURDIR)/tmp/go-build $(GO)
 
-.PHONY: help up run dev build test vet fmt check down restart logs logs-db logs-redis ps config migrate-up migrate-down uat-up uat-up-api
+.PHONY: help up run dev build test vet fmt check down restart logs logs-db logs-redis ps config migrate-up migrate-down migrate-status uat-up uat-up-api
 
 help:
 	@echo "Qurafy backend commands:"
@@ -17,6 +17,7 @@ help:
 	@echo "  make check                Run format check, tests, vet, and Compose validation"
 	@echo "  make migrate-up           Apply database migrations"
 	@echo "  make migrate-down         Roll back the latest migration"
+	@echo "  make migrate-status       Show migration status"
 	@echo "  make down                 Stop local services (ENV=uat for UAT)"
 	@echo "  make uat-up               Start UAT stack"
 	@echo "  make uat-up-api           Build/deploy UAT API"
@@ -74,6 +75,9 @@ migrate-up:
 
 migrate-down:
 	@$(GO_CMD) run ./cmd/migrate down
+
+migrate-status:
+	@$(GO_CMD) run ./cmd/migrate status
 
 uat-up:
 	@docker compose --env-file .env.uat -f deploy/uat/docker-compose.yaml up -d

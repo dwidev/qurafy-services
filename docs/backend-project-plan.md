@@ -25,7 +25,7 @@ Prinsip utamanya:
 
 PRD menegaskan alur produk berikut:
 
-- login Google saja untuk MVP
+- login Google melalui Firebase Authentication untuk MVP
 - reader Quran sebagai proxy/cache, bukan source of truth
 - satu active khatam plan per user
 - daily schedule dari starting position ke target date
@@ -61,6 +61,7 @@ Struktur yang dituju:
 ```text
 cmd/api/main.go
 internal/<domain>/{handler,usecase,repository,entity}/
+internal/firebase/                 # Firebase Admin Auth/FCM integration
 pkg/{database,redis,quran,httpresponse,validator}/
 db/{schema.sql,queries,generated}/
 migrations/
@@ -76,9 +77,11 @@ Domain yang wajib dipisah:
 Aturan penting yang harus dijaga:
 
 - Usecase tidak boleh bergantung pada HTTP framework atau driver database langsung
-- Repository konkret hanya wrapper tipis di atas hasil `sqlc`
+- Interface dan implementasi repository domain berada langsung di `repository/`; koneksi PostgreSQL umum berada di `pkg/database/`
+- Contract repository mengikuti capability domain: `UserRepository`, `AuthRepository`, dan `QuranRepository` saat domain Quran dimulai
+- JWT middleware menyimpan `Principal` (`user_id`, email) ke request context; domain handler mengambilnya melalui accessor middleware
 - Handler harus tipis dan tidak mengandung business logic
-- Semua rule bisnis utama harus punya unit test
+- Unit test business rule direncanakan pada tahap hardening/testing terpisah
 
 ---
 
@@ -103,7 +106,7 @@ Deliverable:
 
 Target:
 
-- Google Sign-In
+- Firebase Authentication dengan Google provider
 - issue access token dan refresh token
 - refresh token rotation
 - logout dan revocation
@@ -172,7 +175,7 @@ Deliverable:
 5. Tambahkan middleware JWT dan request logging.
 6. Implementasikan Quran proxy/cache.
 7. Bangun Khatam core mulai dari entity, usecase, repository, lalu handler.
-8. Tambahkan unit test untuk semua rule bisnis utama.
+8. Tambahkan unit test untuk semua rule bisnis utama pada tahap testing yang disepakati.
 9. Tambahkan integration test untuk repository dan flow kritikal.
 10. Terakhir, hardening: rate limit, logging audit, dan konsistensi error response.
 
@@ -196,7 +199,7 @@ Catatan konflik PRD:
 - backend contract yang dipakai untuk implementasi tetap `409` + no auto-cancel, sesuai `docs/backend-requirements.md`
 - jika flow cancel diperlukan, itu harus menjadi aksi eksplisit terpisah dari create plan
 
-Setiap item di atas perlu unit test di layer usecase.
+Unit test untuk item di atas ditunda sesuai keputusan pengerjaan saat ini dan tetap menjadi acceptance gate sebelum rilis MVP.
 
 ---
 
@@ -250,7 +253,7 @@ Backend dianggap siap MVP jika:
 - auth, Quran proxy/cache, dan Khatam core sudah berjalan
 - semua rule bisnis kritikal punya test
 - Docker dev environment dapat dijalankan
-- config, logging, error response, dan middleware dasar konsisten
+- config, logging, centralized error response via `pkg/apperror`, dan middleware dasar konsisten
 - tidak ada data sensitif yang di-log
 
 ---

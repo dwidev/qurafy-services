@@ -88,12 +88,12 @@ Install App → Login (Google) → Create Khatam Plan
 
 ## 3. Authentication (MVP)
 
-- **Metode:** Google Sign-In saja.
+- **Metode:** Google Sign-In melalui Firebase Authentication saja.
 - **Flow:**
   ```
-  Flutter (google_sign_in) → Google ID Token
+  Flutter (Firebase Auth + Google provider) → Firebase ID Token
       → Go Backend POST /api/v1/auth/google
-      → Verify Google Token → Find/Create User
+      → Verify Firebase ID Token → Find/Create User
       → Issue Access Token (JWT, short-lived ~15 menit)
         + Refresh Token (long-lived ~30 hari, disimpan di DB/Redis)
   ```
@@ -215,7 +215,7 @@ User (1) ──── (0..1) UserSettings
 | Field | Type | Notes |
 |---|---|---|
 | id | UUID / TEXT | PK |
-| google_id | TEXT | unique, dari Google Sign-In |
+| firebase_uid | TEXT | unique, dari Firebase Authentication |
 | name | TEXT | |
 | email | TEXT | unique |
 | image | TEXT | nullable |

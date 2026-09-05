@@ -3,12 +3,19 @@ package redis
 import (
 	"context"
 	"fmt"
+	"time"
 
 	redisv9 "github.com/redis/go-redis/v9"
 )
 
 type Pinger interface {
 	Ping(context.Context) error
+}
+
+type Store interface {
+	Pinger
+	Set(context.Context, string, any, time.Duration) error
+	Exists(context.Context, string) (bool, error)
 }
 
 type Client struct {
@@ -28,6 +35,15 @@ func (client *Client) Ping(ctx context.Context) error {
 		return fmt.Errorf("ping redis: %w", err)
 	}
 	return nil
+}
+
+func (client *Client) Set(ctx context.Context, key string, value any, expiration time.Duration) error {
+	return client.client.Set(ctx, key, value, expiration).Err()
+}
+
+func (client *Client) Exists(ctx context.Context, key string) (bool, error) {
+	count, err := client.client.Exists(ctx, key).Result()
+	return count > 0, err
 }
 
 func (client *Client) Close() error {

@@ -22,7 +22,7 @@ Daftar package definitif untuk backend Go. Ini bukan "contoh" — kalau AI codin
 | Kebutuhan | Package | Alasan |
 |---|---|---|
 | JWT | [`golang-jwt/jwt/v5`](https://github.com/golang-jwt/jwt) | Fork resmi yang aktif di-maintain setelah `dgrijalva/jwt-go` deprecated — jangan pakai versi lama itu |
-| Google ID Token Verification | [`google.golang.org/api/idtoken`](https://pkg.go.dev/google.golang.org/api/idtoken) | Package resmi Google untuk verifikasi ID token dari Google Sign-In, tidak perlu reimplement verifikasi signature manual |
+| Firebase ID Token Verification | [`firebase.google.com/go/v4`](https://pkg.go.dev/firebase.google.com/go/v4) | Firebase Admin SDK resmi untuk verifikasi Firebase ID Token dari client SDK |
 | Password/Token Hashing | `crypto/bcrypt` (stdlib, via `golang.org/x/crypto/bcrypt`) | Untuk hash refresh token sebelum disimpan (§2 backend-requirements.md — jangan simpan token mentah) |
 | UUID | [`google/uuid`](https://github.com/google/uuid) | Generate `request_id`, entity ID kalau tidak pakai `gen_random_uuid()` dari Postgres langsung |
 
@@ -79,7 +79,7 @@ require (
     github.com/pressly/goose/v3            v3.x
     github.com/go-playground/validator/v10 v10.x
     github.com/golang-jwt/jwt/v5           v5.x
-    google.golang.org/api                  latest (idtoken)
+    firebase.google.com/go/v4              latest (Firebase Admin SDK)
     golang.org/x/crypto                    latest (bcrypt)
     github.com/google/uuid                 v1.x
     github.com/redis/go-redis/v9           v9.x
@@ -183,7 +183,7 @@ volumes:
 **Catatan:**
 - Untuk **development sehari-hari** dengan hot-reload, lebih nyaman jalankan `api` langsung di host (`go run ./cmd/api` atau pakai [`air`](https://github.com/air-verse/air) untuk live-reload) sambil `postgres` & `redis` tetap di Docker Compose — rebuild image Docker setiap ubah kode itu lambat. `air` boleh ditambahkan sebagai dev dependency (bukan bagian dari `go.mod` production).
 - `sqlc generate` dan `goose` migration dijalankan **di luar container** saat development (langsung dari host, connect ke Postgres yang expose port 5432 dari compose) — bukan bagian dari `docker build`.
-- Environment variable production (`DATABASE_URL`, `REDIS_URL`, JWT secret, Google OAuth client ID, dst) di-inject oleh platform deploy, bukan disimpan di `docker-compose.yml` — file itu cuma untuk local dev dengan value dummy.
+- Environment variable production (`DATABASE_URL`, `REDIS_URL`, JWT secret, Firebase project ID, dan credential reference) di-inject oleh platform deploy, bukan disimpan di `docker-compose.yml` — file itu cuma untuk local dev dengan value dummy. Firebase Admin memakai Application Default Credentials atau `GOOGLE_APPLICATION_CREDENTIALS`; service-account JSON tidak boleh di-commit.
 
 ### 10.3 Update Struktur Folder (§3.1 backend-requirements.md)
 

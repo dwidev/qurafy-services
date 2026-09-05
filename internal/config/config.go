@@ -8,11 +8,15 @@ import (
 )
 
 type Config struct {
-	AppVersion      string
-	Port            string
-	DatabaseURL     string
-	RedisURL        string
-	ShutdownTimeout time.Duration
+	AppVersion        string
+	Port              string
+	DatabaseURL       string
+	RedisURL          string
+	ShutdownTimeout   time.Duration
+	JWTSecret         string
+	FirebaseProjectID string
+	AccessTokenTTL    time.Duration
+	RefreshTokenTTL   time.Duration
 }
 
 func Load() (Config, error) {
@@ -23,6 +27,22 @@ func Load() (Config, error) {
 	}
 
 	redisURL := getenv("REDIS_URL", "redis://localhost:6379/0")
+	jwtSecret := os.Getenv("JWT_SECRET")
+	if jwtSecret == "" {
+		return Config{}, fmt.Errorf("JWT_SECRET is required")
+	}
+	firebaseProjectID := os.Getenv("FIREBASE_PROJECT_ID")
+	if firebaseProjectID == "" {
+		return Config{}, fmt.Errorf("FIREBASE_PROJECT_ID is required")
+	}
+	accessTTL, err := durationFromEnv("ACCESS_TOKEN_TTL_SECONDS", 15*60)
+	if err != nil {
+		return Config{}, err
+	}
+	refreshTTL, err := durationFromEnv("REFRESH_TOKEN_TTL_SECONDS", 30*24*60*60)
+	if err != nil {
+		return Config{}, err
+	}
 	shutdownTimeout, err := durationFromEnv("SHUTDOWN_TIMEOUT", 10*time.Second)
 	if err != nil {
 		return Config{}, err
@@ -34,6 +54,8 @@ func Load() (Config, error) {
 		DatabaseURL:     databaseURL,
 		RedisURL:        redisURL,
 		ShutdownTimeout: shutdownTimeout,
+		JWTSecret:       jwtSecret, FirebaseProjectID: firebaseProjectID,
+		AccessTokenTTL: accessTTL, RefreshTokenTTL: refreshTTL,
 	}, nil
 }
 

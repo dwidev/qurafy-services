@@ -12,8 +12,13 @@ import (
 
 	"github.com/joho/godotenv"
 
+	authhandler "qurafy-services/internal/auth/handler"
+	authrepo "qurafy-services/internal/auth/repository"
+	authusecase "qurafy-services/internal/auth/usecase"
 	appconfig "qurafy-services/internal/config"
+	appfirebase "qurafy-services/internal/firebase"
 	"qurafy-services/internal/httpserver"
+	appmiddleware "qurafy-services/internal/middleware"
 	"qurafy-services/pkg/database"
 	redispkg "qurafy-services/pkg/redis"
 )
@@ -49,13 +54,34 @@ func main() {
 		os.Exit(1)
 	}
 
+	firebaseVerifier, err := appfirebase.NewAuthVerifier(startupCtx, config.FirebaseProjectID)
+	if err != nil {
+		logger.Error("initialize Firebase Auth", "error", err)
+		os.Exit(1)
+	}
+
+	userRepository := authrepo.NewUserRepository(dbPool)
+	refreshRepository := authrepo.NewAuthRepository(dbPool)
+	authService := authusecase.New(
+		userRepository,
+		refreshRepository,
+		firebaseVerifier,
+		redis,
+		config.JWTSecret, config.AccessTokenTTL,
+		config.RefreshTokenTTL,
+	)
+
 	server := &http.Server{
-		Addr:              ":" + config.Port,
-		Handler:           httpserver.NewRouter(logger, httpserver.Dependencies{DB: dbPool, Redis: redis}),
+		Addr: ":" + config.Port,
+		Handler: httpserver.NewRouter(logger, httpserver.Dependencies{
+			DB: dbPool, Redis: redis, Auth: authhandler.New(authService),
+			AuthMiddleware: appmiddleware.JWTAuth(authService),
+		}),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
 		WriteTimeout: 30 * time.Second,
 		IdleTimeout:  60 * time.Second,
 	}
+
 	serverErr := make(chan error, 1)
 	go func() {
 		logger.Info("starting http server", "port", config.Port, "version", config.AppVersion)
@@ -74,10 +100,12 @@ func main() {
 	case <-shutdownCtx.Done():
 		ctx, cancel := context.WithTimeout(context.Background(), config.ShutdownTimeout)
 		defer cancel()
+
 		if err := server.Shutdown(ctx); err != nil {
 			logger.Error("graceful shutdown failed", "error", err)
 			os.Exit(1)
 		}
+
 		logger.Info("http server stopped")
 	}
 }
