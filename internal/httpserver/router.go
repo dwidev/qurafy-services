@@ -8,6 +8,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 
 	authhandler "qurafy-services/internal/auth/handler"
+	khatamhandler "qurafy-services/internal/khatam/handler"
 	appmiddleware "qurafy-services/internal/middleware"
 	quranhandler "qurafy-services/internal/quran/handler"
 	"qurafy-services/pkg/apperror"
@@ -21,6 +22,7 @@ type Dependencies struct {
 	Redis          redis.Pinger
 	Auth           *authhandler.Handler
 	AuthMiddleware func(http.Handler) http.Handler
+	Khatam         *khatamhandler.Handler
 	Quran          *quranhandler.Handler
 }
 
@@ -50,6 +52,19 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 			auth.Post("/google", dependencies.Auth.Google)
 			auth.Post("/refresh", dependencies.Auth.Refresh)
 			auth.With(dependencies.AuthMiddleware).Post("/logout", dependencies.Auth.Logout)
+		})
+	}
+
+	if dependencies.Khatam != nil {
+		router.Route("/api/v1/tracker/khatam", func(khatam chi.Router) {
+			khatam.With(dependencies.AuthMiddleware).Post("/plans", dependencies.Khatam.CreatePlan)
+			khatam.With(dependencies.AuthMiddleware).Get("/plans/active", dependencies.Khatam.ActivePlan)
+			khatam.With(dependencies.AuthMiddleware).Get("/plans/{id}", dependencies.Khatam.Detail)
+			khatam.With(dependencies.AuthMiddleware).Get("/plans/{id}/schedules", dependencies.Khatam.Schedules)
+			khatam.With(dependencies.AuthMiddleware).Post("/schedules/{id}/sessions", dependencies.Khatam.CreateSession)
+			khatam.With(dependencies.AuthMiddleware).Post("/schedules/{id}/complete", dependencies.Khatam.Complete)
+			khatam.With(dependencies.AuthMiddleware).Post("/plans/{id}/regenerate", dependencies.Khatam.Regenerate)
+			khatam.With(dependencies.AuthMiddleware).Post("/plans/{id}/cancel", dependencies.Khatam.Cancel)
 		})
 	}
 

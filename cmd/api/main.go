@@ -18,6 +18,9 @@ import (
 	appconfig "qurafy-services/internal/config"
 	appfirebase "qurafy-services/internal/firebase"
 	"qurafy-services/internal/httpserver"
+	khatamhandler "qurafy-services/internal/khatam/handler"
+	khatamrepo "qurafy-services/internal/khatam/repository"
+	khatamusecase "qurafy-services/internal/khatam/usecase"
 	appmiddleware "qurafy-services/internal/middleware"
 	quranhandler "qurafy-services/internal/quran/handler"
 	quranusecase "qurafy-services/internal/quran/usecase"
@@ -74,6 +77,11 @@ func main() {
 		os.Exit(1)
 	}
 
+	khatamPlanRepository := khatamrepo.NewPlanRepository(dbPool)
+	khatamScheduleRepository := khatamrepo.NewScheduleRepository(dbPool)
+	khatamSessionRepository := khatamrepo.NewSessionRepository(dbPool)
+	khatamService := khatamusecase.New(khatamPlanRepository, khatamScheduleRepository, khatamSessionRepository)
+
 	userRepository := authrepo.NewUserRepository(dbPool)
 	refreshRepository := authrepo.NewAuthRepository(dbPool)
 	authService := authusecase.New(
@@ -90,6 +98,7 @@ func main() {
 		Handler: httpserver.NewRouter(logger, httpserver.Dependencies{
 			DB: dbPool, Redis: redis, Auth: authhandler.New(authService),
 			AuthMiddleware: appmiddleware.JWTAuth(authService),
+			Khatam:         khatamhandler.New(khatamService),
 			Quran:          quranhandler.New(quranusecase.New(quranAPI, redis)),
 		}),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
