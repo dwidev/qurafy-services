@@ -87,7 +87,7 @@ func mapPlan(row generated.KhatamPlan, err error) (entity.KhatamPlan, error) {
 	}, nil
 }
 
-func mapSchedule(row generated.KhatamSchedule, err error) (entity.PlanSchedule, error) {
+func mapSchedule(row generated.PlanSchedule, err error) (entity.PlanSchedule, error) {
 	if err != nil {
 		return entity.PlanSchedule{}, err
 	}
@@ -109,7 +109,7 @@ func mapSchedule(row generated.KhatamSchedule, err error) (entity.PlanSchedule, 
 	}, nil
 }
 
-func mapSession(row generated.KhatamSession, err error) (entity.ReadingSession, error) {
+func mapSession(row generated.ReadingSession, err error) (entity.ReadingSession, error) {
 	if err != nil {
 		return entity.ReadingSession{}, err
 	}

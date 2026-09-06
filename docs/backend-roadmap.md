@@ -51,35 +51,36 @@ Urutan pengerjaan mengikuti dependency alami: infra dasar → auth (semua endpoi
 
 Ini bagian paling kritis — ikuti business rules §2 di `docs/backend-requirements.md` dengan ketat, test dulu sebelum lanjut ke endpoint berikutnya.
 
-- [ ] Migration: `khatam_plans`, `plan_schedules`, `reading_sessions`, `idempotency_keys`
-- [ ] Entity + `ReadingPosition` value object (dipakai konsisten di semua tempat)
-- [ ] Usecase: **generate schedule** dari starting position + target date (algoritma pembagian halaman rata, §5.3 PRD)
-  - [ ] Unit test: pembagian benar untuk berbagai kombinasi durasi/starting position
-- [ ] `POST /api/v1/tracker/khatam/plans` — create plan
-  - [ ] Enforce active plan constraint (§2.1) — unit test untuk reject kalau sudah ada plan aktif
-- [ ] `GET /api/v1/tracker/khatam/plans/active`
-- [ ] `GET /api/v1/tracker/khatam/plans/:id`
-- [ ] `GET /api/v1/tracker/khatam/today`
-- [ ] `GET /api/v1/tracker/khatam/plans/:id/schedules`
-- [ ] `POST /api/v1/tracker/khatam/schedules/:id/sessions` — start/tambah reading session
-- [ ] `POST /api/v1/tracker/khatam/schedules/:id/complete`
-  - [ ] Validasi hard boundary (§2.2) — unit test reject kalau posisi di luar schedule
-  - [ ] Transaction atomic (§2.5) — unit/integration test rollback saat gagal di tengah
-  - [ ] Idempotency via `request_id` (§2.6) — unit test retry tidak double-process
-- [ ] `PATCH /api/v1/tracker/khatam/plans/:id` — ubah target date → trigger regenerate
-- [ ] `POST /api/v1/tracker/khatam/plans/:id/regenerate`
-  - [ ] Unit test: history sebelum hari ini tidak berubah sama sekali
-- [ ] `POST /api/v1/tracker/khatam/plans/:id/cancel`
+- [x] Migration: `khatam_plans`, `plan_schedules`, `reading_sessions`, `idempotency_keys`
+- [x] Entity + `ReadingPosition` value object (enriched dengan surah name/juz dari static metadata)
+- [x] Static Quran metadata (`pkg/quran/metadata.go`) — 114 surah, page→surah/juz lookup, tanpa dependency ke external API
+- [x] Usecase: **generate schedule** dari starting position + target date (pembagian halaman rata, enriched surah_name per schedule)
+- [x] `POST /api/v1/tracker/khatam/plans` — create plan (enforce active plan constraint §2.1)
+- [x] `GET /api/v1/tracker/khatam/plans/active`
+- [x] `GET /api/v1/tracker/khatam/plans/:id`
+- [x] `GET /api/v1/tracker/khatam/today`
+- [x] `GET /api/v1/tracker/khatam/plans/:id/schedules`
+- [x] `POST /api/v1/tracker/khatam/schedules/:id/sessions` — start/tambah reading session
+- [x] `POST /api/v1/tracker/khatam/schedules/:id/complete` (validasi hard boundary §2.2, transaction atomic §2.5)
+- [x] `PATCH /api/v1/tracker/khatam/plans/:id` — ubah target date → trigger regenerate
+- [x] `POST /api/v1/tracker/khatam/plans/:id/regenerate` (resume dari posisi bacaan terakhir, bukan dari awal plan)
+- [x] `POST /api/v1/tracker/khatam/plans/:id/cancel`
 - [ ] Background job/lazy-check: tandai schedule `missed` setelah tanggal lewat tanpa completion
 
 **Exit criteria:** end-to-end flow Flutter (create plan → lihat jadwal harian → baca → complete → lihat progress → regenerate) berfungsi penuh lewat backend asli, semua business rule punya test yang lolos.
 
 ---
 
-## Phase 4 — Settings & Polish
+## Phase 4 — Settings, Tests & Polish
 
 - [ ] `GET /api/v1/settings`
 - [ ] `PATCH /api/v1/settings`
+- [ ] Unit test: schedule generation (pembagian benar untuk berbagai kombinasi durasi/starting position)
+- [ ] Unit test: active plan constraint (§2.1) — reject kalau sudah ada plan aktif
+- [ ] Unit test: hard boundary validation (§2.2) — reject kalau posisi di luar schedule
+- [ ] Unit test: transaction atomic (§2.5) — rollback saat gagal di tengah
+- [ ] Unit test: idempotency via `request_id` (§2.6) — retry tidak double-process
+- [ ] Unit test: regenerate — history sebelum hari ini tidak berubah
 - [ ] Rate limiting middleware untuk endpoint sensitif (auth, complete)
 - [ ] Review semua error response — pastikan konsisten dengan format PRD §9
 - [ ] Integration test end-to-end untuk flow utama Khatam

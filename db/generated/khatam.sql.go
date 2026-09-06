@@ -11,42 +11,11 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-type KhatamPlan struct {
-	ID            pgtype.UUID
-	UserID        pgtype.UUID
-	Name          pgtype.Text
-	StartPosition []byte
-	StartSource   string
-	StartDate     pgtype.Date
-	TargetDate    pgtype.Date
-	Status        string
-	CreatedAt     pgtype.Timestamptz
-	UpdatedAt     pgtype.Timestamptz
-}
-
-type KhatamSchedule struct {
-	ID            pgtype.UUID
-	PlanID        pgtype.UUID
-	DayNumber     int32
-	ScheduledDate pgtype.Date
-	StartPosition []byte
-	EndPosition   []byte
-	Status        pgtype.Text
-	CreatedAt     pgtype.Timestamptz
-	UpdatedAt     pgtype.Timestamptz
-}
-
-type KhatamSession struct {
-	ID              pgtype.UUID
-	ScheduleID      pgtype.UUID
-	StartPosition   []byte
-	EndPosition     []byte
-	StartedAt       pgtype.Timestamptz
-	EndedAt         pgtype.Timestamptz
-	DurationSeconds pgtype.Int4
-	RequestID       pgtype.UUID
-	CreatedAt       pgtype.Timestamptz
-}
+const createKhatamPlan = `-- name: CreateKhatamPlan :one
+INSERT INTO khatam_plans (id, user_id, name, start_position, start_source, start_date, target_date, status, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), now())
+RETURNING id, user_id, name, start_position, start_source, start_date, target_date, status, created_at, updated_at
+`
 
 type CreateKhatamPlanParams struct {
 	ID            pgtype.UUID
@@ -60,50 +29,37 @@ type CreateKhatamPlanParams struct {
 }
 
 func (q *Queries) CreateKhatamPlan(ctx context.Context, arg CreateKhatamPlanParams) (KhatamPlan, error) {
-	row := q.db.QueryRow(ctx, `INSERT INTO khatam_plans (id, user_id, name, start_position, start_source, start_date, target_date, status, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), now()) RETURNING id, user_id, name, start_position, start_source, start_date, target_date, status, created_at, updated_at`,
-		arg.ID, arg.UserID, arg.Name, arg.StartPosition, arg.StartSource, arg.StartDate, arg.TargetDate, arg.Status)
+	row := q.db.QueryRow(ctx, createKhatamPlan,
+		arg.ID,
+		arg.UserID,
+		arg.Name,
+		arg.StartPosition,
+		arg.StartSource,
+		arg.StartDate,
+		arg.TargetDate,
+		arg.Status,
+	)
 	var i KhatamPlan
-	err := row.Scan(&i.ID, &i.UserID, &i.Name, &i.StartPosition, &i.StartSource, &i.StartDate, &i.TargetDate, &i.Status, &i.CreatedAt, &i.UpdatedAt)
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Name,
+		&i.StartPosition,
+		&i.StartSource,
+		&i.StartDate,
+		&i.TargetDate,
+		&i.Status,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
 	return i, err
 }
 
-func (q *Queries) FindActiveKhatamPlanByUserID(ctx context.Context, userID pgtype.UUID) (KhatamPlan, error) {
-	row := q.db.QueryRow(ctx, `SELECT id, user_id, name, start_position, start_source, start_date, target_date, status, created_at, updated_at FROM khatam_plans WHERE user_id = $1 AND status = 'active' LIMIT 1`, userID)
-	var i KhatamPlan
-	err := row.Scan(&i.ID, &i.UserID, &i.Name, &i.StartPosition, &i.StartSource, &i.StartDate, &i.TargetDate, &i.Status, &i.CreatedAt, &i.UpdatedAt)
-	return i, err
-}
-
-func (q *Queries) FindKhatamPlanByID(ctx context.Context, id pgtype.UUID) (KhatamPlan, error) {
-	row := q.db.QueryRow(ctx, `SELECT id, user_id, name, start_position, start_source, start_date, target_date, status, created_at, updated_at FROM khatam_plans WHERE id = $1 LIMIT 1`, id)
-	var i KhatamPlan
-	err := row.Scan(&i.ID, &i.UserID, &i.Name, &i.StartPosition, &i.StartSource, &i.StartDate, &i.TargetDate, &i.Status, &i.CreatedAt, &i.UpdatedAt)
-	return i, err
-}
-
-func (q *Queries) FindKhatamSchedulesByPlanID(ctx context.Context, planID pgtype.UUID) ([]KhatamSchedule, error) {
-	rows, err := q.db.Query(ctx, `SELECT id, plan_id, day_number, scheduled_date, start_position, end_position, status, created_at, updated_at FROM plan_schedules WHERE plan_id = $1 ORDER BY day_number`, planID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []KhatamSchedule
-	for rows.Next() {
-		var i KhatamSchedule
-		if err := rows.Scan(&i.ID, &i.PlanID, &i.DayNumber, &i.ScheduledDate, &i.StartPosition, &i.EndPosition, &i.Status, &i.CreatedAt, &i.UpdatedAt); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	return items, rows.Err()
-}
-
-func (q *Queries) FindKhatamScheduleByID(ctx context.Context, id pgtype.UUID) (KhatamSchedule, error) {
-	row := q.db.QueryRow(ctx, `SELECT id, plan_id, day_number, scheduled_date, start_position, end_position, status, created_at, updated_at FROM plan_schedules WHERE id = $1 LIMIT 1`, id)
-	var i KhatamSchedule
-	err := row.Scan(&i.ID, &i.PlanID, &i.DayNumber, &i.ScheduledDate, &i.StartPosition, &i.EndPosition, &i.Status, &i.CreatedAt, &i.UpdatedAt)
-	return i, err
-}
+const createKhatamSchedule = `-- name: CreateKhatamSchedule :one
+INSERT INTO plan_schedules (id, plan_id, day_number, scheduled_date, start_position, end_position, status, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, now(), now())
+RETURNING id, plan_id, day_number, scheduled_date, start_position, end_position, status, created_at, updated_at
+`
 
 type CreateKhatamScheduleParams struct {
 	ID            pgtype.UUID
@@ -115,13 +71,36 @@ type CreateKhatamScheduleParams struct {
 	Status        pgtype.Text
 }
 
-func (q *Queries) CreateKhatamSchedule(ctx context.Context, arg CreateKhatamScheduleParams) (KhatamSchedule, error) {
-	row := q.db.QueryRow(ctx, `INSERT INTO plan_schedules (id, plan_id, day_number, scheduled_date, start_position, end_position, status, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, now(), now()) RETURNING id, plan_id, day_number, scheduled_date, start_position, end_position, status, created_at, updated_at`,
-		arg.ID, arg.PlanID, arg.DayNumber, arg.ScheduledDate, arg.StartPosition, arg.EndPosition, arg.Status)
-	var i KhatamSchedule
-	err := row.Scan(&i.ID, &i.PlanID, &i.DayNumber, &i.ScheduledDate, &i.StartPosition, &i.EndPosition, &i.Status, &i.CreatedAt, &i.UpdatedAt)
+func (q *Queries) CreateKhatamSchedule(ctx context.Context, arg CreateKhatamScheduleParams) (PlanSchedule, error) {
+	row := q.db.QueryRow(ctx, createKhatamSchedule,
+		arg.ID,
+		arg.PlanID,
+		arg.DayNumber,
+		arg.ScheduledDate,
+		arg.StartPosition,
+		arg.EndPosition,
+		arg.Status,
+	)
+	var i PlanSchedule
+	err := row.Scan(
+		&i.ID,
+		&i.PlanID,
+		&i.DayNumber,
+		&i.ScheduledDate,
+		&i.StartPosition,
+		&i.EndPosition,
+		&i.Status,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
 	return i, err
 }
+
+const createKhatamSession = `-- name: CreateKhatamSession :one
+INSERT INTO reading_sessions (id, schedule_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now())
+RETURNING id, schedule_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at
+`
 
 type CreateKhatamSessionParams struct {
 	ID              pgtype.UUID
@@ -134,63 +113,310 @@ type CreateKhatamSessionParams struct {
 	RequestID       pgtype.UUID
 }
 
-func (q *Queries) CreateKhatamSession(ctx context.Context, arg CreateKhatamSessionParams) (KhatamSession, error) {
-	row := q.db.QueryRow(ctx, `INSERT INTO reading_sessions (id, schedule_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now()) RETURNING id, schedule_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at`,
-		arg.ID, arg.ScheduleID, arg.StartPosition, arg.EndPosition, arg.StartedAt, arg.EndedAt, arg.DurationSeconds, arg.RequestID)
-	var i KhatamSession
-	err := row.Scan(&i.ID, &i.ScheduleID, &i.StartPosition, &i.EndPosition, &i.StartedAt, &i.EndedAt, &i.DurationSeconds, &i.RequestID, &i.CreatedAt)
+func (q *Queries) CreateKhatamSession(ctx context.Context, arg CreateKhatamSessionParams) (ReadingSession, error) {
+	row := q.db.QueryRow(ctx, createKhatamSession,
+		arg.ID,
+		arg.ScheduleID,
+		arg.StartPosition,
+		arg.EndPosition,
+		arg.StartedAt,
+		arg.EndedAt,
+		arg.DurationSeconds,
+		arg.RequestID,
+	)
+	var i ReadingSession
+	err := row.Scan(
+		&i.ID,
+		&i.ScheduleID,
+		&i.StartPosition,
+		&i.EndPosition,
+		&i.StartedAt,
+		&i.EndedAt,
+		&i.DurationSeconds,
+		&i.RequestID,
+		&i.CreatedAt,
+	)
 	return i, err
 }
 
-func (q *Queries) FindKhatamSessionByID(ctx context.Context, id pgtype.UUID) (KhatamSession, error) {
-	row := q.db.QueryRow(ctx, `SELECT id, schedule_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at FROM reading_sessions WHERE id = $1 LIMIT 1`, id)
-	var i KhatamSession
-	err := row.Scan(&i.ID, &i.ScheduleID, &i.StartPosition, &i.EndPosition, &i.StartedAt, &i.EndedAt, &i.DurationSeconds, &i.RequestID, &i.CreatedAt)
+const deleteFutureKhatamSchedules = `-- name: DeleteFutureKhatamSchedules :exec
+DELETE FROM plan_schedules WHERE plan_id = $1 AND scheduled_date >= $2
+`
+
+type DeleteFutureKhatamSchedulesParams struct {
+	PlanID        pgtype.UUID
+	ScheduledDate pgtype.Date
+}
+
+func (q *Queries) DeleteFutureKhatamSchedules(ctx context.Context, arg DeleteFutureKhatamSchedulesParams) error {
+	_, err := q.db.Exec(ctx, deleteFutureKhatamSchedules, arg.PlanID, arg.ScheduledDate)
+	return err
+}
+
+const findActiveKhatamPlanByUserID = `-- name: FindActiveKhatamPlanByUserID :one
+SELECT id, user_id, name, start_position, start_source, start_date, target_date, status, created_at, updated_at
+FROM khatam_plans
+WHERE user_id = $1 AND status = 'active'
+LIMIT 1
+`
+
+func (q *Queries) FindActiveKhatamPlanByUserID(ctx context.Context, userID pgtype.UUID) (KhatamPlan, error) {
+	row := q.db.QueryRow(ctx, findActiveKhatamPlanByUserID, userID)
+	var i KhatamPlan
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Name,
+		&i.StartPosition,
+		&i.StartSource,
+		&i.StartDate,
+		&i.TargetDate,
+		&i.Status,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
 	return i, err
 }
 
-func (q *Queries) FindKhatamSessionsByScheduleID(ctx context.Context, scheduleID pgtype.UUID) ([]KhatamSession, error) {
-	rows, err := q.db.Query(ctx, `SELECT id, schedule_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at FROM reading_sessions WHERE schedule_id = $1 ORDER BY started_at`, scheduleID)
+const findKhatamPlanByID = `-- name: FindKhatamPlanByID :one
+SELECT id, user_id, name, start_position, start_source, start_date, target_date, status, created_at, updated_at
+FROM khatam_plans
+WHERE id = $1
+LIMIT 1
+`
+
+func (q *Queries) FindKhatamPlanByID(ctx context.Context, id pgtype.UUID) (KhatamPlan, error) {
+	row := q.db.QueryRow(ctx, findKhatamPlanByID, id)
+	var i KhatamPlan
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Name,
+		&i.StartPosition,
+		&i.StartSource,
+		&i.StartDate,
+		&i.TargetDate,
+		&i.Status,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const findKhatamScheduleByID = `-- name: FindKhatamScheduleByID :one
+SELECT id, plan_id, day_number, scheduled_date, start_position, end_position, status, created_at, updated_at
+FROM plan_schedules
+WHERE id = $1
+LIMIT 1
+`
+
+func (q *Queries) FindKhatamScheduleByID(ctx context.Context, id pgtype.UUID) (PlanSchedule, error) {
+	row := q.db.QueryRow(ctx, findKhatamScheduleByID, id)
+	var i PlanSchedule
+	err := row.Scan(
+		&i.ID,
+		&i.PlanID,
+		&i.DayNumber,
+		&i.ScheduledDate,
+		&i.StartPosition,
+		&i.EndPosition,
+		&i.Status,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const findKhatamSchedulesByPlanID = `-- name: FindKhatamSchedulesByPlanID :many
+SELECT id, plan_id, day_number, scheduled_date, start_position, end_position, status, created_at, updated_at
+FROM plan_schedules
+WHERE plan_id = $1
+ORDER BY day_number
+`
+
+func (q *Queries) FindKhatamSchedulesByPlanID(ctx context.Context, planID pgtype.UUID) ([]PlanSchedule, error) {
+	rows, err := q.db.Query(ctx, findKhatamSchedulesByPlanID, planID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-
-	var items []KhatamSession
+	var items []PlanSchedule
 	for rows.Next() {
-		var i KhatamSession
-		if err := rows.Scan(&i.ID, &i.ScheduleID, &i.StartPosition, &i.EndPosition, &i.StartedAt, &i.EndedAt, &i.DurationSeconds, &i.RequestID, &i.CreatedAt); err != nil {
+		var i PlanSchedule
+		if err := rows.Scan(
+			&i.ID,
+			&i.PlanID,
+			&i.DayNumber,
+			&i.ScheduledDate,
+			&i.StartPosition,
+			&i.EndPosition,
+			&i.Status,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
 	}
-	return items, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
-const updateKhatamPlanStatus = `UPDATE khatam_plans SET status = $2, updated_at = now() WHERE id = $1`
+const findKhatamSessionByID = `-- name: FindKhatamSessionByID :one
+SELECT id, schedule_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at
+FROM reading_sessions
+WHERE id = $1
+LIMIT 1
+`
 
-func (q *Queries) UpdateKhatamPlanStatus(ctx context.Context, id pgtype.UUID, status string) error {
-	_, err := q.db.Exec(ctx, updateKhatamPlanStatus, id, status)
+func (q *Queries) FindKhatamSessionByID(ctx context.Context, id pgtype.UUID) (ReadingSession, error) {
+	row := q.db.QueryRow(ctx, findKhatamSessionByID, id)
+	var i ReadingSession
+	err := row.Scan(
+		&i.ID,
+		&i.ScheduleID,
+		&i.StartPosition,
+		&i.EndPosition,
+		&i.StartedAt,
+		&i.EndedAt,
+		&i.DurationSeconds,
+		&i.RequestID,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const findKhatamSessionsByScheduleID = `-- name: FindKhatamSessionsByScheduleID :many
+SELECT id, schedule_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at
+FROM reading_sessions
+WHERE schedule_id = $1
+ORDER BY started_at
+`
+
+func (q *Queries) FindKhatamSessionsByScheduleID(ctx context.Context, scheduleID pgtype.UUID) ([]ReadingSession, error) {
+	rows, err := q.db.Query(ctx, findKhatamSessionsByScheduleID, scheduleID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ReadingSession
+	for rows.Next() {
+		var i ReadingSession
+		if err := rows.Scan(
+			&i.ID,
+			&i.ScheduleID,
+			&i.StartPosition,
+			&i.EndPosition,
+			&i.StartedAt,
+			&i.EndedAt,
+			&i.DurationSeconds,
+			&i.RequestID,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const findLastCompletedScheduleByPlanID = `-- name: FindLastCompletedScheduleByPlanID :one
+SELECT id, plan_id, day_number, scheduled_date, start_position, end_position, status, created_at, updated_at
+FROM plan_schedules
+WHERE plan_id = $1 AND status = 'completed'
+ORDER BY day_number DESC
+LIMIT 1
+`
+
+func (q *Queries) FindLastCompletedScheduleByPlanID(ctx context.Context, planID pgtype.UUID) (PlanSchedule, error) {
+	row := q.db.QueryRow(ctx, findLastCompletedScheduleByPlanID, planID)
+	var i PlanSchedule
+	err := row.Scan(
+		&i.ID,
+		&i.PlanID,
+		&i.DayNumber,
+		&i.ScheduledDate,
+		&i.StartPosition,
+		&i.EndPosition,
+		&i.Status,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const findTodayScheduleByPlanID = `-- name: FindTodayScheduleByPlanID :one
+SELECT id, plan_id, day_number, scheduled_date, start_position, end_position, status, created_at, updated_at
+FROM plan_schedules
+WHERE plan_id = $1 AND scheduled_date = $2
+LIMIT 1
+`
+
+type FindTodayScheduleByPlanIDParams struct {
+	PlanID        pgtype.UUID
+	ScheduledDate pgtype.Date
+}
+
+func (q *Queries) FindTodayScheduleByPlanID(ctx context.Context, arg FindTodayScheduleByPlanIDParams) (PlanSchedule, error) {
+	row := q.db.QueryRow(ctx, findTodayScheduleByPlanID, arg.PlanID, arg.ScheduledDate)
+	var i PlanSchedule
+	err := row.Scan(
+		&i.ID,
+		&i.PlanID,
+		&i.DayNumber,
+		&i.ScheduledDate,
+		&i.StartPosition,
+		&i.EndPosition,
+		&i.Status,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const updateKhatamPlanStatus = `-- name: UpdateKhatamPlanStatus :exec
+UPDATE khatam_plans SET status = $2, updated_at = now() WHERE id = $1
+`
+
+type UpdateKhatamPlanStatusParams struct {
+	ID     pgtype.UUID
+	Status string
+}
+
+func (q *Queries) UpdateKhatamPlanStatus(ctx context.Context, arg UpdateKhatamPlanStatusParams) error {
+	_, err := q.db.Exec(ctx, updateKhatamPlanStatus, arg.ID, arg.Status)
 	return err
 }
 
-const updateKhatamPlanTargetDate = `UPDATE khatam_plans SET target_date = $2, updated_at = now() WHERE id = $1`
+const updateKhatamPlanTargetDate = `-- name: UpdateKhatamPlanTargetDate :exec
+UPDATE khatam_plans SET target_date = $2, updated_at = now() WHERE id = $1
+`
 
-func (q *Queries) UpdateKhatamPlanTargetDate(ctx context.Context, id pgtype.UUID, targetDate pgtype.Date) error {
-	_, err := q.db.Exec(ctx, updateKhatamPlanTargetDate, id, targetDate)
+type UpdateKhatamPlanTargetDateParams struct {
+	ID         pgtype.UUID
+	TargetDate pgtype.Date
+}
+
+func (q *Queries) UpdateKhatamPlanTargetDate(ctx context.Context, arg UpdateKhatamPlanTargetDateParams) error {
+	_, err := q.db.Exec(ctx, updateKhatamPlanTargetDate, arg.ID, arg.TargetDate)
 	return err
 }
 
-const updateKhatamScheduleStatus = `UPDATE plan_schedules SET status = $2, updated_at = now() WHERE id = $1`
+const updateKhatamScheduleStatus = `-- name: UpdateKhatamScheduleStatus :exec
+UPDATE plan_schedules SET status = $2, updated_at = now() WHERE id = $1
+`
 
-func (q *Queries) UpdateKhatamScheduleStatus(ctx context.Context, id pgtype.UUID, status pgtype.Text) error {
-	_, err := q.db.Exec(ctx, updateKhatamScheduleStatus, id, status)
-	return err
+type UpdateKhatamScheduleStatusParams struct {
+	ID     pgtype.UUID
+	Status pgtype.Text
 }
 
-const deleteFutureKhatamSchedules = `DELETE FROM plan_schedules WHERE plan_id = $1 AND scheduled_date >= $2`
-
-func (q *Queries) DeleteFutureKhatamSchedules(ctx context.Context, planID pgtype.UUID, scheduledDate pgtype.Date) error {
-	_, err := q.db.Exec(ctx, deleteFutureKhatamSchedules, planID, scheduledDate)
+func (q *Queries) UpdateKhatamScheduleStatus(ctx context.Context, arg UpdateKhatamScheduleStatusParams) error {
+	_, err := q.db.Exec(ctx, updateKhatamScheduleStatus, arg.ID, arg.Status)
 	return err
 }

@@ -1,0 +1,147 @@
+package repository
+
+import (
+	"context"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"qurafy-services/db/generated"
+	"qurafy-services/internal/khatam/entity"
+)
+
+type scheduleRepository struct{ pool *pgxpool.Pool }
+
+func NewScheduleRepository(pool *pgxpool.Pool) ScheduleRepository {
+	return &scheduleRepository{pool: pool}
+}
+
+func createManySchedules(ctx context.Context, db generated.DBTX, schedules []entity.PlanSchedule) error {
+	queries := generated.New(db)
+	for _, schedule := range schedules {
+		id, err := parseUUID(schedule.ID)
+		if err != nil {
+			return err
+		}
+
+		planID, err := parseUUID(schedule.PlanID)
+		if err != nil {
+			return err
+		}
+
+		_, err = queries.CreateKhatamSchedule(ctx, generated.CreateKhatamScheduleParams{
+			ID:            id,
+			PlanID:        planID,
+			DayNumber:     int32(schedule.DayNumber),
+			ScheduledDate: date(schedule.ScheduledDate),
+			StartPosition: marshalPosition(schedule.StartPosition),
+			EndPosition:   marshalPosition(schedule.EndPosition),
+			Status:        pgtype.Text{},
+		})
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (r *scheduleRepository) CreateMany(ctx context.Context, schedules []entity.PlanSchedule) error {
+	return createManySchedules(ctx, r.pool, schedules)
+}
+
+func (r *scheduleRepository) FindByPlanID(ctx context.Context, id string) ([]entity.PlanSchedule, error) {
+	parsed, err := parseUUID(id)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := generated.New(r.pool).FindKhatamSchedulesByPlanID(ctx, parsed)
+	if err != nil {
+		return nil, err
+	}
+
+	items := make([]entity.PlanSchedule, 0, len(rows))
+	for _, row := range rows {
+		item, mapErr := mapSchedule(row, nil)
+		if mapErr != nil {
+			return nil, mapErr
+		}
+		items = append(items, item)
+	}
+
+	return items, nil
+}
+
+func (r *scheduleRepository) FindByID(ctx context.Context, id string) (entity.PlanSchedule, bool, error) {
+	parsed, err := parseUUID(id)
+	if err != nil {
+		return entity.PlanSchedule{}, false, err
+	}
+
+	row, err := generated.New(r.pool).FindKhatamScheduleByID(ctx, parsed)
+	if err != nil {
+		return entity.PlanSchedule{}, false, err
+	}
+
+	item, mapErr := mapSchedule(row, nil)
+	return item, true, mapErr
+}
+
+func (r *scheduleRepository) FindTodayByPlanID(ctx context.Context, planID string, d time.Time) (entity.PlanSchedule, bool, error) {
+	parsed, err := parseUUID(planID)
+	if err != nil {
+		return entity.PlanSchedule{}, false, err
+	}
+
+	row, err := generated.New(r.pool).FindTodayScheduleByPlanID(ctx, generated.FindTodayScheduleByPlanIDParams{
+		PlanID:        parsed,
+		ScheduledDate: date(d),
+	})
+	if err != nil {
+		return entity.PlanSchedule{}, false, err
+	}
+
+	item, mapErr := mapSchedule(row, nil)
+	return item, true, mapErr
+}
+
+func (r *scheduleRepository) FindLastCompletedByPlanID(ctx context.Context, planID string) (entity.PlanSchedule, bool, error) {
+	parsed, err := parseUUID(planID)
+	if err != nil {
+		return entity.PlanSchedule{}, false, err
+	}
+
+	row, err := generated.New(r.pool).FindLastCompletedScheduleByPlanID(ctx, parsed)
+	if err != nil {
+		return entity.PlanSchedule{}, false, err
+	}
+
+	item, mapErr := mapSchedule(row, nil)
+	return item, true, mapErr
+}
+
+func (r *scheduleRepository) UpdateStatus(ctx context.Context, id string, status entity.ScheduleStatus) error {
+	parsed, err := parseUUID(id)
+	if err != nil {
+		return err
+	}
+
+	return generated.New(r.pool).UpdateKhatamScheduleStatus(ctx, generated.UpdateKhatamScheduleStatusParams{
+		ID:     parsed,
+		Status: pgtype.Text{String: string(status), Valid: true},
+	})
+}
+
+func (r *scheduleRepository) DeleteFutureByPlanID(ctx context.Context, id string, scheduledDate time.Time) error {
+	parsed, err := parseUUID(id)
+	if err != nil {
+		return err
+	}
+
+	return generated.New(r.pool).DeleteFutureKhatamSchedules(ctx, generated.DeleteFutureKhatamSchedulesParams{
+		PlanID:        parsed,
+		ScheduledDate: date(scheduledDate),
+	})
+}

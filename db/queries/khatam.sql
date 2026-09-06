@@ -1,4 +1,5 @@
 -- name: CreateKhatamPlan :one
+-- name: CreateKhatamPlan :one
 INSERT INTO khatam_plans (id, user_id, name, start_position, start_source, start_date, target_date, status, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), now())
 RETURNING id, user_id, name, start_position, start_source, start_date, target_date, status, created_at, updated_at;
@@ -36,3 +37,40 @@ RETURNING id, plan_id, day_number, scheduled_date, start_position, end_position,
 INSERT INTO reading_sessions (id, schedule_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now())
 RETURNING id, schedule_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at;
+
+-- name: FindTodayScheduleByPlanID :one
+SELECT id, plan_id, day_number, scheduled_date, start_position, end_position, status, created_at, updated_at
+FROM plan_schedules
+WHERE plan_id = $1 AND scheduled_date = $2
+LIMIT 1;
+
+-- name: FindLastCompletedScheduleByPlanID :one
+SELECT id, plan_id, day_number, scheduled_date, start_position, end_position, status, created_at, updated_at
+FROM plan_schedules
+WHERE plan_id = $1 AND status = 'completed'
+ORDER BY day_number DESC
+LIMIT 1;
+
+-- name: FindKhatamSessionsByScheduleID :many
+SELECT id, schedule_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at
+FROM reading_sessions
+WHERE schedule_id = $1
+ORDER BY started_at;
+
+-- name: FindKhatamSessionByID :one
+SELECT id, schedule_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at
+FROM reading_sessions
+WHERE id = $1
+LIMIT 1;
+
+-- name: UpdateKhatamPlanStatus :exec
+UPDATE khatam_plans SET status = $2, updated_at = now() WHERE id = $1;
+
+-- name: UpdateKhatamPlanTargetDate :exec
+UPDATE khatam_plans SET target_date = $2, updated_at = now() WHERE id = $1;
+
+-- name: UpdateKhatamScheduleStatus :exec
+UPDATE plan_schedules SET status = $2, updated_at = now() WHERE id = $1;
+
+-- name: DeleteFutureKhatamSchedules :exec
+DELETE FROM plan_schedules WHERE plan_id = $1 AND scheduled_date >= $2;

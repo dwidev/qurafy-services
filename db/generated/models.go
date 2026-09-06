@@ -8,6 +8,51 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type IdempotencyKey struct {
+	RequestID    pgtype.UUID
+	UserID       pgtype.UUID
+	Endpoint     string
+	ResponseBody []byte
+	CreatedAt    pgtype.Timestamptz
+}
+
+type KhatamPlan struct {
+	ID            pgtype.UUID
+	UserID        pgtype.UUID
+	Name          pgtype.Text
+	StartPosition []byte
+	StartSource   string
+	StartDate     pgtype.Date
+	TargetDate    pgtype.Date
+	Status        string
+	CreatedAt     pgtype.Timestamptz
+	UpdatedAt     pgtype.Timestamptz
+}
+
+type PlanSchedule struct {
+	ID            pgtype.UUID
+	PlanID        pgtype.UUID
+	DayNumber     int32
+	ScheduledDate pgtype.Date
+	StartPosition []byte
+	EndPosition   []byte
+	Status        pgtype.Text
+	CreatedAt     pgtype.Timestamptz
+	UpdatedAt     pgtype.Timestamptz
+}
+
+type ReadingSession struct {
+	ID              pgtype.UUID
+	ScheduleID      pgtype.UUID
+	StartPosition   []byte
+	EndPosition     []byte
+	StartedAt       pgtype.Timestamptz
+	EndedAt         pgtype.Timestamptz
+	DurationSeconds pgtype.Int4
+	RequestID       pgtype.UUID
+	CreatedAt       pgtype.Timestamptz
+}
+
 type RefreshToken struct {
 	ID        pgtype.UUID
 	UserID    pgtype.UUID

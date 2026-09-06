@@ -77,10 +77,12 @@ func main() {
 		os.Exit(1)
 	}
 
+	txBeginner := database.NewTxBeginner(dbPool)
+
 	khatamPlanRepository := khatamrepo.NewPlanRepository(dbPool)
 	khatamScheduleRepository := khatamrepo.NewScheduleRepository(dbPool)
 	khatamSessionRepository := khatamrepo.NewSessionRepository(dbPool)
-	khatamService := khatamusecase.New(khatamPlanRepository, khatamScheduleRepository, khatamSessionRepository)
+	khatamService := khatamusecase.New(khatamPlanRepository, khatamScheduleRepository, khatamSessionRepository, txBeginner)
 
 	userRepository := authrepo.NewUserRepository(dbPool)
 	refreshRepository := authrepo.NewAuthRepository(dbPool)

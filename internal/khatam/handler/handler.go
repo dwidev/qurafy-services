@@ -137,6 +137,17 @@ func (h *Handler) Schedules(w http.ResponseWriter, r *http.Request) {
 	httpresponse.Respond(w, http.StatusOK, schedules, err)
 }
 
+func (h *Handler) Today(w http.ResponseWriter, r *http.Request) {
+	userID := appmiddleware.UserID(r.Context())
+	if strings.TrimSpace(userID) == "" {
+		httpresponse.AppError(w, apperror.ErrUnauthorized)
+		return
+	}
+
+	schedule, err := h.khatam.TodaySchedule(r.Context(), userID)
+	httpresponse.Respond(w, http.StatusOK, schedule, err)
+}
+
 func (h *Handler) CreateSession(w http.ResponseWriter, r *http.Request) {
 	scheduleID := strings.TrimSpace(chi.URLParam(r, "id"))
 	if scheduleID == "" {
@@ -227,6 +238,37 @@ func (h *Handler) Regenerate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	plan, schedules, err := h.khatam.Regenerate(r.Context(), planID, targetDate)
+	httpresponse.Respond(w, http.StatusOK, map[string]any{
+		"plan":      plan,
+		"schedules": schedules,
+	}, err)
+}
+
+func (h *Handler) UpdatePlan(w http.ResponseWriter, r *http.Request) {
+	planID := strings.TrimSpace(chi.URLParam(r, "id"))
+	if planID == "" {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "plan id is required"))
+		return
+	}
+
+	var request struct {
+		TargetDate string `json:"target_date"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid JSON body"))
+		return
+	}
+
+	targetDate, err := parseDate(request.TargetDate)
+	if err != nil {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "target_date must be YYYY-MM-DD"))
+		return
+	}
+
+	plan, schedules, err := h.khatam.UpdatePlan(r.Context(), usecase.UpdatePlanInput{
+		PlanID:     planID,
+		TargetDate: targetDate,
+	})
 	httpresponse.Respond(w, http.StatusOK, map[string]any{
 		"plan":      plan,
 		"schedules": schedules,

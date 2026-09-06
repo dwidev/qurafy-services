@@ -3,10 +3,11 @@ package entity
 import "time"
 
 type ReadingPosition struct {
-	Page  int `json:"page"`
-	Surah int `json:"surah"`
-	Verse int `json:"verse"`
-	Juz   int `json:"juz"`
+	Page      int    `json:"page"`
+	Surah     int    `json:"surah"`
+	Verse     int    `json:"verse"`
+	Juz       int    `json:"juz"`
+	SurahName string `json:"surah_name,omitempty"`
 }
 
 type PlanStatus string

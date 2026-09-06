@@ -61,9 +61,11 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 			khatam.With(dependencies.AuthMiddleware).Get("/plans/active", dependencies.Khatam.ActivePlan)
 			khatam.With(dependencies.AuthMiddleware).Get("/plans/{id}", dependencies.Khatam.Detail)
 			khatam.With(dependencies.AuthMiddleware).Get("/plans/{id}/schedules", dependencies.Khatam.Schedules)
+			khatam.With(dependencies.AuthMiddleware).Get("/today", dependencies.Khatam.Today)
 			khatam.With(dependencies.AuthMiddleware).Post("/schedules/{id}/sessions", dependencies.Khatam.CreateSession)
 			khatam.With(dependencies.AuthMiddleware).Post("/schedules/{id}/complete", dependencies.Khatam.Complete)
 			khatam.With(dependencies.AuthMiddleware).Post("/plans/{id}/regenerate", dependencies.Khatam.Regenerate)
+			khatam.With(dependencies.AuthMiddleware).Patch("/plans/{id}", dependencies.Khatam.UpdatePlan)
 			khatam.With(dependencies.AuthMiddleware).Post("/plans/{id}/cancel", dependencies.Khatam.Cancel)
 		})
 	}

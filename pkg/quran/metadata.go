@@ -1,0 +1,191 @@
+package quran
+
+// Surah holds static metadata for one surah of the Quran.
+type Surah struct {
+	Number    int
+	NameAr    string
+	NameEn    string
+	StartPage int
+	EndPage   int
+	Verses    int
+}
+
+// surahs is the canonical list of 114 surahs with start/end pages (Madani mushaf).
+var surahs = [114]Surah{
+	{1, "الفاتحة", "Al-Fatihah", 1, 1, 7},
+	{2, "البقرة", "Al-Baqarah", 2, 49, 286},
+	{3, "آل عمران", "Ali 'Imran", 50, 76, 200},
+	{4, "النساء", "An-Nisa", 77, 106, 176},
+	{5, "المائدة", "Al-Ma'idah", 106, 127, 120},
+	{6, "الأنعام", "Al-An'am", 128, 150, 165},
+	{7, "الأعراف", "Al-A'raf", 151, 176, 206},
+	{8, "الأنفال", "Al-Anfal", 177, 186, 75},
+	{9, "التوبة", "At-Tawbah", 187, 207, 129},
+	{10, "يونس", "Yunus", 208, 221, 109},
+	{11, "هود", "Hud", 221, 235, 123},
+	{12, "يوسف", "Yusuf", 235, 248, 111},
+	{13, "الرعد", "Ar-Ra'd", 249, 255, 43},
+	{14, "إبراهيم", "Ibrahim", 255, 261, 52},
+	{15, "الحجر", "Al-Hijr", 262, 267, 99},
+	{16, "النحل", "An-Nahl", 267, 281, 128},
+	{17, "الإسراء", "Al-Isra", 282, 293, 111},
+	{18, "الكهف", "Al-Kahf", 293, 304, 110},
+	{19, "مريم", "Maryam", 305, 312, 98},
+	{20, "طه", "Taha", 312, 321, 135},
+	{21, "الأنبياء", "Al-Anbiya", 322, 331, 112},
+	{22, "الحج", "Al-Hajj", 332, 341, 78},
+	{23, "المؤمنون", "Al-Mu'minun", 342, 349, 118},
+	{24, "النور", "An-Nur", 350, 359, 64},
+	{25, "الفرقان", "Al-Furqan", 359, 366, 77},
+	{26, "الشعراء", "Ash-Shu'ara", 367, 376, 227},
+	{27, "النمل", "An-Naml", 377, 385, 93},
+	{28, "القصص", "Al-Qasas", 385, 396, 88},
+	{29, "العنكبوت", "Al-'Ankabut", 396, 404, 69},
+	{30, "الروم", "Ar-Rum", 404, 410, 60},
+	{31, "لقمان", "Luqman", 411, 414, 34},
+	{32, "السجدة", "As-Sajdah", 415, 417, 30},
+	{33, "الأحزاب", "Al-Ahzab", 418, 427, 73},
+	{34, "سبأ", "Saba", 428, 434, 54},
+	{35, "فاطر", "Fatir", 434, 440, 45},
+	{36, "يس", "Ya-Sin", 440, 445, 83},
+	{37, "الصافات", "As-Saffat", 446, 452, 182},
+	{38, "ص", "Sad", 453, 458, 88},
+	{39, "الزمر", "Az-Zumar", 458, 467, 75},
+	{40, "غافر", "Ghafir", 467, 476, 85},
+	{41, "فصلت", "Fussilat", 477, 482, 54},
+	{42, "الشورى", "Ash-Shura", 483, 489, 53},
+	{43, "الزخرف", "Az-Zukhruf", 489, 495, 89},
+	{44, "الدخان", "Ad-Dukhan", 496, 498, 59},
+	{45, "الجاثية", "Al-Jathiyah", 499, 502, 37},
+	{46, "الأحقاف", "Al-Ahqaf", 502, 506, 35},
+	{47, "محمد", "Muhammad", 507, 510, 38},
+	{48, "الفتح", "Al-Fath", 511, 515, 29},
+	{49, "الحجرات", "Al-Hujurat", 515, 517, 18},
+	{50, "ق", "Qaf", 518, 520, 45},
+	{51, "الذاريات", "Adh-Dhariyat", 520, 523, 60},
+	{52, "الطور", "At-Tur", 523, 525, 49},
+	{53, "النجم", "An-Najm", 526, 528, 62},
+	{54, "القمر", "Al-Qamar", 528, 531, 55},
+	{55, "الرحمن", "Ar-Rahman", 531, 534, 78},
+	{56, "الواقعة", "Al-Waqi'ah", 534, 537, 96},
+	{57, "الحديد", "Al-Hadid", 537, 541, 29},
+	{58, "المجادلة", "Al-Mujadilah", 542, 545, 22},
+	{59, "الحشر", "Al-Hashr", 545, 548, 24},
+	{60, "الممتحنة", "Al-Mumtahanah", 549, 551, 13},
+	{61, "الصف", "As-Saff", 551, 552, 14},
+	{62, "الجمعة", "Al-Jumu'ah", 553, 554, 11},
+	{63, "المنافقون", "Al-Munafiqun", 554, 555, 11},
+	{64, "التغابن", "At-Taghabun", 556, 557, 18},
+	{65, "الطلاق", "At-Talaq", 558, 559, 12},
+	{66, "التحريم", "At-Tahrim", 560, 561, 12},
+	{67, "الملك", "Al-Mulk", 562, 564, 30},
+	{68, "القلم", "Al-Qalam", 564, 566, 52},
+	{69, "الحاقة", "Al-Haqqah", 566, 568, 52},
+	{70, "المعارج", "Al-Ma'arij", 568, 570, 44},
+	{71, "نوح", "Nuh", 570, 571, 28},
+	{72, "الجن", "Al-Jinn", 572, 573, 28},
+	{73, "المزمل", "Al-Muzzammil", 574, 575, 20},
+	{74, "المدثر", "Al-Muddaththir", 575, 577, 56},
+	{75, "القيامة", "Al-Qiyamah", 577, 578, 40},
+	{76, "الإنسان", "Al-Insan", 578, 580, 31},
+	{77, "المرسلات", "Al-Mursalat", 580, 581, 50},
+	{78, "النبأ", "An-Naba", 582, 583, 40},
+	{79, "النازعات", "An-Nazi'at", 583, 584, 46},
+	{80, "عبس", "'Abasa", 585, 585, 42},
+	{81, "التكوير", "At-Takwir", 586, 586, 29},
+	{82, "الانفطار", "Al-Infitar", 587, 587, 19},
+	{83, "المطففين", "Al-Mutaffifin", 587, 589, 36},
+	{84, "الانشقاق", "Al-Inshiqaq", 589, 589, 25},
+	{85, "البروج", "Al-Buruj", 590, 590, 22},
+	{86, "الطارق", "At-Tariq", 591, 591, 17},
+	{87, "الأعلى", "Al-A'la", 591, 592, 19},
+	{88, "الغاشية", "Al-Ghashiyah", 592, 592, 26},
+	{89, "الفجر", "Al-Fajr", 593, 594, 30},
+	{90, "البلد", "Al-Balad", 594, 594, 20},
+	{91, "الشمس", "Ash-Shams", 595, 595, 15},
+	{92, "الليل", "Al-Layl", 595, 596, 21},
+	{93, "الضحى", "Ad-Duha", 596, 596, 11},
+	{94, "الشرح", "Ash-Sharh", 596, 596, 8},
+	{95, "التين", "At-Tin", 597, 597, 8},
+	{96, "العلق", "Al-'Alaq", 597, 597, 19},
+	{97, "القدر", "Al-Qadr", 598, 598, 5},
+	{98, "البينة", "Al-Bayyinah", 598, 599, 8},
+	{99, "الزلزلة", "Az-Zalzalah", 599, 599, 8},
+	{100, "العاديات", "Al-'Adiyat", 599, 600, 11},
+	{101, "القارعة", "Al-Qari'ah", 600, 600, 11},
+	{102, "التكاثر", "At-Takathur", 600, 600, 8},
+	{103, "العصر", "Al-'Asr", 601, 601, 3},
+	{104, "الهمزة", "Al-Humazah", 601, 601, 9},
+	{105, "الفيل", "Al-Fil", 601, 601, 5},
+	{106, "قريش", "Quraysh", 602, 602, 4},
+	{107, "الماعون", "Al-Ma'un", 602, 602, 7},
+	{108, "الكوثر", "Al-Kawthar", 602, 602, 3},
+	{109, "الكافرون", "Al-Kafirun", 603, 603, 6},
+	{110, "النصر", "An-Nasr", 603, 603, 3},
+	{111, "المسد", "Al-Masad", 603, 603, 5},
+	{112, "الإخلاص", "Al-Ikhlas", 604, 604, 4},
+	{113, "الفلق", "Al-Falaq", 604, 604, 5},
+	{114, "الناس", "An-Nas", 604, 604, 6},
+}
+
+// juzStartPages maps each juz (1–30) to its starting page in the Madani mushaf.
+var juzStartPages = [30]int{
+	1, 22, 42, 62, 82, 102, 121, 142, 162, 182,
+	201, 222, 242, 262, 282, 302, 322, 342, 362, 382,
+	402, 422, 442, 462, 482, 502, 522, 542, 562, 582,
+}
+
+// pageToSurahIndex is a pre-computed lookup: pageToSurahIndex[page] = index into surahs[].
+// Built once by init().
+var pageToSurahIndex [605]int
+
+func init() {
+	idx := 0
+	for page := 1; page <= 604; page++ {
+		for idx < 113 && surahs[idx+1].StartPage <= page {
+			idx++
+		}
+		pageToSurahIndex[page] = idx
+	}
+}
+
+// SurahForPage returns the surah that contains the given page (1–604).
+func SurahForPage(page int) Surah {
+	if page < 1 || page > 604 {
+		return Surah{}
+	}
+	return surahs[pageToSurahIndex[page]]
+}
+
+// JuzForPage returns the juz number (1–30) for a given page.
+func JuzForPage(page int) int {
+	if page < 1 || page > 604 {
+		return 0
+	}
+	juz := 1
+	for j := 29; j >= 0; j-- {
+		if page >= juzStartPages[j] {
+			juz = j + 1
+			break
+		}
+	}
+	return juz
+}
+
+// AllSurahs returns all 114 surahs.
+func AllSurahs() []Surah {
+	result := make([]Surah, 114)
+	copy(result, surahs[:])
+	return result
+}
+
+// SurahByNumber returns surah metadata by number (1–114).
+func SurahByNumber(number int) Surah {
+	if number < 1 || number > 114 {
+		return Surah{}
+	}
+	return surahs[number-1]
+}
+
+// TotalPages is the total number of pages in the Madani mushaf.
+const TotalPages = 604

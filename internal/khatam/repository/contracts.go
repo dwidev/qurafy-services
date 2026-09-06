@@ -19,6 +19,8 @@ type ScheduleRepository interface {
 	CreateMany(context.Context, []entity.PlanSchedule) error
 	FindByPlanID(context.Context, string) ([]entity.PlanSchedule, error)
 	FindByID(context.Context, string) (entity.PlanSchedule, bool, error)
+	FindTodayByPlanID(ctx context.Context, planID string, date time.Time) (entity.PlanSchedule, bool, error)
+	FindLastCompletedByPlanID(ctx context.Context, planID string) (entity.PlanSchedule, bool, error)
 	UpdateStatus(context.Context, string, entity.ScheduleStatus) error
 	DeleteFutureByPlanID(context.Context, string, time.Time) error
 }
@@ -27,4 +29,9 @@ type SessionRepository interface {
 	Create(context.Context, entity.ReadingSession) (entity.ReadingSession, error)
 	FindByScheduleID(context.Context, string) ([]entity.ReadingSession, error)
 	FindByID(context.Context, string) (entity.ReadingSession, bool, error)
+}
+
+type KhatamTx interface {
+	CreateSession(context.Context, entity.ReadingSession) (entity.ReadingSession, error)
+	UpdateScheduleStatus(context.Context, string, entity.ScheduleStatus) error
 }

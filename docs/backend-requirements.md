@@ -102,6 +102,8 @@ docker-compose.yml
 5. Query SQL ditulis di `db/queries/<domain>.sql`, di-generate lewat `sqlc generate` — jangan tulis raw `pgx.Query`/`Scan()` manual untuk query yang bisa dihandle sqlc. Kode hasil generate (`db/generated/`) **di-commit ke repo** (bukan di-gitignore), supaya build tidak butuh `sqlc` CLI ter-install di setiap environment CI/deploy.
 6. `repository/` implementasi konkret adalah **wrapper tipis** di atas kode hasil generate sqlc — tempat menambahkan logic yang sqlc tidak bisa handle (transaction orchestration lintas beberapa query, misalnya untuk §2.5).
 7. Nama file `usecase/` mengikuti nama domain/fitur, misalnya `auth.go`, `quran.go`, `khatam.go`, supaya navigasi kode konsisten dan tidak generic seperti `service.go`.
+8. File `repository/` dipecah per-entity/concern, bukan satu file monolith — misalnya `plan_repository.go`, `schedule_repository.go`, `session_repository.go`, `<domain>_tx.go` (transaction wrapper). Interface contract tetap di satu file `contracts.go`, mapper helper di `mapper.go`.
+9. Transaction infra (`TxBeginner`, `Tx`) bersifat generic dan tinggal di `pkg/database/tx.go` — bisa dipakai oleh semua domain. Domain-specific transaction wrapper (misal `KhatamTx`) tinggal di `repository/<domain>_tx.go` masing-masing domain.
 
 ### 3.2 Error Handling
 - Jangan `panic` untuk expected error (validation, not found, conflict) — return `error` biasa, di-handle middleware/handler jadi HTTP response terstruktur.
