@@ -23,6 +23,7 @@ type ScheduleRepository interface {
 	FindLastCompletedByPlanID(ctx context.Context, planID string) (entity.PlanSchedule, bool, error)
 	UpdateStatus(context.Context, string, entity.ScheduleStatus) error
 	DeleteFutureByPlanID(context.Context, string, time.Time) error
+	MarkPastMissed(context.Context, string, time.Time) error
 }
 
 type SessionRepository interface {

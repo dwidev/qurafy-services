@@ -379,6 +379,21 @@ func (q *Queries) FindTodayScheduleByPlanID(ctx context.Context, arg FindTodaySc
 	return i, err
 }
 
+const markPastSchedulesAsMissed = `-- name: MarkPastSchedulesAsMissed :exec
+UPDATE plan_schedules SET status = 'missed', updated_at = now()
+WHERE plan_id = $1 AND scheduled_date < $2 AND status IS NULL
+`
+
+type MarkPastSchedulesAsMissedParams struct {
+	PlanID        pgtype.UUID
+	ScheduledDate pgtype.Date
+}
+
+func (q *Queries) MarkPastSchedulesAsMissed(ctx context.Context, arg MarkPastSchedulesAsMissedParams) error {
+	_, err := q.db.Exec(ctx, markPastSchedulesAsMissed, arg.PlanID, arg.ScheduledDate)
+	return err
+}
+
 const updateKhatamPlanStatus = `-- name: UpdateKhatamPlanStatus :exec
 UPDATE khatam_plans SET status = $2, updated_at = now() WHERE id = $1
 `

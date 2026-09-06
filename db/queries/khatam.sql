@@ -74,3 +74,7 @@ UPDATE plan_schedules SET status = $2, updated_at = now() WHERE id = $1;
 
 -- name: DeleteFutureKhatamSchedules :exec
 DELETE FROM plan_schedules WHERE plan_id = $1 AND scheduled_date >= $2;
+
+-- name: MarkPastSchedulesAsMissed :exec
+UPDATE plan_schedules SET status = 'missed', updated_at = now()
+WHERE plan_id = $1 AND scheduled_date < $2 AND status IS NULL;

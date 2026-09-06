@@ -145,3 +145,17 @@ func (r *scheduleRepository) DeleteFutureByPlanID(ctx context.Context, id string
 		ScheduledDate: date(scheduledDate),
 	})
 }
+
+func (r *scheduleRepository) MarkPastMissed(ctx context.Context, planID string, today time.Time) error {
+	parsed, err := parseUUID(planID)
+	if err != nil {
+		return err
+	}
+
+	params := generated.MarkPastSchedulesAsMissedParams{
+		PlanID:        parsed,
+		ScheduledDate: date(today),
+	}
+
+	return generated.New(r.pool).MarkPastSchedulesAsMissed(ctx, params)
+}

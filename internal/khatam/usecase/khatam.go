@@ -108,6 +108,12 @@ func (s *Service) ActivePlan(ctx context.Context, userID string) (entity.KhatamP
 		return entity.KhatamPlan{}, apperror.ErrInvalidRequest
 	}
 
+	today := normalizeDate(time.Now())
+	err = s.schedules.MarkPastMissed(ctx, plan.ID, today)
+	if err != nil {
+		return entity.KhatamPlan{}, err
+	}
+
 	return plan, nil
 }
 
@@ -125,6 +131,12 @@ func (s *Service) Detail(ctx context.Context, id string) (entity.KhatamPlan, err
 }
 
 func (s *Service) Schedules(ctx context.Context, planID string) ([]entity.PlanSchedule, error) {
+	today := normalizeDate(time.Now())
+	err := s.schedules.MarkPastMissed(ctx, planID, today)
+	if err != nil {
+		return []entity.PlanSchedule{}, err
+	}
+
 	return s.schedules.FindByPlanID(ctx, planID)
 }
 
@@ -134,11 +146,16 @@ func (s *Service) TodaySchedule(ctx context.Context, userID string) (entity.Plan
 		return entity.PlanSchedule{}, err
 	}
 
+	today := normalizeDate(time.Now())
+	err = s.schedules.MarkPastMissed(ctx, plan.ID, today)
+	if err != nil {
+		return entity.PlanSchedule{}, err
+	}
+
 	if !ok {
 		return entity.PlanSchedule{}, apperror.New("KHATAM_NO_ACTIVE_PLAN", "no active khatam plan found", 404)
 	}
 
-	today := normalizeDate(time.Now())
 	schedule, ok, err := s.schedules.FindTodayByPlanID(ctx, plan.ID, today)
 	if err != nil {
 		return entity.PlanSchedule{}, err
