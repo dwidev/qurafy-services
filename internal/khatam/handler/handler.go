@@ -66,18 +66,18 @@ func (h *Handler) CreatePlan(w http.ResponseWriter, r *http.Request) {
 
 	startDate, err := parseDate(request.StartDate)
 	if err != nil {
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "start_date must be YYYY-MM-DD"))
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "startDate must be YYYY-MM-DD"))
 		return
 	}
 
 	targetDate, err := parseDate(request.TargetDate)
 	if err != nil {
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "target_date must be YYYY-MM-DD"))
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "targetDate must be YYYY-MM-DD"))
 		return
 	}
 
 	if request.StartPosition.Page <= 0 {
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "start_position.page is required"))
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "startPosition.page is required"))
 		return
 	}
 
@@ -163,7 +163,7 @@ func (h *Handler) CreateSession(w http.ResponseWriter, r *http.Request) {
 
 	startedAt, err := parseDateTime(request.StartedAt)
 	if err != nil {
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "started_at must be RFC3339"))
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "startedAt must be RFC3339"))
 		return
 	}
 
@@ -171,7 +171,7 @@ func (h *Handler) CreateSession(w http.ResponseWriter, r *http.Request) {
 	if strings.TrimSpace(request.EndedAt) != "" {
 		value, err := parseDateTime(request.EndedAt)
 		if err != nil {
-			httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "ended_at must be RFC3339"))
+			httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "endedAt must be RFC3339"))
 			return
 		}
 		endedAt = &value
@@ -204,7 +204,7 @@ func (h *Handler) Complete(w http.ResponseWriter, r *http.Request) {
 
 	endedAt, err := parseDateTime(request.EndedAt)
 	if err != nil {
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "ended_at must be RFC3339"))
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "endedAt must be RFC3339"))
 		return
 	}
 
@@ -233,7 +233,7 @@ func (h *Handler) Regenerate(w http.ResponseWriter, r *http.Request) {
 
 	targetDate, err := parseDate(request.TargetDate)
 	if err != nil {
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "target_date must be YYYY-MM-DD"))
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "targetDate must be YYYY-MM-DD"))
 		return
 	}
 
@@ -261,7 +261,7 @@ func (h *Handler) UpdatePlan(w http.ResponseWriter, r *http.Request) {
 
 	targetDate, err := parseDate(request.TargetDate)
 	if err != nil {
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "target_date must be YYYY-MM-DD"))
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "targetDate must be YYYY-MM-DD"))
 		return
 	}
 

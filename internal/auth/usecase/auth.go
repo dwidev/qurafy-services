@@ -42,19 +42,29 @@ func New(users repository.UserRepository, refresh repository.AuthRepository, ide
 	return &Service{users: users, refresh: refresh, identity: identity, blacklist: blacklist, secret: []byte(secret), accessTTL: accessTTL, refreshTTL: refreshTTL}
 }
 
-func (s *Service) GoogleLogin(ctx context.Context, idToken string) (entity.TokenPair, error) {
+func (s *Service) GoogleLogin(ctx context.Context, idToken string) (entity.AuthResponse, error) {
 	identity, err := s.identity.Verify(ctx, idToken)
 	if err != nil || identity.FirebaseUID == "" || identity.Email == "" {
-		return entity.TokenPair{}, apperror.ErrInvalidCredentials
+		return entity.AuthResponse{}, apperror.ErrInvalidCredentials
 	}
+
 	user, err := s.users.FindByFirebaseUID(ctx, identity.FirebaseUID)
 	if err != nil {
 		user, err = s.users.Create(ctx, entity.User{ID: uuid.NewString(), FirebaseUID: identity.FirebaseUID, Name: identity.Name, Email: identity.Email, Image: stringPtr(identity.Image)})
 		if err != nil {
-			return entity.TokenPair{}, fmt.Errorf("create user: %w", err)
+			return entity.AuthResponse{}, fmt.Errorf("create user: %w", err)
 		}
 	}
-	return s.issue(ctx, user)
+	pair, err := s.issue(ctx, user)
+	if err != nil {
+		return entity.AuthResponse{}, err
+	}
+	return entity.AuthResponse{
+		AccessToken:  pair.AccessToken,
+		RefreshToken: pair.RefreshToken,
+		ExpiresIn:    pair.ExpiresIn,
+		User:         user,
+	}, nil
 }
 
 func (s *Service) Refresh(ctx context.Context, raw string) (entity.TokenPair, error) {

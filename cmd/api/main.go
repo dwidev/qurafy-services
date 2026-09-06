@@ -107,6 +107,7 @@ func main() {
 			DB: dbPool, Redis: redis, Auth: authhandler.New(authService),
 			AuthMiddleware: appmiddleware.JWTAuth(authService),
 			RateLimiter:    appmiddleware.RateLimit(redis, 60, time.Minute),
+			BasicAuth:      appmiddleware.BasicAuth(config.BasicAuthUser, config.BasicAuthPassword),
 			Khatam:         khatamhandler.New(khatamService),
 			Quran:          quranhandler.New(quranusecase.New(quranAPI, redis)),
 			Settings:       settingshandler.New(settingsService),

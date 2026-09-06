@@ -21,6 +21,8 @@ type Config struct {
 	FirebaseProjectID string
 	AccessTokenTTL    time.Duration
 	RefreshTokenTTL   time.Duration
+	BasicAuthUser     string
+	BasicAuthPassword string
 }
 
 func Load() (Config, error) {
@@ -53,16 +55,19 @@ func Load() (Config, error) {
 	}
 
 	return Config{
-		AppVersion:      getenv("APP_VERSION", "dev"),
-		Port:            port,
-		DatabaseURL:     databaseURL,
-		RedisURL:        redisURL,
-		QuranAPIBaseURL: getenv("QURAN_API_BASE_URL", "https://apis.quran.foundation/content/api/v4"),
-		QuranAPIAuthURL: getenv("QURAN_API_AUTH_URL", "https://oauth2.quran.foundation"),
-		QuranClientID:   os.Getenv("QURAN_CLIENT_ID"), QuranClientSecret: os.Getenv("QURAN_CLIENT_SECRET"),
-		ShutdownTimeout: shutdownTimeout,
-		JWTSecret:       jwtSecret, FirebaseProjectID: firebaseProjectID,
+		AppVersion:        getenv("APP_VERSION", "dev"),
+		Port:              port,
+		DatabaseURL:       databaseURL,
+		RedisURL:          redisURL,
+		QuranAPIBaseURL:   getenv("QURAN_API_BASE_URL", "https://apis.quran.foundation/content/api/v4"),
+		QuranAPIAuthURL:   getenv("QURAN_API_AUTH_URL", "https://oauth2.quran.foundation"),
+		QuranClientID:     os.Getenv("QURAN_CLIENT_ID"),
+		QuranClientSecret: os.Getenv("QURAN_CLIENT_SECRET"),
+		ShutdownTimeout:   shutdownTimeout,
+		JWTSecret:         jwtSecret, FirebaseProjectID: firebaseProjectID,
 		AccessTokenTTL: accessTTL, RefreshTokenTTL: refreshTTL,
+		BasicAuthUser:     getenv("BASIC_AUTH_USER", "qurafy_server"),
+		BasicAuthPassword: getenv("BASIC_AUTH_PASSWORD", "secret_secret"),
 	}, nil
 }
 

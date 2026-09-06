@@ -3,13 +3,13 @@ package entity
 import "time"
 
 type UserSettings struct {
-	UserID              string    `json:"user_id"`
+	UserID              string    `json:"userId"`
 	Theme               string    `json:"theme"`
-	ReaderMode          string    `json:"reader_mode"`
-	ArabicFontSize      int       `json:"arabic_font_size"`
-	ShowTranslation     bool      `json:"show_translation"`
-	ShowTransliteration bool      `json:"show_transliteration"`
-	UpdatedAt           time.Time `json:"updated_at"`
+	ReaderMode          string    `json:"readerMode"`
+	ArabicFontSize      int       `json:"arabicFontSize"`
+	ShowTranslation     bool      `json:"showTranslation"`
+	ShowTransliteration bool      `json:"showTransliteration"`
+	UpdatedAt           time.Time `json:"updatedAt"`
 }
 
 func DefaultSettings(userID string) UserSettings {

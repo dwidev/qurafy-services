@@ -7,7 +7,7 @@ type ReadingPosition struct {
 	Surah     int    `json:"surah"`
 	Verse     int    `json:"verse"`
 	Juz       int    `json:"juz"`
-	SurahName string `json:"surah_name,omitempty"`
+	SurahName string `json:"surahName,omitempty"`
 }
 
 type PlanStatus string
@@ -33,33 +33,33 @@ const (
 )
 
 type KhatamPlan struct {
-	ID            string
-	UserID        string
-	Name          *string
-	StartPosition ReadingPosition
-	StartSource   StartSource
-	StartDate     time.Time
-	TargetDate    time.Time
-	Status        PlanStatus
+	ID            string          `json:"id"`
+	UserID        string          `json:"userId"`
+	Name          *string         `json:"name,omitempty"`
+	StartPosition ReadingPosition `json:"startPosition"`
+	StartSource   StartSource     `json:"startSource"`
+	StartDate     time.Time       `json:"startDate"`
+	TargetDate    time.Time       `json:"targetDate"`
+	Status        PlanStatus      `json:"status"`
 }
 
 type PlanSchedule struct {
-	ID            string
-	PlanID        string
-	DayNumber     int
-	ScheduledDate time.Time
-	StartPosition ReadingPosition
-	EndPosition   ReadingPosition
-	Status        *ScheduleStatus
+	ID            string          `json:"id"`
+	PlanID        string          `json:"planId"`
+	DayNumber     int             `json:"dayNumber"`
+	ScheduledDate time.Time       `json:"scheduledDate"`
+	StartPosition ReadingPosition `json:"startPosition"`
+	EndPosition   ReadingPosition `json:"endPosition"`
+	Status        *ScheduleStatus `json:"status"`
 }
 
 type ReadingSession struct {
-	ID              string
-	ScheduleID      string
-	StartPosition   ReadingPosition
-	EndPosition     *ReadingPosition
-	StartedAt       time.Time
-	EndedAt         *time.Time
-	DurationSeconds *int
-	RequestID       *string
+	ID              string           `json:"id"`
+	ScheduleID      string           `json:"scheduleId"`
+	StartPosition   ReadingPosition  `json:"startPosition"`
+	EndPosition     *ReadingPosition `json:"endPosition,omitempty"`
+	StartedAt       time.Time        `json:"startedAt"`
+	EndedAt         *time.Time       `json:"endedAt,omitempty"`
+	DurationSeconds *int             `json:"durationSeconds,omitempty"`
+	RequestID       *string          `json:"requestId,omitempty"`
 }

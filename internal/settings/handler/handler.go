@@ -21,10 +21,10 @@ func New(settings *usecase.Service) *Handler {
 
 type updateSettingsRequest struct {
 	Theme               *string `json:"theme"`
-	ReaderMode          *string `json:"reader_mode"`
-	ArabicFontSize      *int    `json:"arabic_font_size"`
-	ShowTranslation     *bool   `json:"show_translation"`
-	ShowTransliteration *bool   `json:"show_transliteration"`
+	ReaderMode          *string `json:"readerMode"`
+	ArabicFontSize      *int    `json:"arabicFontSize"`
+	ShowTranslation     *bool   `json:"showTranslation"`
+	ShowTransliteration *bool   `json:"showTransliteration"`
 }
 
 func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {

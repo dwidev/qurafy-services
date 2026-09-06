@@ -27,6 +27,7 @@ type Dependencies struct {
 	Quran          *quranhandler.Handler
 	Settings       *settingshandler.Handler
 	RateLimiter    func(http.Handler) http.Handler
+	BasicAuth      func(http.Handler) http.Handler
 }
 
 func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
@@ -34,6 +35,8 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 	router.Use(middleware.RequestID)
 	router.Use(appmiddleware.RequestLogger(logger))
 	router.Use(appmiddleware.Recoverer(logger))
+	router.Use(dependencies.BasicAuth)
+
 	router.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		httpresponse.JSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
@@ -52,9 +55,8 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 
 	if dependencies.Auth != nil {
 		router.Route("/api/v1/auth", func(auth chi.Router) {
-			if dependencies.RateLimiter != nil {
-				auth.Use(dependencies.RateLimiter)
-			}
+			auth.Use(dependencies.RateLimiter)
+
 			auth.Post("/google", dependencies.Auth.Google)
 			auth.Post("/refresh", dependencies.Auth.Refresh)
 			auth.With(dependencies.AuthMiddleware).Post("/logout", dependencies.Auth.Logout)
@@ -63,6 +65,8 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 
 	if dependencies.Khatam != nil {
 		router.Route("/api/v1/tracker/khatam", func(khatam chi.Router) {
+			khatam.Use(dependencies.BasicAuth)
+
 			khatam.With(dependencies.AuthMiddleware).Post("/plans", dependencies.Khatam.CreatePlan)
 			khatam.With(dependencies.AuthMiddleware).Get("/plans/active", dependencies.Khatam.ActivePlan)
 			khatam.With(dependencies.AuthMiddleware).Get("/plans/{id}", dependencies.Khatam.Detail)

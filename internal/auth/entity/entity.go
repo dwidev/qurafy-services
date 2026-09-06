@@ -3,11 +3,11 @@ package entity
 import "time"
 
 type User struct {
-	ID          string
-	FirebaseUID string
-	Name        string
-	Email       string
-	Image       *string
+	ID          string  `json:"id"`
+	FirebaseUID string  `json:"firebaseUid"`
+	Name        string  `json:"name"`
+	Email       string  `json:"email"`
+	Image       *string `json:"image,omitempty"`
 }
 
 type FirebaseIdentity struct {
@@ -18,9 +18,16 @@ type FirebaseIdentity struct {
 }
 
 type TokenPair struct {
-	AccessToken  string `json:"access_token"`
-	RefreshToken string `json:"refresh_token"`
-	ExpiresIn    int64  `json:"expires_in"`
+	AccessToken  string `json:"accessToken"`
+	RefreshToken string `json:"refreshToken"`
+	ExpiresIn    int64  `json:"expiresIn"`
+}
+
+type AuthResponse struct {
+	AccessToken  string `json:"accessToken"`
+	RefreshToken string `json:"refreshToken"`
+	ExpiresIn    int64  `json:"expiresIn"`
+	User         User   `json:"user"`
 }
 
 type RefreshToken struct {
