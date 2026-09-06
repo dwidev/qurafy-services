@@ -17,6 +17,7 @@ type Store interface {
 	Get(context.Context, string) (string, bool, error)
 	Set(context.Context, string, any, time.Duration) error
 	Exists(context.Context, string) (bool, error)
+	Incr(context.Context, string, time.Duration) (int64, error)
 }
 
 func (client *Client) Get(ctx context.Context, key string) (string, bool, error) {
@@ -56,6 +57,17 @@ func (client *Client) Set(ctx context.Context, key string, value any, expiration
 func (client *Client) Exists(ctx context.Context, key string) (bool, error) {
 	count, err := client.client.Exists(ctx, key).Result()
 	return count > 0, err
+}
+
+func (client *Client) Incr(ctx context.Context, key string, expiration time.Duration) (int64, error) {
+	pipe := client.client.Pipeline()
+	incrCmd := pipe.Incr(ctx, key)
+	pipe.ExpireNX(ctx, key, expiration)
+	_, err := pipe.Exec(ctx)
+	if err != nil && err != redisv9.Nil {
+		return 0, err
+	}
+	return incrCmd.Val(), nil
 }
 
 func (client *Client) Close() error {

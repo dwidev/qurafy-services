@@ -74,3 +74,13 @@ CREATE TABLE idempotency_keys (
 );
 
 CREATE INDEX idx_idempotency_keys_created_at ON idempotency_keys(created_at);
+
+CREATE TABLE user_settings (
+    user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    theme TEXT NOT NULL DEFAULT 'system' CHECK (theme IN ('light', 'dark', 'system')),
+    reader_mode TEXT NOT NULL DEFAULT 'verse' CHECK (reader_mode IN ('verse', 'mushaf')),
+    arabic_font_size INTEGER NOT NULL DEFAULT 4 CHECK (arabic_font_size > 0),
+    show_translation BOOLEAN NOT NULL DEFAULT true,
+    show_transliteration BOOLEAN NOT NULL DEFAULT true,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);

@@ -11,6 +11,7 @@ import (
 	khatamhandler "qurafy-services/internal/khatam/handler"
 	appmiddleware "qurafy-services/internal/middleware"
 	quranhandler "qurafy-services/internal/quran/handler"
+	settingshandler "qurafy-services/internal/settings/handler"
 	"qurafy-services/pkg/apperror"
 	"qurafy-services/pkg/database"
 	"qurafy-services/pkg/httpresponse"
@@ -24,6 +25,8 @@ type Dependencies struct {
 	AuthMiddleware func(http.Handler) http.Handler
 	Khatam         *khatamhandler.Handler
 	Quran          *quranhandler.Handler
+	Settings       *settingshandler.Handler
+	RateLimiter    func(http.Handler) http.Handler
 }
 
 func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
@@ -49,6 +52,9 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 
 	if dependencies.Auth != nil {
 		router.Route("/api/v1/auth", func(auth chi.Router) {
+			if dependencies.RateLimiter != nil {
+				auth.Use(dependencies.RateLimiter)
+			}
 			auth.Post("/google", dependencies.Auth.Google)
 			auth.Post("/refresh", dependencies.Auth.Refresh)
 			auth.With(dependencies.AuthMiddleware).Post("/logout", dependencies.Auth.Logout)
@@ -63,7 +69,11 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 			khatam.With(dependencies.AuthMiddleware).Get("/plans/{id}/schedules", dependencies.Khatam.Schedules)
 			khatam.With(dependencies.AuthMiddleware).Get("/today", dependencies.Khatam.Today)
 			khatam.With(dependencies.AuthMiddleware).Post("/schedules/{id}/sessions", dependencies.Khatam.CreateSession)
-			khatam.With(dependencies.AuthMiddleware).Post("/schedules/{id}/complete", dependencies.Khatam.Complete)
+			if dependencies.RateLimiter != nil {
+				khatam.With(dependencies.AuthMiddleware, dependencies.RateLimiter).Post("/schedules/{id}/complete", dependencies.Khatam.Complete)
+			} else {
+				khatam.With(dependencies.AuthMiddleware).Post("/schedules/{id}/complete", dependencies.Khatam.Complete)
+			}
 			khatam.With(dependencies.AuthMiddleware).Post("/plans/{id}/regenerate", dependencies.Khatam.Regenerate)
 			khatam.With(dependencies.AuthMiddleware).Patch("/plans/{id}", dependencies.Khatam.UpdatePlan)
 			khatam.With(dependencies.AuthMiddleware).Post("/plans/{id}/cancel", dependencies.Khatam.Cancel)
@@ -76,6 +86,13 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 			quran.Get("/chapters/{chapter}/verses", dependencies.Quran.VersesByChapter)
 			quran.Get("/juz/{juz}/verses", dependencies.Quran.VersesByJuz)
 			quran.Get("/pages/{page}", dependencies.Quran.VersesByPage)
+		})
+	}
+
+	if dependencies.Settings != nil {
+		router.Route("/api/v1/settings", func(settings chi.Router) {
+			settings.With(dependencies.AuthMiddleware).Get("/", dependencies.Settings.Get)
+			settings.With(dependencies.AuthMiddleware).Patch("/", dependencies.Settings.Update)
 		})
 	}
 

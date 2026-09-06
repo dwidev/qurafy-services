@@ -24,6 +24,9 @@ import (
 	appmiddleware "qurafy-services/internal/middleware"
 	quranhandler "qurafy-services/internal/quran/handler"
 	quranusecase "qurafy-services/internal/quran/usecase"
+	settingshandler "qurafy-services/internal/settings/handler"
+	settingsrepo "qurafy-services/internal/settings/repository"
+	settingsusecase "qurafy-services/internal/settings/usecase"
 	"qurafy-services/pkg/database"
 	quranclient "qurafy-services/pkg/quran"
 	redispkg "qurafy-services/pkg/redis"
@@ -95,13 +98,18 @@ func main() {
 		config.RefreshTokenTTL,
 	)
 
+	settingsRepository := settingsrepo.NewSettingsRepository(dbPool)
+	settingsService := settingsusecase.New(settingsRepository)
+
 	server := &http.Server{
 		Addr: ":" + config.Port,
 		Handler: httpserver.NewRouter(logger, httpserver.Dependencies{
 			DB: dbPool, Redis: redis, Auth: authhandler.New(authService),
 			AuthMiddleware: appmiddleware.JWTAuth(authService),
+			RateLimiter:    appmiddleware.RateLimit(redis, 60, time.Minute),
 			Khatam:         khatamhandler.New(khatamService),
 			Quran:          quranhandler.New(quranusecase.New(quranAPI, redis)),
+			Settings:       settingshandler.New(settingsService),
 		}),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
 		WriteTimeout: 30 * time.Second,

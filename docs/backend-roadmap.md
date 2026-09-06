@@ -73,16 +73,16 @@ Ini bagian paling kritis — ikuti business rules §2 di `docs/backend-requireme
 
 ## Phase 4 — Settings, Tests & Polish
 
-- [ ] `GET /api/v1/settings`
-- [ ] `PATCH /api/v1/settings`
+- [x] `GET /api/v1/settings`
+- [x] `PATCH /api/v1/settings`
+- [x] Rate limiting middleware untuk endpoint sensitif (auth, complete)
+- [x] Review semua error response — pastikan konsisten dengan format PRD §9
 - [ ] Unit test: schedule generation (pembagian benar untuk berbagai kombinasi durasi/starting position)
 - [ ] Unit test: active plan constraint (§2.1) — reject kalau sudah ada plan aktif
 - [ ] Unit test: hard boundary validation (§2.2) — reject kalau posisi di luar schedule
 - [ ] Unit test: transaction atomic (§2.5) — rollback saat gagal di tengah
 - [ ] Unit test: idempotency via `request_id` (§2.6) — retry tidak double-process
 - [ ] Unit test: regenerate — history sebelum hari ini tidak berubah
-- [ ] Rate limiting middleware untuk endpoint sensitif (auth, complete)
-- [ ] Review semua error response — pastikan konsisten dengan format PRD §9
 - [ ] Integration test end-to-end untuk flow utama Khatam
 - [ ] Review logging — pastikan tidak ada data sensitif ke-log
 - [ ] Load test dasar untuk endpoint yang paling sering dipanggil (`today`, `quran/pages`)

@@ -71,3 +71,13 @@ type User struct {
 	CreatedAt   pgtype.Timestamptz
 	UpdatedAt   pgtype.Timestamptz
 }
+
+type UserSetting struct {
+	UserID              pgtype.UUID
+	Theme               string
+	ReaderMode          string
+	ArabicFontSize      int32
+	ShowTranslation     bool
+	ShowTransliteration bool
+	UpdatedAt           pgtype.Timestamptz
+}

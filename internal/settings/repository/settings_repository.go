@@ -1,0 +1,75 @@
+package repository
+
+import (
+	"context"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"qurafy-services/db/generated"
+	"qurafy-services/internal/settings/entity"
+)
+
+type settingsRepository struct {
+	pool *pgxpool.Pool
+}
+
+func NewSettingsRepository(pool *pgxpool.Pool) SettingsRepository {
+	return &settingsRepository{pool: pool}
+}
+
+func (r *settingsRepository) FindByUserID(ctx context.Context, userID string) (entity.UserSettings, bool, error) {
+	parsed, err := parseUUID(userID)
+	if err != nil {
+		return entity.UserSettings{}, false, err
+	}
+
+	row, err := generated.New(r.pool).FindUserSettingsByUserID(ctx, parsed)
+	if err != nil {
+		return entity.UserSettings{}, false, err
+	}
+
+	return mapSettings(row), true, nil
+}
+
+func (r *settingsRepository) Upsert(ctx context.Context, settings entity.UserSettings) (entity.UserSettings, error) {
+	parsed, err := parseUUID(settings.UserID)
+	if err != nil {
+		return entity.UserSettings{}, err
+	}
+
+	row, err := generated.New(r.pool).UpsertUserSettings(ctx, generated.UpsertUserSettingsParams{
+		UserID:              parsed,
+		Theme:               settings.Theme,
+		ReaderMode:          settings.ReaderMode,
+		ArabicFontSize:      int32(settings.ArabicFontSize),
+		ShowTranslation:     settings.ShowTranslation,
+		ShowTransliteration: settings.ShowTransliteration,
+	})
+	if err != nil {
+		return entity.UserSettings{}, err
+	}
+
+	return mapSettings(row), nil
+}
+
+func parseUUID(value string) (pgtype.UUID, error) {
+	id, err := uuid.Parse(value)
+	if err != nil {
+		return pgtype.UUID{}, err
+	}
+	return pgtype.UUID{Bytes: id, Valid: true}, nil
+}
+
+func mapSettings(row generated.UserSetting) entity.UserSettings {
+	return entity.UserSettings{
+		UserID:              uuid.UUID(row.UserID.Bytes).String(),
+		Theme:               row.Theme,
+		ReaderMode:          row.ReaderMode,
+		ArabicFontSize:      int(row.ArabicFontSize),
+		ShowTranslation:     row.ShowTranslation,
+		ShowTransliteration: row.ShowTransliteration,
+		UpdatedAt:           row.UpdatedAt.Time,
+	}
+}
