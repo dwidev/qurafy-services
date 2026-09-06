@@ -116,32 +116,39 @@ docker-compose.yml
 ### 3.3 Context & Cancellation
 - Semua fungsi usecase/repository yang I/O-bound (DB, Redis, HTTP eksternal) menerima `context.Context` sebagai parameter pertama — propagate dari request HTTP, jangan `context.Background()` di tengah call chain.
 
-### 3.4 Firebase Integration
+### 3.4 Go Formatting & Readability
+- Kode Go ditulis vertikal dan mudah dipindai: satu operasi bermakna per baris, hindari statement padat dalam satu baris.
+- Beri satu baris kosong setelah blok `if`, `for`, atau `switch` selesai sebelum statement logis berikutnya.
+- Jangan memberi baris kosong di antara kondisi `if` dan isi bloknya.
+- Jalankan `gofmt` setelah perubahan Go; pemeriksaan format dilakukan melalui `make fmt`.
+
+### 3.5 Firebase Integration
 - Firebase Admin client berada di `internal/firebase/` sebagai integration layer aplikasi. Client yang sama dapat diperluas untuk Firebase Auth dan Firebase Cloud Messaging.
 - Backend menerima Firebase ID Token dari Flutter pada endpoint auth, bukan Google ID Token mentah.
 - Firebase ID Token diverifikasi dengan Firebase Admin SDK dan `context.Context`; jangan memverifikasi signature secara manual atau mempercayai claim dari client.
 - Firebase project ID dibaca dari `FIREBASE_PROJECT_ID`. Credential menggunakan Application Default Credentials atau `GOOGLE_APPLICATION_CREDENTIALS`; service-account JSON tidak boleh masuk repository atau log.
 
-### 3.5 Configuration
+### 3.6 Configuration
 - Config dari environment variables, di-load sekali di `main.go` ke satu struct config, di-inject ke dependency lain — jangan baca `os.Getenv` tersebar di banyak file.
 - Tidak ada credential/secret hardcoded di kode.
+- URL Quran.com API dibaca dari `QURAN_API_BASE_URL`; default adalah `https://apis.quran.foundation/content/api/v4`. Credential backend dibaca dari `QURAN_CLIENT_ID` dan `QURAN_CLIENT_SECRET`, sedangkan OAuth2 URL dibaca dari `QURAN_API_AUTH_URL`.
 
-### 3.5 Logging
+### 3.7 Logging
 - Structured logging (mis. `slog` dari stdlib, atau `zerolog`/`zap`) — bukan `fmt.Println`.
 - Log request ID/trace ID di setiap log line supaya bisa di-trace per-request.
 - Jangan log data sensitif (token, password) — log boleh log user ID, endpoint, status code, durasi.
 
-### 3.6 Testing
+### 3.8 Testing
 - Unit test untuk semua usecase, terutama rule di §2 — pakai mock repository (interface-based, gampang di-mock, bisa pakai `testify/mock` atau hand-written fake).
 - Integration test untuk repository (opsional tapi direkomendasikan) — pakai test container Postgres atau schema terpisah.
 - Coverage tidak perlu 100%, tapi **wajib** ada test untuk: active plan constraint, boundary validation, regenerate tidak menghapus history, completion idempotency.
 
-### 3.7 Dependency Management
+### 3.9 Dependency Management
 - Daftar package definitif (versi, alasan pemilihan, dan yang sengaja tidak dipakai) ada di **`docs/backend-tech-stack.md`** — itu sumber kebenaran, bukan ringkasan di bawah ini.
 - Ringkasan cepat: Router `chi`, DB driver `pgx/v5`, Migration `goose`, Validation `go-playground/validator`, JWT `golang-jwt/jwt/v5`, Redis `go-redis/v9`, Logging `log/slog` (stdlib), Testing `testify`.
 - Setiap penambahan dependency baru di luar `docs/backend-tech-stack.md` butuh diskusi (selaras aturan AGENTS.md) — update dokumen itu dulu sebelum `go get`.
 
-### 3.8 Concurrency
+### 3.10 Concurrency
 - Endpoint refresh token: kalau ada multiple request 401 bersamaan dari client yang sama, backend tidak perlu dedupe (itu tanggung jawab client-side interceptor) — tapi refresh token rotation di backend harus atomic (pakai DB transaction/row lock) supaya tidak ada race condition dua refresh token valid bersamaan untuk user yang sama.
 
 ---
@@ -282,6 +289,7 @@ CREATE INDEX idx_idempotency_keys_created_at ON idempotency_keys(created_at);
 
 | Key pattern | Tujuan | TTL |
 |---|---|---|
+| `quran:chapters` | Cache daftar surah Quran API | 12-24 jam |
 | `quran:chapter:<id>` | Cache response Quran API per surah | 12-24 jam |
 | `quran:page:<page>` | Cache per halaman | 12-24 jam |
 | `quran:juz:<juz>` | Cache per juz | 12-24 jam |

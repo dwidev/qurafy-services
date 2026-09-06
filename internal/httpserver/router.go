@@ -9,6 +9,7 @@ import (
 
 	authhandler "qurafy-services/internal/auth/handler"
 	appmiddleware "qurafy-services/internal/middleware"
+	quranhandler "qurafy-services/internal/quran/handler"
 	"qurafy-services/pkg/apperror"
 	"qurafy-services/pkg/database"
 	"qurafy-services/pkg/httpresponse"
@@ -20,6 +21,7 @@ type Dependencies struct {
 	Redis          redis.Pinger
 	Auth           *authhandler.Handler
 	AuthMiddleware func(http.Handler) http.Handler
+	Quran          *quranhandler.Handler
 }
 
 func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
@@ -48,6 +50,15 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 			auth.Post("/google", dependencies.Auth.Google)
 			auth.Post("/refresh", dependencies.Auth.Refresh)
 			auth.With(dependencies.AuthMiddleware).Post("/logout", dependencies.Auth.Logout)
+		})
+	}
+
+	if dependencies.Quran != nil {
+		router.Route("/api/v1/quran", func(quran chi.Router) {
+			quran.Get("/chapters", dependencies.Quran.Chapters)
+			quran.Get("/chapters/{chapter}/verses", dependencies.Quran.VersesByChapter)
+			quran.Get("/juz/{juz}/verses", dependencies.Quran.VersesByJuz)
+			quran.Get("/pages/{page}", dependencies.Quran.VersesByPage)
 		})
 	}
 

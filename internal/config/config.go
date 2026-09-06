@@ -12,6 +12,10 @@ type Config struct {
 	Port              string
 	DatabaseURL       string
 	RedisURL          string
+	QuranAPIBaseURL   string
+	QuranAPIAuthURL   string
+	QuranClientID     string
+	QuranClientSecret string
 	ShutdownTimeout   time.Duration
 	JWTSecret         string
 	FirebaseProjectID string
@@ -53,6 +57,9 @@ func Load() (Config, error) {
 		Port:            port,
 		DatabaseURL:     databaseURL,
 		RedisURL:        redisURL,
+		QuranAPIBaseURL: getenv("QURAN_API_BASE_URL", "https://apis.quran.foundation/content/api/v4"),
+		QuranAPIAuthURL: getenv("QURAN_API_AUTH_URL", "https://oauth2.quran.foundation"),
+		QuranClientID:   os.Getenv("QURAN_CLIENT_ID"), QuranClientSecret: os.Getenv("QURAN_CLIENT_SECRET"),
 		ShutdownTimeout: shutdownTimeout,
 		JWTSecret:       jwtSecret, FirebaseProjectID: firebaseProjectID,
 		AccessTokenTTL: accessTTL, RefreshTokenTTL: refreshTTL,

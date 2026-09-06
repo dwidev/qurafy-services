@@ -14,8 +14,20 @@ type Pinger interface {
 
 type Store interface {
 	Pinger
+	Get(context.Context, string) (string, bool, error)
 	Set(context.Context, string, any, time.Duration) error
 	Exists(context.Context, string) (bool, error)
+}
+
+func (client *Client) Get(ctx context.Context, key string) (string, bool, error) {
+	value, err := client.client.Get(ctx, key).Result()
+	if err == redisv9.Nil {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return value, true, nil
 }
 
 type Client struct {

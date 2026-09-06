@@ -85,6 +85,43 @@
       ]
     },
     {
+      "name": "Quran",
+      "item": [
+        {
+          "name": "Chapters",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/v1/quran/chapters"
+          }
+        },
+        {
+          "name": "Verses by Chapter",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/v1/quran/chapters/1/verses"
+          }
+        },
+        {
+          "name": "Verses by Juz",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/v1/quran/juz/1/verses"
+          }
+        },
+        {
+          "name": "Verses by Page",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/v1/quran/pages/1"
+          }
+        }
+      ]
+    },
+    {
       "name": "Auth",
       "item": [
         {

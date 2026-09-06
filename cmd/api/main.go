@@ -19,7 +19,10 @@ import (
 	appfirebase "qurafy-services/internal/firebase"
 	"qurafy-services/internal/httpserver"
 	appmiddleware "qurafy-services/internal/middleware"
+	quranhandler "qurafy-services/internal/quran/handler"
+	quranusecase "qurafy-services/internal/quran/usecase"
 	"qurafy-services/pkg/database"
+	quranclient "qurafy-services/pkg/quran"
 	redispkg "qurafy-services/pkg/redis"
 )
 
@@ -27,28 +30,33 @@ func main() {
 	_ = godotenv.Load(".env.local", ".env.uat", ".env")
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	config, err := appconfig.Load()
+
 	if err != nil {
 		logger.Error("load configuration", "error", err)
 		os.Exit(1)
 	}
 	startupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+
 	dbPool, err := database.NewPool(startupCtx, config.DatabaseURL)
 	if err != nil {
 		logger.Error("initialize database", "error", err)
 		os.Exit(1)
 	}
 	defer dbPool.Close()
+
 	if err := database.Ping(startupCtx, dbPool); err != nil {
 		logger.Error("database is unavailable", "error", err)
 		os.Exit(1)
 	}
+
 	redis, err := redispkg.NewClient(config.RedisURL)
 	if err != nil {
 		logger.Error("initialize redis", "error", err)
 		os.Exit(1)
 	}
 	defer redis.Close()
+
 	if err := redis.Ping(startupCtx); err != nil {
 		logger.Error("redis is unavailable", "error", err)
 		os.Exit(1)
@@ -57,6 +65,12 @@ func main() {
 	firebaseVerifier, err := appfirebase.NewAuthVerifier(startupCtx, config.FirebaseProjectID)
 	if err != nil {
 		logger.Error("initialize Firebase Auth", "error", err)
+		os.Exit(1)
+	}
+
+	quranAPI, err := quranclient.NewClient(config.QuranAPIBaseURL, config.QuranAPIAuthURL, config.QuranClientID, config.QuranClientSecret, nil)
+	if err != nil {
+		logger.Error("initialize Quran API client", "error", err)
 		os.Exit(1)
 	}
 
@@ -76,6 +90,7 @@ func main() {
 		Handler: httpserver.NewRouter(logger, httpserver.Dependencies{
 			DB: dbPool, Redis: redis, Auth: authhandler.New(authService),
 			AuthMiddleware: appmiddleware.JWTAuth(authService),
+			Quran:          quranhandler.New(quranusecase.New(quranAPI, redis)),
 		}),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
 		WriteTimeout: 30 * time.Second,

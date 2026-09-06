@@ -10,6 +10,10 @@ services:
       - PORT=${PORT}
       - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}?sslmode=disable
       - REDIS_URL=redis://redis:6379/0
+      - QURAN_API_BASE_URL=${QURAN_API_BASE_URL}
+      - QURAN_API_AUTH_URL=${QURAN_API_AUTH_URL}
+      - QURAN_CLIENT_ID=${QURAN_CLIENT_ID}
+      - QURAN_CLIENT_SECRET=${QURAN_CLIENT_SECRET}
       - FIREBASE_PROJECT_ID=${FIREBASE_PROJECT_ID}
       - GOOGLE_APPLICATION_CREDENTIALS=/app/secrets/firebase-service-account.json
     volumes:

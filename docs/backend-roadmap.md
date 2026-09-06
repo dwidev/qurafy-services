@@ -35,13 +35,13 @@ Urutan pengerjaan mengikuti dependency alami: infra dasar → auth (semua endpoi
 
 ## Phase 2 — Quran Proxy & Cache
 
-- [ ] Quran API client (`pkg/quran`)
-- [ ] `GET /api/v1/quran/chapters`
-- [ ] `GET /api/v1/quran/chapters/:chapter/verses`
-- [ ] `GET /api/v1/quran/juz/:juz/verses`
-- [ ] `GET /api/v1/quran/pages/:page`
-- [ ] Redis cache layer (cache-aside pattern) untuk semua endpoint di atas, sesuai TTL di `docs/backend-requirements.md` §5
-- [ ] Fallback behavior kalau Quran API eksternal down (return cached data kalau ada, error jelas kalau tidak ada cache)
+- [x] Quran API client (`pkg/quran`) untuk Quran.com API v4
+- [x] `GET /api/v1/quran/chapters`
+- [x] `GET /api/v1/quran/chapters/:chapter/verses`
+- [x] `GET /api/v1/quran/juz/:juz/verses`
+- [x] `GET /api/v1/quran/pages/:page`
+- [x] Redis cache layer (cache-aside pattern) untuk semua endpoint di atas, sesuai TTL di `docs/backend-requirements.md` §5
+- [x] Fallback behavior kalau Quran API eksternal down (return cached data kalau ada, error jelas kalau tidak ada cache)
 
 **Exit criteria:** Reader page di Flutter bisa render konten Quran lewat backend, response kedua dst lebih cepat karena cache.
 

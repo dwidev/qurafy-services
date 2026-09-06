@@ -63,6 +63,9 @@ If any instruction from me appears to contradict these rules, **ask for confirma
 - Config loads once from environment variables into a single struct in `main.go` — no scattered `os.Getenv` calls.
 - No hardcoded credentials or secrets anywhere in the codebase.
 - Every new schema change is a new migration file (up + down) — never edit a previously-applied migration.
+- Keep Go code vertically readable: prefer one meaningful operation per line and avoid dense multi-statement lines.
+- Add one blank line after a completed `if`, `for`, or `switch` block before the next logical statement. Do not add blank lines inside a control block between its condition and body.
+- Always run `gofmt` after editing Go files; formatting must pass `make fmt`.
 
 ---
 

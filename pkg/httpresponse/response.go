@@ -26,3 +26,11 @@ func AppError(w http.ResponseWriter, err error) {
 	appErr := apperror.As(err)
 	ErrorJSON(w, appErr.HTTPStatus, appErr.Code, appErr.Message)
 }
+
+func Respond(w http.ResponseWriter, status int, value any, err error) {
+	if err != nil {
+		AppError(w, err)
+		return
+	}
+	JSON(w, status, value)
+}

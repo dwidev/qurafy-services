@@ -51,6 +51,8 @@ Daftar package definitif untuk backend Go. Ini bukan "contoh" — kalau AI codin
 |---|---|---|
 | HTTP Client | `net/http` (stdlib) | Tidak perlu library HTTP client tambahan (`resty`, dll) untuk kebutuhan proxy sederhana — stdlib `http.Client` dengan timeout eksplisit sudah cukup |
 
+Provider content: Quran.com API v4. Backend memakai OAuth2 Client Credentials, cache access token sampai mendekati expiry, lalu mengirim `x-auth-token` dan `x-client-id` ke Content API. Payload response yang sudah valid disimpan sebagai cache Redis, sehingga usecase dan handler tidak terikat pada detail transport provider.
+
 ---
 
 ## 6. Testing

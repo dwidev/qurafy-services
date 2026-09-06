@@ -122,7 +122,7 @@ Deliverable:
 
 Target:
 
-- client Quran API eksternal
+- wrapper `pkg/quran` untuk Quran.com API v4, dengan base URL configurable via `QURAN_API_BASE_URL` dan OAuth2 Client Credentials yang hanya disimpan di backend
 - cache-aside Redis
 - endpoint untuk chapter, verse, juz, dan page
 - endpoint `GET /api/v1/read/progress` ikut disiapkan bila dipakai flow Flutter
@@ -131,6 +131,7 @@ Deliverable:
 
 - reader app bisa mengambil data Quran lewat backend
 - response tersimpan di cache untuk request berulang
+- usecase tidak bergantung langsung pada `net/http` atau response parsing provider
 
 ### Phase 3 - Khatam Core
 
