@@ -10,8 +10,8 @@
     { "key": "access_token", "value": "", "type": "string" },
     { "key": "refresh_token", "value": "", "type": "string" },
     { "key": "user_id", "value": "", "type": "string" },
-    { "key": "app_key", "value": "qurafy", "type": "string" },
-    { "key": "app_secret", "value": "qurafy123", "type": "string" },
+    { "key": "app_key", "value": "qurafy_server", "type": "string" },
+    { "key": "app_secret", "value": "qurafy_secret", "type": "string" },
     { "key": "plan_id", "value": "", "type": "string" },
     { "key": "schedule_id", "value": "", "type": "string" }
   ],
