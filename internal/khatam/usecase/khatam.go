@@ -114,6 +114,7 @@ func (s *Service) ActivePlan(ctx context.Context, userID string) (entity.KhatamP
 		return entity.KhatamPlan{}, err
 	}
 
+	plan.StartPosition = EnrichPosition(plan.StartPosition)
 	return plan, nil
 }
 
@@ -127,6 +128,7 @@ func (s *Service) Detail(ctx context.Context, id string) (entity.KhatamPlan, err
 		return entity.KhatamPlan{}, apperror.ErrInvalidRequest
 	}
 
+	plan.StartPosition = EnrichPosition(plan.StartPosition)
 	return plan, nil
 }
 
@@ -137,7 +139,17 @@ func (s *Service) Schedules(ctx context.Context, planID string) ([]entity.PlanSc
 		return []entity.PlanSchedule{}, err
 	}
 
-	return s.schedules.FindByPlanID(ctx, planID)
+	schedules, err := s.schedules.FindByPlanID(ctx, planID)
+	if err != nil {
+		return nil, err
+	}
+
+	for i := range schedules {
+		schedules[i].StartPosition = EnrichPosition(schedules[i].StartPosition)
+		schedules[i].EndPosition = EnrichPosition(schedules[i].EndPosition)
+	}
+
+	return schedules, nil
 }
 
 func (s *Service) TodaySchedule(ctx context.Context, userID string) (entity.PlanSchedule, error) {
@@ -165,6 +177,8 @@ func (s *Service) TodaySchedule(ctx context.Context, userID string) (entity.Plan
 		return entity.PlanSchedule{}, apperror.New("KHATAM_NO_SCHEDULE_TODAY", "no schedule found for today", 404)
 	}
 
+	schedule.StartPosition = EnrichPosition(schedule.StartPosition)
+	schedule.EndPosition = EnrichPosition(schedule.EndPosition)
 	return schedule, nil
 }
 
@@ -423,10 +437,7 @@ func enrichFromPage(page int) entity.ReadingPosition {
 }
 
 func nextPosition(position entity.ReadingPosition) entity.ReadingPosition {
-	nextPage := position.Page + 1
-	if nextPage > quranpkg.TotalPages {
-		nextPage = quranpkg.TotalPages
-	}
+	nextPage := min(position.Page+1, quranpkg.TotalPages)
 
 	return enrichFromPage(nextPage)
 }
@@ -439,7 +450,8 @@ func daysInclusive(startDate, targetDate time.Time) int {
 }
 
 func normalizeDate(v time.Time) time.Time {
-	return time.Date(v.Year(), v.Month(), v.Day(), 0, 0, 0, 0, v.Location())
+	y, m, d := v.Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
 }
 
 func withinBoundary(value, start, end entity.ReadingPosition) bool {

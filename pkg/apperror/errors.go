@@ -21,7 +21,13 @@ func New(code, message string, status int) *Error {
 
 var (
 	ErrInvalidRequest      = New("INVALID_REQUEST", "request is invalid", 400)
-	ErrInvalidCredentials  = New("INVALID_GOOGLE_TOKEN", "Google token is invalid", 401)
+	ErrGoogleTokenRequired = New("INVALID_GOOGLE_TOKEN", "Google ID token is required", 400)
+	ErrGoogleTokenInvalid  = New("INVALID_GOOGLE_TOKEN", "Google ID token is invalid", 401)
+	ErrGoogleTokenExpired  = New("EXPIRED_GOOGLE_TOKEN", "Google ID token has expired", 401)
+	ErrAccessTokenRequired = New("UNAUTHORIZED", "Bearer token is required", 401)
+	ErrAccessTokenInvalid  = New("INVALID_ACCESS_TOKEN", "access token is invalid", 401)
+	ErrAccessTokenExpired  = New("EXPIRED_ACCESS_TOKEN", "access token has expired", 401)
+	ErrInvalidCredentials  = New("INVALID_CREDENTIALS", "invalid credentials", 401)
 	ErrInvalidRefreshToken = New("INVALID_REFRESH_TOKEN", "refresh token is invalid", 401)
 	ErrUnauthorized        = New("UNAUTHORIZED", "authentication is required", 401)
 	ErrTokenRevoked        = New("TOKEN_REVOKED", "access token has been revoked", 401)

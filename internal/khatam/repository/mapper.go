@@ -65,6 +65,11 @@ func int4(value *int) pgtype.Int4 {
 	return pgtype.Int4{Int32: int32(*value), Valid: true}
 }
 
+func normalizeDate(v time.Time) time.Time {
+	y, m, d := v.Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+}
+
 func mapPlan(row generated.KhatamPlan, err error) (entity.KhatamPlan, error) {
 	if err != nil {
 		return entity.KhatamPlan{}, err
@@ -92,10 +97,19 @@ func mapSchedule(row generated.PlanSchedule, err error) (entity.PlanSchedule, er
 		return entity.PlanSchedule{}, err
 	}
 
-	var status *entity.ScheduleStatus
+	var status entity.ScheduleStatus
 	if row.Status.Valid {
-		value := entity.ScheduleStatus(row.Status.String)
-		status = &value
+		status = entity.ScheduleStatus(row.Status.String)
+	} else {
+		sDate := normalizeDate(row.ScheduledDate.Time)
+		today := normalizeDate(time.Now())
+		if sDate.Before(today) {
+			status = entity.ScheduleStatusMissed
+		} else if sDate.Equal(today) {
+			status = entity.ScheduleStatusToday
+		} else {
+			status = entity.ScheduleStatusUpComing
+		}
 	}
 
 	return entity.PlanSchedule{
@@ -105,7 +119,7 @@ func mapSchedule(row generated.PlanSchedule, err error) (entity.PlanSchedule, er
 		ScheduledDate: row.ScheduledDate.Time,
 		StartPosition: unmarshalPosition(row.StartPosition),
 		EndPosition:   unmarshalPosition(row.EndPosition),
-		Status:        status,
+		Status:        &status,
 	}, nil
 }
 

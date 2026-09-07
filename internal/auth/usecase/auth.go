@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -44,8 +45,8 @@ func New(users repository.UserRepository, refresh repository.AuthRepository, ide
 
 func (s *Service) GoogleLogin(ctx context.Context, idToken string) (entity.AuthResponse, error) {
 	identity, err := s.identity.Verify(ctx, idToken)
-	if err != nil || identity.FirebaseUID == "" || identity.Email == "" {
-		return entity.AuthResponse{}, apperror.ErrInvalidCredentials
+	if err != nil {
+		return entity.AuthResponse{}, err
 	}
 
 	user, err := s.users.FindByFirebaseUID(ctx, identity.FirebaseUID)
@@ -145,15 +146,25 @@ func (s *Service) issueWithRefresh(_ context.Context, user entity.User) (entity.
 }
 
 func (s *Service) parse(ctx context.Context, raw string) (Claims, error) {
+	if strings.TrimSpace(raw) == "" {
+		return Claims{}, apperror.ErrAccessTokenRequired
+	}
+
 	var claims Claims
 	token, err := jwt.ParseWithClaims(raw, &claims, func(token *jwt.Token) (any, error) {
 		if token.Method != jwt.SigningMethodHS256 {
-			return nil, apperror.ErrInvalidCredentials
+			return nil, apperror.ErrAccessTokenInvalid
 		}
 		return s.secret, nil
 	})
-	if err != nil || !token.Valid {
-		return Claims{}, apperror.ErrInvalidCredentials
+	if err != nil {
+		if errors.Is(err, jwt.ErrTokenExpired) {
+			return Claims{}, apperror.ErrAccessTokenExpired
+		}
+		return Claims{}, apperror.ErrAccessTokenInvalid
+	}
+	if !token.Valid {
+		return Claims{}, apperror.ErrAccessTokenInvalid
 	}
 	ok, err := s.blacklist.Exists(ctx, "auth:blacklist:"+claims.ID)
 	if err != nil || ok {

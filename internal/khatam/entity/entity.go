@@ -21,8 +21,10 @@ const (
 type ScheduleStatus string
 
 const (
-	ScheduleStatusCompleted ScheduleStatus = "completed"
 	ScheduleStatusMissed    ScheduleStatus = "missed"
+	ScheduleStatusToday     ScheduleStatus = "today"
+	ScheduleStatusUpComing  ScheduleStatus = "upcoming"
+	ScheduleStatusCompleted ScheduleStatus = "completed"
 )
 
 type StartSource string
@@ -62,4 +64,54 @@ type ReadingSession struct {
 	EndedAt         *time.Time       `json:"endedAt,omitempty"`
 	DurationSeconds *int             `json:"durationSeconds,omitempty"`
 	RequestID       *string          `json:"requestId,omitempty"`
+}
+
+type PlanSummary struct {
+	ID         string     `json:"id"`
+	Name       *string    `json:"name,omitempty"`
+	StartDate  time.Time  `json:"startDate"`
+	TargetDate time.Time  `json:"targetDate"`
+	Status     PlanStatus `json:"status"`
+}
+
+type OverviewProgress struct {
+	DayNumber        int `json:"dayNumber"`
+	TotalDays        int `json:"totalDays"`
+	PercentCompleted int `json:"percentCompleted"`
+	DaysRemaining    int `json:"daysRemaining"`
+	Streak           int `json:"streak"`
+	ExactDaysDone    int `json:"exactDaysDone"`
+}
+
+type OverviewScheduleItem struct {
+	ID            string          `json:"id"`
+	DayNumber     int             `json:"dayNumber"`
+	ScheduledDate time.Time       `json:"scheduledDate"`
+	StartPosition ReadingPosition `json:"startPosition"`
+	EndPosition   ReadingPosition `json:"endPosition"`
+	VerseCount    int             `json:"verseCount"`
+	Status        string          `json:"status"`
+}
+
+type TodayOverview struct {
+	ID               string          `json:"id"`
+	DayNumber        int             `json:"dayNumber"`
+	ScheduledDate    time.Time       `json:"scheduledDate"`
+	StartPosition    ReadingPosition `json:"startPosition"`
+	EndPosition      ReadingPosition `json:"endPosition"`
+	EstimatedMinutes int             `json:"estimatedMinutes"`
+	Status           string          `json:"status"`
+}
+
+type ConsistencyEntry struct {
+	Date   string `json:"date"`
+	Status string `json:"status"`
+}
+
+type PlanOverview struct {
+	Plan        PlanSummary            `json:"plan"`
+	Progress    OverviewProgress       `json:"progress"`
+	Today       *TodayOverview         `json:"today"`
+	Schedules   []OverviewScheduleItem `json:"schedules"`
+	Consistency []ConsistencyEntry     `json:"consistency"`
 }

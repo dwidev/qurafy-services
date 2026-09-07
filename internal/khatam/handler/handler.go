@@ -297,3 +297,20 @@ func parseDate(value string) (time.Time, error) {
 func parseDateTime(value string) (time.Time, error) {
 	return time.Parse(time.RFC3339, strings.TrimSpace(value))
 }
+
+func (h *Handler) Overview(w http.ResponseWriter, r *http.Request) {
+	planID := strings.TrimSpace(chi.URLParam(r, "id"))
+	if planID == "" {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "plan id is required"))
+		return
+	}
+
+	userID := appmiddleware.UserID(r.Context())
+	if strings.TrimSpace(userID) == "" {
+		httpresponse.AppError(w, apperror.ErrUnauthorized)
+		return
+	}
+
+	overview, err := h.khatam.Overview(r.Context(), planID, userID)
+	httpresponse.Respond(w, http.StatusOK, overview, err)
+}

@@ -25,7 +25,7 @@ type refreshRequest struct {
 func (h *Handler) Google(w http.ResponseWriter, r *http.Request) {
 	var request googleRequest
 	if json.NewDecoder(r.Body).Decode(&request) != nil || strings.TrimSpace(request.IDToken) == "" {
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "idToken is required"))
+		httpresponse.AppError(w, apperror.ErrGoogleTokenRequired)
 		return
 	}
 	pair, err := h.auth.GoogleLogin(r.Context(), request.IDToken)

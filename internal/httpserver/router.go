@@ -35,7 +35,7 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 	router.Use(middleware.RequestID)
 	router.Use(appmiddleware.RequestLogger(logger))
 	router.Use(appmiddleware.Recoverer(logger))
-	router.Use(dependencies.BasicAuth)
+	// router.Use(dependencies.BasicAuth)
 
 	router.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		httpresponse.JSON(w, http.StatusOK, map[string]string{"status": "ok"})
@@ -65,12 +65,11 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 
 	if dependencies.Khatam != nil {
 		router.Route("/api/v1/tracker/khatam", func(khatam chi.Router) {
-			khatam.Use(dependencies.BasicAuth)
-
 			khatam.With(dependencies.AuthMiddleware).Post("/plans", dependencies.Khatam.CreatePlan)
 			khatam.With(dependencies.AuthMiddleware).Get("/plans/active", dependencies.Khatam.ActivePlan)
 			khatam.With(dependencies.AuthMiddleware).Get("/plans/{id}", dependencies.Khatam.Detail)
 			khatam.With(dependencies.AuthMiddleware).Get("/plans/{id}/schedules", dependencies.Khatam.Schedules)
+			khatam.With(dependencies.AuthMiddleware).Get("/plans/{id}/overview", dependencies.Khatam.Overview)
 			khatam.With(dependencies.AuthMiddleware).Get("/today", dependencies.Khatam.Today)
 			khatam.With(dependencies.AuthMiddleware).Post("/schedules/{id}/sessions", dependencies.Khatam.CreateSession)
 			if dependencies.RateLimiter != nil {
