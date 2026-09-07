@@ -1,4 +1,5 @@
 # Product Requirement Document (PRD) — Qurafy MVP
+
 ## Quran Khatam Workflow — Consolidated PRD
 
 **Versi:** 2.0 (Gabungan dari PRD-GLOBAL.md + PROJECT-PRD.md)
@@ -12,7 +13,7 @@
 
 Qurafy dibangun karena kebutuhan yang sederhana namun sering tidak terpenuhi oleh aplikasi Quran pada umumnya: kemampuan untuk benar-benar **menyelesaikan** target khatam Al-Qur'an, bukan sekadar membaca tanpa arah.
 
-Kebanyakan aplikasi Quran berhenti di level *reader* — menampilkan teks, terjemahan, dan audio — tapi tidak menjawab pertanyaan paling praktis yang dihadapi pengguna setiap hari:
+Kebanyakan aplikasi Quran berhenti di level _reader_ — menampilkan teks, terjemahan, dan audio — tapi tidak menjawab pertanyaan paling praktis yang dihadapi pengguna setiap hari:
 
 > **"Hari ini saya harus membaca sampai mana agar target khatam saya tercapai?"**
 
@@ -30,6 +31,7 @@ Untuk rilis pertama (MVP), seluruh energi development difokuskan pada satu alur 
 ## 1. Product Overview
 
 ### 1.1 Vision
+
 Qurafy adalah aplikasi mobile yang membantu pengguna membangun dan **menyelesaikan** target khatam Al-Qur'an — bukan sekadar Quran reader. Alur inti:
 
 ```
@@ -38,14 +40,18 @@ Set Target → Generate Plan → Daily Reading → Focus Mode
 ```
 
 Pertanyaan yang selalu bisa dijawab aplikasi:
+
 > **"Hari ini saya harus membaca sampai mana agar target khatam saya tercapai?"**
 
 ### 1.2 Target User
+
 Muslim yang ingin membaca Al-Qur'an secara konsisten dengan target khatam tertentu.
-- *"Saya ingin khatam dalam 30 hari."*
-- *"Saya sudah sampai halaman 120, mau lanjut sampai selesai dalam 20 hari."*
+
+- _"Saya ingin khatam dalam 30 hari."_
+- _"Saya sudah sampai halaman 120, mau lanjut sampai selesai dalam 20 hari."_
 
 ### 1.3 Goals — MVP
+
 1. User membuat target khatam berdasarkan posisi awal & tanggal target.
 2. Sistem menghasilkan jadwal bacaan harian otomatis.
 3. User tahu target bacaan hari ini kapan saja.
@@ -58,7 +64,9 @@ Muslim yang ingin membaca Al-Qur'an secara konsisten dengan target khatam terten
 10. User menyelesaikan (khatam) plan-nya.
 
 ### 1.4 Non-Goals — MVP
+
 Fitur berikut **secara eksplisit tidak dikerjakan** di rilis pertama:
+
 - Hifz / Memorization tracker
 - Habit tracker
 - Notes & Favorites ayat
@@ -128,14 +136,17 @@ User settings terkait reader (per-user, disimpan di DB): `theme`, `reader_mode`,
 ## 5. Khatam Plan — Fitur Utama MVP
 
 ### 5.1 Definisi
+
 `KhatamPlan` adalah rencana yang menentukan bagaimana user menyelesaikan Al-Qur'an sampai target date tertentu.
 
 > **Business Rule:** Satu user hanya boleh memiliki **1 active KhatamPlan** pada satu waktu. Plan lama (completed/cancelled) tetap disimpan sebagai histori.
 
 ### 5.2 Create Khatam Plan
+
 User menentukan:
 
 **a. Starting Position** (salah satu, source = `manual` untuk MVP):
+
 - Juz (`Juz 12`)
 - Surah + Ayat (`Al-Baqarah 2:120`)
 - Page (`Page 235`)
@@ -143,32 +154,40 @@ User menentukan:
 **b. Target Date** — sistem menghitung `remaining_days = target_date - start_date`.
 
 ### 5.3 Schedule Generation
+
 ```
 Remaining Quran Content ÷ Remaining Days → Daily Reading Target
 ```
+
 - Unit distribusi yang dipakai konsisten: **page** sebagai unit utama (canonical), karena paling mudah divalidasi dan dipahami user, dengan `verse` sebagai representasi presisi tambahan pada `ReadingPosition` (lihat §6.3).
 - Output: satu `PlanSchedule` row per hari, dari `start_date` sampai `target_date`.
 
 ### 5.4 Daily Reading Boundary (Hard Rule)
+
 > User **hanya bisa membaca konten yang termasuk schedule hari itu.** Halaman di luar range hari tersebut terkunci (baik di Focus Mode maupun saat menandai completion) — walau reader/browsing biasa tetap bisa scroll bebas untuk referensi, **completion hanya valid untuk range hari berjalan**.
 
 ### 5.5 Reading Session
+
 Satu hari bisa punya banyak sesi baca (user boleh baca terputus-putus):
+
 ```
 Day 1 Target: Page 1 → 20
   Session #1: Page 1 → 10
   Session #2: Page 11 → 15
 Actual progress: Page 1 → 15  (belum mencapai target)
 ```
+
 Reading session menyimpan histori aktual, terpisah dari target schedule.
 
 ### 5.6 Schedule Status
+
 Hanya 2 nilai **persisted**: `completed`, `missed`. Status "belum selesai & belum lewat waktu" dihitung on-the-fly (tidak disimpan sebagai `pending`).
 
 - **Completed**: seluruh target hari itu telah dibaca (backend memvalidasi, bukan hanya trust dari Flutter).
 - **Missed**: tanggal schedule sudah lewat tapi target belum tercapai. Actual reading yang sudah ada **tetap disimpan**, tidak dihapus.
 
 ### 5.7 Regenerate Plan
+
 Dipicu user ketika kondisi aktual tidak lagi sesuai schedule (misal ada hari yang missed).
 
 ```
@@ -179,19 +198,36 @@ Last Actual Reading Position + Remaining Quran Content + Remaining Days
 > **Rule penting:** Regenerate **tidak pernah menghapus actual reading history**. Yang berubah hanya `PlanSchedule` ke depan. Progress yang sudah tercatat tidak pernah dianggap "belum dibaca".
 
 ### 5.8 Change Target Date
+
 User bisa mengubah target date kapan saja pada plan aktif → trigger regenerate otomatis berbasis posisi baca terkini. Reading history tetap dipertahankan.
 
 ### 5.9 Khatam Completion
+
 Ketika seluruh konten dari starting position sampai akhir Qur'an selesai dibaca → `KhatamPlan.status = completed` → tampilkan completion screen (jumlah hari, jumlah ayat, tanggal selesai).
 
 ### 5.10 Active Plan Constraint & Conflict Handling
+
 Jika user mencoba membuat plan baru saat masih ada plan aktif:
+
 ```
 Existing Active Plan → User creates new plan → Show confirmation
    → pilih: Cancel old plan  ATAU  keep & block
    → jika cancel → old plan status = 'cancelled' (histori tetap ada) → create new active plan
 ```
+
 Constraint ini **di-enforce di database** (partial unique index) + validasi service layer, bukan hanya di Flutter.
+
+### 5.11 Plan Overview (Detail Screen)
+
+Halaman **Plan Detail** (lihat §11 — progress card, streak, "Today" card, "Full Journey" list per hari, consistency calendar) adalah satu screen yang butuh gabungan beberapa data sekaligus: plan aktif, progress terhitung (persentase, hari tersisa, streak), schedule hari ini, seluruh daftar schedule, dan status per-hari untuk consistency grid.
+
+Alih-alih Flutter memanggil beberapa endpoint terpisah untuk merender satu screen ini (rawan race condition antar-request, lebih banyak round-trip di mobile, dan logic perhitungan progress/streak berisiko diduplikasi di client), backend menyediakan **satu aggregate endpoint read-only** khusus untuk screen ini: `GET /api/v1/tracker/khatam/plans/:id/overview` (§9).
+
+Prinsip:
+
+- Ini murni **read model tambahan**, bukan pengganti endpoint granular yang sudah ada (`plans/active`, `today`, `plans/:id/schedules`) — endpoint granular tetap dipakai untuk kebutuhan lain (home widget, notification deep link, background sync).
+- Semua angka turunan (`percentCompleted`, `daysRemaining`, `streak`, status per hari untuk consistency grid) **dihitung di backend**, bukan di Flutter — supaya jadi satu sumber kebenaran dan konsisten dengan §5.6 (Schedule Status dihitung on-the-fly, bukan disimpan sebagai `pending`).
+- Tidak ada business rule baru di endpoint ini — murni komposisi dari data plan + schedules yang sudah ada.
 
 ---
 
@@ -288,6 +324,7 @@ Disimpan sebagai JSONB (atau kolom komposit) agar konsisten di seluruh sistem �
 `page` adalah unit primer untuk kalkulasi schedule; field lain untuk presisi & tampilan reader.
 
 ### 6.4 Dropped dari skema PROJECT-PRD (masuk roadmap, bukan MVP)
+
 `memorization_goals`, `memorization_progress`, `memorization_repeat_targets`, `memorization_mastered_ranges`, `habits`, `habit_entries`, `favorite_verses`, `verse_notes`, `verse_note_tags`, `user_activity` (streak/analytics agregat). Skema-skema ini **tidak dibuat di migration MVP** — akan didesain ulang saat domain terkait masuk roadmap agar tidak membebani migration awal dengan tabel yang belum dipakai.
 
 ---
@@ -310,12 +347,15 @@ Disimpan sebagai JSONB (atau kolom komposit) agar konsisten di seluruh sistem �
 ## 8. Architecture
 
 ### 8.1 Backend (Go)
+
 ```
 HTTP Handler → Use Case / Service → Repository → PostgreSQL
                                           ↓
                                    Quran Service → Redis → Quran API (external)
 ```
+
 Struktur folder (domain-based clean architecture):
+
 ```
 /internal
     /auth
@@ -329,10 +369,12 @@ Struktur folder (domain-based clean architecture):
 ```
 
 ### 8.2 Flutter
+
 ```
 Presentation (UI, state) → Domain (use case, business rules)
     → Data (DTO, repository impl) → Remote Data Source (Dio) → Go API
 ```
+
 ```
 /lib
 ├── core (network/Dio+interceptor, theme, routing/GoRouter)
@@ -343,15 +385,18 @@ Presentation (UI, state) → Domain (use case, business rules)
 │   └── settings
 └── main.dart
 ```
+
 State management: Riverpod atau BLoC (isolasi business logic ketat, sesuai learning goal).
 
 ### 8.3 Redis — Use Case MVP (jangan overload semua use case sekaligus)
+
 - **Quran cache**: `quran:chapter:<id>`, `quran:page:<page>`, `quran:juz:<juz>` — TTL 12–24 jam.
 - **Rate limiting** endpoint sensitif (auth, complete schedule).
 - **Refresh token / blacklist** access token saat logout.
 - Streak cache & session store lanjutan → **ditunda ke Phase 2** karena streak bukan MVP.
 
 ### 8.4 Model Online-Only
+
 Tidak ada offline sync di MVP. Semua mutasi (create plan, complete reading, regenerate) real-time ke Go API. Quran content boleh di-cache di memori Flutter untuk kelancaran render selama sesi, tapi status mutasi selalu bergantung response server.
 
 ---
@@ -377,6 +422,7 @@ GET /api/v1/read/progress
 POST   /api/v1/tracker/khatam/plans
 GET    /api/v1/tracker/khatam/plans/active
 GET    /api/v1/tracker/khatam/plans/:id
+GET    /api/v1/tracker/khatam/plans/:id/overview   # aggregate read model untuk Plan Detail screen (§5.11): progress, today, schedules, consistency
 PATCH  /api/v1/tracker/khatam/plans/:id            # e.g. change target_date
 POST   /api/v1/tracker/khatam/plans/:id/regenerate
 POST   /api/v1/tracker/khatam/plans/:id/cancel
@@ -393,9 +439,14 @@ PATCH /api/v1/settings
 ```
 
 **Error format terstruktur:**
+
 ```json
-{ "code": "KHATAM_PLAN_ALREADY_ACTIVE", "message": "User already has an active khatam plan" }
+{
+  "code": "KHATAM_PLAN_ALREADY_ACTIVE",
+  "message": "User already has an active khatam plan"
+}
 ```
+
 Kategori status: `400, 401, 403, 404, 409, 422, 429, 500`.
 
 ---
@@ -403,6 +454,7 @@ Kategori status: `400, 401, 403, 404, 409, 422, 429, 500`.
 ## 10. Transaction & Idempotency
 
 **Complete Reading** harus atomic:
+
 ```
 BEGIN
   update reading_session (ended_at, end_position)
@@ -410,6 +462,7 @@ BEGIN
   update plan aggregate progress (jika diperlukan, computed/cached)
 COMMIT / ROLLBACK
 ```
+
 Tidak boleh terjadi `schedule = completed` tapi progress belum ter-update.
 
 **Idempotency**: operasi `complete` & `create session` harus aman terhadap retry (mis. akibat network timeout). Gunakan idempotency key / natural constraint (`UNIQUE(schedule_id, ended_at)` tidak cukup — rekomendasi: client-generated `request_id` per aksi mutasi kritikal, disimpan sementara di Redis untuk deduplikasi).
@@ -432,23 +485,26 @@ Splash → Login (Google)
 
 ## 12. Roadmap (Non-Goals MVP → Fase Selanjutnya)
 
-| Fase | Fitur |
-|---|---|
-| **Phase 2** | Khatam Scan (OCR posisi via kamera), reminder/notifikasi, catch-up recommendation, reading streak |
+| Fase        | Fitur                                                                                                     |
+| ----------- | --------------------------------------------------------------------------------------------------------- |
+| **Phase 2** | Khatam Scan (OCR posisi via kamera), reminder/notifikasi, catch-up recommendation, reading streak         |
 | **Phase 3** | Audio murottal (`just_audio`, verse highlight), Notes, Favorites, Search, analytics lanjutan (`fl_chart`) |
-| **Phase 4** | Hifz/Memorization tracker + review flow, Habit tracker |
-| **Phase 5** | Subscription, advanced personalization |
+| **Phase 4** | Hifz/Memorization tracker + review flow, Habit tracker                                                    |
+| **Phase 5** | Subscription, advanced personalization                                                                    |
 
 ---
 
 ## 13. Success Criteria — MVP
 
 User dapat menyelesaikan alur penuh:
+
 ```
 Login → Create Khatam Plan → Terima Daily Schedule → Buka Today's Reading
   → Baca hanya konten hari ini → Complete Reading → Lihat Progress → Lanjut besok
 ```
+
 Dan sistem terbukti menangani:
+
 - ✓ Partial reading (belum sampai target)
 - ✓ Missed day (histori tetap ada)
 - ✓ Regenerate plan tanpa reset progress
@@ -472,6 +528,7 @@ Dan sistem terbukti menangani:
 ```
 
 ## 15. Definition of Done (per fitur)
+
 - [ ] Requirement & business rule jelas
 - [ ] API contract tersedia
 - [ ] Database impact dipahami

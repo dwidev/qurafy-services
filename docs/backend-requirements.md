@@ -10,6 +10,7 @@ Dokumen ini adalah rule tetap untuk implementasi backend — dibaca bersama `AGE
 ## 1. Scope MVP (selaras PRD)
 
 Backend MVP HANYA melayani 3 domain:
+
 1. **Auth** — Firebase Authentication dengan Google provider, JWT issuance/refresh, logout/blacklist.
 2. **Quran Proxy/Cache** — proxy ke Quran API eksternal, cache di Redis.
 3. **Khatam Tracker** — KhatamPlan, PlanSchedule, ReadingSession (core product).
@@ -23,33 +24,41 @@ Backend MVP HANYA melayani 3 domain:
 Ini bukan saran, ini kontrak yang harus lolos test sebelum PR merge. Rujuk `docs/prd-mvp.md` §5 dan §7 untuk detail penuh.
 
 ### 2.1 Active Plan Constraint
+
 - Satu user hanya boleh punya **1 KhatamPlan berstatus `active`** dalam satu waktu.
 - Di-enforce di **2 layer**: (a) partial unique index di database (`UNIQUE (user_id) WHERE status = 'active'`), (b) validasi service layer sebelum insert — jangan andalkan salah satu saja.
 - Kalau user create plan baru saat masih ada plan aktif → return error `KHATAM_PLAN_ALREADY_ACTIVE` (409), jangan auto-cancel plan lama diam-diam.
+- **Catatan resolusi konflik dengan PRD:** `docs/prd-mvp.md` §5.10 menggambarkan kemungkinan UX "pilih cancel old plan atau keep & block" di sisi Flutter. Kontrak backend yang dipakai untuk implementasi tetap **409 + no auto-cancel** seperti di atas — cancel plan lama tetap harus jadi aksi eksplisit terpisah (`POST .../plans/:id/cancel`), bukan side-effect dari create plan baru.
 
 ### 2.2 Hard Reading Boundary
+
 - Endpoint `complete schedule` HARUS validasi bahwa reading session yang dikirim benar-benar berada dalam range `PlanSchedule.start_position` — `PlanSchedule.end_position` milik hari itu.
 - Validasi ini di **usecase/domain layer**, bukan cuma di handler HTTP — supaya testable tanpa perlu spin up HTTP server.
 - Klien (Flutter) TIDAK PERNAH dipercaya sebagai otoritas untuk menentukan completion — backend selalu re-validasi posisi terhadap schedule tersimpan.
 
 ### 2.3 Schedule Status — Hanya 2 Nilai Persisted
+
 - `completed` atau `missed`. TIDAK ADA status `pending` disimpan — dihitung on-the-fly berdasarkan `scheduled_date` vs waktu sekarang dan ada/tidaknya completion.
 - Job/cron harian (atau lazy-check saat query) menandai schedule sebagai `missed` setelah `scheduled_date` lewat tanpa completion — reading session yang sudah ada TETAP tersimpan, tidak dihapus/diubah.
 
 ### 2.4 Regenerate — Tidak Pernah Menghapus History
+
 - Regenerate plan menghitung ulang `PlanSchedule` **ke depan saja** (dari hari ini/besok), dari posisi bacaan aktual terakhir.
 - Semua `PlanSchedule` dan `ReadingSession` di masa lalu **tidak boleh di-mutate atau dihapus** oleh proses regenerate — hanya insert row baru untuk hari-hari ke depan, dan (kalau perlu) update `PlanSchedule` yang belum lewat tanggalnya.
 - Regenerate dan "ubah target date" pada dasarnya proses yang sama secara logic — implementasikan sebagai satu usecase yang dipanggil dari 2 trigger berbeda, jangan duplicate logic.
 
 ### 2.5 Transaction & Atomicity
+
 - "Complete reading" adalah operasi multi-step (update session, update schedule status, opsional update summary/cache) — WAJIB dalam satu DB transaction. Rollback penuh kalau ada langkah yang gagal.
 - Gunakan `pgx` transaction (`BeginTx`/`Commit`/`Rollback` via `defer`) — jangan multiple terpisah query tanpa transaction untuk operasi yang harus atomic.
 
 ### 2.6 Idempotency
+
 - Endpoint mutasi kritikal (`complete schedule`, `create reading session`) HARUS aman terhadap retry (network timeout, double-tap di client).
 - Implementasi: client mengirim `request_id` (UUID) per aksi mutasi; simpan `request_id` yang sudah diproses di Redis dengan TTL beberapa jam; kalau `request_id` sama masuk lagi, return response yang sama tanpa re-eksekusi side effect.
 
 ### 2.7 ReadingPosition sebagai Value Object Konsisten
+
 - Semua posisi (start/end plan, schedule, session) memakai struktur sama: `{page, surah, verse, juz}`.
 - `page` adalah unit kanonik untuk kalkulasi pembagian jadwal (§5.3 PRD) — field lain untuk presisi/tampilan.
 - Simpan sebagai JSONB di Postgres, tapi definisikan Go struct yang sama persis dipakai di semua tempat (jangan reimplementasi struct berbeda per model).
@@ -59,6 +68,7 @@ Ini bukan saran, ini kontrak yang harus lolos test sebelum PR merge. Rujuk `docs
 ## 3. Go Best Practices — WAJIB
 
 ### 3.1 Project Layout (Clean Architecture, selaras dengan Flutter)
+
 ```
 cmd/
   api/main.go                 # entrypoint, wiring dependency injection
@@ -95,6 +105,7 @@ docker-compose.yml
 ```
 
 **Aturan keras** (selaras `internal/<domain>/{handler,usecase,repository,entity}`, mirroring struktur `features/<fitur>/{presentation,domain,data}` di Flutter):
+
 1. `usecase/` tidak boleh import package HTTP framework (`net/http`, `gin`, `echo`, dll) atau driver DB langsung — hanya bicara ke `repository` lewat interface.
 2. `repository/` mendefinisikan interface dan implementasi contract domain (`UserRepository`, `AuthRepository`, dan seterusnya). Detail koneksi PostgreSQL tetap berada di `pkg/database`, sehingga repository domain tidak membutuhkan folder adapter database tambahan.
 3. `handler/` setipis mungkin — parse request → validasi format → panggil usecase → format response. Tidak ada business logic di handler.
@@ -106,6 +117,7 @@ docker-compose.yml
 9. Transaction infra (`TxBeginner`, `Tx`) bersifat generic dan tinggal di `pkg/database/tx.go` — bisa dipakai oleh semua domain. Domain-specific transaction wrapper (misal `KhatamTx`) tinggal di `repository/<domain>_tx.go` masing-masing domain.
 
 ### 3.2 Error Handling
+
 - Jangan `panic` untuk expected error (validation, not found, conflict) — return `error` biasa, di-handle middleware/handler jadi HTTP response terstruktur.
 - Format error konsisten (selaras PRD §9):
   ```json
@@ -117,41 +129,49 @@ docker-compose.yml
 - `panic`/`recover` hanya di middleware paling luar sebagai safety net, bukan flow control normal.
 
 ### 3.3 Context & Cancellation
+
 - Semua fungsi usecase/repository yang I/O-bound (DB, Redis, HTTP eksternal) menerima `context.Context` sebagai parameter pertama — propagate dari request HTTP, jangan `context.Background()` di tengah call chain.
 
 ### 3.4 Go Formatting & Readability
+
 - Kode Go ditulis vertikal dan mudah dipindai: satu operasi bermakna per baris, hindari statement padat dalam satu baris.
 - Beri satu baris kosong setelah blok `if`, `for`, atau `switch` selesai sebelum statement logis berikutnya.
 - Jangan memberi baris kosong di antara kondisi `if` dan isi bloknya.
 - Jalankan `gofmt` setelah perubahan Go; pemeriksaan format dilakukan melalui `make fmt`.
 
 ### 3.5 Firebase Integration
+
 - Firebase Admin client berada di `internal/firebase/` sebagai integration layer aplikasi. Client yang sama dapat diperluas untuk Firebase Auth dan Firebase Cloud Messaging.
 - Backend menerima Firebase ID Token dari Flutter pada endpoint auth, bukan Google ID Token mentah.
 - Firebase ID Token diverifikasi dengan Firebase Admin SDK dan `context.Context`; jangan memverifikasi signature secara manual atau mempercayai claim dari client.
 - Firebase project ID dibaca dari `FIREBASE_PROJECT_ID`. Credential menggunakan Application Default Credentials atau `GOOGLE_APPLICATION_CREDENTIALS`; service-account JSON tidak boleh masuk repository atau log.
 
 ### 3.6 Configuration
+
 - Config dari environment variables, di-load sekali di `main.go` ke satu struct config, di-inject ke dependency lain — jangan baca `os.Getenv` tersebar di banyak file.
 - Tidak ada credential/secret hardcoded di kode.
 - URL Quran.com API dibaca dari `QURAN_API_BASE_URL`; default adalah `https://apis.quran.foundation/content/api/v4`. Credential backend dibaca dari `QURAN_CLIENT_ID` dan `QURAN_CLIENT_SECRET`, sedangkan OAuth2 URL dibaca dari `QURAN_API_AUTH_URL`.
 
 ### 3.7 Logging
+
 - Structured logging (mis. `slog` dari stdlib, atau `zerolog`/`zap`) — bukan `fmt.Println`.
 - Log request ID/trace ID di setiap log line supaya bisa di-trace per-request.
 - Jangan log data sensitif (token, password) — log boleh log user ID, endpoint, status code, durasi.
 
 ### 3.8 Testing
+
 - Unit test untuk semua usecase, terutama rule di §2 — pakai mock repository (interface-based, gampang di-mock, bisa pakai `testify/mock` atau hand-written fake).
 - Integration test untuk repository (opsional tapi direkomendasikan) — pakai test container Postgres atau schema terpisah.
 - Coverage tidak perlu 100%, tapi **wajib** ada test untuk: active plan constraint, boundary validation, regenerate tidak menghapus history, completion idempotency.
 
 ### 3.9 Dependency Management
+
 - Daftar package definitif (versi, alasan pemilihan, dan yang sengaja tidak dipakai) ada di **`docs/backend-tech-stack.md`** — itu sumber kebenaran, bukan ringkasan di bawah ini.
 - Ringkasan cepat: Router `chi`, DB driver `pgx/v5`, Migration `goose`, Validation `go-playground/validator`, JWT `golang-jwt/jwt/v5`, Redis `go-redis/v9`, Logging `log/slog` (stdlib), Testing `testify`.
 - Setiap penambahan dependency baru di luar `docs/backend-tech-stack.md` butuh diskusi (selaras aturan AGENTS.md) — update dokumen itu dulu sebelum `go get`.
 
 ### 3.10 Concurrency
+
 - Endpoint refresh token: kalau ada multiple request 401 bersamaan dari client yang sama, backend tidak perlu dedupe (itu tanggung jawab client-side interceptor) — tapi refresh token rotation di backend harus atomic (pakai DB transaction/row lock) supaya tidak ada race condition dua refresh token valid bersamaan untuk user yang sama.
 
 ---
@@ -277,12 +297,14 @@ CREATE INDEX idx_idempotency_keys_created_at ON idempotency_keys(created_at);
 ```
 
 ### 4.1 Catatan Desain Schema
+
 - `JSONB` dipakai untuk `ReadingPosition` supaya fleksibel (bukan 4 kolom terpisah × 3 tempat) — trade-off: query filter by `page` butuh JSONB operator (`->>'page'`) atau generated column kalau perlu index tercepat nanti. Untuk MVP, cukup.
 - `plan_schedules.status` nullable secara sengaja (lihat §2.3 — status "pending" tidak persisted).
 - Semua tabel domain-non-append (`khatam_plans`, `plan_schedules`) punya `updated_at` untuk audit ringan; `reading_sessions` append-only jadi cukup `created_at`.
 - Tidak ada tabel untuk Hifz/Habit/Notes/Analytics — sesuai scope MVP (§1).
 
 ### 4.2 Migration Practice
+
 - Setiap perubahan schema = 1 file migration baru (naik, bukan edit file lama) — pakai `golang-migrate`/`goose` dengan naming `NNNN_description.up.sql` / `.down.sql`.
 - Migration harus reversible (`.down.sql` selalu ada, walau cuma `DROP TABLE`).
 
@@ -290,15 +312,15 @@ CREATE INDEX idx_idempotency_keys_created_at ON idempotency_keys(created_at);
 
 ## 5. Redis Usage (selaras PRD §8.3)
 
-| Key pattern | Tujuan | TTL |
-|---|---|---|
-| `quran:chapters` | Cache daftar surah Quran API | 12-24 jam |
-| `quran:chapter:<id>` | Cache response Quran API per surah | 12-24 jam |
-| `quran:page:<page>` | Cache per halaman | 12-24 jam |
-| `quran:juz:<juz>` | Cache per juz | 12-24 jam |
-| `auth:blacklist:<jti>` | Access token yang di-logout, ditolak sampai expired asli | sisa masa berlaku token |
-| `idempotency:<request_id>` | Dedupe mutasi kritikal (§2.6) | beberapa jam |
-| `ratelimit:<user_id>:<endpoint>` | Rate limiting | window sesuai endpoint |
+| Key pattern                      | Tujuan                                                   | TTL                     |
+| -------------------------------- | -------------------------------------------------------- | ----------------------- |
+| `quran:chapters`                 | Cache daftar surah Quran API                             | 12-24 jam               |
+| `quran:chapter:<id>`             | Cache response Quran API per surah                       | 12-24 jam               |
+| `quran:page:<page>`              | Cache per halaman                                        | 12-24 jam               |
+| `quran:juz:<juz>`                | Cache per juz                                            | 12-24 jam               |
+| `auth:blacklist:<jti>`           | Access token yang di-logout, ditolak sampai expired asli | sisa masa berlaku token |
+| `idempotency:<request_id>`       | Dedupe mutasi kritikal (§2.6)                            | beberapa jam            |
+| `ratelimit:<user_id>:<endpoint>` | Rate limiting                                            | window sesuai endpoint  |
 
 Jangan pakai Redis untuk data yang butuh durability (itu tugas Postgres) — Redis murni cache & ephemeral state.
 
@@ -307,3 +329,13 @@ Jangan pakai Redis untuk data yang butuh durability (itu tugas Postgres) — Red
 ## 6. API Contract
 
 Ikuti kontrak yang sudah didefinisikan di `docs/prd-mvp.md` §9 — jangan ubah shape response/endpoint tanpa update dokumen itu juga (frontend Flutter sudah dibangun mengasumsikan kontrak itu).
+
+### 6.1 Aggregate Read Endpoint — Plan Overview
+
+`GET /api/v1/tracker/khatam/plans/:id/overview` (PRD §5.11) adalah **read model agregasi**, khusus melayani screen Plan Detail di Flutter (progress card, today card, full journey list, consistency calendar). Aturan implementasi:
+
+- Endpoint ini **hanya query/compose**, tidak menambahkan business rule baru. Semua rule tetap di §2 dan tetap divalidasi di usecase masing-masing domain (`khatam`).
+- Struct response mengandung: `plan`, `progress` (computed: `percentCompleted`, `daysRemaining`, `streak`, `exactDaysDone`), `today`, `schedules`, dan `consistency` (status per hari, dihitung sesuai §2.3 — bukan hasil query kolom `status` mentah untuk hari yang belum lewat).
+- Usecase `khatam` yang meng-compose response ini boleh memanggil repository yang sama dengan yang dipakai `plans/active`, `today`, dan `plans/:id/schedules` — **jangan duplicate query logic**, cukup reuse fungsi repository/usecase yang sudah ada dan gabungkan hasilnya di satu usecase baru (mis. `usecase/overview.go`).
+- Endpoint granular yang sudah ada (`plans/active`, `today`, `plans/:id/schedules`) **tetap dipertahankan apa adanya** — dipakai untuk kebutuhan di luar screen ini (home widget, notification deep link, background sync). Endpoint `overview` adalah tambahan, bukan pengganti.
+- Cache Redis untuk `plan aktif` dan `today` (§5) tetap dipakai sebagai sumber compose — endpoint ini tidak menambah key cache baru kecuali diperlukan untuk hasil composed-nya sendiri.

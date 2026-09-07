@@ -1,10 +1,42 @@
 # Qurafy Backend — Roadmap
 
+**Rujukan:** `docs/prd-mvp.md` (produk & business rules), `docs/backend-requirements.md` (engineering rules & arsitektur), `docs/backend-tech-stack.md` (package list).
+
 Urutan pengerjaan mengikuti dependency alami: infra dasar → auth (semua endpoint butuh ini) → quran proxy (dipakai reader & khatam) → khatam core (fitur utama) → hardening. Selaras `docs/prd-mvp.md` §14 (Development Order) dan §1.4 (Non-Goals MVP).
 
 ---
 
-## Phase 0 — Foundation & Infra
+## 1. Tujuan Proyek
+
+Backend ini adalah service inti untuk aplikasi Qurafy dan hanya fokus pada scope MVP berikut:
+
+1. Auth
+2. Quran proxy/cache
+3. Khatam tracker
+
+Prinsip utamanya:
+
+- Clean Architecture per domain (struktur folder lengkap: `docs/backend-requirements.md` §3.1)
+- Business rule divalidasi di usecase, bukan hanya di handler
+- PostgreSQL sebagai source of truth
+- Redis untuk cache dan idempotency
+- SQL type-safe dengan `sqlc`
+- Migrations versioned dengan `goose`
+
+PRD menegaskan alur produk berikut:
+
+- login Google melalui Firebase Authentication untuk MVP
+- reader Quran sebagai proxy/cache, bukan source of truth
+- satu active khatam plan per user
+- daily schedule dari starting position ke target date
+- regenerate tanpa menghapus histori
+- backend adalah source of truth untuk progress dan completion
+
+Business rule lengkap dan cara enforce-nya ada di `docs/backend-requirements.md` §2 — checklist singkatnya juga tercermin di item-item Phase 3 & 4 di bawah.
+
+---
+
+## 2. Phase 0 — Foundation & Infra
 
 - [x] Init repo, Go module, folder structure sesuai `docs/backend-requirements.md` §3.1
 - [x] Setup `pgx` connection pool + config loading dari env
@@ -19,7 +51,7 @@ Urutan pengerjaan mengikuti dependency alami: infra dasar → auth (semua endpoi
 
 ---
 
-## Phase 1 — Auth
+## 3. Phase 1 — Auth
 
 - [x] Migration: `refresh_tokens`
 - [x] Firebase ID token verification untuk Google Sign-In
@@ -33,7 +65,7 @@ Urutan pengerjaan mengikuti dependency alami: infra dasar → auth (semua endpoi
 
 ---
 
-## Phase 2 — Quran Proxy & Cache
+## 4. Phase 2 — Quran Proxy & Cache
 
 - [x] Quran API client (`pkg/quran`) untuk Quran.com API v4
 - [x] `GET /api/v1/quran/chapters`
@@ -47,9 +79,9 @@ Urutan pengerjaan mengikuti dependency alami: infra dasar → auth (semua endpoi
 
 ---
 
-## Phase 3 — Khatam Core (Fitur Utama)
+## 5. Phase 3 — Khatam Core (Fitur Utama)
 
-Ini bagian paling kritis — ikuti business rules §2 di `docs/backend-requirements.md` dengan ketat, test dulu sebelum lanjut ke endpoint berikutnya.
+Ini bagian paling kritis — ikuti business rules §2 di `docs/backend-requirements.md` dengan ketat, test dulu sebelum lanjut ke endpoint berikutnya. Migration plan & prinsip schema: `docs/backend-requirements.md` §4.
 
 - [x] Migration: `khatam_plans`, `plan_schedules`, `reading_sessions`, `idempotency_keys`
 - [x] Entity + `ReadingPosition` value object (enriched dengan surah name/juz dari static metadata)
@@ -60,6 +92,7 @@ Ini bagian paling kritis — ikuti business rules §2 di `docs/backend-requireme
 - [x] `GET /api/v1/tracker/khatam/plans/:id`
 - [x] `GET /api/v1/tracker/khatam/today`
 - [x] `GET /api/v1/tracker/khatam/plans/:id/schedules`
+- [ ] `GET /api/v1/tracker/khatam/plans/:id/overview` — aggregate read model (progress, today, full schedule list, consistency) untuk Plan Detail screen (PRD §5.11, `backend-requirements.md` §6.1); compose dari repository/usecase yang sudah ada, tanpa business rule baru
 - [x] `POST /api/v1/tracker/khatam/schedules/:id/sessions` — start/tambah reading session
 - [x] `POST /api/v1/tracker/khatam/schedules/:id/complete` (validasi hard boundary §2.2, transaction atomic §2.5)
 - [x] `PATCH /api/v1/tracker/khatam/plans/:id` — ubah target date → trigger regenerate
@@ -71,14 +104,14 @@ Ini bagian paling kritis — ikuti business rules §2 di `docs/backend-requireme
 
 ---
 
-## Phase 4 — Settings, Tests & Polish
+## 6. Phase 4 — Settings, Tests & Polish
 
 - [x] `GET /api/v1/settings`
 - [x] `PATCH /api/v1/settings`
 - [x] Rate limiting middleware untuk endpoint sensitif (auth, complete)
 - [x] Review semua error response — pastikan konsisten dengan format PRD §9
 - [ ] Unit test: schedule generation (pembagian benar untuk berbagai kombinasi durasi/starting position)
-- [ ] Unit test: active plan constraint (§2.1) — reject kalau sudah ada plan aktif
+- [ ] Unit test: active plan constraint (§2.1) — reject kalau sudah ada plan aktif, termasuk skenario 409 + no auto-cancel
 - [ ] Unit test: hard boundary validation (§2.2) — reject kalau posisi di luar schedule
 - [ ] Unit test: transaction atomic (§2.5) — rollback saat gagal di tengah
 - [ ] Unit test: idempotency via `request_id` (§2.6) — retry tidak double-process
@@ -87,13 +120,29 @@ Ini bagian paling kritis — ikuti business rules §2 di `docs/backend-requireme
 - [ ] Review logging — pastikan tidak ada data sensitif ke-log
 - [ ] Load test dasar untuk endpoint yang paling sering dipanggil (`today`, `quran/pages`)
 
+**Prinsip testing:** mock repository untuk unit test usecase, database nyata (`testcontainers-go`) hanya untuk integration test — lihat `docs/backend-tech-stack.md` §6.
+
 **Exit criteria:** MVP backend siap dipakai bareng Flutter app untuk internal testing/beta.
 
 ---
 
-## Eksplisit TIDAK Dikerjakan di Roadmap Ini
+## 7. Definition of Done (MVP)
+
+Backend dianggap siap MVP jika:
+
+- struktur folder mengikuti architecture target (`docs/backend-requirements.md` §3.1)
+- auth, Quran proxy/cache, dan Khatam core sudah berjalan
+- semua rule bisnis kritikal (`docs/backend-requirements.md` §2) punya test
+- Docker dev environment dapat dijalankan
+- config, logging, centralized error response via `pkg/apperror`, dan middleware dasar konsisten
+- tidak ada data sensitif yang di-log
+
+---
+
+## 8. Eksplisit TIDAK Dikerjakan di Roadmap Ini
 
 Sesuai `docs/prd-mvp.md` §1.4 & §12 — jangan mulai kerjakan sampai ada keputusan eksplisit untuk masuk fase berikutnya:
+
 - Hifz/memorization endpoints
 - Habit tracker endpoints
 - Notes/Favorites endpoints

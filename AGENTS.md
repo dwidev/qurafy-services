@@ -9,10 +9,11 @@ This file is read automatically by AI coding assistants at the start of every se
 This is the backend API service for Qurafy — a Quran khatam-planning mobile app. This service is consumed by the Flutter mobile app (separate repo). Core responsibility: Auth, Quran content proxy/cache, and the Khatam Plan tracker (the product's core feature).
 
 Reference documents (read these first before starting work):
+
 - `docs/prd-mvp.md` — product requirements, domain model, business rules (shared with the mobile repo)
 - `docs/backend-requirements.md` — this repo's engineering rules: business logic contracts, Go best practices, database design, Redis usage
 - `docs/backend-tech-stack.md` — definitive package list (router, DB driver, migration tool, etc.) — the source of truth for what to `go get`
-- `docs/backend-roadmap.md` — phased build order
+- `docs/backend-roadmap.md` — project goals, phased build order (checklist per phase), and Definition of Done
 
 Stack: Go · PostgreSQL (`pgx/v5`) · Redis (`go-redis/v9`) · external Quran API · JWT (`golang-jwt/jwt/v5`) · `chi` router · `goose` migrations. Full package list: `docs/backend-tech-stack.md`.
 
@@ -30,6 +31,7 @@ migrations/
 ```
 
 **Hard rules:**
+
 1. `usecase/` is framework-and-driver agnostic — no `net/http`, no HTTP router, no direct DB driver import. It only talks to `repository/` through interfaces.
 2. `repository/` interfaces are defined near the usecase that consumes them; concrete Postgres/Redis implementations live in a separate sub-package so they're swappable for tests.
 3. `handler/` stays thin: parse request → validate → call usecase → format response. No business logic in handlers.
