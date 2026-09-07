@@ -18,6 +18,8 @@ func Recoverer(logger *slog.Logger) func(http.Handler) http.Handler {
 				if recovered := recover(); recovered != nil {
 					logger.ErrorContext(r.Context(), "panic recovered",
 						"request_id", middleware.GetReqID(r.Context()),
+						"method", r.Method,
+						"path", r.URL.Path,
 						"panic", recovered,
 						"stack", string(debug.Stack()),
 					)

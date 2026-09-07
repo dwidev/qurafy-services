@@ -34,7 +34,21 @@ import (
 
 func main() {
 	_ = godotenv.Load(".env.local", ".env.uat", ".env")
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+
+	appEnv := os.Getenv("APP_ENV")
+	var logHandler slog.Handler
+	if appEnv == "production" || appEnv == "prod" {
+		logHandler = slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo})
+	} else {
+		logHandler = slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{
+			Level:     slog.LevelDebug,
+			AddSource: true,
+		})
+	}
+
+	logger := slog.New(logHandler)
+	slog.SetDefault(logger)
+
 	config, err := appconfig.Load()
 
 	if err != nil {

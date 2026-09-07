@@ -3,7 +3,7 @@ package httpresponse
 import (
 	"bytes"
 	"encoding/json"
-	"log"
+	"log/slog"
 	"net/http"
 	"strconv"
 
@@ -19,7 +19,7 @@ type Response struct {
 func JSON(w http.ResponseWriter, status int, value any) {
 	buf := &bytes.Buffer{}
 	if err := json.NewEncoder(buf).Encode(value); err != nil {
-		log.Printf("httpresponse: failed to encode response: %v", err)
+		slog.Error("httpresponse: failed to encode response", "error", err)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusInternalServerError)
 		_, _ = w.Write([]byte(`{"code":"500","message":"internal error"}`))
@@ -39,7 +39,27 @@ func ErrorJSON(w http.ResponseWriter, status int, code, message string) {
 }
 
 func AppError(w http.ResponseWriter, err error) {
+	if err == nil {
+		return
+	}
+
 	appErr := apperror.As(err)
+	if appErr.HTTPStatus >= 500 {
+		slog.Error("http request error",
+			"status", appErr.HTTPStatus,
+			"code", appErr.Code,
+			"message", appErr.Message,
+			"error", err.Error(),
+		)
+	} else {
+		slog.Warn("http client error",
+			"status", appErr.HTTPStatus,
+			"code", appErr.Code,
+			"message", appErr.Message,
+			"error", err.Error(),
+		)
+	}
+
 	ErrorJSON(w, appErr.HTTPStatus, appErr.Code, appErr.Message)
 }
 

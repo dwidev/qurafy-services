@@ -92,7 +92,7 @@ Ini bagian paling kritis — ikuti business rules §2 di `docs/backend-requireme
 - [x] `GET /api/v1/tracker/khatam/plans/:id`
 - [x] `GET /api/v1/tracker/khatam/today`
 - [x] `GET /api/v1/tracker/khatam/plans/:id/schedules`
-- [ ] `GET /api/v1/tracker/khatam/plans/:id/overview` — aggregate read model (progress, today, full schedule list, consistency) untuk Plan Detail screen (PRD §5.11, `docs/api-contract.md` §3.5, aturan reuse: `backend-requirements.md` §2.8); compose dari repository/usecase yang sudah ada, tanpa business rule baru
+- [x] `GET /api/v1/tracker/khatam/plans/:id/overview` — aggregate read model (progress, today, full schedule list, consistency) untuk Plan Detail screen (PRD §5.11, `docs/api-contract.md` §3.5)
 - [x] `POST /api/v1/tracker/khatam/schedules/:id/sessions` — start/tambah reading session
 - [x] `POST /api/v1/tracker/khatam/schedules/:id/complete` (validasi hard boundary §2.2, transaction atomic §2.5)
 - [x] `PATCH /api/v1/tracker/khatam/plans/:id` — ubah target date → trigger regenerate
@@ -110,14 +110,16 @@ Ini bagian paling kritis — ikuti business rules §2 di `docs/backend-requireme
 - [x] `PATCH /api/v1/settings`
 - [x] Rate limiting middleware untuk endpoint sensitif (auth, complete)
 - [x] Review semua error response — pastikan konsisten dengan format di `docs/api-contract.md` §6
-- [ ] Unit test: schedule generation (pembagian benar untuk berbagai kombinasi durasi/starting position)
-- [ ] Unit test: active plan constraint (§2.1) — reject kalau sudah ada plan aktif, termasuk skenario 409 + no auto-cancel
-- [ ] Unit test: hard boundary validation (§2.2) — reject kalau posisi di luar schedule
-- [ ] Unit test: transaction atomic (§2.5) — rollback saat gagal di tengah
-- [ ] Unit test: idempotency via `request_id` (§2.6) — retry tidak double-process
-- [ ] Unit test: regenerate — history sebelum hari ini tidak berubah
-- [ ] Integration test end-to-end untuk flow utama Khatam
-- [ ] Review logging — pastikan tidak ada data sensitif ke-log
+- [ ] Enhanced Error Logging & Tracing — log detail error & error origin di level internal/middleware untuk mempermudah debugging
+- [ ] Generic Reader Progress (`GET /api/v1/read/progress`)
+- [ ] Redis Idempotency Enforcement — deduping `request_id` via Redis di usecase session/completion
+- [ ] Unit test & Integration test (DITUNDA / DEFERRED atas permintaan dev):
+  - Unit test: schedule generation
+  - Unit test: active plan constraint (§2.1)
+  - Unit test: hard boundary validation (§2.2)
+  - Unit test: transaction atomic (§2.5)
+  - Unit test: idempotency via `request_id` (§2.6)
+  - Unit test: regenerate history immutability
 - [ ] Load test dasar untuk endpoint yang paling sering dipanggil (`today`, `quran/pages`)
 
 **Prinsip testing:** mock repository untuk unit test usecase, database nyata (`testcontainers-go`) hanya untuk integration test — lihat `docs/backend-tech-stack.md` §6.

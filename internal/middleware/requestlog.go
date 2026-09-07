@@ -14,14 +14,36 @@ func RequestLogger(logger *slog.Logger) func(http.Handler) http.Handler {
 			started := time.Now()
 			ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
 			next.ServeHTTP(ww, r)
-			logger.InfoContext(r.Context(), "http request",
-				"request_id", middleware.GetReqID(r.Context()),
+
+			duration := time.Since(started)
+			status := ww.Status()
+			reqID := middleware.GetReqID(r.Context())
+			userID := UserID(r.Context())
+
+			attrs := []any{
+				"request_id", reqID,
 				"method", r.Method,
 				"path", r.URL.Path,
-				"status", ww.Status(),
+				"status", status,
 				"bytes", ww.BytesWritten(),
-				"duration_ms", time.Since(started).Milliseconds(),
-			)
+				"duration_ms", duration.Milliseconds(),
+			}
+
+			if userID != "" {
+				attrs = append(attrs, "user_id", userID)
+			}
+			if r.URL.RawQuery != "" {
+				attrs = append(attrs, "query", r.URL.RawQuery)
+			}
+
+			switch {
+			case status >= 500:
+				logger.ErrorContext(r.Context(), "http request completed with server error", attrs...)
+			case status >= 400:
+				logger.WarnContext(r.Context(), "http request completed with client error", attrs...)
+			default:
+				logger.InfoContext(r.Context(), "http request completed", attrs...)
+			}
 		})
 	}
 }
