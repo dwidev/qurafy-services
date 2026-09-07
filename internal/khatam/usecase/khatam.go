@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"math"
 	"time"
 
 	"qurafy-services/internal/khatam/entity"
@@ -59,21 +58,25 @@ func (s *Service) CreatePlan(ctx context.Context, input CreatePlanInput) (entity
 		return entity.KhatamPlan{}, nil, apperror.New("KHATAM_PLAN_ALREADY_ACTIVE", "user already has an active khatam plan", 409)
 	}
 
-	enriched := EnrichPosition(input.StartPosition)
+	// Resolve starting position ke (surah, ayah) kanonik, apapun bentuk input
+	// dari klien: Surah+Ayat (paling presisi), Juz (presisi), atau Page
+	// (approximate — lihat pkg/quran ApproxVerseForPage). §5.2 PRD.
+	surah, ayah, err := resolveStartPosition(input.StartPosition)
+	if err != nil {
+		return entity.KhatamPlan{}, nil, err
+	}
+
+	startPosition := EnrichPosition(entity.ReadingPosition{Surah: surah, Verse: ayah})
 
 	plan := entity.KhatamPlan{
 		ID:            uuid.NewString(),
 		UserID:        input.UserID,
 		Name:          input.Name,
-		StartPosition: enriched,
+		StartPosition: startPosition,
 		StartSource:   input.StartSource,
 		StartDate:     normalizeDate(input.StartDate),
 		TargetDate:    normalizeDate(input.TargetDate),
 		Status:        entity.PlanStatusActive,
-	}
-
-	if plan.StartPosition.Page <= 0 {
-		return entity.KhatamPlan{}, nil, apperror.WithMessage(apperror.ErrInvalidRequest, "start position page must be provided")
 	}
 
 	schedules, err := GenerateSchedules(plan.StartPosition, plan.StartDate, plan.TargetDate)
@@ -197,8 +200,8 @@ func (s *Service) CreateSession(ctx context.Context, input CreateSessionInput) (
 		return entity.ReadingSession{}, apperror.ErrInvalidRequest
 	}
 
-	if input.StartPosition.Page <= 0 {
-		return entity.ReadingSession{}, apperror.WithMessage(apperror.ErrInvalidRequest, "start_position.page is required")
+	if input.StartPosition.Surah <= 0 || input.StartPosition.Verse <= 0 {
+		return entity.ReadingSession{}, apperror.WithMessage(apperror.ErrInvalidRequest, "start_position.surah and start_position.verse are required")
 	}
 
 	session := entity.ReadingSession{
@@ -233,7 +236,16 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 		return entity.ReadingSession{}, apperror.ErrInvalidRequest
 	}
 
-	if !withinBoundary(input.EndPosition, schedule.StartPosition, schedule.EndPosition) {
+	if input.EndPosition.Surah <= 0 || input.EndPosition.Verse <= 0 {
+		return entity.ReadingSession{}, apperror.WithMessage(apperror.ErrInvalidRequest, "end_position.surah and end_position.verse are required")
+	}
+
+	inBoundary, err := withinBoundary(input.EndPosition, schedule.StartPosition, schedule.EndPosition)
+	if err != nil {
+		return entity.ReadingSession{}, apperror.WithMessage(apperror.ErrInvalidRequest, "unable to validate reading position against schedule boundary")
+	}
+
+	if !inBoundary {
 		return entity.ReadingSession{}, apperror.WithMessage(apperror.ErrInvalidRequest, "reading position is outside schedule boundary")
 	}
 
@@ -352,15 +364,22 @@ func (s *Service) Cancel(ctx context.Context, planID string) error {
 	return s.plans.UpdateStatus(ctx, planID, entity.PlanStatusCancelled)
 }
 
+// EnrichPosition mengisi field derived (Juz, Page, SurahName) dari sumber
+// kebenaran Surah+Verse — BUKAN dari Page lagi (backend-requirements.md §2.7-§2.8).
+// Juz presisi 100%. Page approximate (lihat pkg/quran.PageForGlobalIndex).
 func EnrichPosition(pos entity.ReadingPosition) entity.ReadingPosition {
-	if pos.Page < 1 || pos.Page > quranpkg.TotalPages {
+	if pos.Surah < 1 || pos.Verse < 1 {
 		return pos
 	}
 
-	surah := quranpkg.SurahForPage(pos.Page)
-	pos.Surah = surah.Number
-	pos.Juz = quranpkg.JuzForPage(pos.Page)
-	pos.SurahName = surah.NameEn
+	idx, err := quranpkg.GlobalVerseIndex(pos.Surah, pos.Verse)
+	if err != nil {
+		return pos
+	}
+
+	pos.Juz = quranpkg.JuzForGlobalIndex(idx)
+	pos.Page = quranpkg.PageForGlobalIndex(idx)
+	pos.SurahName = quranpkg.SurahByNumber(pos.Surah).NameEn
 
 	return pos
 }
@@ -374,72 +393,125 @@ func enrichPositionPtr(pos *entity.ReadingPosition) *entity.ReadingPosition {
 	return &enriched
 }
 
+// resolveStartPosition menerjemahkan input starting position klien (§5.2 PRD:
+// Surah+Ayat, Juz, atau Page) ke (surah, ayah) kanonik.
+//   - Surah+Ayat: dipakai langsung — paling presisi.
+//   - Juz saja: dikonversi via boundary ayat presisi (quranpkg.JuzStart).
+//   - Page saja: dikonversi via estimasi interpolasi (quranpkg.ApproxVerseForPage)
+//     — APPROXIMATE, karena kita tidak simpan boundary ayat presis per halaman.
+func resolveStartPosition(pos entity.ReadingPosition) (surah, ayah int, err error) {
+	switch {
+	case pos.Surah > 0 && pos.Verse > 0:
+		return pos.Surah, pos.Verse, nil
+	case pos.Juz > 0:
+		return quranpkg.JuzStart(pos.Juz)
+	case pos.Page > 0:
+		return quranpkg.ApproxVerseForPage(pos.Page)
+	default:
+		return 0, 0, apperror.WithMessage(apperror.ErrInvalidRequest, "starting position requires surah+verse, juz, or page")
+	}
+}
+
+// GenerateSchedules membangun satu PlanSchedule per hari dari start sampai
+// akhir Al-Qur'an (An-Nas:6), dibagi rata secara AYAT (bukan page) antara
+// startDate dan targetDate (inklusif). Sisa pembagian dialokasikan ke
+// hari-hari PERTAMA, dan hari terakhir dijamin presisi landing di ayat 6236
+// (backend-requirements.md §2.8). No overlap: hari berikutnya mulai dari
+// ayat setelah akhir hari sebelumnya.
 func GenerateSchedules(start entity.ReadingPosition, startDate, targetDate time.Time) ([]entity.PlanSchedule, error) {
+	startIdx, err := quranpkg.GlobalVerseIndex(start.Surah, start.Verse)
+	if err != nil {
+		return nil, apperror.WithMessage(apperror.ErrInvalidRequest, "start position must resolve to a valid surah:verse")
+	}
+
 	days := daysInclusive(startDate, targetDate)
 	if days <= 0 {
 		return nil, apperror.WithMessage(apperror.ErrInvalidRequest, "date range must be at least one day")
 	}
 
-	totalPages := quranpkg.TotalPages - start.Page + 1
-	if totalPages <= 0 {
-		return nil, apperror.WithMessage(apperror.ErrInvalidRequest, "start page must be within quran range")
+	remainingVerses := quranpkg.TotalVerses - startIdx + 1
+	if remainingVerses < days {
+		return nil, apperror.WithMessage(apperror.ErrInvalidRequest, "not enough remaining verses for the given date range")
 	}
 
+	baseVersesPerDay := remainingVerses / days
+	remainder := remainingVerses % days // dialokasikan ke `remainder` hari PERTAMA
+
 	schedules := make([]entity.PlanSchedule, 0, days)
-	currentPage := start.Page
+	cursor := startIdx
 	currentDate := normalizeDate(startDate)
 
 	for day := 1; day <= days; day++ {
-		remaining := quranpkg.TotalPages - currentPage + 1
-		daysLeft := days - day + 1
-		perDay := int(math.Ceil(float64(remaining) / float64(daysLeft)))
-		endPage := currentPage + perDay - 1
-
-		if day == days {
-			endPage = quranpkg.TotalPages
+		verseCount := baseVersesPerDay
+		if day <= remainder {
+			verseCount++
 		}
 
-		if endPage > quranpkg.TotalPages {
-			endPage = quranpkg.TotalPages
+		dayStartIdx := cursor
+		dayEndIdx := dayStartIdx + verseCount - 1
+
+		startSurah, startAyah, err := quranpkg.VerseFromGlobalIndex(dayStartIdx)
+		if err != nil {
+			return nil, err
 		}
 
-		startPos := enrichFromPage(currentPage)
-		endPos := enrichFromPage(endPage)
+		endSurah, endAyah, err := quranpkg.VerseFromGlobalIndex(dayEndIdx)
+		if err != nil {
+			return nil, err
+		}
 
 		schedules = append(schedules, entity.PlanSchedule{
 			DayNumber:     day,
 			ScheduledDate: currentDate,
-			StartPosition: startPos,
-			EndPosition:   endPos,
+			StartPosition: buildPositionFromVerse(startSurah, startAyah),
+			EndPosition:   buildPositionFromVerse(endSurah, endAyah),
+			// TODO: kalau entity.PlanSchedule sudah punya field VerseCount
+			// (api-contract.md §3.9), set juga di sini: verseCount.
 		})
 
-		currentPage = endPage + 1
+		cursor = dayEndIdx + 1 // NO OVERLAP — hari berikutnya mulai dari ayat setelahnya
 		currentDate = currentDate.Add(24 * time.Hour)
+	}
 
-		if currentPage > quranpkg.TotalPages {
-			break
-		}
+	// Guard wajib: hari terakhir harus persis landing di An-Nas:6 (global index 6236).
+	last := schedules[len(schedules)-1]
+
+	lastIdx, err := quranpkg.GlobalVerseIndex(last.EndPosition.Surah, last.EndPosition.Verse)
+	if err != nil {
+		return nil, err
+	}
+
+	if lastIdx != quranpkg.TotalVerses {
+		return nil, fmt.Errorf("schedule generation drift: last verse landed at global index %d, expected %d", lastIdx, quranpkg.TotalVerses)
 	}
 
 	return schedules, nil
 }
 
-func enrichFromPage(page int) entity.ReadingPosition {
-	surah := quranpkg.SurahForPage(page)
-
-	return entity.ReadingPosition{
-		Page:      page,
-		Surah:     surah.Number,
-		Verse:     1,
-		Juz:       quranpkg.JuzForPage(page),
-		SurahName: surah.NameEn,
-	}
+func buildPositionFromVerse(surah, ayah int) entity.ReadingPosition {
+	return EnrichPosition(entity.ReadingPosition{Surah: surah, Verse: ayah})
 }
 
+// nextPosition mengembalikan posisi 1 ayat setelah posisi yang diberikan —
+// dipakai regenerate untuk resume dari ayat setelah bacaan terakhir yang
+// sudah completed (bukan +1 page seperti sebelumnya).
 func nextPosition(position entity.ReadingPosition) entity.ReadingPosition {
-	nextPage := min(position.Page+1, quranpkg.TotalPages)
+	idx, err := quranpkg.GlobalVerseIndex(position.Surah, position.Verse)
+	if err != nil {
+		return position
+	}
 
-	return enrichFromPage(nextPage)
+	nextIdx := idx + 1
+	if nextIdx > quranpkg.TotalVerses {
+		nextIdx = quranpkg.TotalVerses
+	}
+
+	surah, ayah, err := quranpkg.VerseFromGlobalIndex(nextIdx)
+	if err != nil {
+		return position
+	}
+
+	return buildPositionFromVerse(surah, ayah)
 }
 
 func daysInclusive(startDate, targetDate time.Time) int {
@@ -454,6 +526,24 @@ func normalizeDate(v time.Time) time.Time {
 	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
 }
 
-func withinBoundary(value, start, end entity.ReadingPosition) bool {
-	return value.Page >= start.Page && value.Page <= end.Page
+// withinBoundary membandingkan posisi via GLOBAL VERSE INDEX, bukan Page —
+// Page sekarang cuma approximate/display, tidak aman dipakai untuk validasi
+// hard boundary completion (backend-requirements.md §2.2, §2.7-§2.8).
+func withinBoundary(value, start, end entity.ReadingPosition) (bool, error) {
+	valueIdx, err := quranpkg.GlobalVerseIndex(value.Surah, value.Verse)
+	if err != nil {
+		return false, err
+	}
+
+	startIdx, err := quranpkg.GlobalVerseIndex(start.Surah, start.Verse)
+	if err != nil {
+		return false, err
+	}
+
+	endIdx, err := quranpkg.GlobalVerseIndex(end.Surah, end.Verse)
+	if err != nil {
+		return false, err
+	}
+
+	return valueIdx >= startIdx && valueIdx <= endIdx, nil
 }

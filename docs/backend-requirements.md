@@ -60,14 +60,34 @@ Ini bukan saran, ini kontrak yang harus lolos test sebelum PR merge. Rujuk `docs
 ### 2.7 ReadingPosition sebagai Value Object Konsisten
 
 - Semua posisi (start/end plan, schedule, session) memakai struktur sama: `{page, surah, verse, juz}`.
-- `page` adalah unit kanonik untuk kalkulasi pembagian jadwal (§5.3 PRD) — field lain untuk presisi/tampilan.
+- **Unit kanonik untuk kalkulasi pembagian jadwal (§5.3 PRD) adalah ayat (verse), direpresentasikan sebagai global ordinal 1–6236** (Al-Fatihah:1 = 1, An-Nas:6 = 6236) — bukan `page`. Konversi `(surah, ayah) ↔ global ordinal` lewat `pkg/quran.GlobalVerseIndex` / `pkg/quran.VerseFromGlobalIndex` (lihat §2.8).
+- `page` dan `juz` **derived/enriched** dari global ordinal ayat via boundary table statis (lihat §2.8) — dipakai untuk tampilan reader & referensi mushaf, bukan basis matematika pembagian jadwal.
 - Simpan sebagai JSONB di Postgres, tapi definisikan Go struct yang sama persis dipakai di semua tempat (jangan reimplementasi struct berbeda per model).
 
-### 2.8 Aggregate Read Endpoint — Plan Overview
+### 2.8 Schedule Generation Engine — Verse-Precise, No Overlap
+
+Algoritma generate schedule (dipakai baik saat create plan §5.2 maupun regenerate §5.7 — **satu usecase, dua trigger**, jangan duplicate logic):
+
+1. Konversi `startPosition` (surah, ayah) → `startGlobalIndex` via `GlobalVerseIndex`.
+2. `remainingVerses = 6236 - startGlobalIndex + 1`, `totalDays = targetDate - startDate + 1` (inklusif).
+3. Validasi: `remainingVerses >= totalDays` — kalau tidak, reject dengan error (target date terlalu mepet untuk sisa ayat).
+4. `baseVersesPerDay = remainingVerses / totalDays` (integer division), `remainder = remainingVerses % totalDays`.
+5. Alokasikan `+1` verse ke **`remainder` hari pertama** (bukan hari terakhir) — supaya total ayat yang dialokasikan across semua hari selalu tepat sama dengan `remainingVerses`, tanpa drift pembulatan di hari terakhir.
+6. Untuk tiap hari: `dayStartIndex` = akhir hari sebelumnya **+ 1** (no overlap — lihat catatan di §5.3 PRD soal continuity). Hari pertama: `dayStartIndex = startGlobalIndex`.
+7. Konversi `dayStartIndex`/`dayEndIndex` kembali ke `(surah, ayah)` via `VerseFromGlobalIndex`, lalu enrich `page`/`juz` via boundary table.
+8. **Guard wajib:** ayat akhir di hari terakhir harus persis global index `6236` (An-Nas:6) — kalau tidak, ini bug di step 4-6, bukan kondisi yang boleh di-silent-fix.
+
+**Data statis yang dibutuhkan** (tambahan di `pkg/quran/metadata.go`, tanpa dependency ke external API — selaras §5 `backend-tech-stack.md`):
+
+- `surahCumulativeAyah` — reuse `surahs[].Verses` yang **sudah ada**, cukup dihitung kumulatif sekali di `init()`, tidak perlu array baru.
+- **Juz**: boundary presisi ayat (`{surah, ayah}` per juz, 30 entri, data publik standar) — **bukan** `juzStartPages` yang lama (itu cuma per-halaman). `JuzForGlobalIndex` presisi 100% karena berbasis ayat.
+- **Page**: `surahs[].StartPage/EndPage` yang ada **tidak menyimpan ayat presis per halaman** (selama ini `VersesInPageRange` juga cuma proration/perkiraan). Karena `page` sekarang murni field display (bukan basis kalkulasi lagi), pakai estimasi interpolasi proporsional dulu — cukup akurat (`±1-3` halaman dari titik acuan yang diverifikasi). Upgrade ke tabel 604-halaman presisi via codegen sekali-jalan dari Quran API (bukan hardcode manual — 604 baris data manual terlalu rawan salah untuk konten presisi keagamaan) ada di roadmap non-blocking.
+
+### 2.9 Aggregate Read Endpoint — Plan Overview
 
 `GET /api/v1/tracker/khatam/plans/:id/overview` (shape lengkap: `docs/api-contract.md` §3.5; latar belakang produk: PRD §5.11) adalah **read model agregasi**, khusus melayani screen Plan Detail di Flutter (progress card, today card, full journey list, consistency calendar). Aturan implementasi:
 
-- Endpoint ini **hanya query/compose**, tidak menambahkan business rule baru. Semua rule tetap di §2.1–§2.7 dan tetap divalidasi di usecase masing-masing domain (`khatam`).
+- Endpoint ini **hanya query/compose**, tidak menambahkan business rule baru. Semua rule tetap di §2.1–§2.8 dan tetap divalidasi di usecase masing-masing domain (`khatam`).
 - `progress.*` (`percentCompleted`, `daysRemaining`, `streak`, `exactDaysDone`) dan `consistency[].status` **dihitung di usecase**, bukan query mentah — konsisten dengan §2.3 (status "pending" tidak persisted).
 - Usecase yang meng-compose response ini boleh memanggil repository yang sama dengan yang dipakai `plans/active`, `today`, dan `plans/:id/schedules` — **jangan duplicate query logic**, cukup reuse fungsi repository/usecase yang sudah ada dan gabungkan hasilnya di satu usecase baru (mis. `usecase/overview.go`).
 - Endpoint granular yang sudah ada (`plans/active`, `today`, `plans/:id/schedules`) **tetap dipertahankan apa adanya** — dipakai untuk kebutuhan di luar screen ini (home widget, notification deep link, background sync). Endpoint `overview` adalah tambahan, bukan pengganti.
@@ -340,4 +360,4 @@ Jangan pakai Redis untuk data yang butuh durability (itu tugas Postgres) — Red
 
 Kontrak API (daftar endpoint, request/response shape, format error) **tidak** didokumentasikan di file ini — lihat **`docs/api-contract.md`** sebagai satu-satunya sumber kebenaran. Jangan ubah shape response/endpoint tanpa update dokumen itu juga (frontend Flutter sudah dibangun mengasumsikan kontrak itu).
 
-Aturan implementasi endpoint aggregate `GET .../plans/:id/overview` (reuse repository/usecase yang sudah ada, tidak menambah business rule baru, dsb.) tetap didokumentasikan di sini karena itu aturan _engineering_, bukan _shape_ — lihat §2.8.
+Aturan implementasi endpoint aggregate `GET .../plans/:id/overview` (reuse repository/usecase yang sudah ada, tidak menambah business rule baru, dsb.) tetap didokumentasikan di sini karena itu aturan _engineering_, bukan _shape_ — lihat §2.9.

@@ -1,26 +1,19 @@
 {
   "info": {
     "name": "Qurafy API",
-    "description": "Qurafy backend API collection.",
+    "description": "Qurafy backend API collection — complete endpoints for Auth, Quran proxy, Khatam tracker, and Settings.\n\nVariables:\n- `base_url` — API base (default http://localhost:8080)\n- `app_key` / `app_secret` — API security headers\n- `firebase_id_token` — set manually before Google Login\n- `access_token` / `refresh_token` / `user_id` — auto-saved to environment & collection variables on login/refresh\n- `plan_id` / `schedule_id` — auto-saved by Khatam requests",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
-    {
-      "key": "base_url",
-      "value": "http://localhost:8000"
-    },
-    {
-      "key": "firebase_id_token",
-      "value": ""
-    },
-    {
-      "key": "access_token",
-      "value": ""
-    },
-    {
-      "key": "refresh_token",
-      "value": ""
-    }
+    { "key": "base_url", "value": "http://localhost:8080", "type": "string" },
+    { "key": "firebase_id_token", "value": "", "type": "string" },
+    { "key": "access_token", "value": "", "type": "string" },
+    { "key": "refresh_token", "value": "", "type": "string" },
+    { "key": "user_id", "value": "", "type": "string" },
+    { "key": "app_key", "value": "qurafy", "type": "string" },
+    { "key": "app_secret", "value": "qurafy123", "type": "string" },
+    { "key": "plan_id", "value": "", "type": "string" },
+    { "key": "schedule_id", "value": "", "type": "string" }
   ],
   "item": [
     {
@@ -30,15 +23,13 @@
           "name": "Health Check",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              { "key": "Accept", "value": "application/json", "type": "text" }
+            ],
             "url": {
               "raw": "{{base_url}}/healthz",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "healthz"
-              ]
+              "host": ["{{base_url}}"],
+              "path": ["healthz"]
             }
           },
           "event": [
@@ -47,10 +38,10 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('status is 200', function () {",
+                  "pm.test('Status is 200', function () {",
                   "    pm.response.to.have.status(200);",
                   "});",
-                  "pm.test('service is healthy', function () {",
+                  "pm.test('Service is healthy', function () {",
                   "    pm.expect(pm.response.json().status).to.eql('ok');",
                   "});"
                 ]
@@ -62,15 +53,13 @@
           "name": "Readiness Check",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              { "key": "Accept", "value": "application/json", "type": "text" }
+            ],
             "url": {
               "raw": "{{base_url}}/readyz",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "readyz"
-              ]
+              "host": ["{{base_url}}"],
+              "path": ["readyz"]
             }
           },
           "event": [
@@ -79,53 +68,16 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('status is 200', function () {",
+                  "pm.test('Status is 200', function () {",
                   "    pm.response.to.have.status(200);",
                   "});",
-                  "pm.test('service is ready', function () {",
+                  "pm.test('Service is ready', function () {",
                   "    pm.expect(pm.response.json().status).to.eql('ready');",
                   "});"
                 ]
               }
             }
           ]
-        }
-      ]
-    },
-    {
-      "name": "Quran",
-      "item": [
-        {
-          "name": "Chapters",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": "{{base_url}}/api/v1/quran/chapters"
-          }
-        },
-        {
-          "name": "Verses by Chapter",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": "{{base_url}}/api/v1/quran/chapters/1/verses"
-          }
-        },
-        {
-          "name": "Verses by Juz",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": "{{base_url}}/api/v1/quran/juz/1/verses"
-          }
-        },
-        {
-          "name": "Verses by Page",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": "{{base_url}}/api/v1/quran/pages/1"
-          }
         }
       ]
     },
@@ -137,26 +89,19 @@
           "request": {
             "method": "POST",
             "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
+              { "key": "Content-Type", "value": "application/json", "type": "text" },
+              { "key": "Accept", "value": "application/json", "type": "text" },
+              { "key": "X-App-Key", "value": "{{app_key}}", "type": "text" },
+              { "key": "X-App-Secret", "value": "{{app_secret}}", "type": "text" }
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"id_token\": \"{{firebase_id_token}}\"\n}"
+              "raw": "{\n  \"idToken\": \"{{firebase_id_token}}\"\n}"
             },
             "url": {
               "raw": "{{base_url}}/api/v1/auth/google",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "auth",
-                "google"
-              ]
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "auth", "google"]
             }
           },
           "event": [
@@ -165,12 +110,32 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('login succeeds', function () {",
+                  "pm.test('Status is 200', function () {",
                   "    pm.response.to.have.status(200);",
                   "});",
-                  "const body = pm.response.json();",
-                  "if (body.access_token) pm.collectionVariables.set('access_token', body.access_token);",
-                  "if (body.refresh_token) pm.collectionVariables.set('refresh_token', body.refresh_token);"
+                  "",
+                  "var res = pm.response.json();",
+                  "var data = res.data || res;",
+                  "var accessToken = data.accessToken || res.accessToken;",
+                  "var refreshToken = data.refreshToken || res.refreshToken;",
+                  "var user = data.user || res.user;",
+                  "var userId = user ? user.id : null;",
+                  "",
+                  "if (accessToken) {",
+                  "    pm.environment.set('access_token', accessToken);",
+                  "    pm.collectionVariables.set('access_token', accessToken);",
+                  "    console.log('Saved access_token');",
+                  "}",
+                  "if (refreshToken) {",
+                  "    pm.environment.set('refresh_token', refreshToken);",
+                  "    pm.collectionVariables.set('refresh_token', refreshToken);",
+                  "    console.log('Saved refresh_token');",
+                  "}",
+                  "if (userId) {",
+                  "    pm.environment.set('user_id', userId);",
+                  "    pm.collectionVariables.set('user_id', userId);",
+                  "    console.log('Saved user_id:', userId);",
+                  "}"
                 ]
               }
             }
@@ -181,26 +146,19 @@
           "request": {
             "method": "POST",
             "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
+              { "key": "Content-Type", "value": "application/json", "type": "text" },
+              { "key": "Accept", "value": "application/json", "type": "text" },
+              { "key": "X-App-Key", "value": "{{app_key}}", "type": "text" },
+              { "key": "X-App-Secret", "value": "{{app_secret}}", "type": "text" }
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"refresh_token\": \"{{refresh_token}}\"\n}"
+              "raw": "{\n  \"refreshToken\": \"{{refresh_token}}\"\n}"
             },
             "url": {
               "raw": "{{base_url}}/api/v1/auth/refresh",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "auth",
-                "refresh"
-              ]
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "auth", "refresh"]
             }
           },
           "event": [
@@ -209,12 +167,23 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('refresh succeeds', function () {",
+                  "pm.test('Status is 200', function () {",
                   "    pm.response.to.have.status(200);",
                   "});",
-                  "const body = pm.response.json();",
-                  "if (body.access_token) pm.collectionVariables.set('access_token', body.access_token);",
-                  "if (body.refresh_token) pm.collectionVariables.set('refresh_token', body.refresh_token);"
+                  "",
+                  "var res = pm.response.json();",
+                  "var data = res.data || res;",
+                  "var accessToken = data.accessToken || res.accessToken;",
+                  "var refreshToken = data.refreshToken || res.refreshToken;",
+                  "",
+                  "if (accessToken) {",
+                  "    pm.environment.set('access_token', accessToken);",
+                  "    pm.collectionVariables.set('access_token', accessToken);",
+                  "}",
+                  "if (refreshToken) {",
+                  "    pm.environment.set('refresh_token', refreshToken);",
+                  "    pm.collectionVariables.set('refresh_token', refreshToken);",
+                  "}"
                 ]
               }
             }
@@ -225,30 +194,20 @@
           "request": {
             "method": "POST",
             "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
+              { "key": "Content-Type", "value": "application/json", "type": "text" },
+              { "key": "Accept", "value": "application/json", "type": "text" },
+              { "key": "Authorization", "value": "Bearer {{access_token}}", "type": "text" },
+              { "key": "X-App-Key", "value": "{{app_key}}", "type": "text" },
+              { "key": "X-App-Secret", "value": "{{app_secret}}", "type": "text" }
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"refresh_token\": \"{{refresh_token}}\"\n}"
+              "raw": "{\n  \"refreshToken\": \"{{refresh_token}}\"\n}"
             },
             "url": {
               "raw": "{{base_url}}/api/v1/auth/logout",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "auth",
-                "logout"
-              ]
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "auth", "logout"]
             }
           },
           "event": [
@@ -257,8 +216,131 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('logout succeeds', function () {",
+                  "pm.test('Status is 204', function () {",
                   "    pm.response.to.have.status(204);",
+                  "});",
+                  "pm.environment.set('access_token', '');",
+                  "pm.collectionVariables.set('access_token', '');"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Quran Content",
+      "item": [
+        {
+          "name": "Get All Chapters",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json", "type": "text" },
+              { "key": "X-App-Key", "value": "{{app_key}}", "type": "text" },
+              { "key": "X-App-Secret", "value": "{{app_secret}}", "type": "text" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/quran/chapters",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "quran", "chapters"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Verses by Chapter",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json", "type": "text" },
+              { "key": "X-App-Key", "value": "{{app_key}}", "type": "text" },
+              { "key": "X-App-Secret", "value": "{{app_secret}}", "type": "text" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/quran/chapters/1/verses",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "quran", "chapters", "1", "verses"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Verses by Juz",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json", "type": "text" },
+              { "key": "X-App-Key", "value": "{{app_key}}", "type": "text" },
+              { "key": "X-App-Secret", "value": "{{app_secret}}", "type": "text" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/quran/juz/1/verses",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "quran", "juz", "1", "verses"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Verses by Page",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json", "type": "text" },
+              { "key": "X-App-Key", "value": "{{app_key}}", "type": "text" },
+              { "key": "X-App-Secret", "value": "{{app_secret}}", "type": "text" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/quran/pages/1",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "quran", "pages", "1"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "    pm.response.to.have.status(200);",
                   "});"
                 ]
               }
@@ -268,375 +350,488 @@
       ]
     },
     {
-      "name": "Khatam",
+      "name": "Khatam Tracker",
       "item": [
         {
-          "name": "Create Plan",
+          "name": "Create Khatam Plan",
           "request": {
             "method": "POST",
             "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
+              { "key": "Content-Type", "value": "application/json", "type": "text" },
+              { "key": "Accept", "value": "application/json", "type": "text" },
+              { "key": "Authorization", "value": "Bearer {{access_token}}", "type": "text" },
+              { "key": "X-App-Key", "value": "{{app_key}}", "type": "text" },
+              { "key": "X-App-Secret", "value": "{{app_secret}}", "type": "text" }
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"Plan Ramadhan\",\n  \"start_date\": \"2026-09-06\",\n  \"target_date\": \"2026-09-30\",\n  \"start_position\": {\n    \"page\": 1,\n    \"surah\": 1,\n    \"verse\": 1,\n    \"juz\": 1\n  },\n  \"start_source\": \"manual\"\n}"
+              "raw": "{\n  \"name\": \"Khatam Ramadhan\",\n  \"start_date\": \"2026-09-07\",\n  \"target_date\": \"2026-10-07\",\n  \"start_position\": {\n    \"page\": 1,\n    \"surah\": 1,\n    \"verse\": 1\n  },\n  \"start_source\": \"manual\"\n}"
             },
             "url": {
               "raw": "{{base_url}}/api/v1/tracker/khatam/plans",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "tracker",
-                "khatam",
-                "plans"
-              ]
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "tracker", "khatam", "plans"]
             }
-          }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "var res = pm.response.json();",
+                  "var data = res.data || res;",
+                  "",
+                  "if (data.plan && data.plan.id) {",
+                  "    pm.environment.set('plan_id', data.plan.id);",
+                  "    pm.collectionVariables.set('plan_id', data.plan.id);",
+                  "    console.log('Saved plan_id:', data.plan.id);",
+                  "}",
+                  "if (data.schedules && data.schedules.length > 0) {",
+                  "    pm.environment.set('schedule_id', data.schedules[0].id);",
+                  "    pm.collectionVariables.set('schedule_id', data.schedules[0].id);",
+                  "    console.log('Saved schedule_id:', data.schedules[0].id);",
+                  "}"
+                ]
+              }
+            }
+          ]
         },
         {
-          "name": "Get Active Plan",
+          "name": "Get Active Khatam Plan",
           "request": {
             "method": "GET",
             "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              }
+              { "key": "Accept", "value": "application/json", "type": "text" },
+              { "key": "Authorization", "value": "Bearer {{access_token}}", "type": "text" },
+              { "key": "X-App-Key", "value": "{{app_key}}", "type": "text" },
+              { "key": "X-App-Secret", "value": "{{app_secret}}", "type": "text" }
             ],
             "url": {
               "raw": "{{base_url}}/api/v1/tracker/khatam/plans/active",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "tracker",
-                "khatam",
-                "plans",
-                "active"
-              ]
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "tracker", "khatam", "plans", "active"]
             }
-          }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "var res = pm.response.json();",
+                  "var data = res.data || res;",
+                  "",
+                  "if (data.id) {",
+                  "    pm.environment.set('plan_id', data.id);",
+                  "    pm.collectionVariables.set('plan_id', data.id);",
+                  "    console.log('Saved plan_id:', data.id);",
+                  "}"
+                ]
+              }
+            }
+          ]
         },
         {
-          "name": "Get Today Schedule",
+          "name": "Get Khatam Plan Detail",
           "request": {
             "method": "GET",
             "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{base_url}}/api/v1/tracker/khatam/today",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "tracker",
-                "khatam",
-                "today"
-              ]
-            }
-          }
-        },
-        {
-          "name": "Get Plan Detail",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              }
+              { "key": "Accept", "value": "application/json", "type": "text" },
+              { "key": "Authorization", "value": "Bearer {{access_token}}", "type": "text" },
+              { "key": "X-App-Key", "value": "{{app_key}}", "type": "text" },
+              { "key": "X-App-Secret", "value": "{{app_secret}}", "type": "text" }
             ],
             "url": {
               "raw": "{{base_url}}/api/v1/tracker/khatam/plans/{{plan_id}}",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "tracker",
-                "khatam",
-                "plans",
-                "{{plan_id}}"
-              ]
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "tracker", "khatam", "plans", "{{plan_id}}"]
             }
-          }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Khatam Plan Overview",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json", "type": "text" },
+              { "key": "Authorization", "value": "Bearer {{access_token}}", "type": "text" },
+              { "key": "X-App-Key", "value": "{{app_key}}", "type": "text" },
+              { "key": "X-App-Secret", "value": "{{app_secret}}", "type": "text" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/tracker/khatam/plans/{{plan_id}}/overview",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "tracker", "khatam", "plans", "{{plan_id}}", "overview"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "var res = pm.response.json();",
+                  "var data = res.data || res;",
+                  "",
+                  "if (data.plan && data.plan.id) {",
+                  "    pm.environment.set('plan_id', data.plan.id);",
+                  "    pm.collectionVariables.set('plan_id', data.plan.id);",
+                  "}",
+                  "if (data.today && data.today.id) {",
+                  "    pm.environment.set('schedule_id', data.today.id);",
+                  "    pm.collectionVariables.set('schedule_id', data.today.id);",
+                  "}"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Get Plan Schedules",
           "request": {
             "method": "GET",
             "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              }
+              { "key": "Accept", "value": "application/json", "type": "text" },
+              { "key": "Authorization", "value": "Bearer {{access_token}}", "type": "text" },
+              { "key": "X-App-Key", "value": "{{app_key}}", "type": "text" },
+              { "key": "X-App-Secret", "value": "{{app_secret}}", "type": "text" }
             ],
             "url": {
               "raw": "{{base_url}}/api/v1/tracker/khatam/plans/{{plan_id}}/schedules",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "tracker",
-                "khatam",
-                "plans",
-                "{{plan_id}}",
-                "schedules"
-              ]
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "tracker", "khatam", "plans", "{{plan_id}}", "schedules"]
             }
-          }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "var res = pm.response.json();",
+                  "var data = res.data || res;",
+                  "",
+                  "if (Array.isArray(data) && data.length > 0) {",
+                  "    pm.environment.set('schedule_id', data[0].id);",
+                  "    pm.collectionVariables.set('schedule_id', data[0].id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Today Schedule",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json", "type": "text" },
+              { "key": "Authorization", "value": "Bearer {{access_token}}", "type": "text" },
+              { "key": "X-App-Key", "value": "{{app_key}}", "type": "text" },
+              { "key": "X-App-Secret", "value": "{{app_secret}}", "type": "text" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/tracker/khatam/today",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "tracker", "khatam", "today"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "var res = pm.response.json();",
+                  "var data = res.data || res;",
+                  "",
+                  "if (data.id) {",
+                  "    pm.environment.set('schedule_id', data.id);",
+                  "    pm.collectionVariables.set('schedule_id', data.id);",
+                  "    console.log('Saved schedule_id:', data.id);",
+                  "}",
+                  "if (data.planId) {",
+                  "    pm.environment.set('plan_id', data.planId);",
+                  "    pm.collectionVariables.set('plan_id', data.planId);",
+                  "}"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Create Reading Session",
           "request": {
             "method": "POST",
             "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
+              { "key": "Content-Type", "value": "application/json", "type": "text" },
+              { "key": "Accept", "value": "application/json", "type": "text" },
+              { "key": "Authorization", "value": "Bearer {{access_token}}", "type": "text" },
+              { "key": "X-App-Key", "value": "{{app_key}}", "type": "text" },
+              { "key": "X-App-Secret", "value": "{{app_secret}}", "type": "text" }
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"start_position\": {\n    \"page\": 1,\n    \"surah\": 1,\n    \"verse\": 1,\n    \"juz\": 1\n  },\n  \"end_position\": {\n    \"page\": 2,\n    \"surah\": 1,\n    \"verse\": 7,\n    \"juz\": 1\n  },\n  \"started_at\": \"2026-09-06T07:00:00Z\",\n  \"ended_at\": \"2026-09-06T07:20:00Z\",\n  \"duration_seconds\": 1200,\n  \"request_id\": \"11111111-1111-1111-1111-111111111111\"\n}"
+              "raw": "{\n  \"start_position\": {\n    \"page\": 1,\n    \"surah\": 1,\n    \"verse\": 1\n  },\n  \"end_position\": {\n    \"page\": 2,\n    \"surah\": 2,\n    \"verse\": 5\n  },\n  \"started_at\": \"2026-09-07T12:00:00Z\",\n  \"ended_at\": \"2026-09-07T12:15:00Z\",\n  \"duration_seconds\": 900,\n  \"request_id\": \"{{$guid}}\"\n}"
             },
             "url": {
               "raw": "{{base_url}}/api/v1/tracker/khatam/schedules/{{schedule_id}}/sessions",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "tracker",
-                "khatam",
-                "schedules",
-                "{{schedule_id}}",
-                "sessions"
-              ]
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "tracker", "khatam", "schedules", "{{schedule_id}}", "sessions"]
             }
-          }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Complete Schedule",
           "request": {
             "method": "POST",
             "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
+              { "key": "Content-Type", "value": "application/json", "type": "text" },
+              { "key": "Accept", "value": "application/json", "type": "text" },
+              { "key": "Authorization", "value": "Bearer {{access_token}}", "type": "text" },
+              { "key": "X-App-Key", "value": "{{app_key}}", "type": "text" },
+              { "key": "X-App-Secret", "value": "{{app_secret}}", "type": "text" }
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"end_position\": {\n    \"page\": 2,\n    \"surah\": 1,\n    \"verse\": 7,\n    \"juz\": 1\n  },\n  \"ended_at\": \"2026-09-06T07:20:00Z\",\n  \"duration_seconds\": 1200,\n  \"request_id\": \"22222222-2222-2222-2222-222222222222\"\n}"
+              "raw": "{\n  \"end_position\": {\n    \"page\": 21,\n    \"surah\": 2,\n    \"verse\": 141\n  },\n  \"ended_at\": \"2026-09-07T12:30:00Z\",\n  \"duration_seconds\": 1200,\n  \"request_id\": \"{{$guid}}\"\n}"
             },
             "url": {
               "raw": "{{base_url}}/api/v1/tracker/khatam/schedules/{{schedule_id}}/complete",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "tracker",
-                "khatam",
-                "schedules",
-                "{{schedule_id}}",
-                "complete"
-              ]
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "tracker", "khatam", "schedules", "{{schedule_id}}", "complete"]
             }
-          }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});"
+                ]
+              }
+            }
+          ]
         },
         {
-          "name": "Regenerate Plan",
+          "name": "Regenerate Khatam Plan",
           "request": {
             "method": "POST",
             "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
+              { "key": "Content-Type", "value": "application/json", "type": "text" },
+              { "key": "Accept", "value": "application/json", "type": "text" },
+              { "key": "Authorization", "value": "Bearer {{access_token}}", "type": "text" },
+              { "key": "X-App-Key", "value": "{{app_key}}", "type": "text" },
+              { "key": "X-App-Secret", "value": "{{app_secret}}", "type": "text" }
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"target_date\": \"2026-10-01\"\n}"
+              "raw": "{\n  \"target_date\": \"2026-11-15\"\n}"
             },
             "url": {
               "raw": "{{base_url}}/api/v1/tracker/khatam/plans/{{plan_id}}/regenerate",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "tracker",
-                "khatam",
-                "plans",
-                "{{plan_id}}",
-                "regenerate"
-              ]
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "tracker", "khatam", "plans", "{{plan_id}}", "regenerate"]
             }
-          }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
         },
         {
-          "name": "Update Plan (Target Date)",
+          "name": "Update Plan Target Date",
           "request": {
             "method": "PATCH",
             "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json",
-                "type": "text"
-              },
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}",
-                "type": "text"
-              }
+              { "key": "Content-Type", "value": "application/json", "type": "text" },
+              { "key": "Accept", "value": "application/json", "type": "text" },
+              { "key": "Authorization", "value": "Bearer {{access_token}}", "type": "text" },
+              { "key": "X-App-Key", "value": "{{app_key}}", "type": "text" },
+              { "key": "X-App-Secret", "value": "{{app_secret}}", "type": "text" }
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"target_date\": \"2026-10-31\"\n}"
+              "raw": "{\n  \"target_date\": \"2026-11-20\"\n}"
             },
             "url": {
               "raw": "{{base_url}}/api/v1/tracker/khatam/plans/{{plan_id}}",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "tracker",
-                "khatam",
-                "plans",
-                "{{plan_id}}"
-              ]
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "tracker", "khatam", "plans", "{{plan_id}}"]
             }
-          }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
         },
         {
-          "name": "Cancel Plan",
+          "name": "Cancel Khatam Plan",
           "request": {
             "method": "POST",
             "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              }
+              { "key": "Accept", "value": "application/json", "type": "text" },
+              { "key": "Authorization", "value": "Bearer {{access_token}}", "type": "text" },
+              { "key": "X-App-Key", "value": "{{app_key}}", "type": "text" },
+              { "key": "X-App-Secret", "value": "{{app_secret}}", "type": "text" }
             ],
             "url": {
               "raw": "{{base_url}}/api/v1/tracker/khatam/plans/{{plan_id}}/cancel",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "tracker",
-                "khatam",
-                "plans",
-                "{{plan_id}}",
-                "cancel"
-              ]
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "tracker", "khatam", "plans", "{{plan_id}}", "cancel"]
             }
-          }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
         }
       ]
     },
     {
-      "name": "Settings",
+      "name": "User Settings",
       "item": [
         {
           "name": "Get User Settings",
           "request": {
             "method": "GET",
             "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}",
-                "type": "text"
-              }
+              { "key": "Accept", "value": "application/json", "type": "text" },
+              { "key": "Authorization", "value": "Bearer {{access_token}}", "type": "text" },
+              { "key": "X-App-Key", "value": "{{app_key}}", "type": "text" },
+              { "key": "X-App-Secret", "value": "{{app_secret}}", "type": "text" }
             ],
             "url": {
               "raw": "{{base_url}}/api/v1/settings",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "settings"
-              ]
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "settings"]
             }
-          }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Update User Settings",
           "request": {
             "method": "PATCH",
             "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json",
-                "type": "text"
-              },
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}",
-                "type": "text"
-              }
+              { "key": "Content-Type", "value": "application/json", "type": "text" },
+              { "key": "Accept", "value": "application/json", "type": "text" },
+              { "key": "Authorization", "value": "Bearer {{access_token}}", "type": "text" },
+              { "key": "X-App-Key", "value": "{{app_key}}", "type": "text" },
+              { "key": "X-App-Secret", "value": "{{app_secret}}", "type": "text" }
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"theme\": \"dark\",\n  \"reader_mode\": \"mushaf\",\n  \"arabic_font_size\": 5,\n  \"show_translation\": true,\n  \"show_transliteration\": false\n}"
+              "raw": "{\n  \"theme\": \"dark\",\n  \"readerMode\": \"mushaf\",\n  \"arabicFontSize\": 5,\n  \"showTranslation\": true,\n  \"showTransliteration\": false\n}"
             },
             "url": {
               "raw": "{{base_url}}/api/v1/settings",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "settings"
-              ]
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "settings"]
             }
-          }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
         }
       ]
     }

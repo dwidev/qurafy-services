@@ -178,7 +178,7 @@ func computeScheduleItems(schedules []entity.PlanSchedule) []entity.OverviewSche
 			status = string(*sch.Status)
 		}
 
-		verseCount := quranpkg.VersesInPageRange(sch.StartPosition.Page, sch.EndPosition.Page)
+		verseCount := quranpkg.VersesBetween(sch.StartPosition.Surah, sch.StartPosition.Verse, sch.EndPosition.Surah, sch.EndPosition.Verse)
 
 		items = append(items, entity.OverviewScheduleItem{
 			ID:            sch.ID,
