@@ -317,7 +317,14 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
 ### 3.7 Cancel Plan
 
 - **Endpoint:** `POST /api/v1/tracker/khatam/plans/:id/cancel`
-- **Response shape:** plan dengan `status: "cancelled"`, sama seperti §3.3.
+- **Response `200 OK`:**
+
+```json
+{
+  "code": "200",
+  "message": "Success cancel the plan"
+}
+```
 
 ### 3.8 Get Today's Schedule (Focus Screen)
 
@@ -361,6 +368,28 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
 
 - **Endpoint:** `POST /api/v1/tracker/khatam/schedules/:id/sessions`
 - **Description:** Mulai/tambah reading session untuk schedule tertentu. Idempotent via `requestId` (§2.6 `backend-requirements.md`).
+
+**Request:**
+
+```json
+{
+  "start_position": { "page": 1, "surah": 1, "verse": 1 },
+  "end_position": { "page": 2, "surah": 2, "verse": 5 },
+  "started_at": "2026-09-07T12:00:00Z",
+  "ended_at": "2026-09-07T12:15:00Z",
+  "duration_seconds": 900,
+  "request_id": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d"
+}
+```
+
+**Response `201 Created`:**
+
+```json
+{
+  "code": "201",
+  "message": "Success create reading session"
+}
+```
 
 ### 3.11 Complete Schedule (Mark Today Finished)
 
@@ -427,6 +456,15 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
   "arabicFontSize": 5,
   "showTranslation": true,
   "showTransliteration": false
+}
+```
+
+**Response `200 OK`:**
+
+```json
+{
+  "code": "200",
+  "message": "Success update user settings"
 }
 ```
 

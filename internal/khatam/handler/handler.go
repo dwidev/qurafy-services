@@ -177,7 +177,7 @@ func (h *Handler) CreateSession(w http.ResponseWriter, r *http.Request) {
 		endedAt = &value
 	}
 
-	session, err := h.khatam.CreateSession(r.Context(), usecase.CreateSessionInput{
+	_, err = h.khatam.CreateSession(r.Context(), usecase.CreateSessionInput{
 		ScheduleID:      scheduleID,
 		StartPosition:   request.StartPosition,
 		EndPosition:     request.EndPosition,
@@ -186,7 +186,12 @@ func (h *Handler) CreateSession(w http.ResponseWriter, r *http.Request) {
 		DurationSeconds: request.Duration,
 		RequestID:       request.RequestID,
 	})
-	httpresponse.Respond(w, http.StatusCreated, session, err)
+	if err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	httpresponse.Message(w, http.StatusCreated, "Success create reading session")
 }
 
 func (h *Handler) Complete(w http.ResponseWriter, r *http.Request) {
@@ -220,7 +225,7 @@ func (h *Handler) Complete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httpresponse.Success(w, http.StatusOK, "Success complete reading schedule")
+	httpresponse.Message(w, http.StatusOK, "Success complete reading schedule")
 }
 
 func (h *Handler) Regenerate(w http.ResponseWriter, r *http.Request) {
@@ -290,9 +295,10 @@ func (h *Handler) Cancel(w http.ResponseWriter, r *http.Request) {
 	err := h.khatam.Cancel(r.Context(), planID)
 	if err != nil {
 		httpresponse.AppError(w, err)
+		return
 	}
 
-	httpresponse.Success(w, 200, "Success cancel the plan")
+	httpresponse.Message(w, http.StatusOK, "Success cancel the plan")
 }
 
 func parseDate(value string) (time.Time, error) {

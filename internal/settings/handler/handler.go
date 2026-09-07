@@ -51,7 +51,7 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	settings, err := h.settings.UpdateSettings(r.Context(), usecase.UpdateSettingsInput{
+	_, err := h.settings.UpdateSettings(r.Context(), usecase.UpdateSettingsInput{
 		UserID:              userID,
 		Theme:               request.Theme,
 		ReaderMode:          request.ReaderMode,
@@ -59,5 +59,10 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		ShowTranslation:     request.ShowTranslation,
 		ShowTransliteration: request.ShowTransliteration,
 	})
-	httpresponse.Respond(w, http.StatusOK, settings, err)
+	if err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	httpresponse.Message(w, http.StatusOK, "Success update user settings")
 }

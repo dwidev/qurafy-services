@@ -80,6 +80,13 @@ func Success(w http.ResponseWriter, status int, data any) {
 	})
 }
 
+func Message(w http.ResponseWriter, status int, message string) {
+	JSON(w, status, Response{
+		Code:    strconv.Itoa(status),
+		Message: message,
+	})
+}
+
 func NoContent(w http.ResponseWriter) {
 	w.WriteHeader(http.StatusNoContent)
 }
