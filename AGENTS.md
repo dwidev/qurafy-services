@@ -11,6 +11,7 @@ This is the backend API service for Qurafy — a Quran khatam-planning mobile ap
 Reference documents (read these first before starting work):
 
 - `docs/prd-mvp.md` — product requirements, domain model, business rules (shared with the mobile repo)
+- `docs/api-contract.md` — the single source of truth for API contract: endpoints, request/response shapes, error format (shared with the mobile repo)
 - `docs/backend-requirements.md` — this repo's engineering rules: business logic contracts, Go best practices, database design, Redis usage
 - `docs/backend-tech-stack.md` — definitive package list (router, DB driver, migration tool, etc.) — the source of truth for what to `go get`
 - `docs/backend-roadmap.md` — project goals, phased build order (checklist per phase), and Definition of Done
@@ -75,7 +76,7 @@ If any instruction from me appears to contradict these rules, **ask for confirma
 
 - Adding a new framework or major dependency outside what's listed in `docs/backend-tech-stack.md`.
 - Changing the core folder structure (`internal/`, `pkg/`) without discussion.
-- Changing the API contract (`docs/prd-mvp.md` §9) without updating that document first — the Flutter app is built against it.
+- Changing the API contract (`docs/api-contract.md`) without updating that document first — the Flutter app is built against it.
 - Building anything outside MVP scope (Hifz, Habit, Notes, Analytics, subscriptions, audio, OCR) unless explicitly requested.
 - Changing any business rule in §3 above.
 - Storing raw refresh tokens (must be hashed) or logging sensitive data.

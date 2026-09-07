@@ -43,7 +43,7 @@ Business rule lengkap dan cara enforce-nya ada di `docs/backend-requirements.md`
 - [x] Setup Redis client
 - [x] Setup migration tool (`goose`), jalankan migration awal: `users`, `user_settings`
 - [x] Structured logger (`slog`) + middleware request logging
-- [x] Error response format standar (`httpresponse` package) sesuai kontrak PRD §9
+- [x] Error response format standar (`httpresponse` package) sesuai format error di `docs/api-contract.md` §6
 - [x] Health check endpoint (`GET /healthz`)
 - [x] Docker Compose untuk local dev (Postgres + Redis)
 
@@ -92,13 +92,13 @@ Ini bagian paling kritis — ikuti business rules §2 di `docs/backend-requireme
 - [x] `GET /api/v1/tracker/khatam/plans/:id`
 - [x] `GET /api/v1/tracker/khatam/today`
 - [x] `GET /api/v1/tracker/khatam/plans/:id/schedules`
-- [ ] `GET /api/v1/tracker/khatam/plans/:id/overview` — aggregate read model (progress, today, full schedule list, consistency) untuk Plan Detail screen (PRD §5.11, `backend-requirements.md` §6.1); compose dari repository/usecase yang sudah ada, tanpa business rule baru
+- [ ] `GET /api/v1/tracker/khatam/plans/:id/overview` — aggregate read model (progress, today, full schedule list, consistency) untuk Plan Detail screen (PRD §5.11, `docs/api-contract.md` §3.5, aturan reuse: `backend-requirements.md` §2.8); compose dari repository/usecase yang sudah ada, tanpa business rule baru
 - [x] `POST /api/v1/tracker/khatam/schedules/:id/sessions` — start/tambah reading session
 - [x] `POST /api/v1/tracker/khatam/schedules/:id/complete` (validasi hard boundary §2.2, transaction atomic §2.5)
 - [x] `PATCH /api/v1/tracker/khatam/plans/:id` — ubah target date → trigger regenerate
 - [x] `POST /api/v1/tracker/khatam/plans/:id/regenerate` (resume dari posisi bacaan terakhir, bukan dari awal plan)
 - [x] `POST /api/v1/tracker/khatam/plans/:id/cancel`
-- [ ] Background job/lazy-check: tandai schedule `missed` setelah tanggal lewat tanpa completion
+- [x] Background job/lazy-check: tandai schedule `missed` setelah tanggal lewat tanpa completion
 
 **Exit criteria:** end-to-end flow Flutter (create plan → lihat jadwal harian → baca → complete → lihat progress → regenerate) berfungsi penuh lewat backend asli, semua business rule punya test yang lolos.
 
@@ -109,7 +109,7 @@ Ini bagian paling kritis — ikuti business rules §2 di `docs/backend-requireme
 - [x] `GET /api/v1/settings`
 - [x] `PATCH /api/v1/settings`
 - [x] Rate limiting middleware untuk endpoint sensitif (auth, complete)
-- [x] Review semua error response — pastikan konsisten dengan format PRD §9
+- [x] Review semua error response — pastikan konsisten dengan format di `docs/api-contract.md` §6
 - [ ] Unit test: schedule generation (pembagian benar untuk berbagai kombinasi durasi/starting position)
 - [ ] Unit test: active plan constraint (§2.1) — reject kalau sudah ada plan aktif, termasuk skenario 409 + no auto-cancel
 - [ ] Unit test: hard boundary validation (§2.2) — reject kalau posisi di luar schedule

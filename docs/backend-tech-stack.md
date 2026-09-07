@@ -6,49 +6,49 @@ Daftar package definitif untuk backend Go. Ini bukan "contoh" — kalau AI codin
 
 ## 1. Core
 
-| Kebutuhan | Package | Alasan |
-|---|---|---|
-| Language | Go 1.22+ | Native routing pattern matching (`net/http` ServeMux) sudah cukup matang sejak 1.22 |
-| Router | [`go-chi/chi`](https://github.com/go-chi/chi) v5 | Ringan, idiomatic, kompatibel penuh dengan `net/http` standar (middleware chain gampang, tidak "membungkus" `http.Handler` dengan cara aneh seperti Gin). Lebih disukai dibanding Gin/Echo untuk project yang ingin tetap dekat ke stdlib. |
-| DB Driver | [`jackc/pgx/v5`](https://github.com/jackc/pgx) (pakai `pgxpool` untuk connection pooling) | Driver Postgres tercepat & paling lengkap fitur di ekosistem Go, native support untuk banyak tipe Postgres (JSONB, UUID) tanpa driver tambahan |
-| SQL Codegen | [`sqlc-dev/sqlc`](https://sqlc.dev) | Generate Go struct + fungsi query type-safe dari file `.sql` yang kita tulis sendiri — bukan ORM (tidak ada query builder magic/lazy loading), tapi juga bukan raw string SQL manual + `Scan()` yang rawan salah tipe/urutan kolom. Kompatibel langsung dengan `pgx` sebagai driver output. |
-| Migration | [`pressly/goose/v3`](https://github.com/pressly/goose) | Migration tool sederhana, mendukung SQL murni (bukan DSL Go yang menambah learning curve), embed-able ke binary |
-| Validation | [`go-playground/validator/v10`](https://github.com/go-playground/validator) | Standar de-facto untuk struct tag validation di Go, terintegrasi baik dengan JSON request binding |
+| Kebutuhan   | Package                                                                                   | Alasan                                                                                                                                                                                                                                                                                      |
+| ----------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Language    | Go 1.22+                                                                                  | Native routing pattern matching (`net/http` ServeMux) sudah cukup matang sejak 1.22                                                                                                                                                                                                         |
+| Router      | [`go-chi/chi`](https://github.com/go-chi/chi) v5                                          | Ringan, idiomatic, kompatibel penuh dengan `net/http` standar (middleware chain gampang, tidak "membungkus" `http.Handler` dengan cara aneh seperti Gin). Lebih disukai dibanding Gin/Echo untuk project yang ingin tetap dekat ke stdlib.                                                  |
+| DB Driver   | [`jackc/pgx/v5`](https://github.com/jackc/pgx) (pakai `pgxpool` untuk connection pooling) | Driver Postgres tercepat & paling lengkap fitur di ekosistem Go, native support untuk banyak tipe Postgres (JSONB, UUID) tanpa driver tambahan                                                                                                                                              |
+| SQL Codegen | [`sqlc-dev/sqlc`](https://sqlc.dev)                                                       | Generate Go struct + fungsi query type-safe dari file `.sql` yang kita tulis sendiri — bukan ORM (tidak ada query builder magic/lazy loading), tapi juga bukan raw string SQL manual + `Scan()` yang rawan salah tipe/urutan kolom. Kompatibel langsung dengan `pgx` sebagai driver output. |
+| Migration   | [`pressly/goose/v3`](https://github.com/pressly/goose)                                    | Migration tool sederhana, mendukung SQL murni (bukan DSL Go yang menambah learning curve), embed-able ke binary                                                                                                                                                                             |
+| Validation  | [`go-playground/validator/v10`](https://github.com/go-playground/validator)               | Standar de-facto untuk struct tag validation di Go, terintegrasi baik dengan JSON request binding                                                                                                                                                                                           |
 
 ---
 
 ## 2. Auth & Security
 
-| Kebutuhan | Package | Alasan |
-|---|---|---|
-| JWT | [`golang-jwt/jwt/v5`](https://github.com/golang-jwt/jwt) | Fork resmi yang aktif di-maintain setelah `dgrijalva/jwt-go` deprecated — jangan pakai versi lama itu |
-| Firebase ID Token Verification | [`firebase.google.com/go/v4`](https://pkg.go.dev/firebase.google.com/go/v4) | Firebase Admin SDK resmi untuk verifikasi Firebase ID Token dari client SDK |
-| Password/Token Hashing | `crypto/bcrypt` (stdlib, via `golang.org/x/crypto/bcrypt`) | Untuk hash refresh token sebelum disimpan (§2 backend-requirements.md — jangan simpan token mentah) |
-| UUID | [`google/uuid`](https://github.com/google/uuid) | Generate `request_id`, entity ID kalau tidak pakai `gen_random_uuid()` dari Postgres langsung |
+| Kebutuhan                      | Package                                                                     | Alasan                                                                                                |
+| ------------------------------ | --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| JWT                            | [`golang-jwt/jwt/v5`](https://github.com/golang-jwt/jwt)                    | Fork resmi yang aktif di-maintain setelah `dgrijalva/jwt-go` deprecated — jangan pakai versi lama itu |
+| Firebase ID Token Verification | [`firebase.google.com/go/v4`](https://pkg.go.dev/firebase.google.com/go/v4) | Firebase Admin SDK resmi untuk verifikasi Firebase ID Token dari client SDK                           |
+| Password/Token Hashing         | `crypto/bcrypt` (stdlib, via `golang.org/x/crypto/bcrypt`)                  | Untuk hash refresh token sebelum disimpan (§2 backend-requirements.md — jangan simpan token mentah)   |
+| UUID                           | [`google/uuid`](https://github.com/google/uuid)                             | Generate `request_id`, entity ID kalau tidak pakai `gen_random_uuid()` dari Postgres langsung         |
 
 ---
 
 ## 3. Redis
 
-| Kebutuhan | Package | Alasan |
-|---|---|---|
+| Kebutuhan    | Package                                                  | Alasan                                                                                                                         |
+| ------------ | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | Redis Client | [`redis/go-redis/v9`](https://github.com/redis/go-redis) | Client resmi yang paling banyak dipakai, mendukung semua fitur yang kita perlukan (SET dengan TTL, pipeline kalau perlu nanti) |
 
 ---
 
 ## 4. Logging & Observability
 
-| Kebutuhan | Package | Alasan |
-|---|---|---|
-| Structured Logging | `log/slog` (stdlib, Go 1.21+) | Sudah built-in, tidak perlu dependency eksternal (`zerolog`/`zap`) untuk kebutuhan MVP — cukup sampai butuh fitur lanjutan (sampling, dsb) |
-| Request ID Middleware | [`go-chi/chi/middleware`](https://github.com/go-chi/chi) (`middleware.RequestID`) | Sudah termasuk paket chi, tidak perlu tambahan terpisah |
+| Kebutuhan             | Package                                                                           | Alasan                                                                                                                                     |
+| --------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Structured Logging    | `log/slog` (stdlib, Go 1.21+)                                                     | Sudah built-in, tidak perlu dependency eksternal (`zerolog`/`zap`) untuk kebutuhan MVP — cukup sampai butuh fitur lanjutan (sampling, dsb) |
+| Request ID Middleware | [`go-chi/chi/middleware`](https://github.com/go-chi/chi) (`middleware.RequestID`) | Sudah termasuk paket chi, tidak perlu tambahan terpisah                                                                                    |
 
 ---
 
 ## 5. HTTP Client (Quran API External)
 
-| Kebutuhan | Package | Alasan |
-|---|---|---|
+| Kebutuhan   | Package             | Alasan                                                                                                                                              |
+| ----------- | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | HTTP Client | `net/http` (stdlib) | Tidak perlu library HTTP client tambahan (`resty`, dll) untuk kebutuhan proxy sederhana — stdlib `http.Client` dengan timeout eksplisit sudah cukup |
 
 Provider content: Quran.com API v4. Backend memakai OAuth2 Client Credentials, cache access token sampai mendekati expiry, lalu mengirim `x-auth-token` dan `x-client-id` ke Content API. Payload response yang sudah valid disimpan sebagai cache Redis, sehingga usecase dan handler tidak terikat pada detail transport provider.
@@ -57,17 +57,17 @@ Provider content: Quran.com API v4. Backend memakai OAuth2 Client Credentials, c
 
 ## 6. Testing
 
-| Kebutuhan | Package | Alasan |
-|---|---|---|
-| Assertion & Mocking | [`stretchr/testify`](https://github.com/stretchr/testify) (`assert`, `require`, `mock`) | Standar de-facto untuk test assertion & mock repository interface di §2 requirements |
+| Kebutuhan                               | Package                                                                                   | Alasan                                                                                                    |
+| --------------------------------------- | ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Assertion & Mocking                     | [`stretchr/testify`](https://github.com/stretchr/testify) (`assert`, `require`, `mock`)   | Standar de-facto untuk test assertion & mock repository interface di §2 requirements                      |
 | Integration Test DB (opsional, Phase 4) | [`testcontainers-go`](https://github.com/testcontainers/testcontainers-go) modul Postgres | Spin up Postgres asli dalam Docker untuk integration test repository, tanpa perlu maintain test DB manual |
 
 ---
 
 ## 7. Config
 
-| Kebutuhan | Package | Alasan |
-|---|---|---|
+| Kebutuhan   | Package                                                                                                      | Alasan                                                                                                                                                        |
+| ----------- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Env Loading | [`joho/godotenv`](https://github.com/joho/godotenv) (dev only) + `os.Getenv` manual mapping ke struct config | `godotenv` cuma untuk load `.env` file saat development lokal — di production, env var di-inject langsung oleh platform deploy (jangan commit `.env` ke repo) |
 
 ---
@@ -98,14 +98,14 @@ Versi persis di-lock via `go.sum` saat `go get` pertama kali — jangan hardcode
 
 ## 9. Dependency yang SENGAJA Tidak Dipakai (dan Kenapa)
 
-| Package populer | Kenapa tidak dipakai di project ini |
-|---|---|
-| `gin-gonic/gin` / `labstack/echo` | Chi sudah cukup untuk kebutuhan REST API sederhana kita, dan lebih dekat ke `net/http` idiomatic — mengurangi "magic" framework yang perlu dipelajari tim |
-| `gorm.io/gorm` (ORM) | Kita pakai `sqlc` + `pgx` (SQL eksplisit, codegen type-safe) — bukan ORM. Untuk domain sekompleks Khatam Plan (JSONB, partial unique index, transaction eksplisit), kontrol penuh atas query lebih penting daripada kenyamanan ORM, dan `sqlc` tetap kasih type-safety yang biasanya jadi alasan orang pilih ORM |
-| Raw `pgx` query manual tanpa `sqlc` | Bisa saja, tapi rawan human error (nama kolom salah ketik, urutan `Scan()` tidak sinkron dengan `SELECT`) yang baru ketahuan saat runtime — `sqlc` mendeteksi mismatch itu saat `go generate`, sebelum kode di-compile bahkan |
-| `dgrijalva/jwt-go` | Sudah deprecated & tidak di-maintain, banyak known CVE — pakai fork resminya (`golang-jwt/jwt/v5`) |
-| `sirupsen/logrus` | Sudah maintenance-mode (fitur baru diarahkan ke library lain), dan `log/slog` stdlib sudah cukup untuk kebutuhan kita |
-| `uber-go/zap` / `rs/zerolog` | Lebih cepat dari `slog` tapi kita belum butuh level performa itu di MVP — bisa dipertimbangkan lagi kalau logging jadi bottleneck nyata |
+| Package populer                     | Kenapa tidak dipakai di project ini                                                                                                                                                                                                                                                                              |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `gin-gonic/gin` / `labstack/echo`   | Chi sudah cukup untuk kebutuhan REST API sederhana kita, dan lebih dekat ke `net/http` idiomatic — mengurangi "magic" framework yang perlu dipelajari tim                                                                                                                                                        |
+| `gorm.io/gorm` (ORM)                | Kita pakai `sqlc` + `pgx` (SQL eksplisit, codegen type-safe) — bukan ORM. Untuk domain sekompleks Khatam Plan (JSONB, partial unique index, transaction eksplisit), kontrol penuh atas query lebih penting daripada kenyamanan ORM, dan `sqlc` tetap kasih type-safety yang biasanya jadi alasan orang pilih ORM |
+| Raw `pgx` query manual tanpa `sqlc` | Bisa saja, tapi rawan human error (nama kolom salah ketik, urutan `Scan()` tidak sinkron dengan `SELECT`) yang baru ketahuan saat runtime — `sqlc` mendeteksi mismatch itu saat `go generate`, sebelum kode di-compile bahkan                                                                                    |
+| `dgrijalva/jwt-go`                  | Sudah deprecated & tidak di-maintain, banyak known CVE — pakai fork resminya (`golang-jwt/jwt/v5`)                                                                                                                                                                                                               |
+| `sirupsen/logrus`                   | Sudah maintenance-mode (fitur baru diarahkan ke library lain), dan `log/slog` stdlib sudah cukup untuk kebutuhan kita                                                                                                                                                                                            |
+| `uber-go/zap` / `rs/zerolog`        | Lebih cepat dari `slog` tapi kita belum butuh level performa itu di MVP — bisa dipertimbangkan lagi kalau logging jadi bottleneck nyata                                                                                                                                                                          |
 
 ---
 
@@ -183,6 +183,7 @@ volumes:
 ```
 
 **Catatan:**
+
 - Untuk **development sehari-hari** dengan hot-reload, lebih nyaman jalankan `api` langsung di host (`go run ./cmd/api` atau pakai [`air`](https://github.com/air-verse/air) untuk live-reload) sambil `postgres` & `redis` tetap di Docker Compose — rebuild image Docker setiap ubah kode itu lambat. `air` boleh ditambahkan sebagai dev dependency (bukan bagian dari `go.mod` production).
 - `sqlc generate` dan `goose` migration dijalankan **di luar container** saat development (langsung dari host, connect ke Postgres yang expose port 5432 dari compose) — bukan bagian dari `docker build`.
 - Environment variable production (`DATABASE_URL`, `REDIS_URL`, JWT secret, Firebase project ID, dan credential reference) di-inject oleh platform deploy, bukan disimpan di `docker-compose.yml` — file itu cuma untuk local dev dengan value dummy. Firebase Admin memakai Application Default Credentials atau `GOOGLE_APPLICATION_CREDENTIALS`; service-account JSON tidak boleh di-commit.
@@ -190,6 +191,7 @@ volumes:
 ### 10.3 Update Struktur Folder (§3.1 backend-requirements.md)
 
 Tambahan di root repo:
+
 ```
 Dockerfile
 docker-compose.yml

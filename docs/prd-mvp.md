@@ -2,7 +2,7 @@
 
 ## Quran Khatam Workflow — Consolidated PRD
 
-**Versi:** 2.0 (Gabungan dari PRD-GLOBAL.md + PROJECT-PRD.md)
+**Versi:** 2.0
 **Status:** Final Draft — Siap untuk Development
 **Fokus MVP:** Khatam Plan Workflow (fitur utama pertama)
 **Stack:** Flutter (mobile) · Golang (backend) · PostgreSQL (core DB) · Redis (cache) · Quran API (eksternal)
@@ -221,13 +221,15 @@ Constraint ini **di-enforce di database** (partial unique index) + validasi serv
 
 Halaman **Plan Detail** (lihat §11 — progress card, streak, "Today" card, "Full Journey" list per hari, consistency calendar) adalah satu screen yang butuh gabungan beberapa data sekaligus: plan aktif, progress terhitung (persentase, hari tersisa, streak), schedule hari ini, seluruh daftar schedule, dan status per-hari untuk consistency grid.
 
-Alih-alih Flutter memanggil beberapa endpoint terpisah untuk merender satu screen ini (rawan race condition antar-request, lebih banyak round-trip di mobile, dan logic perhitungan progress/streak berisiko diduplikasi di client), backend menyediakan **satu aggregate endpoint read-only** khusus untuk screen ini: `GET /api/v1/tracker/khatam/plans/:id/overview` (§9).
+Alih-alih Flutter memanggil beberapa endpoint terpisah untuk merender satu screen ini (rawan race condition antar-request, lebih banyak round-trip di mobile, dan logic perhitungan progress/streak berisiko diduplikasi di client), backend menyediakan **satu aggregate endpoint read-only** khusus untuk screen ini: `GET /api/v1/tracker/khatam/plans/:id/overview` (`docs/api-contract.md` §3.5).
 
 Prinsip:
 
 - Ini murni **read model tambahan**, bukan pengganti endpoint granular yang sudah ada (`plans/active`, `today`, `plans/:id/schedules`) — endpoint granular tetap dipakai untuk kebutuhan lain (home widget, notification deep link, background sync).
 - Semua angka turunan (`percentCompleted`, `daysRemaining`, `streak`, status per hari untuk consistency grid) **dihitung di backend**, bukan di Flutter — supaya jadi satu sumber kebenaran dan konsisten dengan §5.6 (Schedule Status dihitung on-the-fly, bukan disimpan sebagai `pending`).
 - Tidak ada business rule baru di endpoint ini — murni komposisi dari data plan + schedules yang sudah ada.
+
+Contoh response JSON lengkap: `docs/api-contract.md` §3.5.
 
 ---
 
@@ -403,51 +405,7 @@ Tidak ada offline sync di MVP. Semua mutasi (create plan, complete reading, rege
 
 ## 9. API Contract (MVP)
 
-```http
-# Auth
-POST /api/v1/auth/google
-POST /api/v1/auth/refresh
-POST /api/v1/auth/logout
-
-# Quran (proxy + cache)
-GET /api/v1/quran/chapters
-GET /api/v1/quran/chapters/:chapter/verses
-GET /api/v1/quran/juz/:juz/verses
-GET /api/v1/quran/pages/:page
-
-# Reading (generic reader progress, non-khatam)
-GET /api/v1/read/progress
-
-# Khatam Plan
-POST   /api/v1/tracker/khatam/plans
-GET    /api/v1/tracker/khatam/plans/active
-GET    /api/v1/tracker/khatam/plans/:id
-GET    /api/v1/tracker/khatam/plans/:id/overview   # aggregate read model untuk Plan Detail screen (§5.11): progress, today, schedules, consistency
-PATCH  /api/v1/tracker/khatam/plans/:id            # e.g. change target_date
-POST   /api/v1/tracker/khatam/plans/:id/regenerate
-POST   /api/v1/tracker/khatam/plans/:id/cancel
-
-# Daily Schedule & Reading Session
-GET  /api/v1/tracker/khatam/today
-GET  /api/v1/tracker/khatam/plans/:id/schedules
-POST /api/v1/tracker/khatam/schedules/:id/sessions      # mulai/tambah reading session
-POST /api/v1/tracker/khatam/schedules/:id/complete       # tandai selesai (backend validasi)
-
-# User Settings
-GET  /api/v1/settings
-PATCH /api/v1/settings
-```
-
-**Error format terstruktur:**
-
-```json
-{
-  "code": "KHATAM_PLAN_ALREADY_ACTIVE",
-  "message": "User already has an active khatam plan"
-}
-```
-
-Kategori status: `400, 401, 403, 404, 409, 422, 429, 500`.
+Kontrak API lengkap (endpoint, request/response shape, format error) dipindah ke **`docs/api-contract.md`** — dokumen ini adalah satu-satunya sumber kebenaran untuk kontrak API, dipakai bersama backend dan Flutter. Jangan ubah shape response/endpoint tanpa update dokumen itu (Flutter app sudah dibangun mengasumsikan kontrak ini).
 
 ---
 
@@ -522,7 +480,7 @@ Dan sistem terbukti menangani:
 ```
 1. Domain Requirement (dokumen ini)
 2. Domain Model (§6) → 3. Database Schema (migration SQL)
-4. API Contract (§9) → 5. Go Backend (handler → usecase → repo)
+4. API Contract (`docs/api-contract.md`) → 5. Go Backend (handler → usecase → repo)
 6. Business Logic Tests (rule §7, terutama boundary & regenerate)
 7. Flutter Data Layer → 8. Flutter UI → 9. Integration → 10. Testing → 11. Deployment
 ```

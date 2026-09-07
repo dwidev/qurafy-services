@@ -1,0 +1,511 @@
+# Qurafy API Contract
+
+**Rujukan:** dokumen ini adalah **satu-satunya sumber kebenaran** untuk kontrak API Qurafy — daftar endpoint, request/response shape, dan format error. Dipakai bersama oleh backend (Go) dan repo Flutter.
+
+Jangan ubah shape response atau tambah/hapus endpoint di sini tanpa diskusi — Flutter app sudah dibangun mengasumsikan kontrak ini (lihat `AGENTS.md` §5).
+
+Business rule di balik tiap endpoint (kenapa suatu validasi ada, bagaimana cara enforce-nya di kode) **tidak** didokumentasikan di sini — lihat `docs/backend-requirements.md` §2. Dokumen ini murni bicara _shape_, bukan _logic_.
+
+---
+
+## 0. Global Headers Standard
+
+1. **Content Headers:**
+   - `Content-Type: application/json`
+   - `Accept: application/json`
+2. **API Security Headers (Client Authentication)** — wajib di semua endpoint:
+   - `X-Basic-Auth: Basic <base64>` atau `X-App-Key` + `X-App-Secret` (alternatif)
+3. **User Auth Header (Protected Routes):**
+   - `Authorization: Bearer <accessToken>`
+
+Base URL (local dev): `http://localhost:8080` · Android Emulator: `http://10.0.2.2:8080`
+
+---
+
+## 1. Authentication (`/api/v1/auth`)
+
+### 1.1 Google Sign-In with Firebase ID Token
+
+- **Endpoint:** `POST /api/v1/auth/google`
+- **Auth:** API Security Headers
+- **Description:** Verifikasi Firebase ID token dari Google Sign-In di mobile. Find-or-create user, issue JWT access token + refresh token + user profile.
+
+**Request:**
+
+```json
+{ "idToken": "eyJhbGciOiJSUzI1NiIs..." }
+```
+
+**Response `200 OK`:**
+
+```json
+{
+  "data": {
+    "accessToken": "eyJhbGciOiJIUzI1NiIs...",
+    "refreshToken": "d7a8f9c0...",
+    "expiresIn": 900,
+    "user": {
+      "id": "a3b8c9d0-1234-5678-90ab-cdef12345678",
+      "firebaseUid": "firebase_uid_123",
+      "name": "Fahmi",
+      "email": "fahmi@example.com",
+      "image": "https://lh3.googleusercontent.com/..."
+    }
+  }
+}
+```
+
+### 1.2 Refresh Access Token
+
+- **Endpoint:** `POST /api/v1/auth/refresh`
+- **Auth:** API Security Headers
+- **Description:** Rotate refresh token, issue access token baru.
+
+**Request:**
+
+```json
+{ "refreshToken": "d7a8f9c0..." }
+```
+
+**Response `200 OK`:**
+
+```json
+{
+  "data": {
+    "accessToken": "eyJhbGciOiJIUzI1NiIs...",
+    "refreshToken": "e8b9f0a1...",
+    "expiresIn": 900
+  }
+}
+```
+
+### 1.3 Logout
+
+- **Endpoint:** `POST /api/v1/auth/logout`
+- **Auth:** API Security Headers + Bearer Token
+- **Description:** Revoke refresh token, blacklist access token di Redis.
+
+**Request:**
+
+```json
+{ "refreshToken": "e8b9f0a1..." }
+```
+
+**Response:** `204 No Content`
+
+---
+
+## 2. Quran Proxy & Content (`/api/v1/quran`)
+
+Semua endpoint di bawah ini: **Auth:** API Security Headers. Proxy read-only ke Quran.com API v4, response di-cache di Redis (lihat `docs/backend-requirements.md` §5).
+
+| Endpoint                                     | Deskripsi                      |
+| -------------------------------------------- | ------------------------------ |
+| `GET /api/v1/quran/chapters`                 | Daftar semua surah             |
+| `GET /api/v1/quran/chapters/:chapter/verses` | Ayat per surah                 |
+| `GET /api/v1/quran/juz/:juz/verses`          | Ayat per juz                   |
+| `GET /api/v1/quran/pages/:page`              | Ayat per halaman (mushaf view) |
+
+`GET /api/v1/read/progress` — generic reader progress (non-khatam), **Auth:** Bearer Token.
+
+---
+
+## 3. Khatam Plan Tracker (`/api/v1/tracker/khatam`)
+
+**Auth (semua endpoint di section ini):** API Security Headers + Bearer Token, kecuali disebutkan lain.
+
+### 3.1 `ReadingPosition` Value Object
+
+Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
+
+```json
+{ "page": 1, "surah": 1, "verse": 1, "juz": 1, "surahName": "Al-Fatihah" }
+```
+
+### 3.2 Create Khatam Plan
+
+- **Endpoint:** `POST /api/v1/tracker/khatam/plans`
+- **Description:** Buat plan aktif baru, generate daily schedule otomatis. `409 Conflict` kalau sudah ada plan aktif.
+
+**Request:**
+
+```json
+{
+  "name": "Khatam Ramadhan",
+  "startDate": "2026-09-06",
+  "targetDate": "2026-10-06",
+  "startPosition": { "page": 1 },
+  "startSource": "manual"
+}
+```
+
+**Response `201 Created`:**
+
+```json
+{
+  "data": {
+    "plan": {
+      "id": "f8c3b2a1-1234-5678-90ab-cdef12345678",
+      "userId": "a3b8c9d0-1234-5678-90ab-cdef12345678",
+      "name": "Khatam Ramadhan",
+      "startPosition": {
+        "page": 1,
+        "surah": 1,
+        "verse": 1,
+        "juz": 1,
+        "surahName": "Al-Fatihah"
+      },
+      "startSource": "manual",
+      "startDate": "2026-09-06T00:00:00Z",
+      "targetDate": "2026-10-06T00:00:00Z",
+      "status": "active"
+    },
+    "schedules": [
+      {
+        "id": "s1234567-1234-5678-90ab-cdef12345678",
+        "planId": "f8c3b2a1-1234-5678-90ab-cdef12345678",
+        "dayNumber": 1,
+        "scheduledDate": "2026-09-06T00:00:00Z",
+        "startPosition": {
+          "page": 1,
+          "surah": 1,
+          "verse": 1,
+          "juz": 1,
+          "surahName": "Al-Fatihah"
+        },
+        "endPosition": {
+          "page": 21,
+          "surah": 2,
+          "verse": 1,
+          "juz": 2,
+          "surahName": "Al-Baqarah"
+        },
+        "status": null
+      }
+    ]
+  }
+}
+```
+
+### 3.3 Get Active Khatam Plan
+
+- **Endpoint:** `GET /api/v1/tracker/khatam/plans/active`
+
+**Response `200 OK`:**
+
+```json
+{
+  "data": {
+    "id": "f8c3b2a1-1234-5678-90ab-cdef12345678",
+    "userId": "a3b8c9d0-1234-5678-90ab-cdef12345678",
+    "name": "Khatam Ramadhan",
+    "startPosition": {
+      "page": 1,
+      "surah": 1,
+      "verse": 1,
+      "juz": 1,
+      "surahName": "Al-Fatihah"
+    },
+    "startSource": "manual",
+    "startDate": "2026-09-06T00:00:00Z",
+    "targetDate": "2026-10-06T00:00:00Z",
+    "status": "active"
+  }
+}
+```
+
+### 3.4 Get Plan by ID
+
+- **Endpoint:** `GET /api/v1/tracker/khatam/plans/:id`
+- **Response shape:** sama seperti §3.3, untuk plan tertentu (bukan hanya yang aktif — termasuk plan `completed`/`cancelled` untuk histori).
+
+### 3.5 Get Plan Overview (Detail Screen)
+
+- **Endpoint:** `GET /api/v1/tracker/khatam/plans/:id/overview`
+- **Description:** Aggregate read model khusus untuk screen Plan Detail Flutter (progress card, today card, full journey list, consistency calendar). Murni komposisi dari data yang sama dengan §3.3/§3.9/§3.10 — tidak ada business rule baru. Lihat `docs/backend-requirements.md` §2.8 untuk catatan implementasi.
+
+**Response `200 OK`:**
+
+```json
+{
+  "data": {
+    "plan": {
+      "id": "f8c3b2a1-1234-5678-90ab-cdef12345678",
+      "name": "Khatam Ramadhan",
+      "startDate": "2026-09-06T00:00:00Z",
+      "targetDate": "2026-10-06T00:00:00Z",
+      "status": "active"
+    },
+    "progress": {
+      "dayNumber": 1,
+      "totalDays": 30,
+      "percentCompleted": 0,
+      "daysRemaining": 29,
+      "streak": 0,
+      "exactDaysDone": 0
+    },
+    "today": {
+      "id": "s1234567-1234-5678-90ab-cdef12345678",
+      "dayNumber": 1,
+      "scheduledDate": "2026-09-06T00:00:00Z",
+      "startPosition": {
+        "page": 1,
+        "surah": 1,
+        "verse": 1,
+        "juz": 1,
+        "surahName": "Al-Fatihah"
+      },
+      "endPosition": {
+        "page": 21,
+        "surah": 2,
+        "verse": 1,
+        "juz": 2,
+        "surahName": "Al-Baqarah"
+      },
+      "estimatedMinutes": 312,
+      "status": "pending"
+    },
+    "schedules": [
+      {
+        "id": "s1234567-1234-5678-90ab-cdef12345678",
+        "dayNumber": 1,
+        "scheduledDate": "2026-09-06T00:00:00Z",
+        "startPosition": {
+          "page": 1,
+          "surah": 1,
+          "verse": 1,
+          "juz": 1,
+          "surahName": "Al-Fatihah"
+        },
+        "endPosition": {
+          "page": 21,
+          "surah": 2,
+          "verse": 1,
+          "juz": 2,
+          "surahName": "Al-Baqarah"
+        },
+        "verseCount": 208,
+        "status": "pending"
+      }
+    ],
+    "consistency": [
+      { "date": "2026-09-06", "status": "pending" },
+      { "date": "2026-09-07", "status": "upcoming" }
+    ]
+  }
+}
+```
+
+**Catatan field:**
+
+- `progress.*` dan `consistency[].status` dihitung on-the-fly, bukan dibaca langsung dari kolom `status` di `plan_schedules` (nullable — lihat `docs/backend-requirements.md` §2.3).
+- `today.status` / `schedules[].status` di response ini computed (`pending`/`completed`/`missed`), berbeda dari nilai mentah kolom DB yang hanya `completed`/`missed`/`NULL`.
+- `today.estimatedMinutes` opsional — omit kalau logic estimasi durasi belum ada.
+
+### 3.6 Update Plan Target Date / Regenerate
+
+- **Endpoint:** `PATCH /api/v1/tracker/khatam/plans/:id` **atau** `POST /api/v1/tracker/khatam/plans/:id/regenerate`
+
+**Request:**
+
+```json
+{ "targetDate": "2026-10-20" }
+```
+
+**Response shape:** sama seperti §3.2 (`plan` + `schedules` baru dari hari ini/besok ke depan — histori lama tidak berubah).
+
+### 3.7 Cancel Plan
+
+- **Endpoint:** `POST /api/v1/tracker/khatam/plans/:id/cancel`
+- **Response shape:** plan dengan `status: "cancelled"`, sama seperti §3.3.
+
+### 3.8 Get Today's Schedule (Focus Screen)
+
+- **Endpoint:** `GET /api/v1/tracker/khatam/today`
+- **Description:** Primary query home screen. Auto-mark past schedule jadi `missed`, return schedule hari ini.
+
+**Response `200 OK`:**
+
+```json
+{
+  "data": {
+    "id": "s1234567-1234-5678-90ab-cdef12345678",
+    "planId": "f8c3b2a1-1234-5678-90ab-cdef12345678",
+    "dayNumber": 1,
+    "scheduledDate": "2026-09-06T00:00:00Z",
+    "startPosition": {
+      "page": 1,
+      "surah": 1,
+      "verse": 1,
+      "juz": 1,
+      "surahName": "Al-Fatihah"
+    },
+    "endPosition": {
+      "page": 21,
+      "surah": 2,
+      "verse": 1,
+      "juz": 2,
+      "surahName": "Al-Baqarah"
+    },
+    "status": null
+  }
+}
+```
+
+### 3.9 Get All Schedules for Plan (Full Journey)
+
+- **Endpoint:** `GET /api/v1/tracker/khatam/plans/:id/schedules`
+- **Response shape:** array item sama seperti `schedules[]` di §3.2.
+
+### 3.10 Create/Start Reading Session
+
+- **Endpoint:** `POST /api/v1/tracker/khatam/schedules/:id/sessions`
+- **Description:** Mulai/tambah reading session untuk schedule tertentu. Idempotent via `requestId` (§2.6 `backend-requirements.md`).
+
+### 3.11 Complete Schedule (Mark Today Finished)
+
+- **Endpoint:** `POST /api/v1/tracker/khatam/schedules/:id/complete`
+- **Rate-limited:** Ya (60 req/min)
+- **Description:** Validasi reading position terhadap schedule boundary, buat reading session, update schedule status — 1 DB transaction.
+
+**Request:**
+
+```json
+{
+  "endPosition": { "page": 21 },
+  "endedAt": "2026-09-06T12:30:00Z",
+  "durationSeconds": 1200,
+  "requestId": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d"
+}
+```
+
+**Response `201 Created`:**
+
+```json
+{
+  "data": {
+    "id": "session-uuid-123",
+    "scheduleId": "s1234567-1234-5678-90ab-cdef12345678",
+    "startPosition": {
+      "page": 1,
+      "surah": 1,
+      "verse": 1,
+      "juz": 1,
+      "surahName": "Al-Fatihah"
+    },
+    "endPosition": {
+      "page": 21,
+      "surah": 2,
+      "verse": 1,
+      "juz": 2,
+      "surahName": "Al-Baqarah"
+    },
+    "startedAt": "2026-09-06T12:10:00Z",
+    "endedAt": "2026-09-06T12:30:00Z",
+    "durationSeconds": 1200,
+    "requestId": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d"
+  }
+}
+```
+
+---
+
+## 4. User Settings (`/api/v1/settings`)
+
+**Auth:** API Security Headers + Bearer Token.
+
+### 4.1 Get User Settings
+
+- **Endpoint:** `GET /api/v1/settings`
+
+**Response `200 OK`:**
+
+```json
+{
+  "data": {
+    "userId": "a3b8c9d0-1234-5678-90ab-cdef12345678",
+    "theme": "system",
+    "readerMode": "verse",
+    "arabicFontSize": 4,
+    "showTranslation": true,
+    "showTransliteration": true,
+    "updatedAt": "2026-09-06T15:00:00Z"
+  }
+}
+```
+
+### 4.2 Update User Settings
+
+- **Endpoint:** `PATCH /api/v1/settings`
+
+**Request:**
+
+```json
+{
+  "theme": "dark",
+  "readerMode": "mushaf",
+  "arabicFontSize": 5,
+  "showTranslation": true,
+  "showTransliteration": false
+}
+```
+
+---
+
+## 5. Endpoint Summary
+
+```http
+# Auth
+POST /api/v1/auth/google
+POST /api/v1/auth/refresh
+POST /api/v1/auth/logout
+
+# Quran (proxy + cache)
+GET /api/v1/quran/chapters
+GET /api/v1/quran/chapters/:chapter/verses
+GET /api/v1/quran/juz/:juz/verses
+GET /api/v1/quran/pages/:page
+
+# Reading (generic reader progress, non-khatam)
+GET /api/v1/read/progress
+
+# Khatam Plan
+POST   /api/v1/tracker/khatam/plans
+GET    /api/v1/tracker/khatam/plans/active
+GET    /api/v1/tracker/khatam/plans/:id
+GET    /api/v1/tracker/khatam/plans/:id/overview
+PATCH  /api/v1/tracker/khatam/plans/:id
+POST   /api/v1/tracker/khatam/plans/:id/regenerate
+POST   /api/v1/tracker/khatam/plans/:id/cancel
+
+# Daily Schedule & Reading Session
+GET  /api/v1/tracker/khatam/today
+GET  /api/v1/tracker/khatam/plans/:id/schedules
+POST /api/v1/tracker/khatam/schedules/:id/sessions
+POST /api/v1/tracker/khatam/schedules/:id/complete
+
+# User Settings
+GET   /api/v1/settings
+PATCH /api/v1/settings
+```
+
+---
+
+## 6. Standard Error Format
+
+```json
+{
+  "code": "KHATAM_PLAN_ALREADY_ACTIVE",
+  "message": "user already has an active khatam plan"
+}
+```
+
+| HTTP Status | Code Example                 | Description                                                |
+| ----------- | ---------------------------- | ---------------------------------------------------------- |
+| `400`       | `INVALID_REQUEST`            | Validation failure / invalid JSON / bad date format        |
+| `401`       | `UNAUTHORIZED`               | Missing/invalid API security headers atau JWT access token |
+| `404`       | `KHATAM_NO_ACTIVE_PLAN`      | Resource not found                                         |
+| `409`       | `KHATAM_PLAN_ALREADY_ACTIVE` | Active plan conflict                                       |
+| `422`       | —                            | Semantic validation error                                  |
+| `429`       | `TOO_MANY_REQUESTS`          | Rate limit exceeded                                        |
+| `500`       | `INTERNAL_SERVER_ERROR`      | Internal server error                                      |

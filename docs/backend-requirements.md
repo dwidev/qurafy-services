@@ -63,6 +63,16 @@ Ini bukan saran, ini kontrak yang harus lolos test sebelum PR merge. Rujuk `docs
 - `page` adalah unit kanonik untuk kalkulasi pembagian jadwal (§5.3 PRD) — field lain untuk presisi/tampilan.
 - Simpan sebagai JSONB di Postgres, tapi definisikan Go struct yang sama persis dipakai di semua tempat (jangan reimplementasi struct berbeda per model).
 
+### 2.8 Aggregate Read Endpoint — Plan Overview
+
+`GET /api/v1/tracker/khatam/plans/:id/overview` (shape lengkap: `docs/api-contract.md` §3.5; latar belakang produk: PRD §5.11) adalah **read model agregasi**, khusus melayani screen Plan Detail di Flutter (progress card, today card, full journey list, consistency calendar). Aturan implementasi:
+
+- Endpoint ini **hanya query/compose**, tidak menambahkan business rule baru. Semua rule tetap di §2.1–§2.7 dan tetap divalidasi di usecase masing-masing domain (`khatam`).
+- `progress.*` (`percentCompleted`, `daysRemaining`, `streak`, `exactDaysDone`) dan `consistency[].status` **dihitung di usecase**, bukan query mentah — konsisten dengan §2.3 (status "pending" tidak persisted).
+- Usecase yang meng-compose response ini boleh memanggil repository yang sama dengan yang dipakai `plans/active`, `today`, dan `plans/:id/schedules` — **jangan duplicate query logic**, cukup reuse fungsi repository/usecase yang sudah ada dan gabungkan hasilnya di satu usecase baru (mis. `usecase/overview.go`).
+- Endpoint granular yang sudah ada (`plans/active`, `today`, `plans/:id/schedules`) **tetap dipertahankan apa adanya** — dipakai untuk kebutuhan di luar screen ini (home widget, notification deep link, background sync). Endpoint `overview` adalah tambahan, bukan pengganti.
+- Cache Redis untuk `plan aktif` dan `today` (§5) tetap dipakai sebagai sumber compose — endpoint ini tidak menambah key cache baru kecuali diperlukan untuk hasil composed-nya sendiri.
+
 ---
 
 ## 3. Go Best Practices — WAJIB
@@ -119,7 +129,7 @@ docker-compose.yml
 ### 3.2 Error Handling
 
 - Jangan `panic` untuk expected error (validation, not found, conflict) — return `error` biasa, di-handle middleware/handler jadi HTTP response terstruktur.
-- Format error konsisten (selaras PRD §9):
+- Format error konsisten (selaras `docs/api-contract.md` §6):
   ```json
   { "code": "KHATAM_PLAN_ALREADY_ACTIVE", "message": "..." }
   ```
@@ -328,14 +338,6 @@ Jangan pakai Redis untuk data yang butuh durability (itu tugas Postgres) — Red
 
 ## 6. API Contract
 
-Ikuti kontrak yang sudah didefinisikan di `docs/prd-mvp.md` §9 — jangan ubah shape response/endpoint tanpa update dokumen itu juga (frontend Flutter sudah dibangun mengasumsikan kontrak itu).
+Kontrak API (daftar endpoint, request/response shape, format error) **tidak** didokumentasikan di file ini — lihat **`docs/api-contract.md`** sebagai satu-satunya sumber kebenaran. Jangan ubah shape response/endpoint tanpa update dokumen itu juga (frontend Flutter sudah dibangun mengasumsikan kontrak itu).
 
-### 6.1 Aggregate Read Endpoint — Plan Overview
-
-`GET /api/v1/tracker/khatam/plans/:id/overview` (PRD §5.11) adalah **read model agregasi**, khusus melayani screen Plan Detail di Flutter (progress card, today card, full journey list, consistency calendar). Aturan implementasi:
-
-- Endpoint ini **hanya query/compose**, tidak menambahkan business rule baru. Semua rule tetap di §2 dan tetap divalidasi di usecase masing-masing domain (`khatam`).
-- Struct response mengandung: `plan`, `progress` (computed: `percentCompleted`, `daysRemaining`, `streak`, `exactDaysDone`), `today`, `schedules`, dan `consistency` (status per hari, dihitung sesuai §2.3 — bukan hasil query kolom `status` mentah untuk hari yang belum lewat).
-- Usecase `khatam` yang meng-compose response ini boleh memanggil repository yang sama dengan yang dipakai `plans/active`, `today`, dan `plans/:id/schedules` — **jangan duplicate query logic**, cukup reuse fungsi repository/usecase yang sudah ada dan gabungkan hasilnya di satu usecase baru (mis. `usecase/overview.go`).
-- Endpoint granular yang sudah ada (`plans/active`, `today`, `plans/:id/schedules`) **tetap dipertahankan apa adanya** — dipakai untuk kebutuhan di luar screen ini (home widget, notification deep link, background sync). Endpoint `overview` adalah tambahan, bukan pengganti.
-- Cache Redis untuk `plan aktif` dan `today` (§5) tetap dipakai sebagai sumber compose — endpoint ini tidak menambah key cache baru kecuali diperlukan untuk hasil composed-nya sendiri.
+Aturan implementasi endpoint aggregate `GET .../plans/:id/overview` (reuse repository/usecase yang sudah ada, tidak menambah business rule baru, dsb.) tetap didokumentasikan di sini karena itu aturan _engineering_, bukan _shape_ — lihat §2.8.
