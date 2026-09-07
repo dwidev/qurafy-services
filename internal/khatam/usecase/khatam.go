@@ -12,6 +12,7 @@ import (
 	"qurafy-services/pkg/apperror"
 	"qurafy-services/pkg/database"
 	quranpkg "qurafy-services/pkg/quran"
+	redispkg "qurafy-services/pkg/redis"
 
 	"github.com/google/uuid"
 )
@@ -21,6 +22,7 @@ type Service struct {
 	schedules repository.ScheduleRepository
 	sessions  repository.SessionRepository
 	tx        database.TxBeginner
+	cache     redispkg.Store
 }
 
 func New(
@@ -28,8 +30,9 @@ func New(
 	schedules repository.ScheduleRepository,
 	sessions repository.SessionRepository,
 	tx database.TxBeginner,
+	cache redispkg.Store,
 ) *Service {
-	return &Service{plans: plans, schedules: schedules, sessions: sessions, tx: tx}
+	return &Service{plans: plans, schedules: schedules, sessions: sessions, tx: tx, cache: cache}
 }
 
 type CreatePlanInput struct {
@@ -204,6 +207,16 @@ func (s *Service) CreateSession(ctx context.Context, input CreateSessionInput) (
 		return entity.ReadingSession{}, apperror.WithMessage(apperror.ErrInvalidRequest, "start_position.surah and start_position.verse are required")
 	}
 
+	if input.RequestID != nil && *input.RequestID != "" && s.cache != nil {
+		idempotencyKey := "idempotency:" + *input.RequestID
+		if exists, err := s.cache.Exists(ctx, idempotencyKey); err == nil && exists {
+			return entity.ReadingSession{
+				ScheduleID: input.ScheduleID,
+				RequestID:  input.RequestID,
+			}, nil
+		}
+	}
+
 	session := entity.ReadingSession{
 		ID:              uuid.NewString(),
 		ScheduleID:      input.ScheduleID,
@@ -215,7 +228,16 @@ func (s *Service) CreateSession(ctx context.Context, input CreateSessionInput) (
 		RequestID:       input.RequestID,
 	}
 
-	return s.sessions.Create(ctx, session)
+	created, err := s.sessions.Create(ctx, session)
+	if err != nil {
+		return entity.ReadingSession{}, err
+	}
+
+	if input.RequestID != nil && *input.RequestID != "" && s.cache != nil {
+		_ = s.cache.Set(ctx, "idempotency:"+*input.RequestID, "1", 24*time.Hour)
+	}
+
+	return created, nil
 }
 
 type CompleteScheduleInput struct {
@@ -234,6 +256,16 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 
 	if !ok {
 		return entity.ReadingSession{}, apperror.ErrInvalidRequest
+	}
+
+	if input.RequestID != nil && *input.RequestID != "" && s.cache != nil {
+		idempotencyKey := "idempotency:" + *input.RequestID
+		if exists, err := s.cache.Exists(ctx, idempotencyKey); err == nil && exists {
+			return entity.ReadingSession{
+				ScheduleID: input.ScheduleID,
+				RequestID:  input.RequestID,
+			}, nil
+		}
 	}
 
 	if input.EndPosition.Surah <= 0 || input.EndPosition.Verse <= 0 {
@@ -284,6 +316,10 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 
 	if err := txn.Commit(ctx); err != nil {
 		return entity.ReadingSession{}, fmt.Errorf("commit tx: %w", err)
+	}
+
+	if input.RequestID != nil && *input.RequestID != "" && s.cache != nil {
+		_ = s.cache.Set(ctx, "idempotency:"+*input.RequestID, "1", 24*time.Hour)
 	}
 
 	return session, nil
