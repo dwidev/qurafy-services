@@ -3,6 +3,7 @@ package handler
 import (
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 
@@ -44,13 +45,13 @@ func (h *Handler) VersesByJuz(w http.ResponseWriter, r *http.Request) {
 	httpresponse.Respond(w, http.StatusOK, payload, err)
 }
 
-func (h *Handler) VersesByPage(w http.ResponseWriter, r *http.Request) {
-	page, ok := positiveInt(chi.URLParam(r, "page"))
-	if !ok {
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "page must be a positive integer"))
+func (h *Handler) VersesBySchedule(w http.ResponseWriter, r *http.Request) {
+	scheduleID := strings.TrimSpace(chi.URLParam(r, "id"))
+	if scheduleID == "" {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "schedule id is required"))
 		return
 	}
-	payload, err := h.quran.VersesByPage(r.Context(), page)
+	payload, err := h.quran.VersesBySchedule(r.Context(), scheduleID)
 	httpresponse.Respond(w, http.StatusOK, payload, err)
 }
 

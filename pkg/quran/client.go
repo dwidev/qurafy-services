@@ -3,6 +3,7 @@ package quran
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -13,15 +14,13 @@ import (
 )
 
 const (
-	DefaultBaseURL = "https://apis.quran.foundation/content/api/v4"
-	DefaultAuthURL = "https://oauth2.quran.foundation"
+	DefaultVerseParams = "?words=true&word_fields=text_uthmani,text_qpc_hafs&fields=text_uthmani,chapter_id,verse_number,juz_number,page_number&translations=33"
 )
 
 type Client interface {
 	Chapters(context.Context) (json.RawMessage, error)
 	VersesByChapter(context.Context, int) (json.RawMessage, error)
 	VersesByJuz(context.Context, int) (json.RawMessage, error)
-	VersesByPage(context.Context, int) (json.RawMessage, error)
 }
 
 type HTTPClient struct {
@@ -38,12 +37,14 @@ type HTTPClient struct {
 func NewClient(baseURL, authURL, clientID, clientSecret string, httpClient *http.Client) (*HTTPClient, error) {
 	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	if baseURL == "" {
-		baseURL = DefaultBaseURL
+		return nil, fmt.Errorf("QURAN_API_BASE_URL must be not null")
 	}
+
 	authURL = strings.TrimRight(strings.TrimSpace(authURL), "/")
 	if authURL == "" {
-		authURL = DefaultAuthURL
+		return nil, fmt.Errorf("QURAN_API_AUTH_URLs must be not null")
 	}
+
 	parsed, err := url.Parse(baseURL)
 	authParsed, authErr := url.Parse(authURL)
 	if err != nil || parsed.Scheme != "https" || parsed.Host == "" || authErr != nil || authParsed.Scheme != "https" || authParsed.Host == "" {
@@ -63,15 +64,117 @@ func (c *HTTPClient) Chapters(ctx context.Context) (json.RawMessage, error) {
 }
 
 func (c *HTTPClient) VersesByChapter(ctx context.Context, chapter int) (json.RawMessage, error) {
-	return c.get(ctx, "/verses/by_chapter/"+strconv.Itoa(chapter))
+	return c.fetchAllPages(ctx, "/verses/by_chapter/"+strconv.Itoa(chapter))
 }
 
 func (c *HTTPClient) VersesByJuz(ctx context.Context, juz int) (json.RawMessage, error) {
-	return c.get(ctx, "/verses/by_juz/"+strconv.Itoa(juz))
+	return c.fetchAllPages(ctx, "/verses/by_juz/"+strconv.Itoa(juz))
 }
 
-func (c *HTTPClient) VersesByPage(ctx context.Context, page int) (json.RawMessage, error) {
-	return c.get(ctx, "/verses/by_page/"+strconv.Itoa(page))
+func (c *HTTPClient) fetchAllPages(ctx context.Context, basePath string) (json.RawMessage, error) {
+	type paginationEnvelope struct {
+		Verses     []json.RawMessage `json:"verses"`
+		Pagination struct {
+			PerPage      int  `json:"per_page"`
+			CurrentPage  int  `json:"current_page"`
+			NextPage     *int `json:"next_page"`
+			TotalPages   int  `json:"total_pages"`
+			TotalRecords int  `json:"total_records"`
+		} `json:"pagination"`
+	}
+
+	firstRequestPath := fmt.Sprintf("%s%s&per_page=50&page=1", basePath, DefaultVerseParams)
+	firstRequestPayload, err := c.get(ctx, firstRequestPath)
+	if err != nil {
+		return nil, err
+	}
+
+	var firstResponse paginationEnvelope
+	if err := json.Unmarshal(firstRequestPayload, &firstResponse); err != nil {
+		return firstRequestPayload, nil
+	}
+
+	totalPages := firstResponse.Pagination.TotalPages
+
+	if totalPages <= 1 {
+		wrapped, err := json.Marshal(map[string]any{
+			"verses":        firstResponse.Verses,
+			"total_records": len(firstResponse.Verses),
+		})
+		if err != nil {
+			return nil, fmt.Errorf("marshal all verses: %w", err)
+		}
+		return json.RawMessage(wrapped), nil
+	}
+
+	remainingCount := totalPages - 1
+	pageChunks := make([][]json.RawMessage, remainingCount)
+
+	var wg sync.WaitGroup
+	errChan := make(chan error, remainingCount)
+	sem := make(chan struct{}, 10)
+
+	for i := range remainingCount {
+		pageNum := i + 2
+		chunkIdx := i
+
+		wg.Add(1)
+		go func(p, idx int) {
+			defer wg.Done()
+
+			select {
+			case sem <- struct{}{}:
+				defer func() { <-sem }()
+			case <-ctx.Done():
+				errChan <- ctx.Err()
+				return
+			}
+
+			pagePath := fmt.Sprintf("%s%s&per_page=50&page=%d", basePath, DefaultVerseParams, p)
+			pBytes, err := c.get(ctx, pagePath)
+			if err != nil {
+				errChan <- fmt.Errorf("fetch page %d: %w", p, err)
+				return
+			}
+
+			var pResp paginationEnvelope
+			if err := json.Unmarshal(pBytes, &pResp); err != nil {
+				errChan <- fmt.Errorf("unmarshal page %d: %w", p, err)
+				return
+			}
+
+			pageChunks[idx] = pResp.Verses
+		}(pageNum, chunkIdx)
+	}
+
+	wg.Wait()
+	close(errChan)
+
+	var firstErr error
+	for err := range errChan {
+		if firstErr == nil && err != nil && !errors.Is(err, context.Canceled) {
+			firstErr = err
+		}
+	}
+	if firstErr != nil {
+		return nil, firstErr
+	}
+
+	allVerses := make([]json.RawMessage, 0, firstResponse.Pagination.TotalRecords)
+	allVerses = append(allVerses, firstResponse.Verses...)
+	for _, chunk := range pageChunks {
+		allVerses = append(allVerses, chunk...)
+	}
+
+	wrapped, err := json.Marshal(map[string]any{
+		"verses":        allVerses,
+		"total_records": len(allVerses),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("marshal all verses: %w", err)
+	}
+
+	return json.RawMessage(wrapped), nil
 }
 
 func (c *HTTPClient) get(ctx context.Context, path string) (json.RawMessage, error) {

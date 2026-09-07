@@ -133,74 +133,58 @@ var surahs = [114]Surah{
 	{114, "الناس", "An-Nas", 604, 604, 6},
 }
 
-// juzStartPages maps each juz (1-30) to its starting page in the Madani mushaf.
-var juzStartPages = [30]int{
-	1, 22, 42, 62, 82, 102, 121, 142, 162, 182,
-	201, 222, 242, 262, 282, 302, 322, 342, 362, 382,
-	402, 422, 442, 462, 482, 502, 522, 542, 562, 582,
+const (
+	// TotalPages is the total number of pages in the Madani mushaf (604 pages).
+	TotalPages = 604
+
+	// TotalVerses is the total verse count across the entire Quran (6236 verses).
+	TotalVerses = 6236
+)
+
+type juzBoundary struct {
+	Surah int
+	Ayah  int
 }
 
-// pageToSurahIndex is a pre-computed lookup: pageToSurahIndex[page] = index into surahs[].
-// Built once by init().
-var pageToSurahIndex [605]int
-
-func init() {
-	idx := 0
-	for page := 1; page <= 604; page++ {
-		for idx < 113 && surahs[idx+1].StartPage <= page {
-			idx++
-		}
-		pageToSurahIndex[page] = idx
-	}
+// juzStart defines the starting (surah, ayah) for each juz (1-30).
+var juzStart = [30]juzBoundary{
+	{1, 1},   // Juz 1
+	{2, 142}, // Juz 2
+	{2, 253}, // Juz 3
+	{3, 92},  // Juz 4
+	{4, 24},  // Juz 5
+	{4, 148}, // Juz 6
+	{5, 82},  // Juz 7
+	{6, 111}, // Juz 8
+	{7, 88},  // Juz 9
+	{8, 41},  // Juz 10
+	{9, 93},  // Juz 11
+	{11, 6},  // Juz 12
+	{12, 53}, // Juz 13
+	{15, 1},  // Juz 14
+	{17, 1},  // Juz 15
+	{18, 75}, // Juz 16
+	{21, 1},  // Juz 17
+	{23, 1},  // Juz 18
+	{25, 21}, // Juz 19
+	{27, 60}, // Juz 20
+	{29, 46}, // Juz 21
+	{33, 31}, // Juz 22
+	{36, 28}, // Juz 23
+	{39, 32}, // Juz 24
+	{41, 47}, // Juz 25
+	{46, 1},  // Juz 26
+	{51, 31}, // Juz 27
+	{58, 1},  // Juz 28
+	{67, 1},  // Juz 29
+	{78, 1},  // Juz 30
 }
 
-// SurahForPage returns the surah that contains the given page (1-604).
-func SurahForPage(page int) Surah {
-	if page < 1 || page > 604 {
-		return Surah{}
-	}
-	return surahs[pageToSurahIndex[page]]
-}
-
-// JuzForPage returns the juz number (1-30) for a given page.
-// Note: page-level lookup, not verse-precise.
-func JuzForPage(page int) int {
-	if page < 1 || page > 604 {
-		return 0
-	}
-	juz := 1
-	for j := 29; j >= 0; j-- {
-		if page >= juzStartPages[j] {
-			juz = j + 1
-			break
-		}
-	}
-	return juz
-}
-
-// AllSurahs returns all 114 surahs.
-func AllSurahs() []Surah {
-	result := make([]Surah, 114)
-	copy(result, surahs[:])
-	return result
-}
-
-// SurahByNumber returns surah metadata by number (1-114).
-func SurahByNumber(number int) Surah {
-	if number < 1 || number > 114 {
-		return Surah{}
-	}
-	return surahs[number-1]
-}
-
-// TotalPages is the total number of pages in the Madani mushaf.
-const TotalPages = 604
-
-// TotalVerses is the total verse count of the entire Quran (6236 verses).
-const TotalVerses = 6236
-
-// surahCumulativeAyah[i] stores the total verses from surah 1 to i (1-indexed).
-var surahCumulativeAyah [115]int
+var (
+	surahCumulativeAyah  [115]int // index 1..114: cumulative verse count up to surah i
+	juzStartGlobalIndex  [31]int  // index 1..30: global verse index where juz i starts
+	pageStartGlobalIndex [605]int // index 1..604: global verse index where page i starts
+)
 
 func init() {
 	sum := 0
@@ -211,10 +195,35 @@ func init() {
 	if sum != TotalVerses {
 		panic(fmt.Sprintf("quran metadata drift: sum of surahs[].Verses = %d, expected %d", sum, TotalVerses))
 	}
+
+	for juz := 1; juz <= 30; juz++ {
+		b := juzStart[juz-1]
+		idx, err := GlobalVerseIndex(b.Surah, b.Ayah)
+		if err != nil {
+			panic(fmt.Sprintf("quran metadata: invalid juz boundary at juz %d: %v", juz, err))
+		}
+		juzStartGlobalIndex[juz] = idx
+	}
+
+	for page := 1; page <= TotalPages; page++ {
+		b := pageStart[page-1]
+		idx, err := GlobalVerseIndex(b.Surah, b.Ayah)
+		if err != nil {
+			panic(fmt.Sprintf("quran metadata: invalid page boundary at page %d: %v", page, err))
+		}
+		pageStartGlobalIndex[page] = idx
+	}
+}
+
+// SurahByNumber returns surah metadata by number (1-114).
+func SurahByNumber(number int) Surah {
+	if number < 1 || number > 114 {
+		return Surah{}
+	}
+	return surahs[number-1]
 }
 
 // GlobalVerseIndex converts (surah, ayah) to a global verse index (1..6236).
-// Example: (1, 1) -> 1, (114, 6) -> 6236.
 func GlobalVerseIndex(surah, ayah int) (int, error) {
 	if surah < 1 || surah > 114 {
 		return 0, fmt.Errorf("quran: invalid surah number %d", surah)
@@ -250,73 +259,6 @@ func VersesBetween(startSurah, startAyah, endSurah, endAyah int) int {
 		return 0
 	}
 	return endIdx - startIdx + 1
-}
-
-// juzBoundary defines the starting (surah, ayah) of a juz.
-type juzBoundary struct {
-	Surah int
-	Ayah  int
-}
-
-// juzStart lists the starting (surah, ayah) for each juz (1-30) in Madani mushaf.
-var juzStart = [30]juzBoundary{
-	{1, 1},   // Juz 1
-	{2, 142}, // Juz 2
-	{2, 253}, // Juz 3
-	{3, 92},  // Juz 4
-	{4, 24},  // Juz 5
-	{4, 148}, // Juz 6
-	{5, 82},  // Juz 7
-	{6, 111}, // Juz 8
-	{7, 88},  // Juz 9
-	{8, 41},  // Juz 10
-	{9, 93},  // Juz 11
-	{11, 6},  // Juz 12
-	{12, 53}, // Juz 13
-	{15, 1},  // Juz 14
-	{17, 1},  // Juz 15
-	{18, 75}, // Juz 16
-	{21, 1},  // Juz 17
-	{23, 1},  // Juz 18
-	{25, 21}, // Juz 19
-	{27, 60}, // Juz 20
-	{29, 46}, // Juz 21
-	{33, 31}, // Juz 22
-	{36, 28}, // Juz 23
-	{39, 32}, // Juz 24
-	{41, 47}, // Juz 25
-	{46, 1},  // Juz 26
-	{51, 31}, // Juz 27
-	{58, 1},  // Juz 28
-	{67, 1},  // Juz 29
-	{78, 1},  // Juz 30
-}
-
-var juzStartGlobalIndex [31]int   // index 1..30 used
-var pageStartGlobalIndex [605]int // index 1..604 used
-
-func init() {
-	for juz := 1; juz <= 30; juz++ {
-		b := juzStart[juz-1]
-
-		idx, err := GlobalVerseIndex(b.Surah, b.Ayah)
-		if err != nil {
-			panic(fmt.Sprintf("quran metadata: invalid juz boundary at juz %d: %v", juz, err))
-		}
-
-		juzStartGlobalIndex[juz] = idx
-	}
-
-	for page := 1; page <= TotalPages; page++ {
-		b := pageStart[page-1]
-
-		idx, err := GlobalVerseIndex(b.Surah, b.Ayah)
-		if err != nil {
-			panic(fmt.Sprintf("quran metadata: invalid page boundary at page %d: %v", page, err))
-		}
-
-		pageStartGlobalIndex[page] = idx
-	}
 }
 
 // JuzForGlobalIndex returns the juz number (1-30) for a global verse index (1..6236).

@@ -88,7 +88,11 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 			quran.Get("/chapters", dependencies.Quran.Chapters)
 			quran.Get("/chapters/{chapter}/verses", dependencies.Quran.VersesByChapter)
 			quran.Get("/juz/{juz}/verses", dependencies.Quran.VersesByJuz)
-			quran.Get("/pages/{page}", dependencies.Quran.VersesByPage)
+			if dependencies.AuthMiddleware != nil {
+				quran.With(dependencies.AuthMiddleware).Get("/schedules/{id}/verses", dependencies.Quran.VersesBySchedule)
+			} else {
+				quran.Get("/schedules/{id}/verses", dependencies.Quran.VersesBySchedule)
+			}
 		})
 	}
 

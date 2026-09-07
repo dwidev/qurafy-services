@@ -208,14 +208,19 @@ func (h *Handler) Complete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	session, err := h.khatam.CompleteSchedule(r.Context(), usecase.CompleteScheduleInput{
+	_, err = h.khatam.CompleteSchedule(r.Context(), usecase.CompleteScheduleInput{
 		ScheduleID:      scheduleID,
 		EndPosition:     request.EndPosition,
 		EndedAt:         endedAt,
 		DurationSeconds: request.Duration,
 		RequestID:       request.RequestID,
 	})
-	httpresponse.Respond(w, http.StatusCreated, session, err)
+	if err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	httpresponse.Success(w, http.StatusOK, "Success complete reading schedule")
 }
 
 func (h *Handler) Regenerate(w http.ResponseWriter, r *http.Request) {

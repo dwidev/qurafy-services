@@ -319,18 +319,19 @@
           ]
         },
         {
-          "name": "Get Verses by Page",
+          "name": "Get Verses by Schedule",
           "request": {
             "method": "GET",
             "header": [
               { "key": "Accept", "value": "application/json", "type": "text" },
+              { "key": "Authorization", "value": "Bearer {{access_token}}", "type": "text" },
               { "key": "X-App-Key", "value": "{{app_key}}", "type": "text" },
               { "key": "X-App-Secret", "value": "{{app_secret}}", "type": "text" }
             ],
             "url": {
-              "raw": "{{base_url}}/api/v1/quran/pages/1",
+              "raw": "{{base_url}}/api/v1/quran/schedules/{{schedule_id}}/verses",
               "host": ["{{base_url}}"],
-              "path": ["api", "v1", "quran", "pages", "1"]
+              "path": ["api", "v1", "quran", "schedules", "{{schedule_id}}", "verses"]
             }
           },
           "event": [
@@ -342,10 +343,10 @@
                   "pm.test('Status is 200', function () {",
                   "    pm.response.to.have.status(200);",
                   "});"
-                ]
-              }
-            }
-          ]
+                 ]
+               }
+             }
+           ]
         }
       ]
     },
@@ -620,8 +621,8 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status is 201', function () {",
-                  "    pm.response.to.have.status(201);",
+                  "pm.test('Status is 200', function () {",
+                  "    pm.response.to.have.status(200);",
                   "});"
                 ]
               }

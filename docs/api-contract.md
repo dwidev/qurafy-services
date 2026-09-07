@@ -104,7 +104,7 @@ Semua endpoint di bawah ini: **Auth:** API Security Headers. Proxy read-only ke 
 | `GET /api/v1/quran/chapters`                 | Daftar semua surah             |
 | `GET /api/v1/quran/chapters/:chapter/verses` | Ayat per surah                 |
 | `GET /api/v1/quran/juz/:juz/verses`          | Ayat per juz                   |
-| `GET /api/v1/quran/pages/:page`              | Ayat per halaman (mushaf view) |
+| `GET /api/v1/quran/schedules/:id/verses`     | List ayat sesuai rentang schedule (Focus/Reader mode) |
 
 `GET /api/v1/read/progress` — generic reader progress (non-khatam), **Auth:** Bearer Token.
 
@@ -379,32 +379,12 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
 }
 ```
 
-**Response `201 Created`:**
+**Response `200 OK`:**
 
 ```json
 {
-  "data": {
-    "id": "session-uuid-123",
-    "scheduleId": "s1234567-1234-5678-90ab-cdef12345678",
-    "startPosition": {
-      "page": 1,
-      "surah": 1,
-      "verse": 1,
-      "juz": 1,
-      "surahName": "Al-Fatihah"
-    },
-    "endPosition": {
-      "page": 21,
-      "surah": 2,
-      "verse": 1,
-      "juz": 2,
-      "surahName": "Al-Baqarah"
-    },
-    "startedAt": "2026-09-06T12:10:00Z",
-    "endedAt": "2026-09-06T12:30:00Z",
-    "durationSeconds": 1200,
-    "requestId": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d"
-  }
+  "code": "200",
+  "message": "Success complete reading schedule"
 }
 ```
 
@@ -464,7 +444,7 @@ POST /api/v1/auth/logout
 GET /api/v1/quran/chapters
 GET /api/v1/quran/chapters/:chapter/verses
 GET /api/v1/quran/juz/:juz/verses
-GET /api/v1/quran/pages/:page
+GET /api/v1/quran/schedules/:id/verses
 
 # Reading (generic reader progress, non-khatam)
 GET /api/v1/read/progress

@@ -101,6 +101,9 @@ func main() {
 	khatamSessionRepository := khatamrepo.NewSessionRepository(dbPool)
 	khatamService := khatamusecase.New(khatamPlanRepository, khatamScheduleRepository, khatamSessionRepository, txBeginner)
 
+	quranScheduleAdapter := &scheduleAdapter{schedules: khatamScheduleRepository}
+	quranService := quranusecase.New(quranAPI, redis, quranScheduleAdapter)
+
 	userRepository := authrepo.NewUserRepository(dbPool)
 	refreshRepository := authrepo.NewAuthRepository(dbPool)
 	authService := authusecase.New(
@@ -123,7 +126,7 @@ func main() {
 			RateLimiter:    appmiddleware.RateLimit(redis, 60, time.Minute),
 			BasicAuth:      appmiddleware.BasicAuth(config.BasicAuthUser, config.BasicAuthPassword),
 			Khatam:         khatamhandler.New(khatamService),
-			Quran:          quranhandler.New(quranusecase.New(quranAPI, redis)),
+			Quran:          quranhandler.New(quranService),
 			Settings:       settingshandler.New(settingsService),
 		}),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
@@ -157,4 +160,24 @@ func main() {
 
 		logger.Info("http server stopped")
 	}
+}
+
+type scheduleAdapter struct {
+	schedules khatamrepo.ScheduleRepository
+}
+
+func (a *scheduleAdapter) FindSchedule(ctx context.Context, scheduleID string) (quranusecase.ScheduleInfo, bool, error) {
+	schedule, ok, err := a.schedules.FindByID(ctx, scheduleID)
+	if err != nil || !ok {
+		return quranusecase.ScheduleInfo{}, ok, err
+	}
+	return quranusecase.ScheduleInfo{
+		ID:         schedule.ID,
+		StartPage:  schedule.StartPosition.Page,
+		EndPage:    schedule.EndPosition.Page,
+		StartSurah: schedule.StartPosition.Surah,
+		StartVerse: schedule.StartPosition.Verse,
+		EndSurah:   schedule.EndPosition.Surah,
+		EndVerse:   schedule.EndPosition.Verse,
+	}, true, nil
 }
