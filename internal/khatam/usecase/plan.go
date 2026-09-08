@@ -141,9 +141,6 @@ func (s *Service) ActivePlan(ctx context.Context, userID string) (entity.ActiveP
 }
 
 func buildCurrentScheduleOverview(sch entity.PlanSchedule, isToday bool) *entity.CurrentScheduleOverview {
-	pages := sch.EndPosition.Page - sch.StartPosition.Page + 1
-	estimatedMinutes := pages * minutesPerPage
-
 	verseCount := quranpkg.VersesBetween(
 		sch.StartPosition.Surah,
 		sch.StartPosition.Verse,
@@ -167,7 +164,7 @@ func buildCurrentScheduleOverview(sch entity.PlanSchedule, isToday bool) *entity
 		StartPosition:    sch.StartPosition,
 		EndPosition:      sch.EndPosition,
 		VerseCount:       verseCount,
-		EstimatedMinutes: estimatedMinutes,
+		EstimatedReading: EstimatedReading(verseCount),
 		IsToday:          isToday,
 		Status:           status,
 	}

@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"fmt"
+	"strconv"
 	"time"
 
 	"qurafy-services/internal/khatam/entity"
@@ -182,4 +183,34 @@ func withinBoundary(value, start, end entity.ReadingPosition) (bool, error) {
 
 func isFinalKhatamVerse(pos entity.ReadingPosition) bool {
 	return pos.Surah == 114 && pos.Verse == 6
+}
+
+const defaultSecondsPerVerse = 15
+
+func estimatedReadingSeconds(verseCount int) int {
+	return verseCount * defaultSecondsPerVerse
+}
+
+func estimatedReadingMinutes(verseCount int) int {
+	seconds := estimatedReadingSeconds(verseCount)
+	minutes := (seconds + 59) / 60
+	if minutes == 0 {
+		minutes = 1
+	}
+	return minutes
+}
+
+func EstimatedReading(verseCount int) string {
+	totalMinutes := estimatedReadingMinutes(verseCount)
+
+	hours := totalMinutes / 60
+	minutes := totalMinutes % 60
+
+	if hours == 0 {
+		return strconv.Itoa(minutes) + "m"
+	}
+	if minutes == 0 {
+		return strconv.Itoa(hours) + "j"
+	}
+	return strconv.Itoa(hours) + "j " + strconv.Itoa(minutes) + "m"
 }

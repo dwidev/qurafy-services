@@ -232,7 +232,7 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
         "surahName": "Al-Baqarah"
       },
       "verseCount": 208,
-      "estimatedMinutes": 15,
+      "estimatedReading": "52m",
       "isToday": true,
       "status": "today"
     },
@@ -296,7 +296,7 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
         "juz": 2,
         "surahName": "Al-Baqarah"
       },
-      "estimatedMinutes": 312,
+      "estimatedReading": "52m",
       "status": "pending"
     },
     "schedules": [
@@ -335,7 +335,7 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
 - `progress.*` dan `consistency[].status` dihitung on-the-fly, bukan dibaca langsung dari kolom `status` di `plan_schedules` (nullable — lihat `docs/backend-requirements.md` §2.3).
 - `schedules[]` di endpoint overview dibatasi maksimal 10 data schedule untuk ringkasan journey. Untuk list lengkap/berikutnya, gunakan `GET /api/v1/tracker/khatam/plans/:id/schedules` (paginated).
 - `today.status` / `schedules[].status` di response ini computed (`pending`/`completed`/`missed`), berbeda dari nilai mentah kolom DB yang hanya `completed`/`missed`/`NULL`.
-- `today.estimatedMinutes` opsional — omit kalau logic estimasi durasi belum ada.
+- `today.estimatedReading` opsional — omit kalau logic estimasi durasi belum ada.
 
 ### 3.6 Regenerate / Update Plan Target Date
 

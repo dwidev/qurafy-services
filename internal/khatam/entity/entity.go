@@ -84,22 +84,13 @@ type OverviewProgress struct {
 }
 
 type OverviewScheduleItem struct {
-	ID            string          `json:"id"`
-	DayNumber     int             `json:"dayNumber"`
-	ScheduledDate time.Time       `json:"scheduledDate"`
-	StartPosition ReadingPosition `json:"startPosition"`
-	EndPosition   ReadingPosition `json:"endPosition"`
-	VerseCount    int             `json:"verseCount"`
-	Status        string          `json:"status"`
-}
-
-type TodayOverview struct {
 	ID               string          `json:"id"`
 	DayNumber        int             `json:"dayNumber"`
 	ScheduledDate    time.Time       `json:"scheduledDate"`
 	StartPosition    ReadingPosition `json:"startPosition"`
 	EndPosition      ReadingPosition `json:"endPosition"`
-	EstimatedMinutes int             `json:"estimatedMinutes"`
+	VerseCount       int             `json:"verseCount"`
+	EstimatedReading string          `json:"estimatedReading"`
 	Status           string          `json:"status"`
 }
 
@@ -110,7 +101,7 @@ type CurrentScheduleOverview struct {
 	StartPosition    ReadingPosition `json:"startPosition"`
 	EndPosition      ReadingPosition `json:"endPosition"`
 	VerseCount       int             `json:"verseCount"`
-	EstimatedMinutes int             `json:"estimatedMinutes"`
+	EstimatedReading string          `json:"estimatedReading"`
 	IsToday          bool            `json:"isToday"`
 	Status           string          `json:"status"`
 }
@@ -135,7 +126,7 @@ type ScheduleConsistency struct {
 type PlanOverview struct {
 	Plan        PlanSummary            `json:"plan"`
 	Progress    OverviewProgress       `json:"progress"`
-	Today       *TodayOverview         `json:"today"`
+	Today       *OverviewScheduleItem  `json:"today"`
 	Schedules   []OverviewScheduleItem `json:"schedules"`
 	Consistency []ConsistencyEntry     `json:"consistency"`
 }

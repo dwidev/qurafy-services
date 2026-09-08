@@ -120,3 +120,22 @@ func TestIsFinalKhatamVerse(t *testing.T) {
 		t.Error("expected 114:5 to NOT be final khatam verse")
 	}
 }
+
+func TestEstimatedReading(t *testing.T) {
+	tests := []struct {
+		verseCount int
+		expected   string
+	}{
+		{verseCount: 4, expected: "1m"},       // 4 * 15s = 60s = 1m
+		{verseCount: 200, expected: "50m"},    // 200 * 15s = 3000s = 50m
+		{verseCount: 240, expected: "1j"},     // 240 * 15s = 3600s = 60m = 1j
+		{verseCount: 300, expected: "1j 15m"}, // 300 * 15s = 4500s = 75m = 1j 15m
+	}
+
+	for _, tc := range tests {
+		result := EstimatedReading(tc.verseCount)
+		if result != tc.expected {
+			t.Errorf("EstimatedReading(%d) = %q, expected %q", tc.verseCount, result, tc.expected)
+		}
+	}
+}

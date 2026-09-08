@@ -85,6 +85,16 @@ func TestOverview_MetricsAndLimits(t *testing.T) {
 		t.Errorf("expected 10 preview schedules, got %d", len(overview.Schedules))
 	}
 
+	// Estimated reading string formatted
+	if overview.Schedules[0].EstimatedReading == "" {
+		t.Error("expected non-empty EstimatedReading string")
+	}
+
+	// Today overview is populated
+	if overview.Today == nil || overview.Today.EstimatedReading == "" {
+		t.Errorf("expected valid today overview with EstimatedReading string, got %+v", overview.Today)
+	}
+
 	// Consistency list
 	if len(overview.Consistency) != 3 {
 		t.Errorf("expected 3 consistency entries, got %d", len(overview.Consistency))

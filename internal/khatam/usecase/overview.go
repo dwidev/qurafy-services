@@ -11,10 +11,7 @@ import (
 	"qurafy-services/pkg/timeutil"
 )
 
-const (
-	minutesPerPage         = 15
-	overviewSchedulesLimit = 10
-)
+const overviewSchedulesLimit = 10
 
 func (s *Service) Overview(ctx context.Context, planID, userID string) (entity.PlanOverview, error) {
 	plan, ok, err := s.plans.FindByID(ctx, planID)
@@ -81,23 +78,8 @@ func (s *Service) Overview(ctx context.Context, planID, userID string) (entity.P
 	}
 
 	if hasTodaySchedule {
-		pages := todaySchedule.EndPosition.Page - todaySchedule.StartPosition.Page + 1
-		estimatedMinutes := pages * minutesPerPage
-
-		var status string
-		if todaySchedule.Status != nil {
-			status = string(*todaySchedule.Status)
-		}
-
-		overview.Today = &entity.TodayOverview{
-			ID:               todaySchedule.ID,
-			DayNumber:        todaySchedule.DayNumber,
-			ScheduledDate:    todaySchedule.ScheduledDate,
-			StartPosition:    todaySchedule.StartPosition,
-			EndPosition:      todaySchedule.EndPosition,
-			EstimatedMinutes: estimatedMinutes,
-			Status:           status,
-		}
+		computeSchedule := computeScheduleItems([]entity.PlanSchedule{todaySchedule})
+		overview.Today = &computeSchedule[0]
 	}
 
 	return overview, nil
@@ -180,13 +162,14 @@ func computeScheduleItems(schedules []entity.PlanSchedule) []entity.OverviewSche
 		verseCount := quranpkg.VersesBetween(sch.StartPosition.Surah, sch.StartPosition.Verse, sch.EndPosition.Surah, sch.EndPosition.Verse)
 
 		items = append(items, entity.OverviewScheduleItem{
-			ID:            sch.ID,
-			DayNumber:     sch.DayNumber,
-			ScheduledDate: sch.ScheduledDate,
-			StartPosition: sch.StartPosition,
-			EndPosition:   sch.EndPosition,
-			VerseCount:    verseCount,
-			Status:        status,
+			ID:               sch.ID,
+			DayNumber:        sch.DayNumber,
+			ScheduledDate:    sch.ScheduledDate,
+			StartPosition:    sch.StartPosition,
+			EndPosition:      sch.EndPosition,
+			VerseCount:       verseCount,
+			EstimatedReading: EstimatedReading(verseCount),
+			Status:           status,
 		})
 	}
 

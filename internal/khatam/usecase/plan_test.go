@@ -22,8 +22,9 @@ func TestCreatePlan_Success(t *testing.T) {
 
 	svc := New(planRepo, scheduleRepo, nil, nil, nil)
 
-	startDate := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
-	targetDate := time.Date(2026, 9, 30, 0, 0, 0, 0, time.UTC)
+	today := timeutil.Today()
+	startDate := today
+	targetDate := today.Add(29 * 24 * time.Hour) // 30 days inclusive
 
 	plan, schedules, err := svc.CreatePlan(context.Background(), CreatePlanInput{
 		UserID:        "user-1",
@@ -58,10 +59,11 @@ func TestCreatePlan_ActivePlanConflict(t *testing.T) {
 
 	svc := New(planRepo, nil, nil, nil, nil)
 
+	today := timeutil.Today()
 	_, _, err := svc.CreatePlan(context.Background(), CreatePlanInput{
 		UserID:        "user-1",
-		StartDate:     time.Now(),
-		TargetDate:    time.Now().Add(30 * 24 * time.Hour),
+		StartDate:     today,
+		TargetDate:    today.Add(30 * 24 * time.Hour),
 		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
 	})
 	if err == nil {
@@ -81,10 +83,11 @@ func TestCreatePlan_ActivePlanConflict(t *testing.T) {
 func TestCreatePlan_TargetBeforeStartDate(t *testing.T) {
 	svc := New(&mockPlanRepo{}, nil, nil, nil, nil)
 
+	today := timeutil.Today()
 	_, _, err := svc.CreatePlan(context.Background(), CreatePlanInput{
 		UserID:        "user-1",
-		StartDate:     time.Now().Add(24 * time.Hour),
-		TargetDate:    time.Now(),
+		StartDate:     today.Add(24 * time.Hour),
+		TargetDate:    today,
 		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
 	})
 	if err == nil {
