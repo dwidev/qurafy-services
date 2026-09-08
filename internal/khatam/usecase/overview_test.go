@@ -6,10 +6,11 @@ import (
 	"time"
 
 	"qurafy-services/internal/khatam/entity"
+	"qurafy-services/pkg/timeutil"
 )
 
 func TestOverview_MetricsAndLimits(t *testing.T) {
-	today := normalizeDate(time.Now())
+	today := timeutil.Today()
 	plan := entity.KhatamPlan{
 		ID:         "plan-1",
 		UserID:     "user-1",

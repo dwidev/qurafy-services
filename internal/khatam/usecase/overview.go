@@ -8,6 +8,7 @@ import (
 	"qurafy-services/internal/khatam/entity"
 	"qurafy-services/pkg/apperror"
 	quranpkg "qurafy-services/pkg/quran"
+	"qurafy-services/pkg/timeutil"
 )
 
 const (
@@ -29,7 +30,7 @@ func (s *Service) Overview(ctx context.Context, planID, userID string) (entity.P
 		return entity.PlanOverview{}, apperror.New("KHATAM_PLAN_NOT_FOUND", "plan not found", 404)
 	}
 
-	today := normalizeDate(time.Now())
+	today := timeutil.Today()
 
 	if err := s.schedules.MarkPastMissed(ctx, planID, today); err != nil {
 		return entity.PlanOverview{}, err
@@ -117,8 +118,7 @@ func computeProgressFromStats(totalDays, completedDays int, rows []entity.Schedu
 
 	dayNumber := 0
 	for _, r := range rows {
-		schedDate := normalizeDate(r.ScheduledDate)
-		if !schedDate.After(today) {
+		if !timeutil.AfterDate(r.ScheduledDate, today) {
 			dayNumber = r.DayNumber
 		}
 	}
@@ -203,7 +203,7 @@ func computeConsistencyFromRows(rows []entity.ScheduleConsistency) []entity.Cons
 		}
 
 		entries = append(entries, entity.ConsistencyEntry{
-			Date:   r.ScheduledDate.Format("2006-01-02"),
+			Date:   timeutil.FormatDate(r.ScheduledDate),
 			Status: status,
 		})
 	}

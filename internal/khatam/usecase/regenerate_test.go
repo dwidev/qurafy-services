@@ -6,10 +6,11 @@ import (
 	"time"
 
 	"qurafy-services/internal/khatam/entity"
+	"qurafy-services/pkg/timeutil"
 )
 
 func TestRegenerate_HistoryImmutability(t *testing.T) {
-	today := normalizeDate(time.Now())
+	today := timeutil.Today()
 	oldTarget := today.Add(10 * 24 * time.Hour)
 	newTarget := today.Add(20 * 24 * time.Hour)
 

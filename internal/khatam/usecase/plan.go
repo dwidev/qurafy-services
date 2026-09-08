@@ -10,6 +10,7 @@ import (
 	"qurafy-services/internal/khatam/entity"
 	"qurafy-services/pkg/apperror"
 	quranpkg "qurafy-services/pkg/quran"
+	"qurafy-services/pkg/timeutil"
 
 	"github.com/google/uuid"
 )
@@ -28,7 +29,11 @@ func (s *Service) CreatePlan(ctx context.Context, input CreatePlanInput) (entity
 		return entity.KhatamPlan{}, nil, apperror.ErrInvalidRequest
 	}
 
-	if input.TargetDate.Before(input.StartDate) {
+	if timeutil.BeforeDate(input.StartDate, time.Now()) {
+		return entity.KhatamPlan{}, nil, apperror.WithMessage(apperror.ErrInvalidRequest, "start date must be on or after now")
+	}
+
+	if timeutil.BeforeDate(input.TargetDate, input.StartDate) {
 		return entity.KhatamPlan{}, nil, apperror.WithMessage(apperror.ErrInvalidRequest, "target date must be on or after start date")
 	}
 
@@ -56,8 +61,8 @@ func (s *Service) CreatePlan(ctx context.Context, input CreatePlanInput) (entity
 		Name:          input.Name,
 		StartPosition: startPosition,
 		StartSource:   input.StartSource,
-		StartDate:     normalizeDate(input.StartDate),
-		TargetDate:    normalizeDate(input.TargetDate),
+		StartDate:     timeutil.DateOnly(input.StartDate),
+		TargetDate:    timeutil.DateOnly(input.TargetDate),
 		Status:        entity.PlanStatusActive,
 	}
 
@@ -93,7 +98,7 @@ func (s *Service) ActivePlan(ctx context.Context, userID string) (entity.ActiveP
 		return entity.ActivePlanDashboard{}, apperror.New("KHATAM_NO_ACTIVE_PLAN", "no active khatam plan found", 404)
 	}
 
-	today := normalizeDate(time.Now())
+	today := timeutil.Today()
 	if err := s.schedules.MarkPastMissed(ctx, plan.ID, today); err != nil {
 		return entity.ActivePlanDashboard{}, err
 	}
@@ -179,15 +184,6 @@ func (s *Service) Detail(ctx context.Context, id string) (entity.KhatamPlan, err
 	}
 
 	return plan, nil
-}
-
-type UpdatePlanInput struct {
-	PlanID     string
-	TargetDate time.Time
-}
-
-func (s *Service) UpdatePlan(ctx context.Context, input UpdatePlanInput) (entity.KhatamPlan, []entity.PlanSchedule, error) {
-	return s.Regenerate(ctx, input.PlanID, input.TargetDate)
 }
 
 func (s *Service) Cancel(ctx context.Context, planID string) error {

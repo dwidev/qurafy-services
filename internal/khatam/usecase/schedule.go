@@ -9,12 +9,13 @@ import (
 	"qurafy-services/internal/khatam/repository"
 	"qurafy-services/pkg/apperror"
 	"qurafy-services/pkg/pagination"
+	"qurafy-services/pkg/timeutil"
 
 	"github.com/google/uuid"
 )
 
 func (s *Service) Schedules(ctx context.Context, planID string, params pagination.Params) ([]entity.PlanSchedule, pagination.Meta, error) {
-	today := normalizeDate(time.Now())
+	today := timeutil.Today()
 	err := s.schedules.MarkPastMissed(ctx, planID, today)
 	if err != nil {
 		return nil, pagination.Meta{}, err
@@ -35,7 +36,7 @@ func (s *Service) TodaySchedule(ctx context.Context, userID string) (entity.Plan
 		return entity.PlanSchedule{}, err
 	}
 
-	today := normalizeDate(time.Now())
+	today := timeutil.Today()
 	err = s.schedules.MarkPastMissed(ctx, plan.ID, today)
 	if err != nil {
 		return entity.PlanSchedule{}, err

@@ -337,9 +337,9 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
 - `today.status` / `schedules[].status` di response ini computed (`pending`/`completed`/`missed`), berbeda dari nilai mentah kolom DB yang hanya `completed`/`missed`/`NULL`.
 - `today.estimatedMinutes` opsional — omit kalau logic estimasi durasi belum ada.
 
-### 3.6 Update Plan Target Date / Regenerate
+### 3.6 Regenerate / Update Plan Target Date
 
-- **Endpoint:** `PATCH /api/v1/tracker/khatam/plans/:id` **atau** `POST /api/v1/tracker/khatam/plans/:id/regenerate`
+- **Endpoint:** `POST /api/v1/tracker/khatam/plans/:id/regenerate`
 
 **Request:**
 
@@ -569,7 +569,6 @@ POST   /api/v1/tracker/khatam/plans
 GET    /api/v1/tracker/khatam/plans/active
 GET    /api/v1/tracker/khatam/plans/:id
 GET    /api/v1/tracker/khatam/plans/:id/overview
-PATCH  /api/v1/tracker/khatam/plans/:id
 POST   /api/v1/tracker/khatam/plans/:id/regenerate
 POST   /api/v1/tracker/khatam/plans/:id/cancel
 

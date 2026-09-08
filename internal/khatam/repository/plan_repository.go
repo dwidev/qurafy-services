@@ -2,8 +2,10 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"qurafy-services/db/generated"
@@ -24,6 +26,9 @@ func (r *planRepository) FindActiveByUserID(ctx context.Context, userID string) 
 
 	row, err := generated.New(r.pool).FindActiveKhatamPlanByUserID(ctx, parsed)
 	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return entity.KhatamPlan{}, false, nil
+		}
 		return entity.KhatamPlan{}, false, err
 	}
 
@@ -39,6 +44,9 @@ func (r *planRepository) FindByID(ctx context.Context, id string) (entity.Khatam
 
 	row, err := generated.New(r.pool).FindKhatamPlanByID(ctx, parsed)
 	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return entity.KhatamPlan{}, false, nil
+		}
 		return entity.KhatamPlan{}, false, err
 	}
 

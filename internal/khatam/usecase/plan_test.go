@@ -7,6 +7,7 @@ import (
 
 	"qurafy-services/internal/khatam/entity"
 	"qurafy-services/pkg/apperror"
+	"qurafy-services/pkg/timeutil"
 )
 
 func TestCreatePlan_Success(t *testing.T) {
@@ -92,7 +93,7 @@ func TestCreatePlan_TargetBeforeStartDate(t *testing.T) {
 }
 
 func TestActivePlan_DashboardWithTodayPending(t *testing.T) {
-	today := normalizeDate(time.Now())
+	today := timeutil.Today()
 	planRepo := &mockPlanRepo{
 		findActiveFn: func(ctx context.Context, userID string) (entity.KhatamPlan, bool, error) {
 			return entity.KhatamPlan{
@@ -154,7 +155,7 @@ func TestActivePlan_DashboardWithTodayPending(t *testing.T) {
 }
 
 func TestActivePlan_DashboardWithTodayCompleted_FallbacksToNext(t *testing.T) {
-	today := normalizeDate(time.Now())
+	today := timeutil.Today()
 	planRepo := &mockPlanRepo{
 		findActiveFn: func(ctx context.Context, userID string) (entity.KhatamPlan, bool, error) {
 			return entity.KhatamPlan{

@@ -38,11 +38,11 @@ func RequestLogger(logger *slog.Logger) func(http.Handler) http.Handler {
 
 			switch {
 			case status >= 500:
-				logger.ErrorContext(r.Context(), "http request completed with server error", attrs...)
+				logger.ErrorContext(r.Context(), "HTTP REQUEST completed with server error", attrs...)
 			case status >= 400:
-				logger.WarnContext(r.Context(), "http request completed with client error", attrs...)
+				logger.WarnContext(r.Context(), "HTTP REQUEST completed with client error", attrs...)
 			default:
-				logger.InfoContext(r.Context(), "http request completed", attrs...)
+				logger.InfoContext(r.Context(), "HTTP REQUEST completed", attrs...)
 			}
 		})
 	}

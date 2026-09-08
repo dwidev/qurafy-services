@@ -2,7 +2,9 @@ package repository
 
 import (
 	"context"
+	"errors"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -84,6 +86,9 @@ func (r *sessionRepository) FindByID(ctx context.Context, id string) (entity.Rea
 
 	row, err := generated.New(r.pool).FindKhatamSessionByID(ctx, parsed)
 	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return entity.ReadingSession{}, false, nil
+		}
 		return entity.ReadingSession{}, false, err
 	}
 

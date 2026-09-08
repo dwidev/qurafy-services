@@ -2,8 +2,10 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -147,6 +149,9 @@ func (r *scheduleRepository) FindByID(ctx context.Context, id string) (entity.Pl
 
 	row, err := generated.New(r.pool).FindKhatamScheduleByID(ctx, parsed)
 	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return entity.PlanSchedule{}, false, nil
+		}
 		return entity.PlanSchedule{}, false, err
 	}
 
@@ -165,6 +170,9 @@ func (r *scheduleRepository) FindTodayByPlanID(ctx context.Context, planID strin
 		ScheduledDate: date(d),
 	})
 	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return entity.PlanSchedule{}, false, nil
+		}
 		return entity.PlanSchedule{}, false, err
 	}
 
@@ -183,6 +191,9 @@ func (r *scheduleRepository) FindNextUpcomingByPlanID(ctx context.Context, planI
 		ScheduledDate: date(afterDate),
 	})
 	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return entity.PlanSchedule{}, false, nil
+		}
 		return entity.PlanSchedule{}, false, err
 	}
 
@@ -198,6 +209,9 @@ func (r *scheduleRepository) FindLastCompletedByPlanID(ctx context.Context, plan
 
 	row, err := generated.New(r.pool).FindLastCompletedScheduleByPlanID(ctx, parsed)
 	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return entity.PlanSchedule{}, false, nil
+		}
 		return entity.PlanSchedule{}, false, err
 	}
 

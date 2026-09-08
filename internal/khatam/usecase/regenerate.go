@@ -6,6 +6,7 @@ import (
 
 	"qurafy-services/internal/khatam/entity"
 	"qurafy-services/pkg/apperror"
+	"qurafy-services/pkg/timeutil"
 
 	"github.com/google/uuid"
 )
@@ -20,10 +21,10 @@ func (s *Service) Regenerate(ctx context.Context, planID string, targetDate time
 		return entity.KhatamPlan{}, nil, apperror.ErrInvalidRequest
 	}
 
-	today := normalizeDate(time.Now())
-	targetDate = normalizeDate(targetDate)
+	today := timeutil.Today()
+	targetDate = timeutil.DateOnly(targetDate)
 
-	if targetDate.Before(today) {
+	if timeutil.BeforeDate(targetDate, today) {
 		return entity.KhatamPlan{}, nil, apperror.WithMessage(apperror.ErrInvalidRequest, "target date must be today or in the future")
 	}
 

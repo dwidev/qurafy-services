@@ -7,6 +7,7 @@ import (
 	"qurafy-services/internal/khatam/entity"
 	"qurafy-services/pkg/apperror"
 	quranpkg "qurafy-services/pkg/quran"
+	"qurafy-services/pkg/timeutil"
 )
 
 // EnrichPosition mengisi field derived (Juz, Page, SurahName) dari sumber
@@ -69,7 +70,7 @@ func GenerateSchedules(start entity.ReadingPosition, startDate, targetDate time.
 		return nil, apperror.WithMessage(apperror.ErrInvalidRequest, "start position must resolve to a valid surah:verse")
 	}
 
-	days := daysInclusive(startDate, targetDate)
+	days := timeutil.DaysInclusive(startDate, targetDate)
 	if days <= 0 {
 		return nil, apperror.WithMessage(apperror.ErrInvalidRequest, "date range must be at least one day")
 	}
@@ -84,7 +85,7 @@ func GenerateSchedules(start entity.ReadingPosition, startDate, targetDate time.
 
 	schedules := make([]entity.PlanSchedule, 0, days)
 	cursor := startIdx
-	currentDate := normalizeDate(startDate)
+	currentDate := timeutil.DateOnly(startDate)
 
 	for day := 1; day <= days; day++ {
 		verseCount := baseVersesPerDay
@@ -155,18 +156,6 @@ func nextPosition(position entity.ReadingPosition) entity.ReadingPosition {
 	}
 
 	return buildPositionFromVerse(surah, ayah)
-}
-
-func daysInclusive(startDate, targetDate time.Time) int {
-	start := normalizeDate(startDate)
-	target := normalizeDate(targetDate)
-
-	return int(target.Sub(start).Hours()/24) + 1
-}
-
-func normalizeDate(v time.Time) time.Time {
-	y, m, d := v.Date()
-	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
 }
 
 // withinBoundary membandingkan posisi via GLOBAL VERSE INDEX, bukan Page —

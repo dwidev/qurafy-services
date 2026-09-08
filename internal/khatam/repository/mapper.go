@@ -9,6 +9,7 @@ import (
 
 	"qurafy-services/db/generated"
 	"qurafy-services/internal/khatam/entity"
+	"qurafy-services/pkg/timeutil"
 )
 
 func parseUUID(value string) (pgtype.UUID, error) {
@@ -40,7 +41,7 @@ func text(value *string) pgtype.Text {
 }
 
 func date(value time.Time) pgtype.Date {
-	return pgtype.Date{Time: value, Valid: true}
+	return pgtype.Date{Time: timeutil.DateOnly(value), Valid: true}
 }
 
 func timestamptz(value *time.Time) pgtype.Timestamptz {
@@ -63,11 +64,6 @@ func int4(value *int) pgtype.Int4 {
 		return pgtype.Int4{}
 	}
 	return pgtype.Int4{Int32: int32(*value), Valid: true}
-}
-
-func normalizeDate(v time.Time) time.Time {
-	y, m, d := v.Date()
-	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
 }
 
 func mapPlan(row generated.KhatamPlan, err error) (entity.KhatamPlan, error) {
@@ -101,11 +97,10 @@ func mapSchedule(row generated.PlanSchedule, err error) (entity.PlanSchedule, er
 	if row.Status.Valid {
 		status = entity.ScheduleStatus(row.Status.String)
 	} else {
-		sDate := normalizeDate(row.ScheduledDate.Time)
-		today := normalizeDate(time.Now())
-		if sDate.Before(today) {
+		sDate := row.ScheduledDate.Time
+		if timeutil.IsPast(sDate) {
 			status = entity.ScheduleStatusMissed
-		} else if sDate.Equal(today) {
+		} else if timeutil.IsToday(sDate) {
 			status = entity.ScheduleStatusToday
 		} else {
 			status = entity.ScheduleStatusUpComing
@@ -128,11 +123,10 @@ func mapScheduleConsistency(row generated.FindKhatamConsistencyByPlanIDRow) enti
 	if row.Status.Valid && row.Status.String != "" {
 		status = entity.ScheduleStatus(row.Status.String)
 	} else {
-		sDate := normalizeDate(row.ScheduledDate.Time)
-		today := normalizeDate(time.Now())
-		if sDate.Before(today) {
+		sDate := row.ScheduledDate.Time
+		if timeutil.IsPast(sDate) {
 			status = entity.ScheduleStatusMissed
-		} else if sDate.Equal(today) {
+		} else if timeutil.IsToday(sDate) {
 			status = entity.ScheduleStatusToday
 		} else {
 			status = entity.ScheduleStatusUpComing

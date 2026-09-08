@@ -2,10 +2,14 @@ package httpresponse
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"runtime"
 	"strconv"
+	"strings"
+	"time"
 
 	"qurafy-services/pkg/apperror"
 )
@@ -44,22 +48,7 @@ func AppError(w http.ResponseWriter, err error) {
 	}
 
 	appErr := apperror.As(err)
-	if appErr.HTTPStatus >= 500 {
-		slog.Error("http request error",
-			"status", appErr.HTTPStatus,
-			"code", appErr.Code,
-			"message", appErr.Message,
-			"error", err.Error(),
-		)
-	} else {
-		slog.Warn("http client error",
-			"status", appErr.HTTPStatus,
-			"code", appErr.Code,
-			"message", appErr.Message,
-			"error", err.Error(),
-		)
-	}
-
+	logErrorWithCaller(context.Background(), appErr, err)
 	ErrorJSON(w, appErr.HTTPStatus, appErr.Code, appErr.Message)
 }
 
@@ -89,4 +78,48 @@ func Message(w http.ResponseWriter, status int, message string) {
 
 func NoContent(w http.ResponseWriter) {
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func logErrorWithCaller(ctx context.Context, appErr *apperror.Error, rawErr error) {
+	level := slog.LevelWarn
+	msg := "http client error"
+	if appErr.HTTPStatus >= 500 {
+		level = slog.LevelError
+		msg = "http request error"
+	}
+
+	logger := slog.Default()
+	if !logger.Enabled(ctx, level) {
+		return
+	}
+
+	pc, funcName := findCallerInfo()
+	record := slog.NewRecord(time.Now(), level, msg, pc)
+	record.Add(
+		slog.Int("status", appErr.HTTPStatus),
+		slog.String("code", appErr.Code),
+		slog.String("message", appErr.Message),
+		slog.String("caller", funcName),
+		slog.Any("error", rawErr),
+	)
+
+	_ = logger.Handler().Handle(ctx, record)
+}
+
+func findCallerInfo() (uintptr, string) {
+	var pcs [16]uintptr
+	n := runtime.Callers(3, pcs[:])
+	frames := runtime.CallersFrames(pcs[:n])
+
+	for {
+		frame, more := frames.Next()
+		if !strings.Contains(frame.File, "pkg/httpresponse") {
+			return frame.PC, frame.Function
+		}
+		if !more {
+			break
+		}
+	}
+
+	return 0, ""
 }

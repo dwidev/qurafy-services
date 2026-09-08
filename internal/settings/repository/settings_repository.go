@@ -2,8 +2,10 @@ package repository
 
 import (
 	"context"
+	"errors"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -27,6 +29,9 @@ func (r *settingsRepository) FindByUserID(ctx context.Context, userID string) (e
 
 	row, err := generated.New(r.pool).FindUserSettingsByUserID(ctx, parsed)
 	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return entity.UserSettings{}, false, nil
+		}
 		return entity.UserSettings{}, false, err
 	}
 

@@ -3,6 +3,7 @@ ENV_FILE := .env.$(ENV)
 COMPOSE_FILES := -f docker-compose.yaml -f docker-compose.$(ENV).yaml
 GO ?= go
 GO_CMD := GOCACHE=$(CURDIR)/tmp/go-build $(GO)
+TEST_PKGS := ./internal/... ./pkg/... ./cmd/api
 
 .PHONY: help up run dev build test cover cover-html vet fmt check down restart logs logs-db logs-redis ps config migrate-up migrate-down migrate-status uat-up uat-up-api
 
@@ -40,22 +41,21 @@ build:
 	@$(GO_CMD) build -o ./tmp/qurafy-api ./cmd/api
 
 test:
-	@$(GO_CMD) test ./...
+	@$(GO_CMD) test $(TEST_PKGS)
 
 cover:
 	@mkdir -p tmp
-	@$(GO_CMD) test -coverprofile=./tmp/coverage.out ./...
+	@$(GO_CMD) test -coverprofile=./tmp/coverage.out $(TEST_PKGS)
 	@$(GO_CMD) tool cover -func=./tmp/coverage.out | grep -E "total:|usecase|pagination|quran/metadata"
 
 cover-html:
 	@mkdir -p tmp
-	@$(GO_CMD) test -coverprofile=./tmp/coverage.out ./...
+	@$(GO_CMD) test -coverprofile=./tmp/coverage.out $(TEST_PKGS)
 	@$(GO_CMD) tool cover -html=./tmp/coverage.out -o ./tmp/coverage.html
 	@echo "Coverage HTML report generated at ./tmp/coverage.html"
-	@open ./tmp/coverage.html
 
 vet:
-	@$(GO_CMD) vet ./...
+	@$(GO_CMD) vet $(TEST_PKGS)
 
 fmt:
 	@test -z "$$($(GO)fmt -l .)" || (echo "Files need gofmt:"; $(GO)fmt -l .; exit 1)

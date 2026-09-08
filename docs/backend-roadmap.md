@@ -95,7 +95,6 @@ Ini bagian paling kritis — ikuti business rules §2 di `docs/backend-requireme
 - [x] `GET /api/v1/tracker/khatam/plans/:id/overview` — aggregate read model (progress, today, full schedule list, consistency) untuk Plan Detail screen (PRD §5.11, `docs/api-contract.md` §3.5)
 - [x] `POST /api/v1/tracker/khatam/schedules/:id/sessions` — start/tambah reading session
 - [x] `POST /api/v1/tracker/khatam/schedules/:id/complete` (validasi hard boundary §2.2, transaction atomic §2.5)
-- [x] `PATCH /api/v1/tracker/khatam/plans/:id` — ubah target date → trigger regenerate
 - [x] `POST /api/v1/tracker/khatam/plans/:id/regenerate` (resume dari posisi bacaan terakhir, bukan dari awal plan)
 - [x] `POST /api/v1/tracker/khatam/plans/:id/cancel`
 - [x] Background job/lazy-check: tandai schedule `missed` setelah tanggal lewat tanpa completion
