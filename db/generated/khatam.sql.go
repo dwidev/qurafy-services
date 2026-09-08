@@ -11,6 +11,19 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countKhatamSchedulesByPlanID = `-- name: CountKhatamSchedulesByPlanID :one
+SELECT count(*)
+FROM plan_schedules
+WHERE plan_id = $1
+`
+
+func (q *Queries) CountKhatamSchedulesByPlanID(ctx context.Context, planID pgtype.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countKhatamSchedulesByPlanID, planID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createKhatamPlan = `-- name: CreateKhatamPlan :one
 INSERT INTO khatam_plans (id, user_id, name, start_position, start_source, start_date, target_date, status, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), now())
@@ -178,6 +191,39 @@ func (q *Queries) FindActiveKhatamPlanByUserID(ctx context.Context, userID pgtyp
 	return i, err
 }
 
+const findKhatamConsistencyByPlanID = `-- name: FindKhatamConsistencyByPlanID :many
+SELECT day_number, scheduled_date, status
+FROM plan_schedules
+WHERE plan_id = $1
+ORDER BY day_number
+`
+
+type FindKhatamConsistencyByPlanIDRow struct {
+	DayNumber     int32
+	ScheduledDate pgtype.Date
+	Status        pgtype.Text
+}
+
+func (q *Queries) FindKhatamConsistencyByPlanID(ctx context.Context, planID pgtype.UUID) ([]FindKhatamConsistencyByPlanIDRow, error) {
+	rows, err := q.db.Query(ctx, findKhatamConsistencyByPlanID, planID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FindKhatamConsistencyByPlanIDRow
+	for rows.Next() {
+		var i FindKhatamConsistencyByPlanIDRow
+		if err := rows.Scan(&i.DayNumber, &i.ScheduledDate, &i.Status); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const findKhatamPlanByID = `-- name: FindKhatamPlanByID :one
 SELECT id, user_id, name, start_position, start_source, start_date, target_date, status, created_at, updated_at
 FROM khatam_plans
@@ -236,6 +282,50 @@ ORDER BY day_number
 
 func (q *Queries) FindKhatamSchedulesByPlanID(ctx context.Context, planID pgtype.UUID) ([]PlanSchedule, error) {
 	rows, err := q.db.Query(ctx, findKhatamSchedulesByPlanID, planID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PlanSchedule
+	for rows.Next() {
+		var i PlanSchedule
+		if err := rows.Scan(
+			&i.ID,
+			&i.PlanID,
+			&i.DayNumber,
+			&i.ScheduledDate,
+			&i.StartPosition,
+			&i.EndPosition,
+			&i.Status,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const findKhatamSchedulesByPlanIDPaginated = `-- name: FindKhatamSchedulesByPlanIDPaginated :many
+SELECT id, plan_id, day_number, scheduled_date, start_position, end_position, status, created_at, updated_at
+FROM plan_schedules
+WHERE plan_id = $1
+ORDER BY day_number
+LIMIT $2 OFFSET $3
+`
+
+type FindKhatamSchedulesByPlanIDPaginatedParams struct {
+	PlanID pgtype.UUID
+	Limit  int32
+	Offset int32
+}
+
+func (q *Queries) FindKhatamSchedulesByPlanIDPaginated(ctx context.Context, arg FindKhatamSchedulesByPlanIDPaginatedParams) ([]PlanSchedule, error) {
+	rows, err := q.db.Query(ctx, findKhatamSchedulesByPlanIDPaginated, arg.PlanID, arg.Limit, arg.Offset)
 	if err != nil {
 		return nil, err
 	}
@@ -350,6 +440,36 @@ func (q *Queries) FindLastCompletedScheduleByPlanID(ctx context.Context, planID 
 	return i, err
 }
 
+const findNextUpcomingScheduleByPlanID = `-- name: FindNextUpcomingScheduleByPlanID :one
+SELECT id, plan_id, day_number, scheduled_date, start_position, end_position, status, created_at, updated_at
+FROM plan_schedules
+WHERE plan_id = $1 AND scheduled_date > $2 AND (status IS NULL OR status != 'completed')
+ORDER BY day_number ASC
+LIMIT 1
+`
+
+type FindNextUpcomingScheduleByPlanIDParams struct {
+	PlanID        pgtype.UUID
+	ScheduledDate pgtype.Date
+}
+
+func (q *Queries) FindNextUpcomingScheduleByPlanID(ctx context.Context, arg FindNextUpcomingScheduleByPlanIDParams) (PlanSchedule, error) {
+	row := q.db.QueryRow(ctx, findNextUpcomingScheduleByPlanID, arg.PlanID, arg.ScheduledDate)
+	var i PlanSchedule
+	err := row.Scan(
+		&i.ID,
+		&i.PlanID,
+		&i.DayNumber,
+		&i.ScheduledDate,
+		&i.StartPosition,
+		&i.EndPosition,
+		&i.Status,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const findTodayScheduleByPlanID = `-- name: FindTodayScheduleByPlanID :one
 SELECT id, plan_id, day_number, scheduled_date, start_position, end_position, status, created_at, updated_at
 FROM plan_schedules
@@ -376,6 +496,26 @@ func (q *Queries) FindTodayScheduleByPlanID(ctx context.Context, arg FindTodaySc
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
+	return i, err
+}
+
+const getKhatamPlanProgressStats = `-- name: GetKhatamPlanProgressStats :one
+SELECT
+    count(*)::int AS total_days,
+    count(*) FILTER (WHERE status = 'completed')::int AS completed_days
+FROM plan_schedules
+WHERE plan_id = $1
+`
+
+type GetKhatamPlanProgressStatsRow struct {
+	TotalDays     int32
+	CompletedDays int32
+}
+
+func (q *Queries) GetKhatamPlanProgressStats(ctx context.Context, planID pgtype.UUID) (GetKhatamPlanProgressStatsRow, error) {
+	row := q.db.QueryRow(ctx, getKhatamPlanProgressStats, planID)
+	var i GetKhatamPlanProgressStatsRow
+	err := row.Scan(&i.TotalDays, &i.CompletedDays)
 	return i, err
 }
 

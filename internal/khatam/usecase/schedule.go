@@ -8,28 +8,25 @@ import (
 	"qurafy-services/internal/khatam/entity"
 	"qurafy-services/internal/khatam/repository"
 	"qurafy-services/pkg/apperror"
+	"qurafy-services/pkg/pagination"
 
 	"github.com/google/uuid"
 )
 
-func (s *Service) Schedules(ctx context.Context, planID string) ([]entity.PlanSchedule, error) {
+func (s *Service) Schedules(ctx context.Context, planID string, params pagination.Params) ([]entity.PlanSchedule, pagination.Meta, error) {
 	today := normalizeDate(time.Now())
 	err := s.schedules.MarkPastMissed(ctx, planID, today)
 	if err != nil {
-		return []entity.PlanSchedule{}, err
+		return nil, pagination.Meta{}, err
 	}
 
-	schedules, err := s.schedules.FindByPlanID(ctx, planID)
+	schedules, total, err := s.schedules.FindByPlanIDPaginated(ctx, planID, params.Limit, params.Offset())
 	if err != nil {
-		return nil, err
+		return nil, pagination.Meta{}, err
 	}
 
-	for i := range schedules {
-		schedules[i].StartPosition = EnrichPosition(schedules[i].StartPosition)
-		schedules[i].EndPosition = EnrichPosition(schedules[i].EndPosition)
-	}
-
-	return schedules, nil
+	meta := pagination.NewMeta(params, total)
+	return schedules, meta, nil
 }
 
 func (s *Service) TodaySchedule(ctx context.Context, userID string) (entity.PlanSchedule, error) {
@@ -57,8 +54,6 @@ func (s *Service) TodaySchedule(ctx context.Context, userID string) (entity.Plan
 		return entity.PlanSchedule{}, apperror.New("KHATAM_NO_SCHEDULE_TODAY", "no schedule found for today", 404)
 	}
 
-	schedule.StartPosition = EnrichPosition(schedule.StartPosition)
-	schedule.EndPosition = EnrichPosition(schedule.EndPosition)
 	return schedule, nil
 }
 

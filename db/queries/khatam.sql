@@ -1,5 +1,4 @@
 -- name: CreateKhatamPlan :one
--- name: CreateKhatamPlan :one
 INSERT INTO khatam_plans (id, user_id, name, start_position, start_source, start_date, target_date, status, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), now())
 RETURNING id, user_id, name, start_position, start_source, start_date, target_date, status, created_at, updated_at;
@@ -18,6 +17,31 @@ LIMIT 1;
 
 -- name: FindKhatamSchedulesByPlanID :many
 SELECT id, plan_id, day_number, scheduled_date, start_position, end_position, status, created_at, updated_at
+FROM plan_schedules
+WHERE plan_id = $1
+ORDER BY day_number;
+
+-- name: FindKhatamSchedulesByPlanIDPaginated :many
+SELECT id, plan_id, day_number, scheduled_date, start_position, end_position, status, created_at, updated_at
+FROM plan_schedules
+WHERE plan_id = $1
+ORDER BY day_number
+LIMIT $2 OFFSET $3;
+
+-- name: CountKhatamSchedulesByPlanID :one
+SELECT count(*)
+FROM plan_schedules
+WHERE plan_id = $1;
+
+-- name: GetKhatamPlanProgressStats :one
+SELECT
+    count(*)::int AS total_days,
+    count(*) FILTER (WHERE status = 'completed')::int AS completed_days
+FROM plan_schedules
+WHERE plan_id = $1;
+
+-- name: FindKhatamConsistencyByPlanID :many
+SELECT day_number, scheduled_date, status
 FROM plan_schedules
 WHERE plan_id = $1
 ORDER BY day_number;
@@ -42,6 +66,13 @@ RETURNING id, schedule_id, start_position, end_position, started_at, ended_at, d
 SELECT id, plan_id, day_number, scheduled_date, start_position, end_position, status, created_at, updated_at
 FROM plan_schedules
 WHERE plan_id = $1 AND scheduled_date = $2
+LIMIT 1;
+
+-- name: FindNextUpcomingScheduleByPlanID :one
+SELECT id, plan_id, day_number, scheduled_date, start_position, end_position, status, created_at, updated_at
+FROM plan_schedules
+WHERE plan_id = $1 AND scheduled_date > $2 AND (status IS NULL OR status != 'completed')
+ORDER BY day_number ASC
 LIMIT 1;
 
 -- name: FindLastCompletedScheduleByPlanID :one

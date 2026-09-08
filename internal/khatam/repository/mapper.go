@@ -123,6 +123,29 @@ func mapSchedule(row generated.PlanSchedule, err error) (entity.PlanSchedule, er
 	}, nil
 }
 
+func mapScheduleConsistency(row generated.FindKhatamConsistencyByPlanIDRow) entity.ScheduleConsistency {
+	var status entity.ScheduleStatus
+	if row.Status.Valid && row.Status.String != "" {
+		status = entity.ScheduleStatus(row.Status.String)
+	} else {
+		sDate := normalizeDate(row.ScheduledDate.Time)
+		today := normalizeDate(time.Now())
+		if sDate.Before(today) {
+			status = entity.ScheduleStatusMissed
+		} else if sDate.Equal(today) {
+			status = entity.ScheduleStatusToday
+		} else {
+			status = entity.ScheduleStatusUpComing
+		}
+	}
+
+	return entity.ScheduleConsistency{
+		DayNumber:     int(row.DayNumber),
+		ScheduledDate: row.ScheduledDate.Time,
+		Status:        &status,
+	}
+}
+
 func mapSession(row generated.ReadingSession, err error) (entity.ReadingSession, error) {
 	if err != nil {
 		return entity.ReadingSession{}, err

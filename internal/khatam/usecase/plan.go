@@ -9,6 +9,7 @@ import (
 
 	"qurafy-services/internal/khatam/entity"
 	"qurafy-services/pkg/apperror"
+	quranpkg "qurafy-services/pkg/quran"
 
 	"github.com/google/uuid"
 )
@@ -82,24 +83,89 @@ func (s *Service) CreatePlan(ctx context.Context, input CreatePlanInput) (entity
 	return created, schedules, nil
 }
 
-func (s *Service) ActivePlan(ctx context.Context, userID string) (entity.KhatamPlan, error) {
+func (s *Service) ActivePlan(ctx context.Context, userID string) (entity.ActivePlanDashboard, error) {
 	plan, ok, err := s.plans.FindActiveByUserID(ctx, userID)
 	if err != nil {
-		return entity.KhatamPlan{}, err
+		return entity.ActivePlanDashboard{}, err
 	}
 
 	if !ok {
-		return entity.KhatamPlan{}, apperror.ErrInvalidRequest
+		return entity.ActivePlanDashboard{}, apperror.New("KHATAM_NO_ACTIVE_PLAN", "no active khatam plan found", 404)
 	}
 
 	today := normalizeDate(time.Now())
-	err = s.schedules.MarkPastMissed(ctx, plan.ID, today)
-	if err != nil {
-		return entity.KhatamPlan{}, err
+	if err := s.schedules.MarkPastMissed(ctx, plan.ID, today); err != nil {
+		return entity.ActivePlanDashboard{}, err
 	}
 
-	plan.StartPosition = EnrichPosition(plan.StartPosition)
-	return plan, nil
+	totalDays, completedDays, err := s.schedules.GetProgressStats(ctx, plan.ID)
+	if err != nil {
+		return entity.ActivePlanDashboard{}, err
+	}
+
+	consistencyRows, err := s.schedules.FindConsistencyByPlanID(ctx, plan.ID)
+	if err != nil {
+		return entity.ActivePlanDashboard{}, err
+	}
+
+	progress := computeProgressFromStats(totalDays, completedDays, consistencyRows, today)
+
+	var currentSchedule *entity.CurrentScheduleOverview
+	todaySchedule, hasToday, err := s.schedules.FindTodayByPlanID(ctx, plan.ID, today)
+	if err == nil && hasToday && (todaySchedule.Status == nil || *todaySchedule.Status != entity.ScheduleStatusCompleted) {
+		currentSchedule = buildCurrentScheduleOverview(todaySchedule, true)
+	} else {
+		nextSchedule, hasNext, nextErr := s.schedules.FindNextUpcomingByPlanID(ctx, plan.ID, today)
+		if nextErr == nil && hasNext {
+			currentSchedule = buildCurrentScheduleOverview(nextSchedule, false)
+		}
+	}
+
+	return entity.ActivePlanDashboard{
+		Plan:            plan,
+		CurrentSchedule: currentSchedule,
+		Progress: entity.OverviewProgress{
+			DayNumber:        progress.dayNumber,
+			TotalDays:        totalDays,
+			PercentCompleted: progress.percentCompleted,
+			DaysRemaining:    progress.daysRemaining,
+			Streak:           progress.streak,
+			ExactDaysDone:    progress.exactDaysDone,
+		},
+	}, nil
+}
+
+func buildCurrentScheduleOverview(sch entity.PlanSchedule, isToday bool) *entity.CurrentScheduleOverview {
+	pages := sch.EndPosition.Page - sch.StartPosition.Page + 1
+	estimatedMinutes := pages * minutesPerPage
+
+	verseCount := quranpkg.VersesBetween(
+		sch.StartPosition.Surah,
+		sch.StartPosition.Verse,
+		sch.EndPosition.Surah,
+		sch.EndPosition.Verse,
+	)
+
+	var status string
+	if sch.Status != nil {
+		status = string(*sch.Status)
+	} else if isToday {
+		status = string(entity.ScheduleStatusToday)
+	} else {
+		status = string(entity.ScheduleStatusUpComing)
+	}
+
+	return &entity.CurrentScheduleOverview{
+		ID:               sch.ID,
+		DayNumber:        sch.DayNumber,
+		ScheduledDate:    sch.ScheduledDate,
+		StartPosition:    sch.StartPosition,
+		EndPosition:      sch.EndPosition,
+		VerseCount:       verseCount,
+		EstimatedMinutes: estimatedMinutes,
+		IsToday:          isToday,
+		Status:           status,
+	}
 }
 
 func (s *Service) Detail(ctx context.Context, id string) (entity.KhatamPlan, error) {
@@ -112,7 +178,6 @@ func (s *Service) Detail(ctx context.Context, id string) (entity.KhatamPlan, err
 		return entity.KhatamPlan{}, apperror.ErrInvalidRequest
 	}
 
-	plan.StartPosition = EnrichPosition(plan.StartPosition)
 	return plan, nil
 }
 

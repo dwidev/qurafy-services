@@ -74,6 +74,71 @@ func (r *scheduleRepository) FindByPlanID(ctx context.Context, id string) ([]ent
 	return items, nil
 }
 
+func (r *scheduleRepository) FindByPlanIDPaginated(ctx context.Context, id string, limit, offset int) ([]entity.PlanSchedule, int, error) {
+	parsed, err := parseUUID(id)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	total, err := generated.New(r.pool).CountKhatamSchedulesByPlanID(ctx, parsed)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	rows, err := generated.New(r.pool).FindKhatamSchedulesByPlanIDPaginated(ctx, generated.FindKhatamSchedulesByPlanIDPaginatedParams{
+		PlanID: parsed,
+		Limit:  int32(limit),
+		Offset: int32(offset),
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+
+	items := make([]entity.PlanSchedule, 0, len(rows))
+	for _, row := range rows {
+		item, mapErr := mapSchedule(row, nil)
+		if mapErr != nil {
+			return nil, 0, mapErr
+		}
+		items = append(items, item)
+	}
+
+	return items, int(total), nil
+}
+
+func (r *scheduleRepository) GetProgressStats(ctx context.Context, id string) (int, int, error) {
+	parsed, err := parseUUID(id)
+	if err != nil {
+		return 0, 0, err
+	}
+
+	row, err := generated.New(r.pool).GetKhatamPlanProgressStats(ctx, parsed)
+	if err != nil {
+		return 0, 0, err
+	}
+
+	return int(row.TotalDays), int(row.CompletedDays), nil
+}
+
+func (r *scheduleRepository) FindConsistencyByPlanID(ctx context.Context, id string) ([]entity.ScheduleConsistency, error) {
+	parsed, err := parseUUID(id)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := generated.New(r.pool).FindKhatamConsistencyByPlanID(ctx, parsed)
+	if err != nil {
+		return nil, err
+	}
+
+	items := make([]entity.ScheduleConsistency, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, mapScheduleConsistency(row))
+	}
+
+	return items, nil
+}
+
 func (r *scheduleRepository) FindByID(ctx context.Context, id string) (entity.PlanSchedule, bool, error) {
 	parsed, err := parseUUID(id)
 	if err != nil {
@@ -98,6 +163,24 @@ func (r *scheduleRepository) FindTodayByPlanID(ctx context.Context, planID strin
 	row, err := generated.New(r.pool).FindTodayScheduleByPlanID(ctx, generated.FindTodayScheduleByPlanIDParams{
 		PlanID:        parsed,
 		ScheduledDate: date(d),
+	})
+	if err != nil {
+		return entity.PlanSchedule{}, false, err
+	}
+
+	item, mapErr := mapSchedule(row, nil)
+	return item, true, mapErr
+}
+
+func (r *scheduleRepository) FindNextUpcomingByPlanID(ctx context.Context, planID string, afterDate time.Time) (entity.PlanSchedule, bool, error) {
+	parsed, err := parseUUID(planID)
+	if err != nil {
+		return entity.PlanSchedule{}, false, err
+	}
+
+	row, err := generated.New(r.pool).FindNextUpcomingScheduleByPlanID(ctx, generated.FindNextUpcomingScheduleByPlanIDParams{
+		PlanID:        parsed,
+		ScheduledDate: date(afterDate),
 	})
 	if err != nil {
 		return entity.PlanSchedule{}, false, err

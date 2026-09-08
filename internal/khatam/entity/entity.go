@@ -103,9 +103,33 @@ type TodayOverview struct {
 	Status           string          `json:"status"`
 }
 
+type CurrentScheduleOverview struct {
+	ID               string          `json:"id"`
+	DayNumber        int             `json:"dayNumber"`
+	ScheduledDate    time.Time       `json:"scheduledDate"`
+	StartPosition    ReadingPosition `json:"startPosition"`
+	EndPosition      ReadingPosition `json:"endPosition"`
+	VerseCount       int             `json:"verseCount"`
+	EstimatedMinutes int             `json:"estimatedMinutes"`
+	IsToday          bool            `json:"isToday"`
+	Status           string          `json:"status"`
+}
+
+type ActivePlanDashboard struct {
+	Plan            KhatamPlan               `json:"plan"`
+	CurrentSchedule *CurrentScheduleOverview `json:"currentSchedule"`
+	Progress        OverviewProgress         `json:"progress"`
+}
+
 type ConsistencyEntry struct {
 	Date   string `json:"date"`
 	Status string `json:"status"`
+}
+
+type ScheduleConsistency struct {
+	DayNumber     int             `json:"dayNumber"`
+	ScheduledDate time.Time       `json:"scheduledDate"`
+	Status        *ScheduleStatus `json:"status"`
 }
 
 type PlanOverview struct {

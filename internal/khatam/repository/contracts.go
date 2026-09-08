@@ -18,9 +18,13 @@ type PlanRepository interface {
 type ScheduleRepository interface {
 	CreateMany(context.Context, []entity.PlanSchedule) error
 	FindByPlanID(context.Context, string) ([]entity.PlanSchedule, error)
+	FindByPlanIDPaginated(ctx context.Context, planID string, limit, offset int) ([]entity.PlanSchedule, int, error)
 	FindByID(context.Context, string) (entity.PlanSchedule, bool, error)
 	FindTodayByPlanID(ctx context.Context, planID string, date time.Time) (entity.PlanSchedule, bool, error)
+	FindNextUpcomingByPlanID(ctx context.Context, planID string, afterDate time.Time) (entity.PlanSchedule, bool, error)
 	FindLastCompletedByPlanID(ctx context.Context, planID string) (entity.PlanSchedule, bool, error)
+	GetProgressStats(ctx context.Context, planID string) (totalDays, completedDays int, err error)
+	FindConsistencyByPlanID(ctx context.Context, planID string) ([]entity.ScheduleConsistency, error)
 	UpdateStatus(context.Context, string, entity.ScheduleStatus) error
 	DeleteFutureByPlanID(context.Context, string, time.Time) error
 	MarkPastMissed(context.Context, string, time.Time) error

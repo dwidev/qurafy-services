@@ -89,7 +89,11 @@ Algoritma generate schedule (dipakai baik saat create plan §5.2 maupun regenera
 
 - Endpoint ini **hanya query/compose**, tidak menambahkan business rule baru. Semua rule tetap di §2.1–§2.8 dan tetap divalidasi di usecase masing-masing domain (`khatam`).
 - `progress.*` (`percentCompleted`, `daysRemaining`, `streak`, `exactDaysDone`) dan `consistency[].status` **dihitung di usecase**, bukan query mentah — konsisten dengan §2.3 (status "pending" tidak persisted).
-- Usecase yang meng-compose response ini boleh memanggil repository yang sama dengan yang dipakai `plans/active`, `today`, dan `plans/:id/schedules` — **jangan duplicate query logic**, cukup reuse fungsi repository/usecase yang sudah ada dan gabungkan hasilnya di satu usecase baru (mis. `usecase/overview.go`).
+- Usecase yang meng-compose response ini menerapkan optimasi query DB:
+  - **Schedule list:** di-query dengan `LIMIT 10` saja (hanya 10 hari pertama yang me-load kolom JSONB `start_position` & `end_position`).
+  - **Progress stats:** dihitung langsung via agregasi DB (`count(*)`, `count(*) FILTER (WHERE status = 'completed')`).
+  - **Consistency & streak:** di-query lewat kolom ringan (`day_number, scheduled_date, status`) tanpa kolom JSONB position.
+  - Untuk melihat seluruh list jadwal di luar 10 item pertama, gunakan endpoint paginated `GET /api/v1/tracker/khatam/plans/:id/schedules`.
 - Endpoint granular yang sudah ada (`plans/active`, `today`, `plans/:id/schedules`) **tetap dipertahankan apa adanya** — dipakai untuk kebutuhan di luar screen ini (home widget, notification deep link, background sync). Endpoint `overview` adalah tambahan, bukan pengganti.
 - Cache Redis untuk `plan aktif` dan `today` (§5) tetap dipakai sebagai sumber compose — endpoint ini tidak menambah key cache baru kecuali diperlukan untuk hasil composed-nya sendiri.
 

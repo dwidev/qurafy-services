@@ -13,6 +13,7 @@ import (
 	appmiddleware "qurafy-services/internal/middleware"
 	"qurafy-services/pkg/apperror"
 	"qurafy-services/pkg/httpresponse"
+	"qurafy-services/pkg/pagination"
 )
 
 type Handler struct {
@@ -133,8 +134,14 @@ func (h *Handler) Schedules(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	schedules, err := h.khatam.Schedules(r.Context(), planID)
-	httpresponse.Respond(w, http.StatusOK, schedules, err)
+	params := pagination.FromRequest(r)
+	schedules, meta, err := h.khatam.Schedules(r.Context(), planID, params)
+	if err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	httpresponse.Success(w, http.StatusOK, pagination.NewPageResult(schedules, meta))
 }
 
 func (h *Handler) Today(w http.ResponseWriter, r *http.Request) {

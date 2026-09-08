@@ -187,29 +187,63 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
 }
 ```
 
-### 3.3 Get Active Khatam Plan
+### 3.3 Get Active Khatam Plan (Home Dashboard)
 
 - **Endpoint:** `GET /api/v1/tracker/khatam/plans/active`
+- **Description:** Endpoint utama dashboard home. Mengembalikan data plan aktif, target bacaan saat ini (`currentSchedule`: jadwal hari ini jika belum selesai, atau jadwal berikutnya jika hari ini sudah beres), dan metrik progres (`progress`).
 
 **Response `200 OK`:**
 
 ```json
 {
   "data": {
-    "id": "f8c3b2a1-1234-5678-90ab-cdef12345678",
-    "userId": "a3b8c9d0-1234-5678-90ab-cdef12345678",
-    "name": "Khatam Ramadhan",
-    "startPosition": {
-      "page": 1,
-      "surah": 1,
-      "verse": 1,
-      "juz": 1,
-      "surahName": "Al-Fatihah"
+    "plan": {
+      "id": "f8c3b2a1-1234-5678-90ab-cdef12345678",
+      "userId": "a3b8c9d0-1234-5678-90ab-cdef12345678",
+      "name": "Khatam Ramadhan",
+      "startPosition": {
+        "page": 1,
+        "surah": 1,
+        "verse": 1,
+        "juz": 1,
+        "surahName": "Al-Fatihah"
+      },
+      "startSource": "manual",
+      "startDate": "2026-09-06T00:00:00Z",
+      "targetDate": "2026-10-06T00:00:00Z",
+      "status": "active"
     },
-    "startSource": "manual",
-    "startDate": "2026-09-06T00:00:00Z",
-    "targetDate": "2026-10-06T00:00:00Z",
-    "status": "active"
+    "currentSchedule": {
+      "id": "s1234567-1234-5678-90ab-cdef12345678",
+      "dayNumber": 1,
+      "scheduledDate": "2026-09-06T00:00:00Z",
+      "startPosition": {
+        "page": 1,
+        "surah": 1,
+        "verse": 1,
+        "juz": 1,
+        "surahName": "Al-Fatihah"
+      },
+      "endPosition": {
+        "page": 21,
+        "surah": 2,
+        "verse": 1,
+        "juz": 2,
+        "surahName": "Al-Baqarah"
+      },
+      "verseCount": 208,
+      "estimatedMinutes": 15,
+      "isToday": true,
+      "status": "today"
+    },
+    "progress": {
+      "dayNumber": 1,
+      "totalDays": 30,
+      "percentCompleted": 0,
+      "daysRemaining": 29,
+      "streak": 0,
+      "exactDaysDone": 0
+    }
   }
 }
 ```
@@ -299,6 +333,7 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
 **Catatan field:**
 
 - `progress.*` dan `consistency[].status` dihitung on-the-fly, bukan dibaca langsung dari kolom `status` di `plan_schedules` (nullable — lihat `docs/backend-requirements.md` §2.3).
+- `schedules[]` di endpoint overview dibatasi maksimal 10 data schedule untuk ringkasan journey. Untuk list lengkap/berikutnya, gunakan `GET /api/v1/tracker/khatam/plans/:id/schedules` (paginated).
 - `today.status` / `schedules[].status` di response ini computed (`pending`/`completed`/`missed`), berbeda dari nilai mentah kolom DB yang hanya `completed`/`missed`/`NULL`.
 - `today.estimatedMinutes` opsional — omit kalau logic estimasi durasi belum ada.
 
@@ -359,10 +394,52 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
 }
 ```
 
-### 3.9 Get All Schedules for Plan (Full Journey)
+### 3.9 Get Schedules for Plan (Full Journey / Paginated)
 
 - **Endpoint:** `GET /api/v1/tracker/khatam/plans/:id/schedules`
-- **Response shape:** array item sama seperti `schedules[]` di §3.2.
+- **Query Params:**
+  - `page` (optional, default: `1`, min: `1`)
+  - `limit` (optional, default: `10`, max: `50`)
+- **Response `200 OK`:**
+
+```json
+{
+  "code": "200",
+  "message": "success",
+  "data": {
+    "items": [
+      {
+        "id": "s1234567-1234-5678-90ab-cdef12345678",
+        "planId": "f8c3b2a1-1234-5678-90ab-cdef12345678",
+        "dayNumber": 1,
+        "scheduledDate": "2026-09-06T00:00:00Z",
+        "startPosition": {
+          "page": 1,
+          "surah": 1,
+          "verse": 1,
+          "juz": 1,
+          "surahName": "Al-Fatihah"
+        },
+        "endPosition": {
+          "page": 21,
+          "surah": 2,
+          "verse": 1,
+          "juz": 2,
+          "surahName": "Al-Baqarah"
+        },
+        "status": null
+      }
+    ],
+    "pagination": {
+      "page": 1,
+      "limit": 10,
+      "totalItems": 30,
+      "totalPages": 3,
+      "hasNextPage": true
+    }
+  }
+}
+```
 
 ### 3.10 Create/Start Reading Session
 

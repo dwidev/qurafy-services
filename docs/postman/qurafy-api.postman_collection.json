@@ -1,19 +1,55 @@
 {
   "info": {
     "name": "Qurafy API",
-    "description": "Qurafy backend API collection — complete endpoints for Auth, Quran proxy, Khatam tracker, and Settings.\n\nVariables:\n- `base_url` — API base (default http://localhost:8080)\n- `app_key` / `app_secret` — API security headers\n- `firebase_id_token` — set manually before Google Login\n- `access_token` / `refresh_token` / `user_id` — auto-saved to environment & collection variables on login/refresh\n- `plan_id` / `schedule_id` — auto-saved by Khatam requests",
+    "description": "Qurafy backend API collection \u2014 complete endpoints for Auth, Quran proxy, Khatam tracker, and Settings.\n\nVariables:\n- `base_url` \u2014 API base (default http://localhost:8080)\n- `app_key` / `app_secret` \u2014 API security headers\n- `firebase_id_token` \u2014 set manually before Google Login\n- `access_token` / `refresh_token` / `user_id` \u2014 auto-saved to environment & collection variables on login/refresh\n- `plan_id` / `schedule_id` \u2014 auto-saved by Khatam requests",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
-    { "key": "base_url", "value": "http://localhost:8080", "type": "string" },
-    { "key": "firebase_id_token", "value": "", "type": "string" },
-    { "key": "access_token", "value": "", "type": "string" },
-    { "key": "refresh_token", "value": "", "type": "string" },
-    { "key": "user_id", "value": "", "type": "string" },
-    { "key": "app_key", "value": "qurafy_server", "type": "string" },
-    { "key": "app_secret", "value": "qurafy_secret", "type": "string" },
-    { "key": "plan_id", "value": "", "type": "string" },
-    { "key": "schedule_id", "value": "", "type": "string" }
+    {
+      "key": "base_url",
+      "value": "http://localhost:8080",
+      "type": "string"
+    },
+    {
+      "key": "firebase_id_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "access_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "refresh_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "user_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "app_key",
+      "value": "qurafy_server",
+      "type": "string"
+    },
+    {
+      "key": "app_secret",
+      "value": "qurafy_secret",
+      "type": "string"
+    },
+    {
+      "key": "plan_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "schedule_id",
+      "value": "",
+      "type": "string"
+    }
   ],
   "item": [
     {
@@ -24,12 +60,20 @@
           "request": {
             "method": "GET",
             "header": [
-              { "key": "Accept", "value": "application/json", "type": "text" }
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
             ],
             "url": {
               "raw": "{{base_url}}/healthz",
-              "host": ["{{base_url}}"],
-              "path": ["healthz"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "healthz"
+              ]
             }
           },
           "event": [
@@ -54,12 +98,20 @@
           "request": {
             "method": "GET",
             "header": [
-              { "key": "Accept", "value": "application/json", "type": "text" }
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
             ],
             "url": {
               "raw": "{{base_url}}/readyz",
-              "host": ["{{base_url}}"],
-              "path": ["readyz"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "readyz"
+              ]
             }
           },
           "event": [
@@ -89,10 +141,26 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json", "type": "text" },
-              { "key": "Accept", "value": "application/json", "type": "text" },
-              { "key": "X-App-Key", "value": "{{app_key}}", "type": "text" },
-              { "key": "X-App-Secret", "value": "{{app_secret}}", "type": "text" }
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -100,8 +168,15 @@
             },
             "url": {
               "raw": "{{base_url}}/api/v1/auth/google",
-              "host": ["{{base_url}}"],
-              "path": ["api", "v1", "auth", "google"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "google"
+              ]
             }
           },
           "event": [
@@ -146,10 +221,26 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json", "type": "text" },
-              { "key": "Accept", "value": "application/json", "type": "text" },
-              { "key": "X-App-Key", "value": "{{app_key}}", "type": "text" },
-              { "key": "X-App-Secret", "value": "{{app_secret}}", "type": "text" }
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -157,8 +248,15 @@
             },
             "url": {
               "raw": "{{base_url}}/api/v1/auth/refresh",
-              "host": ["{{base_url}}"],
-              "path": ["api", "v1", "auth", "refresh"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "refresh"
+              ]
             }
           },
           "event": [
@@ -194,11 +292,31 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json", "type": "text" },
-              { "key": "Accept", "value": "application/json", "type": "text" },
-              { "key": "Authorization", "value": "Bearer {{access_token}}", "type": "text" },
-              { "key": "X-App-Key", "value": "{{app_key}}", "type": "text" },
-              { "key": "X-App-Secret", "value": "{{app_secret}}", "type": "text" }
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -206,8 +324,15 @@
             },
             "url": {
               "raw": "{{base_url}}/api/v1/auth/logout",
-              "host": ["{{base_url}}"],
-              "path": ["api", "v1", "auth", "logout"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "logout"
+              ]
             }
           },
           "event": [
@@ -236,14 +361,33 @@
           "request": {
             "method": "GET",
             "header": [
-              { "key": "Accept", "value": "application/json", "type": "text" },
-              { "key": "X-App-Key", "value": "{{app_key}}", "type": "text" },
-              { "key": "X-App-Secret", "value": "{{app_secret}}", "type": "text" }
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              }
             ],
             "url": {
               "raw": "{{base_url}}/api/v1/quran/chapters",
-              "host": ["{{base_url}}"],
-              "path": ["api", "v1", "quran", "chapters"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "quran",
+                "chapters"
+              ]
             }
           },
           "event": [
@@ -265,14 +409,35 @@
           "request": {
             "method": "GET",
             "header": [
-              { "key": "Accept", "value": "application/json", "type": "text" },
-              { "key": "X-App-Key", "value": "{{app_key}}", "type": "text" },
-              { "key": "X-App-Secret", "value": "{{app_secret}}", "type": "text" }
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              }
             ],
             "url": {
               "raw": "{{base_url}}/api/v1/quran/chapters/1/verses",
-              "host": ["{{base_url}}"],
-              "path": ["api", "v1", "quran", "chapters", "1", "verses"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "quran",
+                "chapters",
+                "1",
+                "verses"
+              ]
             }
           },
           "event": [
@@ -294,14 +459,35 @@
           "request": {
             "method": "GET",
             "header": [
-              { "key": "Accept", "value": "application/json", "type": "text" },
-              { "key": "X-App-Key", "value": "{{app_key}}", "type": "text" },
-              { "key": "X-App-Secret", "value": "{{app_secret}}", "type": "text" }
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              }
             ],
             "url": {
               "raw": "{{base_url}}/api/v1/quran/juz/1/verses",
-              "host": ["{{base_url}}"],
-              "path": ["api", "v1", "quran", "juz", "1", "verses"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "quran",
+                "juz",
+                "1",
+                "verses"
+              ]
             }
           },
           "event": [
@@ -323,15 +509,40 @@
           "request": {
             "method": "GET",
             "header": [
-              { "key": "Accept", "value": "application/json", "type": "text" },
-              { "key": "Authorization", "value": "Bearer {{access_token}}", "type": "text" },
-              { "key": "X-App-Key", "value": "{{app_key}}", "type": "text" },
-              { "key": "X-App-Secret", "value": "{{app_secret}}", "type": "text" }
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              }
             ],
             "url": {
               "raw": "{{base_url}}/api/v1/quran/schedules/{{schedule_id}}/verses",
-              "host": ["{{base_url}}"],
-              "path": ["api", "v1", "quran", "schedules", "{{schedule_id}}", "verses"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "quran",
+                "schedules",
+                "{{schedule_id}}",
+                "verses"
+              ]
             }
           },
           "event": [
@@ -343,10 +554,10 @@
                   "pm.test('Status is 200', function () {",
                   "    pm.response.to.have.status(200);",
                   "});"
-                 ]
-               }
-             }
-           ]
+                ]
+              }
+            }
+          ]
         }
       ]
     },
@@ -358,11 +569,31 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json", "type": "text" },
-              { "key": "Accept", "value": "application/json", "type": "text" },
-              { "key": "Authorization", "value": "Bearer {{access_token}}", "type": "text" },
-              { "key": "X-App-Key", "value": "{{app_key}}", "type": "text" },
-              { "key": "X-App-Secret", "value": "{{app_secret}}", "type": "text" }
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -370,8 +601,16 @@
             },
             "url": {
               "raw": "{{base_url}}/api/v1/tracker/khatam/plans",
-              "host": ["{{base_url}}"],
-              "path": ["api", "v1", "tracker", "khatam", "plans"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tracker",
+                "khatam",
+                "plans"
+              ]
             }
           },
           "event": [
@@ -407,15 +646,40 @@
           "request": {
             "method": "GET",
             "header": [
-              { "key": "Accept", "value": "application/json", "type": "text" },
-              { "key": "Authorization", "value": "Bearer {{access_token}}", "type": "text" },
-              { "key": "X-App-Key", "value": "{{app_key}}", "type": "text" },
-              { "key": "X-App-Secret", "value": "{{app_secret}}", "type": "text" }
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              }
             ],
             "url": {
               "raw": "{{base_url}}/api/v1/tracker/khatam/plans/active",
-              "host": ["{{base_url}}"],
-              "path": ["api", "v1", "tracker", "khatam", "plans", "active"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tracker",
+                "khatam",
+                "plans",
+                "active"
+              ]
             }
           },
           "event": [
@@ -446,15 +710,40 @@
           "request": {
             "method": "GET",
             "header": [
-              { "key": "Accept", "value": "application/json", "type": "text" },
-              { "key": "Authorization", "value": "Bearer {{access_token}}", "type": "text" },
-              { "key": "X-App-Key", "value": "{{app_key}}", "type": "text" },
-              { "key": "X-App-Secret", "value": "{{app_secret}}", "type": "text" }
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              }
             ],
             "url": {
               "raw": "{{base_url}}/api/v1/tracker/khatam/plans/{{plan_id}}",
-              "host": ["{{base_url}}"],
-              "path": ["api", "v1", "tracker", "khatam", "plans", "{{plan_id}}"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tracker",
+                "khatam",
+                "plans",
+                "{{plan_id}}"
+              ]
             }
           },
           "event": [
@@ -476,15 +765,41 @@
           "request": {
             "method": "GET",
             "header": [
-              { "key": "Accept", "value": "application/json", "type": "text" },
-              { "key": "Authorization", "value": "Bearer {{access_token}}", "type": "text" },
-              { "key": "X-App-Key", "value": "{{app_key}}", "type": "text" },
-              { "key": "X-App-Secret", "value": "{{app_secret}}", "type": "text" }
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              }
             ],
             "url": {
               "raw": "{{base_url}}/api/v1/tracker/khatam/plans/{{plan_id}}/overview",
-              "host": ["{{base_url}}"],
-              "path": ["api", "v1", "tracker", "khatam", "plans", "{{plan_id}}", "overview"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tracker",
+                "khatam",
+                "plans",
+                "{{plan_id}}",
+                "overview"
+              ]
             }
           },
           "event": [
@@ -518,15 +833,41 @@
           "request": {
             "method": "GET",
             "header": [
-              { "key": "Accept", "value": "application/json", "type": "text" },
-              { "key": "Authorization", "value": "Bearer {{access_token}}", "type": "text" },
-              { "key": "X-App-Key", "value": "{{app_key}}", "type": "text" },
-              { "key": "X-App-Secret", "value": "{{app_secret}}", "type": "text" }
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              }
             ],
             "url": {
               "raw": "{{base_url}}/api/v1/tracker/khatam/plans/{{plan_id}}/schedules",
-              "host": ["{{base_url}}"],
-              "path": ["api", "v1", "tracker", "khatam", "plans", "{{plan_id}}", "schedules"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tracker",
+                "khatam",
+                "plans",
+                "{{plan_id}}",
+                "schedules"
+              ]
             }
           },
           "event": [
@@ -556,15 +897,39 @@
           "request": {
             "method": "GET",
             "header": [
-              { "key": "Accept", "value": "application/json", "type": "text" },
-              { "key": "Authorization", "value": "Bearer {{access_token}}", "type": "text" },
-              { "key": "X-App-Key", "value": "{{app_key}}", "type": "text" },
-              { "key": "X-App-Secret", "value": "{{app_secret}}", "type": "text" }
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              }
             ],
             "url": {
               "raw": "{{base_url}}/api/v1/tracker/khatam/today",
-              "host": ["{{base_url}}"],
-              "path": ["api", "v1", "tracker", "khatam", "today"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tracker",
+                "khatam",
+                "today"
+              ]
             }
           },
           "event": [
@@ -599,11 +964,31 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json", "type": "text" },
-              { "key": "Accept", "value": "application/json", "type": "text" },
-              { "key": "Authorization", "value": "Bearer {{access_token}}", "type": "text" },
-              { "key": "X-App-Key", "value": "{{app_key}}", "type": "text" },
-              { "key": "X-App-Secret", "value": "{{app_secret}}", "type": "text" }
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -611,8 +996,18 @@
             },
             "url": {
               "raw": "{{base_url}}/api/v1/tracker/khatam/schedules/{{schedule_id}}/sessions",
-              "host": ["{{base_url}}"],
-              "path": ["api", "v1", "tracker", "khatam", "schedules", "{{schedule_id}}", "sessions"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tracker",
+                "khatam",
+                "schedules",
+                "{{schedule_id}}",
+                "sessions"
+              ]
             }
           },
           "event": [
@@ -634,11 +1029,31 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json", "type": "text" },
-              { "key": "Accept", "value": "application/json", "type": "text" },
-              { "key": "Authorization", "value": "Bearer {{access_token}}", "type": "text" },
-              { "key": "X-App-Key", "value": "{{app_key}}", "type": "text" },
-              { "key": "X-App-Secret", "value": "{{app_secret}}", "type": "text" }
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -646,8 +1061,18 @@
             },
             "url": {
               "raw": "{{base_url}}/api/v1/tracker/khatam/schedules/{{schedule_id}}/complete",
-              "host": ["{{base_url}}"],
-              "path": ["api", "v1", "tracker", "khatam", "schedules", "{{schedule_id}}", "complete"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tracker",
+                "khatam",
+                "schedules",
+                "{{schedule_id}}",
+                "complete"
+              ]
             }
           },
           "event": [
@@ -669,11 +1094,31 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json", "type": "text" },
-              { "key": "Accept", "value": "application/json", "type": "text" },
-              { "key": "Authorization", "value": "Bearer {{access_token}}", "type": "text" },
-              { "key": "X-App-Key", "value": "{{app_key}}", "type": "text" },
-              { "key": "X-App-Secret", "value": "{{app_secret}}", "type": "text" }
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -681,8 +1126,18 @@
             },
             "url": {
               "raw": "{{base_url}}/api/v1/tracker/khatam/plans/{{plan_id}}/regenerate",
-              "host": ["{{base_url}}"],
-              "path": ["api", "v1", "tracker", "khatam", "plans", "{{plan_id}}", "regenerate"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tracker",
+                "khatam",
+                "plans",
+                "{{plan_id}}",
+                "regenerate"
+              ]
             }
           },
           "event": [
@@ -704,11 +1159,31 @@
           "request": {
             "method": "PATCH",
             "header": [
-              { "key": "Content-Type", "value": "application/json", "type": "text" },
-              { "key": "Accept", "value": "application/json", "type": "text" },
-              { "key": "Authorization", "value": "Bearer {{access_token}}", "type": "text" },
-              { "key": "X-App-Key", "value": "{{app_key}}", "type": "text" },
-              { "key": "X-App-Secret", "value": "{{app_secret}}", "type": "text" }
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -716,8 +1191,17 @@
             },
             "url": {
               "raw": "{{base_url}}/api/v1/tracker/khatam/plans/{{plan_id}}",
-              "host": ["{{base_url}}"],
-              "path": ["api", "v1", "tracker", "khatam", "plans", "{{plan_id}}"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tracker",
+                "khatam",
+                "plans",
+                "{{plan_id}}"
+              ]
             }
           },
           "event": [
@@ -739,15 +1223,41 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Accept", "value": "application/json", "type": "text" },
-              { "key": "Authorization", "value": "Bearer {{access_token}}", "type": "text" },
-              { "key": "X-App-Key", "value": "{{app_key}}", "type": "text" },
-              { "key": "X-App-Secret", "value": "{{app_secret}}", "type": "text" }
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              }
             ],
             "url": {
               "raw": "{{base_url}}/api/v1/tracker/khatam/plans/{{plan_id}}/cancel",
-              "host": ["{{base_url}}"],
-              "path": ["api", "v1", "tracker", "khatam", "plans", "{{plan_id}}", "cancel"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tracker",
+                "khatam",
+                "plans",
+                "{{plan_id}}",
+                "cancel"
+              ]
             }
           },
           "event": [
@@ -774,15 +1284,37 @@
           "request": {
             "method": "GET",
             "header": [
-              { "key": "Accept", "value": "application/json", "type": "text" },
-              { "key": "Authorization", "value": "Bearer {{access_token}}", "type": "text" },
-              { "key": "X-App-Key", "value": "{{app_key}}", "type": "text" },
-              { "key": "X-App-Secret", "value": "{{app_secret}}", "type": "text" }
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              }
             ],
             "url": {
               "raw": "{{base_url}}/api/v1/settings",
-              "host": ["{{base_url}}"],
-              "path": ["api", "v1", "settings"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "settings"
+              ]
             }
           },
           "event": [
@@ -804,11 +1336,31 @@
           "request": {
             "method": "PATCH",
             "header": [
-              { "key": "Content-Type", "value": "application/json", "type": "text" },
-              { "key": "Accept", "value": "application/json", "type": "text" },
-              { "key": "Authorization", "value": "Bearer {{access_token}}", "type": "text" },
-              { "key": "X-App-Key", "value": "{{app_key}}", "type": "text" },
-              { "key": "X-App-Secret", "value": "{{app_secret}}", "type": "text" }
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -816,8 +1368,14 @@
             },
             "url": {
               "raw": "{{base_url}}/api/v1/settings",
-              "host": ["{{base_url}}"],
-              "path": ["api", "v1", "settings"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "settings"
+              ]
             }
           },
           "event": [
