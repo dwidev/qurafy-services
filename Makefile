@@ -52,6 +52,7 @@ cover-html:
 	@$(GO_CMD) test -coverprofile=./tmp/coverage.out ./...
 	@$(GO_CMD) tool cover -html=./tmp/coverage.out -o ./tmp/coverage.html
 	@echo "Coverage HTML report generated at ./tmp/coverage.html"
+	@open ./tmp/coverage.html
 
 vet:
 	@$(GO_CMD) vet ./...
