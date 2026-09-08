@@ -5,7 +5,7 @@ GO ?= go
 GO_CMD := GOCACHE=$(CURDIR)/tmp/go-build $(GO)
 TEST_PKGS := ./internal/... ./pkg/... ./cmd/api
 
-.PHONY: help up run dev build test cover cover-html vet fmt check down restart logs logs-db logs-redis ps config migrate-up migrate-down migrate-status uat-up uat-up-api
+.PHONY: help up run dev build test cover cover-html vet fmt check down restart logs logs-db logs-redis ps config migrate-up migrate-down migrate-status uat-down uat-up uat-up-api
 
 help:
 	@echo "Qurafy backend commands:"
@@ -21,7 +21,7 @@ help:
 	@echo "  make migrate-up           Apply database migrations"
 	@echo "  make migrate-down         Roll back the latest migration"
 	@echo "  make migrate-status       Show migration status"
-	@echo "  make down                 Stop local services (ENV=uat for UAT)"
+	@echo "  make uat-down             Stop UAT stack"
 	@echo "  make uat-up               Start UAT stack"
 	@echo "  make uat-up-api           Build/deploy UAT API"
 
@@ -92,6 +92,9 @@ migrate-down:
 
 migrate-status:
 	@$(GO_CMD) run ./cmd/migrate status
+
+uat-down:
+	@docker compose --env-file .env.uat -f deploy/uat/docker-compose.yaml down
 
 uat-up:
 	@docker compose --env-file .env.uat -f deploy/uat/docker-compose.yaml up -d
