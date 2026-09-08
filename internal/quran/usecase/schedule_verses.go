@@ -8,62 +8,10 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 
 	"qurafy-services/pkg/apperror"
 	"qurafy-services/pkg/quran"
-	redispkg "qurafy-services/pkg/redis"
 )
-
-type ScheduleInfo struct {
-	ID         string
-	StartPage  int
-	EndPage    int
-	StartSurah int
-	StartVerse int
-	EndSurah   int
-	EndVerse   int
-}
-
-type ScheduleReader interface {
-	FindSchedule(ctx context.Context, scheduleID string) (ScheduleInfo, bool, error)
-}
-
-type Service struct {
-	client    quran.Client
-	cache     redispkg.Store
-	schedules ScheduleReader
-}
-
-const cacheTTL = 24 * time.Hour
-
-func New(client quran.Client, cache redispkg.Store, schedules ScheduleReader) *Service {
-	return &Service{client: client, cache: cache, schedules: schedules}
-}
-
-func (s *Service) Chapters(ctx context.Context) (json.RawMessage, error) {
-	return s.cached(ctx, "quran:chapters", func() (json.RawMessage, error) {
-		return s.client.Chapters(ctx)
-	})
-}
-
-func (s *Service) VersesByChapter(ctx context.Context, chapter int) (json.RawMessage, error) {
-	if chapter < 1 || chapter > 114 {
-		return nil, fmt.Errorf("chapter must be between 1 and 114")
-	}
-	return s.cached(ctx, fmt.Sprintf("quran:chapter:%d", chapter), func() (json.RawMessage, error) {
-		return s.client.VersesByChapter(ctx, chapter)
-	})
-}
-
-func (s *Service) VersesByJuz(ctx context.Context, juz int) (json.RawMessage, error) {
-	if juz < 1 || juz > 30 {
-		return nil, fmt.Errorf("juz must be between 1 and 30")
-	}
-	return s.cached(ctx, fmt.Sprintf("quran:juz:%d", juz), func() (json.RawMessage, error) {
-		return s.client.VersesByJuz(ctx, juz)
-	})
-}
 
 type ScheduleReadingPosition struct {
 	Page      int    `json:"page"`
@@ -94,6 +42,7 @@ func (s *Service) VersesBySchedule(ctx context.Context, scheduleID string) (any,
 	if err != nil {
 		return nil, fmt.Errorf("find schedule: %w", err)
 	}
+
 	if !ok {
 		return nil, apperror.New("SCHEDULE_NOT_FOUND", "schedule not found", 404)
 	}
@@ -309,22 +258,4 @@ func extractSurahAndAyah(verseKey, key string, chapterID, surah, verseNumber, ve
 	}
 
 	return s, a
-}
-
-func (s *Service) cached(ctx context.Context, key string, load func() (json.RawMessage, error)) (json.RawMessage, error) {
-	if s.cache != nil {
-		if value, found, err := s.cache.Get(ctx, key); err == nil && found {
-			return json.RawMessage(value), nil
-		}
-	}
-
-	payload, err := load()
-	if err != nil {
-		return nil, err
-	}
-
-	if s.cache != nil {
-		_ = s.cache.Set(ctx, key, string(payload), cacheTTL)
-	}
-	return payload, nil
 }

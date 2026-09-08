@@ -40,6 +40,7 @@ migrations/
 5. One domain = one folder under `internal/`. Don't merge Khatam logic into `auth/` or vice versa, even for a "quick" shared helper — if something is genuinely shared, put it in `pkg/`.
 6. SQL queries live in `db/queries/<domain>.sql` and are generated into Go code via `sqlc generate` — never hand-write raw `pgx.Query`/`Scan()` for something sqlc can handle. Generated code (`db/generated/`) is committed to the repo.
 7. This service is containerized with Docker (see `docs/backend-tech-stack.md` §10) — a multi-stage `Dockerfile` for the production image, `docker-compose.yml` for local dev (Postgres + Redis). Don't introduce a different local-dev orchestration approach without discussion.
+8. `usecase/` files must be split modularly per concern/feature (e.g. `service.go` for struct & `New()`, `plan.go`, `schedule.go`, `session.go`, `regenerate.go`, etc.) under the same package and receiver `(s *Service)` — never build a single monolith usecase file.
 
 ---
 

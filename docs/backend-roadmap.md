@@ -112,7 +112,8 @@ Ini bagian paling kritis — ikuti business rules §2 di `docs/backend-requireme
 - [x] Review semua error response — pastikan konsisten dengan format di `docs/api-contract.md` §6
 - [x] Enhanced Error Logging & Tracing — log detail error & error origin di level internal/middleware untuk mempermudah debugging
 - [x] Redis Idempotency Enforcement — deduping `request_id` via Redis di usecase session/completion
-- [ ] Generic Reader Progress (`GET /api/v1/read/progress`)
+- [x] Refactor usecase modular (khatam, auth, quran, settings) — pecah file per concern di bawah struct Service tunggal
+- [ ] Generic Reader Progress (`GET /api/v1/read/progress`) — DITUNDA / DEFERRED (Nanti Dulu)
 - [ ] Unit test & Integration test (DITUNDA / DEFERRED atas permintaan dev):
   - Unit test: schedule generation
   - Unit test: active plan constraint (§2.1)

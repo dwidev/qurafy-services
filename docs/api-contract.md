@@ -106,7 +106,7 @@ Semua endpoint di bawah ini: **Auth:** API Security Headers. Proxy read-only ke 
 | `GET /api/v1/quran/juz/:juz/verses`          | Ayat per juz                   |
 | `GET /api/v1/quran/schedules/:id/verses`     | List ayat sesuai rentang schedule (Focus/Reader mode) |
 
-`GET /api/v1/read/progress` — generic reader progress (non-khatam), **Auth:** Bearer Token.
+`GET /api/v1/read/progress` — generic reader progress (non-khatam), **Auth:** Bearer Token *(Status: Ditunda / Deferred / Nanti Dulu)*.
 
 ---
 
