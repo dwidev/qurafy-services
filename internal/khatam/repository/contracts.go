@@ -39,4 +39,5 @@ type SessionRepository interface {
 type KhatamTx interface {
 	CreateSession(context.Context, entity.ReadingSession) (entity.ReadingSession, error)
 	UpdateScheduleStatus(context.Context, string, entity.ScheduleStatus) error
+	UpdatePlanStatus(context.Context, string, entity.PlanStatus) error
 }

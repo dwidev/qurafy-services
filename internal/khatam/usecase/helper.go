@@ -190,3 +190,7 @@ func withinBoundary(value, start, end entity.ReadingPosition) (bool, error) {
 
 	return valueIdx >= startIdx && valueIdx <= endIdx, nil
 }
+
+func isFinalKhatamVerse(pos entity.ReadingPosition) bool {
+	return pos.Surah == 114 && pos.Verse == 6
+}

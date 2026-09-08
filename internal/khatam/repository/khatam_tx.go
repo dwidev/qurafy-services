@@ -32,3 +32,15 @@ func (h *khatamTx) UpdateScheduleStatus(ctx context.Context, id string, status e
 		Status: pgtype.Text{String: string(status), Valid: true},
 	})
 }
+
+func (h *khatamTx) UpdatePlanStatus(ctx context.Context, id string, status entity.PlanStatus) error {
+	parsed, err := parseUUID(id)
+	if err != nil {
+		return err
+	}
+
+	return generated.New(h.tx).UpdateKhatamPlanStatus(ctx, generated.UpdateKhatamPlanStatusParams{
+		ID:     parsed,
+		Status: string(status),
+	})
+}

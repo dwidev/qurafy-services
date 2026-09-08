@@ -59,7 +59,7 @@ Business rule lengkap dan cara enforce-nya ada di `docs/backend-requirements.md`
 - [x] `POST /api/v1/auth/refresh` — validasi refresh token, rotate, issue access token baru
 - [x] `POST /api/v1/auth/logout` — revoke refresh token, blacklist access token di Redis
 - [x] JWT middleware (validasi access token di setiap protected route)
-- [ ] Unit test: token issuance, refresh rotation, blacklist check (ditunda)
+- [x] Unit test: token issuance, refresh rotation, blacklist check
 
 **Exit criteria:** Flutter app bisa login via Google, dapat token, dan token divalidasi di protected endpoint dummy.
 
@@ -114,13 +114,14 @@ Ini bagian paling kritis — ikuti business rules §2 di `docs/backend-requireme
 - [x] Redis Idempotency Enforcement — deduping `request_id` via Redis di usecase session/completion
 - [x] Refactor usecase modular (khatam, auth, quran, settings) — pecah file per concern di bawah struct Service tunggal
 - [ ] Generic Reader Progress (`GET /api/v1/read/progress`) — DITUNDA / DEFERRED (Nanti Dulu)
-- [ ] Unit test & Integration test (DITUNDA / DEFERRED atas permintaan dev):
-  - Unit test: schedule generation
-  - Unit test: active plan constraint (§2.1)
-  - Unit test: hard boundary validation (§2.2)
-  - Unit test: transaction atomic (§2.5)
-  - Unit test: idempotency via `request_id` (§2.6)
-  - Unit test: regenerate history immutability
+- [x] Unit tests untuk business rules §2:
+  - [x] Unit test: schedule generation engine (§2.8)
+  - [x] Unit test: active plan constraint (§2.1)
+  - [x] Unit test: hard boundary validation (§2.2)
+  - [x] Unit test: transaction atomic & auto-complete plan (§2.5, §5.9)
+  - [x] Unit test: idempotency via `request_id` (§2.6)
+  - [x] Unit test: regenerate history immutability (§2.4)
+- [ ] Integration test DB & Load test (opsional)
 - [ ] Load test dasar untuk endpoint yang paling sering dipanggil (`today`, `quran/pages`)
 
 **Prinsip testing:** mock repository untuk unit test usecase, database nyata (`testcontainers-go`) hanya untuk integration test — lihat `docs/backend-tech-stack.md` §6.

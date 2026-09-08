@@ -1,0 +1,198 @@
+package usecase
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"qurafy-services/internal/khatam/entity"
+	"qurafy-services/internal/khatam/repository"
+	"qurafy-services/pkg/database"
+)
+
+func TestCompleteSchedule_Success(t *testing.T) {
+	schedule := entity.PlanSchedule{
+		ID:            "sch-1",
+		PlanID:        "plan-1",
+		DayNumber:     1,
+		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
+		EndPosition:   entity.ReadingPosition{Surah: 2, Verse: 25},
+	}
+
+	scheduleRepo := &mockScheduleRepo{
+		findByIDFn: func(ctx context.Context, id string) (entity.PlanSchedule, bool, error) {
+			return schedule, true, nil
+		},
+	}
+
+	var updatedScheduleID string
+	var updatedScheduleStatus entity.ScheduleStatus
+	mockTx := &mockTx{}
+	mockKtx := &mockKhatamTx{
+		createSessionFn: func(ctx context.Context, session entity.ReadingSession) (entity.ReadingSession, error) {
+			return session, nil
+		},
+		updateStatusFn: func(ctx context.Context, id string, status entity.ScheduleStatus) error {
+			updatedScheduleID = id
+			updatedScheduleStatus = status
+			return nil
+		},
+	}
+
+	txBeginner := &mockTxBeginner{
+		beginTxFn: func(ctx context.Context) (database.Tx, error) {
+			return mockTx, nil
+		},
+	}
+
+	svc := New(nil, scheduleRepo, nil, txBeginner, nil)
+	svc.newTx = func(tx database.Tx) repository.KhatamTx {
+		return mockKtx
+	}
+
+	reqID := "req-123"
+	session, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
+		ScheduleID:      "sch-1",
+		EndPosition:     entity.ReadingPosition{Surah: 2, Verse: 20},
+		EndedAt:         time.Now(),
+		DurationSeconds: 600,
+		RequestID:       &reqID,
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if session.ScheduleID != "sch-1" {
+		t.Errorf("expected session scheduleID 'sch-1', got '%s'", session.ScheduleID)
+	}
+
+	if !mockTx.committed {
+		t.Error("expected transaction to be committed")
+	}
+
+	if updatedScheduleID != "sch-1" || updatedScheduleStatus != entity.ScheduleStatusCompleted {
+		t.Errorf("expected schedule status update to completed, got %s -> %s", updatedScheduleID, updatedScheduleStatus)
+	}
+}
+
+func TestCompleteSchedule_HardBoundaryValidation(t *testing.T) {
+	schedule := entity.PlanSchedule{
+		ID:            "sch-1",
+		PlanID:        "plan-1",
+		DayNumber:     1,
+		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
+		EndPosition:   entity.ReadingPosition{Surah: 2, Verse: 25},
+	}
+
+	scheduleRepo := &mockScheduleRepo{
+		findByIDFn: func(ctx context.Context, id string) (entity.PlanSchedule, bool, error) {
+			return schedule, true, nil
+		},
+	}
+
+	svc := New(nil, scheduleRepo, nil, &mockTxBeginner{}, nil)
+
+	// Outside boundary: Surah 2 Verse 50 is past Surah 2 Verse 25
+	_, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
+		ScheduleID:      "sch-1",
+		EndPosition:     entity.ReadingPosition{Surah: 2, Verse: 50},
+		EndedAt:         time.Now(),
+		DurationSeconds: 300,
+	})
+	if err == nil {
+		t.Fatal("expected boundary validation error, got nil")
+	}
+}
+
+func TestCompleteSchedule_PlanCompletedOnFinalVerse(t *testing.T) {
+	// Last schedule of Qur'an
+	schedule := entity.PlanSchedule{
+		ID:            "sch-last",
+		PlanID:        "plan-1",
+		DayNumber:     30,
+		StartPosition: entity.ReadingPosition{Surah: 114, Verse: 1},
+		EndPosition:   entity.ReadingPosition{Surah: 114, Verse: 6},
+	}
+
+	scheduleRepo := &mockScheduleRepo{
+		findByIDFn: func(ctx context.Context, id string) (entity.PlanSchedule, bool, error) {
+			return schedule, true, nil
+		},
+	}
+
+	var updatedPlanID string
+	var updatedPlanStatus entity.PlanStatus
+	mockTx := &mockTx{}
+	mockKtx := &mockKhatamTx{
+		createSessionFn: func(ctx context.Context, session entity.ReadingSession) (entity.ReadingSession, error) {
+			return session, nil
+		},
+		updateStatusFn: func(ctx context.Context, id string, status entity.ScheduleStatus) error {
+			return nil
+		},
+		updatePlanFn: func(ctx context.Context, id string, status entity.PlanStatus) error {
+			updatedPlanID = id
+			updatedPlanStatus = status
+			return nil
+		},
+	}
+
+	svc := New(nil, scheduleRepo, nil, &mockTxBeginner{
+		beginTxFn: func(ctx context.Context) (database.Tx, error) {
+			return mockTx, nil
+		},
+	}, nil)
+	svc.newTx = func(tx database.Tx) repository.KhatamTx {
+		return mockKtx
+	}
+
+	_, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
+		ScheduleID:      "sch-last",
+		EndPosition:     entity.ReadingPosition{Surah: 114, Verse: 6},
+		EndedAt:         time.Now(),
+		DurationSeconds: 300,
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if updatedPlanID != "plan-1" || updatedPlanStatus != entity.PlanStatusCompleted {
+		t.Errorf("expected plan-1 to be marked completed, got plan '%s' with status '%s'", updatedPlanID, updatedPlanStatus)
+	}
+}
+
+func TestCompleteSchedule_Idempotency(t *testing.T) {
+	redisStore := newMockRedisStore()
+	redisStore.store["idempotency:req-duplicate"] = "1"
+
+	schedule := entity.PlanSchedule{
+		ID:            "sch-1",
+		PlanID:        "plan-1",
+		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
+		EndPosition:   entity.ReadingPosition{Surah: 2, Verse: 25},
+	}
+
+	scheduleRepo := &mockScheduleRepo{
+		findByIDFn: func(ctx context.Context, id string) (entity.PlanSchedule, bool, error) {
+			return schedule, true, nil
+		},
+	}
+
+	svc := New(nil, scheduleRepo, nil, nil, redisStore)
+
+	reqID := "req-duplicate"
+	session, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
+		ScheduleID:      "sch-1",
+		EndPosition:     entity.ReadingPosition{Surah: 2, Verse: 25},
+		EndedAt:         time.Now(),
+		DurationSeconds: 300,
+		RequestID:       &reqID,
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if session.ScheduleID != "sch-1" || *session.RequestID != "req-duplicate" {
+		t.Errorf("expected idempotent replay response, got %+v", session)
+	}
+}

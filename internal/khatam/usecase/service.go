@@ -11,6 +11,7 @@ type Service struct {
 	schedules repository.ScheduleRepository
 	sessions  repository.SessionRepository
 	tx        database.TxBeginner
+	newTx     func(database.Tx) repository.KhatamTx
 	cache     redispkg.Store
 }
 
@@ -21,5 +22,17 @@ func New(
 	tx database.TxBeginner,
 	cache redispkg.Store,
 ) *Service {
-	return &Service{plans: plans, schedules: schedules, sessions: sessions, tx: tx, cache: cache}
+	return &Service{
+		plans:     plans,
+		schedules: schedules,
+		sessions:  sessions,
+		tx:        tx,
+		newTx: func(txn database.Tx) repository.KhatamTx {
+			if txn == nil {
+				return nil
+			}
+			return repository.NewKhatamTx(txn.PgxTx())
+		},
+		cache: cache,
+	}
 }

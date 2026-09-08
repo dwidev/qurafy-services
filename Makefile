@@ -4,7 +4,7 @@ COMPOSE_FILES := -f docker-compose.yaml -f docker-compose.$(ENV).yaml
 GO ?= go
 GO_CMD := GOCACHE=$(CURDIR)/tmp/go-build $(GO)
 
-.PHONY: help up run dev build test vet fmt check down restart logs logs-db logs-redis ps config migrate-up migrate-down migrate-status uat-up uat-up-api
+.PHONY: help up run dev build test cover cover-html vet fmt check down restart logs logs-db logs-redis ps config migrate-up migrate-down migrate-status uat-up uat-up-api
 
 help:
 	@echo "Qurafy backend commands:"
@@ -13,6 +13,8 @@ help:
 	@echo "  make dev                  Run API with air"
 	@echo "  make build                Build API binary"
 	@echo "  make test                 Run Go tests"
+	@echo "  make cover                Run Go test coverage summary"
+	@echo "  make cover-html           Generate HTML test coverage report"
 	@echo "  make vet                  Run go vet"
 	@echo "  make check                Run format check, tests, vet, and Compose validation"
 	@echo "  make migrate-up           Apply database migrations"
@@ -39,6 +41,17 @@ build:
 
 test:
 	@$(GO_CMD) test ./...
+
+cover:
+	@mkdir -p tmp
+	@$(GO_CMD) test -coverprofile=./tmp/coverage.out ./...
+	@$(GO_CMD) tool cover -func=./tmp/coverage.out | grep -E "total:|usecase|pagination|quran/metadata"
+
+cover-html:
+	@mkdir -p tmp
+	@$(GO_CMD) test -coverprofile=./tmp/coverage.out ./...
+	@$(GO_CMD) tool cover -html=./tmp/coverage.out -o ./tmp/coverage.html
+	@echo "Coverage HTML report generated at ./tmp/coverage.html"
 
 vet:
 	@$(GO_CMD) vet ./...

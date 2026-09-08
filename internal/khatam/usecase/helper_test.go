@@ -1,0 +1,122 @@
+package usecase
+
+import (
+	"testing"
+	"time"
+
+	"qurafy-services/internal/khatam/entity"
+	quranpkg "qurafy-services/pkg/quran"
+)
+
+func TestGenerateSchedules_VersePreciseAndLanding(t *testing.T) {
+	startDate := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
+	targetDate := time.Date(2026, 9, 30, 0, 0, 0, 0, time.UTC) // 30 days
+	startPos := entity.ReadingPosition{Surah: 1, Verse: 1}
+
+	schedules, err := GenerateSchedules(startPos, startDate, targetDate)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if len(schedules) != 30 {
+		t.Fatalf("expected 30 schedules, got %d", len(schedules))
+	}
+
+	// Verify first schedule starts at 1:1
+	first := schedules[0]
+	if first.StartPosition.Surah != 1 || first.StartPosition.Verse != 1 {
+		t.Errorf("expected first schedule start 1:1, got %d:%d", first.StartPosition.Surah, first.StartPosition.Verse)
+	}
+
+	// Verify last schedule ends at 114:6
+	last := schedules[len(schedules)-1]
+	if last.EndPosition.Surah != 114 || last.EndPosition.Verse != 6 {
+		t.Errorf("expected last schedule end 114:6, got %d:%d", last.EndPosition.Surah, last.EndPosition.Verse)
+	}
+
+	// Verify no overlap and continuous chain
+	for i := 0; i < len(schedules)-1; i++ {
+		currEnd, _ := quranpkg.GlobalVerseIndex(schedules[i].EndPosition.Surah, schedules[i].EndPosition.Verse)
+		nextStart, _ := quranpkg.GlobalVerseIndex(schedules[i+1].StartPosition.Surah, schedules[i+1].StartPosition.Verse)
+
+		if nextStart != currEnd+1 {
+			t.Errorf("overlap or gap between day %d (end: %d) and day %d (start: %d)",
+				schedules[i].DayNumber, currEnd, schedules[i+1].DayNumber, nextStart)
+		}
+	}
+}
+
+func TestGenerateSchedules_InvalidDateRange(t *testing.T) {
+	startDate := time.Date(2026, 9, 30, 0, 0, 0, 0, time.UTC)
+	targetDate := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
+	startPos := entity.ReadingPosition{Surah: 1, Verse: 1}
+
+	_, err := GenerateSchedules(startPos, startDate, targetDate)
+	if err == nil {
+		t.Error("expected error for targetDate before startDate, got nil")
+	}
+}
+
+func TestWithinBoundary(t *testing.T) {
+	start := entity.ReadingPosition{Surah: 1, Verse: 1}
+	end := entity.ReadingPosition{Surah: 2, Verse: 5}
+
+	// Inside
+	validPos := entity.ReadingPosition{Surah: 1, Verse: 7}
+	inside, err := withinBoundary(validPos, start, end)
+	if err != nil || !inside {
+		t.Errorf("expected 1:7 to be inside boundary 1:1 - 2:5, got %v, err: %v", inside, err)
+	}
+
+	// Outside (before start)
+	outsidePos := entity.ReadingPosition{Surah: 2, Verse: 10}
+	inside, err = withinBoundary(outsidePos, start, end)
+	if err != nil || inside {
+		t.Errorf("expected 2:10 to be outside boundary 1:1 - 2:5, got %v, err: %v", inside, err)
+	}
+}
+
+func TestResolveStartPosition(t *testing.T) {
+	// Surah + Verse
+	surah, ayah, err := resolveStartPosition(entity.ReadingPosition{Surah: 2, Verse: 255})
+	if err != nil || surah != 2 || ayah != 255 {
+		t.Errorf("expected 2:255, got %d:%d, err: %v", surah, ayah, err)
+	}
+
+	// Juz
+	surah, ayah, err = resolveStartPosition(entity.ReadingPosition{Juz: 30})
+	if err != nil || surah != 78 || ayah != 1 {
+		t.Errorf("expected Juz 30 to start at 78:1, got %d:%d, err: %v", surah, ayah, err)
+	}
+
+	// Page
+	surah, ayah, err = resolveStartPosition(entity.ReadingPosition{Page: 1})
+	if err != nil || surah != 1 || ayah != 1 {
+		t.Errorf("expected Page 1 to start at 1:1, got %d:%d, err: %v", surah, ayah, err)
+	}
+
+	// Invalid empty
+	_, _, err = resolveStartPosition(entity.ReadingPosition{})
+	if err == nil {
+		t.Error("expected error on empty position, got nil")
+	}
+}
+
+func TestNextPosition(t *testing.T) {
+	pos := entity.ReadingPosition{Surah: 1, Verse: 7}
+	next := nextPosition(pos)
+
+	if next.Surah != 2 || next.Verse != 1 {
+		t.Errorf("expected next of 1:7 to be 2:1, got %d:%d", next.Surah, next.Verse)
+	}
+}
+
+func TestIsFinalKhatamVerse(t *testing.T) {
+	if !isFinalKhatamVerse(entity.ReadingPosition{Surah: 114, Verse: 6}) {
+		t.Error("expected 114:6 to be final khatam verse")
+	}
+
+	if isFinalKhatamVerse(entity.ReadingPosition{Surah: 114, Verse: 5}) {
+		t.Error("expected 114:5 to NOT be final khatam verse")
+	}
+}

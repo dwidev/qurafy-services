@@ -111,7 +111,12 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 	}
 	defer txn.Rollback(ctx)
 
-	ktx := repository.NewKhatamTx(txn.PgxTx())
+	var ktx repository.KhatamTx
+	if s.newTx != nil {
+		ktx = s.newTx(txn)
+	} else {
+		ktx = repository.NewKhatamTx(txn.PgxTx())
+	}
 
 	session, err := ktx.CreateSession(ctx, entity.ReadingSession{
 		ID:              uuid.NewString(),
@@ -129,6 +134,12 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 
 	if err := ktx.UpdateScheduleStatus(ctx, input.ScheduleID, entity.ScheduleStatusCompleted); err != nil {
 		return entity.ReadingSession{}, err
+	}
+
+	if isFinalKhatamVerse(endPos) {
+		if err := ktx.UpdatePlanStatus(ctx, schedule.PlanID, entity.PlanStatusCompleted); err != nil {
+			return entity.ReadingSession{}, err
+		}
 	}
 
 	if err := txn.Commit(ctx); err != nil {

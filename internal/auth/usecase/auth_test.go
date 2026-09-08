@@ -1,0 +1,220 @@
+package usecase
+
+import (
+	"context"
+	"database/sql"
+	"testing"
+	"time"
+
+	"qurafy-services/internal/auth/entity"
+)
+
+type mockUserRepo struct {
+	findByFirebaseUIDFn func(ctx context.Context, uid string) (entity.User, error)
+	findByIDFn          func(ctx context.Context, id string) (entity.User, error)
+	createFn            func(ctx context.Context, u entity.User) (entity.User, error)
+}
+
+func (m *mockUserRepo) FindByFirebaseUID(ctx context.Context, uid string) (entity.User, error) {
+	if m.findByFirebaseUIDFn != nil {
+		return m.findByFirebaseUIDFn(ctx, uid)
+	}
+	return entity.User{}, sql.ErrNoRows
+}
+
+func (m *mockUserRepo) FindByID(ctx context.Context, id string) (entity.User, error) {
+	if m.findByIDFn != nil {
+		return m.findByIDFn(ctx, id)
+	}
+	return entity.User{}, sql.ErrNoRows
+}
+
+func (m *mockUserRepo) Create(ctx context.Context, u entity.User) (entity.User, error) {
+	if m.createFn != nil {
+		return m.createFn(ctx, u)
+	}
+	return u, nil
+}
+
+type mockAuthRepo struct {
+	createFn        func(ctx context.Context, token entity.RefreshToken) error
+	findForUpdateFn func(ctx context.Context, hash string) (entity.RefreshToken, error)
+	rotateFn        func(ctx context.Context, oldID string, next entity.RefreshToken) error
+	revokeFn        func(ctx context.Context, hash string) error
+}
+
+func (m *mockAuthRepo) Create(ctx context.Context, token entity.RefreshToken) error {
+	if m.createFn != nil {
+		return m.createFn(ctx, token)
+	}
+	return nil
+}
+
+func (m *mockAuthRepo) FindForUpdate(ctx context.Context, hash string) (entity.RefreshToken, error) {
+	if m.findForUpdateFn != nil {
+		return m.findForUpdateFn(ctx, hash)
+	}
+	return entity.RefreshToken{}, sql.ErrNoRows
+}
+
+func (m *mockAuthRepo) Rotate(ctx context.Context, oldID string, next entity.RefreshToken) error {
+	if m.rotateFn != nil {
+		return m.rotateFn(ctx, oldID, next)
+	}
+	return nil
+}
+
+func (m *mockAuthRepo) Revoke(ctx context.Context, hash string) error {
+	if m.revokeFn != nil {
+		return m.revokeFn(ctx, hash)
+	}
+	return nil
+}
+
+type mockIdentityVerifier struct {
+	verifyFn func(ctx context.Context, token string) (entity.FirebaseIdentity, error)
+}
+
+func (m *mockIdentityVerifier) Verify(ctx context.Context, token string) (entity.FirebaseIdentity, error) {
+	if m.verifyFn != nil {
+		return m.verifyFn(ctx, token)
+	}
+	return entity.FirebaseIdentity{
+		FirebaseUID: "firebase-uid-1",
+		Email:       "test@example.com",
+		Name:        "Test User",
+	}, nil
+}
+
+type mockRedisStore struct {
+	store map[string]string
+}
+
+func newMockRedis() *mockRedisStore {
+	return &mockRedisStore{store: make(map[string]string)}
+}
+
+func (m *mockRedisStore) Ping(ctx context.Context) error { return nil }
+
+func (m *mockRedisStore) Get(ctx context.Context, key string) (string, bool, error) {
+	v, ok := m.store[key]
+	return v, ok, nil
+}
+
+func (m *mockRedisStore) Set(ctx context.Context, key string, val any, exp time.Duration) error {
+	m.store[key] = "1"
+	return nil
+}
+
+func (m *mockRedisStore) Exists(ctx context.Context, key string) (bool, error) {
+	_, ok := m.store[key]
+	return ok, nil
+}
+
+func (m *mockRedisStore) Incr(ctx context.Context, key string, exp time.Duration) (int64, error) {
+	return 1, nil
+}
+
+func TestGoogleLogin_Success(t *testing.T) {
+	userRepo := &mockUserRepo{
+		findByFirebaseUIDFn: func(ctx context.Context, uid string) (entity.User, error) {
+			return entity.User{ID: "user-1", FirebaseUID: uid, Email: "test@example.com", Name: "Test User"}, nil
+		},
+	}
+	authRepo := &mockAuthRepo{}
+	verifier := &mockIdentityVerifier{}
+	redisStore := newMockRedis()
+
+	svc := New(userRepo, authRepo, verifier, redisStore, "supersecretjwtkey1234567890123456", 15*time.Minute, 30*24*time.Hour)
+
+	resp, err := svc.GoogleLogin(context.Background(), "valid-firebase-id-token")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if resp.AccessToken == "" {
+		t.Error("expected access token to not be empty")
+	}
+
+	if resp.RefreshToken == "" {
+		t.Error("expected refresh token to not be empty")
+	}
+
+	if resp.User.ID != "user-1" {
+		t.Errorf("expected user ID 'user-1', got '%s'", resp.User.ID)
+	}
+}
+
+func TestRefresh_SuccessRotation(t *testing.T) {
+	user := entity.User{ID: "user-1", Email: "test@example.com", Name: "Test User"}
+	storedToken := entity.RefreshToken{
+		ID:        "rt-id",
+		UserID:    "user-1",
+		ExpiresAt: time.Now().Add(24 * time.Hour),
+	}
+
+	userRepo := &mockUserRepo{
+		findByIDFn: func(ctx context.Context, id string) (entity.User, error) {
+			return user, nil
+		},
+	}
+
+	var rotatedOldID string
+	authRepo := &mockAuthRepo{
+		findForUpdateFn: func(ctx context.Context, hash string) (entity.RefreshToken, error) {
+			return storedToken, nil
+		},
+		rotateFn: func(ctx context.Context, oldID string, next entity.RefreshToken) error {
+			rotatedOldID = oldID
+			return nil
+		},
+	}
+
+	svc := New(userRepo, authRepo, nil, newMockRedis(), "supersecretjwtkey1234567890123456", 15*time.Minute, 30*24*time.Hour)
+
+	pair, err := svc.Refresh(context.Background(), "raw-refresh-token")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if pair.AccessToken == "" || pair.RefreshToken == "" {
+		t.Error("expected pair tokens to not be empty")
+	}
+
+	if rotatedOldID != "rt-id" {
+		t.Errorf("expected rotatedOldID 'rt-id', got '%s'", rotatedOldID)
+	}
+}
+
+func TestLogout_BlacklistsAccessToken(t *testing.T) {
+	redisStore := newMockRedis()
+	var revokedHash string
+	authRepo := &mockAuthRepo{
+		revokeFn: func(ctx context.Context, hash string) error {
+			revokedHash = hash
+			return nil
+		},
+	}
+
+	svc := New(&mockUserRepo{}, authRepo, nil, redisStore, "supersecretjwtkey1234567890123456", 15*time.Minute, 30*24*time.Hour)
+
+	pair, _, err := svc.issueWithRefresh(context.Background(), entity.User{ID: "user-1", Email: "test@example.com"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	err = svc.Logout(context.Background(), "user-1", pair.RefreshToken, pair.AccessToken)
+	if err != nil {
+		t.Fatalf("unexpected error on logout: %v", err)
+	}
+
+	if revokedHash == "" {
+		t.Error("expected refresh token to be revoked")
+	}
+
+	// Verify accessToken is now rejected
+	_, parseErr := svc.ParseAccessToken(context.Background(), pair.AccessToken)
+	if parseErr == nil {
+		t.Error("expected parse error on blacklisted token, got nil")
+	}
+}
