@@ -95,21 +95,39 @@ jobs:
 
             echo "=== [6/6] Healthcheck Verification ==="
             HEALTHY=false
-            for i in {1..9}; do
-                echo "Checking readiness probe ($i/9)..."
-                STATUS_CODE=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:5000/readyz || true)
-                if [ "$STATUS_CODE" -eq 200 ]; then
+            for i in {1..20}; do
+                echo "Checking Docker health status ($i/20)..."
+                STATUS=$(docker inspect --format='{{.State.Health.Status}}' qurafy-api 2>/dev/null || echo "not-found")
+                echo "Current status: $STATUS"
+
+                if [ "$STATUS" = "healthy" ]; then
                     HEALTHY=true
-                    echo "API is HEALTHY and READY (HTTP 200)!"
+                    echo "API is HEALTHY and READY!"
                     break
                 fi
+
+                if [ "$STATUS" = "unhealthy" ]; then
+                    echo "API is UNHEALTHY!"
+                    echo "Showing container logs:"
+                    docker logs --tail 100 qurafy-api || true
+                    break
+                fi
+
                 sleep 5
             done
 
-            if [ "$HEALTHY" = false ]; then
+            if [ "$HEALTHY" != true ]; then
                 echo "CRITICAL: Healthcheck failed! Initiating Automatic Rollback to $PREV_TAG..."
+
+                echo "Container status before rollback:"
+                docker compose ps
+
+                echo "API logs before rollback:"
+                docker logs --tail 100 qurafy-api || true
+
                 sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$PREV_TAG/" .env
                 docker compose up -d --no-build api
+
                 echo "Rollback completed to $PREV_TAG"
                 exit 1
             fi
