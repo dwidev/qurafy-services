@@ -14,9 +14,9 @@ import (
 
 func main() {
 	_ = godotenv.Load(".env.local", ".env.uat", ".env")
-	databaseURL := os.Getenv("DATABASE_URL")
+	databaseURL := os.Getenv("DATABASE_URL_MIGRATOR")
 	if databaseURL == "" {
-		fmt.Fprintln(os.Stderr, "DATABASE_URL is required")
+		fmt.Fprintln(os.Stderr, "DATABASE_URL_MIGRATOR is required")
 		os.Exit(1)
 	}
 
