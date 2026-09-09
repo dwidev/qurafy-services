@@ -1,0 +1,102 @@
+package usecase
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"qurafy-services/internal/khatam/entity"
+	"qurafy-services/pkg/timeutil"
+)
+
+func TestOverview_MetricsAndLimits(t *testing.T) {
+	today := timeutil.Today()
+	plan := entity.KhatamPlan{
+		ID:         "plan-1",
+		UserID:     "user-1",
+		StartDate:  today,
+		TargetDate: today.Add(29 * 24 * time.Hour),
+		Status:     entity.PlanStatusActive,
+	}
+
+	completedStatus := entity.ScheduleStatusCompleted
+	consistencyRows := []entity.ScheduleConsistency{
+		{DayNumber: 1, ScheduledDate: today.Add(-2 * 24 * time.Hour), Status: &completedStatus},
+		{DayNumber: 2, ScheduledDate: today.Add(-1 * 24 * time.Hour), Status: &completedStatus},
+		{DayNumber: 3, ScheduledDate: today, Status: nil},
+	}
+
+	// 10 paginated schedules
+	top10Schedules := make([]entity.PlanSchedule, 10)
+	for i := 0; i < 10; i++ {
+		top10Schedules[i] = entity.PlanSchedule{
+			ID:            "sch-id",
+			PlanID:        "plan-1",
+			DayNumber:     i + 1,
+			ScheduledDate: today.Add(time.Duration(i) * 24 * time.Hour),
+			StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
+			EndPosition:   entity.ReadingPosition{Surah: 2, Verse: 20},
+		}
+	}
+
+	planRepo := &mockPlanRepo{
+		findByIDFn: func(ctx context.Context, id string) (entity.KhatamPlan, bool, error) {
+			return plan, true, nil
+		},
+	}
+
+	scheduleRepo := &mockScheduleRepo{
+		getProgressStatsFn: func(ctx context.Context, planID string) (int, int, error) {
+			return 30, 2, nil
+		},
+		findConsistencyFn: func(ctx context.Context, planID string) ([]entity.ScheduleConsistency, error) {
+			return consistencyRows, nil
+		},
+		findPaginatedFn: func(ctx context.Context, planID string, limit, offset int) ([]entity.PlanSchedule, int, error) {
+			return top10Schedules, 30, nil
+		},
+		findTodayFn: func(ctx context.Context, planID string, date time.Time) (entity.PlanSchedule, bool, error) {
+			return top10Schedules[2], true, nil
+		},
+	}
+
+	svc := New(planRepo, scheduleRepo, nil, nil, nil)
+
+	overview, err := svc.Overview(context.Background(), "plan-1", "user-1")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	// Progress checks
+	if overview.Progress.TotalDays != 30 {
+		t.Errorf("expected totalDays 30, got %d", overview.Progress.TotalDays)
+	}
+
+	if overview.Progress.ExactDaysDone != 2 {
+		t.Errorf("expected exactDaysDone 2, got %d", overview.Progress.ExactDaysDone)
+	}
+
+	if overview.Progress.Streak != 2 {
+		t.Errorf("expected streak 2, got %d", overview.Progress.Streak)
+	}
+
+	// Schedule preview is capped at 10
+	if len(overview.Schedules) != 10 {
+		t.Errorf("expected 10 preview schedules, got %d", len(overview.Schedules))
+	}
+
+	// Estimated reading string formatted
+	if overview.Schedules[0].EstimatedReading == "" {
+		t.Error("expected non-empty EstimatedReading string")
+	}
+
+	// Today overview is populated
+	if overview.Today == nil || overview.Today.EstimatedReading == "" {
+		t.Errorf("expected valid today overview with EstimatedReading string, got %+v", overview.Today)
+	}
+
+	// Consistency list
+	if len(overview.Consistency) != 3 {
+		t.Errorf("expected 3 consistency entries, got %d", len(overview.Consistency))
+	}
+}

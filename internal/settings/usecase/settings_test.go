@@ -1,0 +1,85 @@
+package usecase
+
+import (
+	"context"
+	"testing"
+
+	"qurafy-services/internal/settings/entity"
+)
+
+type mockSettingsRepo struct {
+	findByUserIDFn func(ctx context.Context, userID string) (entity.UserSettings, bool, error)
+	upsertFn       func(ctx context.Context, settings entity.UserSettings) (entity.UserSettings, error)
+}
+
+func (m *mockSettingsRepo) FindByUserID(ctx context.Context, userID string) (entity.UserSettings, bool, error) {
+	if m.findByUserIDFn != nil {
+		return m.findByUserIDFn(ctx, userID)
+	}
+	return entity.UserSettings{}, false, nil
+}
+
+func (m *mockSettingsRepo) Upsert(ctx context.Context, settings entity.UserSettings) (entity.UserSettings, error) {
+	if m.upsertFn != nil {
+		return m.upsertFn(ctx, settings)
+	}
+	return settings, nil
+}
+
+func TestGetSettings_CreatesDefaultsWhenNotFound(t *testing.T) {
+	repo := &mockSettingsRepo{}
+	svc := New(repo)
+
+	settings, err := svc.GetSettings(context.Background(), "user-1")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if settings.UserID != "user-1" {
+		t.Errorf("expected userID 'user-1', got '%s'", settings.UserID)
+	}
+
+	if settings.Theme != "system" {
+		t.Errorf("expected default theme 'system', got '%s'", settings.Theme)
+	}
+}
+
+func TestUpdateSettings_ValidatesAndUpdates(t *testing.T) {
+	current := entity.DefaultSettings("user-1")
+	repo := &mockSettingsRepo{
+		findByUserIDFn: func(ctx context.Context, userID string) (entity.UserSettings, bool, error) {
+			return current, true, nil
+		},
+	}
+	svc := New(repo)
+
+	theme := "dark"
+	mode := "mushaf"
+	fontSize := 4
+	showTrans := true
+
+	updated, err := svc.UpdateSettings(context.Background(), UpdateSettingsInput{
+		UserID:          "user-1",
+		Theme:           &theme,
+		ReaderMode:      &mode,
+		ArabicFontSize:  &fontSize,
+		ShowTranslation: &showTrans,
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if updated.Theme != "dark" || updated.ReaderMode != "mushaf" || updated.ArabicFontSize != 4 {
+		t.Errorf("expected updated fields, got %+v", updated)
+	}
+
+	// Invalid theme
+	invalidTheme := "blue"
+	_, err = svc.UpdateSettings(context.Background(), UpdateSettingsInput{
+		UserID: "user-1",
+		Theme:  &invalidTheme,
+	})
+	if err == nil {
+		t.Error("expected error for invalid theme 'blue', got nil")
+	}
+}

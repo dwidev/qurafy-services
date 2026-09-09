@@ -1,0 +1,135 @@
+name: Build UAT Image
+
+on:
+  push:
+    branches:
+      - development
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:uat-${{ github.sha }}
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Copy deploy file
+        uses: appleboy/scp-action@v1
+        with:
+          host: ${{ secrets.QURAFY_UAT_SERVER_HOST }}
+          port: ${{ secrets.QURAFY_UAT_SERVER_PORT }}
+          username: ${{ secrets.QURAFY_UAT_SERVER_USER }}
+          key: ${{ secrets.QURAFY_UAT_SERVER_SSH_RSA_KEY }}
+          source: "deploy/uat/docker-compose.yaml,deploy/uat/nginx/default.conf"
+          target: "/opt/qurafy"
+          strip_components: 2
+
+      - name: Deploy Service to Server
+        uses: appleboy/ssh-action@v1
+        env:
+          NEW_TAG: "uat-${{ github.sha }}"
+        with:
+          host: ${{ secrets.QURAFY_UAT_SERVER_HOST }}
+          port: ${{ secrets.QURAFY_UAT_SERVER_PORT }}
+          username: ${{ secrets.QURAFY_UAT_SERVER_USER }}
+          key: ${{ secrets.QURAFY_UAT_SERVER_SSH_RSA_KEY }}
+          envs: NEW_TAG
+          script: |
+            set -euo pipefail
+            cd /opt/qurafy
+
+            echo "=== [1/6] Storing Previous Stable Version ==="
+            PREV_TAG=$(grep '^IMAGE_TAG=' .env | cut -d '=' -f2)
+            echo "Previous Tag: $PREV_TAG"
+            echo "Target New Tag: $NEW_TAG"
+
+            echo "=== [2/6] Automated Pre-Deploy Database Backup ==="
+            mkdir -p /opt/qurafy/backups
+            BACKUP_FILE="/opt/qurafy/backups/backup_pre_${NEW_TAG}_$(date +%Y%m%d_%H%M%S).sql.gz"
+            if docker ps -q -f name=qurafy-postgres | grep -q .; then
+                echo "Creating DB snapshot to: $BACKUP_FILE"
+                docker exec qurafy-postgres pg_dump -U qurafy_user qurafy_uat | gzip > "$BACKUP_FILE" || echo "Warning: DB dump failed or initial setup"
+            fi
+
+            echo "=== [3/6] Pulling New Docker Image ==="
+            sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$NEW_TAG/" .env
+            docker compose pull api
+
+            echo "=== [4/6] Running Database Migrations ==="
+            if ! docker compose run --rm api ./qurafy-migrator up; then
+                echo "CRITICAL: Migration failed! Restoring .env to $PREV_TAG..."
+                sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$PREV_TAG/" .env
+                exit 1
+            fi
+
+            echo "=== [5/6] Deploying New API Container ==="
+            docker compose up -d --no-build api
+
+            echo "=== [6/6] Healthcheck Verification ==="
+            HEALTHY=false
+            for i in {1..20}; do
+                echo "Checking Docker health status ($i/20)..."
+                STATUS=$(docker inspect --format='{{.State.Health.Status}}' qurafy-api 2>/dev/null || echo "not-found")
+                echo "Current status: $STATUS"
+
+                if [ "$STATUS" = "healthy" ]; then
+                    HEALTHY=true
+                    echo "API is HEALTHY and READY!"
+                    break
+                fi
+
+                if [ "$STATUS" = "unhealthy" ]; then
+                    echo "API is UNHEALTHY!"
+                    echo "Showing container logs:"
+                    docker logs --tail 100 qurafy-api || true
+                    break
+                fi
+
+                sleep 5
+            done
+
+            if [ "$HEALTHY" != true ]; then
+                echo "CRITICAL: Healthcheck failed! Initiating Automatic Rollback to $PREV_TAG..."
+
+                echo "Container status before rollback:"
+                docker compose ps
+
+                echo "API logs before rollback:"
+                docker logs --tail 100 qurafy-api || true
+
+                sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$PREV_TAG/" .env
+                docker compose up -d --no-build api
+
+                echo "Rollback completed to $PREV_TAG"
+                exit 1
+            fi
+
+            echo "=== Deployment Succeeded with Zero Downtime ==="

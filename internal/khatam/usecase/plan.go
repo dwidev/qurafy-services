@@ -1,0 +1,188 @@
+package usecase
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+
+	"qurafy-services/internal/khatam/entity"
+	"qurafy-services/pkg/apperror"
+	quranpkg "qurafy-services/pkg/quran"
+	"qurafy-services/pkg/timeutil"
+
+	"github.com/google/uuid"
+)
+
+type CreatePlanInput struct {
+	UserID        string
+	Name          *string
+	StartDate     time.Time
+	TargetDate    time.Time
+	StartPosition entity.ReadingPosition
+	StartSource   entity.StartSource
+}
+
+func (s *Service) CreatePlan(ctx context.Context, input CreatePlanInput) (entity.KhatamPlan, []entity.PlanSchedule, error) {
+	if input.UserID == "" {
+		return entity.KhatamPlan{}, nil, apperror.ErrInvalidRequest
+	}
+
+	if timeutil.BeforeDate(input.StartDate, time.Now()) {
+		return entity.KhatamPlan{}, nil, apperror.WithMessage(apperror.ErrInvalidRequest, "start date must be on or after now")
+	}
+
+	if timeutil.BeforeDate(input.TargetDate, input.StartDate) {
+		return entity.KhatamPlan{}, nil, apperror.WithMessage(apperror.ErrInvalidRequest, "target date must be on or after start date")
+	}
+
+	if active, ok, err := s.plans.FindActiveByUserID(ctx, input.UserID); err != nil {
+		if !errors.Is(err, sql.ErrNoRows) {
+			return entity.KhatamPlan{}, nil, fmt.Errorf("check active plan: %w", err)
+		}
+	} else if ok && active.ID != "" {
+		return entity.KhatamPlan{}, nil, apperror.New("KHATAM_PLAN_ALREADY_ACTIVE", "user already has an active khatam plan", 409)
+	}
+
+	// Resolve starting position ke (surah, ayah) kanonik, apapun bentuk input
+	// dari klien: Surah+Ayat (paling presisi), Juz (presisi), atau Page
+	// (approximate — lihat pkg/quran ApproxVerseForPage). §5.2 PRD.
+	surah, ayah, err := resolveStartPosition(input.StartPosition)
+	if err != nil {
+		return entity.KhatamPlan{}, nil, err
+	}
+
+	startPosition := EnrichPosition(entity.ReadingPosition{Surah: surah, Verse: ayah})
+
+	plan := entity.KhatamPlan{
+		ID:            uuid.NewString(),
+		UserID:        input.UserID,
+		Name:          input.Name,
+		StartPosition: startPosition,
+		StartSource:   input.StartSource,
+		StartDate:     timeutil.DateOnly(input.StartDate),
+		TargetDate:    timeutil.DateOnly(input.TargetDate),
+		Status:        entity.PlanStatusActive,
+	}
+
+	schedules, err := GenerateSchedules(plan.StartPosition, plan.StartDate, plan.TargetDate)
+	if err != nil {
+		return entity.KhatamPlan{}, nil, err
+	}
+
+	created, err := s.plans.Create(ctx, plan)
+	if err != nil {
+		return entity.KhatamPlan{}, nil, err
+	}
+
+	for i := range schedules {
+		schedules[i].ID = uuid.NewString()
+		schedules[i].PlanID = created.ID
+	}
+
+	if err := s.schedules.CreateMany(ctx, schedules); err != nil {
+		return entity.KhatamPlan{}, nil, err
+	}
+
+	return created, schedules, nil
+}
+
+func (s *Service) ActivePlan(ctx context.Context, userID string) (entity.ActivePlanDashboard, error) {
+	plan, ok, err := s.plans.FindActiveByUserID(ctx, userID)
+	if err != nil {
+		return entity.ActivePlanDashboard{}, err
+	}
+
+	if !ok {
+		return entity.ActivePlanDashboard{}, apperror.New("KHATAM_NO_ACTIVE_PLAN", "no active khatam plan found", 404)
+	}
+
+	today := timeutil.Today()
+	if err := s.schedules.MarkPastMissed(ctx, plan.ID, today); err != nil {
+		return entity.ActivePlanDashboard{}, err
+	}
+
+	totalDays, completedDays, err := s.schedules.GetProgressStats(ctx, plan.ID)
+	if err != nil {
+		return entity.ActivePlanDashboard{}, err
+	}
+
+	consistencyRows, err := s.schedules.FindConsistencyByPlanID(ctx, plan.ID)
+	if err != nil {
+		return entity.ActivePlanDashboard{}, err
+	}
+
+	progress := computeProgressFromStats(totalDays, completedDays, consistencyRows, today)
+
+	var currentSchedule *entity.CurrentScheduleOverview
+	todaySchedule, hasToday, err := s.schedules.FindTodayByPlanID(ctx, plan.ID, today)
+	if err == nil && hasToday && (todaySchedule.Status == nil || *todaySchedule.Status != entity.ScheduleStatusCompleted) {
+		currentSchedule = buildCurrentScheduleOverview(todaySchedule, true)
+	} else {
+		nextSchedule, hasNext, nextErr := s.schedules.FindNextUpcomingByPlanID(ctx, plan.ID, today)
+		if nextErr == nil && hasNext {
+			currentSchedule = buildCurrentScheduleOverview(nextSchedule, false)
+		}
+	}
+
+	return entity.ActivePlanDashboard{
+		Plan:            plan,
+		CurrentSchedule: currentSchedule,
+		Progress: entity.OverviewProgress{
+			DayNumber:        progress.dayNumber,
+			TotalDays:        totalDays,
+			PercentCompleted: progress.percentCompleted,
+			DaysRemaining:    progress.daysRemaining,
+			Streak:           progress.streak,
+			ExactDaysDone:    progress.exactDaysDone,
+		},
+	}, nil
+}
+
+func buildCurrentScheduleOverview(sch entity.PlanSchedule, isToday bool) *entity.CurrentScheduleOverview {
+	verseCount := quranpkg.VersesBetween(
+		sch.StartPosition.Surah,
+		sch.StartPosition.Verse,
+		sch.EndPosition.Surah,
+		sch.EndPosition.Verse,
+	)
+
+	var status string
+	if sch.Status != nil {
+		status = string(*sch.Status)
+	} else if isToday {
+		status = string(entity.ScheduleStatusToday)
+	} else {
+		status = string(entity.ScheduleStatusUpComing)
+	}
+
+	return &entity.CurrentScheduleOverview{
+		ID:               sch.ID,
+		DayNumber:        sch.DayNumber,
+		ScheduledDate:    sch.ScheduledDate,
+		StartPosition:    sch.StartPosition,
+		EndPosition:      sch.EndPosition,
+		VerseCount:       verseCount,
+		EstimatedReading: EstimatedReading(verseCount),
+		IsToday:          isToday,
+		Status:           status,
+	}
+}
+
+func (s *Service) Detail(ctx context.Context, id string) (entity.KhatamPlan, error) {
+	plan, ok, err := s.plans.FindByID(ctx, id)
+	if err != nil {
+		return entity.KhatamPlan{}, err
+	}
+
+	if !ok {
+		return entity.KhatamPlan{}, apperror.ErrInvalidRequest
+	}
+
+	return plan, nil
+}
+
+func (s *Service) Cancel(ctx context.Context, planID string) error {
+	return s.plans.UpdateStatus(ctx, planID, entity.PlanStatusCancelled)
+}

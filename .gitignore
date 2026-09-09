@@ -1,3 +1,7 @@
-/tmp/*
+/tmp*
+/temp*
 *env*
 !.env.example
+!docs/postman/*.postman_environment.json
+/secrets*
+/cmd/api/__debug_bin*

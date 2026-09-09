@@ -1,0 +1,97 @@
+package httpserver
+
+import (
+	"log/slog"
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
+
+	authhandler "qurafy-services/internal/auth/handler"
+	khatamhandler "qurafy-services/internal/khatam/handler"
+	appmiddleware "qurafy-services/internal/middleware"
+	quranhandler "qurafy-services/internal/quran/handler"
+	settingshandler "qurafy-services/internal/settings/handler"
+	"qurafy-services/pkg/apperror"
+	"qurafy-services/pkg/database"
+	"qurafy-services/pkg/httpresponse"
+	"qurafy-services/pkg/redis"
+)
+
+type Dependencies struct {
+	DB             database.Pinger
+	Redis          redis.Pinger
+	Auth           *authhandler.Handler
+	AuthMiddleware func(http.Handler) http.Handler
+	Khatam         *khatamhandler.Handler
+	Quran          *quranhandler.Handler
+	Settings       *settingshandler.Handler
+	RateLimiter    func(http.Handler) http.Handler
+	BasicAuth      func(http.Handler) http.Handler
+}
+
+func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
+	router := chi.NewRouter()
+	router.Use(middleware.RequestID)
+	router.Use(appmiddleware.RequestLogger(logger))
+	router.Use(appmiddleware.Recoverer(logger))
+
+	router.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {
+		httpresponse.JSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	})
+
+	router.Get("/readyz", func(w http.ResponseWriter, request *http.Request) {
+		if err := dependencies.DB.Ping(request.Context()); err != nil {
+			httpresponse.AppError(w, apperror.ErrDatabaseUnavailable)
+			return
+		}
+		if err := dependencies.Redis.Ping(request.Context()); err != nil {
+			httpresponse.AppError(w, apperror.ErrRedisUnavailable)
+			return
+		}
+		httpresponse.JSON(w, http.StatusOK, map[string]string{"status": "ready"})
+	})
+
+	router.Route("/api/v1", func(api chi.Router) {
+		api.Use(dependencies.BasicAuth)
+
+		api.Route("/auth", func(auth chi.Router) {
+			auth.Use(dependencies.RateLimiter)
+
+			auth.Post("/google", dependencies.Auth.Google)
+			auth.Post("/refresh", dependencies.Auth.Refresh)
+			auth.With(dependencies.AuthMiddleware).Post("/logout", dependencies.Auth.Logout)
+		})
+
+		api.Route("/tracker/khatam", func(khatam chi.Router) {
+			khatam.Use(dependencies.AuthMiddleware)
+
+			khatam.Post("/plans", dependencies.Khatam.CreatePlan)
+			khatam.Get("/plans/active", dependencies.Khatam.ActivePlan)
+			khatam.Get("/plans/{id}", dependencies.Khatam.Detail)
+			khatam.Get("/plans/{id}/schedules", dependencies.Khatam.Schedules)
+			khatam.Get("/plans/{id}/overview", dependencies.Khatam.Overview)
+			khatam.Get("/today", dependencies.Khatam.Today)
+			khatam.Post("/schedules/{id}/sessions", dependencies.Khatam.CreateSession)
+			khatam.With(dependencies.RateLimiter).Post("/schedules/{id}/complete", dependencies.Khatam.Complete)
+			khatam.Post("/plans/{id}/regenerate", dependencies.Khatam.Regenerate)
+			khatam.Post("/plans/{id}/cancel", dependencies.Khatam.Cancel)
+		})
+
+		api.Route("/quran", func(quran chi.Router) {
+			quran.Get("/chapters", dependencies.Quran.Chapters)
+			quran.Get("/chapters/{chapter}/verses", dependencies.Quran.VersesByChapter)
+			quran.Get("/juz/{juz}/verses", dependencies.Quran.VersesByJuz)
+			quran.With(dependencies.AuthMiddleware).Get("/schedules/{id}/verses", dependencies.Quran.VersesBySchedule)
+		})
+
+		api.Route("/settings", func(settings chi.Router) {
+			settings.Use(dependencies.AuthMiddleware)
+
+			settings.Get("/", dependencies.Settings.Get)
+			settings.Patch("/", dependencies.Settings.Update)
+		})
+	})
+
+	return router
+}

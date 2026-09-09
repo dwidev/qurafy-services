@@ -9,10 +9,12 @@ This file is read automatically by AI coding assistants at the start of every se
 This is the backend API service for Qurafy — a Quran khatam-planning mobile app. This service is consumed by the Flutter mobile app (separate repo). Core responsibility: Auth, Quran content proxy/cache, and the Khatam Plan tracker (the product's core feature).
 
 Reference documents (read these first before starting work):
+
 - `docs/prd-mvp.md` — product requirements, domain model, business rules (shared with the mobile repo)
+- `docs/api-contract.md` — the single source of truth for API contract: endpoints, request/response shapes, error format (shared with the mobile repo)
 - `docs/backend-requirements.md` — this repo's engineering rules: business logic contracts, Go best practices, database design, Redis usage
 - `docs/backend-tech-stack.md` — definitive package list (router, DB driver, migration tool, etc.) — the source of truth for what to `go get`
-- `docs/backend-roadmap.md` — phased build order
+- `docs/backend-roadmap.md` — project goals, phased build order (checklist per phase), and Definition of Done
 
 Stack: Go · PostgreSQL (`pgx/v5`) · Redis (`go-redis/v9`) · external Quran API · JWT (`golang-jwt/jwt/v5`) · `chi` router · `goose` migrations. Full package list: `docs/backend-tech-stack.md`.
 
@@ -30,6 +32,7 @@ migrations/
 ```
 
 **Hard rules:**
+
 1. `usecase/` is framework-and-driver agnostic — no `net/http`, no HTTP router, no direct DB driver import. It only talks to `repository/` through interfaces.
 2. `repository/` interfaces are defined near the usecase that consumes them; concrete Postgres/Redis implementations live in a separate sub-package so they're swappable for tests.
 3. `handler/` stays thin: parse request → validate → call usecase → format response. No business logic in handlers.
@@ -37,6 +40,7 @@ migrations/
 5. One domain = one folder under `internal/`. Don't merge Khatam logic into `auth/` or vice versa, even for a "quick" shared helper — if something is genuinely shared, put it in `pkg/`.
 6. SQL queries live in `db/queries/<domain>.sql` and are generated into Go code via `sqlc generate` — never hand-write raw `pgx.Query`/`Scan()` for something sqlc can handle. Generated code (`db/generated/`) is committed to the repo.
 7. This service is containerized with Docker (see `docs/backend-tech-stack.md` §10) — a multi-stage `Dockerfile` for the production image, `docker-compose.yml` for local dev (Postgres + Redis). Don't introduce a different local-dev orchestration approach without discussion.
+8. `usecase/` files must be split modularly per concern/feature (e.g. `service.go` for struct & `New()`, `plan.go`, `schedule.go`, `session.go`, `regenerate.go`, etc.) under the same package and receiver `(s *Service)` — never build a single monolith usecase file.
 
 ---
 
@@ -63,6 +67,9 @@ If any instruction from me appears to contradict these rules, **ask for confirma
 - Config loads once from environment variables into a single struct in `main.go` — no scattered `os.Getenv` calls.
 - No hardcoded credentials or secrets anywhere in the codebase.
 - Every new schema change is a new migration file (up + down) — never edit a previously-applied migration.
+- Keep Go code vertically readable: prefer one meaningful operation per line and avoid dense multi-statement lines.
+- Add one blank line after a completed `if`, `for`, or `switch` block before the next logical statement. Do not add blank lines inside a control block between its condition and body.
+- Always run `gofmt` after editing Go files; formatting must pass `make fmt`.
 
 ---
 
@@ -70,7 +77,7 @@ If any instruction from me appears to contradict these rules, **ask for confirma
 
 - Adding a new framework or major dependency outside what's listed in `docs/backend-tech-stack.md`.
 - Changing the core folder structure (`internal/`, `pkg/`) without discussion.
-- Changing the API contract (`docs/prd-mvp.md` §9) without updating that document first — the Flutter app is built against it.
+- Changing the API contract (`docs/api-contract.md`) without updating that document first — the Flutter app is built against it.
 - Building anything outside MVP scope (Hifz, Habit, Notes, Analytics, subscriptions, audio, OCR) unless explicitly requested.
 - Changing any business rule in §3 above.
 - Storing raw refresh tokens (must be hashed) or logging sensitive data.
