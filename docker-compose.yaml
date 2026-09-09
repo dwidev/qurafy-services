@@ -8,9 +8,21 @@ services:
     environment:
       - APP_VERSION=${APP_VERSION}
       - PORT=${PORT}
+      - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}?sslmode=disable
+      - REDIS_URL=redis://redis:6379/0
+      - QURAN_API_BASE_URL=${QURAN_API_BASE_URL}
+      - QURAN_API_AUTH_URL=${QURAN_API_AUTH_URL}
+      - QURAN_CLIENT_ID=${QURAN_CLIENT_ID}
+      - QURAN_CLIENT_SECRET=${QURAN_CLIENT_SECRET}
+      - FIREBASE_PROJECT_ID=${FIREBASE_PROJECT_ID}
+      - GOOGLE_APPLICATION_CREDENTIALS=/app/secrets/firebase-service-account.json
+    volumes:
+      - ./secrets/firebase-service-account.json:/app/secrets/firebase-service-account.json:ro
     restart: unless-stopped
     depends_on:
       db:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     networks:
       - internal-net
@@ -23,12 +35,24 @@ services:
           "--no-verbose",
           "--tries=1",
           "--spider",
-          "http://localhost:${PORT}/health",
+          "http://localhost:${PORT}/healthz",
         ]
       interval: 15s
       timeout: 5s
       retries: 5
       start_period: 10s
+
+  redis:
+    image: redis:7-alpine
+    container_name: qurafy-redis
+    restart: unless-stopped
+    networks:
+      - internal-net
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
   db:
     image: postgres:18-alpine

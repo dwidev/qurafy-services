@@ -55,22 +55,63 @@ jobs:
       - name: Deploy Service to Server
         uses: appleboy/ssh-action@v1
         env:
-          UAT_SHA: "uat-${{ github.sha }}"
+          NEW_TAG: "uat-${{ github.sha }}"
         with:
           host: ${{ secrets.QURAFY_UAT_SERVER_HOST }}
           port: ${{ secrets.QURAFY_UAT_SERVER_PORT }}
           username: ${{ secrets.QURAFY_UAT_SERVER_USER }}
           key: ${{ secrets.QURAFY_UAT_SERVER_SSH_RSA_KEY }}
-          envs: UAT_SHA
+          envs: NEW_TAG
           script: |
-            # Go to qurafy app
+            set -euo pipefail
             cd /opt/qurafy
 
-            # Create image tag
-            sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$UAT_SHA/" .env.uat
+            echo "=== [1/6] Storing Previous Stable Version ==="
+            PREV_TAG=$(grep '^IMAGE_TAG=' .env | cut -d '=' -f2)
+            echo "Previous Tag: $PREV_TAG"
+            echo "Target New Tag: $NEW_TAG"
 
-            # Pulling Image
-            docker compose --env-file .env.uat -f docker-compose.yaml pull
+            echo "=== [2/6] Automated Pre-Deploy Database Backup ==="
+            mkdir -p /opt/qurafy/backups
+            BACKUP_FILE="/opt/qurafy/backups/backup_pre_${NEW_TAG}_$(date +%Y%m%d_%H%M%S).sql.gz"
+            if docker ps -q -f name=qurafy-postgres | grep -q .; then
+                echo "Creating DB snapshot to: $BACKUP_FILE"
+                docker exec qurafy-postgres pg_dump -U qurafy_user qurafy_uat | gzip > "$BACKUP_FILE" || echo "Warning: DB dump failed or initial setup"
+            fi
 
-            # Up service container
-            docker compose --env-file .env.uat -f docker-compose.yaml up -d --no-build
+            echo "=== [3/6] Pulling New Docker Image ==="
+            sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$NEW_TAG/" .env
+            docker compose pull api
+
+            echo "=== [4/6] Running Database Migrations ==="
+            if ! docker compose run --rm api ./qurafy-migrator up; then
+                echo "CRITICAL: Migration failed! Restoring .env to $PREV_TAG..."
+                sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$PREV_TAG/" .env
+                exit 1
+            fi
+
+            echo "=== [5/6] Deploying New API Container ==="
+            docker compose up -d --no-build api
+
+            echo "=== [6/6] Healthcheck Verification ==="
+            HEALTHY=false
+            for i in {1..9}; do
+                echo "Checking readiness probe ($i/9)..."
+                STATUS_CODE=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:5000/readyz || true)
+                if [ "$STATUS_CODE" -eq 200 ]; then
+                    HEALTHY=true
+                    echo "API is HEALTHY and READY (HTTP 200)!"
+                    break
+                fi
+                sleep 5
+            done
+
+            if [ "$HEALTHY" = false ]; then
+                echo "CRITICAL: Healthcheck failed! Initiating Automatic Rollback to $PREV_TAG..."
+                sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$PREV_TAG/" .env
+                docker compose up -d --no-build api
+                echo "Rollback completed to $PREV_TAG"
+                exit 1
+            fi
+
+            echo "=== Deployment Succeeded with Zero Downtime ==="

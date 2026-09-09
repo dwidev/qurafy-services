@@ -1,0 +1,255 @@
+package usecase
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"qurafy-services/internal/khatam/entity"
+	"qurafy-services/pkg/apperror"
+	"qurafy-services/pkg/timeutil"
+)
+
+func TestCreatePlan_Success(t *testing.T) {
+	planRepo := &mockPlanRepo{}
+	var savedSchedules []entity.PlanSchedule
+	scheduleRepo := &mockScheduleRepo{
+		createManyFn: func(ctx context.Context, schedules []entity.PlanSchedule) error {
+			savedSchedules = schedules
+			return nil
+		},
+	}
+
+	svc := New(planRepo, scheduleRepo, nil, nil, nil)
+
+	today := timeutil.Today()
+	startDate := today
+	targetDate := today.Add(29 * 24 * time.Hour) // 30 days inclusive
+
+	plan, schedules, err := svc.CreatePlan(context.Background(), CreatePlanInput{
+		UserID:        "user-1",
+		StartDate:     startDate,
+		TargetDate:    targetDate,
+		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
+		StartSource:   entity.StartSourceManual,
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if plan.UserID != "user-1" {
+		t.Errorf("expected userID 'user-1', got '%s'", plan.UserID)
+	}
+
+	if len(schedules) != 30 {
+		t.Errorf("expected 30 schedules, got %d", len(schedules))
+	}
+
+	if len(savedSchedules) != 30 {
+		t.Errorf("expected 30 saved schedules, got %d", len(savedSchedules))
+	}
+}
+
+func TestCreatePlan_ActivePlanConflict(t *testing.T) {
+	planRepo := &mockPlanRepo{
+		findActiveFn: func(ctx context.Context, userID string) (entity.KhatamPlan, bool, error) {
+			return entity.KhatamPlan{ID: "active-plan-id", UserID: userID, Status: entity.PlanStatusActive}, true, nil
+		},
+	}
+
+	svc := New(planRepo, nil, nil, nil, nil)
+
+	today := timeutil.Today()
+	_, _, err := svc.CreatePlan(context.Background(), CreatePlanInput{
+		UserID:        "user-1",
+		StartDate:     today,
+		TargetDate:    today.Add(30 * 24 * time.Hour),
+		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
+	})
+	if err == nil {
+		t.Fatal("expected conflict error, got nil")
+	}
+
+	appErr := apperror.As(err)
+	if appErr.Code != "KHATAM_PLAN_ALREADY_ACTIVE" {
+		t.Errorf("expected error code KHATAM_PLAN_ALREADY_ACTIVE, got %s", appErr.Code)
+	}
+
+	if appErr.HTTPStatus != 409 {
+		t.Errorf("expected HTTP status 409, got %d", appErr.HTTPStatus)
+	}
+}
+
+func TestCreatePlan_TargetBeforeStartDate(t *testing.T) {
+	svc := New(&mockPlanRepo{}, nil, nil, nil, nil)
+
+	today := timeutil.Today()
+	_, _, err := svc.CreatePlan(context.Background(), CreatePlanInput{
+		UserID:        "user-1",
+		StartDate:     today.Add(24 * time.Hour),
+		TargetDate:    today,
+		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
+	})
+	if err == nil {
+		t.Fatal("expected validation error, got nil")
+	}
+}
+
+func TestActivePlan_DashboardWithTodayPending(t *testing.T) {
+	today := timeutil.Today()
+	planRepo := &mockPlanRepo{
+		findActiveFn: func(ctx context.Context, userID string) (entity.KhatamPlan, bool, error) {
+			return entity.KhatamPlan{
+				ID:         "plan-1",
+				UserID:     userID,
+				StartDate:  today,
+				TargetDate: today.Add(29 * 24 * time.Hour),
+				Status:     entity.PlanStatusActive,
+			}, true, nil
+		},
+	}
+
+	todaySchedule := entity.PlanSchedule{
+		ID:            "sch-1",
+		PlanID:        "plan-1",
+		DayNumber:     1,
+		ScheduledDate: today,
+		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1, Page: 1},
+		EndPosition:   entity.ReadingPosition{Surah: 2, Verse: 25, Page: 4},
+		Status:        nil, // pending
+	}
+
+	scheduleRepo := &mockScheduleRepo{
+		getProgressStatsFn: func(ctx context.Context, planID string) (int, int, error) {
+			return 30, 0, nil
+		},
+		findConsistencyFn: func(ctx context.Context, planID string) ([]entity.ScheduleConsistency, error) {
+			return []entity.ScheduleConsistency{
+				{DayNumber: 1, ScheduledDate: today, Status: nil},
+			}, nil
+		},
+		findTodayFn: func(ctx context.Context, planID string, date time.Time) (entity.PlanSchedule, bool, error) {
+			return todaySchedule, true, nil
+		},
+	}
+
+	svc := New(planRepo, scheduleRepo, nil, nil, nil)
+
+	dashboard, err := svc.ActivePlan(context.Background(), "user-1")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if dashboard.Plan.ID != "plan-1" {
+		t.Errorf("expected plan ID 'plan-1', got '%s'", dashboard.Plan.ID)
+	}
+
+	if dashboard.CurrentSchedule == nil {
+		t.Fatal("expected currentSchedule to not be nil")
+	}
+
+	if !dashboard.CurrentSchedule.IsToday {
+		t.Errorf("expected isToday true, got false")
+	}
+
+	if dashboard.CurrentSchedule.ID != "sch-1" {
+		t.Errorf("expected schedule ID 'sch-1', got '%s'", dashboard.CurrentSchedule.ID)
+	}
+}
+
+func TestActivePlan_DashboardWithTodayCompleted_FallbacksToNext(t *testing.T) {
+	today := timeutil.Today()
+	planRepo := &mockPlanRepo{
+		findActiveFn: func(ctx context.Context, userID string) (entity.KhatamPlan, bool, error) {
+			return entity.KhatamPlan{
+				ID:         "plan-1",
+				UserID:     userID,
+				StartDate:  today,
+				TargetDate: today.Add(29 * 24 * time.Hour),
+				Status:     entity.PlanStatusActive,
+			}, true, nil
+		},
+	}
+
+	completedStatus := entity.ScheduleStatusCompleted
+	todaySchedule := entity.PlanSchedule{
+		ID:            "sch-1",
+		PlanID:        "plan-1",
+		DayNumber:     1,
+		ScheduledDate: today,
+		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1, Page: 1},
+		EndPosition:   entity.ReadingPosition{Surah: 2, Verse: 25, Page: 4},
+		Status:        &completedStatus,
+	}
+
+	nextSchedule := entity.PlanSchedule{
+		ID:            "sch-2",
+		PlanID:        "plan-1",
+		DayNumber:     2,
+		ScheduledDate: today.Add(24 * time.Hour),
+		StartPosition: entity.ReadingPosition{Surah: 2, Verse: 26, Page: 5},
+		EndPosition:   entity.ReadingPosition{Surah: 2, Verse: 50, Page: 7},
+		Status:        nil,
+	}
+
+	scheduleRepo := &mockScheduleRepo{
+		getProgressStatsFn: func(ctx context.Context, planID string) (int, int, error) {
+			return 30, 1, nil
+		},
+		findConsistencyFn: func(ctx context.Context, planID string) ([]entity.ScheduleConsistency, error) {
+			return []entity.ScheduleConsistency{
+				{DayNumber: 1, ScheduledDate: today, Status: &completedStatus},
+				{DayNumber: 2, ScheduledDate: today.Add(24 * time.Hour), Status: nil},
+			}, nil
+		},
+		findTodayFn: func(ctx context.Context, planID string, date time.Time) (entity.PlanSchedule, bool, error) {
+			return todaySchedule, true, nil
+		},
+		findNextUpcomingFn: func(ctx context.Context, planID string, afterDate time.Time) (entity.PlanSchedule, bool, error) {
+			return nextSchedule, true, nil
+		},
+	}
+
+	svc := New(planRepo, scheduleRepo, nil, nil, nil)
+
+	dashboard, err := svc.ActivePlan(context.Background(), "user-1")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if dashboard.CurrentSchedule == nil {
+		t.Fatal("expected currentSchedule to not be nil")
+	}
+
+	if dashboard.CurrentSchedule.IsToday {
+		t.Errorf("expected isToday false for next schedule, got true")
+	}
+
+	if dashboard.CurrentSchedule.ID != "sch-2" {
+		t.Errorf("expected schedule ID 'sch-2', got '%s'", dashboard.CurrentSchedule.ID)
+	}
+}
+
+func TestCancelPlan(t *testing.T) {
+	var updatedID string
+	var updatedStatus entity.PlanStatus
+
+	planRepo := &mockPlanRepo{
+		updateStatFn: func(ctx context.Context, id string, status entity.PlanStatus) error {
+			updatedID = id
+			updatedStatus = status
+			return nil
+		},
+	}
+
+	svc := New(planRepo, nil, nil, nil, nil)
+
+	err := svc.Cancel(context.Background(), "plan-to-cancel")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if updatedID != "plan-to-cancel" || updatedStatus != entity.PlanStatusCancelled {
+		t.Errorf("expected cancel on 'plan-to-cancel', got %s with status %s", updatedID, updatedStatus)
+	}
+}

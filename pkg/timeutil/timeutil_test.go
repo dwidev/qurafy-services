@@ -1,0 +1,102 @@
+package timeutil_test
+
+import (
+	"testing"
+	"time"
+
+	"qurafy-services/pkg/timeutil"
+)
+
+func TestDateOnly(t *testing.T) {
+	input := time.Date(2026, 9, 8, 15, 30, 45, 12345, time.FixedZone("WIB", 7*3600))
+	date := timeutil.DateOnly(input)
+
+	if date.Hour() != 0 || date.Minute() != 0 || date.Second() != 0 || date.Nanosecond() != 0 {
+		t.Errorf("expected midnight, got %v", date)
+	}
+
+	if date.Location() != time.UTC {
+		t.Errorf("expected UTC location, got %v", date.Location())
+	}
+}
+
+func TestParseDate(t *testing.T) {
+	parsed, err := timeutil.ParseDate("2026-09-08")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if parsed.Year() != 2026 || parsed.Month() != 9 || parsed.Day() != 8 {
+		t.Errorf("expected 2026-09-08, got %v", parsed)
+	}
+
+	_, err = timeutil.ParseDate("invalid-date")
+	if err == nil {
+		t.Error("expected error for invalid date, got nil")
+	}
+}
+
+func TestParseDateTime(t *testing.T) {
+	parsed, err := timeutil.ParseDateTime("2026-09-08T15:00:00Z")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if parsed.Year() != 2026 || parsed.Hour() != 15 {
+		t.Errorf("expected 2026-09-08 15:00:00Z, got %v", parsed)
+	}
+}
+
+func TestFormatDate(t *testing.T) {
+	date := time.Date(2026, 9, 8, 12, 0, 0, 0, time.UTC)
+	str := timeutil.FormatDate(date)
+
+	if str != "2026-09-08" {
+		t.Errorf("expected 2026-09-08, got %s", str)
+	}
+}
+
+func TestDateComparisons(t *testing.T) {
+	today := timeutil.Today()
+	yesterday := today.Add(-24 * time.Hour)
+	tomorrow := today.Add(24 * time.Hour)
+
+	if !timeutil.IsToday(today) {
+		t.Error("expected IsToday to be true for Today()")
+	}
+
+	if !timeutil.IsPast(yesterday) {
+		t.Error("expected IsPast to be true for yesterday")
+	}
+
+	if !timeutil.IsFuture(tomorrow) {
+		t.Error("expected IsFuture to be true for tomorrow")
+	}
+
+	if !timeutil.EqualDate(today, today.Add(5*time.Hour)) {
+		t.Error("expected EqualDate to be true for same day different hour")
+	}
+
+	if !timeutil.BeforeDate(yesterday, today) {
+		t.Error("expected BeforeDate to be true for yesterday < today")
+	}
+
+	if !timeutil.AfterDate(tomorrow, today) {
+		t.Error("expected AfterDate to be true for tomorrow > today")
+	}
+}
+
+func TestDaysInclusive(t *testing.T) {
+	start := time.Date(2026, 9, 1, 10, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 9, 30, 22, 0, 0, 0, time.UTC)
+
+	days := timeutil.DaysInclusive(start, end)
+	if days != 30 {
+		t.Errorf("expected 30 days, got %d", days)
+	}
+
+	sameDay := timeutil.DaysInclusive(start, start)
+	if sameDay != 1 {
+		t.Errorf("expected 1 day for same day, got %d", sameDay)
+	}
+}

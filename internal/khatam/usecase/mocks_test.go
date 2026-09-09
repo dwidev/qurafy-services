@@ -1,0 +1,260 @@
+package usecase
+
+import (
+	"context"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"qurafy-services/internal/khatam/entity"
+	"qurafy-services/pkg/database"
+)
+
+type mockPlanRepo struct {
+	findActiveFn func(ctx context.Context, userID string) (entity.KhatamPlan, bool, error)
+	findByIDFn   func(ctx context.Context, id string) (entity.KhatamPlan, bool, error)
+	createFn     func(ctx context.Context, plan entity.KhatamPlan) (entity.KhatamPlan, error)
+	updateDateFn func(ctx context.Context, id string, targetDate time.Time) error
+	updateStatFn func(ctx context.Context, id string, status entity.PlanStatus) error
+}
+
+func (m *mockPlanRepo) FindActiveByUserID(ctx context.Context, userID string) (entity.KhatamPlan, bool, error) {
+	if m.findActiveFn != nil {
+		return m.findActiveFn(ctx, userID)
+	}
+	return entity.KhatamPlan{}, false, nil
+}
+
+func (m *mockPlanRepo) FindByID(ctx context.Context, id string) (entity.KhatamPlan, bool, error) {
+	if m.findByIDFn != nil {
+		return m.findByIDFn(ctx, id)
+	}
+	return entity.KhatamPlan{}, false, nil
+}
+
+func (m *mockPlanRepo) Create(ctx context.Context, plan entity.KhatamPlan) (entity.KhatamPlan, error) {
+	if m.createFn != nil {
+		return m.createFn(ctx, plan)
+	}
+	return plan, nil
+}
+
+func (m *mockPlanRepo) UpdateTargetDate(ctx context.Context, id string, targetDate time.Time) error {
+	if m.updateDateFn != nil {
+		return m.updateDateFn(ctx, id, targetDate)
+	}
+	return nil
+}
+
+func (m *mockPlanRepo) UpdateStatus(ctx context.Context, id string, status entity.PlanStatus) error {
+	if m.updateStatFn != nil {
+		return m.updateStatFn(ctx, id, status)
+	}
+	return nil
+}
+
+type mockScheduleRepo struct {
+	createManyFn       func(ctx context.Context, schedules []entity.PlanSchedule) error
+	findByPlanIDFn     func(ctx context.Context, planID string) ([]entity.PlanSchedule, error)
+	findPaginatedFn    func(ctx context.Context, planID string, limit, offset int) ([]entity.PlanSchedule, int, error)
+	findByIDFn         func(ctx context.Context, id string) (entity.PlanSchedule, bool, error)
+	findTodayFn        func(ctx context.Context, planID string, date time.Time) (entity.PlanSchedule, bool, error)
+	findNextUpcomingFn func(ctx context.Context, planID string, afterDate time.Time) (entity.PlanSchedule, bool, error)
+	findLastCompFn     func(ctx context.Context, planID string) (entity.PlanSchedule, bool, error)
+	getProgressStatsFn func(ctx context.Context, planID string) (int, int, error)
+	findConsistencyFn  func(ctx context.Context, planID string) ([]entity.ScheduleConsistency, error)
+	updateStatusFn     func(ctx context.Context, id string, status entity.ScheduleStatus) error
+	deleteFutureFn     func(ctx context.Context, id string, date time.Time) error
+	markPastMissedFn   func(ctx context.Context, planID string, today time.Time) error
+}
+
+func (m *mockScheduleRepo) CreateMany(ctx context.Context, schedules []entity.PlanSchedule) error {
+	if m.createManyFn != nil {
+		return m.createManyFn(ctx, schedules)
+	}
+	return nil
+}
+
+func (m *mockScheduleRepo) FindByPlanID(ctx context.Context, planID string) ([]entity.PlanSchedule, error) {
+	if m.findByPlanIDFn != nil {
+		return m.findByPlanIDFn(ctx, planID)
+	}
+	return nil, nil
+}
+
+func (m *mockScheduleRepo) FindByPlanIDPaginated(ctx context.Context, planID string, limit, offset int) ([]entity.PlanSchedule, int, error) {
+	if m.findPaginatedFn != nil {
+		return m.findPaginatedFn(ctx, planID, limit, offset)
+	}
+	return nil, 0, nil
+}
+
+func (m *mockScheduleRepo) FindByID(ctx context.Context, id string) (entity.PlanSchedule, bool, error) {
+	if m.findByIDFn != nil {
+		return m.findByIDFn(ctx, id)
+	}
+	return entity.PlanSchedule{}, false, nil
+}
+
+func (m *mockScheduleRepo) FindTodayByPlanID(ctx context.Context, planID string, date time.Time) (entity.PlanSchedule, bool, error) {
+	if m.findTodayFn != nil {
+		return m.findTodayFn(ctx, planID, date)
+	}
+	return entity.PlanSchedule{}, false, nil
+}
+
+func (m *mockScheduleRepo) FindNextUpcomingByPlanID(ctx context.Context, planID string, afterDate time.Time) (entity.PlanSchedule, bool, error) {
+	if m.findNextUpcomingFn != nil {
+		return m.findNextUpcomingFn(ctx, planID, afterDate)
+	}
+	return entity.PlanSchedule{}, false, nil
+}
+
+func (m *mockScheduleRepo) FindLastCompletedByPlanID(ctx context.Context, planID string) (entity.PlanSchedule, bool, error) {
+	if m.findLastCompFn != nil {
+		return m.findLastCompFn(ctx, planID)
+	}
+	return entity.PlanSchedule{}, false, nil
+}
+
+func (m *mockScheduleRepo) GetProgressStats(ctx context.Context, planID string) (int, int, error) {
+	if m.getProgressStatsFn != nil {
+		return m.getProgressStatsFn(ctx, planID)
+	}
+	return 0, 0, nil
+}
+
+func (m *mockScheduleRepo) FindConsistencyByPlanID(ctx context.Context, planID string) ([]entity.ScheduleConsistency, error) {
+	if m.findConsistencyFn != nil {
+		return m.findConsistencyFn(ctx, planID)
+	}
+	return nil, nil
+}
+
+func (m *mockScheduleRepo) UpdateStatus(ctx context.Context, id string, status entity.ScheduleStatus) error {
+	if m.updateStatusFn != nil {
+		return m.updateStatusFn(ctx, id, status)
+	}
+	return nil
+}
+
+func (m *mockScheduleRepo) DeleteFutureByPlanID(ctx context.Context, id string, date time.Time) error {
+	if m.deleteFutureFn != nil {
+		return m.deleteFutureFn(ctx, id, date)
+	}
+	return nil
+}
+
+func (m *mockScheduleRepo) MarkPastMissed(ctx context.Context, planID string, today time.Time) error {
+	if m.markPastMissedFn != nil {
+		return m.markPastMissedFn(ctx, planID, today)
+	}
+	return nil
+}
+
+type mockSessionRepo struct {
+	createFn func(ctx context.Context, session entity.ReadingSession) (entity.ReadingSession, error)
+}
+
+func (m *mockSessionRepo) Create(ctx context.Context, s entity.ReadingSession) (entity.ReadingSession, error) {
+	if m.createFn != nil {
+		return m.createFn(ctx, s)
+	}
+	return s, nil
+}
+
+func (m *mockSessionRepo) FindByScheduleID(ctx context.Context, scheduleID string) ([]entity.ReadingSession, error) {
+	return nil, nil
+}
+
+func (m *mockSessionRepo) FindByID(ctx context.Context, id string) (entity.ReadingSession, bool, error) {
+	return entity.ReadingSession{}, false, nil
+}
+
+type mockTxBeginner struct {
+	beginTxFn func(ctx context.Context) (database.Tx, error)
+}
+
+func (m *mockTxBeginner) BeginTx(ctx context.Context) (database.Tx, error) {
+	if m.beginTxFn != nil {
+		return m.beginTxFn(ctx)
+	}
+	return &mockTx{}, nil
+}
+
+type mockTx struct {
+	committed  bool
+	rolledBack bool
+}
+
+func (m *mockTx) PgxTx() pgx.Tx { return nil }
+
+func (m *mockTx) Commit(ctx context.Context) error {
+	m.committed = true
+	return nil
+}
+
+func (m *mockTx) Rollback(ctx context.Context) error {
+	m.rolledBack = true
+	return nil
+}
+
+type mockKhatamTx struct {
+	createSessionFn func(ctx context.Context, session entity.ReadingSession) (entity.ReadingSession, error)
+	updateStatusFn  func(ctx context.Context, id string, status entity.ScheduleStatus) error
+	updatePlanFn    func(ctx context.Context, id string, status entity.PlanStatus) error
+}
+
+func (m *mockKhatamTx) CreateSession(ctx context.Context, s entity.ReadingSession) (entity.ReadingSession, error) {
+	if m.createSessionFn != nil {
+		return m.createSessionFn(ctx, s)
+	}
+	return s, nil
+}
+
+func (m *mockKhatamTx) UpdateScheduleStatus(ctx context.Context, id string, st entity.ScheduleStatus) error {
+	if m.updateStatusFn != nil {
+		return m.updateStatusFn(ctx, id, st)
+	}
+	return nil
+}
+
+func (m *mockKhatamTx) UpdatePlanStatus(ctx context.Context, id string, st entity.PlanStatus) error {
+	if m.updatePlanFn != nil {
+		return m.updatePlanFn(ctx, id, st)
+	}
+	return nil
+}
+
+type mockRedisStore struct {
+	store map[string]string
+}
+
+func newMockRedisStore() *mockRedisStore {
+	return &mockRedisStore{store: make(map[string]string)}
+}
+
+func (m *mockRedisStore) Ping(ctx context.Context) error { return nil }
+
+func (m *mockRedisStore) Get(ctx context.Context, key string) (string, bool, error) {
+	val, ok := m.store[key]
+	return val, ok, nil
+}
+
+func (m *mockRedisStore) Set(ctx context.Context, key string, value any, exp time.Duration) error {
+	if str, ok := value.(string); ok {
+		m.store[key] = str
+	} else {
+		m.store[key] = "1"
+	}
+	return nil
+}
+
+func (m *mockRedisStore) Exists(ctx context.Context, key string) (bool, error) {
+	_, ok := m.store[key]
+	return ok, nil
+}
+
+func (m *mockRedisStore) Incr(ctx context.Context, key string, exp time.Duration) (int64, error) {
+	return 1, nil
+}

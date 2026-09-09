@@ -9,6 +9,7 @@ RUN go mod download
 COPY . .
 
 RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o qurafy-app ./cmd/api
+RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o qurafy-migrator ./cmd/migrate
 
 FROM alpine:3.21.7 AS final
 
@@ -19,6 +20,8 @@ RUN addgroup -S appgroup && adduser -S appuser -G appgroup
 WORKDIR /app
 
 COPY --from=builder /app/qurafy-app .
+COPY --from=builder /app/qurafy-migrator .
+COPY --from=builder /app/migrations ./migrations
 
 RUN chown -R appuser:appgroup /app
 
