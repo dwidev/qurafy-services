@@ -10,6 +10,35 @@ import (
 	"qurafy-services/pkg/timeutil"
 )
 
+func TestCreatePlan_DefaultStartDateToToday(t *testing.T) {
+	planRepo := &mockPlanRepo{}
+	scheduleRepo := &mockScheduleRepo{
+		createManyFn: func(ctx context.Context, schedules []entity.PlanSchedule) error {
+			return nil
+		},
+	}
+
+	svc := New(planRepo, scheduleRepo, nil, nil, nil)
+	today := timeutil.Today()
+
+	plan, schedules, err := svc.CreatePlan(context.Background(), CreatePlanInput{
+		UserID:        "user-1",
+		TargetDate:    today.Add(29 * 24 * time.Hour),
+		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if !plan.StartDate.Equal(today) {
+		t.Errorf("expected plan startDate to default to today %v, got %v", today, plan.StartDate)
+	}
+
+	if len(schedules) != 30 {
+		t.Errorf("expected 30 schedules, got %d", len(schedules))
+	}
+}
+
 func TestCreatePlan_Success(t *testing.T) {
 	planRepo := &mockPlanRepo{}
 	var savedSchedules []entity.PlanSchedule

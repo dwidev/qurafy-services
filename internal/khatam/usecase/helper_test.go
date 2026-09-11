@@ -95,10 +95,70 @@ func TestResolveStartPosition(t *testing.T) {
 		t.Errorf("expected Page 1 to start at 1:1, got %d:%d, err: %v", surah, ayah, err)
 	}
 
-	// Invalid empty
-	_, _, err = resolveStartPosition(entity.ReadingPosition{})
+	// Empty defaults to 1:1 (Al-Fatihah 1:1)
+	surah, ayah, err = resolveStartPosition(entity.ReadingPosition{})
+	if err != nil || surah != 1 || ayah != 1 {
+		t.Errorf("expected empty position to default to 1:1, got %d:%d, err: %v", surah, ayah, err)
+	}
+
+	// Matching Surah+Verse with Page and Juz
+	surah, ayah, err = resolveStartPosition(entity.ReadingPosition{Surah: 1, Verse: 1, Page: 1, Juz: 1})
+	if err != nil || surah != 1 || ayah != 1 {
+		t.Errorf("expected matching position 1:1, got %d:%d, err: %v", surah, ayah, err)
+	}
+
+	// Conflicting Surah+Verse and Page
+	_, _, err = resolveStartPosition(entity.ReadingPosition{Surah: 1, Verse: 1, Page: 10})
 	if err == nil {
-		t.Error("expected error on empty position, got nil")
+		t.Error("expected error for conflicting Page and Surah:Verse, got nil")
+	}
+
+	// Conflicting Surah+Verse and Juz
+	_, _, err = resolveStartPosition(entity.ReadingPosition{Surah: 1, Verse: 1, Juz: 30})
+	if err == nil {
+		t.Error("expected error for conflicting Juz and Surah:Verse, got nil")
+	}
+
+	// Conflicting Page and Juz
+	_, _, err = resolveStartPosition(entity.ReadingPosition{Page: 10, Juz: 30})
+	if err == nil {
+		t.Error("expected error for providing both Page and Juz, got nil")
+	}
+
+	// Partial Surah without Verse
+	_, _, err = resolveStartPosition(entity.ReadingPosition{Surah: 2})
+	if err == nil {
+		t.Error("expected error for partial surah without verse, got nil")
+	}
+
+	// Partial Verse without Surah
+	_, _, err = resolveStartPosition(entity.ReadingPosition{Verse: 5})
+	if err == nil {
+		t.Error("expected error for partial verse without surah, got nil")
+	}
+
+	// Invalid Surah
+	_, _, err = resolveStartPosition(entity.ReadingPosition{Surah: 150, Verse: 1})
+	if err == nil {
+		t.Error("expected error for surah 150, got nil")
+	}
+
+	// Invalid Verse for Surah
+	_, _, err = resolveStartPosition(entity.ReadingPosition{Surah: 1, Verse: 10})
+	if err == nil {
+		t.Error("expected error for Al-Fatihah verse 10, got nil")
+	}
+
+	// Invalid Page
+	_, _, err = resolveStartPosition(entity.ReadingPosition{Page: 700})
+	if err == nil {
+		t.Error("expected error for page 700, got nil")
+	}
+
+	// Invalid Juz
+	_, _, err = resolveStartPosition(entity.ReadingPosition{Juz: 35})
+	if err == nil {
+		t.Error("expected error for juz 35, got nil")
 	}
 }
 

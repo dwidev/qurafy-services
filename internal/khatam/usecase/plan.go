@@ -29,8 +29,12 @@ func (s *Service) CreatePlan(ctx context.Context, input CreatePlanInput) (entity
 		return entity.KhatamPlan{}, nil, apperror.ErrInvalidRequest
 	}
 
-	if timeutil.BeforeDate(input.StartDate, time.Now()) {
-		return entity.KhatamPlan{}, nil, apperror.WithMessage(apperror.ErrInvalidRequest, "start date must be on or after now")
+	if input.StartDate.IsZero() {
+		input.StartDate = timeutil.Today()
+	}
+
+	if timeutil.BeforeDate(input.StartDate, timeutil.Today()) {
+		return entity.KhatamPlan{}, nil, apperror.WithMessage(apperror.ErrInvalidRequest, "start date must be on or after today")
 	}
 
 	if timeutil.BeforeDate(input.TargetDate, input.StartDate) {

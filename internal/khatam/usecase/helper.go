@@ -41,22 +41,80 @@ func enrichPositionPtr(pos *entity.ReadingPosition) *entity.ReadingPosition {
 }
 
 // resolveStartPosition menerjemahkan input starting position klien (§5.2 PRD:
-// Surah+Ayat, Juz, atau Page) ke (surah, ayah) kanonik.
-//   - Surah+Ayat: dipakai langsung — paling presisi.
-//   - Juz saja: dikonversi via boundary ayat presisi (quranpkg.JuzStart).
-//   - Page saja: dikonversi via estimasi interpolasi (quranpkg.ApproxVerseForPage)
-//     — APPROXIMATE, karena kita tidak simpan boundary ayat presis per halaman.
+// Surah+Ayat, Juz, atau Page) ke (surah, ayah) kanonik dengan validasi ketat
+// terhadap konflik dan inkonsistensi data antar field.
 func resolveStartPosition(pos entity.ReadingPosition) (surah, ayah int, err error) {
-	switch {
-	case pos.Surah > 0 && pos.Verse > 0:
-		return pos.Surah, pos.Verse, nil
-	case pos.Juz > 0:
-		return quranpkg.JuzStart(pos.Juz)
-	case pos.Page > 0:
-		return quranpkg.ApproxVerseForPage(pos.Page)
-	default:
-		return 0, 0, apperror.WithMessage(apperror.ErrInvalidRequest, "starting position requires surah+verse, juz, or page")
+	hasSurah := pos.Surah > 0
+	hasVerse := pos.Verse > 0
+	hasPage := pos.Page > 0
+	hasJuz := pos.Juz > 0
+
+	// Case 0: Posisi kosong default ke awal Al-Qur'an (Al-Fatihah 1:1)
+	if !hasSurah && !hasVerse && !hasPage && !hasJuz {
+		return 1, 1, nil
 	}
+
+	// Validasi parsial Surah / Verse
+	if hasSurah && !hasVerse {
+		return 0, 0, apperror.WithMessage(apperror.ErrInvalidRequest, "both surah and verse must be provided")
+	}
+	if !hasSurah && hasVerse {
+		return 0, 0, apperror.WithMessage(apperror.ErrInvalidRequest, "both surah and verse must be provided")
+	}
+
+	// Case 1: Surah + Verse diberikan (titik mulai paling presisi)
+	if hasSurah && hasVerse {
+		if pos.Surah < 1 || pos.Surah > 114 {
+			return 0, 0, apperror.WithMessage(apperror.ErrInvalidRequest, "surah must be between 1 and 114")
+		}
+
+		surahMeta := quranpkg.SurahByNumber(pos.Surah)
+		if pos.Verse < 1 || pos.Verse > surahMeta.Verses {
+			return 0, 0, apperror.WithMessage(apperror.ErrInvalidRequest, fmt.Sprintf("verse must be between 1 and %d for surah %d", surahMeta.Verses, pos.Surah))
+		}
+
+		idx, err := quranpkg.GlobalVerseIndex(pos.Surah, pos.Verse)
+		if err != nil {
+			return 0, 0, apperror.WithMessage(apperror.ErrInvalidRequest, err.Error())
+		}
+
+		if hasPage {
+			expectedPage := quranpkg.PageForGlobalIndex(idx)
+			if pos.Page != expectedPage {
+				return 0, 0, apperror.WithMessage(apperror.ErrInvalidRequest, fmt.Sprintf("conflicting startPosition: page %d does not match surah %d verse %d (expected page %d)", pos.Page, pos.Surah, pos.Verse, expectedPage))
+			}
+		}
+
+		if hasJuz {
+			expectedJuz := quranpkg.JuzForGlobalIndex(idx)
+			if pos.Juz != expectedJuz {
+				return 0, 0, apperror.WithMessage(apperror.ErrInvalidRequest, fmt.Sprintf("conflicting startPosition: juz %d does not match surah %d verse %d (expected juz %d)", pos.Juz, pos.Surah, pos.Verse, expectedJuz))
+			}
+		}
+
+		return pos.Surah, pos.Verse, nil
+	}
+
+	// Case 2: Halaman diberikan (tanpa surah/verse)
+	if hasPage {
+		if hasJuz {
+			return 0, 0, apperror.WithMessage(apperror.ErrInvalidRequest, "conflicting startPosition: provide either page or juz, not both")
+		}
+		if pos.Page < 1 || pos.Page > quranpkg.TotalPages {
+			return 0, 0, apperror.WithMessage(apperror.ErrInvalidRequest, "page must be between 1 and 604")
+		}
+		return quranpkg.ApproxVerseForPage(pos.Page)
+	}
+
+	// Case 3: Juz diberikan (tanpa surah/verse/page)
+	if hasJuz {
+		if pos.Juz < 1 || pos.Juz > 30 {
+			return 0, 0, apperror.WithMessage(apperror.ErrInvalidRequest, "juz must be between 1 and 30")
+		}
+		return quranpkg.JuzStart(pos.Juz)
+	}
+
+	return 0, 0, apperror.WithMessage(apperror.ErrInvalidRequest, "starting position requires surah+verse, juz, or page")
 }
 
 // GenerateSchedules membangun satu PlanSchedule per hari dari start sampai

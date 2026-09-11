@@ -128,15 +128,26 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
 
 - **Endpoint:** `POST /api/v1/tracker/khatam/plans`
 - **Description:** Buat plan aktif baru, generate daily schedule otomatis. `409 Conflict` kalau sudah ada plan aktif.
+- **Date Parameters:**
+  - `startDate`: Opsional (`YYYY-MM-DD`). Default: Hari ini (`Today`). Klien dapat mengirim tanggal masa depan jika rencana khatam dimulai nanti.
+  - `targetDate`: Wajib (`YYYY-MM-DD`). Harus sama dengan atau setelah `startDate`.
+- **Starting Position Options (`startPosition`):** User dapat memilih salah satu mode awal bacaan:
+  1. **By Page:** `{ "page": 10 }` (otomatis resolve surah/ayat awal halaman 10)
+  2. **By Surah & Verse:** `{ "surah": 2, "verse": 142 }` (paling presisi)
+  3. **By Juz:** `{ "juz": 30 }` (otomatis resolve surah/ayat awal juz 30)
+  4. **Default / Dari Awal:** `{}` atau omit (default ke Al-Fatihah 1:1)
 
-**Request:**
+**Request Example (by Surah & Verse):**
 
 ```json
 {
   "name": "Khatam Ramadhan",
   "startDate": "2026-09-06",
   "targetDate": "2026-10-06",
-  "startPosition": { "page": 1 },
+  "startPosition": {
+    "surah": 2,
+    "verse": 142
+  },
   "startSource": "manual"
 }
 ```

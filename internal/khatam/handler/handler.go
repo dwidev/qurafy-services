@@ -66,20 +66,21 @@ func (h *Handler) CreatePlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	startDate, err := timeutil.ParseDate(request.StartDate)
-	if err != nil {
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "startDate must be YYYY-MM-DD"))
-		return
+	var startDate time.Time
+	if strings.TrimSpace(request.StartDate) == "" {
+		startDate = timeutil.Today()
+	} else {
+		parsed, err := timeutil.ParseDate(request.StartDate)
+		if err != nil {
+			httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "startDate must be YYYY-MM-DD"))
+			return
+		}
+		startDate = parsed
 	}
 
 	targetDate, err := timeutil.ParseDate(request.TargetDate)
 	if err != nil {
 		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "targetDate must be YYYY-MM-DD"))
-		return
-	}
-
-	if request.StartPosition.Page <= 0 {
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "startPosition.page is required"))
 		return
 	}
 
