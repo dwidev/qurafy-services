@@ -302,3 +302,71 @@ func ApproxVerseForPage(page int) (surah, ayah int, err error) {
 	b := pageStart[page-1]
 	return b.Surah, b.Ayah, nil
 }
+
+type SurahMetadata struct {
+	Number      int    `json:"number"`
+	NameAr      string `json:"nameAr"`
+	NameEn      string `json:"nameEn"`
+	StartPage   int    `json:"startPage"`
+	EndPage     int    `json:"endPage"`
+	TotalVerses int    `json:"totalVerses"`
+}
+
+type JuzMetadata struct {
+	Juz              int    `json:"juz"`
+	Surah            int    `json:"surah"`
+	Verse            int    `json:"verse"`
+	SurahName        string `json:"surahName"`
+	StartPage        int    `json:"startPage"`
+	GlobalVerseIndex int    `json:"globalVerseIndex"`
+}
+
+type MetadataResponse struct {
+	TotalVerses int             `json:"totalVerses"`
+	TotalPages  int             `json:"totalPages"`
+	TotalJuz    int             `json:"totalJuz"`
+	TotalSurahs int             `json:"totalSurahs"`
+	JuzList     []JuzMetadata   `json:"juzList"`
+	SurahList   []SurahMetadata `json:"surahList"`
+}
+
+func GetMetadata() MetadataResponse {
+	surahList := make([]SurahMetadata, 114)
+	for i := 0; i < 114; i++ {
+		s := surahs[i]
+		surahList[i] = SurahMetadata{
+			Number:      s.Number,
+			NameAr:      s.NameAr,
+			NameEn:      s.NameEn,
+			StartPage:   s.StartPage,
+			EndPage:     s.EndPage,
+			TotalVerses: s.Verses,
+		}
+	}
+
+	juzList := make([]JuzMetadata, 30)
+	for j := 1; j <= 30; j++ {
+		b := juzStart[j-1]
+		idx := juzStartGlobalIndex[j]
+		page := PageForGlobalIndex(idx)
+		name := SurahByNumber(b.Surah).NameEn
+
+		juzList[j-1] = JuzMetadata{
+			Juz:              j,
+			Surah:            b.Surah,
+			Verse:            b.Ayah,
+			SurahName:        name,
+			StartPage:        page,
+			GlobalVerseIndex: idx,
+		}
+	}
+
+	return MetadataResponse{
+		TotalVerses: TotalVerses,
+		TotalPages:  TotalPages,
+		TotalJuz:    30,
+		TotalSurahs: 114,
+		JuzList:     juzList,
+		SurahList:   surahList,
+	}
+}

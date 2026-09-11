@@ -79,6 +79,7 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 		})
 
 		api.Route("/quran", func(quran chi.Router) {
+			quran.Get("/metadata", dependencies.Quran.Metadata)
 			quran.Get("/chapters", dependencies.Quran.Chapters)
 			quran.Get("/chapters/{chapter}/verses", dependencies.Quran.VersesByChapter)
 			quran.Get("/juz/{juz}/verses", dependencies.Quran.VersesByJuz)

@@ -99,16 +99,74 @@ Base URL (local dev): `http://localhost:8080` · Android Emulator: `http://10.0.
 
 ## 2. Quran Proxy & Content (`/api/v1/quran`)
 
-Semua endpoint di bawah ini: **Auth:** API Security Headers. Proxy read-only ke Quran.com API v4, response di-cache di Redis (lihat `docs/backend-requirements.md` §5).
+Semua endpoint di bawah ini: **Auth:** API Security Headers. Proxy read-only ke Quran.com API v4 / in-memory metadata, response di-cache di Redis (lihat `docs/backend-requirements.md` §5).
 
 | Endpoint                                     | Deskripsi                      |
 | -------------------------------------------- | ------------------------------ |
+| `GET /api/v1/quran/metadata`                 | Master data Al-Qur'an (114 Surah, 30 Juz, total ayat/pages) |
 | `GET /api/v1/quran/chapters`                 | Daftar semua surah             |
 | `GET /api/v1/quran/chapters/:chapter/verses` | Ayat per surah                 |
 | `GET /api/v1/quran/juz/:juz/verses`          | Ayat per juz                   |
 | `GET /api/v1/quran/schedules/:id/verses`     | List ayat sesuai rentang schedule (Focus/Reader mode) |
 
 `GET /api/v1/read/progress` — generic reader progress (non-khatam), **Auth:** Bearer Token *(Status: Ditunda / Deferred / Nanti Dulu)*.
+
+### 2.1 Quran Metadata (Master Data)
+
+- **Endpoint:** `GET /api/v1/quran/metadata`
+- **Auth:** API Security Headers
+- **Description:** Mengembalikan seluruh master data Al-Qur'an (Mushaf Madani Standar) mencakup total ayat, total halaman, boundary 30 Juz, dan metadata 114 Surah. Digunakan oleh mobile untuk caching lokal dan kalkulasi preview rencana khatam tanpa latency.
+
+**Response `200 OK`:**
+
+```json
+{
+  "code": "200",
+  "message": "success",
+  "data": {
+    "totalVerses": 6236,
+    "totalPages": 604,
+    "totalJuz": 30,
+    "totalSurahs": 114,
+    "juzList": [
+      {
+        "juz": 1,
+        "surah": 1,
+        "verse": 1,
+        "surahName": "Al-Fatihah",
+        "startPage": 1,
+        "globalVerseIndex": 1
+      },
+      {
+        "juz": 2,
+        "surah": 2,
+        "verse": 142,
+        "surahName": "Al-Baqarah",
+        "startPage": 22,
+        "globalVerseIndex": 149
+      }
+    ],
+    "surahList": [
+      {
+        "number": 1,
+        "nameAr": "الفاتحة",
+        "nameEn": "Al-Fatihah",
+        "startPage": 1,
+        "endPage": 1,
+        "totalVerses": 7
+      },
+      {
+        "number": 2,
+        "nameAr": "البقرة",
+        "nameEn": "Al-Baqarah",
+        "startPage": 2,
+        "endPage": 49,
+        "totalVerses": 286
+      }
+    ]
+  }
+}
+```
 
 ---
 
@@ -569,6 +627,7 @@ POST /api/v1/auth/refresh
 POST /api/v1/auth/logout
 
 # Quran (proxy + cache)
+GET /api/v1/quran/metadata
 GET /api/v1/quran/chapters
 GET /api/v1/quran/chapters/:chapter/verses
 GET /api/v1/quran/juz/:juz/verses

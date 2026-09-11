@@ -84,3 +84,49 @@ func TestSurahByNumber(t *testing.T) {
 		t.Errorf("expected Al-Fatihah with 7 verses, got %+v", meta)
 	}
 }
+
+func TestGetMetadata(t *testing.T) {
+	meta := quran.GetMetadata()
+	if meta.TotalVerses != 6236 {
+		t.Errorf("expected 6236 verses, got %d", meta.TotalVerses)
+	}
+	if meta.TotalPages != 604 {
+		t.Errorf("expected 604 pages, got %d", meta.TotalPages)
+	}
+	if meta.TotalJuz != 30 {
+		t.Errorf("expected 30 juz, got %d", meta.TotalJuz)
+	}
+	if meta.TotalSurahs != 114 {
+		t.Errorf("expected 114 surahs, got %d", meta.TotalSurahs)
+	}
+	if len(meta.JuzList) != 30 {
+		t.Errorf("expected 30 juz items, got %d", len(meta.JuzList))
+	}
+	if len(meta.SurahList) != 114 {
+		t.Errorf("expected 114 surah items, got %d", len(meta.SurahList))
+	}
+
+	// Check Juz 1
+	juz1 := meta.JuzList[0]
+	if juz1.Juz != 1 || juz1.Surah != 1 || juz1.Verse != 1 || juz1.StartPage != 1 || juz1.GlobalVerseIndex != 1 {
+		t.Errorf("unexpected Juz 1 data: %+v", juz1)
+	}
+
+	// Check Juz 30
+	juz30 := meta.JuzList[29]
+	if juz30.Juz != 30 || juz30.Surah != 78 || juz30.Verse != 1 || juz30.StartPage != 582 || juz30.GlobalVerseIndex != 5673 {
+		t.Errorf("unexpected Juz 30 data: %+v", juz30)
+	}
+
+	// Check Surah 1
+	surah1 := meta.SurahList[0]
+	if surah1.Number != 1 || surah1.NameEn != "Al-Fatihah" || surah1.TotalVerses != 7 {
+		t.Errorf("unexpected Surah 1 data: %+v", surah1)
+	}
+
+	// Check Surah 114
+	surah114 := meta.SurahList[113]
+	if surah114.Number != 114 || surah114.NameEn != "An-Nas" || surah114.TotalVerses != 6 {
+		t.Errorf("unexpected Surah 114 data: %+v", surah114)
+	}
+}

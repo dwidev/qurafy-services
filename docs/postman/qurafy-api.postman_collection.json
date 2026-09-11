@@ -372,6 +372,57 @@
       "name": "Quran Content",
       "item": [
         {
+          "name": "Get Quran Metadata (Master Data)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/quran/metadata",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "quran",
+                "metadata"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Total verses is 6236\", function () {",
+                  "    pm.expect(pm.response.json().data.totalVerses).to.eql(6236);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "Get All Chapters",
           "request": {
             "method": "GET",

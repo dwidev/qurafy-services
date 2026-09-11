@@ -20,6 +20,11 @@ func New(quran *usecase.Service) *Handler {
 	return &Handler{quran: quran}
 }
 
+func (h *Handler) Metadata(w http.ResponseWriter, r *http.Request) {
+	payload, err := h.quran.Metadata(r.Context())
+	httpresponse.Respond(w, http.StatusOK, payload, err)
+}
+
 func (h *Handler) Chapters(w http.ResponseWriter, r *http.Request) {
 	payload, err := h.quran.Chapters(r.Context())
 	httpresponse.Respond(w, http.StatusOK, payload, err)
