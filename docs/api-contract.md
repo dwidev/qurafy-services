@@ -8,7 +8,7 @@ Business rule di balik tiap endpoint (kenapa suatu validasi ada, bagaimana cara 
 
 ---
 
-## 0. Global Headers Standard
+## 0. Global Standards & Headers
 
 1. **Content Headers:**
    - `Content-Type: application/json`
@@ -17,6 +17,8 @@ Business rule di balik tiap endpoint (kenapa suatu validasi ada, bagaimana cara 
    - `X-Basic-Auth: Basic <base64>` atau `X-App-Key` + `X-App-Secret` (alternatif)
 3. **User Auth Header (Protected Routes):**
    - `Authorization: Bearer <accessToken>`
+4. **JSON Naming Convention:**
+   - Semua request body dan response payload **WAJIB** menggunakan `camelCase` (contoh: `startDate`, `targetDate`, `startPosition`, `durationSeconds`, `requestId`), kecuali raw proxy response dari upstream Quran.com API.
 
 Base URL (local dev): `http://localhost:8080` · Android Emulator: `http://10.0.2.2:8080`
 
@@ -450,12 +452,12 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
 
 ```json
 {
-  "start_position": { "page": 1, "surah": 1, "verse": 1 },
-  "end_position": { "page": 2, "surah": 2, "verse": 5 },
-  "started_at": "2026-09-07T12:00:00Z",
-  "ended_at": "2026-09-07T12:15:00Z",
-  "duration_seconds": 900,
-  "request_id": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d"
+  "startPosition": { "page": 1, "surah": 1, "verse": 1 },
+  "endPosition": { "page": 2, "surah": 2, "verse": 5 },
+  "startedAt": "2026-09-07T12:00:00Z",
+  "endedAt": "2026-09-07T12:15:00Z",
+  "durationSeconds": 900,
+  "requestId": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d"
 }
 ```
 

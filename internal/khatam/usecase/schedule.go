@@ -87,7 +87,7 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 	}
 
 	if input.EndPosition.Surah <= 0 || input.EndPosition.Verse <= 0 {
-		return entity.ReadingSession{}, apperror.WithMessage(apperror.ErrInvalidRequest, "end_position.surah and end_position.verse are required")
+		return entity.ReadingSession{}, apperror.WithMessage(apperror.ErrInvalidRequest, "endPosition.surah and endPosition.verse are required")
 	}
 
 	inBoundary, err := withinBoundary(input.EndPosition, schedule.StartPosition, schedule.EndPosition)
@@ -100,7 +100,7 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 	}
 
 	if input.DurationSeconds <= 0 {
-		return entity.ReadingSession{}, apperror.WithMessage(apperror.ErrInvalidRequest, "duration_seconds must be greater than zero")
+		return entity.ReadingSession{}, apperror.WithMessage(apperror.ErrInvalidRequest, "durationSeconds must be greater than zero")
 	}
 
 	startedAt := input.EndedAt.Add(-time.Duration(input.DurationSeconds) * time.Second)

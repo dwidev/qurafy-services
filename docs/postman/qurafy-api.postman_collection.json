@@ -1,13 +1,28 @@
 {
   "info": {
     "name": "Qurafy API",
-    "description": "Qurafy backend API collection \u2014 complete endpoints for Auth, Quran proxy, Khatam tracker, and Settings.\n\nVariables:\n- `base_url` \u2014 API base (default http://localhost:8080)\n- `app_key` / `app_secret` \u2014 API security headers\n- `firebase_id_token` \u2014 set manually before Google Login\n- `access_token` / `refresh_token` / `user_id` \u2014 auto-saved to environment & collection variables on login/refresh\n- `plan_id` / `schedule_id` \u2014 auto-saved by Khatam requests",
+    "description": "Qurafy backend API collection \u2014 complete endpoints for Auth, Quran proxy, Khatam tracker, and Settings.\n\nBase URL Variables:\n- `base_url_local` \u2014 Local environment base URL (http://localhost:5000)\n- `base_url_uat` \u2014 UAT environment base URL (https://api.qurafy.my.id)\n- `base_url_prod` \u2014 Prod environment base URL (https://api.qurafy.my.id)\n- `base_url` \u2014 Active base URL used by requests (default: http://localhost:5000)\n\nAuth & Session Variables:\n- `app_key` / `app_secret` \u2014 API security headers\n- `firebase_id_token` \u2014 set manually before Google Login\n- `access_token` / `refresh_token` / `user_id` \u2014 auto-saved on login/refresh\n- `plan_id` / `schedule_id` \u2014 auto-saved by Khatam requests",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
     {
+      "key": "base_url_local",
+      "value": "http://localhost:5000",
+      "type": "string"
+    },
+    {
+      "key": "base_url_uat",
+      "value": "https://api.qurafy.my.id",
+      "type": "string"
+    },
+    {
+      "key": "base_url_prod",
+      "value": "https://api.qurafy.my.id",
+      "type": "string"
+    },
+    {
       "key": "base_url",
-      "value": "http://localhost:8080",
+      "value": "http://localhost:5000",
       "type": "string"
     },
     {
@@ -597,7 +612,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"Khatam Ramadhan\",\n  \"start_date\": \"2026-09-07\",\n  \"target_date\": \"2026-10-07\",\n  \"start_position\": {\n    \"page\": 1,\n    \"surah\": 1,\n    \"verse\": 1\n  },\n  \"start_source\": \"manual\"\n}"
+              "raw": "{\n  \"name\": \"Khatam Ramadhan\",\n  \"startDate\": \"2026-09-07\",\n  \"targetDate\": \"2026-10-07\",\n  \"startPosition\": {\n    \"page\": 1,\n    \"surah\": 1,\n    \"verse\": 1\n  },\n  \"startSource\": \"manual\"\n}"
             },
             "url": {
               "raw": "{{base_url}}/api/v1/tracker/khatam/plans",
@@ -992,7 +1007,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"start_position\": {\n    \"page\": 1,\n    \"surah\": 1,\n    \"verse\": 1\n  },\n  \"end_position\": {\n    \"page\": 2,\n    \"surah\": 2,\n    \"verse\": 5\n  },\n  \"started_at\": \"2026-09-07T12:00:00Z\",\n  \"ended_at\": \"2026-09-07T12:15:00Z\",\n  \"duration_seconds\": 900,\n  \"request_id\": \"{{$guid}}\"\n}"
+              "raw": "{\n  \"startPosition\": {\n    \"page\": 1,\n    \"surah\": 1,\n    \"verse\": 1\n  },\n  \"endPosition\": {\n    \"page\": 2,\n    \"surah\": 2,\n    \"verse\": 5\n  },\n  \"startedAt\": \"2026-09-07T12:00:00Z\",\n  \"endedAt\": \"2026-09-07T12:15:00Z\",\n  \"durationSeconds\": 900,\n  \"requestId\": \"{{$guid}}\"\n}"
             },
             "url": {
               "raw": "{{base_url}}/api/v1/tracker/khatam/schedules/{{schedule_id}}/sessions",
@@ -1057,7 +1072,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"end_position\": {\n    \"page\": 21,\n    \"surah\": 2,\n    \"verse\": 141\n  },\n  \"ended_at\": \"2026-09-07T12:30:00Z\",\n  \"duration_seconds\": 1200,\n  \"request_id\": \"{{$guid}}\"\n}"
+              "raw": "{\n  \"endPosition\": {\n    \"page\": 21,\n    \"surah\": 2,\n    \"verse\": 141\n  },\n  \"endedAt\": \"2026-09-07T12:30:00Z\",\n  \"durationSeconds\": 1200,\n  \"requestId\": \"{{$guid}}\"\n}"
             },
             "url": {
               "raw": "{{base_url}}/api/v1/tracker/khatam/schedules/{{schedule_id}}/complete",
@@ -1122,7 +1137,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"target_date\": \"2026-11-15\"\n}"
+              "raw": "{\n  \"targetDate\": \"2026-11-15\"\n}"
             },
             "url": {
               "raw": "{{base_url}}/api/v1/tracker/khatam/plans/{{plan_id}}/regenerate",
@@ -1187,7 +1202,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"target_date\": \"2026-11-20\"\n}"
+              "raw": "{\n  \"targetDate\": \"2026-11-20\"\n}"
             },
             "url": {
               "raw": "{{base_url}}/api/v1/tracker/khatam/plans/{{plan_id}}",

@@ -362,6 +362,6 @@ Jangan pakai Redis untuk data yang butuh durability (itu tugas Postgres) — Red
 
 ## 6. API Contract
 
-Kontrak API (daftar endpoint, request/response shape, format error) **tidak** didokumentasikan di file ini — lihat **`docs/api-contract.md`** sebagai satu-satunya sumber kebenaran. Jangan ubah shape response/endpoint tanpa update dokumen itu juga (frontend Flutter sudah dibangun mengasumsikan kontrak itu).
+Kontrak API (daftar endpoint, request/response shape, format error) **tidak** didokumentasikan di file ini — lihat **`docs/api-contract.md`** sebagai satu-satunya sumber kebenaran. Semua payload request dan response WAJIB menggunakan `camelCase`. Jangan ubah shape response/endpoint tanpa update dokumen itu juga (frontend Flutter sudah dibangun mengasumsikan kontrak itu).
 
 Aturan implementasi endpoint aggregate `GET .../plans/:id/overview` (reuse repository/usecase yang sudah ada, tidak menambah business rule baru, dsb.) tetap didokumentasikan di sini karena itu aturan _engineering_, bukan _shape_ — lihat §2.9.

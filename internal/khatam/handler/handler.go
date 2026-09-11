@@ -27,30 +27,30 @@ func New(khatam *usecase.Service) *Handler {
 
 type createPlanRequest struct {
 	Name          *string                `json:"name"`
-	StartDate     string                 `json:"start_date"`
-	TargetDate    string                 `json:"target_date"`
-	StartPosition entity.ReadingPosition `json:"start_position"`
-	StartSource   entity.StartSource     `json:"start_source"`
+	StartDate     string                 `json:"startDate"`
+	TargetDate    string                 `json:"targetDate"`
+	StartPosition entity.ReadingPosition `json:"startPosition"`
+	StartSource   entity.StartSource     `json:"startSource"`
 }
 
 type createSessionRequest struct {
-	StartPosition entity.ReadingPosition  `json:"start_position"`
-	EndPosition   *entity.ReadingPosition `json:"end_position"`
-	StartedAt     string                  `json:"started_at"`
-	EndedAt       string                  `json:"ended_at"`
-	Duration      *int                    `json:"duration_seconds"`
-	RequestID     *string                 `json:"request_id"`
+	StartPosition entity.ReadingPosition  `json:"startPosition"`
+	EndPosition   *entity.ReadingPosition `json:"endPosition"`
+	StartedAt     string                  `json:"startedAt"`
+	EndedAt       string                  `json:"endedAt"`
+	Duration      *int                    `json:"durationSeconds"`
+	RequestID     *string                 `json:"requestId"`
 }
 
 type completeScheduleRequest struct {
-	EndPosition entity.ReadingPosition `json:"end_position"`
-	EndedAt     string                 `json:"ended_at"`
-	Duration    int                    `json:"duration_seconds"`
-	RequestID   *string                `json:"request_id"`
+	EndPosition entity.ReadingPosition `json:"endPosition"`
+	EndedAt     string                 `json:"endedAt"`
+	Duration    int                    `json:"durationSeconds"`
+	RequestID   *string                `json:"requestId"`
 }
 
 type regenerateRequest struct {
-	TargetDate string `json:"target_date"`
+	TargetDate string `json:"targetDate"`
 }
 
 func (h *Handler) CreatePlan(w http.ResponseWriter, r *http.Request) {

@@ -26,7 +26,7 @@ func (s *Service) CreateSession(ctx context.Context, input CreateSessionInput) (
 	}
 
 	if input.StartPosition.Surah <= 0 || input.StartPosition.Verse <= 0 {
-		return entity.ReadingSession{}, apperror.WithMessage(apperror.ErrInvalidRequest, "start_position.surah and start_position.verse are required")
+		return entity.ReadingSession{}, apperror.WithMessage(apperror.ErrInvalidRequest, "startPosition.surah and startPosition.verse are required")
 	}
 
 	if input.RequestID != nil && *input.RequestID != "" && s.cache != nil {
