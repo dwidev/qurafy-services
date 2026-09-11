@@ -86,6 +86,8 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 		}
 	}
 
+	reqID := resolveRequestID(input.RequestID)
+
 	if input.EndPosition.Surah <= 0 || input.EndPosition.Verse <= 0 {
 		return entity.ReadingSession{}, apperror.WithMessage(apperror.ErrInvalidRequest, "endPosition.surah and endPosition.verse are required")
 	}
@@ -127,7 +129,7 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 		StartedAt:       startedAt,
 		EndedAt:         &input.EndedAt,
 		DurationSeconds: &input.DurationSeconds,
-		RequestID:       input.RequestID,
+		RequestID:       &reqID,
 	})
 	if err != nil {
 		return entity.ReadingSession{}, err

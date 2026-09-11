@@ -3,7 +3,9 @@ package repository
 import (
 	"context"
 	"errors"
+	"strings"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -30,10 +32,14 @@ func createSession(ctx context.Context, db generated.DBTX, session entity.Readin
 	}
 
 	var requestID pgtype.UUID
-	if session.RequestID != nil {
-		requestID, err = parseUUID(*session.RequestID)
-		if err != nil {
-			return entity.ReadingSession{}, err
+	if session.RequestID != nil && strings.TrimSpace(*session.RequestID) != "" {
+		val := strings.TrimSpace(*session.RequestID)
+		id, err := uuid.Parse(val)
+		if err == nil {
+			requestID = pgtype.UUID{Bytes: id, Valid: true}
+		} else {
+			id = uuid.NewSHA1(uuid.NameSpaceOID, []byte(val))
+			requestID = pgtype.UUID{Bytes: id, Valid: true}
 		}
 	}
 

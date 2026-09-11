@@ -515,7 +515,7 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
 ### 3.10 Create/Start Reading Session
 
 - **Endpoint:** `POST /api/v1/tracker/khatam/schedules/:id/sessions`
-- **Description:** Mulai/tambah reading session untuk schedule tertentu. Idempotent via `requestId` (§2.6 `backend-requirements.md`).
+- **Description:** Mulai/tambah reading session untuk schedule tertentu. `requestId` opsional — di-generate otomatis oleh backend jika tidak dikirim oleh client.
 
 **Request:**
 
@@ -525,8 +525,7 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
   "endPosition": { "page": 2, "surah": 2, "verse": 5 },
   "startedAt": "2026-09-07T12:00:00Z",
   "endedAt": "2026-09-07T12:15:00Z",
-  "durationSeconds": 900,
-  "requestId": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d"
+  "durationSeconds": 900
 }
 ```
 
@@ -543,16 +542,15 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
 
 - **Endpoint:** `POST /api/v1/tracker/khatam/schedules/:id/complete`
 - **Rate-limited:** Ya (60 req/min)
-- **Description:** Validasi reading position terhadap schedule boundary, buat reading session, update schedule status — 1 DB transaction.
+- **Description:** Validasi reading position terhadap schedule boundary, buat reading session, update schedule status — 1 DB transaction. `requestId` opsional — di-generate otomatis oleh backend jika tidak dikirim oleh client.
 
 **Request:**
 
 ```json
 {
-  "endPosition": { "page": 21 },
+  "endPosition": { "page": 21, "surah": 2, "verse": 141 },
   "endedAt": "2026-09-06T12:30:00Z",
-  "durationSeconds": 1200,
-  "requestId": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d"
+  "durationSeconds": 1200
 }
 ```
 

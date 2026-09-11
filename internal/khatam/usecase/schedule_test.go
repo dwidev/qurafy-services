@@ -196,3 +196,64 @@ func TestCompleteSchedule_Idempotency(t *testing.T) {
 		t.Errorf("expected idempotent replay response, got %+v", session)
 	}
 }
+
+func TestCompleteSchedule_NonUUIDRequestIDHandledGracefully(t *testing.T) {
+	schedule := entity.PlanSchedule{
+		ID:            "sch-1",
+		PlanID:        "plan-1",
+		DayNumber:     1,
+		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
+		EndPosition:   entity.ReadingPosition{Surah: 2, Verse: 25},
+	}
+
+	scheduleRepo := &mockScheduleRepo{
+		findByIDFn: func(ctx context.Context, id string) (entity.PlanSchedule, bool, error) {
+			return schedule, true, nil
+		},
+	}
+
+	var savedSession entity.ReadingSession
+	mockTx := &mockTx{}
+	mockKtx := &mockKhatamTx{
+		createSessionFn: func(ctx context.Context, session entity.ReadingSession) (entity.ReadingSession, error) {
+			savedSession = session
+			return session, nil
+		},
+		updateStatusFn: func(ctx context.Context, id string, status entity.ScheduleStatus) error {
+			return nil
+		},
+	}
+
+	txBeginner := &mockTxBeginner{
+		beginTxFn: func(ctx context.Context) (database.Tx, error) {
+			return mockTx, nil
+		},
+	}
+
+	svc := New(nil, scheduleRepo, nil, txBeginner, nil)
+	svc.newTx = func(tx database.Tx) repository.KhatamTx {
+		return mockKtx
+	}
+
+	// 13-digit Unix millisecond timestamp like mobile sent
+	reqID := "1789119030579"
+	_, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
+		ScheduleID:      "sch-1",
+		EndPosition:     entity.ReadingPosition{Surah: 2, Verse: 20},
+		EndedAt:         time.Now(),
+		DurationSeconds: 600,
+		RequestID:       &reqID,
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if savedSession.RequestID == nil || *savedSession.RequestID == "" {
+		t.Fatal("expected requestID to be resolved and saved")
+	}
+
+	// Must be valid UUID format
+	if len(*savedSession.RequestID) != 36 {
+		t.Errorf("expected 36-char UUID, got %s (len %d)", *savedSession.RequestID, len(*savedSession.RequestID))
+	}
+}

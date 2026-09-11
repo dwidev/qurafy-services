@@ -3,7 +3,10 @@ package usecase
 import (
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
+
+	"github.com/google/uuid"
 
 	"qurafy-services/internal/khatam/entity"
 	"qurafy-services/pkg/apperror"
@@ -271,4 +274,15 @@ func EstimatedReading(verseCount int) string {
 		return strconv.Itoa(hours) + "j"
 	}
 	return strconv.Itoa(hours) + "j " + strconv.Itoa(minutes) + "m"
+}
+
+func resolveRequestID(raw *string) string {
+	if raw != nil && strings.TrimSpace(*raw) != "" {
+		val := strings.TrimSpace(*raw)
+		if _, err := uuid.Parse(val); err == nil {
+			return val
+		}
+		return uuid.NewSHA1(uuid.NameSpaceOID, []byte(val)).String()
+	}
+	return uuid.NewString()
 }

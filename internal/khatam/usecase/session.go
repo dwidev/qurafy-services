@@ -39,6 +39,8 @@ func (s *Service) CreateSession(ctx context.Context, input CreateSessionInput) (
 		}
 	}
 
+	reqID := resolveRequestID(input.RequestID)
+
 	session := entity.ReadingSession{
 		ID:              uuid.NewString(),
 		ScheduleID:      input.ScheduleID,
@@ -47,7 +49,7 @@ func (s *Service) CreateSession(ctx context.Context, input CreateSessionInput) (
 		StartedAt:       input.StartedAt,
 		EndedAt:         input.EndedAt,
 		DurationSeconds: input.DurationSeconds,
-		RequestID:       input.RequestID,
+		RequestID:       &reqID,
 	}
 
 	created, err := s.sessions.Create(ctx, session)
