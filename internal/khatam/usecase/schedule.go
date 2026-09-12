@@ -66,22 +66,36 @@ type CompleteScheduleInput struct {
 	RequestID       *string
 }
 
-func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleInput) (entity.ReadingSession, error) {
+func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleInput) (entity.CompleteScheduleResult, error) {
 	schedule, ok, err := s.schedules.FindByID(ctx, input.ScheduleID)
 	if err != nil {
-		return entity.ReadingSession{}, err
+		return entity.CompleteScheduleResult{}, err
 	}
 
 	if !ok {
-		return entity.ReadingSession{}, apperror.ErrInvalidRequest
+		return entity.CompleteScheduleResult{}, apperror.ErrInvalidRequest
 	}
 
 	if input.RequestID != nil && *input.RequestID != "" && s.cache != nil {
 		idempotencyKey := "idempotency:" + *input.RequestID
 		if exists, err := s.cache.Exists(ctx, idempotencyKey); err == nil && exists {
-			return entity.ReadingSession{
-				ScheduleID: input.ScheduleID,
-				RequestID:  input.RequestID,
+			progress, pErr := s.getProgressSnapshot(ctx, schedule.PlanID)
+			if pErr != nil {
+				return entity.CompleteScheduleResult{}, pErr
+			}
+
+			isPlanCompleted := false
+			if s.plans != nil {
+				if plan, planFound, planErr := s.plans.FindByID(ctx, schedule.PlanID); planErr == nil && planFound {
+					isPlanCompleted = plan.Status == entity.PlanStatusCompleted
+				}
+			}
+
+			return entity.CompleteScheduleResult{
+				ScheduleID:      input.ScheduleID,
+				Status:          string(entity.ScheduleStatusCompleted),
+				IsPlanCompleted: isPlanCompleted,
+				Progress:        progress,
 			}, nil
 		}
 	}
@@ -89,20 +103,20 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 	reqID := resolveRequestID(input.RequestID)
 
 	if input.EndPosition.Surah <= 0 || input.EndPosition.Verse <= 0 {
-		return entity.ReadingSession{}, apperror.WithMessage(apperror.ErrInvalidRequest, "endPosition.surah and endPosition.verse are required")
+		return entity.CompleteScheduleResult{}, apperror.WithMessage(apperror.ErrInvalidRequest, "endPosition.surah and endPosition.verse are required")
 	}
 
 	inBoundary, err := withinBoundary(input.EndPosition, schedule.StartPosition, schedule.EndPosition)
 	if err != nil {
-		return entity.ReadingSession{}, apperror.WithMessage(apperror.ErrInvalidRequest, "unable to validate reading position against schedule boundary")
+		return entity.CompleteScheduleResult{}, apperror.WithMessage(apperror.ErrInvalidRequest, "unable to validate reading position against schedule boundary")
 	}
 
 	if !inBoundary {
-		return entity.ReadingSession{}, apperror.WithMessage(apperror.ErrInvalidRequest, "reading position is outside schedule boundary")
+		return entity.CompleteScheduleResult{}, apperror.WithMessage(apperror.ErrInvalidRequest, "reading position is outside schedule boundary")
 	}
 
 	if input.DurationSeconds <= 0 {
-		return entity.ReadingSession{}, apperror.WithMessage(apperror.ErrInvalidRequest, "durationSeconds must be greater than zero")
+		return entity.CompleteScheduleResult{}, apperror.WithMessage(apperror.ErrInvalidRequest, "durationSeconds must be greater than zero")
 	}
 
 	startedAt := input.EndedAt.Add(-time.Duration(input.DurationSeconds) * time.Second)
@@ -110,7 +124,7 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 
 	txn, err := s.tx.BeginTx(ctx)
 	if err != nil {
-		return entity.ReadingSession{}, fmt.Errorf("begin tx: %w", err)
+		return entity.CompleteScheduleResult{}, fmt.Errorf("begin tx: %w", err)
 	}
 	defer txn.Rollback(ctx)
 
@@ -121,7 +135,7 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 		ktx = repository.NewKhatamTx(txn.PgxTx())
 	}
 
-	session, err := ktx.CreateSession(ctx, entity.ReadingSession{
+	_, err = ktx.CreateSession(ctx, entity.ReadingSession{
 		ID:              uuid.NewString(),
 		ScheduleID:      input.ScheduleID,
 		StartPosition:   schedule.StartPosition,
@@ -132,26 +146,65 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 		RequestID:       &reqID,
 	})
 	if err != nil {
-		return entity.ReadingSession{}, err
+		return entity.CompleteScheduleResult{}, err
 	}
 
 	if err := ktx.UpdateScheduleStatus(ctx, input.ScheduleID, entity.ScheduleStatusCompleted); err != nil {
-		return entity.ReadingSession{}, err
+		return entity.CompleteScheduleResult{}, err
 	}
 
-	if isFinalKhatamVerse(endPos) {
+	isPlanCompleted := isFinalKhatamVerse(endPos)
+	if isPlanCompleted {
 		if err := ktx.UpdatePlanStatus(ctx, schedule.PlanID, entity.PlanStatusCompleted); err != nil {
-			return entity.ReadingSession{}, err
+			return entity.CompleteScheduleResult{}, err
 		}
 	}
 
 	if err := txn.Commit(ctx); err != nil {
-		return entity.ReadingSession{}, fmt.Errorf("commit tx: %w", err)
+		return entity.CompleteScheduleResult{}, fmt.Errorf("commit tx: %w", err)
 	}
 
 	if input.RequestID != nil && *input.RequestID != "" && s.cache != nil {
 		_ = s.cache.Set(ctx, "idempotency:"+*input.RequestID, "1", 24*time.Hour)
 	}
 
-	return session, nil
+	progress, err := s.getProgressSnapshot(ctx, schedule.PlanID)
+	if err != nil {
+		return entity.CompleteScheduleResult{}, err
+	}
+
+	return entity.CompleteScheduleResult{
+		ScheduleID:      input.ScheduleID,
+		Status:          string(entity.ScheduleStatusCompleted),
+		IsPlanCompleted: isPlanCompleted,
+		Progress:        progress,
+	}, nil
+}
+
+func (s *Service) getProgressSnapshot(ctx context.Context, planID string) (entity.OverviewProgress, error) {
+	if s.schedules == nil {
+		return entity.OverviewProgress{}, nil
+	}
+
+	totalDays, completedDays, err := s.schedules.GetProgressStats(ctx, planID)
+	if err != nil {
+		return entity.OverviewProgress{}, err
+	}
+
+	consistencyRows, err := s.schedules.FindConsistencyByPlanID(ctx, planID)
+	if err != nil {
+		return entity.OverviewProgress{}, err
+	}
+
+	today := timeutil.Today()
+	progress := computeProgressFromStats(totalDays, completedDays, consistencyRows, today)
+
+	return entity.OverviewProgress{
+		DayNumber:        progress.dayNumber,
+		TotalDays:        totalDays,
+		PercentCompleted: progress.percentCompleted,
+		DaysRemaining:    progress.daysRemaining,
+		Streak:           progress.streak,
+		ExactDaysDone:    progress.exactDaysDone,
+	}, nil
 }

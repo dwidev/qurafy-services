@@ -74,6 +74,13 @@ type PlanSummary struct {
 	Status     PlanStatus `json:"status"`
 }
 
+type CompleteScheduleResult struct {
+	ScheduleID      string           `json:"scheduleId"`
+	Status          string           `json:"status"`
+	IsPlanCompleted bool             `json:"isPlanCompleted"`
+	Progress        OverviewProgress `json:"progress"`
+}
+
 type OverviewProgress struct {
 	DayNumber        int `json:"dayNumber"`
 	TotalDays        int `json:"totalDays"`

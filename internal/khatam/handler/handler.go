@@ -222,7 +222,7 @@ func (h *Handler) Complete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	_, err = h.khatam.CompleteSchedule(r.Context(), usecase.CompleteScheduleInput{
+	result, err := h.khatam.CompleteSchedule(r.Context(), usecase.CompleteScheduleInput{
 		ScheduleID:      scheduleID,
 		EndPosition:     request.EndPosition,
 		EndedAt:         endedAt,
@@ -234,7 +234,11 @@ func (h *Handler) Complete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httpresponse.Message(w, http.StatusOK, "Success complete reading schedule")
+	httpresponse.JSON(w, http.StatusOK, httpresponse.Response{
+		Code:    "200",
+		Message: "Success complete reading schedule",
+		Data:    result,
+	})
 }
 
 func (h *Handler) Regenerate(w http.ResponseWriter, r *http.Request) {

@@ -19,9 +19,18 @@ func TestCompleteSchedule_Success(t *testing.T) {
 		EndPosition:   entity.ReadingPosition{Surah: 2, Verse: 25},
 	}
 
+	completedStatus := entity.ScheduleStatusCompleted
 	scheduleRepo := &mockScheduleRepo{
 		findByIDFn: func(ctx context.Context, id string) (entity.PlanSchedule, bool, error) {
 			return schedule, true, nil
+		},
+		getProgressStatsFn: func(ctx context.Context, planID string) (int, int, error) {
+			return 30, 1, nil
+		},
+		findConsistencyFn: func(ctx context.Context, planID string) ([]entity.ScheduleConsistency, error) {
+			return []entity.ScheduleConsistency{
+				{DayNumber: 1, ScheduledDate: time.Now(), Status: &completedStatus},
+			}, nil
 		},
 	}
 
@@ -51,7 +60,7 @@ func TestCompleteSchedule_Success(t *testing.T) {
 	}
 
 	reqID := "req-123"
-	session, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
+	result, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
 		ScheduleID:      "sch-1",
 		EndPosition:     entity.ReadingPosition{Surah: 2, Verse: 20},
 		EndedAt:         time.Now(),
@@ -62,8 +71,20 @@ func TestCompleteSchedule_Success(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if session.ScheduleID != "sch-1" {
-		t.Errorf("expected session scheduleID 'sch-1', got '%s'", session.ScheduleID)
+	if result.ScheduleID != "sch-1" {
+		t.Errorf("expected result scheduleID 'sch-1', got '%s'", result.ScheduleID)
+	}
+
+	if result.Status != string(entity.ScheduleStatusCompleted) {
+		t.Errorf("expected result status 'completed', got '%s'", result.Status)
+	}
+
+	if result.IsPlanCompleted {
+		t.Error("expected isPlanCompleted to be false")
+	}
+
+	if result.Progress.TotalDays != 30 || result.Progress.ExactDaysDone != 1 || result.Progress.Streak != 1 {
+		t.Errorf("expected progress stats (30, 1, 1), got %+v", result.Progress)
 	}
 
 	if !mockTx.committed {
@@ -146,7 +167,7 @@ func TestCompleteSchedule_PlanCompletedOnFinalVerse(t *testing.T) {
 		return mockKtx
 	}
 
-	_, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
+	result, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
 		ScheduleID:      "sch-last",
 		EndPosition:     entity.ReadingPosition{Surah: 114, Verse: 6},
 		EndedAt:         time.Now(),
@@ -158,6 +179,10 @@ func TestCompleteSchedule_PlanCompletedOnFinalVerse(t *testing.T) {
 
 	if updatedPlanID != "plan-1" || updatedPlanStatus != entity.PlanStatusCompleted {
 		t.Errorf("expected plan-1 to be marked completed, got plan '%s' with status '%s'", updatedPlanID, updatedPlanStatus)
+	}
+
+	if !result.IsPlanCompleted {
+		t.Error("expected result isPlanCompleted to be true")
 	}
 }
 
@@ -181,7 +206,7 @@ func TestCompleteSchedule_Idempotency(t *testing.T) {
 	svc := New(nil, scheduleRepo, nil, nil, redisStore)
 
 	reqID := "req-duplicate"
-	session, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
+	result, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
 		ScheduleID:      "sch-1",
 		EndPosition:     entity.ReadingPosition{Surah: 2, Verse: 25},
 		EndedAt:         time.Now(),
@@ -192,8 +217,8 @@ func TestCompleteSchedule_Idempotency(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if session.ScheduleID != "sch-1" || *session.RequestID != "req-duplicate" {
-		t.Errorf("expected idempotent replay response, got %+v", session)
+	if result.ScheduleID != "sch-1" || result.Status != string(entity.ScheduleStatusCompleted) {
+		t.Errorf("expected idempotent replay response with status completed, got %+v", result)
 	}
 }
 

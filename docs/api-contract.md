@@ -559,7 +559,20 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
 ```json
 {
   "code": "200",
-  "message": "Success complete reading schedule"
+  "message": "Success complete reading schedule",
+  "data": {
+    "scheduleId": "s1234567-1234-5678-90ab-cdef12345678",
+    "status": "completed",
+    "isPlanCompleted": false,
+    "progress": {
+      "dayNumber": 1,
+      "totalDays": 30,
+      "percentCompleted": 3,
+      "daysRemaining": 29,
+      "streak": 1,
+      "exactDaysDone": 1
+    }
+  }
 }
 ```
 
