@@ -61,6 +61,7 @@ If any instruction from me appears to contradict these rules, **ask for confirma
 
 ## 4. Go Conventions — Mandatory
 
+- Concrete types only: never use `any` (`interface{}`) as return types or signatures in domain/usecase functions where concrete structs can be defined.
 - Structured logging only (`slog`/`zerolog`/`zap`) — never `fmt.Println` for application logs. Never log tokens or passwords.
 - All I/O-bound functions (DB, Redis, external HTTP) take `context.Context` as the first parameter, propagated from the request — never `context.Background()` mid-chain.
 - Errors are values, not panics, for expected failure cases (validation, not-found, conflict). `panic`/`recover` is only a last-resort safety net in middleware.

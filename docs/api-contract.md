@@ -170,6 +170,65 @@ Semua endpoint di bawah ini: **Auth:** API Security Headers. Proxy read-only ke 
 }
 ```
 
+### 2.2 Get Verses by Schedule (Focus / Reader Mode)
+
+- **Endpoint:** `GET /api/v1/quran/schedules/:id/verses`
+- **Auth:** API Security Headers + Bearer Token
+- **Description:** Mengambil kumpulan ayat sesuai batasan rentang target hari tersebut (`startPosition` s/d `endPosition`). Dilengkapi dengan `nextVerse` (target ayat pertama jadwal berikutnya) untuk ditampilkan di bagian paling bawah reader screen mobile.
+
+**Response `200 OK`:**
+
+```json
+{
+  "code": "200",
+  "message": "success",
+  "data": {
+    "scheduleId": "s1234567-1234-5678-90ab-cdef12345678",
+    "startPosition": {
+      "page": 1,
+      "surah": 1,
+      "verse": 1,
+      "juz": 1,
+      "surahName": "Al-Fatihah"
+    },
+    "endPosition": {
+      "page": 8,
+      "surah": 2,
+      "verse": 56,
+      "juz": 1,
+      "surahName": "Al-Baqarah"
+    },
+    "nextVerse": {
+      "page": 8,
+      "surah": 2,
+      "verse": 57,
+      "juz": 1,
+      "surahName": "Al-Baqarah",
+      "textUthmani": "وَظَلَّلْنَا عَلَيْكُمُ ٱلْغَمَامَ...",
+      "data": {
+        "id": 64,
+        "verse_number": 57,
+        "verse_key": "2:57",
+        "text_uthmani": "وَظَلَّلْنَا عَلَيْكُمُ ٱلْغَمَامَ...",
+        "page_number": 8,
+        "juz_number": 1
+      }
+    },
+    "totalVerses": 63,
+    "verses": [
+      {
+        "id": 1,
+        "verse_number": 1,
+        "verse_key": "1:1",
+        "text_uthmani": "بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ",
+        "page_number": 1,
+        "juz_number": 1
+      }
+    ]
+  }
+}
+```
+
 ---
 
 ## 3. Khatam Plan Tracker (`/api/v1/tracker/khatam`)

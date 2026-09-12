@@ -141,6 +141,22 @@ API `GET /api/v1/quran/schedules/:id/verses` mengembalikan:
       "juz": 1,
       "surahName": "Al-Baqarah"
     },
+    "nextVerse": {
+      "page": 8,
+      "surah": 2,
+      "verse": 57,
+      "juz": 1,
+      "surahName": "Al-Baqarah",
+      "textUthmani": "وَظَلَّلْنَا عَلَيْكُمُ ٱلْغَمَامَ...",
+      "data": {
+        "id": 64,
+        "verse_number": 57,
+        "verse_key": "2:57",
+        "text_uthmani": "وَظَلَّلْنَا عَلَيْكُمُ ٱلْغَمَامَ...",
+        "page_number": 8,
+        "juz_number": 1
+      }
+    },
     "totalVerses": 63,
     "verses": [
       /* Berisi 63 objek ayat lengkap: Al-Fatihah 1..7 dan Al-Baqarah 1..56 */
