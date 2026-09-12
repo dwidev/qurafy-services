@@ -95,5 +95,5 @@ volumes:
 networks:
   internal-net:
     driver: bridge
-    internal: true
+    # internal: true
   public-net:
