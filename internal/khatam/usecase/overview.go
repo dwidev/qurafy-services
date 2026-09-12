@@ -54,7 +54,24 @@ func (s *Service) Overview(ctx context.Context, planID, userID string) (entity.P
 	}
 
 	progress := computeProgressFromStats(totalDays, completedDays, consistencyRows, today)
-	scheduleItems := computeScheduleItems(topSchedules)
+
+	scheduleIDs := make([]string, 0, len(topSchedules)+1)
+	for _, sch := range topSchedules {
+		scheduleIDs = append(scheduleIDs, sch.ID)
+	}
+	if hasTodaySchedule {
+		scheduleIDs = append(scheduleIDs, todaySchedule.ID)
+	}
+
+	sessionsMap := make(map[string][]entity.ReadingSession)
+	if s.sessions != nil && len(scheduleIDs) > 0 {
+		sessions, _ := s.sessions.FindByScheduleIDs(ctx, scheduleIDs)
+		for _, sess := range sessions {
+			sessionsMap[sess.ScheduleID] = append(sessionsMap[sess.ScheduleID], sess)
+		}
+	}
+
+	scheduleItems := computeScheduleItems(topSchedules, sessionsMap)
 	consistency := computeConsistencyFromRows(consistencyRows)
 
 	overview := entity.PlanOverview{
@@ -78,8 +95,10 @@ func (s *Service) Overview(ctx context.Context, planID, userID string) (entity.P
 	}
 
 	if hasTodaySchedule {
-		computeSchedule := computeScheduleItems([]entity.PlanSchedule{todaySchedule})
-		overview.Today = &computeSchedule[0]
+		todayItems := computeScheduleItems([]entity.PlanSchedule{todaySchedule}, sessionsMap)
+		if len(todayItems) > 0 {
+			overview.Today = &todayItems[0]
+		}
 	}
 
 	return overview, nil
@@ -150,7 +169,7 @@ func computeStreakFromRows(rows []entity.ScheduleConsistency) int {
 	return streak
 }
 
-func computeScheduleItems(schedules []entity.PlanSchedule) []entity.OverviewScheduleItem {
+func computeScheduleItems(schedules []entity.PlanSchedule, sessionsMap map[string][]entity.ReadingSession) []entity.OverviewScheduleItem {
 	items := make([]entity.OverviewScheduleItem, 0, len(schedules))
 
 	for _, sch := range schedules {
@@ -161,6 +180,11 @@ func computeScheduleItems(schedules []entity.PlanSchedule) []entity.OverviewSche
 
 		verseCount := quranpkg.VersesBetween(sch.StartPosition.Surah, sch.StartPosition.Verse, sch.EndPosition.Surah, sch.EndPosition.Verse)
 
+		var summary *entity.SessionSummary
+		if sessionsMap != nil {
+			summary = ComputeSessionSummary(sessionsMap[sch.ID])
+		}
+
 		items = append(items, entity.OverviewScheduleItem{
 			ID:               sch.ID,
 			DayNumber:        sch.DayNumber,
@@ -170,6 +194,7 @@ func computeScheduleItems(schedules []entity.PlanSchedule) []entity.OverviewSche
 			VerseCount:       verseCount,
 			EstimatedReading: EstimatedReading(verseCount),
 			Status:           status,
+			SessionSummary:   summary,
 		})
 	}
 

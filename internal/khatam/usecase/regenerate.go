@@ -28,9 +28,32 @@ func (s *Service) Regenerate(ctx context.Context, planID string, targetDate time
 		return entity.KhatamPlan{}, nil, apperror.WithMessage(apperror.ErrInvalidRequest, "target date must be today or in the future")
 	}
 
-	resumePos := plan.StartPosition
+	var highestPos *entity.ReadingPosition
 	if lastCompleted, found, lookupErr := s.schedules.FindLastCompletedByPlanID(ctx, planID); lookupErr == nil && found {
-		resumePos = nextPosition(lastCompleted.EndPosition)
+		pos := lastCompleted.EndPosition
+		highestPos = &pos
+	}
+
+	if s.sessions != nil {
+		if sessions, sErr := s.sessions.FindByPlanID(ctx, planID); sErr == nil {
+			for _, sess := range sessions {
+				if sess.EndPosition != nil {
+					if highestPos == nil {
+						highestPos = sess.EndPosition
+					} else {
+						cmp, cErr := ComparePositions(*sess.EndPosition, *highestPos)
+						if cErr == nil && cmp > 0 {
+							highestPos = sess.EndPosition
+						}
+					}
+				}
+			}
+		}
+	}
+
+	resumePos := plan.StartPosition
+	if highestPos != nil {
+		resumePos = nextPosition(*highestPos)
 	}
 
 	if err := s.plans.UpdateTargetDate(ctx, planID, targetDate); err != nil {

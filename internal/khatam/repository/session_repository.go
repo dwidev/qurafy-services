@@ -84,6 +84,60 @@ func (r *sessionRepository) FindByScheduleID(ctx context.Context, id string) ([]
 	return items, nil
 }
 
+func (r *sessionRepository) FindByScheduleIDs(ctx context.Context, ids []string) ([]entity.ReadingSession, error) {
+	if len(ids) == 0 {
+		return []entity.ReadingSession{}, nil
+	}
+
+	uuids := make([]pgtype.UUID, 0, len(ids))
+	for _, id := range ids {
+		parsed, err := parseUUID(id)
+		if err != nil {
+			return nil, err
+		}
+		uuids = append(uuids, parsed)
+	}
+
+	rows, err := generated.New(r.pool).FindKhatamSessionsByScheduleIDs(ctx, uuids)
+	if err != nil {
+		return nil, err
+	}
+
+	items := make([]entity.ReadingSession, 0, len(rows))
+	for _, row := range rows {
+		item, mapErr := mapSession(row, nil)
+		if mapErr != nil {
+			return nil, mapErr
+		}
+		items = append(items, item)
+	}
+
+	return items, nil
+}
+
+func (r *sessionRepository) FindByPlanID(ctx context.Context, planID string) ([]entity.ReadingSession, error) {
+	parsed, err := parseUUID(planID)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := generated.New(r.pool).FindKhatamSessionsByPlanID(ctx, parsed)
+	if err != nil {
+		return nil, err
+	}
+
+	items := make([]entity.ReadingSession, 0, len(rows))
+	for _, row := range rows {
+		item, mapErr := mapSession(row, nil)
+		if mapErr != nil {
+			return nil, mapErr
+		}
+		items = append(items, item)
+	}
+
+	return items, nil
+}
+
 func (r *sessionRepository) FindByID(ctx context.Context, id string) (entity.ReadingSession, bool, error) {
 	parsed, err := parseUUID(id)
 	if err != nil {

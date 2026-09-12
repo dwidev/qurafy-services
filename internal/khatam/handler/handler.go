@@ -186,7 +186,7 @@ func (h *Handler) CreateSession(w http.ResponseWriter, r *http.Request) {
 		endedAt = &value
 	}
 
-	_, err = h.khatam.CreateSession(r.Context(), usecase.CreateSessionInput{
+	result, err := h.khatam.CreateSession(r.Context(), usecase.CreateSessionInput{
 		ScheduleID:      scheduleID,
 		StartPosition:   request.StartPosition,
 		EndPosition:     request.EndPosition,
@@ -200,7 +200,23 @@ func (h *Handler) CreateSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httpresponse.Message(w, http.StatusCreated, "Success create reading session")
+	httpresponse.Respond(w, http.StatusCreated, result, nil)
+}
+
+func (h *Handler) Sessions(w http.ResponseWriter, r *http.Request) {
+	scheduleID := strings.TrimSpace(chi.URLParam(r, "id"))
+	if scheduleID == "" {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "schedule id is required"))
+		return
+	}
+
+	history, err := h.khatam.GetSessionHistory(r.Context(), scheduleID)
+	if err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	httpresponse.Respond(w, http.StatusOK, history, nil)
 }
 
 func (h *Handler) Complete(w http.ResponseWriter, r *http.Request) {

@@ -55,6 +55,11 @@ func (s *Service) TodaySchedule(ctx context.Context, userID string) (entity.Plan
 		return entity.PlanSchedule{}, apperror.New("KHATAM_NO_SCHEDULE_TODAY", "no schedule found for today", 404)
 	}
 
+	if s.sessions != nil {
+		sessions, _ := s.sessions.FindByScheduleID(ctx, schedule.ID)
+		schedule.SessionSummary = ComputeSessionSummary(sessions)
+	}
+
 	return schedule, nil
 }
 
@@ -115,12 +120,37 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 		return entity.CompleteScheduleResult{}, apperror.WithMessage(apperror.ErrInvalidRequest, "reading position is outside schedule boundary")
 	}
 
-	if input.DurationSeconds <= 0 {
-		return entity.CompleteScheduleResult{}, apperror.WithMessage(apperror.ErrInvalidRequest, "durationSeconds must be greater than zero")
+	if input.DurationSeconds < 0 {
+		return entity.CompleteScheduleResult{}, apperror.WithMessage(apperror.ErrInvalidRequest, "durationSeconds cannot be negative")
 	}
 
-	startedAt := input.EndedAt.Add(-time.Duration(input.DurationSeconds) * time.Second)
 	endPos := EnrichPosition(input.EndPosition)
+
+	var existingSessions []entity.ReadingSession
+	if s.sessions != nil {
+		existingSessions, _ = s.sessions.FindByScheduleID(ctx, input.ScheduleID)
+	}
+
+	closingStartPos := schedule.StartPosition
+	if len(existingSessions) > 0 {
+		var maxEndPos *entity.ReadingPosition
+		for _, sess := range existingSessions {
+			if sess.EndPosition != nil {
+				if maxEndPos == nil {
+					maxEndPos = sess.EndPosition
+				} else {
+					cmp, cErr := ComparePositions(*sess.EndPosition, *maxEndPos)
+					if cErr == nil && cmp > 0 {
+						maxEndPos = sess.EndPosition
+					}
+				}
+			}
+		}
+
+		if maxEndPos != nil {
+			closingStartPos = nextPosition(*maxEndPos)
+		}
+	}
 
 	txn, err := s.tx.BeginTx(ctx)
 	if err != nil {
@@ -135,18 +165,22 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 		ktx = repository.NewKhatamTx(txn.PgxTx())
 	}
 
-	_, err = ktx.CreateSession(ctx, entity.ReadingSession{
-		ID:              uuid.NewString(),
-		ScheduleID:      input.ScheduleID,
-		StartPosition:   schedule.StartPosition,
-		EndPosition:     &endPos,
-		StartedAt:       startedAt,
-		EndedAt:         &input.EndedAt,
-		DurationSeconds: &input.DurationSeconds,
-		RequestID:       &reqID,
-	})
-	if err != nil {
-		return entity.CompleteScheduleResult{}, err
+	cmp, cErr := ComparePositions(closingStartPos, endPos)
+	if cErr == nil && cmp <= 0 {
+		startedAt := input.EndedAt.Add(-time.Duration(input.DurationSeconds) * time.Second)
+		_, err = ktx.CreateSession(ctx, entity.ReadingSession{
+			ID:              uuid.NewString(),
+			ScheduleID:      input.ScheduleID,
+			StartPosition:   closingStartPos,
+			EndPosition:     &endPos,
+			StartedAt:       startedAt,
+			EndedAt:         &input.EndedAt,
+			DurationSeconds: &input.DurationSeconds,
+			RequestID:       &reqID,
+		})
+		if err != nil {
+			return entity.CompleteScheduleResult{}, err
+		}
 	}
 
 	if err := ktx.UpdateScheduleStatus(ctx, input.ScheduleID, entity.ScheduleStatusCompleted); err != nil {

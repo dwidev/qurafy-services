@@ -170,11 +170,34 @@ Semua endpoint di bawah ini: **Auth:** API Security Headers. Proxy read-only ke 
 }
 ```
 
-### 2.2 Get Verses by Schedule (Focus / Reader Mode)
+### 2.2 Chapters
+
+- **Endpoint:** `GET /api/v1/quran/chapters`
+- **Auth:** API Security Headers
+- **Response:** Raw Quran.com proxy `/chapters` response.
+
+### 2.3 Verses by Chapter
+
+- **Endpoint:** `GET /api/v1/quran/chapters/:chapter/verses`
+- **Auth:** API Security Headers
+- **Query Params:** `page` (int), `per_page` (int, default: 20)
+- **Response:** Raw Quran.com proxy `/verses/by_chapter/:chapter` response.
+
+### 2.4 Verses by Juz
+
+- **Endpoint:** `GET /api/v1/quran/juz/:juz/verses`
+- **Auth:** API Security Headers
+- **Query Params:** `page` (int), `per_page` (int, default: 20)
+- **Response:** Raw Quran.com proxy `/verses/by_juz/:juz` response.
+
+### 2.5 Verses by Schedule (Focus Mode / Reader)
 
 - **Endpoint:** `GET /api/v1/quran/schedules/:id/verses`
 - **Auth:** API Security Headers + Bearer Token
-- **Description:** Mengambil kumpulan ayat sesuai batasan rentang target hari tersebut (`startPosition` s/d `endPosition`). Dilengkapi dengan `nextVerse` (target ayat pertama jadwal berikutnya) untuk ditampilkan di bagian paling bawah reader screen mobile.
+- **Query Params:**
+  - `page` (optional int, default `1`)
+  - `per_page` (optional int, default `20`, max `50`)
+- **Description:** Mengembalikan ayat-ayat yang masuk ke dalam rentang `startPosition` s/d `endPosition` dari sebuah `PlanSchedule`. Digunakan oleh screen Focus / Reader saat user membaca tilawah harian.
 
 **Response `200 OK`:**
 
@@ -184,79 +207,63 @@ Semua endpoint di bawah ini: **Auth:** API Security Headers. Proxy read-only ke 
   "message": "success",
   "data": {
     "scheduleId": "s1234567-1234-5678-90ab-cdef12345678",
-    "startPosition": {
-      "page": 1,
-      "surah": 1,
-      "verse": 1,
-      "juz": 1,
-      "surahName": "Al-Fatihah"
-    },
-    "endPosition": {
-      "page": 8,
-      "surah": 2,
-      "verse": 56,
-      "juz": 1,
-      "surahName": "Al-Baqarah"
-    },
-    "nextVerse": {
-      "page": 8,
-      "surah": 2,
-      "verse": 57,
-      "juz": 1,
-      "surahName": "Al-Baqarah",
-      "textUthmani": "وَظَلَّلْنَا عَلَيْكُمُ ٱلْغَمَامَ...",
-      "data": {
-        "id": 64,
-        "verse_number": 57,
-        "verse_key": "2:57",
-        "text_uthmani": "وَظَلَّلْنَا عَلَيْكُمُ ٱلْغَمَامَ...",
-        "page_number": 8,
-        "juz_number": 1
-      }
-    },
-    "totalVerses": 63,
     "verses": [
       {
         "id": 1,
-        "verse_number": 1,
-        "verse_key": "1:1",
-        "text_uthmani": "بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ",
-        "page_number": 1,
-        "juz_number": 1
+        "verseNumber": 1,
+        "verseKey": "1:1",
+        "juzNumber": 1,
+        "pageNumber": 1,
+        "textUthmani": "بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ",
+        "translations": [
+          {
+            "id": 33,
+            "resourceId": 33,
+            "text": "Dengan nama Allah Yang Maha Pengasih, Maha Penyayang."
+          }
+        ]
       }
-    ]
+    ],
+    "pagination": {
+      "page": 1,
+      "perPage": 20,
+      "totalRecords": 208,
+      "totalPages": 11
+    }
   }
 }
 ```
 
 ---
 
-## 3. Khatam Plan Tracker (`/api/v1/tracker/khatam`)
+## 3. Khatam Tracker (`/api/v1/tracker/khatam`)
 
-**Auth (semua endpoint di section ini):** API Security Headers + Bearer Token, kecuali disebutkan lain.
+Semua endpoint di bawah ini: **Auth:** API Security Headers + Bearer Token.
 
 ### 3.1 `ReadingPosition` Value Object
 
 Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
 
 ```json
-{ "page": 1, "surah": 1, "verse": 1, "juz": 1, "surahName": "Al-Fatihah" }
+{
+  "page": 1,
+  "surah": 1,
+  "verse": 1,
+  "juz": 1,
+  "surahName": "Al-Fatihah"
+}
 ```
 
 ### 3.2 Create Khatam Plan
 
 - **Endpoint:** `POST /api/v1/tracker/khatam/plans`
-- **Description:** Buat plan aktif baru, generate daily schedule otomatis. `409 Conflict` kalau sudah ada plan aktif.
-- **Date Parameters:**
-  - `startDate`: Opsional (`YYYY-MM-DD`). Default: Hari ini (`Today`). Klien dapat mengirim tanggal masa depan jika rencana khatam dimulai nanti.
-  - `targetDate`: Wajib (`YYYY-MM-DD`). Harus sama dengan atau setelah `startDate`.
-- **Starting Position Options (`startPosition`):** User dapat memilih salah satu mode awal bacaan:
-  1. **By Page:** `{ "page": 10 }` (otomatis resolve surah/ayat awal halaman 10)
-  2. **By Surah & Verse:** `{ "surah": 2, "verse": 142 }` (paling presisi)
-  3. **By Juz:** `{ "juz": 30 }` (otomatis resolve surah/ayat awal juz 30)
-  4. **Default / Dari Awal:** `{}` atau omit (default ke Al-Fatihah 1:1)
+- **Description:** Buat plan baru. Menghitung jadwal harian (schedules) sekaligus dalam 1 DB transaction. Gagal `409` jika user sudah punya active plan.
+- **Rules Input `startPosition`:** Klien dapat mengirim start position dalam salah satu dari 3 format:
+  1. `{"surah": 2, "verse": 142}` (paling presisi)
+  2. `{"juz": 2}`
+  3. `{"page": 22}`
 
-**Request Example (by Surah & Verse):**
+**Request Body:**
 
 ```json
 {
@@ -264,8 +271,10 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
   "startDate": "2026-09-06",
   "targetDate": "2026-10-06",
   "startPosition": {
-    "surah": 2,
-    "verse": 142
+    "page": 1,
+    "surah": 1,
+    "verse": 1,
+    "juz": 1
   },
   "startSource": "manual"
 }
@@ -308,8 +317,8 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
         "endPosition": {
           "page": 21,
           "surah": 2,
-          "verse": 1,
-          "juz": 2,
+          "verse": 141,
+          "juz": 1,
           "surahName": "Al-Baqarah"
         },
         "status": null
@@ -322,7 +331,7 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
 ### 3.3 Get Active Khatam Plan (Home Dashboard)
 
 - **Endpoint:** `GET /api/v1/tracker/khatam/plans/active`
-- **Description:** Endpoint utama dashboard home. Mengembalikan data plan aktif, target bacaan saat ini (`currentSchedule`: jadwal hari ini jika belum selesai, atau jadwal berikutnya jika hari ini sudah beres), dan metrik progres (`progress`).
+- **Description:** Endpoint utama dashboard home. Mengembalikan data plan aktif, target bacaan saat ini (`currentSchedule`), dan metrik progres (`progress`). `currentSchedule.sessionSummary` berisi ringkasan sesi bacaan hari ini.
 
 **Response `200 OK`:**
 
@@ -366,7 +375,18 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
       "verseCount": 208,
       "estimatedReading": "52m",
       "isToday": true,
-      "status": "today"
+      "status": "today",
+      "sessionSummary": {
+        "sessionCount": 2,
+        "totalDurationSeconds": 1080,
+        "lastReadPosition": {
+          "page": 4,
+          "surah": 2,
+          "verse": 25,
+          "juz": 1,
+          "surahName": "Al-Baqarah"
+        }
+      }
     },
     "progress": {
       "dayNumber": 1,
@@ -388,7 +408,7 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
 ### 3.5 Get Plan Overview (Detail Screen)
 
 - **Endpoint:** `GET /api/v1/tracker/khatam/plans/:id/overview`
-- **Description:** Aggregate read model khusus untuk screen Plan Detail Flutter (progress card, today card, full journey list, consistency calendar). Murni komposisi dari data yang sama dengan §3.3/§3.9/§3.10 — tidak ada business rule baru. Lihat `docs/backend-requirements.md` §2.8 untuk catatan implementasi.
+- **Description:** Aggregate read model khusus untuk screen Plan Detail Flutter (progress card, today card, full journey list, consistency calendar). Mencakup `sessionSummary` pada objek `today` dan elemen `schedules[]`.
 
 **Response `200 OK`:**
 
@@ -429,7 +449,18 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
         "surahName": "Al-Baqarah"
       },
       "estimatedReading": "52m",
-      "status": "pending"
+      "status": "pending",
+      "sessionSummary": {
+        "sessionCount": 2,
+        "totalDurationSeconds": 1080,
+        "lastReadPosition": {
+          "page": 4,
+          "surah": 2,
+          "verse": 25,
+          "juz": 1,
+          "surahName": "Al-Baqarah"
+        }
+      }
     },
     "schedules": [
       {
@@ -451,7 +482,19 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
           "surahName": "Al-Baqarah"
         },
         "verseCount": 208,
-        "status": "pending"
+        "estimatedReading": "52m",
+        "status": "completed",
+        "sessionSummary": {
+          "sessionCount": 2,
+          "totalDurationSeconds": 1080,
+          "lastReadPosition": {
+            "page": 21,
+            "surah": 2,
+            "verse": 1,
+            "juz": 2,
+            "surahName": "Al-Baqarah"
+          }
+        }
       }
     ],
     "consistency": [
@@ -462,16 +505,10 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
 }
 ```
 
-**Catatan field:**
-
-- `progress.*` dan `consistency[].status` dihitung on-the-fly, bukan dibaca langsung dari kolom `status` di `plan_schedules` (nullable — lihat `docs/backend-requirements.md` §2.3).
-- `schedules[]` di endpoint overview dibatasi maksimal 10 data schedule untuk ringkasan journey. Untuk list lengkap/berikutnya, gunakan `GET /api/v1/tracker/khatam/plans/:id/schedules` (paginated).
-- `today.status` / `schedules[].status` di response ini computed (`pending`/`completed`/`missed`), berbeda dari nilai mentah kolom DB yang hanya `completed`/`missed`/`NULL`.
-- `today.estimatedReading` opsional — omit kalau logic estimasi durasi belum ada.
-
 ### 3.6 Regenerate / Update Plan Target Date
 
 - **Endpoint:** `POST /api/v1/tracker/khatam/plans/:id/regenerate`
+- **Description:** Mengkalkulasi ulang jadwal masa depan berdasarkan `MAX(end_position)` dari sesi bacaan/jadwal yang sudah selesai. Jadwal dan riwayat sesi masa lalu tetap utuh.
 
 **Request:**
 
@@ -479,7 +516,7 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
 { "targetDate": "2026-10-20" }
 ```
 
-**Response shape:** sama seperti §3.2 (`plan` + `schedules` baru dari hari ini/besok ke depan — histori lama tidak berubah).
+**Response shape:** sama seperti §3.2 (`plan` + `schedules` baru dari hari ini/besok ke depan).
 
 ### 3.7 Cancel Plan
 
@@ -496,7 +533,7 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
 ### 3.8 Get Today's Schedule (Focus Screen)
 
 - **Endpoint:** `GET /api/v1/tracker/khatam/today`
-- **Description:** Primary query home screen. Auto-mark past schedule jadi `missed`, return schedule hari ini.
+- **Description:** Primary query home screen. Auto-mark past schedule jadi `missed`, return schedule hari ini beserta `sessionSummary`.
 
 **Response `200 OK`:**
 
@@ -521,7 +558,18 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
       "juz": 2,
       "surahName": "Al-Baqarah"
     },
-    "status": null
+    "status": null,
+    "sessionSummary": {
+      "sessionCount": 2,
+      "totalDurationSeconds": 1080,
+      "lastReadPosition": {
+        "page": 4,
+        "surah": 2,
+        "verse": 25,
+        "juz": 1,
+        "surahName": "Al-Baqarah"
+      }
+    }
   }
 }
 ```
@@ -532,7 +580,8 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
 - **Query Params:**
   - `page` (optional, default: `1`, min: `1`)
   - `limit` (optional, default: `10`, max: `50`)
-- **Response `200 OK`:**
+
+**Response `200 OK`:**
 
 ```json
 {
@@ -573,20 +622,33 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
 }
 ```
 
-### 3.10 Create/Start Reading Session
+### 3.10 Create Reading Session
 
 - **Endpoint:** `POST /api/v1/tracker/khatam/schedules/:id/sessions`
-- **Description:** Mulai/tambah reading session untuk schedule tertentu. `requestId` opsional — di-generate otomatis oleh backend jika tidak dikirim oleh client.
+- **Description:** Mencatat satu sesi tilawah parsial pada schedule. `requestId` opsional (idempotency header/field).
 
-**Request:**
+**Request Body:**
 
 ```json
 {
-  "startPosition": { "page": 1, "surah": 1, "verse": 1 },
-  "endPosition": { "page": 2, "surah": 2, "verse": 5 },
-  "startedAt": "2026-09-07T12:00:00Z",
-  "endedAt": "2026-09-07T12:15:00Z",
-  "durationSeconds": 900
+  "startPosition": {
+    "page": 1,
+    "surah": 1,
+    "verse": 1,
+    "juz": 1,
+    "surahName": "Al-Fatihah"
+  },
+  "endPosition": {
+    "page": 4,
+    "surah": 2,
+    "verse": 25,
+    "juz": 1,
+    "surahName": "Al-Baqarah"
+  },
+  "startedAt": "2026-09-06T08:30:00Z",
+  "endedAt": "2026-09-06T08:40:00Z",
+  "durationSeconds": 600,
+  "requestId": "req-1234-5678"
 }
 ```
 
@@ -595,23 +657,108 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
 ```json
 {
   "code": "201",
-  "message": "Success create reading session"
+  "message": "success",
+  "data": {
+    "sessionId": "ses-1234567-1234-5678-90ab-cdef12345678",
+    "scheduleId": "s1234567-1234-5678-90ab-cdef12345678",
+    "sessionNumber": 1,
+    "startPosition": {
+      "page": 1,
+      "surah": 1,
+      "verse": 1,
+      "juz": 1,
+      "surahName": "Al-Fatihah"
+    },
+    "endPosition": {
+      "page": 4,
+      "surah": 2,
+      "verse": 25,
+      "juz": 1,
+      "surahName": "Al-Baqarah"
+    },
+    "durationSeconds": 600,
+    "createdAt": "2026-09-06T08:40:05Z"
+  }
 }
 ```
 
-### 3.11 Complete Schedule (Mark Today Finished)
+### 3.11 Get Reading Session History
+
+- **Endpoint:** `GET /api/v1/tracker/khatam/schedules/:id/sessions`
+- **Description:** Mengambil seluruh daftar sesi membaca untuk schedule tertentu (digunakan pada modal riwayat sesi mobile).
+
+**Response `200 OK`:**
+
+```json
+{
+  "code": "200",
+  "message": "success",
+  "data": {
+    "scheduleId": "s1234567-1234-5678-90ab-cdef12345678",
+    "totalSessions": 2,
+    "totalDurationSeconds": 1080,
+    "sessions": [
+      {
+        "id": "ses-1",
+        "sessionNumber": 1,
+        "startPosition": {
+          "page": 1,
+          "surah": 1,
+          "verse": 1,
+          "juz": 1,
+          "surahName": "Al-Fatihah"
+        },
+        "endPosition": {
+          "page": 2,
+          "surah": 2,
+          "verse": 10,
+          "juz": 1,
+          "surahName": "Al-Baqarah"
+        },
+        "startedAt": "2026-09-06T08:30:00Z",
+        "endedAt": "2026-09-06T08:40:00Z",
+        "durationSeconds": 600
+      },
+      {
+        "id": "ses-2",
+        "sessionNumber": 2,
+        "startPosition": {
+          "page": 3,
+          "surah": 2,
+          "verse": 11,
+          "juz": 1,
+          "surahName": "Al-Baqarah"
+        },
+        "endPosition": {
+          "page": 4,
+          "surah": 2,
+          "verse": 25,
+          "juz": 1,
+          "surahName": "Al-Baqarah"
+        },
+        "startedAt": "2026-09-06T12:15:00Z",
+        "endedAt": "2026-09-06T12:23:00Z",
+        "durationSeconds": 480
+      }
+    ]
+  }
+}
+```
+
+### 3.12 Complete Schedule (Mark Today Finished)
 
 - **Endpoint:** `POST /api/v1/tracker/khatam/schedules/:id/complete`
 - **Rate-limited:** Ya (60 req/min)
-- **Description:** Validasi reading position terhadap schedule boundary, buat reading session, update schedule status — 1 DB transaction. `requestId` opsional — di-generate otomatis oleh backend jika tidak dikirim oleh client.
+- **Description:** Validasi reading position terhadap schedule boundary, membuat sesi penutup otomatis untuk sisa ayat yang belum tersimpan, update schedule status jadi `completed` — 1 DB transaction. `requestId` opsional.
 
-**Request:**
+**Request Body:**
 
 ```json
 {
   "endPosition": { "page": 21, "surah": 2, "verse": 141 },
   "endedAt": "2026-09-06T12:30:00Z",
-  "durationSeconds": 1200
+  "durationSeconds": 1200,
+  "requestId": "req-complete-123"
 }
 ```
 
@@ -719,6 +866,7 @@ POST   /api/v1/tracker/khatam/plans/:id/cancel
 # Daily Schedule & Reading Session
 GET  /api/v1/tracker/khatam/today
 GET  /api/v1/tracker/khatam/plans/:id/schedules
+GET  /api/v1/tracker/khatam/schedules/:id/sessions
 POST /api/v1/tracker/khatam/schedules/:id/sessions
 POST /api/v1/tracker/khatam/schedules/:id/complete
 

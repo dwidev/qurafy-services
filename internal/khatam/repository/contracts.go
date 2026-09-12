@@ -33,6 +33,8 @@ type ScheduleRepository interface {
 type SessionRepository interface {
 	Create(context.Context, entity.ReadingSession) (entity.ReadingSession, error)
 	FindByScheduleID(context.Context, string) ([]entity.ReadingSession, error)
+	FindByScheduleIDs(context.Context, []string) ([]entity.ReadingSession, error)
+	FindByPlanID(context.Context, string) ([]entity.ReadingSession, error)
 	FindByID(context.Context, string) (entity.ReadingSession, bool, error)
 }
 

@@ -63,6 +63,7 @@ CREATE TABLE reading_sessions (
 );
 
 CREATE INDEX idx_reading_sessions_schedule_id ON reading_sessions(schedule_id);
+CREATE INDEX idx_reading_sessions_created_at ON reading_sessions(created_at ASC);
 CREATE INDEX idx_reading_sessions_request_id ON reading_sessions(request_id);
 
 CREATE TABLE idempotency_keys (

@@ -130,6 +130,11 @@ func (s *Service) ActivePlan(ctx context.Context, userID string) (entity.ActiveP
 		}
 	}
 
+	if currentSchedule != nil && s.sessions != nil {
+		sessions, _ := s.sessions.FindByScheduleID(ctx, currentSchedule.ID)
+		currentSchedule.SessionSummary = ComputeSessionSummary(sessions)
+	}
+
 	return entity.ActivePlanDashboard{
 		Plan:            plan,
 		CurrentSchedule: currentSchedule,
@@ -174,8 +179,8 @@ func buildCurrentScheduleOverview(sch entity.PlanSchedule, isToday bool) *entity
 	}
 }
 
-func (s *Service) Detail(ctx context.Context, id string) (entity.KhatamPlan, error) {
-	plan, ok, err := s.plans.FindByID(ctx, id)
+func (s *Service) Detail(ctx context.Context, planID string) (entity.KhatamPlan, error) {
+	plan, ok, err := s.plans.FindByID(ctx, planID)
 	if err != nil {
 		return entity.KhatamPlan{}, err
 	}

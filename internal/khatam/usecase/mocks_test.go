@@ -153,7 +153,11 @@ func (m *mockScheduleRepo) MarkPastMissed(ctx context.Context, planID string, to
 }
 
 type mockSessionRepo struct {
-	createFn func(ctx context.Context, session entity.ReadingSession) (entity.ReadingSession, error)
+	createFn            func(ctx context.Context, session entity.ReadingSession) (entity.ReadingSession, error)
+	findByScheduleIDFn  func(ctx context.Context, scheduleID string) ([]entity.ReadingSession, error)
+	findByScheduleIDsFn func(ctx context.Context, scheduleIDs []string) ([]entity.ReadingSession, error)
+	findByPlanIDFn      func(ctx context.Context, planID string) ([]entity.ReadingSession, error)
+	findByIDFn          func(ctx context.Context, id string) (entity.ReadingSession, bool, error)
 }
 
 func (m *mockSessionRepo) Create(ctx context.Context, s entity.ReadingSession) (entity.ReadingSession, error) {
@@ -164,10 +168,30 @@ func (m *mockSessionRepo) Create(ctx context.Context, s entity.ReadingSession) (
 }
 
 func (m *mockSessionRepo) FindByScheduleID(ctx context.Context, scheduleID string) ([]entity.ReadingSession, error) {
+	if m.findByScheduleIDFn != nil {
+		return m.findByScheduleIDFn(ctx, scheduleID)
+	}
+	return nil, nil
+}
+
+func (m *mockSessionRepo) FindByScheduleIDs(ctx context.Context, scheduleIDs []string) ([]entity.ReadingSession, error) {
+	if m.findByScheduleIDsFn != nil {
+		return m.findByScheduleIDsFn(ctx, scheduleIDs)
+	}
+	return nil, nil
+}
+
+func (m *mockSessionRepo) FindByPlanID(ctx context.Context, planID string) ([]entity.ReadingSession, error) {
+	if m.findByPlanIDFn != nil {
+		return m.findByPlanIDFn(ctx, planID)
+	}
 	return nil, nil
 }
 
 func (m *mockSessionRepo) FindByID(ctx context.Context, id string) (entity.ReadingSession, bool, error) {
+	if m.findByIDFn != nil {
+		return m.findByIDFn(ctx, id)
+	}
 	return entity.ReadingSession{}, false, nil
 }
 

@@ -282,3 +282,76 @@ func TestCancelPlan(t *testing.T) {
 		t.Errorf("expected cancel on 'plan-to-cancel', got %s with status %s", updatedID, updatedStatus)
 	}
 }
+
+func TestActivePlan_WithSessionSummary(t *testing.T) {
+	today := timeutil.Today()
+	planRepo := &mockPlanRepo{
+		findActiveFn: func(ctx context.Context, userID string) (entity.KhatamPlan, bool, error) {
+			return entity.KhatamPlan{
+				ID:         "plan-1",
+				UserID:     userID,
+				StartDate:  today,
+				TargetDate: today.Add(29 * 24 * time.Hour),
+				Status:     entity.PlanStatusActive,
+			}, true, nil
+		},
+	}
+
+	todaySchedule := entity.PlanSchedule{
+		ID:            "sch-1",
+		PlanID:        "plan-1",
+		DayNumber:     1,
+		ScheduledDate: today,
+		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1, Page: 1},
+		EndPosition:   entity.ReadingPosition{Surah: 2, Verse: 25, Page: 4},
+		Status:        nil,
+	}
+
+	dur := 450
+	session := entity.ReadingSession{
+		ID:              "ses-1",
+		ScheduleID:      "sch-1",
+		StartPosition:   entity.ReadingPosition{Surah: 1, Verse: 1},
+		EndPosition:     &entity.ReadingPosition{Surah: 2, Verse: 10},
+		DurationSeconds: &dur,
+	}
+
+	scheduleRepo := &mockScheduleRepo{
+		getProgressStatsFn: func(ctx context.Context, planID string) (int, int, error) {
+			return 30, 0, nil
+		},
+		findConsistencyFn: func(ctx context.Context, planID string) ([]entity.ScheduleConsistency, error) {
+			return []entity.ScheduleConsistency{
+				{DayNumber: 1, ScheduledDate: today, Status: nil},
+			}, nil
+		},
+		findTodayFn: func(ctx context.Context, planID string, date time.Time) (entity.PlanSchedule, bool, error) {
+			return todaySchedule, true, nil
+		},
+	}
+
+	sessionRepo := &mockSessionRepo{
+		findByScheduleIDFn: func(ctx context.Context, scheduleID string) ([]entity.ReadingSession, error) {
+			return []entity.ReadingSession{session}, nil
+		},
+	}
+
+	svc := New(planRepo, scheduleRepo, sessionRepo, nil, nil)
+
+	dashboard, err := svc.ActivePlan(context.Background(), "user-1")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if dashboard.CurrentSchedule == nil || dashboard.CurrentSchedule.SessionSummary == nil {
+		t.Fatal("expected currentSchedule.SessionSummary to not be nil")
+	}
+
+	if dashboard.CurrentSchedule.SessionSummary.SessionCount != 1 {
+		t.Errorf("expected sessionCount 1, got %d", dashboard.CurrentSchedule.SessionSummary.SessionCount)
+	}
+
+	if dashboard.CurrentSchedule.SessionSummary.TotalDurationSeconds != 450 {
+		t.Errorf("expected totalDurationSeconds 450, got %d", dashboard.CurrentSchedule.SessionSummary.TotalDurationSeconds)
+	}
+}

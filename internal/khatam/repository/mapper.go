@@ -179,5 +179,6 @@ func mapSession(row generated.ReadingSession, err error) (entity.ReadingSession,
 		EndedAt:         endedAt,
 		DurationSeconds: duration,
 		RequestID:       requestID,
+		CreatedAt:       row.CreatedAt.Time,
 	}, nil
 }

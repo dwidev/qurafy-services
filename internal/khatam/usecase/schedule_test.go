@@ -8,6 +8,7 @@ import (
 	"qurafy-services/internal/khatam/entity"
 	"qurafy-services/internal/khatam/repository"
 	"qurafy-services/pkg/database"
+	"qurafy-services/pkg/timeutil"
 )
 
 func TestCompleteSchedule_Success(t *testing.T) {
@@ -280,5 +281,142 @@ func TestCompleteSchedule_NonUUIDRequestIDHandledGracefully(t *testing.T) {
 	// Must be valid UUID format
 	if len(*savedSession.RequestID) != 36 {
 		t.Errorf("expected 36-char UUID, got %s (len %d)", *savedSession.RequestID, len(*savedSession.RequestID))
+	}
+}
+
+func TestCompleteSchedule_WithExistingSessions_ClosesRemainingRange(t *testing.T) {
+	schedule := entity.PlanSchedule{
+		ID:            "sch-1",
+		PlanID:        "plan-1",
+		DayNumber:     1,
+		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
+		EndPosition:   entity.ReadingPosition{Surah: 2, Verse: 56},
+	}
+
+	existingSession := entity.ReadingSession{
+		ID:            "ses-1",
+		ScheduleID:    "sch-1",
+		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
+		EndPosition:   &entity.ReadingPosition{Surah: 2, Verse: 25},
+	}
+
+	sessionRepo := &mockSessionRepo{
+		findByScheduleIDFn: func(ctx context.Context, scheduleID string) ([]entity.ReadingSession, error) {
+			return []entity.ReadingSession{existingSession}, nil
+		},
+	}
+
+	scheduleRepo := &mockScheduleRepo{
+		findByIDFn: func(ctx context.Context, id string) (entity.PlanSchedule, bool, error) {
+			return schedule, true, nil
+		},
+	}
+
+	var createdSession entity.ReadingSession
+	mockTx := &mockTx{}
+	mockKtx := &mockKhatamTx{
+		createSessionFn: func(ctx context.Context, session entity.ReadingSession) (entity.ReadingSession, error) {
+			createdSession = session
+			return session, nil
+		},
+		updateStatusFn: func(ctx context.Context, id string, status entity.ScheduleStatus) error {
+			return nil
+		},
+	}
+
+	svc := New(nil, scheduleRepo, sessionRepo, &mockTxBeginner{
+		beginTxFn: func(ctx context.Context) (database.Tx, error) {
+			return mockTx, nil
+		},
+	}, nil)
+	svc.newTx = func(tx database.Tx) repository.KhatamTx {
+		return mockKtx
+	}
+
+	_, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
+		ScheduleID:      "sch-1",
+		EndPosition:     entity.ReadingPosition{Surah: 2, Verse: 56},
+		EndedAt:         time.Now(),
+		DurationSeconds: 400,
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	// Closing session must start from verse 2:26 (next verse after session 1's end 2:25)
+	if createdSession.StartPosition.Surah != 2 || createdSession.StartPosition.Verse != 26 {
+		t.Errorf("expected closing session to start at 2:26, got %d:%d", createdSession.StartPosition.Surah, createdSession.StartPosition.Verse)
+	}
+
+	if createdSession.EndPosition == nil || createdSession.EndPosition.Surah != 2 || createdSession.EndPosition.Verse != 56 {
+		t.Errorf("expected closing session end at 2:56, got %+v", createdSession.EndPosition)
+	}
+}
+
+func TestTodaySchedule_WithSessionSummary(t *testing.T) {
+	today := timeutil.Today()
+	plan := entity.KhatamPlan{
+		ID:     "plan-1",
+		UserID: "user-1",
+		Status: entity.PlanStatusActive,
+	}
+
+	schedule := entity.PlanSchedule{
+		ID:            "sch-1",
+		PlanID:        "plan-1",
+		DayNumber:     1,
+		ScheduledDate: today,
+		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
+		EndPosition:   entity.ReadingPosition{Surah: 2, Verse: 56},
+	}
+
+	dur := 600
+	session := entity.ReadingSession{
+		ID:              "ses-1",
+		ScheduleID:      "sch-1",
+		StartPosition:   entity.ReadingPosition{Surah: 1, Verse: 1},
+		EndPosition:     &entity.ReadingPosition{Surah: 2, Verse: 25},
+		DurationSeconds: &dur,
+	}
+
+	planRepo := &mockPlanRepo{
+		findActiveFn: func(ctx context.Context, userID string) (entity.KhatamPlan, bool, error) {
+			return plan, true, nil
+		},
+	}
+
+	scheduleRepo := &mockScheduleRepo{
+		findTodayFn: func(ctx context.Context, planID string, date time.Time) (entity.PlanSchedule, bool, error) {
+			return schedule, true, nil
+		},
+	}
+
+	sessionRepo := &mockSessionRepo{
+		findByScheduleIDFn: func(ctx context.Context, scheduleID string) ([]entity.ReadingSession, error) {
+			return []entity.ReadingSession{session}, nil
+		},
+	}
+
+	svc := New(planRepo, scheduleRepo, sessionRepo, nil, nil)
+
+	todaySch, err := svc.TodaySchedule(context.Background(), "user-1")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if todaySch.SessionSummary == nil {
+		t.Fatal("expected sessionSummary to be present, got nil")
+	}
+
+	if todaySch.SessionSummary.SessionCount != 1 {
+		t.Errorf("expected sessionCount 1, got %d", todaySch.SessionSummary.SessionCount)
+	}
+
+	if todaySch.SessionSummary.TotalDurationSeconds != 600 {
+		t.Errorf("expected totalDurationSeconds 600, got %d", todaySch.SessionSummary.TotalDurationSeconds)
+	}
+
+	if todaySch.SessionSummary.LastReadPosition == nil || todaySch.SessionSummary.LastReadPosition.Verse != 25 {
+		t.Errorf("expected lastReadPosition verse 25, got %+v", todaySch.SessionSummary.LastReadPosition)
 	}
 }

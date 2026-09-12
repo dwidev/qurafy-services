@@ -86,7 +86,20 @@ LIMIT 1;
 SELECT id, schedule_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at
 FROM reading_sessions
 WHERE schedule_id = $1
-ORDER BY started_at;
+ORDER BY started_at ASC, created_at ASC;
+
+-- name: FindKhatamSessionsByScheduleIDs :many
+SELECT id, schedule_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at
+FROM reading_sessions
+WHERE schedule_id = ANY($1::uuid[])
+ORDER BY started_at ASC, created_at ASC;
+
+-- name: FindKhatamSessionsByPlanID :many
+SELECT rs.id, rs.schedule_id, rs.start_position, rs.end_position, rs.started_at, rs.ended_at, rs.duration_seconds, rs.request_id, rs.created_at
+FROM reading_sessions rs
+JOIN plan_schedules ps ON rs.schedule_id = ps.id
+WHERE ps.plan_id = $1
+ORDER BY rs.started_at ASC, rs.created_at ASC;
 
 -- name: FindKhatamSessionByID :one
 SELECT id, schedule_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at

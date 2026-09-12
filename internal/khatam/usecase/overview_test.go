@@ -100,3 +100,86 @@ func TestOverview_MetricsAndLimits(t *testing.T) {
 		t.Errorf("expected 3 consistency entries, got %d", len(overview.Consistency))
 	}
 }
+
+func TestOverview_WithSessionSummaries(t *testing.T) {
+	today := timeutil.Today()
+	plan := entity.KhatamPlan{
+		ID:         "plan-1",
+		UserID:     "user-1",
+		StartDate:  today,
+		TargetDate: today.Add(29 * 24 * time.Hour),
+		Status:     entity.PlanStatusActive,
+	}
+
+	sch1 := entity.PlanSchedule{
+		ID:            "sch-1",
+		PlanID:        "plan-1",
+		DayNumber:     1,
+		ScheduledDate: today,
+		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
+		EndPosition:   entity.ReadingPosition{Surah: 2, Verse: 20},
+	}
+
+	dur := 300
+	session := entity.ReadingSession{
+		ID:              "ses-1",
+		ScheduleID:      "sch-1",
+		StartPosition:   entity.ReadingPosition{Surah: 1, Verse: 1},
+		EndPosition:     &entity.ReadingPosition{Surah: 2, Verse: 10},
+		DurationSeconds: &dur,
+	}
+
+	planRepo := &mockPlanRepo{
+		findByIDFn: func(ctx context.Context, id string) (entity.KhatamPlan, bool, error) {
+			return plan, true, nil
+		},
+	}
+
+	scheduleRepo := &mockScheduleRepo{
+		getProgressStatsFn: func(ctx context.Context, planID string) (int, int, error) {
+			return 30, 0, nil
+		},
+		findConsistencyFn: func(ctx context.Context, planID string) ([]entity.ScheduleConsistency, error) {
+			return []entity.ScheduleConsistency{}, nil
+		},
+		findPaginatedFn: func(ctx context.Context, planID string, limit, offset int) ([]entity.PlanSchedule, int, error) {
+			return []entity.PlanSchedule{sch1}, 1, nil
+		},
+		findTodayFn: func(ctx context.Context, planID string, date time.Time) (entity.PlanSchedule, bool, error) {
+			return sch1, true, nil
+		},
+	}
+
+	sessionRepo := &mockSessionRepo{
+		findByScheduleIDsFn: func(ctx context.Context, scheduleIDs []string) ([]entity.ReadingSession, error) {
+			return []entity.ReadingSession{session}, nil
+		},
+	}
+
+	svc := New(planRepo, scheduleRepo, sessionRepo, nil, nil)
+
+	overview, err := svc.Overview(context.Background(), "plan-1", "user-1")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if len(overview.Schedules) != 1 {
+		t.Fatalf("expected 1 schedule, got %d", len(overview.Schedules))
+	}
+
+	if overview.Schedules[0].SessionSummary == nil {
+		t.Fatal("expected sessionSummary on schedule item, got nil")
+	}
+
+	if overview.Schedules[0].SessionSummary.SessionCount != 1 {
+		t.Errorf("expected sessionCount 1, got %d", overview.Schedules[0].SessionSummary.SessionCount)
+	}
+
+	if overview.Today == nil || overview.Today.SessionSummary == nil {
+		t.Fatal("expected today schedule with sessionSummary")
+	}
+
+	if overview.Today.SessionSummary.TotalDurationSeconds != 300 {
+		t.Errorf("expected today totalDurationSeconds 300, got %d", overview.Today.SessionSummary.TotalDurationSeconds)
+	}
+}

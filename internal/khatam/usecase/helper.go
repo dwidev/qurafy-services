@@ -220,6 +220,29 @@ func nextPosition(position entity.ReadingPosition) entity.ReadingPosition {
 	return buildPositionFromVerse(surah, ayah)
 }
 
+// ComparePositions membandingkan dua posisi berdasarkan Global Verse Index.
+// Mengembalikan -1 jika p1 < p2, 0 jika p1 == p2, 1 jika p1 > p2.
+func ComparePositions(p1, p2 entity.ReadingPosition) (int, error) {
+	idx1, err := quranpkg.GlobalVerseIndex(p1.Surah, p1.Verse)
+	if err != nil {
+		return 0, err
+	}
+
+	idx2, err := quranpkg.GlobalVerseIndex(p2.Surah, p2.Verse)
+	if err != nil {
+		return 0, err
+	}
+
+	if idx1 < idx2 {
+		return -1, nil
+	}
+	if idx1 > idx2 {
+		return 1, nil
+	}
+
+	return 0, nil
+}
+
 // withinBoundary membandingkan posisi via GLOBAL VERSE INDEX, bukan Page —
 // Page sekarang cuma approximate/display, tidak aman dipakai untuk validasi
 // hard boundary completion (backend-requirements.md §2.2, §2.7-§2.8).
@@ -240,6 +263,30 @@ func withinBoundary(value, start, end entity.ReadingPosition) (bool, error) {
 	}
 
 	return valueIdx >= startIdx && valueIdx <= endIdx, nil
+}
+
+func ComputeSessionSummary(sessions []entity.ReadingSession) *entity.SessionSummary {
+	if len(sessions) == 0 {
+		return nil
+	}
+
+	totalDuration := 0
+	var lastReadPos *entity.ReadingPosition
+
+	for _, s := range sessions {
+		if s.DurationSeconds != nil {
+			totalDuration += *s.DurationSeconds
+		}
+		if s.EndPosition != nil {
+			lastReadPos = s.EndPosition
+		}
+	}
+
+	return &entity.SessionSummary{
+		SessionCount:         len(sessions),
+		TotalDurationSeconds: totalDuration,
+		LastReadPosition:     lastReadPos,
+	}
 }
 
 func isFinalKhatamVerse(pos entity.ReadingPosition) bool {

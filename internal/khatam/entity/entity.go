@@ -45,14 +45,21 @@ type KhatamPlan struct {
 	Status        PlanStatus      `json:"status"`
 }
 
+type SessionSummary struct {
+	SessionCount         int              `json:"sessionCount"`
+	TotalDurationSeconds int              `json:"totalDurationSeconds"`
+	LastReadPosition     *ReadingPosition `json:"lastReadPosition"`
+}
+
 type PlanSchedule struct {
-	ID            string          `json:"id"`
-	PlanID        string          `json:"planId"`
-	DayNumber     int             `json:"dayNumber"`
-	ScheduledDate time.Time       `json:"scheduledDate"`
-	StartPosition ReadingPosition `json:"startPosition"`
-	EndPosition   ReadingPosition `json:"endPosition"`
-	Status        *ScheduleStatus `json:"status"`
+	ID             string          `json:"id"`
+	PlanID         string          `json:"planId"`
+	DayNumber      int             `json:"dayNumber"`
+	ScheduledDate  time.Time       `json:"scheduledDate"`
+	StartPosition  ReadingPosition `json:"startPosition"`
+	EndPosition    ReadingPosition `json:"endPosition"`
+	Status         *ScheduleStatus `json:"status"`
+	SessionSummary *SessionSummary `json:"sessionSummary,omitempty"`
 }
 
 type ReadingSession struct {
@@ -64,6 +71,34 @@ type ReadingSession struct {
 	EndedAt         *time.Time       `json:"endedAt,omitempty"`
 	DurationSeconds *int             `json:"durationSeconds,omitempty"`
 	RequestID       *string          `json:"requestId,omitempty"`
+	CreatedAt       time.Time        `json:"createdAt"`
+}
+
+type CreateSessionResult struct {
+	SessionID       string           `json:"sessionId"`
+	ScheduleID      string           `json:"scheduleId"`
+	SessionNumber   int              `json:"sessionNumber"`
+	StartPosition   ReadingPosition  `json:"startPosition"`
+	EndPosition     *ReadingPosition `json:"endPosition,omitempty"`
+	DurationSeconds int              `json:"durationSeconds"`
+	CreatedAt       time.Time        `json:"createdAt"`
+}
+
+type SessionHistoryItem struct {
+	ID              string           `json:"id"`
+	SessionNumber   int              `json:"sessionNumber"`
+	StartPosition   ReadingPosition  `json:"startPosition"`
+	EndPosition     *ReadingPosition `json:"endPosition,omitempty"`
+	StartedAt       time.Time        `json:"startedAt"`
+	EndedAt         *time.Time       `json:"endedAt,omitempty"`
+	DurationSeconds int              `json:"durationSeconds"`
+}
+
+type ScheduleSessionHistory struct {
+	ScheduleID           string               `json:"scheduleId"`
+	TotalSessions        int                  `json:"totalSessions"`
+	TotalDurationSeconds int                  `json:"totalDurationSeconds"`
+	Sessions             []SessionHistoryItem `json:"sessions"`
 }
 
 type PlanSummary struct {
@@ -99,6 +134,7 @@ type OverviewScheduleItem struct {
 	VerseCount       int             `json:"verseCount"`
 	EstimatedReading string          `json:"estimatedReading"`
 	Status           string          `json:"status"`
+	SessionSummary   *SessionSummary `json:"sessionSummary"`
 }
 
 type CurrentScheduleOverview struct {
@@ -111,6 +147,7 @@ type CurrentScheduleOverview struct {
 	EstimatedReading string          `json:"estimatedReading"`
 	IsToday          bool            `json:"isToday"`
 	Status           string          `json:"status"`
+	SessionSummary   *SessionSummary `json:"sessionSummary"`
 }
 
 type ActivePlanDashboard struct {

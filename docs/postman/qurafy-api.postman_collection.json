@@ -69,6 +69,11 @@
       "key": "schedule_id",
       "value": "",
       "type": "string"
+    },
+    {
+      "key": "session_id",
+      "value": "",
+      "type": "string"
     }
   ],
   "item": [
@@ -1138,8 +1143,78 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"startPosition\": {\n    \"page\": 1,\n    \"surah\": 1,\n    \"verse\": 1\n  },\n  \"endPosition\": {\n    \"page\": 2,\n    \"surah\": 2,\n    \"verse\": 5\n  },\n  \"startedAt\": \"2026-09-07T12:00:00Z\",\n  \"endedAt\": \"2026-09-07T12:15:00Z\",\n  \"durationSeconds\": 900,\n  \"requestId\": \"{{$guid}}\"\n}"
+              "raw": "{\n  \"startPosition\": {\n    \"page\": 1,\n    \"surah\": 1,\n    \"verse\": 1,\n    \"juz\": 1,\n    \"surahName\": \"Al-Fatihah\"\n  },\n  \"endPosition\": {\n    \"page\": 4,\n    \"surah\": 2,\n    \"verse\": 25,\n    \"juz\": 1,\n    \"surahName\": \"Al-Baqarah\"\n  },\n  \"startedAt\": \"2026-09-06T08:30:00Z\",\n  \"endedAt\": \"2026-09-06T08:40:00Z\",\n  \"durationSeconds\": 600,\n  \"requestId\": \"{{$guid}}\"\n}"
             },
+            "url": {
+              "raw": "{{base_url}}/api/v1/tracker/khatam/schedules/{{schedule_id}}/sessions",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tracker",
+                "khatam",
+                "schedules",
+                "{{schedule_id}}",
+                "sessions"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "var res = pm.response.json();",
+                  "var data = res.data || res;",
+                  "",
+                  "if (data.sessionId) {",
+                  "    pm.environment.set('session_id', data.sessionId);",
+                  "    pm.collectionVariables.set('session_id', data.sessionId);",
+                  "    console.log('Saved session_id:', data.sessionId);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Reading Session History",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
+              }
+            ],
             "url": {
               "raw": "{{base_url}}/api/v1/tracker/khatam/schedules/{{schedule_id}}/sessions",
               "host": [

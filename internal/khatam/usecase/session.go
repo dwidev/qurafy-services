@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"qurafy-services/internal/khatam/entity"
@@ -20,21 +21,116 @@ type CreateSessionInput struct {
 	RequestID       *string
 }
 
-func (s *Service) CreateSession(ctx context.Context, input CreateSessionInput) (entity.ReadingSession, error) {
+func (s *Service) CreateSession(ctx context.Context, input CreateSessionInput) (entity.CreateSessionResult, error) {
 	if input.ScheduleID == "" {
-		return entity.ReadingSession{}, apperror.ErrInvalidRequest
+		return entity.CreateSessionResult{}, apperror.ErrInvalidRequest
+	}
+
+	schedule, ok, err := s.schedules.FindByID(ctx, input.ScheduleID)
+	if err != nil {
+		return entity.CreateSessionResult{}, err
+	}
+
+	if !ok {
+		return entity.CreateSessionResult{}, apperror.New("KHATAM_SCHEDULE_NOT_FOUND", "schedule not found", 404)
 	}
 
 	if input.StartPosition.Surah <= 0 || input.StartPosition.Verse <= 0 {
-		return entity.ReadingSession{}, apperror.WithMessage(apperror.ErrInvalidRequest, "startPosition.surah and startPosition.verse are required")
+		return entity.CreateSessionResult{}, apperror.WithMessage(apperror.ErrInvalidRequest, "startPosition.surah and startPosition.verse are required")
 	}
+
+	startPos := EnrichPosition(input.StartPosition)
+
+	inStartBoundary, err := withinBoundary(startPos, schedule.StartPosition, schedule.EndPosition)
+	if err != nil {
+		return entity.CreateSessionResult{}, apperror.WithMessage(apperror.ErrInvalidRequest, "unable to validate startPosition against schedule boundary")
+	}
+
+	if !inStartBoundary {
+		return entity.CreateSessionResult{}, apperror.WithMessage(apperror.ErrInvalidRequest, "startPosition is outside schedule boundary")
+	}
+
+	var endPos *entity.ReadingPosition
+	if input.EndPosition != nil {
+		if input.EndPosition.Surah <= 0 || input.EndPosition.Verse <= 0 {
+			return entity.CreateSessionResult{}, apperror.WithMessage(apperror.ErrInvalidRequest, "endPosition.surah and endPosition.verse are required")
+		}
+
+		enrichedEnd := EnrichPosition(*input.EndPosition)
+		inEndBoundary, bErr := withinBoundary(enrichedEnd, schedule.StartPosition, schedule.EndPosition)
+		if bErr != nil {
+			return entity.CreateSessionResult{}, apperror.WithMessage(apperror.ErrInvalidRequest, "unable to validate endPosition against schedule boundary")
+		}
+
+		if !inEndBoundary {
+			return entity.CreateSessionResult{}, apperror.WithMessage(apperror.ErrInvalidRequest, "endPosition is outside schedule boundary")
+		}
+
+		cmp, cErr := ComparePositions(startPos, enrichedEnd)
+		if cErr != nil {
+			return entity.CreateSessionResult{}, apperror.WithMessage(apperror.ErrInvalidRequest, "unable to compare startPosition and endPosition")
+		}
+
+		if cmp > 0 {
+			return entity.CreateSessionResult{}, apperror.WithMessage(apperror.ErrInvalidRequest, "endPosition must be greater than or equal to startPosition")
+		}
+
+		endPos = &enrichedEnd
+	}
+
+	existingSessions, err := s.sessions.FindByScheduleID(ctx, input.ScheduleID)
+	if err != nil {
+		return entity.CreateSessionResult{}, err
+	}
+
+	if len(existingSessions) > 0 {
+		var lastEndPos *entity.ReadingPosition
+		for _, sess := range existingSessions {
+			if sess.EndPosition != nil {
+				if lastEndPos == nil {
+					lastEndPos = sess.EndPosition
+				} else {
+					cmp, cErr := ComparePositions(*sess.EndPosition, *lastEndPos)
+					if cErr == nil && cmp > 0 {
+						lastEndPos = sess.EndPosition
+					}
+				}
+			}
+		}
+
+		if lastEndPos != nil {
+			cmp, cErr := ComparePositions(startPos, *lastEndPos)
+			if cErr == nil && cmp <= 0 {
+				return entity.CreateSessionResult{}, apperror.WithMessage(
+					apperror.ErrInvalidRequest,
+					fmt.Sprintf("startPosition must continue after previous session end position (%d:%d)", lastEndPos.Surah, lastEndPos.Verse),
+				)
+			}
+		}
+	}
+
+	duration := 0
+	if input.DurationSeconds != nil && *input.DurationSeconds >= 0 {
+		duration = *input.DurationSeconds
+	} else if input.EndedAt != nil && !input.StartedAt.IsZero() {
+		diff := int(input.EndedAt.Sub(input.StartedAt).Seconds())
+		if diff > 0 {
+			duration = diff
+		}
+	}
+
+	sessionNumber := len(existingSessions) + 1
 
 	if input.RequestID != nil && *input.RequestID != "" && s.cache != nil {
 		idempotencyKey := "idempotency:" + *input.RequestID
-		if exists, err := s.cache.Exists(ctx, idempotencyKey); err == nil && exists {
-			return entity.ReadingSession{
-				ScheduleID: input.ScheduleID,
-				RequestID:  input.RequestID,
+		if exists, exErr := s.cache.Exists(ctx, idempotencyKey); exErr == nil && exists {
+			return entity.CreateSessionResult{
+				ScheduleID:      input.ScheduleID,
+				SessionNumber:   sessionNumber,
+				StartPosition:   startPos,
+				EndPosition:     endPos,
+				DurationSeconds: duration,
+				CreatedAt:       time.Now(),
 			}, nil
 		}
 	}
@@ -44,22 +140,78 @@ func (s *Service) CreateSession(ctx context.Context, input CreateSessionInput) (
 	session := entity.ReadingSession{
 		ID:              uuid.NewString(),
 		ScheduleID:      input.ScheduleID,
-		StartPosition:   EnrichPosition(input.StartPosition),
-		EndPosition:     enrichPositionPtr(input.EndPosition),
+		StartPosition:   startPos,
+		EndPosition:     endPos,
 		StartedAt:       input.StartedAt,
 		EndedAt:         input.EndedAt,
-		DurationSeconds: input.DurationSeconds,
+		DurationSeconds: &duration,
 		RequestID:       &reqID,
 	}
 
 	created, err := s.sessions.Create(ctx, session)
 	if err != nil {
-		return entity.ReadingSession{}, err
+		return entity.CreateSessionResult{}, err
 	}
 
 	if input.RequestID != nil && *input.RequestID != "" && s.cache != nil {
 		_ = s.cache.Set(ctx, "idempotency:"+*input.RequestID, "1", 24*time.Hour)
 	}
 
-	return created, nil
+	return entity.CreateSessionResult{
+		SessionID:       created.ID,
+		ScheduleID:      created.ScheduleID,
+		SessionNumber:   sessionNumber,
+		StartPosition:   created.StartPosition,
+		EndPosition:     created.EndPosition,
+		DurationSeconds: duration,
+		CreatedAt:       created.CreatedAt,
+	}, nil
+}
+
+func (s *Service) GetSessionHistory(ctx context.Context, scheduleID string) (entity.ScheduleSessionHistory, error) {
+	if scheduleID == "" {
+		return entity.ScheduleSessionHistory{}, apperror.ErrInvalidRequest
+	}
+
+	_, ok, err := s.schedules.FindByID(ctx, scheduleID)
+	if err != nil {
+		return entity.ScheduleSessionHistory{}, err
+	}
+
+	if !ok {
+		return entity.ScheduleSessionHistory{}, apperror.New("KHATAM_SCHEDULE_NOT_FOUND", "schedule not found", 404)
+	}
+
+	sessions, err := s.sessions.FindByScheduleID(ctx, scheduleID)
+	if err != nil {
+		return entity.ScheduleSessionHistory{}, err
+	}
+
+	items := make([]entity.SessionHistoryItem, 0, len(sessions))
+	totalDuration := 0
+
+	for i, sess := range sessions {
+		duration := 0
+		if sess.DurationSeconds != nil {
+			duration = *sess.DurationSeconds
+		}
+		totalDuration += duration
+
+		items = append(items, entity.SessionHistoryItem{
+			ID:              sess.ID,
+			SessionNumber:   i + 1,
+			StartPosition:   sess.StartPosition,
+			EndPosition:     sess.EndPosition,
+			StartedAt:       sess.StartedAt,
+			EndedAt:         sess.EndedAt,
+			DurationSeconds: duration,
+		})
+	}
+
+	return entity.ScheduleSessionHistory{
+		ScheduleID:           scheduleID,
+		TotalSessions:        len(sessions),
+		TotalDurationSeconds: totalDuration,
+		Sessions:             items,
+	}, nil
 }

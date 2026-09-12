@@ -378,15 +378,90 @@ func (q *Queries) FindKhatamSessionByID(ctx context.Context, id pgtype.UUID) (Re
 	return i, err
 }
 
+const findKhatamSessionsByPlanID = `-- name: FindKhatamSessionsByPlanID :many
+SELECT rs.id, rs.schedule_id, rs.start_position, rs.end_position, rs.started_at, rs.ended_at, rs.duration_seconds, rs.request_id, rs.created_at
+FROM reading_sessions rs
+JOIN plan_schedules ps ON rs.schedule_id = ps.id
+WHERE ps.plan_id = $1
+ORDER BY rs.started_at ASC, rs.created_at ASC
+`
+
+func (q *Queries) FindKhatamSessionsByPlanID(ctx context.Context, planID pgtype.UUID) ([]ReadingSession, error) {
+	rows, err := q.db.Query(ctx, findKhatamSessionsByPlanID, planID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ReadingSession
+	for rows.Next() {
+		var i ReadingSession
+		if err := rows.Scan(
+			&i.ID,
+			&i.ScheduleID,
+			&i.StartPosition,
+			&i.EndPosition,
+			&i.StartedAt,
+			&i.EndedAt,
+			&i.DurationSeconds,
+			&i.RequestID,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const findKhatamSessionsByScheduleID = `-- name: FindKhatamSessionsByScheduleID :many
 SELECT id, schedule_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at
 FROM reading_sessions
 WHERE schedule_id = $1
-ORDER BY started_at
+ORDER BY started_at ASC, created_at ASC
 `
 
 func (q *Queries) FindKhatamSessionsByScheduleID(ctx context.Context, scheduleID pgtype.UUID) ([]ReadingSession, error) {
 	rows, err := q.db.Query(ctx, findKhatamSessionsByScheduleID, scheduleID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ReadingSession
+	for rows.Next() {
+		var i ReadingSession
+		if err := rows.Scan(
+			&i.ID,
+			&i.ScheduleID,
+			&i.StartPosition,
+			&i.EndPosition,
+			&i.StartedAt,
+			&i.EndedAt,
+			&i.DurationSeconds,
+			&i.RequestID,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const findKhatamSessionsByScheduleIDs = `-- name: FindKhatamSessionsByScheduleIDs :many
+SELECT id, schedule_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at
+FROM reading_sessions
+WHERE schedule_id = ANY($1::uuid[])
+ORDER BY started_at ASC, created_at ASC
+`
+
+func (q *Queries) FindKhatamSessionsByScheduleIDs(ctx context.Context, dollar_1 []pgtype.UUID) ([]ReadingSession, error) {
+	rows, err := q.db.Query(ctx, findKhatamSessionsByScheduleIDs, dollar_1)
 	if err != nil {
 		return nil, err
 	}
