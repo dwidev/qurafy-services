@@ -68,7 +68,7 @@ func (h *Handler) CreatePlan(w http.ResponseWriter, r *http.Request) {
 
 	var startDate time.Time
 	if strings.TrimSpace(request.StartDate) == "" {
-		startDate = timeutil.Today()
+		startDate = timeutil.Today(r.Context())
 	} else {
 		parsed, err := timeutil.ParseDate(request.StartDate)
 		if err != nil {

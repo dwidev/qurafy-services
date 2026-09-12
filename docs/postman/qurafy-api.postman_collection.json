@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "Qurafy API",
-    "description": "Qurafy backend API collection \u2014 complete endpoints for Auth, Quran proxy, Khatam tracker, and Settings.\n\nBase URL Variables:\n- `base_url_local` \u2014 Local environment base URL (http://localhost:5000)\n- `base_url_uat` \u2014 UAT environment base URL (https://api.qurafy.my.id)\n- `base_url_prod` \u2014 Prod environment base URL (https://api.qurafy.my.id)\n- `base_url` \u2014 Active base URL used by requests (default: http://localhost:5000)\n\nAuth & Session Variables:\n- `app_key` / `app_secret` \u2014 API security headers\n- `firebase_id_token` \u2014 set manually before Google Login\n- `access_token` / `refresh_token` / `user_id` \u2014 auto-saved on login/refresh\n- `plan_id` / `schedule_id` \u2014 auto-saved by Khatam requests",
+    "description": "Qurafy backend API collection \u2014 complete endpoints for Auth, Quran proxy, Khatam tracker, and Settings.\n\nBase URL Variables:\n- `base_url_local` \u2014 Local environment base URL (http://localhost:5000)\n- `base_url_uat` \u2014 UAT environment base URL (https://api.qurafy.my.id)\n- `base_url_prod` \u2014 Prod environment base URL (https://api.qurafy.my.id)\n- `base_url` \u2014 Active base URL used by requests (default: http://localhost:5000)\n\nAuth & Session Variables:\n- `app_key` / `app_secret` \u2014 API security headers\n- `timezone` \u2014 Client IANA timezone header (default: Asia/Jakarta)\n- `firebase_id_token` \u2014 set manually before Google Login\n- `access_token` / `refresh_token` / `user_id` \u2014 auto-saved on login/refresh\n- `plan_id` / `schedule_id` \u2014 auto-saved by Khatam requests",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -53,6 +53,11 @@
     {
       "key": "app_secret",
       "value": "qurafy_secret",
+      "type": "string"
+    },
+    {
+      "key": "timezone",
+      "value": "Asia/Jakarta",
       "type": "string"
     },
     {
@@ -175,6 +180,11 @@
                 "key": "X-App-Secret",
                 "value": "{{app_secret}}",
                 "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
               }
             ],
             "body": {
@@ -255,6 +265,11 @@
                 "key": "X-App-Secret",
                 "value": "{{app_secret}}",
                 "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
               }
             ],
             "body": {
@@ -331,6 +346,11 @@
                 "key": "X-App-Secret",
                 "value": "{{app_secret}}",
                 "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
               }
             ],
             "body": {
@@ -390,6 +410,11 @@
                 "key": "X-App-Secret",
                 "value": "{{app_secret}}",
                 "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
               }
             ],
             "url": {
@@ -441,6 +466,11 @@
                 "key": "X-App-Secret",
                 "value": "{{app_secret}}",
                 "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
               }
             ],
             "url": {
@@ -488,6 +518,11 @@
               {
                 "key": "X-App-Secret",
                 "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
                 "type": "text"
               }
             ],
@@ -538,6 +573,11 @@
               {
                 "key": "X-App-Secret",
                 "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
                 "type": "text"
               }
             ],
@@ -593,6 +633,11 @@
               {
                 "key": "X-App-Secret",
                 "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
                 "type": "text"
               }
             ],
@@ -658,6 +703,11 @@
               {
                 "key": "X-App-Secret",
                 "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
                 "type": "text"
               }
             ],
@@ -731,6 +781,11 @@
                 "key": "X-App-Secret",
                 "value": "{{app_secret}}",
                 "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
               }
             ],
             "url": {
@@ -761,10 +816,10 @@
                   "var res = pm.response.json();",
                   "var data = res.data || res;",
                   "",
-                  "if (data.id) {",
-                  "    pm.environment.set('plan_id', data.id);",
-                  "    pm.collectionVariables.set('plan_id', data.id);",
-                  "    console.log('Saved plan_id:', data.id);",
+                  "if (data.plan.id) {",
+                  "    pm.environment.set('plan_id', data.plan.id);",
+                  "    pm.collectionVariables.set('plan_id', data.plan.id);",
+                  "    console.log('Saved plan_id:', data.plan.id);",
                   "}"
                 ]
               }
@@ -794,6 +849,11 @@
               {
                 "key": "X-App-Secret",
                 "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
                 "type": "text"
               }
             ],
@@ -849,6 +909,11 @@
               {
                 "key": "X-App-Secret",
                 "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
                 "type": "text"
               }
             ],
@@ -918,6 +983,11 @@
                 "key": "X-App-Secret",
                 "value": "{{app_secret}}",
                 "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
               }
             ],
             "url": {
@@ -981,6 +1051,11 @@
               {
                 "key": "X-App-Secret",
                 "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
                 "type": "text"
               }
             ],
@@ -1054,6 +1129,11 @@
                 "key": "X-App-Secret",
                 "value": "{{app_secret}}",
                 "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
               }
             ],
             "body": {
@@ -1118,6 +1198,11 @@
               {
                 "key": "X-App-Secret",
                 "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
                 "type": "text"
               }
             ],
@@ -1184,6 +1269,11 @@
                 "key": "X-App-Secret",
                 "value": "{{app_secret}}",
                 "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
               }
             ],
             "body": {
@@ -1249,6 +1339,11 @@
                 "key": "X-App-Secret",
                 "value": "{{app_secret}}",
                 "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
               }
             ],
             "body": {
@@ -1307,6 +1402,11 @@
               {
                 "key": "X-App-Secret",
                 "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
                 "type": "text"
               }
             ],
@@ -1369,6 +1469,11 @@
                 "key": "X-App-Secret",
                 "value": "{{app_secret}}",
                 "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
               }
             ],
             "url": {
@@ -1425,6 +1530,11 @@
               {
                 "key": "X-App-Secret",
                 "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
                 "type": "text"
               }
             ],

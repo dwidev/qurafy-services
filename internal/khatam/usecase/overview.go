@@ -27,7 +27,7 @@ func (s *Service) Overview(ctx context.Context, planID, userID string) (entity.P
 		return entity.PlanOverview{}, apperror.New("KHATAM_PLAN_NOT_FOUND", "plan not found", 404)
 	}
 
-	today := timeutil.Today()
+	today := timeutil.Today(ctx)
 
 	if err := s.schedules.MarkPastMissed(ctx, planID, today); err != nil {
 		return entity.PlanOverview{}, err

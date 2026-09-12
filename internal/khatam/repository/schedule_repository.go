@@ -66,7 +66,7 @@ func (r *scheduleRepository) FindByPlanID(ctx context.Context, id string) ([]ent
 
 	items := make([]entity.PlanSchedule, 0, len(rows))
 	for _, row := range rows {
-		item, mapErr := mapSchedule(row, nil)
+		item, mapErr := mapSchedule(ctx, row, nil)
 		if mapErr != nil {
 			return nil, mapErr
 		}
@@ -98,7 +98,7 @@ func (r *scheduleRepository) FindByPlanIDPaginated(ctx context.Context, id strin
 
 	items := make([]entity.PlanSchedule, 0, len(rows))
 	for _, row := range rows {
-		item, mapErr := mapSchedule(row, nil)
+		item, mapErr := mapSchedule(ctx, row, nil)
 		if mapErr != nil {
 			return nil, 0, mapErr
 		}
@@ -135,7 +135,7 @@ func (r *scheduleRepository) FindConsistencyByPlanID(ctx context.Context, id str
 
 	items := make([]entity.ScheduleConsistency, 0, len(rows))
 	for _, row := range rows {
-		items = append(items, mapScheduleConsistency(row))
+		items = append(items, mapScheduleConsistency(ctx, row))
 	}
 
 	return items, nil
@@ -155,7 +155,7 @@ func (r *scheduleRepository) FindByID(ctx context.Context, id string) (entity.Pl
 		return entity.PlanSchedule{}, false, err
 	}
 
-	item, mapErr := mapSchedule(row, nil)
+	item, mapErr := mapSchedule(ctx, row, nil)
 	return item, true, mapErr
 }
 
@@ -176,7 +176,7 @@ func (r *scheduleRepository) FindTodayByPlanID(ctx context.Context, planID strin
 		return entity.PlanSchedule{}, false, err
 	}
 
-	item, mapErr := mapSchedule(row, nil)
+	item, mapErr := mapSchedule(ctx, row, nil)
 	return item, true, mapErr
 }
 
@@ -197,7 +197,7 @@ func (r *scheduleRepository) FindNextUpcomingByPlanID(ctx context.Context, planI
 		return entity.PlanSchedule{}, false, err
 	}
 
-	item, mapErr := mapSchedule(row, nil)
+	item, mapErr := mapSchedule(ctx, row, nil)
 	return item, true, mapErr
 }
 
@@ -215,7 +215,7 @@ func (r *scheduleRepository) FindLastCompletedByPlanID(ctx context.Context, plan
 		return entity.PlanSchedule{}, false, err
 	}
 
-	item, mapErr := mapSchedule(row, nil)
+	item, mapErr := mapSchedule(ctx, row, nil)
 	return item, true, mapErr
 }
 

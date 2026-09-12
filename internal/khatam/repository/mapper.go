@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"context"
 	"encoding/json"
 	"time"
 
@@ -88,7 +89,7 @@ func mapPlan(row generated.KhatamPlan, err error) (entity.KhatamPlan, error) {
 	}, nil
 }
 
-func mapSchedule(row generated.PlanSchedule, err error) (entity.PlanSchedule, error) {
+func mapSchedule(ctx context.Context, row generated.PlanSchedule, err error) (entity.PlanSchedule, error) {
 	if err != nil {
 		return entity.PlanSchedule{}, err
 	}
@@ -98,9 +99,9 @@ func mapSchedule(row generated.PlanSchedule, err error) (entity.PlanSchedule, er
 		status = entity.ScheduleStatus(row.Status.String)
 	} else {
 		sDate := row.ScheduledDate.Time
-		if timeutil.IsPast(sDate) {
+		if timeutil.IsPast(sDate, ctx) {
 			status = entity.ScheduleStatusMissed
-		} else if timeutil.IsToday(sDate) {
+		} else if timeutil.IsToday(sDate, ctx) {
 			status = entity.ScheduleStatusToday
 		} else {
 			status = entity.ScheduleStatusUpComing
@@ -118,15 +119,15 @@ func mapSchedule(row generated.PlanSchedule, err error) (entity.PlanSchedule, er
 	}, nil
 }
 
-func mapScheduleConsistency(row generated.FindKhatamConsistencyByPlanIDRow) entity.ScheduleConsistency {
+func mapScheduleConsistency(ctx context.Context, row generated.FindKhatamConsistencyByPlanIDRow) entity.ScheduleConsistency {
 	var status entity.ScheduleStatus
 	if row.Status.Valid && row.Status.String != "" {
 		status = entity.ScheduleStatus(row.Status.String)
 	} else {
 		sDate := row.ScheduledDate.Time
-		if timeutil.IsPast(sDate) {
+		if timeutil.IsPast(sDate, ctx) {
 			status = entity.ScheduleStatusMissed
-		} else if timeutil.IsToday(sDate) {
+		} else if timeutil.IsToday(sDate, ctx) {
 			status = entity.ScheduleStatusToday
 		} else {
 			status = entity.ScheduleStatusUpComing

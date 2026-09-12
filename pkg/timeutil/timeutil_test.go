@@ -1,6 +1,7 @@
 package timeutil_test
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -17,6 +18,21 @@ func TestDateOnly(t *testing.T) {
 
 	if date.Location() != time.UTC {
 		t.Errorf("expected UTC location, got %v", date.Location())
+	}
+}
+
+func TestToday_WithContextLocation(t *testing.T) {
+	locWIT, err := time.LoadLocation("Asia/Jayapura")
+	if err != nil {
+		t.Fatalf("failed to load location: %v", err)
+	}
+
+	ctx := timeutil.WithLocation(context.Background(), locWIT)
+	today := timeutil.Today(ctx)
+	expected := timeutil.TodayIn(locWIT)
+
+	if !today.Equal(expected) {
+		t.Errorf("expected %v, got %v", expected, today)
 	}
 }
 

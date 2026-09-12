@@ -17,7 +17,9 @@ Business rule di balik tiap endpoint (kenapa suatu validasi ada, bagaimana cara 
    - `X-Basic-Auth: Basic <base64>` atau `X-App-Key` + `X-App-Secret` (alternatif)
 3. **User Auth Header (Protected Routes):**
    - `Authorization: Bearer <accessToken>`
-4. **JSON Naming Convention:**
+4. **Client Timezone Header (Opsional, direkomendasikan):**
+   - `X-Timezone: <IANA Timezone>` (contoh: `Asia/Jakarta`, `Asia/Makassar`, `Asia/Jayapura`). Default fallback ke `Asia/Jakarta` jika header tidak dikirim. Menentukan batas pergantian hari kalender untuk status schedule (`today`, `missed`, `upcoming`).
+5. **JSON Naming Convention:**
    - Semua request body dan response payload **WAJIB** menggunakan `camelCase` (contoh: `startDate`, `targetDate`, `startPosition`, `durationSeconds`, `requestId`), kecuali raw proxy response dari upstream Quran.com API.
 
 Base URL (local dev): `http://localhost:8080` · Android Emulator: `http://10.0.2.2:8080`

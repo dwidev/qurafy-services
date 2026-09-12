@@ -30,10 +30,10 @@ func (s *Service) CreatePlan(ctx context.Context, input CreatePlanInput) (entity
 	}
 
 	if input.StartDate.IsZero() {
-		input.StartDate = timeutil.Today()
+		input.StartDate = timeutil.Today(ctx)
 	}
 
-	if timeutil.BeforeDate(input.StartDate, timeutil.Today()) {
+	if timeutil.BeforeDate(input.StartDate, timeutil.Today(ctx)) {
 		return entity.KhatamPlan{}, nil, apperror.WithMessage(apperror.ErrInvalidRequest, "start date must be on or after today")
 	}
 
@@ -102,7 +102,7 @@ func (s *Service) ActivePlan(ctx context.Context, userID string) (entity.ActiveP
 		return entity.ActivePlanDashboard{}, apperror.New("KHATAM_NO_ACTIVE_PLAN", "no active khatam plan found", 404)
 	}
 
-	today := timeutil.Today()
+	today := timeutil.Today(ctx)
 	if err := s.schedules.MarkPastMissed(ctx, plan.ID, today); err != nil {
 		return entity.ActivePlanDashboard{}, err
 	}

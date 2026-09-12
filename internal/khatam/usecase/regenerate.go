@@ -21,7 +21,7 @@ func (s *Service) Regenerate(ctx context.Context, planID string, targetDate time
 		return entity.KhatamPlan{}, nil, apperror.ErrInvalidRequest
 	}
 
-	today := timeutil.Today()
+	today := timeutil.Today(ctx)
 	targetDate = timeutil.DateOnly(targetDate)
 
 	if timeutil.BeforeDate(targetDate, today) {

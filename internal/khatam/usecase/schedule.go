@@ -15,7 +15,7 @@ import (
 )
 
 func (s *Service) Schedules(ctx context.Context, planID string, params pagination.Params) ([]entity.PlanSchedule, pagination.Meta, error) {
-	today := timeutil.Today()
+	today := timeutil.Today(ctx)
 	err := s.schedules.MarkPastMissed(ctx, planID, today)
 	if err != nil {
 		return nil, pagination.Meta{}, err
@@ -36,7 +36,7 @@ func (s *Service) TodaySchedule(ctx context.Context, userID string) (entity.Plan
 		return entity.PlanSchedule{}, err
 	}
 
-	today := timeutil.Today()
+	today := timeutil.Today(ctx)
 	err = s.schedules.MarkPastMissed(ctx, plan.ID, today)
 	if err != nil {
 		return entity.PlanSchedule{}, err
@@ -196,7 +196,7 @@ func (s *Service) getProgressSnapshot(ctx context.Context, planID string) (entit
 		return entity.OverviewProgress{}, err
 	}
 
-	today := timeutil.Today()
+	today := timeutil.Today(ctx)
 	progress := computeProgressFromStats(totalDays, completedDays, consistencyRows, today)
 
 	return entity.OverviewProgress{

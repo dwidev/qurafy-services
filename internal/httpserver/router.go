@@ -33,6 +33,7 @@ type Dependencies struct {
 func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 	router := chi.NewRouter()
 	router.Use(middleware.RequestID)
+	router.Use(appmiddleware.Timezone)
 	router.Use(appmiddleware.RequestLogger(logger))
 	router.Use(appmiddleware.Recoverer(logger))
 
