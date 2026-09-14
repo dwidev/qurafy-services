@@ -392,7 +392,7 @@ State management: Riverpod atau BLoC (isolasi business logic ketat, sesuai learn
 
 ### 8.3 Redis — Use Case MVP (jangan overload semua use case sekaligus)
 
-- **Quran cache**: `quran:chapter:<id>`, `quran:page:<page>`, `quran:juz:<juz>` — TTL 12–24 jam.
+- **Quran cache**: `quran:chapter:<id>:page:<page>:per_page:<perPage>`, `quran:page:<page>`, `quran:juz:<juz>` — TTL 12–24 jam. Cache ayat per surah harus dipisahkan per halaman agar reader tidak mengunduh seluruh surah sekaligus.
 - **Rate limiting** endpoint sensitif (auth, complete schedule).
 - **Refresh token / blacklist** access token saat logout.
 - Streak cache & session store lanjutan → **ditunda ke Phase 2** karena streak bukan MVP.

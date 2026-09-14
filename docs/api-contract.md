@@ -180,7 +180,7 @@ Semua endpoint di bawah ini: **Auth:** API Security Headers. Proxy read-only ke 
 
 - **Endpoint:** `GET /api/v1/quran/chapters/:chapter/verses`
 - **Auth:** API Security Headers
-- **Query Params:** `page` (int), `per_page` (int, default: 20)
+- **Query Params:** `page` (optional int, default: 1), `per_page` (optional int, default: 20, max: 50)
 - **Response:** Raw Quran.com proxy `/verses/by_chapter/:chapter` response.
 
 ### 2.4 Verses by Juz

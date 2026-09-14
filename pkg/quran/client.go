@@ -19,7 +19,7 @@ const (
 
 type Client interface {
 	Chapters(context.Context) (json.RawMessage, error)
-	VersesByChapter(context.Context, int) (json.RawMessage, error)
+	VersesByChapter(context.Context, int, int, int) (json.RawMessage, error)
 	VersesByJuz(context.Context, int) (json.RawMessage, error)
 	VersesByRange(ctx context.Context, fromKey, toKey string) (json.RawMessage, error)
 }
@@ -64,8 +64,8 @@ func (c *HTTPClient) Chapters(ctx context.Context) (json.RawMessage, error) {
 	return c.get(ctx, "/chapters")
 }
 
-func (c *HTTPClient) VersesByChapter(ctx context.Context, chapter int) (json.RawMessage, error) {
-	return c.fetchAllPages(ctx, "/verses/by_chapter/"+strconv.Itoa(chapter))
+func (c *HTTPClient) VersesByChapter(ctx context.Context, chapter, page, perPage int) (json.RawMessage, error) {
+	return c.fetchPage(ctx, "/verses/by_chapter/"+strconv.Itoa(chapter), page, perPage)
 }
 
 func (c *HTTPClient) VersesByJuz(ctx context.Context, juz int) (json.RawMessage, error) {
@@ -75,6 +75,11 @@ func (c *HTTPClient) VersesByJuz(ctx context.Context, juz int) (json.RawMessage,
 func (c *HTTPClient) VersesByRange(ctx context.Context, fromKey, toKey string) (json.RawMessage, error) {
 	path := fmt.Sprintf("/verses/by_range?from=%s&to=%s", fromKey, toKey)
 	return c.fetchAllPages(ctx, path)
+}
+
+func (c *HTTPClient) fetchPage(ctx context.Context, basePath string, page, perPage int) (json.RawMessage, error) {
+	path := fmt.Sprintf("%s%s&per_page=%d&page=%d", basePath, DefaultVerseParams, perPage, page)
+	return c.get(ctx, path)
 }
 
 func (c *HTTPClient) fetchAllPages(ctx context.Context, basePath string) (json.RawMessage, error) {

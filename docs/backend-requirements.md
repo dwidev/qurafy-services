@@ -349,7 +349,7 @@ CREATE INDEX idx_idempotency_keys_created_at ON idempotency_keys(created_at);
 | Key pattern                      | Tujuan                                                   | TTL                     |
 | -------------------------------- | -------------------------------------------------------- | ----------------------- |
 | `quran:chapters`                 | Cache daftar surah Quran API                             | 12-24 jam               |
-| `quran:chapter:<id>`             | Cache response Quran API per surah                       | 12-24 jam               |
+| `quran:chapter:<id>:page:<page>:per_page:<perPage>` | Cache response Quran API per halaman surah | 12-24 jam               |
 | `quran:page:<page>`              | Cache per halaman                                        | 12-24 jam               |
 | `quran:juz:<juz>`                | Cache per juz                                            | 12-24 jam               |
 | `quran:range:<from>:<to>`        | Cache per rentang ayat schedule (shared antar user)      | 6 jam                   |

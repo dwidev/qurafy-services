@@ -16,6 +16,12 @@ type Handler struct {
 	quran *usecase.Service
 }
 
+const (
+	defaultVersePage    = 1
+	defaultVersePerPage = 20
+	maxVersePerPage     = 50
+)
+
 func New(quran *usecase.Service) *Handler {
 	return &Handler{quran: quran}
 }
@@ -36,7 +42,14 @@ func (h *Handler) VersesByChapter(w http.ResponseWriter, r *http.Request) {
 		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "chapter must be a positive integer"))
 		return
 	}
-	payload, err := h.quran.VersesByChapter(r.Context(), chapter)
+
+	page, perPage, ok := versePaginationParams(r)
+	if !ok {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "page must be positive and per_page must be between 1 and 50"))
+		return
+	}
+
+	payload, err := h.quran.VersesByChapter(r.Context(), chapter, page, perPage)
 	httpresponse.Respond(w, http.StatusOK, payload, err)
 }
 
@@ -63,4 +76,30 @@ func (h *Handler) VersesBySchedule(w http.ResponseWriter, r *http.Request) {
 func positiveInt(value string) (int, bool) {
 	parsed, err := strconv.Atoi(value)
 	return parsed, err == nil && parsed > 0
+}
+
+func versePaginationParams(r *http.Request) (int, int, bool) {
+	page := defaultVersePage
+	perPage := defaultVersePerPage
+	query := r.URL.Query()
+
+	if value := query.Get("page"); value != "" {
+		parsed, ok := positiveInt(value)
+		if !ok {
+			return 0, 0, false
+		}
+
+		page = parsed
+	}
+
+	if value := query.Get("per_page"); value != "" {
+		parsed, ok := positiveInt(value)
+		if !ok || parsed > maxVersePerPage {
+			return 0, 0, false
+		}
+
+		perPage = parsed
+	}
+
+	return page, perPage, true
 }

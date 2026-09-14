@@ -11,7 +11,7 @@ import (
 
 type mockQuranClient struct {
 	chaptersFn        func(ctx context.Context) (json.RawMessage, error)
-	versesByChapterFn func(ctx context.Context, chapter int) (json.RawMessage, error)
+	versesByChapterFn func(ctx context.Context, chapter, page, perPage int) (json.RawMessage, error)
 	versesByJuzFn     func(ctx context.Context, juz int) (json.RawMessage, error)
 	versesByRangeFn   func(ctx context.Context, fromKey, toKey string) (json.RawMessage, error)
 }
@@ -23,9 +23,9 @@ func (m *mockQuranClient) Chapters(ctx context.Context) (json.RawMessage, error)
 	return json.RawMessage(`[]`), nil
 }
 
-func (m *mockQuranClient) VersesByChapter(ctx context.Context, chapter int) (json.RawMessage, error) {
+func (m *mockQuranClient) VersesByChapter(ctx context.Context, chapter, page, perPage int) (json.RawMessage, error) {
 	if m.versesByChapterFn != nil {
-		return m.versesByChapterFn(ctx, chapter)
+		return m.versesByChapterFn(ctx, chapter, page, perPage)
 	}
 	return json.RawMessage(`{"verses":[]}`), nil
 }
