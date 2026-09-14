@@ -21,6 +21,7 @@ type Client interface {
 	Chapters(context.Context) (json.RawMessage, error)
 	VersesByChapter(context.Context, int) (json.RawMessage, error)
 	VersesByJuz(context.Context, int) (json.RawMessage, error)
+	VersesByRange(ctx context.Context, fromKey, toKey string) (json.RawMessage, error)
 }
 
 type HTTPClient struct {
@@ -69,6 +70,11 @@ func (c *HTTPClient) VersesByChapter(ctx context.Context, chapter int) (json.Raw
 
 func (c *HTTPClient) VersesByJuz(ctx context.Context, juz int) (json.RawMessage, error) {
 	return c.fetchAllPages(ctx, "/verses/by_juz/"+strconv.Itoa(juz))
+}
+
+func (c *HTTPClient) VersesByRange(ctx context.Context, fromKey, toKey string) (json.RawMessage, error) {
+	path := fmt.Sprintf("/verses/by_range?from=%s&to=%s", fromKey, toKey)
+	return c.fetchAllPages(ctx, path)
 }
 
 func (c *HTTPClient) fetchAllPages(ctx context.Context, basePath string) (json.RawMessage, error) {

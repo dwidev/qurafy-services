@@ -71,7 +71,7 @@ Business rule lengkap dan cara enforce-nya ada di `docs/backend-requirements.md`
 - [x] `GET /api/v1/quran/chapters`
 - [x] `GET /api/v1/quran/chapters/:chapter/verses`
 - [x] `GET /api/v1/quran/juz/:juz/verses`
-- [x] `GET /api/v1/quran/schedules/:id/verses` (aggregator ayat schedule via VersesByChapter)
+- [x] `GET /api/v1/quran/schedules/:id/verses` (aggregator ayat schedule via VersesByRange — single call range query, cached di Redis `quran:range:<from>:<to>` TTL 6 jam)
 - [x] Redis cache layer (cache-aside pattern) untuk semua endpoint di atas, sesuai TTL di `docs/backend-requirements.md` §5
 - [x] Fallback behavior kalau Quran API eksternal down (return cached data kalau ada, error jelas kalau tidak ada cache)
 

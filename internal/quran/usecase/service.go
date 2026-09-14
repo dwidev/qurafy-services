@@ -29,13 +29,20 @@ type Service struct {
 	schedules ScheduleReader
 }
 
-const cacheTTL = 24 * time.Hour
+const (
+	defaultCacheTTL = 24 * time.Hour
+	rangeCacheTTL   = 6 * time.Hour
+)
 
 func New(client quran.Client, cache redispkg.Store, schedules ScheduleReader) *Service {
 	return &Service{client: client, cache: cache, schedules: schedules}
 }
 
 func (s *Service) cached(ctx context.Context, key string, load func() (json.RawMessage, error)) (json.RawMessage, error) {
+	return s.cachedWithTTL(ctx, key, defaultCacheTTL, load)
+}
+
+func (s *Service) cachedWithTTL(ctx context.Context, key string, ttl time.Duration, load func() (json.RawMessage, error)) (json.RawMessage, error) {
 	if s.cache != nil {
 		if value, found, err := s.cache.Get(ctx, key); err == nil && found {
 			return json.RawMessage(value), nil
@@ -48,7 +55,7 @@ func (s *Service) cached(ctx context.Context, key string, load func() (json.RawM
 	}
 
 	if s.cache != nil {
-		_ = s.cache.Set(ctx, key, string(payload), cacheTTL)
+		_ = s.cache.Set(ctx, key, string(payload), ttl)
 	}
 
 	return payload, nil

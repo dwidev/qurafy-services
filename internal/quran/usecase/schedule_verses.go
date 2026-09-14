@@ -3,11 +3,9 @@ package usecase
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strconv"
 	"strings"
-	"sync"
 
 	"qurafy-services/pkg/apperror"
 	"qurafy-services/pkg/quran"
@@ -78,94 +76,66 @@ func (s *Service) VersesBySchedule(ctx context.Context, scheduleID string) (Sche
 		endPage = quran.PageForGlobalIndex(endVerse)
 	}
 
-	surahCount := schedule.EndSurah - schedule.StartSurah + 1
-	surahVerses := make([][]json.RawMessage, surahCount)
-
-	var wg sync.WaitGroup
-	errChan := make(chan error, surahCount)
-	sem := make(chan struct{}, 10)
-
-	for i := range surahCount {
-		surahNum := schedule.StartSurah + i
-		idx := i
-
-		wg.Add(1)
-		go func(surahNum, idx int) {
-			defer wg.Done()
-
-			select {
-			case sem <- struct{}{}:
-				defer func() { <-sem }()
-			case <-ctx.Done():
-				errChan <- ctx.Err()
-				return
-			}
-
-			raw, err := s.VersesByChapter(ctx, surahNum)
-			if err != nil {
-				errChan <- fmt.Errorf("fetch chapter %d verses: %w", surahNum, err)
-				return
-			}
-
-			filtered, err := filterVersesByGlobalRange(raw, startVerse, endVerse)
-			if err != nil {
-				errChan <- fmt.Errorf("filter chapter %d verses: %w", surahNum, err)
-				return
-			}
-
-			surahVerses[idx] = filtered
-		}(surahNum, idx)
-	}
-
-	wg.Wait()
-	close(errChan)
-
-	var firstErr error
-	for err := range errChan {
-		if firstErr == nil && err != nil && !errors.Is(err, context.Canceled) {
-			firstErr = err
+	fromKey := fmt.Sprintf("%d:%d", schedule.StartSurah, schedule.StartVerse)
+	nextVerseIdx := endVerse + 1
+	fetchEndSurah, fetchEndAyah := schedule.EndSurah, schedule.EndVerse
+	includesNextVerse := false
+	if nextVerseIdx <= quran.TotalVerses {
+		ns, na, nErr := quran.VerseFromGlobalIndex(nextVerseIdx)
+		if nErr == nil {
+			fetchEndSurah = ns
+			fetchEndAyah = na
+			includesNextVerse = true
 		}
 	}
+	toKey := fmt.Sprintf("%d:%d", fetchEndSurah, fetchEndAyah)
 
-	if firstErr != nil {
-		return ScheduleVersesResponse{}, firstErr
+	raw, err := s.VersesByRange(ctx, fromKey, toKey)
+	if err != nil {
+		return ScheduleVersesResponse{}, fmt.Errorf("fetch verses by range: %w", err)
 	}
 
-	var allVerses []json.RawMessage
-	for _, list := range surahVerses {
-		allVerses = append(allVerses, list...)
-	}
+	allVersesRaw := unwrapVerses(raw)
 
 	startSurahMeta := quran.SurahByNumber(schedule.StartSurah)
 	endSurahMeta := quran.SurahByNumber(schedule.EndSurah)
 
+	var scheduleVerses []json.RawMessage
 	var nextVersePos *ScheduleNextVerse
-	if endVerse < quran.TotalVerses {
-		nextGlobalIdx := endVerse + 1
-		nextSurah, nextAyah, err := quran.VerseFromGlobalIndex(nextGlobalIdx)
-		if err == nil {
-			nextSurahMeta := quran.SurahByNumber(nextSurah)
 
+	for _, v := range allVersesRaw {
+		surah, ayah := extractVerseIdentity(v)
+		if surah <= 0 || ayah <= 0 {
+			scheduleVerses = append(scheduleVerses, v)
+			continue
+		}
+
+		idx, gErr := quran.GlobalVerseIndex(surah, ayah)
+		if gErr != nil {
+			continue
+		}
+
+		if idx >= startVerse && idx <= endVerse {
+			scheduleVerses = append(scheduleVerses, v)
+		} else if includesNextVerse && idx == nextVerseIdx {
+			nextSurahMeta := quran.SurahByNumber(surah)
 			var textUthmani string
-			var dataPtr *json.RawMessage
-
-			nextChapterRaw, fetchErr := s.VersesByChapter(ctx, nextSurah)
-			if fetchErr == nil {
-				rawVerse, extractedText := findVerseInRaw(nextChapterRaw, nextSurah, nextAyah)
-				textUthmani = extractedText
-				if len(rawVerse) > 0 {
-					dataPtr = &rawVerse
-				}
+			var meta struct {
+				TextUthmani string `json:"text_uthmani"`
 			}
-
+			if json.Unmarshal(v, &meta) == nil {
+				textUthmani = meta.TextUthmani
+			}
+			rawCopy := make(json.RawMessage, len(v))
+			copy(rawCopy, v)
 			nextVersePos = &ScheduleNextVerse{
-				Page:        quran.PageForGlobalIndex(nextGlobalIdx),
-				Surah:       nextSurah,
-				Verse:       nextAyah,
-				Juz:         quran.JuzForGlobalIndex(nextGlobalIdx),
+				Page:        quran.PageForGlobalIndex(idx),
+				Surah:       surah,
+				Verse:       ayah,
+				Juz:         quran.JuzForGlobalIndex(idx),
 				SurahName:   nextSurahMeta.NameEn,
 				TextUthmani: textUthmani,
-				Data:        dataPtr,
+				Data:        &rawCopy,
 			}
 		}
 	}
@@ -187,14 +157,14 @@ func (s *Service) VersesBySchedule(ctx context.Context, scheduleID string) (Sche
 			SurahName: endSurahMeta.NameEn,
 		},
 		NextVerse:   nextVersePos,
-		TotalVerses: len(allVerses),
-		Verses:      allVerses,
+		TotalVerses: len(scheduleVerses),
+		Verses:      scheduleVerses,
 	}, nil
 }
 
-func filterVersesByGlobalRange(raw json.RawMessage, startVerse, endVerse int) ([]json.RawMessage, error) {
+func unwrapVerses(raw json.RawMessage) []json.RawMessage {
 	if len(raw) == 0 || string(raw) == "null" {
-		return []json.RawMessage{}, nil
+		return nil
 	}
 
 	var verses []json.RawMessage
@@ -225,114 +195,36 @@ func filterVersesByGlobalRange(raw json.RawMessage, startVerse, endVerse int) ([
 	}
 
 	if len(verses) == 0 {
-		return []json.RawMessage{}, nil
+		return nil
 	}
 
-	filtered := make([]json.RawMessage, 0, len(verses))
-	for _, v := range verses {
-		var meta struct {
-			VerseKey    string `json:"verse_key"`
-			Key         string `json:"key"`
-			VerseNumber int    `json:"verse_number"`
-			ChapterID   int    `json:"chapter_id"`
-			Surah       int    `json:"surah"`
-			Verse       int    `json:"verse"`
-			N           int    `json:"n"`
-		}
-
-		if err := json.Unmarshal(v, &meta); err != nil {
-			continue
-		}
-
-		surah, ayah := extractSurahAndAyah(
-			meta.VerseKey,
-			meta.Key,
-			meta.ChapterID,
-			meta.Surah,
-			meta.VerseNumber,
-			meta.Verse,
-			meta.N,
-		)
-		if surah <= 0 || ayah <= 0 {
-			continue
-		}
-
-		verseIdx, err := quran.GlobalVerseIndex(surah, ayah)
-		if err != nil {
-			continue
-		}
-
-		if verseIdx >= startVerse && verseIdx <= endVerse {
-			filtered = append(filtered, v)
-		}
-	}
-
-	return filtered, nil
+	return verses
 }
 
-func findVerseInRaw(raw json.RawMessage, targetSurah, targetAyah int) (json.RawMessage, string) {
-	if len(raw) == 0 || string(raw) == "null" {
-		return nil, ""
+func extractVerseIdentity(v json.RawMessage) (int, int) {
+	var meta struct {
+		VerseKey    string `json:"verse_key"`
+		Key         string `json:"key"`
+		VerseNumber int    `json:"verse_number"`
+		ChapterID   int    `json:"chapter_id"`
+		Surah       int    `json:"surah"`
+		Verse       int    `json:"verse"`
+		N           int    `json:"n"`
 	}
 
-	var verses []json.RawMessage
-
-	var objectWrapper struct {
-		Verses []json.RawMessage `json:"verses"`
-	}
-	if err := json.Unmarshal(raw, &objectWrapper); err == nil && len(objectWrapper.Verses) > 0 {
-		verses = objectWrapper.Verses
-	} else {
-		var dataWrapper struct {
-			Data json.RawMessage `json:"data"`
-		}
-		if err := json.Unmarshal(raw, &dataWrapper); err == nil && len(dataWrapper.Data) > 0 {
-			var nestedWrapper struct {
-				Verses []json.RawMessage `json:"verses"`
-			}
-			if err := json.Unmarshal(dataWrapper.Data, &nestedWrapper); err == nil && len(nestedWrapper.Verses) > 0 {
-				verses = nestedWrapper.Verses
-			} else {
-				_ = json.Unmarshal(dataWrapper.Data, &verses)
-			}
-		}
-
-		if len(verses) == 0 {
-			_ = json.Unmarshal(raw, &verses)
-		}
+	if err := json.Unmarshal(v, &meta); err != nil {
+		return 0, 0
 	}
 
-	for _, v := range verses {
-		var meta struct {
-			VerseKey    string `json:"verse_key"`
-			Key         string `json:"key"`
-			VerseNumber int    `json:"verse_number"`
-			ChapterID   int    `json:"chapter_id"`
-			Surah       int    `json:"surah"`
-			Verse       int    `json:"verse"`
-			N           int    `json:"n"`
-			TextUthmani string `json:"text_uthmani"`
-		}
-
-		if err := json.Unmarshal(v, &meta); err != nil {
-			continue
-		}
-
-		surah, ayah := extractSurahAndAyah(
-			meta.VerseKey,
-			meta.Key,
-			meta.ChapterID,
-			meta.Surah,
-			meta.VerseNumber,
-			meta.Verse,
-			meta.N,
-		)
-		if surah == targetSurah && ayah == targetAyah {
-			return v, meta.TextUthmani
-		}
-	}
-
-	return nil, ""
+	return extractSurahAndAyah(
+		meta.VerseKey,
+		meta.Key,
+		meta.ChapterID,
+		meta.Surah,
+		meta.VerseNumber,
+		meta.Verse,
+		meta.N,
+	)
 }
 
 func extractSurahAndAyah(verseKey, key string, chapterID, surah, verseNumber, verse, n int) (int, int) {

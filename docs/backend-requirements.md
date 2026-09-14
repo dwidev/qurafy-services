@@ -352,6 +352,7 @@ CREATE INDEX idx_idempotency_keys_created_at ON idempotency_keys(created_at);
 | `quran:chapter:<id>`             | Cache response Quran API per surah                       | 12-24 jam               |
 | `quran:page:<page>`              | Cache per halaman                                        | 12-24 jam               |
 | `quran:juz:<juz>`                | Cache per juz                                            | 12-24 jam               |
+| `quran:range:<from>:<to>`        | Cache per rentang ayat schedule (shared antar user)      | 6 jam                   |
 | `auth:blacklist:<jti>`           | Access token yang di-logout, ditolak sampai expired asli | sisa masa berlaku token |
 | `idempotency:<request_id>`       | Dedupe mutasi kritikal (§2.6)                            | beberapa jam            |
 | `ratelimit:<user_id>:<endpoint>` | Rate limiting                                            | window sesuai endpoint  |

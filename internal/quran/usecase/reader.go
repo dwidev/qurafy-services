@@ -31,3 +31,9 @@ func (s *Service) VersesByJuz(ctx context.Context, juz int) (json.RawMessage, er
 		return s.client.VersesByJuz(ctx, juz)
 	})
 }
+
+func (s *Service) VersesByRange(ctx context.Context, fromKey, toKey string) (json.RawMessage, error) {
+	return s.cachedWithTTL(ctx, fmt.Sprintf("quran:range:%s:%s", fromKey, toKey), rangeCacheTTL, func() (json.RawMessage, error) {
+		return s.client.VersesByRange(ctx, fromKey, toKey)
+	})
+}
