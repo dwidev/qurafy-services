@@ -532,7 +532,7 @@
               }
             ],
             "url": {
-              "raw": "{{base_url}}/api/v1/quran/chapters/1/verses",
+              "raw": "{{base_url}}/api/v1/quran/chapters/1/verses?page=1&per_page=20&audio=7",
               "host": [
                 "{{base_url}}"
               ],
@@ -543,6 +543,23 @@
                 "chapters",
                 "1",
                 "verses"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "Page number (default: 1)"
+                },
+                {
+                  "key": "per_page",
+                  "value": "20",
+                  "description": "Verses per page (1-50, default: 20)"
+                },
+                {
+                  "key": "audio",
+                  "value": "7",
+                  "description": "Recitation ID (default: 7 Mishary Rashid al-Afasy)"
+                }
               ]
             }
           },
@@ -587,7 +604,7 @@
               }
             ],
             "url": {
-              "raw": "{{base_url}}/api/v1/quran/juz/1/verses",
+              "raw": "{{base_url}}/api/v1/quran/juz/1/verses?audio=7",
               "host": [
                 "{{base_url}}"
               ],
@@ -598,6 +615,13 @@
                 "juz",
                 "1",
                 "verses"
+              ],
+              "query": [
+                {
+                  "key": "audio",
+                  "value": "7",
+                  "description": "Recitation ID (default: 7 Mishary Rashid al-Afasy)"
+                }
               ]
             }
           },
@@ -647,7 +671,7 @@
               }
             ],
             "url": {
-              "raw": "{{base_url}}/api/v1/quran/schedules/{{schedule_id}}/verses",
+              "raw": "{{base_url}}/api/v1/quran/schedules/{{schedule_id}}/verses?audio=7",
               "host": [
                 "{{base_url}}"
               ],
@@ -658,6 +682,185 @@
                 "schedules",
                 "{{schedule_id}}",
                 "verses"
+              ],
+              "query": [
+                {
+                  "key": "audio",
+                  "value": "7",
+                  "description": "Recitation ID (default: 7 Mishary Rashid al-Afasy)"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get List of Recitations (Qari Murottal)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/quran/recitations?language=id",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "quran",
+                "recitations"
+              ],
+              "query": [
+                {
+                  "key": "language",
+                  "value": "id",
+                  "description": "Language for translated reciter name (id, en)"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Chapter Recitation Audio",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/quran/recitations/7/chapters/1",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "quran",
+                "recitations",
+                "7",
+                "chapters",
+                "1"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Ayah Recitation Audio",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/quran/recitations/7/verses/1:1",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "quran",
+                "recitations",
+                "7",
+                "verses",
+                "1:1"
               ]
             }
           },
@@ -1615,7 +1818,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"theme\": \"dark\",\n  \"readerMode\": \"mushaf\",\n  \"arabicFontSize\": 5,\n  \"arabicFontFamily\": \"uthmanic\",\n  \"showTranslation\": true,\n  \"showTransliteration\": false\n}"
+              "raw": "{\n  \"theme\": \"dark\",\n  \"readerMode\": \"mushaf\",\n  \"arabicFontSize\": 5,\n  \"arabicFontFamily\": \"uthmanic\",\n  \"recitationId\": 7,\n  \"showTranslation\": true,\n  \"showTransliteration\": false\n}"
             },
             "url": {
               "raw": "{{base_url}}/api/v1/settings",

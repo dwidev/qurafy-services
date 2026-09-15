@@ -240,6 +240,7 @@ CREATE TABLE user_settings (
     arabic_font_size      INTEGER NOT NULL DEFAULT 4,
     arabic_font_family    TEXT NOT NULL DEFAULT 'indopak'
                               CHECK (arabic_font_family IN ('scheherazade','uthmanic','indopak','amiri')),
+    recitation_id         INTEGER NOT NULL DEFAULT 7,
     show_translation      BOOLEAN NOT NULL DEFAULT true,
     show_transliteration  BOOLEAN NOT NULL DEFAULT true,
     updated_at            TIMESTAMPTZ NOT NULL DEFAULT now()

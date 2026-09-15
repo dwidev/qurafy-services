@@ -82,6 +82,7 @@ CREATE TABLE user_settings (
     reader_mode TEXT NOT NULL DEFAULT 'verse' CHECK (reader_mode IN ('verse', 'mushaf')),
     arabic_font_size INTEGER NOT NULL DEFAULT 4 CHECK (arabic_font_size > 0),
     arabic_font_family TEXT NOT NULL DEFAULT 'indopak' CHECK (arabic_font_family IN ('scheherazade', 'uthmanic', 'indopak', 'amiri')),
+    recitation_id INTEGER NOT NULL DEFAULT 7 CHECK (recitation_id > 0),
     show_translation BOOLEAN NOT NULL DEFAULT true,
     show_transliteration BOOLEAN NOT NULL DEFAULT true,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()

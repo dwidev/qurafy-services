@@ -38,7 +38,7 @@ type ScheduleVersesResponse struct {
 	Verses        []json.RawMessage       `json:"verses"`
 }
 
-func (s *Service) VersesBySchedule(ctx context.Context, scheduleID string) (ScheduleVersesResponse, error) {
+func (s *Service) VersesBySchedule(ctx context.Context, scheduleID string, audioRecitationID int) (ScheduleVersesResponse, error) {
 	if strings.TrimSpace(scheduleID) == "" {
 		return ScheduleVersesResponse{}, apperror.WithMessage(apperror.ErrInvalidRequest, "schedule id is required")
 	}
@@ -90,7 +90,7 @@ func (s *Service) VersesBySchedule(ctx context.Context, scheduleID string) (Sche
 	}
 	toKey := fmt.Sprintf("%d:%d", fetchEndSurah, fetchEndAyah)
 
-	raw, err := s.VersesByRange(ctx, fromKey, toKey)
+	raw, err := s.VersesByRange(ctx, fromKey, toKey, audioRecitationID)
 	if err != nil {
 		return ScheduleVersesResponse{}, fmt.Errorf("fetch verses by range: %w", err)
 	}

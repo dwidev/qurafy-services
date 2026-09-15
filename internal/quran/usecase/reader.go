@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+
+	"qurafy-services/pkg/quran"
 )
 
 const (
@@ -18,7 +20,7 @@ func (s *Service) Chapters(ctx context.Context) (json.RawMessage, error) {
 	})
 }
 
-func (s *Service) VersesByChapter(ctx context.Context, chapter, page, perPage int) (json.RawMessage, error) {
+func (s *Service) VersesByChapter(ctx context.Context, chapter, page, perPage, audioRecitationID int) (json.RawMessage, error) {
 	if chapter < 1 || chapter > 114 {
 		return nil, fmt.Errorf("chapter must be between 1 and 114")
 	}
@@ -31,24 +33,36 @@ func (s *Service) VersesByChapter(ctx context.Context, chapter, page, perPage in
 		return nil, fmt.Errorf("per_page must be between 1 and %d", maxVersePerPage)
 	}
 
-	cacheKey := fmt.Sprintf("quran:chapter:%d:page:%d:per_page:%d", chapter, page, perPage)
+	if audioRecitationID <= 0 {
+		audioRecitationID = quran.DefaultRecitationID
+	}
+
+	cacheKey := fmt.Sprintf("quran:chapter:%d:page:%d:per_page:%d:audio:%d", chapter, page, perPage, audioRecitationID)
 	return s.cached(ctx, cacheKey, func() (json.RawMessage, error) {
-		return s.client.VersesByChapter(ctx, chapter, page, perPage)
+		return s.client.VersesByChapter(ctx, chapter, page, perPage, audioRecitationID)
 	})
 }
 
-func (s *Service) VersesByJuz(ctx context.Context, juz int) (json.RawMessage, error) {
+func (s *Service) VersesByJuz(ctx context.Context, juz, audioRecitationID int) (json.RawMessage, error) {
 	if juz < 1 || juz > 30 {
 		return nil, fmt.Errorf("juz must be between 1 and 30")
 	}
 
-	return s.cached(ctx, fmt.Sprintf("quran:juz:%d", juz), func() (json.RawMessage, error) {
-		return s.client.VersesByJuz(ctx, juz)
+	if audioRecitationID <= 0 {
+		audioRecitationID = quran.DefaultRecitationID
+	}
+
+	return s.cached(ctx, fmt.Sprintf("quran:juz:%d:audio:%d", juz, audioRecitationID), func() (json.RawMessage, error) {
+		return s.client.VersesByJuz(ctx, juz, audioRecitationID)
 	})
 }
 
-func (s *Service) VersesByRange(ctx context.Context, fromKey, toKey string) (json.RawMessage, error) {
-	return s.cachedWithTTL(ctx, fmt.Sprintf("quran:range:%s:%s", fromKey, toKey), rangeCacheTTL, func() (json.RawMessage, error) {
-		return s.client.VersesByRange(ctx, fromKey, toKey)
+func (s *Service) VersesByRange(ctx context.Context, fromKey, toKey string, audioRecitationID int) (json.RawMessage, error) {
+	if audioRecitationID <= 0 {
+		audioRecitationID = quran.DefaultRecitationID
+	}
+
+	return s.cachedWithTTL(ctx, fmt.Sprintf("quran:range:%s:%s:audio:%d", fromKey, toKey, audioRecitationID), rangeCacheTTL, func() (json.RawMessage, error) {
+		return s.client.VersesByRange(ctx, fromKey, toKey, audioRecitationID)
 	})
 }

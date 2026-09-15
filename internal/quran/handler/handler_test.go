@@ -59,3 +59,37 @@ func TestVersePaginationParams(t *testing.T) {
 		})
 	}
 }
+
+func TestAudioParam(t *testing.T) {
+	tests := []struct {
+		name string
+		url  string
+		want int
+	}{
+		{
+			name: "defaults to 7",
+			url:  "/api/v1/quran/chapters/2/verses",
+			want: 7,
+		},
+		{
+			name: "parses custom audio param",
+			url:  "/api/v1/quran/chapters/2/verses?audio=2",
+			want: 2,
+		},
+		{
+			name: "falls back to default on invalid param",
+			url:  "/api/v1/quran/chapters/2/verses?audio=-1",
+			want: 7,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			request := httptest.NewRequest(http.MethodGet, test.url, nil)
+			got := audioParam(request)
+			if got != test.want {
+				t.Errorf("audioParam() = %d, want %d", got, test.want)
+			}
+		})
+	}
+}

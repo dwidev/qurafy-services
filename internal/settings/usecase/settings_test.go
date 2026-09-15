@@ -39,12 +39,16 @@ func TestGetSettings_CreatesDefaultsWhenNotFound(t *testing.T) {
 		t.Errorf("expected userID 'user-1', got '%s'", settings.UserID)
 	}
 
-	if settings.Theme != "system" {
-		t.Errorf("expected default theme 'system', got '%s'", settings.Theme)
+	if settings.Theme != "light" {
+		t.Errorf("expected default theme 'light', got '%s'", settings.Theme)
 	}
 
 	if settings.ArabicFontFamily != "indopak" {
 		t.Errorf("expected default arabicFontFamily 'indopak', got '%s'", settings.ArabicFontFamily)
+	}
+
+	if settings.RecitationID != 7 {
+		t.Errorf("expected default recitationID 7, got %d", settings.RecitationID)
 	}
 }
 
@@ -61,6 +65,7 @@ func TestUpdateSettings_ValidatesAndUpdates(t *testing.T) {
 	mode := "mushaf"
 	fontSize := 4
 	fontFamily := "uthmanic"
+	recitationID := 2
 	showTrans := true
 
 	updated, err := svc.UpdateSettings(context.Background(), UpdateSettingsInput{
@@ -69,13 +74,14 @@ func TestUpdateSettings_ValidatesAndUpdates(t *testing.T) {
 		ReaderMode:       &mode,
 		ArabicFontSize:   &fontSize,
 		ArabicFontFamily: &fontFamily,
+		RecitationID:     &recitationID,
 		ShowTranslation:  &showTrans,
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if updated.Theme != "dark" || updated.ReaderMode != "mushaf" || updated.ArabicFontSize != 4 || updated.ArabicFontFamily != "uthmanic" {
+	if updated.Theme != "dark" || updated.ReaderMode != "mushaf" || updated.ArabicFontSize != 4 || updated.ArabicFontFamily != "uthmanic" || updated.RecitationID != 2 {
 		t.Errorf("expected updated fields, got %+v", updated)
 	}
 
@@ -102,6 +108,16 @@ func TestUpdateSettings_ValidatesAndUpdates(t *testing.T) {
 	})
 	if err == nil {
 		t.Error("expected error for invalid arabic font family 'roboto', got nil")
+	}
+
+	// Invalid recitation ID
+	invalidRecitationID := 0
+	_, err = svc.UpdateSettings(context.Background(), UpdateSettingsInput{
+		UserID:       "user-1",
+		RecitationID: &invalidRecitationID,
+	})
+	if err == nil {
+		t.Error("expected error for invalid recitation ID 0, got nil")
 	}
 
 	// Invalid theme

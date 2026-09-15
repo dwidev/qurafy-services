@@ -267,6 +267,7 @@ User (1) ──── (0..1) UserSettings
 | reader_mode | ENUM('verse','mushaf') | default 'verse' |
 | arabic_font_size | INTEGER | default 4 |
 | arabic_font_family | ENUM('scheherazade','uthmanic','indopak','amiri') | default 'indopak' |
+| recitation_id | INTEGER | default 7 (Mishary Rashid Alafasy) |
 | show_translation | BOOLEAN | default true |
 | show_transliteration | BOOLEAN | default true |
 

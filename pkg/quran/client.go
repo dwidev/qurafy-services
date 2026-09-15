@@ -14,14 +14,18 @@ import (
 )
 
 const (
-	DefaultVerseParams = "?words=true&word_fields=text_uthmani,text_qpc_hafs&fields=text_uthmani,chapter_id,verse_number,juz_number,page_number&translations=33"
+	DefaultRecitationID = 7
+	DefaultVerseParams  = "?words=true&word_fields=text_uthmani,text_qpc_hafs&fields=text_uthmani,chapter_id,verse_number,juz_number,page_number&translations=33,57"
 )
 
 type Client interface {
 	Chapters(context.Context) (json.RawMessage, error)
-	VersesByChapter(context.Context, int, int, int) (json.RawMessage, error)
-	VersesByJuz(context.Context, int) (json.RawMessage, error)
-	VersesByRange(ctx context.Context, fromKey, toKey string) (json.RawMessage, error)
+	VersesByChapter(ctx context.Context, chapter, page, perPage, audioRecitationID int) (json.RawMessage, error)
+	VersesByJuz(ctx context.Context, juz, audioRecitationID int) (json.RawMessage, error)
+	VersesByRange(ctx context.Context, fromKey, toKey string, audioRecitationID int) (json.RawMessage, error)
+	Recitations(ctx context.Context, language string) (json.RawMessage, error)
+	ChapterRecitation(ctx context.Context, recitationID, chapter int) (json.RawMessage, error)
+	AyahRecitation(ctx context.Context, recitationID int, verseKey string) (json.RawMessage, error)
 }
 
 type HTTPClient struct {
@@ -64,25 +68,57 @@ func (c *HTTPClient) Chapters(ctx context.Context) (json.RawMessage, error) {
 	return c.get(ctx, "/chapters")
 }
 
-func (c *HTTPClient) VersesByChapter(ctx context.Context, chapter, page, perPage int) (json.RawMessage, error) {
-	return c.fetchPage(ctx, "/verses/by_chapter/"+strconv.Itoa(chapter), page, perPage)
+func (c *HTTPClient) VersesByChapter(ctx context.Context, chapter, page, perPage, audioRecitationID int) (json.RawMessage, error) {
+	return c.fetchPage(ctx, "/verses/by_chapter/"+strconv.Itoa(chapter), page, perPage, audioRecitationID)
 }
 
-func (c *HTTPClient) VersesByJuz(ctx context.Context, juz int) (json.RawMessage, error) {
-	return c.fetchAllPages(ctx, "/verses/by_juz/"+strconv.Itoa(juz))
+func (c *HTTPClient) VersesByJuz(ctx context.Context, juz, audioRecitationID int) (json.RawMessage, error) {
+	return c.fetchAllPages(ctx, "/verses/by_juz/"+strconv.Itoa(juz), audioRecitationID)
 }
 
-func (c *HTTPClient) VersesByRange(ctx context.Context, fromKey, toKey string) (json.RawMessage, error) {
+func (c *HTTPClient) VersesByRange(ctx context.Context, fromKey, toKey string, audioRecitationID int) (json.RawMessage, error) {
 	path := fmt.Sprintf("/verses/by_range?from=%s&to=%s", fromKey, toKey)
-	return c.fetchAllPages(ctx, path)
+	return c.fetchAllPages(ctx, path, audioRecitationID)
 }
 
-func (c *HTTPClient) fetchPage(ctx context.Context, basePath string, page, perPage int) (json.RawMessage, error) {
-	path := fmt.Sprintf("%s%s&per_page=%d&page=%d", basePath, DefaultVerseParams, perPage, page)
+func (c *HTTPClient) Recitations(ctx context.Context, language string) (json.RawMessage, error) {
+	path := "/resources/recitations"
+	if strings.TrimSpace(language) != "" {
+		path += "?language=" + url.QueryEscape(language)
+	}
 	return c.get(ctx, path)
 }
 
-func (c *HTTPClient) fetchAllPages(ctx context.Context, basePath string) (json.RawMessage, error) {
+func (c *HTTPClient) ChapterRecitation(ctx context.Context, recitationID, chapter int) (json.RawMessage, error) {
+	path := fmt.Sprintf("/chapter_recitations/%d/%d", recitationID, chapter)
+	return c.get(ctx, path)
+}
+
+func (c *HTTPClient) AyahRecitation(ctx context.Context, recitationID int, verseKey string) (json.RawMessage, error) {
+	path := fmt.Sprintf("/recitations/%d/by_ayah/%s", recitationID, verseKey)
+	return c.get(ctx, path)
+}
+
+func verseParams(audioRecitationID int) string {
+	if audioRecitationID <= 0 {
+		audioRecitationID = DefaultRecitationID
+	}
+	return fmt.Sprintf("%s&audio=%d", DefaultVerseParams, audioRecitationID)
+}
+
+func (c *HTTPClient) fetchPage(ctx context.Context, basePath string, page, perPage, audioRecitationID int) (json.RawMessage, error) {
+	sep := "&"
+	if !strings.Contains(basePath, "?") {
+		sep = "?"
+		basePath += sep + strings.TrimPrefix(verseParams(audioRecitationID), "?")
+	} else {
+		basePath += sep + strings.TrimPrefix(verseParams(audioRecitationID), "?")
+	}
+	path := fmt.Sprintf("%s&per_page=%d&page=%d", basePath, perPage, page)
+	return c.get(ctx, path)
+}
+
+func (c *HTTPClient) fetchAllPages(ctx context.Context, basePath string, audioRecitationID int) (json.RawMessage, error) {
 	type paginationEnvelope struct {
 		Verses     []json.RawMessage `json:"verses"`
 		Pagination struct {
@@ -94,7 +130,16 @@ func (c *HTTPClient) fetchAllPages(ctx context.Context, basePath string) (json.R
 		} `json:"pagination"`
 	}
 
-	firstRequestPath := fmt.Sprintf("%s%s&per_page=50&page=1", basePath, DefaultVerseParams)
+	params := verseParams(audioRecitationID)
+	sep := "&"
+	prefix := basePath
+	if !strings.Contains(prefix, "?") {
+		prefix += params
+	} else {
+		prefix += sep + strings.TrimPrefix(params, "?")
+	}
+
+	firstRequestPath := fmt.Sprintf("%s&per_page=50&page=1", prefix)
 	firstRequestPayload, err := c.get(ctx, firstRequestPath)
 	if err != nil {
 		return nil, err
@@ -141,7 +186,7 @@ func (c *HTTPClient) fetchAllPages(ctx context.Context, basePath string) (json.R
 				return
 			}
 
-			pagePath := fmt.Sprintf("%s%s&per_page=50&page=%d", basePath, DefaultVerseParams, p)
+			pagePath := fmt.Sprintf("%s&per_page=50&page=%d", prefix, p)
 			pBytes, err := c.get(ctx, pagePath)
 			if err != nil {
 				errChan <- fmt.Errorf("fetch page %d: %w", p, err)

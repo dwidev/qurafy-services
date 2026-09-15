@@ -10,6 +10,7 @@ import (
 	"qurafy-services/internal/quran/usecase"
 	"qurafy-services/pkg/apperror"
 	"qurafy-services/pkg/httpresponse"
+	"qurafy-services/pkg/quran"
 )
 
 type Handler struct {
@@ -49,7 +50,9 @@ func (h *Handler) VersesByChapter(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	payload, err := h.quran.VersesByChapter(r.Context(), chapter, page, perPage)
+	audioRecitationID := audioParam(r)
+
+	payload, err := h.quran.VersesByChapter(r.Context(), chapter, page, perPage, audioRecitationID)
 	httpresponse.Respond(w, http.StatusOK, payload, err)
 }
 
@@ -59,7 +62,10 @@ func (h *Handler) VersesByJuz(w http.ResponseWriter, r *http.Request) {
 		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "juz must be a positive integer"))
 		return
 	}
-	payload, err := h.quran.VersesByJuz(r.Context(), juz)
+
+	audioRecitationID := audioParam(r)
+
+	payload, err := h.quran.VersesByJuz(r.Context(), juz, audioRecitationID)
 	httpresponse.Respond(w, http.StatusOK, payload, err)
 }
 
@@ -69,13 +75,65 @@ func (h *Handler) VersesBySchedule(w http.ResponseWriter, r *http.Request) {
 		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "schedule id is required"))
 		return
 	}
-	payload, err := h.quran.VersesBySchedule(r.Context(), scheduleID)
+
+	audioRecitationID := audioParam(r)
+
+	payload, err := h.quran.VersesBySchedule(r.Context(), scheduleID, audioRecitationID)
+	httpresponse.Respond(w, http.StatusOK, payload, err)
+}
+
+func (h *Handler) Recitations(w http.ResponseWriter, r *http.Request) {
+	language := strings.TrimSpace(r.URL.Query().Get("language"))
+	payload, err := h.quran.Recitations(r.Context(), language)
+	httpresponse.Respond(w, http.StatusOK, payload, err)
+}
+
+func (h *Handler) ChapterRecitation(w http.ResponseWriter, r *http.Request) {
+	recitationID, ok := positiveInt(chi.URLParam(r, "recitation_id"))
+	if !ok {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "recitation_id must be a positive integer"))
+		return
+	}
+
+	chapter, ok := positiveInt(chi.URLParam(r, "chapter"))
+	if !ok {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "chapter must be a positive integer"))
+		return
+	}
+
+	payload, err := h.quran.ChapterRecitation(r.Context(), recitationID, chapter)
+	httpresponse.Respond(w, http.StatusOK, payload, err)
+}
+
+func (h *Handler) AyahRecitation(w http.ResponseWriter, r *http.Request) {
+	recitationID, ok := positiveInt(chi.URLParam(r, "recitation_id"))
+	if !ok {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "recitation_id must be a positive integer"))
+		return
+	}
+
+	verseKey := strings.TrimSpace(chi.URLParam(r, "verse_key"))
+	if verseKey == "" {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "verse_key is required"))
+		return
+	}
+
+	payload, err := h.quran.AyahRecitation(r.Context(), recitationID, verseKey)
 	httpresponse.Respond(w, http.StatusOK, payload, err)
 }
 
 func positiveInt(value string) (int, bool) {
 	parsed, err := strconv.Atoi(value)
 	return parsed, err == nil && parsed > 0
+}
+
+func audioParam(r *http.Request) int {
+	if val := r.URL.Query().Get("audio"); val != "" {
+		if parsed, ok := positiveInt(val); ok {
+			return parsed
+		}
+	}
+	return quran.DefaultRecitationID
 }
 
 func versePaginationParams(r *http.Request) (int, int, bool) {
