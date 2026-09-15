@@ -856,7 +856,7 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
     "userId": "a3b8c9d0-1234-5678-90ab-cdef12345678",
     "theme": "system",
     "readerMode": "verse",
-    "arabicFontSize": 4,
+    "arabicFontSize": 36,
     "arabicFontFamily": "indopak",
     "recitationId": 7,
     "showTranslation": true,
@@ -876,7 +876,7 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
 {
   "theme": "dark",
   "readerMode": "mushaf",
-  "arabicFontSize": 5,
+  "arabicFontSize": 28,
   "arabicFontFamily": "uthmanic",
   "recitationId": 7,
   "showTranslation": true,

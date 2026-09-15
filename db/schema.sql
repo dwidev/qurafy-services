@@ -80,7 +80,7 @@ CREATE TABLE user_settings (
     user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     theme TEXT NOT NULL DEFAULT 'system' CHECK (theme IN ('light', 'dark', 'system')),
     reader_mode TEXT NOT NULL DEFAULT 'verse' CHECK (reader_mode IN ('verse', 'mushaf')),
-    arabic_font_size INTEGER NOT NULL DEFAULT 4 CHECK (arabic_font_size > 0),
+    arabic_font_size INTEGER NOT NULL DEFAULT 36 CHECK (arabic_font_size >= 24 AND arabic_font_size <= 52),
     arabic_font_family TEXT NOT NULL DEFAULT 'indopak' CHECK (arabic_font_family IN ('scheherazade', 'uthmanic', 'indopak', 'amiri')),
     recitation_id INTEGER NOT NULL DEFAULT 7 CHECK (recitation_id > 0),
     show_translation BOOLEAN NOT NULL DEFAULT true,

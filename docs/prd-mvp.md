@@ -265,7 +265,7 @@ User (1) ──── (0..1) UserSettings
 | user_id | TEXT | PK/FK → users.id |
 | theme | ENUM('light','dark','system') | default 'system' |
 | reader_mode | ENUM('verse','mushaf') | default 'verse' |
-| arabic_font_size | INTEGER | default 4 |
+| arabic_font_size | INTEGER | default 36 (range 24–52) |
 | arabic_font_family | ENUM('scheherazade','uthmanic','indopak','amiri') | default 'indopak' |
 | recitation_id | INTEGER | default 7 (Mishary Rashid Alafasy) |
 | show_translation | BOOLEAN | default true |

@@ -43,6 +43,10 @@ func TestGetSettings_CreatesDefaultsWhenNotFound(t *testing.T) {
 		t.Errorf("expected default theme 'light', got '%s'", settings.Theme)
 	}
 
+	if settings.ArabicFontSize != 36 {
+		t.Errorf("expected default arabicFontSize 36, got %d", settings.ArabicFontSize)
+	}
+
 	if settings.ArabicFontFamily != "indopak" {
 		t.Errorf("expected default arabicFontFamily 'indopak', got '%s'", settings.ArabicFontFamily)
 	}
@@ -63,7 +67,7 @@ func TestUpdateSettings_ValidatesAndUpdates(t *testing.T) {
 
 	theme := "dark"
 	mode := "mushaf"
-	fontSize := 4
+	fontSize := 28
 	fontFamily := "uthmanic"
 	recitationID := 2
 	showTrans := true
@@ -81,7 +85,7 @@ func TestUpdateSettings_ValidatesAndUpdates(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if updated.Theme != "dark" || updated.ReaderMode != "mushaf" || updated.ArabicFontSize != 4 || updated.ArabicFontFamily != "uthmanic" || updated.RecitationID != 2 {
+	if updated.Theme != "dark" || updated.ReaderMode != "mushaf" || updated.ArabicFontSize != 28 || updated.ArabicFontFamily != "uthmanic" || updated.RecitationID != 2 {
 		t.Errorf("expected updated fields, got %+v", updated)
 	}
 
@@ -98,6 +102,40 @@ func TestUpdateSettings_ValidatesAndUpdates(t *testing.T) {
 		if updated.ArabicFontFamily != validFont {
 			t.Errorf("expected font '%s', got '%s'", validFont, updated.ArabicFontFamily)
 		}
+	}
+
+	// Valid font sizes
+	for _, validSize := range []int{24, 36, 52} {
+		s := validSize
+		updated, err = svc.UpdateSettings(context.Background(), UpdateSettingsInput{
+			UserID:         "user-1",
+			ArabicFontSize: &s,
+		})
+		if err != nil {
+			t.Fatalf("unexpected error for font size '%d': %v", validSize, err)
+		}
+		if updated.ArabicFontSize != validSize {
+			t.Errorf("expected font size '%d', got '%d'", validSize, updated.ArabicFontSize)
+		}
+	}
+
+	// Invalid font size (< 24 or > 52)
+	invalidSizeMin := 23
+	_, err = svc.UpdateSettings(context.Background(), UpdateSettingsInput{
+		UserID:         "user-1",
+		ArabicFontSize: &invalidSizeMin,
+	})
+	if err == nil {
+		t.Error("expected error for arabicFontSize 23, got nil")
+	}
+
+	invalidSizeMax := 53
+	_, err = svc.UpdateSettings(context.Background(), UpdateSettingsInput{
+		UserID:         "user-1",
+		ArabicFontSize: &invalidSizeMax,
+	})
+	if err == nil {
+		t.Error("expected error for arabicFontSize 53, got nil")
 	}
 
 	// Invalid font family

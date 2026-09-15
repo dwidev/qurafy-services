@@ -237,7 +237,7 @@ CREATE TABLE user_settings (
                               CHECK (theme IN ('light','dark','system')),
     reader_mode           TEXT NOT NULL DEFAULT 'verse'
                               CHECK (reader_mode IN ('verse','mushaf')),
-    arabic_font_size      INTEGER NOT NULL DEFAULT 4,
+    arabic_font_size      INTEGER NOT NULL DEFAULT 36,
     arabic_font_family    TEXT NOT NULL DEFAULT 'indopak'
                               CHECK (arabic_font_family IN ('scheherazade','uthmanic','indopak','amiri')),
     recitation_id         INTEGER NOT NULL DEFAULT 7,
