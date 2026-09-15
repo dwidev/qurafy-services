@@ -12,6 +12,7 @@ type UpdateSettingsInput struct {
 	Theme               *string
 	ReaderMode          *string
 	ArabicFontSize      *int
+	ArabicFontFamily    *string
 	ShowTranslation     *bool
 	ShowTransliteration *bool
 }
@@ -45,6 +46,16 @@ func (s *Service) UpdateSettings(ctx context.Context, input UpdateSettingsInput)
 			return entity.UserSettings{}, apperror.WithMessage(apperror.ErrInvalidRequest, "arabic_font_size must be between 1 and 10")
 		}
 		current.ArabicFontSize = *input.ArabicFontSize
+	}
+
+	if input.ArabicFontFamily != nil {
+		if *input.ArabicFontFamily != "scheherazade" &&
+			*input.ArabicFontFamily != "uthmanic" &&
+			*input.ArabicFontFamily != "indopak" &&
+			*input.ArabicFontFamily != "amiri" {
+			return entity.UserSettings{}, apperror.WithMessage(apperror.ErrInvalidRequest, "arabic_font_family must be scheherazade, uthmanic, indopak, or amiri")
+		}
+		current.ArabicFontFamily = *input.ArabicFontFamily
 	}
 
 	if input.ShowTranslation != nil {

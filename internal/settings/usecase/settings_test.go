@@ -42,6 +42,10 @@ func TestGetSettings_CreatesDefaultsWhenNotFound(t *testing.T) {
 	if settings.Theme != "system" {
 		t.Errorf("expected default theme 'system', got '%s'", settings.Theme)
 	}
+
+	if settings.ArabicFontFamily != "indopak" {
+		t.Errorf("expected default arabicFontFamily 'indopak', got '%s'", settings.ArabicFontFamily)
+	}
 }
 
 func TestUpdateSettings_ValidatesAndUpdates(t *testing.T) {
@@ -56,21 +60,48 @@ func TestUpdateSettings_ValidatesAndUpdates(t *testing.T) {
 	theme := "dark"
 	mode := "mushaf"
 	fontSize := 4
+	fontFamily := "uthmanic"
 	showTrans := true
 
 	updated, err := svc.UpdateSettings(context.Background(), UpdateSettingsInput{
-		UserID:          "user-1",
-		Theme:           &theme,
-		ReaderMode:      &mode,
-		ArabicFontSize:  &fontSize,
-		ShowTranslation: &showTrans,
+		UserID:           "user-1",
+		Theme:            &theme,
+		ReaderMode:       &mode,
+		ArabicFontSize:   &fontSize,
+		ArabicFontFamily: &fontFamily,
+		ShowTranslation:  &showTrans,
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if updated.Theme != "dark" || updated.ReaderMode != "mushaf" || updated.ArabicFontSize != 4 {
+	if updated.Theme != "dark" || updated.ReaderMode != "mushaf" || updated.ArabicFontSize != 4 || updated.ArabicFontFamily != "uthmanic" {
 		t.Errorf("expected updated fields, got %+v", updated)
+	}
+
+	// Valid font families
+	for _, validFont := range []string{"scheherazade", "uthmanic", "indopak", "amiri"} {
+		f := validFont
+		updated, err = svc.UpdateSettings(context.Background(), UpdateSettingsInput{
+			UserID:           "user-1",
+			ArabicFontFamily: &f,
+		})
+		if err != nil {
+			t.Fatalf("unexpected error for font '%s': %v", validFont, err)
+		}
+		if updated.ArabicFontFamily != validFont {
+			t.Errorf("expected font '%s', got '%s'", validFont, updated.ArabicFontFamily)
+		}
+	}
+
+	// Invalid font family
+	invalidFont := "roboto"
+	_, err = svc.UpdateSettings(context.Background(), UpdateSettingsInput{
+		UserID:           "user-1",
+		ArabicFontFamily: &invalidFont,
+	})
+	if err == nil {
+		t.Error("expected error for invalid arabic font family 'roboto', got nil")
 	}
 
 	// Invalid theme

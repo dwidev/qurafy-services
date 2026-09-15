@@ -1615,7 +1615,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"theme\": \"dark\",\n  \"readerMode\": \"mushaf\",\n  \"arabicFontSize\": 5,\n  \"showTranslation\": true,\n  \"showTransliteration\": false\n}"
+              "raw": "{\n  \"theme\": \"dark\",\n  \"readerMode\": \"mushaf\",\n  \"arabicFontSize\": 5,\n  \"arabicFontFamily\": \"uthmanic\",\n  \"showTranslation\": true,\n  \"showTransliteration\": false\n}"
             },
             "url": {
               "raw": "{{base_url}}/api/v1/settings",

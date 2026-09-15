@@ -11,20 +11,20 @@
 
 ## 0. Latar Belakang Produk
 
-Qurafy dibangun karena kebutuhan yang sederhana namun sering tidak terpenuhi oleh aplikasi Quran pada umumnya: kemampuan untuk benar-benar **menyelesaikan** target khatam Al-Qur'an, bukan sekadar membaca tanpa arah.
+Qurafy dibangun karena kebutuhan yang sederhana namun sering tidak terpenuhi oleh aplikasi Quran pada umumnya: kemampuan untuk benar-benar **menyelesaikan** target khatam Al-Qur'an, , bukan sekadar membaca tanpa arah.
 
-Kebanyakan aplikasi Quran berhenti di level _reader_ — menampilkan teks, terjemahan, dan audio — tapi tidak menjawab pertanyaan paling praktis yang dihadapi pengguna setiap hari:
+Kebanyakan aplikasi Quran berhenti di level _reader_ — menampilkan teks, , terjemahan, , dan audio — tapi tidak menjawab pertanyaan paling praktis yang dihadapi pengguna setiap hari:
 
 > **"Hari ini saya harus membaca sampai mana agar target khatam saya tercapai?"**
 
-Qurafy diposisikan sebagai **workflow companion**, bukan reader biasa. Produk ini dibangun sebagai aplikasi mobile SaaS dengan arsitektur client-server penuh (Flutter di sisi mobile, Golang di sisi backend), dengan PostgreSQL sebagai database inti, Redis sebagai caching layer, dan Quran API eksternal sebagai sumber konten Al-Qur'an.
+Qurafy diposisikan sebagai **workflow companion**, , bukan reader biasa. Produk ini dibangun sebagai aplikasi mobile SaaS dengan arsitektur client-server penuh (Flutter di sisi mobile, , Golang di sisi backend), , dengan PostgreSQL sebagai database inti, , Redis sebagai caching layer, , dan Quran API eksternal sebagai sumber konten Al-Qur'an.
 
 Filosofi produk yang menjadi dasar seluruh keputusan desain di dokumen ini:
 
-> **"Plan the reading, not just display the Quran."**
+> **"Plan the reading, , not just display the Quran."**
 > Reader adalah alat. **Khatam Plan adalah core product.**
 
-Untuk rilis pertama (MVP), seluruh energi development difokuskan pada satu alur inti: pengguna dapat membuat rencana khatam, menerima jadwal bacaan harian, membaca sesuai batas hari tersebut, mencatat progres aktual, dan pada akhirnya menyelesaikan khatam-nya — dengan backend sebagai satu-satunya source of truth untuk status dan progress.
+Untuk rilis pertama (MVP), , seluruh energi development difokuskan pada satu alur inti: pengguna dapat membuat rencana khatam, , menerima jadwal bacaan harian, , membaca sesuai batas hari tersebut, , mencatat progres aktual, , dan pada akhirnya menyelesaikan khatam-nya — dengan backend sebagai satu-satunya source of truth untuk status dan progress.
 
 ---
 
@@ -48,7 +48,7 @@ Pertanyaan yang selalu bisa dijawab aplikasi:
 Muslim yang ingin membaca Al-Qur'an secara konsisten dengan target khatam tertentu.
 
 - _"Saya ingin khatam dalam 30 hari."_
-- _"Saya sudah sampai halaman 120, mau lanjut sampai selesai dalam 20 hari."_
+- _"Saya sudah sampai halaman 120, , mau lanjut sampai selesai dalam 20 hari."_
 
 ### 1.3 Goals — MVP
 
@@ -75,8 +75,8 @@ Fitur berikut **secara eksplisit tidak dikerjakan** di rilis pertama:
 - Social / community feature
 - Offline synchronization
 - Khatam Scan (OCR posisi via kamera)
-- Audio murottal (bisa masuk MVP-lanjutan jika waktu memungkinkan, tapi tidak blocking)
-- Email/password auth, OTP
+- Audio murottal (bisa masuk MVP-lanjutan jika waktu memungkinkan, , tapi tidak blocking)
+- Email/password auth, , OTP
 
 Semua di atas → roadmap Phase 2 ke atas (lihat §12).
 
@@ -102,13 +102,13 @@ Install App → Login (Google) → Create Khatam Plan
   Flutter (Firebase Auth + Google provider) → Firebase ID Token
       → Go Backend POST /api/v1/auth/google
       → Verify Firebase ID Token → Find/Create User
-      → Issue Access Token (JWT, short-lived ~15 menit)
-        + Refresh Token (long-lived ~30 hari, disimpan di DB/Redis)
+      → Issue Access Token (JWT, , short-lived ~15 menit)
+        + Refresh Token (long-lived ~30 hari, , disimpan di DB/Redis)
   ```
 - Token disimpan di Flutter via `flutter_secure_storage`.
-- Dio interceptor: auto-inject access token, deteksi 401 → refresh token → retry. **Concurrent 401 harus di-dedupe** menjadi satu refresh operation (tidak boleh N refresh paralel).
-- Logout: refresh token dihapus dari DB, access token aktif masuk Redis blacklist sampai expired.
-- **Future:** Email/password + OTP verification, multi-provider.
+- Dio interceptor: auto-inject access token, , deteksi 401 → refresh token → retry. **Concurrent 401 harus di-dedupe** menjadi satu refresh operation (tidak boleh N refresh paralel).
+- Logout: refresh token dihapus dari DB, , access token aktif masuk Redis blacklist sampai expired.
+- **Future:** Email/password + OTP verification, , multi-provider.
 
 ---
 
@@ -124,12 +124,12 @@ Flutter → Go API → Redis (cache check)
                     simpan ke Redis (TTL 12–24 jam) → response ke Flutter
 ```
 
-Konten yang didukung MVP: Surah, Ayat, Juz, Page, Translation, Transliteration.
+Konten yang didukung MVP: Surah, , Ayat, , Juz, , Page, , Translation, , Transliteration.
 Mode tampilan: **Verse View** (list vertikal per ayat) dan **Mushaf View** (layout menyerupai mushaf cetak).
 
-User settings terkait reader (per-user, disimpan di DB): `theme`, `reader_mode`, `arabic_font_size`, `show_translation`, `show_transliteration`.
+User settings terkait reader (per-user, , disimpan di DB): `theme`, , `reader_mode`, , `arabic_font_size`, , `show_translation`, , `show_transliteration`.
 
-**Future:** audio murottal (`just_audio`, streaming + background playback + verse highlight).
+**Future:** audio murottal (`just_audio`, , streaming + background playback + verse highlight).
 
 ---
 
@@ -145,7 +145,7 @@ User settings terkait reader (per-user, disimpan di DB): `theme`, `reader_mode`,
 
 User menentukan:
 
-**a. Starting Position** (salah satu, source = `manual` untuk MVP):
+**a. Starting Position** (salah satu, , source = `manual` untuk MVP):
 
 - Juz (`Juz 12`)
 - Surah + Ayat (`Al-Baqarah 2:120`)
@@ -159,12 +159,12 @@ User menentukan:
 Remaining Quran Content ÷ Remaining Days → Daily Reading Target
 ```
 
-- Unit distribusi yang dipakai konsisten: **page** sebagai unit utama (canonical), karena paling mudah divalidasi dan dipahami user, dengan `verse` sebagai representasi presisi tambahan pada `ReadingPosition` (lihat §6.3).
-- Output: satu `PlanSchedule` row per hari, dari `start_date` sampai `target_date`.
+- Unit distribusi yang dipakai konsisten: **page** sebagai unit utama (canonical), , karena paling mudah divalidasi dan dipahami user, , dengan `verse` sebagai representasi presisi tambahan pada `ReadingPosition` (lihat §6.3).
+- Output: satu `PlanSchedule` row per hari, , dari `start_date` sampai `target_date`.
 
 ### 5.4 Daily Reading Boundary (Hard Rule)
 
-> User **hanya bisa membaca konten yang termasuk schedule hari itu.** Halaman di luar range hari tersebut terkunci (baik di Focus Mode maupun saat menandai completion) — walau reader/browsing biasa tetap bisa scroll bebas untuk referensi, **completion hanya valid untuk range hari berjalan**.
+> User **hanya bisa membaca konten yang termasuk schedule hari itu.** Halaman di luar range hari tersebut terkunci (baik di Focus Mode maupun saat menandai completion) — walau reader/browsing biasa tetap bisa scroll bebas untuk referensi, , **completion hanya valid untuk range hari berjalan**.
 
 ### 5.5 Reading Session
 
@@ -177,14 +177,14 @@ Day 1 Target: Page 1 → 20
 Actual progress: Page 1 → 15  (belum mencapai target)
 ```
 
-Reading session menyimpan histori aktual, terpisah dari target schedule.
+Reading session menyimpan histori aktual, , terpisah dari target schedule.
 
 ### 5.6 Schedule Status
 
-Hanya 2 nilai **persisted**: `completed`, `missed`. Status "belum selesai & belum lewat waktu" dihitung on-the-fly (tidak disimpan sebagai `pending`).
+Hanya 2 nilai **persisted**: `completed`, , `missed`. Status "belum selesai & belum lewat waktu" dihitung on-the-fly (tidak disimpan sebagai `pending`).
 
-- **Completed**: seluruh target hari itu telah dibaca (backend memvalidasi, bukan hanya trust dari Flutter).
-- **Missed**: tanggal schedule sudah lewat tapi target belum tercapai. Actual reading yang sudah ada **tetap disimpan**, tidak dihapus.
+- **Completed**: seluruh target hari itu telah dibaca (backend memvalidasi, , bukan hanya trust dari Flutter).
+- **Missed**: tanggal schedule sudah lewat tapi target belum tercapai. Actual reading yang sudah ada **tetap disimpan**, , tidak dihapus.
 
 ### 5.7 Regenerate Plan
 
@@ -203,7 +203,7 @@ User bisa mengubah target date kapan saja pada plan aktif → trigger regenerate
 
 ### 5.9 Khatam Completion
 
-Ketika seluruh konten dari starting position sampai akhir Qur'an selesai dibaca → `KhatamPlan.status = completed` → tampilkan completion screen (jumlah hari, jumlah ayat, tanggal selesai).
+Ketika seluruh konten dari starting position sampai akhir Qur'an selesai dibaca → `KhatamPlan.status = completed` → tampilkan completion screen (jumlah hari, , jumlah ayat, , tanggal selesai).
 
 ### 5.10 Active Plan Constraint & Conflict Handling
 
@@ -215,18 +215,18 @@ Existing Active Plan → User creates new plan → Show confirmation
    → jika cancel → old plan status = 'cancelled' (histori tetap ada) → create new active plan
 ```
 
-Constraint ini **di-enforce di database** (partial unique index) + validasi service layer, bukan hanya di Flutter.
+Constraint ini **di-enforce di database** (partial unique index) + validasi service layer, , bukan hanya di Flutter.
 
 ### 5.11 Plan Overview (Detail Screen)
 
-Halaman **Plan Detail** (lihat §11 — progress card, streak, "Today" card, "Full Journey" list per hari, consistency calendar) adalah satu screen yang butuh gabungan beberapa data sekaligus: plan aktif, progress terhitung (persentase, hari tersisa, streak), schedule hari ini, seluruh daftar schedule, dan status per-hari untuk consistency grid.
+Halaman **Plan Detail** (lihat §11 — progress card, , streak, , "Today" card, , "Full Journey" list per hari, , consistency calendar) adalah satu screen yang butuh gabungan beberapa data sekaligus: plan aktif, , progress terhitung (persentase, , hari tersisa, , streak), , schedule hari ini, , seluruh daftar schedule, , dan status per-hari untuk consistency grid.
 
-Alih-alih Flutter memanggil beberapa endpoint terpisah untuk merender satu screen ini (rawan race condition antar-request, lebih banyak round-trip di mobile, dan logic perhitungan progress/streak berisiko diduplikasi di client), backend menyediakan **satu aggregate endpoint read-only** khusus untuk screen ini: `GET /api/v1/tracker/khatam/plans/:id/overview` (`docs/api-contract.md` §3.5).
+Alih-alih Flutter memanggil beberapa endpoint terpisah untuk merender satu screen ini (rawan race condition antar-request, , lebih banyak round-trip di mobile, , dan logic perhitungan progress/streak berisiko diduplikasi di client), , backend menyediakan **satu aggregate endpoint read-only** khusus untuk screen ini: `GET /api/v1/tracker/khatam/plans/:id/overview` (`docs/api-contract.md` §3.5).
 
 Prinsip:
 
-- Ini murni **read model tambahan**, bukan pengganti endpoint granular yang sudah ada (`plans/active`, `today`, `plans/:id/schedules`) — endpoint granular tetap dipakai untuk kebutuhan lain (home widget, notification deep link, background sync).
-- Semua angka turunan (`percentCompleted`, `daysRemaining`, `streak`, status per hari untuk consistency grid) **dihitung di backend**, bukan di Flutter — supaya jadi satu sumber kebenaran dan konsisten dengan §5.6 (Schedule Status dihitung on-the-fly, bukan disimpan sebagai `pending`).
+- Ini murni **read model tambahan**, , bukan pengganti endpoint granular yang sudah ada (`plans/active`, , `today`, , `plans/:id/schedules`) — endpoint granular tetap dipakai untuk kebutuhan lain (home widget, , notification deep link, , background sync).
+- Semua angka turunan (`percentCompleted`, , `daysRemaining`, , `streak`, , status per hari untuk consistency grid) **dihitung di backend**, , bukan di Flutter — supaya jadi satu sumber kebenaran dan konsisten dengan §5.6 (Schedule Status dihitung on-the-fly, , bukan disimpan sebagai `pending`).
 - Tidak ada business rule baru di endpoint ini — murni komposisi dari data plan + schedules yang sudah ada.
 
 Contoh response JSON lengkap: `docs/api-contract.md` §3.5.
@@ -253,7 +253,7 @@ User (1) ──── (0..1) UserSettings
 | Field | Type | Notes |
 |---|---|---|
 | id | UUID / TEXT | PK |
-| firebase_uid | TEXT | unique, dari Firebase Authentication |
+| firebase_uid | TEXT | unique, , dari Firebase Authentication |
 | name | TEXT | |
 | email | TEXT | unique |
 | image | TEXT | nullable |
@@ -266,6 +266,7 @@ User (1) ──── (0..1) UserSettings
 | theme | ENUM('light','dark','system') | default 'system' |
 | reader_mode | ENUM('verse','mushaf') | default 'verse' |
 | arabic_font_size | INTEGER | default 4 |
+| arabic_font_family | ENUM('scheherazade','uthmanic','indopak','amiri') | default 'indopak' |
 | show_translation | BOOLEAN | default true |
 | show_transliteration | BOOLEAN | default true |
 
@@ -274,7 +275,7 @@ User (1) ──── (0..1) UserSettings
 |---|---|---|
 | id | UUID | PK |
 | user_id | TEXT | FK → users.id |
-| name | TEXT | optional label, mis. "Ramadhan Plan" |
+| name | TEXT | optional label, , mis. "Ramadhan Plan" |
 | start_position | JSONB / composite | lihat ReadingPosition §6.3 |
 | start_source | ENUM('manual','scan') | MVP hanya 'manual'; 'scan' disiapkan untuk Phase 2 |
 | start_date | DATE | |
@@ -288,7 +289,7 @@ User (1) ──── (0..1) UserSettings
 | Field | Type | Notes |
 |---|---|---|
 | id | UUID | PK |
-| plan_id | UUID | FK → khatam_plans.id, ON DELETE CASCADE |
+| plan_id | UUID | FK → khatam_plans.id, , ON DELETE CASCADE |
 | day_number | INTEGER | urutan hari ke-N dalam plan |
 | scheduled_date | DATE | |
 | start_position | JSONB | ReadingPosition |
@@ -296,7 +297,7 @@ User (1) ──── (0..1) UserSettings
 | status | ENUM('completed','missed') | nullable = belum ditentukan (dihitung on-the-fly) |
 | created_at / updated_at | TIMESTAMPTZ | |
 
-`UNIQUE (plan_id, day_number)`, index `(plan_id, scheduled_date)`.
+`UNIQUE (plan_id, , day_number)`, , index `(plan_id, , scheduled_date)`.
 
 **ReadingSession**
 | Field | Type | Notes |
@@ -312,7 +313,7 @@ User (1) ──── (0..1) UserSettings
 
 ### 6.3 Value Object: `ReadingPosition` (canonical)
 
-Disimpan sebagai JSONB (atau kolom komposit) agar konsisten di seluruh sistem — **satu definisi posisi, dipakai di `KhatamPlan.start_position`, `PlanSchedule.start/end_position`, `ReadingSession.start/end_position`.**
+Disimpan sebagai JSONB (atau kolom komposit) agar konsisten di seluruh sistem — **satu definisi posisi, , dipakai di `KhatamPlan.start_position`, , `PlanSchedule.start/end_position`, , `ReadingSession.start/end_position`.**
 
 ```json
 {
@@ -325,9 +326,9 @@ Disimpan sebagai JSONB (atau kolom komposit) agar konsisten di seluruh sistem �
 
 `page` adalah unit primer untuk kalkulasi schedule; field lain untuk presisi & tampilan reader.
 
-### 6.4 Dropped dari skema PROJECT-PRD (masuk roadmap, bukan MVP)
+### 6.4 Dropped dari skema PROJECT-PRD (masuk roadmap, , bukan MVP)
 
-`memorization_goals`, `memorization_progress`, `memorization_repeat_targets`, `memorization_mastered_ranges`, `habits`, `habit_entries`, `favorite_verses`, `verse_notes`, `verse_note_tags`, `user_activity` (streak/analytics agregat). Skema-skema ini **tidak dibuat di migration MVP** — akan didesain ulang saat domain terkait masuk roadmap agar tidak membebani migration awal dengan tabel yang belum dipakai.
+`memorization_goals`, , `memorization_progress`, , `memorization_repeat_targets`, , `memorization_mastered_ranges`, , `habits`, , `habit_entries`, , `favorite_verses`, , `verse_notes`, , `verse_note_tags`, , `user_activity` (streak/analytics agregat). Skema-skema ini **tidak dibuat di migration MVP** — akan didesain ulang saat domain terkait masuk roadmap agar tidak membebani migration awal dengan tabel yang belum dipakai.
 
 ---
 
@@ -340,7 +341,7 @@ Disimpan sebagai JSONB (atau kolom komposit) agar konsisten di seluruh sistem �
 5. Schedule = `completed` hanya jika **seluruh** target hari itu selesai — validasi di **backend**.
 6. Schedule yang tidak selesai sampai `scheduled_date` berakhir → `missed`. Actual reading tetap tersimpan.
 7. Regenerate **tidak pernah menghapus** actual reading history.
-8. Regenerate menghitung ulang schedule dari **posisi bacaan aktual terakhir**, bukan dari target lama.
+8. Regenerate menghitung ulang schedule dari **posisi bacaan aktual terakhir**, , bukan dari target lama.
 9. Mengubah target date tidak menghapus reading history.
 10. Backend adalah **source of truth** untuk progress & completion — Flutter tidak pernah menjadi otoritas status.
 
@@ -363,9 +364,9 @@ Struktur folder (domain-based clean architecture):
     /auth
     /read       (Quran reader/proxy)
     /tracker    (Khatam Plan domain)
-    /middleware (JWT auth, rate limit)
+    /middleware (JWT auth, , rate limit)
 /pkg
-    /database   (pgx pool, migration)
+    /database   (pgx pool, , migration)
     /redis
     /quran      (external client)
 ```
@@ -373,22 +374,22 @@ Struktur folder (domain-based clean architecture):
 ### 8.2 Flutter
 
 ```
-Presentation (UI, state) → Domain (use case, business rules)
-    → Data (DTO, repository impl) → Remote Data Source (Dio) → Go API
+Presentation (UI, , state) → Domain (use case, , business rules)
+    → Data (DTO, , repository impl) → Remote Data Source (Dio) → Go API
 ```
 
 ```
 /lib
-├── core (network/Dio+interceptor, theme, routing/GoRouter)
+├── core (network/Dio+interceptor, , theme, , routing/GoRouter)
 ├── features
 │   ├── auth
-│   ├── read     (Verse View, Mushaf View)
-│   ├── khatam   (create plan, today, focus mode, progress)
+│   ├── read     (Verse View, , Mushaf View)
+│   ├── khatam   (create plan, , today, , focus mode, , progress)
 │   └── settings
 └── main.dart
 ```
 
-State management: Riverpod atau BLoC (isolasi business logic ketat, sesuai learning goal).
+State management: Riverpod atau BLoC (isolasi business logic ketat, , sesuai learning goal).
 
 ### 8.3 Redis — Use Case MVP (jangan overload semua use case sekaligus)
 
@@ -399,13 +400,13 @@ State management: Riverpod atau BLoC (isolasi business logic ketat, sesuai learn
 
 ### 8.4 Model Online-Only
 
-Tidak ada offline sync di MVP. Semua mutasi (create plan, complete reading, regenerate) real-time ke Go API. Quran content boleh di-cache di memori Flutter untuk kelancaran render selama sesi, tapi status mutasi selalu bergantung response server.
+Tidak ada offline sync di MVP. Semua mutasi (create plan, , complete reading, , regenerate) real-time ke Go API. Quran content boleh di-cache di memori Flutter untuk kelancaran render selama sesi, , tapi status mutasi selalu bergantung response server.
 
 ---
 
 ## 9. API Contract (MVP)
 
-Kontrak API lengkap (endpoint, request/response shape, format error) dipindah ke **`docs/api-contract.md`** — dokumen ini adalah satu-satunya sumber kebenaran untuk kontrak API, dipakai bersama backend dan Flutter. Jangan ubah shape response/endpoint tanpa update dokumen itu (Flutter app sudah dibangun mengasumsikan kontrak ini).
+Kontrak API lengkap (endpoint, , request/response shape, , format error) dipindah ke **`docs/api-contract.md`** — dokumen ini adalah satu-satunya sumber kebenaran untuk kontrak API, , dipakai bersama backend dan Flutter. Jangan ubah shape response/endpoint tanpa update dokumen itu (Flutter app sudah dibangun mengasumsikan kontrak ini).
 
 ---
 
@@ -415,15 +416,15 @@ Kontrak API lengkap (endpoint, request/response shape, format error) dipindah ke
 
 ```
 BEGIN
-  update reading_session (ended_at, end_position)
+  update reading_session (ended_at, , end_position)
   update plan_schedule (status = completed jika target tercapai)
-  update plan aggregate progress (jika diperlukan, computed/cached)
+  update plan aggregate progress (jika diperlukan, , computed/cached)
 COMMIT / ROLLBACK
 ```
 
 Tidak boleh terjadi `schedule = completed` tapi progress belum ter-update.
 
-**Idempotency**: operasi `complete` & `create session` harus aman terhadap retry (mis. akibat network timeout). Gunakan idempotency key / natural constraint (`UNIQUE(schedule_id, ended_at)` tidak cukup — rekomendasi: client-generated `request_id` per aksi mutasi kritikal, disimpan sementara di Redis untuk deduplikasi).
+**Idempotency**: operasi `complete` & `create session` harus aman terhadap retry (mis. akibat network timeout). Gunakan idempotency key / natural constraint (`UNIQUE(schedule_id, , ended_at)` tidak cukup — rekomendasi: client-generated `request_id` per aksi mutasi kritikal, , disimpan sementara di Redis untuk deduplikasi).
 
 ---
 
@@ -443,12 +444,12 @@ Splash → Login (Google)
 
 ## 12. Roadmap (Non-Goals MVP → Fase Selanjutnya)
 
-| Fase        | Fitur                                                                                                     |
-| ----------- | --------------------------------------------------------------------------------------------------------- |
-| **Phase 2** | Khatam Scan (OCR posisi via kamera), reminder/notifikasi, catch-up recommendation, reading streak         |
-| **Phase 3** | Audio murottal (`just_audio`, verse highlight), Notes, Favorites, Search, analytics lanjutan (`fl_chart`) |
-| **Phase 4** | Hifz/Memorization tracker + review flow, Habit tracker                                                    |
-| **Phase 5** | Subscription, advanced personalization                                                                    |
+| Fase        | Fitur                                                                                                               |
+| ----------- | ------------------------------------------------------------------------------------------------------------------- |
+| **Phase 2** | Khatam Scan (OCR posisi via kamera), , reminder/notifikasi, , catch-up recommendation, , reading streak             |
+| **Phase 3** | Audio murottal (`just_audio`, , verse highlight), , Notes, , Favorites, , Search, , analytics lanjutan (`fl_chart`) |
+| **Phase 4** | Hifz/Memorization tracker + review flow, , Habit tracker                                                            |
+| **Phase 5** | Subscription, , advanced personalization                                                                            |
 
 ---
 
@@ -481,7 +482,7 @@ Dan sistem terbukti menangani:
 1. Domain Requirement (dokumen ini)
 2. Domain Model (§6) → 3. Database Schema (migration SQL)
 4. API Contract (`docs/api-contract.md`) → 5. Go Backend (handler → usecase → repo)
-6. Business Logic Tests (rule §7, terutama boundary & regenerate)
+6. Business Logic Tests (rule §7, , terutama boundary & regenerate)
 7. Flutter Data Layer → 8. Flutter UI → 9. Integration → 10. Testing → 11. Deployment
 ```
 
@@ -490,8 +491,8 @@ Dan sistem terbukti menangani:
 - [ ] Requirement & business rule jelas
 - [ ] API contract tersedia
 - [ ] Database impact dipahami
-- [ ] Unit test untuk business logic penting (boundary, regenerate, completion validation)
-- [ ] Error case & concurrency case (duplicate request, race condition active-plan) diuji
+- [ ] Unit test untuk business logic penting (boundary, , regenerate, , completion validation)
+- [ ] Error case & concurrency case (duplicate request, , race condition active-plan) diuji
 - [ ] Flutter: loading/error/success state lengkap
 - [ ] Backend melakukan validasi (bukan hanya trust dari Flutter)
 - [ ] Developer bisa menjelaskan desain tanpa bergantung pada AI

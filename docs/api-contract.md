@@ -803,6 +803,7 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
     "theme": "system",
     "readerMode": "verse",
     "arabicFontSize": 4,
+    "arabicFontFamily": "indopak",
     "showTranslation": true,
     "showTransliteration": true,
     "updatedAt": "2026-09-06T15:00:00Z"
@@ -821,6 +822,7 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
   "theme": "dark",
   "readerMode": "mushaf",
   "arabicFontSize": 5,
+  "arabicFontFamily": "uthmanic",
   "showTranslation": true,
   "showTransliteration": false
 }

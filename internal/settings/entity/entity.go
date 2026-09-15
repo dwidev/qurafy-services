@@ -7,6 +7,7 @@ type UserSettings struct {
 	Theme               string    `json:"theme"`
 	ReaderMode          string    `json:"readerMode"`
 	ArabicFontSize      int       `json:"arabicFontSize"`
+	ArabicFontFamily    string    `json:"arabicFontFamily"`
 	ShowTranslation     bool      `json:"showTranslation"`
 	ShowTransliteration bool      `json:"showTransliteration"`
 	UpdatedAt           time.Time `json:"updatedAt"`
@@ -15,9 +16,10 @@ type UserSettings struct {
 func DefaultSettings(userID string) UserSettings {
 	return UserSettings{
 		UserID:              userID,
-		Theme:               "system",
+		Theme:               "light",
 		ReaderMode:          "verse",
-		ArabicFontSize:      4,
+		ArabicFontSize:      36,
+		ArabicFontFamily:    "indopak",
 		ShowTranslation:     true,
 		ShowTransliteration: true,
 	}

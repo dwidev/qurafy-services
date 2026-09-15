@@ -77,6 +77,7 @@ type UserSetting struct {
 	Theme               string
 	ReaderMode          string
 	ArabicFontSize      int32
+	ArabicFontFamily    string
 	ShowTranslation     bool
 	ShowTransliteration bool
 	UpdatedAt           pgtype.Timestamptz

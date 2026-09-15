@@ -49,6 +49,7 @@ func (r *settingsRepository) Upsert(ctx context.Context, settings entity.UserSet
 		Theme:               settings.Theme,
 		ReaderMode:          settings.ReaderMode,
 		ArabicFontSize:      int32(settings.ArabicFontSize),
+		ArabicFontFamily:    settings.ArabicFontFamily,
 		ShowTranslation:     settings.ShowTranslation,
 		ShowTransliteration: settings.ShowTransliteration,
 	})
@@ -73,6 +74,7 @@ func mapSettings(row generated.UserSetting) entity.UserSettings {
 		Theme:               row.Theme,
 		ReaderMode:          row.ReaderMode,
 		ArabicFontSize:      int(row.ArabicFontSize),
+		ArabicFontFamily:    row.ArabicFontFamily,
 		ShowTranslation:     row.ShowTranslation,
 		ShowTransliteration: row.ShowTransliteration,
 		UpdatedAt:           row.UpdatedAt.Time,
