@@ -89,9 +89,13 @@ func (h *Handler) Recitations(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) ChapterRecitation(w http.ResponseWriter, r *http.Request) {
-	recitationID, ok := positiveInt(chi.URLParam(r, "recitation_id"))
+	param := chi.URLParam(r, "recitationId")
+	if param == "" {
+		param = chi.URLParam(r, "recitation_id")
+	}
+	recitationID, ok := positiveInt(param)
 	if !ok {
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "recitation_id must be a positive integer"))
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "recitationId must be a positive integer"))
 		return
 	}
 
@@ -106,15 +110,22 @@ func (h *Handler) ChapterRecitation(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) AyahRecitation(w http.ResponseWriter, r *http.Request) {
-	recitationID, ok := positiveInt(chi.URLParam(r, "recitation_id"))
+	param := chi.URLParam(r, "recitationId")
+	if param == "" {
+		param = chi.URLParam(r, "recitation_id")
+	}
+	recitationID, ok := positiveInt(param)
 	if !ok {
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "recitation_id must be a positive integer"))
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "recitationId must be a positive integer"))
 		return
 	}
 
-	verseKey := strings.TrimSpace(chi.URLParam(r, "verse_key"))
+	verseKey := strings.TrimSpace(chi.URLParam(r, "verseKey"))
 	if verseKey == "" {
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "verse_key is required"))
+		verseKey = strings.TrimSpace(chi.URLParam(r, "verse_key"))
+	}
+	if verseKey == "" {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "verseKey is required"))
 		return
 	}
 

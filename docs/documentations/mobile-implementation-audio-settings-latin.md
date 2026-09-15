@@ -59,20 +59,24 @@ Mengambil daftar pilihan qari untuk ditampilkan di UI Settings / Pemilihan Murot
       {
         "id": 7,
         "reciter_name": "Mishari Rashid al-`Afasy",
+        "reciterName": "Mishari Rashid al-`Afasy",
         "style": "Murattal",
         "translated_name": {
           "name": "Mishari Rashid al-`Afasy",
           "language_name": "indonesian"
-        }
+        },
+        "sampleAudioUrl": "https://verses.quran.com/Alafasy/mp3/001001.mp3"
       },
       {
         "id": 1,
         "reciter_name": "AbdulBaset AbdulSamad",
+        "reciterName": "Abdul Basit Abdul Samad",
         "style": "Mujawwad",
         "translated_name": {
           "name": "Abdul Basit Abdul Samad",
           "language_name": "indonesian"
-        }
+        },
+        "sampleAudioUrl": "https://verses.quran.com/AbdulBaset/mp3/001001.mp3"
       }
     ]
   }

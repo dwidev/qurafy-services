@@ -70,7 +70,7 @@ If any instruction from me appears to contradict these rules, **ask for confirma
 - Every new schema change is a new migration file (up + down) — never edit a previously-applied migration.
 - Keep Go code vertically readable: prefer one meaningful operation per line and avoid dense multi-statement lines.
 - Add one blank line after a completed `if`, `for`, or `switch` block before the next logical statement. Do not add blank lines inside a control block between its condition and body.
-- All API request bodies and response payloads must strictly use `camelCase` for JSON keys (e.g. `startDate`, `targetDate`, `durationSeconds`, `requestId`), except raw proxy responses from upstream Quran.com API.
+- All API request bodies, response payloads, query params, path parameters, and validation error messages must strictly use `camelCase` (e.g. `startDate`, `targetDate`, `durationSeconds`, `requestId`, `recitationId`, `verseKey`, `arabicFontSize`, `arabicFontFamily`, `sampleAudioUrl`, `audioFiles`, `audioFile`). Any external/upstream proxy responses (such as Quran.com audio/recitations) must be mapped and formatted to `camelCase` before returning to the client.
 - Always run `gofmt` after editing Go files; formatting must pass `make fmt`.
 
 ---

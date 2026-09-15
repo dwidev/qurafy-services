@@ -276,17 +276,65 @@ Semua endpoint di bawah ini: **Auth:** API Security Headers. Proxy read-only ke 
 
 - **Endpoint:** `GET /api/v1/quran/recitations`
 - **Query Params:** `language` (optional string, e.g. `id`, `en`)
-- **Description:** Mengembalikan daftar qari/reciter murottal dari Quran API eksternal (dengan Redis caching).
+- **Description:** Mengembalikan daftar qari/reciter murottal dari Quran API eksternal (dengan Redis caching) beserta URL contoh audio `sampleAudioUrl` (Surah Al-Fatihah ayat 1:1).
+
+**Response `200 OK`:**
+
+```json
+{
+  "recitations": [
+    {
+      "id": 7,
+      "reciterName": "Mishari Rashid al-`Afasy",
+      "style": "Murattal",
+      "translatedName": {
+        "name": "Mishari Rashid al-`Afasy",
+        "languageName": "indonesian"
+      },
+      "sampleAudioUrl": "https://verses.quran.com/Alafasy/mp3/001001.mp3"
+    }
+  ]
+}
+```
 
 ### 2.7 Chapter Recitation Audio
 
-- **Endpoint:** `GET /api/v1/quran/recitations/:recitation_id/chapters/:chapter`
+- **Endpoint:** `GET /api/v1/quran/recitations/:recitationId/chapters/:chapter`
 - **Description:** Mengembalikan audio file streaming per surah untuk qari tertentu.
+
+**Response `200 OK`:**
+
+```json
+{
+  "audioFile": {
+    "id": 911,
+    "chapterId": 1,
+    "fileSize": 141979,
+    "format": "mp3",
+    "audioUrl": "https://download.quranicaudio.com/quran/mishaari_raashid_al_3afaasee/001.mp3",
+    "duration": 35000
+  }
+}
+```
 
 ### 2.8 Ayah Recitation Audio
 
-- **Endpoint:** `GET /api/v1/quran/recitations/:recitation_id/verses/:verse_key`
+- **Endpoint:** `GET /api/v1/quran/recitations/:recitationId/verses/:verseKey`
 - **Description:** Mengembalikan audio file per ayat (e.g. `1:1`) untuk qari tertentu.
+
+**Response `200 OK`:**
+
+```json
+{
+  "audioFiles": [
+    {
+      "verseKey": "1:1",
+      "url": "Alafasy/mp3/001001.mp3",
+      "audioUrl": "https://verses.quran.com/Alafasy/mp3/001001.mp3"
+    }
+  ]
+}
+```
 
 ---
 
@@ -910,8 +958,8 @@ GET /api/v1/quran/chapters/:chapter/verses
 GET /api/v1/quran/juz/:juz/verses
 GET /api/v1/quran/schedules/:id/verses
 GET /api/v1/quran/recitations
-GET /api/v1/quran/recitations/:recitation_id/chapters/:chapter
-GET /api/v1/quran/recitations/:recitation_id/verses/:verse_key
+GET /api/v1/quran/recitations/:recitationId/chapters/:chapter
+GET /api/v1/quran/recitations/:recitationId/verses/:verseKey
 
 # Reading (generic reader progress, non-khatam)
 GET /api/v1/read/progress
