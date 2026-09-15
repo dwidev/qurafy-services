@@ -53,7 +53,7 @@ func TestVersesByChapter_CachesEachPageSeparately(t *testing.T) {
 				t.Fatalf("unexpected Quran API request: chapter=%d page=%d perPage=%d audio=%d", chapter, page, perPage, audioRecitationID)
 			}
 
-			return json.RawMessage(`{"verses":[{"verse_key":"2:21"}],"pagination":{"current_page":2,"per_page":20}}`), nil
+			return json.RawMessage(`{"verses":[{"verse_key":"2:21","audio":{"url":"//mirrors.quranicaudio.com/everyayah/Husary_64kbps/001002.mp3"}}],"pagination":{"current_page":2,"per_page":20}}`), nil
 		},
 	}
 	svc := usecase.New(client, cache, nil)
@@ -66,6 +66,27 @@ func TestVersesByChapter_CachesEachPageSeparately(t *testing.T) {
 
 		if len(payload) == 0 {
 			t.Fatal("VersesByChapter() returned an empty payload")
+		}
+
+		var parsed struct {
+			Verses []struct {
+				VerseKey string `json:"verse_key"`
+				Audio    struct {
+					URL      string `json:"url"`
+					AudioURL string `json:"audioUrl"`
+				} `json:"audio"`
+			} `json:"verses"`
+		}
+		if err := json.Unmarshal(payload, &parsed); err != nil {
+			t.Fatalf("failed to unmarshal verses payload: %v", err)
+		}
+
+		wantURL := "https://mirrors.quranicaudio.com/everyayah/Husary_64kbps/001002.mp3"
+		if parsed.Verses[0].Audio.URL != wantURL {
+			t.Errorf("audio.url = %q, want %q", parsed.Verses[0].Audio.URL, wantURL)
+		}
+		if parsed.Verses[0].Audio.AudioURL != wantURL {
+			t.Errorf("audio.audioUrl = %q, want %q", parsed.Verses[0].Audio.AudioURL, wantURL)
 		}
 	}
 

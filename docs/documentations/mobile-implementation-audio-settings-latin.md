@@ -244,10 +244,10 @@ class VerseModel {
     return t.text;
   }
 
-  // Full streaming URL untuk audio per ayat
+  // Full streaming URL untuk audio per ayat (backend sudah menormalisasi URL menjadi absolute)
   String? get fullAudioUrl {
     if (audio == null || audio!.url.isEmpty) return null;
-    return 'https://verses.quran.com/${audio!.url}';
+    return audio!.url;
   }
 }
 ```

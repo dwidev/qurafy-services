@@ -39,7 +39,11 @@ func (s *Service) VersesByChapter(ctx context.Context, chapter, page, perPage, a
 
 	cacheKey := fmt.Sprintf("quran:chapter:%d:page:%d:per_page:%d:audio:%d", chapter, page, perPage, audioRecitationID)
 	return s.cached(ctx, cacheKey, func() (json.RawMessage, error) {
-		return s.client.VersesByChapter(ctx, chapter, page, perPage, audioRecitationID)
+		raw, err := s.client.VersesByChapter(ctx, chapter, page, perPage, audioRecitationID)
+		if err != nil {
+			return nil, err
+		}
+		return normalizeVersesPayload(raw), nil
 	})
 }
 
@@ -53,7 +57,11 @@ func (s *Service) VersesByJuz(ctx context.Context, juz, audioRecitationID int) (
 	}
 
 	return s.cached(ctx, fmt.Sprintf("quran:juz:%d:audio:%d", juz, audioRecitationID), func() (json.RawMessage, error) {
-		return s.client.VersesByJuz(ctx, juz, audioRecitationID)
+		raw, err := s.client.VersesByJuz(ctx, juz, audioRecitationID)
+		if err != nil {
+			return nil, err
+		}
+		return normalizeVersesPayload(raw), nil
 	})
 }
 
@@ -63,6 +71,61 @@ func (s *Service) VersesByRange(ctx context.Context, fromKey, toKey string, audi
 	}
 
 	return s.cachedWithTTL(ctx, fmt.Sprintf("quran:range:%s:%s:audio:%d", fromKey, toKey, audioRecitationID), rangeCacheTTL, func() (json.RawMessage, error) {
-		return s.client.VersesByRange(ctx, fromKey, toKey, audioRecitationID)
+		raw, err := s.client.VersesByRange(ctx, fromKey, toKey, audioRecitationID)
+		if err != nil {
+			return nil, err
+		}
+		return normalizeVersesPayload(raw), nil
 	})
+}
+
+func normalizeVersesPayload(raw json.RawMessage) json.RawMessage {
+	if len(raw) == 0 {
+		return raw
+	}
+
+	var data map[string]any
+	if err := json.Unmarshal(raw, &data); err == nil {
+		if versesRaw, ok := data["verses"]; ok {
+			if verses, ok := versesRaw.([]any); ok {
+				for _, v := range verses {
+					normalizeSingleVerseMap(v)
+				}
+				if marshaled, err := json.Marshal(data); err == nil {
+					return json.RawMessage(marshaled)
+				}
+			}
+		}
+		return raw
+	}
+
+	var arr []any
+	if err := json.Unmarshal(raw, &arr); err == nil {
+		for _, v := range arr {
+			normalizeSingleVerseMap(v)
+		}
+		if marshaled, err := json.Marshal(arr); err == nil {
+			return json.RawMessage(marshaled)
+		}
+	}
+
+	return raw
+}
+
+func normalizeSingleVerseMap(v any) {
+	vMap, ok := v.(map[string]any)
+	if !ok {
+		return
+	}
+	if audioRaw, ok := vMap["audio"]; ok {
+		if audioMap, ok := audioRaw.(map[string]any); ok {
+			if urlRaw, ok := audioMap["url"]; ok {
+				if urlStr, ok := urlRaw.(string); ok && urlStr != "" {
+					fullURL := formatAudioURL(urlStr)
+					audioMap["url"] = fullURL
+					audioMap["audioUrl"] = fullURL
+				}
+			}
+		}
+	}
 }
