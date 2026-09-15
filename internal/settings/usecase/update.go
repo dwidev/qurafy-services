@@ -13,6 +13,7 @@ type UpdateSettingsInput struct {
 	ReaderMode          *string
 	ArabicFontSize      *int
 	ArabicFontFamily    *string
+	RecitationID        *int
 	ShowTranslation     *bool
 	ShowTransliteration *bool
 }
@@ -56,6 +57,13 @@ func (s *Service) UpdateSettings(ctx context.Context, input UpdateSettingsInput)
 			return entity.UserSettings{}, apperror.WithMessage(apperror.ErrInvalidRequest, "arabic_font_family must be scheherazade, uthmanic, indopak, or amiri")
 		}
 		current.ArabicFontFamily = *input.ArabicFontFamily
+	}
+
+	if input.RecitationID != nil {
+		if *input.RecitationID <= 0 {
+			return entity.UserSettings{}, apperror.WithMessage(apperror.ErrInvalidRequest, "recitation_id must be a positive integer")
+		}
+		current.RecitationID = *input.RecitationID
 	}
 
 	if input.ShowTranslation != nil {

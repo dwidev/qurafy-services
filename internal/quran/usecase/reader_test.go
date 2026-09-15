@@ -47,10 +47,10 @@ func TestVersesByChapter_CachesEachPageSeparately(t *testing.T) {
 	cache := &readerCache{values: make(map[string]string)}
 	callCount := 0
 	client := &mockQuranClient{
-		versesByChapterFn: func(_ context.Context, chapter, page, perPage int) (json.RawMessage, error) {
+		versesByChapterFn: func(_ context.Context, chapter, page, perPage, audioRecitationID int) (json.RawMessage, error) {
 			callCount++
-			if chapter != 2 || page != 2 || perPage != 20 {
-				t.Fatalf("unexpected Quran API request: chapter=%d page=%d perPage=%d", chapter, page, perPage)
+			if chapter != 2 || page != 2 || perPage != 20 || audioRecitationID != 7 {
+				t.Fatalf("unexpected Quran API request: chapter=%d page=%d perPage=%d audio=%d", chapter, page, perPage, audioRecitationID)
 			}
 
 			return json.RawMessage(`{"verses":[{"verse_key":"2:21"}],"pagination":{"current_page":2,"per_page":20}}`), nil
@@ -59,7 +59,7 @@ func TestVersesByChapter_CachesEachPageSeparately(t *testing.T) {
 	svc := usecase.New(client, cache, nil)
 
 	for range 2 {
-		payload, err := svc.VersesByChapter(context.Background(), 2, 2, 20)
+		payload, err := svc.VersesByChapter(context.Background(), 2, 2, 20, 7)
 		if err != nil {
 			t.Fatalf("VersesByChapter() error = %v", err)
 		}
@@ -69,7 +69,7 @@ func TestVersesByChapter_CachesEachPageSeparately(t *testing.T) {
 		}
 	}
 
-	const wantKey = "quran:chapter:2:page:2:per_page:20"
+	const wantKey = "quran:chapter:2:page:2:per_page:20:audio:7"
 	if callCount != 1 {
 		t.Fatalf("Quran API calls = %d, want 1", callCount)
 	}
@@ -82,11 +82,11 @@ func TestVersesByChapter_CachesEachPageSeparately(t *testing.T) {
 func TestVersesByChapter_RejectsInvalidPagination(t *testing.T) {
 	svc := usecase.New(&mockQuranClient{}, nil, nil)
 
-	if _, err := svc.VersesByChapter(context.Background(), 2, 0, 20); err == nil {
+	if _, err := svc.VersesByChapter(context.Background(), 2, 0, 20, 7); err == nil {
 		t.Fatal("expected invalid page error")
 	}
 
-	if _, err := svc.VersesByChapter(context.Background(), 2, 1, 51); err == nil {
+	if _, err := svc.VersesByChapter(context.Background(), 2, 1, 51, 7); err == nil {
 		t.Fatal("expected invalid per_page error")
 	}
 }
