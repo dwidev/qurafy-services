@@ -18,17 +18,7 @@ type Store interface {
 	Set(context.Context, string, any, time.Duration) error
 	Exists(context.Context, string) (bool, error)
 	Incr(context.Context, string, time.Duration) (int64, error)
-}
-
-func (client *Client) Get(ctx context.Context, key string) (string, bool, error) {
-	value, err := client.client.Get(ctx, key).Result()
-	if err == redisv9.Nil {
-		return "", false, nil
-	}
-	if err != nil {
-		return "", false, err
-	}
-	return value, true, nil
+	Del(context.Context, ...string) error
 }
 
 type Client struct {
@@ -50,6 +40,17 @@ func (client *Client) Ping(ctx context.Context) error {
 	return nil
 }
 
+func (client *Client) Get(ctx context.Context, key string) (string, bool, error) {
+	value, err := client.client.Get(ctx, key).Result()
+	if err == redisv9.Nil {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return value, true, nil
+}
+
 func (client *Client) Set(ctx context.Context, key string, value any, expiration time.Duration) error {
 	return client.client.Set(ctx, key, value, expiration).Err()
 }
@@ -68,6 +69,10 @@ func (client *Client) Incr(ctx context.Context, key string, expiration time.Dura
 		return 0, err
 	}
 	return incrCmd.Val(), nil
+}
+
+func (client *Client) Del(ctx context.Context, keys ...string) error {
+	return client.client.Del(ctx, keys...).Err()
 }
 
 func (client *Client) Close() error {

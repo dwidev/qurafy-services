@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "Qurafy API",
-    "description": "Qurafy backend API collection \u2014 complete endpoints for Auth, Quran proxy, Khatam tracker, and Settings.\n\nBase URL Variables:\n- `base_url_local` \u2014 Local environment base URL (http://localhost:5000)\n- `base_url_uat` \u2014 UAT environment base URL (https://api.qurafy.my.id)\n- `base_url_prod` \u2014 Prod environment base URL (https://api.qurafy.my.id)\n- `base_url` \u2014 Active base URL used by requests (default: http://localhost:5000)\n\nAuth & Session Variables:\n- `app_key` / `app_secret` \u2014 API security headers\n- `timezone` \u2014 Client IANA timezone header (default: Asia/Jakarta)\n- `firebase_id_token` \u2014 set manually before Google Login\n- `access_token` / `refresh_token` / `user_id` \u2014 auto-saved on login/refresh\n- `plan_id` / `schedule_id` \u2014 auto-saved by Khatam requests",
+    "description": "Qurafy backend API collection — complete endpoints for Auth, Quran proxy, Khatam tracker, and Settings.\n\nBase URL Variables:\n- `base_url_local` — Local environment base URL (http://localhost:5000)\n- `base_url_uat` — UAT environment base URL (https://api.qurafy.my.id)\n- `base_url_prod` — Prod environment base URL (https://api.qurafy.my.id)\n- `base_url` — Active base URL used by requests (default: http://localhost:5000)\n\nAuth & Session Variables:\n- `app_key` / `app_secret` — API security headers\n- `timezone` — Client IANA timezone header (default: Asia/Jakarta)\n- `firebase_id_token` — set manually before Google Login\n- `access_token` / `refresh_token` / `user_id` — auto-saved on login/refresh\n- `plan_id` / `schedule_id` — auto-saved by Khatam requests",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -72,6 +72,11 @@
     },
     {
       "key": "session_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "saved_verse_id",
       "value": "",
       "type": "string"
     }
@@ -1845,6 +1850,298 @@
               }
             }
           ]
+        }
+      ]
+    },
+    {
+      "name": "Saved Verses (Favorites & Bookmarks)",
+      "description": "Endpoints for managing favorite verses (Love) and bookmarked verses with personal tadabbur reflections.",
+      "item": [
+        {
+          "name": "List Saved Verses",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/saved-verses?type=bookmark&page=1&limit=20",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "saved-verses"
+              ],
+              "query": [
+                {
+                  "key": "type",
+                  "value": "bookmark",
+                  "description": "favorite | bookmark (optional)"
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Toggle Favorite Verse",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "var jsonData = pm.response.json();",
+                  "if (jsonData.data && jsonData.data.id) {",
+                  "    pm.collectionVariables.set(saved_verse_id, jsonData.data.id);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"surahNumber\": 13,\n  \"verseNumber\": 28\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/saved-verses/favorite",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "saved-verses",
+                "favorite"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Create / Upsert Bookmark",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "var jsonData = pm.response.json();",
+                  "if (jsonData.data && jsonData.data.id) {",
+                  "    pm.collectionVariables.set(saved_verse_id, jsonData.data.id);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"surahNumber\": 2,\n  \"verseNumber\": 286,\n  \"note\": \"Pengingat utama saat merasa lelah menghadapi tantangan pekerjaan.\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/saved-verses/bookmark",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "saved-verses",
+                "bookmark"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Update Bookmark Note",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"note\": \"Teks catatan tadabbur yang telah diperbarui.\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/saved-verses/bookmark/{{saved_verse_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "saved-verses",
+                "bookmark",
+                "{{saved_verse_id}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Delete Saved Verse",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/saved-verses/{{saved_verse_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "saved-verses",
+                "{{saved_verse_id}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Batch Verse Status Check (Reader Page)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/saved-verses/status?surahNumber=2",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "saved-verses",
+                "status"
+              ],
+              "query": [
+                {
+                  "key": "surahNumber",
+                  "value": "2"
+                }
+              ]
+            }
+          }
         }
       ]
     }

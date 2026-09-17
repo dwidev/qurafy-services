@@ -5,8 +5,53 @@
 package generated
 
 import (
+	"database/sql/driver"
+	"fmt"
+
 	"github.com/jackc/pgx/v5/pgtype"
 )
+
+type SavedVerseType string
+
+const (
+	SavedVerseTypeFavorite SavedVerseType = "favorite"
+	SavedVerseTypeBookmark SavedVerseType = "bookmark"
+)
+
+func (e *SavedVerseType) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = SavedVerseType(s)
+	case string:
+		*e = SavedVerseType(s)
+	default:
+		return fmt.Errorf("unsupported scan type for SavedVerseType: %T", src)
+	}
+	return nil
+}
+
+type NullSavedVerseType struct {
+	SavedVerseType SavedVerseType
+	Valid          bool // Valid is true if SavedVerseType is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullSavedVerseType) Scan(value interface{}) error {
+	if value == nil {
+		ns.SavedVerseType, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.SavedVerseType.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullSavedVerseType) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.SavedVerseType), nil
+}
 
 type IdempotencyKey struct {
 	RequestID    pgtype.UUID
@@ -102,6 +147,21 @@ type User struct {
 	Name        string
 	Email       string
 	Image       pgtype.Text
+	CreatedAt   pgtype.Timestamptz
+	UpdatedAt   pgtype.Timestamptz
+}
+
+type UserSavedVerse struct {
+	ID          pgtype.UUID
+	UserID      pgtype.UUID
+	SurahNumber int32
+	VerseNumber int32
+	VerseKey    string
+	PageNumber  int32
+	JuzNumber   int32
+	SurahName   string
+	Type        SavedVerseType
+	Note        pgtype.Text
 	CreatedAt   pgtype.Timestamptz
 	UpdatedAt   pgtype.Timestamptz
 }

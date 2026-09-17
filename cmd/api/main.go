@@ -23,6 +23,9 @@ import (
 	quranhandler "qurafy-services/internal/quran/handler"
 	quranrepo "qurafy-services/internal/quran/repository"
 	quranusecase "qurafy-services/internal/quran/usecase"
+	savedversehandler "qurafy-services/internal/savedverse/handler"
+	savedverserepo "qurafy-services/internal/savedverse/repository"
+	savedverseusecase "qurafy-services/internal/savedverse/usecase"
 	settingshandler "qurafy-services/internal/settings/handler"
 	settingsrepo "qurafy-services/internal/settings/repository"
 	settingsusecase "qurafy-services/internal/settings/usecase"
@@ -50,7 +53,6 @@ func main() {
 	slog.SetDefault(logger)
 
 	config, err := appconfig.Load()
-
 	if err != nil {
 		logger.Error("load configuration", "error", err)
 		os.Exit(1)
@@ -106,27 +108,35 @@ func main() {
 		refreshRepository,
 		firebaseVerifier,
 		redis,
-		config.JWTSecret, config.AccessTokenTTL,
+		config.JWTSecret,
+		config.AccessTokenTTL,
 		config.RefreshTokenTTL,
 	)
 
 	settingsRepository := settingsrepo.NewSettingsRepository(dbPool)
 	settingsService := settingsusecase.New(settingsRepository)
 
+	savedVerseRepository := savedverserepo.NewSavedVerseRepository(dbPool)
+	savedVerseService := savedverseusecase.New(savedVerseRepository, redis)
+
 	server := &http.Server{
 		Addr: ":" + config.Port,
 		Handler: httpserver.NewRouter(logger, httpserver.Dependencies{
-			DB: dbPool, Redis: redis, Auth: authhandler.New(authService),
+			DB:             dbPool,
+			Redis:          redis,
+			Auth:           authhandler.New(authService),
 			AuthMiddleware: appmiddleware.JWTAuth(authService),
 			RateLimiter:    appmiddleware.RateLimit(redis, 60, time.Minute),
 			BasicAuth:      appmiddleware.BasicAuth(config.BasicAuthUser, config.BasicAuthPassword),
 			Khatam:         khatamhandler.New(khatamService),
 			Quran:          quranhandler.New(quranService),
 			Settings:       settingshandler.New(settingsService),
+			SavedVerse:     savedversehandler.New(savedVerseService),
 		}),
-		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
-		WriteTimeout: 30 * time.Second,
-		IdleTimeout:  60 * time.Second,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
 	}
 
 	serverErr := make(chan error, 1)

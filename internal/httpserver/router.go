@@ -11,6 +11,7 @@ import (
 	khatamhandler "qurafy-services/internal/khatam/handler"
 	appmiddleware "qurafy-services/internal/middleware"
 	quranhandler "qurafy-services/internal/quran/handler"
+	savedversehandler "qurafy-services/internal/savedverse/handler"
 	settingshandler "qurafy-services/internal/settings/handler"
 	"qurafy-services/pkg/apperror"
 	"qurafy-services/pkg/database"
@@ -26,6 +27,7 @@ type Dependencies struct {
 	Khatam         *khatamhandler.Handler
 	Quran          *quranhandler.Handler
 	Settings       *settingshandler.Handler
+	SavedVerse     *savedversehandler.Handler
 	RateLimiter    func(http.Handler) http.Handler
 	BasicAuth      func(http.Handler) http.Handler
 }
@@ -96,6 +98,17 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 
 			settings.Get("/", dependencies.Settings.Get)
 			settings.Patch("/", dependencies.Settings.Update)
+		})
+
+		api.Route("/saved-verses", func(savedVerses chi.Router) {
+			savedVerses.Use(dependencies.AuthMiddleware)
+
+			savedVerses.Get("/", dependencies.SavedVerse.List)
+			savedVerses.Post("/favorite", dependencies.SavedVerse.ToggleFavorite)
+			savedVerses.Post("/bookmark", dependencies.SavedVerse.CreateBookmark)
+			savedVerses.Patch("/bookmark/{id}", dependencies.SavedVerse.UpdateBookmarkNote)
+			savedVerses.Delete("/{id}", dependencies.SavedVerse.Delete)
+			savedVerses.Get("/status", dependencies.SavedVerse.Status)
 		})
 	})
 

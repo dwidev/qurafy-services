@@ -1,0 +1,215 @@
+package handler
+
+import (
+	"encoding/json"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+
+	appmiddleware "qurafy-services/internal/middleware"
+	"qurafy-services/internal/savedverse/entity"
+	"qurafy-services/internal/savedverse/usecase"
+	"qurafy-services/pkg/apperror"
+	"qurafy-services/pkg/httpresponse"
+)
+
+type Handler struct {
+	savedverse *usecase.Service
+}
+
+func New(savedverse *usecase.Service) *Handler {
+	return &Handler{savedverse: savedverse}
+}
+
+type toggleFavoriteRequest struct {
+	SurahNumber int `json:"surahNumber"`
+	VerseNumber int `json:"verseNumber"`
+}
+
+type createBookmarkRequest struct {
+	SurahNumber int    `json:"surahNumber"`
+	VerseNumber int    `json:"verseNumber"`
+	Note        string `json:"note"`
+}
+
+type updateBookmarkNoteRequest struct {
+	Note string `json:"note"`
+}
+
+func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
+	userID := appmiddleware.UserID(r.Context())
+	if strings.TrimSpace(userID) == "" {
+		httpresponse.AppError(w, apperror.ErrUnauthorized)
+		return
+	}
+
+	query := r.URL.Query()
+	page, _ := strconv.Atoi(query.Get("page"))
+	limit, _ := strconv.Atoi(query.Get("limit"))
+
+	var verseType *entity.SavedVerseType
+	if typeStr := strings.TrimSpace(query.Get("type")); typeStr != "" {
+		t := entity.SavedVerseType(typeStr)
+		verseType = &t
+	}
+
+	out, err := h.savedverse.List(r.Context(), usecase.ListSavedVersesInput{
+		UserID: userID,
+		Type:   verseType,
+		Page:   page,
+		Limit:  limit,
+	})
+	if err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	httpresponse.Paginated(w, http.StatusOK, out.Items, out.Pagination)
+}
+
+func (h *Handler) ToggleFavorite(w http.ResponseWriter, r *http.Request) {
+	userID := appmiddleware.UserID(r.Context())
+	if strings.TrimSpace(userID) == "" {
+		httpresponse.AppError(w, apperror.ErrUnauthorized)
+		return
+	}
+
+	var req toggleFavoriteRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid JSON body"))
+		return
+	}
+
+	res, err := h.savedverse.ToggleFavorite(r.Context(), usecase.ToggleFavoriteInput{
+		UserID:      userID,
+		SurahNumber: req.SurahNumber,
+		VerseNumber: req.VerseNumber,
+	})
+	if err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	msg := "Ayat berhasil ditambahkan ke favorit"
+	if !res.IsFavorite {
+		msg = "Ayat berhasil dihapus dari favorit"
+	}
+
+	httpresponse.JSON(w, http.StatusOK, httpresponse.Response{
+		Code:    "200",
+		Message: msg,
+		Data:    res,
+	})
+}
+
+func (h *Handler) CreateBookmark(w http.ResponseWriter, r *http.Request) {
+	userID := appmiddleware.UserID(r.Context())
+	if strings.TrimSpace(userID) == "" {
+		httpresponse.AppError(w, apperror.ErrUnauthorized)
+		return
+	}
+
+	var req createBookmarkRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid JSON body"))
+		return
+	}
+
+	res, err := h.savedverse.CreateOrUpsertBookmark(r.Context(), usecase.CreateBookmarkInput{
+		UserID:      userID,
+		SurahNumber: req.SurahNumber,
+		VerseNumber: req.VerseNumber,
+		Note:        req.Note,
+	})
+	if err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	httpresponse.Success(w, http.StatusCreated, res)
+}
+
+func (h *Handler) UpdateBookmarkNote(w http.ResponseWriter, r *http.Request) {
+	userID := appmiddleware.UserID(r.Context())
+	if strings.TrimSpace(userID) == "" {
+		httpresponse.AppError(w, apperror.ErrUnauthorized)
+		return
+	}
+
+	id := chi.URLParam(r, "id")
+	if strings.TrimSpace(id) == "" {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "bookmark ID is required"))
+		return
+	}
+
+	var req updateBookmarkNoteRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid JSON body"))
+		return
+	}
+
+	res, err := h.savedverse.UpdateBookmarkNote(r.Context(), usecase.UpdateBookmarkNoteInput{
+		UserID: userID,
+		ID:     id,
+		Note:   req.Note,
+	})
+	if err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	httpresponse.JSON(w, http.StatusOK, httpresponse.Response{
+		Code:    "200",
+		Message: "Catatan tadabbur berhasil diperbarui",
+		Data:    res,
+	})
+}
+
+func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
+	userID := appmiddleware.UserID(r.Context())
+	if strings.TrimSpace(userID) == "" {
+		httpresponse.AppError(w, apperror.ErrUnauthorized)
+		return
+	}
+
+	id := chi.URLParam(r, "id")
+	if strings.TrimSpace(id) == "" {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "saved verse ID is required"))
+		return
+	}
+
+	if err := h.savedverse.Delete(r.Context(), userID, id); err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	httpresponse.Message(w, http.StatusOK, "Simpanan ayat berhasil dihapus")
+}
+
+func (h *Handler) Status(w http.ResponseWriter, r *http.Request) {
+	userID := appmiddleware.UserID(r.Context())
+	if strings.TrimSpace(userID) == "" {
+		httpresponse.AppError(w, apperror.ErrUnauthorized)
+		return
+	}
+
+	surahStr := r.URL.Query().Get("surahNumber")
+	if surahStr == "" {
+		surahStr = r.URL.Query().Get("surah")
+	}
+	surahNumber, err := strconv.Atoi(surahStr)
+	if err != nil || surahNumber < 1 || surahNumber > 114 {
+		httpresponse.AppError(w, usecase.ErrOutOfBoundsVerse)
+		return
+	}
+
+	res, err := h.savedverse.GetStatusBySurah(r.Context(), userID, surahNumber)
+	if err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	httpresponse.Success(w, http.StatusOK, res)
+}

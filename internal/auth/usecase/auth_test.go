@@ -218,3 +218,10 @@ func TestLogout_BlacklistsAccessToken(t *testing.T) {
 		t.Error("expected parse error on blacklisted token, got nil")
 	}
 }
+
+func (m *mockRedisStore) Del(ctx context.Context, keys ...string) error {
+	for _, k := range keys {
+		delete(m.store, k)
+	}
+	return nil
+}

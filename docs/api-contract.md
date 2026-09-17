@@ -1111,7 +1111,226 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
 
 ---
 
-## 5. Endpoint Summary
+## 5. Saved Verses & Bookmarks (`/api/v1/saved-verses`)
+
+Base URL: `/api/v1/saved-verses`  
+Semua endpoint mewajibkan header `Authorization: Bearer <accessToken>`.
+
+### 5.1 List Saved Verses (Favorites & Bookmarks)
+
+Mengambil daftar ayat yang disimpan pengguna (favorit & bookmark). Response langsung di-*join* dan diperkaya dengan teks Arab mushaf (Uthmani, IndoPak, Imlaei), terjemahan Indonesia & Inggris, serta transliterasi agar mobile app dapat langsung me-render ayat tanpa fetch ulang.
+
+- **Endpoint:** `GET /api/v1/saved-verses`
+- **Query Params:**
+  - `type` (optional): `favorite` | `bookmark`
+  - `page` (optional, default: `1`): nomor halaman
+  - `limit` (optional, default: `20`, max: `100`): jumlah item per halaman
+
+**Response `200 OK`:**
+
+```json
+{
+  "code": "200",
+  "message": "success",
+  "data": [
+    {
+      "id": "a3b8c9d0-1111-2222-3333-444455556666",
+      "surahNumber": 2,
+      "verseNumber": 286,
+      "verseKey": "2:286",
+      "pageNumber": 49,
+      "juzNumber": 3,
+      "surahName": "Al-Baqarah",
+      "type": "bookmark",
+      "note": "Pengingat utama saat merasa lelah menghadapi tantangan.",
+      "textUthmani": "لَا يُكَلِّفُ ٱللَّهُ نَفْسًا إِلَّا وُسْعَهَا...",
+      "textIndopak": "لَا يُكَلِّفُ اللهُ نَفْسًا اِلَّا وُسْعَهَا...",
+      "textImlaei": "لا يكلف الله نفسا إلا وسعها...",
+      "translationId": "Allah tidak membebani seseorang melainkan sesuai dengan kesanggupannya...",
+      "translationEn": "Allah does not charge a soul except [with that within] its capacity...",
+      "transliteration": "lā yukallifullāhu nafsan illā wus'ahā...",
+      "createdAt": "2026-09-17T08:30:00Z",
+      "updatedAt": "2026-09-17T08:30:00Z"
+    }
+  ],
+  "pagination": {
+    "page": 1,
+    "limit": 20,
+    "totalItems": 1,
+    "totalPages": 1,
+    "hasNextPage": false
+  }
+}
+```
+
+
+---
+
+### 5.2 Toggle Favorite Verse (Quick Love)
+
+Menandai atau menghapus tanda favorit pada ayat (idempotent toggle). Metadata surah & mushaf otomatis diselesaikan oleh backend.
+
+- **Endpoint:** `POST /api/v1/saved-verses/favorite`
+
+**Request:**
+
+```json
+{
+  "surahNumber": 13,
+  "verseNumber": 28
+}
+```
+
+**Response `200 OK` (Ditambahkan):**
+
+```json
+{
+  "code": "200",
+  "message": "Ayat berhasil ditambahkan ke favorit",
+  "data": {
+    "id": "b4c9d0e1-2222-3333-4444-555566667777",
+    "isFavorite": true,
+    "surahNumber": 13,
+    "verseNumber": 28
+  }
+}
+```
+
+**Response `200 OK` (Dihapus / Toggle Off):**
+
+```json
+{
+  "code": "200",
+  "message": "Ayat berhasil dihapus dari favorit",
+  "data": {
+    "id": null,
+    "isFavorite": false,
+    "surahNumber": 13,
+    "verseNumber": 28
+  }
+}
+```
+
+---
+
+### 5.3 Create / Upsert Bookmark & Catatan Tadabbur
+
+Menyimpan bookmark beserta catatan refleksi/tadabbur. Jika ayat sudah pernah di-bookmark, catatan akan diperbarui (upsert).
+
+- **Endpoint:** `POST /api/v1/saved-verses/bookmark`
+
+**Request:**
+
+```json
+{
+  "surahNumber": 2,
+  "verseNumber": 286,
+  "note": "Pengingat utama saat merasa lelah menghadapi tantangan."
+}
+```
+
+**Response `201 Created`:**
+
+```json
+{
+  "code": "201",
+  "message": "success",
+  "data": {
+    "id": "a3b8c9d0-1111-2222-3333-444455556666",
+    "surahNumber": 2,
+    "verseNumber": 286,
+    "verseKey": "2:286",
+    "pageNumber": 49,
+    "juzNumber": 3,
+    "surahName": "Al-Baqarah",
+    "type": "bookmark",
+    "note": "Pengingat utama saat merasa lelah menghadapi tantangan.",
+    "createdAt": "2026-09-17T08:30:00Z",
+    "updatedAt": "2026-09-17T08:30:00Z"
+  }
+}
+```
+
+---
+
+### 5.4 Update Catatan Tadabbur
+
+Memperbarui isi catatan refleksi pada bookmark yang sudah ada.
+
+- **Endpoint:** `PATCH /api/v1/saved-verses/bookmark/:id`
+
+**Request:**
+
+```json
+{
+  "note": "Teks catatan tadabbur yang telah diperbarui."
+}
+```
+
+**Response `200 OK`:**
+
+```json
+{
+  "code": "200",
+  "message": "Catatan tadabbur berhasil diperbarui",
+  "data": {
+    "id": "a3b8c9d0-1111-2222-3333-444455556666",
+    "surahNumber": 2,
+    "verseNumber": 286,
+    "verseKey": "2:286",
+    "pageNumber": 49,
+    "juzNumber": 3,
+    "surahName": "Al-Baqarah",
+    "type": "bookmark",
+    "note": "Teks catatan tadabbur yang telah diperbarui.",
+    "createdAt": "2026-09-17T08:30:00Z",
+    "updatedAt": "2026-09-17T09:15:00Z"
+  }
+}
+```
+
+---
+
+### 5.5 Delete Saved Verse (Favorite / Bookmark)
+
+Menghapus simpanan ayat (baik favorit maupun bookmark) berdasarkan ID.
+
+- **Endpoint:** `DELETE /api/v1/saved-verses/:id`
+
+**Response `200 OK`:**
+
+```json
+{
+  "code": "200",
+  "message": "Simpanan ayat berhasil dihapus"
+}
+```
+
+---
+
+### 5.6 Batch Verse Status Check
+
+Mengambil seluruh nomor ayat yang difavoritkan & dibookmark pada 1 surah tertentu (digunakan oleh Reader page).
+
+- **Endpoint:** `GET /api/v1/saved-verses/status?surahNumber=2`
+
+**Response `200 OK`:**
+
+```json
+{
+  "code": "200",
+  "message": "success",
+  "data": {
+    "surahNumber": 2,
+    "favorites": [28, 255, 286],
+    "bookmarked": [286]
+  }
+}
+```
+
+---
+
+## 6. Endpoint Summary
 
 ```http
 # Auth
@@ -1150,11 +1369,19 @@ POST /api/v1/tracker/khatam/schedules/:id/complete
 # User Settings
 GET   /api/v1/settings
 PATCH /api/v1/settings
+
+# Saved Verses (Favorites & Bookmarks)
+GET    /api/v1/saved-verses
+POST   /api/v1/saved-verses/favorite
+POST   /api/v1/saved-verses/bookmark
+PATCH  /api/v1/saved-verses/bookmark/:id
+DELETE /api/v1/saved-verses/:id
+GET    /api/v1/saved-verses/status?surahNumber=:surahNumber
 ```
 
 ---
 
-## 6. Standard Error Format
+## 7. Standard Error Format
 
 ```json
 {
@@ -1167,8 +1394,9 @@ PATCH /api/v1/settings
 | ----------- | ---------------------------- | ---------------------------------------------------------- |
 | `400`       | `INVALID_REQUEST`            | Validation failure / invalid JSON / bad date format        |
 | `401`       | `UNAUTHORIZED`               | Missing/invalid API security headers atau JWT access token |
-| `404`       | `KHATAM_NO_ACTIVE_PLAN`      | Resource not found                                         |
+| `404`       | `SAVED_VERSE_NOT_FOUND`      | Resource not found                                         |
 | `409`       | `KHATAM_PLAN_ALREADY_ACTIVE` | Active plan conflict                                       |
-| `422`       | —                            | Semantic validation error                                  |
+| `422`       | `OUT_OF_BOUNDS_VERSE`        | Semantic validation error                                  |
 | `429`       | `TOO_MANY_REQUESTS`          | Rate limit exceeded                                        |
 | `500`       | `INTERNAL_SERVER_ERROR`      | Internal server error                                      |
+

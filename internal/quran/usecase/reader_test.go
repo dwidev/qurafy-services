@@ -215,3 +215,10 @@ func TestVersesByChapter_WithAudioSegments(t *testing.T) {
 		t.Errorf("expected relative segment [1, 0, 200], got %+v", seg1)
 	}
 }
+
+func (c *readerCache) Del(_ context.Context, keys ...string) error {
+	for _, k := range keys {
+		delete(c.values, k)
+	}
+	return nil
+}
