@@ -109,7 +109,18 @@ func TestCreateSession_HardBoundaryValidation(t *testing.T) {
 		t.Error("expected error for endPosition after schedule boundary, got nil")
 	}
 
-	// 3. EndPosition before StartPosition
+	// 3a. EndPosition equal to StartPosition
+	_, err = svc.CreateSession(context.Background(), CreateSessionInput{
+		ScheduleID:    "sch-1",
+		StartPosition: entity.ReadingPosition{Surah: 2, Verse: 20},
+		EndPosition:   &entity.ReadingPosition{Surah: 2, Verse: 20},
+		StartedAt:     time.Now(),
+	})
+	if err == nil {
+		t.Error("expected error for endPosition == startPosition, got nil")
+	}
+
+	// 3b. EndPosition before StartPosition
 	_, err = svc.CreateSession(context.Background(), CreateSessionInput{
 		ScheduleID:    "sch-1",
 		StartPosition: entity.ReadingPosition{Surah: 2, Verse: 20},
@@ -256,5 +267,43 @@ func TestGetSessionHistory_Success(t *testing.T) {
 
 	if history.Sessions[0].SessionNumber != 1 || history.Sessions[1].SessionNumber != 2 {
 		t.Errorf("expected session numbers (1, 2), got (%d, %d)", history.Sessions[0].SessionNumber, history.Sessions[1].SessionNumber)
+	}
+}
+
+func TestCreateSession_MaxLimitExceeded(t *testing.T) {
+	schedule := entity.PlanSchedule{
+		ID:            "sch-1",
+		PlanID:        "plan-1",
+		DayNumber:     1,
+		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
+		EndPosition:   entity.ReadingPosition{Surah: 2, Verse: 100},
+	}
+
+	existingSessions := make([]entity.ReadingSession, MaxSessionsPerSchedule)
+	for i := 0; i < MaxSessionsPerSchedule; i++ {
+		existingSessions[i] = entity.ReadingSession{
+			ID:         "ses-existing",
+			ScheduleID: "sch-1",
+		}
+	}
+
+	scheduleRepo := &mockScheduleRepo{
+		findByIDFn: func(ctx context.Context, id string) (entity.PlanSchedule, bool, error) {
+			return schedule, true, nil
+		},
+	}
+	sessionRepo := &mockSessionRepo{
+		findByScheduleIDFn: func(ctx context.Context, scheduleID string) ([]entity.ReadingSession, error) {
+			return existingSessions, nil
+		},
+	}
+
+	svc := New(nil, scheduleRepo, sessionRepo, nil, nil)
+	_, err := svc.CreateSession(context.Background(), CreateSessionInput{
+		ScheduleID:    "sch-1",
+		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
+	})
+	if err == nil {
+		t.Fatal("expected error when exceeding max sessions limit, got nil")
 	}
 }

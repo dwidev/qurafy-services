@@ -11,6 +11,8 @@ import (
 	"github.com/google/uuid"
 )
 
+const MaxSessionsPerSchedule = 30
+
 type CreateSessionInput struct {
 	ScheduleID      string
 	StartPosition   entity.ReadingPosition
@@ -71,8 +73,8 @@ func (s *Service) CreateSession(ctx context.Context, input CreateSessionInput) (
 			return entity.CreateSessionResult{}, apperror.WithMessage(apperror.ErrInvalidRequest, "unable to compare startPosition and endPosition")
 		}
 
-		if cmp > 0 {
-			return entity.CreateSessionResult{}, apperror.WithMessage(apperror.ErrInvalidRequest, "endPosition must be greater than or equal to startPosition")
+		if cmp >= 0 {
+			return entity.CreateSessionResult{}, apperror.WithMessage(apperror.ErrInvalidRequest, "endPosition must be greater than startPosition")
 		}
 
 		endPos = &enrichedEnd
@@ -81,6 +83,10 @@ func (s *Service) CreateSession(ctx context.Context, input CreateSessionInput) (
 	existingSessions, err := s.sessions.FindByScheduleID(ctx, input.ScheduleID)
 	if err != nil {
 		return entity.CreateSessionResult{}, err
+	}
+
+	if len(existingSessions) >= MaxSessionsPerSchedule {
+		return entity.CreateSessionResult{}, apperror.New("KHATAM_MAX_SESSIONS_EXCEEDED", "maximum reading sessions reached for this schedule", 422)
 	}
 
 	if len(existingSessions) > 0 {
