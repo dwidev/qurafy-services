@@ -88,6 +88,8 @@ func TestVersesByChapter_FromRepositoryWithPaginationAndCache(t *testing.T) {
 			QpcUthmaniHafs string `json:"qpcUthmaniHafs"`
 			Translations   []struct {
 				ResourceId int    `json:"resourceId"`
+				Language   string `json:"language"`
+				Name       string `json:"name"`
 				Text       string `json:"text"`
 			} `json:"translations"`
 			Audio struct {
@@ -122,8 +124,8 @@ func TestVersesByChapter_FromRepositoryWithPaginationAndCache(t *testing.T) {
 			if v.PageNumber != 2 || v.JuzNumber != 1 || v.TextUthmani != "الم" || v.QpcUthmaniHafs != "الم" {
 				t.Errorf("verse fields mismatch: %+v", v)
 			}
-			if len(v.Translations) == 0 || v.Translations[0].ResourceId != 33 {
-				t.Errorf("translation resourceId mismatch: %+v", v.Translations)
+			if len(v.Translations) == 0 || v.Translations[0].ResourceId != 33 || v.Translations[0].Language != "id" {
+				t.Errorf("translation mismatch: %+v", v.Translations)
 			}
 		}
 	}

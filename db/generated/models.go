@@ -119,15 +119,22 @@ type UserSetting struct {
 }
 
 type Verse struct {
-	ID            int16
-	SurahID       int16
-	VerseNumber   int16
-	VerseKey      string
-	JuzNumber     int16
-	PageNumber    int16
-	TextUthmani   string
-	TranslationID string
-	TranslationEn string
-	Words         []byte
-	CreatedAt     pgtype.Timestamptz
+	ID                 int16
+	SurahID            int16
+	VerseNumber        int16
+	VerseKey           string
+	JuzNumber          int16
+	PageNumber         int16
+	TextUthmani        string
+	TranslationID      string
+	TranslationEn      string
+	Transliteration    string
+	TextUthmaniSimple  string
+	TextUthmaniTajweed string
+	TextIndopak        string
+	TextImlaei         string
+	TextImlaeiSimple   string
+	TextQpcHafs        string
+	Words              []byte
+	CreatedAt          pgtype.Timestamptz
 }

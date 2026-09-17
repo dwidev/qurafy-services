@@ -19,23 +19,29 @@ type ChaptersResponse struct {
 }
 
 type ApiWord struct {
-	Position       int    `json:"position"`
-	CharTypeName   string `json:"char_type_name"`
-	QpcUthmaniHafs string `json:"qpc_uthmani_hafs"`
-	Translation    struct {
+	Position     int    `json:"position"`
+	CharTypeName string `json:"char_type_name"`
+	TextUthmani  string `json:"text_uthmani"`
+	Translation  struct {
 		Text string `json:"text"`
 	} `json:"translation"`
 }
 
 type ApiVerse struct {
-	ID             int16     `json:"id"`
-	VerseNumber    int16     `json:"verse_number"`
-	VerseKey       string    `json:"verse_key"`
-	QpcUthmaniHafs string    `json:"qpc_uthmani_hafs"`
-	PageNumber     int16     `json:"page_number"`
-	JuzNumber      int16     `json:"juz_number"`
-	Words          []ApiWord `json:"words"`
-	Translations   []struct {
+	ID                 int16     `json:"id"`
+	VerseNumber        int16     `json:"verse_number"`
+	VerseKey           string    `json:"verse_key"`
+	TextUthmani        string    `json:"text_uthmani"`
+	TextUthmaniSimple  string    `json:"text_uthmani_simple"`
+	TextUthmaniTajweed string    `json:"text_uthmani_tajweed"`
+	TextIndopak        string    `json:"text_indopak"`
+	TextImlaei         string    `json:"text_imlaei"`
+	TextImlaeiSimple   string    `json:"text_imlaei_simple"`
+	TextQpcHafs        string    `json:"text_qpc_hafs"`
+	PageNumber         int16     `json:"page_number"`
+	JuzNumber          int16     `json:"juz_number"`
+	Words              []ApiWord `json:"words"`
+	Translations       []struct {
 		ResourceID int    `json:"resource_id"`
 		Text       string `json:"text"`
 	} `json:"translations"`
@@ -82,14 +88,21 @@ type SurahRecord struct {
 }
 
 type VerseRecord struct {
-	GlobalID      int16
-	SurahID       int16
-	VerseNumber   int16
-	VerseKey      string
-	JuzNumber     int16
-	PageNumber    int16
-	TextUthmani   string
-	TranslationId string
-	TranslationEn string
-	WordsJSON     []byte
+	GlobalID           int16
+	SurahID            int16
+	VerseNumber        int16
+	VerseKey           string
+	JuzNumber          int16
+	PageNumber         int16
+	TextUthmani        string
+	TextUthmaniSimple  string
+	TextUthmaniTajweed string
+	TextIndopak        string
+	TextImlaei         string
+	TextImlaeiSimple   string
+	TextQpcHafs        string
+	TranslationId      string
+	TranslationEn      string
+	Transliteration    string
+	WordsJSON          []byte
 }

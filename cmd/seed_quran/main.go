@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -90,9 +89,9 @@ func main() {
 	}
 	barChapters.Finish(fmt.Sprintf("%d Surahs saved to PostgreSQL", len(chapters)))
 
-	// 2. Fetch & Seed Verses + Words in Parallel (Local cache with online fallback)
+	// 2. Fetch & Seed Verses + Words in Parallel
 	barVerses := NewProgressBar("⏳ [Phase 2/4] Verses, Words & Translations", len(chapters))
-	totalVerses, err := seedVersesSmart(ctx, httpClient, pool, chapters, *concurrency, barVerses)
+	totalVerses, err := fetchAndSeedVersesOnline(ctx, httpClient, pool, chapters, *concurrency, barVerses)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "\n❌ SQL/Network Error in Phase 2 (Verses): %v\n", err)
 		os.Exit(1)
@@ -250,85 +249,6 @@ func cleanTranslation(text string) string {
 	return strings.TrimSpace(footnoteRegex.ReplaceAllString(text, ""))
 }
 
-type LocalSurahFile struct {
-	Surah  int16 `json:"surah"`
-	Verses []struct {
-		N      int16  `json:"n"`
-		Key    string `json:"key"`
-		Arabic string `json:"arabic"`
-		Page   int16  `json:"page"`
-		Juz    int16  `json:"juz"`
-		En     string `json:"en"`
-		Id     string `json:"id"`
-		Words  []struct {
-			A  string `json:"a"`
-			En string `json:"en"`
-			Id string `json:"id"`
-		} `json:"words"`
-	} `json:"verses"`
-}
-
-func seedVersesSmart(ctx context.Context, client *http.Client, pool *pgxpool.Pool, chapters []SurahRecord, concurrency int, bar *ProgressBar) (int64, error) {
-	// Try local pre-downloaded static JSON first
-	localDir := "tadabbur/static/quran"
-	if _, err := os.Stat(filepath.Join(localDir, "1.json")); err == nil {
-		return seedVersesFromLocal(ctx, pool, chapters, localDir, bar)
-	}
-
-	// Fallback to online fetch
-	return fetchAndSeedVersesOnline(ctx, client, pool, chapters, concurrency, bar)
-}
-
-func seedVersesFromLocal(ctx context.Context, pool *pgxpool.Pool, chapters []SurahRecord, dir string, bar *ProgressBar) (int64, error) {
-	query := `
-		INSERT INTO verses (
-			id, surah_id, verse_number, verse_key,
-			juz_number, page_number, text_uthmani,
-			translation_id, translation_en, words
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-		ON CONFLICT (id) DO UPDATE SET
-			surah_id = EXCLUDED.surah_id,
-			verse_number = EXCLUDED.verse_number,
-			verse_key = EXCLUDED.verse_key,
-			juz_number = EXCLUDED.juz_number,
-			page_number = EXCLUDED.page_number,
-			text_uthmani = EXCLUDED.text_uthmani,
-			translation_id = EXCLUDED.translation_id,
-			translation_en = EXCLUDED.translation_en,
-			words = EXCLUDED.words
-	`
-
-	var globalIndex int16 = 1
-	for _, c := range chapters {
-		path := filepath.Join(dir, fmt.Sprintf("%d.json", c.ID))
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return 0, fmt.Errorf("read local json %s: %w", path, err)
-		}
-
-		var sf LocalSurahFile
-		if err := json.Unmarshal(data, &sf); err != nil {
-			return 0, fmt.Errorf("unmarshal local json %s: %w", path, err)
-		}
-
-		for _, v := range sf.Verses {
-			wordsJSON, _ := json.Marshal(v.Words)
-			_, err = pool.Exec(ctx, query,
-				globalIndex, c.ID, v.N, v.Key,
-				v.Juz, v.Page, v.Arabic,
-				v.Id, v.En, wordsJSON,
-			)
-			if err != nil {
-				return 0, fmt.Errorf("insert verse %s (global %d): %w", v.Key, globalIndex, err)
-			}
-			globalIndex++
-		}
-		bar.Update(fmt.Sprintf("✓ Surah %03d (%s) loaded", c.ID, c.NameSimple))
-	}
-
-	return int64(globalIndex - 1), nil
-}
-
 type SurahVersesResult struct {
 	SurahID int16
 	Verses  []VerseRecord
@@ -358,8 +278,8 @@ func fetchAndSeedVersesOnline(ctx context.Context, client *http.Client, pool *pg
 
 				bar.SetStatus(fmt.Sprintf("[Worker #%02d] Fetching Surah %03d (%s)...", wID, surah.ID, surah.NameSimple))
 
-				versesURL := fmt.Sprintf("https://api.qurancdn.com/api/qdc/verses/by_chapter/%d?words=true&word_fields=text_qpc_hafs,location,verse_key&per_page=300", surah.ID)
-				transURL := fmt.Sprintf("https://api.quran.com/api/v4/verses/by_chapter/%d?translations=33,20&per_page=300", surah.ID)
+				versesURL := fmt.Sprintf("https://api.quran.com/api/v4/verses/by_chapter/%d?words=true&fields=text_uthmani,text_uthmani_simple,text_uthmani_tajweed,text_indopak,text_imlaei,text_imlaei_simple,text_qpc_hafs,chapter_id,verse_number,page_number,juz_number&word_fields=text_uthmani,text_indopak,text_imlaei,text_qpc_hafs,location&per_page=300", surah.ID)
+				transURL := fmt.Sprintf("https://api.quran.com/api/v4/verses/by_chapter/%d?translations=33,20,57&per_page=300", surah.ID)
 
 				var vResp VersesResponse
 				var tResp VersesResponse
@@ -384,12 +304,16 @@ func fetchAndSeedVersesOnline(ctx context.Context, client *http.Client, pool *pg
 
 				transMapID := make(map[string]string, len(tResp.Verses))
 				transMapEN := make(map[string]string, len(tResp.Verses))
+				translitMap := make(map[string]string, len(tResp.Verses))
 				for _, tv := range tResp.Verses {
 					for _, tr := range tv.Translations {
-						if tr.ResourceID == 33 {
+						switch tr.ResourceID {
+						case 33:
 							transMapID[tv.VerseKey] = cleanTranslation(tr.Text)
-						} else if tr.ResourceID == 20 {
+						case 20:
 							transMapEN[tv.VerseKey] = cleanTranslation(tr.Text)
+						case 57:
+							translitMap[tv.VerseKey] = cleanTranslation(tr.Text)
 						}
 					}
 				}
@@ -397,30 +321,45 @@ func fetchAndSeedVersesOnline(ctx context.Context, client *http.Client, pool *pg
 				verseRecords := make([]VerseRecord, 0, len(vResp.Verses))
 				for _, v := range vResp.Verses {
 					type WordItem struct {
-						A  string `json:"a"`
-						En string `json:"en"`
-						Id string `json:"id"`
+						Position       int    `json:"position"`
+						CharTypeName   string `json:"charTypeName"`
+						QpcUthmaniHafs string `json:"qpcUthmaniHafs"`
+						Translation    struct {
+							Text string `json:"text"`
+						} `json:"translation"`
 					}
 					wordsList := make([]WordItem, 0, len(v.Words))
 					for _, w := range v.Words {
 						wordsList = append(wordsList, WordItem{
-							A:  w.QpcUthmaniHafs,
-							En: w.Translation.Text,
-							Id: w.Translation.Text,
+							Position:       w.Position,
+							CharTypeName:   w.CharTypeName,
+							QpcUthmaniHafs: w.TextUthmani,
+							Translation: struct {
+								Text string `json:"text"`
+							}{
+								Text: w.Translation.Text,
+							},
 						})
 					}
 					wordsJSON, _ := json.Marshal(wordsList)
 
 					verseRecords = append(verseRecords, VerseRecord{
-						SurahID:       surah.ID,
-						VerseNumber:   v.VerseNumber,
-						VerseKey:      v.VerseKey,
-						JuzNumber:     v.JuzNumber,
-						PageNumber:    v.PageNumber,
-						TextUthmani:   v.QpcUthmaniHafs,
-						TranslationId: transMapID[v.VerseKey],
-						TranslationEn: transMapEN[v.VerseKey],
-						WordsJSON:     wordsJSON,
+						SurahID:            surah.ID,
+						VerseNumber:        v.VerseNumber,
+						VerseKey:           v.VerseKey,
+						JuzNumber:          v.JuzNumber,
+						PageNumber:         v.PageNumber,
+						TextUthmani:        v.TextUthmani,
+						TextUthmaniSimple:  v.TextUthmaniSimple,
+						TextUthmaniTajweed: v.TextUthmaniTajweed,
+						TextIndopak:        v.TextIndopak,
+						TextImlaei:         v.TextImlaei,
+						TextImlaeiSimple:   v.TextImlaeiSimple,
+						TextQpcHafs:        v.TextQpcHafs,
+						TranslationId:      transMapID[v.VerseKey],
+						TranslationEn:      transMapEN[v.VerseKey],
+						Transliteration:    translitMap[v.VerseKey],
+						WordsJSON:          wordsJSON,
 					})
 				}
 
@@ -447,8 +386,10 @@ func fetchAndSeedVersesOnline(ctx context.Context, client *http.Client, pool *pg
 		INSERT INTO verses (
 			id, surah_id, verse_number, verse_key,
 			juz_number, page_number, text_uthmani,
-			translation_id, translation_en, words
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+			text_uthmani_simple, text_uthmani_tajweed, text_indopak,
+			text_imlaei, text_imlaei_simple, text_qpc_hafs,
+			translation_id, translation_en, transliteration, words
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
 		ON CONFLICT (id) DO UPDATE SET
 			surah_id = EXCLUDED.surah_id,
 			verse_number = EXCLUDED.verse_number,
@@ -456,8 +397,15 @@ func fetchAndSeedVersesOnline(ctx context.Context, client *http.Client, pool *pg
 			juz_number = EXCLUDED.juz_number,
 			page_number = EXCLUDED.page_number,
 			text_uthmani = EXCLUDED.text_uthmani,
+			text_uthmani_simple = EXCLUDED.text_uthmani_simple,
+			text_uthmani_tajweed = EXCLUDED.text_uthmani_tajweed,
+			text_indopak = EXCLUDED.text_indopak,
+			text_imlaei = EXCLUDED.text_imlaei,
+			text_imlaei_simple = EXCLUDED.text_imlaei_simple,
+			text_qpc_hafs = EXCLUDED.text_qpc_hafs,
 			translation_id = EXCLUDED.translation_id,
 			translation_en = EXCLUDED.translation_en,
+			transliteration = EXCLUDED.transliteration,
 			words = EXCLUDED.words
 	`
 
@@ -468,7 +416,9 @@ func fetchAndSeedVersesOnline(ctx context.Context, client *http.Client, pool *pg
 			_, err := pool.Exec(ctx, query,
 				globalIndex, v.SurahID, v.VerseNumber, v.VerseKey,
 				v.JuzNumber, v.PageNumber, v.TextUthmani,
-				v.TranslationId, v.TranslationEn, v.WordsJSON,
+				v.TextUthmaniSimple, v.TextUthmaniTajweed, v.TextIndopak,
+				v.TextImlaei, v.TextImlaeiSimple, v.TextQpcHafs,
+				v.TranslationId, v.TranslationEn, v.Transliteration, v.WordsJSON,
 			)
 			if err != nil {
 				return 0, fmt.Errorf("insert verse %s (global %d): %w", v.VerseKey, globalIndex, err)

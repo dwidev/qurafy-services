@@ -193,14 +193,16 @@ Semua endpoint di bawah ini: **Auth:** API Security Headers. Proxy read-only ke 
       "id": 1,
       "nameArabic": "الفاتحة",
       "nameSimple": "Al-Fatihah",
+      "nameEn": "The Opener",
+      "nameId": "Pembukaan",
       "revelationPlace": "makkah",
       "revelationOrder": 5,
       "bismillahPre": false,
       "versesCount": 7,
       "pages": [1, 1],
       "translatedName": {
-        "languageName": "english",
-        "name": "Al-Fatihah"
+        "en": "The Opener",
+        "id": "Pembukaan"
       }
     }
   ]
@@ -230,14 +232,24 @@ Semua endpoint di bawah ini: **Auth:** API Security Headers. Proxy read-only ke 
       "pageNumber": 1,
       "juzNumber": 1,
       "textUthmani": "بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ",
+      "textUthmaniSimple": "بسم الله الرحمن الرحيم",
+      "textUthmaniTajweed": "بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ",
+      "textIndopak": "بِسْمِ اللهِ الرَّحْمٰنِ الرَّحِيْمِ",
+      "textImlaei": "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ",
+      "textImlaeiSimple": "بسم الله الرحمن الرحيم",
       "qpcUthmaniHafs": "بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ",
+      "transliteration": "Bismillāhir-raḥmānir-raḥīm",
       "translations": [
         {
           "resourceId": 33,
+          "language": "id",
+          "name": "Kemenag RI",
           "text": "Dengan nama Allah Yang Maha Pengasih, Maha Penyayang."
         },
         {
           "resourceId": 20,
+          "language": "en",
+          "name": "Saheeh International",
           "text": "In the name of Allah, the Entirely Merciful, the Especially Merciful."
         }
       ],
@@ -295,14 +307,24 @@ Semua endpoint di bawah ini: **Auth:** API Security Headers. Proxy read-only ke 
       "pageNumber": 1,
       "juzNumber": 1,
       "textUthmani": "بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ",
+      "textUthmaniSimple": "بسم الله الرحمن الرحيم",
+      "textUthmaniTajweed": "بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ",
+      "textIndopak": "بِسْمِ اللهِ الرَّحْمٰنِ الرَّحِيْمِ",
+      "textImlaei": "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ",
+      "textImlaeiSimple": "بسم الله الرحمن الرحيم",
       "qpcUthmaniHafs": "بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ",
+      "transliteration": "Bismillāhir-raḥmānir-raḥīm",
       "translations": [
         {
           "resourceId": 33,
+          "language": "id",
+          "name": "Kemenag RI",
           "text": "Dengan nama Allah Yang Maha Pengasih, Maha Penyayang."
         },
         {
           "resourceId": 20,
+          "language": "en",
+          "name": "Saheeh International",
           "text": "In the name of Allah, the Entirely Merciful, the Especially Merciful."
         }
       ],

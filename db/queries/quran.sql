@@ -10,31 +10,31 @@ WHERE id = $1
 LIMIT 1;
 
 -- name: ListVersesBySurah :many
-SELECT id, surah_id, verse_number, verse_key, juz_number, page_number, text_uthmani, translation_id, translation_en, words, created_at
+SELECT id, surah_id, verse_number, verse_key, juz_number, page_number, text_uthmani, text_uthmani_simple, text_uthmani_tajweed, text_indopak, text_imlaei, text_imlaei_simple, text_qpc_hafs, translation_id, translation_en, transliteration, words, created_at
 FROM verses
 WHERE surah_id = $1
 ORDER BY verse_number ASC;
 
 -- name: ListVersesByJuz :many
-SELECT id, surah_id, verse_number, verse_key, juz_number, page_number, text_uthmani, translation_id, translation_en, words, created_at
+SELECT id, surah_id, verse_number, verse_key, juz_number, page_number, text_uthmani, text_uthmani_simple, text_uthmani_tajweed, text_indopak, text_imlaei, text_imlaei_simple, text_qpc_hafs, translation_id, translation_en, transliteration, words, created_at
 FROM verses
 WHERE juz_number = $1
 ORDER BY id ASC;
 
 -- name: ListVersesByPage :many
-SELECT id, surah_id, verse_number, verse_key, juz_number, page_number, text_uthmani, translation_id, translation_en, words, created_at
+SELECT id, surah_id, verse_number, verse_key, juz_number, page_number, text_uthmani, text_uthmani_simple, text_uthmani_tajweed, text_indopak, text_imlaei, text_imlaei_simple, text_qpc_hafs, translation_id, translation_en, transliteration, words, created_at
 FROM verses
 WHERE page_number = $1
 ORDER BY id ASC;
 
 -- name: ListVersesByGlobalRange :many
-SELECT id, surah_id, verse_number, verse_key, juz_number, page_number, text_uthmani, translation_id, translation_en, words, created_at
+SELECT id, surah_id, verse_number, verse_key, juz_number, page_number, text_uthmani, text_uthmani_simple, text_uthmani_tajweed, text_indopak, text_imlaei, text_imlaei_simple, text_qpc_hafs, translation_id, translation_en, transliteration, words, created_at
 FROM verses
 WHERE id >= $1 AND id <= $2
 ORDER BY id ASC;
 
 -- name: GetVerseByKey :one
-SELECT id, surah_id, verse_number, verse_key, juz_number, page_number, text_uthmani, translation_id, translation_en, words, created_at
+SELECT id, surah_id, verse_number, verse_key, juz_number, page_number, text_uthmani, text_uthmani_simple, text_uthmani_tajweed, text_indopak, text_imlaei, text_imlaei_simple, text_qpc_hafs, translation_id, translation_en, transliteration, words, created_at
 FROM verses
 WHERE verse_key = $1
 LIMIT 1;

@@ -21,17 +21,24 @@ type Surah struct {
 }
 
 type Verse struct {
-	ID            int             `json:"id"`
-	SurahID       int             `json:"surahId"`
-	VerseNumber   int             `json:"verseNumber"`
-	VerseKey      string          `json:"verseKey"`
-	JuzNumber     int             `json:"juzNumber"`
-	PageNumber    int             `json:"pageNumber"`
-	TextUthmani   string          `json:"textUthmani"`
-	TranslationId string          `json:"translationId"`
-	TranslationEn string          `json:"translationEn"`
-	Words         json.RawMessage `json:"words"`
-	CreatedAt     time.Time       `json:"createdAt"`
+	ID                 int             `json:"id"`
+	SurahID            int             `json:"surahId"`
+	VerseNumber        int             `json:"verseNumber"`
+	VerseKey           string          `json:"verseKey"`
+	JuzNumber          int             `json:"juzNumber"`
+	PageNumber         int             `json:"pageNumber"`
+	TextUthmani        string          `json:"textUthmani"`
+	TextUthmaniSimple  string          `json:"textUthmaniSimple"`
+	TextUthmaniTajweed string          `json:"textUthmaniTajweed"`
+	TextIndopak        string          `json:"textIndopak"`
+	TextImlaei         string          `json:"textImlaei"`
+	TextImlaeiSimple   string          `json:"textImlaeiSimple"`
+	TextQpcHafs        string          `json:"textQpcHafs"`
+	TranslationId      string          `json:"translationId"`
+	TranslationEn      string          `json:"translationEn"`
+	Transliteration    string          `json:"transliteration"`
+	Words              json.RawMessage `json:"words"`
+	CreatedAt          time.Time       `json:"createdAt"`
 }
 
 type Reciter struct {

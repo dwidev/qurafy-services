@@ -31,8 +31,8 @@ func (s *Service) Chapters(ctx context.Context) (json.RawMessage, error) {
 		}
 
 		type ChapterTranslatedName struct {
-			LanguageName string `json:"languageName"`
-			Name         string `json:"name"`
+			En string `json:"en"`
+			ID string `json:"id"`
 		}
 		type ChapterItem struct {
 			ID              int                   `json:"id"`
@@ -41,6 +41,8 @@ func (s *Service) Chapters(ctx context.Context) (json.RawMessage, error) {
 			BismillahPre    bool                  `json:"bismillahPre"`
 			NameSimple      string                `json:"nameSimple"`
 			NameArabic      string                `json:"nameArabic"`
+			NameEn          string                `json:"nameEn"`
+			NameId          string                `json:"nameId"`
 			VersesCount     int                   `json:"versesCount"`
 			Pages           [2]int                `json:"pages"`
 			TranslatedName  ChapterTranslatedName `json:"translatedName"`
@@ -55,11 +57,13 @@ func (s *Service) Chapters(ctx context.Context) (json.RawMessage, error) {
 				BismillahPre:    surah.BismillahPre,
 				NameSimple:      surah.NameSimple,
 				NameArabic:      surah.NameArabic,
+				NameEn:          surah.NameEn,
+				NameId:          surah.NameId,
 				VersesCount:     surah.VersesCount,
 				Pages:           [2]int{surah.StartPage, surah.EndPage},
 				TranslatedName: ChapterTranslatedName{
-					LanguageName: "english",
-					Name:         surah.NameEn,
+					En: surah.NameEn,
+					ID: surah.NameId,
 				},
 			}
 		}
@@ -313,22 +317,47 @@ func formatVerseMap(v entity.Verse, recitationID int, segments [][]any) map[stri
 		audioMap["segments"] = segments
 	}
 
-	return map[string]any{
-		"id":             v.ID,
-		"verseNumber":    v.VerseNumber,
-		"verseKey":       v.VerseKey,
-		"chapterId":      v.SurahID,
-		"pageNumber":     v.PageNumber,
-		"juzNumber":      v.JuzNumber,
-		"textUthmani":    v.TextUthmani,
-		"qpcUthmaniHafs": v.TextUthmani,
-		"words":          wordsParsed,
+	// Default text is Uthmani, with additional specialized script fields
+	qpcHafs := v.TextQpcHafs
+	if qpcHafs == "" {
+		qpcHafs = v.TextUthmani
+	}
+
+	resMap := map[string]any{
+		"id":              v.ID,
+		"verseNumber":     v.VerseNumber,
+		"verseKey":        v.VerseKey,
+		"chapterId":       v.SurahID,
+		"pageNumber":      v.PageNumber,
+		"juzNumber":       v.JuzNumber,
+		"textUthmani":     v.TextUthmani,
+		"qpcUthmaniHafs":  qpcHafs,
+		"transliteration": v.Transliteration,
+		"words":           wordsParsed,
 		"translations": []map[string]any{
-			{"resourceId": 33, "text": v.TranslationId},
-			{"resourceId": 20, "text": v.TranslationEn},
+			{"resourceId": 33, "language": "id", "name": "Kemenag RI", "text": v.TranslationId},
+			{"resourceId": 20, "language": "en", "name": "Saheeh International", "text": v.TranslationEn},
 		},
 		"audio": audioMap,
 	}
+
+	if v.TextUthmaniSimple != "" {
+		resMap["textUthmaniSimple"] = v.TextUthmaniSimple
+	}
+	if v.TextUthmaniTajweed != "" {
+		resMap["textUthmaniTajweed"] = v.TextUthmaniTajweed
+	}
+	if v.TextIndopak != "" {
+		resMap["textIndopak"] = v.TextIndopak
+	}
+	if v.TextImlaei != "" {
+		resMap["textImlaei"] = v.TextImlaei
+	}
+	if v.TextImlaeiSimple != "" {
+		resMap["textImlaeiSimple"] = v.TextImlaeiSimple
+	}
+
+	return resMap
 }
 
 func defaultAyahAudioURL(recitationID, surah, verse int) string {
