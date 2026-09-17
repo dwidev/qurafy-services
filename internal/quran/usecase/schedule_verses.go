@@ -121,7 +121,7 @@ func (s *Service) VersesBySchedule(ctx context.Context, scheduleID string, audio
 			nextSurahMeta := quran.SurahByNumber(surah)
 			var textUthmani string
 			var meta struct {
-				TextUthmani string `json:"text_uthmani"`
+				TextUthmani string `json:"textUthmani"`
 			}
 			if json.Unmarshal(v, &meta) == nil {
 				textUthmani = meta.TextUthmani
@@ -203,10 +203,10 @@ func unwrapVerses(raw json.RawMessage) []json.RawMessage {
 
 func extractVerseIdentity(v json.RawMessage) (int, int) {
 	var meta struct {
-		VerseKey    string `json:"verse_key"`
+		VerseKey    string `json:"verseKey"`
 		Key         string `json:"key"`
-		VerseNumber int    `json:"verse_number"`
-		ChapterID   int    `json:"chapter_id"`
+		VerseNumber int    `json:"verseNumber"`
+		ChapterID   int    `json:"chapterId"`
 		Surah       int    `json:"surah"`
 		Verse       int    `json:"verse"`
 		N           int    `json:"n"`

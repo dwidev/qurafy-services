@@ -62,7 +62,7 @@ func TestVersesBySchedule_SuccessWithNextVerse(t *testing.T) {
 		},
 	}
 
-	svc := usecase.New(repo, nil, nil, reader)
+	svc := usecase.New(repo, nil, reader)
 	res, err := svc.VersesBySchedule(context.Background(), "sch-1", 7)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -124,7 +124,7 @@ func TestVersesBySchedule_LastSchedule_NextVerseNil(t *testing.T) {
 		},
 	}
 
-	svc := usecase.New(repo, nil, nil, reader)
+	svc := usecase.New(repo, nil, reader)
 	res, err := svc.VersesBySchedule(context.Background(), "sch-last", 7)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -146,7 +146,7 @@ func TestVersesBySchedule_NotFound(t *testing.T) {
 		},
 	}
 
-	svc := usecase.New(nil, nil, nil, reader)
+	svc := usecase.New(nil, nil, reader)
 	_, err := svc.VersesBySchedule(context.Background(), "sch-notfound", 7)
 	if err == nil {
 		t.Fatal("expected error for non-existent schedule, got nil")
@@ -154,7 +154,7 @@ func TestVersesBySchedule_NotFound(t *testing.T) {
 }
 
 func TestVersesBySchedule_EmptyScheduleID(t *testing.T) {
-	svc := usecase.New(nil, nil, nil, &mockScheduleReader{})
+	svc := usecase.New(nil, nil, &mockScheduleReader{})
 	_, err := svc.VersesBySchedule(context.Background(), "", 7)
 	if err == nil {
 		t.Fatal("expected error for empty schedule ID, got nil")

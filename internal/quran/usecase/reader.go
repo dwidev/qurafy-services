@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"qurafy-services/internal/quran/entity"
+	"qurafy-services/pkg/pagination"
 	"qurafy-services/pkg/quran"
 )
 
@@ -19,58 +21,55 @@ const (
 
 func (s *Service) Chapters(ctx context.Context) (json.RawMessage, error) {
 	return s.cached(ctx, "quran:chapters", func() (json.RawMessage, error) {
-		if s.repo != nil {
-			surahs, err := s.repo.ListSurahs(ctx)
-			if err == nil && len(surahs) > 0 {
-				type TranslatedName struct {
-					LanguageName string `json:"language_name"`
-					Name         string `json:"name"`
-				}
-				type ChapterItem struct {
-					ID              int            `json:"id"`
-					RevelationPlace string         `json:"revelation_place"`
-					RevelationOrder int            `json:"revelation_order"`
-					BismillahPre    bool           `json:"bismillah_pre"`
-					NameSimple      string         `json:"name_simple"`
-					NameArabic      string         `json:"name_arabic"`
-					VersesCount     int            `json:"verses_count"`
-					Pages           [2]int         `json:"pages"`
-					TranslatedName  TranslatedName `json:"translated_name"`
-				}
-				type Response struct {
-					Chapters []ChapterItem `json:"chapters"`
-				}
+		if s.repo == nil {
+			return nil, fmt.Errorf("quran repository not configured")
+		}
 
-				items := make([]ChapterItem, len(surahs))
-				for i, surah := range surahs {
-					items[i] = ChapterItem{
-						ID:              surah.ID,
-						RevelationPlace: surah.RevelationPlace,
-						RevelationOrder: surah.RevelationOrder,
-						BismillahPre:    surah.BismillahPre,
-						NameSimple:      surah.NameSimple,
-						NameArabic:      surah.NameArabic,
-						VersesCount:     surah.VersesCount,
-						Pages:           [2]int{surah.StartPage, surah.EndPage},
-						TranslatedName: TranslatedName{
-							LanguageName: "english",
-							Name:         surah.NameEn,
-						},
-					}
-				}
+		surahs, err := s.repo.ListSurahs(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("list surahs: %w", err)
+		}
 
-				bytes, err := json.Marshal(Response{Chapters: items})
-				if err == nil {
-					return json.RawMessage(bytes), nil
-				}
+		type ChapterTranslatedName struct {
+			LanguageName string `json:"languageName"`
+			Name         string `json:"name"`
+		}
+		type ChapterItem struct {
+			ID              int                   `json:"id"`
+			RevelationPlace string                `json:"revelationPlace"`
+			RevelationOrder int                   `json:"revelationOrder"`
+			BismillahPre    bool                  `json:"bismillahPre"`
+			NameSimple      string                `json:"nameSimple"`
+			NameArabic      string                `json:"nameArabic"`
+			VersesCount     int                   `json:"versesCount"`
+			Pages           [2]int                `json:"pages"`
+			TranslatedName  ChapterTranslatedName `json:"translatedName"`
+		}
+
+		items := make([]ChapterItem, len(surahs))
+		for i, surah := range surahs {
+			items[i] = ChapterItem{
+				ID:              surah.ID,
+				RevelationPlace: surah.RevelationPlace,
+				RevelationOrder: surah.RevelationOrder,
+				BismillahPre:    surah.BismillahPre,
+				NameSimple:      surah.NameSimple,
+				NameArabic:      surah.NameArabic,
+				VersesCount:     surah.VersesCount,
+				Pages:           [2]int{surah.StartPage, surah.EndPage},
+				TranslatedName: ChapterTranslatedName{
+					LanguageName: "english",
+					Name:         surah.NameEn,
+				},
 			}
 		}
 
-		if s.client != nil {
-			return s.client.Chapters(ctx)
+		bytes, err := json.Marshal(items)
+		if err != nil {
+			return nil, fmt.Errorf("marshal chapters: %w", err)
 		}
 
-		return nil, fmt.Errorf("quran chapters unavailable")
+		return json.RawMessage(bytes), nil
 	})
 }
 
@@ -93,55 +92,48 @@ func (s *Service) VersesByChapter(ctx context.Context, chapter, page, perPage, a
 
 	cacheKey := fmt.Sprintf("quran:chapter:%d:page:%d:per_page:%d:audio:%d", chapter, page, perPage, audioRecitationID)
 	return s.cached(ctx, cacheKey, func() (json.RawMessage, error) {
-		if s.repo != nil {
-			verses, err := s.repo.ListVersesBySurah(ctx, chapter)
-			if err == nil && len(verses) > 0 {
-				totalRecords := len(verses)
-				totalPages := (totalRecords + perPage - 1) / perPage
-
-				startIndex := (page - 1) * perPage
-				if startIndex >= totalRecords {
-					verses = []entity.Verse{}
-				} else {
-					endIndex := startIndex + perPage
-					if endIndex > totalRecords {
-						endIndex = totalRecords
-					}
-					verses = verses[startIndex:endIndex]
-				}
-
-				items := make([]map[string]any, len(verses))
-				for i, v := range verses {
-					items[i] = formatVerseMap(v, audioRecitationID)
-				}
-
-				respMap := map[string]any{
-					"verses": items,
-					"pagination": map[string]any{
-						"current_page":  page,
-						"next_page":     nextPage(page, totalPages),
-						"prev_page":     prevPage(page),
-						"total_pages":   totalPages,
-						"total_records": totalRecords,
-					},
-				}
-
-				bytes, err := json.Marshal(respMap)
-				if err == nil {
-					return json.RawMessage(bytes), nil
-				}
-			}
+		if s.repo == nil {
+			return nil, fmt.Errorf("quran repository not configured")
 		}
 
-		if s.client != nil {
-			raw, err := s.client.VersesByChapter(ctx, chapter, page, perPage, audioRecitationID)
-			if err != nil {
-				return nil, err
-			}
-			return normalizeVersesPayload(raw), nil
+		verses, err := s.repo.ListVersesBySurah(ctx, chapter)
+		if err != nil {
+			return nil, fmt.Errorf("list verses by surah: %w", err)
 		}
 
-		return nil, fmt.Errorf("verses for chapter %d unavailable", chapter)
+		totalRecords := len(verses)
+		params := pagination.Params{Page: page, Limit: perPage}
+		meta := pagination.NewMeta(params, totalRecords)
+
+		startIndex := params.Offset()
+		if startIndex >= totalRecords {
+			verses = []entity.Verse{}
+		} else {
+			endIndex := startIndex + params.Limit
+			if endIndex > totalRecords {
+				endIndex = totalRecords
+			}
+			verses = verses[startIndex:endIndex]
+		}
+
+		timingMap := s.getSurahTimingMap(ctx, audioRecitationID, chapter)
+
+		items := make([]map[string]any, len(verses))
+		for i, v := range verses {
+			items[i] = formatVerseMap(v, audioRecitationID, timingMap[v.VerseKey])
+		}
+
+		respMap := map[string]any{
+			"verses":     items,
+			"pagination": meta,
+		}
+
+		bytes, err := json.Marshal(respMap)
+		if err != nil {
+			return nil, fmt.Errorf("marshal verses: %w", err)
+		}
+
+		return json.RawMessage(bytes), nil
 	})
 }
 
@@ -155,34 +147,36 @@ func (s *Service) VersesByJuz(ctx context.Context, juz, audioRecitationID int) (
 	}
 
 	return s.cached(ctx, fmt.Sprintf("quran:juz:%d:audio:%d", juz, audioRecitationID), func() (json.RawMessage, error) {
-		if s.repo != nil {
-			verses, err := s.repo.ListVersesByJuz(ctx, juz)
-			if err == nil && len(verses) > 0 {
-				items := make([]map[string]any, len(verses))
-				for i, v := range verses {
-					items[i] = formatVerseMap(v, audioRecitationID)
-				}
-
-				respMap := map[string]any{
-					"verses": items,
-				}
-
-				bytes, err := json.Marshal(respMap)
-				if err == nil {
-					return json.RawMessage(bytes), nil
-				}
-			}
+		if s.repo == nil {
+			return nil, fmt.Errorf("quran repository not configured")
 		}
 
-		if s.client != nil {
-			raw, err := s.client.VersesByJuz(ctx, juz, audioRecitationID)
-			if err != nil {
-				return nil, err
-			}
-			return normalizeVersesPayload(raw), nil
+		verses, err := s.repo.ListVersesByJuz(ctx, juz)
+		if err != nil {
+			return nil, fmt.Errorf("list verses by juz: %w", err)
 		}
 
-		return nil, fmt.Errorf("verses for juz %d unavailable", juz)
+		timingCache := make(map[int]map[string][][]any)
+		items := make([]map[string]any, len(verses))
+		for i, v := range verses {
+			tmap, ok := timingCache[v.SurahID]
+			if !ok {
+				tmap = s.getSurahTimingMap(ctx, audioRecitationID, v.SurahID)
+				timingCache[v.SurahID] = tmap
+			}
+			items[i] = formatVerseMap(v, audioRecitationID, tmap[v.VerseKey])
+		}
+
+		respMap := map[string]any{
+			"verses": items,
+		}
+
+		bytes, err := json.Marshal(respMap)
+		if err != nil {
+			return nil, fmt.Errorf("marshal verses: %w", err)
+		}
+
+		return json.RawMessage(bytes), nil
 	})
 }
 
@@ -192,39 +186,93 @@ func (s *Service) VersesByRange(ctx context.Context, fromKey, toKey string, audi
 	}
 
 	return s.cachedWithTTL(ctx, fmt.Sprintf("quran:range:%s:%s:audio:%d", fromKey, toKey, audioRecitationID), rangeCacheTTL, func() (json.RawMessage, error) {
-		if s.repo != nil {
-			fromIdx, err1 := parseKeyToGlobalIndex(fromKey)
-			toIdx, err2 := parseKeyToGlobalIndex(toKey)
-			if err1 == nil && err2 == nil {
-				verses, err := s.repo.ListVersesByGlobalRange(ctx, fromIdx, toIdx)
-				if err == nil && len(verses) > 0 {
-					items := make([]map[string]any, len(verses))
-					for i, v := range verses {
-						items[i] = formatVerseMap(v, audioRecitationID)
-					}
+		if s.repo == nil {
+			return nil, fmt.Errorf("quran repository not configured")
+		}
 
-					respMap := map[string]any{
-						"verses": items,
-					}
+		fromIdx, err1 := parseKeyToGlobalIndex(fromKey)
+		toIdx, err2 := parseKeyToGlobalIndex(toKey)
+		if err1 != nil || err2 != nil {
+			return nil, fmt.Errorf("invalid verse key range %s to %s", fromKey, toKey)
+		}
 
-					bytes, err := json.Marshal(respMap)
-					if err == nil {
-						return json.RawMessage(bytes), nil
-					}
+		verses, err := s.repo.ListVersesByGlobalRange(ctx, fromIdx, toIdx)
+		if err != nil {
+			return nil, fmt.Errorf("list verses by range: %w", err)
+		}
+
+		timingCache := make(map[int]map[string][][]any)
+		items := make([]map[string]any, len(verses))
+		for i, v := range verses {
+			tmap, ok := timingCache[v.SurahID]
+			if !ok {
+				tmap = s.getSurahTimingMap(ctx, audioRecitationID, v.SurahID)
+				timingCache[v.SurahID] = tmap
+			}
+			items[i] = formatVerseMap(v, audioRecitationID, tmap[v.VerseKey])
+		}
+
+		respMap := map[string]any{
+			"verses": items,
+		}
+
+		bytes, err := json.Marshal(respMap)
+		if err != nil {
+			return nil, fmt.Errorf("marshal verses: %w", err)
+		}
+
+		return json.RawMessage(bytes), nil
+	})
+}
+
+func (s *Service) getSurahTimingMap(ctx context.Context, recitationID, surahID int) map[string][][]any {
+	if s.repo == nil {
+		return nil
+	}
+	timing, found, err := s.repo.GetSurahAudioTiming(ctx, recitationID, surahID)
+	if err != nil || !found {
+		return nil
+	}
+	return parseSurahVerseTimings(timing.VerseTimings)
+}
+
+type rawVerseTiming struct {
+	VerseKey      string  `json:"verse_key"`
+	TimestampFrom int     `json:"timestamp_from"`
+	TimestampTo   int     `json:"timestamp_to"`
+	Duration      int     `json:"duration"`
+	Segments      [][]any `json:"segments"`
+}
+
+func parseSurahVerseTimings(raw json.RawMessage) map[string][][]any {
+	if len(raw) == 0 {
+		return nil
+	}
+	var timings []rawVerseTiming
+	if err := json.Unmarshal(raw, &timings); err != nil {
+		return nil
+	}
+
+	result := make(map[string][][]any, len(timings))
+	for _, t := range timings {
+		var relativeSegments [][]any
+		offset := t.TimestampFrom
+		for _, seg := range t.Segments {
+			if len(seg) >= 3 {
+				wordPos := seg[0]
+				start, ok1 := seg[1].(float64)
+				end, ok2 := seg[2].(float64)
+				if ok1 && ok2 {
+					relStart := max(int(start)-offset, 0)
+					relEnd := max(int(end)-offset, relStart)
+					relativeSegments = append(relativeSegments, []any{wordPos, relStart, relEnd})
 				}
 			}
 		}
 
-		if s.client != nil {
-			raw, err := s.client.VersesByRange(ctx, fromKey, toKey, audioRecitationID)
-			if err != nil {
-				return nil, err
-			}
-			return normalizeVersesPayload(raw), nil
-		}
-
-		return nil, fmt.Errorf("verses for range %s to %s unavailable", fromKey, toKey)
-	})
+		result[t.VerseKey] = relativeSegments
+	}
+	return result
 }
 
 func parseKeyToGlobalIndex(key string) (int, error) {
@@ -240,32 +288,38 @@ func parseKeyToGlobalIndex(key string) (int, error) {
 	return quran.GlobalVerseIndex(s, v)
 }
 
-func formatVerseMap(v entity.Verse, recitationID int) map[string]any {
+func formatVerseMap(v entity.Verse, recitationID int, segments [][]any) map[string]any {
 	audioURL := defaultAyahAudioURL(recitationID, v.SurahID, v.VerseNumber)
 
 	var wordsParsed any
 	if len(v.Words) > 0 {
 		_ = json.Unmarshal(v.Words, &wordsParsed)
+		wordsParsed = convertKeysToCamel(wordsParsed)
+	}
+
+	audioMap := map[string]any{
+		"url":      audioURL,
+		"audioUrl": audioURL,
+	}
+	if len(segments) > 0 {
+		audioMap["segments"] = segments
 	}
 
 	return map[string]any{
-		"id":               v.ID,
-		"verse_number":     v.VerseNumber,
-		"verse_key":        v.VerseKey,
-		"chapter_id":       v.SurahID,
-		"page_number":      v.PageNumber,
-		"juz_number":       v.JuzNumber,
-		"text_uthmani":     v.TextUthmani,
-		"qpc_uthmani_hafs": v.TextUthmani,
-		"words":            wordsParsed,
+		"id":             v.ID,
+		"verseNumber":    v.VerseNumber,
+		"verseKey":       v.VerseKey,
+		"chapterId":      v.SurahID,
+		"pageNumber":     v.PageNumber,
+		"juzNumber":      v.JuzNumber,
+		"textUthmani":    v.TextUthmani,
+		"qpcUthmaniHafs": v.TextUthmani,
+		"words":          wordsParsed,
 		"translations": []map[string]any{
-			{"resource_id": 33, "text": v.TranslationId},
-			{"resource_id": 20, "text": v.TranslationEn},
+			{"resourceId": 33, "text": v.TranslationId},
+			{"resourceId": 20, "text": v.TranslationEn},
 		},
-		"audio": map[string]any{
-			"url":      audioURL,
-			"audioUrl": audioURL,
-		},
+		"audio": audioMap,
 	}
 }
 
@@ -290,67 +344,33 @@ func defaultAyahAudioURL(recitationID, surah, verse int) string {
 	}
 }
 
-func nextPage(current, total int) any {
-	if current < total {
-		return current + 1
+func snakeToCamel(s string) string {
+	parts := strings.Split(s, "_")
+	for i := 1; i < len(parts); i++ {
+		if len(parts[i]) > 0 {
+			r := []rune(parts[i])
+			r[0] = unicode.ToUpper(r[0])
+			parts[i] = string(r)
+		}
 	}
-	return nil
+	return strings.Join(parts, "")
 }
 
-func prevPage(current int) any {
-	if current > 1 {
-		return current - 1
-	}
-	return nil
-}
-
-func normalizeVersesPayload(raw json.RawMessage) json.RawMessage {
-	if len(raw) == 0 {
-		return raw
-	}
-
-	var data map[string]any
-	if err := json.Unmarshal(raw, &data); err == nil {
-		if versesRaw, ok := data["verses"]; ok {
-			if verses, ok := versesRaw.([]any); ok {
-				for _, v := range verses {
-					normalizeSingleVerseMap(v)
-				}
-				if marshaled, err := json.Marshal(data); err == nil {
-					return json.RawMessage(marshaled)
-				}
-			}
+func convertKeysToCamel(v any) any {
+	switch val := v.(type) {
+	case map[string]any:
+		res := make(map[string]any, len(val))
+		for k, child := range val {
+			res[snakeToCamel(k)] = convertKeysToCamel(child)
 		}
-		return raw
-	}
-
-	var arr []any
-	if err := json.Unmarshal(raw, &arr); err == nil {
-		for _, v := range arr {
-			normalizeSingleVerseMap(v)
+		return res
+	case []any:
+		res := make([]any, len(val))
+		for i, child := range val {
+			res[i] = convertKeysToCamel(child)
 		}
-		if marshaled, err := json.Marshal(arr); err == nil {
-			return json.RawMessage(marshaled)
-		}
-	}
-
-	return raw
-}
-
-func normalizeSingleVerseMap(v any) {
-	vMap, ok := v.(map[string]any)
-	if !ok {
-		return
-	}
-	if audioRaw, ok := vMap["audio"]; ok {
-		if audioMap, ok := audioRaw.(map[string]any); ok {
-			if urlRaw, ok := audioMap["url"]; ok {
-				if urlStr, ok := urlRaw.(string); ok && urlStr != "" {
-					fullURL := formatAudioURL(urlStr)
-					audioMap["url"] = fullURL
-					audioMap["audioUrl"] = fullURL
-				}
-			}
-		}
+		return res
+	default:
+		return v
 	}
 }

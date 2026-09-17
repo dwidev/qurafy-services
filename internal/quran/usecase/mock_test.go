@@ -2,7 +2,6 @@ package usecase_test
 
 import (
 	"context"
-	"encoding/json"
 
 	"qurafy-services/internal/quran/entity"
 	"qurafy-services/internal/quran/repository"
@@ -91,63 +90,4 @@ func (m *mockQuranRepository) GetSurahAudioTiming(ctx context.Context, reciterID
 		return m.getSurahAudioTimingFn(ctx, reciterID, surahID)
 	}
 	return entity.SurahAudioTiming{}, false, nil
-}
-
-type mockQuranClient struct {
-	chaptersFn          func(ctx context.Context) (json.RawMessage, error)
-	versesByChapterFn   func(ctx context.Context, chapter, page, perPage, audioRecitationID int) (json.RawMessage, error)
-	versesByJuzFn       func(ctx context.Context, juz, audioRecitationID int) (json.RawMessage, error)
-	versesByRangeFn     func(ctx context.Context, fromKey, toKey string, audioRecitationID int) (json.RawMessage, error)
-	recitationsFn       func(ctx context.Context, language string) (json.RawMessage, error)
-	chapterRecitationFn func(ctx context.Context, recitationID, chapter int) (json.RawMessage, error)
-	ayahRecitationFn    func(ctx context.Context, recitationID int, verseKey string) (json.RawMessage, error)
-}
-
-func (m *mockQuranClient) Chapters(ctx context.Context) (json.RawMessage, error) {
-	if m.chaptersFn != nil {
-		return m.chaptersFn(ctx)
-	}
-	return nil, nil
-}
-
-func (m *mockQuranClient) VersesByChapter(ctx context.Context, chapter, page, perPage, audioRecitationID int) (json.RawMessage, error) {
-	if m.versesByChapterFn != nil {
-		return m.versesByChapterFn(ctx, chapter, page, perPage, audioRecitationID)
-	}
-	return nil, nil
-}
-
-func (m *mockQuranClient) VersesByJuz(ctx context.Context, juz, audioRecitationID int) (json.RawMessage, error) {
-	if m.versesByJuzFn != nil {
-		return m.versesByJuzFn(ctx, juz, audioRecitationID)
-	}
-	return nil, nil
-}
-
-func (m *mockQuranClient) VersesByRange(ctx context.Context, fromKey, toKey string, audioRecitationID int) (json.RawMessage, error) {
-	if m.versesByRangeFn != nil {
-		return m.versesByRangeFn(ctx, fromKey, toKey, audioRecitationID)
-	}
-	return nil, nil
-}
-
-func (m *mockQuranClient) Recitations(ctx context.Context, language string) (json.RawMessage, error) {
-	if m.recitationsFn != nil {
-		return m.recitationsFn(ctx, language)
-	}
-	return nil, nil
-}
-
-func (m *mockQuranClient) ChapterRecitation(ctx context.Context, recitationID, chapter int) (json.RawMessage, error) {
-	if m.chapterRecitationFn != nil {
-		return m.chapterRecitationFn(ctx, recitationID, chapter)
-	}
-	return nil, nil
-}
-
-func (m *mockQuranClient) AyahRecitation(ctx context.Context, recitationID int, verseKey string) (json.RawMessage, error) {
-	if m.ayahRecitationFn != nil {
-		return m.ayahRecitationFn(ctx, recitationID, verseKey)
-	}
-	return nil, nil
 }

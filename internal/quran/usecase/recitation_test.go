@@ -22,7 +22,7 @@ func TestRecitations_FromRepositoryWithCache(t *testing.T) {
 		},
 	}
 
-	svc := usecase.New(repo, nil, cache, nil)
+	svc := usecase.New(repo, cache, nil)
 
 	for range 2 {
 		payload, err := svc.Recitations(context.Background(), "")
@@ -73,7 +73,7 @@ func TestChapterRecitation_FromRepository(t *testing.T) {
 		},
 	}
 
-	svc := usecase.New(repo, nil, nil, nil)
+	svc := usecase.New(repo, nil, nil)
 	payload, err := svc.ChapterRecitation(context.Background(), 7, 1)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -93,7 +93,7 @@ func TestChapterRecitation_FromRepository(t *testing.T) {
 }
 
 func TestAyahRecitation_Success(t *testing.T) {
-	svc := usecase.New(nil, nil, nil, nil)
+	svc := usecase.New(nil, nil, nil)
 	payload, err := svc.AyahRecitation(context.Background(), 7, "1:1")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)

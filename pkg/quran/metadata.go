@@ -5,6 +5,8 @@ import (
 	"sort"
 )
 
+const DefaultRecitationID = 7
+
 // Surah holds static metadata for one surah of the Quran.
 type Surah struct {
 	Number    int

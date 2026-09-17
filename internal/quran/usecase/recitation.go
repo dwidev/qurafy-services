@@ -84,106 +84,34 @@ func formatAudioURL(rawURL string) string {
 func (s *Service) Recitations(ctx context.Context, language string) (json.RawMessage, error) {
 	cacheKey := fmt.Sprintf("quran:recitations:lang:%s", language)
 	return s.cached(ctx, cacheKey, func() (json.RawMessage, error) {
-		if s.repo != nil {
-			reciters, err := s.repo.ListActiveReciters(ctx)
-			if err == nil && len(reciters) > 0 {
-				items := make([]RecitationItem, len(reciters))
-				for i, r := range reciters {
-					sampleURL := r.SampleAudioURL
-					if sampleURL == "" {
-						sampleURL = defaultAyahAudioURL(r.ID, 1, 1)
-					}
-					items[i] = RecitationItem{
-						ID:             r.ID,
-						ReciterName:    r.Name,
-						Style:          r.Style,
-						SampleAudioURL: sampleURL,
-					}
-				}
-				bytes, err := json.Marshal(RecitationsResponse{Recitations: items})
-				if err == nil {
-					return json.RawMessage(bytes), nil
-				}
-			}
+		if s.repo == nil {
+			return nil, fmt.Errorf("quran repository not configured")
 		}
 
-		if s.client != nil {
-			raw, err := s.client.Recitations(ctx, language)
-			if err != nil {
-				return nil, err
-			}
-
-			const sampleVerseKey = "1:1"
-
-			var upstream struct {
-				Recitations []struct {
-					ID             int    `json:"id"`
-					ReciterName    string `json:"reciter_name"`
-					Style          string `json:"style"`
-					TranslatedName *struct {
-						Name         string `json:"name"`
-						LanguageName string `json:"language_name"`
-					} `json:"translated_name"`
-					Qirat *struct {
-						Name         string `json:"name"`
-						LanguageName string `json:"language_name"`
-					} `json:"qirat"`
-				} `json:"recitations"`
-			}
-
-			if err := json.Unmarshal(raw, &upstream); err != nil {
-				return raw, nil
-			}
-
-			recitations := make([]RecitationItem, 0, len(upstream.Recitations))
-
-			for _, item := range upstream.Recitations {
-				var translatedName *TranslatedName
-				if item.TranslatedName != nil {
-					translatedName = &TranslatedName{
-						Name:         item.TranslatedName.Name,
-						LanguageName: item.TranslatedName.LanguageName,
-					}
-				}
-
-				var qirat *QiratInfo
-				if item.Qirat != nil {
-					qirat = &QiratInfo{
-						Name:         item.Qirat.Name,
-						LanguageName: item.Qirat.LanguageName,
-					}
-				}
-
-				var sampleAudioURL string
-				if item.ID > 0 {
-					audioRaw, err := s.AyahRecitation(ctx, item.ID, sampleVerseKey)
-					if err == nil {
-						var audioResp AyahAudioResponse
-						if json.Unmarshal(audioRaw, &audioResp) == nil && len(audioResp.AudioFiles) > 0 {
-							sampleAudioURL = audioResp.AudioFiles[0].AudioURL
-						}
-					}
-				}
-
-				recitations = append(recitations, RecitationItem{
-					ID:             item.ID,
-					ReciterName:    item.ReciterName,
-					Style:          item.Style,
-					TranslatedName: translatedName,
-					Qirat:          qirat,
-					SampleAudioURL: sampleAudioURL,
-				})
-			}
-
-			marshaled, err := json.Marshal(RecitationsResponse{Recitations: recitations})
-			if err != nil {
-				return raw, nil
-			}
-
-			return json.RawMessage(marshaled), nil
+		reciters, err := s.repo.ListActiveReciters(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("list reciters: %w", err)
 		}
 
-		return nil, fmt.Errorf("recitations unavailable")
+		items := make([]RecitationItem, len(reciters))
+		for i, r := range reciters {
+			sampleURL := r.SampleAudioURL
+			if sampleURL == "" {
+				sampleURL = defaultAyahAudioURL(r.ID, 1, 1)
+			}
+			items[i] = RecitationItem{
+				ID:             r.ID,
+				ReciterName:    r.Name,
+				Style:          r.Style,
+				SampleAudioURL: sampleURL,
+			}
+		}
+		bytes, err := json.Marshal(RecitationsResponse{Recitations: items})
+		if err != nil {
+			return nil, fmt.Errorf("marshal recitations: %w", err)
+		}
+
+		return json.RawMessage(bytes), nil
 	})
 }
 
@@ -198,72 +126,34 @@ func (s *Service) ChapterRecitation(ctx context.Context, recitationID, chapter i
 
 	cacheKey := fmt.Sprintf("quran:audio:chapter:%d:recitation:%d", chapter, recitationID)
 	return s.cached(ctx, cacheKey, func() (json.RawMessage, error) {
-		if s.repo != nil {
-			timing, found, err := s.repo.GetSurahAudioTiming(ctx, recitationID, chapter)
-			if err == nil && found {
-				response := ChapterAudioResponse{
-					AudioFile: ChapterAudioFile{
-						ID:           timing.ID,
-						ChapterID:    timing.SurahID,
-						Format:       "mp3",
-						AudioURL:     formatAudioURL(timing.AudioURL),
-						Duration:     float64(timing.DurationMs) / 1000.0,
-						VerseTimings: timing.VerseTimings,
-					},
-				}
-				bytes, err := json.Marshal(response)
-				if err == nil {
-					return json.RawMessage(bytes), nil
-				}
-			}
+		if s.repo == nil {
+			return nil, fmt.Errorf("quran repository not configured")
 		}
 
-		if s.client != nil {
-			raw, err := s.client.ChapterRecitation(ctx, recitationID, chapter)
-			if err != nil {
-				return nil, err
-			}
-
-			var upstream struct {
-				AudioFile struct {
-					ID        int     `json:"id"`
-					ChapterID int     `json:"chapter_id"`
-					FileSize  float64 `json:"file_size"`
-					Format    string  `json:"format"`
-					AudioURL  string  `json:"audio_url"`
-					Duration  float64 `json:"duration"`
-				} `json:"audio_file"`
-			}
-
-			if err := json.Unmarshal(raw, &upstream); err != nil {
-				return raw, nil
-			}
-
-			chapterNum := upstream.AudioFile.ChapterID
-			if chapterNum <= 0 {
-				chapterNum = chapter
-			}
-
-			response := ChapterAudioResponse{
-				AudioFile: ChapterAudioFile{
-					ID:        upstream.AudioFile.ID,
-					ChapterID: chapterNum,
-					FileSize:  upstream.AudioFile.FileSize,
-					Format:    upstream.AudioFile.Format,
-					AudioURL:  formatAudioURL(upstream.AudioFile.AudioURL),
-					Duration:  upstream.AudioFile.Duration,
-				},
-			}
-
-			marshaled, err := json.Marshal(response)
-			if err != nil {
-				return raw, nil
-			}
-
-			return json.RawMessage(marshaled), nil
+		timing, found, err := s.repo.GetSurahAudioTiming(ctx, recitationID, chapter)
+		if err != nil {
+			return nil, fmt.Errorf("get surah audio timing: %w", err)
+		}
+		if !found {
+			return nil, fmt.Errorf("audio timing not found for recitation %d chapter %d", recitationID, chapter)
 		}
 
-		return nil, fmt.Errorf("chapter recitation unavailable")
+		response := ChapterAudioResponse{
+			AudioFile: ChapterAudioFile{
+				ID:           timing.ID,
+				ChapterID:    timing.SurahID,
+				Format:       "mp3",
+				AudioURL:     formatAudioURL(timing.AudioURL),
+				Duration:     float64(timing.DurationMs) / 1000.0,
+				VerseTimings: timing.VerseTimings,
+			},
+		}
+		bytes, err := json.Marshal(response)
+		if err != nil {
+			return nil, fmt.Errorf("marshal chapter audio: %w", err)
+		}
+
+		return json.RawMessage(bytes), nil
 	})
 }
 
