@@ -113,6 +113,13 @@ CREATE TABLE verses (
     text_uthmani TEXT NOT NULL,
     translation_id TEXT NOT NULL,
     translation_en TEXT NOT NULL,
+    transliteration TEXT NOT NULL DEFAULT '',
+    text_uthmani_simple TEXT NOT NULL DEFAULT '',
+    text_uthmani_tajweed TEXT NOT NULL DEFAULT '',
+    text_indopak TEXT NOT NULL DEFAULT '',
+    text_imlaei TEXT NOT NULL DEFAULT '',
+    text_imlaei_simple TEXT NOT NULL DEFAULT '',
+    text_qpc_hafs TEXT NOT NULL DEFAULT '',
     words JSONB NOT NULL DEFAULT '[]'::jsonb,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );

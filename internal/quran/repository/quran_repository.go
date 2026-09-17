@@ -53,7 +53,7 @@ func (r *quranRepository) ListVersesBySurah(ctx context.Context, surahID int) ([
 
 	result := make([]entity.Verse, len(rows))
 	for i, row := range rows {
-		result[i] = mapVerse(row)
+		result[i] = mapVerseFromSurah(row)
 	}
 
 	return result, nil
@@ -67,7 +67,7 @@ func (r *quranRepository) ListVersesByJuz(ctx context.Context, juz int) ([]entit
 
 	result := make([]entity.Verse, len(rows))
 	for i, row := range rows {
-		result[i] = mapVerse(row)
+		result[i] = mapVerseFromJuz(row)
 	}
 
 	return result, nil
@@ -81,7 +81,7 @@ func (r *quranRepository) ListVersesByPage(ctx context.Context, page int) ([]ent
 
 	result := make([]entity.Verse, len(rows))
 	for i, row := range rows {
-		result[i] = mapVerse(row)
+		result[i] = mapVerseFromPage(row)
 	}
 
 	return result, nil
@@ -98,7 +98,7 @@ func (r *quranRepository) ListVersesByGlobalRange(ctx context.Context, fromID, t
 
 	result := make([]entity.Verse, len(rows))
 	for i, row := range rows {
-		result[i] = mapVerse(row)
+		result[i] = mapVerseFromRange(row)
 	}
 
 	return result, nil
@@ -113,7 +113,7 @@ func (r *quranRepository) GetVerseByKey(ctx context.Context, verseKey string) (e
 		return entity.Verse{}, false, err
 	}
 
-	return mapVerse(row), true, nil
+	return mapVerseFromKey(row), true, nil
 }
 
 func (r *quranRepository) ListActiveReciters(ctx context.Context) ([]entity.Reciter, error) {
@@ -184,17 +184,139 @@ func mapSurah(row generated.Surah) entity.Surah {
 
 func mapVerse(row generated.Verse) entity.Verse {
 	return entity.Verse{
-		ID:            int(row.ID),
-		SurahID:       int(row.SurahID),
-		VerseNumber:   int(row.VerseNumber),
-		VerseKey:      row.VerseKey,
-		JuzNumber:     int(row.JuzNumber),
-		PageNumber:    int(row.PageNumber),
-		TextUthmani:   row.TextUthmani,
-		TranslationId: row.TranslationID,
-		TranslationEn: row.TranslationEn,
-		Words:         row.Words,
-		CreatedAt:     row.CreatedAt.Time,
+		ID:                 int(row.ID),
+		SurahID:            int(row.SurahID),
+		VerseNumber:        int(row.VerseNumber),
+		VerseKey:           row.VerseKey,
+		JuzNumber:          int(row.JuzNumber),
+		PageNumber:         int(row.PageNumber),
+		TextUthmani:        row.TextUthmani,
+		TextUthmaniSimple:  row.TextUthmaniSimple,
+		TextUthmaniTajweed: row.TextUthmaniTajweed,
+		TextIndopak:        row.TextIndopak,
+		TextImlaei:         row.TextImlaei,
+		TextImlaeiSimple:   row.TextImlaeiSimple,
+		TextQpcHafs:        row.TextQpcHafs,
+		TranslationId:      row.TranslationID,
+		TranslationEn:      row.TranslationEn,
+		Transliteration:    row.Transliteration,
+		Words:              row.Words,
+		CreatedAt:          row.CreatedAt.Time,
+	}
+}
+
+func mapVerseFromSurah(row generated.ListVersesBySurahRow) entity.Verse {
+	return entity.Verse{
+		ID:                 int(row.ID),
+		SurahID:            int(row.SurahID),
+		VerseNumber:        int(row.VerseNumber),
+		VerseKey:           row.VerseKey,
+		JuzNumber:          int(row.JuzNumber),
+		PageNumber:         int(row.PageNumber),
+		TextUthmani:        row.TextUthmani,
+		TextUthmaniSimple:  row.TextUthmaniSimple,
+		TextUthmaniTajweed: row.TextUthmaniTajweed,
+		TextIndopak:        row.TextIndopak,
+		TextImlaei:         row.TextImlaei,
+		TextImlaeiSimple:   row.TextImlaeiSimple,
+		TextQpcHafs:        row.TextQpcHafs,
+		TranslationId:      row.TranslationID,
+		TranslationEn:      row.TranslationEn,
+		Transliteration:    row.Transliteration,
+		Words:              row.Words,
+		CreatedAt:          row.CreatedAt.Time,
+	}
+}
+
+func mapVerseFromJuz(row generated.ListVersesByJuzRow) entity.Verse {
+	return entity.Verse{
+		ID:                 int(row.ID),
+		SurahID:            int(row.SurahID),
+		VerseNumber:        int(row.VerseNumber),
+		VerseKey:           row.VerseKey,
+		JuzNumber:          int(row.JuzNumber),
+		PageNumber:         int(row.PageNumber),
+		TextUthmani:        row.TextUthmani,
+		TextUthmaniSimple:  row.TextUthmaniSimple,
+		TextUthmaniTajweed: row.TextUthmaniTajweed,
+		TextIndopak:        row.TextIndopak,
+		TextImlaei:         row.TextImlaei,
+		TextImlaeiSimple:   row.TextImlaeiSimple,
+		TextQpcHafs:        row.TextQpcHafs,
+		TranslationId:      row.TranslationID,
+		TranslationEn:      row.TranslationEn,
+		Transliteration:    row.Transliteration,
+		Words:              row.Words,
+		CreatedAt:          row.CreatedAt.Time,
+	}
+}
+
+func mapVerseFromPage(row generated.ListVersesByPageRow) entity.Verse {
+	return entity.Verse{
+		ID:                 int(row.ID),
+		SurahID:            int(row.SurahID),
+		VerseNumber:        int(row.VerseNumber),
+		VerseKey:           row.VerseKey,
+		JuzNumber:          int(row.JuzNumber),
+		PageNumber:         int(row.PageNumber),
+		TextUthmani:        row.TextUthmani,
+		TextUthmaniSimple:  row.TextUthmaniSimple,
+		TextUthmaniTajweed: row.TextUthmaniTajweed,
+		TextIndopak:        row.TextIndopak,
+		TextImlaei:         row.TextImlaei,
+		TextImlaeiSimple:   row.TextImlaeiSimple,
+		TextQpcHafs:        row.TextQpcHafs,
+		TranslationId:      row.TranslationID,
+		TranslationEn:      row.TranslationEn,
+		Transliteration:    row.Transliteration,
+		Words:              row.Words,
+		CreatedAt:          row.CreatedAt.Time,
+	}
+}
+
+func mapVerseFromRange(row generated.ListVersesByGlobalRangeRow) entity.Verse {
+	return entity.Verse{
+		ID:                 int(row.ID),
+		SurahID:            int(row.SurahID),
+		VerseNumber:        int(row.VerseNumber),
+		VerseKey:           row.VerseKey,
+		JuzNumber:          int(row.JuzNumber),
+		PageNumber:         int(row.PageNumber),
+		TextUthmani:        row.TextUthmani,
+		TextUthmaniSimple:  row.TextUthmaniSimple,
+		TextUthmaniTajweed: row.TextUthmaniTajweed,
+		TextIndopak:        row.TextIndopak,
+		TextImlaei:         row.TextImlaei,
+		TextImlaeiSimple:   row.TextImlaeiSimple,
+		TextQpcHafs:        row.TextQpcHafs,
+		TranslationId:      row.TranslationID,
+		TranslationEn:      row.TranslationEn,
+		Transliteration:    row.Transliteration,
+		Words:              row.Words,
+		CreatedAt:          row.CreatedAt.Time,
+	}
+}
+
+func mapVerseFromKey(row generated.GetVerseByKeyRow) entity.Verse {
+	return entity.Verse{
+		ID:                 int(row.ID),
+		SurahID:            int(row.SurahID),
+		VerseNumber:        int(row.VerseNumber),
+		VerseKey:           row.VerseKey,
+		JuzNumber:          int(row.JuzNumber),
+		PageNumber:         int(row.PageNumber),
+		TextUthmani:        row.TextUthmani,
+		TextUthmaniSimple:  row.TextUthmaniSimple,
+		TextUthmaniTajweed: row.TextUthmaniTajweed,
+		TextIndopak:        row.TextIndopak,
+		TextImlaei:         row.TextImlaei,
+		TextImlaeiSimple:   row.TextImlaeiSimple,
+		TextQpcHafs:        row.TextQpcHafs,
+		TranslationId:      row.TranslationID,
+		TranslationEn:      row.TranslationEn,
+		Transliteration:    row.Transliteration,
+		Words:              row.Words,
+		CreatedAt:          row.CreatedAt.Time,
 	}
 }
 
