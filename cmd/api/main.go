@@ -21,6 +21,7 @@ import (
 	khatamusecase "qurafy-services/internal/khatam/usecase"
 	appmiddleware "qurafy-services/internal/middleware"
 	quranhandler "qurafy-services/internal/quran/handler"
+	quranrepo "qurafy-services/internal/quran/repository"
 	quranusecase "qurafy-services/internal/quran/usecase"
 	settingshandler "qurafy-services/internal/settings/handler"
 	settingsrepo "qurafy-services/internal/settings/repository"
@@ -101,8 +102,9 @@ func main() {
 	khatamSessionRepository := khatamrepo.NewSessionRepository(dbPool)
 	khatamService := khatamusecase.New(khatamPlanRepository, khatamScheduleRepository, khatamSessionRepository, txBeginner, redis)
 
+	quranRepository := quranrepo.NewQuranRepository(dbPool)
 	quranScheduleAdapter := &scheduleAdapter{schedules: khatamScheduleRepository}
-	quranService := quranusecase.New(quranAPI, redis, quranScheduleAdapter)
+	quranService := quranusecase.New(quranRepository, quranAPI, redis, quranScheduleAdapter)
 
 	userRepository := authrepo.NewUserRepository(dbPool)
 	refreshRepository := authrepo.NewAuthRepository(dbPool)

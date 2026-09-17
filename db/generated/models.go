@@ -53,6 +53,15 @@ type ReadingSession struct {
 	CreatedAt       pgtype.Timestamptz
 }
 
+type Reciter struct {
+	ID             int16
+	Name           string
+	Style          string
+	SampleAudioUrl string
+	IsActive       bool
+	CreatedAt      pgtype.Timestamptz
+}
+
 type RefreshToken struct {
 	ID        pgtype.UUID
 	UserID    pgtype.UUID
@@ -60,6 +69,31 @@ type RefreshToken struct {
 	ExpiresAt pgtype.Timestamptz
 	RevokedAt pgtype.Timestamptz
 	CreatedAt pgtype.Timestamptz
+}
+
+type Surah struct {
+	ID              int16
+	NameArabic      string
+	NameSimple      string
+	NameEn          string
+	NameID          string
+	RevelationPlace string
+	RevelationOrder int16
+	BismillahPre    bool
+	VersesCount     int16
+	StartPage       int16
+	EndPage         int16
+	CreatedAt       pgtype.Timestamptz
+}
+
+type SurahAudioTiming struct {
+	ID           int32
+	ReciterID    int16
+	SurahID      int16
+	AudioUrl     string
+	DurationMs   int32
+	VerseTimings []byte
+	CreatedAt    pgtype.Timestamptz
 }
 
 type User struct {
@@ -82,4 +116,18 @@ type UserSetting struct {
 	ShowTranslation     bool
 	ShowTransliteration bool
 	UpdatedAt           pgtype.Timestamptz
+}
+
+type Verse struct {
+	ID            int16
+	SurahID       int16
+	VerseNumber   int16
+	VerseKey      string
+	JuzNumber     int16
+	PageNumber    int16
+	TextUthmani   string
+	TranslationID string
+	TranslationEn string
+	Words         []byte
+	CreatedAt     pgtype.Timestamptz
 }

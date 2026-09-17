@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"qurafy-services/internal/quran/entity"
 	"qurafy-services/internal/quran/usecase"
 )
 
@@ -43,20 +44,30 @@ func (c *readerCache) Incr(context.Context, string, time.Duration) (int64, error
 	return 0, nil
 }
 
-func TestVersesByChapter_CachesEachPageSeparately(t *testing.T) {
+func TestVersesByChapter_FromRepositoryWithPaginationAndCache(t *testing.T) {
 	cache := &readerCache{values: make(map[string]string)}
-	callCount := 0
-	client := &mockQuranClient{
-		versesByChapterFn: func(_ context.Context, chapter, page, perPage, audioRecitationID int) (json.RawMessage, error) {
-			callCount++
-			if chapter != 2 || page != 2 || perPage != 20 || audioRecitationID != 7 {
-				t.Fatalf("unexpected Quran API request: chapter=%d page=%d perPage=%d audio=%d", chapter, page, perPage, audioRecitationID)
+	repoCallCount := 0
+	repo := &mockQuranRepository{
+		listVersesBySurahFn: func(_ context.Context, surahID int) ([]entity.Verse, error) {
+			repoCallCount++
+			verses := make([]entity.Verse, 25)
+			for i := 1; i <= 25; i++ {
+				verses[i-1] = entity.Verse{
+					ID:            i,
+					SurahID:       surahID,
+					VerseNumber:   i,
+					VerseKey:      "2:1",
+					JuzNumber:     1,
+					PageNumber:    2,
+					TextUthmani:   "الم",
+					TranslationId: "Alif Lam Mim",
+					TranslationEn: "Alif Lam Mim",
+				}
 			}
-
-			return json.RawMessage(`{"verses":[{"verse_key":"2:21","audio":{"url":"//mirrors.quranicaudio.com/everyayah/Husary_64kbps/001002.mp3"}}],"pagination":{"current_page":2,"per_page":20}}`), nil
+			return verses, nil
 		},
 	}
-	svc := usecase.New(client, cache, nil)
+	svc := usecase.New(repo, nil, cache, nil)
 
 	for range 2 {
 		payload, err := svc.VersesByChapter(context.Background(), 2, 2, 20, 7)
@@ -76,23 +87,28 @@ func TestVersesByChapter_CachesEachPageSeparately(t *testing.T) {
 					AudioURL string `json:"audioUrl"`
 				} `json:"audio"`
 			} `json:"verses"`
+			Pagination struct {
+				CurrentPage  int `json:"current_page"`
+				PerPage      int `json:"per_page"`
+				TotalRecords int `json:"total_records"`
+				TotalPages   int `json:"total_pages"`
+			} `json:"pagination"`
 		}
 		if err := json.Unmarshal(payload, &parsed); err != nil {
 			t.Fatalf("failed to unmarshal verses payload: %v", err)
 		}
 
-		wantURL := "https://mirrors.quranicaudio.com/everyayah/Husary_64kbps/001002.mp3"
-		if parsed.Verses[0].Audio.URL != wantURL {
-			t.Errorf("audio.url = %q, want %q", parsed.Verses[0].Audio.URL, wantURL)
+		if parsed.Pagination.TotalRecords != 25 {
+			t.Errorf("total_records = %d, want 25", parsed.Pagination.TotalRecords)
 		}
-		if parsed.Verses[0].Audio.AudioURL != wantURL {
-			t.Errorf("audio.audioUrl = %q, want %q", parsed.Verses[0].Audio.AudioURL, wantURL)
+		if len(parsed.Verses) != 5 {
+			t.Errorf("page 2 count = %d, want 5", len(parsed.Verses))
 		}
 	}
 
 	const wantKey = "quran:chapter:2:page:2:per_page:20:audio:7"
-	if callCount != 1 {
-		t.Fatalf("Quran API calls = %d, want 1", callCount)
+	if repoCallCount != 1 {
+		t.Fatalf("Repo calls = %d, want 1", repoCallCount)
 	}
 
 	if len(cache.keys) != 2 || cache.keys[0] != wantKey || cache.keys[1] != wantKey {
@@ -101,7 +117,7 @@ func TestVersesByChapter_CachesEachPageSeparately(t *testing.T) {
 }
 
 func TestVersesByChapter_RejectsInvalidPagination(t *testing.T) {
-	svc := usecase.New(&mockQuranClient{}, nil, nil)
+	svc := usecase.New(nil, nil, nil, nil)
 
 	if _, err := svc.VersesByChapter(context.Background(), 2, 0, 20, 7); err == nil {
 		t.Fatal("expected invalid page error")
