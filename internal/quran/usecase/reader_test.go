@@ -8,7 +8,6 @@ import (
 
 	"qurafy-services/internal/quran/entity"
 	"qurafy-services/internal/quran/usecase"
-	"qurafy-services/pkg/pagination"
 )
 
 type readerCache struct {
@@ -71,7 +70,7 @@ func TestVersesByChapter_FromRepositoryWithPaginationAndCache(t *testing.T) {
 	svc := usecase.New(repo, cache, nil)
 
 	for range 2 {
-		payload, err := svc.VersesByChapter(context.Background(), 2, 2, 20, 7)
+		payload, meta, err := svc.VersesByChapter(context.Background(), 2, 2, 20, 7)
 		if err != nil {
 			t.Fatalf("VersesByChapter() error = %v", err)
 		}
@@ -80,49 +79,46 @@ func TestVersesByChapter_FromRepositoryWithPaginationAndCache(t *testing.T) {
 			t.Fatal("VersesByChapter() returned an empty payload")
 		}
 
-		var parsed struct {
-			Verses []struct {
-				VerseKey       string `json:"verseKey"`
-				VerseNumber    int    `json:"verseNumber"`
-				PageNumber     int    `json:"pageNumber"`
-				JuzNumber      int    `json:"juzNumber"`
-				TextUthmani    string `json:"textUthmani"`
-				QpcUthmaniHafs string `json:"qpcUthmaniHafs"`
-				Translations   []struct {
-					ResourceId int    `json:"resourceId"`
-					Text       string `json:"text"`
-				} `json:"translations"`
-				Audio struct {
-					URL      string `json:"url"`
-					AudioURL string `json:"audioUrl"`
-				} `json:"audio"`
-			} `json:"verses"`
-			Pagination pagination.Meta `json:"pagination"`
+		var verses []struct {
+			VerseKey       string `json:"verseKey"`
+			VerseNumber    int    `json:"verseNumber"`
+			PageNumber     int    `json:"pageNumber"`
+			JuzNumber      int    `json:"juzNumber"`
+			TextUthmani    string `json:"textUthmani"`
+			QpcUthmaniHafs string `json:"qpcUthmaniHafs"`
+			Translations   []struct {
+				ResourceId int    `json:"resourceId"`
+				Text       string `json:"text"`
+			} `json:"translations"`
+			Audio struct {
+				URL      string `json:"url"`
+				AudioURL string `json:"audioUrl"`
+			} `json:"audio"`
 		}
-		if err := json.Unmarshal(payload, &parsed); err != nil {
+		if err := json.Unmarshal(payload, &verses); err != nil {
 			t.Fatalf("failed to unmarshal verses payload: %v", err)
 		}
 
-		if parsed.Pagination.TotalItems != 25 {
-			t.Errorf("totalItems = %d, want 25", parsed.Pagination.TotalItems)
+		if meta.TotalItems != 25 {
+			t.Errorf("totalItems = %d, want 25", meta.TotalItems)
 		}
-		if parsed.Pagination.TotalPages != 2 {
-			t.Errorf("totalPages = %d, want 2", parsed.Pagination.TotalPages)
+		if meta.TotalPages != 2 {
+			t.Errorf("totalPages = %d, want 2", meta.TotalPages)
 		}
-		if parsed.Pagination.Page != 2 {
-			t.Errorf("page = %d, want 2", parsed.Pagination.Page)
+		if meta.Page != 2 {
+			t.Errorf("page = %d, want 2", meta.Page)
 		}
-		if parsed.Pagination.Limit != 20 {
-			t.Errorf("limit = %d, want 20", parsed.Pagination.Limit)
+		if meta.Limit != 20 {
+			t.Errorf("limit = %d, want 20", meta.Limit)
 		}
-		if parsed.Pagination.HasNextPage {
-			t.Errorf("hasNextPage = %v, want false", parsed.Pagination.HasNextPage)
+		if meta.HasNextPage {
+			t.Errorf("hasNextPage = %v, want false", meta.HasNextPage)
 		}
-		if len(parsed.Verses) != 5 {
-			t.Errorf("page 2 count = %d, want 5", len(parsed.Verses))
+		if len(verses) != 5 {
+			t.Errorf("page 2 count = %d, want 5", len(verses))
 		}
-		if len(parsed.Verses) > 0 {
-			v := parsed.Verses[0]
+		if len(verses) > 0 {
+			v := verses[0]
 			if v.PageNumber != 2 || v.JuzNumber != 1 || v.TextUthmani != "الم" || v.QpcUthmaniHafs != "الم" {
 				t.Errorf("verse fields mismatch: %+v", v)
 			}
@@ -145,11 +141,11 @@ func TestVersesByChapter_FromRepositoryWithPaginationAndCache(t *testing.T) {
 func TestVersesByChapter_RejectsInvalidPagination(t *testing.T) {
 	svc := usecase.New(nil, nil, nil)
 
-	if _, err := svc.VersesByChapter(context.Background(), 2, 0, 20, 7); err == nil {
+	if _, _, err := svc.VersesByChapter(context.Background(), 2, 0, 20, 7); err == nil {
 		t.Fatal("expected invalid page error")
 	}
 
-	if _, err := svc.VersesByChapter(context.Background(), 2, 1, 51, 7); err == nil {
+	if _, _, err := svc.VersesByChapter(context.Background(), 2, 1, 51, 7); err == nil {
 		t.Fatal("expected invalid per_page error")
 	}
 }
@@ -185,30 +181,28 @@ func TestVersesByChapter_WithAudioSegments(t *testing.T) {
 	}
 
 	svc := usecase.New(repo, cache, nil)
-	payload, err := svc.VersesByChapter(context.Background(), 1, 1, 20, 7)
+	payload, _, err := svc.VersesByChapter(context.Background(), 1, 1, 20, 7)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	var parsed struct {
-		Verses []struct {
-			VerseKey string `json:"verseKey"`
-			Audio    struct {
-				AudioURL string  `json:"audioUrl"`
-				Segments [][]any `json:"segments"`
-			} `json:"audio"`
-		} `json:"verses"`
+	var verses []struct {
+		VerseKey string `json:"verseKey"`
+		Audio    struct {
+			AudioURL string  `json:"audioUrl"`
+			Segments [][]any `json:"segments"`
+		} `json:"audio"`
 	}
 
-	if err := json.Unmarshal(payload, &parsed); err != nil {
+	if err := json.Unmarshal(payload, &verses); err != nil {
 		t.Fatalf("failed to unmarshal: %v", err)
 	}
 
-	if len(parsed.Verses) != 1 {
-		t.Fatalf("expected 1 verse, got %d", len(parsed.Verses))
+	if len(verses) != 1 {
+		t.Fatalf("expected 1 verse, got %d", len(verses))
 	}
 
-	v := parsed.Verses[0]
+	v := verses[0]
 	if len(v.Audio.Segments) != 2 {
 		t.Fatalf("expected 2 segments, got %d", len(v.Audio.Segments))
 	}

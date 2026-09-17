@@ -2,6 +2,7 @@ package usecase_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"testing"
 
@@ -80,16 +81,28 @@ func TestVersesBySchedule_SuccessWithNextVerse(t *testing.T) {
 		t.Fatal("expected NextVerse to be non-nil")
 	}
 
-	if res.NextVerse.Surah != 2 || res.NextVerse.Verse != 57 {
-		t.Errorf("expected NextVerse to be Surah 2 Verse 57, got Surah %d Verse %d", res.NextVerse.Surah, res.NextVerse.Verse)
+	var nextVerse struct {
+		VerseKey    string `json:"verseKey"`
+		VerseNumber int    `json:"verseNumber"`
+		ChapterID   int    `json:"chapterId"`
+		SurahName   string `json:"surahName"`
+		TextUthmani string `json:"textUthmani"`
 	}
 
-	if res.NextVerse.SurahName != "Al-Baqarah" {
-		t.Errorf("expected NextVerse SurahName 'Al-Baqarah', got '%s'", res.NextVerse.SurahName)
+	if err := json.Unmarshal(*res.NextVerse, &nextVerse); err != nil {
+		t.Fatalf("failed to unmarshal nextVerse: %v", err)
 	}
 
-	if res.NextVerse.TextUthmani != "آية 2:57" {
-		t.Errorf("expected NextVerse TextUthmani 'آية 2:57', got '%s'", res.NextVerse.TextUthmani)
+	if nextVerse.ChapterID != 2 || nextVerse.VerseNumber != 57 {
+		t.Errorf("expected NextVerse to be Surah 2 Verse 57, got Surah %d Verse %d", nextVerse.ChapterID, nextVerse.VerseNumber)
+	}
+
+	if nextVerse.SurahName != "Al-Baqarah" {
+		t.Errorf("expected NextVerse SurahName 'Al-Baqarah', got '%s'", nextVerse.SurahName)
+	}
+
+	if nextVerse.TextUthmani != "آية 2:57" {
+		t.Errorf("expected NextVerse TextUthmani 'آية 2:57', got '%s'", nextVerse.TextUthmani)
 	}
 }
 

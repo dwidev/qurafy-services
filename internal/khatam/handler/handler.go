@@ -143,7 +143,7 @@ func (h *Handler) Schedules(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httpresponse.Success(w, http.StatusOK, pagination.NewPageResult(schedules, meta))
+	httpresponse.Paginated(w, http.StatusOK, schedules, meta)
 }
 
 func (h *Handler) Today(w http.ResponseWriter, r *http.Request) {

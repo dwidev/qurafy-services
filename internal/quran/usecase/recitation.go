@@ -29,10 +29,6 @@ type RecitationItem struct {
 	SampleAudioURL string          `json:"sampleAudioUrl,omitempty"`
 }
 
-type RecitationsResponse struct {
-	Recitations []RecitationItem `json:"recitations"`
-}
-
 type ChapterAudioFile struct {
 	ID           int             `json:"id"`
 	ChapterID    int             `json:"chapterId"`
@@ -43,18 +39,10 @@ type ChapterAudioFile struct {
 	VerseTimings json.RawMessage `json:"verseTimings,omitempty"`
 }
 
-type ChapterAudioResponse struct {
-	AudioFile ChapterAudioFile `json:"audioFile"`
-}
-
 type AyahAudioItem struct {
 	VerseKey string `json:"verseKey"`
 	URL      string `json:"url"`
 	AudioURL string `json:"audioUrl"`
-}
-
-type AyahAudioResponse struct {
-	AudioFiles []AyahAudioItem `json:"audioFiles"`
 }
 
 func formatAudioURL(rawURL string) string {
@@ -106,7 +94,7 @@ func (s *Service) Recitations(ctx context.Context, language string) (json.RawMes
 				SampleAudioURL: sampleURL,
 			}
 		}
-		bytes, err := json.Marshal(RecitationsResponse{Recitations: items})
+		bytes, err := json.Marshal(items)
 		if err != nil {
 			return nil, fmt.Errorf("marshal recitations: %w", err)
 		}
@@ -138,15 +126,13 @@ func (s *Service) ChapterRecitation(ctx context.Context, recitationID, chapter i
 			return nil, fmt.Errorf("audio timing not found for recitation %d chapter %d", recitationID, chapter)
 		}
 
-		response := ChapterAudioResponse{
-			AudioFile: ChapterAudioFile{
-				ID:           timing.ID,
-				ChapterID:    timing.SurahID,
-				Format:       "mp3",
-				AudioURL:     formatAudioURL(timing.AudioURL),
-				Duration:     float64(timing.DurationMs) / 1000.0,
-				VerseTimings: timing.VerseTimings,
-			},
+		response := ChapterAudioFile{
+			ID:           timing.ID,
+			ChapterID:    timing.SurahID,
+			Format:       "mp3",
+			AudioURL:     formatAudioURL(timing.AudioURL),
+			Duration:     float64(timing.DurationMs) / 1000.0,
+			VerseTimings: timing.VerseTimings,
 		}
 		bytes, err := json.Marshal(response)
 		if err != nil {
@@ -181,13 +167,11 @@ func (s *Service) AyahRecitation(ctx context.Context, recitationID int, verseKey
 	cacheKey := fmt.Sprintf("quran:audio:ayah:%s:recitation:%d", verseKey, recitationID)
 	return s.cached(ctx, cacheKey, func() (json.RawMessage, error) {
 		audioURL := defaultAyahAudioURL(recitationID, surah, verse)
-		response := AyahAudioResponse{
-			AudioFiles: []AyahAudioItem{
-				{
-					VerseKey: verseKey,
-					URL:      audioURL,
-					AudioURL: audioURL,
-				},
+		response := []AyahAudioItem{
+			{
+				VerseKey: verseKey,
+				URL:      audioURL,
+				AudioURL: audioURL,
 			},
 		}
 

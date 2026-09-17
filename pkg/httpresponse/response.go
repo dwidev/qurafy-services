@@ -12,12 +12,20 @@ import (
 	"time"
 
 	"qurafy-services/pkg/apperror"
+	"qurafy-services/pkg/pagination"
 )
 
 type Response struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
 	Data    any    `json:"data,omitempty"`
+}
+
+type PaginatedResponse struct {
+	Code       string          `json:"code"`
+	Message    string          `json:"message"`
+	Data       any             `json:"data"`
+	Pagination pagination.Meta `json:"pagination"`
 }
 
 func JSON(w http.ResponseWriter, status int, value any) {
@@ -66,6 +74,15 @@ func Success(w http.ResponseWriter, status int, data any) {
 		Code:    strconv.Itoa(status),
 		Message: "success",
 		Data:    data,
+	})
+}
+
+func Paginated(w http.ResponseWriter, status int, data any, meta pagination.Meta) {
+	JSON(w, status, PaginatedResponse{
+		Code:       strconv.Itoa(status),
+		Message:    "success",
+		Data:       data,
+		Pagination: meta,
 	})
 }
 

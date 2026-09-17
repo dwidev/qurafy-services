@@ -73,25 +73,30 @@ func (s *Service) Chapters(ctx context.Context) (json.RawMessage, error) {
 	})
 }
 
-func (s *Service) VersesByChapter(ctx context.Context, chapter, page, perPage, audioRecitationID int) (json.RawMessage, error) {
+func (s *Service) VersesByChapter(ctx context.Context, chapter, page, perPage, audioRecitationID int) (json.RawMessage, pagination.Meta, error) {
 	if chapter < 1 || chapter > 114 {
-		return nil, fmt.Errorf("chapter must be between 1 and 114")
+		return nil, pagination.Meta{}, fmt.Errorf("chapter must be between 1 and 114")
 	}
 
 	if page < defaultVersePage {
-		return nil, fmt.Errorf("page must be a positive integer")
+		return nil, pagination.Meta{}, fmt.Errorf("page must be a positive integer")
 	}
 
 	if perPage < 1 || perPage > maxVersePerPage {
-		return nil, fmt.Errorf("per_page must be between 1 and %d", maxVersePerPage)
+		return nil, pagination.Meta{}, fmt.Errorf("per_page must be between 1 and %d", maxVersePerPage)
 	}
 
 	if audioRecitationID <= 0 {
 		audioRecitationID = quran.DefaultRecitationID
 	}
 
+	type chapterResult struct {
+		Items json.RawMessage `json:"items"`
+		Meta  pagination.Meta `json:"meta"`
+	}
+
 	cacheKey := fmt.Sprintf("quran:chapter:%d:page:%d:per_page:%d:audio:%d", chapter, page, perPage, audioRecitationID)
-	return s.cached(ctx, cacheKey, func() (json.RawMessage, error) {
+	raw, err := s.cached(ctx, cacheKey, func() (json.RawMessage, error) {
 		if s.repo == nil {
 			return nil, fmt.Errorf("quran repository not configured")
 		}
@@ -123,18 +128,29 @@ func (s *Service) VersesByChapter(ctx context.Context, chapter, page, perPage, a
 			items[i] = formatVerseMap(v, audioRecitationID, timingMap[v.VerseKey])
 		}
 
-		respMap := map[string]any{
-			"verses":     items,
-			"pagination": meta,
-		}
-
-		bytes, err := json.Marshal(respMap)
+		itemsBytes, err := json.Marshal(items)
 		if err != nil {
-			return nil, fmt.Errorf("marshal verses: %w", err)
+			return nil, fmt.Errorf("marshal items: %w", err)
 		}
 
-		return json.RawMessage(bytes), nil
+		resBytes, err := json.Marshal(chapterResult{Items: itemsBytes, Meta: meta})
+		if err != nil {
+			return nil, fmt.Errorf("marshal chapter result: %w", err)
+		}
+
+		return json.RawMessage(resBytes), nil
 	})
+
+	if err != nil {
+		return nil, pagination.Meta{}, err
+	}
+
+	var res chapterResult
+	if err := json.Unmarshal(raw, &res); err != nil {
+		return nil, pagination.Meta{}, fmt.Errorf("unmarshal cached chapter result: %w", err)
+	}
+
+	return res.Items, res.Meta, nil
 }
 
 func (s *Service) VersesByJuz(ctx context.Context, juz, audioRecitationID int) (json.RawMessage, error) {
@@ -167,11 +183,7 @@ func (s *Service) VersesByJuz(ctx context.Context, juz, audioRecitationID int) (
 			items[i] = formatVerseMap(v, audioRecitationID, tmap[v.VerseKey])
 		}
 
-		respMap := map[string]any{
-			"verses": items,
-		}
-
-		bytes, err := json.Marshal(respMap)
+		bytes, err := json.Marshal(items)
 		if err != nil {
 			return nil, fmt.Errorf("marshal verses: %w", err)
 		}
@@ -212,11 +224,7 @@ func (s *Service) VersesByRange(ctx context.Context, fromKey, toKey string, audi
 			items[i] = formatVerseMap(v, audioRecitationID, tmap[v.VerseKey])
 		}
 
-		respMap := map[string]any{
-			"verses": items,
-		}
-
-		bytes, err := json.Marshal(respMap)
+		bytes, err := json.Marshal(items)
 		if err != nil {
 			return nil, fmt.Errorf("marshal verses: %w", err)
 		}

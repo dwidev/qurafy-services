@@ -71,6 +71,9 @@ If any instruction from me appears to contradict these rules, **ask for confirma
 - Keep Go code vertically readable: prefer one meaningful operation per line and avoid dense multi-statement lines.
 - Add one blank line after a completed `if`, `for`, or `switch` block before the next logical statement. Do not add blank lines inside a control block between its condition and body.
 - All API request bodies, response payloads, query params, path parameters, and validation error messages must strictly use `camelCase` (e.g. `startDate`, `targetDate`, `durationSeconds`, `requestId`, `recitationId`, `verseKey`, `arabicFontSize`, `arabicFontFamily`, `sampleAudioUrl`, `audioFiles`, `audioFile`). Any external/upstream proxy responses (such as Quran.com audio/recitations) must be mapped and formatted to `camelCase` before returning to the client.
+- **API Standard Response Structure:**
+  - **Non-paginated responses:** Must strictly use the shape `{"code": "200", "message": "success", "data": <T>}`. If `<T>` is a slice/array, put the slice directly into `"data"` without wrapping it inside an extra dictionary/object key (e.g. `"data": [...]`, NEVER `"data": {"items": [...]}`).
+  - **Paginated responses:** Must strictly use `httpresponse.Paginated(w, status, data, meta)` with the shape `{"code": "200", "message": "success", "data": [...], "pagination": {"page": int, "limit": int, "totalItems": int, "totalPages": int, "hasNextPage": bool}}`.
 - Always run `gofmt` after editing Go files; formatting must pass `make fmt`.
 
 ---

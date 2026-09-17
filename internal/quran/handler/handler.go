@@ -52,8 +52,13 @@ func (h *Handler) VersesByChapter(w http.ResponseWriter, r *http.Request) {
 
 	audioRecitationID := audioParam(r)
 
-	payload, err := h.quran.VersesByChapter(r.Context(), chapter, page, perPage, audioRecitationID)
-	httpresponse.Respond(w, http.StatusOK, payload, err)
+	payload, meta, err := h.quran.VersesByChapter(r.Context(), chapter, page, perPage, audioRecitationID)
+	if err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	httpresponse.Paginated(w, http.StatusOK, payload, meta)
 }
 
 func (h *Handler) VersesByJuz(w http.ResponseWriter, r *http.Request) {
