@@ -10,6 +10,7 @@ COPY . .
 
 RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o qurafy-app ./cmd/api
 RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o qurafy-migrator ./cmd/migrate
+RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o qurafy-seeder ./cmd/seed_quran
 
 FROM alpine:3.21.7 AS final
 
@@ -21,6 +22,7 @@ WORKDIR /app
 
 COPY --from=builder /app/qurafy-app .
 COPY --from=builder /app/qurafy-migrator .
+COPY --from=builder /app/qurafy-seeder .
 COPY --from=builder /app/migrations ./migrations
 
 RUN chown -R appuser:appgroup /app
