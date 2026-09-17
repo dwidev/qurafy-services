@@ -21,12 +21,12 @@ import (
 	khatamusecase "qurafy-services/internal/khatam/usecase"
 	appmiddleware "qurafy-services/internal/middleware"
 	quranhandler "qurafy-services/internal/quran/handler"
+	quranrepo "qurafy-services/internal/quran/repository"
 	quranusecase "qurafy-services/internal/quran/usecase"
 	settingshandler "qurafy-services/internal/settings/handler"
 	settingsrepo "qurafy-services/internal/settings/repository"
 	settingsusecase "qurafy-services/internal/settings/usecase"
 	"qurafy-services/pkg/database"
-	quranclient "qurafy-services/pkg/quran"
 	redispkg "qurafy-services/pkg/redis"
 
 	"github.com/joho/godotenv"
@@ -88,12 +88,6 @@ func main() {
 		os.Exit(1)
 	}
 
-	quranAPI, err := quranclient.NewClient(config.QuranAPIBaseURL, config.QuranAPIAuthURL, config.QuranClientID, config.QuranClientSecret, nil)
-	if err != nil {
-		logger.Error("initialize Quran API client", "error", err)
-		os.Exit(1)
-	}
-
 	txBeginner := database.NewTxBeginner(dbPool)
 
 	khatamPlanRepository := khatamrepo.NewPlanRepository(dbPool)
@@ -101,8 +95,9 @@ func main() {
 	khatamSessionRepository := khatamrepo.NewSessionRepository(dbPool)
 	khatamService := khatamusecase.New(khatamPlanRepository, khatamScheduleRepository, khatamSessionRepository, txBeginner, redis)
 
+	quranRepository := quranrepo.NewQuranRepository(dbPool)
 	quranScheduleAdapter := &scheduleAdapter{schedules: khatamScheduleRepository}
-	quranService := quranusecase.New(quranAPI, redis, quranScheduleAdapter)
+	quranService := quranusecase.New(quranRepository, redis, quranScheduleAdapter)
 
 	userRepository := authrepo.NewUserRepository(dbPool)
 	refreshRepository := authrepo.NewAuthRepository(dbPool)

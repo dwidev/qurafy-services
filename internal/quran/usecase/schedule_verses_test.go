@@ -6,67 +6,9 @@ import (
 	"fmt"
 	"testing"
 
+	"qurafy-services/internal/quran/entity"
 	"qurafy-services/internal/quran/usecase"
 )
-
-type mockQuranClient struct {
-	chaptersFn          func(ctx context.Context) (json.RawMessage, error)
-	versesByChapterFn   func(ctx context.Context, chapter, page, perPage, audioRecitationID int) (json.RawMessage, error)
-	versesByJuzFn       func(ctx context.Context, juz, audioRecitationID int) (json.RawMessage, error)
-	versesByRangeFn     func(ctx context.Context, fromKey, toKey string, audioRecitationID int) (json.RawMessage, error)
-	recitationsFn       func(ctx context.Context, language string) (json.RawMessage, error)
-	chapterRecitationFn func(ctx context.Context, recitationID, chapter int) (json.RawMessage, error)
-	ayahRecitationFn    func(ctx context.Context, recitationID int, verseKey string) (json.RawMessage, error)
-}
-
-func (m *mockQuranClient) Chapters(ctx context.Context) (json.RawMessage, error) {
-	if m.chaptersFn != nil {
-		return m.chaptersFn(ctx)
-	}
-	return json.RawMessage(`[]`), nil
-}
-
-func (m *mockQuranClient) VersesByChapter(ctx context.Context, chapter, page, perPage, audioRecitationID int) (json.RawMessage, error) {
-	if m.versesByChapterFn != nil {
-		return m.versesByChapterFn(ctx, chapter, page, perPage, audioRecitationID)
-	}
-	return json.RawMessage(`{"verses":[]}`), nil
-}
-
-func (m *mockQuranClient) VersesByJuz(ctx context.Context, juz, audioRecitationID int) (json.RawMessage, error) {
-	if m.versesByJuzFn != nil {
-		return m.versesByJuzFn(ctx, juz, audioRecitationID)
-	}
-	return json.RawMessage(`{"verses":[]}`), nil
-}
-
-func (m *mockQuranClient) VersesByRange(ctx context.Context, fromKey, toKey string, audioRecitationID int) (json.RawMessage, error) {
-	if m.versesByRangeFn != nil {
-		return m.versesByRangeFn(ctx, fromKey, toKey, audioRecitationID)
-	}
-	return json.RawMessage(`{"verses":[]}`), nil
-}
-
-func (m *mockQuranClient) Recitations(ctx context.Context, language string) (json.RawMessage, error) {
-	if m.recitationsFn != nil {
-		return m.recitationsFn(ctx, language)
-	}
-	return json.RawMessage(`{"recitations":[]}`), nil
-}
-
-func (m *mockQuranClient) ChapterRecitation(ctx context.Context, recitationID, chapter int) (json.RawMessage, error) {
-	if m.chapterRecitationFn != nil {
-		return m.chapterRecitationFn(ctx, recitationID, chapter)
-	}
-	return json.RawMessage(`{"audio_file":{}}`), nil
-}
-
-func (m *mockQuranClient) AyahRecitation(ctx context.Context, recitationID int, verseKey string) (json.RawMessage, error) {
-	if m.ayahRecitationFn != nil {
-		return m.ayahRecitationFn(ctx, recitationID, verseKey)
-	}
-	return json.RawMessage(`{"audio_files":[]}`), nil
-}
 
 type mockScheduleReader struct {
 	findScheduleFn func(ctx context.Context, scheduleID string) (usecase.ScheduleInfo, bool, error)
@@ -77,20 +19,6 @@ func (m *mockScheduleReader) FindSchedule(ctx context.Context, scheduleID string
 		return m.findScheduleFn(ctx, scheduleID)
 	}
 	return usecase.ScheduleInfo{}, false, nil
-}
-
-type mockVerseItem struct {
-	VerseKey    string `json:"verse_key"`
-	VerseNumber int    `json:"verse_number"`
-	ChapterID   int    `json:"chapter_id"`
-	TextUthmani string `json:"text_uthmani"`
-}
-
-func generateMockRangeVersesJSON(items []mockVerseItem) json.RawMessage {
-	b, _ := json.Marshal(map[string]any{
-		"verses": items,
-	})
-	return json.RawMessage(b)
 }
 
 func TestVersesBySchedule_SuccessWithNextVerse(t *testing.T) {
@@ -108,35 +36,34 @@ func TestVersesBySchedule_SuccessWithNextVerse(t *testing.T) {
 		},
 	}
 
-	client := &mockQuranClient{
-		versesByRangeFn: func(ctx context.Context, fromKey, toKey string, audioRecitationID int) (json.RawMessage, error) {
-			if fromKey != "1:1" || toKey != "2:57" {
-				t.Errorf("unexpected range request: from %s to %s", fromKey, toKey)
-			}
-			var items []mockVerseItem
-			// Surah 1: 1-7
+	repo := &mockQuranRepository{
+		listVersesByGlobalRangeFn: func(ctx context.Context, fromID, toID int) ([]entity.Verse, error) {
+			var items []entity.Verse
+			// Surah 1: 1-7 (IDs 1-7)
 			for i := 1; i <= 7; i++ {
-				items = append(items, mockVerseItem{
-					VerseKey:    fmt.Sprintf("1:%d", i),
+				items = append(items, entity.Verse{
+					ID:          i,
+					SurahID:     1,
 					VerseNumber: i,
-					ChapterID:   1,
+					VerseKey:    fmt.Sprintf("1:%d", i),
 					TextUthmani: fmt.Sprintf("آية 1:%d", i),
 				})
 			}
-			// Surah 2: 1-57 (includes next verse 2:57)
+			// Surah 2: 1-57 (IDs 8-64)
 			for i := 1; i <= 57; i++ {
-				items = append(items, mockVerseItem{
-					VerseKey:    fmt.Sprintf("2:%d", i),
+				items = append(items, entity.Verse{
+					ID:          7 + i,
+					SurahID:     2,
 					VerseNumber: i,
-					ChapterID:   2,
+					VerseKey:    fmt.Sprintf("2:%d", i),
 					TextUthmani: fmt.Sprintf("آية 2:%d", i),
 				})
 			}
-			return generateMockRangeVersesJSON(items), nil
+			return items, nil
 		},
 	}
 
-	svc := usecase.New(client, nil, reader)
+	svc := usecase.New(repo, nil, reader)
 	res, err := svc.VersesBySchedule(context.Background(), "sch-1", 7)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -154,20 +81,28 @@ func TestVersesBySchedule_SuccessWithNextVerse(t *testing.T) {
 		t.Fatal("expected NextVerse to be non-nil")
 	}
 
-	if res.NextVerse.Surah != 2 || res.NextVerse.Verse != 57 {
-		t.Errorf("expected NextVerse to be Surah 2 Verse 57, got Surah %d Verse %d", res.NextVerse.Surah, res.NextVerse.Verse)
+	var nextVerse struct {
+		VerseKey    string `json:"verseKey"`
+		VerseNumber int    `json:"verseNumber"`
+		ChapterID   int    `json:"chapterId"`
+		SurahName   string `json:"surahName"`
+		TextUthmani string `json:"textUthmani"`
 	}
 
-	if res.NextVerse.SurahName != "Al-Baqarah" {
-		t.Errorf("expected NextVerse SurahName 'Al-Baqarah', got '%s'", res.NextVerse.SurahName)
+	if err := json.Unmarshal(*res.NextVerse, &nextVerse); err != nil {
+		t.Fatalf("failed to unmarshal nextVerse: %v", err)
 	}
 
-	if res.NextVerse.TextUthmani != "آية 2:57" {
-		t.Errorf("expected NextVerse TextUthmani 'آية 2:57', got '%s'", res.NextVerse.TextUthmani)
+	if nextVerse.ChapterID != 2 || nextVerse.VerseNumber != 57 {
+		t.Errorf("expected NextVerse to be Surah 2 Verse 57, got Surah %d Verse %d", nextVerse.ChapterID, nextVerse.VerseNumber)
 	}
 
-	if res.NextVerse.Data == nil {
-		t.Error("expected NextVerse Data to be non-nil")
+	if nextVerse.SurahName != "Al-Baqarah" {
+		t.Errorf("expected NextVerse SurahName 'Al-Baqarah', got '%s'", nextVerse.SurahName)
+	}
+
+	if nextVerse.TextUthmani != "آية 2:57" {
+		t.Errorf("expected NextVerse TextUthmani 'آية 2:57', got '%s'", nextVerse.TextUthmani)
 	}
 }
 
@@ -186,25 +121,23 @@ func TestVersesBySchedule_LastSchedule_NextVerseNil(t *testing.T) {
 		},
 	}
 
-	client := &mockQuranClient{
-		versesByRangeFn: func(ctx context.Context, fromKey, toKey string, audioRecitationID int) (json.RawMessage, error) {
-			if fromKey != "114:1" || toKey != "114:6" {
-				t.Errorf("unexpected range request: from %s to %s", fromKey, toKey)
-			}
-			var items []mockVerseItem
+	repo := &mockQuranRepository{
+		listVersesByGlobalRangeFn: func(ctx context.Context, fromID, toID int) ([]entity.Verse, error) {
+			var items []entity.Verse
 			for i := 1; i <= 6; i++ {
-				items = append(items, mockVerseItem{
-					VerseKey:    fmt.Sprintf("114:%d", i),
+				items = append(items, entity.Verse{
+					ID:          6230 + i,
+					SurahID:     114,
 					VerseNumber: i,
-					ChapterID:   114,
+					VerseKey:    fmt.Sprintf("114:%d", i),
 					TextUthmani: fmt.Sprintf("آية 114:%d", i),
 				})
 			}
-			return generateMockRangeVersesJSON(items), nil
+			return items, nil
 		},
 	}
 
-	svc := usecase.New(client, nil, reader)
+	svc := usecase.New(repo, nil, reader)
 	res, err := svc.VersesBySchedule(context.Background(), "sch-last", 7)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -226,7 +159,7 @@ func TestVersesBySchedule_NotFound(t *testing.T) {
 		},
 	}
 
-	svc := usecase.New(&mockQuranClient{}, nil, reader)
+	svc := usecase.New(nil, nil, reader)
 	_, err := svc.VersesBySchedule(context.Background(), "sch-notfound", 7)
 	if err == nil {
 		t.Fatal("expected error for non-existent schedule, got nil")
@@ -234,7 +167,7 @@ func TestVersesBySchedule_NotFound(t *testing.T) {
 }
 
 func TestVersesBySchedule_EmptyScheduleID(t *testing.T) {
-	svc := usecase.New(&mockQuranClient{}, nil, &mockScheduleReader{})
+	svc := usecase.New(nil, nil, &mockScheduleReader{})
 	_, err := svc.VersesBySchedule(context.Background(), "", 7)
 	if err == nil {
 		t.Fatal("expected error for empty schedule ID, got nil")

@@ -20,7 +20,10 @@ Business rule di balik tiap endpoint (kenapa suatu validasi ada, bagaimana cara 
 4. **Client Timezone Header (Opsional, direkomendasikan):**
    - `X-Timezone: <IANA Timezone>` (contoh: `Asia/Jakarta`, `Asia/Makassar`, `Asia/Jayapura`). Default fallback ke `Asia/Jakarta` jika header tidak dikirim. Menentukan batas pergantian hari kalender untuk status schedule (`today`, `missed`, `upcoming`).
 5. **JSON Naming Convention:**
-   - Semua request body dan response payload **WAJIB** menggunakan `camelCase` (contoh: `startDate`, `targetDate`, `startPosition`, `durationSeconds`, `requestId`), kecuali raw proxy response dari upstream Quran.com API.
+   - Semua request body dan response payload **WAJIB** menggunakan `camelCase` (contoh: `startDate`, `targetDate`, `startPosition`, `durationSeconds`, `requestId`).
+6. **Standard Response Structure:**
+   - **Non-paginated:** `{"code": "200", "message": "success", "data": <Object | Array>}`. Jika data usecase bertipe array/slice, array tersebut langsung menjadi value dari `data` tanpa dibungkus key object tambahan.
+   - **Paginated:** `{"code": "200", "message": "success", "data": [...], "pagination": {"page": 1, "limit": 20, "totalItems": 286, "totalPages": 15, "hasNextPage": true}}`.
 
 Base URL (local dev): `http://localhost:8080` · Android Emulator: `http://10.0.2.2:8080`
 
@@ -44,6 +47,8 @@ Base URL (local dev): `http://localhost:8080` · Android Emulator: `http://10.0.
 
 ```json
 {
+  "code": "200",
+  "message": "success",
   "data": {
     "accessToken": "eyJhbGciOiJIUzI1NiIs...",
     "refreshToken": "d7a8f9c0...",
@@ -75,6 +80,8 @@ Base URL (local dev): `http://localhost:8080` · Android Emulator: `http://10.0.
 
 ```json
 {
+  "code": "200",
+  "message": "success",
   "data": {
     "accessToken": "eyJhbGciOiJIUzI1NiIs...",
     "refreshToken": "e8b9f0a1...",
@@ -170,11 +177,34 @@ Semua endpoint di bawah ini: **Auth:** API Security Headers. Proxy read-only ke 
 }
 ```
 
-### 2.2 Chapters
+### 2.2 Chapters (List All Surahs)
 
 - **Endpoint:** `GET /api/v1/quran/chapters`
 - **Auth:** API Security Headers
-- **Response:** Raw Quran.com proxy `/chapters` response.
+
+**Response `200 OK`:**
+
+```json
+{
+  "code": "200",
+  "message": "success",
+  "data": [
+    {
+      "id": 1,
+      "nameArabic": "الفاتحة",
+      "nameSimple": "Al-Fatihah",
+      "revelationPlace": "makkah",
+      "revelationOrder": 5,
+      "bismillahPre": false,
+      "versesCount": 7,
+      "pages": [1, 1],
+      "translatedName": {
+        "languageName": "english",
+        "name": "Al-Fatihah"
+      }
+    }
+  ]
+}
 
 ### 2.3 Verses by Chapter
 
@@ -184,17 +214,113 @@ Semua endpoint di bawah ini: **Auth:** API Security Headers. Proxy read-only ke 
   - `page` (optional int, default: 1)
   - `per_page` (optional int, default: 20, max: 50)
   - `audio` (optional int, default: 7 - recitation ID)
-- **Response:** Raw Quran.com proxy `/verses/by_chapter/:chapter` response (termasuk translation ID 33 Kemenag, transliteration Latin ID 57, word transliteration, dan audio per ayat).
+
+**Response `200 OK`:**
+
+```json
+{
+  "code": "200",
+  "message": "success",
+  "data": [
+    {
+      "id": 1,
+      "verseNumber": 1,
+      "verseKey": "1:1",
+      "chapterId": 1,
+      "pageNumber": 1,
+      "juzNumber": 1,
+      "textUthmani": "بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ",
+      "qpcUthmaniHafs": "بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ",
+      "translations": [
+        {
+          "resourceId": 33,
+          "text": "Dengan nama Allah Yang Maha Pengasih, Maha Penyayang."
+        },
+        {
+          "resourceId": 20,
+          "text": "In the name of Allah, the Entirely Merciful, the Especially Merciful."
+        }
+      ],
+      "audio": {
+        "url": "https://verses.quran.com/Alafasy/mp3/001001.mp3",
+        "audioUrl": "https://verses.quran.com/Alafasy/mp3/001001.mp3",
+        "segments": [
+          [1, 0, 750],
+          [2, 750, 2100],
+          [3, 2100, 4200],
+          [4, 4200, 6050]
+        ]
+      },
+      "words": [
+        {
+          "position": 1,
+          "charTypeName": "word",
+          "qpcUthmaniHafs": "بِسْمِ",
+          "translation": {
+            "text": "In (the) name"
+          }
+        }
+      ]
+    }
+  ],
+  "pagination": {
+    "page": 1,
+    "limit": 20,
+    "totalItems": 7,
+    "totalPages": 1,
+    "hasNextPage": false
+  }
+}
+```
 
 ### 2.4 Verses by Juz
 
 - **Endpoint:** `GET /api/v1/quran/juz/:juz/verses`
 - **Auth:** API Security Headers
 - **Query Params:**
-  - `page` (optional int, default: 1)
-  - `per_page` (optional int, default: 20)
   - `audio` (optional int, default: 7 - recitation ID)
-- **Response:** Raw Quran.com proxy `/verses/by_juz/:juz` response (termasuk translation ID 33 Kemenag, transliteration Latin ID 57, word transliteration, dan audio per ayat).
+
+**Response `200 OK`:**
+
+```json
+{
+  "code": "200",
+  "message": "success",
+  "data": [
+    {
+      "id": 1,
+      "verseNumber": 1,
+      "verseKey": "1:1",
+      "chapterId": 1,
+      "pageNumber": 1,
+      "juzNumber": 1,
+      "textUthmani": "بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ",
+      "qpcUthmaniHafs": "بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ",
+      "translations": [
+        {
+          "resourceId": 33,
+          "text": "Dengan nama Allah Yang Maha Pengasih, Maha Penyayang."
+        },
+        {
+          "resourceId": 20,
+          "text": "In the name of Allah, the Entirely Merciful, the Especially Merciful."
+        }
+      ],
+      "audio": {
+        "url": "https://verses.quran.com/Alafasy/mp3/001001.mp3",
+        "audioUrl": "https://verses.quran.com/Alafasy/mp3/001001.mp3",
+        "segments": [
+          [1, 0, 750],
+          [2, 750, 2100],
+          [3, 2100, 4200],
+          [4, 4200, 6050]
+        ]
+      },
+      "words": [ ... ]
+    }
+  ]
+}
+```
 
 ### 2.5 Verses by Schedule (Focus Mode / Reader)
 
@@ -214,57 +340,65 @@ Semua endpoint di bawah ini: **Auth:** API Security Headers. Proxy read-only ke 
   "message": "success",
   "data": {
     "scheduleId": "s1234567-1234-5678-90ab-cdef12345678",
+    "startPosition": {
+      "page": 1,
+      "surah": 1,
+      "verse": 1,
+      "juz": 1,
+      "surahName": "Al-Fatihah"
+    },
+    "endPosition": {
+      "page": 21,
+      "surah": 2,
+      "verse": 141,
+      "juz": 1,
+      "surahName": "Al-Baqarah"
+    },
+    "totalVerses": 148,
     "verses": [
       {
         "id": 1,
         "verseNumber": 1,
         "verseKey": "1:1",
-        "juzNumber": 1,
+        "chapterId": 1,
         "pageNumber": 1,
+        "juzNumber": 1,
         "textUthmani": "بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ",
+        "qpcUthmaniHafs": "بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ",
         "translations": [
           {
-            "id": 33,
             "resourceId": 33,
             "text": "Dengan nama Allah Yang Maha Pengasih, Maha Penyayang."
           },
           {
-            "id": 57,
-            "resourceId": 57,
-            "text": "Bismi Allāhi ar-raḥmāni ar-raḥīmi"
+            "resourceId": 20,
+            "text": "In the name of Allah, the Entirely Merciful, the Especially Merciful."
           }
         ],
         "audio": {
-          "url": "verses/Alafasy/mp3/001001.mp3",
+          "url": "https://verses.quran.com/Alafasy/mp3/001001.mp3",
+          "audioUrl": "https://verses.quran.com/Alafasy/mp3/001001.mp3",
           "segments": [
-            [1, 0, 480],
-            [2, 480, 1100],
-            [3, 1100, 2500],
-            [4, 2500, 4200]
+            [1, 0, 750],
+            [2, 750, 2100],
+            [3, 2100, 4200],
+            [4, 4200, 6050]
           ]
         },
-        "words": [
-          {
-            "id": 1,
-            "position": 1,
-            "textUthmani": "بِسْمِ",
-            "transliteration": {
-              "text": "bis'mi",
-              "languageName": "english"
-            },
-            "translation": {
-              "text": "Dengan nama",
-              "languageName": "indonesian"
-            }
-          }
-        ]
+        "words": [ ... ]
       }
     ],
-    "pagination": {
-      "page": 1,
-      "perPage": 20,
-      "totalRecords": 208,
-      "totalPages": 11
+    "nextVerse": {
+      "id": 149,
+      "verseNumber": 142,
+      "verseKey": "2:142",
+      "chapterId": 2,
+      "surahName": "Al-Baqarah",
+      "pageNumber": 22,
+      "juzNumber": 2,
+      "textUthmani": "۞ سَيَقُولُ ٱلسُّفَهَآءُ مِنَ ٱلنَّاسِ ...",
+      "translations": [ ... ],
+      "audio": { ... }
     }
   }
 }
@@ -276,13 +410,15 @@ Semua endpoint di bawah ini: **Auth:** API Security Headers. Proxy read-only ke 
 
 - **Endpoint:** `GET /api/v1/quran/recitations`
 - **Query Params:** `language` (optional string, e.g. `id`, `en`)
-- **Description:** Mengembalikan daftar qari/reciter murottal dari Quran API eksternal (dengan Redis caching) beserta URL contoh audio `sampleAudioUrl` (Surah Al-Fatihah ayat 1:1).
+- **Description:** Mengembalikan daftar qari/reciter murottal beserta URL contoh audio `sampleAudioUrl` (Surah Al-Fatihah ayat 1:1).
 
 **Response `200 OK`:**
 
 ```json
 {
-  "recitations": [
+  "code": "200",
+  "message": "success",
+  "data": [
     {
       "id": 7,
       "reciterName": "Mishari Rashid al-`Afasy",
@@ -306,7 +442,9 @@ Semua endpoint di bawah ini: **Auth:** API Security Headers. Proxy read-only ke 
 
 ```json
 {
-  "audioFile": {
+  "code": "200",
+  "message": "success",
+  "data": {
     "id": 911,
     "chapterId": 1,
     "fileSize": 141979,
@@ -326,7 +464,9 @@ Semua endpoint di bawah ini: **Auth:** API Security Headers. Proxy read-only ke 
 
 ```json
 {
-  "audioFiles": [
+  "code": "200",
+  "message": "success",
+  "data": [
     {
       "verseKey": "1:1",
       "url": "Alafasy/mp3/001001.mp3",
@@ -439,6 +579,8 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
 
 ```json
 {
+  "code": "200",
+  "message": "success",
   "data": {
     "plan": {
       "id": "f8c3b2a1-1234-5678-90ab-cdef12345678",
@@ -516,6 +658,8 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
 
 ```json
 {
+  "code": "200",
+  "message": "success",
   "data": {
     "plan": {
       "id": "f8c3b2a1-1234-5678-90ab-cdef12345678",
@@ -641,6 +785,8 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
 
 ```json
 {
+  "code": "200",
+  "message": "success",
   "data": {
     "id": "s1234567-1234-5678-90ab-cdef12345678",
     "planId": "f8c3b2a1-1234-5678-90ab-cdef12345678",
@@ -689,37 +835,35 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
 {
   "code": "200",
   "message": "success",
-  "data": {
-    "items": [
-      {
-        "id": "s1234567-1234-5678-90ab-cdef12345678",
-        "planId": "f8c3b2a1-1234-5678-90ab-cdef12345678",
-        "dayNumber": 1,
-        "scheduledDate": "2026-09-06T00:00:00Z",
-        "startPosition": {
-          "page": 1,
-          "surah": 1,
-          "verse": 1,
-          "juz": 1,
-          "surahName": "Al-Fatihah"
-        },
-        "endPosition": {
-          "page": 21,
-          "surah": 2,
-          "verse": 1,
-          "juz": 2,
-          "surahName": "Al-Baqarah"
-        },
-        "status": null
-      }
-    ],
-    "pagination": {
-      "page": 1,
-      "limit": 10,
-      "totalItems": 30,
-      "totalPages": 3,
-      "hasNextPage": true
+  "data": [
+    {
+      "id": "s1234567-1234-5678-90ab-cdef12345678",
+      "planId": "f8c3b2a1-1234-5678-90ab-cdef12345678",
+      "dayNumber": 1,
+      "scheduledDate": "2026-09-06T00:00:00Z",
+      "startPosition": {
+        "page": 1,
+        "surah": 1,
+        "verse": 1,
+        "juz": 1,
+        "surahName": "Al-Fatihah"
+      },
+      "endPosition": {
+        "page": 21,
+        "surah": 2,
+        "verse": 1,
+        "juz": 2,
+        "surahName": "Al-Baqarah"
+      },
+      "status": null
     }
+  ],
+  "pagination": {
+    "page": 1,
+    "limit": 10,
+    "totalItems": 30,
+    "totalPages": 3,
+    "hasNextPage": true
   }
 }
 ```
@@ -900,6 +1044,8 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
 
 ```json
 {
+  "code": "200",
+  "message": "success",
   "data": {
     "userId": "a3b8c9d0-1234-5678-90ab-cdef12345678",
     "theme": "system",

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"qurafy-services/pkg/apperror"
+	"qurafy-services/pkg/jsonutil"
 	"qurafy-services/pkg/quran"
 )
 
@@ -19,21 +20,11 @@ type ScheduleReadingPosition struct {
 	SurahName string `json:"surahName"`
 }
 
-type ScheduleNextVerse struct {
-	Page        int              `json:"page"`
-	Surah       int              `json:"surah"`
-	Verse       int              `json:"verse"`
-	Juz         int              `json:"juz"`
-	SurahName   string           `json:"surahName"`
-	TextUthmani string           `json:"textUthmani,omitempty"`
-	Data        *json.RawMessage `json:"data,omitempty"`
-}
-
 type ScheduleVersesResponse struct {
 	ScheduleID    string                  `json:"scheduleId"`
 	StartPosition ScheduleReadingPosition `json:"startPosition"`
 	EndPosition   ScheduleReadingPosition `json:"endPosition"`
-	NextVerse     *ScheduleNextVerse      `json:"nextVerse,omitempty"`
+	NextVerse     *json.RawMessage        `json:"nextVerse,omitempty"`
 	TotalVerses   int                     `json:"totalVerses"`
 	Verses        []json.RawMessage       `json:"verses"`
 }
@@ -101,7 +92,7 @@ func (s *Service) VersesBySchedule(ctx context.Context, scheduleID string, audio
 	endSurahMeta := quran.SurahByNumber(schedule.EndSurah)
 
 	var scheduleVerses []json.RawMessage
-	var nextVersePos *ScheduleNextVerse
+	var nextVerseRaw *json.RawMessage
 
 	for _, v := range allVersesRaw {
 		surah, ayah := extractVerseIdentity(v)
@@ -119,23 +110,15 @@ func (s *Service) VersesBySchedule(ctx context.Context, scheduleID string, audio
 			scheduleVerses = append(scheduleVerses, v)
 		} else if includesNextVerse && idx == nextVerseIdx {
 			nextSurahMeta := quran.SurahByNumber(surah)
-			var textUthmani string
-			var meta struct {
-				TextUthmani string `json:"text_uthmani"`
-			}
-			if json.Unmarshal(v, &meta) == nil {
-				textUthmani = meta.TextUthmani
-			}
-			rawCopy := make(json.RawMessage, len(v))
-			copy(rawCopy, v)
-			nextVersePos = &ScheduleNextVerse{
-				Page:        quran.PageForGlobalIndex(idx),
-				Surah:       surah,
-				Verse:       ayah,
-				Juz:         quran.JuzForGlobalIndex(idx),
-				SurahName:   nextSurahMeta.NameEn,
-				TextUthmani: textUthmani,
-				Data:        &rawCopy,
+			merged, mErr := jsonutil.MergeRaw(v, map[string]any{
+				"surahName": nextSurahMeta.NameEn,
+			})
+			if mErr == nil {
+				nextVerseRaw = &merged
+			} else {
+				rawCopy := make(json.RawMessage, len(v))
+				copy(rawCopy, v)
+				nextVerseRaw = &rawCopy
 			}
 		}
 	}
@@ -156,7 +139,7 @@ func (s *Service) VersesBySchedule(ctx context.Context, scheduleID string, audio
 			Juz:       quran.JuzForGlobalIndex(endVerse),
 			SurahName: endSurahMeta.NameEn,
 		},
-		NextVerse:   nextVersePos,
+		NextVerse:   nextVerseRaw,
 		TotalVerses: len(scheduleVerses),
 		Verses:      scheduleVerses,
 	}, nil
@@ -203,10 +186,10 @@ func unwrapVerses(raw json.RawMessage) []json.RawMessage {
 
 func extractVerseIdentity(v json.RawMessage) (int, int) {
 	var meta struct {
-		VerseKey    string `json:"verse_key"`
+		VerseKey    string `json:"verseKey"`
 		Key         string `json:"key"`
-		VerseNumber int    `json:"verse_number"`
-		ChapterID   int    `json:"chapter_id"`
+		VerseNumber int    `json:"verseNumber"`
+		ChapterID   int    `json:"chapterId"`
 		Surah       int    `json:"surah"`
 		Verse       int    `json:"verse"`
 		N           int    `json:"n"`

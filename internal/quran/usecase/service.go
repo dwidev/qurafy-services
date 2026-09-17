@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"time"
 
-	"qurafy-services/pkg/quran"
+	"qurafy-services/internal/quran/repository"
 	redispkg "qurafy-services/pkg/redis"
 )
 
@@ -24,7 +24,7 @@ type ScheduleReader interface {
 }
 
 type Service struct {
-	client    quran.Client
+	repo      repository.QuranRepository
 	cache     redispkg.Store
 	schedules ScheduleReader
 }
@@ -34,8 +34,8 @@ const (
 	rangeCacheTTL   = 6 * time.Hour
 )
 
-func New(client quran.Client, cache redispkg.Store, schedules ScheduleReader) *Service {
-	return &Service{client: client, cache: cache, schedules: schedules}
+func New(repo repository.QuranRepository, cache redispkg.Store, schedules ScheduleReader) *Service {
+	return &Service{repo: repo, cache: cache, schedules: schedules}
 }
 
 func (s *Service) cached(ctx context.Context, key string, load func() (json.RawMessage, error)) (json.RawMessage, error) {

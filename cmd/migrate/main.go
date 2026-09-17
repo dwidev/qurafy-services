@@ -43,10 +43,12 @@ func main() {
 		migrationErr = goose.UpContext(ctx, db, "migrations")
 	case "down":
 		migrationErr = goose.DownContext(ctx, db, "migrations")
+	case "reset":
+		migrationErr = goose.ResetContext(ctx, db, "migrations")
 	case "status":
 		migrationErr = goose.StatusContext(ctx, db, "migrations")
 	default:
-		fmt.Fprintf(os.Stderr, "unknown migration command %q; use up, down, or status\n", command)
+		fmt.Fprintf(os.Stderr, "unknown migration command %q; use up, down, reset, or status\n", command)
 		os.Exit(2)
 	}
 	if migrationErr != nil && !errors.Is(migrationErr, goose.ErrNoNextVersion) {
