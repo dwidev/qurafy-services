@@ -44,20 +44,23 @@ func (q *Queries) DeleteSavedVerseByID(ctx context.Context, arg DeleteSavedVerse
 	return err
 }
 
-const deleteSavedVerseByTypeAndVerse = `-- name: DeleteSavedVerseByTypeAndVerse :exec
+const deleteSavedVerseByVerse = `-- name: DeleteSavedVerseByVerse :exec
 DELETE FROM user_saved_verses
-WHERE user_id = $1 AND surah_number = $2 AND verse_number = $3 AND type = $4
+WHERE user_id = $1 
+  AND surah_number = $2 
+  AND verse_number = $3 
+  AND ($4::saved_verse_type IS NULL OR type = $4::saved_verse_type)
 `
 
-type DeleteSavedVerseByTypeAndVerseParams struct {
+type DeleteSavedVerseByVerseParams struct {
 	UserID      pgtype.UUID
 	SurahNumber int32
 	VerseNumber int32
-	Type        SavedVerseType
+	Type        NullSavedVerseType
 }
 
-func (q *Queries) DeleteSavedVerseByTypeAndVerse(ctx context.Context, arg DeleteSavedVerseByTypeAndVerseParams) error {
-	_, err := q.db.Exec(ctx, deleteSavedVerseByTypeAndVerse,
+func (q *Queries) DeleteSavedVerseByVerse(ctx context.Context, arg DeleteSavedVerseByVerseParams) error {
+	_, err := q.db.Exec(ctx, deleteSavedVerseByVerse,
 		arg.UserID,
 		arg.SurahNumber,
 		arg.VerseNumber,

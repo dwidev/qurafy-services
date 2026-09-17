@@ -2103,6 +2103,55 @@
           }
         },
         {
+          "name": "Delete Saved Verse by Verse (Reader Page)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/saved-verses?surahNumber=2&verseNumber=286&type=bookmark",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "saved-verses"
+              ],
+              "query": [
+                {
+                  "key": "surahNumber",
+                  "value": "2"
+                },
+                {
+                  "key": "verseNumber",
+                  "value": "286"
+                },
+                {
+                  "key": "type",
+                  "value": "bookmark",
+                  "description": "favorite | bookmark (optional)"
+                }
+              ]
+            }
+          }
+        },
+        {
           "name": "Batch Verse Status Check (Reader Page)",
           "request": {
             "method": "GET",

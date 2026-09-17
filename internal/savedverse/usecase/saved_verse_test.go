@@ -98,11 +98,12 @@ func (m *mockSavedVerseRepo) DeleteByID(ctx context.Context, userID, id string) 
 	return nil
 }
 
-func (m *mockSavedVerseRepo) DeleteByTypeAndVerse(ctx context.Context, userID string, surahNumber, verseNumber int, verseType entity.SavedVerseType) error {
+func (m *mockSavedVerseRepo) DeleteByVerse(ctx context.Context, userID string, surahNumber, verseNumber int, verseType *entity.SavedVerseType) error {
 	for id, v := range m.items {
-		if v.UserID == userID && v.SurahNumber == surahNumber && v.VerseNumber == verseNumber && v.Type == verseType {
-			delete(m.items, id)
-			return nil
+		if v.UserID == userID && v.SurahNumber == surahNumber && v.VerseNumber == verseNumber {
+			if verseType == nil || v.Type == *verseType {
+				delete(m.items, id)
+			}
 		}
 	}
 	return nil
@@ -232,6 +233,37 @@ func TestSavedVerse_BookmarkUpsertAndUpdate(t *testing.T) {
 	}
 	if *updated.Note != "Catatan baru" {
 		t.Errorf("expected updated note, got %v", *updated.Note)
+	}
+}
+
+func TestSavedVerse_DeleteByVerse(t *testing.T) {
+	repo := newMockRepo()
+	redis := newMockRedis()
+	svc := usecase.New(repo, redis)
+	ctx := context.Background()
+	userID := "user-1"
+
+	_, _ = svc.CreateOrUpsertBookmark(ctx, usecase.CreateBookmarkInput{
+		UserID:      userID,
+		SurahNumber: 2,
+		VerseNumber: 286,
+		Note:        "Pengingat sabar",
+	})
+
+	bmType := entity.SavedVerseTypeBookmark
+	err := svc.DeleteByVerse(ctx, usecase.DeleteByVerseInput{
+		UserID:      userID,
+		SurahNumber: 2,
+		VerseNumber: 286,
+		Type:        &bmType,
+	})
+	if err != nil {
+		t.Fatalf("unexpected delete error: %v", err)
+	}
+
+	status, _ := svc.GetStatusBySurah(ctx, userID, 2)
+	if len(status.Bookmarked) != 0 {
+		t.Errorf("expected 0 bookmarked after delete by verse, got %v", status.Bookmarked)
 	}
 }
 

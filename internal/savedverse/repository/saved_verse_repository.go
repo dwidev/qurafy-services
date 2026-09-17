@@ -190,17 +190,25 @@ func (r *savedVerseRepository) DeleteByID(ctx context.Context, userID, id string
 	})
 }
 
-func (r *savedVerseRepository) DeleteByTypeAndVerse(ctx context.Context, userID string, surahNumber, verseNumber int, verseType entity.SavedVerseType) error {
+func (r *savedVerseRepository) DeleteByVerse(ctx context.Context, userID string, surahNumber, verseNumber int, verseType *entity.SavedVerseType) error {
 	uid, err := parseUUID(userID)
 	if err != nil {
 		return err
 	}
 
-	return generated.New(r.pool).DeleteSavedVerseByTypeAndVerse(ctx, generated.DeleteSavedVerseByTypeAndVerseParams{
+	var nullType generated.NullSavedVerseType
+	if verseType != nil {
+		nullType = generated.NullSavedVerseType{
+			SavedVerseType: generated.SavedVerseType(*verseType),
+			Valid:          true,
+		}
+	}
+
+	return generated.New(r.pool).DeleteSavedVerseByVerse(ctx, generated.DeleteSavedVerseByVerseParams{
 		UserID:      uid,
 		SurahNumber: int32(surahNumber),
 		VerseNumber: int32(verseNumber),
-		Type:        generated.SavedVerseType(verseType),
+		Type:        nullType,
 	})
 }
 

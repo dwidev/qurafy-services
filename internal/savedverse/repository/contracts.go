@@ -14,7 +14,7 @@ type SavedVerseRepository interface {
 	UpsertBookmark(ctx context.Context, verse entity.SavedVerse) (entity.SavedVerse, error)
 	InsertFavorite(ctx context.Context, verse entity.SavedVerse) (entity.SavedVerse, error)
 	DeleteByID(ctx context.Context, userID, id string) error
-	DeleteByTypeAndVerse(ctx context.Context, userID string, surahNumber, verseNumber int, verseType entity.SavedVerseType) error
+	DeleteByVerse(ctx context.Context, userID string, surahNumber, verseNumber int, verseType *entity.SavedVerseType) error
 	UpdateNote(ctx context.Context, userID, id, note string) (entity.SavedVerse, error)
 	ListStatusBySurah(ctx context.Context, userID string, surahNumber int) (favorites []int, bookmarked []int, err error)
 }

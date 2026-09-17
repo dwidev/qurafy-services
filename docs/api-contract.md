@@ -110,15 +110,15 @@ Base URL (local dev): `http://localhost:8080` · Android Emulator: `http://10.0.
 
 Semua endpoint di bawah ini: **Auth:** API Security Headers. Proxy read-only ke Quran.com API v4 / in-memory metadata, response di-cache di Redis (lihat `docs/backend-requirements.md` §5).
 
-| Endpoint                                     | Deskripsi                      |
-| -------------------------------------------- | ------------------------------ |
+| Endpoint                                     | Deskripsi                                                   |
+| -------------------------------------------- | ----------------------------------------------------------- |
 | `GET /api/v1/quran/metadata`                 | Master data Al-Qur'an (114 Surah, 30 Juz, total ayat/pages) |
-| `GET /api/v1/quran/chapters`                 | Daftar semua surah             |
-| `GET /api/v1/quran/chapters/:chapter/verses` | Ayat per surah                 |
-| `GET /api/v1/quran/juz/:juz/verses`          | Ayat per juz                   |
-| `GET /api/v1/quran/schedules/:id/verses`     | List ayat sesuai rentang schedule (Focus/Reader mode) |
+| `GET /api/v1/quran/chapters`                 | Daftar semua surah                                          |
+| `GET /api/v1/quran/chapters/:chapter/verses` | Ayat per surah                                              |
+| `GET /api/v1/quran/juz/:juz/verses`          | Ayat per juz                                                |
+| `GET /api/v1/quran/schedules/:id/verses`     | List ayat sesuai rentang schedule (Focus/Reader mode)       |
 
-`GET /api/v1/read/progress` — generic reader progress (non-khatam), **Auth:** Bearer Token *(Status: Ditunda / Deferred / Nanti Dulu)*.
+`GET /api/v1/read/progress` — generic reader progress (non-khatam), **Auth:** Bearer Token _(Status: Ditunda / Deferred / Nanti Dulu)_.
 
 ### 2.1 Quran Metadata (Master Data)
 
@@ -184,7 +184,7 @@ Semua endpoint di bawah ini: **Auth:** API Security Headers. Proxy read-only ke 
 
 **Response `200 OK`:**
 
-```json
+````json
 {
   "code": "200",
   "message": "success",
@@ -283,7 +283,7 @@ Semua endpoint di bawah ini: **Auth:** API Security Headers. Proxy read-only ke 
     "hasNextPage": false
   }
 }
-```
+````
 
 ### 2.4 Verses by Juz
 
@@ -1163,7 +1163,6 @@ Mengambil daftar ayat yang disimpan pengguna (favorit & bookmark). Response lang
 }
 ```
 
-
 ---
 
 ### 5.2 Toggle Favorite Verse (Quick Love)
@@ -1245,6 +1244,12 @@ Menyimpan bookmark beserta catatan refleksi/tadabbur. Jika ayat sudah pernah di-
     "surahName": "Al-Baqarah",
     "type": "bookmark",
     "note": "Pengingat utama saat merasa lelah menghadapi tantangan.",
+    "textUthmani": "لَا يُكَلِّفُ ٱللَّهُ نَفْسًا إِلَّا وُسْعَهَا...",
+    "textIndopak": "لَا يُكَلِّفُ اللهُ نَفْسًا اِلَّا وُسْعَهَا...",
+    "textImlaei": "لا يكلف الله نفسا إلا وسعها...",
+    "translationId": "Allah tidak membebani seseorang melainkan sesuai dengan kesanggupannya...",
+    "translationEn": "Allah does not charge a soul except [with that within] its capacity...",
+    "transliteration": "lā yukallifullāhu nafsan illā wus'ahā...",
     "createdAt": "2026-09-17T08:30:00Z",
     "updatedAt": "2026-09-17T08:30:00Z"
   }
@@ -1283,6 +1288,12 @@ Memperbarui isi catatan refleksi pada bookmark yang sudah ada.
     "surahName": "Al-Baqarah",
     "type": "bookmark",
     "note": "Teks catatan tadabbur yang telah diperbarui.",
+    "textUthmani": "لَا يُكَلِّفُ ٱللَّهُ نَفْسًا إِلَّا وُسْعَهَا...",
+    "textIndopak": "لَا يُكَلِّفُ اللهُ نَفْسًا اِلَّا وُسْعَهَا...",
+    "textImlaei": "لا يكلف الله نفسا إلا وسعها...",
+    "translationId": "Allah tidak membebani seseorang melainkan sesuai dengan kesanggupannya...",
+    "translationEn": "Allah does not charge a soul except [with that within] its capacity...",
+    "transliteration": "lā yukallifullāhu nafsan illā wus'ahā...",
     "createdAt": "2026-09-17T08:30:00Z",
     "updatedAt": "2026-09-17T09:15:00Z"
   }
@@ -1293,9 +1304,22 @@ Memperbarui isi catatan refleksi pada bookmark yang sudah ada.
 
 ### 5.5 Delete Saved Verse (Favorite / Bookmark)
 
-Menghapus simpanan ayat (baik favorit maupun bookmark) berdasarkan ID.
+Menghapus simpanan ayat milik user. Mendukung 2 cara pemanggilan:
 
-- **Endpoint:** `DELETE /api/v1/saved-verses/:id`
+1. **Delete by ID**:
+   - `DELETE /api/v1/saved-verses/:id`
+
+2. **Delete by Verse & Surah**:
+   - `DELETE /api/v1/saved-verses?surahNumber=2&verseNumber=286&type=bookmark`
+   - atau via JSON body:
+     ```json
+     {
+       "surahNumber": 2,
+       "verseNumber": 286,
+       "type": "bookmark"
+     }
+     ```
+   - *Catatan: parameter `type` opsional. Jika dikosongkan, menghapus baik favorit maupun bookmark pada ayat tersebut.*
 
 **Response `200 OK`:**
 
@@ -1376,6 +1400,7 @@ POST   /api/v1/saved-verses/favorite
 POST   /api/v1/saved-verses/bookmark
 PATCH  /api/v1/saved-verses/bookmark/:id
 DELETE /api/v1/saved-verses/:id
+DELETE /api/v1/saved-verses?surahNumber=:surahNumber&verseNumber=:verseNumber&type=:type
 GET    /api/v1/saved-verses/status?surahNumber=:surahNumber
 ```
 

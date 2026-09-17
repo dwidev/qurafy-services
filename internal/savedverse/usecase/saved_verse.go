@@ -98,7 +98,8 @@ func (s *Service) ToggleFavorite(ctx context.Context, input ToggleFavoriteInput)
 	defer s.invalidateStatusCache(ctx, input.UserID, input.SurahNumber)
 
 	if ok {
-		if err := s.repo.DeleteByTypeAndVerse(ctx, input.UserID, input.SurahNumber, input.VerseNumber, entity.SavedVerseTypeFavorite); err != nil {
+		favType := entity.SavedVerseTypeFavorite
+		if err := s.repo.DeleteByVerse(ctx, input.UserID, input.SurahNumber, input.VerseNumber, &favType); err != nil {
 			return entity.ToggleFavoriteResult{}, apperror.Wrap(apperror.ErrInternal, err)
 		}
 
@@ -232,7 +233,7 @@ func (s *Service) UpdateBookmarkNote(ctx context.Context, input UpdateBookmarkNo
 	return updated, nil
 }
 
-func (s *Service) Delete(ctx context.Context, userID, id string) error {
+func (s *Service) DeleteByID(ctx context.Context, userID, id string) error {
 	if strings.TrimSpace(userID) == "" {
 		return apperror.ErrUnauthorized
 	}
@@ -251,6 +252,36 @@ func (s *Service) Delete(ctx context.Context, userID, id string) error {
 	defer s.invalidateStatusCache(ctx, userID, existing.SurahNumber)
 
 	if err := s.repo.DeleteByID(ctx, userID, id); err != nil {
+		return apperror.Wrap(apperror.ErrInternal, err)
+	}
+
+	return nil
+}
+
+type DeleteByVerseInput struct {
+	UserID      string
+	SurahNumber int
+	VerseNumber int
+	Type        *entity.SavedVerseType
+}
+
+func (s *Service) DeleteByVerse(ctx context.Context, input DeleteByVerseInput) error {
+	if strings.TrimSpace(input.UserID) == "" {
+		return apperror.ErrUnauthorized
+	}
+
+	surahMeta := quran.SurahByNumber(input.SurahNumber)
+	if surahMeta.Number == 0 || input.VerseNumber < 1 || input.VerseNumber > surahMeta.Verses {
+		return ErrOutOfBoundsVerse
+	}
+
+	if input.Type != nil && !input.Type.IsValid() {
+		return apperror.WithMessage(apperror.ErrInvalidRequest, "invalid type: must be favorite or bookmark")
+	}
+
+	defer s.invalidateStatusCache(ctx, input.UserID, input.SurahNumber)
+
+	if err := s.repo.DeleteByVerse(ctx, input.UserID, input.SurahNumber, input.VerseNumber, input.Type); err != nil {
 		return apperror.Wrap(apperror.ErrInternal, err)
 	}
 

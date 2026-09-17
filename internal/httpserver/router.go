@@ -104,6 +104,7 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 			savedVerses.Use(dependencies.AuthMiddleware)
 
 			savedVerses.Get("/", dependencies.SavedVerse.List)
+			savedVerses.Delete("/", dependencies.SavedVerse.Delete)
 			savedVerses.Post("/favorite", dependencies.SavedVerse.ToggleFavorite)
 			savedVerses.Post("/bookmark", dependencies.SavedVerse.CreateBookmark)
 			savedVerses.Patch("/bookmark/{id}", dependencies.SavedVerse.UpdateBookmarkNote)

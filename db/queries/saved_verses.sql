@@ -126,9 +126,12 @@ RETURNING *;
 DELETE FROM user_saved_verses
 WHERE id = $1 AND user_id = $2;
 
--- name: DeleteSavedVerseByTypeAndVerse :exec
+-- name: DeleteSavedVerseByVerse :exec
 DELETE FROM user_saved_verses
-WHERE user_id = $1 AND surah_number = $2 AND verse_number = $3 AND type = $4;
+WHERE user_id = $1 
+  AND surah_number = $2 
+  AND verse_number = $3 
+  AND (sqlc.narg('type')::saved_verse_type IS NULL OR type = sqlc.narg('type')::saved_verse_type);
 
 -- name: UpdateSavedVerseNote :one
 UPDATE user_saved_verses
