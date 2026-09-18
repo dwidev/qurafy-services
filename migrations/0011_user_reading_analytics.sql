@@ -39,7 +39,7 @@ CREATE INDEX idx_user_daily_stats_lookup ON user_daily_reading_stats(user_id, ac
 CREATE INDEX idx_user_daily_stats_range ON user_daily_reading_stats(user_id, activity_date);
 
 -- ========================================================
--- BACKFILL HISTORICAL DATA (Opsi A)
+-- BACKFILL HISTORICAL DATA (Opsi A - Global Verses ID)
 -- ========================================================
 
 -- 1. Backfill snapshot metrik pada khatam_plans yang sudah completed
@@ -48,7 +48,7 @@ SET
     completed_at = COALESCE(kp.completed_at, kp.updated_at),
     total_days = COALESCE((SELECT COUNT(*) FROM plan_schedules WHERE plan_id = kp.id), 0),
     total_reading_seconds = COALESCE((
-        SELECT SUM(rs.duration_seconds)
+        SELECT SUM(COALESCE(rs.duration_seconds, 0))
         FROM reading_sessions rs
         JOIN plan_schedules ps ON rs.schedule_id = ps.id
         WHERE ps.plan_id = kp.id
@@ -56,33 +56,51 @@ SET
 WHERE kp.status = 'completed';
 
 -- 2. Backfill user_daily_reading_stats dari reading_sessions eksisting
-WITH raw_sessions AS (
+WITH session_positions AS (
     SELECT
+        rs.id AS session_id,
         kp.user_id,
         (rs.started_at AT TIME ZONE 'Asia/Jakarta')::date AS act_date,
         COALESCE(rs.duration_seconds, 0) AS dur,
-        CASE
-            WHEN rs.end_position IS NOT NULL THEN
-                GREATEST(COALESCE((rs.end_position->>'page')::int, (rs.start_position->>'page')::int, 1) - COALESCE((rs.start_position->>'page')::int, 1) + 1, 1)
-            ELSE 0
-        END AS pages,
-        CASE
-            WHEN rs.end_position IS NOT NULL THEN
-                GREATEST(COALESCE((rs.end_position->>'verse')::int, (rs.start_position->>'verse')::int, 1) - COALESCE((rs.start_position->>'verse')::int, 1) + 1, 1)
-            ELSE 0
-        END AS verses,
-        CASE
-            WHEN (EXTRACT(HOUR FROM rs.started_at AT TIME ZONE 'Asia/Jakarta') * 60 + EXTRACT(MINUTE FROM rs.started_at AT TIME ZONE 'Asia/Jakarta')) >= 270 AND (EXTRACT(HOUR FROM rs.started_at AT TIME ZONE 'Asia/Jakarta') * 60 + EXTRACT(MINUTE FROM rs.started_at AT TIME ZONE 'Asia/Jakarta')) < 390 THEN 'subuh'
-            WHEN (EXTRACT(HOUR FROM rs.started_at AT TIME ZONE 'Asia/Jakarta') * 60 + EXTRACT(MINUTE FROM rs.started_at AT TIME ZONE 'Asia/Jakarta')) >= 390 AND (EXTRACT(HOUR FROM rs.started_at AT TIME ZONE 'Asia/Jakarta') * 60 + EXTRACT(MINUTE FROM rs.started_at AT TIME ZONE 'Asia/Jakarta')) < 690 THEN 'dhuha'
-            WHEN (EXTRACT(HOUR FROM rs.started_at AT TIME ZONE 'Asia/Jakarta') * 60 + EXTRACT(MINUTE FROM rs.started_at AT TIME ZONE 'Asia/Jakarta')) >= 690 AND (EXTRACT(HOUR FROM rs.started_at AT TIME ZONE 'Asia/Jakarta') * 60 + EXTRACT(MINUTE FROM rs.started_at AT TIME ZONE 'Asia/Jakarta')) < 900 THEN 'dzuhur'
-            WHEN (EXTRACT(HOUR FROM rs.started_at AT TIME ZONE 'Asia/Jakarta') * 60 + EXTRACT(MINUTE FROM rs.started_at AT TIME ZONE 'Asia/Jakarta')) >= 900 AND (EXTRACT(HOUR FROM rs.started_at AT TIME ZONE 'Asia/Jakarta') * 60 + EXTRACT(MINUTE FROM rs.started_at AT TIME ZONE 'Asia/Jakarta')) < 1050 THEN 'ashar'
-            WHEN (EXTRACT(HOUR FROM rs.started_at AT TIME ZONE 'Asia/Jakarta') * 60 + EXTRACT(MINUTE FROM rs.started_at AT TIME ZONE 'Asia/Jakarta')) >= 1050 AND (EXTRACT(HOUR FROM rs.started_at AT TIME ZONE 'Asia/Jakarta') * 60 + EXTRACT(MINUTE FROM rs.started_at AT TIME ZONE 'Asia/Jakarta')) < 1170 THEN 'maghrib'
-            WHEN (EXTRACT(HOUR FROM rs.started_at AT TIME ZONE 'Asia/Jakarta') * 60 + EXTRACT(MINUTE FROM rs.started_at AT TIME ZONE 'Asia/Jakarta')) >= 1170 AND (EXTRACT(HOUR FROM rs.started_at AT TIME ZONE 'Asia/Jakarta') * 60 + EXTRACT(MINUTE FROM rs.started_at AT TIME ZONE 'Asia/Jakarta')) < 1350 THEN 'isya'
-            ELSE 'night'
-        END AS prayer_window
+        (rs.start_position->>'surah')::int AS start_surah,
+        (rs.start_position->>'verse')::int AS start_verse,
+        COALESCE((rs.start_position->>'page')::int, 1) AS start_page,
+        (rs.end_position->>'surah')::int AS end_surah,
+        (rs.end_position->>'verse')::int AS end_verse,
+        (rs.end_position->>'page')::int AS end_page,
+        rs.started_at
     FROM reading_sessions rs
     JOIN plan_schedules ps ON rs.schedule_id = ps.id
     JOIN khatam_plans kp ON ps.plan_id = kp.id
+    WHERE kp.status IN ('active', 'completed')
+),
+raw_sessions AS (
+    SELECT
+        sp.user_id,
+        sp.act_date,
+        sp.dur,
+        CASE
+            WHEN sp.end_surah IS NOT NULL THEN
+                GREATEST(COALESCE(sp.end_page, v_end.page_number, sp.start_page) - COALESCE(sp.start_page, v_start.page_number, 1) + 1, 1)
+            ELSE 0
+        END AS pages,
+        CASE
+            WHEN sp.end_surah IS NOT NULL THEN
+                GREATEST(COALESCE(v_end.id, sp.end_verse) - COALESCE(v_start.id, sp.start_verse) + 1, 1)
+            ELSE 0
+        END AS verses,
+        CASE
+            WHEN (EXTRACT(HOUR FROM sp.started_at AT TIME ZONE 'Asia/Jakarta') * 60 + EXTRACT(MINUTE FROM sp.started_at AT TIME ZONE 'Asia/Jakarta')) >= 270 AND (EXTRACT(HOUR FROM sp.started_at AT TIME ZONE 'Asia/Jakarta') * 60 + EXTRACT(MINUTE FROM sp.started_at AT TIME ZONE 'Asia/Jakarta')) < 390 THEN 'subuh'
+            WHEN (EXTRACT(HOUR FROM sp.started_at AT TIME ZONE 'Asia/Jakarta') * 60 + EXTRACT(MINUTE FROM sp.started_at AT TIME ZONE 'Asia/Jakarta')) >= 390 AND (EXTRACT(HOUR FROM sp.started_at AT TIME ZONE 'Asia/Jakarta') * 60 + EXTRACT(MINUTE FROM sp.started_at AT TIME ZONE 'Asia/Jakarta')) < 690 THEN 'dhuha'
+            WHEN (EXTRACT(HOUR FROM sp.started_at AT TIME ZONE 'Asia/Jakarta') * 60 + EXTRACT(MINUTE FROM sp.started_at AT TIME ZONE 'Asia/Jakarta')) >= 690 AND (EXTRACT(HOUR FROM sp.started_at AT TIME ZONE 'Asia/Jakarta') * 60 + EXTRACT(MINUTE FROM sp.started_at AT TIME ZONE 'Asia/Jakarta')) < 900 THEN 'dzuhur'
+            WHEN (EXTRACT(HOUR FROM sp.started_at AT TIME ZONE 'Asia/Jakarta') * 60 + EXTRACT(MINUTE FROM sp.started_at AT TIME ZONE 'Asia/Jakarta')) >= 900 AND (EXTRACT(HOUR FROM sp.started_at AT TIME ZONE 'Asia/Jakarta') * 60 + EXTRACT(MINUTE FROM sp.started_at AT TIME ZONE 'Asia/Jakarta')) < 1050 THEN 'ashar'
+            WHEN (EXTRACT(HOUR FROM sp.started_at AT TIME ZONE 'Asia/Jakarta') * 60 + EXTRACT(MINUTE FROM sp.started_at AT TIME ZONE 'Asia/Jakarta')) >= 1050 AND (EXTRACT(HOUR FROM sp.started_at AT TIME ZONE 'Asia/Jakarta') * 60 + EXTRACT(MINUTE FROM sp.started_at AT TIME ZONE 'Asia/Jakarta')) < 1170 THEN 'maghrib'
+            WHEN (EXTRACT(HOUR FROM sp.started_at AT TIME ZONE 'Asia/Jakarta') * 60 + EXTRACT(MINUTE FROM sp.started_at AT TIME ZONE 'Asia/Jakarta')) >= 1170 AND (EXTRACT(HOUR FROM sp.started_at AT TIME ZONE 'Asia/Jakarta') * 60 + EXTRACT(MINUTE FROM sp.started_at AT TIME ZONE 'Asia/Jakarta')) < 1350 THEN 'isya'
+            ELSE 'night'
+        END AS prayer_window
+    FROM session_positions sp
+    LEFT JOIN verses v_start ON v_start.surah_id = sp.start_surah AND v_start.verse_number = sp.start_verse
+    LEFT JOIN verses v_end ON v_end.surah_id = sp.end_surah AND v_end.verse_number = sp.end_verse
 ),
 daily_agg AS (
     SELECT
