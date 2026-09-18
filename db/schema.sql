@@ -26,6 +26,9 @@ CREATE TABLE khatam_plans (
     start_date DATE NOT NULL,
     target_date DATE NOT NULL,
     status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'completed', 'cancelled')),
+    completed_at TIMESTAMPTZ NULL,
+    total_reading_seconds INTEGER NOT NULL DEFAULT 0,
+    total_days INTEGER NOT NULL DEFAULT 0,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -169,3 +172,38 @@ CREATE TABLE user_saved_verses (
 
 CREATE INDEX idx_user_saved_verses_user_type_created ON user_saved_verses(user_id, type, created_at DESC);
 CREATE INDEX idx_user_saved_verses_lookup ON user_saved_verses(user_id, surah_number, verse_number);
+
+
+CREATE TABLE user_reading_streaks (
+    user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    current_streak INT NOT NULL DEFAULT 0,
+    longest_streak INT NOT NULL DEFAULT 0,
+    total_reading_seconds INT NOT NULL DEFAULT 0,
+    total_pages_read INT NOT NULL DEFAULT 0,
+    total_verses_read INT NOT NULL DEFAULT 0,
+    total_sessions_count INT NOT NULL DEFAULT 0,
+    total_khatam_completed INT NOT NULL DEFAULT 0,
+    total_active_days INT NOT NULL DEFAULT 0,
+    last_active_date DATE NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE user_daily_reading_stats (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    activity_date DATE NOT NULL,
+    total_duration_seconds INT NOT NULL DEFAULT 0,
+    total_pages_read INT NOT NULL DEFAULT 0,
+    total_verses_read INT NOT NULL DEFAULT 0,
+    session_count INT NOT NULL DEFAULT 0,
+    is_target_met BOOLEAN NOT NULL DEFAULT FALSE,
+    time_distribution JSONB NOT NULL DEFAULT '{"subuh": 0, "dhuha": 0, "dzuhur": 0, "ashar": 0, "maghrib": 0, "isya": 0, "night": 0}'::jsonb,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT uq_user_activity_date UNIQUE (user_id, activity_date)
+);
+
+CREATE INDEX idx_user_daily_stats_lookup ON user_daily_reading_stats(user_id, activity_date DESC);
+CREATE INDEX idx_user_daily_stats_range ON user_daily_reading_stats(user_id, activity_date);

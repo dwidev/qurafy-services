@@ -27,7 +27,7 @@ func (q *Queries) CountKhatamSchedulesByPlanID(ctx context.Context, planID pgtyp
 const createKhatamPlan = `-- name: CreateKhatamPlan :one
 INSERT INTO khatam_plans (id, user_id, name, start_position, start_source, start_date, target_date, status, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), now())
-RETURNING id, user_id, name, start_position, start_source, start_date, target_date, status, created_at, updated_at
+RETURNING id, user_id, name, start_position, start_source, start_date, target_date, status, completed_at, total_reading_seconds, total_days, created_at, updated_at
 `
 
 type CreateKhatamPlanParams struct {
@@ -62,6 +62,9 @@ func (q *Queries) CreateKhatamPlan(ctx context.Context, arg CreateKhatamPlanPara
 		&i.StartDate,
 		&i.TargetDate,
 		&i.Status,
+		&i.CompletedAt,
+		&i.TotalReadingSeconds,
+		&i.TotalDays,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -167,7 +170,7 @@ func (q *Queries) DeleteFutureKhatamSchedules(ctx context.Context, arg DeleteFut
 }
 
 const findActiveKhatamPlanByUserID = `-- name: FindActiveKhatamPlanByUserID :one
-SELECT id, user_id, name, start_position, start_source, start_date, target_date, status, created_at, updated_at
+SELECT id, user_id, name, start_position, start_source, start_date, target_date, status, completed_at, total_reading_seconds, total_days, created_at, updated_at
 FROM khatam_plans
 WHERE user_id = $1 AND status = 'active'
 LIMIT 1
@@ -185,6 +188,9 @@ func (q *Queries) FindActiveKhatamPlanByUserID(ctx context.Context, userID pgtyp
 		&i.StartDate,
 		&i.TargetDate,
 		&i.Status,
+		&i.CompletedAt,
+		&i.TotalReadingSeconds,
+		&i.TotalDays,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -225,7 +231,7 @@ func (q *Queries) FindKhatamConsistencyByPlanID(ctx context.Context, planID pgty
 }
 
 const findKhatamPlanByID = `-- name: FindKhatamPlanByID :one
-SELECT id, user_id, name, start_position, start_source, start_date, target_date, status, created_at, updated_at
+SELECT id, user_id, name, start_position, start_source, start_date, target_date, status, completed_at, total_reading_seconds, total_days, created_at, updated_at
 FROM khatam_plans
 WHERE id = $1
 LIMIT 1
@@ -243,6 +249,9 @@ func (q *Queries) FindKhatamPlanByID(ctx context.Context, id pgtype.UUID) (Khata
 		&i.StartDate,
 		&i.TargetDate,
 		&i.Status,
+		&i.CompletedAt,
+		&i.TotalReadingSeconds,
+		&i.TotalDays,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)

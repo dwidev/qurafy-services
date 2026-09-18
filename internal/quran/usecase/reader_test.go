@@ -222,3 +222,7 @@ func (c *readerCache) Del(_ context.Context, keys ...string) error {
 	}
 	return nil
 }
+
+func (c *readerCache) DelPattern(_ context.Context, _ string) error {
+	return nil
+}

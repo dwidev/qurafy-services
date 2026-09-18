@@ -225,3 +225,7 @@ func (m *mockRedisStore) Del(ctx context.Context, keys ...string) error {
 	}
 	return nil
 }
+
+func (m *mockRedisStore) DelPattern(ctx context.Context, pattern string) error {
+	return nil
+}

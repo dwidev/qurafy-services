@@ -1354,7 +1354,129 @@ Mengambil seluruh nomor ayat yang difavoritkan & dibookmark pada 1 surah tertent
 
 ---
 
-## 6. Endpoint Summary
+---
+
+## 6. Analytics (`/api/v1/analytics`)
+
+### 6.1 Get Global Analytics
+
+Mengembalikan ringkasan statistik tilawah, kecepatan baca, komparasi periode, rollup harian, sesi terbaru, dan plan khatam yang sudah selesai.
+
+- **Endpoint:** `GET /api/v1/analytics`
+- **Auth:** Bearer Token
+- **Headers:** `X-Timezone: Asia/Jakarta` (opsional, default: Asia/Jakarta)
+- **Query Parameters:**
+  - `days` (integer, opsional, default: 35, min: 7, max: 90)
+  - `recentLimit` (integer, opsional, default: 5, max: 20)
+
+**Response `200 OK`:**
+
+```json
+{
+  "code": "200",
+  "message": "success",
+  "data": {
+    "summary": {
+      "totalReadingSeconds": 259200,
+      "totalPagesRead": 1812,
+      "totalVersesRead": 15400,
+      "totalSessionsCount": 148,
+      "totalKhatamCompleted": 3,
+      "totalActiveDays": 104,
+      "currentStreak": 7,
+      "longestStreak": 14,
+      "lastActiveDate": "2026-09-18"
+    },
+    "speedInsight": {
+      "averageMinutesPerPage": 3.5,
+      "primeTimeWindow": "Ba'da Subuh",
+      "timeDistribution": {
+        "subuh": 40,
+        "dhuha": 15,
+        "dzuhur": 10,
+        "ashar": 5,
+        "maghrib": 15,
+        "isya": 10,
+        "night": 5
+      }
+    },
+    "comparison": {
+      "thisWeek": {
+        "durationSeconds": 15480,
+        "pagesRead": 70,
+        "sessionCount": 9
+      },
+      "lastWeek": {
+        "durationSeconds": 13320,
+        "pagesRead": 60,
+        "sessionCount": 7
+      },
+      "thisMonth": {
+        "durationSeconds": 66600,
+        "pagesRead": 255,
+        "sessionCount": 38
+      },
+      "lastMonth": {
+        "durationSeconds": 54720,
+        "pagesRead": 210,
+        "sessionCount": 31
+      }
+    },
+    "dailyStats": [
+      {
+        "date": "2026-09-18",
+        "durationSeconds": 2700,
+        "pagesRead": 10,
+        "versesRead": 55,
+        "sessionCount": 2,
+        "isTargetMet": true
+      }
+    ],
+    "recentSessions": [
+      {
+        "id": "c1f729b8-18e9-4e5a-9092-75d3154be201",
+        "planId": "e44d3209-4081-424b-b27b-fb3eefcf2301",
+        "scheduleId": "s1234567-1234-5678-90ab-cdef12345678",
+        "title": "Target Khatam Ramadhan #1",
+        "dayNumber": 12,
+        "startedAt": "2026-09-18T06:15:00+07:00",
+        "endedAt": "2026-09-18T07:00:00+07:00",
+        "durationSeconds": 2700,
+        "startPosition": {
+          "page": 120,
+          "surah": 5,
+          "verse": 82,
+          "juz": 7,
+          "surahName": "Al-Ma'idah"
+        },
+        "endPosition": {
+          "page": 130,
+          "surah": 6,
+          "verse": 35,
+          "juz": 7,
+          "surahName": "Al-An'am"
+        },
+        "pagesRead": 10,
+        "versesRead": 55,
+        "isCompleted": true
+      }
+    ],
+    "completedPlans": [
+      {
+        "id": "e44d3209-4081-424b-b27b-fb3eefcf2301",
+        "title": "Target Khatam Ramadhan 1447H",
+        "totalDays": 30,
+        "totalReadingMinutes": 840,
+        "completedAt": "2026-03-28T18:00:00+07:00"
+      }
+    ]
+  }
+}
+```
+
+---
+
+## 7. Endpoint Summary
 
 ```http
 # Auth
@@ -1402,11 +1524,14 @@ PATCH  /api/v1/saved-verses/bookmark/:id
 DELETE /api/v1/saved-verses/:id
 DELETE /api/v1/saved-verses?surahNumber=:surahNumber&verseNumber=:verseNumber&type=:type
 GET    /api/v1/saved-verses/status?surahNumber=:surahNumber
+
+# Analytics & Statistics
+GET    /api/v1/analytics?days=:days&recentLimit=:recentLimit
 ```
 
 ---
 
-## 7. Standard Error Format
+## 8. Standard Error Format
 
 ```json
 {

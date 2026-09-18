@@ -42,4 +42,7 @@ type KhatamTx interface {
 	CreateSession(context.Context, entity.ReadingSession) (entity.ReadingSession, error)
 	UpdateScheduleStatus(context.Context, string, entity.ScheduleStatus) error
 	UpdatePlanStatus(context.Context, string, entity.PlanStatus) error
+	CompletePlanWithStats(context.Context, string, string, time.Time, int, int) error
+	RecordSessionRollup(context.Context, string, time.Time, int, int, int, string) error
+	RecordTargetMet(context.Context, string, time.Time) error
 }

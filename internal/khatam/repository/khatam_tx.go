@@ -2,19 +2,25 @@ package repository
 
 import (
 	"context"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"qurafy-services/db/generated"
+	analyticsrepo "qurafy-services/internal/analytics/repository"
 	"qurafy-services/internal/khatam/entity"
 )
 
 type khatamTx struct {
-	tx generated.DBTX
+	tx            generated.DBTX
+	analyticsRepo analyticsrepo.AnalyticsRepository
 }
 
 func NewKhatamTx(tx generated.DBTX) KhatamTx {
-	return &khatamTx{tx: tx}
+	return &khatamTx{
+		tx:            tx,
+		analyticsRepo: analyticsrepo.NewAnalyticsRepository(tx),
+	}
 }
 
 func (h *khatamTx) CreateSession(ctx context.Context, session entity.ReadingSession) (entity.ReadingSession, error) {
@@ -43,4 +49,16 @@ func (h *khatamTx) UpdatePlanStatus(ctx context.Context, id string, status entit
 		ID:     parsed,
 		Status: string(status),
 	})
+}
+
+func (h *khatamTx) CompletePlanWithStats(ctx context.Context, planID, userID string, completedAt time.Time, totalReadingSeconds, totalDays int) error {
+	return h.analyticsRepo.RecordPlanCompleted(ctx, userID, planID, completedAt, totalReadingSeconds, totalDays)
+}
+
+func (h *khatamTx) RecordSessionRollup(ctx context.Context, userID string, activityDate time.Time, durationSeconds, pagesRead, versesRead int, windowKey string) error {
+	return h.analyticsRepo.RecordSessionRollup(ctx, userID, activityDate, durationSeconds, pagesRead, versesRead, windowKey)
+}
+
+func (h *khatamTx) RecordTargetMet(ctx context.Context, userID string, activityDate time.Time) error {
+	return h.analyticsRepo.RecordTargetMet(ctx, userID, activityDate)
 }

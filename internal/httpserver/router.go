@@ -7,6 +7,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
+	analyticshandler "qurafy-services/internal/analytics/handler"
 	authhandler "qurafy-services/internal/auth/handler"
 	khatamhandler "qurafy-services/internal/khatam/handler"
 	appmiddleware "qurafy-services/internal/middleware"
@@ -28,6 +29,7 @@ type Dependencies struct {
 	Quran          *quranhandler.Handler
 	Settings       *settingshandler.Handler
 	SavedVerse     *savedversehandler.Handler
+	Analytics      *analyticshandler.Handler
 	RateLimiter    func(http.Handler) http.Handler
 	BasicAuth      func(http.Handler) http.Handler
 }
@@ -110,6 +112,12 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 			savedVerses.Patch("/bookmark/{id}", dependencies.SavedVerse.UpdateBookmarkNote)
 			savedVerses.Delete("/{id}", dependencies.SavedVerse.Delete)
 			savedVerses.Get("/status", dependencies.SavedVerse.Status)
+		})
+
+		api.Route("/analytics", func(analytics chi.Router) {
+			analytics.Use(dependencies.AuthMiddleware)
+
+			analytics.Get("/", dependencies.Analytics.GetAnalytics)
 		})
 	})
 

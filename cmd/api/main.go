@@ -10,6 +10,9 @@ import (
 	"syscall"
 	"time"
 
+	analyticshandler "qurafy-services/internal/analytics/handler"
+	analyticsrepo "qurafy-services/internal/analytics/repository"
+	analyticsusecase "qurafy-services/internal/analytics/usecase"
 	authhandler "qurafy-services/internal/auth/handler"
 	authrepo "qurafy-services/internal/auth/repository"
 	authusecase "qurafy-services/internal/auth/usecase"
@@ -119,6 +122,9 @@ func main() {
 	savedVerseRepository := savedverserepo.NewSavedVerseRepository(dbPool)
 	savedVerseService := savedverseusecase.New(savedVerseRepository, redis)
 
+	analyticsRepository := analyticsrepo.NewAnalyticsRepository(dbPool)
+	analyticsService := analyticsusecase.New(analyticsRepository, redis)
+
 	server := &http.Server{
 		Addr: ":" + config.Port,
 		Handler: httpserver.NewRouter(logger, httpserver.Dependencies{
@@ -132,6 +138,7 @@ func main() {
 			Quran:          quranhandler.New(quranService),
 			Settings:       settingshandler.New(settingsService),
 			SavedVerse:     savedversehandler.New(savedVerseService),
+			Analytics:      analyticshandler.New(analyticsService),
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,

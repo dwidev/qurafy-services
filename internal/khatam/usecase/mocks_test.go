@@ -282,3 +282,26 @@ func (m *mockRedisStore) Exists(ctx context.Context, key string) (bool, error) {
 func (m *mockRedisStore) Incr(ctx context.Context, key string, exp time.Duration) (int64, error) {
 	return 1, nil
 }
+
+func (m *mockRedisStore) Del(ctx context.Context, keys ...string) error {
+	for _, k := range keys {
+		delete(m.store, k)
+	}
+	return nil
+}
+
+func (m *mockRedisStore) DelPattern(ctx context.Context, pattern string) error {
+	return nil
+}
+
+func (m *mockKhatamTx) CompletePlanWithStats(ctx context.Context, planID, userID string, completedAt time.Time, totalReadingSeconds, totalDays int) error {
+	return nil
+}
+
+func (m *mockKhatamTx) RecordSessionRollup(ctx context.Context, userID string, activityDate time.Time, durationSeconds, pagesRead, versesRead int, windowKey string) error {
+	return nil
+}
+
+func (m *mockKhatamTx) RecordTargetMet(ctx context.Context, userID string, activityDate time.Time) error {
+	return nil
+}

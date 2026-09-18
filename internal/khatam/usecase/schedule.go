@@ -9,6 +9,7 @@ import (
 	"qurafy-services/internal/khatam/repository"
 	"qurafy-services/pkg/apperror"
 	"qurafy-services/pkg/pagination"
+	quranpkg "qurafy-services/pkg/quran"
 	"qurafy-services/pkg/timeutil"
 
 	"github.com/google/uuid"
@@ -81,6 +82,15 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 		return entity.CompleteScheduleResult{}, apperror.ErrInvalidRequest
 	}
 
+	var plan entity.KhatamPlan
+	planFound := false
+	if s.plans != nil {
+		if p, pFound, pErr := s.plans.FindByID(ctx, schedule.PlanID); pErr == nil && pFound {
+			plan = p
+			planFound = true
+		}
+	}
+
 	if input.RequestID != nil && *input.RequestID != "" && s.cache != nil {
 		idempotencyKey := "idempotency:" + *input.RequestID
 		if exists, err := s.cache.Exists(ctx, idempotencyKey); err == nil && exists {
@@ -90,10 +100,8 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 			}
 
 			isPlanCompleted := false
-			if s.plans != nil {
-				if plan, planFound, planErr := s.plans.FindByID(ctx, schedule.PlanID); planErr == nil && planFound {
-					isPlanCompleted = plan.Status == entity.PlanStatusCompleted
-				}
+			if planFound {
+				isPlanCompleted = plan.Status == entity.PlanStatusCompleted
 			}
 
 			return entity.CompleteScheduleResult{
@@ -181,16 +189,51 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 		if err != nil {
 			return entity.CompleteScheduleResult{}, err
 		}
+
+		if planFound && plan.UserID != "" {
+			startIdx, sErr := quranpkg.GlobalVerseIndex(closingStartPos.Surah, closingStartPos.Verse)
+			endIdx, eErr := quranpkg.GlobalVerseIndex(endPos.Surah, endPos.Verse)
+			pagesRead := 0
+			versesRead := 0
+			if sErr == nil && eErr == nil && endIdx >= startIdx {
+				versesRead = endIdx - startIdx + 1
+				pagesRead = quranpkg.PageForGlobalIndex(endIdx) - quranpkg.PageForGlobalIndex(startIdx) + 1
+				if pagesRead < 1 {
+					pagesRead = 1
+				}
+			}
+			windowKey := timeutil.PrayerWindowKey(startedAt, timeutil.LocationFromContext(ctx))
+			_ = ktx.RecordSessionRollup(ctx, plan.UserID, schedule.ScheduledDate, input.DurationSeconds, pagesRead, versesRead, windowKey)
+		}
 	}
 
 	if err := ktx.UpdateScheduleStatus(ctx, input.ScheduleID, entity.ScheduleStatusCompleted); err != nil {
 		return entity.CompleteScheduleResult{}, err
 	}
 
+	if planFound && plan.UserID != "" {
+		_ = ktx.RecordTargetMet(ctx, plan.UserID, schedule.ScheduledDate)
+	}
+
 	isPlanCompleted := isFinalKhatamVerse(endPos)
 	if isPlanCompleted {
 		if err := ktx.UpdatePlanStatus(ctx, schedule.PlanID, entity.PlanStatusCompleted); err != nil {
 			return entity.CompleteScheduleResult{}, err
+		}
+
+		if planFound && plan.UserID != "" {
+			totalDays, _, _ := s.schedules.GetProgressStats(ctx, schedule.PlanID)
+			totalDuration := 0
+			if s.sessions != nil {
+				if allSessions, sErr := s.sessions.FindByPlanID(ctx, schedule.PlanID); sErr == nil {
+					for _, sess := range allSessions {
+						if sess.DurationSeconds != nil {
+							totalDuration += *sess.DurationSeconds
+						}
+					}
+				}
+			}
+			_ = ktx.CompletePlanWithStats(ctx, schedule.PlanID, plan.UserID, input.EndedAt, totalDuration, totalDays)
 		}
 	}
 
@@ -200,6 +243,10 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 
 	if input.RequestID != nil && *input.RequestID != "" && s.cache != nil {
 		_ = s.cache.Set(ctx, "idempotency:"+*input.RequestID, "1", 24*time.Hour)
+	}
+
+	if s.cache != nil && planFound && plan.UserID != "" {
+		_ = s.cache.DelPattern(ctx, fmt.Sprintf("analytics:global:%s:*", plan.UserID))
 	}
 
 	progress, err := s.getProgressSnapshot(ctx, schedule.PlanID)

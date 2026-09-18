@@ -130,3 +130,82 @@ func DaysInclusive(startDate, targetDate time.Time) int {
 
 	return int(target.Sub(start).Hours()/24) + 1
 }
+
+// PrayerWindowKey mengembalikan key interval sholat berdasarkan waktu lokal t.
+func PrayerWindowKey(t time.Time, loc *time.Location) string {
+	if loc != nil {
+		t = t.In(loc)
+	}
+	minutes := t.Hour()*60 + t.Minute()
+
+	switch {
+	case minutes >= 270 && minutes < 390: // 04:30 - 06:30
+		return "subuh"
+	case minutes >= 390 && minutes < 690: // 06:30 - 11:30
+		return "dhuha"
+	case minutes >= 690 && minutes < 900: // 11:30 - 15:00
+		return "dzuhur"
+	case minutes >= 900 && minutes < 1050: // 15:00 - 17:30
+		return "ashar"
+	case minutes >= 1050 && minutes < 1170: // 17:30 - 19:30
+		return "maghrib"
+	case minutes >= 1170 && minutes < 1350: // 19:30 - 22:30
+		return "isya"
+	default: // 22:30 - 04:30
+		return "night"
+	}
+}
+
+// PrayerWindowLabel mengembalikan label teks dari key interval sholat.
+func PrayerWindowLabel(key string) string {
+	switch key {
+	case "subuh":
+		return "Ba'da Subuh"
+	case "dhuha":
+		return "Dhuha / Pagi"
+	case "dzuhur":
+		return "Dzuhur / Siang"
+	case "ashar":
+		return "Ashar / Sore"
+	case "maghrib":
+		return "Maghrib"
+	case "isya":
+		return "Isya / Malam"
+	default:
+		return "Dini Hari / Tahajjud"
+	}
+}
+
+// ThisWeekRange mengembalikan awal minggu berjalan (Senin) sampai hari ini.
+func ThisWeekRange(today time.Time) (time.Time, time.Time) {
+	today = DateOnly(today)
+	offset := (int(today.Weekday()) + 6) % 7
+	start := today.AddDate(0, 0, -offset)
+	return start, today
+}
+
+// LastWeekRange mengembalikan Senin sampai Minggu minggu lalu.
+func LastWeekRange(today time.Time) (time.Time, time.Time) {
+	today = DateOnly(today)
+	offset := (int(today.Weekday()) + 6) % 7
+	thisWeekStart := today.AddDate(0, 0, -offset)
+	lastWeekStart := thisWeekStart.AddDate(0, 0, -7)
+	lastWeekEnd := thisWeekStart.AddDate(0, 0, -1)
+	return lastWeekStart, lastWeekEnd
+}
+
+// ThisMonthRange mengembalikan tanggal 1 bulan berjalan sampai hari ini.
+func ThisMonthRange(today time.Time) (time.Time, time.Time) {
+	today = DateOnly(today)
+	start := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, time.UTC)
+	return start, today
+}
+
+// LastMonthRange mengembalikan tanggal 1 sampai akhir bulan lalu penuh.
+func LastMonthRange(today time.Time) (time.Time, time.Time) {
+	today = DateOnly(today)
+	thisMonthStart := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, time.UTC)
+	lastMonthEnd := thisMonthStart.AddDate(0, 0, -1)
+	lastMonthStart := time.Date(lastMonthEnd.Year(), lastMonthEnd.Month(), 1, 0, 0, 0, 0, time.UTC)
+	return lastMonthStart, lastMonthEnd
+}

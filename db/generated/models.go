@@ -62,16 +62,19 @@ type IdempotencyKey struct {
 }
 
 type KhatamPlan struct {
-	ID            pgtype.UUID
-	UserID        pgtype.UUID
-	Name          pgtype.Text
-	StartPosition []byte
-	StartSource   string
-	StartDate     pgtype.Date
-	TargetDate    pgtype.Date
-	Status        string
-	CreatedAt     pgtype.Timestamptz
-	UpdatedAt     pgtype.Timestamptz
+	ID                  pgtype.UUID
+	UserID              pgtype.UUID
+	Name                pgtype.Text
+	StartPosition       []byte
+	StartSource         string
+	StartDate           pgtype.Date
+	TargetDate          pgtype.Date
+	Status              string
+	CompletedAt         pgtype.Timestamptz
+	TotalReadingSeconds int32
+	TotalDays           int32
+	CreatedAt           pgtype.Timestamptz
+	UpdatedAt           pgtype.Timestamptz
 }
 
 type PlanSchedule struct {
@@ -149,6 +152,35 @@ type User struct {
 	Image       pgtype.Text
 	CreatedAt   pgtype.Timestamptz
 	UpdatedAt   pgtype.Timestamptz
+}
+
+type UserDailyReadingStat struct {
+	ID                   pgtype.UUID
+	UserID               pgtype.UUID
+	ActivityDate         pgtype.Date
+	TotalDurationSeconds int32
+	TotalPagesRead       int32
+	TotalVersesRead      int32
+	SessionCount         int32
+	IsTargetMet          bool
+	TimeDistribution     []byte
+	CreatedAt            pgtype.Timestamptz
+	UpdatedAt            pgtype.Timestamptz
+}
+
+type UserReadingStreak struct {
+	UserID               pgtype.UUID
+	CurrentStreak        int32
+	LongestStreak        int32
+	TotalReadingSeconds  int32
+	TotalPagesRead       int32
+	TotalVersesRead      int32
+	TotalSessionsCount   int32
+	TotalKhatamCompleted int32
+	TotalActiveDays      int32
+	LastActiveDate       pgtype.Date
+	CreatedAt            pgtype.Timestamptz
+	UpdatedAt            pgtype.Timestamptz
 }
 
 type UserSavedVerse struct {

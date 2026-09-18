@@ -1,0 +1,182 @@
+-- name: FindUserReadingStreak :one
+SELECT
+    user_id,
+    current_streak,
+    longest_streak,
+    total_reading_seconds,
+    total_pages_read,
+    total_verses_read,
+    total_sessions_count,
+    total_khatam_completed,
+    total_active_days,
+    last_active_date,
+    created_at,
+    updated_at
+FROM user_reading_streaks
+WHERE user_id = $1
+LIMIT 1;
+
+-- name: UpsertUserReadingStreak :one
+INSERT INTO user_reading_streaks (
+    user_id,
+    current_streak,
+    longest_streak,
+    total_reading_seconds,
+    total_pages_read,
+    total_verses_read,
+    total_sessions_count,
+    total_khatam_completed,
+    total_active_days,
+    last_active_date,
+    created_at,
+    updated_at
+) VALUES (
+    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now(), now()
+)
+ON CONFLICT (user_id) DO UPDATE SET
+    current_streak = EXCLUDED.current_streak,
+    longest_streak = EXCLUDED.longest_streak,
+    total_reading_seconds = EXCLUDED.total_reading_seconds,
+    total_pages_read = EXCLUDED.total_pages_read,
+    total_verses_read = EXCLUDED.total_verses_read,
+    total_sessions_count = EXCLUDED.total_sessions_count,
+    total_khatam_completed = EXCLUDED.total_khatam_completed,
+    total_active_days = EXCLUDED.total_active_days,
+    last_active_date = EXCLUDED.last_active_date,
+    updated_at = now()
+RETURNING user_id, current_streak, longest_streak, total_reading_seconds, total_pages_read, total_verses_read, total_sessions_count, total_khatam_completed, total_active_days, last_active_date, created_at, updated_at;
+
+-- name: FindUserDailyReadingStatsByDate :one
+SELECT
+    id,
+    user_id,
+    activity_date,
+    total_duration_seconds,
+    total_pages_read,
+    total_verses_read,
+    session_count,
+    is_target_met,
+    time_distribution,
+    created_at,
+    updated_at
+FROM user_daily_reading_stats
+WHERE user_id = $1 AND activity_date = $2
+LIMIT 1;
+
+-- name: FindUserDailyReadingStatsRange :many
+SELECT
+    id,
+    user_id,
+    activity_date,
+    total_duration_seconds,
+    total_pages_read,
+    total_verses_read,
+    session_count,
+    is_target_met,
+    time_distribution,
+    created_at,
+    updated_at
+FROM user_daily_reading_stats
+WHERE user_id = $1 AND activity_date >= $2 AND activity_date <= $3
+ORDER BY activity_date DESC;
+
+-- name: UpsertUserDailyReadingStats :one
+INSERT INTO user_daily_reading_stats (
+    user_id,
+    activity_date,
+    total_duration_seconds,
+    total_pages_read,
+    total_verses_read,
+    session_count,
+    is_target_met,
+    time_distribution,
+    created_at,
+    updated_at
+) VALUES (
+    $1, $2, $3, $4, $5, $6, $7, $8, now(), now()
+)
+ON CONFLICT (user_id, activity_date) DO UPDATE SET
+    total_duration_seconds = user_daily_reading_stats.total_duration_seconds + EXCLUDED.total_duration_seconds,
+    total_pages_read = user_daily_reading_stats.total_pages_read + EXCLUDED.total_pages_read,
+    total_verses_read = user_daily_reading_stats.total_verses_read + EXCLUDED.total_verses_read,
+    session_count = user_daily_reading_stats.session_count + EXCLUDED.session_count,
+    is_target_met = CASE WHEN EXCLUDED.is_target_met THEN TRUE ELSE user_daily_reading_stats.is_target_met END,
+    time_distribution = $9,
+    updated_at = now()
+RETURNING id, user_id, activity_date, total_duration_seconds, total_pages_read, total_verses_read, session_count, is_target_met, time_distribution, created_at, updated_at;
+
+-- name: SetDailyTargetMet :exec
+INSERT INTO user_daily_reading_stats (
+    user_id,
+    activity_date,
+    is_target_met,
+    time_distribution,
+    created_at,
+    updated_at
+) VALUES (
+    $1, $2, true, '{"subuh":0,"dhuha":0,"dzuhur":0,"ashar":0,"maghrib":0,"isya":0,"night":0}'::jsonb, now(), now()
+)
+ON CONFLICT (user_id, activity_date) DO UPDATE SET
+    is_target_met = true,
+    updated_at = now();
+
+-- name: GetDailyStatsComparisonAggregates :one
+SELECT
+    COALESCE(SUM(total_duration_seconds), 0)::bigint AS duration_seconds,
+    COALESCE(SUM(total_pages_read), 0)::bigint AS pages_read,
+    COALESCE(SUM(session_count), 0)::bigint AS session_count
+FROM user_daily_reading_stats
+WHERE user_id = $1 AND activity_date >= $2 AND activity_date <= $3;
+
+-- name: FindRecentReadingSessionsByUserID :many
+SELECT
+    rs.id AS session_id,
+    kp.id AS plan_id,
+    ps.id AS schedule_id,
+    COALESCE(kp.name, 'Target Khatam (Hari ke-' || ps.day_number || ')') AS title,
+    ps.day_number,
+    rs.started_at,
+    rs.ended_at,
+    rs.duration_seconds,
+    rs.start_position,
+    rs.end_position,
+    COALESCE(ps.status = 'completed', false)::bool AS is_completed
+FROM reading_sessions rs
+JOIN plan_schedules ps ON rs.schedule_id = ps.id
+JOIN khatam_plans kp ON ps.plan_id = kp.id
+WHERE kp.user_id = $1
+ORDER BY rs.started_at DESC, rs.created_at DESC
+LIMIT $2;
+
+-- name: FindCompletedKhatamPlansByUserID :many
+SELECT
+    id,
+    name,
+    total_days,
+    total_reading_seconds,
+    completed_at
+FROM khatam_plans
+WHERE user_id = $1 AND status = 'completed'
+ORDER BY completed_at DESC NULLS LAST, updated_at DESC;
+
+-- name: CompleteKhatamPlanWithStats :exec
+UPDATE khatam_plans
+SET status = 'completed',
+    completed_at = $2,
+    total_reading_seconds = $3,
+    total_days = $4,
+    updated_at = now()
+WHERE id = $1;
+
+-- name: IncrementUserKhatamCompleted :exec
+INSERT INTO user_reading_streaks (
+    user_id,
+    total_khatam_completed,
+    created_at,
+    updated_at
+) VALUES (
+    $1, 1, now(), now()
+)
+ON CONFLICT (user_id) DO UPDATE SET
+    total_khatam_completed = user_reading_streaks.total_khatam_completed + 1,
+    updated_at = now();

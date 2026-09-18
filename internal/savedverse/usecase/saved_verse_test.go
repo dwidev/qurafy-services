@@ -166,6 +166,9 @@ func (r *mockRedisStore) Del(ctx context.Context, keys ...string) error {
 	}
 	return nil
 }
+func (r *mockRedisStore) DelPattern(ctx context.Context, pattern string) error {
+	return nil
+}
 
 func TestSavedVerse_ToggleFavorite(t *testing.T) {
 	repo := newMockRepo()

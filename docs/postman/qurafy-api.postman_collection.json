@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "Qurafy API",
-    "description": "Qurafy backend API collection — complete endpoints for Auth, Quran proxy, Khatam tracker, and Settings.\n\nBase URL Variables:\n- `base_url_local` — Local environment base URL (http://localhost:5000)\n- `base_url_uat` — UAT environment base URL (https://api.qurafy.my.id)\n- `base_url_prod` — Prod environment base URL (https://api.qurafy.my.id)\n- `base_url` — Active base URL used by requests (default: http://localhost:5000)\n\nAuth & Session Variables:\n- `app_key` / `app_secret` — API security headers\n- `timezone` — Client IANA timezone header (default: Asia/Jakarta)\n- `firebase_id_token` — set manually before Google Login\n- `access_token` / `refresh_token` / `user_id` — auto-saved on login/refresh\n- `plan_id` / `schedule_id` — auto-saved by Khatam requests",
+    "description": "Qurafy backend API collection \u2014 complete endpoints for Auth, Quran proxy, Khatam tracker, and Settings.\n\nBase URL Variables:\n- `base_url_local` \u2014 Local environment base URL (http://localhost:5000)\n- `base_url_uat` \u2014 UAT environment base URL (https://api.qurafy.my.id)\n- `base_url_prod` \u2014 Prod environment base URL (https://api.qurafy.my.id)\n- `base_url` \u2014 Active base URL used by requests (default: http://localhost:5000)\n\nAuth & Session Variables:\n- `app_key` / `app_secret` \u2014 API security headers\n- `timezone` \u2014 Client IANA timezone header (default: Asia/Jakarta)\n- `firebase_id_token` \u2014 set manually before Google Login\n- `access_token` / `refresh_token` / `user_id` \u2014 auto-saved on login/refresh\n- `plan_id` / `schedule_id` \u2014 auto-saved by Khatam requests",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -2191,6 +2191,115 @@
               ]
             }
           }
+        }
+      ]
+    },
+    {
+      "name": "Analytics & Statistics",
+      "item": [
+        {
+          "name": "Get Global Analytics (Default 35 Days)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/analytics",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "analytics"
+              ]
+            },
+            "description": "Mengambil ringkasan statistik tilawah global, kecepatan baca rata-rata per halaman, interval waktu favorit (prime time), distribusi waktu sholat, komparasi minggu & bulan, rollup harian, riwayat sesi terbaru, dan daftar target khatam yang telah selesai."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Global Analytics with Query Params",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/analytics?days=7&recentLimit=10",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "analytics"
+              ],
+              "query": [
+                {
+                  "key": "days",
+                  "value": "7",
+                  "description": "Rentang riwayat harian (min: 7, max: 90, default: 35)"
+                },
+                {
+                  "key": "recentLimit",
+                  "value": "10",
+                  "description": "Jumlah riwayat sesi terbaru (min: 1, max: 20, default: 5)"
+                }
+              ]
+            },
+            "description": "Mengambil statistik tilawah global dengan parameter kustom: riwayat harian 7 hari dan 10 sesi terbaru."
+          },
+          "response": []
         }
       ]
     }

@@ -1,0 +1,53 @@
+package handler
+
+import (
+	"net/http"
+	"strconv"
+	"strings"
+
+	"qurafy-services/internal/analytics/usecase"
+	appmiddleware "qurafy-services/internal/middleware"
+	"qurafy-services/pkg/apperror"
+	"qurafy-services/pkg/httpresponse"
+)
+
+type Handler struct {
+	analytics *usecase.Service
+}
+
+func New(analytics *usecase.Service) *Handler {
+	return &Handler{analytics: analytics}
+}
+
+func (h *Handler) GetAnalytics(w http.ResponseWriter, r *http.Request) {
+	userID := appmiddleware.UserID(r.Context())
+	if strings.TrimSpace(userID) == "" {
+		httpresponse.AppError(w, apperror.ErrUnauthorized)
+		return
+	}
+
+	days := 0
+	if daysStr := r.URL.Query().Get("days"); daysStr != "" {
+		if parsed, err := strconv.Atoi(daysStr); err == nil {
+			days = parsed
+		}
+	}
+
+	recentLimit := 0
+	if limitStr := r.URL.Query().Get("recentLimit"); limitStr != "" {
+		if parsed, err := strconv.Atoi(limitStr); err == nil {
+			recentLimit = parsed
+		}
+	}
+
+	data, err := h.analytics.GetAnalytics(r.Context(), userID, usecase.AnalyticsParams{
+		Days:        days,
+		RecentLimit: recentLimit,
+	})
+	if err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	httpresponse.Respond(w, http.StatusOK, data, nil)
+}

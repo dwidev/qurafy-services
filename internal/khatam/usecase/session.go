@@ -6,7 +6,10 @@ import (
 	"time"
 
 	"qurafy-services/internal/khatam/entity"
+	"qurafy-services/internal/khatam/repository"
 	"qurafy-services/pkg/apperror"
+	quranpkg "qurafy-services/pkg/quran"
+	"qurafy-services/pkg/timeutil"
 
 	"github.com/google/uuid"
 )
@@ -154,13 +157,77 @@ func (s *Service) CreateSession(ctx context.Context, input CreateSessionInput) (
 		RequestID:       &reqID,
 	}
 
-	created, err := s.sessions.Create(ctx, session)
-	if err != nil {
-		return entity.CreateSessionResult{}, err
+	var plan entity.KhatamPlan
+	planFound := false
+	if s.plans != nil {
+		if p, ok, pErr := s.plans.FindByID(ctx, schedule.PlanID); pErr == nil && ok {
+			plan = p
+			planFound = true
+		}
+	}
+
+	pagesRead := 0
+	versesRead := 0
+	if endPos != nil {
+		startIdx, sErr := quranpkg.GlobalVerseIndex(startPos.Surah, startPos.Verse)
+		endIdx, eErr := quranpkg.GlobalVerseIndex(endPos.Surah, endPos.Verse)
+		if sErr == nil && eErr == nil && endIdx >= startIdx {
+			versesRead = endIdx - startIdx + 1
+			pagesRead = quranpkg.PageForGlobalIndex(endIdx) - quranpkg.PageForGlobalIndex(startIdx) + 1
+			if pagesRead < 1 {
+				pagesRead = 1
+			}
+		}
+	}
+
+	windowKey := timeutil.PrayerWindowKey(input.StartedAt, timeutil.LocationFromContext(ctx))
+	activityDate := schedule.ScheduledDate
+	if !input.StartedAt.IsZero() {
+		activityDate = timeutil.DateOnly(input.StartedAt)
+	}
+
+	var created entity.ReadingSession
+	if s.tx != nil {
+		txn, txErr := s.tx.BeginTx(ctx)
+		if txErr != nil {
+			return entity.CreateSessionResult{}, fmt.Errorf("begin tx: %w", txErr)
+		}
+		defer txn.Rollback(ctx)
+
+		var ktx repository.KhatamTx
+		if s.newTx != nil {
+			ktx = s.newTx(txn)
+		} else {
+			ktx = repository.NewKhatamTx(txn.PgxTx())
+		}
+
+		var cErr error
+		created, cErr = ktx.CreateSession(ctx, session)
+		if cErr != nil {
+			return entity.CreateSessionResult{}, cErr
+		}
+
+		if planFound && plan.UserID != "" {
+			_ = ktx.RecordSessionRollup(ctx, plan.UserID, activityDate, duration, pagesRead, versesRead, windowKey)
+		}
+
+		if err := txn.Commit(ctx); err != nil {
+			return entity.CreateSessionResult{}, fmt.Errorf("commit tx: %w", err)
+		}
+	} else {
+		var err error
+		created, err = s.sessions.Create(ctx, session)
+		if err != nil {
+			return entity.CreateSessionResult{}, err
+		}
 	}
 
 	if input.RequestID != nil && *input.RequestID != "" && s.cache != nil {
 		_ = s.cache.Set(ctx, "idempotency:"+*input.RequestID, "1", 24*time.Hour)
+	}
+
+	if s.cache != nil && planFound && plan.UserID != "" {
+		_ = s.cache.DelPattern(ctx, fmt.Sprintf("analytics:global:%s:*", plan.UserID))
 	}
 
 	return entity.CreateSessionResult{

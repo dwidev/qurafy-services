@@ -420,10 +420,3 @@ func TestTodaySchedule_WithSessionSummary(t *testing.T) {
 		t.Errorf("expected lastReadPosition verse 25, got %+v", todaySch.SessionSummary.LastReadPosition)
 	}
 }
-
-func (m *mockRedisStore) Del(ctx context.Context, keys ...string) error {
-	for _, k := range keys {
-		delete(m.store, k)
-	}
-	return nil
-}
