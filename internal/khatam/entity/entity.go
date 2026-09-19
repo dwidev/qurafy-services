@@ -167,10 +167,17 @@ type ScheduleConsistency struct {
 	Status        *ScheduleStatus `json:"status"`
 }
 
+type PlanSchedulesSummary struct {
+	Total     int `json:"total"`
+	Upcoming  int `json:"upcoming"`
+	Completed int `json:"completed"`
+}
+
 type PlanOverview struct {
-	Plan        PlanSummary            `json:"plan"`
-	Progress    OverviewProgress       `json:"progress"`
-	Today       *OverviewScheduleItem  `json:"today"`
-	Schedules   []OverviewScheduleItem `json:"schedules"`
-	Consistency []ConsistencyEntry     `json:"consistency"`
+	Plan             PlanSummary            `json:"plan"`
+	Progress         OverviewProgress       `json:"progress"`
+	SchedulesSummary PlanSchedulesSummary   `json:"schedulesSummary"`
+	Today            *OverviewScheduleItem  `json:"today"`
+	Schedules        []OverviewScheduleItem `json:"schedules"`
+	Consistency      []ConsistencyEntry     `json:"consistency"`
 }

@@ -8,6 +8,7 @@ import (
 	"qurafy-services/internal/khatam/entity"
 	"qurafy-services/internal/khatam/repository"
 	"qurafy-services/pkg/database"
+	"qurafy-services/pkg/pagination"
 	"qurafy-services/pkg/timeutil"
 )
 
@@ -418,5 +419,54 @@ func TestTodaySchedule_WithSessionSummary(t *testing.T) {
 
 	if todaySch.SessionSummary.LastReadPosition == nil || todaySch.SessionSummary.LastReadPosition.Verse != 25 {
 		t.Errorf("expected lastReadPosition verse 25, got %+v", todaySch.SessionSummary.LastReadPosition)
+	}
+}
+
+func TestSchedules_WithFilter(t *testing.T) {
+	var capturedStatus string
+	scheduleRepo := &mockScheduleRepo{
+		markPastMissedFn: func(ctx context.Context, planID string, today time.Time) error {
+			return nil
+		},
+		findPaginatedFn: func(ctx context.Context, planID string, limit, offset int, status string) ([]entity.PlanSchedule, int, error) {
+			capturedStatus = status
+			return []entity.PlanSchedule{}, 0, nil
+		},
+	}
+
+	svc := New(nil, scheduleRepo, nil, nil, nil)
+	params := pagination.Params{Page: 1, Limit: 10}
+
+	// Default / empty status -> "all"
+	_, _, err := svc.Schedules(context.Background(), "plan-1", params, "")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if capturedStatus != "all" {
+		t.Errorf("expected status 'all', got '%s'", capturedStatus)
+	}
+
+	// Filter "upcoming"
+	_, _, err = svc.Schedules(context.Background(), "plan-1", params, "upcoming")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if capturedStatus != "upcoming" {
+		t.Errorf("expected status 'upcoming', got '%s'", capturedStatus)
+	}
+
+	// Filter "completed"
+	_, _, err = svc.Schedules(context.Background(), "plan-1", params, "completed")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if capturedStatus != "completed" {
+		t.Errorf("expected status 'completed', got '%s'", capturedStatus)
+	}
+
+	// Invalid filter
+	_, _, err = svc.Schedules(context.Background(), "plan-1", params, "invalid_status")
+	if err == nil {
+		t.Fatal("expected error for invalid status filter, got nil")
 	}
 }

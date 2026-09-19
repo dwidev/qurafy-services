@@ -15,10 +15,20 @@ const countKhatamSchedulesByPlanID = `-- name: CountKhatamSchedulesByPlanID :one
 SELECT count(*)
 FROM plan_schedules
 WHERE plan_id = $1
+  AND (
+    $2::text = 'all'
+    OR ($2::text = 'completed' AND status = 'completed')
+    OR ($2::text = 'upcoming' AND (status IS NULL OR status != 'completed'))
+  )
 `
 
-func (q *Queries) CountKhatamSchedulesByPlanID(ctx context.Context, planID pgtype.UUID) (int64, error) {
-	row := q.db.QueryRow(ctx, countKhatamSchedulesByPlanID, planID)
+type CountKhatamSchedulesByPlanIDParams struct {
+	PlanID pgtype.UUID
+	Status string
+}
+
+func (q *Queries) CountKhatamSchedulesByPlanID(ctx context.Context, arg CountKhatamSchedulesByPlanIDParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countKhatamSchedulesByPlanID, arg.PlanID, arg.Status)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -323,6 +333,11 @@ const findKhatamSchedulesByPlanIDPaginated = `-- name: FindKhatamSchedulesByPlan
 SELECT id, plan_id, day_number, scheduled_date, start_position, end_position, status, created_at, updated_at
 FROM plan_schedules
 WHERE plan_id = $1
+  AND (
+    $4::text = 'all'
+    OR ($4::text = 'completed' AND status = 'completed')
+    OR ($4::text = 'upcoming' AND (status IS NULL OR status != 'completed'))
+  )
 ORDER BY day_number
 LIMIT $2 OFFSET $3
 `
@@ -331,10 +346,16 @@ type FindKhatamSchedulesByPlanIDPaginatedParams struct {
 	PlanID pgtype.UUID
 	Limit  int32
 	Offset int32
+	Status string
 }
 
 func (q *Queries) FindKhatamSchedulesByPlanIDPaginated(ctx context.Context, arg FindKhatamSchedulesByPlanIDPaginatedParams) ([]PlanSchedule, error) {
-	rows, err := q.db.Query(ctx, findKhatamSchedulesByPlanIDPaginated, arg.PlanID, arg.Limit, arg.Offset)
+	rows, err := q.db.Query(ctx, findKhatamSchedulesByPlanIDPaginated,
+		arg.PlanID,
+		arg.Limit,
+		arg.Offset,
+		arg.Status,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -600,6 +621,28 @@ func (q *Queries) GetKhatamPlanProgressStats(ctx context.Context, planID pgtype.
 	row := q.db.QueryRow(ctx, getKhatamPlanProgressStats, planID)
 	var i GetKhatamPlanProgressStatsRow
 	err := row.Scan(&i.TotalDays, &i.CompletedDays)
+	return i, err
+}
+
+const getKhatamPlanSchedulesSummary = `-- name: GetKhatamPlanSchedulesSummary :one
+SELECT
+    count(*)::int AS total,
+    count(*) FILTER (WHERE status IS NULL OR status != 'completed')::int AS upcoming,
+    count(*) FILTER (WHERE status = 'completed')::int AS completed
+FROM plan_schedules
+WHERE plan_id = $1
+`
+
+type GetKhatamPlanSchedulesSummaryRow struct {
+	Total     int32
+	Upcoming  int32
+	Completed int32
+}
+
+func (q *Queries) GetKhatamPlanSchedulesSummary(ctx context.Context, planID pgtype.UUID) (GetKhatamPlanSchedulesSummaryRow, error) {
+	row := q.db.QueryRow(ctx, getKhatamPlanSchedulesSummary, planID)
+	var i GetKhatamPlanSchedulesSummaryRow
+	err := row.Scan(&i.Total, &i.Upcoming, &i.Completed)
 	return i, err
 }
 

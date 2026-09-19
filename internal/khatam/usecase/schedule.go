@@ -15,14 +15,22 @@ import (
 	"github.com/google/uuid"
 )
 
-func (s *Service) Schedules(ctx context.Context, planID string, params pagination.Params) ([]entity.PlanSchedule, pagination.Meta, error) {
+func (s *Service) Schedules(ctx context.Context, planID string, params pagination.Params, status string) ([]entity.PlanSchedule, pagination.Meta, error) {
+	switch status {
+	case "", "all":
+		status = "all"
+	case "upcoming", "completed":
+	default:
+		return nil, pagination.Meta{}, apperror.WithMessage(apperror.ErrInvalidRequest, "status must be one of: all, upcoming, completed")
+	}
+
 	today := timeutil.Today(ctx)
 	err := s.schedules.MarkPastMissed(ctx, planID, today)
 	if err != nil {
 		return nil, pagination.Meta{}, err
 	}
 
-	schedules, total, err := s.schedules.FindByPlanIDPaginated(ctx, planID, params.Limit, params.Offset())
+	schedules, total, err := s.schedules.FindByPlanIDPaginated(ctx, planID, params.Limit, params.Offset(), status)
 	if err != nil {
 		return nil, pagination.Meta{}, err
 	}

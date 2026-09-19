@@ -76,13 +76,20 @@ func (r *scheduleRepository) FindByPlanID(ctx context.Context, id string) ([]ent
 	return items, nil
 }
 
-func (r *scheduleRepository) FindByPlanIDPaginated(ctx context.Context, id string, limit, offset int) ([]entity.PlanSchedule, int, error) {
+func (r *scheduleRepository) FindByPlanIDPaginated(ctx context.Context, id string, limit, offset int, status string) ([]entity.PlanSchedule, int, error) {
 	parsed, err := parseUUID(id)
 	if err != nil {
 		return nil, 0, err
 	}
 
-	total, err := generated.New(r.pool).CountKhatamSchedulesByPlanID(ctx, parsed)
+	if status == "" {
+		status = "all"
+	}
+
+	total, err := generated.New(r.pool).CountKhatamSchedulesByPlanID(ctx, generated.CountKhatamSchedulesByPlanIDParams{
+		PlanID: parsed,
+		Status: status,
+	})
 	if err != nil {
 		return nil, 0, err
 	}
@@ -91,6 +98,7 @@ func (r *scheduleRepository) FindByPlanIDPaginated(ctx context.Context, id strin
 		PlanID: parsed,
 		Limit:  int32(limit),
 		Offset: int32(offset),
+		Status: status,
 	})
 	if err != nil {
 		return nil, 0, err
@@ -120,6 +128,24 @@ func (r *scheduleRepository) GetProgressStats(ctx context.Context, id string) (i
 	}
 
 	return int(row.TotalDays), int(row.CompletedDays), nil
+}
+
+func (r *scheduleRepository) GetSchedulesSummary(ctx context.Context, id string) (entity.PlanSchedulesSummary, error) {
+	parsed, err := parseUUID(id)
+	if err != nil {
+		return entity.PlanSchedulesSummary{}, err
+	}
+
+	row, err := generated.New(r.pool).GetKhatamPlanSchedulesSummary(ctx, parsed)
+	if err != nil {
+		return entity.PlanSchedulesSummary{}, err
+	}
+
+	return entity.PlanSchedulesSummary{
+		Total:     int(row.Total),
+		Upcoming:  int(row.Upcoming),
+		Completed: int(row.Completed),
+	}, nil
 }
 
 func (r *scheduleRepository) FindConsistencyByPlanID(ctx context.Context, id string) ([]entity.ScheduleConsistency, error) {

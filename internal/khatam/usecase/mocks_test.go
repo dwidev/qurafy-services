@@ -54,18 +54,19 @@ func (m *mockPlanRepo) UpdateStatus(ctx context.Context, id string, status entit
 }
 
 type mockScheduleRepo struct {
-	createManyFn       func(ctx context.Context, schedules []entity.PlanSchedule) error
-	findByPlanIDFn     func(ctx context.Context, planID string) ([]entity.PlanSchedule, error)
-	findPaginatedFn    func(ctx context.Context, planID string, limit, offset int) ([]entity.PlanSchedule, int, error)
-	findByIDFn         func(ctx context.Context, id string) (entity.PlanSchedule, bool, error)
-	findTodayFn        func(ctx context.Context, planID string, date time.Time) (entity.PlanSchedule, bool, error)
-	findNextUpcomingFn func(ctx context.Context, planID string, afterDate time.Time) (entity.PlanSchedule, bool, error)
-	findLastCompFn     func(ctx context.Context, planID string) (entity.PlanSchedule, bool, error)
-	getProgressStatsFn func(ctx context.Context, planID string) (int, int, error)
-	findConsistencyFn  func(ctx context.Context, planID string) ([]entity.ScheduleConsistency, error)
-	updateStatusFn     func(ctx context.Context, id string, status entity.ScheduleStatus) error
-	deleteFutureFn     func(ctx context.Context, id string, date time.Time) error
-	markPastMissedFn   func(ctx context.Context, planID string, today time.Time) error
+	createManyFn          func(ctx context.Context, schedules []entity.PlanSchedule) error
+	findByPlanIDFn        func(ctx context.Context, planID string) ([]entity.PlanSchedule, error)
+	findPaginatedFn       func(ctx context.Context, planID string, limit, offset int, status string) ([]entity.PlanSchedule, int, error)
+	findByIDFn            func(ctx context.Context, id string) (entity.PlanSchedule, bool, error)
+	findTodayFn           func(ctx context.Context, planID string, date time.Time) (entity.PlanSchedule, bool, error)
+	findNextUpcomingFn    func(ctx context.Context, planID string, afterDate time.Time) (entity.PlanSchedule, bool, error)
+	findLastCompFn        func(ctx context.Context, planID string) (entity.PlanSchedule, bool, error)
+	getProgressStatsFn    func(ctx context.Context, planID string) (int, int, error)
+	getSchedulesSummaryFn func(ctx context.Context, planID string) (entity.PlanSchedulesSummary, error)
+	findConsistencyFn     func(ctx context.Context, planID string) ([]entity.ScheduleConsistency, error)
+	updateStatusFn        func(ctx context.Context, id string, status entity.ScheduleStatus) error
+	deleteFutureFn        func(ctx context.Context, id string, date time.Time) error
+	markPastMissedFn      func(ctx context.Context, planID string, today time.Time) error
 }
 
 func (m *mockScheduleRepo) CreateMany(ctx context.Context, schedules []entity.PlanSchedule) error {
@@ -82,11 +83,18 @@ func (m *mockScheduleRepo) FindByPlanID(ctx context.Context, planID string) ([]e
 	return nil, nil
 }
 
-func (m *mockScheduleRepo) FindByPlanIDPaginated(ctx context.Context, planID string, limit, offset int) ([]entity.PlanSchedule, int, error) {
+func (m *mockScheduleRepo) FindByPlanIDPaginated(ctx context.Context, planID string, limit, offset int, status string) ([]entity.PlanSchedule, int, error) {
 	if m.findPaginatedFn != nil {
-		return m.findPaginatedFn(ctx, planID, limit, offset)
+		return m.findPaginatedFn(ctx, planID, limit, offset, status)
 	}
 	return nil, 0, nil
+}
+
+func (m *mockScheduleRepo) GetSchedulesSummary(ctx context.Context, planID string) (entity.PlanSchedulesSummary, error) {
+	if m.getSchedulesSummaryFn != nil {
+		return m.getSchedulesSummaryFn(ctx, planID)
+	}
+	return entity.PlanSchedulesSummary{}, nil
 }
 
 func (m *mockScheduleRepo) FindByID(ctx context.Context, id string) (entity.PlanSchedule, bool, error) {

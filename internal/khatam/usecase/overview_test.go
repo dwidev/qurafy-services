@@ -49,10 +49,13 @@ func TestOverview_MetricsAndLimits(t *testing.T) {
 		getProgressStatsFn: func(ctx context.Context, planID string) (int, int, error) {
 			return 30, 2, nil
 		},
+		getSchedulesSummaryFn: func(ctx context.Context, planID string) (entity.PlanSchedulesSummary, error) {
+			return entity.PlanSchedulesSummary{Total: 30, Upcoming: 28, Completed: 2}, nil
+		},
 		findConsistencyFn: func(ctx context.Context, planID string) ([]entity.ScheduleConsistency, error) {
 			return consistencyRows, nil
 		},
-		findPaginatedFn: func(ctx context.Context, planID string, limit, offset int) ([]entity.PlanSchedule, int, error) {
+		findPaginatedFn: func(ctx context.Context, planID string, limit, offset int, status string) ([]entity.PlanSchedule, int, error) {
 			return top10Schedules, 30, nil
 		},
 		findTodayFn: func(ctx context.Context, planID string, date time.Time) (entity.PlanSchedule, bool, error) {
@@ -78,6 +81,10 @@ func TestOverview_MetricsAndLimits(t *testing.T) {
 
 	if overview.Progress.Streak != 2 {
 		t.Errorf("expected streak 2, got %d", overview.Progress.Streak)
+	}
+
+	if overview.SchedulesSummary.Total != 30 || overview.SchedulesSummary.Upcoming != 28 || overview.SchedulesSummary.Completed != 2 {
+		t.Errorf("expected schedulesSummary (30, 28, 2), got %+v", overview.SchedulesSummary)
 	}
 
 	// Schedule preview is capped at 10
@@ -139,10 +146,13 @@ func TestOverview_WithSessionSummaries(t *testing.T) {
 		getProgressStatsFn: func(ctx context.Context, planID string) (int, int, error) {
 			return 30, 0, nil
 		},
+		getSchedulesSummaryFn: func(ctx context.Context, planID string) (entity.PlanSchedulesSummary, error) {
+			return entity.PlanSchedulesSummary{Total: 1, Upcoming: 1, Completed: 0}, nil
+		},
 		findConsistencyFn: func(ctx context.Context, planID string) ([]entity.ScheduleConsistency, error) {
 			return []entity.ScheduleConsistency{}, nil
 		},
-		findPaginatedFn: func(ctx context.Context, planID string, limit, offset int) ([]entity.PlanSchedule, int, error) {
+		findPaginatedFn: func(ctx context.Context, planID string, limit, offset int, status string) ([]entity.PlanSchedule, int, error) {
 			return []entity.PlanSchedule{sch1}, 1, nil
 		},
 		findTodayFn: func(ctx context.Context, planID string, date time.Time) (entity.PlanSchedule, bool, error) {

@@ -25,11 +25,29 @@ ORDER BY day_number;
 SELECT id, plan_id, day_number, scheduled_date, start_position, end_position, status, created_at, updated_at
 FROM plan_schedules
 WHERE plan_id = $1
+  AND (
+    sqlc.arg(status)::text = 'all'
+    OR (sqlc.arg(status)::text = 'completed' AND status = 'completed')
+    OR (sqlc.arg(status)::text = 'upcoming' AND (status IS NULL OR status != 'completed'))
+  )
 ORDER BY day_number
 LIMIT $2 OFFSET $3;
 
 -- name: CountKhatamSchedulesByPlanID :one
 SELECT count(*)
+FROM plan_schedules
+WHERE plan_id = $1
+  AND (
+    sqlc.arg(status)::text = 'all'
+    OR (sqlc.arg(status)::text = 'completed' AND status = 'completed')
+    OR (sqlc.arg(status)::text = 'upcoming' AND (status IS NULL OR status != 'completed'))
+  );
+
+-- name: GetKhatamPlanSchedulesSummary :one
+SELECT
+    count(*)::int AS total,
+    count(*) FILTER (WHERE status IS NULL OR status != 'completed')::int AS upcoming,
+    count(*) FILTER (WHERE status = 'completed')::int AS completed
 FROM plan_schedules
 WHERE plan_id = $1;
 

@@ -136,8 +136,9 @@ func (h *Handler) Schedules(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	status := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("status")))
 	params := pagination.FromRequest(r)
-	schedules, meta, err := h.khatam.Schedules(r.Context(), planID, params)
+	schedules, meta, err := h.khatam.Schedules(r.Context(), planID, params, status)
 	if err != nil {
 		httpresponse.AppError(w, err)
 		return

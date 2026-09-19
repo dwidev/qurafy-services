@@ -38,12 +38,17 @@ func (s *Service) Overview(ctx context.Context, planID, userID string) (entity.P
 		return entity.PlanOverview{}, err
 	}
 
+	schedulesSummary, err := s.schedules.GetSchedulesSummary(ctx, planID)
+	if err != nil {
+		return entity.PlanOverview{}, err
+	}
+
 	consistencyRows, err := s.schedules.FindConsistencyByPlanID(ctx, planID)
 	if err != nil {
 		return entity.PlanOverview{}, err
 	}
 
-	topSchedules, _, err := s.schedules.FindByPlanIDPaginated(ctx, planID, overviewSchedulesLimit, 0)
+	topSchedules, _, err := s.schedules.FindByPlanIDPaginated(ctx, planID, overviewSchedulesLimit, 0, "all")
 	if err != nil {
 		return entity.PlanOverview{}, err
 	}
@@ -90,8 +95,9 @@ func (s *Service) Overview(ctx context.Context, planID, userID string) (entity.P
 			Streak:           progress.streak,
 			ExactDaysDone:    progress.exactDaysDone,
 		},
-		Schedules:   scheduleItems,
-		Consistency: consistency,
+		SchedulesSummary: schedulesSummary,
+		Schedules:        scheduleItems,
+		Consistency:      consistency,
 	}
 
 	if hasTodaySchedule {

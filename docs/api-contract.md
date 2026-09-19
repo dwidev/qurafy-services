@@ -698,6 +698,11 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
       "streak": 0,
       "exactDaysDone": 0
     },
+    "schedulesSummary": {
+      "total": 30,
+      "upcoming": 29,
+      "completed": 1
+    },
     "today": {
       "id": "s1234567-1234-5678-90ab-cdef12345678",
       "dayNumber": 1,
@@ -850,6 +855,7 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
 - **Query Params:**
   - `page` (optional, default: `1`, min: `1`)
   - `limit` (optional, default: `10`, max: `50`)
+  - `status` (optional string, enum: `all`, `upcoming`, `completed`, default: `all`)
 
 **Response `200 OK`:**
 
