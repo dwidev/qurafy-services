@@ -35,14 +35,15 @@ const (
 )
 
 type KhatamPlan struct {
-	ID            string          `json:"id"`
-	UserID        string          `json:"userId"`
-	Name          *string         `json:"name,omitempty"`
-	StartPosition ReadingPosition `json:"startPosition"`
-	StartSource   StartSource     `json:"startSource"`
-	StartDate     time.Time       `json:"startDate"`
-	TargetDate    time.Time       `json:"targetDate"`
-	Status        PlanStatus      `json:"status"`
+	ID                string          `json:"id"`
+	UserID            string          `json:"userId"`
+	Name              *string         `json:"name,omitempty"`
+	StartPosition     ReadingPosition `json:"startPosition"`
+	StartSource       StartSource     `json:"startSource"`
+	StartDate         time.Time       `json:"startDate"`
+	TargetDate        time.Time       `json:"targetDate"`
+	Status            PlanStatus      `json:"status"`
+	LastRegeneratedAt *time.Time      `json:"lastRegeneratedAt,omitempty"`
 }
 
 type SessionSummary struct {
@@ -117,12 +118,14 @@ type CompleteScheduleResult struct {
 }
 
 type OverviewProgress struct {
-	DayNumber        int `json:"dayNumber"`
-	TotalDays        int `json:"totalDays"`
-	PercentCompleted int `json:"percentCompleted"`
-	DaysRemaining    int `json:"daysRemaining"`
-	Streak           int `json:"streak"`
-	ExactDaysDone    int `json:"exactDaysDone"`
+	DayNumber         int  `json:"dayNumber"`
+	TotalDays         int  `json:"totalDays"`
+	PercentCompleted  int  `json:"percentCompleted"`
+	DaysRemaining     int  `json:"daysRemaining"`
+	Streak            int  `json:"streak"`
+	ExactDaysDone     int  `json:"exactDaysDone"`
+	HasMissedSchedule bool `json:"hasMissedSchedule"`
+	MissedDaysCount   int  `json:"missedDaysCount"`
 }
 
 type OverviewScheduleItem struct {
@@ -134,6 +137,8 @@ type OverviewScheduleItem struct {
 	VerseCount       int             `json:"verseCount"`
 	EstimatedReading string          `json:"estimatedReading"`
 	Status           string          `json:"status"`
+	IsLocked         bool            `json:"isLocked"`
+	LockReason       *string         `json:"lockReason,omitempty"`
 	SessionSummary   *SessionSummary `json:"sessionSummary"`
 }
 
@@ -147,6 +152,8 @@ type CurrentScheduleOverview struct {
 	EstimatedReading string          `json:"estimatedReading"`
 	IsToday          bool            `json:"isToday"`
 	Status           string          `json:"status"`
+	IsLocked         bool            `json:"isLocked"`
+	LockReason       *string         `json:"lockReason,omitempty"`
 	SessionSummary   *SessionSummary `json:"sessionSummary"`
 }
 

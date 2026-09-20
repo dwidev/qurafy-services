@@ -86,7 +86,9 @@ func (s *Service) Regenerate(ctx context.Context, planID string, targetDate time
 		return entity.KhatamPlan{}, nil, err
 	}
 
+	now := time.Now().UTC()
 	plan.TargetDate = targetDate
+	plan.LastRegeneratedAt = &now
 
 	allSchedules, err := s.schedules.FindByPlanID(ctx, planID)
 	if err != nil {

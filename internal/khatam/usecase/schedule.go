@@ -285,15 +285,26 @@ func (s *Service) getProgressSnapshot(ctx context.Context, planID string) (entit
 		return entity.OverviewProgress{}, err
 	}
 
+	var lastRegeneratedAt *time.Time
+	var startDate time.Time
+	if s.plans != nil {
+		if plan, found, pErr := s.plans.FindByID(ctx, planID); pErr == nil && found {
+			lastRegeneratedAt = plan.LastRegeneratedAt
+			startDate = plan.StartDate
+		}
+	}
+
 	today := timeutil.Today(ctx)
-	progress := computeProgressFromStats(totalDays, completedDays, consistencyRows, today)
+	progress := computeProgressFromStats(totalDays, completedDays, consistencyRows, today, lastRegeneratedAt, startDate)
 
 	return entity.OverviewProgress{
-		DayNumber:        progress.dayNumber,
-		TotalDays:        totalDays,
-		PercentCompleted: progress.percentCompleted,
-		DaysRemaining:    progress.daysRemaining,
-		Streak:           progress.streak,
-		ExactDaysDone:    progress.exactDaysDone,
+		DayNumber:         progress.dayNumber,
+		TotalDays:         totalDays,
+		PercentCompleted:  progress.percentCompleted,
+		DaysRemaining:     progress.daysRemaining,
+		Streak:            progress.streak,
+		ExactDaysDone:     progress.exactDaysDone,
+		HasMissedSchedule: progress.hasMissedSchedule,
+		MissedDaysCount:   progress.missedDaysCount,
 	}, nil
 }

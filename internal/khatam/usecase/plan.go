@@ -117,7 +117,7 @@ func (s *Service) ActivePlan(ctx context.Context, userID string) (entity.ActiveP
 		return entity.ActivePlanDashboard{}, err
 	}
 
-	progress := computeProgressFromStats(totalDays, completedDays, consistencyRows, today)
+	progress := computeProgressFromStats(totalDays, completedDays, consistencyRows, today, plan.LastRegeneratedAt, plan.StartDate)
 
 	var currentSchedule *entity.CurrentScheduleOverview
 	todaySchedule, hasToday, err := s.schedules.FindTodayByPlanID(ctx, plan.ID, today)
@@ -135,16 +135,24 @@ func (s *Service) ActivePlan(ctx context.Context, userID string) (entity.ActiveP
 		currentSchedule.SessionSummary = ComputeSessionSummary(sessions)
 	}
 
+	if currentSchedule != nil && progress.hasMissedSchedule {
+		currentSchedule.IsLocked = true
+		lockReason := "MISSED_SCHEDULE_NEEDS_RECOVERY"
+		currentSchedule.LockReason = &lockReason
+	}
+
 	return entity.ActivePlanDashboard{
 		Plan:            plan,
 		CurrentSchedule: currentSchedule,
 		Progress: entity.OverviewProgress{
-			DayNumber:        progress.dayNumber,
-			TotalDays:        totalDays,
-			PercentCompleted: progress.percentCompleted,
-			DaysRemaining:    progress.daysRemaining,
-			Streak:           progress.streak,
-			ExactDaysDone:    progress.exactDaysDone,
+			DayNumber:         progress.dayNumber,
+			TotalDays:         totalDays,
+			PercentCompleted:  progress.percentCompleted,
+			DaysRemaining:     progress.daysRemaining,
+			Streak:            progress.streak,
+			ExactDaysDone:     progress.exactDaysDone,
+			HasMissedSchedule: progress.hasMissedSchedule,
+			MissedDaysCount:   progress.missedDaysCount,
 		},
 	}, nil
 }

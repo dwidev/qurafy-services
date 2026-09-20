@@ -642,6 +642,8 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
       "estimatedReading": "52m",
       "isToday": true,
       "status": "today",
+      "isLocked": false,
+      "lockReason": null,
       "sessionSummary": {
         "sessionCount": 2,
         "totalDurationSeconds": 1080,
@@ -660,7 +662,9 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
       "percentCompleted": 0,
       "daysRemaining": 29,
       "streak": 0,
-      "exactDaysDone": 0
+      "exactDaysDone": 0,
+      "hasMissedSchedule": false,
+      "missedDaysCount": 0
     }
   }
 }
@@ -696,7 +700,9 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
       "percentCompleted": 0,
       "daysRemaining": 29,
       "streak": 0,
-      "exactDaysDone": 0
+      "exactDaysDone": 0,
+      "hasMissedSchedule": false,
+      "missedDaysCount": 0
     },
     "schedulesSummary": {
       "total": 30,
@@ -723,6 +729,8 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
       },
       "estimatedReading": "52m",
       "status": "pending",
+      "isLocked": false,
+      "lockReason": null,
       "sessionSummary": {
         "sessionCount": 2,
         "totalDurationSeconds": 1080,

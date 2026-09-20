@@ -77,15 +77,21 @@ func mapPlan(row generated.KhatamPlan, err error) (entity.KhatamPlan, error) {
 		name = &row.Name.String
 	}
 
+	var lastRegeneratedAt *time.Time
+	if row.LastRegeneratedAt.Valid {
+		lastRegeneratedAt = &row.LastRegeneratedAt.Time
+	}
+
 	return entity.KhatamPlan{
-		ID:            uuid.UUID(row.ID.Bytes).String(),
-		UserID:        uuid.UUID(row.UserID.Bytes).String(),
-		Name:          name,
-		StartPosition: unmarshalPosition(row.StartPosition),
-		StartSource:   entity.StartSource(row.StartSource),
-		StartDate:     row.StartDate.Time,
-		TargetDate:    row.TargetDate.Time,
-		Status:        entity.PlanStatus(row.Status),
+		ID:                uuid.UUID(row.ID.Bytes).String(),
+		UserID:            uuid.UUID(row.UserID.Bytes).String(),
+		Name:              name,
+		StartPosition:     unmarshalPosition(row.StartPosition),
+		StartSource:       entity.StartSource(row.StartSource),
+		StartDate:         row.StartDate.Time,
+		TargetDate:        row.TargetDate.Time,
+		Status:            entity.PlanStatus(row.Status),
+		LastRegeneratedAt: lastRegeneratedAt,
 	}, nil
 }
 

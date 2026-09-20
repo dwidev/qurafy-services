@@ -58,7 +58,7 @@ func (s *Service) Overview(ctx context.Context, planID, userID string) (entity.P
 		return entity.PlanOverview{}, err
 	}
 
-	progress := computeProgressFromStats(totalDays, completedDays, consistencyRows, today)
+	progress := computeProgressFromStats(totalDays, completedDays, consistencyRows, today, plan.LastRegeneratedAt, plan.StartDate)
 
 	scheduleIDs := make([]string, 0, len(topSchedules)+1)
 	for _, sch := range topSchedules {
@@ -88,12 +88,14 @@ func (s *Service) Overview(ctx context.Context, planID, userID string) (entity.P
 			Status:     plan.Status,
 		},
 		Progress: entity.OverviewProgress{
-			DayNumber:        progress.dayNumber,
-			TotalDays:        totalDays,
-			PercentCompleted: progress.percentCompleted,
-			DaysRemaining:    progress.daysRemaining,
-			Streak:           progress.streak,
-			ExactDaysDone:    progress.exactDaysDone,
+			DayNumber:         progress.dayNumber,
+			TotalDays:         totalDays,
+			PercentCompleted:  progress.percentCompleted,
+			DaysRemaining:     progress.daysRemaining,
+			Streak:            progress.streak,
+			ExactDaysDone:     progress.exactDaysDone,
+			HasMissedSchedule: progress.hasMissedSchedule,
+			MissedDaysCount:   progress.missedDaysCount,
 		},
 		SchedulesSummary: schedulesSummary,
 		Schedules:        scheduleItems,
@@ -103,7 +105,13 @@ func (s *Service) Overview(ctx context.Context, planID, userID string) (entity.P
 	if hasTodaySchedule {
 		todayItems := computeScheduleItems([]entity.PlanSchedule{todaySchedule}, sessionsMap)
 		if len(todayItems) > 0 {
-			overview.Today = &todayItems[0]
+			todayItem := todayItems[0]
+			if progress.hasMissedSchedule {
+				todayItem.IsLocked = true
+				lockReason := "MISSED_SCHEDULE_NEEDS_RECOVERY"
+				todayItem.LockReason = &lockReason
+			}
+			overview.Today = &todayItem
 		}
 	}
 
@@ -111,14 +119,16 @@ func (s *Service) Overview(ctx context.Context, planID, userID string) (entity.P
 }
 
 type progressResult struct {
-	dayNumber        int
-	percentCompleted int
-	daysRemaining    int
-	streak           int
-	exactDaysDone    int
+	dayNumber         int
+	percentCompleted  int
+	daysRemaining     int
+	streak            int
+	exactDaysDone     int
+	hasMissedSchedule bool
+	missedDaysCount   int
 }
 
-func computeProgressFromStats(totalDays, completedDays int, rows []entity.ScheduleConsistency, today time.Time) progressResult {
+func computeProgressFromStats(totalDays, completedDays int, rows []entity.ScheduleConsistency, today time.Time, lastRegeneratedAt *time.Time, startDate time.Time) progressResult {
 	if totalDays == 0 {
 		return progressResult{}
 	}
@@ -143,12 +153,27 @@ func computeProgressFromStats(totalDays, completedDays int, rows []entity.Schedu
 
 	streak := computeStreakFromRows(rows)
 
+	hasMissed := false
+	missedCount := 0
+	for _, r := range rows {
+		if r.Status != nil && *r.Status == entity.ScheduleStatusMissed {
+			missedCount++
+			isAfterRegen := lastRegeneratedAt != nil && timeutil.AfterDate(r.ScheduledDate, timeutil.DateOnly(*lastRegeneratedAt))
+			isUnregenerated := lastRegeneratedAt == nil && !timeutil.BeforeDate(r.ScheduledDate, timeutil.DateOnly(startDate))
+			if isAfterRegen || isUnregenerated {
+				hasMissed = true
+			}
+		}
+	}
+
 	return progressResult{
-		dayNumber:        dayNumber,
-		percentCompleted: percentCompleted,
-		daysRemaining:    daysRemaining,
-		streak:           streak,
-		exactDaysDone:    completedDays,
+		dayNumber:         dayNumber,
+		percentCompleted:  percentCompleted,
+		daysRemaining:     daysRemaining,
+		streak:            streak,
+		exactDaysDone:     completedDays,
+		hasMissedSchedule: hasMissed,
+		missedDaysCount:   missedCount,
 	}
 }
 

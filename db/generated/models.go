@@ -73,6 +73,7 @@ type KhatamPlan struct {
 	CompletedAt         pgtype.Timestamptz
 	TotalReadingSeconds int32
 	TotalDays           int32
+	LastRegeneratedAt   pgtype.Timestamptz
 	CreatedAt           pgtype.Timestamptz
 	UpdatedAt           pgtype.Timestamptz
 }

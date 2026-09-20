@@ -34,10 +34,41 @@ func (q *Queries) CountKhatamSchedulesByPlanID(ctx context.Context, arg CountKha
 	return count, err
 }
 
+const countMissedSchedulesSinceDate = `-- name: CountMissedSchedulesSinceDate :one
+SELECT count(*)::int
+FROM plan_schedules
+WHERE plan_id = $1 AND status = 'missed' AND scheduled_date >= $2
+`
+
+type CountMissedSchedulesSinceDateParams struct {
+	PlanID        pgtype.UUID
+	ScheduledDate pgtype.Date
+}
+
+func (q *Queries) CountMissedSchedulesSinceDate(ctx context.Context, arg CountMissedSchedulesSinceDateParams) (int32, error) {
+	row := q.db.QueryRow(ctx, countMissedSchedulesSinceDate, arg.PlanID, arg.ScheduledDate)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const countTotalMissedSchedules = `-- name: CountTotalMissedSchedules :one
+SELECT count(*)::int
+FROM plan_schedules
+WHERE plan_id = $1 AND status = 'missed'
+`
+
+func (q *Queries) CountTotalMissedSchedules(ctx context.Context, planID pgtype.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, countTotalMissedSchedules, planID)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const createKhatamPlan = `-- name: CreateKhatamPlan :one
 INSERT INTO khatam_plans (id, user_id, name, start_position, start_source, start_date, target_date, status, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), now())
-RETURNING id, user_id, name, start_position, start_source, start_date, target_date, status, completed_at, total_reading_seconds, total_days, created_at, updated_at
+RETURNING id, user_id, name, start_position, start_source, start_date, target_date, status, completed_at, total_reading_seconds, total_days, last_regenerated_at, created_at, updated_at
 `
 
 type CreateKhatamPlanParams struct {
@@ -75,6 +106,7 @@ func (q *Queries) CreateKhatamPlan(ctx context.Context, arg CreateKhatamPlanPara
 		&i.CompletedAt,
 		&i.TotalReadingSeconds,
 		&i.TotalDays,
+		&i.LastRegeneratedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -180,7 +212,7 @@ func (q *Queries) DeleteFutureKhatamSchedules(ctx context.Context, arg DeleteFut
 }
 
 const findActiveKhatamPlanByUserID = `-- name: FindActiveKhatamPlanByUserID :one
-SELECT id, user_id, name, start_position, start_source, start_date, target_date, status, completed_at, total_reading_seconds, total_days, created_at, updated_at
+SELECT id, user_id, name, start_position, start_source, start_date, target_date, status, completed_at, total_reading_seconds, total_days, last_regenerated_at, created_at, updated_at
 FROM khatam_plans
 WHERE user_id = $1 AND status = 'active'
 LIMIT 1
@@ -201,6 +233,7 @@ func (q *Queries) FindActiveKhatamPlanByUserID(ctx context.Context, userID pgtyp
 		&i.CompletedAt,
 		&i.TotalReadingSeconds,
 		&i.TotalDays,
+		&i.LastRegeneratedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -241,7 +274,7 @@ func (q *Queries) FindKhatamConsistencyByPlanID(ctx context.Context, planID pgty
 }
 
 const findKhatamPlanByID = `-- name: FindKhatamPlanByID :one
-SELECT id, user_id, name, start_position, start_source, start_date, target_date, status, completed_at, total_reading_seconds, total_days, created_at, updated_at
+SELECT id, user_id, name, start_position, start_source, start_date, target_date, status, completed_at, total_reading_seconds, total_days, last_regenerated_at, created_at, updated_at
 FROM khatam_plans
 WHERE id = $1
 LIMIT 1
@@ -262,6 +295,7 @@ func (q *Queries) FindKhatamPlanByID(ctx context.Context, id pgtype.UUID) (Khata
 		&i.CompletedAt,
 		&i.TotalReadingSeconds,
 		&i.TotalDays,
+		&i.LastRegeneratedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -676,7 +710,7 @@ func (q *Queries) UpdateKhatamPlanStatus(ctx context.Context, arg UpdateKhatamPl
 }
 
 const updateKhatamPlanTargetDate = `-- name: UpdateKhatamPlanTargetDate :exec
-UPDATE khatam_plans SET target_date = $2, updated_at = now() WHERE id = $1
+UPDATE khatam_plans SET target_date = $2, last_regenerated_at = now(), updated_at = now() WHERE id = $1
 `
 
 type UpdateKhatamPlanTargetDateParams struct {

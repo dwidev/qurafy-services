@@ -29,6 +29,7 @@ CREATE TABLE khatam_plans (
     completed_at TIMESTAMPTZ NULL,
     total_reading_seconds INTEGER NOT NULL DEFAULT 0,
     total_days INTEGER NOT NULL DEFAULT 0,
+    last_regenerated_at TIMESTAMPTZ NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
