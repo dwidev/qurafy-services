@@ -35,6 +35,13 @@ func (s *Service) Schedules(ctx context.Context, planID string, params paginatio
 		return nil, pagination.Meta{}, err
 	}
 
+	for i := range schedules {
+		if schedules[i].VerseCount == 0 && schedules[i].StartPosition.Surah > 0 && schedules[i].EndPosition.Surah > 0 {
+			schedules[i].VerseCount = quranpkg.VersesBetween(schedules[i].StartPosition.Surah, schedules[i].StartPosition.Verse, schedules[i].EndPosition.Surah, schedules[i].EndPosition.Verse)
+			schedules[i].EstimatedReading = quranpkg.EstimatedReading(schedules[i].VerseCount)
+		}
+	}
+
 	meta := pagination.NewMeta(params, total)
 	return schedules, meta, nil
 }
@@ -62,6 +69,11 @@ func (s *Service) TodaySchedule(ctx context.Context, userID string) (entity.Plan
 
 	if !ok {
 		return entity.PlanSchedule{}, apperror.New("KHATAM_NO_SCHEDULE_TODAY", "no schedule found for today", 404)
+	}
+
+	if schedule.VerseCount == 0 && schedule.StartPosition.Surah > 0 && schedule.EndPosition.Surah > 0 {
+		schedule.VerseCount = quranpkg.VersesBetween(schedule.StartPosition.Surah, schedule.StartPosition.Verse, schedule.EndPosition.Surah, schedule.EndPosition.Verse)
+		schedule.EstimatedReading = quranpkg.EstimatedReading(schedule.VerseCount)
 	}
 
 	if s.sessions != nil {

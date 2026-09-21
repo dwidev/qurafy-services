@@ -53,14 +53,16 @@ type SessionSummary struct {
 }
 
 type PlanSchedule struct {
-	ID             string          `json:"id"`
-	PlanID         string          `json:"planId"`
-	DayNumber      int             `json:"dayNumber"`
-	ScheduledDate  time.Time       `json:"scheduledDate"`
-	StartPosition  ReadingPosition `json:"startPosition"`
-	EndPosition    ReadingPosition `json:"endPosition"`
-	Status         *ScheduleStatus `json:"status"`
-	SessionSummary *SessionSummary `json:"sessionSummary,omitempty"`
+	ID               string          `json:"id"`
+	PlanID           string          `json:"planId"`
+	DayNumber        int             `json:"dayNumber"`
+	ScheduledDate    time.Time       `json:"scheduledDate"`
+	StartPosition    ReadingPosition `json:"startPosition"`
+	EndPosition      ReadingPosition `json:"endPosition"`
+	VerseCount       int             `json:"verseCount"`
+	EstimatedReading string          `json:"estimatedReading"`
+	Status           *ScheduleStatus `json:"status"`
+	SessionSummary   *SessionSummary `json:"sessionSummary,omitempty"`
 }
 
 type ReadingSession struct {

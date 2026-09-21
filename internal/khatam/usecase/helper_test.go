@@ -43,6 +43,14 @@ func TestGenerateSchedules_VersePreciseAndLanding(t *testing.T) {
 			t.Errorf("overlap or gap between day %d (end: %d) and day %d (start: %d)",
 				schedules[i].DayNumber, currEnd, schedules[i+1].DayNumber, nextStart)
 		}
+
+		if schedules[i].VerseCount <= 0 {
+			t.Errorf("day %d has invalid VerseCount %d", schedules[i].DayNumber, schedules[i].VerseCount)
+		}
+
+		if schedules[i].EstimatedReading == "" {
+			t.Errorf("day %d has empty EstimatedReading", schedules[i].DayNumber)
+		}
 	}
 }
 
@@ -193,7 +201,7 @@ func TestEstimatedReading(t *testing.T) {
 	}
 
 	for _, tc := range tests {
-		result := EstimatedReading(tc.verseCount)
+		result := quranpkg.EstimatedReading(tc.verseCount)
 		if result != tc.expected {
 			t.Errorf("EstimatedReading(%d) = %q, expected %q", tc.verseCount, result, tc.expected)
 		}

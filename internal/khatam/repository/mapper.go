@@ -10,6 +10,7 @@ import (
 
 	"qurafy-services/db/generated"
 	"qurafy-services/internal/khatam/entity"
+	quranpkg "qurafy-services/pkg/quran"
 	"qurafy-services/pkg/timeutil"
 )
 
@@ -114,14 +115,20 @@ func mapSchedule(ctx context.Context, row generated.PlanSchedule, err error) (en
 		}
 	}
 
+	startPos := unmarshalPosition(row.StartPosition)
+	endPos := unmarshalPosition(row.EndPosition)
+	verseCount := quranpkg.VersesBetween(startPos.Surah, startPos.Verse, endPos.Surah, endPos.Verse)
+
 	return entity.PlanSchedule{
-		ID:            uuid.UUID(row.ID.Bytes).String(),
-		PlanID:        uuid.UUID(row.PlanID.Bytes).String(),
-		DayNumber:     int(row.DayNumber),
-		ScheduledDate: row.ScheduledDate.Time,
-		StartPosition: unmarshalPosition(row.StartPosition),
-		EndPosition:   unmarshalPosition(row.EndPosition),
-		Status:        &status,
+		ID:               uuid.UUID(row.ID.Bytes).String(),
+		PlanID:           uuid.UUID(row.PlanID.Bytes).String(),
+		DayNumber:        int(row.DayNumber),
+		ScheduledDate:    row.ScheduledDate.Time,
+		StartPosition:    startPos,
+		EndPosition:      endPos,
+		VerseCount:       verseCount,
+		EstimatedReading: quranpkg.EstimatedReading(verseCount),
+		Status:           &status,
 	}, nil
 }
 

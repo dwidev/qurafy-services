@@ -6,6 +6,7 @@ import (
 
 	"qurafy-services/internal/khatam/entity"
 	"qurafy-services/pkg/apperror"
+	quranpkg "qurafy-services/pkg/quran"
 	"qurafy-services/pkg/timeutil"
 
 	"github.com/google/uuid"
@@ -93,6 +94,13 @@ func (s *Service) Regenerate(ctx context.Context, planID string, targetDate time
 	allSchedules, err := s.schedules.FindByPlanID(ctx, planID)
 	if err != nil {
 		return entity.KhatamPlan{}, nil, err
+	}
+
+	for i := range allSchedules {
+		if allSchedules[i].VerseCount == 0 && allSchedules[i].StartPosition.Surah > 0 && allSchedules[i].EndPosition.Surah > 0 {
+			allSchedules[i].VerseCount = quranpkg.VersesBetween(allSchedules[i].StartPosition.Surah, allSchedules[i].StartPosition.Verse, allSchedules[i].EndPosition.Surah, allSchedules[i].EndPosition.Verse)
+			allSchedules[i].EstimatedReading = quranpkg.EstimatedReading(allSchedules[i].VerseCount)
+		}
 	}
 
 	return plan, allSchedules, nil

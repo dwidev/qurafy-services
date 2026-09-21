@@ -3,6 +3,7 @@ package quran
 import (
 	"fmt"
 	"sort"
+	"strconv"
 )
 
 const DefaultRecitationID = 7
@@ -254,6 +255,37 @@ func VerseFromGlobalIndex(globalIndex int) (surah, ayah int, err error) {
 }
 
 // VersesBetween returns the total verse count between two positions (inclusive).
+
+const DefaultSecondsPerVerse = 15
+
+func EstimatedReadingSeconds(verseCount int) int {
+	return verseCount * DefaultSecondsPerVerse
+}
+
+func EstimatedReadingMinutes(verseCount int) int {
+	seconds := EstimatedReadingSeconds(verseCount)
+	minutes := (seconds + 59) / 60
+	if minutes == 0 {
+		minutes = 1
+	}
+	return minutes
+}
+
+func EstimatedReading(verseCount int) string {
+	totalMinutes := EstimatedReadingMinutes(verseCount)
+
+	hours := totalMinutes / 60
+	minutes := totalMinutes % 60
+
+	if hours == 0 {
+		return strconv.Itoa(minutes) + "m"
+	}
+	if minutes == 0 {
+		return strconv.Itoa(hours) + "j"
+	}
+	return strconv.Itoa(hours) + "j " + strconv.Itoa(minutes) + "m"
+}
+
 func VersesBetween(startSurah, startAyah, endSurah, endAyah int) int {
 	startIdx, err1 := GlobalVerseIndex(startSurah, startAyah)
 	endIdx, err2 := GlobalVerseIndex(endSurah, endAyah)

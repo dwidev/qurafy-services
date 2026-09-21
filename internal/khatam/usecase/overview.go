@@ -223,7 +223,7 @@ func computeScheduleItems(schedules []entity.PlanSchedule, sessionsMap map[strin
 			StartPosition:    sch.StartPosition,
 			EndPosition:      sch.EndPosition,
 			VerseCount:       verseCount,
-			EstimatedReading: EstimatedReading(verseCount),
+			EstimatedReading: quranpkg.EstimatedReading(verseCount),
 			Status:           status,
 			SessionSummary:   summary,
 		})

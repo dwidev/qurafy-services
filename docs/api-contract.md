@@ -585,6 +585,8 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
           "juz": 1,
           "surahName": "Al-Baqarah"
         },
+        "verseCount": 148,
+        "estimatedReading": "37m",
         "status": null
       }
     ]
@@ -841,6 +843,8 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
       "juz": 2,
       "surahName": "Al-Baqarah"
     },
+    "verseCount": 8,
+    "estimatedReading": "2m",
     "status": null,
     "sessionSummary": {
       "sessionCount": 2,
@@ -891,6 +895,8 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
         "juz": 2,
         "surahName": "Al-Baqarah"
       },
+      "verseCount": 8,
+      "estimatedReading": "2m",
       "status": null
     }
   ],

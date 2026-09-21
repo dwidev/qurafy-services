@@ -2,7 +2,6 @@ package usecase
 
 import (
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
@@ -169,10 +168,12 @@ func GenerateSchedules(start entity.ReadingPosition, startDate, targetDate time.
 		}
 
 		schedules = append(schedules, entity.PlanSchedule{
-			DayNumber:     day,
-			ScheduledDate: currentDate,
-			StartPosition: buildPositionFromVerse(startSurah, startAyah),
-			EndPosition:   buildPositionFromVerse(endSurah, endAyah),
+			DayNumber:        day,
+			ScheduledDate:    currentDate,
+			StartPosition:    buildPositionFromVerse(startSurah, startAyah),
+			EndPosition:      buildPositionFromVerse(endSurah, endAyah),
+			VerseCount:       verseCount,
+			EstimatedReading: quranpkg.EstimatedReading(verseCount),
 		})
 
 		cursor = dayEndIdx + 1 // NO OVERLAP — hari berikutnya mulai dari ayat setelahnya
@@ -291,36 +292,6 @@ func ComputeSessionSummary(sessions []entity.ReadingSession) *entity.SessionSumm
 
 func isFinalKhatamVerse(pos entity.ReadingPosition) bool {
 	return pos.Surah == 114 && pos.Verse == 6
-}
-
-const defaultSecondsPerVerse = 15
-
-func estimatedReadingSeconds(verseCount int) int {
-	return verseCount * defaultSecondsPerVerse
-}
-
-func estimatedReadingMinutes(verseCount int) int {
-	seconds := estimatedReadingSeconds(verseCount)
-	minutes := (seconds + 59) / 60
-	if minutes == 0 {
-		minutes = 1
-	}
-	return minutes
-}
-
-func EstimatedReading(verseCount int) string {
-	totalMinutes := estimatedReadingMinutes(verseCount)
-
-	hours := totalMinutes / 60
-	minutes := totalMinutes % 60
-
-	if hours == 0 {
-		return strconv.Itoa(minutes) + "m"
-	}
-	if minutes == 0 {
-		return strconv.Itoa(hours) + "j"
-	}
-	return strconv.Itoa(hours) + "j " + strconv.Itoa(minutes) + "m"
 }
 
 func resolveRequestID(raw *string) string {

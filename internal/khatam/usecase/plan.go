@@ -181,7 +181,7 @@ func buildCurrentScheduleOverview(sch entity.PlanSchedule, isToday bool) *entity
 		StartPosition:    sch.StartPosition,
 		EndPosition:      sch.EndPosition,
 		VerseCount:       verseCount,
-		EstimatedReading: EstimatedReading(verseCount),
+		EstimatedReading: quranpkg.EstimatedReading(verseCount),
 		IsToday:          isToday,
 		Status:           status,
 	}
