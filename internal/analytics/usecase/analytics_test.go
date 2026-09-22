@@ -7,9 +7,11 @@ import (
 	"testing"
 	"time"
 
+	"fmt"
 	"qurafy-services/internal/analytics/entity"
 	"qurafy-services/internal/analytics/usecase"
 	"qurafy-services/pkg/apperror"
+	"qurafy-services/pkg/timeutil"
 )
 
 type mockAnalyticsRepo struct {
@@ -174,14 +176,23 @@ func TestGetAnalytics_Success(t *testing.T) {
 	if res.SpeedInsight.TimeDistribution.Subuh != 67 || res.SpeedInsight.TimeDistribution.Maghrib != 33 {
 		t.Errorf("expected subuh 67%%, maghrib 33%%, got %+v", res.SpeedInsight.TimeDistribution)
 	}
-	if len(res.DailyStats) != 1 {
-		t.Errorf("expected 1 daily stat, got %d", len(res.DailyStats))
-	}
 	if len(res.RecentSessions) != 1 {
 		t.Errorf("expected 1 recent session, got %d", len(res.RecentSessions))
 	}
 	if len(res.CompletedPlans) != 1 {
 		t.Errorf("expected 1 completed plan, got %d", len(res.CompletedPlans))
+	}
+	if len(res.WeeklyOverview.Bars) != 7 {
+		t.Errorf("expected 7 weekly bars, got %d", len(res.WeeklyOverview.Bars))
+	}
+	if res.WeeklyOverview.WeekRange == "" {
+		t.Error("expected non-empty weekRange")
+	}
+	if len(res.MonthlyOverview.WeeksBreakdown) != 4 {
+		t.Errorf("expected 4 monthly week breakdowns, got %d", len(res.MonthlyOverview.WeeksBreakdown))
+	}
+	if len(res.MonthlyOverview.Calendar) < 28 {
+		t.Errorf("expected at least 28 calendar days, got %d", len(res.MonthlyOverview.Calendar))
 	}
 }
 
@@ -191,7 +202,7 @@ func TestGetAnalytics_CacheHit(t *testing.T) {
 		Summary: entity.Summary{TotalPagesRead: 999},
 	}
 	raw, _ := json.Marshal(cachedData)
-	_ = cache.Set(context.Background(), "analytics:global:user-cached:35:5", string(raw), time.Hour)
+	_ = cache.Set(context.Background(), fmt.Sprintf("analytics:global:user-cached:%d:%d:35:5", int(timeutil.Today().Month()), timeutil.Today().Year()), string(raw), time.Hour)
 
 	repo := &mockAnalyticsRepo{err: apperror.ErrDatabaseUnavailable}
 	svc := usecase.New(repo, cache)

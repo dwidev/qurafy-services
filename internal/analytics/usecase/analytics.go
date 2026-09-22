@@ -23,6 +23,8 @@ const (
 )
 
 type AnalyticsParams struct {
+	Month       int
+	Year        int
 	Days        int
 	RecentLimit int
 }
@@ -30,6 +32,17 @@ type AnalyticsParams struct {
 func (s *Service) GetAnalytics(ctx context.Context, userID string, params AnalyticsParams) (entity.AnalyticsData, error) {
 	if userID == "" {
 		return entity.AnalyticsData{}, apperror.ErrUnauthorized
+	}
+
+	today := timeutil.Today(ctx)
+	targetMonth := params.Month
+	if targetMonth < 1 || targetMonth > 12 {
+		targetMonth = int(today.Month())
+	}
+
+	targetYear := params.Year
+	if targetYear <= 0 {
+		targetYear = today.Year()
 	}
 
 	days := params.Days
@@ -54,7 +67,7 @@ func (s *Service) GetAnalytics(ctx context.Context, userID string, params Analyt
 		recentLimit = maxRecentLimit
 	}
 
-	cacheKey := fmt.Sprintf("analytics:global:%s:%d:%d", userID, days, recentLimit)
+	cacheKey := fmt.Sprintf("analytics:global:%s:%d:%d:%d:%d", userID, targetMonth, targetYear, days, recentLimit)
 	if s.cache != nil {
 		if cached, found, err := s.cache.Get(ctx, cacheKey); err == nil && found && cached != "" {
 			var data entity.AnalyticsData
@@ -64,9 +77,18 @@ func (s *Service) GetAnalytics(ctx context.Context, userID string, params Analyt
 		}
 	}
 
-	today := timeutil.Today(ctx)
-	startDate := today.AddDate(0, 0, -(days - 1))
-	endDate := today
+	monthStart := time.Date(targetYear, time.Month(targetMonth), 1, 0, 0, 0, 0, time.UTC)
+	monthEnd := monthStart.AddDate(0, 1, -1)
+
+	daysStart := today.AddDate(0, 0, -(days - 1))
+	queryStart := daysStart
+	if monthStart.Before(queryStart) {
+		queryStart = monthStart
+	}
+	queryEnd := today
+	if monthEnd.After(queryEnd) {
+		queryEnd = monthEnd
+	}
 
 	thisWeekStart, thisWeekEnd := timeutil.ThisWeekRange(today)
 	lastWeekStart, lastWeekEnd := timeutil.LastWeekRange(today)
@@ -78,7 +100,7 @@ func (s *Service) GetAnalytics(ctx context.Context, userID string, params Analyt
 		return entity.AnalyticsData{}, err
 	}
 
-	dailyStats, totalDistSeconds, err := s.repo.FindDailyStatsRange(ctx, userID, startDate, endDate)
+	dailyStats, totalDistSeconds, err := s.repo.FindDailyStatsRange(ctx, userID, queryStart, queryEnd)
 	if err != nil {
 		return entity.AnalyticsData{}, err
 	}
@@ -106,14 +128,17 @@ func (s *Service) GetAnalytics(ctx context.Context, userID string, params Analyt
 	}
 
 	speedInsight := computeSpeedInsight(summary.TotalReadingSeconds, summary.TotalPagesRead, totalDistSeconds)
+	weeklyOverview := computeWeeklyOverview(thisWeekStart, today, dailyStats)
+	monthlyOverview := computeMonthlyOverview(monthStart, monthEnd, today, dailyStats)
 
 	result := entity.AnalyticsData{
-		Summary:        summary,
-		SpeedInsight:   speedInsight,
-		Comparison:     comparison,
-		DailyStats:     dailyStats,
-		RecentSessions: recentSessions,
-		CompletedPlans: completedPlans,
+		Summary:         summary,
+		WeeklyOverview:  weeklyOverview,
+		MonthlyOverview: monthlyOverview,
+		SpeedInsight:    speedInsight,
+		Comparison:      comparison,
+		RecentSessions:  recentSessions,
+		CompletedPlans:  completedPlans,
 	}
 
 	if s.cache != nil {
@@ -183,5 +208,174 @@ func computeSpeedInsight(totalSeconds, totalPages int, distSeconds entity.TimeDi
 		AverageMinutesPerPage: avgMinutes,
 		PrimeTimeWindow:       timeutil.PrayerWindowLabel(primeKey),
 		TimeDistribution:      pctDist,
+	}
+}
+
+var indonesianDays = []string{"Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"}
+var indonesianMonths = []string{
+	"", "Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des",
+}
+var indonesianFullMonths = []string{
+	"", "Januari", "Februari", "Maret", "April", "Mei", "Juni",
+	"Juli", "Agustus", "September", "Oktober", "November", "Desember",
+}
+
+func computeWeeklyOverview(thisWeekMonday, today time.Time, dailyStats []entity.DailyStat) entity.WeeklyOverview {
+	dailyMap := make(map[string]entity.DailyStat, len(dailyStats))
+	for _, ds := range dailyStats {
+		dailyMap[ds.Date] = ds
+	}
+
+	sunday := thisWeekMonday.AddDate(0, 0, 6)
+	var weekRange string
+	if thisWeekMonday.Month() == sunday.Month() {
+		weekRange = fmt.Sprintf("%d - %d %s %d", thisWeekMonday.Day(), sunday.Day(), indonesianMonths[thisWeekMonday.Month()], sunday.Year())
+	} else {
+		weekRange = fmt.Sprintf("%d %s - %d %s %d", thisWeekMonday.Day(), indonesianMonths[thisWeekMonday.Month()], sunday.Day(), indonesianMonths[sunday.Month()], sunday.Year())
+	}
+
+	bars := make([]entity.WeeklyBar, 7)
+	totalDurationSeconds := 0
+	totalPagesRead := 0
+
+	for i := 0; i < 7; i++ {
+		d := thisWeekMonday.AddDate(0, 0, i)
+		dateStr := d.Format(timeutil.DateFormat)
+		durationSeconds := 0
+		pages := 0
+		isTargetMet := false
+
+		if ds, ok := dailyMap[dateStr]; ok {
+			durationSeconds = ds.DurationSeconds
+			pages = ds.PagesRead
+			isTargetMet = ds.IsTargetMet
+		}
+
+		totalDurationSeconds += durationSeconds
+		totalPagesRead += pages
+
+		bars[i] = entity.WeeklyBar{
+			Day:             indonesianDays[i],
+			Date:            dateStr,
+			DurationMinutes: (durationSeconds + 59) / 60,
+			PagesRead:       pages,
+			IsTargetMet:     isTargetMet,
+			IsToday:         timeutil.EqualDate(d, today),
+		}
+	}
+
+	return entity.WeeklyOverview{
+		WeekRange:            weekRange,
+		TotalDurationSeconds: totalDurationSeconds,
+		TotalPagesRead:       totalPagesRead,
+		DailyTargetMinutes:   20,
+		Bars:                 bars,
+	}
+}
+
+func computeMonthlyOverview(monthStart, monthEnd, today time.Time, dailyStats []entity.DailyStat) entity.MonthlyOverview {
+	dailyMap := make(map[string]entity.DailyStat, len(dailyStats))
+	for _, ds := range dailyStats {
+		dailyMap[ds.Date] = ds
+	}
+
+	monthInt := int(monthStart.Month())
+	yearInt := monthStart.Year()
+	totalDaysInMonth := monthEnd.Day()
+
+	monthName := indonesianFullMonths[monthInt]
+	monthLabel := fmt.Sprintf("1 - %d %s %d", totalDaysInMonth, monthName, yearInt)
+
+	totalDurationSeconds := 0
+	totalPagesRead := 0
+	totalVersesRead := 0
+
+	calendar := make([]entity.MonthlyCalendarDay, totalDaysInMonth)
+
+	for d := 1; d <= totalDaysInMonth; d++ {
+		curDate := time.Date(yearInt, monthStart.Month(), d, 0, 0, 0, 0, time.UTC)
+		dateStr := curDate.Format(timeutil.DateFormat)
+
+		durSec := 0
+		pages := 0
+		verses := 0
+
+		if ds, ok := dailyMap[dateStr]; ok {
+			durSec = ds.DurationSeconds
+			pages = ds.PagesRead
+			verses = ds.VersesRead
+		}
+
+		totalDurationSeconds += durSec
+		totalPagesRead += pages
+		totalVersesRead += verses
+
+		var status string
+		if durSec > 0 || pages > 0 {
+			status = "completed"
+		} else if timeutil.EqualDate(curDate, today) {
+			status = "today"
+		} else if curDate.Before(today) {
+			status = "missed"
+		} else {
+			status = "upcoming"
+		}
+
+		calendar[d-1] = entity.MonthlyCalendarDay{
+			Date:            dateStr,
+			DayNumber:       d,
+			Status:          status,
+			DurationMinutes: (durSec + 59) / 60,
+			PagesRead:       pages,
+		}
+	}
+
+	weeksBreakdown := make([]entity.MonthlyWeekBreakdown, 4)
+	weekBuckets := [4][2]int{
+		{1, 7},
+		{8, 14},
+		{15, 21},
+		{22, totalDaysInMonth},
+	}
+
+	shortMonth := indonesianMonths[monthInt]
+	for i, bucket := range weekBuckets {
+		startDay, endDay := bucket[0], bucket[1]
+		wPages := 0
+		wDurationSec := 0
+		wActiveDays := 0
+
+		for d := startDay; d <= endDay; d++ {
+			calDay := calendar[d-1]
+			if calDay.PagesRead > 0 || calDay.DurationMinutes > 0 {
+				wActiveDays++
+			}
+			wPages += calDay.PagesRead
+			wDurationSec += calDay.DurationMinutes * 60
+		}
+
+		weeksBreakdown[i] = entity.MonthlyWeekBreakdown{
+			WeekNumber:      i + 1,
+			Label:           fmt.Sprintf("%d - %d %s", startDay, endDay, shortMonth),
+			PagesRead:       wPages,
+			DurationMinutes: (wDurationSec + 59) / 60,
+			ActiveDays:      wActiveDays,
+		}
+	}
+
+	juzEstimate := math.Round((float64(totalPagesRead)/20.0)*10) / 10
+	completionPercentage := int(math.Round((float64(totalPagesRead) / 604.0) * 100.0))
+
+	return entity.MonthlyOverview{
+		Month:                monthName,
+		Year:                 yearInt,
+		MonthLabel:           monthLabel,
+		TotalDurationSeconds: totalDurationSeconds,
+		TotalPagesRead:       totalPagesRead,
+		TotalVersesRead:      totalVersesRead,
+		JuzEstimate:          juzEstimate,
+		CompletionPercentage: completionPercentage,
+		WeeksBreakdown:       weeksBreakdown,
+		Calendar:             calendar,
 	}
 }

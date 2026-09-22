@@ -1380,12 +1380,14 @@ Mengambil seluruh nomor ayat yang difavoritkan & dibookmark pada 1 surah tertent
 
 ### 6.1 Get Global Analytics
 
-Mengembalikan ringkasan statistik tilawah, kecepatan baca, komparasi periode, rollup harian, sesi terbaru, dan plan khatam yang sudah selesai.
+Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly overview dengan kalender dan breakdown mingguan, speed insight, komparasi periode, sesi terbaru, dan plan khatam).
 
 - **Endpoint:** `GET /api/v1/analytics`
 - **Auth:** Bearer Token
 - **Headers:** `X-Timezone: Asia/Jakarta` (opsional, default: Asia/Jakarta)
 - **Query Parameters:**
+  - `month` (integer, opsional, `1-12`, default: bulan berjalan)
+  - `year` (integer, opsional, default: tahun berjalan)
   - `days` (integer, opsional, default: 35, min: 7, max: 90)
   - `recentLimit` (integer, opsional, default: 5, max: 20)
 
@@ -1406,6 +1408,140 @@ Mengembalikan ringkasan statistik tilawah, kecepatan baca, komparasi periode, ro
       "currentStreak": 7,
       "longestStreak": 14,
       "lastActiveDate": "2026-09-18"
+    },
+    "weeklyOverview": {
+      "weekRange": "15 - 21 Sep 2026",
+      "totalDurationSeconds": 15480,
+      "totalPagesRead": 70,
+      "dailyTargetMinutes": 20,
+      "bars": [
+        {
+          "day": "Sen",
+          "date": "2026-09-15",
+          "durationMinutes": 25,
+          "pagesRead": 10,
+          "isTargetMet": true,
+          "isToday": false
+        },
+        {
+          "day": "Sel",
+          "date": "2026-09-16",
+          "durationMinutes": 20,
+          "pagesRead": 8,
+          "isTargetMet": true,
+          "isToday": false
+        },
+        {
+          "day": "Rab",
+          "date": "2026-09-17",
+          "durationMinutes": 0,
+          "pagesRead": 0,
+          "isTargetMet": false,
+          "isToday": false
+        },
+        {
+          "day": "Kam",
+          "date": "2026-09-18",
+          "durationMinutes": 45,
+          "pagesRead": 18,
+          "isTargetMet": true,
+          "isToday": false
+        },
+        {
+          "day": "Jum",
+          "date": "2026-09-19",
+          "durationMinutes": 30,
+          "pagesRead": 12,
+          "isTargetMet": true,
+          "isToday": false
+        },
+        {
+          "day": "Sab",
+          "date": "2026-09-20",
+          "durationMinutes": 15,
+          "pagesRead": 6,
+          "isTargetMet": false,
+          "isToday": false
+        },
+        {
+          "day": "Min",
+          "date": "2026-09-21",
+          "durationMinutes": 20,
+          "pagesRead": 8,
+          "isTargetMet": true,
+          "isToday": true
+        }
+      ]
+    },
+    "monthlyOverview": {
+      "month": "September",
+      "year": 2026,
+      "monthLabel": "1 - 30 September 2026",
+      "totalDurationSeconds": 66600,
+      "totalPagesRead": 255,
+      "totalVersesRead": 1820,
+      "juzEstimate": 12.8,
+      "completionPercentage": 42,
+      "weeksBreakdown": [
+        {
+          "weekNumber": 1,
+          "label": "1 - 7 Sep",
+          "pagesRead": 60,
+          "durationMinutes": 180,
+          "activeDays": 7
+        },
+        {
+          "weekNumber": 2,
+          "label": "8 - 14 Sep",
+          "pagesRead": 55,
+          "durationMinutes": 165,
+          "activeDays": 6
+        },
+        {
+          "weekNumber": 3,
+          "label": "15 - 21 Sep",
+          "pagesRead": 70,
+          "durationMinutes": 210,
+          "activeDays": 6
+        },
+        {
+          "weekNumber": 4,
+          "label": "22 - 30 Sep",
+          "pagesRead": 70,
+          "durationMinutes": 210,
+          "activeDays": 5
+        }
+      ],
+      "calendar": [
+        {
+          "date": "2026-09-01",
+          "dayNumber": 1,
+          "status": "completed",
+          "durationMinutes": 25,
+          "pagesRead": 8
+        },
+        {
+          "date": "2026-09-02",
+          "dayNumber": 2,
+          "status": "missed",
+          "durationMinutes": 0,
+          "pagesRead": 0
+        },
+        {
+          "date": "2026-09-21",
+          "dayNumber": 21,
+          "status": "today",
+          "durationMinutes": 20,
+          "pagesRead": 8
+        },
+        {
+          "date": "2026-09-22",
+          "dayNumber": 22,
+          "status": "upcoming",
+          "durationMinutes": 0,
+          "pagesRead": 0
+        }
+      ]
     },
     "speedInsight": {
       "averageMinutesPerPage": 3.5,
@@ -1442,16 +1578,6 @@ Mengembalikan ringkasan statistik tilawah, kecepatan baca, komparasi periode, ro
         "sessionCount": 31
       }
     },
-    "dailyStats": [
-      {
-        "date": "2026-09-18",
-        "durationSeconds": 2700,
-        "pagesRead": 10,
-        "versesRead": 55,
-        "sessionCount": 2,
-        "isTargetMet": true
-      }
-    ],
     "recentSessions": [
       {
         "id": "c1f729b8-18e9-4e5a-9092-75d3154be201",
@@ -1476,23 +1602,20 @@ Mengembalikan ringkasan statistik tilawah, kecepatan baca, komparasi periode, ro
           "juz": 7,
           "surahName": "Al-An'am"
         },
-        "pagesRead": 10,
-        "versesRead": 55,
         "isCompleted": true
       }
     ],
     "completedPlans": [
       {
-        "id": "e44d3209-4081-424b-b27b-fb3eefcf2301",
-        "title": "Target Khatam Ramadhan 1447H",
+        "id": "plan-completed-001",
+        "title": "Khatam Ramadhan 1447H",
         "totalDays": 30,
-        "totalReadingMinutes": 840,
-        "completedAt": "2026-03-28T18:00:00+07:00"
+        "totalReadingMinutes": 750,
+        "completedAt": "2026-03-20T18:00:00+07:00"
       }
     ]
   }
 }
-```
 
 ---
 

@@ -223,7 +223,11 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 				}
 			}
 			windowKey := timeutil.PrayerWindowKey(startedAt, timeutil.LocationFromContext(ctx))
-			_ = ktx.RecordSessionRollup(ctx, plan.UserID, schedule.ScheduledDate, input.DurationSeconds, pagesRead, versesRead, windowKey)
+			activityDate := schedule.ScheduledDate
+			if !startedAt.IsZero() {
+				activityDate = timeutil.DateOnly(startedAt)
+			}
+			_ = ktx.RecordSessionRollup(ctx, plan.UserID, activityDate, input.DurationSeconds, pagesRead, versesRead, windowKey)
 		}
 	}
 
@@ -232,7 +236,11 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 	}
 
 	if planFound && plan.UserID != "" {
-		_ = ktx.RecordTargetMet(ctx, plan.UserID, schedule.ScheduledDate)
+		activityDate := schedule.ScheduledDate
+		if !input.EndedAt.IsZero() {
+			activityDate = timeutil.DateOnly(input.EndedAt)
+		}
+		_ = ktx.RecordTargetMet(ctx, plan.UserID, activityDate)
 	}
 
 	isPlanCompleted := isFinalKhatamVerse(endPos)

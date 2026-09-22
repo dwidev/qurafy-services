@@ -153,7 +153,14 @@ SELECT
     NOW(),
     NOW()
 FROM daily_agg da
-ON CONFLICT (user_id, activity_date) DO NOTHING;
+ON CONFLICT (user_id, activity_date) DO UPDATE SET
+    total_duration_seconds = EXCLUDED.total_duration_seconds,
+    total_pages_read = EXCLUDED.total_pages_read,
+    total_verses_read = EXCLUDED.total_verses_read,
+    session_count = EXCLUDED.session_count,
+    is_target_met = EXCLUDED.is_target_met,
+    time_distribution = EXCLUDED.time_distribution,
+    updated_at = NOW();
 
 -- 3. Backfill user_reading_streaks
 WITH streak_groups AS (
@@ -226,7 +233,17 @@ SELECT
     NOW()
 FROM user_summary us
 LEFT JOIN user_streaks ust ON us.user_id = ust.user_id
-ON CONFLICT (user_id) DO NOTHING;
+ON CONFLICT (user_id) DO UPDATE SET
+    current_streak = EXCLUDED.current_streak,
+    longest_streak = EXCLUDED.longest_streak,
+    total_reading_seconds = EXCLUDED.total_reading_seconds,
+    total_pages_read = EXCLUDED.total_pages_read,
+    total_verses_read = EXCLUDED.total_verses_read,
+    total_sessions_count = EXCLUDED.total_sessions_count,
+    total_khatam_completed = EXCLUDED.total_khatam_completed,
+    total_active_days = EXCLUDED.total_active_days,
+    last_active_date = EXCLUDED.last_active_date,
+    updated_at = NOW();
 
 -- +goose Down
 DROP TABLE IF EXISTS user_daily_reading_stats;

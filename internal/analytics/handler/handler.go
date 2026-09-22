@@ -26,6 +26,20 @@ func (h *Handler) GetAnalytics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	month := 0
+	if mStr := r.URL.Query().Get("month"); mStr != "" {
+		if parsed, err := strconv.Atoi(mStr); err == nil {
+			month = parsed
+		}
+	}
+
+	year := 0
+	if yStr := r.URL.Query().Get("year"); yStr != "" {
+		if parsed, err := strconv.Atoi(yStr); err == nil {
+			year = parsed
+		}
+	}
+
 	days := 0
 	if daysStr := r.URL.Query().Get("days"); daysStr != "" {
 		if parsed, err := strconv.Atoi(daysStr); err == nil {
@@ -41,6 +55,8 @@ func (h *Handler) GetAnalytics(w http.ResponseWriter, r *http.Request) {
 	}
 
 	data, err := h.analytics.GetAnalytics(r.Context(), userID, usecase.AnalyticsParams{
+		Month:       month,
+		Year:        year,
 		Days:        days,
 		RecentLimit: recentLimit,
 	})

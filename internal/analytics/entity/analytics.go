@@ -84,11 +84,58 @@ type CompletedPlan struct {
 	CompletedAt         time.Time `json:"completedAt"`
 }
 
+type WeeklyBar struct {
+	Day             string `json:"day"`
+	Date            string `json:"date"`
+	DurationMinutes int    `json:"durationMinutes"`
+	PagesRead       int    `json:"pagesRead"`
+	IsTargetMet     bool   `json:"isTargetMet"`
+	IsToday         bool   `json:"isToday"`
+}
+
+type WeeklyOverview struct {
+	WeekRange            string      `json:"weekRange"`
+	TotalDurationSeconds int         `json:"totalDurationSeconds"`
+	TotalPagesRead       int         `json:"totalPagesRead"`
+	DailyTargetMinutes   int         `json:"dailyTargetMinutes"`
+	Bars                 []WeeklyBar `json:"bars"`
+}
+
+type MonthlyWeekBreakdown struct {
+	WeekNumber      int    `json:"weekNumber"`
+	Label           string `json:"label"`
+	PagesRead       int    `json:"pagesRead"`
+	DurationMinutes int    `json:"durationMinutes"`
+	ActiveDays      int    `json:"activeDays"`
+}
+
+type MonthlyCalendarDay struct {
+	Date            string `json:"date"`
+	DayNumber       int    `json:"dayNumber"`
+	Status          string `json:"status"`
+	DurationMinutes int    `json:"durationMinutes"`
+	PagesRead       int    `json:"pagesRead"`
+}
+
+type MonthlyOverview struct {
+	Month                string                 `json:"month"`
+	Year                 int                    `json:"year"`
+	MonthLabel           string                 `json:"monthLabel"`
+	TotalDurationSeconds int                    `json:"totalDurationSeconds"`
+	TotalPagesRead       int                    `json:"totalPagesRead"`
+	TotalVersesRead      int                    `json:"totalVersesRead"`
+	JuzEstimate          float64                `json:"juzEstimate"`
+	CompletionPercentage int                    `json:"completionPercentage"`
+	WeeksBreakdown       []MonthlyWeekBreakdown `json:"weeksBreakdown"`
+	Calendar             []MonthlyCalendarDay   `json:"calendar"`
+}
+
 type AnalyticsData struct {
-	Summary        Summary         `json:"summary"`
-	SpeedInsight   SpeedInsight    `json:"speedInsight"`
-	Comparison     Comparison      `json:"comparison"`
-	DailyStats     []DailyStat     `json:"dailyStats"`
-	RecentSessions []RecentSession `json:"recentSessions"`
-	CompletedPlans []CompletedPlan `json:"completedPlans"`
+	Summary         Summary         `json:"summary"`
+	WeeklyOverview  WeeklyOverview  `json:"weeklyOverview"`
+	MonthlyOverview MonthlyOverview `json:"monthlyOverview"`
+	SpeedInsight    SpeedInsight    `json:"speedInsight"`
+	Comparison      Comparison      `json:"comparison"`
+	RecentSessions  []RecentSession `json:"recentSessions"`
+	CompletedPlans  []CompletedPlan `json:"completedPlans"`
 }
