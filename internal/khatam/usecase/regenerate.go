@@ -57,15 +57,35 @@ func (s *Service) Regenerate(ctx context.Context, planID string, targetDate time
 		resumePos = nextPosition(*highestPos)
 	}
 
+	isTodayCompleted := false
+	if todaySchedule, found, tErr := s.schedules.FindTodayByPlanID(ctx, planID, today); tErr == nil && found {
+		if todaySchedule.Status != nil && *todaySchedule.Status == entity.ScheduleStatusCompleted {
+			isTodayCompleted = true
+		}
+	}
+
+	startRegenDate := today
+	if isTodayCompleted {
+		startRegenDate = today.AddDate(0, 0, 1)
+	}
+
+	if isFinalKhatamVerse(highestPosValue(highestPos, plan.StartPosition)) {
+		return entity.KhatamPlan{}, nil, apperror.WithMessage(apperror.ErrInvalidRequest, "plan is already completed")
+	}
+
+	if timeutil.BeforeDate(targetDate, startRegenDate) {
+		return entity.KhatamPlan{}, nil, apperror.WithMessage(apperror.ErrInvalidRequest, "target date must be on or after schedule start date")
+	}
+
 	if err := s.plans.UpdateTargetDate(ctx, planID, targetDate); err != nil {
 		return entity.KhatamPlan{}, nil, err
 	}
 
-	if err := s.schedules.DeleteFutureByPlanID(ctx, planID, today); err != nil {
+	if err := s.schedules.DeleteFutureByPlanID(ctx, planID, startRegenDate); err != nil {
 		return entity.KhatamPlan{}, nil, err
 	}
 
-	schedules, err := GenerateSchedules(resumePos, today, targetDate)
+	schedules, err := GenerateSchedules(resumePos, startRegenDate, targetDate)
 	if err != nil {
 		return entity.KhatamPlan{}, nil, err
 	}
@@ -104,4 +124,11 @@ func (s *Service) Regenerate(ctx context.Context, planID string, targetDate time
 	}
 
 	return plan, allSchedules, nil
+}
+
+func highestPosValue(highestPos *entity.ReadingPosition, defaultPos entity.ReadingPosition) entity.ReadingPosition {
+	if highestPos != nil {
+		return *highestPos
+	}
+	return defaultPos
 }

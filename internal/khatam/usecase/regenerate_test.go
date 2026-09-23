@@ -9,7 +9,7 @@ import (
 	"qurafy-services/pkg/timeutil"
 )
 
-func TestRegenerate_HistoryImmutability(t *testing.T) {
+func TestRegenerate_TodayNotCompleted(t *testing.T) {
 	today := timeutil.Today()
 	oldTarget := today.Add(10 * 24 * time.Hour)
 	newTarget := today.Add(20 * 24 * time.Hour)
@@ -18,7 +18,7 @@ func TestRegenerate_HistoryImmutability(t *testing.T) {
 		ID:            "plan-1",
 		UserID:        "user-1",
 		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
-		StartDate:     today.Add(-5 * 24 * time.Hour), // started 5 days ago
+		StartDate:     today.Add(-5 * 24 * time.Hour),
 		TargetDate:    oldTarget,
 		Status:        entity.PlanStatusActive,
 	}
@@ -58,6 +58,16 @@ func TestRegenerate_HistoryImmutability(t *testing.T) {
 		findLastCompFn: func(ctx context.Context, planID string) (entity.PlanSchedule, bool, error) {
 			return lastCompletedSchedule, true, nil
 		},
+		findTodayFn: func(ctx context.Context, planID string, date time.Time) (entity.PlanSchedule, bool, error) {
+			// Today schedule exists but not completed yet
+			return entity.PlanSchedule{
+				ID:            "sch-today",
+				PlanID:        "plan-1",
+				DayNumber:     6,
+				ScheduledDate: today,
+				Status:        nil,
+			}, true, nil
+		},
 		deleteFutureFn: func(ctx context.Context, id string, scheduledDate time.Time) error {
 			deletedFutureDate = scheduledDate
 			return nil
@@ -78,17 +88,17 @@ func TestRegenerate_HistoryImmutability(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	// Rule 1: DeleteFuture only deletes today onward, never past history
+	// When today is not completed, DeleteFuture deletes starting from today
 	if !deletedFutureDate.Equal(today) {
 		t.Errorf("expected DeleteFuture to be called with today %v, got %v", today, deletedFutureDate)
 	}
 
-	// Rule 2: Target date updated on plan
+	// Target date updated on plan
 	if !updatedTargetDate.Equal(newTarget) {
 		t.Errorf("expected plan target date to be updated to %v, got %v", newTarget, updatedTargetDate)
 	}
 
-	// Rule 3: New schedules resume from next verse of last completed (2:101)
+	// New schedules resume from next verse of last completed (2:101)
 	if len(createdNewSchedules) == 0 {
 		t.Fatal("expected new future schedules to be created")
 	}
@@ -98,9 +108,112 @@ func TestRegenerate_HistoryImmutability(t *testing.T) {
 		t.Errorf("expected new schedule to resume from 2:101, got %d:%d", firstNew.StartPosition.Surah, firstNew.StartPosition.Verse)
 	}
 
-	// Rule 4: DayNumber continues sequentially from past count (starts at 6)
+	if !firstNew.ScheduledDate.Equal(today) {
+		t.Errorf("expected first new schedule to be today %v, got %v", today, firstNew.ScheduledDate)
+	}
+
+	// DayNumber continues sequentially from past count (starts at 6)
 	if firstNew.DayNumber != 6 {
 		t.Errorf("expected first new schedule dayNumber 6, got %d", firstNew.DayNumber)
+	}
+}
+
+func TestRegenerate_TodayCompleted_PreservesTodayAndStartsTomorrow(t *testing.T) {
+	today := timeutil.Today()
+	tomorrow := today.AddDate(0, 0, 1)
+	newTarget := today.AddDate(0, 0, 15)
+
+	plan := entity.KhatamPlan{
+		ID:            "plan-1",
+		UserID:        "user-1",
+		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
+		StartDate:     today.AddDate(0, 0, -5),
+		TargetDate:    today.AddDate(0, 0, 10),
+		Status:        entity.PlanStatusActive,
+	}
+
+	statusCompleted := entity.ScheduleStatusCompleted
+	todaySchedule := entity.PlanSchedule{
+		ID:            "sch-today-6",
+		PlanID:        "plan-1",
+		DayNumber:     6,
+		ScheduledDate: today,
+		StartPosition: entity.ReadingPosition{Surah: 2, Verse: 1},
+		EndPosition:   entity.ReadingPosition{Surah: 2, Verse: 100},
+		Status:        &statusCompleted,
+	}
+
+	existingSchedulesWithToday := []entity.PlanSchedule{
+		{ID: "sch-1", DayNumber: 1},
+		{ID: "sch-2", DayNumber: 2},
+		{ID: "sch-3", DayNumber: 3},
+		{ID: "sch-4", DayNumber: 4},
+		{ID: "sch-5", DayNumber: 5},
+		todaySchedule,
+	}
+
+	var deletedFutureDate time.Time
+	var createdNewSchedules []entity.PlanSchedule
+
+	planRepo := &mockPlanRepo{
+		findByIDFn: func(ctx context.Context, id string) (entity.KhatamPlan, bool, error) {
+			return plan, true, nil
+		},
+		updateDateFn: func(ctx context.Context, id string, targetDate time.Time) error {
+			return nil
+		},
+	}
+
+	scheduleRepo := &mockScheduleRepo{
+		findLastCompFn: func(ctx context.Context, planID string) (entity.PlanSchedule, bool, error) {
+			return todaySchedule, true, nil
+		},
+		findTodayFn: func(ctx context.Context, planID string, date time.Time) (entity.PlanSchedule, bool, error) {
+			return todaySchedule, true, nil
+		},
+		deleteFutureFn: func(ctx context.Context, id string, scheduledDate time.Time) error {
+			deletedFutureDate = scheduledDate
+			return nil
+		},
+		findByPlanIDFn: func(ctx context.Context, planID string) ([]entity.PlanSchedule, error) {
+			return existingSchedulesWithToday, nil
+		},
+		createManyFn: func(ctx context.Context, schedules []entity.PlanSchedule) error {
+			createdNewSchedules = schedules
+			return nil
+		},
+	}
+
+	svc := New(planRepo, scheduleRepo, nil, nil, nil)
+
+	_, _, err := svc.Regenerate(context.Background(), "plan-1", newTarget)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	// When today is completed, DeleteFuture should ONLY delete starting tomorrow
+	if !deletedFutureDate.Equal(tomorrow) {
+		t.Errorf("expected DeleteFuture to be called with tomorrow %v, got %v", tomorrow, deletedFutureDate)
+	}
+
+	if len(createdNewSchedules) == 0 {
+		t.Fatal("expected new future schedules to be created")
+	}
+
+	firstNew := createdNewSchedules[0]
+	// Should resume from 2:101
+	if firstNew.StartPosition.Surah != 2 || firstNew.StartPosition.Verse != 101 {
+		t.Errorf("expected new schedule to resume from 2:101, got %d:%d", firstNew.StartPosition.Surah, firstNew.StartPosition.Verse)
+	}
+
+	// First new schedule date must be tomorrow, NOT today
+	if !firstNew.ScheduledDate.Equal(tomorrow) {
+		t.Errorf("expected first new schedule date to be tomorrow %v, got %v", tomorrow, firstNew.ScheduledDate)
+	}
+
+	// DayNumber continues from existing count (which includes today = 6), so starts at 7
+	if firstNew.DayNumber != 7 {
+		t.Errorf("expected first new schedule dayNumber 7, got %d", firstNew.DayNumber)
 	}
 }
 

@@ -1602,6 +1602,8 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
           "juz": 7,
           "surahName": "Al-An'am"
         },
+        "pagesRead": 10,
+        "versesRead": 55,
         "isCompleted": true
       }
     ],
