@@ -197,6 +197,59 @@ func (q *Queries) CreateKhatamSession(ctx context.Context, arg CreateKhatamSessi
 	return i, err
 }
 
+const createScheduleReflection = `-- name: CreateScheduleReflection :one
+INSERT INTO schedule_reflections (
+    id, schedule_id, plan_id, user_id, feeling_emoji, feeling_label, encrypted_content, encryption_iv, created_at, updated_at
+) VALUES (
+    $1, $2, $3, $4, $5, $6, $7, $8, now(), now()
+)
+ON CONFLICT (schedule_id) DO UPDATE SET
+    feeling_emoji = EXCLUDED.feeling_emoji,
+    feeling_label = EXCLUDED.feeling_label,
+    encrypted_content = EXCLUDED.encrypted_content,
+    encryption_iv = EXCLUDED.encryption_iv,
+    updated_at = now()
+RETURNING id, schedule_id, plan_id, user_id, feeling_emoji, feeling_label, encrypted_content, encryption_iv, created_at, updated_at
+`
+
+type CreateScheduleReflectionParams struct {
+	ID               pgtype.UUID
+	ScheduleID       pgtype.UUID
+	PlanID           pgtype.UUID
+	UserID           pgtype.UUID
+	FeelingEmoji     string
+	FeelingLabel     string
+	EncryptedContent string
+	EncryptionIv     pgtype.Text
+}
+
+func (q *Queries) CreateScheduleReflection(ctx context.Context, arg CreateScheduleReflectionParams) (ScheduleReflection, error) {
+	row := q.db.QueryRow(ctx, createScheduleReflection,
+		arg.ID,
+		arg.ScheduleID,
+		arg.PlanID,
+		arg.UserID,
+		arg.FeelingEmoji,
+		arg.FeelingLabel,
+		arg.EncryptedContent,
+		arg.EncryptionIv,
+	)
+	var i ScheduleReflection
+	err := row.Scan(
+		&i.ID,
+		&i.ScheduleID,
+		&i.PlanID,
+		&i.UserID,
+		&i.FeelingEmoji,
+		&i.FeelingLabel,
+		&i.EncryptedContent,
+		&i.EncryptionIv,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const deleteFutureKhatamSchedules = `-- name: DeleteFutureKhatamSchedules :exec
 DELETE FROM plan_schedules WHERE plan_id = $1 AND scheduled_date >= $2
 `
@@ -607,6 +660,68 @@ func (q *Queries) FindNextUpcomingScheduleByPlanID(ctx context.Context, arg Find
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const findReflectionByScheduleID = `-- name: FindReflectionByScheduleID :one
+SELECT id, schedule_id, plan_id, user_id, feeling_emoji, feeling_label, encrypted_content, encryption_iv, created_at, updated_at
+FROM schedule_reflections
+WHERE schedule_id = $1
+LIMIT 1
+`
+
+func (q *Queries) FindReflectionByScheduleID(ctx context.Context, scheduleID pgtype.UUID) (ScheduleReflection, error) {
+	row := q.db.QueryRow(ctx, findReflectionByScheduleID, scheduleID)
+	var i ScheduleReflection
+	err := row.Scan(
+		&i.ID,
+		&i.ScheduleID,
+		&i.PlanID,
+		&i.UserID,
+		&i.FeelingEmoji,
+		&i.FeelingLabel,
+		&i.EncryptedContent,
+		&i.EncryptionIv,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const findReflectionsByScheduleIDs = `-- name: FindReflectionsByScheduleIDs :many
+SELECT id, schedule_id, plan_id, user_id, feeling_emoji, feeling_label, encrypted_content, encryption_iv, created_at, updated_at
+FROM schedule_reflections
+WHERE schedule_id = ANY($1::uuid[])
+`
+
+func (q *Queries) FindReflectionsByScheduleIDs(ctx context.Context, dollar_1 []pgtype.UUID) ([]ScheduleReflection, error) {
+	rows, err := q.db.Query(ctx, findReflectionsByScheduleIDs, dollar_1)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ScheduleReflection
+	for rows.Next() {
+		var i ScheduleReflection
+		if err := rows.Scan(
+			&i.ID,
+			&i.ScheduleID,
+			&i.PlanID,
+			&i.UserID,
+			&i.FeelingEmoji,
+			&i.FeelingLabel,
+			&i.EncryptedContent,
+			&i.EncryptionIv,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const findTodayScheduleByPlanID = `-- name: FindTodayScheduleByPlanID :one

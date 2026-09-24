@@ -195,3 +195,28 @@ func mapSession(row generated.ReadingSession, err error) (entity.ReadingSession,
 		CreatedAt:       row.CreatedAt.Time,
 	}, nil
 }
+
+func mapScheduleReflection(row generated.ScheduleReflection, err error) (entity.ScheduleReflection, error) {
+	if err != nil {
+		return entity.ScheduleReflection{}, err
+	}
+
+	var encryptionIv *string
+	if row.EncryptionIv.Valid {
+		val := row.EncryptionIv.String
+		encryptionIv = &val
+	}
+
+	return entity.ScheduleReflection{
+		ID:               uuid.UUID(row.ID.Bytes).String(),
+		ScheduleID:       uuid.UUID(row.ScheduleID.Bytes).String(),
+		PlanID:           uuid.UUID(row.PlanID.Bytes).String(),
+		UserID:           uuid.UUID(row.UserID.Bytes).String(),
+		FeelingEmoji:     row.FeelingEmoji,
+		FeelingLabel:     row.FeelingLabel,
+		EncryptedContent: row.EncryptedContent,
+		EncryptionIv:     encryptionIv,
+		CreatedAt:        row.CreatedAt.Time,
+		UpdatedAt:        row.UpdatedAt.Time,
+	}, nil
+}

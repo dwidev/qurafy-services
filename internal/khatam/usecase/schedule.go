@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"qurafy-services/internal/khatam/entity"
@@ -33,6 +34,24 @@ func (s *Service) Schedules(ctx context.Context, planID string, params paginatio
 	schedules, total, err := s.schedules.FindByPlanIDPaginated(ctx, planID, params.Limit, params.Offset(), status)
 	if err != nil {
 		return nil, pagination.Meta{}, err
+	}
+
+	if len(schedules) > 0 {
+		scheduleIDs := make([]string, len(schedules))
+		for i, sch := range schedules {
+			scheduleIDs[i] = sch.ID
+		}
+		reflections, _ := s.schedules.FindReflectionsByScheduleIDs(ctx, scheduleIDs)
+		refMap := make(map[string]entity.ScheduleReflection, len(reflections))
+		for _, ref := range reflections {
+			refMap[ref.ScheduleID] = ref
+		}
+		for i := range schedules {
+			if ref, found := refMap[schedules[i].ID]; found {
+				refCopy := ref
+				schedules[i].Reflection = &refCopy
+			}
+		}
 	}
 
 	for i := range schedules {
@@ -81,6 +100,10 @@ func (s *Service) TodaySchedule(ctx context.Context, userID string) (entity.Plan
 		schedule.SessionSummary = ComputeSessionSummary(sessions)
 	}
 
+	if ref, found, _ := s.schedules.FindReflectionByScheduleID(ctx, schedule.ID); found {
+		schedule.Reflection = &ref
+	}
+
 	return schedule, nil
 }
 
@@ -90,6 +113,7 @@ type CompleteScheduleInput struct {
 	EndedAt         time.Time
 	DurationSeconds int
 	RequestID       *string
+	Reflection      *entity.CreateReflectionInput
 }
 
 func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleInput) (entity.CompleteScheduleResult, error) {
@@ -124,11 +148,17 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 				isPlanCompleted = plan.Status == entity.PlanStatusCompleted
 			}
 
+			var existingRef *entity.ScheduleReflection
+			if ref, found, rErr := s.schedules.FindReflectionByScheduleID(ctx, schedule.ID); rErr == nil && found {
+				existingRef = &ref
+			}
+
 			return entity.CompleteScheduleResult{
 				ScheduleID:      input.ScheduleID,
 				Status:          string(entity.ScheduleStatusCompleted),
 				IsPlanCompleted: isPlanCompleted,
 				Progress:        progress,
+				Reflection:      existingRef,
 			}, nil
 		}
 	}
@@ -148,21 +178,26 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 		return entity.CompleteScheduleResult{}, apperror.WithMessage(apperror.ErrInvalidRequest, "reading position is outside schedule boundary")
 	}
 
+	if input.Reflection != nil {
+		if strings.TrimSpace(input.Reflection.EncryptedContent) == "" {
+			return entity.CompleteScheduleResult{}, apperror.WithMessage(apperror.ErrInvalidRequest, "encryptedContent is required for reflection")
+		}
+		if strings.TrimSpace(input.Reflection.FeelingEmoji) == "" || strings.TrimSpace(input.Reflection.FeelingLabel) == "" {
+			return entity.CompleteScheduleResult{}, apperror.WithMessage(apperror.ErrInvalidRequest, "feelingEmoji and feelingLabel are required for reflection")
+		}
+	}
+
 	if input.DurationSeconds < 0 {
 		return entity.CompleteScheduleResult{}, apperror.WithMessage(apperror.ErrInvalidRequest, "durationSeconds cannot be negative")
 	}
 
 	endPos := EnrichPosition(input.EndPosition)
 
-	var existingSessions []entity.ReadingSession
-	if s.sessions != nil {
-		existingSessions, _ = s.sessions.FindByScheduleID(ctx, input.ScheduleID)
-	}
-
 	closingStartPos := schedule.StartPosition
-	if len(existingSessions) > 0 {
+	if s.sessions != nil {
+		sessions, _ := s.sessions.FindByScheduleID(ctx, input.ScheduleID)
 		var maxEndPos *entity.ReadingPosition
-		for _, sess := range existingSessions {
+		for _, sess := range sessions {
 			if sess.EndPosition != nil {
 				if maxEndPos == nil {
 					maxEndPos = sess.EndPosition
@@ -231,6 +266,24 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 		}
 	}
 
+	var savedReflection *entity.ScheduleReflection
+	if input.Reflection != nil && planFound && plan.UserID != "" {
+		createdRef, refErr := ktx.CreateReflection(ctx, entity.ScheduleReflection{
+			ID:               uuid.NewString(),
+			ScheduleID:       input.ScheduleID,
+			PlanID:           schedule.PlanID,
+			UserID:           plan.UserID,
+			FeelingEmoji:     input.Reflection.FeelingEmoji,
+			FeelingLabel:     input.Reflection.FeelingLabel,
+			EncryptedContent: input.Reflection.EncryptedContent,
+			EncryptionIv:     input.Reflection.EncryptionIv,
+		})
+		if refErr != nil {
+			return entity.CompleteScheduleResult{}, refErr
+		}
+		savedReflection = &createdRef
+	}
+
 	if err := ktx.UpdateScheduleStatus(ctx, input.ScheduleID, entity.ScheduleStatusCompleted); err != nil {
 		return entity.CompleteScheduleResult{}, err
 	}
@@ -287,6 +340,7 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 		Status:          string(entity.ScheduleStatusCompleted),
 		IsPlanCompleted: isPlanCompleted,
 		Progress:        progress,
+		Reflection:      savedReflection,
 	}, nil
 }
 

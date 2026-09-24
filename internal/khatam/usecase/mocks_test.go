@@ -313,3 +313,15 @@ func (m *mockKhatamTx) RecordSessionRollup(ctx context.Context, userID string, a
 func (m *mockKhatamTx) RecordTargetMet(ctx context.Context, userID string, activityDate time.Time) error {
 	return nil
 }
+
+func (m *mockScheduleRepo) FindReflectionByScheduleID(ctx context.Context, scheduleID string) (entity.ScheduleReflection, bool, error) {
+	return entity.ScheduleReflection{}, false, nil
+}
+
+func (m *mockScheduleRepo) FindReflectionsByScheduleIDs(ctx context.Context, scheduleIDs []string) ([]entity.ScheduleReflection, error) {
+	return nil, nil
+}
+
+func (m *mockKhatamTx) CreateReflection(ctx context.Context, ref entity.ScheduleReflection) (entity.ScheduleReflection, error) {
+	return ref, nil
+}

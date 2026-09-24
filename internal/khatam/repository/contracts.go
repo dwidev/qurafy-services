@@ -29,6 +29,8 @@ type ScheduleRepository interface {
 	UpdateStatus(context.Context, string, entity.ScheduleStatus) error
 	DeleteFutureByPlanID(context.Context, string, time.Time) error
 	MarkPastMissed(context.Context, string, time.Time) error
+	FindReflectionByScheduleID(ctx context.Context, scheduleID string) (entity.ScheduleReflection, bool, error)
+	FindReflectionsByScheduleIDs(ctx context.Context, scheduleIDs []string) ([]entity.ScheduleReflection, error)
 }
 
 type SessionRepository interface {
@@ -46,4 +48,5 @@ type KhatamTx interface {
 	CompletePlanWithStats(context.Context, string, string, time.Time, int, int) error
 	RecordSessionRollup(context.Context, string, time.Time, int, int, int, string) error
 	RecordTargetMet(context.Context, string, time.Time) error
+	CreateReflection(context.Context, entity.ScheduleReflection) (entity.ScheduleReflection, error)
 }

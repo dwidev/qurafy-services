@@ -282,3 +282,56 @@ func (r *scheduleRepository) MarkPastMissed(ctx context.Context, planID string, 
 
 	return generated.New(r.pool).MarkPastSchedulesAsMissed(ctx, params)
 }
+
+func (r *scheduleRepository) FindReflectionByScheduleID(ctx context.Context, scheduleID string) (entity.ScheduleReflection, bool, error) {
+	schUUID, err := parseUUID(scheduleID)
+	if err != nil {
+		return entity.ScheduleReflection{}, false, err
+	}
+
+	row, err := generated.New(r.pool).FindReflectionByScheduleID(ctx, schUUID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return entity.ScheduleReflection{}, false, nil
+		}
+		return entity.ScheduleReflection{}, false, err
+	}
+
+	reflection, err := mapScheduleReflection(row, nil)
+	if err != nil {
+		return entity.ScheduleReflection{}, false, err
+	}
+
+	return reflection, true, nil
+}
+
+func (r *scheduleRepository) FindReflectionsByScheduleIDs(ctx context.Context, scheduleIDs []string) ([]entity.ScheduleReflection, error) {
+	if len(scheduleIDs) == 0 {
+		return []entity.ScheduleReflection{}, nil
+	}
+
+	uuids := make([]pgtype.UUID, 0, len(scheduleIDs))
+	for _, id := range scheduleIDs {
+		parsed, err := parseUUID(id)
+		if err != nil {
+			return nil, err
+		}
+		uuids = append(uuids, parsed)
+	}
+
+	rows, err := generated.New(r.pool).FindReflectionsByScheduleIDs(ctx, uuids)
+	if err != nil {
+		return nil, err
+	}
+
+	reflections := make([]entity.ScheduleReflection, 0, len(rows))
+	for _, row := range rows {
+		ref, err := mapScheduleReflection(row, nil)
+		if err != nil {
+			return nil, err
+		}
+		reflections = append(reflections, ref)
+	}
+
+	return reflections, nil
+}

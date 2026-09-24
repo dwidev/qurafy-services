@@ -76,7 +76,15 @@ func (s *Service) Overview(ctx context.Context, planID, userID string) (entity.P
 		}
 	}
 
-	scheduleItems := computeScheduleItems(topSchedules, sessionsMap)
+	reflectionsMap := make(map[string]entity.ScheduleReflection)
+	if len(scheduleIDs) > 0 {
+		reflections, _ := s.schedules.FindReflectionsByScheduleIDs(ctx, scheduleIDs)
+		for _, ref := range reflections {
+			reflectionsMap[ref.ScheduleID] = ref
+		}
+	}
+
+	scheduleItems := computeScheduleItems(topSchedules, sessionsMap, reflectionsMap)
 	consistency := computeConsistencyFromRows(consistencyRows)
 
 	if progress.hasMissedSchedule {
@@ -113,7 +121,7 @@ func (s *Service) Overview(ctx context.Context, planID, userID string) (entity.P
 	}
 
 	if hasTodaySchedule {
-		todayItems := computeScheduleItems([]entity.PlanSchedule{todaySchedule}, sessionsMap)
+		todayItems := computeScheduleItems([]entity.PlanSchedule{todaySchedule}, sessionsMap, reflectionsMap)
 		if len(todayItems) > 0 {
 			todayItem := todayItems[0]
 			if progress.hasMissedSchedule {
@@ -213,7 +221,7 @@ func computeStreakFromRows(rows []entity.ScheduleConsistency) int {
 	return streak
 }
 
-func computeScheduleItems(schedules []entity.PlanSchedule, sessionsMap map[string][]entity.ReadingSession) []entity.OverviewScheduleItem {
+func computeScheduleItems(schedules []entity.PlanSchedule, sessionsMap map[string][]entity.ReadingSession, reflectionsMap map[string]entity.ScheduleReflection) []entity.OverviewScheduleItem {
 	items := make([]entity.OverviewScheduleItem, 0, len(schedules))
 
 	for _, sch := range schedules {
@@ -229,6 +237,14 @@ func computeScheduleItems(schedules []entity.PlanSchedule, sessionsMap map[strin
 			summary = ComputeSessionSummary(sessionsMap[sch.ID])
 		}
 
+		var refPtr *entity.ScheduleReflection
+		if reflectionsMap != nil {
+			if ref, found := reflectionsMap[sch.ID]; found {
+				refCopy := ref
+				refPtr = &refCopy
+			}
+		}
+
 		items = append(items, entity.OverviewScheduleItem{
 			ID:               sch.ID,
 			DayNumber:        sch.DayNumber,
@@ -238,6 +254,7 @@ func computeScheduleItems(schedules []entity.PlanSchedule, sessionsMap map[strin
 			VerseCount:       verseCount,
 			EstimatedReading: quranpkg.EstimatedReading(verseCount),
 			Status:           status,
+			Reflection:       refPtr,
 			SessionSummary:   summary,
 		})
 	}

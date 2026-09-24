@@ -120,6 +120,19 @@ type RefreshToken struct {
 	CreatedAt pgtype.Timestamptz
 }
 
+type ScheduleReflection struct {
+	ID               pgtype.UUID
+	ScheduleID       pgtype.UUID
+	PlanID           pgtype.UUID
+	UserID           pgtype.UUID
+	FeelingEmoji     string
+	FeelingLabel     string
+	EncryptedContent string
+	EncryptionIv     pgtype.Text
+	CreatedAt        pgtype.Timestamptz
+	UpdatedAt        pgtype.Timestamptz
+}
+
 type Surah struct {
 	ID              int16
 	NameArabic      string

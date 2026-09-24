@@ -767,6 +767,15 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
         "verseCount": 208,
         "estimatedReading": "52m",
         "status": "completed",
+        "reflection": {
+          "id": "ref-1234567-1234-5678-90ab-cdef12345678",
+          "scheduleId": "s1234567-1234-5678-90ab-cdef12345678",
+          "feelingEmoji": "🤲",
+          "feelingLabel": "Tenang & Bersyukur",
+          "encryptedContent": "U2FsdGVkX1+vupppZksvRf5pq5g5XjFRIipRkw++0019uqYsXIPL...",
+          "encryptionIv": "dGVzdC1pdi12YWx1ZQ==",
+          "createdAt": "2026-09-06T12:30:00Z"
+        },
         "sessionSummary": {
           "sessionCount": 2,
           "totalDurationSeconds": 1080,
@@ -1046,9 +1055,16 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
   "endPosition": { "page": 21, "surah": 2, "verse": 141 },
   "endedAt": "2026-09-06T12:30:00Z",
   "durationSeconds": 1200,
-  "requestId": "req-complete-123"
+  "requestId": "req-complete-123",
+  "reflection": {
+    "feelingEmoji": "🤲",
+    "feelingLabel": "Tenang & Bersyukur",
+    "encryptedContent": "U2FsdGVkX1+vupppZksvRf5pq5g5XjFRIipRkw++0019uqYsXIPL...",
+    "encryptionIv": "dGVzdC1pdi12YWx1ZQ=="
+  }
 }
 ```
+*(Catatan: Field `reflection` bersifat opsional)*
 
 **Response `200 OK`:**
 
@@ -1066,7 +1082,18 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
       "percentCompleted": 3,
       "daysRemaining": 29,
       "streak": 1,
-      "exactDaysDone": 1
+      "exactDaysDone": 1,
+      "hasMissedSchedule": false,
+      "missedDaysCount": 0
+    },
+    "reflection": {
+      "id": "ref-1234567-1234-5678-90ab-cdef12345678",
+      "scheduleId": "s1234567-1234-5678-90ab-cdef12345678",
+      "feelingEmoji": "🤲",
+      "feelingLabel": "Tenang & Bersyukur",
+      "encryptedContent": "U2FsdGVkX1+vupppZksvRf5pq5g5XjFRIipRkw++0019uqYsXIPL...",
+      "encryptionIv": "dGVzdC1pdi12YWx1ZQ==",
+      "createdAt": "2026-09-06T12:30:00Z"
     }
   }
 }

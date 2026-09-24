@@ -470,3 +470,84 @@ func TestSchedules_WithFilter(t *testing.T) {
 		t.Fatal("expected error for invalid status filter, got nil")
 	}
 }
+
+func TestCompleteSchedule_WithReflection(t *testing.T) {
+	schedule := entity.PlanSchedule{
+		ID:            "sch-1",
+		PlanID:        "plan-1",
+		DayNumber:     1,
+		ScheduledDate: time.Now().UTC(),
+		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
+		EndPosition:   entity.ReadingPosition{Surah: 1, Verse: 7},
+	}
+
+	plan := entity.KhatamPlan{
+		ID:            "plan-1",
+		UserID:        "user-1",
+		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
+		Status:        entity.PlanStatusActive,
+	}
+
+	planRepo := &mockPlanRepo{
+		findByIDFn: func(ctx context.Context, id string) (entity.KhatamPlan, bool, error) {
+			return plan, true, nil
+		},
+	}
+
+	scheduleRepo := &mockScheduleRepo{
+		findByIDFn: func(ctx context.Context, id string) (entity.PlanSchedule, bool, error) {
+			return schedule, true, nil
+		},
+		getProgressStatsFn: func(ctx context.Context, planID string) (int, int, error) {
+			return 30, 1, nil
+		},
+		findConsistencyFn: func(ctx context.Context, planID string) ([]entity.ScheduleConsistency, error) {
+			return []entity.ScheduleConsistency{}, nil
+		},
+	}
+
+	sessionRepo := &mockSessionRepo{
+		findByScheduleIDFn: func(ctx context.Context, scheduleID string) ([]entity.ReadingSession, error) {
+			return nil, nil
+		},
+	}
+
+	mockTx := &mockTx{}
+	mockKtx := &mockKhatamTx{
+		createSessionFn: func(ctx context.Context, session entity.ReadingSession) (entity.ReadingSession, error) {
+			return session, nil
+		},
+	}
+	txBeginner := &mockTxBeginner{
+		beginTxFn: func(ctx context.Context) (database.Tx, error) { return mockTx, nil },
+	}
+	svc := New(planRepo, scheduleRepo, sessionRepo, txBeginner, nil)
+	svc.newTx = func(tx database.Tx) repository.KhatamTx { return mockKtx }
+
+	iv := "sample-iv"
+	result, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
+		ScheduleID:      "sch-1",
+		EndPosition:     entity.ReadingPosition{Surah: 1, Verse: 7},
+		EndedAt:         time.Now().UTC(),
+		DurationSeconds: 120,
+		Reflection: &entity.CreateReflectionInput{
+			FeelingEmoji:     "🤲",
+			FeelingLabel:     "Tenang & Bersyukur",
+			EncryptedContent: "ciphertext-base64",
+			EncryptionIv:     &iv,
+		},
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if result.Reflection == nil {
+		t.Fatal("expected non-nil result.Reflection")
+	}
+	if result.Reflection.FeelingEmoji != "🤲" {
+		t.Errorf("expected feelingEmoji '🤲', got %s", result.Reflection.FeelingEmoji)
+	}
+	if result.Reflection.EncryptedContent != "ciphertext-base64" {
+		t.Errorf("expected encryptedContent 'ciphertext-base64', got %s", result.Reflection.EncryptedContent)
+	}
+}

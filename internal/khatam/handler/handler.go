@@ -43,10 +43,11 @@ type createSessionRequest struct {
 }
 
 type completeScheduleRequest struct {
-	EndPosition entity.ReadingPosition `json:"endPosition"`
-	EndedAt     string                 `json:"endedAt"`
-	Duration    int                    `json:"durationSeconds"`
-	RequestID   *string                `json:"requestId"`
+	EndPosition entity.ReadingPosition        `json:"endPosition"`
+	EndedAt     string                        `json:"endedAt"`
+	Duration    int                           `json:"durationSeconds"`
+	RequestID   *string                       `json:"requestId"`
+	Reflection  *entity.CreateReflectionInput `json:"reflection"`
 }
 
 type regenerateRequest struct {

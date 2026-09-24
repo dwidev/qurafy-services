@@ -150,3 +150,28 @@ WHERE plan_id = $1 AND status = 'missed' AND scheduled_date >= $2;
 SELECT count(*)::int
 FROM plan_schedules
 WHERE plan_id = $1 AND status = 'missed';
+
+-- name: CreateScheduleReflection :one
+INSERT INTO schedule_reflections (
+    id, schedule_id, plan_id, user_id, feeling_emoji, feeling_label, encrypted_content, encryption_iv, created_at, updated_at
+) VALUES (
+    $1, $2, $3, $4, $5, $6, $7, $8, now(), now()
+)
+ON CONFLICT (schedule_id) DO UPDATE SET
+    feeling_emoji = EXCLUDED.feeling_emoji,
+    feeling_label = EXCLUDED.feeling_label,
+    encrypted_content = EXCLUDED.encrypted_content,
+    encryption_iv = EXCLUDED.encryption_iv,
+    updated_at = now()
+RETURNING id, schedule_id, plan_id, user_id, feeling_emoji, feeling_label, encrypted_content, encryption_iv, created_at, updated_at;
+
+-- name: FindReflectionByScheduleID :one
+SELECT id, schedule_id, plan_id, user_id, feeling_emoji, feeling_label, encrypted_content, encryption_iv, created_at, updated_at
+FROM schedule_reflections
+WHERE schedule_id = $1
+LIMIT 1;
+
+-- name: FindReflectionsByScheduleIDs :many
+SELECT id, schedule_id, plan_id, user_id, feeling_emoji, feeling_label, encrypted_content, encryption_iv, created_at, updated_at
+FROM schedule_reflections
+WHERE schedule_id = ANY($1::uuid[]);

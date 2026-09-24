@@ -135,6 +135,12 @@ func (s *Service) ActivePlan(ctx context.Context, userID string) (entity.ActiveP
 		currentSchedule.SessionSummary = ComputeSessionSummary(sessions)
 	}
 
+	if currentSchedule != nil {
+		if ref, found, _ := s.schedules.FindReflectionByScheduleID(ctx, currentSchedule.ID); found {
+			currentSchedule.Reflection = &ref
+		}
+	}
+
 	if currentSchedule != nil && progress.hasMissedSchedule {
 		currentSchedule.IsLocked = true
 		lockReason := "MISSED_SCHEDULE_NEEDS_RECOVERY"

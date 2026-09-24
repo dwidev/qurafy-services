@@ -62,3 +62,46 @@ func (h *khatamTx) RecordSessionRollup(ctx context.Context, userID string, activ
 func (h *khatamTx) RecordTargetMet(ctx context.Context, userID string, activityDate time.Time) error {
 	return h.analyticsRepo.RecordTargetMet(ctx, userID, activityDate)
 }
+
+func (h *khatamTx) CreateReflection(ctx context.Context, ref entity.ScheduleReflection) (entity.ScheduleReflection, error) {
+	id, err := parseUUID(ref.ID)
+	if err != nil {
+		return entity.ScheduleReflection{}, err
+	}
+
+	schID, err := parseUUID(ref.ScheduleID)
+	if err != nil {
+		return entity.ScheduleReflection{}, err
+	}
+
+	pID, err := parseUUID(ref.PlanID)
+	if err != nil {
+		return entity.ScheduleReflection{}, err
+	}
+
+	uID, err := parseUUID(ref.UserID)
+	if err != nil {
+		return entity.ScheduleReflection{}, err
+	}
+
+	var iv pgtype.Text
+	if ref.EncryptionIv != nil {
+		iv = pgtype.Text{String: *ref.EncryptionIv, Valid: true}
+	}
+
+	row, err := generated.New(h.tx).CreateScheduleReflection(ctx, generated.CreateScheduleReflectionParams{
+		ID:               id,
+		ScheduleID:       schID,
+		PlanID:           pID,
+		UserID:           uID,
+		FeelingEmoji:     ref.FeelingEmoji,
+		FeelingLabel:     ref.FeelingLabel,
+		EncryptedContent: ref.EncryptedContent,
+		EncryptionIv:     iv,
+	})
+	if err != nil {
+		return entity.ScheduleReflection{}, err
+	}
+
+	return mapScheduleReflection(row, nil)
+}
