@@ -246,6 +246,7 @@ func (h *Handler) Complete(w http.ResponseWriter, r *http.Request) {
 		EndedAt:         endedAt,
 		DurationSeconds: request.Duration,
 		RequestID:       request.RequestID,
+		Reflection:      request.Reflection,
 	})
 	if err != nil {
 		httpresponse.AppError(w, err)
