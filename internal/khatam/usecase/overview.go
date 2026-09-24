@@ -79,6 +79,16 @@ func (s *Service) Overview(ctx context.Context, planID, userID string) (entity.P
 	scheduleItems := computeScheduleItems(topSchedules, sessionsMap)
 	consistency := computeConsistencyFromRows(consistencyRows)
 
+	if progress.hasMissedSchedule {
+		lockReason := "MISSED_SCHEDULE_NEEDS_RECOVERY"
+		for i := range scheduleItems {
+			if !timeutil.BeforeDate(scheduleItems[i].ScheduledDate, today) {
+				scheduleItems[i].IsLocked = true
+				scheduleItems[i].LockReason = &lockReason
+			}
+		}
+	}
+
 	overview := entity.PlanOverview{
 		Plan: entity.PlanSummary{
 			ID:         plan.ID,
@@ -155,12 +165,15 @@ func computeProgressFromStats(totalDays, completedDays int, rows []entity.Schedu
 
 	hasMissed := false
 	missedCount := 0
+	effectiveDate := timeutil.DateOnly(startDate)
+	if lastRegeneratedAt != nil {
+		effectiveDate = timeutil.DateOnly(*lastRegeneratedAt)
+	}
+
 	for _, r := range rows {
 		if r.Status != nil && *r.Status == entity.ScheduleStatusMissed {
 			missedCount++
-			isAfterRegen := lastRegeneratedAt != nil && timeutil.AfterDate(r.ScheduledDate, timeutil.DateOnly(*lastRegeneratedAt))
-			isUnregenerated := lastRegeneratedAt == nil && !timeutil.BeforeDate(r.ScheduledDate, timeutil.DateOnly(startDate))
-			if isAfterRegen || isUnregenerated {
+			if !timeutil.BeforeDate(r.ScheduledDate, effectiveDate) {
 				hasMissed = true
 			}
 		}

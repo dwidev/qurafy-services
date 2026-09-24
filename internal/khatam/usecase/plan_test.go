@@ -423,7 +423,7 @@ func TestActivePlan_WithMissedScheduleLock(t *testing.T) {
 func TestActivePlan_AfterRegenerateUnlocked(t *testing.T) {
 	today := timeutil.Today()
 	yesterday := today.Add(-24 * time.Hour)
-	regenTime := today.Add(-1 * time.Hour)
+	regenTime := today.Add(1 * time.Hour)
 
 	planRepo := &mockPlanRepo{
 		findActiveFn: func(ctx context.Context, userID string) (entity.KhatamPlan, bool, error) {
@@ -484,5 +484,62 @@ func TestActivePlan_AfterRegenerateUnlocked(t *testing.T) {
 	}
 	if dashboard.CurrentSchedule.LockReason != nil {
 		t.Errorf("expected nil lockReason, got %v", *dashboard.CurrentSchedule.LockReason)
+	}
+}
+
+func TestActivePlan_MissedAfterRegenerate_LocksPlan(t *testing.T) {
+	today := timeutil.Today()
+	yesterday := today.Add(-24 * time.Hour)
+	regenDate := yesterday
+
+	planRepo := &mockPlanRepo{
+		findActiveFn: func(ctx context.Context, userID string) (entity.KhatamPlan, bool, error) {
+			return entity.KhatamPlan{
+				ID:                "plan-1",
+				UserID:            userID,
+				StartDate:         yesterday.Add(-7 * 24 * time.Hour),
+				TargetDate:        today.Add(20 * 24 * time.Hour),
+				Status:            entity.PlanStatusActive,
+				LastRegeneratedAt: &regenDate,
+			}, true, nil
+		},
+	}
+
+	todaySchedule := entity.PlanSchedule{
+		ID:            "sch-today",
+		PlanID:        "plan-1",
+		DayNumber:     9,
+		ScheduledDate: today,
+		StartPosition: entity.ReadingPosition{Surah: 78, Verse: 39},
+		EndPosition:   entity.ReadingPosition{Surah: 79, Verse: 17},
+		Status:        nil,
+	}
+
+	missedStatus := entity.ScheduleStatusMissed
+	scheduleRepo := &mockScheduleRepo{
+		getProgressStatsFn: func(ctx context.Context, planID string) (int, int, error) {
+			return 30, 1, nil
+		},
+		findConsistencyFn: func(ctx context.Context, planID string) ([]entity.ScheduleConsistency, error) {
+			return []entity.ScheduleConsistency{
+				{DayNumber: 8, ScheduledDate: yesterday, Status: &missedStatus},
+				{DayNumber: 9, ScheduledDate: today, Status: nil},
+			}, nil
+		},
+		findTodayFn: func(ctx context.Context, planID string, date time.Time) (entity.PlanSchedule, bool, error) {
+			return todaySchedule, true, nil
+		},
+	}
+
+	svc := New(planRepo, scheduleRepo, nil, nil, nil)
+	dashboard, err := svc.ActivePlan(context.Background(), "user-1")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !dashboard.Progress.HasMissedSchedule {
+		t.Errorf("expected hasMissedSchedule true when schedule on regen date is missed, got false")
+	}
+	if dashboard.CurrentSchedule == nil || !dashboard.CurrentSchedule.IsLocked {
+		t.Errorf("expected currentSchedule.IsLocked true, got false")
 	}
 }

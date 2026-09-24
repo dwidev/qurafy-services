@@ -266,3 +266,73 @@ func TestOverview_WithMissedScheduleLock(t *testing.T) {
 		t.Errorf("expected lockReason 'MISSED_SCHEDULE_NEEDS_RECOVERY'")
 	}
 }
+
+func TestOverview_MissedAfterRegenerate_LocksTodayAndSchedules(t *testing.T) {
+	today := timeutil.Today()
+	yesterday := today.Add(-24 * time.Hour)
+	regenDate := yesterday
+
+	plan := entity.KhatamPlan{
+		ID:                "plan-1",
+		UserID:            "user-1",
+		StartDate:         yesterday.Add(-7 * 24 * time.Hour),
+		TargetDate:        today.Add(20 * 24 * time.Hour),
+		Status:            entity.PlanStatusActive,
+		LastRegeneratedAt: &regenDate,
+	}
+
+	missedStatus := entity.ScheduleStatusMissed
+	consistencyRows := []entity.ScheduleConsistency{
+		{DayNumber: 8, ScheduledDate: yesterday, Status: &missedStatus},
+		{DayNumber: 9, ScheduledDate: today, Status: nil},
+	}
+
+	todaySchedule := entity.PlanSchedule{
+		ID:            "sch-9",
+		PlanID:        "plan-1",
+		DayNumber:     9,
+		ScheduledDate: today,
+		StartPosition: entity.ReadingPosition{Surah: 78, Verse: 39},
+		EndPosition:   entity.ReadingPosition{Surah: 79, Verse: 17},
+	}
+
+	planRepo := &mockPlanRepo{
+		findByIDFn: func(ctx context.Context, id string) (entity.KhatamPlan, bool, error) {
+			return plan, true, nil
+		},
+	}
+
+	scheduleRepo := &mockScheduleRepo{
+		getProgressStatsFn: func(ctx context.Context, planID string) (int, int, error) {
+			return 30, 1, nil
+		},
+		getSchedulesSummaryFn: func(ctx context.Context, planID string) (entity.PlanSchedulesSummary, error) {
+			return entity.PlanSchedulesSummary{Total: 30, Upcoming: 28, Completed: 1}, nil
+		},
+		findConsistencyFn: func(ctx context.Context, planID string) ([]entity.ScheduleConsistency, error) {
+			return consistencyRows, nil
+		},
+		findPaginatedFn: func(ctx context.Context, planID string, limit, offset int, status string) ([]entity.PlanSchedule, int, error) {
+			return []entity.PlanSchedule{todaySchedule}, 1, nil
+		},
+		findTodayFn: func(ctx context.Context, planID string, date time.Time) (entity.PlanSchedule, bool, error) {
+			return todaySchedule, true, nil
+		},
+	}
+
+	svc := New(planRepo, scheduleRepo, nil, nil, nil)
+	overview, err := svc.Overview(context.Background(), "plan-1", "user-1")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if !overview.Progress.HasMissedSchedule {
+		t.Errorf("expected hasMissedSchedule true, got false")
+	}
+	if overview.Today == nil || !overview.Today.IsLocked {
+		t.Errorf("expected overview.Today.IsLocked true, got false")
+	}
+	if len(overview.Schedules) == 0 || !overview.Schedules[0].IsLocked {
+		t.Errorf("expected overview.Schedules[0].IsLocked true, got false")
+	}
+}
