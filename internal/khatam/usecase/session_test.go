@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"qurafy-services/internal/khatam/entity"
+	"qurafy-services/internal/khatam/repository"
+	"qurafy-services/pkg/database"
 )
 
 func TestCreateSession_Success(t *testing.T) {
@@ -305,5 +307,86 @@ func TestCreateSession_MaxLimitExceeded(t *testing.T) {
 	})
 	if err == nil {
 		t.Fatal("expected error when exceeding max sessions limit, got nil")
+	}
+}
+
+func TestCreateSession_ActivityDateTimezoneAware(t *testing.T) {
+	schedule := entity.PlanSchedule{
+		ID:            "sch-tz",
+		PlanID:        "plan-tz",
+		DayNumber:     1,
+		ScheduledDate: time.Date(2026, 9, 23, 0, 0, 0, 0, time.UTC),
+		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
+		EndPosition:   entity.ReadingPosition{Surah: 2, Verse: 50},
+	}
+
+	plan := entity.KhatamPlan{
+		ID:            "plan-tz",
+		UserID:        "user-tz",
+		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
+		Status:        entity.PlanStatusActive,
+	}
+
+	planRepo := &mockPlanRepo{
+		findByIDFn: func(ctx context.Context, id string) (entity.KhatamPlan, bool, error) {
+			return plan, true, nil
+		},
+	}
+
+	scheduleRepo := &mockScheduleRepo{
+		findByIDFn: func(ctx context.Context, id string) (entity.PlanSchedule, bool, error) {
+			return schedule, true, nil
+		},
+	}
+
+	sessionRepo := &mockSessionRepo{
+		findByScheduleIDFn: func(ctx context.Context, scheduleID string) ([]entity.ReadingSession, error) {
+			return nil, nil
+		},
+	}
+
+	var recordedRollupDate time.Time
+	mockTx := &mockTx{}
+	mockKtx := &mockKhatamTx{
+		createSessionFn: func(ctx context.Context, session entity.ReadingSession) (entity.ReadingSession, error) {
+			return session, nil
+		},
+		recordRollupFn: func(ctx context.Context, userID string, activityDate time.Time, durationSeconds, pagesRead, versesRead int, windowKey string) error {
+			recordedRollupDate = activityDate
+			return nil
+		},
+	}
+
+	txBeginner := &mockTxBeginner{
+		beginTxFn: func(ctx context.Context) (database.Tx, error) {
+			return mockTx, nil
+		},
+	}
+
+	svc := New(planRepo, scheduleRepo, sessionRepo, txBeginner, nil)
+	svc.newTx = func(tx database.Tx) repository.KhatamTx {
+		return mockKtx
+	}
+
+	// 2026-09-23 23:15:00 UTC = 2026-09-24 06:15:00 WIB
+	startedAtUTC := time.Date(2026, 9, 23, 23, 15, 0, 0, time.UTC)
+	endedAtUTC := startedAtUTC.Add(10 * time.Minute)
+	duration := 600
+
+	_, err := svc.CreateSession(context.Background(), CreateSessionInput{
+		ScheduleID:      "sch-tz",
+		StartPosition:   entity.ReadingPosition{Surah: 1, Verse: 1},
+		EndPosition:     &entity.ReadingPosition{Surah: 1, Verse: 7},
+		StartedAt:       startedAtUTC,
+		EndedAt:         &endedAtUTC,
+		DurationSeconds: &duration,
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	expectedDate := time.Date(2026, 9, 24, 0, 0, 0, 0, time.UTC)
+	if !recordedRollupDate.Equal(expectedDate) {
+		t.Errorf("expected rollup date %v (WIB next day), got %v", expectedDate, recordedRollupDate)
 	}
 }

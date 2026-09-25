@@ -260,7 +260,7 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 			windowKey := timeutil.PrayerWindowKey(startedAt, timeutil.LocationFromContext(ctx))
 			activityDate := schedule.ScheduledDate
 			if !startedAt.IsZero() {
-				activityDate = timeutil.DateOnly(startedAt)
+				activityDate = timeutil.DateOnly(startedAt, ctx)
 			}
 			_ = ktx.RecordSessionRollup(ctx, plan.UserID, activityDate, input.DurationSeconds, pagesRead, versesRead, windowKey)
 		}
@@ -291,7 +291,7 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 	if planFound && plan.UserID != "" {
 		activityDate := schedule.ScheduledDate
 		if !input.EndedAt.IsZero() {
-			activityDate = timeutil.DateOnly(input.EndedAt)
+			activityDate = timeutil.DateOnly(input.EndedAt, ctx)
 		}
 		_ = ktx.RecordTargetMet(ctx, plan.UserID, activityDate)
 	}

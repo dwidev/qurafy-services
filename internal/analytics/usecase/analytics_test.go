@@ -202,7 +202,7 @@ func TestGetAnalytics_CacheHit(t *testing.T) {
 		Summary: entity.Summary{TotalPagesRead: 999},
 	}
 	raw, _ := json.Marshal(cachedData)
-	_ = cache.Set(context.Background(), fmt.Sprintf("analytics:global:user-cached:%d:%d:35:5", int(timeutil.Today().Month()), timeutil.Today().Year()), string(raw), time.Hour)
+	_ = cache.Set(context.Background(), fmt.Sprintf("analytics:global:user-cached:%s:%d:%d:35:5", timeutil.Today().Format(timeutil.DateFormat), int(timeutil.Today().Month()), timeutil.Today().Year()), string(raw), time.Hour)
 
 	repo := &mockAnalyticsRepo{err: apperror.ErrDatabaseUnavailable}
 	svc := usecase.New(repo, cache)

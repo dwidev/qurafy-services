@@ -232,9 +232,11 @@ func (m *mockTx) Rollback(ctx context.Context) error {
 }
 
 type mockKhatamTx struct {
-	createSessionFn func(ctx context.Context, session entity.ReadingSession) (entity.ReadingSession, error)
-	updateStatusFn  func(ctx context.Context, id string, status entity.ScheduleStatus) error
-	updatePlanFn    func(ctx context.Context, id string, status entity.PlanStatus) error
+	createSessionFn       func(ctx context.Context, session entity.ReadingSession) (entity.ReadingSession, error)
+	updateStatusFn        func(ctx context.Context, id string, status entity.ScheduleStatus) error
+	updatePlanFn          func(ctx context.Context, id string, status entity.PlanStatus) error
+	recordRollupFn        func(ctx context.Context, userID string, activityDate time.Time, durationSeconds, pagesRead, versesRead int, windowKey string) error
+	recordTargetMetFn     func(ctx context.Context, userID string, activityDate time.Time) error
 }
 
 func (m *mockKhatamTx) CreateSession(ctx context.Context, s entity.ReadingSession) (entity.ReadingSession, error) {
@@ -307,10 +309,16 @@ func (m *mockKhatamTx) CompletePlanWithStats(ctx context.Context, planID, userID
 }
 
 func (m *mockKhatamTx) RecordSessionRollup(ctx context.Context, userID string, activityDate time.Time, durationSeconds, pagesRead, versesRead int, windowKey string) error {
+	if m.recordRollupFn != nil {
+		return m.recordRollupFn(ctx, userID, activityDate, durationSeconds, pagesRead, versesRead, windowKey)
+	}
 	return nil
 }
 
 func (m *mockKhatamTx) RecordTargetMet(ctx context.Context, userID string, activityDate time.Time) error {
+	if m.recordTargetMetFn != nil {
+		return m.recordTargetMetFn(ctx, userID, activityDate)
+	}
 	return nil
 }
 

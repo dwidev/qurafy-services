@@ -183,7 +183,7 @@ func (s *Service) CreateSession(ctx context.Context, input CreateSessionInput) (
 	windowKey := timeutil.PrayerWindowKey(input.StartedAt, timeutil.LocationFromContext(ctx))
 	activityDate := schedule.ScheduledDate
 	if !input.StartedAt.IsZero() {
-		activityDate = timeutil.DateOnly(input.StartedAt)
+		activityDate = timeutil.DateOnly(input.StartedAt, ctx)
 	}
 
 	var created entity.ReadingSession

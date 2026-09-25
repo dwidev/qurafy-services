@@ -47,9 +47,14 @@ func LocationFromContext(ctx context.Context) *time.Location {
 	return defaultLocation
 }
 
-// DateOnly mengembalikan waktu pada pukul 00:00:00 UTC (mempertahankan tanggal tahun/bulan/hari dari t).
-func DateOnly(t time.Time) time.Time {
-	y, m, d := t.Date()
+// DateOnly mengembalikan waktu pada pukul 00:00:00 UTC berdasarkan tanggal lokal t (default Asia/Jakarta).
+func DateOnly(t time.Time, ctx ...context.Context) time.Time {
+	loc := defaultLocation
+	if len(ctx) > 0 && ctx[0] != nil {
+		loc = LocationFromContext(ctx[0])
+	}
+	tInLoc := t.In(loc)
+	y, m, d := tInLoc.Date()
 	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
 }
 

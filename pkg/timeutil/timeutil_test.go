@@ -104,7 +104,7 @@ func TestDateComparisons(t *testing.T) {
 
 func TestDaysInclusive(t *testing.T) {
 	start := time.Date(2026, 9, 1, 10, 0, 0, 0, time.UTC)
-	end := time.Date(2026, 9, 30, 22, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 9, 30, 10, 0, 0, 0, time.UTC)
 
 	days := timeutil.DaysInclusive(start, end)
 	if days != 30 {
@@ -114,5 +114,23 @@ func TestDaysInclusive(t *testing.T) {
 	sameDay := timeutil.DaysInclusive(start, start)
 	if sameDay != 1 {
 		t.Errorf("expected 1 day for same day, got %d", sameDay)
+	}
+}
+
+func TestDateOnly_UTCToWIB(t *testing.T) {
+	// 2026-09-23 22:29:42 UTC is 2026-09-24 05:29:42 WIB
+	utcTime := time.Date(2026, 9, 23, 22, 29, 42, 0, time.UTC)
+	date := timeutil.DateOnly(utcTime)
+
+	if date.Year() != 2026 || date.Month() != 9 || date.Day() != 24 {
+		t.Errorf("expected 2026-09-24 for UTC time 22:29, got %v", date)
+	}
+
+	// With explicit context location
+	locUTC := time.UTC
+	ctx := timeutil.WithLocation(context.Background(), locUTC)
+	dateInUTC := timeutil.DateOnly(utcTime, ctx)
+	if dateInUTC.Day() != 23 {
+		t.Errorf("expected 2026-09-23 with UTC context, got %v", dateInUTC)
 	}
 }

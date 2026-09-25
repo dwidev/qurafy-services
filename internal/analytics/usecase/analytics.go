@@ -67,7 +67,7 @@ func (s *Service) GetAnalytics(ctx context.Context, userID string, params Analyt
 		recentLimit = maxRecentLimit
 	}
 
-	cacheKey := fmt.Sprintf("analytics:global:%s:%d:%d:%d:%d", userID, targetMonth, targetYear, days, recentLimit)
+	cacheKey := fmt.Sprintf("analytics:global:%s:%s:%d:%d:%d:%d", userID, today.Format(timeutil.DateFormat), targetMonth, targetYear, days, recentLimit)
 	if s.cache != nil {
 		if cached, found, err := s.cache.Get(ctx, cacheKey); err == nil && found && cached != "" {
 			var data entity.AnalyticsData

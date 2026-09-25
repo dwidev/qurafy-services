@@ -551,3 +551,86 @@ func TestCompleteSchedule_WithReflection(t *testing.T) {
 		t.Errorf("expected encryptedContent 'ciphertext-base64', got %s", result.Reflection.EncryptedContent)
 	}
 }
+
+func TestCompleteSchedule_ActivityDateTimezoneAware(t *testing.T) {
+	schedule := entity.PlanSchedule{
+		ID:            "sch-tz",
+		PlanID:        "plan-tz",
+		DayNumber:     1,
+		ScheduledDate: time.Date(2026, 9, 23, 0, 0, 0, 0, time.UTC),
+		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
+		EndPosition:   entity.ReadingPosition{Surah: 1, Verse: 7},
+	}
+
+	plan := entity.KhatamPlan{
+		ID:            "plan-tz",
+		UserID:        "user-tz",
+		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
+		Status:        entity.PlanStatusActive,
+	}
+
+	planRepo := &mockPlanRepo{
+		findByIDFn: func(ctx context.Context, id string) (entity.KhatamPlan, bool, error) {
+			return plan, true, nil
+		},
+	}
+	scheduleRepo := &mockScheduleRepo{
+		findByIDFn: func(ctx context.Context, id string) (entity.PlanSchedule, bool, error) {
+			return schedule, true, nil
+		},
+		getProgressStatsFn: func(ctx context.Context, planID string) (int, int, error) {
+			return 30, 1, nil
+		},
+		findConsistencyFn: func(ctx context.Context, planID string) ([]entity.ScheduleConsistency, error) {
+			return []entity.ScheduleConsistency{}, nil
+		},
+	}
+
+	var recordedRollupDate time.Time
+	var recordedTargetMetDate time.Time
+	mockTx := &mockTx{}
+	mockKtx := &mockKhatamTx{
+		createSessionFn: func(ctx context.Context, session entity.ReadingSession) (entity.ReadingSession, error) {
+			return session, nil
+		},
+		recordRollupFn: func(ctx context.Context, userID string, activityDate time.Time, durationSeconds, pagesRead, versesRead int, windowKey string) error {
+			recordedRollupDate = activityDate
+			return nil
+		},
+		recordTargetMetFn: func(ctx context.Context, userID string, activityDate time.Time) error {
+			recordedTargetMetDate = activityDate
+			return nil
+		},
+	}
+
+	txBeginner := &mockTxBeginner{
+		beginTxFn: func(ctx context.Context) (database.Tx, error) {
+			return mockTx, nil
+		},
+	}
+
+	svc := New(planRepo, scheduleRepo, nil, txBeginner, nil)
+	svc.newTx = func(tx database.Tx) repository.KhatamTx {
+		return mockKtx
+	}
+
+	// 2026-09-23 22:30:00 UTC = 2026-09-24 05:30:00 WIB (Asia/Jakarta)
+	endedAtUTC := time.Date(2026, 9, 23, 22, 30, 0, 0, time.UTC)
+	_, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
+		ScheduleID:      "sch-tz",
+		EndPosition:     entity.ReadingPosition{Surah: 1, Verse: 7},
+		EndedAt:         endedAtUTC,
+		DurationSeconds: 300,
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	expectedDate := time.Date(2026, 9, 24, 0, 0, 0, 0, time.UTC)
+	if !recordedRollupDate.Equal(expectedDate) {
+		t.Errorf("expected rollup date %v (WIB next day), got %v", expectedDate, recordedRollupDate)
+	}
+	if !recordedTargetMetDate.Equal(expectedDate) {
+		t.Errorf("expected targetMet date %v (WIB next day), got %v", expectedDate, recordedTargetMetDate)
+	}
+}
