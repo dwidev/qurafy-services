@@ -134,3 +134,36 @@ func TestDateOnly_UTCToWIB(t *testing.T) {
 		t.Errorf("expected 2026-09-23 with UTC context, got %v", dateInUTC)
 	}
 }
+
+func TestSecondsToMinutes(t *testing.T) {
+	tests := []struct {
+		name    string
+		seconds int
+		want    int
+	}{
+		{"zero", 0, 0},
+		{"negative", -10, 0},
+		{"1 second min 1 min", 1, 1},
+		{"29 seconds min 1 min", 29, 1},
+		{"30 seconds rounds to 1 min", 30, 1},
+		{"59 seconds rounds to 1 min", 59, 1},
+		{"60 seconds exactly 1 min", 60, 1},
+		{"89 seconds rounds to 1 min", 89, 1},
+		{"90 seconds rounds to 2 min", 90, 2},
+		{"420 seconds exactly 7 min", 420, 7},
+		{"421 seconds (7m 1s) rounds to 7 min", 421, 7},
+		{"432 seconds (7m 12s) rounds to 7 min", 432, 7},
+		{"449 seconds (7m 29s) rounds to 7 min", 449, 7},
+		{"450 seconds (7m 30s) rounds to 8 min", 450, 8},
+		{"479 seconds (7m 59s) rounds to 8 min", 479, 8},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := timeutil.SecondsToMinutes(tt.seconds)
+			if got != tt.want {
+				t.Errorf("SecondsToMinutes(%d) = %d, want %d", tt.seconds, got, tt.want)
+			}
+		})
+	}
+}

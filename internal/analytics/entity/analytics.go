@@ -69,6 +69,7 @@ type RecentSession struct {
 	StartedAt       time.Time        `json:"startedAt"`
 	EndedAt         *time.Time       `json:"endedAt"`
 	DurationSeconds int              `json:"durationSeconds"`
+	DurationMinutes int              `json:"durationMinutes"`
 	StartPosition   ReadingPosition  `json:"startPosition"`
 	EndPosition     *ReadingPosition `json:"endPosition"`
 	PagesRead       int              `json:"pagesRead"`

@@ -238,7 +238,7 @@ func computeWeeklyOverview(thisWeekMonday, today time.Time, dailyStats []entity.
 	totalDurationSeconds := 0
 	totalPagesRead := 0
 
-	for i := 0; i < 7; i++ {
+	for i := range 7 {
 		d := thisWeekMonday.AddDate(0, 0, i)
 		dateStr := d.Format(timeutil.DateFormat)
 		durationSeconds := 0
@@ -257,7 +257,7 @@ func computeWeeklyOverview(thisWeekMonday, today time.Time, dailyStats []entity.
 		bars[i] = entity.WeeklyBar{
 			Day:             indonesianDays[i],
 			Date:            dateStr,
-			DurationMinutes: (durationSeconds + 59) / 60,
+			DurationMinutes: timeutil.SecondsToMinutes(durationSeconds),
 			PagesRead:       pages,
 			IsTargetMet:     isTargetMet,
 			IsToday:         timeutil.EqualDate(d, today),
@@ -291,6 +291,7 @@ func computeMonthlyOverview(monthStart, monthEnd, today time.Time, dailyStats []
 	totalVersesRead := 0
 
 	calendar := make([]entity.MonthlyCalendarDay, totalDaysInMonth)
+	dailyDurSec := make([]int, totalDaysInMonth)
 
 	for d := 1; d <= totalDaysInMonth; d++ {
 		curDate := time.Date(yearInt, monthStart.Month(), d, 0, 0, 0, 0, time.UTC)
@@ -306,6 +307,7 @@ func computeMonthlyOverview(monthStart, monthEnd, today time.Time, dailyStats []
 			verses = ds.VersesRead
 		}
 
+		dailyDurSec[d-1] = durSec
 		totalDurationSeconds += durSec
 		totalPagesRead += pages
 		totalVersesRead += verses
@@ -325,7 +327,7 @@ func computeMonthlyOverview(monthStart, monthEnd, today time.Time, dailyStats []
 			Date:            dateStr,
 			DayNumber:       d,
 			Status:          status,
-			DurationMinutes: (durSec + 59) / 60,
+			DurationMinutes: timeutil.SecondsToMinutes(durSec),
 			PagesRead:       pages,
 		}
 	}
@@ -347,18 +349,18 @@ func computeMonthlyOverview(monthStart, monthEnd, today time.Time, dailyStats []
 
 		for d := startDay; d <= endDay; d++ {
 			calDay := calendar[d-1]
-			if calDay.PagesRead > 0 || calDay.DurationMinutes > 0 {
+			if calDay.PagesRead > 0 || dailyDurSec[d-1] > 0 {
 				wActiveDays++
 			}
 			wPages += calDay.PagesRead
-			wDurationSec += calDay.DurationMinutes * 60
+			wDurationSec += dailyDurSec[d-1]
 		}
 
 		weeksBreakdown[i] = entity.MonthlyWeekBreakdown{
 			WeekNumber:      i + 1,
 			Label:           fmt.Sprintf("%d - %d %s", startDay, endDay, shortMonth),
 			PagesRead:       wPages,
-			DurationMinutes: (wDurationSec + 59) / 60,
+			DurationMinutes: timeutil.SecondsToMinutes(wDurationSec),
 			ActiveDays:      wActiveDays,
 		}
 	}

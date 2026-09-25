@@ -1418,6 +1418,11 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
   - `days` (integer, opsional, default: 35, min: 7, max: 90)
   - `recentLimit` (integer, opsional, default: 5, max: 20)
 
+> **Catatan Durasi untuk Klien Mobile:**
+> - Semua field `durationMinutes` (di `weeklyOverview.bars`, `monthlyOverview.calendar`, `monthlyOverview.weeksBreakdown`, `recentSessions`, dan `completedPlans.totalReadingMinutes`) telah dihitung dan distandarisasi oleh Backend menggunakan aturan: pembulatan matematika standar (`round`), minimal 1 menit jika `durationSeconds > 0`.
+> - **Klien Mobile WAJIB menggunakan `durationMinutes`** yang disediakan Backend untuk menampilkan angka menit di seluruh komponen Analytics (Weekly Bar, Recent History, Calendar, Summary) agar angka selalu sinkron.
+> - Field `durationSeconds` tetap disediakan sebagai raw data jika klien ingin menampilkan format detail seperti `"Xm Ys"`.
+
 **Response `200 OK`:**
 
 ```json
@@ -1615,6 +1620,7 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
         "startedAt": "2026-09-18T06:15:00+07:00",
         "endedAt": "2026-09-18T07:00:00+07:00",
         "durationSeconds": 2700,
+        "durationMinutes": 45,
         "startPosition": {
           "page": 120,
           "surah": 5,

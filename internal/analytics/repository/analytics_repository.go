@@ -255,6 +255,7 @@ func (r *analyticsRepository) FindRecentSessions(ctx context.Context, userID str
 			StartedAt:       row.StartedAt.Time,
 			EndedAt:         endedAt,
 			DurationSeconds: dur,
+			DurationMinutes: timeutil.SecondsToMinutes(dur),
 			StartPosition:   startPos,
 			EndPosition:     endPos,
 			PagesRead:       pagesRead,
@@ -294,7 +295,7 @@ func (r *analyticsRepository) FindCompletedPlans(ctx context.Context, userID str
 			ID:                  formatUUID(row.ID),
 			Title:               name,
 			TotalDays:           int(row.TotalDays),
-			TotalReadingMinutes: int(row.TotalReadingSeconds / 60),
+			TotalReadingMinutes: timeutil.SecondsToMinutes(int(row.TotalReadingSeconds)),
 			CompletedAt:         completedAt,
 		})
 	}
