@@ -1825,6 +1825,7 @@
                   "",
                   "// Alasan opsional. Kosongkan kedua variabel ini untuk menguji jeda tanpa alasan,",
                   "// atau isi code dengan nilai di luar daftar untuk menguji PAUSE_REASON_INVALID.",
+                  "// Chip yang sah: sick, travel, work, menstruation, family, rest, other.",
                   "if (pm.collectionVariables.get('pause_reason_code') === undefined || pm.collectionVariables.get('pause_reason_code') === null) {",
                   "    pm.collectionVariables.set('pause_reason_code', 'sick');",
                   "    pm.collectionVariables.set('pause_reason_note', 'demam tiga hari');",

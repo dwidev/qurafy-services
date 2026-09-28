@@ -54,7 +54,7 @@ CREATE TABLE IF NOT EXISTS plan_pauses (
     CONSTRAINT uq_plan_pauses_plan_sequence UNIQUE (plan_id, sequence),
     CONSTRAINT ck_plan_pauses_range CHECK (end_date >= start_date),
     CONSTRAINT ck_plan_pauses_reason_code
-        CHECK (reason_code IS NULL OR reason_code IN ('sick', 'travel', 'postpartum', 'work', 'other')),
+        CHECK (reason_code IS NULL OR reason_code IN ('sick', 'travel', 'work', 'menstruation', 'family', 'rest', 'other', 'postpartum')),
     CONSTRAINT ck_plan_pauses_reason_note_length
         CHECK (reason_note IS NULL OR char_length(reason_note) <= 280)
 );
@@ -82,7 +82,7 @@ Catatan desain:
 
 ### 1.3.1 Alasan Jeda
 
-- `reasonCode` opsional: `sick`, `travel`, `postpartum`, `work`, `other`. Nilai di luar itu ditolak `PAUSE_REASON_INVALID` (400).
+- `reasonCode` opsional, satu nilai per chip di aplikasi: `sick`, `travel`, `work`, `menstruation`, `family`, `rest`, `other`. `postpartum` diterima sebagai nilai cadangan untuk chip nifas yang belum dipakai. Nilai di luar himpunan itu ditolak `PAUSE_REASON_INVALID` (400).
 - `reasonNote` opsional, maksimal 280 karakter, ditolak `PAUSE_REASON_NOTE_TOO_LONG` (400) bila lebih panjang, dan ditolak `PAUSE_REASON_INVALID` bila diisi tanpa `reasonCode`. Catatan kosong atau berisi spasi saja disimpan sebagai kosong.
 - Setiap jeda menyimpan alasannya sendiri, termasuk saat memperpanjang: perpanjangan adalah baris jeda baru, jadi pengguna dapat menyebut alasan berbeda pada perpanjangan.
 - Alasan tidak memengaruhi satu pun perhitungan: panjang jeda, pergeseran target, pembekuan rentetan, dan pembersihan baris berjalan sama saja dengan atau tanpa alasan.
@@ -170,6 +170,7 @@ Semua pesan penolakan menyebut batas yang dilampaui beserta angkanya, tanpa baha
 
 - [ ] Jeda tanpa `endDate` ditolak; `endDate` sebelum tanggal mulai ditolak (`BR-PAUSE-4`).
 - [ ] Alasan jeda opsional; kode tak dikenal dan catatan tanpa kode ditolak 400; catatan >280 karakter ditolak 400; catatan kosong tidak tersimpan.
+- [ ] Setiap chip alasan di aplikasi diterima server satu per satu (uji tabel).
 - [ ] Panjang jeda dan jumlah jeda ditolak saat melampaui batas paket, dengan pesan yang menyebut batasnya (`BR-PAUSE-5`).
 - [ ] Perpanjangan jeda dihitung sebagai jeda baru (`BR-PAUSE-6`).
 - [ ] Rencana yang dijeda tetap satu-satunya rencana aktif; rencana kedua tetap ditolak (`BR-PAUSE-2`, `BR-CORE-1`).

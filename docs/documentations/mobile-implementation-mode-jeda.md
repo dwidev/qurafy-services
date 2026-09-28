@@ -63,13 +63,15 @@ POST /plans/:id/resume  { requestId }
 ### 2.1 `PlanPause`
 
 ```dart
-/// Alasan jeda. Nilai ini yang dikirim ke `reasonCode`; `null` berarti
-/// pengguna tidak memilih alasan (diizinkan).
+/// Alasan jeda. Satu nilai per chip di UI; `null` berarti pengguna tidak
+/// memilih alasan (diizinkan).
 enum PauseReason {
-  sick('sick', 'Sakit'),
-  travel('travel', 'Safar'),
-  postpartum('postpartum', 'Nifas'),
+  sick('sick', 'Sedang sakit'),
+  travel('travel', 'Safar & perjalanan'),
   work('work', 'Pekerjaan padat'),
+  menstruation('menstruation', 'Haid'),
+  family('family', 'Urusan keluarga'),
+  rest('rest', 'Butuh istirahat'),
   other('other', 'Lainnya');
 
   const PauseReason(this.code, this.label);
@@ -218,7 +220,8 @@ Content-Type: application/json
 }
 ```
 
-`reasonCode` dan `reasonNote` **opsional**. `reasonCode` salah satu dari `sick`, `travel`, `postpartum`, `work`, `other`. `reasonNote` maksimal 280 karakter dan hanya boleh dikirim bersama `reasonCode`.
+`reasonCode` dan `reasonNote` **opsional**. `reasonCode` salah satu dari `sick`, `travel`, `work`, `menstruation`, `family`, `rest`, `other` — satu nilai per chip, nilainya harus sama persis dengan yang dikirim klien. `reasonNote` maksimal 280 karakter dan hanya boleh dikirim bersama `reasonCode`.
+`postpartum` juga diterima server sebagai nilai cadangan untuk chip nifas; aplikasi versi ini tidak memakainya.
 
 `endDate` adalah **tanggal saja** dengan format `YYYY-MM-DD`. Jangan kirim ISO8601 penuh dengan jam (`2026-09-20T00:00:00Z`) — server menolaknya sebagai format salah.
 
@@ -483,6 +486,19 @@ Angka dari server (`projection.projectedTargetDate`) tetap yang dipakai setelah 
 Alasan dirancang sebagai **pelengkap, bukan gerbang**: pengguna yang sedang sakit atau nifas tidak boleh dipaksa menjawab sebelum jedanya berlaku, dan jeda tetap sah tanpa alasan.
 
 - Chip alasan memakai satu pilihan saja (single select), bisa dibatalkan dengan menekan chip terpilih. `null` adalah keadaan awal yang normal.
+- Tujuh chip dan kode yang dikirim:
+
+| Chip | Ikon (Lucide) | `reasonCode` |
+| --- | --- | --- |
+| Sedang sakit | `heart-pulse` | `sick` |
+| Safar & perjalanan | `plane` | `travel` |
+| Pekerjaan padat | `briefcase` | `work` |
+| Haid | `moon` | `menstruation` |
+| Urusan keluarga | `users` | `family` |
+| Butuh istirahat | `battery-low` | `rest` |
+| Lainnya (custom) | `pencil` | `other` |
+
+  Chip `Lainnya` adalah satu-satunya yang membuka kolom catatan; chip lain tidak menampilkan kolom catatan sama sekali, sehingga pengguna tidak perlu mengetik apa pun kecuali ia memang ingin.
 - Catatan bebas muncul setelah chip dipilih, tidak sebelum: `reasonNote` tanpa `reasonCode` ditolak server dengan `PAUSE_REASON_INVALID`.
 - Batas 280 karakter dihitung di klien (`maxLength`) supaya pengguna tidak pernah bertemu error panjang teks; batas server tetap ada sebagai jaring pengaman.
 - **Catatan ini disimpan server sebagai teks biasa, bukan terenkripsi.** Karena itu: jangan pernah menuliskan alasan ke log, analytics event, atau crash report, dan jangan menampilkannya di ringkasan yang bisa dibagikan (kartu share, laporan tahunan). Chip alasan aman untuk diagregasi; catatan tidak ikut ke mana-mana selain kembali ke pengguna sendiri.
@@ -605,6 +621,7 @@ Setelah `pause` atau `resume` berhasil, segarkan minimal: plan aktif, plan detai
 - [ ] Jeda tanpa memilih tanggal selesai: tombol nonaktif, tidak ada request terkirim.
 - [ ] Jeda tanpa alasan berhasil; chip tidak wajib dipilih.
 - [ ] Memilih chip "Lainnya" lalu mengosongkan catatan tetap boleh disimpan.
+- [ ] Setiap chip terkirim sebagai kode yang benar (`haid` → `menstruation`, bukan `haid` mentah).
 - [ ] Catatan 281 karakter tidak dapat diketik (batas `maxLength`).
 - [ ] Riwayat jeda menampilkan "Jeda 18–20 Sep · Sakit"; kode tak dikenal ditampilkan tanpa label.
 - [ ] Alasan dan catatan tidak muncul di log, analytics event, maupun kartu share.

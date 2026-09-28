@@ -54,15 +54,26 @@ type KhatamPlan struct {
 
 // PauseReason is the short, fixed reason a user picks when pausing. Kept as a
 // closed set so the pause history stays aggregatable and the free-text note
-// stays optional.
+// stays optional. The values mirror the reason chips in the app one to one.
 type PauseReason string
 
 const (
-	PauseReasonSick       PauseReason = "sick"
-	PauseReasonTravel     PauseReason = "travel"
+	PauseReasonSick PauseReason = "sick"
+	// PauseReasonTravel is the "Safar & perjalanan" chip.
+	PauseReasonTravel PauseReason = "travel"
+	// PauseReasonWork is the "Pekerjaan padat" chip.
+	PauseReasonWork PauseReason = "work"
+	// PauseReasonMenstruation is the "Haid" chip.
+	PauseReasonMenstruation PauseReason = "menstruation"
+	// PauseReasonFamily is the "Urusan keluarga" chip.
+	PauseReasonFamily PauseReason = "family"
+	// PauseReasonRest is the "Butuh istirahat" chip.
+	PauseReasonRest PauseReason = "rest"
+	// PauseReasonOther backs the "Lainnya" chip, which pairs with a free-text note.
+	PauseReasonOther PauseReason = "other"
+	// PauseReasonPostpartum has no chip yet. It is accepted so the nifas case from
+	// the product document can be added without a further schema change.
 	PauseReasonPostpartum PauseReason = "postpartum"
-	PauseReasonWork       PauseReason = "work"
-	PauseReasonOther      PauseReason = "other"
 )
 
 // MaxPauseReasonNoteLength bounds the optional free-text note. The note is stored
@@ -71,7 +82,14 @@ const MaxPauseReasonNoteLength = 280
 
 func IsValidPauseReason(value PauseReason) bool {
 	switch value {
-	case PauseReasonSick, PauseReasonTravel, PauseReasonPostpartum, PauseReasonWork, PauseReasonOther:
+	case PauseReasonSick,
+		PauseReasonTravel,
+		PauseReasonWork,
+		PauseReasonMenstruation,
+		PauseReasonFamily,
+		PauseReasonRest,
+		PauseReasonOther,
+		PauseReasonPostpartum:
 		return true
 	default:
 		return false

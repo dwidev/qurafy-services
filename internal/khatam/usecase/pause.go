@@ -417,7 +417,7 @@ func normalizePauseReason(code *entity.PauseReason, note *string) (*entity.Pause
 	if !entity.IsValidPauseReason(*code) {
 		return nil, nil, apperror.New(
 			"PAUSE_REASON_INVALID",
-			"reasonCode must be one of: sick, travel, postpartum, work, other",
+			"reasonCode must be one of: sick, travel, work, menstruation, family, rest, other",
 			400,
 		)
 	}

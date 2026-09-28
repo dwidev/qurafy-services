@@ -1131,7 +1131,7 @@ _(Catatan: Field `reflection` bersifat opsional)_
 ```
 
 - `reasonCode` dan `reasonNote` **opsional**. Jeda tetap sah tanpa alasan.
-- `reasonCode` bernilai salah satu dari `sick`, `travel`, `postpartum`, `work`, `other`. Nilai lain ditolak.
+- `reasonCode` bernilai salah satu dari `sick`, `travel`, `work`, `menstruation`, `family`, `rest`, `other` (satu nilai per chip di aplikasi; `postpartum` juga diterima untuk chip nifas yang belum dipakai). Nilai lain ditolak.
 - `reasonNote` maksimal 280 karakter, boleh dikosongkan. Tanpa `reasonCode`, `reasonNote` ditolak.
 
 **Aturan validasi:**

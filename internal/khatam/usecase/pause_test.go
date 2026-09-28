@@ -707,3 +707,38 @@ func TestPause_RejectsBlankNoteAsEmpty(t *testing.T) {
 		t.Error("expected a blank note to be stored as empty")
 	}
 }
+
+// Every chip in the app must be accepted by the server, one to one.
+func TestPause_AcceptsEveryReasonChip(t *testing.T) {
+	chips := []entity.PauseReason{
+		entity.PauseReasonSick,
+		entity.PauseReasonTravel,
+		entity.PauseReasonWork,
+		entity.PauseReasonMenstruation,
+		entity.PauseReasonFamily,
+		entity.PauseReasonRest,
+		entity.PauseReasonOther,
+	}
+
+	for _, chip := range chips {
+		t.Run(string(chip), func(t *testing.T) {
+			fixture := newPauseFixture(t, activePlan(), nil)
+			reason := chip
+
+			_, err := fixture.svc.Pause(context.Background(), PauseInput{
+				PlanID:     "plan-1",
+				UserID:     "user-1",
+				EndDate:    timeutil.Today().AddDate(0, 0, 2),
+				ReasonCode: &reason,
+			})
+			if err != nil {
+				t.Fatalf("unexpected error for chip %s: %v", chip, err)
+			}
+
+			stored := fixture.ktx.createdPauses[0].ReasonCode
+			if stored == nil || *stored != chip {
+				t.Errorf("expected stored reason %s, got %v", chip, stored)
+			}
+		})
+	}
+}
