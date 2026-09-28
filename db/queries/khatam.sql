@@ -228,7 +228,7 @@ SET paused_until = sqlc.narg('paused_until')::date, updated_at = now()
 WHERE id = $1;
 
 -- name: CreatePlanPause :one
-INSERT INTO plan_pauses (id, plan_id, sequence, start_date, end_date, shift_days, created_at, updated_at)
+INSERT INTO plan_pauses (id, plan_id, sequence, start_date, end_date, shift_days, reason_code, reason_note, created_at, updated_at)
 VALUES (
     $1,
     $2,
@@ -236,20 +236,22 @@ VALUES (
     $3,
     $4,
     $5,
+    sqlc.narg('reason_code'),
+    sqlc.narg('reason_note'),
     now(),
     now()
 )
-RETURNING id, plan_id, sequence, start_date, end_date, shift_days, created_at, updated_at;
+RETURNING id, plan_id, sequence, start_date, end_date, shift_days, reason_code, reason_note, created_at, updated_at;
 
 -- name: FindLatestPlanPauseByPlanID :one
-SELECT id, plan_id, sequence, start_date, end_date, shift_days, created_at, updated_at
+SELECT id, plan_id, sequence, start_date, end_date, shift_days, reason_code, reason_note, created_at, updated_at
 FROM plan_pauses
 WHERE plan_id = $1
 ORDER BY sequence DESC
 LIMIT 1;
 
 -- name: FindPlanPausesByPlanID :many
-SELECT id, plan_id, sequence, start_date, end_date, shift_days, created_at, updated_at
+SELECT id, plan_id, sequence, start_date, end_date, shift_days, reason_code, reason_note, created_at, updated_at
 FROM plan_pauses
 WHERE plan_id = $1
 ORDER BY sequence ASC;

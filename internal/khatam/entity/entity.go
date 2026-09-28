@@ -52,15 +52,43 @@ type KhatamPlan struct {
 	Pauses            []PlanPause     `json:"pauses"`
 }
 
+// PauseReason is the short, fixed reason a user picks when pausing. Kept as a
+// closed set so the pause history stays aggregatable and the free-text note
+// stays optional.
+type PauseReason string
+
+const (
+	PauseReasonSick       PauseReason = "sick"
+	PauseReasonTravel     PauseReason = "travel"
+	PauseReasonPostpartum PauseReason = "postpartum"
+	PauseReasonWork       PauseReason = "work"
+	PauseReasonOther      PauseReason = "other"
+)
+
+// MaxPauseReasonNoteLength bounds the optional free-text note. The note is stored
+// as plain text and must never be logged.
+const MaxPauseReasonNoteLength = 280
+
+func IsValidPauseReason(value PauseReason) bool {
+	switch value {
+	case PauseReasonSick, PauseReasonTravel, PauseReasonPostpartum, PauseReasonWork, PauseReasonOther:
+		return true
+	default:
+		return false
+	}
+}
+
 // PlanPause is one pause event. Rows are append-only: an early resume truncates
 // end_date and fills shift_days, it never deletes the row.
 type PlanPause struct {
-	ID        string    `json:"id"`
-	PlanID    string    `json:"planId"`
-	Sequence  int       `json:"sequence"`
-	StartDate time.Time `json:"startDate"`
-	EndDate   time.Time `json:"endDate"`
-	ShiftDays int       `json:"shiftDays"`
+	ID         string       `json:"id"`
+	PlanID     string       `json:"planId"`
+	Sequence   int          `json:"sequence"`
+	StartDate  time.Time    `json:"startDate"`
+	EndDate    time.Time    `json:"endDate"`
+	ShiftDays  int          `json:"shiftDays"`
+	ReasonCode *PauseReason `json:"reasonCode"`
+	ReasonNote *string      `json:"reasonNote"`
 }
 
 // PauseRange is an inclusive pause coverage window, used to freeze streaks and

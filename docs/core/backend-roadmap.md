@@ -205,7 +205,8 @@ Aturan: `BR-PAUSE-1` … `BR-PAUSE-12` (`docs/core/prd-next-phase.md` §6.4).
 >
 > 1. **`BR-PAUSE-11` ditunda** (pengingat dihentikan selama jeda) karena fitur pengingat belum ada. Keadaan jeda sudah dapat dibaca dari `khatam_plans.paused_until` dan `plan_pauses`, sehingga Pengingat tinggal menghormatinya.
 > 2. **Resume berjalan malas** pada jalur baca saat `paused_until` sudah lewat tanggal, mengikuti pola `MarkPastMissed`; tidak ada scheduler.
-> 3. **Batas paket dibaca lewat `pkg/entitlement`** dengan bawaan Gratis. Batas Pro (`LimitsFor(entitlement.TierPro)`) sudah ada dan teruji, tetapi belum ada cara pengguna menjadi Pro sampai fase langganan.
+> 3. **Alasan jeda opsional** (`reasonCode` + `reasonNote`, migrasi `0015`): jeda tetap sah tanpa alasan, kode dibatasi himpunan tetap, dan catatan disimpan sebagai teks biasa sehingga tidak boleh masuk log.
+> 4. **Batas paket dibaca lewat `pkg/entitlement`** dengan bawaan Gratis. Batas Pro (`LimitsFor(entitlement.TierPro)`) sudah ada dan teruji, tetapi belum ada cara pengguna menjadi Pro sampai fase langganan.
 
 ### 10.3 Arsip Khatam
 

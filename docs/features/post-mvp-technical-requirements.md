@@ -47,10 +47,16 @@ CREATE TABLE IF NOT EXISTS plan_pauses (
     start_date DATE NOT NULL,
     end_date DATE NOT NULL,
     shift_days INTEGER NOT NULL DEFAULT 0,
+    reason_code TEXT NULL,
+    reason_note TEXT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT uq_plan_pauses_plan_sequence UNIQUE (plan_id, sequence),
-    CONSTRAINT ck_plan_pauses_range CHECK (end_date >= start_date)
+    CONSTRAINT ck_plan_pauses_range CHECK (end_date >= start_date),
+    CONSTRAINT ck_plan_pauses_reason_code
+        CHECK (reason_code IS NULL OR reason_code IN ('sick', 'travel', 'postpartum', 'work', 'other')),
+    CONSTRAINT ck_plan_pauses_reason_note_length
+        CHECK (reason_note IS NULL OR char_length(reason_note) <= 280)
 );
 
 CREATE INDEX IF NOT EXISTS idx_plan_pauses_plan_id ON plan_pauses(plan_id);
@@ -63,6 +69,7 @@ Catatan desain:
 - Tanggal memakai `DATE`, bukan `TIMESTAMPTZ`, mengikuti `plan_schedules.scheduled_date` dan `khatam_plans.start_date`/`target_date`. Hari adalah unit keputusan pengguna ("jeda sampai tanggal 20"), bukan jam.
 - `shift_days` diisi saat jeda berakhir (resume), karena lama jeda aktual bergantung pada kapan pengguna kembali. Nilai 0 pada baris yang belum di-resume.
 - `sequence` menjamin rentang tidak tumpang tindih dan tetap bersambung saat diperpanjang.
+- `reason_code` dan `reason_note` opsional (migrasi `0015`). Jeda tetap satu langkah saat pengguna sedang dalam keadaan terburuk, dan alasan hanya pelengkap — bukan gerbang. Kode dibatasi himpunan tetap agar riwayat jeda bisa diagregasi; catatan dibatasi 280 karakter dan disimpan sebagai teks biasa. **Catatan alasan adalah tulisan pribadi pengguna (sakit, nifas) dan tidak boleh masuk log.** Bila kelak catatan ini perlu dilindungi, jalurnya sama dengan refleksi: enkripsi di klien.
 
 ## 1.3 Semantik Rentang Jeda
 
@@ -72,6 +79,14 @@ Catatan desain:
 4. **Resume lebih awal.** Bila resume dipanggil sebelum `end_date`, baris jeda **dipotong**: `end_date` diisi tanggal resume dan `shift_days` diisi lama aktual. Tanpa pemotongan, hari setelah resume tetap dianggap beku — pengguna kehilangan rentetan dan kalender menandai hari yang seharusnya ia baca sebagai `paused`. Ini metadata jeda, bukan data pengguna, jadi tidak menyentuh §2.3 PRD.
 5. **Akhir jeda tanpa resume.** Bila `paused_until` sudah lewat dan pengguna belum memanggil resume, resume dijalankan **malas** pada request berikutnya (lihat §1.7). Tidak ada scheduler.
 6. **Batas paket** dibaca lewat `pkg/entitlement` (`Resolver`, bawaan Gratis). Gratis: 3 hari per jeda, 2 kali per rencana (total pergeseran maksimal 6 hari). Pro: 30 hari per jeda, 6 kali per rencana, total pergeseran maksimal 90 hari. Pembekuan rentetan berlaku untuk semua paket.
+
+### 1.3.1 Alasan Jeda
+
+- `reasonCode` opsional: `sick`, `travel`, `postpartum`, `work`, `other`. Nilai di luar itu ditolak `PAUSE_REASON_INVALID` (400).
+- `reasonNote` opsional, maksimal 280 karakter, ditolak `PAUSE_REASON_NOTE_TOO_LONG` (400) bila lebih panjang, dan ditolak `PAUSE_REASON_INVALID` bila diisi tanpa `reasonCode`. Catatan kosong atau berisi spasi saja disimpan sebagai kosong.
+- Setiap jeda menyimpan alasannya sendiri, termasuk saat memperpanjang: perpanjangan adalah baris jeda baru, jadi pengguna dapat menyebut alasan berbeda pada perpanjangan.
+- Alasan tidak memengaruhi satu pun perhitungan: panjang jeda, pergeseran target, pembekuan rentetan, dan pembersihan baris berjalan sama saja dengan atau tanpa alasan.
+- Alasan dikembalikan pada `pauses[]` di plan aktif, detail, overview, dan response pause, sehingga pengguna dapat melihat riwayat jedanya sendiri.
 
 ## 1.4 Perlakuan Baris Jadwal di Dalam Rentang Jeda
 
@@ -138,6 +153,8 @@ Batas total pergeseran diperiksa saat pause memakai **proyeksi** (`SUM(shift_day
 | HTTP Status | Error Code | Keterangan |
 | --- | --- | --- |
 | `400` | `PAUSE_END_DATE_REQUIRED` | `endDate` kosong atau bukan format `YYYY-MM-DD`. |
+| `400` | `PAUSE_REASON_INVALID` | `reasonCode` tidak dikenal, atau `reasonNote` diisi tanpa `reasonCode`. |
+| `400` | `PAUSE_REASON_NOTE_TOO_LONG` | `reasonNote` melampaui 280 karakter. |
 | `400` | `INVALID_REQUEST` | `endDate` sebelum tanggal mulai jeda, atau payload tidak valid. |
 | `404` | `KHATAM_PLAN_NOT_FOUND` | Rencana tidak ada atau bukan milik pengguna. |
 | `409` | `KHATAM_PLAN_NOT_ACTIVE` | Rencana sudah `completed`/`cancelled`; jeda dan resume tidak berlaku. |
@@ -152,6 +169,7 @@ Semua pesan penolakan menyebut batas yang dilampaui beserta angkanya, tanpa baha
 ## 1.11 Checklist Verifikasi
 
 - [ ] Jeda tanpa `endDate` ditolak; `endDate` sebelum tanggal mulai ditolak (`BR-PAUSE-4`).
+- [ ] Alasan jeda opsional; kode tak dikenal dan catatan tanpa kode ditolak 400; catatan >280 karakter ditolak 400; catatan kosong tidak tersimpan.
 - [ ] Panjang jeda dan jumlah jeda ditolak saat melampaui batas paket, dengan pesan yang menyebut batasnya (`BR-PAUSE-5`).
 - [ ] Perpanjangan jeda dihitung sebagai jeda baru (`BR-PAUSE-6`).
 - [ ] Rencana yang dijeda tetap satu-satunya rencana aktif; rencana kedua tetap ditolak (`BR-PAUSE-2`, `BR-CORE-1`).

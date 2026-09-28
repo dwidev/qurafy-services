@@ -228,13 +228,27 @@ func mapSession(row generated.ReadingSession, err error) (entity.ReadingSession,
 }
 
 func mapPlanPause(row generated.PlanPause) entity.PlanPause {
+	var reasonCode *entity.PauseReason
+	if row.ReasonCode.Valid {
+		value := entity.PauseReason(row.ReasonCode.String)
+		reasonCode = &value
+	}
+
+	var reasonNote *string
+	if row.ReasonNote.Valid {
+		value := row.ReasonNote.String
+		reasonNote = &value
+	}
+
 	return entity.PlanPause{
-		ID:        uuid.UUID(row.ID.Bytes).String(),
-		PlanID:    uuid.UUID(row.PlanID.Bytes).String(),
-		Sequence:  int(row.Sequence),
-		StartDate: row.StartDate.Time,
-		EndDate:   row.EndDate.Time,
-		ShiftDays: int(row.ShiftDays),
+		ID:         uuid.UUID(row.ID.Bytes).String(),
+		PlanID:     uuid.UUID(row.PlanID.Bytes).String(),
+		Sequence:   int(row.Sequence),
+		StartDate:  row.StartDate.Time,
+		EndDate:    row.EndDate.Time,
+		ShiftDays:  int(row.ShiftDays),
+		ReasonCode: reasonCode,
+		ReasonNote: reasonNote,
 	}
 }
 

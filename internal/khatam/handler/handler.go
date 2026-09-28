@@ -57,8 +57,10 @@ type regenerateRequest struct {
 }
 
 type pauseRequest struct {
-	EndDate   string  `json:"endDate"`
-	RequestID *string `json:"requestId"`
+	EndDate    string  `json:"endDate"`
+	ReasonCode *string `json:"reasonCode"`
+	ReasonNote *string `json:"reasonNote"`
+	RequestID  *string `json:"requestId"`
 }
 
 type resumeRequest struct {
@@ -330,10 +332,12 @@ func (h *Handler) Pause(w http.ResponseWriter, r *http.Request) {
 	}
 
 	result, err := h.khatam.Pause(r.Context(), usecase.PauseInput{
-		PlanID:    planID,
-		UserID:    userID,
-		EndDate:   endDate,
-		RequestID: resolveOptional(request.RequestID),
+		PlanID:     planID,
+		UserID:     userID,
+		EndDate:    endDate,
+		ReasonCode: parsePauseReason(request.ReasonCode),
+		ReasonNote: request.ReasonNote,
+		RequestID:  resolveOptional(request.RequestID),
 	})
 	if err != nil {
 		httpresponse.AppError(w, err)
@@ -387,6 +391,23 @@ func resolveOptional(value *string) string {
 	}
 
 	return strings.TrimSpace(*value)
+}
+
+// parsePauseReason keeps an empty reason empty and passes anything else through,
+// so the usecase owns the list of accepted codes.
+func parsePauseReason(value *string) *entity.PauseReason {
+	if value == nil {
+		return nil
+	}
+
+	trimmed := strings.TrimSpace(*value)
+	if trimmed == "" {
+		return nil
+	}
+
+	reason := entity.PauseReason(trimmed)
+
+	return &reason
 }
 
 func (h *Handler) Cancel(w http.ResponseWriter, r *http.Request) {

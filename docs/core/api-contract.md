@@ -1124,9 +1124,15 @@ _(Catatan: Field `reflection` bersifat opsional)_
 ```json
 {
   "endDate": "2026-09-20",
+  "reasonCode": "sick",
+  "reasonNote": "demam tiga hari",
   "requestId": "req-pause-123"
 }
 ```
+
+- `reasonCode` dan `reasonNote` **opsional**. Jeda tetap sah tanpa alasan.
+- `reasonCode` bernilai salah satu dari `sick`, `travel`, `postpartum`, `work`, `other`. Nilai lain ditolak.
+- `reasonNote` maksimal 280 karakter, boleh dikosongkan. Tanpa `reasonCode`, `reasonNote` ditolak.
 
 **Aturan validasi:**
 
@@ -1156,7 +1162,14 @@ _(Catatan: Field `reflection` bersifat opsional)_
       "isPaused": true,
       "pausedUntil": "2026-09-20T00:00:00Z",
       "pauses": [
-        { "sequence": 1, "startDate": "2026-09-18T00:00:00Z", "endDate": "2026-09-20T00:00:00Z", "shiftDays": 3 }
+        {
+          "sequence": 1,
+          "startDate": "2026-09-18T00:00:00Z",
+          "endDate": "2026-09-20T00:00:00Z",
+          "shiftDays": 3,
+          "reasonCode": "sick",
+          "reasonNote": "demam tiga hari"
+        }
       ]
     },
     "projection": {
@@ -1173,6 +1186,8 @@ _(Catatan: Field `reflection` bersifat opsional)_
 | --- | --- | --- |
 | `400` | `PAUSE_END_DATE_REQUIRED` | `endDate` kosong atau formatnya bukan `YYYY-MM-DD` |
 | `400` | `INVALID_REQUEST` | `endDate` sebelum hari ini |
+| `400` | `PAUSE_REASON_INVALID` | `reasonCode` tidak dikenal, atau `reasonNote` diisi tanpa `reasonCode` |
+| `400` | `PAUSE_REASON_NOTE_TOO_LONG` | `reasonNote` melampaui 280 karakter |
 | `404` | `KHATAM_PLAN_NOT_FOUND` | Rencana tidak ada atau bukan milik pengguna |
 | `409` | `KHATAM_PLAN_NOT_ACTIVE` | Rencana sudah `completed`/`cancelled` |
 | `422` | `PAUSE_DURATION_EXCEEDED` | Panjang jeda melampaui batas paket |
@@ -1208,7 +1223,14 @@ _(Catatan: Field `reflection` bersifat opsional)_
       "isPaused": false,
       "pausedUntil": null,
       "pauses": [
-        { "sequence": 1, "startDate": "2026-09-18T00:00:00Z", "endDate": "2026-09-20T00:00:00Z", "shiftDays": 3 }
+        {
+          "sequence": 1,
+          "startDate": "2026-09-18T00:00:00Z",
+          "endDate": "2026-09-20T00:00:00Z",
+          "shiftDays": 3,
+          "reasonCode": "sick",
+          "reasonNote": "demam tiga hari"
+        }
       ]
     },
     "shift": {
@@ -1869,6 +1891,8 @@ GET    /api/v1/analytics?days=:days&recentLimit=:recentLimit
 | ----------- | ---------------------------- | ---------------------------------------------------------- |
 | `400`       | `INVALID_REQUEST`            | Validation failure / invalid JSON / bad date format        |
 | `400`       | `PAUSE_END_DATE_REQUIRED`    | Mode jeda tanpa tanggal selesai                            |
+| `400`       | `PAUSE_REASON_INVALID`       | Kode alasan jeda tidak dikenal, atau catatan tanpa kode    |
+| `400`       | `PAUSE_REASON_NOTE_TOO_LONG` | Catatan alasan jeda melampaui 280 karakter                 |
 | `401`       | `UNAUTHORIZED`               | Missing/invalid API security headers atau JWT access token |
 | `404`       | `SAVED_VERSE_NOT_FOUND`      | Resource not found                                         |
 | `409`       | `KHATAM_PLAN_ALREADY_ACTIVE` | Active plan conflict                                       |

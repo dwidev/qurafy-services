@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -587,5 +588,122 @@ func TestComputeStreakFromRows_SkipsPausedDays(t *testing.T) {
 
 	if streak := computeStreakFromRows(rows); streak != 2 {
 		t.Errorf("expected a frozen streak of 2, got %d", streak)
+	}
+}
+
+func TestPause_StoresReasonCodeAndNote(t *testing.T) {
+	fixture := newPauseFixture(t, activePlan(), nil)
+	today := timeutil.Today()
+
+	reason := entity.PauseReasonSick
+	note := "  demam tiga hari  "
+
+	_, err := fixture.svc.Pause(context.Background(), PauseInput{
+		PlanID:     "plan-1",
+		UserID:     "user-1",
+		EndDate:    today.AddDate(0, 0, 2),
+		ReasonCode: &reason,
+		ReasonNote: &note,
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	created := fixture.ktx.createdPauses[0]
+	if created.ReasonCode == nil || *created.ReasonCode != entity.PauseReasonSick {
+		t.Fatalf("expected reason code sick, got %v", created.ReasonCode)
+	}
+
+	if created.ReasonNote == nil || *created.ReasonNote != "demam tiga hari" {
+		t.Errorf("expected the note to be trimmed and stored, got %v", created.ReasonNote)
+	}
+}
+
+// The reason is a courtesy, not a gate: pausing without one still works.
+func TestPause_ReasonIsOptional(t *testing.T) {
+	fixture := newPauseFixture(t, activePlan(), nil)
+
+	_, err := fixture.svc.Pause(context.Background(), PauseInput{
+		PlanID:  "plan-1",
+		UserID:  "user-1",
+		EndDate: timeutil.Today().AddDate(0, 0, 2),
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if fixture.ktx.createdPauses[0].ReasonCode != nil {
+		t.Error("expected no reason code")
+	}
+}
+
+func TestPause_RejectsUnknownReasonCode(t *testing.T) {
+	fixture := newPauseFixture(t, activePlan(), nil)
+	reason := entity.PauseReason("holiday")
+
+	_, err := fixture.svc.Pause(context.Background(), PauseInput{
+		PlanID:     "plan-1",
+		UserID:     "user-1",
+		EndDate:    timeutil.Today().AddDate(0, 0, 2),
+		ReasonCode: &reason,
+	})
+
+	if code := appErrCode(t, err); code != "PAUSE_REASON_INVALID" {
+		t.Errorf("expected PAUSE_REASON_INVALID, got %s", code)
+	}
+}
+
+func TestPause_RejectsNoteWithoutReasonCode(t *testing.T) {
+	fixture := newPauseFixture(t, activePlan(), nil)
+	note := "sedang di luar kota"
+
+	_, err := fixture.svc.Pause(context.Background(), PauseInput{
+		PlanID:     "plan-1",
+		UserID:     "user-1",
+		EndDate:    timeutil.Today().AddDate(0, 0, 2),
+		ReasonNote: &note,
+	})
+
+	if code := appErrCode(t, err); code != "PAUSE_REASON_INVALID" {
+		t.Errorf("expected PAUSE_REASON_INVALID, got %s", code)
+	}
+}
+
+func TestPause_RejectsOverlongNote(t *testing.T) {
+	fixture := newPauseFixture(t, activePlan(), nil)
+	reason := entity.PauseReasonOther
+	note := strings.Repeat("a", entity.MaxPauseReasonNoteLength+1)
+
+	_, err := fixture.svc.Pause(context.Background(), PauseInput{
+		PlanID:     "plan-1",
+		UserID:     "user-1",
+		EndDate:    timeutil.Today().AddDate(0, 0, 2),
+		ReasonCode: &reason,
+		ReasonNote: &note,
+	})
+
+	if code := appErrCode(t, err); code != "PAUSE_REASON_NOTE_TOO_LONG" {
+		t.Errorf("expected PAUSE_REASON_NOTE_TOO_LONG, got %s", code)
+	}
+}
+
+func TestPause_RejectsBlankNoteAsEmpty(t *testing.T) {
+	fixture := newPauseFixture(t, activePlan(), nil)
+	reason := entity.PauseReasonTravel
+	note := "   "
+
+	_, err := fixture.svc.Pause(context.Background(), PauseInput{
+		PlanID:     "plan-1",
+		UserID:     "user-1",
+		EndDate:    timeutil.Today().AddDate(0, 0, 2),
+		ReasonCode: &reason,
+		ReasonNote: &note,
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if fixture.ktx.createdPauses[0].ReasonNote != nil {
+		t.Error("expected a blank note to be stored as empty")
 	}
 }

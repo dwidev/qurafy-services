@@ -47,10 +47,16 @@ CREATE TABLE plan_pauses (
     start_date DATE NOT NULL,
     end_date DATE NOT NULL,
     shift_days INTEGER NOT NULL DEFAULT 0,
+    reason_code TEXT NULL,
+    reason_note TEXT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT uq_plan_pauses_plan_sequence UNIQUE (plan_id, sequence),
-    CONSTRAINT ck_plan_pauses_range CHECK (end_date >= start_date)
+    CONSTRAINT ck_plan_pauses_range CHECK (end_date >= start_date),
+    CONSTRAINT ck_plan_pauses_reason_code
+        CHECK (reason_code IS NULL OR reason_code IN ('sick', 'travel', 'postpartum', 'work', 'other')),
+    CONSTRAINT ck_plan_pauses_reason_note_length
+        CHECK (reason_note IS NULL OR char_length(reason_note) <= 280)
 );
 
 CREATE INDEX idx_plan_pauses_plan_id ON plan_pauses(plan_id);

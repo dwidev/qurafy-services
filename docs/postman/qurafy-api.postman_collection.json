@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "Qurafy API",
-    "description": "Qurafy backend API collection \u2014 complete endpoints for Auth, Quran proxy, Khatam tracker, and Settings.\n\nBase URL Variables:\n- `base_url_local` \u2014 Local environment base URL (http://localhost:5000)\n- `base_url_uat` \u2014 UAT environment base URL (https://api.qurafy.my.id)\n- `base_url_prod` \u2014 Prod environment base URL (https://api.qurafy.my.id)\n- `base_url` \u2014 Active base URL used by requests (default: http://localhost:5000)\n\nAuth & Session Variables:\n- `app_key` / `app_secret` \u2014 API security headers\n- `timezone` \u2014 Client IANA timezone header (default: Asia/Jakarta)\n- `firebase_id_token` \u2014 set manually before Google Login\n- `access_token` / `refresh_token` / `user_id` \u2014 auto-saved on login/refresh\n- `plan_id` / `schedule_id` \u2014 auto-saved by Khatam requests\n- `pause_end_date` / `pause_request_id` / `resume_request_id` \u2014 Mode Jeda self-test; clear `pause_request_id` to declare a new pause instead of replaying the same one",
+    "description": "Qurafy backend API collection — complete endpoints for Auth, Quran proxy, Khatam tracker, and Settings.\n\nBase URL Variables:\n- `base_url_local` — Local environment base URL (http://localhost:5000)\n- `base_url_uat` — UAT environment base URL (https://api.qurafy.my.id)\n- `base_url_prod` — Prod environment base URL (https://api.qurafy.my.id)\n- `base_url` — Active base URL used by requests (default: http://localhost:5000)\n\nAuth & Session Variables:\n- `app_key` / `app_secret` — API security headers\n- `timezone` — Client IANA timezone header (default: Asia/Jakarta)\n- `firebase_id_token` — set manually before Google Login\n- `access_token` / `refresh_token` / `user_id` — auto-saved on login/refresh\n- `plan_id` / `schedule_id` — auto-saved by Khatam requests\n- `pause_end_date` / `pause_request_id` / `resume_request_id` — Mode Jeda self-test; clear `pause_request_id` to declare a new pause instead of replaying the same one",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -92,6 +92,16 @@
     },
     {
       "key": "resume_request_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "pause_reason_code",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "pause_reason_note",
       "value": "",
       "type": "string"
     }
@@ -1776,7 +1786,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"endDate\": \"{{pause_end_date}}\",\n  \"requestId\": \"{{pause_request_id}}\"\n}"
+              "raw": "{\n  \"endDate\": \"{{pause_end_date}}\",\n  \"reasonCode\": \"{{pause_reason_code}}\",\n  \"reasonNote\": \"{{pause_reason_note}}\",\n  \"requestId\": \"{{pause_request_id}}\"\n}"
             },
             "url": {
               "raw": "{{base_url}}/api/v1/tracker/khatam/plans/{{plan_id}}/pause",
@@ -1811,6 +1821,13 @@
                   "// Clear pause_request_id in the collection variables to declare a new pause.",
                   "if (!pm.collectionVariables.get('pause_request_id')) {",
                   "    pm.collectionVariables.set('pause_request_id', pm.variables.replaceIn('{{$guid}}'));",
+                  "}",
+                  "",
+                  "// Alasan opsional. Kosongkan kedua variabel ini untuk menguji jeda tanpa alasan,",
+                  "// atau isi code dengan nilai di luar daftar untuk menguji PAUSE_REASON_INVALID.",
+                  "if (pm.collectionVariables.get('pause_reason_code') === undefined || pm.collectionVariables.get('pause_reason_code') === null) {",
+                  "    pm.collectionVariables.set('pause_reason_code', 'sick');",
+                  "    pm.collectionVariables.set('pause_reason_note', 'demam tiga hari');",
                   "}"
                 ]
               }
@@ -1835,6 +1852,21 @@
                   "pm.test('Target shift is projected and told to the user', function () {",
                   "    pm.expect(body.data.projection.shiftDays).to.be.above(0);",
                   "    pm.expect(body.data.projection.projectedTargetDate).to.be.a('string');",
+                  "});",
+                  "",
+                  "pm.test('Reason is stored and returned', function () {",
+                  "    const pause = body.data.plan.pauses[body.data.plan.pauses.length - 1];",
+                  "    if (pm.collectionVariables.get('pause_reason_code')) {",
+                  "        pm.expect(pause.reasonCode).to.eql(pm.collectionVariables.get('pause_reason_code'));",
+                  "    } else {",
+                  "        pm.expect(pause.reasonCode).to.be.null;",
+                  "    }",
+                  "});",
+                  "",
+                  "pm.test('Invalid reason code is rejected', function () {",
+                  "    if (pm.response.code === 400) {",
+                  "        pm.expect(body.code).to.be.oneOf(['PAUSE_REASON_INVALID', 'PAUSE_REASON_NOTE_TOO_LONG', 'INVALID_REQUEST']);",
+                  "    }",
                   "});",
                   "",
                   "pm.test('Package limits answer with an explicit code', function () {",

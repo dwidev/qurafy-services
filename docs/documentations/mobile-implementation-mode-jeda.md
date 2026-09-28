@@ -25,9 +25,11 @@ Jeda **bukan status rencana**. Status rencana tetap `active` selama dijeda, dan 
 [Plan Detail: menu "Jeda rencana"]
         │
         ▼
-[Bottom sheet: pilih tanggal selesai jeda]
+[Bottom sheet: pilih tanggal selesai + alasan (opsional)]
   - batas tanggal mengikuti paket
   - tampilkan proyeksi target setelah jeda
+  - chip alasan: Sakit / Safar / Nifas / Pekerjaan / Lainnya
+  - catatan bebas opsional (maks 280 karakter)
         │
         ▼
 POST /plans/:id/pause   { endDate, requestId }
@@ -61,6 +63,29 @@ POST /plans/:id/resume  { requestId }
 ### 2.1 `PlanPause`
 
 ```dart
+/// Alasan jeda. Nilai ini yang dikirim ke `reasonCode`; `null` berarti
+/// pengguna tidak memilih alasan (diizinkan).
+enum PauseReason {
+  sick('sick', 'Sakit'),
+  travel('travel', 'Safar'),
+  postpartum('postpartum', 'Nifas'),
+  work('work', 'Pekerjaan padat'),
+  other('other', 'Lainnya');
+
+  const PauseReason(this.code, this.label);
+
+  final String code;
+  final String label;
+
+  static PauseReason? fromCode(String? code) {
+    if (code == null) return null;
+    for (final value in PauseReason.values) {
+      if (value.code == code) return value;
+    }
+    return null; // kode baru dari server: tampilkan tanpa label chip
+  }
+}
+
 class PlanPause {
   final String id;
   final String planId;
@@ -68,6 +93,8 @@ class PlanPause {
   final DateTime startDate;
   final DateTime endDate;
   final int shiftDays;
+  final PauseReason? reasonCode;
+  final String? reasonNote;
 
   PlanPause({
     required this.id,
@@ -76,6 +103,8 @@ class PlanPause {
     required this.startDate,
     required this.endDate,
     required this.shiftDays,
+    this.reasonCode,
+    this.reasonNote,
   });
 
   factory PlanPause.fromJson(Map<String, dynamic> json) {
@@ -86,6 +115,8 @@ class PlanPause {
       startDate: DateTime.parse(json['startDate'] as String),
       endDate: DateTime.parse(json['endDate'] as String),
       shiftDays: json['shiftDays'] as int? ?? 0,
+      reasonCode: PauseReason.fromCode(json['reasonCode'] as String?),
+      reasonNote: json['reasonNote'] as String?,
     );
   }
 
@@ -181,9 +212,13 @@ Content-Type: application/json
 ```json
 {
   "endDate": "2026-09-20",
+  "reasonCode": "sick",
+  "reasonNote": "demam tiga hari",
   "requestId": "b0f2c0f0-6b2f-4a5a-9f2c-2a1f0d3a7e11"
 }
 ```
+
+`reasonCode` dan `reasonNote` **opsional**. `reasonCode` salah satu dari `sick`, `travel`, `postpartum`, `work`, `other`. `reasonNote` maksimal 280 karakter dan hanya boleh dikirim bersama `reasonCode`.
 
 `endDate` adalah **tanggal saja** dengan format `YYYY-MM-DD`. Jangan kirim ISO8601 penuh dengan jam (`2026-09-20T00:00:00Z`) — server menolaknya sebagai format salah.
 
@@ -204,7 +239,9 @@ Response `200 OK`:
           "sequence": 1,
           "startDate": "2026-09-18T00:00:00Z",
           "endDate": "2026-09-20T00:00:00Z",
-          "shiftDays": 0
+          "shiftDays": 0,
+          "reasonCode": "sick",
+          "reasonNote": "demam tiga hari"
         }
       ]
     },
@@ -277,6 +314,8 @@ Contoh di atas sengaja memakai kasus **lanjut lebih awal**: jeda direncanakan sa
 | HTTP | Code | Arti untuk UI |
 | --- | --- | --- |
 | `400` | `PAUSE_END_DATE_REQUIRED` | Tanggal selesai belum dipilih atau formatnya bukan `YYYY-MM-DD`. |
+| `400` | `PAUSE_REASON_INVALID` | Kode alasan di luar daftar, atau catatan diisi tanpa kode alasan. |
+| `400` | `PAUSE_REASON_NOTE_TOO_LONG` | Catatan alasan lebih dari 280 karakter. |
 | `400` | `INVALID_REQUEST` | Tanggal selesai sebelum tanggal mulai jeda. |
 | `404` | `KHATAM_PLAN_NOT_FOUND` | Rencana tidak ada atau bukan milik user ini. |
 | `409` | `KHATAM_PLAN_NOT_ACTIVE` | Rencana sudah selesai atau dibatalkan; jeda tidak berlaku. |
@@ -399,6 +438,13 @@ Jangan tampilkan tombol jeda saat `plan.status != active`, dan jangan tampilkan 
 │                                             │
 │  Hari ini 18 Sep → 20 Sep = 3 hari          │
 │                                             │
+│  Alasan (opsional)                          │
+│  [Sakit] [Safar] [Nifas] [Pekerjaan] [Lain] │
+│  Catatan (opsional, 0/280)                  │
+│  ┌───────────────────────────────────────┐  │
+│  │                                       │  │
+│  └───────────────────────────────────────┘  │
+│                                             │
 │  Selama jeda:                               │
 │  • Rentetan harianmu dibekukan              │
 │  • Tidak ada bacaan yang hilang             │
@@ -431,6 +477,16 @@ DateTime projectedTarget(KhatamPlan plan) {
 ```
 
 Angka dari server (`projection.projectedTargetDate`) tetap yang dipakai setelah response diterima — pakai fungsi di atas hanya untuk pratinjau sebelum mengirim.
+
+### 5.2.1 Alasan jeda (opsional)
+
+Alasan dirancang sebagai **pelengkap, bukan gerbang**: pengguna yang sedang sakit atau nifas tidak boleh dipaksa menjawab sebelum jedanya berlaku, dan jeda tetap sah tanpa alasan.
+
+- Chip alasan memakai satu pilihan saja (single select), bisa dibatalkan dengan menekan chip terpilih. `null` adalah keadaan awal yang normal.
+- Catatan bebas muncul setelah chip dipilih, tidak sebelum: `reasonNote` tanpa `reasonCode` ditolak server dengan `PAUSE_REASON_INVALID`.
+- Batas 280 karakter dihitung di klien (`maxLength`) supaya pengguna tidak pernah bertemu error panjang teks; batas server tetap ada sebagai jaring pengaman.
+- **Catatan ini disimpan server sebagai teks biasa, bukan terenkripsi.** Karena itu: jangan pernah menuliskan alasan ke log, analytics event, atau crash report, dan jangan menampilkannya di ringkasan yang bisa dibagikan (kartu share, laporan tahunan). Chip alasan aman untuk diagregasi; catatan tidak ikut ke mana-mana selain kembali ke pengguna sendiri.
+- Riwayat jeda menampilkan alasan bila ada: `Jeda 18–20 Sep · Sakit`. Bila kode tidak dikenali versi aplikasi ini (`PauseReason.fromCode` mengembalikan `null`), tampilkan tanggalnya saja tanpa label — jangan menampilkan kode mentah.
 
 ### 5.3 Banner saat dijeda
 
@@ -547,6 +603,11 @@ Setelah `pause` atau `resume` berhasil, segarkan minimal: plan aktif, plan detai
 ## 10. Checklist QA Mobile
 
 - [ ] Jeda tanpa memilih tanggal selesai: tombol nonaktif, tidak ada request terkirim.
+- [ ] Jeda tanpa alasan berhasil; chip tidak wajib dipilih.
+- [ ] Memilih chip "Lainnya" lalu mengosongkan catatan tetap boleh disimpan.
+- [ ] Catatan 281 karakter tidak dapat diketik (batas `maxLength`).
+- [ ] Riwayat jeda menampilkan "Jeda 18–20 Sep · Sakit"; kode tak dikenal ditampilkan tanpa label.
+- [ ] Alasan dan catatan tidak muncul di log, analytics event, maupun kartu share.
 - [ ] Jeda 3 hari pada paket Gratis berhasil; hari ke-4 tidak dapat dipilih.
 - [ ] Jeda ke-3 pada paket Gratis ditolak dengan pesan yang menyebut batas.
 - [ ] Setelah jeda: banner muncul di Dashboard, Plan Detail, dan Reader.

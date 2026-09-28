@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -21,10 +22,12 @@ var (
 )
 
 type PauseInput struct {
-	PlanID    string
-	UserID    string
-	EndDate   time.Time
-	RequestID string
+	PlanID     string
+	UserID     string
+	EndDate    time.Time
+	ReasonCode *entity.PauseReason
+	ReasonNote *string
+	RequestID  string
 }
 
 // Pause marks the plan as paused until EndDate. The plan stays the single active
@@ -94,6 +97,11 @@ func (s *Service) Pause(ctx context.Context, input PauseInput) (entity.PauseResu
 		return entity.PauseResult{}, apperror.WithMessage(apperror.ErrInvalidRequest, "endDate must be on or after the pause start date")
 	}
 
+	reasonCode, reasonNote, err := normalizePauseReason(input.ReasonCode, input.ReasonNote)
+	if err != nil {
+		return entity.PauseResult{}, err
+	}
+
 	days := timeutil.DaysInclusive(startDate, endDate)
 	if days > limits.PauseMaxDays {
 		return entity.PauseResult{}, apperror.New(
@@ -129,10 +137,12 @@ func (s *Service) Pause(ctx context.Context, input PauseInput) (entity.PauseResu
 	}()
 
 	pause := entity.PlanPause{
-		ID:        uuid.NewString(),
-		PlanID:    plan.ID,
-		StartDate: startDate,
-		EndDate:   endDate,
+		ID:         uuid.NewString(),
+		PlanID:     plan.ID,
+		StartDate:  startDate,
+		EndDate:    endDate,
+		ReasonCode: reasonCode,
+		ReasonNote: reasonNote,
 	}
 
 	if _, err := ktx.CreatePause(ctx, pause); err != nil {
@@ -389,6 +399,47 @@ func (s *Service) pauseStartDate(ctx context.Context, plan entity.KhatamPlan, to
 	}
 
 	return today, nil
+}
+
+// normalizePauseReason validates the optional reason. The reason is a courtesy,
+// not a gate: an empty reason is fine, but a supplied one must be one of the known
+// codes, and the free-text note must stay short. The note is user-written personal
+// content and is never logged.
+func normalizePauseReason(code *entity.PauseReason, note *string) (*entity.PauseReason, *string, error) {
+	if code == nil && note == nil {
+		return nil, nil, nil
+	}
+
+	if code == nil {
+		return nil, nil, apperror.New("PAUSE_REASON_INVALID", "reasonCode is required when reasonNote is filled", 400)
+	}
+
+	if !entity.IsValidPauseReason(*code) {
+		return nil, nil, apperror.New(
+			"PAUSE_REASON_INVALID",
+			"reasonCode must be one of: sick, travel, postpartum, work, other",
+			400,
+		)
+	}
+
+	if note == nil {
+		return code, nil, nil
+	}
+
+	trimmed := strings.TrimSpace(*note)
+	if trimmed == "" {
+		return code, nil, nil
+	}
+
+	if len([]rune(trimmed)) > entity.MaxPauseReasonNoteLength {
+		return nil, nil, apperror.New(
+			"PAUSE_REASON_NOTE_TOO_LONG",
+			fmt.Sprintf("reasonNote may contain at most %d characters", entity.MaxPauseReasonNoteLength),
+			400,
+		)
+	}
+
+	return code, &trimmed, nil
 }
 
 func (s *Service) pauseLimits(ctx context.Context, userID string) (entitlement.Limits, error) {

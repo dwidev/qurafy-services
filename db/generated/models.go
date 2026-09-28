@@ -80,14 +80,16 @@ type KhatamPlan struct {
 }
 
 type PlanPause struct {
-	ID        pgtype.UUID
-	PlanID    pgtype.UUID
-	Sequence  int32
-	StartDate pgtype.Date
-	EndDate   pgtype.Date
-	ShiftDays int32
-	CreatedAt pgtype.Timestamptz
-	UpdatedAt pgtype.Timestamptz
+	ID         pgtype.UUID
+	PlanID     pgtype.UUID
+	Sequence   int32
+	StartDate  pgtype.Date
+	EndDate    pgtype.Date
+	ShiftDays  int32
+	ReasonCode pgtype.Text
+	ReasonNote pgtype.Text
+	CreatedAt  pgtype.Timestamptz
+	UpdatedAt  pgtype.Timestamptz
 }
 
 type PlanSchedule struct {

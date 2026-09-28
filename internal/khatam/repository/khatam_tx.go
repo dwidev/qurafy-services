@@ -128,12 +128,24 @@ func (h *khatamTx) CreatePause(ctx context.Context, pause entity.PlanPause) (ent
 		return entity.PlanPause{}, err
 	}
 
+	var reasonCode pgtype.Text
+	if pause.ReasonCode != nil {
+		reasonCode = pgtype.Text{String: string(*pause.ReasonCode), Valid: true}
+	}
+
+	var reasonNote pgtype.Text
+	if pause.ReasonNote != nil {
+		reasonNote = pgtype.Text{String: *pause.ReasonNote, Valid: true}
+	}
+
 	row, err := generated.New(h.tx).CreatePlanPause(ctx, generated.CreatePlanPauseParams{
-		ID:        id,
-		PlanID:    planID,
-		StartDate: date(pause.StartDate),
-		EndDate:   date(pause.EndDate),
-		ShiftDays: int32(pause.ShiftDays),
+		ID:         id,
+		PlanID:     planID,
+		StartDate:  date(pause.StartDate),
+		EndDate:    date(pause.EndDate),
+		ShiftDays:  int32(pause.ShiftDays),
+		ReasonCode: reasonCode,
+		ReasonNote: reasonNote,
 	})
 	if err != nil {
 		return entity.PlanPause{}, err

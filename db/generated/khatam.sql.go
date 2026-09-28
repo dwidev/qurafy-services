@@ -212,7 +212,7 @@ func (q *Queries) CreateKhatamSession(ctx context.Context, arg CreateKhatamSessi
 }
 
 const createPlanPause = `-- name: CreatePlanPause :one
-INSERT INTO plan_pauses (id, plan_id, sequence, start_date, end_date, shift_days, created_at, updated_at)
+INSERT INTO plan_pauses (id, plan_id, sequence, start_date, end_date, shift_days, reason_code, reason_note, created_at, updated_at)
 VALUES (
     $1,
     $2,
@@ -220,18 +220,22 @@ VALUES (
     $3,
     $4,
     $5,
+    $6,
+    $7,
     now(),
     now()
 )
-RETURNING id, plan_id, sequence, start_date, end_date, shift_days, created_at, updated_at
+RETURNING id, plan_id, sequence, start_date, end_date, shift_days, reason_code, reason_note, created_at, updated_at
 `
 
 type CreatePlanPauseParams struct {
-	ID        pgtype.UUID
-	PlanID    pgtype.UUID
-	StartDate pgtype.Date
-	EndDate   pgtype.Date
-	ShiftDays int32
+	ID         pgtype.UUID
+	PlanID     pgtype.UUID
+	StartDate  pgtype.Date
+	EndDate    pgtype.Date
+	ShiftDays  int32
+	ReasonCode pgtype.Text
+	ReasonNote pgtype.Text
 }
 
 func (q *Queries) CreatePlanPause(ctx context.Context, arg CreatePlanPauseParams) (PlanPause, error) {
@@ -241,6 +245,8 @@ func (q *Queries) CreatePlanPause(ctx context.Context, arg CreatePlanPauseParams
 		arg.StartDate,
 		arg.EndDate,
 		arg.ShiftDays,
+		arg.ReasonCode,
+		arg.ReasonNote,
 	)
 	var i PlanPause
 	err := row.Scan(
@@ -250,6 +256,8 @@ func (q *Queries) CreatePlanPause(ctx context.Context, arg CreatePlanPauseParams
 		&i.StartDate,
 		&i.EndDate,
 		&i.ShiftDays,
+		&i.ReasonCode,
+		&i.ReasonNote,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -735,7 +743,7 @@ func (q *Queries) FindLastKeptScheduleDate(ctx context.Context, planID pgtype.UU
 }
 
 const findLatestPlanPauseByPlanID = `-- name: FindLatestPlanPauseByPlanID :one
-SELECT id, plan_id, sequence, start_date, end_date, shift_days, created_at, updated_at
+SELECT id, plan_id, sequence, start_date, end_date, shift_days, reason_code, reason_note, created_at, updated_at
 FROM plan_pauses
 WHERE plan_id = $1
 ORDER BY sequence DESC
@@ -752,6 +760,8 @@ func (q *Queries) FindLatestPlanPauseByPlanID(ctx context.Context, planID pgtype
 		&i.StartDate,
 		&i.EndDate,
 		&i.ShiftDays,
+		&i.ReasonCode,
+		&i.ReasonNote,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -867,7 +877,7 @@ func (q *Queries) FindPauseRangesByUserID(ctx context.Context, userID pgtype.UUI
 }
 
 const findPlanPausesByPlanID = `-- name: FindPlanPausesByPlanID :many
-SELECT id, plan_id, sequence, start_date, end_date, shift_days, created_at, updated_at
+SELECT id, plan_id, sequence, start_date, end_date, shift_days, reason_code, reason_note, created_at, updated_at
 FROM plan_pauses
 WHERE plan_id = $1
 ORDER BY sequence ASC
@@ -889,6 +899,8 @@ func (q *Queries) FindPlanPausesByPlanID(ctx context.Context, planID pgtype.UUID
 			&i.StartDate,
 			&i.EndDate,
 			&i.ShiftDays,
+			&i.ReasonCode,
+			&i.ReasonNote,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
