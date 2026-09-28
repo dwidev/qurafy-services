@@ -1130,6 +1130,7 @@ _(Catatan: Field `reflection` bersifat opsional)_
 }
 ```
 
+- `requestId` **opsional**. Bila tidak dikirim, server menurunkan kunci idempotency dari isi permintaan (rencana, `endDate`, `reasonCode`, `reasonNote`), sehingga pengiriman ulang yang identik — double-tap atau retry setelah response hilang — tidak menghasilkan jeda kedua dan tidak memakan kuota. Bila dikirim, nilainya yang dipakai.
 - `reasonCode` dan `reasonNote` **opsional**. Jeda tetap sah tanpa alasan.
 - `reasonCode` bernilai salah satu dari `sick`, `travel`, `work`, `menstruation`, `family`, `rest`, `other` (satu nilai per chip di aplikasi; `postpartum` juga diterima untuk chip nifas yang belum dipakai). Nilai lain ditolak.
 - `reasonNote` maksimal 280 karakter, boleh dikosongkan. Tanpa `reasonCode`, `reasonNote` ditolak.

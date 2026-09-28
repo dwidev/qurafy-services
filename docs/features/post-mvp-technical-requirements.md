@@ -135,7 +135,10 @@ Resume malas dijalankan pada jalur baca yang memuat rencana (`/plans/active`, `/
 
 ## 1.8 Idempotency dan Konkurensi
 
-1. Endpoint pause dan resume menerima `requestId` (`BR-CORE-8`) dan memakai kunci Redis yang **dinamai per endpoint dan per pengguna** (`idempotency:khatam:pause:<userId>:<requestId>`), bukan kunci global. Kunci global yang dipakai endpoint lain membuat `requestId` yang sama pada dua endpoint berbeda saling menimpa, dan memungkinkan satu pengguna memakai ulang `requestId` pengguna lain.
+1. Endpoint pause dan resume menerima `requestId` (`BR-CORE-8`). Nilainya **opsional**: bila kosong, kunci diturunkan dari isi permintaan, jadi mobile tidak wajib mengirim apa pun. Kunci selalu **dinamai per endpoint dan per pengguna**, bukan global — kunci global membuat `requestId` yang sama pada dua endpoint saling menimpa, dan memungkinkan satu pengguna memakai ulang `requestId` pengguna lain.
+   - Kunci turunan pause = hash(`planId`, `endDate`, `reasonCode`, `reasonNote`). Keadaan rencana sengaja tidak ikut, supaya retry yang tiba setelah percobaan pertama berhasil tetap memetakan ke aksi yang sama.
+   - Entri cache hanya dipercaya selama rencana memang masih memegang jeda itu (`pausedUntil` sama dengan `endDate` yang diminta). Setelah resume, permintaan yang identik adalah aksi baru, bukan pengulangan.
+   - Kunci turunan resume = hash(`planId`, `pauseId`) dan diperiksa **sebelum** pemeriksaan "sedang dijeda", supaya retry setelah resume berhasil mengembalikan snapshot, bukan 409. Kunci global yang dipakai endpoint lain membuat `requestId` yang sama pada dua endpoint berbeda saling menimpa, dan memungkinkan satu pengguna memakai ulang `requestId` pengguna lain.
 2. Pada hit, response dibangun ulang dari keadaan tersimpan (baris jeda terakhir dan proyeksinya), bukan dari nilai yang dihitung ulang, agar body-nya sama dengan panggilan pertama.
 3. `UNIQUE (plan_id, sequence)` menjadi jaring pengaman terakhir bila dua request lolos bersamaan.
 4. Kedua endpoint berada di belakang `RateLimiter` seperti `/schedules/:id/complete`.

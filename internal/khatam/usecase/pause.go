@@ -44,9 +44,8 @@ func (s *Service) Pause(ctx context.Context, input PauseInput) (entity.PauseResu
 		return entity.PauseResult{}, err
 	}
 
-	idempotencyKey := pauseIdempotencyKey(input.UserID, input.RequestID)
 	if input.RequestID != "" && s.cache != nil {
-		if exists, cacheErr := s.cache.Exists(ctx, idempotencyKey); cacheErr == nil && exists {
+		if exists, cacheErr := s.cache.Exists(ctx, explicitPauseKey(input.UserID, input.RequestID)); cacheErr == nil && exists {
 			return s.pauseSnapshot(ctx, plan)
 		}
 	}
@@ -64,6 +63,48 @@ func (s *Service) Pause(ctx context.Context, input PauseInput) (entity.PauseResu
 		return entity.PauseResult{}, err
 	}
 
+	latest, hasLatest, err := s.plans.FindLatestPauseByPlanID(ctx, plan.ID)
+	if err != nil {
+		return entity.PauseResult{}, err
+	}
+
+	if plan.IsPaused && hasLatest {
+		// Extending a running pause counts as a new pause (BR-PAUSE-6): the range
+		// continues from the previous end so coverage stays contiguous.
+		startDate = timeutil.DateOnly(latest.EndDate).AddDate(0, 0, 1)
+	}
+
+	reasonCode, reasonNote, err := normalizePauseReason(input.ReasonCode, input.ReasonNote)
+	if err != nil {
+		return entity.PauseResult{}, err
+	}
+
+	// Without a client-supplied requestId the key is derived from the intent of the
+	// request, so a double tap or a retry after a lost response lands on one pause
+	// instead of spending another slot. The cached entry is only honoured while the
+	// plan still holds that exact pause, so pausing again after a resume is a new
+	// action rather than a replay.
+	idempotencyKey := explicitPauseKey(input.UserID, input.RequestID)
+	if input.RequestID == "" {
+		idempotencyKey = derivedPauseKey(input.UserID, plan.ID, endDate, reasonCode, reasonNote)
+
+		if s.cache != nil {
+			if exists, cacheErr := s.cache.Exists(ctx, idempotencyKey); cacheErr == nil && exists && holdsPauseUntil(plan, endDate) {
+				return s.pauseSnapshot(ctx, plan)
+			}
+		}
+	}
+
+	if s.cache != nil && input.RequestID != "" {
+		if exists, cacheErr := s.cache.Exists(ctx, idempotencyKey); cacheErr == nil && exists {
+			return s.pauseSnapshot(ctx, plan)
+		}
+	}
+
+	if timeutil.BeforeDate(endDate, startDate) {
+		return entity.PauseResult{}, apperror.WithMessage(apperror.ErrInvalidRequest, "endDate must be on or after the pause start date")
+	}
+
 	limits, err := s.pauseLimits(ctx, input.UserID)
 	if err != nil {
 		return entity.PauseResult{}, err
@@ -79,27 +120,8 @@ func (s *Service) Pause(ctx context.Context, input PauseInput) (entity.PauseResu
 		return entity.PauseResult{}, err
 	}
 
-	if plan.IsPaused {
-		// Extending a running pause counts as a new pause (BR-PAUSE-6): the range
-		// continues from the previous end so coverage stays contiguous.
-		latest, found, latestErr := s.plans.FindLatestPauseByPlanID(ctx, plan.ID)
-		if latestErr != nil {
-			return entity.PauseResult{}, latestErr
-		}
-
-		if found {
-			startDate = timeutil.DateOnly(latest.EndDate).AddDate(0, 0, 1)
-			shiftedSoFar += timeutil.DaysInclusive(latest.StartDate, latest.EndDate)
-		}
-	}
-
-	if timeutil.BeforeDate(endDate, startDate) {
-		return entity.PauseResult{}, apperror.WithMessage(apperror.ErrInvalidRequest, "endDate must be on or after the pause start date")
-	}
-
-	reasonCode, reasonNote, err := normalizePauseReason(input.ReasonCode, input.ReasonNote)
-	if err != nil {
-		return entity.PauseResult{}, err
+	if plan.IsPaused && hasLatest {
+		shiftedSoFar += timeutil.DaysInclusive(latest.StartDate, latest.EndDate)
 	}
 
 	days := timeutil.DaysInclusive(startDate, endDate)
@@ -157,7 +179,7 @@ func (s *Service) Pause(ctx context.Context, input PauseInput) (entity.PauseResu
 		return entity.PauseResult{}, err
 	}
 
-	if input.RequestID != "" && s.cache != nil {
+	if s.cache != nil {
 		_ = s.cache.Set(ctx, idempotencyKey, "1", idempotencyTTL)
 	}
 
@@ -187,14 +209,36 @@ func (s *Service) Resume(ctx context.Context, planID, userID, requestID string) 
 		return entity.ResumeResult{}, err
 	}
 
-	idempotencyKey := resumeIdempotencyKey(userID, requestID)
+	idempotencyKey := explicitResumeKey(userID, requestID)
 	if requestID != "" && s.cache != nil {
 		if exists, cacheErr := s.cache.Exists(ctx, idempotencyKey); cacheErr == nil && exists {
 			return s.resumeSnapshot(ctx, plan)
 		}
 	}
 
+	latest, hasLatest, err := s.plans.FindLatestPauseByPlanID(ctx, planID)
+	if err != nil {
+		return entity.ResumeResult{}, err
+	}
+
+	// A resume repeats safely even without a requestId: the key names the pause it
+	// closes, so a retry returns the same snapshot instead of a second rebuild. The
+	// check runs before the paused check, because after a successful resume the plan
+	// is no longer paused and the retry must not look like a fresh request.
+	if requestID == "" && hasLatest {
+		idempotencyKey = derivedResumeKey(userID, planID, latest.ID)
+		if s.cache != nil {
+			if exists, cacheErr := s.cache.Exists(ctx, idempotencyKey); cacheErr == nil && exists {
+				return s.resumeSnapshot(ctx, plan)
+			}
+		}
+	}
+
 	if !plan.IsPaused {
+		return entity.ResumeResult{}, errPlanNotPaused
+	}
+
+	if !hasLatest {
 		return entity.ResumeResult{}, errPlanNotPaused
 	}
 
@@ -203,7 +247,7 @@ func (s *Service) Resume(ctx context.Context, planID, userID, requestID string) 
 		return entity.ResumeResult{}, err
 	}
 
-	if requestID != "" && s.cache != nil {
+	if s.cache != nil {
 		_ = s.cache.Set(ctx, idempotencyKey, "1", idempotencyTTL)
 	}
 
@@ -499,6 +543,55 @@ func clampTargetDate(resumePos entity.ReadingPosition, startDate, targetDate tim
 
 const idempotencyTTL = 24 * time.Hour
 
+// explicitPauseKey namespaces a client-supplied requestId per endpoint and user.
+func explicitPauseKey(userID, requestID string) string {
+	return "idempotency:khatam:pause:" + userID + ":" + requestID
+}
+
+func explicitResumeKey(userID, requestID string) string {
+	return "idempotency:khatam:resume:" + userID + ":" + requestID
+}
+
+// derivedPauseKey builds a deterministic key from the intent of a pause: which
+// plan, until when, and why. Plan state is deliberately left out, so a retry that
+// arrives after the first attempt succeeded still maps to the same action.
+func derivedPauseKey(userID, planID string, endDate time.Time, reasonCode *entity.PauseReason, reasonNote *string) string {
+	code := ""
+	if reasonCode != nil {
+		code = string(*reasonCode)
+	}
+
+	note := ""
+	if reasonNote != nil {
+		note = *reasonNote
+	}
+
+	payload := strings.Join([]string{
+		planID,
+		timeutil.FormatDate(endDate),
+		code,
+		note,
+	}, "|")
+
+	digest := uuid.NewSHA1(uuid.NameSpaceOID, []byte(payload)).String()
+
+	return "idempotency:khatam:pause:" + userID + ":" + digest
+}
+
+// holdsPauseUntil reports whether the plan currently carries exactly the pause a
+// cached derived key stands for.
+func holdsPauseUntil(plan entity.KhatamPlan, endDate time.Time) bool {
+	return plan.IsPaused && plan.PausedUntil != nil && timeutil.EqualDate(*plan.PausedUntil, endDate)
+}
+
+// derivedResumeKey binds a resume to the pause it closes, so a retry maps to the
+// same action while a later pause gets its own key.
+func derivedResumeKey(userID, planID, pauseID string) string {
+	digest := uuid.NewSHA1(uuid.NameSpaceOID, []byte(planID+"|"+pauseID)).String()
+
+	return "idempotency:khatam:resume:" + userID + ":" + digest
+}
+
 // analyticsPauseRanges converts the plan's pause windows into the analytics view,
 // so the global streak treats paused days as frozen. It is read before the write
 // transaction: a failed lookup must not leave a half-applied completion behind.
@@ -521,12 +614,4 @@ func (s *Service) analyticsPauseRanges(ctx context.Context, planID string) (anal
 	}
 
 	return converted, nil
-}
-
-func pauseIdempotencyKey(userID, requestID string) string {
-	return "idempotency:khatam:pause:" + userID + ":" + requestID
-}
-
-func resumeIdempotencyKey(userID, requestID string) string {
-	return "idempotency:khatam:resume:" + userID + ":" + requestID
 }

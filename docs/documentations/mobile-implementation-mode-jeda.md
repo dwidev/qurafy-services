@@ -215,8 +215,7 @@ Content-Type: application/json
 {
   "endDate": "2026-09-20",
   "reasonCode": "sick",
-  "reasonNote": "demam tiga hari",
-  "requestId": "b0f2c0f0-6b2f-4a5a-9f2c-2a1f0d3a7e11"
+  "reasonNote": "demam tiga hari"
 }
 ```
 
@@ -398,13 +397,17 @@ String _dateOnly(DateTime value) =>
     '${value.day.toString().padLeft(2, '0')}';
 ```
 
-`requestId` dibuat **sekali per aksi** dan dipakai ulang saat retry. Jangan membuat `requestId` baru setiap kali tombol ditekan: itulah yang mencegah double-tap memakan kuota jeda.
+**`requestId` tidak wajib dikirim.** Server menurunkan kunci idempotency dari isi permintaan, jadi pengiriman ulang yang identik — double-tap, atau retry setelah response hilang — tidak membuat jeda kedua dan tidak memakan kuota. Resume juga aman: pengulangan mengembalikan hasil yang sama, bukan menyusun ulang jadwal dua kali.
+
+Kalau tetap ingin mengirim `requestId`, ikuti aturan: satu `requestId` per aksi, dipakai ulang saat retry, dan **baru** saat aksinya memang berbeda (mis. memperpanjang jeda).
 
 ```dart
 final requestId = const Uuid().v4();
 // Simpan di state aksi; kalau request gagal karena jaringan, kirim ulang
 // dengan requestId yang sama.
 ```
+
+Yang tetap perlu diperhatikan tanpa `requestId`: **nonaktifkan tombol selama request berjalan**. Kunci idempotency menjaga data tetap benar, tetapi dua request paralel dari dua aksi berbeda (mis. jeda lalu perpanjang dalam waktu yang sama) tetap diproses berurutan oleh server.
 
 ---
 
@@ -633,6 +636,8 @@ Setelah `pause` atau `resume` berhasil, segarkan minimal: plan aktif, plan detai
 - [ ] Reader tetap dapat membuka hari jeda dan menyelesaikan bacaan; setelah selesai, hari itu menjadi `completed`.
 - [ ] Tombol "Lanjut sekarang" menampilkan dialog pergeseran target dengan angka dari `shift.*`.
 - [ ] Menekan "Lanjut" dua kali tidak menghasilkan dua pergeseran target.
+- [ ] Mengirim jeda dua kali dengan isi identik (tanpa `requestId`) hanya menghasilkan satu baris jeda dan tidak memakan kuota.
+- [ ] Menjeda lagi dengan isi identik setelah resume tetap membuat jeda baru.
 - [ ] Setelah `pausedUntil` lewat, membuka Dashboard tidak lagi menampilkan banner jeda; target sudah bergeser dan user diberi tahu sekali.
 - [ ] Rencana kedua tetap tidak dapat dibuat selama rencana dijeda.
 - [ ] Membatalkan rencana saat dijeda berhasil dan riwayat bacaan tetap tampil.

@@ -67,6 +67,16 @@ func newPauseFixture(t *testing.T, plan entity.KhatamPlan, setup func(*pauseFixt
 		}
 	}
 
+	if fixture.planRepo.latestPauseFn == nil {
+		fixture.planRepo.latestPauseFn = func(context.Context, string) (entity.PlanPause, bool, error) {
+			if len(fixture.ktx.createdPauses) == 0 {
+				return entity.PlanPause{}, false, nil
+			}
+
+			return fixture.ktx.createdPauses[len(fixture.ktx.createdPauses)-1], true, nil
+		}
+	}
+
 	baseFind := fixture.planRepo.findByIDFn
 	fixture.planRepo.findByIDFn = func(ctx context.Context, id string) (entity.KhatamPlan, bool, error) {
 		plan, ok, err := baseFind(ctx, id)
@@ -740,5 +750,123 @@ func TestPause_AcceptsEveryReasonChip(t *testing.T) {
 				t.Errorf("expected stored reason %s, got %v", chip, stored)
 			}
 		})
+	}
+}
+
+// A retry that arrives after the first attempt succeeded must not spend a second
+// pause slot, even when mobile sends no requestId at all.
+func TestPause_DerivedKeyDedupesRetryWithoutRequestID(t *testing.T) {
+	fixture := newPauseFixture(t, activePlan(), nil)
+	input := PauseInput{
+		PlanID:  "plan-1",
+		UserID:  "user-1",
+		EndDate: timeutil.Today().AddDate(0, 0, 2),
+	}
+
+	if _, err := fixture.svc.Pause(context.Background(), input); err != nil {
+		t.Fatalf("unexpected error on first pause: %v", err)
+	}
+
+	if _, err := fixture.svc.Pause(context.Background(), input); err != nil {
+		t.Fatalf("unexpected error on retry: %v", err)
+	}
+
+	if len(fixture.ktx.createdPauses) != 1 {
+		t.Errorf("expected exactly 1 pause row after a retry, got %d", len(fixture.ktx.createdPauses))
+	}
+}
+
+// After a resume, the same pause request is a new action, not a replay.
+func TestPause_DerivedKeyAllowsPauseAgainAfterResume(t *testing.T) {
+	fixture := newPauseFixture(t, activePlan(), nil)
+	today := timeutil.Today()
+
+	input := PauseInput{
+		PlanID:  "plan-1",
+		UserID:  "user-1",
+		EndDate: today.AddDate(0, 0, 2),
+	}
+
+	if _, err := fixture.svc.Pause(context.Background(), input); err != nil {
+		t.Fatalf("unexpected error on first pause: %v", err)
+	}
+
+	// Resume clears the marker, so the plan no longer holds that pause.
+	cleared := (*time.Time)(nil)
+	fixture.ktx.pausedUntilCalls = append(fixture.ktx.pausedUntilCalls, cleared)
+
+	if _, err := fixture.svc.Pause(context.Background(), input); err != nil {
+		t.Fatalf("unexpected error on second pause: %v", err)
+	}
+
+	if len(fixture.ktx.createdPauses) != 2 {
+		t.Errorf("expected a new pause row after resume, got %d rows", len(fixture.ktx.createdPauses))
+	}
+}
+
+// A deliberate extension carries a different end date, so it is never mistaken for
+// a replay of the pause it extends.
+func TestPause_DerivedKeyKeepsExtensionSeparate(t *testing.T) {
+	fixture := newPauseFixture(t, activePlan(), nil)
+	today := timeutil.Today()
+
+	if _, err := fixture.svc.Pause(context.Background(), PauseInput{
+		PlanID:  "plan-1",
+		UserID:  "user-1",
+		EndDate: today.AddDate(0, 0, 2),
+	}); err != nil {
+		t.Fatalf("unexpected error on first pause: %v", err)
+	}
+
+	if _, err := fixture.svc.Pause(context.Background(), PauseInput{
+		PlanID:  "plan-1",
+		UserID:  "user-1",
+		EndDate: today.AddDate(0, 0, 3),
+	}); err != nil {
+		t.Fatalf("unexpected error on extension: %v", err)
+	}
+
+	if len(fixture.ktx.createdPauses) != 2 {
+		t.Errorf("expected the extension to create its own row, got %d rows", len(fixture.ktx.createdPauses))
+	}
+}
+
+// The same safety applies to resume: a retry without a requestId returns the
+// snapshot instead of rebuilding the schedule a second time.
+func TestResume_DerivedKeyDedupesRetryWithoutRequestID(t *testing.T) {
+	today := timeutil.Today()
+	pausedUntil := today.AddDate(0, 0, 3)
+
+	plan := activePlan()
+	plan.IsPaused = true
+	plan.PausedUntil = &pausedUntil
+
+	fixture := newPauseFixture(t, plan, func(f *pauseFixture) {
+		f.planRepo.latestPauseFn = func(context.Context, string) (entity.PlanPause, bool, error) {
+			return entity.PlanPause{ID: "pause-1", PlanID: "plan-1", StartDate: today.AddDate(0, 0, -1), EndDate: pausedUntil}, true, nil
+		}
+	})
+
+	rebuilds := 0
+	inner := fixture.ktx.createSchedulesFn
+	fixture.ktx.createSchedulesFn = func(ctx context.Context, schedules []entity.PlanSchedule) error {
+		rebuilds++
+		if inner != nil {
+			return inner(ctx, schedules)
+		}
+
+		return nil
+	}
+
+	if _, err := fixture.svc.Resume(context.Background(), "plan-1", "user-1", ""); err != nil {
+		t.Fatalf("unexpected error on first resume: %v", err)
+	}
+
+	if _, err := fixture.svc.Resume(context.Background(), "plan-1", "user-1", ""); err != nil {
+		t.Fatalf("unexpected error on retry: %v", err)
+	}
+
+	if rebuilds != 1 {
+		t.Errorf("expected exactly 1 rebuild after a retry, got %d", rebuilds)
 	}
 }
