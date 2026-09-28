@@ -30,6 +30,7 @@ CREATE TABLE khatam_plans (
     total_reading_seconds INTEGER NOT NULL DEFAULT 0,
     total_days INTEGER NOT NULL DEFAULT 0,
     last_regenerated_at TIMESTAMPTZ NULL,
+    paused_until DATE NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -38,6 +39,21 @@ CREATE UNIQUE INDEX idx_khatam_plans_one_active_per_user
     ON khatam_plans(user_id) WHERE status = 'active';
 
 CREATE INDEX idx_khatam_plans_user_id ON khatam_plans(user_id);
+
+CREATE TABLE plan_pauses (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    plan_id UUID NOT NULL REFERENCES khatam_plans(id) ON DELETE CASCADE,
+    sequence INTEGER NOT NULL,
+    start_date DATE NOT NULL,
+    end_date DATE NOT NULL,
+    shift_days INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_plan_pauses_plan_sequence UNIQUE (plan_id, sequence),
+    CONSTRAINT ck_plan_pauses_range CHECK (end_date >= start_date)
+);
+
+CREATE INDEX idx_plan_pauses_plan_id ON plan_pauses(plan_id);
 
 CREATE TABLE plan_schedules (
     id UUID PRIMARY KEY,

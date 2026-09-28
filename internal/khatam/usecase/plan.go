@@ -102,8 +102,17 @@ func (s *Service) ActivePlan(ctx context.Context, userID string) (entity.ActiveP
 		return entity.ActivePlanDashboard{}, apperror.New("KHATAM_NO_ACTIVE_PLAN", "no active khatam plan found", 404)
 	}
 
+	plan, _, err = s.ResumeIfExpired(ctx, plan)
+	if err != nil {
+		return entity.ActivePlanDashboard{}, err
+	}
+
 	today := timeutil.Today(ctx)
 	if err := s.schedules.MarkPastMissed(ctx, plan.ID, today); err != nil {
+		return entity.ActivePlanDashboard{}, err
+	}
+
+	if err := s.attachPauses(ctx, &plan); err != nil {
 		return entity.ActivePlanDashboard{}, err
 	}
 
@@ -203,9 +212,89 @@ func (s *Service) Detail(ctx context.Context, planID string) (entity.KhatamPlan,
 		return entity.KhatamPlan{}, apperror.ErrInvalidRequest
 	}
 
+	plan, _, err = s.ResumeIfExpired(ctx, plan)
+	if err != nil {
+		return entity.KhatamPlan{}, err
+	}
+
+	if err := s.attachPauses(ctx, &plan); err != nil {
+		return entity.KhatamPlan{}, err
+	}
+
 	return plan, nil
 }
 
+// Cancel ends the plan. A pause that is still running is closed at today so the
+// streak freeze stops with the plan, and the pause history stays as a record.
 func (s *Service) Cancel(ctx context.Context, planID string) error {
-	return s.plans.UpdateStatus(ctx, planID, entity.PlanStatusCancelled)
+	plan, ok, err := s.plans.FindByID(ctx, planID)
+	if err != nil {
+		return err
+	}
+
+	if !ok {
+		return apperror.New("KHATAM_PLAN_NOT_FOUND", "khatam plan is not found", 404)
+	}
+
+	if err := s.plans.UpdateStatus(ctx, planID, entity.PlanStatusCancelled); err != nil {
+		return err
+	}
+
+	if !plan.IsPaused {
+		return nil
+	}
+
+	latest, found, err := s.plans.FindLatestPauseByPlanID(ctx, planID)
+	if err != nil {
+		return err
+	}
+
+	if found {
+		today := timeutil.Today(ctx)
+		endDate := today
+		if timeutil.BeforeDate(timeutil.DateOnly(latest.EndDate), today) {
+			endDate = timeutil.DateOnly(latest.EndDate)
+		}
+
+		shiftDays := 0
+		if !timeutil.BeforeDate(endDate, latest.StartDate) {
+			shiftDays = timeutil.DaysInclusive(latest.StartDate, endDate)
+		}
+
+		if err := s.plans.UpdatePause(ctx, latest.ID, endDate, shiftDays); err != nil {
+			return err
+		}
+	}
+
+	ktx, txn, err := s.beginLockedTx(ctx, planID)
+	if err != nil {
+		return err
+	}
+
+	defer func() {
+		_ = txn.Rollback(ctx)
+	}()
+
+	if err := ktx.SetPausedUntil(ctx, planID, nil); err != nil {
+		return err
+	}
+
+	return txn.Commit(ctx)
+}
+
+// attachPauses fills the pause history on a plan payload, so the client can draw
+// the pause window instead of a row of unexplained empty days.
+func (s *Service) attachPauses(ctx context.Context, plan *entity.KhatamPlan) error {
+	if !plan.IsPaused {
+		return nil
+	}
+
+	pauses, err := s.plans.FindPausesByPlanID(ctx, plan.ID)
+	if err != nil {
+		return err
+	}
+
+	plan.Pauses = pauses
+
+	return nil
 }

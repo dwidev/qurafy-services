@@ -82,6 +82,8 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 			khatam.With(dependencies.RateLimiter).Post("/schedules/{id}/complete", dependencies.Khatam.Complete)
 			khatam.Post("/plans/{id}/regenerate", dependencies.Khatam.Regenerate)
 			khatam.Post("/plans/{id}/cancel", dependencies.Khatam.Cancel)
+			khatam.With(dependencies.RateLimiter).Post("/plans/{id}/pause", dependencies.Khatam.Pause)
+			khatam.With(dependencies.RateLimiter).Post("/plans/{id}/resume", dependencies.Khatam.Resume)
 		})
 
 		api.Route("/quran", func(quran chi.Router) {

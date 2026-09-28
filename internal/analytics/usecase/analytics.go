@@ -100,6 +100,9 @@ func (s *Service) GetAnalytics(ctx context.Context, userID string, params Analyt
 		return entity.AnalyticsData{}, err
 	}
 
+	pauseRanges := s.pauseRanges(ctx, userID)
+	applyStreakStaleness(&summary, today, pauseRanges)
+
 	dailyStats, totalDistSeconds, err := s.repo.FindDailyStatsRange(ctx, userID, queryStart, queryEnd)
 	if err != nil {
 		return entity.AnalyticsData{}, err
@@ -129,7 +132,7 @@ func (s *Service) GetAnalytics(ctx context.Context, userID string, params Analyt
 
 	speedInsight := computeSpeedInsight(summary.TotalReadingSeconds, summary.TotalPagesRead, totalDistSeconds)
 	weeklyOverview := computeWeeklyOverview(thisWeekStart, today, dailyStats)
-	monthlyOverview := computeMonthlyOverview(monthStart, monthEnd, today, dailyStats)
+	monthlyOverview := computeMonthlyOverview(monthStart, monthEnd, today, dailyStats, pauseRanges)
 
 	result := entity.AnalyticsData{
 		Summary:         summary,
@@ -273,7 +276,7 @@ func computeWeeklyOverview(thisWeekMonday, today time.Time, dailyStats []entity.
 	}
 }
 
-func computeMonthlyOverview(monthStart, monthEnd, today time.Time, dailyStats []entity.DailyStat) entity.MonthlyOverview {
+func computeMonthlyOverview(monthStart, monthEnd, today time.Time, dailyStats []entity.DailyStat, pauseRanges entity.PauseRanges) entity.MonthlyOverview {
 	dailyMap := make(map[string]entity.DailyStat, len(dailyStats))
 	for _, ds := range dailyStats {
 		dailyMap[ds.Date] = ds
@@ -317,6 +320,9 @@ func computeMonthlyOverview(monthStart, monthEnd, today time.Time, dailyStats []
 			status = "completed"
 		} else if timeutil.EqualDate(curDate, today) {
 			status = "today"
+		} else if pauseRanges.Covers(curDate) {
+			// A paused day is neither a failure nor a reading day.
+			status = "paused"
 		} else if curDate.Before(today) {
 			status = "missed"
 		} else {
@@ -380,4 +386,37 @@ func computeMonthlyOverview(monthStart, monthEnd, today time.Time, dailyStats []
 		WeeksBreakdown:       weeksBreakdown,
 		Calendar:             calendar,
 	}
+}
+
+// applyStreakStaleness zeroes a streak that has really lapsed: the last reading day
+// is older than yesterday and the missing days were not paused. A gap made only of
+// paused days is frozen, so the streak survives the pause (BR-PAUSE-7).
+func applyStreakStaleness(summary *entity.Summary, today time.Time, pauseRanges entity.PauseRanges) {
+	if summary.LastActiveDate == nil {
+		return
+	}
+
+	lastActive, err := timeutil.ParseDate(*summary.LastActiveDate)
+	if err != nil {
+		return
+	}
+
+	lastActive = timeutil.DateOnly(lastActive)
+	yesterday := timeutil.DateOnly(today).AddDate(0, 0, -1)
+
+	if !lastActive.Before(yesterday) {
+		return
+	}
+
+	if pauseRanges.FreezesGap(lastActive, timeutil.DateOnly(today)) {
+		return
+	}
+
+	summary.CurrentStreak = 0
+}
+
+// GlobalCachePattern is the owner of the analytics cache key shape. Other domains
+// invalidate through this helper instead of hardcoding the format.
+func GlobalCachePattern(userID string) string {
+	return "analytics:global:" + userID + ":*"
 }

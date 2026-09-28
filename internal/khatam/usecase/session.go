@@ -11,6 +11,8 @@ import (
 	quranpkg "qurafy-services/pkg/quran"
 	"qurafy-services/pkg/timeutil"
 
+	analyticsentity "qurafy-services/internal/analytics/entity"
+
 	"github.com/google/uuid"
 )
 
@@ -186,6 +188,14 @@ func (s *Service) CreateSession(ctx context.Context, input CreateSessionInput) (
 		activityDate = timeutil.DateOnly(input.StartedAt, ctx)
 	}
 
+	var pauseRanges analyticsentity.PauseRanges
+	if planFound {
+		pauseRanges, err = s.analyticsPauseRanges(ctx, plan.ID)
+		if err != nil {
+			return entity.CreateSessionResult{}, err
+		}
+	}
+
 	var created entity.ReadingSession
 	if s.tx != nil {
 		txn, txErr := s.tx.BeginTx(ctx)
@@ -208,7 +218,7 @@ func (s *Service) CreateSession(ctx context.Context, input CreateSessionInput) (
 		}
 
 		if planFound && plan.UserID != "" {
-			_ = ktx.RecordSessionRollup(ctx, plan.UserID, activityDate, duration, pagesRead, versesRead, windowKey)
+			_ = ktx.RecordSessionRollup(ctx, plan.UserID, activityDate, duration, pagesRead, versesRead, windowKey, pauseRanges)
 		}
 
 		if err := txn.Commit(ctx); err != nil {

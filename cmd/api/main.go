@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	analyticsentity "qurafy-services/internal/analytics/entity"
 	analyticshandler "qurafy-services/internal/analytics/handler"
 	analyticsrepo "qurafy-services/internal/analytics/repository"
 	analyticsusecase "qurafy-services/internal/analytics/usecase"
@@ -34,6 +35,7 @@ import (
 	settingsusecase "qurafy-services/internal/settings/usecase"
 	"qurafy-services/pkg/database"
 	redispkg "qurafy-services/pkg/redis"
+	"qurafy-services/pkg/timeutil"
 
 	"github.com/joho/godotenv"
 )
@@ -98,7 +100,8 @@ func main() {
 	khatamPlanRepository := khatamrepo.NewPlanRepository(dbPool)
 	khatamScheduleRepository := khatamrepo.NewScheduleRepository(dbPool)
 	khatamSessionRepository := khatamrepo.NewSessionRepository(dbPool)
-	khatamService := khatamusecase.New(khatamPlanRepository, khatamScheduleRepository, khatamSessionRepository, txBeginner, redis)
+	khatamService := khatamusecase.New(khatamPlanRepository, khatamScheduleRepository, khatamSessionRepository, txBeginner, redis).
+		WithAnalyticsCache(&analyticsCacheAdapter{cache: redis})
 
 	quranRepository := quranrepo.NewQuranRepository(dbPool)
 	quranScheduleAdapter := &scheduleAdapter{schedules: khatamScheduleRepository}
@@ -123,7 +126,8 @@ func main() {
 	savedVerseService := savedverseusecase.New(savedVerseRepository, redis)
 
 	analyticsRepository := analyticsrepo.NewAnalyticsRepository(dbPool)
-	analyticsService := analyticsusecase.New(analyticsRepository, redis)
+	analyticsService := analyticsusecase.New(analyticsRepository, redis).
+		WithPauseRangeReader(&pauseRangeAdapter{plans: khatamPlanRepository})
 
 	server := &http.Server{
 		Addr: ":" + config.Port,
@@ -192,4 +196,45 @@ func (a *scheduleAdapter) FindSchedule(ctx context.Context, scheduleID string) (
 		EndSurah:   schedule.EndPosition.Surah,
 		EndVerse:   schedule.EndPosition.Verse,
 	}, true, nil
+}
+
+// pauseRangeAdapter exposes khatam pause windows to the analytics domain without
+// letting analytics touch khatam tables.
+type pauseRangeAdapter struct {
+	plans khatamrepo.PlanRepository
+}
+
+func (a *pauseRangeAdapter) FindPauseRanges(ctx context.Context, userID string) (analyticsentity.PauseRanges, error) {
+	ranges, err := a.plans.FindPauseRangesByUserID(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+
+	if len(ranges) == 0 {
+		return nil, nil
+	}
+
+	converted := make(analyticsentity.PauseRanges, 0, len(ranges))
+	for _, window := range ranges {
+		converted = append(converted, analyticsentity.PauseRange{
+			StartDate: timeutil.DateOnly(window.StartDate),
+			EndDate:   timeutil.DateOnly(window.EndDate),
+		})
+	}
+
+	return converted, nil
+}
+
+// analyticsCacheAdapter drops the analytics read model after a pause or resume, so
+// a cached response cannot hide the new streak or calendar.
+type analyticsCacheAdapter struct {
+	cache redispkg.Store
+}
+
+func (a *analyticsCacheAdapter) InvalidateAnalytics(ctx context.Context, userID string) error {
+	if a.cache == nil {
+		return nil
+	}
+
+	return a.cache.DelPattern(ctx, analyticsusecase.GlobalCachePattern(userID))
 }

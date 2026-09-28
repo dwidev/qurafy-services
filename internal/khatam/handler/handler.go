@@ -2,6 +2,8 @@ package handler
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -52,6 +54,15 @@ type completeScheduleRequest struct {
 
 type regenerateRequest struct {
 	TargetDate string `json:"targetDate"`
+}
+
+type pauseRequest struct {
+	EndDate   string  `json:"endDate"`
+	RequestID *string `json:"requestId"`
+}
+
+type resumeRequest struct {
+	RequestID *string `json:"requestId"`
 }
 
 func (h *Handler) CreatePlan(w http.ResponseWriter, r *http.Request) {
@@ -284,6 +295,98 @@ func (h *Handler) Regenerate(w http.ResponseWriter, r *http.Request) {
 		"plan":      plan,
 		"schedules": schedules,
 	}, err)
+}
+
+// Pause jumps the plan until endDate. The plan stays active, past rows are
+// untouched, and the target date moves only on resume.
+func (h *Handler) Pause(w http.ResponseWriter, r *http.Request) {
+	planID := strings.TrimSpace(chi.URLParam(r, "id"))
+	if planID == "" {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "plan id is required"))
+		return
+	}
+
+	userID := strings.TrimSpace(appmiddleware.UserID(r.Context()))
+	if userID == "" {
+		httpresponse.AppError(w, apperror.ErrUnauthorized)
+		return
+	}
+
+	var request pauseRequest
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid JSON body"))
+		return
+	}
+
+	if strings.TrimSpace(request.EndDate) == "" {
+		httpresponse.AppError(w, apperror.New("PAUSE_END_DATE_REQUIRED", "endDate is required", 400))
+		return
+	}
+
+	endDate, err := timeutil.ParseDate(request.EndDate)
+	if err != nil {
+		httpresponse.AppError(w, apperror.New("PAUSE_END_DATE_REQUIRED", "endDate must be YYYY-MM-DD", 400))
+		return
+	}
+
+	result, err := h.khatam.Pause(r.Context(), usecase.PauseInput{
+		PlanID:    planID,
+		UserID:    userID,
+		EndDate:   endDate,
+		RequestID: resolveOptional(request.RequestID),
+	})
+	if err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	httpresponse.JSON(w, http.StatusOK, httpresponse.Response{
+		Code:    "200",
+		Message: "Success pause the plan",
+		Data:    result,
+	})
+}
+
+// Resume ends the pause, shifts the target date by the days actually paused, and
+// rebuilds the schedule from the last recorded reading position.
+func (h *Handler) Resume(w http.ResponseWriter, r *http.Request) {
+	planID := strings.TrimSpace(chi.URLParam(r, "id"))
+	if planID == "" {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "plan id is required"))
+		return
+	}
+
+	userID := strings.TrimSpace(appmiddleware.UserID(r.Context()))
+	if userID == "" {
+		httpresponse.AppError(w, apperror.ErrUnauthorized)
+		return
+	}
+
+	var request resumeRequest
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil && !errors.Is(err, io.EOF) {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid JSON body"))
+		return
+	}
+
+	result, err := h.khatam.Resume(r.Context(), planID, userID, resolveOptional(request.RequestID))
+	if err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	httpresponse.JSON(w, http.StatusOK, httpresponse.Response{
+		Code:    "200",
+		Message: "Success resume the plan",
+		Data:    result,
+	})
+}
+
+func resolveOptional(value *string) string {
+	if value == nil {
+		return ""
+	}
+
+	return strings.TrimSpace(*value)
 }
 
 func (h *Handler) Cancel(w http.ResponseWriter, r *http.Request) {

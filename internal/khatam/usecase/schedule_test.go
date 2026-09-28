@@ -434,7 +434,13 @@ func TestSchedules_WithFilter(t *testing.T) {
 		},
 	}
 
-	svc := New(nil, scheduleRepo, nil, nil, nil)
+	planRepo := &mockPlanRepo{
+		findByIDFn: func(ctx context.Context, id string) (entity.KhatamPlan, bool, error) {
+			return entity.KhatamPlan{ID: id, UserID: "user-1", Status: entity.PlanStatusActive}, true, nil
+		},
+	}
+
+	svc := New(planRepo, scheduleRepo, nil, nil, nil)
 	params := pagination.Params{Page: 1, Limit: 10}
 
 	// Default / empty status -> "all"

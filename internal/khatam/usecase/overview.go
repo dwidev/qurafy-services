@@ -27,6 +27,20 @@ func (s *Service) Overview(ctx context.Context, planID, userID string) (entity.P
 		return entity.PlanOverview{}, apperror.New("KHATAM_PLAN_NOT_FOUND", "plan not found", 404)
 	}
 
+	plan, _, err = s.ResumeIfExpired(ctx, plan)
+	if err != nil {
+		return entity.PlanOverview{}, err
+	}
+
+	// The detail screen draws the full journey, so it always carries the pause
+	// history, not only while a pause is running.
+	pauses, err := s.plans.FindPausesByPlanID(ctx, plan.ID)
+	if err != nil {
+		return entity.PlanOverview{}, err
+	}
+
+	plan.Pauses = pauses
+
 	today := timeutil.Today(ctx)
 
 	if err := s.schedules.MarkPastMissed(ctx, planID, today); err != nil {
@@ -99,11 +113,14 @@ func (s *Service) Overview(ctx context.Context, planID, userID string) (entity.P
 
 	overview := entity.PlanOverview{
 		Plan: entity.PlanSummary{
-			ID:         plan.ID,
-			Name:       plan.Name,
-			StartDate:  plan.StartDate,
-			TargetDate: plan.TargetDate,
-			Status:     plan.Status,
+			ID:          plan.ID,
+			Name:        plan.Name,
+			StartDate:   plan.StartDate,
+			TargetDate:  plan.TargetDate,
+			Status:      plan.Status,
+			IsPaused:    plan.IsPaused,
+			PausedUntil: plan.PausedUntil,
+			Pauses:      plan.Pauses,
 		},
 		Progress: entity.OverviewProgress{
 			DayNumber:         progress.dayNumber,
@@ -208,6 +225,11 @@ func computeStreakFromRows(rows []entity.ScheduleConsistency) int {
 
 		status := *r.Status
 		if status == entity.ScheduleStatusUpComing || status == entity.ScheduleStatusToday {
+			continue
+		}
+
+		// A paused day is frozen: it neither breaks the streak nor extends it.
+		if status == entity.ScheduleStatusPaused {
 			continue
 		}
 

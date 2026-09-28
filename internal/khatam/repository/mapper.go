@@ -83,6 +83,11 @@ func mapPlan(row generated.KhatamPlan, err error) (entity.KhatamPlan, error) {
 		lastRegeneratedAt = &row.LastRegeneratedAt.Time
 	}
 
+	var pausedUntil *time.Time
+	if row.PausedUntil.Valid {
+		pausedUntil = &row.PausedUntil.Time
+	}
+
 	return entity.KhatamPlan{
 		ID:                uuid.UUID(row.ID.Bytes).String(),
 		UserID:            uuid.UUID(row.UserID.Bytes).String(),
@@ -93,17 +98,40 @@ func mapPlan(row generated.KhatamPlan, err error) (entity.KhatamPlan, error) {
 		TargetDate:        row.TargetDate.Time,
 		Status:            entity.PlanStatus(row.Status),
 		LastRegeneratedAt: lastRegeneratedAt,
+		IsPaused:          row.PausedUntil.Valid,
+		PausedUntil:       pausedUntil,
 	}, nil
 }
 
-func mapSchedule(ctx context.Context, row generated.PlanSchedule, err error) (entity.PlanSchedule, error) {
+// withinPauseRange reports whether a schedule date falls inside one of the plan's
+// pause windows. Used to derive the paused status, which is never persisted.
+func withinPauseRange(scheduledDate time.Time, ranges []entity.PauseRange) bool {
+	date := timeutil.DateOnly(scheduledDate)
+
+	for _, window := range ranges {
+		start := timeutil.DateOnly(window.StartDate)
+		end := timeutil.DateOnly(window.EndDate)
+
+		if !date.Before(start) && !date.After(end) {
+			return true
+		}
+	}
+
+	return false
+}
+
+func mapSchedule(ctx context.Context, row generated.PlanSchedule, ranges []entity.PauseRange, err error) (entity.PlanSchedule, error) {
 	if err != nil {
 		return entity.PlanSchedule{}, err
 	}
 
+	isPaused := false
 	var status entity.ScheduleStatus
 	if row.Status.Valid {
 		status = entity.ScheduleStatus(row.Status.String)
+	} else if withinPauseRange(row.ScheduledDate.Time, ranges) {
+		status = entity.ScheduleStatusPaused
+		isPaused = true
 	} else {
 		sDate := row.ScheduledDate.Time
 		if timeutil.IsPast(sDate, ctx) {
@@ -129,13 +157,16 @@ func mapSchedule(ctx context.Context, row generated.PlanSchedule, err error) (en
 		VerseCount:       verseCount,
 		EstimatedReading: quranpkg.EstimatedReading(verseCount),
 		Status:           &status,
+		IsPaused:         isPaused,
 	}, nil
 }
 
-func mapScheduleConsistency(ctx context.Context, row generated.FindKhatamConsistencyByPlanIDRow) entity.ScheduleConsistency {
+func mapScheduleConsistency(ctx context.Context, row generated.FindKhatamConsistencyByPlanIDRow, ranges []entity.PauseRange) entity.ScheduleConsistency {
 	var status entity.ScheduleStatus
 	if row.Status.Valid && row.Status.String != "" {
 		status = entity.ScheduleStatus(row.Status.String)
+	} else if withinPauseRange(row.ScheduledDate.Time, ranges) {
+		status = entity.ScheduleStatusPaused
 	} else {
 		sDate := row.ScheduledDate.Time
 		if timeutil.IsPast(sDate, ctx) {
@@ -194,6 +225,35 @@ func mapSession(row generated.ReadingSession, err error) (entity.ReadingSession,
 		RequestID:       requestID,
 		CreatedAt:       row.CreatedAt.Time,
 	}, nil
+}
+
+func mapPlanPause(row generated.PlanPause) entity.PlanPause {
+	return entity.PlanPause{
+		ID:        uuid.UUID(row.ID.Bytes).String(),
+		PlanID:    uuid.UUID(row.PlanID.Bytes).String(),
+		Sequence:  int(row.Sequence),
+		StartDate: row.StartDate.Time,
+		EndDate:   row.EndDate.Time,
+		ShiftDays: int(row.ShiftDays),
+	}
+}
+
+func mapPauseRangesByPlanID(rows []generated.FindPauseRangesByPlanIDRow) []entity.PauseRange {
+	ranges := make([]entity.PauseRange, 0, len(rows))
+	for _, row := range rows {
+		ranges = append(ranges, entity.PauseRange{StartDate: row.StartDate.Time, EndDate: row.EndDate.Time})
+	}
+
+	return ranges
+}
+
+func mapPauseRangesByUserID(rows []generated.FindPauseRangesByUserIDRow) []entity.PauseRange {
+	ranges := make([]entity.PauseRange, 0, len(rows))
+	for _, row := range rows {
+		ranges = append(ranges, entity.PauseRange{StartDate: row.StartDate.Time, EndDate: row.EndDate.Time})
+	}
+
+	return ranges
 }
 
 func mapScheduleReflection(row generated.ScheduleReflection, err error) (entity.ScheduleReflection, error) {

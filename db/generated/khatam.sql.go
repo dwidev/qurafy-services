@@ -52,6 +52,19 @@ func (q *Queries) CountMissedSchedulesSinceDate(ctx context.Context, arg CountMi
 	return column_1, err
 }
 
+const countPlanPausesByPlanID = `-- name: CountPlanPausesByPlanID :one
+SELECT count(*)::int AS pause_count
+FROM plan_pauses
+WHERE plan_id = $1
+`
+
+func (q *Queries) CountPlanPausesByPlanID(ctx context.Context, planID pgtype.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, countPlanPausesByPlanID, planID)
+	var pause_count int32
+	err := row.Scan(&pause_count)
+	return pause_count, err
+}
+
 const countTotalMissedSchedules = `-- name: CountTotalMissedSchedules :one
 SELECT count(*)::int
 FROM plan_schedules
@@ -68,7 +81,7 @@ func (q *Queries) CountTotalMissedSchedules(ctx context.Context, planID pgtype.U
 const createKhatamPlan = `-- name: CreateKhatamPlan :one
 INSERT INTO khatam_plans (id, user_id, name, start_position, start_source, start_date, target_date, status, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), now())
-RETURNING id, user_id, name, start_position, start_source, start_date, target_date, status, completed_at, total_reading_seconds, total_days, last_regenerated_at, created_at, updated_at
+RETURNING id, user_id, name, start_position, start_source, start_date, target_date, status, completed_at, total_reading_seconds, total_days, last_regenerated_at, paused_until, created_at, updated_at
 `
 
 type CreateKhatamPlanParams struct {
@@ -107,6 +120,7 @@ func (q *Queries) CreateKhatamPlan(ctx context.Context, arg CreateKhatamPlanPara
 		&i.TotalReadingSeconds,
 		&i.TotalDays,
 		&i.LastRegeneratedAt,
+		&i.PausedUntil,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -197,6 +211,51 @@ func (q *Queries) CreateKhatamSession(ctx context.Context, arg CreateKhatamSessi
 	return i, err
 }
 
+const createPlanPause = `-- name: CreatePlanPause :one
+INSERT INTO plan_pauses (id, plan_id, sequence, start_date, end_date, shift_days, created_at, updated_at)
+VALUES (
+    $1,
+    $2,
+    COALESCE((SELECT max(sequence) FROM plan_pauses WHERE plan_id = $2), 0) + 1,
+    $3,
+    $4,
+    $5,
+    now(),
+    now()
+)
+RETURNING id, plan_id, sequence, start_date, end_date, shift_days, created_at, updated_at
+`
+
+type CreatePlanPauseParams struct {
+	ID        pgtype.UUID
+	PlanID    pgtype.UUID
+	StartDate pgtype.Date
+	EndDate   pgtype.Date
+	ShiftDays int32
+}
+
+func (q *Queries) CreatePlanPause(ctx context.Context, arg CreatePlanPauseParams) (PlanPause, error) {
+	row := q.db.QueryRow(ctx, createPlanPause,
+		arg.ID,
+		arg.PlanID,
+		arg.StartDate,
+		arg.EndDate,
+		arg.ShiftDays,
+	)
+	var i PlanPause
+	err := row.Scan(
+		&i.ID,
+		&i.PlanID,
+		&i.Sequence,
+		&i.StartDate,
+		&i.EndDate,
+		&i.ShiftDays,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const createScheduleReflection = `-- name: CreateScheduleReflection :one
 INSERT INTO schedule_reflections (
     id, schedule_id, plan_id, user_id, feeling_emoji, feeling_label, encrypted_content, encryption_iv, created_at, updated_at
@@ -251,7 +310,12 @@ func (q *Queries) CreateScheduleReflection(ctx context.Context, arg CreateSchedu
 }
 
 const deleteFutureKhatamSchedules = `-- name: DeleteFutureKhatamSchedules :exec
-DELETE FROM plan_schedules WHERE plan_id = $1 AND scheduled_date >= $2
+DELETE FROM plan_schedules ps
+WHERE ps.plan_id = $1
+  AND ps.scheduled_date >= $2
+  AND ps.status IS DISTINCT FROM 'completed'
+  AND NOT EXISTS (SELECT 1 FROM reading_sessions rs WHERE rs.schedule_id = ps.id)
+  AND NOT EXISTS (SELECT 1 FROM schedule_reflections sr WHERE sr.schedule_id = ps.id)
 `
 
 type DeleteFutureKhatamSchedulesParams struct {
@@ -264,8 +328,26 @@ func (q *Queries) DeleteFutureKhatamSchedules(ctx context.Context, arg DeleteFut
 	return err
 }
 
+const deleteUntouchedSchedulesInPauseRanges = `-- name: DeleteUntouchedSchedulesInPauseRanges :exec
+DELETE FROM plan_schedules ps
+WHERE ps.plan_id = $1
+  AND ps.status IS NULL
+  AND EXISTS (
+      SELECT 1 FROM plan_pauses pp
+      WHERE pp.plan_id = ps.plan_id
+        AND ps.scheduled_date BETWEEN pp.start_date AND pp.end_date
+  )
+  AND NOT EXISTS (SELECT 1 FROM reading_sessions rs WHERE rs.schedule_id = ps.id)
+  AND NOT EXISTS (SELECT 1 FROM schedule_reflections sr WHERE sr.schedule_id = ps.id)
+`
+
+func (q *Queries) DeleteUntouchedSchedulesInPauseRanges(ctx context.Context, planID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, deleteUntouchedSchedulesInPauseRanges, planID)
+	return err
+}
+
 const findActiveKhatamPlanByUserID = `-- name: FindActiveKhatamPlanByUserID :one
-SELECT id, user_id, name, start_position, start_source, start_date, target_date, status, completed_at, total_reading_seconds, total_days, last_regenerated_at, created_at, updated_at
+SELECT id, user_id, name, start_position, start_source, start_date, target_date, status, completed_at, total_reading_seconds, total_days, last_regenerated_at, paused_until, created_at, updated_at
 FROM khatam_plans
 WHERE user_id = $1 AND status = 'active'
 LIMIT 1
@@ -287,6 +369,7 @@ func (q *Queries) FindActiveKhatamPlanByUserID(ctx context.Context, userID pgtyp
 		&i.TotalReadingSeconds,
 		&i.TotalDays,
 		&i.LastRegeneratedAt,
+		&i.PausedUntil,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -327,7 +410,7 @@ func (q *Queries) FindKhatamConsistencyByPlanID(ctx context.Context, planID pgty
 }
 
 const findKhatamPlanByID = `-- name: FindKhatamPlanByID :one
-SELECT id, user_id, name, start_position, start_source, start_date, target_date, status, completed_at, total_reading_seconds, total_days, last_regenerated_at, created_at, updated_at
+SELECT id, user_id, name, start_position, start_source, start_date, target_date, status, completed_at, total_reading_seconds, total_days, last_regenerated_at, paused_until, created_at, updated_at
 FROM khatam_plans
 WHERE id = $1
 LIMIT 1
@@ -349,6 +432,7 @@ func (q *Queries) FindKhatamPlanByID(ctx context.Context, id pgtype.UUID) (Khata
 		&i.TotalReadingSeconds,
 		&i.TotalDays,
 		&i.LastRegeneratedAt,
+		&i.PausedUntil,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -632,6 +716,61 @@ func (q *Queries) FindLastCompletedScheduleByPlanID(ctx context.Context, planID 
 	return i, err
 }
 
+const findLastKeptScheduleDate = `-- name: FindLastKeptScheduleDate :one
+SELECT max(ps.scheduled_date)::date AS last_kept_date
+FROM plan_schedules ps
+WHERE ps.plan_id = $1
+  AND (
+      ps.status = 'completed'
+      OR EXISTS (SELECT 1 FROM reading_sessions rs WHERE rs.schedule_id = ps.id)
+      OR EXISTS (SELECT 1 FROM schedule_reflections sr WHERE sr.schedule_id = ps.id)
+  )
+`
+
+func (q *Queries) FindLastKeptScheduleDate(ctx context.Context, planID pgtype.UUID) (pgtype.Date, error) {
+	row := q.db.QueryRow(ctx, findLastKeptScheduleDate, planID)
+	var last_kept_date pgtype.Date
+	err := row.Scan(&last_kept_date)
+	return last_kept_date, err
+}
+
+const findLatestPlanPauseByPlanID = `-- name: FindLatestPlanPauseByPlanID :one
+SELECT id, plan_id, sequence, start_date, end_date, shift_days, created_at, updated_at
+FROM plan_pauses
+WHERE plan_id = $1
+ORDER BY sequence DESC
+LIMIT 1
+`
+
+func (q *Queries) FindLatestPlanPauseByPlanID(ctx context.Context, planID pgtype.UUID) (PlanPause, error) {
+	row := q.db.QueryRow(ctx, findLatestPlanPauseByPlanID, planID)
+	var i PlanPause
+	err := row.Scan(
+		&i.ID,
+		&i.PlanID,
+		&i.Sequence,
+		&i.StartDate,
+		&i.EndDate,
+		&i.ShiftDays,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const findMaxScheduleDayNumber = `-- name: FindMaxScheduleDayNumber :one
+SELECT COALESCE(max(ps.day_number), 0)::int AS max_day_number
+FROM plan_schedules ps
+WHERE ps.plan_id = $1
+`
+
+func (q *Queries) FindMaxScheduleDayNumber(ctx context.Context, planID pgtype.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, findMaxScheduleDayNumber, planID)
+	var max_day_number int32
+	err := row.Scan(&max_day_number)
+	return max_day_number, err
+}
+
 const findNextUpcomingScheduleByPlanID = `-- name: FindNextUpcomingScheduleByPlanID :one
 SELECT id, plan_id, day_number, scheduled_date, start_position, end_position, status, created_at, updated_at
 FROM plan_schedules
@@ -660,6 +799,107 @@ func (q *Queries) FindNextUpcomingScheduleByPlanID(ctx context.Context, arg Find
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const findPauseRangesByPlanID = `-- name: FindPauseRangesByPlanID :many
+SELECT start_date, end_date
+FROM plan_pauses
+WHERE plan_id = $1
+ORDER BY start_date ASC
+`
+
+type FindPauseRangesByPlanIDRow struct {
+	StartDate pgtype.Date
+	EndDate   pgtype.Date
+}
+
+func (q *Queries) FindPauseRangesByPlanID(ctx context.Context, planID pgtype.UUID) ([]FindPauseRangesByPlanIDRow, error) {
+	rows, err := q.db.Query(ctx, findPauseRangesByPlanID, planID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FindPauseRangesByPlanIDRow
+	for rows.Next() {
+		var i FindPauseRangesByPlanIDRow
+		if err := rows.Scan(&i.StartDate, &i.EndDate); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const findPauseRangesByUserID = `-- name: FindPauseRangesByUserID :many
+SELECT pp.start_date, pp.end_date
+FROM plan_pauses pp
+JOIN khatam_plans kp ON kp.id = pp.plan_id
+WHERE kp.user_id = $1
+ORDER BY pp.start_date ASC
+`
+
+type FindPauseRangesByUserIDRow struct {
+	StartDate pgtype.Date
+	EndDate   pgtype.Date
+}
+
+func (q *Queries) FindPauseRangesByUserID(ctx context.Context, userID pgtype.UUID) ([]FindPauseRangesByUserIDRow, error) {
+	rows, err := q.db.Query(ctx, findPauseRangesByUserID, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FindPauseRangesByUserIDRow
+	for rows.Next() {
+		var i FindPauseRangesByUserIDRow
+		if err := rows.Scan(&i.StartDate, &i.EndDate); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const findPlanPausesByPlanID = `-- name: FindPlanPausesByPlanID :many
+SELECT id, plan_id, sequence, start_date, end_date, shift_days, created_at, updated_at
+FROM plan_pauses
+WHERE plan_id = $1
+ORDER BY sequence ASC
+`
+
+func (q *Queries) FindPlanPausesByPlanID(ctx context.Context, planID pgtype.UUID) ([]PlanPause, error) {
+	rows, err := q.db.Query(ctx, findPlanPausesByPlanID, planID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PlanPause
+	for rows.Next() {
+		var i PlanPause
+		if err := rows.Scan(
+			&i.ID,
+			&i.PlanID,
+			&i.Sequence,
+			&i.StartDate,
+			&i.EndDate,
+			&i.ShiftDays,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const findReflectionByScheduleID = `-- name: FindReflectionByScheduleID :one
@@ -795,9 +1035,31 @@ func (q *Queries) GetKhatamPlanSchedulesSummary(ctx context.Context, planID pgty
 	return i, err
 }
 
+const lockKhatamPlanForUpdate = `-- name: LockKhatamPlanForUpdate :one
+SELECT id
+FROM khatam_plans
+WHERE id = $1
+FOR UPDATE
+`
+
+func (q *Queries) LockKhatamPlanForUpdate(ctx context.Context, id pgtype.UUID) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, lockKhatamPlanForUpdate, id)
+	var id_2 pgtype.UUID
+	err := row.Scan(&id_2)
+	return id_2, err
+}
+
 const markPastSchedulesAsMissed = `-- name: MarkPastSchedulesAsMissed :exec
-UPDATE plan_schedules SET status = 'missed', updated_at = now()
-WHERE plan_id = $1 AND scheduled_date < $2 AND status IS NULL
+UPDATE plan_schedules ps
+SET status = 'missed', updated_at = now()
+WHERE ps.plan_id = $1
+  AND ps.scheduled_date < $2
+  AND ps.status IS NULL
+  AND NOT EXISTS (
+      SELECT 1 FROM plan_pauses pp
+      WHERE pp.plan_id = ps.plan_id
+        AND ps.scheduled_date BETWEEN pp.start_date AND pp.end_date
+  )
 `
 
 type MarkPastSchedulesAsMissedParams struct {
@@ -808,6 +1070,35 @@ type MarkPastSchedulesAsMissedParams struct {
 func (q *Queries) MarkPastSchedulesAsMissed(ctx context.Context, arg MarkPastSchedulesAsMissedParams) error {
 	_, err := q.db.Exec(ctx, markPastSchedulesAsMissed, arg.PlanID, arg.ScheduledDate)
 	return err
+}
+
+const setPlanPausedUntil = `-- name: SetPlanPausedUntil :exec
+UPDATE khatam_plans
+SET paused_until = $2::date, updated_at = now()
+WHERE id = $1
+`
+
+type SetPlanPausedUntilParams struct {
+	ID          pgtype.UUID
+	PausedUntil pgtype.Date
+}
+
+func (q *Queries) SetPlanPausedUntil(ctx context.Context, arg SetPlanPausedUntilParams) error {
+	_, err := q.db.Exec(ctx, setPlanPausedUntil, arg.ID, arg.PausedUntil)
+	return err
+}
+
+const sumPlanPauseShiftDaysByPlanID = `-- name: SumPlanPauseShiftDaysByPlanID :one
+SELECT COALESCE(sum(shift_days), 0)::int AS total_shift_days
+FROM plan_pauses
+WHERE plan_id = $1
+`
+
+func (q *Queries) SumPlanPauseShiftDaysByPlanID(ctx context.Context, planID pgtype.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, sumPlanPauseShiftDaysByPlanID, planID)
+	var total_shift_days int32
+	err := row.Scan(&total_shift_days)
+	return total_shift_days, err
 }
 
 const updateKhatamPlanStatus = `-- name: UpdateKhatamPlanStatus :exec
@@ -849,5 +1140,22 @@ type UpdateKhatamScheduleStatusParams struct {
 
 func (q *Queries) UpdateKhatamScheduleStatus(ctx context.Context, arg UpdateKhatamScheduleStatusParams) error {
 	_, err := q.db.Exec(ctx, updateKhatamScheduleStatus, arg.ID, arg.Status)
+	return err
+}
+
+const updatePlanPause = `-- name: UpdatePlanPause :exec
+UPDATE plan_pauses
+SET end_date = $2, shift_days = $3, updated_at = now()
+WHERE id = $1
+`
+
+type UpdatePlanPauseParams struct {
+	ID        pgtype.UUID
+	EndDate   pgtype.Date
+	ShiftDays int32
+}
+
+func (q *Queries) UpdatePlanPause(ctx context.Context, arg UpdatePlanPauseParams) error {
+	_, err := q.db.Exec(ctx, updatePlanPause, arg.ID, arg.EndDate, arg.ShiftDays)
 	return err
 }

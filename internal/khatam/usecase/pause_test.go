@@ -1,0 +1,591 @@
+package usecase
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"qurafy-services/internal/khatam/entity"
+	"qurafy-services/internal/khatam/repository"
+	"qurafy-services/pkg/apperror"
+	"qurafy-services/pkg/database"
+	"qurafy-services/pkg/entitlement"
+	"qurafy-services/pkg/timeutil"
+)
+
+type mockTierProvider struct {
+	tier entitlement.Tier
+}
+
+func (m mockTierProvider) Tier(context.Context, string) (entitlement.Tier, error) {
+	return m.tier, nil
+}
+
+type pauseFixture struct {
+	svc       *Service
+	ktx       *mockKhatamTx
+	cache     *mockRedisStore
+	plan      entity.KhatamPlan
+	planRepo  *mockPlanRepo
+	updatedAt *time.Time
+}
+
+// newPauseFixture wires a plan owned by user-1 with a controllable pause history.
+func newPauseFixture(t *testing.T, plan entity.KhatamPlan, setup func(*pauseFixture)) *pauseFixture {
+	t.Helper()
+
+	fixture := &pauseFixture{plan: plan, cache: newMockRedisStore()}
+	fixture.ktx = &mockKhatamTx{
+		maxDayNumberFn: func(context.Context, string) int { return 0 },
+	}
+
+	fixture.planRepo = &mockPlanRepo{
+		findByIDFn: func(context.Context, string) (entity.KhatamPlan, bool, error) {
+			return fixture.plan, true, nil
+		},
+		countPausesFn: func(context.Context, string) (int, error) { return 0, nil },
+		sumShiftFn:    func(context.Context, string) (int, error) { return 0, nil },
+	}
+
+	scheduleRepo := &mockScheduleRepo{
+		findTodayFn: func(context.Context, string, time.Time) (entity.PlanSchedule, bool, error) {
+			return entity.PlanSchedule{}, false, nil
+		},
+		findByPlanIDFn: func(context.Context, string) ([]entity.PlanSchedule, error) { return nil, nil },
+	}
+
+	if setup != nil {
+		setup(fixture)
+	}
+
+	// Mirror the writes back into reads, the way the database would, so the
+	// response reflects the pause that was just stored.
+	if fixture.planRepo.pausesFn == nil {
+		fixture.planRepo.pausesFn = func(context.Context, string) ([]entity.PlanPause, error) {
+			return fixture.ktx.createdPauses, nil
+		}
+	}
+
+	baseFind := fixture.planRepo.findByIDFn
+	fixture.planRepo.findByIDFn = func(ctx context.Context, id string) (entity.KhatamPlan, bool, error) {
+		plan, ok, err := baseFind(ctx, id)
+		if err != nil || !ok {
+			return plan, ok, err
+		}
+
+		if len(fixture.ktx.pausedUntilCalls) > 0 {
+			last := fixture.ktx.pausedUntilCalls[len(fixture.ktx.pausedUntilCalls)-1]
+			plan.IsPaused = last != nil
+			plan.PausedUntil = last
+		}
+
+		return plan, true, nil
+	}
+
+	fixture.svc = New(fixture.planRepo, scheduleRepo, nil, &mockTxBeginner{}, fixture.cache)
+	fixture.svc.newTx = func(database.Tx) repository.KhatamTx { return fixture.ktx }
+
+	return fixture
+}
+
+func activePlan() entity.KhatamPlan {
+	today := timeutil.Today()
+
+	return entity.KhatamPlan{
+		ID:            "plan-1",
+		UserID:        "user-1",
+		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
+		StartDate:     today.AddDate(0, 0, -5),
+		TargetDate:    today.AddDate(0, 0, 25),
+		Status:        entity.PlanStatusActive,
+	}
+}
+
+func appErrCode(t *testing.T, err error) string {
+	t.Helper()
+
+	if err == nil {
+		t.Fatal("expected an error, got nil")
+	}
+
+	return apperror.As(err).Code
+}
+
+func TestPause_RequiresEndDate(t *testing.T) {
+	fixture := newPauseFixture(t, activePlan(), nil)
+
+	_, err := fixture.svc.Pause(context.Background(), PauseInput{
+		PlanID: "plan-1",
+		UserID: "user-1",
+	})
+
+	if code := appErrCode(t, err); code != "PAUSE_END_DATE_REQUIRED" {
+		t.Errorf("expected PAUSE_END_DATE_REQUIRED, got %s", code)
+	}
+}
+
+func TestPause_RejectsPlanNotOwnedByUser(t *testing.T) {
+	fixture := newPauseFixture(t, activePlan(), nil)
+
+	_, err := fixture.svc.Pause(context.Background(), PauseInput{
+		PlanID:  "plan-1",
+		UserID:  "someone-else",
+		EndDate: timeutil.Today().AddDate(0, 0, 1),
+	})
+
+	if code := appErrCode(t, err); code != "KHATAM_PLAN_NOT_FOUND" {
+		t.Errorf("expected KHATAM_PLAN_NOT_FOUND, got %s", code)
+	}
+}
+
+func TestPause_RejectsInactivePlan(t *testing.T) {
+	plan := activePlan()
+	plan.Status = entity.PlanStatusCancelled
+
+	fixture := newPauseFixture(t, plan, nil)
+
+	_, err := fixture.svc.Pause(context.Background(), PauseInput{
+		PlanID:  "plan-1",
+		UserID:  "user-1",
+		EndDate: timeutil.Today().AddDate(0, 0, 1),
+	})
+
+	if code := appErrCode(t, err); code != "KHATAM_PLAN_NOT_ACTIVE" {
+		t.Errorf("expected KHATAM_PLAN_NOT_ACTIVE, got %s", code)
+	}
+}
+
+func TestPause_CreatesPauseAndReportsProjection(t *testing.T) {
+	fixture := newPauseFixture(t, activePlan(), nil)
+	today := timeutil.Today()
+
+	result, err := fixture.svc.Pause(context.Background(), PauseInput{
+		PlanID:  "plan-1",
+		UserID:  "user-1",
+		EndDate: today.AddDate(0, 0, 2),
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if len(fixture.ktx.createdPauses) != 1 {
+		t.Fatalf("expected 1 pause row, got %d", len(fixture.ktx.createdPauses))
+	}
+
+	created := fixture.ktx.createdPauses[0]
+	if !created.StartDate.Equal(today) {
+		t.Errorf("expected pause to start today %v, got %v", today, created.StartDate)
+	}
+
+	if !created.EndDate.Equal(today.AddDate(0, 0, 2)) {
+		t.Errorf("expected pause to end in 2 days, got %v", created.EndDate)
+	}
+
+	if len(fixture.ktx.pausedUntilCalls) != 1 || fixture.ktx.pausedUntilCalls[0] == nil {
+		t.Fatal("expected the plan to be marked paused")
+	}
+
+	if !result.Plan.IsPaused {
+		t.Error("expected the response plan to be paused")
+	}
+
+	// BR-PAUSE-12: the user is told the target will move before it does.
+	if result.Projection.ShiftDays != 3 {
+		t.Errorf("expected a projected shift of 3 days, got %d", result.Projection.ShiftDays)
+	}
+
+	expectedTarget := timeutil.DateOnly(result.Plan.TargetDate).AddDate(0, 0, 3)
+	if !result.Projection.ProjectedTargetDate.Equal(expectedTarget) {
+		t.Errorf("expected projected target %v, got %v", expectedTarget, result.Projection.ProjectedTargetDate)
+	}
+}
+
+func TestPause_StartsTomorrowWhenTodayIsCompleted(t *testing.T) {
+	completed := entity.ScheduleStatusCompleted
+	plan := activePlan()
+	today := timeutil.Today()
+
+	fixture := newPauseFixture(t, plan, func(f *pauseFixture) {
+		f.planRepo.findByIDFn = func(context.Context, string) (entity.KhatamPlan, bool, error) {
+			return f.plan, true, nil
+		}
+	})
+
+	fixture.svc.schedules = &mockScheduleRepo{
+		findTodayFn: func(context.Context, string, time.Time) (entity.PlanSchedule, bool, error) {
+			return entity.PlanSchedule{ID: "sch-today", Status: &completed}, true, nil
+		},
+		findByPlanIDFn: func(context.Context, string) ([]entity.PlanSchedule, error) { return nil, nil },
+	}
+
+	_, err := fixture.svc.Pause(context.Background(), PauseInput{
+		PlanID:  "plan-1",
+		UserID:  "user-1",
+		EndDate: today.AddDate(0, 0, 1),
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	created := fixture.ktx.createdPauses[0]
+	if !created.StartDate.Equal(today.AddDate(0, 0, 1)) {
+		t.Errorf("expected the pause to start tomorrow, got %v", created.StartDate)
+	}
+}
+
+func TestPause_RejectsDurationBeyondFreeTier(t *testing.T) {
+	fixture := newPauseFixture(t, activePlan(), nil)
+	today := timeutil.Today()
+
+	_, err := fixture.svc.Pause(context.Background(), PauseInput{
+		PlanID:  "plan-1",
+		UserID:  "user-1",
+		EndDate: today.AddDate(0, 0, 3),
+	})
+
+	if code := appErrCode(t, err); code != "PAUSE_DURATION_EXCEEDED" {
+		t.Errorf("expected PAUSE_DURATION_EXCEEDED, got %s", code)
+	}
+}
+
+func TestPause_RejectsThirdPauseOnFreeTier(t *testing.T) {
+	fixture := newPauseFixture(t, activePlan(), func(f *pauseFixture) {
+		f.planRepo.countPausesFn = func(context.Context, string) (int, error) { return 2, nil }
+	})
+
+	_, err := fixture.svc.Pause(context.Background(), PauseInput{
+		PlanID:  "plan-1",
+		UserID:  "user-1",
+		EndDate: timeutil.Today().AddDate(0, 0, 1),
+	})
+
+	if code := appErrCode(t, err); code != "PAUSE_COUNT_EXCEEDED" {
+		t.Errorf("expected PAUSE_COUNT_EXCEEDED, got %s", code)
+	}
+}
+
+func TestPause_RejectsTotalShiftBeyondProTier(t *testing.T) {
+	fixture := newPauseFixture(t, activePlan(), func(f *pauseFixture) {
+		f.planRepo.countPausesFn = func(context.Context, string) (int, error) { return 3, nil }
+		f.planRepo.sumShiftFn = func(context.Context, string) (int, error) { return 88, nil }
+	})
+
+	fixture.svc.WithTierProvider(mockTierProvider{tier: entitlement.TierPro})
+
+	_, err := fixture.svc.Pause(context.Background(), PauseInput{
+		PlanID:  "plan-1",
+		UserID:  "user-1",
+		EndDate: timeutil.Today().AddDate(0, 0, 2),
+	})
+
+	if code := appErrCode(t, err); code != "PAUSE_TOTAL_SHIFT_EXCEEDED" {
+		t.Errorf("expected PAUSE_TOTAL_SHIFT_EXCEEDED, got %s", code)
+	}
+}
+
+// BR-PAUSE-6: extending a running pause is a new pause row, contiguous with the previous one.
+func TestPause_ExtensionIsContiguousAndCountsAsNewPause(t *testing.T) {
+	pausedUntil := timeutil.Today().AddDate(0, 0, 2)
+	previous := entity.PlanPause{
+		ID:        "pause-1",
+		PlanID:    "plan-1",
+		Sequence:  1,
+		StartDate: timeutil.Today(),
+		EndDate:   pausedUntil,
+	}
+
+	plan := activePlan()
+	plan.IsPaused = true
+	plan.PausedUntil = &pausedUntil
+
+	fixture := newPauseFixture(t, plan, func(f *pauseFixture) {
+		f.planRepo.countPausesFn = func(context.Context, string) (int, error) { return 1, nil }
+		f.planRepo.latestPauseFn = func(context.Context, string) (entity.PlanPause, bool, error) {
+			return previous, true, nil
+		}
+		f.planRepo.pausesFn = func(context.Context, string) ([]entity.PlanPause, error) {
+			return []entity.PlanPause{previous}, nil
+		}
+	})
+
+	_, err := fixture.svc.Pause(context.Background(), PauseInput{
+		PlanID:  "plan-1",
+		UserID:  "user-1",
+		EndDate: pausedUntil.AddDate(0, 0, 3),
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	created := fixture.ktx.createdPauses[0]
+	expectedStart := previous.EndDate.AddDate(0, 0, 1)
+	if !created.StartDate.Equal(expectedStart) {
+		t.Errorf("expected the extension to start at %v, got %v", expectedStart, created.StartDate)
+	}
+}
+
+// BR-CORE-8: a repeated request must not consume another pause slot.
+func TestPause_RepeatedRequestIDDoesNotCreateSecondPause(t *testing.T) {
+	fixture := newPauseFixture(t, activePlan(), func(f *pauseFixture) {
+		f.planRepo.pausesFn = func(context.Context, string) ([]entity.PlanPause, error) {
+			return []entity.PlanPause{{
+				ID:        "pause-1",
+				PlanID:    "plan-1",
+				Sequence:  1,
+				StartDate: timeutil.Today(),
+				EndDate:   timeutil.Today().AddDate(0, 0, 2),
+			}}, nil
+		}
+	})
+
+	input := PauseInput{
+		PlanID:    "plan-1",
+		UserID:    "user-1",
+		EndDate:   timeutil.Today().AddDate(0, 0, 2),
+		RequestID: "req-pause-1",
+	}
+
+	if _, err := fixture.svc.Pause(context.Background(), input); err != nil {
+		t.Fatalf("unexpected error on first pause: %v", err)
+	}
+
+	if _, err := fixture.svc.Pause(context.Background(), input); err != nil {
+		t.Fatalf("unexpected error on repeated pause: %v", err)
+	}
+
+	if len(fixture.ktx.createdPauses) != 1 {
+		t.Errorf("expected exactly 1 pause row, got %d", len(fixture.ktx.createdPauses))
+	}
+}
+
+func TestResume_RejectsPlanThatIsNotPaused(t *testing.T) {
+	fixture := newPauseFixture(t, activePlan(), nil)
+
+	_, err := fixture.svc.Resume(context.Background(), "plan-1", "user-1", "")
+
+	if code := appErrCode(t, err); code != "PLAN_NOT_PAUSED" {
+		t.Errorf("expected PLAN_NOT_PAUSED, got %s", code)
+	}
+}
+
+// BR-PAUSE-3: resume continues from the last recorded reading position, and the
+// target moves only by the days actually paused.
+func TestResume_ShiftsTargetByActualPausedDays(t *testing.T) {
+	today := timeutil.Today()
+	pausedUntil := today.AddDate(0, 0, 9)
+	startDate := today.AddDate(0, 0, -5)
+	oldTarget := today.AddDate(0, 0, 25)
+
+	plan := entity.KhatamPlan{
+		ID:            "plan-1",
+		UserID:        "user-1",
+		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
+		StartDate:     startDate,
+		TargetDate:    oldTarget,
+		Status:        entity.PlanStatusActive,
+		IsPaused:      true,
+		PausedUntil:   &pausedUntil,
+	}
+
+	lastCompleted := entity.PlanSchedule{
+		ID:            "sch-5",
+		PlanID:        "plan-1",
+		DayNumber:     5,
+		ScheduledDate: today.AddDate(0, 0, -1),
+		StartPosition: entity.ReadingPosition{Surah: 2, Verse: 1},
+		EndPosition:   entity.ReadingPosition{Surah: 2, Verse: 50},
+	}
+
+	// Paused 4 days ago, so 4 days of the pause have actually elapsed.
+	pauseStart := today.AddDate(0, 0, -4)
+
+	fixture := newPauseFixture(t, plan, func(f *pauseFixture) {
+		f.planRepo.latestPauseFn = func(context.Context, string) (entity.PlanPause, bool, error) {
+			return entity.PlanPause{ID: "pause-1", PlanID: "plan-1", Sequence: 1, StartDate: pauseStart, EndDate: pausedUntil}, true, nil
+		}
+		f.planRepo.pausesFn = func(context.Context, string) ([]entity.PlanPause, error) {
+			return []entity.PlanPause{{ID: "pause-1", PlanID: "plan-1", Sequence: 1, StartDate: pauseStart, EndDate: today, ShiftDays: 5}}, nil
+		}
+	})
+
+	fixture.svc.schedules = &mockScheduleRepo{
+		findLastCompFn: func(context.Context, string) (entity.PlanSchedule, bool, error) {
+			return lastCompleted, true, nil
+		},
+		findByPlanIDFn: func(context.Context, string) ([]entity.PlanSchedule, error) {
+			return []entity.PlanSchedule{lastCompleted}, nil
+		},
+		findTodayFn: func(context.Context, string, time.Time) (entity.PlanSchedule, bool, error) {
+			return entity.PlanSchedule{}, false, nil
+		},
+	}
+
+	result, err := fixture.svc.Resume(context.Background(), "plan-1", "user-1", "")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if result.Shift.ShiftDays != 5 {
+		t.Errorf("expected 5 paused days (inclusive), got %d", result.Shift.ShiftDays)
+	}
+
+	expectedTarget := timeutil.DateOnly(oldTarget).AddDate(0, 0, 5)
+	if !result.Shift.NewTargetDate.Equal(expectedTarget) {
+		t.Errorf("expected new target %v, got %v", expectedTarget, result.Shift.NewTargetDate)
+	}
+
+	if result.Shift.ResumedFrom.Surah != 2 || result.Shift.ResumedFrom.Verse != 51 {
+		t.Errorf("expected resume from 2:51, got %d:%d", result.Shift.ResumedFrom.Surah, result.Shift.ResumedFrom.Verse)
+	}
+
+	// BR-PAUSE-1: only untouched rows inside the pause window are dropped.
+	if !fixture.ktx.deletedUntouched {
+		t.Error("expected untouched pause-window rows to be cleared")
+	}
+
+	if fixture.ktx.pausedUntilCalls[len(fixture.ktx.pausedUntilCalls)-1] != nil {
+		t.Error("expected the pause marker to be cleared on resume")
+	}
+}
+
+// BR-PAUSE-8: reading during a pause still counts, so a touched row is never dropped.
+func TestResume_KeepsTouchedPauseRows(t *testing.T) {
+	today := timeutil.Today()
+	pausedUntil := today.AddDate(0, 0, 3)
+	plan := activePlan()
+	plan.IsPaused = true
+	plan.PausedUntil = &pausedUntil
+
+	fixture := newPauseFixture(t, plan, func(f *pauseFixture) {
+		f.planRepo.latestPauseFn = func(context.Context, string) (entity.PlanPause, bool, error) {
+			return entity.PlanPause{ID: "pause-1", StartDate: today.AddDate(0, 0, -1), EndDate: pausedUntil}, true, nil
+		}
+	})
+
+	fixture.svc.schedules = &mockScheduleRepo{
+		findByPlanIDFn: func(context.Context, string) ([]entity.PlanSchedule, error) { return nil, nil },
+		lastKeptFn: func(context.Context, string) (time.Time, bool, error) {
+			return today.AddDate(0, 0, 1), true, nil
+		},
+	}
+
+	result, err := fixture.svc.Resume(context.Background(), "plan-1", "user-1", "")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	// The rebuilt schedule must not cover a day that already carries reading history.
+	if len(result.Schedules) > 0 && !result.Schedules[0].ScheduledDate.After(today.AddDate(0, 0, 1)) {
+		t.Errorf("expected the rebuild to start after the last kept row, got %v", result.Schedules[0].ScheduledDate)
+	}
+}
+
+// The lazy resume runs on a read path once the pause end date has passed.
+func TestResumeIfExpired_ResumesWhenEndDatePassed(t *testing.T) {
+	today := timeutil.Today()
+	expired := today.AddDate(0, 0, -1)
+
+	plan := activePlan()
+	plan.IsPaused = true
+	plan.PausedUntil = &expired
+
+	fixture := newPauseFixture(t, plan, func(f *pauseFixture) {
+		f.planRepo.latestPauseFn = func(context.Context, string) (entity.PlanPause, bool, error) {
+			return entity.PlanPause{ID: "pause-1", StartDate: expired.AddDate(0, 0, -2), EndDate: expired}, true, nil
+		}
+	})
+
+	_, resumed, err := fixture.svc.ResumeIfExpired(context.Background(), plan)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if !resumed {
+		t.Fatal("expected the plan to be resumed lazily")
+	}
+
+	if len(fixture.ktx.createdSchedules) == 0 {
+		t.Error("expected the schedule to be rebuilt")
+	}
+}
+
+func TestResumeIfExpired_SkipsWhileStillPaused(t *testing.T) {
+	today := timeutil.Today()
+	future := today.AddDate(0, 0, 3)
+
+	plan := activePlan()
+	plan.IsPaused = true
+	plan.PausedUntil = &future
+
+	fixture := newPauseFixture(t, plan, nil)
+
+	_, resumed, err := fixture.svc.ResumeIfExpired(context.Background(), plan)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if resumed {
+		t.Error("expected a running pause to be left alone")
+	}
+}
+
+// BR-PAUSE-10: cancelling a paused plan works and closes the running pause.
+func TestCancel_ClosesRunningPause(t *testing.T) {
+	today := timeutil.Today()
+	pausedUntil := today.AddDate(0, 0, 5)
+
+	plan := activePlan()
+	plan.IsPaused = true
+	plan.PausedUntil = &pausedUntil
+
+	var truncatedShift int
+	var truncatedEnd time.Time
+
+	fixture := newPauseFixture(t, plan, func(f *pauseFixture) {
+		f.planRepo.latestPauseFn = func(context.Context, string) (entity.PlanPause, bool, error) {
+			return entity.PlanPause{ID: "pause-1", StartDate: today.AddDate(0, 0, -2), EndDate: pausedUntil}, true, nil
+		}
+		f.planRepo.updatePauseFn = func(_ context.Context, _ string, endDate time.Time, shiftDays int) error {
+			truncatedEnd = endDate
+			truncatedShift = shiftDays
+			return nil
+		}
+	})
+
+	if err := fixture.svc.Cancel(context.Background(), "plan-1"); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if !truncatedEnd.Equal(today) {
+		t.Errorf("expected the pause to be closed at today %v, got %v", today, truncatedEnd)
+	}
+
+	if truncatedShift != 3 {
+		t.Errorf("expected 3 paused days, got %d", truncatedShift)
+	}
+
+	if got := fixture.ktx.pausedUntilCalls[len(fixture.ktx.pausedUntilCalls)-1]; got != nil {
+		t.Error("expected the pause marker to be cleared on cancel")
+	}
+}
+
+// BR-PAUSE-7: a paused day neither breaks the streak nor extends it.
+func TestComputeStreakFromRows_SkipsPausedDays(t *testing.T) {
+	today := timeutil.Today()
+
+	statusCompleted := entity.ScheduleStatusCompleted
+	statusPaused := entity.ScheduleStatusPaused
+	statusToday := entity.ScheduleStatusToday
+
+	rows := []entity.ScheduleConsistency{
+		{DayNumber: 1, ScheduledDate: today.AddDate(0, 0, -4), Status: &statusCompleted},
+		{DayNumber: 2, ScheduledDate: today.AddDate(0, 0, -3), Status: &statusPaused},
+		{DayNumber: 3, ScheduledDate: today.AddDate(0, 0, -2), Status: &statusPaused},
+		{DayNumber: 4, ScheduledDate: today.AddDate(0, 0, -1), Status: &statusCompleted},
+		{DayNumber: 5, ScheduledDate: today, Status: &statusToday},
+	}
+
+	if streak := computeStreakFromRows(rows); streak != 2 {
+		t.Errorf("expected a frozen streak of 2, got %d", streak)
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"qurafy-services/db/generated"
+	analyticsentity "qurafy-services/internal/analytics/entity"
 	analyticsrepo "qurafy-services/internal/analytics/repository"
 	"qurafy-services/internal/khatam/entity"
 )
@@ -55,8 +56,8 @@ func (h *khatamTx) CompletePlanWithStats(ctx context.Context, planID, userID str
 	return h.analyticsRepo.RecordPlanCompleted(ctx, userID, planID, completedAt, totalReadingSeconds, totalDays)
 }
 
-func (h *khatamTx) RecordSessionRollup(ctx context.Context, userID string, activityDate time.Time, durationSeconds, pagesRead, versesRead int, windowKey string) error {
-	return h.analyticsRepo.RecordSessionRollup(ctx, userID, activityDate, durationSeconds, pagesRead, versesRead, windowKey)
+func (h *khatamTx) RecordSessionRollup(ctx context.Context, userID string, activityDate time.Time, durationSeconds, pagesRead, versesRead int, windowKey string, pauseRanges analyticsentity.PauseRanges) error {
+	return h.analyticsRepo.RecordSessionRollup(ctx, userID, activityDate, durationSeconds, pagesRead, versesRead, windowKey, pauseRanges)
 }
 
 func (h *khatamTx) RecordTargetMet(ctx context.Context, userID string, activityDate time.Time) error {
@@ -104,4 +105,120 @@ func (h *khatamTx) CreateReflection(ctx context.Context, ref entity.ScheduleRefl
 	}
 
 	return mapScheduleReflection(row, nil)
+}
+
+func (h *khatamTx) LockPlan(ctx context.Context, planID string) error {
+	parsed, err := parseUUID(planID)
+	if err != nil {
+		return err
+	}
+
+	_, err = generated.New(h.tx).LockKhatamPlanForUpdate(ctx, parsed)
+	return err
+}
+
+func (h *khatamTx) CreatePause(ctx context.Context, pause entity.PlanPause) (entity.PlanPause, error) {
+	id, err := parseUUID(pause.ID)
+	if err != nil {
+		return entity.PlanPause{}, err
+	}
+
+	planID, err := parseUUID(pause.PlanID)
+	if err != nil {
+		return entity.PlanPause{}, err
+	}
+
+	row, err := generated.New(h.tx).CreatePlanPause(ctx, generated.CreatePlanPauseParams{
+		ID:        id,
+		PlanID:    planID,
+		StartDate: date(pause.StartDate),
+		EndDate:   date(pause.EndDate),
+		ShiftDays: int32(pause.ShiftDays),
+	})
+	if err != nil {
+		return entity.PlanPause{}, err
+	}
+
+	return mapPlanPause(row), nil
+}
+
+func (h *khatamTx) UpdatePause(ctx context.Context, pauseID string, endDate time.Time, shiftDays int) error {
+	parsed, err := parseUUID(pauseID)
+	if err != nil {
+		return err
+	}
+
+	return generated.New(h.tx).UpdatePlanPause(ctx, generated.UpdatePlanPauseParams{
+		ID:        parsed,
+		EndDate:   date(endDate),
+		ShiftDays: int32(shiftDays),
+	})
+}
+
+func (h *khatamTx) SetPausedUntil(ctx context.Context, planID string, pausedUntil *time.Time) error {
+	parsed, err := parseUUID(planID)
+	if err != nil {
+		return err
+	}
+
+	var value pgtype.Date
+	if pausedUntil != nil {
+		value = date(*pausedUntil)
+	}
+
+	return generated.New(h.tx).SetPlanPausedUntil(ctx, generated.SetPlanPausedUntilParams{
+		ID:          parsed,
+		PausedUntil: value,
+	})
+}
+
+func (h *khatamTx) UpdateTargetDate(ctx context.Context, planID string, targetDate time.Time) error {
+	parsed, err := parseUUID(planID)
+	if err != nil {
+		return err
+	}
+
+	return generated.New(h.tx).UpdateKhatamPlanTargetDate(ctx, generated.UpdateKhatamPlanTargetDateParams{
+		ID:         parsed,
+		TargetDate: date(targetDate),
+	})
+}
+
+func (h *khatamTx) DeleteFutureSchedules(ctx context.Context, planID string, from time.Time) error {
+	parsed, err := parseUUID(planID)
+	if err != nil {
+		return err
+	}
+
+	return generated.New(h.tx).DeleteFutureKhatamSchedules(ctx, generated.DeleteFutureKhatamSchedulesParams{
+		PlanID:        parsed,
+		ScheduledDate: date(from),
+	})
+}
+
+func (h *khatamTx) DeleteUntouchedSchedulesInPauseRanges(ctx context.Context, planID string) error {
+	parsed, err := parseUUID(planID)
+	if err != nil {
+		return err
+	}
+
+	return generated.New(h.tx).DeleteUntouchedSchedulesInPauseRanges(ctx, parsed)
+}
+
+func (h *khatamTx) CreateSchedules(ctx context.Context, schedules []entity.PlanSchedule) error {
+	return createManySchedules(ctx, h.tx, schedules)
+}
+
+func (h *khatamTx) MaxDayNumber(ctx context.Context, planID string) (int, error) {
+	parsed, err := parseUUID(planID)
+	if err != nil {
+		return 0, err
+	}
+
+	maxDay, err := generated.New(h.tx).FindMaxScheduleDayNumber(ctx, parsed)
+	if err != nil {
+		return 0, err
+	}
+
+	return int(maxDay), nil
 }

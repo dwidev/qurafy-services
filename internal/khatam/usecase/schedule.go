@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	analyticsentity "qurafy-services/internal/analytics/entity"
 	"qurafy-services/internal/khatam/entity"
 	"qurafy-services/internal/khatam/repository"
 	"qurafy-services/pkg/apperror"
@@ -26,7 +27,19 @@ func (s *Service) Schedules(ctx context.Context, planID string, params paginatio
 	}
 
 	today := timeutil.Today(ctx)
-	err := s.schedules.MarkPastMissed(ctx, planID, today)
+
+	plan, found, err := s.plans.FindByID(ctx, planID)
+	if err != nil {
+		return nil, pagination.Meta{}, err
+	}
+
+	if found {
+		if _, _, resumeErr := s.ResumeIfExpired(ctx, plan); resumeErr != nil {
+			return nil, pagination.Meta{}, resumeErr
+		}
+	}
+
+	err = s.schedules.MarkPastMissed(ctx, planID, today)
 	if err != nil {
 		return nil, pagination.Meta{}, err
 	}
@@ -71,14 +84,19 @@ func (s *Service) TodaySchedule(ctx context.Context, userID string) (entity.Plan
 		return entity.PlanSchedule{}, err
 	}
 
-	today := timeutil.Today(ctx)
-	err = s.schedules.MarkPastMissed(ctx, plan.ID, today)
+	if !ok {
+		return entity.PlanSchedule{}, apperror.New("KHATAM_NO_ACTIVE_PLAN", "no active khatam plan found", 404)
+	}
+
+	plan, _, err = s.ResumeIfExpired(ctx, plan)
 	if err != nil {
 		return entity.PlanSchedule{}, err
 	}
 
-	if !ok {
-		return entity.PlanSchedule{}, apperror.New("KHATAM_NO_ACTIVE_PLAN", "no active khatam plan found", 404)
+	today := timeutil.Today(ctx)
+	err = s.schedules.MarkPastMissed(ctx, plan.ID, today)
+	if err != nil {
+		return entity.PlanSchedule{}, err
 	}
 
 	schedule, ok, err := s.schedules.FindTodayByPlanID(ctx, plan.ID, today)
@@ -89,6 +107,9 @@ func (s *Service) TodaySchedule(ctx context.Context, userID string) (entity.Plan
 	if !ok {
 		return entity.PlanSchedule{}, apperror.New("KHATAM_NO_SCHEDULE_TODAY", "no schedule found for today", 404)
 	}
+
+	schedule.IsPaused = plan.IsPaused
+	schedule.PausedUntil = plan.PausedUntil
 
 	if schedule.VerseCount == 0 && schedule.StartPosition.Surah > 0 && schedule.EndPosition.Surah > 0 {
 		schedule.VerseCount = quranpkg.VersesBetween(schedule.StartPosition.Surah, schedule.StartPosition.Verse, schedule.EndPosition.Surah, schedule.EndPosition.Verse)
@@ -215,6 +236,18 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 		}
 	}
 
+	var pauseRanges analyticsentity.PauseRanges
+	if planFound {
+		pauseRanges, err = s.analyticsPauseRanges(ctx, plan.ID)
+		if err != nil {
+			return entity.CompleteScheduleResult{}, err
+		}
+	}
+
+	if s.tx == nil {
+		return entity.CompleteScheduleResult{}, apperror.WithMessage(apperror.ErrInternal, "transaction runner is not configured")
+	}
+
 	txn, err := s.tx.BeginTx(ctx)
 	if err != nil {
 		return entity.CompleteScheduleResult{}, fmt.Errorf("begin tx: %w", err)
@@ -262,7 +295,7 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 			if !startedAt.IsZero() {
 				activityDate = timeutil.DateOnly(startedAt, ctx)
 			}
-			_ = ktx.RecordSessionRollup(ctx, plan.UserID, activityDate, input.DurationSeconds, pagesRead, versesRead, windowKey)
+			_ = ktx.RecordSessionRollup(ctx, plan.UserID, activityDate, input.DurationSeconds, pagesRead, versesRead, windowKey, pauseRanges)
 		}
 	}
 

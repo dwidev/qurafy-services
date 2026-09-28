@@ -74,8 +74,20 @@ type KhatamPlan struct {
 	TotalReadingSeconds int32
 	TotalDays           int32
 	LastRegeneratedAt   pgtype.Timestamptz
+	PausedUntil         pgtype.Date
 	CreatedAt           pgtype.Timestamptz
 	UpdatedAt           pgtype.Timestamptz
+}
+
+type PlanPause struct {
+	ID        pgtype.UUID
+	PlanID    pgtype.UUID
+	Sequence  int32
+	StartDate pgtype.Date
+	EndDate   pgtype.Date
+	ShiftDays int32
+	CreatedAt pgtype.Timestamptz
+	UpdatedAt pgtype.Timestamptz
 }
 
 type PlanSchedule struct {

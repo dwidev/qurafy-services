@@ -25,6 +25,9 @@ const (
 	ScheduleStatusToday     ScheduleStatus = "today"
 	ScheduleStatusUpComing  ScheduleStatus = "upcoming"
 	ScheduleStatusCompleted ScheduleStatus = "completed"
+	// ScheduleStatusPaused is derived from a plan pause range and is never persisted:
+	// plan_schedules.status only stores completed and missed.
+	ScheduleStatusPaused ScheduleStatus = "paused"
 )
 
 type StartSource string
@@ -44,6 +47,50 @@ type KhatamPlan struct {
 	TargetDate        time.Time       `json:"targetDate"`
 	Status            PlanStatus      `json:"status"`
 	LastRegeneratedAt *time.Time      `json:"lastRegeneratedAt,omitempty"`
+	IsPaused          bool            `json:"isPaused"`
+	PausedUntil       *time.Time      `json:"pausedUntil"`
+	Pauses            []PlanPause     `json:"pauses"`
+}
+
+// PlanPause is one pause event. Rows are append-only: an early resume truncates
+// end_date and fills shift_days, it never deletes the row.
+type PlanPause struct {
+	ID        string    `json:"id"`
+	PlanID    string    `json:"planId"`
+	Sequence  int       `json:"sequence"`
+	StartDate time.Time `json:"startDate"`
+	EndDate   time.Time `json:"endDate"`
+	ShiftDays int       `json:"shiftDays"`
+}
+
+// PauseRange is an inclusive pause coverage window, used to freeze streaks and
+// to exempt paused days from being marked missed.
+type PauseRange struct {
+	StartDate time.Time `json:"startDate"`
+	EndDate   time.Time `json:"endDate"`
+}
+
+type PauseProjection struct {
+	ProjectedTargetDate time.Time `json:"projectedTargetDate"`
+	ShiftDays           int       `json:"shiftDays"`
+}
+
+type PauseResult struct {
+	Plan       KhatamPlan      `json:"plan"`
+	Projection PauseProjection `json:"projection"`
+}
+
+type ResumeShift struct {
+	OldTargetDate time.Time       `json:"oldTargetDate"`
+	NewTargetDate time.Time       `json:"newTargetDate"`
+	ShiftDays     int             `json:"shiftDays"`
+	ResumedFrom   ReadingPosition `json:"resumedFrom"`
+}
+
+type ResumeResult struct {
+	Plan      KhatamPlan     `json:"plan"`
+	Shift     ResumeShift    `json:"shift"`
+	Schedules []PlanSchedule `json:"schedules"`
 }
 
 type SessionSummary struct {
@@ -62,6 +109,8 @@ type PlanSchedule struct {
 	VerseCount       int                 `json:"verseCount"`
 	EstimatedReading string              `json:"estimatedReading"`
 	Status           *ScheduleStatus     `json:"status"`
+	IsPaused         bool                `json:"isPaused"`
+	PausedUntil      *time.Time          `json:"pausedUntil,omitempty"`
 	Reflection       *ScheduleReflection `json:"reflection,omitempty"`
 	SessionSummary   *SessionSummary     `json:"sessionSummary,omitempty"`
 }
@@ -106,11 +155,14 @@ type ScheduleSessionHistory struct {
 }
 
 type PlanSummary struct {
-	ID         string     `json:"id"`
-	Name       *string    `json:"name,omitempty"`
-	StartDate  time.Time  `json:"startDate"`
-	TargetDate time.Time  `json:"targetDate"`
-	Status     PlanStatus `json:"status"`
+	ID          string      `json:"id"`
+	Name        *string     `json:"name,omitempty"`
+	StartDate   time.Time   `json:"startDate"`
+	TargetDate  time.Time   `json:"targetDate"`
+	Status      PlanStatus  `json:"status"`
+	IsPaused    bool        `json:"isPaused"`
+	PausedUntil *time.Time  `json:"pausedUntil"`
+	Pauses      []PlanPause `json:"pauses"`
 }
 
 type CompleteScheduleResult struct {

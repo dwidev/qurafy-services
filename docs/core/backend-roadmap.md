@@ -193,13 +193,19 @@ Aturan: `BR-REM-1` … `BR-REM-11` (`docs/core/prd-next-phase.md` §5.4).
 
 Aturan: `BR-PAUSE-1` … `BR-PAUSE-12` (`docs/core/prd-next-phase.md` §6.4).
 
-- [ ] Migration: kolom penanda jeda pada `khatam_plans` + tabel `plan_pauses` (mulai, selesai, urutan jeda, pergeseran target)
-- [ ] `POST /api/v1/tracker/khatam/plans/:id/pause` — wajib tanggal selesai (`BR-PAUSE-4`), validasi batas per paket (`BR-PAUSE-5`, `BR-PAUSE-6`)
-- [ ] `POST /api/v1/tracker/khatam/plans/:id/resume` — jadwal disusun ulang dari posisi bacaan terakhir yang terekam (`BR-PAUSE-3`)
-- [ ] Rencana yang dijeda tetap satu-satunya rencana aktif; partial unique index tidak berubah (`BR-PAUSE-2`)
-- [ ] Rentetan hari dibekukan selama rentang jeda pada perhitungan analytics (`BR-PAUSE-7`)
-- [ ] Riwayat lampau tidak tersentuh oleh jeda maupun resume (`BR-PAUSE-1`, `BR-PAUSE-9`)
-- [ ] Unit test seluruh `BR-PAUSE`, termasuk uji khusus riwayat tidak berubah
+- [x] Migration: kolom penanda jeda pada `khatam_plans` + tabel `plan_pauses` (mulai, selesai, urutan jeda, pergeseran target)
+- [x] `POST /api/v1/tracker/khatam/plans/:id/pause` — wajib tanggal selesai (`BR-PAUSE-4`), validasi batas per paket (`BR-PAUSE-5`, `BR-PAUSE-6`)
+- [x] `POST /api/v1/tracker/khatam/plans/:id/resume` — jadwal disusun ulang dari posisi bacaan terakhir yang terekam (`BR-PAUSE-3`)
+- [x] Rencana yang dijeda tetap satu-satunya rencana aktif; partial unique index tidak berubah (`BR-PAUSE-2`)
+- [x] Rentetan hari dibekukan selama rentang jeda pada perhitungan analytics (`BR-PAUSE-7`)
+- [x] Riwayat lampau tidak tersentuh oleh jeda maupun resume (`BR-PAUSE-1`, `BR-PAUSE-9`)
+- [x] Unit test seluruh `BR-PAUSE`, termasuk uji khusus riwayat tidak berubah
+
+> **Catatan pengerjaan (Mode Jeda):** kebutuhan teknisnya ada di `docs/features/post-mvp-technical-requirements.md` §1, kontraknya di `docs/core/api-contract.md` §3.13 & §3.14. Tiga hal yang perlu diketahui:
+>
+> 1. **`BR-PAUSE-11` ditunda** (pengingat dihentikan selama jeda) karena fitur pengingat belum ada. Keadaan jeda sudah dapat dibaca dari `khatam_plans.paused_until` dan `plan_pauses`, sehingga Pengingat tinggal menghormatinya.
+> 2. **Resume berjalan malas** pada jalur baca saat `paused_until` sudah lewat tanggal, mengikuti pola `MarkPastMissed`; tidak ada scheduler.
+> 3. **Batas paket dibaca lewat `pkg/entitlement`** dengan bawaan Gratis. Batas Pro (`LimitsFor(entitlement.TierPro)`) sudah ada dan teruji, tetapi belum ada cara pengguna menjadi Pro sampai fase langganan.
 
 ### 10.3 Arsip Khatam
 

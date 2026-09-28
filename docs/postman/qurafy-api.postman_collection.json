@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "Qurafy API",
-    "description": "Qurafy backend API collection \u2014 complete endpoints for Auth, Quran proxy, Khatam tracker, and Settings.\n\nBase URL Variables:\n- `base_url_local` \u2014 Local environment base URL (http://localhost:5000)\n- `base_url_uat` \u2014 UAT environment base URL (https://api.qurafy.my.id)\n- `base_url_prod` \u2014 Prod environment base URL (https://api.qurafy.my.id)\n- `base_url` \u2014 Active base URL used by requests (default: http://localhost:5000)\n\nAuth & Session Variables:\n- `app_key` / `app_secret` \u2014 API security headers\n- `timezone` \u2014 Client IANA timezone header (default: Asia/Jakarta)\n- `firebase_id_token` \u2014 set manually before Google Login\n- `access_token` / `refresh_token` / `user_id` \u2014 auto-saved on login/refresh\n- `plan_id` / `schedule_id` \u2014 auto-saved by Khatam requests",
+    "description": "Qurafy backend API collection \u2014 complete endpoints for Auth, Quran proxy, Khatam tracker, and Settings.\n\nBase URL Variables:\n- `base_url_local` \u2014 Local environment base URL (http://localhost:5000)\n- `base_url_uat` \u2014 UAT environment base URL (https://api.qurafy.my.id)\n- `base_url_prod` \u2014 Prod environment base URL (https://api.qurafy.my.id)\n- `base_url` \u2014 Active base URL used by requests (default: http://localhost:5000)\n\nAuth & Session Variables:\n- `app_key` / `app_secret` \u2014 API security headers\n- `timezone` \u2014 Client IANA timezone header (default: Asia/Jakarta)\n- `firebase_id_token` \u2014 set manually before Google Login\n- `access_token` / `refresh_token` / `user_id` \u2014 auto-saved on login/refresh\n- `plan_id` / `schedule_id` \u2014 auto-saved by Khatam requests\n- `pause_end_date` / `pause_request_id` / `resume_request_id` \u2014 Mode Jeda self-test; clear `pause_request_id` to declare a new pause instead of replaying the same one",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -77,6 +77,21 @@
     },
     {
       "key": "saved_verse_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "pause_end_date",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "pause_request_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "resume_request_id",
       "value": "",
       "type": "string"
     }
@@ -1717,6 +1732,215 @@
                 "exec": [
                   "pm.test('Status is 200', function () {",
                   "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Pause Khatam Plan",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"endDate\": \"{{pause_end_date}}\",\n  \"requestId\": \"{{pause_request_id}}\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/tracker/khatam/plans/{{plan_id}}/pause",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tracker",
+                "khatam",
+                "plans",
+                "{{plan_id}}",
+                "pause"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// endDate = today + 2 days in the client timezone, which is the free limit (3 days inclusive).",
+                  "const tz = pm.collectionVariables.get('timezone') || 'Asia/Jakarta';",
+                  "const dayFormat = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' });",
+                  "const now = new Date();",
+                  "const endDate = new Date(now.getTime() + 2 * 24 * 60 * 60 * 1000);",
+                  "pm.collectionVariables.set('pause_end_date', dayFormat.format(endDate));",
+                  "",
+                  "// Reuse the same requestId so sending twice proves idempotency instead of consuming another pause.",
+                  "// Clear pause_request_id in the collection variables to declare a new pause.",
+                  "if (!pm.collectionVariables.get('pause_request_id')) {",
+                  "    pm.collectionVariables.set('pause_request_id', pm.variables.replaceIn('{{$guid}}'));",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test('Plan is paused but still active', function () {",
+                  "    pm.expect(body.data.plan.isPaused).to.be.true;",
+                  "    pm.expect(body.data.plan.status).to.eql('active');",
+                  "    pm.expect(body.data.plan.pausedUntil).to.not.be.null;",
+                  "});",
+                  "",
+                  "pm.test('Target shift is projected and told to the user', function () {",
+                  "    pm.expect(body.data.projection.shiftDays).to.be.above(0);",
+                  "    pm.expect(body.data.projection.projectedTargetDate).to.be.a('string');",
+                  "});",
+                  "",
+                  "pm.test('Package limits answer with an explicit code', function () {",
+                  "    if (pm.response.code === 422) {",
+                  "        pm.expect(body.code).to.match(/^PAUSE_(DURATION|COUNT|TOTAL_SHIFT)_EXCEEDED$/);",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Resume Khatam Plan",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"requestId\": \"{{resume_request_id}}\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/tracker/khatam/plans/{{plan_id}}/resume",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tracker",
+                "khatam",
+                "plans",
+                "{{plan_id}}",
+                "resume"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('resume_request_id')) {",
+                  "    pm.collectionVariables.set('resume_request_id', pm.variables.replaceIn('{{$guid}}'));",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test('Pause is cleared and the plan keeps running', function () {",
+                  "    pm.expect(body.data.plan.isPaused).to.be.false;",
+                  "    pm.expect(body.data.plan.pausedUntil).to.be.null;",
+                  "});",
+                  "",
+                  "pm.test('Target moved by the days actually paused', function () {",
+                  "    pm.expect(body.data.shift.shiftDays).to.be.at.least(0);",
+                  "    pm.expect(body.data.shift.newTargetDate).to.be.a('string');",
+                  "    pm.expect(body.data.shift.resumedFrom.surah).to.be.above(0);",
+                  "});",
+                  "",
+                  "pm.test('Free code PAUSE_END_DATE_REQUIRED is used for a bad date', function () {",
+                  "    if (pm.response.code === 400) {",
+                  "        pm.expect(body.code).to.be.oneOf(['PAUSE_END_DATE_REQUIRED', 'INVALID_REQUEST']);",
+                  "    }",
                   "});"
                 ]
               }

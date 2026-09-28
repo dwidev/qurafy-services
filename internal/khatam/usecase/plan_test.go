@@ -264,6 +264,9 @@ func TestCancelPlan(t *testing.T) {
 	var updatedStatus entity.PlanStatus
 
 	planRepo := &mockPlanRepo{
+		findByIDFn: func(ctx context.Context, id string) (entity.KhatamPlan, bool, error) {
+			return entity.KhatamPlan{ID: id, UserID: "user-1", Status: entity.PlanStatusActive}, true, nil
+		},
 		updateStatFn: func(ctx context.Context, id string, status entity.PlanStatus) error {
 			updatedID = id
 			updatedStatus = status

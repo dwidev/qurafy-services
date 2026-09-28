@@ -53,12 +53,6 @@ func (r *analyticsRepository) FindSummary(ctx context.Context, userID string, to
 	if streak.LastActiveDate.Valid {
 		dateStr := streak.LastActiveDate.Time.Format("2006-01-02")
 		summary.LastActiveDate = &dateStr
-
-		lastActive := timeutil.DateOnly(streak.LastActiveDate.Time)
-		yesterday := timeutil.DateOnly(today).AddDate(0, 0, -1)
-		if lastActive.Before(yesterday) {
-			summary.CurrentStreak = 0
-		}
 	}
 
 	return summary, nil
@@ -309,6 +303,7 @@ func (r *analyticsRepository) RecordSessionRollup(
 	activityDate time.Time,
 	durationSeconds, pagesRead, versesRead int,
 	windowKey string,
+	pauseRanges entity.PauseRanges,
 ) error {
 	parsedUUID, err := parseUUID(userID)
 	if err != nil {
@@ -378,7 +373,9 @@ func (r *analyticsRepository) RecordSessionRollup(
 
 			if lastActive.Equal(actDate) {
 				// same day
-			} else if lastActive.Equal(yesterday) {
+			} else if lastActive.Equal(yesterday) || pauseRanges.FreezesGap(lastActive, actDate) {
+				// A gap made only of paused days is frozen: the streak continues
+				// from its pre-pause value instead of restarting at 1.
 				currentStreak++
 				totalActiveDays++
 			} else {

@@ -6,6 +6,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	analyticsentity "qurafy-services/internal/analytics/entity"
 	"qurafy-services/internal/khatam/entity"
 	"qurafy-services/pkg/database"
 )
@@ -16,6 +17,13 @@ type mockPlanRepo struct {
 	createFn     func(ctx context.Context, plan entity.KhatamPlan) (entity.KhatamPlan, error)
 	updateDateFn func(ctx context.Context, id string, targetDate time.Time) error
 	updateStatFn func(ctx context.Context, id string, status entity.PlanStatus) error
+
+	pausesFn       func(ctx context.Context, planID string) ([]entity.PlanPause, error)
+	latestPauseFn  func(ctx context.Context, planID string) (entity.PlanPause, bool, error)
+	countPausesFn  func(ctx context.Context, planID string) (int, error)
+	sumShiftFn     func(ctx context.Context, planID string) (int, error)
+	updatePauseFn  func(ctx context.Context, pauseID string, endDate time.Time, shiftDays int) error
+	rangesByUserFn func(ctx context.Context, userID string) ([]entity.PauseRange, error)
 }
 
 func (m *mockPlanRepo) FindActiveByUserID(ctx context.Context, userID string) (entity.KhatamPlan, bool, error) {
@@ -53,6 +61,48 @@ func (m *mockPlanRepo) UpdateStatus(ctx context.Context, id string, status entit
 	return nil
 }
 
+func (m *mockPlanRepo) FindPausesByPlanID(ctx context.Context, planID string) ([]entity.PlanPause, error) {
+	if m.pausesFn != nil {
+		return m.pausesFn(ctx, planID)
+	}
+	return nil, nil
+}
+
+func (m *mockPlanRepo) FindLatestPauseByPlanID(ctx context.Context, planID string) (entity.PlanPause, bool, error) {
+	if m.latestPauseFn != nil {
+		return m.latestPauseFn(ctx, planID)
+	}
+	return entity.PlanPause{}, false, nil
+}
+
+func (m *mockPlanRepo) CountPausesByPlanID(ctx context.Context, planID string) (int, error) {
+	if m.countPausesFn != nil {
+		return m.countPausesFn(ctx, planID)
+	}
+	return 0, nil
+}
+
+func (m *mockPlanRepo) SumPauseShiftDaysByPlanID(ctx context.Context, planID string) (int, error) {
+	if m.sumShiftFn != nil {
+		return m.sumShiftFn(ctx, planID)
+	}
+	return 0, nil
+}
+
+func (m *mockPlanRepo) UpdatePause(ctx context.Context, pauseID string, endDate time.Time, shiftDays int) error {
+	if m.updatePauseFn != nil {
+		return m.updatePauseFn(ctx, pauseID, endDate, shiftDays)
+	}
+	return nil
+}
+
+func (m *mockPlanRepo) FindPauseRangesByUserID(ctx context.Context, userID string) ([]entity.PauseRange, error) {
+	if m.rangesByUserFn != nil {
+		return m.rangesByUserFn(ctx, userID)
+	}
+	return nil, nil
+}
+
 type mockScheduleRepo struct {
 	createManyFn          func(ctx context.Context, schedules []entity.PlanSchedule) error
 	findByPlanIDFn        func(ctx context.Context, planID string) ([]entity.PlanSchedule, error)
@@ -67,6 +117,10 @@ type mockScheduleRepo struct {
 	updateStatusFn        func(ctx context.Context, id string, status entity.ScheduleStatus) error
 	deleteFutureFn        func(ctx context.Context, id string, date time.Time) error
 	markPastMissedFn      func(ctx context.Context, planID string, today time.Time) error
+	deleteUntouchedFn     func(ctx context.Context, planID string) error
+	pauseRangesFn         func(ctx context.Context, planID string) ([]entity.PauseRange, error)
+	maxDayNumberFn        func(ctx context.Context, planID string) (int, error)
+	lastKeptFn            func(ctx context.Context, planID string) (time.Time, bool, error)
 }
 
 func (m *mockScheduleRepo) CreateMany(ctx context.Context, schedules []entity.PlanSchedule) error {
@@ -160,6 +214,34 @@ func (m *mockScheduleRepo) MarkPastMissed(ctx context.Context, planID string, to
 	return nil
 }
 
+func (m *mockScheduleRepo) DeleteUntouchedInPauseRanges(ctx context.Context, planID string) error {
+	if m.deleteUntouchedFn != nil {
+		return m.deleteUntouchedFn(ctx, planID)
+	}
+	return nil
+}
+
+func (m *mockScheduleRepo) FindPauseRangesByPlanID(ctx context.Context, planID string) ([]entity.PauseRange, error) {
+	if m.pauseRangesFn != nil {
+		return m.pauseRangesFn(ctx, planID)
+	}
+	return nil, nil
+}
+
+func (m *mockScheduleRepo) FindMaxDayNumber(ctx context.Context, planID string) (int, error) {
+	if m.maxDayNumberFn != nil {
+		return m.maxDayNumberFn(ctx, planID)
+	}
+	return 0, nil
+}
+
+func (m *mockScheduleRepo) FindLastKeptScheduleDate(ctx context.Context, planID string) (time.Time, bool, error) {
+	if m.lastKeptFn != nil {
+		return m.lastKeptFn(ctx, planID)
+	}
+	return time.Time{}, false, nil
+}
+
 type mockSessionRepo struct {
 	createFn            func(ctx context.Context, session entity.ReadingSession) (entity.ReadingSession, error)
 	findByScheduleIDFn  func(ctx context.Context, scheduleID string) ([]entity.ReadingSession, error)
@@ -232,11 +314,29 @@ func (m *mockTx) Rollback(ctx context.Context) error {
 }
 
 type mockKhatamTx struct {
-	createSessionFn       func(ctx context.Context, session entity.ReadingSession) (entity.ReadingSession, error)
-	updateStatusFn        func(ctx context.Context, id string, status entity.ScheduleStatus) error
-	updatePlanFn          func(ctx context.Context, id string, status entity.PlanStatus) error
-	recordRollupFn        func(ctx context.Context, userID string, activityDate time.Time, durationSeconds, pagesRead, versesRead int, windowKey string) error
-	recordTargetMetFn     func(ctx context.Context, userID string, activityDate time.Time) error
+	createSessionFn   func(ctx context.Context, session entity.ReadingSession) (entity.ReadingSession, error)
+	updateStatusFn    func(ctx context.Context, id string, status entity.ScheduleStatus) error
+	updatePlanFn      func(ctx context.Context, id string, status entity.PlanStatus) error
+	recordRollupFn    func(ctx context.Context, userID string, activityDate time.Time, durationSeconds, pagesRead, versesRead int, windowKey string) error
+	recordTargetMetFn func(ctx context.Context, userID string, activityDate time.Time) error
+
+	lockPlanFn         func(ctx context.Context, planID string) error
+	createPauseFn      func(ctx context.Context, pause entity.PlanPause) (entity.PlanPause, error)
+	updatePauseFn      func(ctx context.Context, pauseID string, endDate time.Time, shiftDays int) error
+	setPausedUntilFn   func(ctx context.Context, planID string, pausedUntil *time.Time) error
+	updateTargetDateFn func(ctx context.Context, planID string, targetDate time.Time) error
+	deleteFutureFn     func(ctx context.Context, planID string, from time.Time) error
+	deleteUntouchedFn  func(ctx context.Context, planID string) error
+	maxDayNumberFn     func(ctx context.Context, planID string) int
+	createSchedulesFn  func(ctx context.Context, schedules []entity.PlanSchedule) error
+
+	locked           bool
+	createdPauses    []entity.PlanPause
+	pausedUntilCalls []*time.Time
+	targetDate       time.Time
+	deletedFrom      *time.Time
+	deletedUntouched bool
+	createdSchedules []entity.PlanSchedule
 }
 
 func (m *mockKhatamTx) CreateSession(ctx context.Context, s entity.ReadingSession) (entity.ReadingSession, error) {
@@ -308,7 +408,77 @@ func (m *mockKhatamTx) CompletePlanWithStats(ctx context.Context, planID, userID
 	return nil
 }
 
-func (m *mockKhatamTx) RecordSessionRollup(ctx context.Context, userID string, activityDate time.Time, durationSeconds, pagesRead, versesRead int, windowKey string) error {
+func (m *mockKhatamTx) LockPlan(ctx context.Context, planID string) error {
+	if m.lockPlanFn != nil {
+		return m.lockPlanFn(ctx, planID)
+	}
+	m.locked = true
+	return nil
+}
+
+func (m *mockKhatamTx) CreatePause(ctx context.Context, pause entity.PlanPause) (entity.PlanPause, error) {
+	if m.createPauseFn != nil {
+		return m.createPauseFn(ctx, pause)
+	}
+	m.createdPauses = append(m.createdPauses, pause)
+	return pause, nil
+}
+
+func (m *mockKhatamTx) UpdatePause(ctx context.Context, pauseID string, endDate time.Time, shiftDays int) error {
+	if m.updatePauseFn != nil {
+		return m.updatePauseFn(ctx, pauseID, endDate, shiftDays)
+	}
+	return nil
+}
+
+func (m *mockKhatamTx) SetPausedUntil(ctx context.Context, planID string, pausedUntil *time.Time) error {
+	if m.setPausedUntilFn != nil {
+		return m.setPausedUntilFn(ctx, planID, pausedUntil)
+	}
+	m.pausedUntilCalls = append(m.pausedUntilCalls, pausedUntil)
+	return nil
+}
+
+func (m *mockKhatamTx) UpdateTargetDate(ctx context.Context, planID string, targetDate time.Time) error {
+	if m.updateTargetDateFn != nil {
+		return m.updateTargetDateFn(ctx, planID, targetDate)
+	}
+	m.targetDate = targetDate
+	return nil
+}
+
+func (m *mockKhatamTx) DeleteFutureSchedules(ctx context.Context, planID string, from time.Time) error {
+	if m.deleteFutureFn != nil {
+		return m.deleteFutureFn(ctx, planID, from)
+	}
+	m.deletedFrom = &from
+	return nil
+}
+
+func (m *mockKhatamTx) DeleteUntouchedSchedulesInPauseRanges(ctx context.Context, planID string) error {
+	if m.deleteUntouchedFn != nil {
+		return m.deleteUntouchedFn(ctx, planID)
+	}
+	m.deletedUntouched = true
+	return nil
+}
+
+func (m *mockKhatamTx) MaxDayNumber(ctx context.Context, planID string) (int, error) {
+	if m.maxDayNumberFn != nil {
+		return m.maxDayNumberFn(ctx, planID), nil
+	}
+	return 0, nil
+}
+
+func (m *mockKhatamTx) CreateSchedules(ctx context.Context, schedules []entity.PlanSchedule) error {
+	if m.createSchedulesFn != nil {
+		return m.createSchedulesFn(ctx, schedules)
+	}
+	m.createdSchedules = append(m.createdSchedules, schedules...)
+	return nil
+}
+
+func (m *mockKhatamTx) RecordSessionRollup(ctx context.Context, userID string, activityDate time.Time, durationSeconds, pagesRead, versesRead int, windowKey string, pauseRanges analyticsentity.PauseRanges) error {
 	if m.recordRollupFn != nil {
 		return m.recordRollupFn(ctx, userID, activityDate, durationSeconds, pagesRead, versesRead, windowKey)
 	}

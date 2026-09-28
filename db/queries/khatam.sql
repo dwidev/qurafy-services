@@ -1,16 +1,16 @@
 -- name: CreateKhatamPlan :one
 INSERT INTO khatam_plans (id, user_id, name, start_position, start_source, start_date, target_date, status, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), now())
-RETURNING id, user_id, name, start_position, start_source, start_date, target_date, status, completed_at, total_reading_seconds, total_days, last_regenerated_at, created_at, updated_at;
+RETURNING id, user_id, name, start_position, start_source, start_date, target_date, status, completed_at, total_reading_seconds, total_days, last_regenerated_at, paused_until, created_at, updated_at;
 
 -- name: FindActiveKhatamPlanByUserID :one
-SELECT id, user_id, name, start_position, start_source, start_date, target_date, status, completed_at, total_reading_seconds, total_days, last_regenerated_at, created_at, updated_at
+SELECT id, user_id, name, start_position, start_source, start_date, target_date, status, completed_at, total_reading_seconds, total_days, last_regenerated_at, paused_until, created_at, updated_at
 FROM khatam_plans
 WHERE user_id = $1 AND status = 'active'
 LIMIT 1;
 
 -- name: FindKhatamPlanByID :one
-SELECT id, user_id, name, start_position, start_source, start_date, target_date, status, completed_at, total_reading_seconds, total_days, last_regenerated_at, created_at, updated_at
+SELECT id, user_id, name, start_position, start_source, start_date, target_date, status, completed_at, total_reading_seconds, total_days, last_regenerated_at, paused_until, created_at, updated_at
 FROM khatam_plans
 WHERE id = $1
 LIMIT 1;
@@ -135,11 +135,51 @@ UPDATE khatam_plans SET target_date = $2, last_regenerated_at = now(), updated_a
 UPDATE plan_schedules SET status = $2, updated_at = now() WHERE id = $1;
 
 -- name: DeleteFutureKhatamSchedules :exec
-DELETE FROM plan_schedules WHERE plan_id = $1 AND scheduled_date >= $2;
+DELETE FROM plan_schedules ps
+WHERE ps.plan_id = $1
+  AND ps.scheduled_date >= $2
+  AND ps.status IS DISTINCT FROM 'completed'
+  AND NOT EXISTS (SELECT 1 FROM reading_sessions rs WHERE rs.schedule_id = ps.id)
+  AND NOT EXISTS (SELECT 1 FROM schedule_reflections sr WHERE sr.schedule_id = ps.id);
+
+-- name: DeleteUntouchedSchedulesInPauseRanges :exec
+DELETE FROM plan_schedules ps
+WHERE ps.plan_id = $1
+  AND ps.status IS NULL
+  AND EXISTS (
+      SELECT 1 FROM plan_pauses pp
+      WHERE pp.plan_id = ps.plan_id
+        AND ps.scheduled_date BETWEEN pp.start_date AND pp.end_date
+  )
+  AND NOT EXISTS (SELECT 1 FROM reading_sessions rs WHERE rs.schedule_id = ps.id)
+  AND NOT EXISTS (SELECT 1 FROM schedule_reflections sr WHERE sr.schedule_id = ps.id);
+
+-- name: FindMaxScheduleDayNumber :one
+SELECT COALESCE(max(ps.day_number), 0)::int AS max_day_number
+FROM plan_schedules ps
+WHERE ps.plan_id = $1;
+
+-- name: FindLastKeptScheduleDate :one
+SELECT max(ps.scheduled_date)::date AS last_kept_date
+FROM plan_schedules ps
+WHERE ps.plan_id = $1
+  AND (
+      ps.status = 'completed'
+      OR EXISTS (SELECT 1 FROM reading_sessions rs WHERE rs.schedule_id = ps.id)
+      OR EXISTS (SELECT 1 FROM schedule_reflections sr WHERE sr.schedule_id = ps.id)
+  );
 
 -- name: MarkPastSchedulesAsMissed :exec
-UPDATE plan_schedules SET status = 'missed', updated_at = now()
-WHERE plan_id = $1 AND scheduled_date < $2 AND status IS NULL;
+UPDATE plan_schedules ps
+SET status = 'missed', updated_at = now()
+WHERE ps.plan_id = $1
+  AND ps.scheduled_date < $2
+  AND ps.status IS NULL
+  AND NOT EXISTS (
+      SELECT 1 FROM plan_pauses pp
+      WHERE pp.plan_id = ps.plan_id
+        AND ps.scheduled_date BETWEEN pp.start_date AND pp.end_date
+  );
 
 -- name: CountMissedSchedulesSinceDate :one
 SELECT count(*)::int
@@ -175,3 +215,69 @@ LIMIT 1;
 SELECT id, schedule_id, plan_id, user_id, feeling_emoji, feeling_label, encrypted_content, encryption_iv, created_at, updated_at
 FROM schedule_reflections
 WHERE schedule_id = ANY($1::uuid[]);
+
+-- name: LockKhatamPlanForUpdate :one
+SELECT id
+FROM khatam_plans
+WHERE id = $1
+FOR UPDATE;
+
+-- name: SetPlanPausedUntil :exec
+UPDATE khatam_plans
+SET paused_until = sqlc.narg('paused_until')::date, updated_at = now()
+WHERE id = $1;
+
+-- name: CreatePlanPause :one
+INSERT INTO plan_pauses (id, plan_id, sequence, start_date, end_date, shift_days, created_at, updated_at)
+VALUES (
+    $1,
+    $2,
+    COALESCE((SELECT max(sequence) FROM plan_pauses WHERE plan_id = $2), 0) + 1,
+    $3,
+    $4,
+    $5,
+    now(),
+    now()
+)
+RETURNING id, plan_id, sequence, start_date, end_date, shift_days, created_at, updated_at;
+
+-- name: FindLatestPlanPauseByPlanID :one
+SELECT id, plan_id, sequence, start_date, end_date, shift_days, created_at, updated_at
+FROM plan_pauses
+WHERE plan_id = $1
+ORDER BY sequence DESC
+LIMIT 1;
+
+-- name: FindPlanPausesByPlanID :many
+SELECT id, plan_id, sequence, start_date, end_date, shift_days, created_at, updated_at
+FROM plan_pauses
+WHERE plan_id = $1
+ORDER BY sequence ASC;
+
+-- name: CountPlanPausesByPlanID :one
+SELECT count(*)::int AS pause_count
+FROM plan_pauses
+WHERE plan_id = $1;
+
+-- name: SumPlanPauseShiftDaysByPlanID :one
+SELECT COALESCE(sum(shift_days), 0)::int AS total_shift_days
+FROM plan_pauses
+WHERE plan_id = $1;
+
+-- name: UpdatePlanPause :exec
+UPDATE plan_pauses
+SET end_date = $2, shift_days = $3, updated_at = now()
+WHERE id = $1;
+
+-- name: FindPauseRangesByPlanID :many
+SELECT start_date, end_date
+FROM plan_pauses
+WHERE plan_id = $1
+ORDER BY start_date ASC;
+
+-- name: FindPauseRangesByUserID :many
+SELECT pp.start_date, pp.end_date
+FROM plan_pauses pp
+JOIN khatam_plans kp ON kp.id = pp.plan_id
+WHERE kp.user_id = $1
+ORDER BY pp.start_date ASC;

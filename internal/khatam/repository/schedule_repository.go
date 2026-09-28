@@ -64,9 +64,14 @@ func (r *scheduleRepository) FindByPlanID(ctx context.Context, id string) ([]ent
 		return nil, err
 	}
 
+	ranges, err := r.pauseRangesByPlanID(ctx, parsed)
+	if err != nil {
+		return nil, err
+	}
+
 	items := make([]entity.PlanSchedule, 0, len(rows))
 	for _, row := range rows {
-		item, mapErr := mapSchedule(ctx, row, nil)
+		item, mapErr := mapSchedule(ctx, row, ranges, nil)
 		if mapErr != nil {
 			return nil, mapErr
 		}
@@ -104,9 +109,14 @@ func (r *scheduleRepository) FindByPlanIDPaginated(ctx context.Context, id strin
 		return nil, 0, err
 	}
 
+	ranges, err := r.pauseRangesByPlanID(ctx, parsed)
+	if err != nil {
+		return nil, 0, err
+	}
+
 	items := make([]entity.PlanSchedule, 0, len(rows))
 	for _, row := range rows {
-		item, mapErr := mapSchedule(ctx, row, nil)
+		item, mapErr := mapSchedule(ctx, row, ranges, nil)
 		if mapErr != nil {
 			return nil, 0, mapErr
 		}
@@ -159,9 +169,14 @@ func (r *scheduleRepository) FindConsistencyByPlanID(ctx context.Context, id str
 		return nil, err
 	}
 
+	ranges, err := r.pauseRangesByPlanID(ctx, parsed)
+	if err != nil {
+		return nil, err
+	}
+
 	items := make([]entity.ScheduleConsistency, 0, len(rows))
 	for _, row := range rows {
-		items = append(items, mapScheduleConsistency(ctx, row))
+		items = append(items, mapScheduleConsistency(ctx, row, ranges))
 	}
 
 	return items, nil
@@ -181,7 +196,12 @@ func (r *scheduleRepository) FindByID(ctx context.Context, id string) (entity.Pl
 		return entity.PlanSchedule{}, false, err
 	}
 
-	item, mapErr := mapSchedule(ctx, row, nil)
+	ranges, err := r.pauseRangesByPlanID(ctx, parsed)
+	if err != nil {
+		return entity.PlanSchedule{}, false, err
+	}
+
+	item, mapErr := mapSchedule(ctx, row, ranges, nil)
 	return item, true, mapErr
 }
 
@@ -202,7 +222,12 @@ func (r *scheduleRepository) FindTodayByPlanID(ctx context.Context, planID strin
 		return entity.PlanSchedule{}, false, err
 	}
 
-	item, mapErr := mapSchedule(ctx, row, nil)
+	ranges, err := r.pauseRangesByPlanID(ctx, parsed)
+	if err != nil {
+		return entity.PlanSchedule{}, false, err
+	}
+
+	item, mapErr := mapSchedule(ctx, row, ranges, nil)
 	return item, true, mapErr
 }
 
@@ -223,7 +248,12 @@ func (r *scheduleRepository) FindNextUpcomingByPlanID(ctx context.Context, planI
 		return entity.PlanSchedule{}, false, err
 	}
 
-	item, mapErr := mapSchedule(ctx, row, nil)
+	ranges, err := r.pauseRangesByPlanID(ctx, parsed)
+	if err != nil {
+		return entity.PlanSchedule{}, false, err
+	}
+
+	item, mapErr := mapSchedule(ctx, row, ranges, nil)
 	return item, true, mapErr
 }
 
@@ -241,7 +271,7 @@ func (r *scheduleRepository) FindLastCompletedByPlanID(ctx context.Context, plan
 		return entity.PlanSchedule{}, false, err
 	}
 
-	item, mapErr := mapSchedule(ctx, row, nil)
+	item, mapErr := mapSchedule(ctx, row, nil, nil)
 	return item, true, mapErr
 }
 
@@ -281,6 +311,72 @@ func (r *scheduleRepository) MarkPastMissed(ctx context.Context, planID string, 
 	}
 
 	return generated.New(r.pool).MarkPastSchedulesAsMissed(ctx, params)
+}
+
+func (r *scheduleRepository) DeleteUntouchedInPauseRanges(ctx context.Context, planID string) error {
+	parsed, err := parseUUID(planID)
+	if err != nil {
+		return err
+	}
+
+	return generated.New(r.pool).DeleteUntouchedSchedulesInPauseRanges(ctx, parsed)
+}
+
+func (r *scheduleRepository) FindPauseRangesByPlanID(ctx context.Context, planID string) ([]entity.PauseRange, error) {
+	parsed, err := parseUUID(planID)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := generated.New(r.pool).FindPauseRangesByPlanID(ctx, parsed)
+	if err != nil {
+		return nil, err
+	}
+
+	return mapPauseRangesByPlanID(rows), nil
+}
+
+func (r *scheduleRepository) FindMaxDayNumber(ctx context.Context, planID string) (int, error) {
+	parsed, err := parseUUID(planID)
+	if err != nil {
+		return 0, err
+	}
+
+	maxDay, err := generated.New(r.pool).FindMaxScheduleDayNumber(ctx, parsed)
+	if err != nil {
+		return 0, err
+	}
+
+	return int(maxDay), nil
+}
+
+func (r *scheduleRepository) FindLastKeptScheduleDate(ctx context.Context, planID string) (time.Time, bool, error) {
+	parsed, err := parseUUID(planID)
+	if err != nil {
+		return time.Time{}, false, err
+	}
+
+	row, err := generated.New(r.pool).FindLastKeptScheduleDate(ctx, parsed)
+	if err != nil {
+		return time.Time{}, false, err
+	}
+
+	if !row.Valid {
+		return time.Time{}, false, nil
+	}
+
+	return row.Time, true, nil
+}
+
+// pauseRangesByPlanID loads the plan's pause windows so derived schedule statuses
+// can report paused instead of missed. Ranges are empty for plans never paused.
+func (r *scheduleRepository) pauseRangesByPlanID(ctx context.Context, planID pgtype.UUID) ([]entity.PauseRange, error) {
+	rows, err := generated.New(r.pool).FindPauseRangesByPlanID(ctx, planID)
+	if err != nil {
+		return nil, err
+	}
+
+	return mapPauseRangesByPlanID(rows), nil
 }
 
 func (r *scheduleRepository) FindReflectionByScheduleID(ctx context.Context, scheduleID string) (entity.ScheduleReflection, bool, error) {

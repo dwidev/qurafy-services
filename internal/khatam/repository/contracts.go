@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	analyticsentity "qurafy-services/internal/analytics/entity"
 	"qurafy-services/internal/khatam/entity"
 )
 
@@ -13,6 +14,12 @@ type PlanRepository interface {
 	Create(context.Context, entity.KhatamPlan) (entity.KhatamPlan, error)
 	UpdateTargetDate(context.Context, string, time.Time) error
 	UpdateStatus(context.Context, string, entity.PlanStatus) error
+	FindPausesByPlanID(context.Context, string) ([]entity.PlanPause, error)
+	FindLatestPauseByPlanID(ctx context.Context, planID string) (entity.PlanPause, bool, error)
+	CountPausesByPlanID(context.Context, string) (int, error)
+	SumPauseShiftDaysByPlanID(context.Context, string) (int, error)
+	UpdatePause(ctx context.Context, pauseID string, endDate time.Time, shiftDays int) error
+	FindPauseRangesByUserID(context.Context, string) ([]entity.PauseRange, error)
 }
 
 type ScheduleRepository interface {
@@ -28,7 +35,11 @@ type ScheduleRepository interface {
 	FindConsistencyByPlanID(ctx context.Context, planID string) ([]entity.ScheduleConsistency, error)
 	UpdateStatus(context.Context, string, entity.ScheduleStatus) error
 	DeleteFutureByPlanID(context.Context, string, time.Time) error
+	DeleteUntouchedInPauseRanges(context.Context, string) error
 	MarkPastMissed(context.Context, string, time.Time) error
+	FindPauseRangesByPlanID(context.Context, string) ([]entity.PauseRange, error)
+	FindMaxDayNumber(context.Context, string) (int, error)
+	FindLastKeptScheduleDate(context.Context, string) (time.Time, bool, error)
 	FindReflectionByScheduleID(ctx context.Context, scheduleID string) (entity.ScheduleReflection, bool, error)
 	FindReflectionsByScheduleIDs(ctx context.Context, scheduleIDs []string) ([]entity.ScheduleReflection, error)
 }
@@ -46,7 +57,16 @@ type KhatamTx interface {
 	UpdateScheduleStatus(context.Context, string, entity.ScheduleStatus) error
 	UpdatePlanStatus(context.Context, string, entity.PlanStatus) error
 	CompletePlanWithStats(context.Context, string, string, time.Time, int, int) error
-	RecordSessionRollup(context.Context, string, time.Time, int, int, int, string) error
+	RecordSessionRollup(context.Context, string, time.Time, int, int, int, string, analyticsentity.PauseRanges) error
 	RecordTargetMet(context.Context, string, time.Time) error
 	CreateReflection(context.Context, entity.ScheduleReflection) (entity.ScheduleReflection, error)
+	LockPlan(context.Context, string) error
+	CreatePause(context.Context, entity.PlanPause) (entity.PlanPause, error)
+	UpdatePause(context.Context, string, time.Time, int) error
+	SetPausedUntil(ctx context.Context, planID string, pausedUntil *time.Time) error
+	UpdateTargetDate(context.Context, string, time.Time) error
+	DeleteFutureSchedules(context.Context, string, time.Time) error
+	DeleteUntouchedSchedulesInPauseRanges(context.Context, string) error
+	MaxDayNumber(context.Context, string) (int, error)
+	CreateSchedules(context.Context, []entity.PlanSchedule) error
 }

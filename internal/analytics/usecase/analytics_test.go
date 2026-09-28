@@ -66,7 +66,7 @@ func (m *mockAnalyticsRepo) FindCompletedPlans(ctx context.Context, userID strin
 	return m.completedPlans, nil
 }
 
-func (m *mockAnalyticsRepo) RecordSessionRollup(ctx context.Context, userID string, activityDate time.Time, durationSeconds, pagesRead, versesRead int, windowKey string) error {
+func (m *mockAnalyticsRepo) RecordSessionRollup(ctx context.Context, userID string, activityDate time.Time, durationSeconds, pagesRead, versesRead int, windowKey string, pauseRanges entity.PauseRanges) error {
 	return m.err
 }
 

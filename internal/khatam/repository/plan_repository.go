@@ -102,3 +102,95 @@ func (r *planRepository) UpdateStatus(ctx context.Context, id string, status ent
 		Status: string(status),
 	})
 }
+
+func (r *planRepository) FindPausesByPlanID(ctx context.Context, planID string) ([]entity.PlanPause, error) {
+	parsed, err := parseUUID(planID)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := generated.New(r.pool).FindPlanPausesByPlanID(ctx, parsed)
+	if err != nil {
+		return nil, err
+	}
+
+	pauses := make([]entity.PlanPause, 0, len(rows))
+	for _, row := range rows {
+		pauses = append(pauses, mapPlanPause(row))
+	}
+
+	return pauses, nil
+}
+
+func (r *planRepository) FindLatestPauseByPlanID(ctx context.Context, planID string) (entity.PlanPause, bool, error) {
+	parsed, err := parseUUID(planID)
+	if err != nil {
+		return entity.PlanPause{}, false, err
+	}
+
+	row, err := generated.New(r.pool).FindLatestPlanPauseByPlanID(ctx, parsed)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return entity.PlanPause{}, false, nil
+		}
+
+		return entity.PlanPause{}, false, err
+	}
+
+	return mapPlanPause(row), true, nil
+}
+
+func (r *planRepository) CountPausesByPlanID(ctx context.Context, planID string) (int, error) {
+	parsed, err := parseUUID(planID)
+	if err != nil {
+		return 0, err
+	}
+
+	count, err := generated.New(r.pool).CountPlanPausesByPlanID(ctx, parsed)
+	if err != nil {
+		return 0, err
+	}
+
+	return int(count), nil
+}
+
+func (r *planRepository) SumPauseShiftDaysByPlanID(ctx context.Context, planID string) (int, error) {
+	parsed, err := parseUUID(planID)
+	if err != nil {
+		return 0, err
+	}
+
+	total, err := generated.New(r.pool).SumPlanPauseShiftDaysByPlanID(ctx, parsed)
+	if err != nil {
+		return 0, err
+	}
+
+	return int(total), nil
+}
+
+func (r *planRepository) UpdatePause(ctx context.Context, pauseID string, endDate time.Time, shiftDays int) error {
+	parsed, err := parseUUID(pauseID)
+	if err != nil {
+		return err
+	}
+
+	return generated.New(r.pool).UpdatePlanPause(ctx, generated.UpdatePlanPauseParams{
+		ID:        parsed,
+		EndDate:   date(endDate),
+		ShiftDays: int32(shiftDays),
+	})
+}
+
+func (r *planRepository) FindPauseRangesByUserID(ctx context.Context, userID string) ([]entity.PauseRange, error) {
+	parsed, err := parseUUID(userID)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := generated.New(r.pool).FindPauseRangesByUserID(ctx, parsed)
+	if err != nil {
+		return nil, err
+	}
+
+	return mapPauseRangesByUserID(rows), nil
+}

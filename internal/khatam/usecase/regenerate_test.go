@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"qurafy-services/internal/khatam/entity"
+	"qurafy-services/internal/khatam/repository"
+	"qurafy-services/pkg/database"
 	"qurafy-services/pkg/timeutil"
 )
 
@@ -81,7 +83,24 @@ func TestRegenerate_TodayNotCompleted(t *testing.T) {
 		},
 	}
 
-	svc := New(planRepo, scheduleRepo, nil, nil, nil)
+	ktx := &mockKhatamTx{
+		maxDayNumberFn: func(ctx context.Context, planID string) int { return 5 },
+		deleteFutureFn: func(ctx context.Context, id string, from time.Time) error {
+			deletedFutureDate = from
+			return nil
+		},
+		updateTargetDateFn: func(ctx context.Context, id string, targetDate time.Time) error {
+			updatedTargetDate = targetDate
+			return nil
+		},
+		createSchedulesFn: func(ctx context.Context, schedules []entity.PlanSchedule) error {
+			createdNewSchedules = schedules
+			return nil
+		},
+	}
+
+	svc := New(planRepo, scheduleRepo, nil, &mockTxBeginner{}, nil)
+	svc.newTx = func(tx database.Tx) repository.KhatamTx { return ktx }
 
 	_, _, err := svc.Regenerate(context.Background(), "plan-1", newTarget)
 	if err != nil {
@@ -184,7 +203,20 @@ func TestRegenerate_TodayCompleted_PreservesTodayAndStartsTomorrow(t *testing.T)
 		},
 	}
 
-	svc := New(planRepo, scheduleRepo, nil, nil, nil)
+	ktx := &mockKhatamTx{
+		maxDayNumberFn: func(ctx context.Context, planID string) int { return 6 },
+		deleteFutureFn: func(ctx context.Context, id string, from time.Time) error {
+			deletedFutureDate = from
+			return nil
+		},
+		createSchedulesFn: func(ctx context.Context, schedules []entity.PlanSchedule) error {
+			createdNewSchedules = schedules
+			return nil
+		},
+	}
+
+	svc := New(planRepo, scheduleRepo, nil, &mockTxBeginner{}, nil)
+	svc.newTx = func(tx database.Tx) repository.KhatamTx { return ktx }
 
 	_, _, err := svc.Regenerate(context.Background(), "plan-1", newTarget)
 	if err != nil {
@@ -283,7 +315,16 @@ func TestRegenerate_ResumeFromMaxSessionEndPosition(t *testing.T) {
 		},
 	}
 
-	svc := New(planRepo, scheduleRepo, sessionRepo, nil, nil)
+	ktx := &mockKhatamTx{
+		maxDayNumberFn: func(ctx context.Context, planID string) int { return 5 },
+		createSchedulesFn: func(ctx context.Context, schedules []entity.PlanSchedule) error {
+			createdNewSchedules = schedules
+			return nil
+		},
+	}
+
+	svc := New(planRepo, scheduleRepo, sessionRepo, &mockTxBeginner{}, nil)
+	svc.newTx = func(tx database.Tx) repository.KhatamTx { return ktx }
 
 	_, _, err := svc.Regenerate(context.Background(), "plan-1", newTarget)
 	if err != nil {
