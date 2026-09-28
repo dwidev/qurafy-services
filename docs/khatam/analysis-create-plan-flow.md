@@ -1,7 +1,7 @@
 # Analisis Flow & Kontrak Create Khatam Plan
 
 **Status:** Proposed Architecture & Validation RFC  
-**Terkait:** `docs/prd-mvp.md` §5.2, `docs/api-contract.md` §3.2, `docs/backend-requirements.md` §2.7–§2.8  
+**Terkait:** `docs/core/prd-core.md` §6.4, `docs/core/api-contract.md` §3.2, `docs/core/backend-requirements.md` §2.7–§2.8  
 
 ---
 
@@ -185,5 +185,5 @@ Apapun mode input yang dipilih pengguna saat Create Plan, backend selalu mengemb
    Hapus validasi `request.StartPosition.Page <= 0` yang keliru, gantikan dengan delegasi parsing ke usecase.
 2. **Perkuat Resolver & Validator di Usecase (`internal/khatam/usecase/helper.go`):**
    Implementasikan deteksi konflik input pada `resolveStartPosition`. Jika input saling bertentangan, kembalikan `apperror.WithMessage(apperror.ErrInvalidRequest, "ambiguous start position: specify only one of (surah+verse), juz, or page")`.
-3. **Dokumentasikan di Kontrak API (`docs/api-contract.md` §3.2):**
+3. **Dokumentasikan di Kontrak API (`docs/core/api-contract.md` §3.2):**
    Berikan 3 contoh payload request alternatif (by Page, by Surah+Verse, by Juz) agar tim frontend Flutter memiliki acuan yang jelas.

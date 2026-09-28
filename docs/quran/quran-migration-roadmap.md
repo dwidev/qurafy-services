@@ -9,7 +9,7 @@ Dokumen ini adalah rencana kerja dan checklist migrasi data Al-Qur'an dari arsit
 - [ ] **Latensi:** Waktu respon endpoint Al-Qur'an turun dari 300–1.800 ms menjadi **< 10 ms (cold)** dan **< 1 ms (cache hit)**.
 - [ ] **Zero Runtime Upstream Dependency:** Server tidak lagi memanggil API Quran Foundation saat user membaca Al-Qur'an.
 - [ ] **Data Lengkap:** 114 Surah, 6.236 Ayat, Teks Uthmani Hafs, Terjemahan Kemenag RI & Saheeh, Word-by-Word data, dan 7 Qari audio timing segments tersimpan di PostgreSQL.
-- [ ] **API Contract Tetap:** Response payload untuk Flutter app tetap kompatibel 100% dengan `docs/api-contract.md`.
+- [ ] **API Contract Tetap:** Response payload untuk Flutter app tetap kompatibel 100% dengan `docs/core/api-contract.md`.
 - [ ] **Test Coverage:** Unit test usecase lulus 100% dengan mocked repository.
 
 ---
@@ -97,7 +97,7 @@ Dokumen ini adalah rencana kerja dan checklist migrasi data Al-Qur'an dari arsit
   - Refactor `internal/quran/usecase/recitations.go`:
     - Baca daftar qari & timing audio dari DB.
 - [ ] **Handler Layer:**
-  - Pastikan output JSON mapping tetap `camelCase` sesuai `docs/api-contract.md`.
+  - Pastikan output JSON mapping tetap `camelCase` sesuai `docs/core/api-contract.md`.
 
 ---
 
@@ -118,7 +118,7 @@ Dokumen ini adalah rencana kerja dan checklist migrasi data Al-Qur'an dari arsit
 ### Fase 6: Deployment & Cleanup
 **Output:** Service siap rilis di UAT / Production.
 
-- [ ] Update `docs/backend-requirements.md` dan `docs/backend-roadmap.md` mencatat perubahan arsitektur.
+- [ ] Update `docs/core/backend-requirements.md` dan `docs/core/backend-roadmap.md` mencatat perubahan arsitektur.
 - [ ] Jalankan migrasi dan script seed di server staging/UAT.
 - [ ] Verifikasi fungsionalitas dengan Flutter app.
 

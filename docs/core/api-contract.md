@@ -4,7 +4,7 @@
 
 Jangan ubah shape response atau tambah/hapus endpoint di sini tanpa diskusi — Flutter app sudah dibangun mengasumsikan kontrak ini (lihat `AGENTS.md` §5).
 
-Business rule di balik tiap endpoint (kenapa suatu validasi ada, bagaimana cara enforce-nya di kode) **tidak** didokumentasikan di sini — lihat `docs/backend-requirements.md` §2. Dokumen ini murni bicara _shape_, bukan _logic_.
+Business rule di balik tiap endpoint (kenapa suatu validasi ada, bagaimana cara enforce-nya di kode) **tidak** didokumentasikan di sini — lihat `docs/core/backend-requirements.md` §2. Dokumen ini murni bicara _shape_, bukan _logic_.
 
 ---
 
@@ -108,7 +108,7 @@ Base URL (local dev): `http://localhost:8080` · Android Emulator: `http://10.0.
 
 ## 2. Quran Proxy & Content (`/api/v1/quran`)
 
-Semua endpoint di bawah ini: **Auth:** API Security Headers. Proxy read-only ke Quran.com API v4 / in-memory metadata, response di-cache di Redis (lihat `docs/backend-requirements.md` §5).
+Semua endpoint di bawah ini: **Auth:** API Security Headers. Proxy read-only ke Quran.com API v4 / in-memory metadata, response di-cache di Redis (lihat `docs/core/backend-requirements.md` §5).
 
 | Endpoint                                     | Deskripsi                                                   |
 | -------------------------------------------- | ----------------------------------------------------------- |
@@ -117,8 +117,6 @@ Semua endpoint di bawah ini: **Auth:** API Security Headers. Proxy read-only ke 
 | `GET /api/v1/quran/chapters/:chapter/verses` | Ayat per surah                                              |
 | `GET /api/v1/quran/juz/:juz/verses`          | Ayat per juz                                                |
 | `GET /api/v1/quran/schedules/:id/verses`     | List ayat sesuai rentang schedule (Focus/Reader mode)       |
-
-`GET /api/v1/read/progress` — generic reader progress (non-khatam), **Auth:** Bearer Token _(Status: Ditunda / Deferred / Nanti Dulu)_.
 
 ### 2.1 Quran Metadata (Master Data)
 
@@ -1064,7 +1062,8 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
   }
 }
 ```
-*(Catatan: Field `reflection` bersifat opsional)*
+
+_(Catatan: Field `reflection` bersifat opsional)_
 
 **Response `200 OK`:**
 
@@ -1165,7 +1164,7 @@ Semua endpoint mewajibkan header `Authorization: Bearer <accessToken>`.
 
 ### 5.1 List Saved Verses (Favorites & Bookmarks)
 
-Mengambil daftar ayat yang disimpan pengguna (favorit & bookmark). Response langsung di-*join* dan diperkaya dengan teks Arab mushaf (Uthmani, IndoPak, Imlaei), terjemahan Indonesia & Inggris, serta transliterasi agar mobile app dapat langsung me-render ayat tanpa fetch ulang.
+Mengambil daftar ayat yang disimpan pengguna (favorit & bookmark). Response langsung di-_join_ dan diperkaya dengan teks Arab mushaf (Uthmani, IndoPak, Imlaei), terjemahan Indonesia & Inggris, serta transliterasi agar mobile app dapat langsung me-render ayat tanpa fetch ulang.
 
 - **Endpoint:** `GET /api/v1/saved-verses`
 - **Query Params:**
@@ -1366,7 +1365,7 @@ Menghapus simpanan ayat milik user. Mendukung 2 cara pemanggilan:
        "type": "bookmark"
      }
      ```
-   - *Catatan: parameter `type` opsional. Jika dikosongkan, menghapus baik favorit maupun bookmark pada ayat tersebut.*
+   - _Catatan: parameter `type` opsional. Jika dikosongkan, menghapus baik favorit maupun bookmark pada ayat tersebut._
 
 **Response `200 OK`:**
 
@@ -1419,13 +1418,14 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
   - `recentLimit` (integer, opsional, default: 5, max: 20)
 
 > **Catatan Durasi untuk Klien Mobile:**
+>
 > - Semua field `durationMinutes` (di `weeklyOverview.bars`, `monthlyOverview.calendar`, `monthlyOverview.weeksBreakdown`, `recentSessions`, dan `completedPlans.totalReadingMinutes`) telah dihitung dan distandarisasi oleh Backend menggunakan aturan: pembulatan matematika standar (`round`), minimal 1 menit jika `durationSeconds > 0`.
 > - **Klien Mobile WAJIB menggunakan `durationMinutes`** yang disediakan Backend untuk menampilkan angka menit di seluruh komponen Analytics (Weekly Bar, Recent History, Calendar, Summary) agar angka selalu sinkron.
 > - Field `durationSeconds` tetap disediakan sebagai raw data jika klien ingin menampilkan format detail seperti `"Xm Ys"`.
 
 **Response `200 OK`:**
 
-```json
+````json
 {
   "code": "200",
   "message": "success",
@@ -1672,9 +1672,6 @@ GET /api/v1/quran/recitations
 GET /api/v1/quran/recitations/:recitationId/chapters/:chapter
 GET /api/v1/quran/recitations/:recitationId/verses/:verseKey
 
-# Reading (generic reader progress, non-khatam)
-GET /api/v1/read/progress
-
 # Khatam Plan
 POST   /api/v1/tracker/khatam/plans
 GET    /api/v1/tracker/khatam/plans/active
@@ -1705,7 +1702,7 @@ GET    /api/v1/saved-verses/status?surahNumber=:surahNumber
 
 # Analytics & Statistics
 GET    /api/v1/analytics?days=:days&recentLimit=:recentLimit
-```
+````
 
 ---
 
@@ -1727,4 +1724,3 @@ GET    /api/v1/analytics?days=:days&recentLimit=:recentLimit
 | `422`       | `OUT_OF_BOUNDS_VERSE`        | Semantic validation error                                  |
 | `429`       | `TOO_MANY_REQUESTS`          | Rate limit exceeded                                        |
 | `500`       | `INTERNAL_SERVER_ERROR`      | Internal server error                                      |
-

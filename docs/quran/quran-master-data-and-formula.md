@@ -2,7 +2,7 @@
 
 **Target:** Flutter Mobile App Repository (`qurafy-mobile`)  
 **Endpoint Backend:** `GET /api/v1/quran/metadata`  
-**Terkait:** `docs/api-contract.md` §2, `docs/mobile-ui-change-create-plan.md`  
+**Terkait:** `docs/core/api-contract.md` §2, `docs/mobile-ui-change-create-plan.md`  
 **Tujuan:** Panduan integrasi master data Al-Qur'an dari Backend API ke Mobile (dengan strategi local caching) dan formula perhitungan real-time untuk kartu preview "Jadwal Harian" pada modal *Plan Baru*.
 
 ---

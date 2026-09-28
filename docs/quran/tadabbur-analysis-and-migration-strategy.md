@@ -199,7 +199,7 @@ CREATE INDEX idx_audio_reciter_surah ON surah_audio_timings (reciter_id, surah_i
    - Run `sqlc generate`.
 4. **Step 4: Refactor Usecase `internal/quran`**
    - Ganti external HTTP call dengan repository database + Redis cache.
-   - Response payload tetap kompatibel 100% dengan `docs/api-contract.md`.
+   - Response payload tetap kompatibel 100% dengan `docs/core/api-contract.md`.
 
 ---
 

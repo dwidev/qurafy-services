@@ -23,7 +23,7 @@ Daftar package definitif untuk backend Go. Ini bukan "contoh" — kalau AI codin
 | ------------------------------ | --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
 | JWT                            | [`golang-jwt/jwt/v5`](https://github.com/golang-jwt/jwt)                    | Fork resmi yang aktif di-maintain setelah `dgrijalva/jwt-go` deprecated — jangan pakai versi lama itu |
 | Firebase ID Token Verification | [`firebase.google.com/go/v4`](https://pkg.go.dev/firebase.google.com/go/v4) | Firebase Admin SDK resmi untuk verifikasi Firebase ID Token dari client SDK                           |
-| Password/Token Hashing         | `crypto/bcrypt` (stdlib, via `golang.org/x/crypto/bcrypt`)                  | Untuk hash refresh token sebelum disimpan (§2 backend-requirements.md — jangan simpan token mentah)   |
+| Password/Token Hashing         | `crypto/bcrypt` (stdlib, via `golang.org/x/crypto/bcrypt`)                  | Untuk hash refresh token sebelum disimpan (§2 core/backend-requirements.md — jangan simpan token mentah)   |
 | UUID                           | [`google/uuid`](https://github.com/google/uuid)                             | Generate `request_id`, entity ID kalau tidak pakai `gen_random_uuid()` dari Postgres langsung         |
 
 ---
@@ -188,7 +188,7 @@ volumes:
 - `sqlc generate` dan `goose` migration dijalankan **di luar container** saat development (langsung dari host, connect ke Postgres yang expose port 5432 dari compose) — bukan bagian dari `docker build`.
 - Environment variable production (`DATABASE_URL`, `REDIS_URL`, JWT secret, Firebase project ID, dan credential reference) di-inject oleh platform deploy, bukan disimpan di `docker-compose.yml` — file itu cuma untuk local dev dengan value dummy. Firebase Admin memakai Application Default Credentials atau `GOOGLE_APPLICATION_CREDENTIALS`; service-account JSON tidak boleh di-commit.
 
-### 10.3 Update Struktur Folder (§3.1 backend-requirements.md)
+### 10.3 Update Struktur Folder (§3.1 core/backend-requirements.md)
 
 Tambahan di root repo:
 
@@ -206,4 +206,4 @@ sqlc.yaml               # config sqlc
 
 ## 11. Update `AGENTS.md` §3.7 Reference
 
-`docs/backend-requirements.md` §3.7 merujuk ke dokumen ini sebagai daftar definitif — kalau ada penambahan/perubahan package, update di sini dulu, baru sinkronkan catatan singkat di `backend-requirements.md`.
+`docs/core/backend-requirements.md` §3.7 merujuk ke dokumen ini sebagai daftar definitif — kalau ada penambahan/perubahan package, update di sini dulu, baru sinkronkan catatan singkat di `core/backend-requirements.md`.

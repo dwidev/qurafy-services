@@ -1,7 +1,7 @@
 # Qurafy Backend — Requirements & Engineering Rules
 
 **Stack:** Go · PostgreSQL · Redis · Quran API (eksternal) · JWT Auth
-**Rujukan:** `docs/prd-mvp.md` (produk & business rules), `docs/design-system.md` (n/a untuk backend), repo Flutter untuk kontrak API yang sudah disepakati.
+**Rujukan:** `docs/core/prd-core.md` (produk & business rules inti), `docs/core/prd-next-phase.md` (fitur fase berikutnya), `docs/core/qurafy-subs-pro.md` (langganan), repo Flutter untuk kontrak API yang sudah disepakati.
 
 Dokumen ini adalah rule tetap untuk implementasi backend — dibaca bersama `AGENTS.md` di repo ini.
 
@@ -21,14 +21,14 @@ Backend MVP HANYA melayani 3 domain:
 
 ## 2. Business Logic Rules — WAJIB Diimplementasikan di Domain Layer
 
-Ini bukan saran, ini kontrak yang harus lolos test sebelum PR merge. Rujuk `docs/prd-mvp.md` §5 dan §7 untuk detail penuh.
+Ini bukan saran, ini kontrak yang harus lolos test sebelum PR merge. Rujuk `docs/core/prd-core.md` §6 dan §8 untuk detail penuh.
 
 ### 2.1 Active Plan Constraint
 
 - Satu user hanya boleh punya **1 KhatamPlan berstatus `active`** dalam satu waktu.
 - Di-enforce di **2 layer**: (a) partial unique index di database (`UNIQUE (user_id) WHERE status = 'active'`), (b) validasi service layer sebelum insert — jangan andalkan salah satu saja.
 - Kalau user create plan baru saat masih ada plan aktif → return error `KHATAM_PLAN_ALREADY_ACTIVE` (409), jangan auto-cancel plan lama diam-diam.
-- **Catatan resolusi konflik dengan PRD:** `docs/prd-mvp.md` §5.10 menggambarkan kemungkinan UX "pilih cancel old plan atau keep & block" di sisi Flutter. Kontrak backend yang dipakai untuk implementasi tetap **409 + no auto-cancel** seperti di atas — cancel plan lama tetap harus jadi aksi eksplisit terpisah (`POST .../plans/:id/cancel`), bukan side-effect dari create plan baru.
+- **Catatan resolusi konflik dengan PRD:** `docs/core/prd-core.md` §6.12 menggambarkan kemungkinan UX "pilih cancel old plan atau keep & block" di sisi Flutter. Kontrak backend yang dipakai untuk implementasi tetap **409 + no auto-cancel** seperti di atas — cancel plan lama tetap harus jadi aksi eksplisit terpisah (`POST .../plans/:id/cancel`), bukan side-effect dari create plan baru.
 
 ### 2.2 Hard Reading Boundary
 
@@ -77,7 +77,7 @@ Algoritma generate schedule (dipakai baik saat create plan §5.2 maupun regenera
 7. Konversi `dayStartIndex`/`dayEndIndex` kembali ke `(surah, ayah)` via `VerseFromGlobalIndex`, lalu enrich `page`/`juz` via boundary table.
 8. **Guard wajib:** ayat akhir di hari terakhir harus persis global index `6236` (An-Nas:6) — kalau tidak, ini bug di step 4-6, bukan kondisi yang boleh di-silent-fix.
 
-**Data statis yang dibutuhkan** (tambahan di `pkg/quran/metadata.go`, tanpa dependency ke external API — selaras §5 `backend-tech-stack.md`):
+**Data statis yang dibutuhkan** (tambahan di `pkg/quran/metadata.go`, tanpa dependency ke external API — selaras §5 `core/backend-tech-stack.md`):
 
 - `surahCumulativeAyah` — reuse `surahs[].Verses` yang **sudah ada**, cukup dihitung kumulatif sekali di `init()`, tidak perlu array baru.
 - **Juz**: boundary presisi ayat (`{surah, ayah}` per juz, 30 entri, data publik standar) — **bukan** `juzStartPages` yang lama (itu cuma per-halaman). `JuzForGlobalIndex` presisi 100% karena berbasis ayat.
@@ -85,7 +85,7 @@ Algoritma generate schedule (dipakai baik saat create plan §5.2 maupun regenera
 
 ### 2.9 Aggregate Read Endpoint — Plan Overview
 
-`GET /api/v1/tracker/khatam/plans/:id/overview` (shape lengkap: `docs/api-contract.md` §3.5; latar belakang produk: PRD §5.11) adalah **read model agregasi**, khusus melayani screen Plan Detail di Flutter (progress card, today card, full journey list, consistency calendar). Aturan implementasi:
+`GET /api/v1/tracker/khatam/plans/:id/overview` (shape lengkap: `docs/core/api-contract.md` §3.5; latar belakang produk: PRD §5.11) adalah **read model agregasi**, khusus melayani screen Plan Detail di Flutter (progress card, today card, full journey list, consistency calendar). Aturan implementasi:
 
 - Endpoint ini **hanya query/compose**, tidak menambahkan business rule baru. Semua rule tetap di §2.1–§2.8 dan tetap divalidasi di usecase masing-masing domain (`khatam`).
 - `progress.*` (`percentCompleted`, `daysRemaining`, `streak`, `exactDaysDone`) dan `consistency[].status` **dihitung di usecase**, bukan query mentah — konsisten dengan §2.3 (status "pending" tidak persisted).
@@ -153,7 +153,7 @@ docker-compose.yml
 ### 3.2 Error Handling
 
 - Jangan `panic` untuk expected error (validation, not found, conflict) — return `error` biasa, di-handle middleware/handler jadi HTTP response terstruktur.
-- Format error konsisten (selaras `docs/api-contract.md` §6):
+- Format error konsisten (selaras `docs/core/api-contract.md` §6):
   ```json
   { "code": "KHATAM_PLAN_ALREADY_ACTIVE", "message": "..." }
   ```
@@ -200,9 +200,9 @@ docker-compose.yml
 
 ### 3.9 Dependency Management
 
-- Daftar package definitif (versi, alasan pemilihan, dan yang sengaja tidak dipakai) ada di **`docs/backend-tech-stack.md`** — itu sumber kebenaran, bukan ringkasan di bawah ini.
+- Daftar package definitif (versi, alasan pemilihan, dan yang sengaja tidak dipakai) ada di **`docs/core/backend-tech-stack.md`** — itu sumber kebenaran, bukan ringkasan di bawah ini.
 - Ringkasan cepat: Router `chi`, DB driver `pgx/v5`, Migration `goose`, Validation `go-playground/validator`, JWT `golang-jwt/jwt/v5`, Redis `go-redis/v9`, Logging `log/slog` (stdlib), Testing `testify`.
-- Setiap penambahan dependency baru di luar `docs/backend-tech-stack.md` butuh diskusi (selaras aturan AGENTS.md) — update dokumen itu dulu sebelum `go get`.
+- Setiap penambahan dependency baru di luar `docs/core/backend-tech-stack.md` butuh diskusi (selaras aturan AGENTS.md) — update dokumen itu dulu sebelum `go get`.
 
 ### 3.10 Concurrency
 
@@ -212,7 +212,7 @@ docker-compose.yml
 
 ## 4. Database Design (PostgreSQL)
 
-Skema ini adalah representasi relasional dari domain model di `docs/prd-mvp.md` §6.
+Skema ini adalah representasi relasional dari domain model di `docs/core/prd-core.md` §7.
 
 ```sql
 -- ============================================
@@ -366,6 +366,6 @@ Jangan pakai Redis untuk data yang butuh durability (itu tugas Postgres) — Red
 
 ## 6. API Contract
 
-Kontrak API (daftar endpoint, request/response shape, format error) **tidak** didokumentasikan di file ini — lihat **`docs/api-contract.md`** sebagai satu-satunya sumber kebenaran. Semua payload request dan response WAJIB menggunakan `camelCase`. Jangan ubah shape response/endpoint tanpa update dokumen itu juga (frontend Flutter sudah dibangun mengasumsikan kontrak itu).
+Kontrak API (daftar endpoint, request/response shape, format error) **tidak** didokumentasikan di file ini — lihat **`docs/core/api-contract.md`** sebagai satu-satunya sumber kebenaran. Semua payload request dan response WAJIB menggunakan `camelCase`. Jangan ubah shape response/endpoint tanpa update dokumen itu juga (frontend Flutter sudah dibangun mengasumsikan kontrak itu).
 
 Aturan implementasi endpoint aggregate `GET .../plans/:id/overview` (reuse repository/usecase yang sudah ada, tidak menambah business rule baru, dsb.) tetap didokumentasikan di sini karena itu aturan _engineering_, bukan _shape_ — lihat §2.9.

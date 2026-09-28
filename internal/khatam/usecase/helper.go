@@ -14,7 +14,7 @@ import (
 )
 
 // EnrichPosition mengisi field derived (Juz, Page, SurahName) dari sumber
-// kebenaran Surah+Verse — BUKAN dari Page lagi (backend-requirements.md §2.7-§2.8).
+// kebenaran Surah+Verse — BUKAN dari Page lagi (docs/core/backend-requirements.md §2.7-§2.8).
 // Juz presisi 100%. Page approximate (lihat pkg/quran.PageForGlobalIndex).
 func EnrichPosition(pos entity.ReadingPosition) entity.ReadingPosition {
 	if pos.Surah < 1 || pos.Verse < 1 {
@@ -123,7 +123,7 @@ func resolveStartPosition(pos entity.ReadingPosition) (surah, ayah int, err erro
 // akhir Al-Qur'an (An-Nas:6), dibagi rata secara AYAT (bukan page) antara
 // startDate dan targetDate (inklusif). Sisa pembagian dialokasikan ke
 // hari-hari PERTAMA, dan hari terakhir dijamin presisi landing di ayat 6236
-// (backend-requirements.md §2.8). No overlap: hari berikutnya mulai dari
+// (docs/core/backend-requirements.md §2.8). No overlap: hari berikutnya mulai dari
 // ayat setelah akhir hari sebelumnya.
 func GenerateSchedules(start entity.ReadingPosition, startDate, targetDate time.Time) ([]entity.PlanSchedule, error) {
 	startIdx, err := quranpkg.GlobalVerseIndex(start.Surah, start.Verse)
@@ -246,7 +246,7 @@ func ComparePositions(p1, p2 entity.ReadingPosition) (int, error) {
 
 // withinBoundary membandingkan posisi via GLOBAL VERSE INDEX, bukan Page —
 // Page sekarang cuma approximate/display, tidak aman dipakai untuk validasi
-// hard boundary completion (backend-requirements.md §2.2, §2.7-§2.8).
+// hard boundary completion (docs/core/backend-requirements.md §2.2, §2.7-§2.8).
 func withinBoundary(value, start, end entity.ReadingPosition) (bool, error) {
 	valueIdx, err := quranpkg.GlobalVerseIndex(value.Surah, value.Verse)
 	if err != nil {

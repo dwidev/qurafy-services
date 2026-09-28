@@ -17,7 +17,7 @@ Ketika seorang user melewatkan satu atau lebih hari membaca (`missed schedule`):
 
 ## 2. Perubahan Kontrak API
 
-Catatan routing: Seluruh endpoint mengikuti base routing `/api/v1/tracker/khatam/...` sesuai `internal/httpserver/router.go` dan `docs/api-contract.md`.
+Catatan routing: Seluruh endpoint mengikuti base routing `/api/v1/tracker/khatam/...` sesuai `internal/httpserver/router.go` dan `docs/core/api-contract.md`.
 
 ### 2.1 `GET /api/v1/tracker/khatam/plans/active`
 
