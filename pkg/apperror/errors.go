@@ -36,6 +36,17 @@ var (
 	ErrInternal            = New("INTERNAL_SERVER_ERROR", "internal server error", 500)
 	ErrDatabaseUnavailable = New("DATABASE_UNAVAILABLE", "database is unavailable", 503)
 	ErrRedisUnavailable    = New("REDIS_UNAVAILABLE", "redis is unavailable", 503)
+
+	ErrReminderKindInvalid         = New("REMINDER_KIND_INVALID", "reminder kind is not recognised", 400)
+	ErrReminderSendHourInvalid     = New("REMINDER_SEND_HOUR_INVALID", "sendHour must be a whole hour between 0 and 23", 400)
+	ErrReminderTimezoneInvalid     = New("REMINDER_TIMEZONE_INVALID", "timezone must be a valid IANA name", 400)
+	ErrReminderQuietHoursInvalid   = New("REMINDER_QUIET_HOURS_INVALID", "quiet hours are invalid", 400)
+	ErrReminderQuietHoursTooLong   = New("REMINDER_QUIET_HOURS_TOO_LONG", "quiet hours must leave at least 4 hours free each day", 422)
+	ErrReminderSendHourConflict    = New("REMINDER_SEND_HOUR_CONFLICTS_QUIET_HOURS", "sendHour falls inside quiet hours with no allowed time within 2 hours", 422)
+	ErrReminderTierRequired        = New("REMINDER_TIER_REQUIRED", "this reminder requires Qurafy Pro", 422)
+	ErrReminderDailyLimitExceeded  = New("REMINDER_DAILY_LIMIT_EXCEEDED", "reminder limit for this package is exceeded", 422)
+	ErrReminderDeviceLimitExceeded = New("REMINDER_DEVICE_LIMIT_EXCEEDED", "device limit reached", 422)
+	ErrReminderPlanRequired        = New("REMINDER_PLAN_REQUIRED", "a khatam plan is required before reminders can be enabled", 409)
 )
 
 func WithMessage(base *Error, message string) *Error {

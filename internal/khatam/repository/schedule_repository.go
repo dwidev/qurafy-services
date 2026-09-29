@@ -431,3 +431,20 @@ func (r *scheduleRepository) FindReflectionsByScheduleIDs(ctx context.Context, s
 
 	return reflections, nil
 }
+
+func (r *scheduleRepository) CountUnreadPastDays(ctx context.Context, planID string, before time.Time) (int, error) {
+	parsed, err := parseUUID(planID)
+	if err != nil {
+		return 0, err
+	}
+
+	count, err := generated.New(r.pool).CountUnreadPastSchedules(ctx, generated.CountUnreadPastSchedulesParams{
+		PlanID:        parsed,
+		ScheduledDate: date(before),
+	})
+	if err != nil {
+		return 0, err
+	}
+
+	return int(count), nil
+}

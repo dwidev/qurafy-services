@@ -1,0 +1,460 @@
+package usecase
+
+import (
+	"context"
+	"strconv"
+	"strings"
+	"time"
+
+	"qurafy-services/internal/reminder/entity"
+	"qurafy-services/pkg/apperror"
+	"qurafy-services/pkg/entitlement"
+	"qurafy-services/pkg/timeutil"
+)
+
+// ReminderKindView is one kind's state in the read model. Every toggleable kind
+// is always listed, whether or not the user has ever touched it.
+type ReminderKindView struct {
+	Kind            entity.ReminderKind
+	IsActive        bool
+	RequiresPro     bool
+	AvailableInTier bool
+	NextSendAt      *time.Time
+}
+
+// RemindersView is the reminder settings as the app reads them. EffectiveSendTime
+// is the clock time the reminder will actually arrive at today, which differs
+// from SendHour when quiet hours pushed it; Shifted says so, so the app can
+// explain the difference instead of guessing.
+type RemindersView struct {
+	OfferAvailable    bool
+	Tier              entitlement.Tier
+	MaxPerDay         int
+	Timezone          string
+	SendHour          int
+	EffectiveSendTime string
+	Shifted           bool
+	QuietHours        entity.QuietHours
+	RemindDuringPause bool
+	Kinds             []ReminderKindView
+}
+
+// QuietHoursInput patches the quiet window. Nil fields are left untouched.
+type QuietHoursInput struct {
+	Enabled      *bool
+	StartMinutes *int
+	EndMinutes   *int
+}
+
+// UpdateRemindersInput patches the reminder settings. Every field is optional:
+// absent means do not touch, which is what keeps enabling one kind from
+// disturbing the others (BR-REM-3).
+type UpdateRemindersInput struct {
+	UserID            string
+	TimezoneHeader    string
+	SendHour          *int
+	Timezone          *string
+	QuietHours        *QuietHoursInput
+	RemindDuringPause *bool
+	Kinds             map[string]bool
+}
+
+// GetReminders returns the reminder settings, creating nothing. A user who has
+// never touched a reminder gets the defaults back with every kind switched off,
+// which is what BR-REM-1 requires: reminders are never active on their own.
+func (s *Service) GetReminders(ctx context.Context, userID string, timezoneHeader string) (RemindersView, error) {
+	if strings.TrimSpace(userID) == "" {
+		return RemindersView{}, apperror.ErrInvalidRequest
+	}
+
+	shared, found, err := s.reminders.FindSettingsByUserID(ctx, userID)
+	if err != nil {
+		return RemindersView{}, err
+	}
+
+	if !found {
+		shared = defaultSharedSettings(userID)
+	}
+
+	// The stored timezone wins until the client reports a different one. Only a
+	// user who has already opted in gets that refresh persisted: a plain read
+	// must not write a settings row and thereby make the user look opted in.
+	if header := timezoneFromHeader(timezoneHeader); header != "" && header != shared.Timezone {
+		shared.Timezone = header
+
+		if found {
+			persisted, upsertErr := s.reminders.UpsertSettings(ctx, shared)
+			if upsertErr != nil {
+				return RemindersView{}, upsertErr
+			}
+
+			shared = persisted
+		}
+	}
+
+	kinds, err := s.reminders.FindByUserID(ctx, userID)
+	if err != nil {
+		return RemindersView{}, err
+	}
+
+	tier, err := s.tierFor(ctx, userID)
+	if err != nil {
+		return RemindersView{}, err
+	}
+
+	offerAvailable, err := s.hasAnyPlan(ctx, userID)
+	if err != nil {
+		return RemindersView{}, err
+	}
+
+	return buildView(shared, kinds, tier, offerAvailable), nil
+}
+
+// UpdateReminders applies a patch. It is the only path that creates a reminder
+// settings row, and the only path that switches a kind on.
+func (s *Service) UpdateReminders(ctx context.Context, input UpdateRemindersInput) (RemindersView, error) {
+	if strings.TrimSpace(input.UserID) == "" {
+		return RemindersView{}, apperror.ErrInvalidRequest
+	}
+
+	shared, found, err := s.reminders.FindSettingsByUserID(ctx, input.UserID)
+	if err != nil {
+		return RemindersView{}, err
+	}
+
+	if !found {
+		shared = defaultSharedSettings(input.UserID)
+	}
+
+	existing, err := s.reminders.FindByUserID(ctx, input.UserID)
+	if err != nil {
+		return RemindersView{}, err
+	}
+
+	if err := applySharedPatch(&shared, input); err != nil {
+		return RemindersView{}, err
+	}
+
+	shared.Timezone = locationFor(shared.Timezone).String()
+
+	requested, err := s.resolveRequestedKinds(ctx, input)
+	if err != nil {
+		return RemindersView{}, err
+	}
+
+	if err := s.requirePlanForEnable(ctx, input.UserID, requested); err != nil {
+		return RemindersView{}, err
+	}
+
+	loc := locationFor(shared.Timezone)
+	slot, slotOK := NextSendSlot(s.now(), shared.SendHour, shared.QuietHours, loc)
+
+	// An unresolvable send time is refused when the user is choosing one, and
+	// when some kind will be left waiting on it. A patch that touches neither,
+	// with every kind off, is allowed through: there is nothing to schedule.
+	if !slotOK && (schedulePatchRequested(input) || anyRequestedActive(requested) || anyExistingActive(existing)) {
+		return RemindersView{}, sendHourConflictError(shared)
+	}
+
+	limits, err := s.reminderLimits(ctx, input.UserID)
+	if err != nil {
+		return RemindersView{}, err
+	}
+
+	// The ceiling is checked against the state the patch would produce, before
+	// anything is written. Checking afterwards would leave a rejected request
+	// half applied.
+	if err := checkEnabledKindCeiling(existing, requested, limits); err != nil {
+		return RemindersView{}, err
+	}
+
+	persisted, err := s.reminders.UpsertSettings(ctx, shared)
+	if err != nil {
+		return RemindersView{}, err
+	}
+
+	shared = persisted
+
+	for kind, active := range requested {
+		nextSendAt := nextSendAtFor(active, slot, slotOK)
+
+		if _, err := s.reminders.UpsertKind(ctx, entity.UserReminder{
+			UserID:     input.UserID,
+			Kind:       kind,
+			IsActive:   active,
+			NextSendAt: nextSendAt,
+		}); err != nil {
+			return RemindersView{}, err
+		}
+	}
+
+	kinds, err := s.reminders.FindByUserID(ctx, input.UserID)
+	if err != nil {
+		return RemindersView{}, err
+	}
+
+	tier, err := s.tierFor(ctx, input.UserID)
+	if err != nil {
+		return RemindersView{}, err
+	}
+
+	offerAvailable, err := s.hasAnyPlan(ctx, input.UserID)
+	if err != nil {
+		return RemindersView{}, err
+	}
+
+	return buildView(shared, kinds, tier, offerAvailable), nil
+}
+
+func applySharedPatch(shared *entity.ReminderSharedSettings, input UpdateRemindersInput) error {
+	if header := timezoneFromHeader(input.TimezoneHeader); header != "" {
+		shared.Timezone = header
+	}
+
+	if input.Timezone != nil {
+		if _, err := parseTimezone(*input.Timezone); err != nil {
+			return err
+		}
+
+		shared.Timezone = strings.TrimSpace(*input.Timezone)
+	}
+
+	if input.SendHour != nil {
+		if *input.SendHour < 0 || *input.SendHour > entity.MaxSendHour {
+			return apperror.WithMessage(
+				apperror.ErrReminderSendHourInvalid,
+				"sendHour must be a whole hour between 0 and 23",
+			)
+		}
+
+		shared.SendHour = *input.SendHour
+	}
+
+	if input.RemindDuringPause != nil {
+		shared.RemindDuringPause = *input.RemindDuringPause
+	}
+
+	if input.QuietHours != nil {
+		if input.QuietHours.Enabled != nil {
+			shared.QuietHours.Enabled = *input.QuietHours.Enabled
+		}
+
+		if input.QuietHours.StartMinutes != nil {
+			shared.QuietHours.StartMinutes = *input.QuietHours.StartMinutes
+		}
+
+		if input.QuietHours.EndMinutes != nil {
+			shared.QuietHours.EndMinutes = *input.QuietHours.EndMinutes
+		}
+	}
+
+	return ValidateQuietHours(shared.QuietHours)
+}
+
+// resolveRequestedKinds validates the kinds a patch asks for. Enabling a Pro
+// kind on the free package is refused here; the daily kind is never gated
+// (MR-7).
+func (s *Service) resolveRequestedKinds(ctx context.Context, input UpdateRemindersInput) (map[entity.ReminderKind]bool, error) {
+	if len(input.Kinds) == 0 {
+		return nil, nil
+	}
+
+	tier, err := s.tierFor(ctx, input.UserID)
+	if err != nil {
+		return nil, err
+	}
+
+	requested := make(map[entity.ReminderKind]bool, len(input.Kinds))
+
+	for rawName, active := range input.Kinds {
+		kind, err := parseToggleableKind(rawName)
+		if err != nil {
+			return nil, err
+		}
+
+		if active && entity.IsProKind(kind) && tier != entitlement.TierPro {
+			return nil, apperror.WithMessage(
+				apperror.ErrReminderTierRequired,
+				"reminder \""+rawName+"\" requires Qurafy Pro",
+			)
+		}
+
+		requested[kind] = active
+	}
+
+	return requested, nil
+}
+
+// requirePlanForEnable enforces BR-REM-1: the offer appears only after the user
+// has created a plan, so switching a reminder on before that is refused rather
+// than accepted and ignored.
+func (s *Service) requirePlanForEnable(ctx context.Context, userID string, requested map[entity.ReminderKind]bool) error {
+	if !anyRequestedActive(requested) {
+		return nil
+	}
+
+	hasPlan, err := s.hasAnyPlan(ctx, userID)
+	if err != nil {
+		return err
+	}
+
+	if !hasPlan {
+		return apperror.ErrReminderPlanRequired
+	}
+
+	return nil
+}
+
+func schedulePatchRequested(input UpdateRemindersInput) bool {
+	return input.SendHour != nil || input.QuietHours != nil
+}
+
+func anyRequestedActive(requested map[entity.ReminderKind]bool) bool {
+	for _, active := range requested {
+		if active {
+			return true
+		}
+	}
+
+	return false
+}
+
+func anyExistingActive(existing []entity.UserReminder) bool {
+	for _, reminder := range existing {
+		if reminder.IsActive {
+			return true
+		}
+	}
+
+	return false
+}
+
+func nextSendAtFor(active bool, slot time.Time, slotOK bool) *time.Time {
+	if !active || !slotOK {
+		return nil
+	}
+
+	value := slot
+	return &value
+}
+
+// sendHourConflictError builds the rejection for a send hour that cannot be
+// placed. The message names the chosen hour, the quiet window, the shift budget,
+// and the two clock times that would work, so the app can offer a real
+// alternative instead of only reporting that something is wrong.
+//
+// The budget is named on purpose: without it the rejection looks like a bug,
+// because the window edge is visibly close by but outside what the rule allows.
+func sendHourConflictError(shared entity.ReminderSharedSettings) error {
+	forward, backward := NearestAllowedClockTimes(shared.QuietHours)
+
+	return apperror.WithMessage(
+		apperror.ErrReminderSendHourConflict,
+		"sendHour "+FormatMinuteOfDay(shared.SendHour*60)+
+			" falls inside quietHours "+QuietHoursLabel(shared.QuietHours)+
+			" and no allowed time is within "+strconv.Itoa(entity.MaxShiftMinutes)+" minutes"+
+			"; the nearest allowed times are "+forward+" and "+backward,
+	)
+}
+
+// checkEnabledKindCeiling enforces the package ceiling on how many kinds a user
+// may keep switched on, against the state the patch would produce. The count is
+// per kind rather than per send because a kind that is on can send every day.
+func checkEnabledKindCeiling(existing []entity.UserReminder, requested map[entity.ReminderKind]bool, limits entitlement.Limits) error {
+	enabled := 0
+
+	for _, kind := range entity.ToggleableKinds() {
+		if kindActive(existing, requested, kind) {
+			enabled++
+		}
+	}
+
+	if enabled > limits.ReminderMaxPerDay {
+		return apperror.WithMessage(
+			apperror.ErrReminderDailyLimitExceeded,
+			"this package allows at most "+strconv.Itoa(limits.ReminderMaxPerDay)+" reminder per day",
+		)
+	}
+
+	return nil
+}
+
+// kindActive reports what the patch would leave a kind set to.
+func kindActive(existing []entity.UserReminder, requested map[entity.ReminderKind]bool, kind entity.ReminderKind) bool {
+	if override, ok := requested[kind]; ok {
+		return override
+	}
+
+	for _, reminder := range existing {
+		if reminder.Kind == kind {
+			return reminder.IsActive
+		}
+	}
+
+	return false
+}
+
+func buildView(
+	shared entity.ReminderSharedSettings,
+	kinds []entity.UserReminder,
+	tier entitlement.Tier,
+	offerAvailable bool,
+) RemindersView {
+	loc := locationFor(shared.Timezone)
+	stored := make(map[entity.ReminderKind]entity.UserReminder, len(kinds))
+
+	for _, reminder := range kinds {
+		stored[reminder.Kind] = reminder
+	}
+
+	views := make([]ReminderKindView, 0, len(entity.ToggleableKinds()))
+
+	for _, kind := range entity.ToggleableKinds() {
+		reminder, ok := stored[kind]
+		if !ok {
+			reminder = defaultKindReminder(shared.UserID, kind)
+		}
+
+		var nextSendAt *time.Time
+		if reminder.IsActive {
+			nextSendAt = reminder.NextSendAt
+		}
+
+		views = append(views, ReminderKindView{
+			Kind:            kind,
+			IsActive:        reminder.IsActive,
+			RequiresPro:     entity.IsProKind(kind),
+			AvailableInTier: !entity.IsProKind(kind) || tier == entitlement.TierPro,
+			NextSendAt:      nextSendAt,
+		})
+	}
+
+	effective := ""
+	shifted := false
+
+	if slot, ok := ResolveSendSlot(timeutil.TodayIn(loc), shared.SendHour, shared.QuietHours, loc); ok {
+		effective = FormatClock(slot, loc)
+		shifted = effective != FormatMinuteOfDay(shared.SendHour*60)
+	}
+
+	return RemindersView{
+		OfferAvailable:    offerAvailable,
+		Tier:              tier,
+		MaxPerDay:         entitlement.LimitsFor(tier).ReminderMaxPerDay,
+		Timezone:          shared.Timezone,
+		SendHour:          shared.SendHour,
+		EffectiveSendTime: effective,
+		Shifted:           shifted,
+		QuietHours:        shared.QuietHours,
+		RemindDuringPause: shared.RemindDuringPause,
+		Kinds:             views,
+	}
+}
+
+func (s *Service) hasAnyPlan(ctx context.Context, userID string) (bool, error) {
+	if s.plans == nil {
+		return false, nil
+	}
+
+	return s.plans.HasAnyPlan(ctx, userID)
+}

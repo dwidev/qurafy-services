@@ -20,6 +20,7 @@ import (
 	appconfig "qurafy-services/internal/config"
 	appfirebase "qurafy-services/internal/firebase"
 	"qurafy-services/internal/httpserver"
+	khatamentity "qurafy-services/internal/khatam/entity"
 	khatamhandler "qurafy-services/internal/khatam/handler"
 	khatamrepo "qurafy-services/internal/khatam/repository"
 	khatamusecase "qurafy-services/internal/khatam/usecase"
@@ -27,6 +28,11 @@ import (
 	quranhandler "qurafy-services/internal/quran/handler"
 	quranrepo "qurafy-services/internal/quran/repository"
 	quranusecase "qurafy-services/internal/quran/usecase"
+	reminderhandler "qurafy-services/internal/reminder/handler"
+	reminderjob "qurafy-services/internal/reminder/job"
+	reminderpush "qurafy-services/internal/reminder/push"
+	reminderrepo "qurafy-services/internal/reminder/repository"
+	reminderusecase "qurafy-services/internal/reminder/usecase"
 	savedversehandler "qurafy-services/internal/savedverse/handler"
 	savedverserepo "qurafy-services/internal/savedverse/repository"
 	savedverseusecase "qurafy-services/internal/savedverse/usecase"
@@ -34,6 +40,7 @@ import (
 	settingsrepo "qurafy-services/internal/settings/repository"
 	settingsusecase "qurafy-services/internal/settings/usecase"
 	"qurafy-services/pkg/database"
+	quranpkg "qurafy-services/pkg/quran"
 	redispkg "qurafy-services/pkg/redis"
 	"qurafy-services/pkg/timeutil"
 
@@ -89,7 +96,13 @@ func main() {
 		os.Exit(1)
 	}
 
-	firebaseVerifier, err := appfirebase.NewAuthVerifier(startupCtx, config.FirebaseProjectID)
+	firebaseApp, err := appfirebase.NewApp(startupCtx, config.FirebaseProjectID)
+	if err != nil {
+		logger.Error("initialize Firebase app", "error", err)
+		os.Exit(1)
+	}
+
+	firebaseVerifier, err := appfirebase.NewAuthVerifier(firebaseApp)
 	if err != nil {
 		logger.Error("initialize Firebase Auth", "error", err)
 		os.Exit(1)
@@ -129,6 +142,19 @@ func main() {
 	analyticsService := analyticsusecase.New(analyticsRepository, redis).
 		WithPauseRangeReader(&pauseRangeAdapter{plans: khatamPlanRepository})
 
+	reminderPlanAdapter := &reminderPlanAdapter{
+		plans:     khatamPlanRepository,
+		schedules: khatamScheduleRepository,
+	}
+	reminderService := reminderusecase.New(
+		reminderrepo.NewReminderRepository(dbPool),
+		reminderrepo.NewDeviceRepository(dbPool),
+		reminderrepo.NewLogRepository(dbPool),
+		redis,
+		reminderPlanAdapter,
+		reminderPlanAdapter,
+	)
+
 	server := &http.Server{
 		Addr: ":" + config.Port,
 		Handler: httpserver.NewRouter(logger, httpserver.Dependencies{
@@ -143,6 +169,7 @@ func main() {
 			Settings:       settingshandler.New(settingsService),
 			SavedVerse:     savedversehandler.New(savedVerseService),
 			Analytics:      analyticshandler.New(analyticsService),
+			Reminders:      reminderhandler.New(reminderService),
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
@@ -158,6 +185,27 @@ func main() {
 
 	shutdownCtx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+
+	// The reminder job must be launched after shutdownCtx exists: launched
+	// alongside the other dependencies it would silently outlive the server and
+	// ignore the shutdown signal.
+	if config.ReminderEnabled {
+		var reminderSender reminderjob.Sender
+
+		if messagingClient, messagingErr := appfirebase.NewMessagingClient(startupCtx, firebaseApp); messagingErr != nil {
+			logger.Error("initialize Firebase Messaging; reminders will not be delivered", "error", messagingErr)
+		} else {
+			reminderSender = reminderpush.NewFCMSender(messagingClient)
+		}
+
+		reminderJob := reminderjob.New(reminderService, reminderSender, redis, logger, reminderjob.Options{
+			Interval:      config.ReminderTickInterval,
+			CatchUpWindow: config.ReminderCatchUp,
+			Concurrency:   config.ReminderConcurrency,
+		})
+
+		go reminderJob.Run(shutdownCtx)
+	}
 
 	select {
 	case err := <-serverErr:
@@ -237,4 +285,90 @@ func (a *analyticsCacheAdapter) InvalidateAnalytics(ctx context.Context, userID 
 	}
 
 	return a.cache.DelPattern(ctx, analyticsusecase.GlobalCachePattern(userID))
+}
+
+// reminderPlanAdapter answers the plan and reading questions the reminder domain
+// needs without letting it reach into khatam tables. It satisfies both
+// reminderusecase.PlanStateReader and reminderusecase.ReadingStateReader, in the
+// same spirit as scheduleAdapter.
+type reminderPlanAdapter struct {
+	plans     khatamrepo.PlanRepository
+	schedules khatamrepo.ScheduleRepository
+}
+
+// ActivePlanState reports the running plan. A plan whose pause has run out but
+// not yet been resumed still counts as paused; the reminder domain reads
+// PausedUntil to tell that case apart. LastPauseEndedOn is filled in only once
+// the plan is running again, which is what carries the comeback message after
+// an explicit resume.
+func (a *reminderPlanAdapter) ActivePlanState(ctx context.Context, userID string) (reminderusecase.PlanState, bool, error) {
+	plan, found, err := a.plans.FindActiveByUserID(ctx, userID)
+	if err != nil || !found {
+		return reminderusecase.PlanState{}, false, err
+	}
+
+	state := reminderusecase.PlanState{
+		PlanID:      plan.ID,
+		IsPaused:    plan.IsPaused,
+		PausedUntil: plan.PausedUntil,
+	}
+
+	if !plan.IsPaused {
+		pause, hasPause, pauseErr := a.plans.FindLatestPauseByPlanID(ctx, plan.ID)
+		if pauseErr != nil {
+			return reminderusecase.PlanState{}, false, pauseErr
+		}
+
+		if hasPause {
+			ended := timeutil.DateOnly(pause.EndDate)
+			state.LastPauseEndedOn = &ended
+		}
+	}
+
+	return state, true, nil
+}
+
+// HasAnyPlan reports whether the reader has ever created a plan. BR-REM-1 holds
+// the reminder offer back until they have.
+func (a *reminderPlanAdapter) HasAnyPlan(ctx context.Context, userID string) (bool, error) {
+	return a.plans.HasAnyPlan(ctx, userID)
+}
+
+// DayReading describes the plan's schedule for one local date. Pages and the
+// surah name are the only facts a message may use (BR-REM-7).
+func (a *reminderPlanAdapter) DayReading(ctx context.Context, userID string, localDate time.Time) (reminderusecase.DayReading, bool, error) {
+	plan, found, err := a.plans.FindActiveByUserID(ctx, userID)
+	if err != nil || !found {
+		return reminderusecase.DayReading{}, false, err
+	}
+
+	schedule, found, err := a.schedules.FindTodayByPlanID(ctx, plan.ID, localDate)
+	if err != nil || !found {
+		return reminderusecase.DayReading{}, false, err
+	}
+
+	surahName := schedule.StartPosition.SurahName
+	if surahName == "" {
+		surahName = quranpkg.SurahByNumber(schedule.StartPosition.Surah).NameEn
+	}
+
+	pages := max(schedule.EndPosition.Page-schedule.StartPosition.Page+1, 1)
+
+	return reminderusecase.DayReading{
+		HasRead:   schedule.Status != nil && *schedule.Status == khatamentity.ScheduleStatusCompleted,
+		Pages:     pages,
+		SurahName: surahName,
+	}, true, nil
+}
+
+// CountUnreadPastDays counts schedule days before the given date that were never
+// completed. It counts rows rather than reading the stored status, because
+// missed days are only marked when the app reads them.
+func (a *reminderPlanAdapter) CountUnreadPastDays(ctx context.Context, userID string, beforeDate time.Time) (int, error) {
+	plan, found, err := a.plans.FindActiveByUserID(ctx, userID)
+	if err != nil || !found {
+		return 0, err
+	}
+
+	return a.schedules.CountUnreadPastDays(ctx, plan.ID, beforeDate)
 }

@@ -134,6 +134,26 @@ type RefreshToken struct {
 	CreatedAt pgtype.Timestamptz
 }
 
+type ReminderLog struct {
+	ID                pgtype.UUID
+	UserID            pgtype.UUID
+	PlanID            pgtype.UUID
+	Kind              string
+	LocalDate         pgtype.Date
+	PauseEndedOn      pgtype.Date
+	ScheduledAt       pgtype.Timestamptz
+	SentAt            pgtype.Timestamptz
+	Status            string
+	SkipReason        pgtype.Text
+	ProviderMessageID pgtype.Text
+	DeviceCount       int32
+	AttemptCount      int32
+	OpenedAt          pgtype.Timestamptz
+	OpenSource        pgtype.Text
+	CreatedAt         pgtype.Timestamptz
+	UpdatedAt         pgtype.Timestamptz
+}
+
 type ScheduleReflection struct {
 	ID               pgtype.UUID
 	ScheduleID       pgtype.UUID
@@ -196,6 +216,19 @@ type UserDailyReadingStat struct {
 	UpdatedAt            pgtype.Timestamptz
 }
 
+type UserDevice struct {
+	ID            pgtype.UUID
+	UserID        pgtype.UUID
+	Token         string
+	Platform      string
+	DeviceID      pgtype.Text
+	IsActive      bool
+	LastSeenAt    pgtype.Timestamptz
+	InvalidatedAt pgtype.Timestamptz
+	CreatedAt     pgtype.Timestamptz
+	UpdatedAt     pgtype.Timestamptz
+}
+
 type UserReadingStreak struct {
 	UserID               pgtype.UUID
 	CurrentStreak        int32
@@ -209,6 +242,29 @@ type UserReadingStreak struct {
 	LastActiveDate       pgtype.Date
 	CreatedAt            pgtype.Timestamptz
 	UpdatedAt            pgtype.Timestamptz
+}
+
+type UserReminder struct {
+	ID               pgtype.UUID
+	UserID           pgtype.UUID
+	Kind             string
+	IsActive         bool
+	NextSendAt       pgtype.Timestamptz
+	LastReconciledAt pgtype.Timestamptz
+	CreatedAt        pgtype.Timestamptz
+	UpdatedAt        pgtype.Timestamptz
+}
+
+type UserReminderSetting struct {
+	UserID                 pgtype.UUID
+	Timezone               string
+	SendHour               int16
+	QuietHoursEnabled      bool
+	QuietHoursStartMinutes int16
+	QuietHoursEndMinutes   int16
+	RemindDuringPause      bool
+	CreatedAt              pgtype.Timestamptz
+	UpdatedAt              pgtype.Timestamptz
 }
 
 type UserSavedVerse struct {

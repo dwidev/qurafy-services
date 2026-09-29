@@ -20,6 +20,10 @@ type PlanRepository interface {
 	SumPauseShiftDaysByPlanID(context.Context, string) (int, error)
 	UpdatePause(ctx context.Context, pauseID string, endDate time.Time, shiftDays int) error
 	FindPauseRangesByUserID(context.Context, string) ([]entity.PauseRange, error)
+	// HasAnyPlan reports whether the user has ever created a plan, including
+	// ones since completed. Reminders use it to hold back their offer until the
+	// reader has a plan to be reminded about.
+	HasAnyPlan(context.Context, string) (bool, error)
 }
 
 type ScheduleRepository interface {
@@ -42,6 +46,11 @@ type ScheduleRepository interface {
 	FindLastKeptScheduleDate(context.Context, string) (time.Time, bool, error)
 	FindReflectionByScheduleID(ctx context.Context, scheduleID string) (entity.ScheduleReflection, bool, error)
 	FindReflectionsByScheduleIDs(ctx context.Context, scheduleIDs []string) ([]entity.ScheduleReflection, error)
+	// CountUnreadPastDays counts schedule days before the given date that hold
+	// neither a completion nor a reading session. It is derived from the
+	// schedule rather than read from the stored status, because missed days are
+	// only marked when the app reads them.
+	CountUnreadPastDays(ctx context.Context, planID string, before time.Time) (int, error)
 }
 
 type SessionRepository interface {

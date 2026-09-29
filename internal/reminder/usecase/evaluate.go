@@ -1,0 +1,256 @@
+package usecase
+
+import (
+	"context"
+	"time"
+
+	"qurafy-services/internal/reminder/entity"
+)
+
+// Decision is what one due reminder should become. It is deliberately explicit
+// about whether a log row is written: a reminder that was never a candidate —
+// no plan, a paused plan the reader did not ask to be reminded through, a
+// contextual trigger that does not apply — leaves no trace, because writing a
+// row would consume that day's slot for a non-event.
+type Decision struct {
+	// Reminder is the row the decision came from.
+	Reminder entity.UserReminder
+
+	// Kind is the kind to send or record. It differs from Reminder.Kind only
+	// for the comeback message, which replaces the daily reminder when a pause
+	// ends.
+	Kind entity.ReminderKind
+
+	// Send is true when a message should be delivered.
+	Send bool
+	// Log is true when a record should be written, whether sent or not.
+	Log bool
+
+	// Status and SkipReason describe the record when Log is true.
+	Status     entity.ReminderStatus
+	SkipReason *entity.SkipReason
+
+	PlanID       *string
+	PauseEndedOn *time.Time
+	LocalDate    time.Time
+	Facts        ReminderFacts
+
+	// Dormant is true when the row should lose its send time, which is how
+	// BR-REM-8 stops reminders for a plan that is gone.
+	Dormant bool
+
+	// NextSendAt is the instant the row should wait until next. Nil is the same
+	// as Dormant.
+	NextSendAt *time.Time
+}
+
+// ReminderFacts is the closed set of values a message may mention. It is a
+// struct rather than a map so nothing can be added to a message by accident,
+// and it holds nothing personal (BR-REM-7).
+type ReminderFacts struct {
+	LocalDate    time.Time
+	Pages        int
+	SurahName    string
+	UnreadDays   int
+	PauseEndedOn *time.Time
+}
+
+// evaluateReminder decides what one due reminder should become. It performs
+// every check that needs no knowledge of what else is due for the same user on
+// the same day; the daily ceiling and the one-per-day priority are applied by
+// the caller, which sees the whole group.
+func (s *Service) evaluateReminder(ctx context.Context, row entity.ScheduledReminder, now time.Time) (Decision, error) {
+	loc := locationFor(row.Shared.Timezone)
+	localDate := localDateOf(now, loc)
+
+	decision := Decision{
+		Reminder:  row.Reminder,
+		Kind:      row.Reminder.Kind,
+		LocalDate: localDate,
+		Status:    entity.ReminderStatusSkipped,
+	}
+
+	nextSendAt := nextSlotAfter(now, row.Shared, loc)
+	decision.NextSendAt = nextSendAt
+
+	plan, ok, err := s.activePlanState(ctx, row.Reminder.UserID)
+	if err != nil {
+		return Decision{}, err
+	}
+
+	if !ok {
+		// BR-REM-8: no running plan, so reminders stop. The reader's switch
+		// stays on so a new plan revives it through the reconcile pass.
+		decision.Dormant = true
+		decision.NextSendAt = nil
+
+		return decision, nil
+	}
+
+	decision.PlanID = &plan.PlanID
+
+	pauseEndedOn, stillPaused := planPauseState(plan, localDate, loc)
+
+	if stillPaused && !row.Shared.RemindDuringPause {
+		// Still inside the pause and the reader did not ask to be reminded
+		// through it. Not a candidate.
+		return decision, nil
+	}
+
+	// BR-PAUSE-11: the daily reminder is replaced by one message when a pause
+	// ends, whether the pause ran out on its own or the reader resumed early.
+	if pauseEndedOn != nil && withinResumeWindow(*pauseEndedOn, now, loc) {
+		already, err := s.logs.HasResumeLogForPause(ctx, row.Reminder.UserID, *pauseEndedOn)
+		if err != nil {
+			return Decision{}, err
+		}
+
+		if !already {
+			decision.Kind = entity.ReminderKindResume
+			decision.PauseEndedOn = pauseEndedOn
+			decision.Send = true
+			decision.Log = true
+			decision.Status = entity.ReminderStatusPending
+			decision.Facts = ReminderFacts{LocalDate: localDate, PauseEndedOn: pauseEndedOn}
+
+			return decision, nil
+		}
+	}
+
+	reading, hasSchedule, err := s.dayReading(ctx, row.Reminder.UserID, localDate)
+	if err != nil {
+		return Decision{}, err
+	}
+
+	decision.Facts = ReminderFacts{
+		LocalDate:  localDate,
+		Pages:      reading.Pages,
+		SurahName:  reading.SurahName,
+		UnreadDays: 0,
+	}
+
+	if applies, err := s.triggerApplies(ctx, row.Reminder.Kind, row.Reminder.UserID, localDate, &decision.Facts); err != nil {
+		return Decision{}, err
+	} else if !applies {
+		return decision, nil
+	}
+
+	// BR-REM-10 applies to the ordinary daily reminder only. A contextual kind
+	// was switched on for a different purpose, so having already read does not
+	// cancel it.
+	if row.Reminder.Kind == entity.ReminderKindDaily && hasSchedule && reading.HasRead {
+		reason := entity.SkipAlreadyRead
+		decision.SkipReason = &reason
+		decision.Log = true
+		decision.Status = entity.ReminderStatusSkipped
+
+		return decision, nil
+	}
+
+	decision.Send = true
+	decision.Log = true
+	decision.Status = entity.ReminderStatusPending
+
+	return decision, nil
+}
+
+// triggerApplies reports whether the contextual condition for a kind holds on
+// the given local date, filling in the facts the message needs when it does.
+func (s *Service) triggerApplies(
+	ctx context.Context,
+	kind entity.ReminderKind,
+	userID string,
+	localDate time.Time,
+	facts *ReminderFacts,
+) (bool, error) {
+	switch kind {
+	case entity.ReminderKindWeekend:
+		return localDate.Weekday() == entity.WeekendEveWeekday, nil
+
+	case entity.ReminderKindBehind:
+		unread, err := s.unreadPastDays(ctx, userID, localDate)
+		if err != nil {
+			return false, err
+		}
+
+		facts.UnreadDays = unread
+
+		return unread >= entity.BehindUnreadDaysThreshold, nil
+
+	default:
+		return true, nil
+	}
+}
+
+// planPauseState reports where the plan stands relative to a pause. endedOn is
+// the date a pause finished and is nil while a pause is still running or when
+// the plan has never been paused. stillPaused is true only while the pause is
+// still in force.
+//
+// The two cases that produce endedOn are the lazy one and the explicit one. A
+// pause that runs out on its own leaves IsPaused true with a PausedUntil in the
+// past, because the resume only happens when something reads the plan. An
+// explicit resume clears PausedUntil, so the end date has to come from the plan
+// the adapter recorded instead — without that, the reader who resumes by hand
+// would never get the comeback message at all.
+func planPauseState(plan PlanState, localDate time.Time, loc *time.Location) (*time.Time, bool) {
+	if plan.IsPaused && plan.PausedUntil != nil {
+		lastPauseDay := localDateOf(*plan.PausedUntil, loc)
+
+		if !localDate.After(lastPauseDay) {
+			return nil, true
+		}
+
+		return &lastPauseDay, false
+	}
+
+	if !plan.IsPaused && plan.LastPauseEndedOn != nil {
+		ended := localDateOf(*plan.LastPauseEndedOn, loc)
+		return &ended, false
+	}
+
+	return nil, false
+}
+
+func withinResumeWindow(pauseEndedOn time.Time, now time.Time, loc *time.Location) bool {
+	elapsed := now.Sub(pauseEndedOn.In(loc))
+
+	return elapsed <= entity.ResumeWindow
+}
+
+// nextSlotAfter returns the first allowed send instant strictly after the given
+// moment. Because the due query only returns rows whose send time has already
+// arrived, this is normally tomorrow's slot.
+func nextSlotAfter(now time.Time, shared entity.ReminderSharedSettings, loc *time.Location) *time.Time {
+	slot, ok := NextSendSlot(now, shared.SendHour, shared.QuietHours, loc)
+	if !ok {
+		return nil
+	}
+
+	value := slot
+	return &value
+}
+
+func (s *Service) activePlanState(ctx context.Context, userID string) (PlanState, bool, error) {
+	if s.plans == nil {
+		return PlanState{}, false, nil
+	}
+
+	return s.plans.ActivePlanState(ctx, userID)
+}
+
+func (s *Service) dayReading(ctx context.Context, userID string, localDate time.Time) (DayReading, bool, error) {
+	if s.reading == nil {
+		return DayReading{}, false, nil
+	}
+
+	return s.reading.DayReading(ctx, userID, localDate)
+}
+
+func (s *Service) unreadPastDays(ctx context.Context, userID string, before time.Time) (int, error) {
+	if s.reading == nil {
+		return 0, nil
+	}
+
+	return s.reading.CountUnreadPastDays(ctx, userID, before)
+}

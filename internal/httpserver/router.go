@@ -12,6 +12,7 @@ import (
 	khatamhandler "qurafy-services/internal/khatam/handler"
 	appmiddleware "qurafy-services/internal/middleware"
 	quranhandler "qurafy-services/internal/quran/handler"
+	reminderhandler "qurafy-services/internal/reminder/handler"
 	savedversehandler "qurafy-services/internal/savedverse/handler"
 	settingshandler "qurafy-services/internal/settings/handler"
 	"qurafy-services/pkg/apperror"
@@ -30,6 +31,7 @@ type Dependencies struct {
 	Settings       *settingshandler.Handler
 	SavedVerse     *savedversehandler.Handler
 	Analytics      *analyticshandler.Handler
+	Reminders      *reminderhandler.Handler
 	RateLimiter    func(http.Handler) http.Handler
 	BasicAuth      func(http.Handler) http.Handler
 }
@@ -120,6 +122,17 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 			analytics.Use(dependencies.AuthMiddleware)
 
 			analytics.Get("/", dependencies.Analytics.GetAnalytics)
+		})
+
+		api.Route("/reminders", func(reminders chi.Router) {
+			reminders.Use(dependencies.AuthMiddleware)
+
+			reminders.Get("/", dependencies.Reminders.Get)
+			reminders.Patch("/", dependencies.Reminders.Update)
+			reminders.With(dependencies.RateLimiter).Post("/disable", dependencies.Reminders.Disable)
+			reminders.With(dependencies.RateLimiter).Post("/devices", dependencies.Reminders.RegisterDevice)
+			reminders.Delete("/devices", dependencies.Reminders.UnregisterDevice)
+			reminders.Post("/{id}/opened", dependencies.Reminders.RecordOpen)
 		})
 	})
 

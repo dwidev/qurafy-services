@@ -78,6 +78,26 @@ func (q *Queries) CountTotalMissedSchedules(ctx context.Context, planID pgtype.U
 	return column_1, err
 }
 
+const countUnreadPastSchedules = `-- name: CountUnreadPastSchedules :one
+SELECT count(*)
+FROM plan_schedules
+WHERE plan_id = $1
+  AND scheduled_date < $2
+  AND (status IS NULL OR status = 'missed')
+`
+
+type CountUnreadPastSchedulesParams struct {
+	PlanID        pgtype.UUID
+	ScheduledDate pgtype.Date
+}
+
+func (q *Queries) CountUnreadPastSchedules(ctx context.Context, arg CountUnreadPastSchedulesParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countUnreadPastSchedules, arg.PlanID, arg.ScheduledDate)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createKhatamPlan = `-- name: CreateKhatamPlan :one
 INSERT INTO khatam_plans (id, user_id, name, start_position, start_source, start_date, target_date, status, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), now())
@@ -1045,6 +1065,17 @@ func (q *Queries) GetKhatamPlanSchedulesSummary(ctx context.Context, planID pgty
 	var i GetKhatamPlanSchedulesSummaryRow
 	err := row.Scan(&i.Total, &i.Upcoming, &i.Completed)
 	return i, err
+}
+
+const hasAnyKhatamPlan = `-- name: HasAnyKhatamPlan :one
+SELECT EXISTS(SELECT 1 FROM khatam_plans WHERE user_id = $1)
+`
+
+func (q *Queries) HasAnyKhatamPlan(ctx context.Context, userID pgtype.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, hasAnyKhatamPlan, userID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const lockKhatamPlanForUpdate = `-- name: LockKhatamPlanForUpdate :one

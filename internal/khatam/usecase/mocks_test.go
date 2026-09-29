@@ -24,6 +24,7 @@ type mockPlanRepo struct {
 	sumShiftFn     func(ctx context.Context, planID string) (int, error)
 	updatePauseFn  func(ctx context.Context, pauseID string, endDate time.Time, shiftDays int) error
 	rangesByUserFn func(ctx context.Context, userID string) ([]entity.PauseRange, error)
+	hasAnyPlanFn   func(ctx context.Context, userID string) (bool, error)
 }
 
 func (m *mockPlanRepo) FindActiveByUserID(ctx context.Context, userID string) (entity.KhatamPlan, bool, error) {
@@ -103,6 +104,13 @@ func (m *mockPlanRepo) FindPauseRangesByUserID(ctx context.Context, userID strin
 	return nil, nil
 }
 
+func (m *mockPlanRepo) HasAnyPlan(ctx context.Context, userID string) (bool, error) {
+	if m.hasAnyPlanFn != nil {
+		return m.hasAnyPlanFn(ctx, userID)
+	}
+	return false, nil
+}
+
 type mockScheduleRepo struct {
 	createManyFn          func(ctx context.Context, schedules []entity.PlanSchedule) error
 	findByPlanIDFn        func(ctx context.Context, planID string) ([]entity.PlanSchedule, error)
@@ -121,6 +129,7 @@ type mockScheduleRepo struct {
 	pauseRangesFn         func(ctx context.Context, planID string) ([]entity.PauseRange, error)
 	maxDayNumberFn        func(ctx context.Context, planID string) (int, error)
 	lastKeptFn            func(ctx context.Context, planID string) (time.Time, bool, error)
+	unreadPastDaysFn      func(ctx context.Context, planID string, before time.Time) (int, error)
 }
 
 func (m *mockScheduleRepo) CreateMany(ctx context.Context, schedules []entity.PlanSchedule) error {
@@ -502,4 +511,11 @@ func (m *mockScheduleRepo) FindReflectionsByScheduleIDs(ctx context.Context, sch
 
 func (m *mockKhatamTx) CreateReflection(ctx context.Context, ref entity.ScheduleReflection) (entity.ScheduleReflection, error) {
 	return ref, nil
+}
+
+func (m *mockScheduleRepo) CountUnreadPastDays(ctx context.Context, planID string, before time.Time) (int, error) {
+	if m.unreadPastDaysFn != nil {
+		return m.unreadPastDaysFn(ctx, planID, before)
+	}
+	return 0, nil
 }

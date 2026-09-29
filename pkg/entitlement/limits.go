@@ -3,7 +3,7 @@
 // tables arrive with the Pro phase, and the checks that matter now are the
 // capability numbers, which are pure data.
 //
-// Source of the numbers: docs/core/qurafy-subs-pro.md §6.1 and §6.7.
+// Source of the numbers: docs/core/qurafy-subs-pro.md §6.1, §6.2, and §6.7.
 package entitlement
 
 // Tier identifies the package a user is entitled to.
@@ -23,6 +23,10 @@ type Limits struct {
 	PauseMaxCount int
 	// PauseMaxTotalShiftDays caps the sum of every pause in one plan.
 	PauseMaxTotalShiftDays int
+	// ReminderMaxPerDay is the ceiling on reminders sent in one local day. The
+	// free package never exceeds one because only the daily reminder is
+	// available to it, and that one is free for good (MR-7).
+	ReminderMaxPerDay int
 }
 
 // LimitsFor returns the limits of a tier. An unknown tier falls back to free,
@@ -33,6 +37,7 @@ func LimitsFor(tier Tier) Limits {
 			PauseMaxDays:           30,
 			PauseMaxCount:          6,
 			PauseMaxTotalShiftDays: 90,
+			ReminderMaxPerDay:      3,
 		}
 	}
 
@@ -42,5 +47,6 @@ func LimitsFor(tier Tier) Limits {
 		PauseMaxDays:           3,
 		PauseMaxCount:          2,
 		PauseMaxTotalShiftDays: 6,
+		ReminderMaxPerDay:      1,
 	}
 }

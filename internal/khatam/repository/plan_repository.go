@@ -194,3 +194,12 @@ func (r *planRepository) FindPauseRangesByUserID(ctx context.Context, userID str
 
 	return mapPauseRangesByUserID(rows), nil
 }
+
+func (r *planRepository) HasAnyPlan(ctx context.Context, userID string) (bool, error) {
+	parsed, err := parseUUID(userID)
+	if err != nil {
+		return false, err
+	}
+
+	return generated.New(r.pool).HasAnyKhatamPlan(ctx, parsed)
+}

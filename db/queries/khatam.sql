@@ -283,3 +283,13 @@ FROM plan_pauses pp
 JOIN khatam_plans kp ON kp.id = pp.plan_id
 WHERE kp.user_id = $1
 ORDER BY pp.start_date ASC;
+
+-- name: HasAnyKhatamPlan :one
+SELECT EXISTS(SELECT 1 FROM khatam_plans WHERE user_id = $1);
+
+-- name: CountUnreadPastSchedules :one
+SELECT count(*)
+FROM plan_schedules
+WHERE plan_id = $1
+  AND scheduled_date < $2
+  AND (status IS NULL OR status = 'missed');

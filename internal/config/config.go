@@ -1,12 +1,22 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
+// Config is loaded once from the environment. Every field is required: there are
+// no default values, on purpose.
+//
+// A default is a guess about what the operator meant, and a wrong guess about a
+// duration or a credential shows up far from its cause. An unset access-token
+// TTL once defaulted to nanoseconds, and an unset reminder interval produced a
+// job that spun on a 300-nanosecond timer. Both looked like bugs somewhere else.
+// Failing at startup with the missing key named is cheaper than either.
 type Config struct {
 	AppVersion        string
 	Port              string
@@ -19,39 +29,70 @@ type Config struct {
 	RefreshTokenTTL   time.Duration
 	BasicAuthUser     string
 	BasicAuthPassword string
+
+	ReminderEnabled      bool
+	ReminderTickInterval time.Duration
+	ReminderCatchUp      time.Duration
+	ReminderConcurrency  int
 }
 
+// Load reads the environment and reports every problem it finds at once, so a
+// half-configured environment takes one pass to fix rather than one restart per
+// missing key.
 func Load() (Config, error) {
-	port := getenv("PORT", "8080")
-	databaseURL := os.Getenv("DATABASE_URL")
-	if databaseURL == "" {
-		return Config{}, fmt.Errorf("DATABASE_URL is required")
-	}
+	var problems []error
 
-	redisURL := getenv("REDIS_URL", "redis://localhost:6379/0")
-	jwtSecret := os.Getenv("JWT_SECRET")
-	if jwtSecret == "" {
-		return Config{}, fmt.Errorf("JWT_SECRET is required")
-	}
-	firebaseProjectID := os.Getenv("FIREBASE_PROJECT_ID")
-	if firebaseProjectID == "" {
-		return Config{}, fmt.Errorf("FIREBASE_PROJECT_ID is required")
-	}
-	accessTTL, err := durationFromEnv("ACCESS_TOKEN_TTL_SECONDS", 15*60)
-	if err != nil {
-		return Config{}, err
-	}
-	refreshTTL, err := durationFromEnv("REFRESH_TOKEN_TTL_SECONDS", 30*24*60*60)
-	if err != nil {
-		return Config{}, err
-	}
-	shutdownTimeout, err := durationFromEnv("SHUTDOWN_TIMEOUT", 10*time.Second)
-	if err != nil {
-		return Config{}, err
+	appVersion, err := requireEnv("APP_VERSION")
+	problems = collect(problems, err)
+
+	port, err := requireEnv("PORT")
+	problems = collect(problems, err)
+
+	databaseURL, err := requireEnv("DATABASE_URL")
+	problems = collect(problems, err)
+
+	redisURL, err := requireEnv("REDIS_URL")
+	problems = collect(problems, err)
+
+	jwtSecret, err := requireEnv("JWT_SECRET")
+	problems = collect(problems, err)
+
+	firebaseProjectID, err := requireEnv("FIREBASE_PROJECT_ID")
+	problems = collect(problems, err)
+
+	basicAuthUser, err := requireEnv("BASIC_AUTH_USER")
+	problems = collect(problems, err)
+
+	basicAuthPassword, err := requireEnv("BASIC_AUTH_PASSWORD")
+	problems = collect(problems, err)
+
+	shutdownTimeout, err := requireSeconds("SHUTDOWN_TIMEOUT")
+	problems = collect(problems, err)
+
+	accessTTL, err := requireSeconds("ACCESS_TOKEN_TTL_SECONDS")
+	problems = collect(problems, err)
+
+	refreshTTL, err := requireSeconds("REFRESH_TOKEN_TTL_SECONDS")
+	problems = collect(problems, err)
+
+	reminderEnabled, err := requireBool("REMINDER_ENABLED")
+	problems = collect(problems, err)
+
+	reminderTick, err := requireSeconds("REMINDER_TICK_SECONDS")
+	problems = collect(problems, err)
+
+	reminderCatchUp, err := requireSeconds("REMINDER_CATCHUP_WINDOW_SECONDS")
+	problems = collect(problems, err)
+
+	reminderConcurrency, err := requirePositiveInt("REMINDER_DELIVERY_CONCURRENCY")
+	problems = collect(problems, err)
+
+	if len(problems) > 0 {
+		return Config{}, errors.Join(problems...)
 	}
 
 	return Config{
-		AppVersion:        getenv("APP_VERSION", "dev"),
+		AppVersion:        appVersion,
 		Port:              port,
 		DatabaseURL:       databaseURL,
 		RedisURL:          redisURL,
@@ -60,26 +101,81 @@ func Load() (Config, error) {
 		FirebaseProjectID: firebaseProjectID,
 		AccessTokenTTL:    accessTTL,
 		RefreshTokenTTL:   refreshTTL,
-		BasicAuthUser:     getenv("BASIC_AUTH_USER", "qurafy_server"),
-		BasicAuthPassword: getenv("BASIC_AUTH_PASSWORD", "secret_secret"),
+		BasicAuthUser:     basicAuthUser,
+		BasicAuthPassword: basicAuthPassword,
+
+		ReminderEnabled:      reminderEnabled,
+		ReminderTickInterval: reminderTick,
+		ReminderCatchUp:      reminderCatchUp,
+		ReminderConcurrency:  reminderConcurrency,
 	}, nil
 }
 
-func getenv(key, fallback string) string {
-	if value := os.Getenv(key); value != "" {
-		return value
+func collect(problems []error, err error) []error {
+	if err != nil {
+		return append(problems, err)
 	}
-	return fallback
+
+	return problems
 }
 
-func durationFromEnv(key string, fallback time.Duration) (time.Duration, error) {
-	value := os.Getenv(key)
+func requireEnv(key string) (string, error) {
+	value := strings.TrimSpace(os.Getenv(key))
 	if value == "" {
-		return fallback, nil
+		return "", fmt.Errorf("%s is required", key)
 	}
-	seconds, err := strconv.Atoi(value)
-	if err != nil || seconds <= 0 {
-		return 0, fmt.Errorf("%s must be a positive number of seconds", key)
+
+	return value, nil
+}
+
+// requireSeconds reads a whole number of seconds. The unit is in the key name so
+// the value cannot be misread as milliseconds or nanoseconds.
+func requireSeconds(key string) (time.Duration, error) {
+	raw, err := requireEnv(key)
+	if err != nil {
+		return 0, err
 	}
+
+	seconds, err := strconv.Atoi(raw)
+	if err != nil {
+		return 0, fmt.Errorf("%s must be a whole number of seconds, got %q", key, raw)
+	}
+
+	if seconds <= 0 {
+		return 0, fmt.Errorf("%s must be greater than zero, got %q", key, raw)
+	}
+
 	return time.Duration(seconds) * time.Second, nil
+}
+
+func requirePositiveInt(key string) (int, error) {
+	raw, err := requireEnv(key)
+	if err != nil {
+		return 0, err
+	}
+
+	value, err := strconv.Atoi(raw)
+	if err != nil {
+		return 0, fmt.Errorf("%s must be a whole number, got %q", key, raw)
+	}
+
+	if value <= 0 {
+		return 0, fmt.Errorf("%s must be greater than zero, got %q", key, raw)
+	}
+
+	return value, nil
+}
+
+func requireBool(key string) (bool, error) {
+	raw, err := requireEnv(key)
+	if err != nil {
+		return false, err
+	}
+
+	value, err := strconv.ParseBool(raw)
+	if err != nil {
+		return false, fmt.Errorf("%s must be true or false, got %q", key, raw)
+	}
+
+	return value, nil
 }
