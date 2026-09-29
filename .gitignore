@@ -5,3 +5,8 @@
 !docs/postman/*.postman_environment.json
 /secrets*
 /cmd/api/__debug_bin*
+
+# macOS Finder metadata. Tiga belas file ini sempat ter-commit; menghapusnya dari
+# index saja tidak cukup, karena Finder akan membuatnya lagi di setiap folder
+# yang dibuka.
+.DS_Store
