@@ -45,7 +45,7 @@ Business rule lengkap dan cara enforce-nya ada di `docs/core/backend-requirement
 - [x] Setup Redis client
 - [x] Setup migration tool (`goose`), jalankan migration awal: `users`, `user_settings`
 - [x] Structured logger (`slog`) + middleware request logging
-- [x] Error response format standar (`httpresponse` package) sesuai format error di `docs/core/api-contract.md` §8
+- [x] Error response format standar (`httpresponse` package) sesuai format error di `docs/core/api-contract.md` §9
 - [x] Health check endpoint (`GET /healthz`)
 - [x] Docker Compose untuk local dev (Postgres + Redis)
 
@@ -112,7 +112,7 @@ Ini bagian paling kritis — ikuti business rules §2 di `docs/core/backend-requ
 - [x] `GET /api/v1/settings`
 - [x] `PATCH /api/v1/settings`
 - [x] Rate limiting middleware untuk endpoint sensitif (auth, complete)
-- [x] Review semua error response — pastikan konsisten dengan format di `docs/core/api-contract.md` §8
+- [x] Review semua error response — pastikan konsisten dengan format di `docs/core/api-contract.md` §9
 - [x] Enhanced Error Logging & Tracing — log detail error & error origin di level internal/middleware untuk mempermudah debugging
 - [x] Redis Idempotency Enforcement — deduping `request_id` via Redis di usecase session/completion
 - [x] Refactor usecase modular (khatam, auth, quran, settings) — pecah file per concern di bawah struct Service tunggal
@@ -179,15 +179,22 @@ Roadmap fase 0–4 di atas sudah selesai. Fase berikutnya mengikuti `docs/core/p
 
 ### 10.1 Pengingat Harian
 
-Aturan: `BR-REM-1` … `BR-REM-11` (`docs/core/prd-next-phase.md` §5.4).
+Aturan: `BR-REM-1` … `BR-REM-11` (`docs/core/prd-next-phase.md` §5.4), ditambah `BR-PAUSE-11` (`docs/core/prd-next-phase.md` §6.4) yang ditunda saat Mode Jeda.
 
-- [ ] Migration: `user_reminders` (jam kirim, zona waktu, jam tenang, jenis pengingat, aktif), `user_devices` (token push per perangkat), `reminder_logs` (terkirim, dibuka — untuk metrik `BR-REM-11`)
-- [ ] Scheduler pengirim harian per zona waktu + dedup harian di Redis (`BR-REM-2`, `BR-REM-10`)
+- [ ] Migration: `user_reminder_settings` (zona waktu, jam kirim, jam tenang, izin tetap diingatkan saat jeda — satu baris per pengguna), `user_reminders` (jenis pengingat, aktif, waktu kirim berikutnya — satu baris per jenis), `user_devices` (token push per perangkat), `reminder_logs` (terkirim, dibuka — untuk metrik `BR-REM-11`)
+- [ ] Penjadwal pengirim harian + dedup harian di Redis (`BR-REM-2`, `BR-REM-10`)
 - [ ] Penanganan jam tenang: geser ke waktu terdekat yang diizinkan, atau batalkan (`BR-REM-4`)
-- [ ] Pengingat kontekstual Pro: menjelang akhir pekan dan saat bacaan mulai tertinggal, dengan batas tiga per hari dan wajib dinyalakan satu per satu (`BR-REM-3`)
+- [ ] Pengingat kontekstual Pro: menjelang akhir pekan dan saat bacaan mulai tertinggal, wajib dinyalakan satu per satu (`BR-REM-3`)
 - [ ] Pengingat berhenti saat rencana dijeda, selesai, atau dibatalkan (`BR-REM-8`)
+- [ ] Pesan kembali tepat satu kali saat jeda berakhir (`BR-PAUSE-11`)
 - [ ] Penghentian satu langkah dari dalam pengingat (`BR-REM-6`)
-- [ ] Unit test seluruh `BR-REM`
+- [ ] Endpoint `/api/v1/reminders` sesuai `docs/core/api-contract.md` §4
+- [ ] Unit test seluruh `BR-REM` dan `BR-PAUSE-11`
+
+> **Catatan desain:** dua keputusan menyimpang dari teks asli bagian ini, keduanya dibahas di `docs/features/post-mvp-technical-requirements.md` §2.
+>
+> 1. **Skema menjadi empat tabel.** Kolom tingkat-pengguna (zona waktu, jam kirim, jam tenang) dipisah ke `user_reminder_settings` alih-alih diduplikasi di tiap baris jenis, karena satu nilai yang hidup di beberapa baris akan melenceng tanpa error. `sendHour` juga tingkat-pengguna, bukan per jenis, mengikuti PRD §5.3 ("Pengguna memilih **satu jam**").
+> 2. **Ada penjadwal, berjalan di dalam proses `api`.** Bagian ini semula berbunyi "scheduler pengirim harian per zona waktu"; §2.6 mencatat pembalikan pilihan "tidak ada scheduler" beserta alasannya, syarat keluarnya, dan penegasan bahwa Mode Jeda tetap tanpa scheduler. Pengelompokan memakai `next_send_at` per pengguna, bukan per zona waktu, karena sekaligus menyerap pergeseran jam tenang.
 
 ### 10.2 Mode Jeda
 
@@ -203,7 +210,7 @@ Aturan: `BR-PAUSE-1` … `BR-PAUSE-12` (`docs/core/prd-next-phase.md` §6.4).
 
 > **Catatan pengerjaan (Mode Jeda):** kebutuhan teknisnya ada di `docs/features/post-mvp-technical-requirements.md` §1, kontraknya di `docs/core/api-contract.md` §3.13 & §3.14. Tiga hal yang perlu diketahui:
 >
-> 1. **`BR-PAUSE-11` ditunda** (pengingat dihentikan selama jeda) karena fitur pengingat belum ada. Keadaan jeda sudah dapat dibaca dari `khatam_plans.paused_until` dan `plan_pauses`, sehingga Pengingat tinggal menghormatinya.
+> 1. **`BR-PAUSE-11` masih terbuka** (pengingat dihentikan selama jeda, diganti satu pesan saat jeda berakhir, kecuali pengguna memilih tetap diingatkan) karena fitur pengingat belum ada. Keadaan jeda sudah dapat dibaca dari `khatam_plans.paused_until` dan `plan_pauses`, sehingga fitur pengingat tinggal menghormatinya. **Ketiga klausanya dilunasi pada §10.1**, dan kebutuhan teknisnya sudah tertulis di `docs/features/post-mvp-technical-requirements.md` §2.9.
 > 2. **Resume berjalan malas** pada jalur baca saat `paused_until` sudah lewat tanggal, mengikuti pola `MarkPastMissed`; tidak ada scheduler.
 > 3. **Alasan jeda opsional** (`reasonCode` + `reasonNote`, migrasi `0015`): jeda tetap sah tanpa alasan, kode dibatasi himpunan tetap, dan catatan disimpan sebagai teks biasa sehingga tidak boleh masuk log.
 > 4. **Batas paket dibaca lewat `pkg/entitlement`** dengan bawaan Gratis. Batas Pro (`LimitsFor(entitlement.TierPro)`) sudah ada dan teruji, tetapi belum ada cara pengguna menjadi Pro sampai fase langganan.

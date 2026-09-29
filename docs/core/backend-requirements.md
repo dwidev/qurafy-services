@@ -153,7 +153,7 @@ docker-compose.yml
 ### 3.2 Error Handling
 
 - Jangan `panic` untuk expected error (validation, not found, conflict) — return `error` biasa, di-handle middleware/handler jadi HTTP response terstruktur.
-- Format error konsisten (selaras `docs/core/api-contract.md` §6):
+- Format error konsisten (selaras `docs/core/api-contract.md` §9):
   ```json
   { "code": "KHATAM_PLAN_ALREADY_ACTIVE", "message": "..." }
   ```

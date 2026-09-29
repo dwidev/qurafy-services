@@ -1263,11 +1263,277 @@ _(Catatan: `schedules` berisi deretan jadwal baru dari hari resume sampai `targe
 
 ---
 
-## 4. User Settings (`/api/v1/settings`)
+## 4. Reminders (`/api/v1/reminders`)
 
 **Auth:** API Security Headers + Bearer Token.
 
-### 4.1 Get User Settings
+Pengingat bacaan harian. Aturan bisnisnya `BR-REM-1` … `BR-REM-11` (`docs/core/prd-next-phase.md` §5.4) dan `BR-PAUSE-11` (`docs/core/prd-next-phase.md` §6.4); keputusan teknisnya `docs/features/post-mvp-technical-requirements.md` §2.
+
+Dua catatan yang berlaku untuk seluruh area ini:
+
+- **Zona waktu.** Header `X-Timezone` (§0.4) menentukan jam kirim dihitung. Nilainya disimpan server saat berubah, karena pengiriman terjadi di latar belakang tanpa request dari pengguna. Header yang tidak dapat diresolusi diabaikan dan nilai tersimpan dipertahankan — ia tidak pernah menghasilkan error.
+- **Jam kirim.** `sendHour` adalah satu jam untuk seluruh pengingat pengguna, bukan satu jam per jenis. Server dapat menggesernya bila jatuh di dalam jam tenang; `effectiveSendTime` pada response adalah jam yang benar-benar akan dipakai.
+
+### 4.1 Get Reminders
+
+- **Endpoint:** `GET /api/v1/reminders`
+
+**Response `200 OK`:**
+
+```json
+{
+  "code": "200",
+  "message": "success",
+  "data": {
+    "offerAvailable": true,
+    "tier": "free",
+    "maxPerDay": 1,
+    "timezone": "Asia/Jakarta",
+    "sendHour": 23,
+    "effectiveSendTime": "21:59",
+    "shifted": true,
+    "quietHours": {
+      "enabled": true,
+      "startMinutes": 1320,
+      "endMinutes": 270,
+      "startTime": "22:00",
+      "endTime": "04:30"
+    },
+    "remindDuringPause": false,
+    "kinds": [
+      {
+        "kind": "daily",
+        "isActive": true,
+        "requiresPro": false,
+        "availableInTier": true,
+        "nextSendAt": "2026-09-29T14:59:00Z"
+      },
+      {
+        "kind": "weekend",
+        "isActive": false,
+        "requiresPro": true,
+        "availableInTier": false,
+        "nextSendAt": null
+      },
+      {
+        "kind": "behind",
+        "isActive": false,
+        "requiresPro": true,
+        "availableInTier": false,
+        "nextSendAt": null
+      }
+    ]
+  }
+}
+```
+
+_(Catatan: `offerAvailable` bernilai `false` selama pengguna belum pernah membuat rencana khatam — itu cara `BR-REM-1` menahan penawaran sampai rencana pertama ada. `shifted` bernilai `true` bila `effectiveSendTime` berbeda dari `sendHour` karena jam tenang. `nextSendAt` bernilai `null` bila jenis itu tidak punya jadwal berikutnya, misalnya karena tidak ada rencana aktif.)_
+
+**Error:**
+
+| HTTP | Code | Kapan |
+| --- | --- | --- |
+| `401` | `UNAUTHORIZED` | Header keamanan atau access token tidak sah |
+
+### 4.2 Update Reminders
+
+- **Endpoint:** `PATCH /api/v1/reminders`
+- **Description:** Menyalakan atau memadamkan jenis pengingat dan mengubah pengaturan bersama. Semua field **opsional**: field yang tidak dikirim tidak diubah. Menyalakan jenis pertama adalah satu-satunya cara baris pengingat lahir, sehingga pengingat tidak pernah aktif dengan sendirinya (`BR-REM-1`).
+
+**Request Body:**
+
+```json
+{
+  "sendHour": 20,
+  "timezone": "Asia/Jakarta",
+  "quietHours": {
+    "enabled": true,
+    "startMinutes": 1320,
+    "endMinutes": 270
+  },
+  "remindDuringPause": false,
+  "kinds": {
+    "daily": true,
+    "weekend": false
+  }
+}
+```
+
+**Aturan validasi:**
+
+| Field | Aturan |
+| --- | --- |
+| `sendHour` | Bilangan bulat 0–23. Ditolak bila jatuh di dalam jam tenang dan tidak ada waktu layak dalam 120 menit. |
+| `timezone` | Nama IANA yang dapat diresolusi `time.LoadLocation`. |
+| `quietHours.startMinutes` / `endMinutes` | 0–1439. Nilai sama saat jam tenang aktif ditolak. Harus menyisakan minimal 240 menit bebas per hari. |
+| `quietHours.enabled` | `false` berarti tidak ada jam tenang; `startMinutes` dan `endMinutes` diabaikan. |
+| `kinds.<kind>` | Hanya `daily`, `weekend`, `behind`. `behind` dan `weekend` ditolak di paket Gratis. |
+
+**Response `200 OK`:** bentuk `data` sama persis seperti §4.1, sehingga aplikasi dapat langsung menampilkan `effectiveSendTime` hasil pergeseran tanpa permintaan ulang.
+
+**Error:**
+
+| HTTP | Code | Kapan |
+| --- | --- | --- |
+| `400` | `REMINDER_SEND_HOUR_INVALID` | `sendHour` di luar 0–23 |
+| `400` | `REMINDER_TIMEZONE_INVALID` | `timezone` bukan nama IANA yang sah |
+| `400` | `REMINDER_QUIET_HOURS_INVALID` | Jam tenang tidak sah, atau awal sama dengan akhir saat aktif |
+| `400` | `REMINDER_KIND_INVALID` | `kinds` memuat jenis yang tidak dikenal |
+| `409` | `REMINDER_PLAN_REQUIRED` | Pengingat dinyalakan sebelum pengguna pernah membuat rencana |
+| `422` | `REMINDER_QUIET_HOURS_TOO_LONG` | Jam tenang menyisakan kurang dari 240 menit bebas per hari |
+| `422` | `REMINDER_SEND_HOUR_CONFLICTS_QUIET_HOURS` | `sendHour` di dalam jam tenang tanpa waktu layak dalam 120 menit |
+| `422` | `REMINDER_TIER_REQUIRED` | Jenis Pro dinyalakan di paket Gratis |
+| `422` | `REMINDER_DAILY_LIMIT_EXCEEDED` | Jumlah jenis yang dinyalakan melampaui batas paket |
+
+### 4.3 Disable Reminders (One Step)
+
+- **Endpoint:** `POST /api/v1/reminders/disable`
+- **Rate-limited:** Ya (60 req/min)
+- **Description:** Memadamkan pengingat dalam satu langkah. Dipakai oleh aksi "matikan" di dalam notifikasi itu sendiri (`BR-REM-6`), sehingga tidak memerlukan pembacaan keadaan lebih dulu. Body boleh dikosongkan untuk memadamkan seluruh jenis. Idempoten: memanggilnya berkali-kali menghasilkan keadaan yang sama, dan tidak pernah mengembalikan error bila pengingatnya memang sudah padam.
+
+**Request Body (opsional):**
+
+```json
+{
+  "kind": "daily"
+}
+```
+
+_(Catatan: `kind` opsional. Bila kosong atau body tidak dikirim, seluruh jenis pengingat pengguna dipadamkan.)_
+
+**Response `200 OK`:**
+
+```json
+{
+  "code": "200",
+  "message": "Success disable reminders"
+}
+```
+
+**Error:**
+
+| HTTP | Code | Kapan |
+| --- | --- | --- |
+| `400` | `REMINDER_KIND_INVALID` | `kind` diisi tetapi tidak dikenal |
+
+### 4.4 Register Device
+
+- **Endpoint:** `POST /api/v1/reminders/devices`
+- **Rate-limited:** Ya (60 req/min)
+- **Description:** Mendaftarkan atau menyegarkan token push perangkat. Aman dipanggil berulang: token yang sama hanya menempati satu baris, dan bila perangkat berganti akun, barisnya berpindah ke pengguna yang mendaftarkannya.
+
+**Request Body:**
+
+```json
+{
+  "token": "eXaMpLe-FCM-registration-token",
+  "platform": "android",
+  "deviceId": "optional-install-id"
+}
+```
+
+_(Catatan: `deviceId` opsional dan hanya untuk membedakan beberapa pemasangan pada satu pengguna. `platform` bernilai `android`, `ios`, atau `web`.)_
+
+**Response `200 OK`:**
+
+```json
+{
+  "code": "200",
+  "message": "Success register device"
+}
+```
+
+**Error:**
+
+| HTTP | Code | Kapan |
+| --- | --- | --- |
+| `400` | `INVALID_REQUEST` | `token` kosong, atau `platform` di luar himpunan yang dikenal |
+| `422` | `REMINDER_DEVICE_LIMIT_EXCEEDED` | Jumlah perangkat aktif pengguna melampaui batas |
+
+### 4.5 Unregister Device
+
+- **Endpoint:** `DELETE /api/v1/reminders/devices`
+- **Description:** Menonaktifkan token perangkat, misalnya saat pengguna keluar dari akun. Token dikirim pada body, bukan pada query string, supaya ia tidak ikut tercatat di log akses server. Token yang tidak dikenal tetap dijawab `200`.
+
+**Request Body:**
+
+```json
+{
+  "token": "eXaMpLe-FCM-registration-token"
+}
+```
+
+**Response `200 OK`:**
+
+```json
+{
+  "code": "200",
+  "message": "Success unregister device"
+}
+```
+
+**Error:**
+
+| HTTP | Code | Kapan |
+| --- | --- | --- |
+| `400` | `INVALID_REQUEST` | `token` kosong atau body tidak valid |
+
+_(Catatan: `DELETE` di sini membawa body. Klien HTTP yang tidak mengizinkannya harus diaktifkan secara eksplisit — token sengaja tidak dipindahkan ke query string karena query string ikut tercatat di log akses server.)_
+
+### 4.6 Record Reminder Opened
+
+- **Endpoint:** `POST /api/v1/reminders/:id/opened`
+- **Description:** Mencatat bahwa pengingat dibuka, untuk metrik kegunaan `BR-REM-11`. `:id` adalah `reminderLogId` yang dikirim pada payload push (§4.7). Berguna hanya bila dicatat dalam 24 jam setelah pengiriman.
+- **Auth:** API Security Headers + Bearer Token.
+
+**Request Body (opsional):**
+
+```json
+{
+  "openedAt": "2026-09-29T13:10:00Z",
+  "source": "push_tap"
+}
+```
+
+_(Catatan: kedua field opsional. `openedAt` berdefault waktu server; `source` berdefault `push_tap` dan boleh bernilai `app_open`.)_
+
+**Response `204 No Content`**
+
+_(Catatan: endpoint ini **tidak pernah** mengembalikan `404`, juga tidak pernah `4xx` karena pengingatnya sudah kedaluwarsa atau sudah pernah dicatat. `204` diberikan tanpa syarat, sehingga tidak ada cara memakai endpoint ini untuk menebak keberadaan data, dan aplikasi tidak perlu menangani kasus "terlambat mencatat".)_
+
+**Error:**
+
+| HTTP | Code | Kapan |
+| --- | --- | --- |
+| `400` | `INVALID_REQUEST` | `openedAt` bukan format RFC3339, atau `source` di luar `push_tap`/`app_open` |
+
+### 4.7 Push Payload Reference
+
+Bentuk pesan yang dikirim server lewat FCM. Ini bukan endpoint, tetapi bagian dari kontrak karena aplikasi harus menanganinya.
+
+```json
+{
+  "notification": {
+    "title": "Waktunya membaca",
+    "body": "Hari ini 4 halaman, mulai dari Al-Baqarah:255."
+  },
+  "data": {
+    "kind": "daily",
+    "reminderLogId": "3f7c1e9a-1234-5678-90ab-cdef12345678",
+    "planId": "f8c3b2a1-1234-5678-90ab-cdef12345678"
+  }
+}
+```
+
+_(Catatan: teks pesan disusun server seluruhnya dan tidak boleh disusun ulang aplikasi — bahasa yang mengundang dijaga di satu tempat (`BR-REM-5`), dan isinya tidak pernah memuat catatan tadabbur atau refleksi (`BR-REM-7`). `reminderLogId` dikirim balik lewat §4.6 saat notifikasi diketuk. Aksi "matikan" pada notifikasi memakai `kind` untuk memanggil §4.3 tanpa membaca keadaan lebih dulu.)_
+
+---
+
+## 5. User Settings (`/api/v1/settings`)
+
+**Auth:** API Security Headers + Bearer Token.
+
+### 5.1 Get User Settings
 
 - **Endpoint:** `GET /api/v1/settings`
 
@@ -1291,7 +1557,7 @@ _(Catatan: `schedules` berisi deretan jadwal baru dari hari resume sampai `targe
 }
 ```
 
-### 4.2 Update User Settings
+### 5.2 Update User Settings
 
 - **Endpoint:** `PATCH /api/v1/settings`
 
@@ -1320,12 +1586,12 @@ _(Catatan: `schedules` berisi deretan jadwal baru dari hari resume sampai `targe
 
 ---
 
-## 5. Saved Verses & Bookmarks (`/api/v1/saved-verses`)
+## 6. Saved Verses & Bookmarks (`/api/v1/saved-verses`)
 
 Base URL: `/api/v1/saved-verses`  
 Semua endpoint mewajibkan header `Authorization: Bearer <accessToken>`.
 
-### 5.1 List Saved Verses (Favorites & Bookmarks)
+### 6.1 List Saved Verses (Favorites & Bookmarks)
 
 Mengambil daftar ayat yang disimpan pengguna (favorit & bookmark). Response langsung di-_join_ dan diperkaya dengan teks Arab mushaf (Uthmani, IndoPak, Imlaei), terjemahan Indonesia & Inggris, serta transliterasi agar mobile app dapat langsung me-render ayat tanpa fetch ulang.
 
@@ -1374,7 +1640,7 @@ Mengambil daftar ayat yang disimpan pengguna (favorit & bookmark). Response lang
 
 ---
 
-### 5.2 Toggle Favorite Verse (Quick Love)
+### 6.2 Toggle Favorite Verse (Quick Love)
 
 Menandai atau menghapus tanda favorit pada ayat (idempotent toggle). Metadata surah & mushaf otomatis diselesaikan oleh backend.
 
@@ -1421,7 +1687,7 @@ Menandai atau menghapus tanda favorit pada ayat (idempotent toggle). Metadata su
 
 ---
 
-### 5.3 Create / Upsert Bookmark & Catatan Tadabbur
+### 6.3 Create / Upsert Bookmark & Catatan Tadabbur
 
 Menyimpan bookmark beserta catatan refleksi/tadabbur. Jika ayat sudah pernah di-bookmark, catatan akan diperbarui (upsert).
 
@@ -1467,7 +1733,7 @@ Menyimpan bookmark beserta catatan refleksi/tadabbur. Jika ayat sudah pernah di-
 
 ---
 
-### 5.4 Update Catatan Tadabbur
+### 6.4 Update Catatan Tadabbur
 
 Memperbarui isi catatan refleksi pada bookmark yang sudah ada.
 
@@ -1511,7 +1777,7 @@ Memperbarui isi catatan refleksi pada bookmark yang sudah ada.
 
 ---
 
-### 5.5 Delete Saved Verse (Favorite / Bookmark)
+### 6.5 Delete Saved Verse (Favorite / Bookmark)
 
 Menghapus simpanan ayat milik user. Mendukung 2 cara pemanggilan:
 
@@ -1541,7 +1807,7 @@ Menghapus simpanan ayat milik user. Mendukung 2 cara pemanggilan:
 
 ---
 
-### 5.6 Batch Verse Status Check
+### 6.6 Batch Verse Status Check
 
 Mengambil seluruh nomor ayat yang difavoritkan & dibookmark pada 1 surah tertentu (digunakan oleh Reader page).
 
@@ -1565,9 +1831,9 @@ Mengambil seluruh nomor ayat yang difavoritkan & dibookmark pada 1 surah tertent
 
 ---
 
-## 6. Analytics (`/api/v1/analytics`)
+## 7. Analytics (`/api/v1/analytics`)
 
-### 6.1 Get Global Analytics
+### 7.1 Get Global Analytics
 
 Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly overview dengan kalender dan breakdown mingguan, speed insight, komparasi periode, sesi terbaru, dan plan khatam).
 
@@ -1825,7 +2091,7 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
 
 ---
 
-## 7. Endpoint Summary
+## 8. Endpoint Summary
 
 ```http
 # Auth
@@ -1864,6 +2130,14 @@ POST /api/v1/tracker/khatam/schedules/:id/complete
 GET   /api/v1/settings
 PATCH /api/v1/settings
 
+# Reminders
+GET    /api/v1/reminders
+PATCH  /api/v1/reminders
+POST   /api/v1/reminders/disable
+POST   /api/v1/reminders/devices
+DELETE /api/v1/reminders/devices
+POST   /api/v1/reminders/:id/opened
+
 # Saved Verses (Favorites & Bookmarks)
 GET    /api/v1/saved-verses
 POST   /api/v1/saved-verses/favorite
@@ -1879,7 +2153,7 @@ GET    /api/v1/analytics?days=:days&recentLimit=:recentLimit
 
 ---
 
-## 8. Standard Error Format
+## 9. Standard Error Format
 
 ```json
 {
@@ -1894,14 +2168,24 @@ GET    /api/v1/analytics?days=:days&recentLimit=:recentLimit
 | `400`       | `PAUSE_END_DATE_REQUIRED`    | Mode jeda tanpa tanggal selesai                            |
 | `400`       | `PAUSE_REASON_INVALID`       | Kode alasan jeda tidak dikenal, atau catatan tanpa kode    |
 | `400`       | `PAUSE_REASON_NOTE_TOO_LONG` | Catatan alasan jeda melampaui 280 karakter                 |
+| `400`       | `REMINDER_SEND_HOUR_INVALID` | Jam kirim pengingat di luar 0–23                           |
+| `400`       | `REMINDER_TIMEZONE_INVALID`  | Zona waktu pengingat bukan nama IANA yang sah              |
+| `400`       | `REMINDER_QUIET_HOURS_INVALID` | Jam tenang pengingat tidak sah                           |
+| `400`       | `REMINDER_KIND_INVALID`      | Jenis pengingat tidak dikenal                              |
 | `401`       | `UNAUTHORIZED`               | Missing/invalid API security headers atau JWT access token |
 | `404`       | `SAVED_VERSE_NOT_FOUND`      | Resource not found                                         |
 | `409`       | `KHATAM_PLAN_ALREADY_ACTIVE` | Active plan conflict                                       |
 | `409`       | `KHATAM_PLAN_NOT_ACTIVE`     | Rencana sudah selesai atau dibatalkan                      |
 | `409`       | `PLAN_NOT_PAUSED`            | Resume diminta pada rencana yang tidak dijeda              |
+| `409`       | `REMINDER_PLAN_REQUIRED`     | Pengingat dinyalakan sebelum ada rencana khatam            |
 | `422`       | `OUT_OF_BOUNDS_VERSE`        | Semantic validation error                                  |
 | `422`       | `PAUSE_DURATION_EXCEEDED`    | Panjang jeda melampaui batas paket                         |
 | `422`       | `PAUSE_COUNT_EXCEEDED`       | Jumlah jeda per rencana melampaui batas paket              |
 | `422`       | `PAUSE_TOTAL_SHIFT_EXCEEDED` | Total pergeseran target melampaui batas paket              |
+| `422`       | `REMINDER_QUIET_HOURS_TOO_LONG` | Jam tenang menyisakan kurang dari 240 menit bebas per hari |
+| `422`       | `REMINDER_SEND_HOUR_CONFLICTS_QUIET_HOURS` | Jam kirim jatuh di jam tenang tanpa waktu layak dalam 120 menit |
+| `422`       | `REMINDER_TIER_REQUIRED`     | Jenis pengingat ini memerlukan Qurafy Pro                  |
+| `422`       | `REMINDER_DAILY_LIMIT_EXCEEDED` | Jumlah jenis pengingat melampaui batas paket            |
+| `422`       | `REMINDER_DEVICE_LIMIT_EXCEEDED` | Jumlah perangkat terdaftar melampaui batas            |
 | `429`       | `TOO_MANY_REQUESTS`          | Rate limit exceeded                                        |
 | `500`       | `INTERNAL_SERVER_ERROR`      | Internal server error                                      |

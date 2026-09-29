@@ -104,6 +104,26 @@
       "key": "pause_reason_note",
       "value": "",
       "type": "string"
+    },
+    {
+      "key": "reminder_kind",
+      "value": "daily",
+      "type": "string"
+    },
+    {
+      "key": "reminder_send_hour",
+      "value": "20",
+      "type": "string"
+    },
+    {
+      "key": "device_token",
+      "value": "postman-fake-token",
+      "type": "string"
+    },
+    {
+      "key": "reminder_log_id",
+      "value": "",
+      "type": "string"
     }
   ],
   "item": [
@@ -1975,6 +1995,626 @@
                   "    if (pm.response.code === 400) {",
                   "        pm.expect(body.code).to.be.oneOf(['PAUSE_END_DATE_REQUIRED', 'INVALID_REQUEST']);",
                   "    }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Reminders",
+      "description": "Pengingat bacaan harian. Kontrak: `docs/core/api-contract.md` §4. Aturan bisnis: `BR-REM-1`…`BR-REM-11` dan `BR-PAUSE-11`.\n\nCatatan untuk pengujian:\n- `reminder_log_id` tidak bisa didapat dari endpoint mana pun. Ia hanya datang dari payload push (`data.reminderLogId`) atau dari database. Endpoint `opened` sengaja tidak menyediakan daftar.\n- `device_token` boleh diisi token palsu: server hanya menyimpan stringnya. Pengiriman sungguhan butuh token FCM asli.\n- `tier` selalu `free` sampai fase langganan selesai, jadi `weekend` dan `behind` akan ditolak `422 REMINDER_TIER_REQUIRED`. Itu benar, bukan bug.",
+      "item": [
+        {
+          "name": "Get Reminders",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
+              }
+            ],
+            "description": "Membaca pengaturan pengingat. Endpoint ini **tidak menulis apa pun**: memanggilnya tidak membuat baris pengingat, sesuai `BR-REM-1`.\n\n`effectiveSendTime` adalah jam yang benar-benar dipakai; `shifted` menandai bila berbeda dari `sendHour` karena jam tenang. `nextSendAt` bernilai `null` sementara `isActive` true itu normal — artinya tidak ada rencana aktif.",
+            "url": {
+              "raw": "{{base_url}}/api/v1/reminders",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reminders"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Every toggleable kind is listed', function () {",
+                  "    const kinds = pm.response.json().data.kinds.map((k) => k.kind);",
+                  "    pm.expect(kinds).to.eql(['daily', 'weekend', 'behind']);",
+                  "});",
+                  "",
+                  "pm.test('Effective send time is a clock value', function () {",
+                  "    pm.expect(pm.response.json().data.effectiveSendTime).to.match(/^\\d{2}:\\d{2}$/);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Update Reminders (Send Hour, Quiet Hours, Kinds)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
+              }
+            ],
+            "description": "Semua field opsional; field yang tidak dikirim tidak diubah.\n\nMenyalakan pengingat pertama kali butuh pengguna sudah pernah membuat rencana khatam, kalau tidak akan ditolak `409 REMINDER_PLAN_REQUIRED`.\n\nResponse memuat seluruh read model, jadi `effectiveSendTime` hasil pergeseran langsung terlihat tanpa `GET` ulang.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sendHour\": {{reminder_send_hour}},\n  \"quietHours\": {\n    \"enabled\": true,\n    \"startMinutes\": 1320,\n    \"endMinutes\": 270\n  },\n  \"kinds\": {\n    \"{{reminder_kind}}\": true\n  }\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/reminders",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reminders"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Isi reminder_kind dengan daily | weekend | behind.",
+                  "// weekend dan behind butuh paket Pro, yang belum ada sampai fase langganan."
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Response carries the full read model', function () {",
+                  "    pm.expect(pm.response.json().data.kinds).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Update Reminders - Quiet Hours Conflict (Expect 422)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
+              }
+            ],
+            "description": "Jam 02:00 jatuh di dalam jam tenang 22:00–04:30. Maju ke 04:30 berjarak 150 menit, melewati batas pergeseran 120 menit; mundur ke 21:59 berjarak 241 menit. Jadi tidak ada waktu layak dan permintaannya ditolak.\n\n**Tidak ada yang tertulis** — penolakan terjadi sebelum penulisan apa pun, jadi pengaturan pengguna tetap utuh. Aman dipanggil berulang.\n\nPesan penolakannya sengaja memuat jam pilihan, jendela jam tenang, batas pergeseran, dan dua waktu terdekat supaya aplikasi bisa menawarkan pilihan, bukan sekadar menampilkan error.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sendHour\": 2,\n  \"quietHours\": {\n    \"enabled\": true,\n    \"startMinutes\": 1320,\n    \"endMinutes\": 270\n  }\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/reminders",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reminders"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});",
+                  "",
+                  "pm.test('Rejection names the window and the workable times', function () {",
+                  "    const message = pm.response.json().message;",
+                  "    pm.expect(message).to.include('quietHours 22:00-04:30');",
+                  "    pm.expect(message).to.include('nearest allowed times');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Disable Reminders (One Step)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
+              }
+            ],
+            "description": "Memadamkan pengingat dalam satu langkah, dipakai oleh aksi \"matikan\" di dalam notifikasi (`BR-REM-6`).\n\n**Kosongkan body** (atau `kind`) untuk memadamkan seluruh jenis sekaligus.\n\nIdempoten: memanggilnya pada pengingat yang sudah padam tetap `200`, bukan error.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"{{reminder_kind}}\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/reminders/disable",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reminders",
+                "disable"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Register Device",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
+              }
+            ],
+            "description": "Mendaftarkan atau menyegarkan token push. Aman dipanggil berulang: token yang sama hanya menempati satu baris.\n\n`device_token` bawaan adalah token palsu, dan itu cukup untuk menguji endpointnya. Pengiriman sungguhan butuh token FCM asli dari perangkat.\n\nBatas 10 perangkat aktif per pengguna (`422 REMINDER_DEVICE_LIMIT_EXCEEDED`). `platform` bernilai `android`, `ios`, atau `web`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"{{device_token}}\",\n  \"platform\": \"android\",\n  \"deviceId\": \"postman\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/reminders/devices",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reminders",
+                "devices"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Unregister Device (DELETE with body)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
+              }
+            ],
+            "description": "Menonaktifkan token, misalnya saat pengguna keluar dari akun. Token yang tidak dikenal tetap dijawab `200`.\n\nToken dikirim pada **body**, bukan query string, supaya tidak ikut tercatat di log akses server. Karena itu klien HTTP yang membuang body pada `DELETE` akan tampak berhasil padahal tidak melakukan apa pun — uji sekali dan pastikan barisnya benar-benar tidak aktif.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"{{device_token}}\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/reminders/devices",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reminders",
+                "devices"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Record Reminder Opened",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
+              }
+            ],
+            "description": "Mencatat bahwa pengingat dibuka, untuk metrik kegunaan `BR-REM-11`.\n\n`reminder_log_id` **tidak bisa didapat dari endpoint mana pun**. Ambil dari payload push (`data.reminderLogId`) atau langsung dari tabel `reminder_logs` di database.\n\n`openedAt` sengaja tidak dikirim: stempel waktu yang lebih awal dari `sent_at` ditolak diam-diam, dan jam perangkat yang meleset beberapa menit sudah cukup untuk memicunya. Biarkan server yang menstempel.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"source\": \"push_tap\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/reminders/{{reminder_log_id}}/opened",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reminders",
+                "{{reminder_log_id}}",
+                "opened"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 204', function () {",
+                  "    pm.response.to.have.status(204);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Record Reminder Opened - Unknown Id (Still 204)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
+              }
+            ],
+            "description": "Id yang tidak ada tetap dijawab `204`. Ini yang membuat endpoint tidak bisa dipakai untuk menebak keberadaan data, dan membuat aplikasi tidak perlu menangani kasus \"terlambat mencatat\".",
+            "url": {
+              "raw": "{{base_url}}/api/v1/reminders/{{$guid}}/opened",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reminders",
+                "{{$guid}}",
+                "opened"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 204', function () {",
+                  "    pm.response.to.have.status(204);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Record Reminder Opened - Malformed Id (Still 204)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
+              }
+            ],
+            "description": "Id yang bukan UUID juga tetap `204`, bukan `400` dan bukan `500`. `400` akan membocorkan bahwa id-nya tidak mungkin ada; `500` akan membiarkan input pengguna menghasilkan galat server. Keduanya pernah menjadi bug di sini, dan request ini menjaganya.",
+            "url": {
+              "raw": "{{base_url}}/api/v1/reminders/not-a-uuid/opened",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reminders",
+                "not-a-uuid",
+                "opened"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 204', function () {",
+                  "    pm.response.to.have.status(204);",
                   "});"
                 ]
               }
