@@ -22,6 +22,18 @@ type AnalyticsCacheInvalidator interface {
 	InvalidateAnalytics(ctx context.Context, userID string) error
 }
 
+// AchievementRecorder records a moment worth celebrating in the notification
+// centre's list.
+//
+// It is called after the transaction has committed, never inside it, and its
+// failure is never fatal. A push can never be sent from inside the khatam
+// transaction, and a notification that could not be written must not undo a
+// completion: the achievement is a side effect, not part of the work.
+type AchievementRecorder interface {
+	RecordKhatamCompleted(ctx context.Context, userID string, planID string) error
+	RecordFirstPlan(ctx context.Context, userID string) error
+}
+
 type Service struct {
 	plans          repository.PlanRepository
 	schedules      repository.ScheduleRepository
@@ -31,6 +43,7 @@ type Service struct {
 	cache          redispkg.Store
 	tiers          TierProvider
 	analyticsCache AnalyticsCacheInvalidator
+	achievements   AchievementRecorder
 }
 
 func New(
@@ -71,6 +84,37 @@ func (s *Service) WithAnalyticsCache(invalidator AnalyticsCacheInvalidator) *Ser
 	s.analyticsCache = invalidator
 
 	return s
+}
+
+// WithAchievementRecorder wires the notification centre's achievement list. It
+// is optional: with no recorder wired, completions behave exactly as before.
+func (s *Service) WithAchievementRecorder(recorder AchievementRecorder) *Service {
+	s.achievements = recorder
+
+	return s
+}
+
+// recordKhatamCompleted emits the celebration, swallowing failure.
+//
+// Swallowing is deliberate and matches the error discipline already used for
+// RecordTargetMet and CompletePlanWithStats: the completion is the work, and a
+// missing list row must not turn a finished khatam into a failed request.
+func (s *Service) recordKhatamCompleted(ctx context.Context, userID string, planID string) {
+	if s.achievements == nil || userID == "" || planID == "" {
+		return
+	}
+
+	_ = s.achievements.RecordKhatamCompleted(ctx, userID, planID)
+}
+
+// recordFirstPlan emits the welcome celebration for a reader's first plan,
+// swallowing failure for the same reason.
+func (s *Service) recordFirstPlan(ctx context.Context, userID string) {
+	if s.achievements == nil || userID == "" {
+		return
+	}
+
+	_ = s.achievements.RecordFirstPlan(ctx, userID)
 }
 
 type freeTierProvider struct{}

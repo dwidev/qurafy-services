@@ -89,6 +89,11 @@ func (s *Service) CreatePlan(ctx context.Context, input CreatePlanInput) (entity
 		return entity.KhatamPlan{}, nil, err
 	}
 
+	// Emitted once per reader, ever. The dedup key carries no discriminator, so
+	// the unique index decides: the first plan wins the insert and every later
+	// one conflicts, which also makes this safe on the creation retry path.
+	s.recordFirstPlan(ctx, created.UserID)
+
 	return created, schedules, nil
 }
 

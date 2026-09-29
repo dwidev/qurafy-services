@@ -180,3 +180,21 @@ INSERT INTO user_reading_streaks (
 ON CONFLICT (user_id) DO UPDATE SET
     total_khatam_completed = user_reading_streaks.total_khatam_completed + 1,
     updated_at = now();
+
+-- name: ListNotificationMilestoneCandidates :many
+-- A three-day window around the caller's date, not an equality, because the
+-- stored date is the reader's local one while the caller reasons in UTC. The
+-- window covers every timezone offset; the caller confirms using each row's own
+-- last_active_date.
+SELECT s.user_id,
+       s.current_streak,
+       s.longest_streak,
+       s.total_pages_read,
+       s.total_khatam_completed,
+       s.last_active_date,
+       COALESCE(d.total_pages_read, 0) AS pages_today
+FROM user_reading_streaks s
+LEFT JOIN user_daily_reading_stats d
+    ON d.user_id = s.user_id AND d.activity_date = s.last_active_date
+WHERE s.last_active_date >= $1::date - 1
+  AND s.last_active_date <= $1::date + 1;

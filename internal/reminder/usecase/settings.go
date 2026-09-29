@@ -9,6 +9,7 @@ import (
 	"qurafy-services/internal/reminder/entity"
 	"qurafy-services/pkg/apperror"
 	"qurafy-services/pkg/entitlement"
+	"qurafy-services/pkg/quiethours"
 	"qurafy-services/pkg/timeutil"
 )
 
@@ -34,7 +35,7 @@ type RemindersView struct {
 	SendHour          int
 	EffectiveSendTime string
 	Shifted           bool
-	QuietHours        entity.QuietHours
+	QuietHours        quiethours.QuietHours
 	RemindDuringPause bool
 	Kinds             []ReminderKindView
 }
@@ -147,7 +148,7 @@ func (s *Service) UpdateReminders(ctx context.Context, input UpdateRemindersInpu
 	}
 
 	loc := locationFor(shared.Timezone)
-	slot, slotOK := NextSendSlot(s.now(), shared.SendHour, shared.QuietHours, loc)
+	slot, slotOK := quiethours.NextSendSlot(s.now(), shared.SendHour, shared.QuietHours, loc)
 
 	// An unresolvable send time is refused when the user is choosing one, and
 	// when some kind will be left waiting on it. A patch that touches neither,
@@ -346,13 +347,13 @@ func nextSendAtFor(active bool, slot time.Time, slotOK bool) *time.Time {
 // The budget is named on purpose: without it the rejection looks like a bug,
 // because the window edge is visibly close by but outside what the rule allows.
 func sendHourConflictError(shared entity.ReminderSharedSettings) error {
-	forward, backward := NearestAllowedClockTimes(shared.QuietHours)
+	forward, backward := quiethours.NearestAllowedClockTimes(shared.QuietHours)
 
 	return apperror.WithMessage(
 		apperror.ErrReminderSendHourConflict,
-		"sendHour "+FormatMinuteOfDay(shared.SendHour*60)+
-			" falls inside quietHours "+QuietHoursLabel(shared.QuietHours)+
-			" and no allowed time is within "+strconv.Itoa(entity.MaxShiftMinutes)+" minutes"+
+		"sendHour "+quiethours.FormatMinuteOfDay(shared.SendHour*60)+
+			" falls inside quietHours "+quiethours.Label(shared.QuietHours)+
+			" and no allowed time is within "+strconv.Itoa(quiethours.MaxShiftMinutes)+" minutes"+
 			"; the nearest allowed times are "+forward+" and "+backward,
 	)
 }
@@ -432,9 +433,9 @@ func buildView(
 	effective := ""
 	shifted := false
 
-	if slot, ok := ResolveSendSlot(timeutil.TodayIn(loc), shared.SendHour, shared.QuietHours, loc); ok {
-		effective = FormatClock(slot, loc)
-		shifted = effective != FormatMinuteOfDay(shared.SendHour*60)
+	if slot, ok := quiethours.ResolveSendSlot(timeutil.TodayIn(loc), shared.SendHour, shared.QuietHours, loc); ok {
+		effective = quiethours.FormatClock(slot, loc)
+		shifted = effective != quiethours.FormatMinuteOfDay(shared.SendHour*60)
 	}
 
 	return RemindersView{

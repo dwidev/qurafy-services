@@ -53,6 +53,15 @@ func (ns NullSavedVerseType) Value() (driver.Value, error) {
 	return string(ns.SavedVerseType), nil
 }
 
+type DailyVerse struct {
+	VerseDate     pgtype.Date
+	VerseID       int16
+	SelectionAlgo string
+	PushTitle     string
+	PushBody      string
+	CreatedAt     pgtype.Timestamptz
+}
+
 type IdempotencyKey struct {
 	RequestID    pgtype.UUID
 	UserID       pgtype.UUID
@@ -77,6 +86,38 @@ type KhatamPlan struct {
 	PausedUntil         pgtype.Date
 	CreatedAt           pgtype.Timestamptz
 	UpdatedAt           pgtype.Timestamptz
+}
+
+type NotificationItem struct {
+	ID                pgtype.UUID
+	UserID            pgtype.UUID
+	Category          string
+	Kind              string
+	LocalDate         pgtype.Date
+	Title             string
+	Body              string
+	Payload           []byte
+	SourceID          pgtype.UUID
+	DedupKey          string
+	ReadAt            pgtype.Timestamptz
+	PushStatus        string
+	PushedAt          pgtype.Timestamptz
+	ProviderMessageID pgtype.Text
+	DeviceCount       int32
+	AttemptCount      int32
+	CreatedAt         pgtype.Timestamptz
+	UpdatedAt         pgtype.Timestamptz
+}
+
+type NotificationPreference struct {
+	UserID            pgtype.UUID
+	HikmahEnabled     bool
+	PencapaianEnabled bool
+	HikmahSendHour    pgtype.Int2
+	HikmahNextSendAt  pgtype.Timestamptz
+	LastReconciledAt  pgtype.Timestamptz
+	CreatedAt         pgtype.Timestamptz
+	UpdatedAt         pgtype.Timestamptz
 }
 
 type PlanPause struct {

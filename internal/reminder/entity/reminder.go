@@ -1,6 +1,10 @@
 package entity
 
-import "time"
+import (
+	"time"
+
+	"qurafy-services/pkg/quiethours"
+)
 
 // ReminderKind identifies which reminder a row governs. Only toggleable kinds
 // get a settings row: the resume kind is issued by the system when a pause ends
@@ -120,16 +124,6 @@ const (
 	SkipMissedWindow SkipReason = "missed_window"
 )
 
-// QuietHours is a local-time window during which no reminder may arrive. It is
-// expressed in minutes from local midnight so it can wrap past midnight, which
-// is the normal case for a sleep window. Start equal to end is rejected at
-// validation because a zero-length window has no unambiguous meaning.
-type QuietHours struct {
-	Enabled      bool
-	StartMinutes int
-	EndMinutes   int
-}
-
 // ReminderDefaults are applied when a user has no settings row yet.
 const (
 	DefaultTimezone          = "Asia/Jakarta"
@@ -140,14 +134,10 @@ const (
 	DefaultRemindDuringPause = false
 )
 
-// Bounds on the reminder settings, mirroring the database constraints.
-const (
-	MinutesPerDay          = 24 * 60
-	MaxSendHour            = 23
-	MaxQuietHoursMinute    = MinutesPerDay - 1
-	MinAllowedWindowMinute = 240
-	MaxShiftMinutes        = 120
-)
+// MaxSendHour bounds the chosen send hour, mirroring the database constraint.
+// The remaining bounds live in pkg/quiethours because the window arithmetic
+// that enforces them is shared with the notification scheduler.
+const MaxSendHour = 23
 
 // BehindUnreadDaysThreshold is how many past days with no reading make the
 // behind reminder due. The product document says only "when reading starts to
@@ -179,7 +169,7 @@ type ReminderSharedSettings struct {
 	UserID            string
 	Timezone          string
 	SendHour          int
-	QuietHours        QuietHours
+	QuietHours        quiethours.QuietHours
 	RemindDuringPause bool
 }
 
@@ -197,17 +187,5 @@ type ScheduledReminder struct {
 	Shared   ReminderSharedSettings
 }
 
-// LocalDay bounds returns the half-open instant range covering one local
-// calendar day in the given location. Used to test whether a candidate send
-// time still falls on the day the reminder is about.
-func LocalDayBounds(day time.Time, loc *time.Location) (time.Time, time.Time) {
-	start := time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, loc)
-	return start, start.AddDate(0, 0, 1)
-}
-
-// SameLocalDay reports whether two instants fall on the same local calendar day.
-func SameLocalDay(a, b time.Time, loc *time.Location) bool {
-	ay, am, ad := a.In(loc).Date()
-	by, bm, bd := b.In(loc).Date()
-	return ay == by && am == bm && ad == bd
-}
+// Local day bounds, SameLocalDay, and the whole quiet-hours arithmetic live in
+// pkg/quiethours, which the notification scheduler shares.

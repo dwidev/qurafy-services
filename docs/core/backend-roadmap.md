@@ -45,7 +45,7 @@ Business rule lengkap dan cara enforce-nya ada di `docs/core/backend-requirement
 - [x] Setup Redis client
 - [x] Setup migration tool (`goose`), jalankan migration awal: `users`, `user_settings`
 - [x] Structured logger (`slog`) + middleware request logging
-- [x] Error response format standar (`httpresponse` package) sesuai format error di `docs/core/api-contract.md` §9
+- [x] Error response format standar (`httpresponse` package) sesuai format error di `docs/core/api-contract.md` §10
 - [x] Health check endpoint (`GET /healthz`)
 - [x] Docker Compose untuk local dev (Postgres + Redis)
 
@@ -112,7 +112,7 @@ Ini bagian paling kritis — ikuti business rules §2 di `docs/core/backend-requ
 - [x] `GET /api/v1/settings`
 - [x] `PATCH /api/v1/settings`
 - [x] Rate limiting middleware untuk endpoint sensitif (auth, complete)
-- [x] Review semua error response — pastikan konsisten dengan format di `docs/core/api-contract.md` §9
+- [x] Review semua error response — pastikan konsisten dengan format di `docs/core/api-contract.md` §10
 - [x] Enhanced Error Logging & Tracing — log detail error & error origin di level internal/middleware untuk mempermudah debugging
 - [x] Redis Idempotency Enforcement — deduping `request_id` via Redis di usecase session/completion
 - [x] Refactor usecase modular (khatam, auth, quran, settings) — pecah file per concern di bawah struct Service tunggal
@@ -300,7 +300,36 @@ Aturan: `MR-1` … `MR-21` (`docs/core/qurafy-subs-pro.md` §4 dan §7). **Diril
 
 ---
 
-## 14. Utang Teknis MVP
+## 14. Phase 9 — Fase E: Pusat Pemberitahuan
+
+Aturan: `BR-NOTIF-1` … `BR-NOTIF-12` (`docs/core/prd-next-phase.md` §12.4). **Ketergantungan kerasnya hanya Fase A**, karena ia memakai ulang tabel perangkat, mesin jam tenang, dan kanal pengiriman yang sudah dibangun di §10.
+
+- [ ] Prasyarat: ekstraksi `Sender`, `PushMessage`, `PushResult`, dan `FCMSender` dari `internal/reminder/` ke `pkg/push/`, dengan commit sendiri sehingga job pengingat tetap hijau (`AGENTS.md` §2.5)
+- [ ] Migration: `notification_items` (kategori, jenis, judul, badan, `payload`, `source_id`, `dedup_key`, `read_at`, keadaan push — satu baris per pengguna per pemberitahuan), `daily_verses` (satu baris per tanggal), `notification_preferences` (sakelar dan penjadwalan hikmah — satu baris per pengguna)
+- [ ] Proyeksi pengingat: setiap pengingat berstatus `sent` menulis satu baris daftar, best-effort, tanpa pernah menahan jalur pengiriman (`BR-NOTIF-2`)
+- [ ] Pemilihan mutiara ayat: kolam kandidat tersaring panjang, rotasi modulo yang menghabiskan satu putaran penuh sebelum mengulang, dan pembekuan hasil per tanggal (`BR-NOTIF-5`, `BR-NOTIF-6`)
+- [ ] Pencapaian: emisi inline setelah commit untuk khatam selesai dan rencana pertama, lewat adapter di `cmd/api` (`BR-NOTIF-7`)
+- [ ] Pencapaian: pass rekonsiliasi untuk ambang rentetan hari dan juz, dibaca dari keadaan yang sudah commit (`BR-NOTIF-7`)
+- [ ] Batas atas push sistem satu per hari lokal, dengan pencapaian yang melewatinya tetap tercatat di daftar (`BR-NOTIF-8`)
+- [ ] Jam tenang berlaku untuk seluruh push; mutiara ayat dijadwalkan ulang, pencapaian ditahan lalu dikirim (`BR-NOTIF-9`)
+- [ ] Job pengirim sendiri dengan dua irama dan dua kunci, diluncurkan setelah `shutdownCtx` ada (`BR-NOTIF-8`, `BR-NOTIF-9`)
+- [ ] Sakelar mutiara ayat aktif bawaan, dapat dimatikan satu langkah dari dalam pemberitahuannya sendiri (`BR-NOTIF-10`)
+- [ ] Lint bahasa atas seluruh katalog teks: tanpa kata menyalahkan, tanpa jumlah kegagalan, tanpa perbandingan, tanpa ajakan berlangganan (`BR-NOTIF-3`, `BR-NOTIF-11`)
+- [ ] Retensi: pemangkasan baris pemberitahuan berumur lebih dari 90 hari, tidak pernah menyentuh catatan pengingat, riwayat bacaan, catatan, maupun refleksi (`BR-NOTIF-12`)
+- [ ] Endpoint `/api/v1/notifications` sesuai `docs/core/api-contract.md` §5
+- [ ] Unit test seluruh `BR-NOTIF`, ditambah test mesin keputusan pengingat yang belum bertes (`§10.1`)
+
+> **Catatan keputusan:** tiga hal menyimpang dari bentuk paling sederhana, ketiganya dibahas di `docs/features/post-mvp-technical-requirements.md` §4.
+>
+> 1. **Job pengirim terpisah, bukan perluasan tick pengingat.** Anggaran waktu tick pengingat adalah intervalnya sendiri, sehingga menambahkan fan-out untuk seluruh pengguna ke dalamnya akan membuat pengiriman pengingat dilewati sebagai `missed_window`. Lihat §4.7.
+> 2. **Batas atas frekuensi sistem sendiri.** Membebaskan pemberitahuan sistem dari jatah pengingat tanpa memberi batas baru akan menghadirkan kembali masalah notifikasi berlebihan yang `BR-REM-2` ada untuk mencegah. Lihat §4.6.
+> 3. **Mutiara ayat aktif secara bawaan.** Pengecualian yang disengaja atas `BR-REM-1` dan prinsip `docs/core/prd-next-phase.md` §2.1 nomor 3, dicatat sebagai `BR-NOTIF-10` beserta tiga syarat wajibnya. Lihat §4.5, §4.6, dan §4.11.
+
+**Exit criteria Fase E:** pusat pemberitahuan tidak pernah menampilkan satu pun baris yang tidak pernah terkirim; mutiara ayat pada satu tanggal lokal identik bagi seluruh pembaca yang menjalani tanggal itu; setiap pencapaian tiba tepat sekali; dan tidak ada push kategori apa pun yang tiba di dalam jam tenang.
+
+---
+
+## 15. Utang Teknis MVP
 
 - [ ] Integration test DB (`testcontainers-go`)
 - [ ] Load test dasar untuk endpoint yang paling sering dipanggil (`today`, `quran/pages`)
@@ -309,7 +338,7 @@ Keduanya belum dikerjakan, bukan karena ditolak, melainkan karena belum dipriori
 
 ---
 
-## 15. Definition of Done (Fase Selanjutnya)
+## 16. Definition of Done (Fase Selanjutnya)
 
 Berlaku untuk seluruh fase di atas:
 

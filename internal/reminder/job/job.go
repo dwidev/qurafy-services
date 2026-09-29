@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"qurafy-services/internal/reminder/usecase"
+	"qurafy-services/pkg/push"
 	redispkg "qurafy-services/pkg/redis"
 )
 
@@ -70,7 +71,8 @@ func (o Options) withDefaults() Options {
 // bearing.
 type Job struct {
 	reminders *usecase.Service
-	sender    Sender
+	sender    push.Sender
+	projector ListProjector
 	cache     redispkg.Store
 	logger    *slog.Logger
 	clock     func() time.Time
@@ -82,7 +84,7 @@ type Job struct {
 // credential from taking the API down.
 func New(
 	reminders *usecase.Service,
-	sender Sender,
+	sender push.Sender,
 	cache redispkg.Store,
 	logger *slog.Logger,
 	opts Options,
@@ -232,7 +234,7 @@ func (j *Job) deliver(ctx context.Context, dispatch usecase.Dispatch) {
 
 	message := Render(dispatch.Kind, dispatch.Facts)
 
-	result, err := j.sender.Send(ctx, PushMessage{
+	result, err := j.sender.Send(ctx, push.Message{
 		Title: message.Title,
 		Body:  message.Body,
 		Data: map[string]string{
@@ -274,6 +276,18 @@ func (j *Job) deliver(ctx context.Context, dispatch usecase.Dispatch) {
 		j.logger.Error("record reminder delivery", "log_id", dispatch.LogID, "error", err)
 		return
 	}
+
+	// Only reminders that actually reached the reader get a list row. One
+	// skipped for quiet hours, the package ceiling, or an already-read day never
+	// arrived and must not appear in the notification centre.
+	j.project(ctx, Projection{
+		UserID:        dispatch.UserID,
+		ReminderLogID: dispatch.LogID,
+		Kind:          string(dispatch.Kind),
+		Title:         message.Title,
+		Body:          message.Body,
+		LocalDate:     dispatch.Facts.LocalDate,
+	})
 
 	if len(result.StaleTokens) > 0 {
 		// The delivery still counts; only the dead tokens need retiring. This

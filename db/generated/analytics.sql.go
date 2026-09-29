@@ -340,6 +340,63 @@ func (q *Queries) IncrementUserKhatamCompleted(ctx context.Context, userID pgtyp
 	return err
 }
 
+const listNotificationMilestoneCandidates = `-- name: ListNotificationMilestoneCandidates :many
+SELECT s.user_id,
+       s.current_streak,
+       s.longest_streak,
+       s.total_pages_read,
+       s.total_khatam_completed,
+       s.last_active_date,
+       COALESCE(d.total_pages_read, 0) AS pages_today
+FROM user_reading_streaks s
+LEFT JOIN user_daily_reading_stats d
+    ON d.user_id = s.user_id AND d.activity_date = s.last_active_date
+WHERE s.last_active_date >= $1::date - 1
+  AND s.last_active_date <= $1::date + 1
+`
+
+type ListNotificationMilestoneCandidatesRow struct {
+	UserID               pgtype.UUID
+	CurrentStreak        int32
+	LongestStreak        int32
+	TotalPagesRead       int32
+	TotalKhatamCompleted int32
+	LastActiveDate       pgtype.Date
+	PagesToday           int32
+}
+
+// A three-day window around the caller's date, not an equality, because the
+// stored date is the reader's local one while the caller reasons in UTC. The
+// window covers every timezone offset; the caller confirms using each row's own
+// last_active_date.
+func (q *Queries) ListNotificationMilestoneCandidates(ctx context.Context, dollar_1 pgtype.Date) ([]ListNotificationMilestoneCandidatesRow, error) {
+	rows, err := q.db.Query(ctx, listNotificationMilestoneCandidates, dollar_1)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListNotificationMilestoneCandidatesRow
+	for rows.Next() {
+		var i ListNotificationMilestoneCandidatesRow
+		if err := rows.Scan(
+			&i.UserID,
+			&i.CurrentStreak,
+			&i.LongestStreak,
+			&i.TotalPagesRead,
+			&i.TotalKhatamCompleted,
+			&i.LastActiveDate,
+			&i.PagesToday,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setDailyTargetMet = `-- name: SetDailyTargetMet :exec
 INSERT INTO user_daily_reading_stats (
     user_id,

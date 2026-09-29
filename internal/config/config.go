@@ -34,6 +34,11 @@ type Config struct {
 	ReminderTickInterval time.Duration
 	ReminderCatchUp      time.Duration
 	ReminderConcurrency  int
+
+	NotificationEnabled           bool
+	NotificationFlushInterval     time.Duration
+	NotificationReconcileInterval time.Duration
+	NotificationConcurrency       int
 }
 
 // Load reads the environment and reports every problem it finds at once, so a
@@ -87,6 +92,18 @@ func Load() (Config, error) {
 	reminderConcurrency, err := requirePositiveInt("REMINDER_DELIVERY_CONCURRENCY")
 	problems = collect(problems, err)
 
+	notificationEnabled, err := requireBool("NOTIFICATION_ENABLED")
+	problems = collect(problems, err)
+
+	notificationFlush, err := requireSeconds("NOTIFICATION_FLUSH_SECONDS")
+	problems = collect(problems, err)
+
+	notificationReconcile, err := requireSeconds("NOTIFICATION_RECONCILE_SECONDS")
+	problems = collect(problems, err)
+
+	notificationConcurrency, err := requirePositiveInt("NOTIFICATION_DELIVERY_CONCURRENCY")
+	problems = collect(problems, err)
+
 	if len(problems) > 0 {
 		return Config{}, errors.Join(problems...)
 	}
@@ -108,6 +125,11 @@ func Load() (Config, error) {
 		ReminderTickInterval: reminderTick,
 		ReminderCatchUp:      reminderCatchUp,
 		ReminderConcurrency:  reminderConcurrency,
+
+		NotificationEnabled:           notificationEnabled,
+		NotificationFlushInterval:     notificationFlush,
+		NotificationReconcileInterval: notificationReconcile,
+		NotificationConcurrency:       notificationConcurrency,
 	}, nil
 }
 

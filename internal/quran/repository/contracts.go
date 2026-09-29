@@ -17,4 +17,13 @@ type QuranRepository interface {
 	ListActiveReciters(ctx context.Context) ([]entity.Reciter, error)
 	GetReciterByID(ctx context.Context, id int) (entity.Reciter, bool, error)
 	GetSurahAudioTiming(ctx context.Context, reciterID, surahID int) (entity.SurahAudioTiming, bool, error)
+
+	// CountHikmahVersePool size the candidate pool a daily verse is drawn from.
+	// The pool is bounded by translation length, which is the only proxy the
+	// schema offers for "short enough to read at a glance".
+	CountHikmahVersePool(ctx context.Context, minChars, maxChars int) (int, error)
+
+	// GetHikmahVersePoolEntry returns the pool entry at a position, ordered by
+	// verse id so the ordering is stable across calls.
+	GetHikmahVersePoolEntry(ctx context.Context, minChars, maxChars, index int) (entity.HikmahVerse, bool, error)
 }

@@ -11,6 +11,66 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countHikmahVersePool = `-- name: CountHikmahVersePool :one
+SELECT count(*)
+FROM verses
+WHERE char_length(translation_id) BETWEEN $1::int AND $2::int
+`
+
+type CountHikmahVersePoolParams struct {
+	Column1 int32
+	Column2 int32
+}
+
+func (q *Queries) CountHikmahVersePool(ctx context.Context, arg CountHikmahVersePoolParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countHikmahVersePool, arg.Column1, arg.Column2)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const getHikmahVersePoolEntry = `-- name: GetHikmahVersePoolEntry :one
+SELECT v.id, v.verse_key, v.translation_id, v.surah_id, v.verse_number,
+       s.name_id, s.name_en
+FROM verses v
+JOIN surahs s ON s.id = v.surah_id
+WHERE char_length(v.translation_id) BETWEEN $1::int AND $2::int
+ORDER BY v.id ASC
+OFFSET $3
+LIMIT 1
+`
+
+type GetHikmahVersePoolEntryParams struct {
+	Column1 int32
+	Column2 int32
+	Offset  int32
+}
+
+type GetHikmahVersePoolEntryRow struct {
+	ID            int16
+	VerseKey      string
+	TranslationID string
+	SurahID       int16
+	VerseNumber   int16
+	NameID        string
+	NameEn        string
+}
+
+func (q *Queries) GetHikmahVersePoolEntry(ctx context.Context, arg GetHikmahVersePoolEntryParams) (GetHikmahVersePoolEntryRow, error) {
+	row := q.db.QueryRow(ctx, getHikmahVersePoolEntry, arg.Column1, arg.Column2, arg.Offset)
+	var i GetHikmahVersePoolEntryRow
+	err := row.Scan(
+		&i.ID,
+		&i.VerseKey,
+		&i.TranslationID,
+		&i.SurahID,
+		&i.VerseNumber,
+		&i.NameID,
+		&i.NameEn,
+	)
+	return i, err
+}
+
 const getReciterByID = `-- name: GetReciterByID :one
 SELECT id, name, style, sample_audio_url, is_active, created_at
 FROM reciters

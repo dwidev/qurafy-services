@@ -8,6 +8,7 @@ import (
 	"qurafy-services/internal/reminder/entity"
 	"qurafy-services/pkg/apperror"
 	"qurafy-services/pkg/entitlement"
+	"qurafy-services/pkg/quiethours"
 	"qurafy-services/pkg/timeutil"
 )
 
@@ -115,7 +116,7 @@ func defaultSharedSettings(userID string) entity.ReminderSharedSettings {
 		UserID:   userID,
 		Timezone: entity.DefaultTimezone,
 		SendHour: entity.DefaultSendHour,
-		QuietHours: entity.QuietHours{
+		QuietHours: quiethours.QuietHours{
 			Enabled:      entity.DefaultQuietHoursEnabled,
 			StartMinutes: entity.DefaultQuietStartMinutes,
 			EndMinutes:   entity.DefaultQuietEndMinutes,

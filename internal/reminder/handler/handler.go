@@ -14,6 +14,7 @@ import (
 	"qurafy-services/internal/reminder/usecase"
 	"qurafy-services/pkg/apperror"
 	"qurafy-services/pkg/httpresponse"
+	"qurafy-services/pkg/quiethours"
 )
 
 // Handler exposes the reminder endpoints. It stays thin: parse, validate the
@@ -320,8 +321,8 @@ func toResponse(view usecase.RemindersView) remindersResponse {
 			Enabled:      view.QuietHours.Enabled,
 			StartMinutes: view.QuietHours.StartMinutes,
 			EndMinutes:   view.QuietHours.EndMinutes,
-			StartTime:    usecase.FormatMinuteOfDay(view.QuietHours.StartMinutes),
-			EndTime:      usecase.FormatMinuteOfDay(view.QuietHours.EndMinutes),
+			StartTime:    quiethours.FormatMinuteOfDay(view.QuietHours.StartMinutes),
+			EndTime:      quiethours.FormatMinuteOfDay(view.QuietHours.EndMinutes),
 		},
 		RemindDuringPause: view.RemindDuringPause,
 		Kinds:             kinds,

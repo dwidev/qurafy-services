@@ -469,3 +469,32 @@ func formatUUID(val pgtype.UUID) string {
 	}
 	return uuid.UUID(val.Bytes).String()
 }
+
+func (r *analyticsRepository) ListMilestoneCandidates(
+	ctx context.Context,
+	localDate time.Time,
+) ([]entity.MilestoneCandidate, error) {
+	rows, err := generated.New(r.db).ListNotificationMilestoneCandidates(ctx, pgtype.Date{
+		Time:  timeutil.DateOnly(localDate),
+		Valid: true,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	candidates := make([]entity.MilestoneCandidate, 0, len(rows))
+
+	for _, row := range rows {
+		candidates = append(candidates, entity.MilestoneCandidate{
+			UserID:          uuid.UUID(row.UserID.Bytes).String(),
+			CurrentStreak:   int(row.CurrentStreak),
+			LongestStreak:   int(row.LongestStreak),
+			TotalPagesRead:  int(row.TotalPagesRead),
+			PagesReadToday:  int(row.PagesToday),
+			TotalKhatamDone: int(row.TotalKhatamCompleted),
+			LastActiveDate:  row.LastActiveDate.Time,
+		})
+	}
+
+	return candidates, nil
+}

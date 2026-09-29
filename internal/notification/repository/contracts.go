@@ -1,0 +1,88 @@
+package repository
+
+import (
+	"context"
+	"time"
+
+	"qurafy-services/internal/notification/entity"
+)
+
+// ListFilter narrows a page of the notification list.
+type ListFilter struct {
+	// Category is nil for "every category".
+	Category   *entity.Category
+	UnreadOnly bool
+	Limit      int
+	Offset     int
+}
+
+// ItemRepository is the notification list and its delivery state.
+type ItemRepository interface {
+	// Create inserts one item. The bool is false when the dedup key was already
+	// taken, which is the database-level guarantee that an emission happens at
+	// most once (BR-NOTIF-7).
+	Create(ctx context.Context, item entity.Item) (entity.Item, bool, error)
+
+	List(ctx context.Context, userID string, filter ListFilter) ([]entity.Item, error)
+	Count(ctx context.Context, userID string, filter ListFilter) (int, error)
+
+	// MarkRead reports how many rows changed: zero means it was already read, or
+	// the id does not belong to this reader.
+	MarkRead(ctx context.Context, id string, userID string, at time.Time) (int, error)
+	MarkUnread(ctx context.Context, id string, userID string) (int, error)
+	MarkAllRead(ctx context.Context, userID string, at time.Time, category *entity.Category) (int, error)
+
+	CountUnread(ctx context.Context, userID string) (int, error)
+	CountUnreadByCategory(ctx context.Context, userID string) (map[entity.Category]int, error)
+
+	// ListPendingPush returns rows waiting for delivery, oldest first.
+	ListPendingPush(ctx context.Context, limit int) ([]entity.Item, error)
+
+	// CountSystemPushesOnDate counts the pushes of the system class that reached
+	// the reader on a local date. Reminder projections are excluded by their
+	// push status, not by a category filter (BR-NOTIF-8).
+	CountSystemPushesOnDate(ctx context.Context, userID string, localDate time.Time) (int, error)
+
+	MarkPushed(ctx context.Context, id string, providerMessageID string, deviceCount int, at time.Time) error
+	MarkPushFailed(ctx context.Context, id string) error
+	MarkPushTerminal(ctx context.Context, id string, status entity.PushStatus) error
+
+	DeleteOlderThan(ctx context.Context, before time.Time, limit int) (int, error)
+}
+
+// DailyVerseRepository is the frozen record of which verse was published when.
+type DailyVerseRepository interface {
+	Find(ctx context.Context, date time.Time) (entity.DailyVerse, bool, error)
+
+	// Claim inserts the day's verse, or reports that one was already published.
+	Claim(ctx context.Context, verse entity.DailyVerse) (entity.DailyVerse, bool, error)
+}
+
+// PreferencesRepository stores the system notification switches and the
+// scheduling state the job maintains for them.
+type PreferencesRepository interface {
+	Find(ctx context.Context, userID string) (entity.Preferences, bool, error)
+	Upsert(ctx context.Context, preferences entity.Preferences) (entity.Preferences, error)
+
+	// ListDue returns enabled rows whose send time has arrived, oldest first.
+	ListDue(ctx context.Context, now time.Time, limit int) ([]entity.ScheduledPreference, error)
+
+	// ListDormant returns enabled rows with no send time, least recently
+	// reconciled first so the round-robin stays fair.
+	ListDormant(ctx context.Context, limit int) ([]entity.ScheduledPreference, error)
+
+	// UpdateNextSendAt stores the next send instant, or nil to mark the row
+	// dormant.
+	UpdateNextSendAt(ctx context.Context, userID string, nextSendAt *time.Time) error
+
+	// TouchReconciled advances the round-robin cursor on the named rows.
+	TouchReconciled(ctx context.Context, userIDs []string, at time.Time) error
+}
+
+// VersePoolRepository is the candidate set the daily verse is drawn from. It is
+// declared here but implemented over the Quran domain's storage by an adapter in
+// cmd/api, so the notification domain never reads the verses table directly.
+type VersePoolRepository interface {
+	PoolSize(ctx context.Context) (int, error)
+	PoolEntry(ctx context.Context, index int) (entity.HikmahVerse, bool, error)
+}

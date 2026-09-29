@@ -1519,21 +1519,259 @@ Bentuk pesan yang dikirim server lewat FCM. Ini bukan endpoint, tetapi bagian da
   },
   "data": {
     "kind": "daily",
-    "reminderLogId": "3f7c1e9a-1234-5678-90ab-cdef12345678",
-    "planId": "f8c3b2a1-1234-5678-90ab-cdef12345678"
+    "reminderLogId": "3f7c1e9a-1234-5678-90ab-cdef12345678"
   }
 }
 ```
 
-_(Catatan: teks pesan disusun server seluruhnya dan tidak boleh disusun ulang aplikasi — bahasa yang mengundang dijaga di satu tempat (`BR-REM-5`), dan isinya tidak pernah memuat catatan tadabbur atau refleksi (`BR-REM-7`). `reminderLogId` dikirim balik lewat §4.6 saat notifikasi diketuk. Aksi "matikan" pada notifikasi memakai `kind` untuk memanggil §4.3 tanpa membaca keadaan lebih dulu.)_
+_(Catatan: teks pesan disusun server seluruhnya dan tidak boleh disusun ulang aplikasi — bahasa yang mengundang dijaga di satu tempat (`BR-REM-5`), dan isinya tidak pernah memuat catatan tadabbur atau refleksi (`BR-REM-7`). `reminderLogId` dikirim balik lewat §4.6 saat notifikasi diketuk. Aksi "matikan" pada notifikasi memakai `kind` untuk memanggil §4.3 tanpa membaca keadaan lebih dulu. `data` sengaja hanya memuat dua pengenal ini; `planId` tidak dikirim, dan aplikasi yang membutuhkannya mengambilnya dari endpoint rencana.)_
 
 ---
 
-## 5. User Settings (`/api/v1/settings`)
+## 5. Notifications (`/api/v1/notifications`)
 
 **Auth:** API Security Headers + Bearer Token.
 
-### 5.1 Get User Settings
+Pusat pemberitahuan: riwayat apa saja yang pernah dikatakan Qurafy kepada pengguna. Aturan bisnisnya `BR-NOTIF-1` … `BR-NOTIF-12` (`docs/core/prd-next-phase.md` §12.4); keputusan teknisnya `docs/features/post-mvp-technical-requirements.md` §4.
+
+Dua catatan yang berlaku untuk seluruh area ini:
+
+- **Daftar bersifat pasif.** Setiap pemberitahuan tercatat di sini walaupun push-nya tertunda, tertahan jam tenang, atau tidak mungkin dikirim karena pengguna tidak punya perangkat aktif (`BR-NOTIF-2`). Yang tidak pernah muncul adalah pemberitahuan yang tidak pernah terjadi.
+- **Urutan rute penting.** `/unread-count`, `/read-all`, dan `/preferences` harus terdaftar **sebelum** `/:id`, atau router akan memperlakukannya sebagai id. Pola yang sama sudah dipakai pada `/saved-verses/status` yang mendahului `/saved-verses/:id`.
+
+### 5.1 Get Notifications
+
+- **Endpoint:** `GET /api/v1/notifications`
+- **Description:** Daftar pemberitahuan milik pengguna, terbaru lebih dulu. Terpaginasikan.
+
+**Query Parameters:**
+
+| Nama | Tipe | Wajib | Keterangan |
+| --- | --- | --- | --- |
+| `page` | integer | tidak | Berdefault `1`. |
+| `limit` | integer | tidak | Berdefault `10`, maksimum `50`. |
+| `category` | string | tidak | `reminder`, `pencapaian`, atau `hikmah`. Bila kosong, seluruh kategori dikembalikan. |
+| `unreadOnly` | boolean | tidak | Bila `true`, hanya yang belum dibaca. |
+
+**Response `200 OK`:**
+
+```json
+{
+  "code": "200",
+  "message": "success",
+  "data": [
+    {
+      "id": "6f1c9d2e-1234-5678-90ab-cdef12345678",
+      "category": "pencapaian",
+      "kind": "khatam_completed",
+      "title": "Khatam!",
+      "body": "Kamu menyelesaikan seluruh jadwal rencanamu.",
+      "payload": {
+        "category": "pencapaian",
+        "planId": "f8c3b2a1-1234-5678-90ab-cdef12345678"
+      },
+      "isRead": false,
+      "createdAt": "2026-09-29T13:04:11Z",
+      "readAt": null
+    },
+    {
+      "id": "a74e1b30-1234-5678-90ab-cdef12345678",
+      "category": "hikmah",
+      "kind": "daily_verse",
+      "title": "Mutiara Ayat Hari Ini",
+      "body": "Dan bersegeralah kamu kepada ampunan Tuhanmu…",
+      "payload": {
+        "category": "hikmah",
+        "verseKey": "3:133",
+        "verseDate": "2026-09-29"
+      },
+      "isRead": true,
+      "createdAt": "2026-09-29T05:00:00Z",
+      "readAt": "2026-09-29T05:12:40Z"
+    }
+  ],
+  "pagination": {
+    "page": 1,
+    "limit": 10,
+    "totalItems": 42,
+    "totalPages": 5,
+    "hasNextPage": true
+  }
+}
+```
+
+_(Catatan: `payload` memuat peta `data` yang sama dengan yang dibawa push (§5.7), sehingga logika tautan dalam aplikasi untuk daftar dan untuk ketukan notifikasi adalah kode yang sama. `kind` bernilai salah satu dari `daily`, `weekend`, `behind`, `resume`, `first_plan`, `khatam_completed`, `streak_7`, `streak_30`, `streak_100`, `juz_5`, `juz_10`, `juz_15`, atau `daily_verse`. Teks `title` dan `body` dibekukan saat pemberitahuan dibuat, sehingga riwayat tidak pernah berubah kalimatnya ketika katalog teks diperbarui.)_
+
+**Error:**
+
+| HTTP | Code | Kapan |
+| --- | --- | --- |
+| `400` | `NOTIFICATION_CATEGORY_INVALID` | `category` di luar ketiga nilai yang dikenal |
+| `401` | `UNAUTHORIZED` | Header keamanan atau access token tidak sah |
+
+### 5.2 Update Notification
+
+- **Endpoint:** `PATCH /api/v1/notifications/:id`
+- **Description:** Menandai satu pemberitahuan sudah dibaca atau belum dibaca. `:id` adalah `id` dari §5.1.
+
+**Request Body:**
+
+```json
+{
+  "isRead": true
+}
+```
+
+**Response `204 No Content`**
+
+_(Catatan: `204` diberikan tanpa syarat, termasuk untuk id yang tidak dikenal, id milik pengguna lain, atau id yang bukan UUID. Alasannya sama dengan §4.6: aplikasi tidak punya cara memakai perbedaan itu, dan `404` versus `204` akan membuat endpoint ini dapat dipakai untuk menebak keberadaan pemberitahuan milik orang lain. Karena itu **tidak ada** kode galat `NOTIFICATION_NOT_FOUND` — ketiadaannya disengaja. Menandai terbaca tidak pernah mengubah apa pun bagi pengguna lain, termasuk pada mutiara ayat yang isinya sama untuk semua orang (`BR-NOTIF-12`).)_
+
+**Error:**
+
+| HTTP | Code | Kapan |
+| --- | --- | --- |
+| `400` | `INVALID_REQUEST` | Body bukan JSON yang sah, atau `isRead` bukan boolean |
+
+### 5.3 Mark All Read
+
+- **Endpoint:** `POST /api/v1/notifications/read-all`
+- **Description:** Menandai seluruh pemberitahuan pengguna sebagai terbaca. Body boleh kosong; bila memuat `category`, hanya kategori itu yang ditandai.
+
+**Request Body:**
+
+```json
+{
+  "category": "pencapaian"
+}
+```
+
+**Response `200 OK`:**
+
+```json
+{
+  "code": "200",
+  "message": "success",
+  "data": {
+    "updatedCount": 7,
+    "unreadCount": 3
+  }
+}
+```
+
+_(Catatan: `updatedCount` adalah jumlah baris yang benar-benar berubah, sehingga pemanggilan kedua mengembalikan `0` dan endpoint ini jujur tentang sifat idempotennya. `unreadCount` adalah sisa belum dibaca pengguna di seluruh kategori, supaya aplikasi dapat menyetel lencananya tanpa permintaan lanjutan.)_
+
+**Error:**
+
+| HTTP | Code | Kapan |
+| --- | --- | --- |
+| `400` | `NOTIFICATION_CATEGORY_INVALID` | `category` di luar ketiga nilai yang dikenal |
+
+### 5.4 Unread Count
+
+- **Endpoint:** `GET /api/v1/notifications/unread-count`
+- **Description:** Jumlah pemberitahuan yang belum dibaca, dipecah per kategori. Dipakai untuk lencana lonceng, yang harus tampil saat aplikasi dibuka tanpa perlu memuat daftarnya lebih dulu.
+
+**Response `200 OK`:**
+
+```json
+{
+  "code": "200",
+  "message": "success",
+  "data": {
+    "total": 12,
+    "byCategory": {
+      "reminder": 3,
+      "pencapaian": 4,
+      "hikmah": 5
+    }
+  }
+}
+```
+
+_(Catatan: `byCategory` disertakan karena aplikasi menampilkan tiga tab dan membutuhkan lencana per tab, bukan hanya totalnya. Endpoint ini sengaja berdiri sendiri alih-alih menumpang pada §5.1, karena memaksanya lewat daftar berarti aplikasi harus memuat satu halaman penuh beserta seluruh isinya hanya untuk menggambar satu angka.)_
+
+### 5.5 Get Notification Preferences
+
+- **Endpoint:** `GET /api/v1/notifications/preferences`
+
+**Response `200 OK`:**
+
+```json
+{
+  "code": "200",
+  "message": "success",
+  "data": {
+    "hikmahEnabled": true,
+    "hikmahSendHour": 5,
+    "hikmahEffectiveSendTime": "05:00",
+    "pencapaianEnabled": true,
+    "quietHours": {
+      "enabled": true,
+      "startMinutes": 1320,
+      "endMinutes": 270,
+      "startTime": "22:00",
+      "endTime": "04:30"
+    }
+  }
+}
+```
+
+_(Catatan: `hikmahEnabled` berdefault `true` — mutiara ayat menyala sendiri sejak pemasangan, berbeda dari pengingat (`BR-NOTIF-10`). `hikmahEffectiveSendTime` adalah jam yang benar-benar akan dipakai hari ini setelah pergeseran jam tenang, dengan bentuk yang sama seperti `effectiveSendTime` pada §4.1. `quietHours` adalah jendela milik pengaturan pengingat yang sama; ia tidak pernah disimpan ulang di sini, sehingga kedua endpoint selalu menampilkan angka yang identik.)_
+
+### 5.6 Update Notification Preferences
+
+- **Endpoint:** `PATCH /api/v1/notifications/preferences`
+- **Description:** Mengubah sakelar dan jam kirim mutiara ayat. Semua field **opsional**: field yang tidak dikirim tidak diubah. Endpoint ini juga yang dipanggil aksi "matikan" dari dalam pemberitahuan mutiara ayat, sehingga pembisuan berjalan satu langkah (`BR-NOTIF-10`).
+
+**Request Body:**
+
+```json
+{
+  "hikmahEnabled": false,
+  "hikmahSendHour": 6,
+  "pencapaianEnabled": true
+}
+```
+
+**Response `200 OK`:** bentuk yang sama dengan §5.5.
+
+**Error:**
+
+| HTTP | Code | Kapan |
+| --- | --- | --- |
+| `400` | `NOTIFICATION_SEND_HOUR_INVALID` | `hikmahSendHour` di luar 0–23 |
+| `422` | `NOTIFICATION_SEND_HOUR_CONFLICTS_QUIET_HOURS` | Jam kirim jatuh di dalam jam tenang dan tidak ada waktu layak dalam 120 menit. Pesannya menyebut dua jam terdekat yang akan diterima, sama seperti §4.2 |
+
+### 5.7 Push Payload Reference
+
+Bentuk pesan pemberitahuan sistem yang dikirim server lewat FCM. Ini bukan endpoint, tetapi bagian dari kontrak karena aplikasi harus menanganinya.
+
+```json
+{
+  "notification": {
+    "title": "Mutiara Ayat Hari Ini",
+    "body": "Dan bersegeralah kamu kepada ampunan Tuhanmu…"
+  },
+  "data": {
+    "category": "hikmah",
+    "kind": "daily_verse",
+    "notificationId": "a74e1b30-1234-5678-90ab-cdef12345678",
+    "verseKey": "3:133"
+  }
+}
+```
+
+_(Catatan: `category` adalah yang membuat aksi "matikan" pada notifikasi bekerja tanpa membaca keadaan lebih dulu — ia memanggil §5.6 dengan `hikmahEnabled: false`. `notificationId` dikirim balik lewat §5.2 saat pemberitahuan dibuka. Teks pesan disusun server seluruhnya dan tidak boleh disusun ulang aplikasi. Pemberitahuan sistem tidak pernah memuat ajakan berlangganan, angka yang memeringkat, atau perbandingan dengan pengguna lain (`BR-NOTIF-11`), dan tidak pernah memuat catatan tadabbur, refleksi, alasan jeda, maupun nama rencana (`BR-NOTIF-4`).)_
+
+_(Catatan: pengingat tetap memakai payload pada §4.7 dan `reminderLogId`, bukan `notificationId`. Keduanya jalur terpisah dan tidak boleh tertukar.)_
+
+---
+
+## 6. User Settings (`/api/v1/settings`)
+
+**Auth:** API Security Headers + Bearer Token.
+
+### 6.1 Get User Settings
 
 - **Endpoint:** `GET /api/v1/settings`
 
@@ -1557,7 +1795,7 @@ _(Catatan: teks pesan disusun server seluruhnya dan tidak boleh disusun ulang ap
 }
 ```
 
-### 5.2 Update User Settings
+### 6.2 Update User Settings
 
 - **Endpoint:** `PATCH /api/v1/settings`
 
@@ -1586,12 +1824,12 @@ _(Catatan: teks pesan disusun server seluruhnya dan tidak boleh disusun ulang ap
 
 ---
 
-## 6. Saved Verses & Bookmarks (`/api/v1/saved-verses`)
+## 7. Saved Verses & Bookmarks (`/api/v1/saved-verses`)
 
 Base URL: `/api/v1/saved-verses`  
 Semua endpoint mewajibkan header `Authorization: Bearer <accessToken>`.
 
-### 6.1 List Saved Verses (Favorites & Bookmarks)
+### 7.1 List Saved Verses (Favorites & Bookmarks)
 
 Mengambil daftar ayat yang disimpan pengguna (favorit & bookmark). Response langsung di-_join_ dan diperkaya dengan teks Arab mushaf (Uthmani, IndoPak, Imlaei), terjemahan Indonesia & Inggris, serta transliterasi agar mobile app dapat langsung me-render ayat tanpa fetch ulang.
 
@@ -1640,7 +1878,7 @@ Mengambil daftar ayat yang disimpan pengguna (favorit & bookmark). Response lang
 
 ---
 
-### 6.2 Toggle Favorite Verse (Quick Love)
+### 7.2 Toggle Favorite Verse (Quick Love)
 
 Menandai atau menghapus tanda favorit pada ayat (idempotent toggle). Metadata surah & mushaf otomatis diselesaikan oleh backend.
 
@@ -1687,7 +1925,7 @@ Menandai atau menghapus tanda favorit pada ayat (idempotent toggle). Metadata su
 
 ---
 
-### 6.3 Create / Upsert Bookmark & Catatan Tadabbur
+### 7.3 Create / Upsert Bookmark & Catatan Tadabbur
 
 Menyimpan bookmark beserta catatan refleksi/tadabbur. Jika ayat sudah pernah di-bookmark, catatan akan diperbarui (upsert).
 
@@ -1733,7 +1971,7 @@ Menyimpan bookmark beserta catatan refleksi/tadabbur. Jika ayat sudah pernah di-
 
 ---
 
-### 6.4 Update Catatan Tadabbur
+### 7.4 Update Catatan Tadabbur
 
 Memperbarui isi catatan refleksi pada bookmark yang sudah ada.
 
@@ -1777,7 +2015,7 @@ Memperbarui isi catatan refleksi pada bookmark yang sudah ada.
 
 ---
 
-### 6.5 Delete Saved Verse (Favorite / Bookmark)
+### 7.5 Delete Saved Verse (Favorite / Bookmark)
 
 Menghapus simpanan ayat milik user. Mendukung 2 cara pemanggilan:
 
@@ -1807,7 +2045,7 @@ Menghapus simpanan ayat milik user. Mendukung 2 cara pemanggilan:
 
 ---
 
-### 6.6 Batch Verse Status Check
+### 7.6 Batch Verse Status Check
 
 Mengambil seluruh nomor ayat yang difavoritkan & dibookmark pada 1 surah tertentu (digunakan oleh Reader page).
 
@@ -1831,9 +2069,9 @@ Mengambil seluruh nomor ayat yang difavoritkan & dibookmark pada 1 surah tertent
 
 ---
 
-## 7. Analytics (`/api/v1/analytics`)
+## 8. Analytics (`/api/v1/analytics`)
 
-### 7.1 Get Global Analytics
+### 8.1 Get Global Analytics
 
 Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly overview dengan kalender dan breakdown mingguan, speed insight, komparasi periode, sesi terbaru, dan plan khatam).
 
@@ -2091,7 +2329,7 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
 
 ---
 
-## 8. Endpoint Summary
+## 9. Endpoint Summary
 
 ```http
 # Auth
@@ -2138,6 +2376,14 @@ POST   /api/v1/reminders/devices
 DELETE /api/v1/reminders/devices
 POST   /api/v1/reminders/:id/opened
 
+# Notifications
+GET    /api/v1/notifications?page=:page&limit=:limit&category=:category&unreadOnly=:unreadOnly
+GET    /api/v1/notifications/unread-count
+GET    /api/v1/notifications/preferences
+PATCH  /api/v1/notifications/preferences
+PATCH  /api/v1/notifications/:id
+POST   /api/v1/notifications/read-all
+
 # Saved Verses (Favorites & Bookmarks)
 GET    /api/v1/saved-verses
 POST   /api/v1/saved-verses/favorite
@@ -2153,7 +2399,7 @@ GET    /api/v1/analytics?days=:days&recentLimit=:recentLimit
 
 ---
 
-## 9. Standard Error Format
+## 10. Standard Error Format
 
 ```json
 {
@@ -2172,6 +2418,8 @@ GET    /api/v1/analytics?days=:days&recentLimit=:recentLimit
 | `400`       | `REMINDER_TIMEZONE_INVALID`  | Zona waktu pengingat bukan nama IANA yang sah              |
 | `400`       | `REMINDER_QUIET_HOURS_INVALID` | Jam tenang pengingat tidak sah                           |
 | `400`       | `REMINDER_KIND_INVALID`      | Jenis pengingat tidak dikenal                              |
+| `400`       | `NOTIFICATION_CATEGORY_INVALID` | Kategori pemberitahuan di luar `reminder`, `pencapaian`, `hikmah` |
+| `400`       | `NOTIFICATION_SEND_HOUR_INVALID` | Jam kirim mutiara ayat di luar 0–23                     |
 | `401`       | `UNAUTHORIZED`               | Missing/invalid API security headers atau JWT access token |
 | `404`       | `SAVED_VERSE_NOT_FOUND`      | Resource not found                                         |
 | `409`       | `KHATAM_PLAN_ALREADY_ACTIVE` | Active plan conflict                                       |
@@ -2187,5 +2435,6 @@ GET    /api/v1/analytics?days=:days&recentLimit=:recentLimit
 | `422`       | `REMINDER_TIER_REQUIRED`     | Jenis pengingat ini memerlukan Qurafy Pro                  |
 | `422`       | `REMINDER_DAILY_LIMIT_EXCEEDED` | Jumlah jenis pengingat melampaui batas paket            |
 | `422`       | `REMINDER_DEVICE_LIMIT_EXCEEDED` | Jumlah perangkat terdaftar melampaui batas            |
+| `422`       | `NOTIFICATION_SEND_HOUR_CONFLICTS_QUIET_HOURS` | Jam kirim mutiara ayat jatuh di jam tenang tanpa waktu layak dalam 120 menit |
 | `429`       | `TOO_MANY_REQUESTS`          | Rate limit exceeded                                        |
 | `500`       | `INTERNAL_SERVER_ERROR`      | Internal server error                                      |

@@ -1,0 +1,168 @@
+-- name: CreateNotificationItem :one
+INSERT INTO notification_items (
+    user_id,
+    category,
+    kind,
+    local_date,
+    title,
+    body,
+    payload,
+    source_id,
+    dedup_key,
+    push_status,
+    pushed_at
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+ON CONFLICT (user_id, dedup_key) DO NOTHING
+RETURNING *;
+
+-- name: ListNotificationItems :many
+SELECT *
+FROM notification_items
+WHERE user_id = $1
+  AND (sqlc.narg('category')::text IS NULL OR category = sqlc.narg('category')::text)
+  AND (NOT sqlc.arg('unread_only')::boolean OR read_at IS NULL)
+ORDER BY created_at DESC, id DESC
+LIMIT sqlc.arg('limit') OFFSET sqlc.arg('offset');
+
+-- name: CountNotificationItems :one
+SELECT count(*)
+FROM notification_items
+WHERE user_id = $1
+  AND (sqlc.narg('category')::text IS NULL OR category = sqlc.narg('category')::text)
+  AND (NOT sqlc.arg('unread_only')::boolean OR read_at IS NULL);
+
+-- name: MarkNotificationRead :execrows
+UPDATE notification_items
+SET read_at = $3, updated_at = NOW()
+WHERE id = $1
+  AND user_id = $2
+  AND read_at IS NULL;
+
+-- name: MarkNotificationUnread :execrows
+UPDATE notification_items
+SET read_at = NULL, updated_at = NOW()
+WHERE id = $1
+  AND user_id = $2
+  AND read_at IS NOT NULL;
+
+-- name: MarkAllNotificationsRead :execrows
+UPDATE notification_items
+SET read_at = sqlc.arg('read_at'), updated_at = NOW()
+WHERE user_id = sqlc.arg('user_id')
+  AND read_at IS NULL
+  AND (sqlc.narg('category')::text IS NULL OR category = sqlc.narg('category')::text);
+
+-- name: CountUnreadNotifications :one
+SELECT count(*)
+FROM notification_items
+WHERE user_id = $1
+  AND read_at IS NULL;
+
+-- name: CountUnreadNotificationsByCategory :many
+SELECT category, count(*) AS unread
+FROM notification_items
+WHERE user_id = $1
+  AND read_at IS NULL
+GROUP BY category;
+
+-- name: ListPendingPushItems :many
+SELECT *
+FROM notification_items
+WHERE push_status = 'pending'
+ORDER BY created_at
+LIMIT $1;
+
+-- name: CountSystemPushesOnDate :one
+SELECT count(*)
+FROM notification_items
+WHERE user_id = $1
+  AND local_date = $2
+  AND push_status = 'sent';
+
+-- name: MarkNotificationPushed :exec
+UPDATE notification_items
+SET push_status = 'sent',
+    pushed_at = $2,
+    provider_message_id = $3,
+    device_count = $4,
+    attempt_count = attempt_count + 1,
+    updated_at = NOW()
+WHERE id = $1;
+
+-- name: MarkNotificationPushFailed :exec
+UPDATE notification_items
+SET push_status = 'failed',
+    attempt_count = attempt_count + 1,
+    updated_at = NOW()
+WHERE id = $1;
+
+-- name: MarkNotificationPushTerminal :exec
+UPDATE notification_items
+SET push_status = $2, updated_at = NOW()
+WHERE id = $1;
+
+-- name: DeleteNotificationItemsOlderThan :execrows
+DELETE FROM notification_items
+WHERE id IN (
+    SELECT n.id FROM notification_items n
+    WHERE n.created_at < $1
+    ORDER BY n.created_at
+    LIMIT $2
+);
+
+-- name: FindDailyVerse :one
+SELECT * FROM daily_verses WHERE verse_date = $1;
+
+-- name: ClaimDailyVerse :one
+INSERT INTO daily_verses (verse_date, verse_id, selection_algo, push_title, push_body)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (verse_date) DO NOTHING
+RETURNING *;
+
+-- name: FindNotificationPreferences :one
+SELECT * FROM notification_preferences WHERE user_id = $1;
+
+-- name: UpsertNotificationPreferences :one
+INSERT INTO notification_preferences (
+    user_id,
+    hikmah_enabled,
+    pencapaian_enabled,
+    hikmah_send_hour
+) VALUES ($1, $2, $3, $4)
+ON CONFLICT (user_id) DO UPDATE SET
+    hikmah_enabled = EXCLUDED.hikmah_enabled,
+    pencapaian_enabled = EXCLUDED.pencapaian_enabled,
+    hikmah_send_hour = EXCLUDED.hikmah_send_hour,
+    updated_at = NOW()
+RETURNING *;
+
+-- name: ListDueHikmahPreferences :many
+SELECT p.*, s.timezone, s.send_hour, s.quiet_hours_enabled,
+       s.quiet_hours_start_minutes, s.quiet_hours_end_minutes
+FROM notification_preferences p
+LEFT JOIN user_reminder_settings s ON s.user_id = p.user_id
+WHERE p.hikmah_enabled
+  AND p.hikmah_next_send_at IS NOT NULL
+  AND p.hikmah_next_send_at <= $1
+ORDER BY p.hikmah_next_send_at
+LIMIT $2;
+
+-- name: ListDormantHikmahPreferences :many
+SELECT p.*, s.timezone, s.send_hour, s.quiet_hours_enabled,
+       s.quiet_hours_start_minutes, s.quiet_hours_end_minutes
+FROM notification_preferences p
+LEFT JOIN user_reminder_settings s ON s.user_id = p.user_id
+WHERE p.hikmah_enabled
+  AND p.hikmah_next_send_at IS NULL
+ORDER BY p.last_reconciled_at ASC NULLS FIRST
+LIMIT $1;
+
+-- name: UpdateHikmahNextSendAt :exec
+UPDATE notification_preferences
+SET hikmah_next_send_at = $2, updated_at = NOW()
+WHERE user_id = $1;
+
+-- name: TouchHikmahReconciled :exec
+UPDATE notification_preferences
+SET last_reconciled_at = $2
+WHERE user_id = ANY($1::uuid[]);

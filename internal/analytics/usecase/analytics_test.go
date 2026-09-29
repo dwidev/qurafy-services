@@ -236,3 +236,10 @@ func TestGetAnalytics_ZeroPagesSpeedInsight(t *testing.T) {
 		t.Errorf("expected 0%% subuh, got %d", res.SpeedInsight.TimeDistribution.Subuh)
 	}
 }
+
+func (m *mockAnalyticsRepo) ListMilestoneCandidates(
+	ctx context.Context,
+	localDate time.Time,
+) ([]entity.MilestoneCandidate, error) {
+	return nil, m.err
+}

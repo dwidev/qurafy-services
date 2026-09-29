@@ -1,0 +1,407 @@
+package usecase
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"qurafy-services/internal/notification/entity"
+	"qurafy-services/pkg/quiethours"
+)
+
+// quietSchedule covers 18:00 to 20:00 Jakarta. The test clock reads 12:00 UTC,
+// which is 19:00 there.
+func quietSchedule() entity.Schedule {
+	return entity.Schedule{
+		Timezone:         "Asia/Jakarta",
+		ReminderSendHour: 20,
+		QuietHours: quiethours.QuietHours{
+			Enabled:      true,
+			StartMinutes: 18 * 60,
+			EndMinutes:   20 * 60,
+		},
+	}
+}
+
+func seedPending(items *fakeItemRepo, item entity.Item) {
+	_, _, _ = items.Create(context.Background(), item)
+}
+
+func TestPreparePushBatchDispatchesToEveryDevice(t *testing.T) {
+	items := &fakeItemRepo{}
+	service := newTestService(
+		items, newFakeDailyVerseRepo(), newFakePreferencesRepo(), poolOf(3),
+		&fakeDevices{tokens: map[string][]string{"user-1": {"token-a", "token-b"}}},
+		&fakeProgress{},
+		&fakeSchedule{schedule: defaultScheduleFor()},
+	)
+
+	seedPending(items, entity.Item{
+		UserID: "user-1", Category: entity.CategoryPencapaian, Kind: entity.KindKhatamCompleted,
+		LocalDate: time.Date(2026, 9, 29, 0, 0, 0, 0, time.UTC),
+		Title:     "Khatam!", Body: "Selesai.",
+		DedupKey: "achievement:khatam_completed:plan-a", PushStatus: entity.PushPending,
+	})
+
+	dispatches, summary, err := service.PreparePushBatch(
+		context.Background(),
+		time.Date(2026, 9, 29, 12, 0, 0, 0, time.UTC),
+		10,
+	)
+	if err != nil {
+		t.Fatalf("prepare: %v", err)
+	}
+
+	if len(dispatches) != 1 {
+		t.Fatalf("expected one dispatch, got %d", len(dispatches))
+	}
+
+	if len(dispatches[0].Tokens) != 2 {
+		t.Errorf("expected both devices, got %d", len(dispatches[0].Tokens))
+	}
+
+	if summary.Pending != 1 {
+		t.Errorf("expected one pending row, got %d", summary.Pending)
+	}
+}
+
+// TestReaderWithoutADeviceKeepsTheRow is the deliberate divergence from the
+// reminder path: the list is the product, so only the push is skipped.
+func TestReaderWithoutADeviceKeepsTheRow(t *testing.T) {
+	items := &fakeItemRepo{}
+	service := newTestService(
+		items, newFakeDailyVerseRepo(), newFakePreferencesRepo(), poolOf(3),
+		&fakeDevices{tokens: map[string][]string{}},
+		&fakeProgress{},
+		&fakeSchedule{schedule: defaultScheduleFor()},
+	)
+
+	seedPending(items, entity.Item{
+		UserID: "user-1", Category: entity.CategoryPencapaian, Kind: entity.KindFirstPlan,
+		LocalDate: time.Date(2026, 9, 29, 0, 0, 0, 0, time.UTC),
+		DedupKey:  "achievement:first_plan", PushStatus: entity.PushPending,
+	})
+
+	dispatches, summary, err := service.PreparePushBatch(
+		context.Background(),
+		time.Date(2026, 9, 29, 12, 0, 0, 0, time.UTC),
+		10,
+	)
+	if err != nil {
+		t.Fatalf("prepare: %v", err)
+	}
+
+	if len(dispatches) != 0 {
+		t.Errorf("expected no dispatch without a device, got %d", len(dispatches))
+	}
+
+	if summary.Skipped != 1 {
+		t.Errorf("expected one skipped, got %d", summary.Skipped)
+	}
+
+	if got := items.statusOf("achievement:first_plan"); got != entity.PushSkipped {
+		t.Errorf("expected the row to survive as skipped, got %s", got)
+	}
+
+	if got := len(items.all()); got != 1 {
+		t.Errorf("expected the list row to survive, got %d rows", got)
+	}
+}
+
+// TestAchievementWaitsOutQuietHours is BR-NOTIF-9 for the deferred half: the push
+// is held, not dropped, and the list row is already there.
+func TestAchievementWaitsOutQuietHours(t *testing.T) {
+	items := &fakeItemRepo{}
+	service := newTestService(
+		items, newFakeDailyVerseRepo(), newFakePreferencesRepo(), poolOf(3),
+		&fakeDevices{tokens: map[string][]string{"user-1": {"token-a"}}},
+		&fakeProgress{},
+		&fakeSchedule{schedule: quietSchedule()},
+	)
+
+	seedPending(items, entity.Item{
+		UserID: "user-1", Category: entity.CategoryPencapaian, Kind: entity.KindKhatamCompleted,
+		LocalDate: time.Date(2026, 9, 29, 0, 0, 0, 0, time.UTC),
+		DedupKey:  "achievement:khatam_completed:plan-a", PushStatus: entity.PushPending,
+	})
+
+	dispatches, summary, err := service.PreparePushBatch(
+		context.Background(),
+		time.Date(2026, 9, 29, 12, 0, 0, 0, time.UTC),
+		10,
+	)
+	if err != nil {
+		t.Fatalf("prepare: %v", err)
+	}
+
+	if len(dispatches) != 0 {
+		t.Errorf("expected nothing to go out during quiet hours, got %d", len(dispatches))
+	}
+
+	if summary.Suppressed != 0 {
+		t.Errorf("expected the achievement to be held rather than suppressed, got %d", summary.Suppressed)
+	}
+
+	if got := items.statusOf("achievement:khatam_completed:plan-a"); got != entity.PushPending {
+		t.Errorf("expected the row to stay queued, got %s", got)
+	}
+}
+
+// TestVerseThatLostItsDayIsSuppressed is the other half: a verse cannot be
+// deferred, because delivering it tomorrow would show yesterday's verse as
+// today's.
+func TestVerseThatLostItsDayIsSuppressed(t *testing.T) {
+	items := &fakeItemRepo{}
+	service := newTestService(
+		items, newFakeDailyVerseRepo(), newFakePreferencesRepo(), poolOf(3),
+		&fakeDevices{tokens: map[string][]string{"user-1": {"token-a"}}},
+		&fakeProgress{},
+		&fakeSchedule{schedule: quietSchedule()},
+	)
+
+	key := entity.HikmahDedupKey(time.Date(2026, 9, 28, 0, 0, 0, 0, time.UTC))
+
+	seedPending(items, entity.Item{
+		UserID: "user-1", Category: entity.CategoryHikmah, Kind: entity.KindDailyVerse,
+		LocalDate: time.Date(2026, 9, 28, 0, 0, 0, 0, time.UTC),
+		DedupKey:  key, PushStatus: entity.PushPending,
+	})
+
+	_, summary, err := service.PreparePushBatch(
+		context.Background(),
+		time.Date(2026, 9, 29, 12, 0, 0, 0, time.UTC),
+		10,
+	)
+	if err != nil {
+		t.Fatalf("prepare: %v", err)
+	}
+
+	if summary.Suppressed != 1 {
+		t.Errorf("expected one suppressed, got %d", summary.Suppressed)
+	}
+
+	if got := items.statusOf(key); got != entity.PushSuppressed {
+		t.Errorf("expected the stale verse to be suppressed, got %s", got)
+	}
+}
+
+// TestVersesOwnDayIsNotSuppressed is the guard against over-eager suppression:
+// a verse published this morning and still waiting tonight is simply late.
+func TestVersesOwnDayIsNotSuppressed(t *testing.T) {
+	items := &fakeItemRepo{}
+	service := newTestService(
+		items, newFakeDailyVerseRepo(), newFakePreferencesRepo(), poolOf(3),
+		&fakeDevices{tokens: map[string][]string{"user-1": {"token-a"}}},
+		&fakeProgress{},
+		&fakeSchedule{schedule: quietSchedule()},
+	)
+
+	key := entity.HikmahDedupKey(time.Date(2026, 9, 29, 0, 0, 0, 0, time.UTC))
+
+	seedPending(items, entity.Item{
+		UserID: "user-1", Category: entity.CategoryHikmah, Kind: entity.KindDailyVerse,
+		LocalDate: time.Date(2026, 9, 29, 0, 0, 0, 0, time.UTC),
+		DedupKey:  key, PushStatus: entity.PushPending,
+	})
+
+	_, summary, err := service.PreparePushBatch(
+		context.Background(),
+		time.Date(2026, 9, 29, 12, 0, 0, 0, time.UTC),
+		10,
+	)
+	if err != nil {
+		t.Fatalf("prepare: %v", err)
+	}
+
+	if summary.Suppressed != 0 {
+		t.Errorf("expected today's verse to wait rather than be suppressed, got %d", summary.Suppressed)
+	}
+
+	if got := items.statusOf(key); got != entity.PushPending {
+		t.Errorf("expected the row to stay queued, got %s", got)
+	}
+}
+
+// TestSystemCeilingHoldsAtOnePushPerDay is BR-NOTIF-8. Any category is counted,
+// including the verse, so the ceiling is a ceiling on the whole class.
+func TestSystemCeilingHoldsAtOnePushPerDay(t *testing.T) {
+	items := &fakeItemRepo{}
+	service := newTestService(
+		items, newFakeDailyVerseRepo(), newFakePreferencesRepo(), poolOf(3),
+		&fakeDevices{tokens: map[string][]string{"user-1": {"token-a"}}},
+		&fakeProgress{},
+		&fakeSchedule{schedule: defaultScheduleFor()},
+	)
+
+	today := time.Date(2026, 9, 29, 0, 0, 0, 0, time.UTC)
+
+	// One system push already went out today.
+	items.items = append(items.items, entity.Item{
+		ID: "sent-1", UserID: "user-1", Category: entity.CategoryHikmah,
+		Kind: entity.KindDailyVerse, LocalDate: today,
+		DedupKey: "hikmah:2026-09-29", PushStatus: entity.PushSent,
+	})
+
+	seedPending(items, entity.Item{
+		ID: "pending-1", UserID: "user-1", Category: entity.CategoryPencapaian,
+		Kind: entity.KindKhatamCompleted, LocalDate: today,
+		DedupKey: "achievement:khatam_completed:plan-a", PushStatus: entity.PushPending,
+	})
+
+	_, summary, err := service.PreparePushBatch(
+		context.Background(),
+		time.Date(2026, 9, 29, 12, 0, 0, 0, time.UTC),
+		10,
+	)
+	if err != nil {
+		t.Fatalf("prepare: %v", err)
+	}
+
+	if summary.Suppressed != 1 {
+		t.Errorf("expected the second push of the day to be held back, got %d", summary.Suppressed)
+	}
+
+	// The row is still there for the reader to find.
+	if got := len(items.all()); got != 2 {
+		t.Errorf("expected both rows to remain in the list, got %d", got)
+	}
+}
+
+// TestReminderRowsAreNotCountedAgainstTheCeiling pins the structural separation:
+// reminder projections carry no push status of their own, so they never consume
+// the system allowance.
+func TestReminderRowsAreNotCountedAgainstTheCeiling(t *testing.T) {
+	items := &fakeItemRepo{}
+
+	reminderLogID := "3f7c1e9a-1234-5678-90ab-cdef12345678"
+	if err := (&Service{items: items}).ProjectReminder(context.Background(), ReminderProjection{
+		UserID:        "user-1",
+		ReminderLogID: reminderLogID,
+		Kind:          string(entity.KindDaily),
+		Title:         "Waktunya membaca",
+		Body:          "Hari ini 4 halaman.",
+		LocalDate:     time.Date(2026, 9, 29, 0, 0, 0, 0, time.UTC),
+	}); err != nil {
+		t.Fatalf("project: %v", err)
+	}
+
+	count, err := items.CountSystemPushesOnDate(context.Background(), "user-1", time.Date(2026, 9, 29, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatalf("count: %v", err)
+	}
+
+	if count != 0 {
+		t.Errorf("expected a reminder row not to count against the system ceiling, got %d", count)
+	}
+}
+
+// TestProjectedReminderCarriesTheSentText freezes the wording, so a later change
+// to the copy catalogue cannot rewrite what the reader was told.
+func TestProjectedReminderCarriesTheSentText(t *testing.T) {
+	items := &fakeItemRepo{}
+	service := &Service{items: items}
+
+	projection := ReminderProjection{
+		UserID:        "user-1",
+		ReminderLogID: "3f7c1e9a-1234-5678-90ab-cdef12345678",
+		Kind:          string(entity.KindDaily),
+		Title:         "Waktunya membaca",
+		Body:          "Hari ini 4 halaman, mulai dari Al-Baqarah:255.",
+		LocalDate:     time.Date(2026, 9, 29, 0, 0, 0, 0, time.UTC),
+	}
+
+	if err := service.ProjectReminder(context.Background(), projection); err != nil {
+		t.Fatalf("project: %v", err)
+	}
+
+	all := items.all()
+	if len(all) != 1 {
+		t.Fatalf("expected one row, got %d", len(all))
+	}
+
+	if all[0].Body != projection.Body {
+		t.Errorf("expected the sent body to be stored verbatim, got %q", all[0].Body)
+	}
+
+	if all[0].Category != entity.CategoryReminder {
+		t.Errorf("expected the reminder category, got %s", all[0].Category)
+	}
+
+	if all[0].SourceID == nil || *all[0].SourceID != projection.ReminderLogID {
+		t.Error("expected the reminder log to be referenced")
+	}
+}
+
+// TestProjectingTheSameReminderTwiceWritesOneRow covers a retried delivery.
+func TestProjectingTheSameReminderTwiceWritesOneRow(t *testing.T) {
+	items := &fakeItemRepo{}
+	service := &Service{items: items}
+
+	projection := ReminderProjection{
+		UserID:        "user-1",
+		ReminderLogID: "3f7c1e9a-1234-5678-90ab-cdef12345678",
+		Kind:          string(entity.KindDaily),
+		Title:         "Waktunya membaca",
+		Body:          "Hari ini 4 halaman.",
+		LocalDate:     time.Date(2026, 9, 29, 0, 0, 0, 0, time.UTC),
+	}
+
+	_ = service.ProjectReminder(context.Background(), projection)
+	_ = service.ProjectReminder(context.Background(), projection)
+
+	if got := len(items.all()); got != 1 {
+		t.Errorf("expected one row, got %d", got)
+	}
+}
+
+// TestUnknownReminderKindIsNotProjected keeps the check constraint from being
+// hit by a kind the app could not render anyway.
+func TestUnknownReminderKindIsNotProjected(t *testing.T) {
+	items := &fakeItemRepo{}
+	service := &Service{items: items}
+
+	err := service.ProjectReminder(context.Background(), ReminderProjection{
+		UserID:        "user-1",
+		ReminderLogID: "3f7c1e9a-1234-5678-90ab-cdef12345678",
+		Kind:          "not_a_kind",
+		LocalDate:     time.Date(2026, 9, 29, 0, 0, 0, 0, time.UTC),
+	})
+	if err != nil {
+		t.Fatalf("expected a silent skip, got %v", err)
+	}
+
+	if got := len(items.all()); got != 0 {
+		t.Errorf("expected no row, got %d", got)
+	}
+}
+
+// TestPruneDropsOnlyOldRowsAndNeverReminderLogs pins the retention boundary.
+func TestPruneDropsOnlyOldRowsAndNeverReminderLogs(t *testing.T) {
+	items := &fakeItemRepo{}
+	service := &Service{items: items}
+
+	now := time.Date(2026, 9, 29, 12, 0, 0, 0, time.UTC)
+
+	seedPending(items, entity.Item{
+		ID: "old", UserID: "user-1", DedupKey: "old",
+		CreatedAt: now.AddDate(0, 0, -entity.RetentionDays-1),
+	})
+	seedPending(items, entity.Item{
+		ID: "recent", UserID: "user-1", DedupKey: "recent",
+		CreatedAt: now.AddDate(0, 0, -10),
+	})
+
+	pruned, err := service.Prune(context.Background(), now, 100)
+	if err != nil {
+		t.Fatalf("prune: %v", err)
+	}
+
+	if pruned != 1 {
+		t.Errorf("expected one row pruned, got %d", pruned)
+	}
+
+	remaining := items.all()
+	if len(remaining) != 1 || remaining[0].ID != "recent" {
+		t.Errorf("expected only the recent row to survive, got %v", remaining)
+	}
+}

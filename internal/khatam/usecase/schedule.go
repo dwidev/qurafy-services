@@ -363,6 +363,13 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 		_ = s.cache.DelPattern(ctx, fmt.Sprintf("analytics:global:%s:*", plan.UserID))
 	}
 
+	// The celebration is recorded after the commit, never inside it: a push can
+	// never be sent from within the khatam transaction, and a list row that could
+	// not be written must not undo a finished khatam.
+	if isPlanCompleted && planFound && plan.UserID != "" {
+		s.recordKhatamCompleted(ctx, plan.UserID, schedule.PlanID)
+	}
+
 	progress, err := s.getProgressSnapshot(ctx, schedule.PlanID)
 	if err != nil {
 		return entity.CompleteScheduleResult{}, err

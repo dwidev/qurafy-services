@@ -1,0 +1,144 @@
+package entity
+
+import "time"
+
+// Category is the kind of thing the reader was told. Only three exist, and the
+// database check constraint enforces the same list (BR-NOTIF-1).
+type Category string
+
+const (
+	// CategoryReminder is the history of reminders that actually reached the
+	// reader.
+	CategoryReminder Category = "reminder"
+	// CategoryPencapaian is an achievement worth celebrating.
+	CategoryPencapaian Category = "pencapaian"
+	// CategoryHikmah is the daily verse, identical for every reader on a date.
+	CategoryHikmah Category = "hikmah"
+)
+
+// FilterableCategories lists the categories the app offers as filters, in the
+// order it presents them.
+func FilterableCategories() []Category {
+	return []Category{CategoryReminder, CategoryPencapaian, CategoryHikmah}
+}
+
+// IsValidCategory reports whether the value is one of the three known
+// categories.
+func IsValidCategory(value string) bool {
+	switch Category(value) {
+	case CategoryReminder, CategoryPencapaian, CategoryHikmah:
+		return true
+	default:
+		return false
+	}
+}
+
+// Kind names the specific notification within a category. The list is closed:
+// a kind the app cannot render must never be emitted, so a broken streak has no
+// kind at all and therefore cannot be sent (BR-NOTIF-7).
+type Kind string
+
+const (
+	KindDaily           Kind = "daily"
+	KindWeekend         Kind = "weekend"
+	KindBehind          Kind = "behind"
+	KindResume          Kind = "resume"
+	KindFirstPlan       Kind = "first_plan"
+	KindKhatamCompleted Kind = "khatam_completed"
+	KindStreak7         Kind = "streak_7"
+	KindStreak30        Kind = "streak_30"
+	KindStreak100       Kind = "streak_100"
+	KindJuz5            Kind = "juz_5"
+	KindJuz10           Kind = "juz_10"
+	KindJuz15           Kind = "juz_15"
+	KindDailyVerse      Kind = "daily_verse"
+)
+
+// CategoryOf reports the category a kind belongs to. An unknown kind falls to
+// the achievement category, which is the only one with no side effects beyond
+// the list row.
+func CategoryOf(kind Kind) Category {
+	switch kind {
+	case KindDaily, KindWeekend, KindBehind, KindResume:
+		return CategoryReminder
+	case KindDailyVerse:
+		return CategoryHikmah
+	default:
+		return CategoryPencapaian
+	}
+}
+
+// IsValidKind reports whether the value is one of the known kinds, mirroring
+// the database check constraint.
+func IsValidKind(value string) bool {
+	switch Kind(value) {
+	case KindDaily, KindWeekend, KindBehind, KindResume,
+		KindFirstPlan, KindKhatamCompleted,
+		KindStreak7, KindStreak30, KindStreak100,
+		KindJuz5, KindJuz10, KindJuz15,
+		KindDailyVerse:
+		return true
+	default:
+		return false
+	}
+}
+
+// PushStatus is where a notification stands with respect to delivery. The list
+// is passive: every status except `not_applicable` still leaves a row the reader
+// can find (BR-NOTIF-2).
+type PushStatus string
+
+const (
+	// PushNotApplicable marks a reminder projection: its push state lives in
+	// reminder_logs, and this table only carries the list row.
+	PushNotApplicable PushStatus = "not_applicable"
+	// PushPending means the row is queued for the flusher.
+	PushPending PushStatus = "pending"
+	// PushSent means at least one device accepted the push.
+	PushSent PushStatus = "sent"
+	// PushFailed means delivery was attempted and did not succeed.
+	PushFailed PushStatus = "failed"
+	// PushSkipped means there was no device to deliver to.
+	PushSkipped PushStatus = "skipped"
+	// PushSuppressed means quiet hours or the system daily cap stopped it. It is
+	// never retried: a push landing at a random later hour is exactly what the
+	// quiet hours rule exists to prevent.
+	PushSuppressed PushStatus = "suppressed"
+)
+
+// Item is one row of the notification list. The text is frozen at creation
+// rather than re-rendered on read, so a change to the copy catalogue never
+// rewrites history.
+type Item struct {
+	ID        string
+	UserID    string
+	Category  Category
+	Kind      Kind
+	LocalDate time.Time
+	Title     string
+	Body      string
+	// Payload mirrors the push data map, so the app has one deep-link contract
+	// for the list and for the notification tap. It carries identifiers only.
+	Payload    map[string]string
+	SourceID   *string
+	DedupKey   string
+	ReadAt     *time.Time
+	PushStatus PushStatus
+	PushedAt   *time.Time
+	CreatedAt  time.Time
+}
+
+// IsRead reports whether the reader has seen this item in the list. It is not
+// the same fact as a reminder's opened_at: that measures usefulness inside a
+// 24-hour window, while this one never expires.
+func (i Item) IsRead() bool {
+	return i.ReadAt != nil
+}
+
+// MaxListLimit bounds how many items one page may carry, matching the shared
+// pagination ceiling.
+const MaxListLimit = 50
+
+// RetentionDays is how long a notification row is kept before pruning. It never
+// touches reminder_logs, reading history, or reflections (BR-NOTIF-12).
+const RetentionDays = 90

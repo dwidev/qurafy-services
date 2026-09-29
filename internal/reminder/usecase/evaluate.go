@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"qurafy-services/internal/reminder/entity"
+	"qurafy-services/pkg/quiethours"
 )
 
 // Decision is what one due reminder should become. It is deliberately explicit
@@ -222,7 +223,7 @@ func withinResumeWindow(pauseEndedOn time.Time, now time.Time, loc *time.Locatio
 // moment. Because the due query only returns rows whose send time has already
 // arrived, this is normally tomorrow's slot.
 func nextSlotAfter(now time.Time, shared entity.ReminderSharedSettings, loc *time.Location) *time.Time {
-	slot, ok := NextSendSlot(now, shared.SendHour, shared.QuietHours, loc)
+	slot, ok := quiethours.NextSendSlot(now, shared.SendHour, shared.QuietHours, loc)
 	if !ok {
 		return nil
 	}

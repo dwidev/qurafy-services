@@ -1,0 +1,155 @@
+package usecase
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"qurafy-services/internal/notification/entity"
+)
+
+// AchievementInput is what another domain hands over when something worth
+// celebrating has happened.
+type AchievementInput struct {
+	UserID     string
+	Kind       string
+	PlanID     string
+	OccurredAt time.Time
+}
+
+// RecordKhatamCompleted records the celebration for a finished plan. It is
+// called after the khatam transaction has committed, never inside it.
+func (s *Service) RecordKhatamCompleted(ctx context.Context, userID string, planID string) error {
+	if strings.TrimSpace(userID) == "" || strings.TrimSpace(planID) == "" {
+		return nil
+	}
+
+	return s.emitMilestone(ctx, userID, entity.KhatamCompletedMilestone(planID), s.now())
+}
+
+// RecordFirstPlan records the celebration for a reader's very first plan. The
+// dedup key carries no discriminator, so the unique index expresses "once ever"
+// as a database constraint rather than as a count query, and the plan-creation
+// retry path is safe without any extra check.
+func (s *Service) RecordFirstPlan(ctx context.Context, userID string) error {
+	if strings.TrimSpace(userID) == "" {
+		return nil
+	}
+
+	return s.emitMilestone(ctx, userID, entity.FirstPlanMilestone(), s.now())
+}
+
+// ReconcileAchievements scans the readers whose counters may have crossed a
+// threshold and records whatever they reached.
+//
+// Streaks and juz totals are counters, not events: they are read from committed
+// state rather than hooked where they are written. That is what makes them
+// robust against the reading path's swallowed errors, self-healing after a lost
+// notification, and trivially idempotent. The latency a background scan is
+// usually blamed for does not exist here, because the push is flushed by the
+// job either way.
+func (s *Service) ReconcileAchievements(ctx context.Context, now time.Time, limit int) (int, error) {
+	if s.progress == nil {
+		return 0, nil
+	}
+
+	candidates, err := s.progress.ListMilestoneCandidates(ctx, localDateOf(now, time.UTC))
+	if err != nil {
+		return 0, err
+	}
+
+	if limit > 0 && len(candidates) > limit {
+		candidates = candidates[:limit]
+	}
+
+	recorded := 0
+
+	for _, progress := range candidates {
+		enabled, err := s.pencapaianEnabled(ctx, progress.UserID)
+		if err != nil {
+			return recorded, err
+		}
+
+		if !enabled {
+			continue
+		}
+
+		if progress.LastActiveDate == nil {
+			continue
+		}
+
+		milestones := entity.StreakMilestones(progress.CurrentStreak, *progress.LastActiveDate)
+
+		// The page total only ever grows, so the day's reading is the interval
+		// [total - today, total].
+		pagesBefore := progress.TotalPagesRead - progress.PagesReadToday
+		milestones = append(milestones, entity.JuzMilestones(pagesBefore, progress.TotalPagesRead)...)
+
+		for _, milestone := range milestones {
+			created, err := s.emitMilestoneCreated(ctx, progress.UserID, milestone, now)
+			if err != nil {
+				return recorded, err
+			}
+
+			if created {
+				recorded++
+			}
+		}
+	}
+
+	return recorded, nil
+}
+
+// emitMilestone records one milestone, ignoring whether it was new.
+func (s *Service) emitMilestone(ctx context.Context, userID string, milestone entity.Milestone, now time.Time) error {
+	_, err := s.emitMilestoneCreated(ctx, userID, milestone, now)
+
+	return err
+}
+
+// emitMilestoneCreated records one milestone and reports whether the row was
+// new. The unique index on the dedup key is the arbiter: a repeat emission
+// returns no row and therefore queues no push.
+func (s *Service) emitMilestoneCreated(
+	ctx context.Context,
+	userID string,
+	milestone entity.Milestone,
+	now time.Time,
+) (bool, error) {
+	message := RenderAchievement(milestone.Kind, milestone.Value)
+	localDate := localDateOf(now, time.UTC)
+
+	payload := map[string]string{
+		"category": string(entity.CategoryPencapaian),
+		"kind":     string(milestone.Kind),
+	}
+
+	_, created, err := s.items.Create(ctx, entity.Item{
+		UserID:     userID,
+		Category:   entity.CategoryPencapaian,
+		Kind:       milestone.Kind,
+		LocalDate:  localDate,
+		Title:      message.Title,
+		Body:       message.Body,
+		Payload:    payload,
+		DedupKey:   milestone.DedupKey,
+		PushStatus: entity.PushPending,
+	})
+	if err != nil {
+		return false, err
+	}
+
+	return created, nil
+}
+
+// pencapaianEnabled reports whether the reader still wants achievement
+// notifications. The switch exists so the feature can be silenced without
+// silencing the daily verse.
+func (s *Service) pencapaianEnabled(ctx context.Context, userID string) (bool, error) {
+	preferences, err := s.preferencesOrDefaults(ctx, userID)
+	if err != nil {
+		return false, err
+	}
+
+	return preferences.PencapaianEnabled, nil
+}

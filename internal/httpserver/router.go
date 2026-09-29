@@ -11,6 +11,7 @@ import (
 	authhandler "qurafy-services/internal/auth/handler"
 	khatamhandler "qurafy-services/internal/khatam/handler"
 	appmiddleware "qurafy-services/internal/middleware"
+	notificationhandler "qurafy-services/internal/notification/handler"
 	quranhandler "qurafy-services/internal/quran/handler"
 	reminderhandler "qurafy-services/internal/reminder/handler"
 	savedversehandler "qurafy-services/internal/savedverse/handler"
@@ -32,6 +33,7 @@ type Dependencies struct {
 	SavedVerse     *savedversehandler.Handler
 	Analytics      *analyticshandler.Handler
 	Reminders      *reminderhandler.Handler
+	Notifications  *notificationhandler.Handler
 	RateLimiter    func(http.Handler) http.Handler
 	BasicAuth      func(http.Handler) http.Handler
 }
@@ -133,6 +135,20 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 			reminders.With(dependencies.RateLimiter).Post("/devices", dependencies.Reminders.RegisterDevice)
 			reminders.Delete("/devices", dependencies.Reminders.UnregisterDevice)
 			reminders.Post("/{id}/opened", dependencies.Reminders.RecordOpen)
+		})
+
+		api.Route("/notifications", func(notifications chi.Router) {
+			notifications.Use(dependencies.AuthMiddleware)
+
+			// The literal paths are registered before "/{id}" so chi does not
+			// match "preferences" and "unread-count" as ids. The same hazard is
+			// already handled for "/saved-verses/status".
+			notifications.Get("/", dependencies.Notifications.Get)
+			notifications.Get("/unread-count", dependencies.Notifications.UnreadCount)
+			notifications.Get("/preferences", dependencies.Notifications.GetPreferences)
+			notifications.Patch("/preferences", dependencies.Notifications.UpdatePreferences)
+			notifications.Post("/read-all", dependencies.Notifications.ReadAll)
+			notifications.Patch("/{id}", dependencies.Notifications.Update)
 		})
 	})
 

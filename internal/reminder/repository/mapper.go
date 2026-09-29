@@ -8,6 +8,7 @@ import (
 
 	"qurafy-services/db/generated"
 	"qurafy-services/internal/reminder/entity"
+	"qurafy-services/pkg/quiethours"
 	"qurafy-services/pkg/timeutil"
 )
 
@@ -103,7 +104,7 @@ func mapSharedSettings(row generated.UserReminderSetting) entity.ReminderSharedS
 		UserID:   formatUUID(row.UserID),
 		Timezone: row.Timezone,
 		SendHour: int(row.SendHour),
-		QuietHours: entity.QuietHours{
+		QuietHours: quiethours.QuietHours{
 			Enabled:      row.QuietHoursEnabled,
 			StartMinutes: int(row.QuietHoursStartMinutes),
 			EndMinutes:   int(row.QuietHoursEndMinutes),
@@ -137,7 +138,7 @@ func mapDueReminder(row generated.ListDueUserRemindersRow) entity.ScheduledRemin
 			UserID:   formatUUID(row.UserID),
 			Timezone: row.Timezone,
 			SendHour: int(row.SendHour),
-			QuietHours: entity.QuietHours{
+			QuietHours: quiethours.QuietHours{
 				Enabled:      row.QuietHoursEnabled,
 				StartMinutes: int(row.QuietHoursStartMinutes),
 				EndMinutes:   int(row.QuietHoursEndMinutes),
@@ -161,7 +162,7 @@ func mapDormantReminder(row generated.ListDormantUserRemindersRow) entity.Schedu
 			UserID:   formatUUID(row.UserID),
 			Timezone: row.Timezone,
 			SendHour: int(row.SendHour),
-			QuietHours: entity.QuietHours{
+			QuietHours: quiethours.QuietHours{
 				Enabled:      row.QuietHoursEnabled,
 				StartMinutes: int(row.QuietHoursStartMinutes),
 				EndMinutes:   int(row.QuietHoursEndMinutes),

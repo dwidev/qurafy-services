@@ -5,13 +5,11 @@ import (
 	"fmt"
 
 	"firebase.google.com/go/v4/messaging"
-
-	"qurafy-services/internal/reminder/job"
 )
 
-// FCMSender delivers reminders through Firebase Cloud Messaging. It is the only
-// place in the reminder feature that talks to the provider, so the job itself
-// can be exercised with a fake.
+// FCMSender delivers pushes through Firebase Cloud Messaging. It is the only
+// place in the service that talks to the provider, so every caller can be
+// exercised with a fake.
 type FCMSender struct {
 	client *messaging.Client
 }
@@ -21,7 +19,7 @@ func NewFCMSender(client *messaging.Client) *FCMSender {
 	return &FCMSender{client: client}
 }
 
-// Send delivers one reminder to every token of one reader in a single multicast
+// Send delivers one message to every token of one reader in a single multicast
 // call.
 //
 // The per-token results matter twice over: the count of successes decides
@@ -29,9 +27,9 @@ func NewFCMSender(client *messaging.Client) *FCMSender {
 // unregistered are collected so they can be switched off. Their error text is
 // deliberately discarded — it can echo the token back, and tokens must never
 // reach a log.
-func (s *FCMSender) Send(ctx context.Context, message job.PushMessage) (job.PushResult, error) {
+func (s *FCMSender) Send(ctx context.Context, message Message) (Result, error) {
 	if len(message.Tokens) == 0 {
-		return job.PushResult{}, nil
+		return Result{}, nil
 	}
 
 	multicast := &messaging.MulticastMessage{
@@ -45,10 +43,10 @@ func (s *FCMSender) Send(ctx context.Context, message job.PushMessage) (job.Push
 
 	response, err := s.client.SendEachForMulticast(ctx, multicast)
 	if err != nil {
-		return job.PushResult{}, fmt.Errorf("send reminder multicast: %w", err)
+		return Result{}, fmt.Errorf("send push multicast: %w", err)
 	}
 
-	result := job.PushResult{
+	result := Result{
 		SuccessCount: response.SuccessCount,
 		FailureCount: response.FailureCount,
 	}

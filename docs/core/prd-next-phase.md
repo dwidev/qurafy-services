@@ -124,6 +124,7 @@ MVP membuat perjalanan khatam mungkin dimulai. Fase berikutnya membuat perjalana
 | Kartu Ayat (§9) | Tingkat berbagi per pengguna aktif; pengguna baru dari tautan berbagi | Pengguna menjadi jalur pertumbuhan |
 | Khatam Bareng (§10) | Jumlah kelompok aktif; pengguna baru dari undangan; retensi kelompok vs individu | Berjalan bersama lebih tahan lama |
 | Mode Ramadan (§11) | Pengguna baru pada periode Ramadan; retensi 30 dan 60 hari setelah Idulfitri | Lonjakan musiman menjadi pengguna tetap |
+| Pusat Pemberitahuan (§12) | Tingkat pembukaan mutiara ayat; jumlah pencapaian yang benar-benar dirayakan | Daftar pemberitahuan dipakai kembali, bukan dibiarkan kosong |
 
 ### 3.3 Kebutuhan pengukuran
 
@@ -131,7 +132,7 @@ MVP membuat perjalanan khatam mungkin dimulai. Fase berikutnya membuat perjalana
 
 ---
 
-# BAGIAN I — ENAM FITUR PASCA-MVP
+# BAGIAN I — TUJUH FITUR PASCA-MVP
 
 ---
 
@@ -144,10 +145,11 @@ MVP membuat perjalanan khatam mungkin dimulai. Fase berikutnya membuat perjalana
 | **Fase A** | Pengingat (§5), Mode Jeda (§6), Arsip Khatam (§8) | Pengguna tidak berhenti di tengah perjalanan |
 | **Fase B** | Kartu Ayat untuk Berbagi (§9) | Nilai harian dan jalur pertumbuhan |
 | **Fase C** | Khatam Bareng (§10), Mode Ramadan (§11) | Komunitas dan musim permintaan tertinggi |
+| **Fase E** | Pusat Pemberitahuan (§12) | Alasan kembali membuka aplikasi di luar kewajiban harian |
 
 ### 4.2 Alasan urutan rilis
 
-Fase A menahan pengguna yang sudah ada. Fase B memperkuat nilai dan mendatangkan pengguna baru. Fase C memperbesar skala.
+Fase A menahan pengguna yang sudah ada. Fase B memperkuat nilai dan mendatangkan pengguna baru. Fase C memperbesar skala. Fase E memberi tempat bagi nilai yang sudah dikirim agar tidak lewat begitu saja.
 
 > **Fase C tidak boleh dimulai sebelum Fase A selesai.** Mengerjakan komunitas dan musim sebelum menahan pengguna sama dengan menuang air ke ember bocor.
 
@@ -158,10 +160,11 @@ Fase A menahan pengguna yang sudah ada. Fase B memperkuat nilai dan mendatangkan
 - **Kartu Ayat (§9)** memakai pembaca dan simpanan ayat yang sudah ada.
 - **Khatam Bareng (§10)** bergantung pada Arsip Khatam dan pemulihan hari terlewat yang sudah berjalan.
 - **Mode Ramadan (§11)** berdiri di atas seluruh fitur sebelumnya; ia kemasan musiman, bukan mesin baru.
+- **Pusat Pemberitahuan (§12)** memakai ulang mesin pengiriman Pengingat (§5) dan membaca keadaan yang sudah dihitung Arsip Khatam (§8) dan statistik bacaan. Ia tidak menambah mesin pengiriman kedua.
 
 ### 4.4 Hubungan dengan paket Gratis dan Pro
 
-Keenam fitur ini **tersedia di paket Gratis**. Yang dibuka Pro adalah kedalaman, skala, dan kenyamanan di dalamnya — bukan akses ke fiturnya. Matriks lengkapnya ada di `docs/core/qurafy-subs-pro.md` §6; setiap fitur di bawah hanya menyebut pembagiannya sekilas pada sub-bagian terakhir.
+Ketujuh fitur ini **tersedia di paket Gratis**. Yang dibuka Pro adalah kedalaman, skala, dan kenyamanan di dalamnya — bukan akses ke fiturnya. Matriks lengkapnya ada di `docs/core/qurafy-subs-pro.md` §6; setiap fitur di bawah hanya menyebut pembagiannya sekilas pada sub-bagian terakhir.
 
 Prinsip pembatasnya satu: **perjalanan gratis harus tetap utuh dan menyenangkan.**
 
@@ -513,7 +516,79 @@ Metrik: pengguna baru pada periode Ramadan, tingkat penyelesaian target Ramadan,
 
 ---
 
-## 12. Risiko Bisnis Menyeluruh
+## 12. Pusat Pemberitahuan
+
+### 12.1 Masalah
+
+Pengingat (§5) sudah mengirim nilai setiap hari: pengingat bacaan, pengingat kontekstual, dan pesan kembali setelah jeda. Tetapi begitu notifikasi itu hilang dari layar kunci, isinya ikut hilang. Pengguna yang membuka aplikasi dua jam kemudian tidak punya cara mengetahui apa yang tadi dikatakan Qurafy, dan pengguna yang ponselnya sedang jauh tidak pernah tahu bahwa pengingatnya tiba sama sekali.
+
+Ada dua akibat yang lebih dalam daripada sekadar kehilangan satu pesan. Pertama, momen yang seharusnya dirayakan lewat begitu saja tanpa jejak: khatam yang selesai, rentetan hari yang bertahan lama, rencana pertama yang dimulai. Kedua, ayat yang dibaca pagi hari hilang dari ingatan sebelum malam, padahal mengulang satu ayat sehari jauh lebih mungkin menempel daripada membaca satu halaman sekali lalu.
+
+Halaman pemberitahuan sudah ada di aplikasi, tetapi isinya masih contoh. Ia menampilkan kategori yang belum pernah dikirim sistem mana pun, sehingga selama dibiarkan begitu, ia mengajarkan pengguna untuk tidak mempercayai Qurafy.
+
+### 12.2 Tujuan bisnis
+
+Membuat nilai yang sudah dikirim Pengingat tidak hilang begitu saja, dan menambah dua alasan baru untuk kembali membuka aplikasi: satu ayat yang menunggu setiap hari, dan pengakuan atas perjalanan yang sudah dijalani. Sasaran: menaikkan jumlah pembukaan aplikasi di luar kewajiban harian, dan menaikkan jumlah khatam kedua per pengguna.
+
+### 12.3 Nilai yang diterima pengguna
+
+Pengguna melihat satu halaman berisi semua yang pernah dikatakan Qurafy kepadanya, tersusun menurut waktu dan dapat disaring menurut jenisnya. Setiap pesan menandai dirinya sudah dibaca atau belum, dan seluruhnya dapat ditandai terbaca dalam satu langkah.
+
+Tiga jenis isi mengisi halaman itu. **Pengingat** adalah riwayat pengingat yang benar-benar tiba. **Pencapaian** adalah pengakuan atas momen yang layak dirayakan: rencana pertama dimulai, khatam selesai, rentetan hari mencapai tujuh, tiga puluh, atau seratus hari, dan jumlah juz yang terlewati. **Mutiara ayat** adalah satu ayat pilihan yang sama untuk seluruh pembaca pada tanggal lokal yang sama, dikirim pada satu jam yang berlaku umum, tunduk pada jam tenang, dan dapat dimatikan kapan saja.
+
+Halaman itu tidak pernah membangunkan siapa pun dengan sendirinya. Isi yang tidak dapat dikirim tepat waktu tetap tercatat di sana, sehingga pengguna menemukannya saat membuka aplikasi, bukan kehilangannya.
+
+### 12.4 Aturan bisnis
+
+1. **BR-NOTIF-1 — Hanya tiga kategori.** Pusat pemberitahuan memuat pengingat, pencapaian, dan mutiara ayat. Tidak ada kategori keempat tanpa perubahan pada dokumen ini lebih dulu.
+2. **BR-NOTIF-2 — Riwayat hanya memuat yang benar-benar terkirim, dan daftar bersifat pasif.** Tidak ada satu pun baris yang dibuat tanpa pengiriman sungguhan. Halaman kosong adalah keadaan yang sah dan harus tampil sebagai halaman kosong, bukan diisi contoh. Sebaliknya, pemberitahuan yang push-nya tertunda, tertahan, atau tidak mungkin dikirim **tetap tercatat pada daftar**: daftar tidak pernah membangunkan siapa pun, sehingga mencatatnya tidak merugikan, sedangkan menghilangkannya membuat pengguna kehilangan hal yang sebenarnya sudah menjadi miliknya.
+3. **BR-NOTIF-3 — Bahasa pemberitahuan bersifat mengundang.** Larangan `BR-REM-5` berlaku penuh di sini. Pusat pemberitahuan tidak pernah menyebut jumlah pengingat yang terlewat, tidak pernah menghitung hari kegagalan, dan tidak pernah membandingkan pengguna dengan pengguna lain.
+4. **BR-NOTIF-4 — Pemberitahuan tidak memuat data sensitif.** Larangan `BR-REM-7` berlaku penuh. Judul, badan, dan rujukan sumbernya tidak pernah memuat isi catatan tadabbur, refleksi pribadi, atau alasan jeda. Nama rencana khatam dikecualikan meskipun milik pengguna sendiri, karena ia teks bebas yang akan tampil di layar kunci.
+5. **BR-NOTIF-5 — Mutiara ayat adalah satu ayat per tanggal lokal.** Ayat dipilih sistem, bukan pengguna, dan pada satu tanggal lokal seluruh pembaca menerima ayat yang sama persis. Ayat yang sama tidak terpilih lagi sampai seluruh putaran kandidat habis, dan pilihan yang sudah terbit tidak pernah dihitung ulang.
+6. **BR-NOTIF-6 — Mutiara ayat mengikuti zona waktu pembaca.** Tanggal yang dimaksud adalah tanggal lokal pengguna, sebagaimana `BR-REM-9`. Dua pengguna di zona waktu berbeda karena itu dapat menerima ayat berbeda pada saat yang sama, dan itu memang benar: masing-masing sedang menjalani harinya sendiri.
+7. **BR-NOTIF-7 — Pencapaian dirayakan tepat sekali.** Setiap pencapaian dikirim satu kali per pengguna, dan pengiriman ulang atas pencapaian yang sama tidak pernah terjadi, termasuk bila permintaan diulang atau mesin pengirim berjalan berkali-kali. Rentetan hari yang putus tidak pernah menghasilkan pemberitahuan apa pun.
+8. **BR-NOTIF-8 — Pencapaian dan mutiara ayat adalah kelas frekuensi terpisah, dengan batas atasnya sendiri.** Keduanya tidak memakan jatah harian `BR-REM-2` dan tidak pernah menggantikan pengingat bacaan pengguna; batas Gratis satu per hari dan Pro tiga per hari tetap hanya mengikat pengingat. Karena terpisah, kelas ini wajib punya batasnya sendiri: **paling banyak satu push sistem per hari lokal**, di luar pengingat. Pencapaian yang tidak kebagian jatah tetap muncul di daftar, hanya push-nya yang ditahan.
+9. **BR-NOTIF-9 — Jam tenang mengikat semua push.** Tidak ada push kategori apa pun yang tiba di dalam jam tenang pengguna. Mutiara ayat dijadwalkan ulang ke waktu terdekat yang diizinkan; pencapaian ditahan sampai jam tenang berakhir dan barunya dikirim, bukan dibuang.
+10. **BR-NOTIF-10 — Mutiara ayat aktif secara bawaan.** Berbeda dari pengingat, mutiara ayat menyala sendiri sejak pengguna memasang aplikasi, dan pengguna mematikannya bila tidak menginginkannya.
+
+> **Ini pengecualian yang disengaja atas `BR-REM-1` dan prinsip §2.1 nomor 3.** Alasannya: mutiara ayat bukan pengingat tugas, melainkan isi yang berdiri sendiri, dan satu ayat sehari dinilai cukup ringan untuk hadir tanpa diminta. Karena pengecualian ini membebani pengguna tanpa persetujuannya lebih dulu, tiga syarat menyertainya dan bersifat wajib. Pertama, mutiara ayat tunduk pada jam tenang (`BR-NOTIF-9`), sehingga ia tidak pernah tiba saat pengguna tidur. Kedua, ia terhitung pada batas atas push sistem (`BR-NOTIF-8`), sehingga kehadirannya tidak menumpuk dengan pencapaian di hari yang sama. Ketiga, ia dapat dimatikan dalam satu langkah dari dalam pemberitahuannya sendiri, mengikuti pola `BR-REM-6`. Bila metrik §3.2 menunjukkan pemadaman yang tinggi, pengecualian ini ditinjau ulang sebelum fitur berikutnya dikerjakan.
+
+11. **BR-NOTIF-11 — Tidak ada tawaran dan tidak ada perbandingan di dalam pemberitahuan sistem.** Pencapaian dan mutiara ayat tidak pernah memuat ajakan berlangganan, tidak pernah menyebut pengguna lain, dan tidak pernah menampilkan angka yang memeringkat. Momen pencapaian adalah momen perhatian tinggi, dan justru karena itu ia dilarang dipakai untuk berjualan.
+
+12. **BR-NOTIF-12 — Status dibaca milik masing-masing pengguna, dan catatannya berumur terbatas.** Menandai satu pesan terbaca tidak pernah mengubah apa pun bagi pengguna lain, termasuk pada mutiara ayat yang isinya sama untuk semua orang. Baris pemberitahuan disimpan untuk jangka waktu terbatas lalu dibuang; pembuangan itu tidak pernah menyentuh riwayat bacaan, catatan, refleksi, maupun catatan kegunaan pengingat `BR-REM-11`, yang seluruhnya di luar jangkauannya.
+
+### 12.5 Kriteria penerimaan
+
+- ✓ Seluruh isi pusat pemberitahuan berasal dari pemberitahuan yang benar-benar terkirim, dan halaman tampil kosong sebelum ada apa pun.
+- ✓ Pengguna dapat menyaring pemberitahuan menurut jenisnya: pengingat, pencapaian, atau mutiara ayat.
+- ✓ Pengguna dapat menandai satu pemberitahuan terbaca, dan menandai seluruhnya terbaca dalam satu langkah; keduanya aman diulang.
+- ✓ Pada satu tanggal lokal, mutiara ayat yang tiba identik bagi seluruh pembaca yang menjalani tanggal itu.
+- ✓ Ayat yang sama tidak terpilih kembali sampai seluruh putaran kandidat habis.
+- ✓ Setiap pencapaian tiba tepat satu kali, walau mesin pengirim berjalan berkali-kali; rentetan hari yang putus tidak menghasilkan pemberitahuan apa pun.
+- ✓ Tidak ada push kategori apa pun yang tiba pada jam tenang pengguna.
+- ✓ Pengguna tidak pernah menerima lebih dari satu push sistem dalam satu hari lokal, dan pencapaian yang tertahan tetap muncul di daftar.
+- ✓ Pengguna dapat mematikan mutiara ayat dalam satu langkah dari dalam pemberitahuannya sendiri.
+- ✓ Pencapaian dan mutiara ayat tidak pernah mengurangi jatah pengingat harian pengguna.
+- ✓ Tidak ada teks pemberitahuan yang menyebut jumlah yang terlewat, memakai bahasa yang menghakimi, memuat ajakan berlangganan, atau membandingkan pengguna dengan orang lain.
+- ✓ Membuang catatan pemberitahuan yang sudah lama tidak pernah menghapus riwayat bacaan, catatan, refleksi, atau catatan kegunaan pengingat.
+
+### 12.6 Paket
+
+Pusat pemberitahuan tersedia penuh di paket Gratis: riwayat pengingat, pencapaian, dan mutiara ayat tanpa batas maupun penahan. Yang bukan kemampuan berbayar adalah hak melihat apa yang sudah dikatakan Qurafy kepada pengguna, dan menahannya akan melanggar prinsip bahwa perjalanan gratis harus tetap utuh. Rincian pembagian paket ada di `docs/core/qurafy-subs-pro.md` §6.
+
+### 12.7 Risiko dan metrik
+
+Risiko utama: mutiara ayat yang menyala sendiri menambah satu notifikasi harian yang tidak diminta, dan pengguna yang merasa dibanjiri akan mematikan notifikasi aplikasi di tingkat sistem operasi — pemadaman yang jauh lebih sulit dipulihkan daripada sekadar mematikan satu jenis pengingat. Risiko ini nyata terutama karena kelas ini terpisah dari batas `BR-REM-2`: tanpa batasnya sendiri, satu hari dapat berisi tiga pengingat ditambah mutiara ayat ditambah rentetan pencapaian yang kebetulan jatuh bersamaan. Mitigasi: batas atas push sistem `BR-NOTIF-8`, jam tenang yang mengikat semua push `BR-NOTIF-9`, tombol matikan satu langkah dari dalam pemberitahuannya sendiri, dan peninjauan ulang pengecualian `BR-NOTIF-10` bila tingkat pemadaman tinggi.
+
+Risiko kedua: pencapaian yang terlalu sering dikirim akan kehilangan maknanya. Mitigasi: ambang yang jarang tercapai, dan aturan satu kali per pencapaian.
+
+Risiko ketiga: momen pencapaian dipakai untuk berjualan. Mitigasi: larangan tegas pada `BR-NOTIF-11`, yang ditulis sebagai aturan dan bukan sekadar imbauan, karena justru momen perhatian tinggi yang paling menggoda.
+
+Metrik: tingkat pembukaan mutiara ayat, jumlah pemadaman mutiara ayat, jumlah khatam kedua per pengguna, dan jumlah pembukaan aplikasi di luar jam pengingat. Seluruhnya dihitung dari catatan yang sudah ada tanpa menambah permukaan yang menghadap pengguna, mengikuti semangat `BR-REM-11`.
+
+---
+
+## 13. Risiko Bisnis Menyeluruh
 
 | Risiko | Dampak | Mitigasi |
 | --- | --- | --- |
@@ -523,15 +598,17 @@ Metrik: pengguna baru pada periode Ramadan, tingkat penyelesaian target Ramadan,
 | Konten ayat salah pada kartu berbagi | Reputasi rusak dan tersebar luas | BR-SHARE-1 sampai BR-SHARE-4 dan BR-SHARE-8 |
 | Tekanan sosial pada Khatam Bareng | Pengguna merasa diawasi saat beribadah | BR-GROUP-1, BR-GROUP-3, BR-GROUP-6 |
 | Pengguna Ramadan hilang setelah Ramadan | Pertumbuhan semu | BR-RMD-8 dirancang bersama mode Ramadan |
-| Semua fase dikerjakan sekaligus | Tidak ada yang selesai dengan baik | Urutan §4.1 dan prasyarat §14.2 dipatuhi |
+| Semua fase dikerjakan sekaligus | Tidak ada yang selesai dengan baik | Urutan §4.1 dan prasyarat §15.2 dipatuhi |
+| Mutiara ayat terasa memaksa karena menyala sendiri | Pengguna mematikan notifikasi aplikasi di tingkat sistem operasi, dan pemulihan itu jauh lebih sulit | `BR-NOTIF-9` beserta dua syarat wajibnya; peninjauan ulang bila pemadaman tinggi |
 
 ---
 
-## 13. Definisi Berhasil per Fase
+## 14. Definisi Berhasil per Fase
 
 - **Fase A berhasil jika:** pengguna yang pernah terlewat kembali membaca, pembatalan rencana menurun, rentetan hari tidak lagi menjadi sumber rasa bersalah, dan perjalanan khatam lebih sering tuntas. **Bukan** diukur dari banyaknya pengingat yang terkirim.
 - **Fase B berhasil jika:** pengguna membuka Qurafy di luar kewajiban harian karena ingin, dan ayat yang dibagikan mendatangkan pengguna baru.
 - **Fase C berhasil jika:** perjalanan khatam dijalani bersama orang lain, dan gelombang pengguna Ramadan masih bersama Qurafy setelah Ramadan berakhir.
+- **Fase E berhasil jika:** halaman pemberitahuan dibuka kembali di luar kewajiban harian, mutiara ayat dibuka cukup sering untuk layak dipertahankan, dan tingkat pemadaman mutiara ayat rendah. **Bukan** diukur dari banyaknya pemberitahuan yang terkirim.
 
 ---
 
@@ -539,9 +616,9 @@ Metrik: pengguna baru pada periode Ramadan, tingkat penyelesaian target Ramadan,
 
 ---
 
-## 14. Urutan Rilis dan Prasyarat
+## 15. Urutan Rilis dan Prasyarat
 
-### 14.1 Fase
+### 15.1 Fase
 
 | Fase | Isi | Hasil bisnis |
 | --- | --- | --- |
@@ -549,25 +626,29 @@ Metrik: pengguna baru pada periode Ramadan, tingkat penyelesaian target Ramadan,
 | **B** | Kartu Ayat untuk Berbagi | Nilai harian dan jalur pertumbuhan |
 | **C** | Khatam Bareng, Mode Ramadan | Komunitas dan musim permintaan tertinggi |
 | **D** | Qurafy Pro (`docs/core/qurafy-subs-pro.md`) | Pendapatan berkelanjutan. **Dirilis bersamaan dengan rilis perdana**, sehingga Fase A menjadi penghalang rilis |
+| **E** | Pusat Pemberitahuan | Alasan kembali membuka aplikasi di luar kewajiban harian |
 
-### 14.2 Prasyarat masuk tiap fase
+> **Fase E hanya bergantung pada Fase A**, karena ia memakai ulang mesin pengiriman Pengingat. Posisinya di urutan huruf tidak mengikat: ia boleh ditarik lebih awal begitu Fase A selesai, dan urutan rilis sebenarnya tetap menjadi keputusan pemilik produk.
+
+### 15.2 Prasyarat masuk tiap fase
 
 | Fase | Prasyarat |
 | --- | --- |
-| **A** | Dokumen ini disetujui; keputusan §15.1 nomor 1 sampai 3 diambil; cara pengukuran metrik §3.2 tersedia |
+| **A** | Dokumen ini disetujui; keputusan §16.1 nomor 1 sampai 3 diambil; cara pengukuran metrik §3.2 tersedia |
 | **B** | Minimal tiga fitur Fase A berjalan; pemeriksaan kebenaran teks dan sumber kartu ayat sudah disiapkan |
 | **C** | Fase A selesai seluruhnya; Mode Jeda dan Pengingat terbukti dipakai; aturan kerahasiaan kelompok disetujui |
 | **D** | Fase A selesai (Pengingat, Mode Jeda, Arsip Khatam) karena Pro dirilis bersamaan rilis perdana; keputusan paket dan harga diambil (`docs/core/qurafy-subs-pro.md` §12) |
+| **E** | Fase A selesai; penyaring panjang ayat dan sumber terjemahannya sudah diperiksa terhadap `BR-NOTIF-4` |
 
-### 14.3 Peluncuran bertahap
+### 15.3 Peluncuran bertahap
 
 Satu fitur, ukur, lalu lanjut. Merilis beberapa fitur sekaligus membuat penyebab keberhasilan atau kegagalan tidak dapat diketahui, dan membuat kesalahan pada fitur yang sensitif — terutama kartu ayat — tidak terdeteksi lebih awal.
 
 ---
 
-## 15. Keputusan
+## 16. Keputusan
 
-### 15.1 Keputusan yang masih terbuka
+### 16.1 Keputusan yang masih terbuka
 
 | No | Keputusan | Rekomendasi |
 | --- | --- | --- |
@@ -577,9 +658,9 @@ Satu fitur, ukur, lalu lanjut. Merilis beberapa fitur sekaligus membuat penyebab
 | 4 | Apakah arsip khatam dan laporan perjalanan menjadi bagian gratis atau berbayar | Sudah dijawab: daftar gratis, laporan Pro (`docs/core/qurafy-subs-pro.md` §6.1) |
 | 5 | Kebijakan kelompok tidak aktif | Sudah dijawab: arsip otomatis setelah 90 hari (BR-GROUP-9) |
 
-### 15.2 Log keputusan atas pertentangan antar dokumen
+### 16.2 Log keputusan atas pertentangan antar dokumen
 
-Sepuluh pertentangan berikut ditemukan antara dokumen sumber dan keadaan produk saat ini. Semuanya sudah diputuskan, dan keputusannya mengikat.
+Sebelas pertentangan berikut ditemukan antara dokumen sumber dan keadaan produk saat ini. Semuanya sudah diputuskan, dan keputusannya mengikat.
 
 | No | Pertentangan | Putusan |
 | --- | --- | --- |
@@ -593,20 +674,21 @@ Sepuluh pertentangan berikut ditemukan antara dokumen sumber dan keadaan produk 
 | 8 | Cakupan langganan: dokumen lama mengecualikannya, dokumen Pro seluruhnya tentang langganan | Dokumen ini dan `docs/core/qurafy-subs-pro.md` menggantikan daftar non-goal MVP untuk langganan, catatan dan favorit, serta wawasan lanjutan |
 | 9 | Batas catatan: catatan bersifat rahasia dan dapat diekspor, rencana Pro membatasi 50 simpanan | Yang dibatasi hanya penambahan simpanan tadabbur baru. Favorit, penanda, dan refleksi harian tanpa batas. Catatan lama tidak pernah dihapus (`docs/core/qurafy-subs-pro.md` §7.2) |
 | 10 | Wawasan Pro melawan kemampuan yang sudah berjalan gratis | **Aplikasi belum rilis dan belum punya pengguna, jadi tidak ada hak lama yang mengikat.** Pemisahnya dibuat atas dasar fungsi: angka yang mengarahkan bacaan hari ini tetap gratis, wawasan mendalam menjadi Pro (`docs/core/qurafy-subs-pro.md` §6.4) |
+| 11 | Mutiara ayat aktif tanpa diminta melawan `BR-REM-1` ("pengingat tidak pernah aktif dengan sendirinya") dan prinsip §2.1 nomor 3 | **Diputuskan tetap aktif secara bawaan**, dan dicatat sebagai pengecualian eksplisit pada `BR-NOTIF-9`. Syarat wajibnya dua: tunduk pada jam tenang, dan dapat dimatikan satu langkah dari dalam pemberitahuannya sendiri. Pengecualian ditinjau ulang bila tingkat pemadaman tinggi |
 
 ---
 
-## 16. Dampak dan Sinkronisasi Dokumen Lain
+## 17. Dampak dan Sinkronisasi Dokumen Lain
 
-### 16.1 Dokumen produk
+### 17.1 Dokumen produk
 
 `docs/prd-mvp.md`, `docs/business-roadmap-post-mvp.md`, `docs/prd-post-mvp.md`, dan `docs/qurafy-pro-plan.md` sudah dihapus dan digantikan oleh tiga dokumen: `docs/core/prd-core.md` (aturan inti produk), dokumen ini (fitur fase berikutnya), dan `docs/core/qurafy-subs-pro.md` (langganan). Seluruh rujukan pada dokumen lain sudah diarahkan ke tiga dokumen itu.
 
-### 16.2 Dokumen roadmap teknis
+### 17.2 Dokumen roadmap teknis
 
 `docs/core/backend-roadmap.md` menunjuk dokumen ini dan `docs/core/prd-core.md` sebagai acuan produk, dan mencatat sisa utang teknis MVP.
 
-### 16.3 Dokumen teknis yang menyusul
+### 17.3 Dokumen teknis yang menyusul
 
 Dokumen ini berhenti pada batas bisnis. Segala rincian pelaksanaan — bentuk data, aturan teknis, dan bentuk antarmuka antar sistem — menjadi rumah aturan teknis yang sudah ada, yaitu `docs/core/backend-requirements.md`, beserta `docs/core/api-contract.md`.
 
@@ -614,15 +696,15 @@ Dokumen ini berhenti pada batas bisnis. Segala rincian pelaksanaan — bentuk da
 
 ---
 
-## 17. Register Aturan Bisnis
+## 18. Register Aturan Bisnis
 
-### 17.1 Aturan lintas fitur
+### 18.1 Aturan lintas fitur
 
 | ID | Aturan | Sumber |
 | --- | --- | --- |
 | BR-CORE-1 … BR-CORE-9 | Aturan inti produk | `docs/core/prd-core.md` §8 dan §2.2 dokumen ini |
 
-### 17.2 Indeks aturan per fitur
+### 18.2 Indeks aturan per fitur
 
 | Fitur | ID | Jumlah | Lokasi teks |
 | --- | --- | --- | --- |
@@ -632,12 +714,13 @@ Dokumen ini berhenti pada batas bisnis. Segala rincian pelaksanaan — bentuk da
 | Kartu Ayat | BR-SHARE-1 … BR-SHARE-10 | 10 | §9.4 |
 | Khatam Bareng | BR-GROUP-1 … BR-GROUP-11 | 11 | §10.4 |
 | Mode Ramadan | BR-RMD-1 … BR-RMD-11 | 11 | §11.4 |
+| Pusat Pemberitahuan | BR-NOTIF-1 … BR-NOTIF-12 | 12 | §12.4 |
 
 > **Aturan hanya ditulis satu kali**, yaitu pada fitur yang memilikinya. Register ini adalah indeks, bukan salinan. Perubahan sebuah aturan belum selesai sebelum register ini diperbarui pada perubahan yang sama. Aturan monetisasi dan garis merah ada di `docs/core/qurafy-subs-pro.md`.
 
 ---
 
-## 18. Skenario Wajib Lulus
+## 19. Skenario Wajib Lulus
 
 Skenario berikut bersifat lintas sistem. Kriteria penerimaan per fitur ada pada masing-masing §x.5, dan tidak diulang di sini.
 
@@ -657,13 +740,17 @@ Skenario berikut bersifat lintas sistem. Kriteria penerimaan per fitur ada pada 
 - ✓ **Zona waktu dihormati.** Pengingat, jadwal, dan rentetan hari mengikuti zona waktu pengguna.
 - ✓ **Ramadan tidak memaksa.** Tidak ada rencana pengguna yang berubah menjadi target Ramadan tanpa persetujuannya.
 - ✓ **Tawaran tidak muncul pada momen yang dilarang.** Tidak ada tawaran langganan saat pengguna menjalani hari terlewat, baru menjeda, atau membuka catatannya (`docs/core/qurafy-subs-pro.md` §9.1).
+- ✓ **Pemberitahuan tidak pernah dikarang.** Pusat pemberitahuan kosong sebelum ada pengiriman sungguhan, dan tidak ada satu pun baris di dalamnya yang tidak pernah terkirim.
+- ✓ **Mutiara ayat sama untuk semua.** Pada tanggal yang sama, seluruh pengguna menerima pemberitahuan mutiara ayat dengan ayat yang identik.
+- ✓ **Pencapaian tidak pernah berulang.** Pencapaian yang sama tidak pernah dikirim dua kali kepada pengguna yang sama, walau mesin pengirim berjalan berkali-kali.
+- ✓ **Kelas frekuensi tidak saling makan.** Pencapaian dan mutiara ayat tidak pernah mengurangi atau menggantikan jatah pengingat harian pengguna.
 
 ---
 
-## 19. Urutan Pengerjaan
+## 20. Urutan Pengerjaan
 
 ```
-1. Persetujuan dokumen ini dan keputusan §15.1
+1. Persetujuan dokumen ini dan keputusan §16.1
 2. Cara pengukuran metrik §3.2
 3. Aturan bisnis Fase A (BR-REM, BR-PAUSE, BR-ARCH) beserta uji kepatuhannya
 4. Kriteria penerimaan Fase A diuji sebelum dirilis
@@ -671,31 +758,33 @@ Skenario berikut bersifat lintas sistem. Kriteria penerimaan per fitur ada pada 
 6. Fase B: Kartu Ayat — pemeriksaan kebenaran teks dan sumber lebih dulu daripada tampilan
 7. Fase C: Khatam Bareng dan Mode Ramadan, dengan aturan kerahasiaan disetujui lebih dulu
 8. Fase D: Qurafy Pro, setelah isi paket benar-benar ada dan dipakai
+9. Fase E: Pusat Pemberitahuan, boleh dikerjakan begitu Fase A selesai karena ia hanya bergantung pada mesin pengiriman Pengingat
 ```
 
 Prinsipnya: **aturan dan pengukuran lebih dulu daripada tampilan**, dan **pemeriksaan kebenaran lebih dulu daripada kenyamanan** pada fitur yang menyentuh teks Al-Qur'an.
 
 ---
 
-## 20. Definition of Done
+## 21. Definition of Done
 
-### 20.1 Daftar bersama (berlaku untuk setiap fitur)
+### 21.1 Daftar bersama (berlaku untuk setiap fitur)
 
 - [ ] Masalah, tujuan bisnis, dan nilai pengguna jelas serta tidak bertentangan dengan aturan inti produk
-- [ ] Seluruh aturan bisnis fitur punya ID dan tercatat pada register §17
+- [ ] Seluruh aturan bisnis fitur punya ID dan tercatat pada register §18
 - [ ] Kriteria penerimaan §x.5 terverifikasi pada perangkat nyata
 - [ ] Kasus data historis diuji: jeda, hari terlewat, ulang rencana, batal rencana, dan langganan berakhir tidak menghapus apa pun
 - [ ] Batas paket Gratis dan Pro diuji, termasuk penolakan yang jelas saat batas dilampaui
 - [ ] Teks yang tampil ke pengguna diperiksa agar tidak memakai bahasa yang menghakimi
 - [ ] Cara pengukuran metrik fitur berjalan sebelum rilis
 - [ ] Kemampuan yang sebelumnya gratis dipastikan tidak menjadi tertutup
-- [ ] Rincian teknis sudah diserahkan ke rumah aturan teknis (§16.3)
+- [ ] Rincian teknis sudah diserahkan ke rumah aturan teknis (§17.3)
 
-### 20.2 Tambahan khusus per fitur
+### 21.2 Tambahan khusus per fitur
 
 | Fitur | Tambahan yang wajib diuji |
 | --- | --- |
 | Kartu Ayat (§9) | Teks ayat, nomor ayat, dan sumber terjemahan benar sebelum gambar keluar dari perangkat; tidak ada catatan pribadi yang ikut terbawa |
 | Mode Jeda (§6) | Riwayat lampau tidak berubah sedikit pun setelah jeda dilakukan |
 | Khatam Bareng (§10) | Kemajuan anggota tidak terlihat sebelum disetujui; tidak ada peringkat; keluar kelompok tidak menghapus riwayat pribadi |
+| Pusat Pemberitahuan (§12) | Tidak ada satu pun pemberitahuan yang tampil tanpa pengiriman sungguhan, termasuk pada pemasangan baru; mutiara ayat pada tanggal yang sama identik untuk seluruh pengguna; tombol matikan satu langkah benar-benar menghentikan pengiriman berikutnya |
 | Mode Ramadan (§11) | Rencana berjalan tidak berubah tanpa persetujuan; perpindahan masuk dan keluar tidak menghapus apa pun |

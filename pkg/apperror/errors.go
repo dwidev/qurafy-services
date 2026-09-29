@@ -47,6 +47,13 @@ var (
 	ErrReminderDailyLimitExceeded  = New("REMINDER_DAILY_LIMIT_EXCEEDED", "reminder limit for this package is exceeded", 422)
 	ErrReminderDeviceLimitExceeded = New("REMINDER_DEVICE_LIMIT_EXCEEDED", "device limit reached", 422)
 	ErrReminderPlanRequired        = New("REMINDER_PLAN_REQUIRED", "a khatam plan is required before reminders can be enabled", 409)
+
+	// Notification centre. There is deliberately no NOTIFICATION_NOT_FOUND:
+	// mark-read answers 204 unconditionally so the endpoint cannot be used to
+	// probe for another reader's notification ids.
+	ErrNotificationCategoryInvalid  = New("NOTIFICATION_CATEGORY_INVALID", "notification category is not recognised", 400)
+	ErrNotificationSendHourInvalid  = New("NOTIFICATION_SEND_HOUR_INVALID", "hikmahSendHour must be a whole hour between 0 and 23", 400)
+	ErrNotificationSendHourConflict = New("NOTIFICATION_SEND_HOUR_CONFLICTS_QUIET_HOURS", "hikmahSendHour falls inside quiet hours with no allowed time within 2 hours", 422)
 )
 
 func WithMessage(base *Error, message string) *Error {

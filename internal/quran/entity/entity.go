@@ -59,3 +59,16 @@ type SurahAudioTiming struct {
 	VerseTimings json.RawMessage `json:"verseTimings"`
 	CreatedAt    time.Time       `json:"createdAt"`
 }
+
+// HikmahVerse is one entry of the candidate pool the daily verse is drawn from.
+// It carries only what a notification message needs, which is why it is a
+// separate type from Verse rather than a filtered view of it.
+type HikmahVerse struct {
+	ID            int
+	VerseKey      string
+	SurahID       int
+	VerseNumber   int
+	TranslationID string
+	SurahNameID   string
+	SurahNameEN   string
+}

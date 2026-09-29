@@ -330,3 +330,43 @@ func mapReciter(row generated.Reciter) entity.Reciter {
 		CreatedAt:      row.CreatedAt.Time,
 	}
 }
+
+func (r *quranRepository) CountHikmahVersePool(ctx context.Context, minChars, maxChars int) (int, error) {
+	count, err := generated.New(r.pool).CountHikmahVersePool(ctx, generated.CountHikmahVersePoolParams{
+		Column1: int32(minChars),
+		Column2: int32(maxChars),
+	})
+	if err != nil {
+		return 0, err
+	}
+
+	return int(count), nil
+}
+
+func (r *quranRepository) GetHikmahVersePoolEntry(
+	ctx context.Context,
+	minChars, maxChars, index int,
+) (entity.HikmahVerse, bool, error) {
+	row, err := generated.New(r.pool).GetHikmahVersePoolEntry(ctx, generated.GetHikmahVersePoolEntryParams{
+		Column1: int32(minChars),
+		Column2: int32(maxChars),
+		Offset:  int32(index),
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return entity.HikmahVerse{}, false, nil
+		}
+
+		return entity.HikmahVerse{}, false, err
+	}
+
+	return entity.HikmahVerse{
+		ID:            int(row.ID),
+		VerseKey:      row.VerseKey,
+		SurahID:       int(row.SurahID),
+		VerseNumber:   int(row.VerseNumber),
+		TranslationID: row.TranslationID,
+		SurahNameID:   row.NameID,
+		SurahNameEN:   row.NameEn,
+	}, true, nil
+}

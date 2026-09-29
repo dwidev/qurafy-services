@@ -9,6 +9,7 @@ Satu dokumen kebutuhan teknis untuk seluruh fitur pasca-MVP, sesuai `docs/core/b
 1. Mode Jeda — sudah ditulis dan dikerjakan (Fase A)
 2. Pengingat Harian — sudah ditulis dan dikerjakan (Fase A). Memuat satu **keputusan yang membalik** pilihan "tidak ada scheduler" pada §1.3 dan §1.7 — lihat §2.6. Pembalikan itu berlaku **hanya untuk pengingat**; Mode Jeda tetap tanpa scheduler.
 3. Arsip Khatam — belum ditulis
+4. Pusat Pemberitahuan — sudah ditulis, belum dikerjakan. Meski bernomor terakhir, **urutan pengerjaannya lebih dulu daripada Arsip Khatam**, karena hanya bergantung pada mesin pengiriman Pengingat. Memuat satu **pengecualian yang disengaja** atas `BR-REM-1` beserta tiga syarat wajibnya — lihat §4.5, §4.6, dan §4.11.
 
 ---
 
@@ -638,3 +639,511 @@ Semua pesan penolakan menyebut batas yang dilampaui beserta angkanya, tanpa baha
 # 3. Arsip Khatam
 
 Belum ditulis. Aturan bisnis: `BR-ARCH-1` … `BR-ARCH-8` (`docs/core/prd-next-phase.md` §8.4).
+
+---
+
+# 4. Pusat Pemberitahuan
+
+**Aturan bisnis:** `BR-NOTIF-1` … `BR-NOTIF-12` (`docs/core/prd-next-phase.md` §12.4). **Checklist kerja:** `docs/core/backend-roadmap.md` §14. **Kontrak:** `docs/core/api-contract.md` §5.
+
+Dokumen ini melengkapi PRD dengan keputusan teknis: bentuk skema, cara memilih dan membekukan mutiara ayat, cara mendeteksi pencapaian, batas atas frekuensi sistem, perlakuan jam tenang, arsitektur job pengirim, retensi, dan cara mengukur kegunaannya.
+
+> **Catatan urutan.** Meski bernomor 4, bagian ini dikerjakan **sebelum** Arsip Khatam. Ketergantungannya hanya pada Pengingat Harian (§2), karena ia memakai ulang tabel perangkat, mesin jam tenang, dan kanal pengiriman yang sudah dibangun di sana.
+
+## 4.1 Domain Model
+
+Pusat pemberitahuan adalah **catatan yang menghadap pengguna**: apa saja yang pernah dikatakan Qurafy kepada seseorang, kapan, dan sudah dibaca atau belum. Ia bukan mesin penjadwalan — penjadwalan tetap milik Pengingat.
+
+Tiga kategori, dan tidak lebih (`BR-NOTIF-1`):
+
+| Kategori | Isi | Pemicu | Aktif bawaan |
+| --- | --- | --- | --- |
+| `reminder` | Riwayat pengingat yang benar-benar terkirim | Mesin Pengingat (§2) | Mengikuti sakelar pengingat |
+| `pencapaian` | Rencana pertama, khatam selesai, rentetan hari, ambang juz | Tindakan pengguna | Ya, satu sakelar untuk seluruh kategori |
+| `hikmah` | Satu ayat per tanggal lokal | Penjadwal harian | Ya, satu sakelar sendiri (`BR-NOTIF-10`) |
+
+### Tiga tabel, bukan satu
+
+**`notification_items`** — baris per pengguna. Ini yang dibaca aplikasi.
+**`daily_verses`** — satu baris per tanggal. Isi mutiara ayat disimpan **sekali**, bukan disalin ke tiap pengguna.
+**`notification_preferences`** — satu baris per pengguna. Sakelar dan keadaan penjadwalan hikmah.
+
+### Mengapa `reminder_logs` tidak dipakai ulang sebagai daftar
+
+`reminder_logs` sudah memuat setiap pengingat, jadi tampak murah untuk membacanya lewat `UNION` dan tidak menyalin apa pun. Itu ditolak, dan alasannya satu hal konkret:
+
+**`reminder_logs.opened_at` bukan fakta yang sama dengan "sudah dibaca".** `opened_at` adalah pengukuran kegunaan `BR-REM-11`, dan `RecordReminderLogOpen` (`db/queries/reminders.sql:161`) hanya mengubahnya bila pembukaan terjadi **dalam 24 jam** setelah `sent_at`. Pada desain `UNION`, pengguna yang membuka pengingat berumur tiga hari dari daftar akan melihatnya **tetap belum dibaca selamanya** — lencananya tidak pernah bersih. Daftar membutuhkan "sudah dilihat pengguna"; `BR-REM-11` membutuhkan "apakah pengingat ini berguna". Keduanya fakta berbeda dan memang boleh berbeda.
+
+Menyatukannya memaksa salah satunya salah, atau memaksa kolom `read_at` baru di `reminder_logs` — penulisan yang sama, dengan bentuk yang lebih buruk. Selain itu `read-all` dan hitungan belum dibaca menjadi operasi dua sumber yang harus dijaga selaras.
+
+Pembagiannya karena itu:
+
+| | `reminder_logs` | `notification_items` |
+| --- | --- | --- |
+| Perannya | Catatan pengiriman dan sumber metrik `BR-REM-11` | Model baca yang menghadap pengguna |
+| Status | `status`, `skip_reason` | — |
+| Dibaca | `opened_at` (jendela 24 jam) | `read_at` (kapan saja) |
+| Otoritas dedup | `uq_reminder_logs_slot` | `uq_notification_items_dedup` |
+
+Baris pengingat pada `notification_items` adalah **proyeksi**, ditulis saat pengiriman berhasil. Hanya baris berstatus `sent` yang diproyeksikan — pengingat yang dilewati karena jam tenang, batas paket, atau sudah dibaca tidak pernah sampai ke pengguna dan tidak boleh muncul di daftar.
+
+Penulisan proyeksi bersifat **best-effort**: kegagalannya dicatat sebagai galat dan tick tetap lanjut. Push-nya sudah terkirim; baris daftar yang hilang adalah kegagalan lunak, sedangkan tick yang mati karena proyeksi gagal jauh lebih buruk.
+
+## 4.2 Skema Database
+
+Migration `0018_notification_center.sql` (up + down). `db/schema.sql` disunting bersamaan karena sqlc membaca berkas itu.
+
+```sql
+CREATE TABLE IF NOT EXISTS notification_items (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    category TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    local_date DATE NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+    source_id UUID NULL,
+    dedup_key TEXT NOT NULL,
+    read_at TIMESTAMPTZ NULL,
+    push_status TEXT NOT NULL DEFAULT 'not_applicable',
+    pushed_at TIMESTAMPTZ NULL,
+    provider_message_id TEXT NULL,
+    device_count INTEGER NOT NULL DEFAULT 0,
+    attempt_count INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_notification_items_dedup UNIQUE (user_id, dedup_key),
+    CONSTRAINT ck_notification_items_category
+        CHECK (category IN ('reminder', 'pencapaian', 'hikmah')),
+    CONSTRAINT ck_notification_items_kind CHECK (kind IN (
+        'daily', 'weekend', 'behind', 'resume',
+        'first_plan', 'khatam_completed',
+        'streak_7', 'streak_30', 'streak_100',
+        'juz_5', 'juz_10', 'juz_15',
+        'daily_verse'
+    )),
+    CONSTRAINT ck_notification_items_push_status CHECK (push_status IN (
+        'not_applicable', 'pending', 'sent', 'failed', 'skipped', 'suppressed'
+    )),
+    CONSTRAINT ck_notification_items_source
+        CHECK ((category = 'reminder') = (source_id IS NOT NULL))
+);
+
+CREATE INDEX IF NOT EXISTS idx_notification_items_feed
+    ON notification_items (user_id, created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_notification_items_feed_category
+    ON notification_items (user_id, category, created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_notification_items_unread
+    ON notification_items (user_id) WHERE read_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_notification_items_pending_push
+    ON notification_items (local_date, created_at) WHERE push_status = 'pending';
+CREATE INDEX IF NOT EXISTS idx_notification_items_pushed_cap
+    ON notification_items (user_id, local_date) WHERE push_status = 'sent';
+CREATE INDEX IF NOT EXISTS idx_notification_items_source
+    ON notification_items (source_id) WHERE source_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_notification_items_prune
+    ON notification_items (created_at);
+
+CREATE TABLE IF NOT EXISTS daily_verses (
+    verse_date DATE PRIMARY KEY,
+    verse_id SMALLINT NOT NULL REFERENCES verses(id),
+    selection_algo TEXT NOT NULL DEFAULT 'rotation_v1',
+    push_title TEXT NOT NULL,
+    push_body TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_verses_hikmah_pool
+    ON verses (id) WHERE char_length(translation_id) BETWEEN 40 AND 300;
+
+CREATE TABLE IF NOT EXISTS notification_preferences (
+    user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    hikmah_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    pencapaian_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    hikmah_send_hour SMALLINT NULL,
+    hikmah_next_send_at TIMESTAMPTZ NULL,
+    last_reconciled_at TIMESTAMPTZ NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT ck_np_send_hour
+        CHECK (hikmah_send_hour IS NULL OR hikmah_send_hour BETWEEN 0 AND 23)
+);
+
+CREATE INDEX IF NOT EXISTS idx_notification_preferences_due
+    ON notification_preferences (hikmah_next_send_at)
+    WHERE hikmah_enabled AND hikmah_next_send_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_notification_preferences_dormant
+    ON notification_preferences (last_reconciled_at NULLS FIRST)
+    WHERE hikmah_enabled AND hikmah_next_send_at IS NULL;
+
+INSERT INTO notification_preferences (user_id)
+SELECT id FROM users
+ON CONFLICT (user_id) DO NOTHING;
+```
+
+Catatan desain:
+
+- **`dedup_key` adalah otoritas idempotensi**, dan sengaja dapat dibaca manusia. `UNIQUE (user_id, dedup_key)` membuat primitifnya menjadi `INSERT … ON CONFLICT (user_id, dedup_key) DO NOTHING RETURNING *` — bentuk yang sama persis dengan `ClaimReminderLogSlot`. Baris yang kembali berarti emisinya baru dan push-nya boleh diantrekan; tidak ada baris berarti emisinya sudah pernah terjadi dan push-nya tidak boleh diulang.
+- **`source_id` adalah rujukan lunak tanpa foreign key.** Ia polimorfik (hari ini `reminder_logs.id`, kelak mungkin `khatam_plans.id`), dan foreign key polimorfik menuntut trigger atau check constraint per kategori yang tidak dapat dimodelkan sqlc. Jaminan integritas yang benar-benar penting — tidak ada emisi ganda — dibawa `dedup_key`, bukan foreign key.
+- **`local_date`** adalah tanggal lokal pengguna saat baris dibuat, mencerminkan `reminder_logs.local_date`. Ia ada untuk batas atas push sistem (`BR-NOTIF-8`); tanpa itu query batas harus memakai rentang `created_at` dan kehilangan indeks kesetaraan.
+- **`payload`** memuat peta `data` yang sama dengan yang dibawa FCM, sehingga aplikasi memiliki satu kontrak tautan dalam untuk daftar dan push sekaligus. Isinya hanya pengenal (`BR-NOTIF-4`).
+- **`push_status = 'not_applicable'`** untuk kategori `reminder` membuat indeks `idx_notification_items_pushed_cap` murni indeks push sistem, sehingga query batas tidak memerlukan predikat kategori.
+- **`hikmah_send_hour NULL` berarti "ikuti `user_reminder_settings.send_hour`"**. `BR-NOTIF-8` di PRD menyebut satu jam global; kolomnya tetap ada agar jam itu dapat disetel per pengguna tanpa migrasi baru bila produk berubah pikiran. Jam tenang **dibaca dari `user_reminder_settings`, tidak pernah diduplikasi** — jendela tenang yang disalin dijamin akan melenceng.
+
+### Garis merah pada `ck_reminder_logs_kind`
+
+`ck_reminder_logs_kind` **tidak pernah dilonggarkan** untuk menerima `daily_verse` atau jenis pencapaian. Melonggarkannya akan membuat `CountSentReminderLogsOnDate` ikut menghitung pemberitahuan sistem, yang diam-diam merusak `BR-NOTIF-8` dan `BR-REM-2`. Pemisahan kelas frekuensi ditegakkan oleh identitas tabel, bukan oleh penyaring, dan itulah sebabnya ia tidak bisa terlupa.
+
+Konsekuensi yang perlu diketahui: `ck_notification_items_kind` menduplikasi daftar jenis pengingat dari `ck_reminder_logs_kind`. Menambah jenis pengingat berarti menyentuh keduanya. Alternatifnya — membiarkan `kind` tanpa constraint — berarti salah ketik menghasilkan baris yang tidak dapat dirender aplikasi. Dua constraint adalah kegagalan yang lebih murah.
+
+### Pembagian penegakan batas
+
+| Batas | Di mana | Mekanisme |
+| --- | --- | --- |
+| Satu emisi per (pengguna, kunci) | **DB** | `uq_notification_items_dedup`. Jalur emisi memakai `ON CONFLICT DO NOTHING RETURNING *`; tidak ada baris yang kembali berarti sudah pernah terjadi. |
+| Satu ayat per tanggal | **DB** | `daily_verses.verse_date` sebagai primary key. |
+| Satu baris preferensi per pengguna | **DB** | `notification_preferences.user_id` sebagai primary key. |
+| Batas atas push sistem (`BR-NOTIF-8`) | **Service** | Dihitung dari `notification_items` dengan `push_status = 'sent'`. Angka ini tidak dapat dinyatakan indeks unik. |
+| Jam tenang (`BR-NOTIF-9`) | **Service** | `ResolveSendSlot`/`NextSendSlot` untuk hikmah; penahanan untuk pencapaian. |
+| Larangan tawaran dan perbandingan (`BR-NOTIF-11`) | **Service** | Katalog teks tertutup ditambah lint bahasa (lihat §4.11). |
+
+## 4.3 Pemilihan Mutiara Ayat (`BR-NOTIF-5`, `BR-NOTIF-6`)
+
+### Kolam kandidat
+
+Ayat dipilih dari `verses` dengan penyaring panjang terjemahan:
+
+```sql
+-- name: ListHikmahVersePool :many
+SELECT id, surah_id, verse_number, verse_key, juz_number, page_number,
+       text_uthmani, translation_id
+FROM verses
+WHERE char_length(translation_id) BETWEEN $1 AND $2
+ORDER BY id ASC;
+```
+
+`HikmahMinTranslationChars = 40` dan `HikmahMaxTranslationChars = 300` adalah konstanta bernama di `entity`. Panjang adalah satu-satunya proksi yang tersedia untuk "dapat dibaca dalam lima belas detik"; skema tidak punya kolom tema maupun tingkat kesulitan, dan menciptakannya di luar cakupan.
+
+Penyaring ini membuang Al-Baqarah 282 — ayat satu halaman, kasus yang paling jelas tidak layak jadi badan notifikasi — sekaligus membuang potongan satu kata yang tidak berdiri sendiri. `char_length` bersifat immutable sehingga predikatnya sah pada indeks parsial, dan `ORDER BY id` membuat indeksnya menjadi pemindaian lurus.
+
+### Algoritma
+
+    dayIndex := jumlah hari antara 1970-01-01 dan tanggal lokal, dinormalkan ke tengah malam UTC
+    pilihan  := pool[dayIndex % len(pool)]
+
+Rotasi modulo atas kolam yang terurut kanonik **menjamin seluruh kolam habis sebelum ada ayat yang terpilih kembali**. Hash tanggal tidak memberi jaminan itu: tumbukan menghasilkan pengulangan nyaris, dan efek ulang tahun membuatnya sering terjadi jauh sebelum kolam habis. Untuk produk ibadah, pengulangan adalah kegagalan yang langsung terlihat, jadi cakupan satu putaran penuh adalah sifat yang menentukan.
+
+Normalisasi ke tengah malam UTC dari **tanggal kalender** itulah yang membuat pilihannya tidak bergantung lokasi: `2026-09-29` menghasilkan indeks yang sama baik di Jakarta maupun Kairo. Yang berbeda antar zona waktu hanyalah tanggal mana yang sedang dijalani (`BR-NOTIF-6`).
+
+### Aturan pembekuan
+
+**Algoritma dipakai tepat sekali per tanggal. Hasilnya dibekukan di `daily_verses` dan tidak pernah dihitung ulang.**
+
+Tanpa aturan ini, perubahan apa pun pada penyaring kolam atau konstanta rotasi akan mengubah "ayat hari ini" di tengah hari untuk seluruh pengguna, dan membuat `payload.verseKey` berbeda dari yang sudah tampil di aplikasi. `selection_algo` mencatat algoritma mana yang menghasilkan sebuah baris, sehingga `rotation_v2` kelak dapat hidup berdampingan dengan baris `rotation_v1` yang sudah beku.
+
+`ResolveDailyVerse` adalah *klaim-atau-baca*: `INSERT … ON CONFLICT (verse_date) DO NOTHING RETURNING *`, dan bila konflik, baca baris yang ada. Sesudah pengguna pertama pada tanggal itu memicunya, jalur baca adalah jalur normalnya.
+
+`PickDailyVerse` adalah fungsi murni atas sebuah slice — tanpa jam, tanpa basis data, tanpa ketergantungan zona waktu. Itu yang dituntut `AGENTS.md` §2.4 agar aturannya dapat diuji.
+
+`push_title` dan `push_body` dirender **sekali per tanggal**, bukan sekali per pengguna. Pesannya identik untuk semua orang, jadi merendernya per pengguna murni pemborosan.
+
+### Kolam diakses lewat adapter, bukan lewat query domain
+
+Domain pemberitahuan tidak menulis query yang membaca tabel `verses`. Kolam datang lewat interface `HikmahVerseReader` yang dideklarasikan di usecase pemberitahuan dan diimplementasikan adapter di `cmd/api`, mengikuti pola `reminderPlanAdapter`. Isolasi domain di repo ini ditegakkan di lapisan Go, dan berkas query pemberitahuan yang membaca `verses` akan melanggarnya justru di tempat yang paling mudah dilanggar.
+
+## 4.4 Deteksi Pencapaian (`BR-NOTIF-7`)
+
+### Empat pemicu, dua sifat
+
+Pembagiannya bukan soal selera, melainkan soal **jenis benda** yang dipicu:
+
+| Pemicu | Sifat | Titik pengamatan | Mekanisme |
+| --- | --- | --- | --- |
+| Khatam selesai | peristiwa diskret | `internal/khatam/usecase/schedule.go:332-350` dan `regenerate.go:37` | inline, setelah commit |
+| Rencana pertama dibuat | peristiwa diskret | `internal/khatam/usecase/plan.go` setelah `Create` | inline, setelah commit |
+| Rentetan hari 7/30/100 | **pencacah turunan** | `user_reading_streaks.current_streak` | pass rekonsiliasi |
+| Ambang juz | **pencacah turunan** | `user_reading_streaks.total_pages_read` | pass rekonsiliasi |
+
+### Mengapa rentetan hari tidak inline
+
+Jawaban yang tampak jelas — "pasang di tempat rentetannya ditulis" — justru salah, dan alasannya konkret.
+
+Rentetan dihitung di dalam `analytics_repository.RecordSessionRollup`, yang merupakan metode pada `KhatamTx` dan berjalan **di dalam transaksi khatam**. Kedua pemanggilnya membuang galatnya dengan sengaja (`_ = ktx.RecordSessionRollup(...)`).
+
+Jadi kait inline untuk rentetan harus memilih salah satu dari dua hal buruk: mengubah signature `RecordSessionRollup` agar mengembalikan rentetan baru — yang menjalar ke interface `repository.KhatamTx`, kedua pemanggilnya, dan mock-nya, sekaligus menaruh kebijakan pencapaian di tengah jalur baca — atau menanam ketergantungan pemberitahuan di dalam transaksi yang galatnya memang diabaikan.
+
+Pencacah adalah **keadaan**, bukan peristiwa. "Apakah `current_streak` berada pada ambang yang belum pernah diberitahukan" adalah query murni atas tabel yang sudah ada, dan menjawabnya dari keadaan yang sudah commit membuatnya tahan terhadap pemanggil yang membuang galat, mampu memulihkan pemberitahuan yang hilang, dan idempoten tanpa usaha tambahan.
+
+Biaya yang biasanya dilekatkan pada deteksi latar — kelambatan — **tidak ada di sini**, karena push-nya tetap dikirim oleh flusher (§4.7) pada kedua jalur. Yang berbeda hanyalah kapan baris daftarnya muncul, dan untuk sebuah pencacah tidak ada yang menatap daftar pemberitahuan dalam tiga ratus milidetik setelah sesi baca berakhir.
+
+### Jalur inline dan batasan transaksi
+
+Batasannya mutlak: **push tidak pernah dikirim di dalam transaksi khatam**, dan kegagalan pemberitahuan tidak pernah membatalkan penyelesaian.
+
+Jalur inline karena itu melakukan tepat dua hal, keduanya setelah `txn.Commit(ctx)` kembali:
+
+1. Memanggil `AchievementRecorder` yang disuntikkan dengan struct lokal kecil.
+2. Recorder itu menyisipkan satu baris `notification_items` dengan `push_status = 'pending'`. Tidak ada I/O ke pihak ketiga, tidak ada push, tidak ada yang memblokir.
+
+Bila penyisipan gagal, catat sebagai galat lalu kembali. Kegagalan itu **tidak boleh** naik ke handler dan **tidak boleh** mengubah respons penyelesaian. Ini yang menjaga `BR-CORE-7` utuh: pemberitahuan adalah efek samping, bukan bagian dari penyelesaian.
+
+Perlu dicatat bahwa `schedule.go` sudah memanggil `_ = ktx.RecordTargetMet(...)` dan `_ = ktx.CompletePlanWithStats(...)` dengan galat yang dibuang di dalam transaksi — preseden bahwa penulisan semacam ini tidak fatal sudah ada. Kait pemberitahuan berbeda hanya karena ia berjalan **setelah** commit, sehingga tidak mungkin menahan transaksi tetap terbuka.
+
+Ada dua titik pemanggil untuk khatam selesai, dan keduanya tidak boleh menyimpang. Emisinya keluar dari satu helper privat bersama, sehingga kunci dedup dan faktanya didefinisikan sekali.
+
+### Bentuk interface yang disuntikkan
+
+Mengikuti pola isolasi domain yang sudah ada (`reminderPlanAdapter` di `cmd/api/main.go:294`, dan `WithTierProvider` pada service khatam):
+
+```go
+type AchievementRecorder interface {
+    Record(ctx context.Context, event AchievementEvent) error
+}
+
+type AchievementEvent struct {
+    UserID     string
+    Kind       string   // "first_plan" | "khatam_completed"
+    PlanID     string
+    Facts      AchievementFacts
+    OccurredAt time.Time
+}
+```
+
+`Facts` adalah struct tertutup, bukan map, meniru `ReminderFacts`. Isinya **tidak memuat nama rencana**: nama rencana adalah teks bebas yang ditulis pengguna dan akan tampil di layar kunci, sehingga ia dikecualikan oleh `BR-NOTIF-4`.
+
+`AnalyticsCacheInvalidator` pada service yang sama adalah preseden yang lebih dekat: kolaborator pasca-tindakan yang opsional, dipasang lewat metode `With*`, dan kegagalannya tidak fatal. Bentuk itu dipakai persis.
+
+### Kunci dedup per pemicu
+
+| Pemicu | `dedup_key` | Alasan |
+| --- | --- | --- |
+| Khatam selesai | `achievement:khatam_completed:<planId>` | Sekali per rencana. Rencana yang sudah selesai tidak dapat selesai lagi. |
+| Rencana pertama | `achievement:first_plan` | Tanpa pengenal sama sekali, sehingga `UNIQUE (user_id, dedup_key)` menyatakan "sekali seumur hidup" sebagai constraint, bukan sebagai query hitung. |
+| Rentetan hari | `achievement:streak_<N>:<lastActiveDate>` | Sekali per ambang per **rentetan yang sedang berjalan**. Pengguna yang rentetannya putus lalu membangunnya kembali ke tujuh berhak mendapat pemberitahuan kedua. Tanggal itulah yang membedakan rentetannya. |
+| Ambang juz | `achievement:juz_<N>` | Tanpa tanggal. `total_pages_read` adalah jumlah yang menaik terus, sehingga melewati lima juz terjadi sekali dan tidak pernah batal. |
+| Proyeksi pengingat | `reminder:<logId>` | Berbeda tiap pengiriman; prefiksnya mencegah tumbukan dengan kunci pencapaian. |
+| Mutiara ayat | `hikmah:<verseDate>` | Satu baris per pengguna per tanggal, sehingga fan-out yang terduplikasi tidak berbahaya. |
+
+Ambangnya: rentetan `{7, 30, 100}`, juz `{5, 10, 15}`. Ambang juz dihitung sebagai batas halaman `ceil(N × 604 / 30)` dan dipicu hanya pada hari batas itu terlewati, bukan setiap hari sesudahnya:
+
+    pages_before := total_pages_read - pages_today
+    terpicu bila pages_before < boundary <= total_pages_read
+
+Rentetan yang putus **tidak menghasilkan pemberitahuan apa pun** (`BR-NOTIF-7`). Tidak ada jenis `streak_lost`, dan constraint `ck_notification_items_kind` adalah penegakannya: jenis yang tidak ada tidak dapat diemisikan.
+
+### Pass rekonsiliasi
+
+Dijalankan pada irama lambat job pemberitahuan, dijaga kunci Redis `notification:reconcile:<bucket>` yang meniru `reminder:tick:<bucket>`.
+
+```sql
+-- name: ListNotificationMilestoneCandidates :many
+SELECT s.user_id, s.current_streak, s.total_pages_read, s.last_active_date,
+       COALESCE(d.total_pages_read, 0) AS pages_today
+FROM user_reading_streaks s
+LEFT JOIN user_daily_reading_stats d
+    ON d.user_id = s.user_id AND d.activity_date = $1
+WHERE s.last_active_date = $1;
+```
+
+Dipersempit ke `last_active_date = $1` sehingga pemindaiannya adalah "pengguna yang aktif hari ini", bukan "seluruh pengguna". Query ini tinggal di `db/queries/analytics.sql`, karena berkas itulah pemilik `user_reading_streaks`, dan disodorkan ke domain pemberitahuan lewat interface `ProgressReader` yang dideklarasikan di usecase pemberitahuan dan diimplementasikan adapter di `cmd/api`.
+
+**Ketidaktepatan yang diketahui, dicatat supaya menjadi keputusan dan bukan bug:** `total_pages_read` adalah jumlah halaman per sesi, sehingga pengguna yang membaca ulang satu halaman ikut memajukan perkiraan juz. Perkiraan ini akurat untuk kasus normal rencana yang berjalan berurutan. Alternatif yang lebih tepat — menurunkan juz dari posisi jadwal selesai terjauh lewat domain khatam — menuntut bacaan lintas domain demi satu detail teks pemberitahuan, dan tidak sepadan.
+
+## 4.5 Jam Tenang untuk Semua Push (`BR-NOTIF-9`)
+
+`BR-REM-4` dirumuskan tentang pengingat, tetapi tujuannya — dinyatakan pada skenario PRD sebagai "tidak ada pengingat yang tiba pada jam tenang" — adalah agar Qurafy tidak pernah membangunkan orang yang sedang tidur. Pencapaian pukul tiga pagi menimbulkan kerusakan yang persis sama, dan pengguna tidak akan membedakan "pengingat" dari "pencapaian" pada pukul tiga pagi. Karena itu aturannya diperluas ke seluruh push.
+
+Yang berbeda hanyalah mekanismenya, dan perbedaan itu disengaja:
+
+- **Baris `notification_items` selalu ditulis, tanpa memandang jam tenang.** Daftarnya pasif dan tidak pernah membangunkan siapa pun. Inilah yang membuat penahanan menjadi anggun alih-alih menghilangkan — pengguna menemukan pencapaiannya menunggu saat ia bangun.
+- **Push yang tidak dapat dikirim di dalam jendela yang diizinkan dicatat `push_status = 'suppressed'` dan tidak pernah dicoba ulang.** Mencoba lagi nanti akan mendaratkannya pada jam acak, penalaran yang sudah tertulis untuk pengiriman pengingat yang gagal.
+- **Mutiara ayat dijadwalkan ulang, bukan ditahan.** Karena ayat harian punya identitas "hari ini", menundanya melewati tengah malam akan menampilkan ayat kemarin sebagai ayat hari ini. Karena itu hikmah memakai `ResolveSendSlot`/`NextSendSlot` yang sudah ada untuk memilih waktu kirim di luar jam tenang, persis seperti pengingat, dan slot yang tidak dapat ditempatkan dalam `MaxShiftMinutes` menandai hari itu `skipped`.
+- **Pencapaian ditahan, bukan dibuang.** Pass rekonsiliasi dan flusher tidak mengirim selama `IsQuietAt` benar, dan barisnya tetap `pending` sampai jendelanya berakhir. Ini aman karena pencapaian tidak punya identitas "hari ini" — ia sama benarnya besok. Indeks `pending_push` membuat penantian itu gratis.
+
+Kegagalan menempatkan slot hikmah tidak boleh meninggalkan barisnya `pending` selamanya: begitu tanggal lokalnya lewat, flusher menandainya `suppressed` dengan alasan `no_valid_slot`.
+
+## 4.6 Batas Atas Frekuensi Sistem (`BR-NOTIF-8`)
+
+`BR-NOTIF-8` membebaskan pemberitahuan sistem dari jatah pengingat. Dibaca harfiah, seorang pengguna dapat menerima **lima push dalam sehari**: tiga pengingat, satu mutiara ayat, dan rentetan pencapaian yang kebetulan jatuh bersamaan — menyelesaikan khatam biasanya bertepatan dengan ambang juz, dan rentetan panjang bisa mendarat di hari yang sama.
+
+Itu risiko produk yang nyata, dan risiko yang sama persis dengan yang `BR-REM-2` ada untuk mencegah. Dibiarkan tanpa batas, `pencapaian` diam-diam menghadirkan kembali masalah notifikasi berlebihan yang sudah dipecahkan.
+
+Karena itu `BR-NOTIF-8` memberi kelas ini batasnya sendiri: **paling banyak satu push sistem per hari lokal**, di luar pengingat. Artinya paling banyak satu mutiara ayat ditambah satu pencapaian dalam sehari.
+
+Pencapaian yang melewati batas **tetap membuat baris daftarnya**, dicatat dengan `push_status = 'suppressed'`, dan tidak pernah di-push. Daftar bersifat pasif dan tidak berbiaya; push-lah yang mengganggu.
+
+Urutan prioritas ketika beberapa pencapaian jatuh pada hari yang sama, meniru `entity.Priority` pada pengingat:
+
+    khatam_completed 4  >  streak_100 3  >  streak_30 3  >  streak_7 2  >  juz_* 2  >  first_plan 1
+
+Query batasnya satu hitungan kesetaraan yang memakai `idx_notification_items_pushed_cap`:
+
+```sql
+-- name: CountSystemPushesOnDate :one
+SELECT count(*) FROM notification_items
+WHERE user_id = $1 AND local_date = $2 AND push_status = 'sent';
+```
+
+Karena baris pengingat berstatus `not_applicable`, tidak diperlukan predikat kategori.
+
+## 4.7 Penjadwalan: Job Sendiri, Dua Irama, Dua Kunci
+
+### Mengapa job terpisah, bukan memperluas tick pengingat
+
+Jawaban yang tampak hemat — "tempelkan saja ke tick yang sudah ada" — ditolak karena satu alasan konkret dan menentukan: **anggaran waktu tick pengingat adalah intervalnya sendiri.** `safeTick` (`internal/reminder/job/job.go:139`) membungkus seluruh pass dengan `context.WithTimeout(ctx, j.opts.Interval)`. Menambahkan fan-out mutiara ayat untuk seluruh pengguna ke dalam anggaran lima menit yang sama berarti kedua bagian berebut jam yang sama, dan fan-out yang lambat akan membuat pengiriman pengingat dilewati sebagai `missed_window` — padahal jalur itulah satu-satunya yang punya janji waktu nyata.
+
+Tiga alasan lain yang menguatkan:
+
+1. **Irama yang berbeda.** Tick pengingat ada untuk menangkap `next_send_at` pada granularitas lima menit. Flusher pencapaian menginginkan tiga puluh sampai enam puluh detik. Satu interval tidak dapat melayani keduanya tanpa membuat query pengingat sepuluh kali lebih sering tanpa manfaat.
+2. **Radius ledakan yang berbeda.** Sebuah panic ditangkap `safeTick`, tetapi query hikmah yang lambat atau menggantung akan mendorong tick bersama melewati tenggatnya. Job yang terpisah gagal secara terpisah.
+3. **Kunci tick kehilangan maknanya.** `reminder:tick:<bucket>` sekarang berarti "pass pengingat ini eksklusif". Berbaginya berarti ada dua alasan tidak berhubungan untuk memegangnya, dan kegagalan separuh meninggalkan keadaan yang ambigu.
+
+Bentuk kode dan peluncurannya meniru job pengingat: `time.Ticker` di dalam proses `cmd/api`, diluncurkan **setelah `shutdownCtx` ada** dengan alasan urutan yang sama (`cmd/api/main.go:186-208`), dan dijaga `config.NotificationEnabled` yang bawaannya `false` seperti `ReminderEnabled`.
+
+Konfigurasi baru: `NOTIFICATION_ENABLED`, `NOTIFICATION_FLUSH_SECONDS` (bawaan 60), `NOTIFICATION_RECONCILE_SECONDS` (bawaan 300), `NOTIFICATION_BATCH_SIZE`, `NOTIFICATION_DELIVERY_CONCURRENCY`.
+
+### Dua irama di dalam satu goroutine
+
+| Irama | Kunci | Pekerjaan |
+| --- | --- | --- |
+| 60 detik | `notification:flush:<bucket>` | Fan-out hikmah yang jatuh tempo, lalu flush baris `push_status = 'pending'` |
+| 5 menit | `notification:reconcile:<bucket>` | Pass ambang pencapaian |
+
+Kunci rekonsiliasi diklaim **di dalam** tick flush, bukan oleh ticker kedua. Hasilnya satu goroutine dan satu jalur shutdown, tetapi pemindaian mahal tetap berjalan paling sering lima menit sekali. Ini meniru desain ticker tunggal pada job pengingat dan memakai ulang idiom bucket `Incr` apa adanya.
+
+Urutan satu tick flush:
+
+1. Klaim kunci flush.
+2. Rekonsiliasi preferensi dorman — baris `hikmah_enabled` dengan `hikmah_next_send_at IS NULL` mendapat slotnya, meniru `ReconcileDormant`.
+3. Fan-out hikmah — untuk setiap baris preferensi yang jatuh tempo: selesaikan tanggal lokalnya, `ResolveDailyVerse`, sisipkan baris `notification_items` dengan `ON CONFLICT DO NOTHING`, lalu majukan `hikmah_next_send_at`.
+4. Klaim kunci rekonsiliasi; bila didapat, jalankan pass ambang pencapaian.
+5. Flush push — baris `pending` terlama lebih dulu, batch terbatas, kolam pekerja terbatas.
+
+Hanya langkah kelima yang berbicara dengan FCM. Langkah dua sampai empat hanya menulis baris. Urutan itu memastikan tumpukan push tidak pernah memblokir deteksi pencapaian.
+
+### Aturan satu pengingat per hari tidak berubah
+
+`ProcessDue`, `processUserGroup`, dan `beats` di `internal/reminder/usecase/deliver.go` **tidak disentuh**. Aturan satu per hari dan prioritas jenis adalah sifat kategori `reminder` dan `uq_reminder_logs_slot`. Job pemberitahuan tidak pernah menyentuh `reminder_logs` maupun `user_reminders`.
+
+Yang berubah hanyalah janji yang terlihat pengguna. Hari ini aplikasi dapat berkata jujur "maksimal satu pengingat per hari". Setelah fitur ini, pengguna dapat menerima sejumlah pengingat **ditambah** pemberitahuan sistem, dan itulah yang diatur `BR-NOTIF-8`. Perubahannya ada pada teks, bukan pada kode: aplikasi harus berkata "pengingat", bukan "notifikasi", di setiap tempat jatah itu ditampilkan.
+
+## 4.8 Perangkat dan Pengiriman Push
+
+### Prasyarat: ekstraksi ke `pkg/push`
+
+`PushMessage`, `PushResult`, dan `Sender` saat ini tinggal di `internal/reminder/job/sender.go`, dan `FCMSender` di `internal/reminder/push/fcm.go` mengembalikan tipe-tipe itu. Job pemberitahuan membutuhkan abstraksi yang identik.
+
+Tiga pilihan: menduplikasi interface dan klien FCM (dua klien provider — lebih buruk), membiarkan domain pemberitahuan mengimpor `internal/reminder/job` demi tipenya (ketergantungan antar domain — lebih buruk), atau **memindahkannya ke `pkg/push/`**. `AGENTS.md` §2.5 menyatakan hal yang genuinely dipakai bersama masuk ke `pkg/`, dan ini memang dipakai bersama.
+
+Refaktornya mekanis: pindahkan ketiga tipe dan `FCMSender` ke `pkg/push/{sender.go,fcm.go}`, lalu perbarui rujukan `reminderjob.Sender` di `internal/reminder/job/job.go` dan perakitan di `cmd/api`. Ini adalah langkah prasyarat dengan commitnya sendiri, sebelum job pemberitahuan ditulis, sehingga job pengingat tetap dapat dikompilasi dan tesnya tetap lulus.
+
+### Perlakuan perangkat
+
+Pencarian token, multicast, penonaktifan token mati, dan larangan mencatat token mengikuti `§2.7` apa adanya, karena kanal dan tabelnya sama.
+
+Satu perbedaan yang disengaja: **pengguna tanpa perangkat aktif tetap mendapat baris `notification_items`**, dan push-nya dilewati dengan `push_status = 'skipped'`. Ini berbeda dari jalur pengingat, di mana `claimForDelivery` mencari perangkat **lebih dulu** dan tidak mengklaim slot sama sekali bila tidak ada. Aturan pengingat itu ada untuk menghindari membakar satu-satunya slot hari itu pada pengiriman yang tidak mungkin; hikmah tidak punya slot dan tidak punya jatah untuk dibakar, jadi alasannya tidak ikut pindah. Baris daftarlah produknya — pengguna yang membaca ayatnya di aplikasi alih-alih dari push tetap menerima fiturnya.
+
+Konsekuensi praktisnya: baris hikmah dibuat untuk "semua pengguna", bukan "semua pengguna yang dapat di-push". Itulah sebabnya `notification_preferences` di-backfill untuk setiap pengguna di migrasi, bukan dibuat hanya saat pendaftaran perangkat.
+
+## 4.9 Idempotency, Dedup, dan Konkurensi (`BR-NOTIF-5`, `BR-NOTIF-7`)
+
+Berbeda dari Mode Jeda (`§1.8`), tidak ada endpoint pemberitahuan yang menerima `requestId`. Alasannya sama dengan Pengingat: setiap penulisan sudah idempoten secara alami, dan pola `Exists` lalu `Set` di `pause.go` punya jendela TOCTOU yang tidak perlu ditambahkan.
+
+Pengamannya dua, dengan peran berbeda:
+
+1. **Kunci bucket Redis** pada tick flush dan tick rekonsiliasi, dengan `Incr` dan TTL sepanjang iramanya. Ini mencegah dua tick tumpang tindih dan mencegah replika kedua menjalankan pass yang sama. Gagal terbuka bila Redis bermasalah, karena klaim di basis data tetap penentu akhirnya.
+2. **`UNIQUE (user_id, dedup_key)` sebagai otoritas durable.** `INSERT … ON CONFLICT DO NOTHING RETURNING *` adalah penentu akhir untuk setiap emisi, dan baris `daily_verses.verse_date` untuk pemilihan ayat.
+
+Karena keduanya ada, menjalankan job dua kali pada hari yang sama menghasilkan nol emisi tambahan dan nol push tambahan. Itu juga yang membuat pass rekonsiliasi boleh dijalankan sesering apa pun.
+
+## 4.10 Hubungan dengan Pengingat, Rencana, dan Mode Jeda
+
+### `BR-REM-10` tidak berlaku untuk hikmah dan pencapaian
+
+Pengingat biasa tidak dikirim bila pengguna sudah membaca hari itu. Aturan itu **tidak boleh diterapkan secara analogi** ke dua kategori baru, dan dokumen ini menyatakannya supaya tidak ada yang melakukannya:
+
+- Mutiara ayat adalah isi baru, bukan dorongan. Menahannya karena pengguna sudah membaca rencananya akan menghapus fitur ini justru dari pengguna yang paling rajin.
+- Pencapaian menurut definisinya tentang sesuatu yang **sudah** dikerjakan.
+
+Untuk pengingat, `BR-REM-10` tidak berubah dan tetap dievaluasi di `evaluateReminder`.
+
+### Mode jeda tidak membungkam pemberitahuan sistem
+
+`BR-PAUSE-11` berlingkup pengingat ("pengingat harian dihentikan") dan teksnya tetap sah. Klarifikasi yang perlu ditulis adalah sisi negatifnya: **jeda tidak membungkam pemberitahuan sistem.** Pengguna yang dijeda tetap menerima mutiara ayat — ia isi, bukan dorongan, dan membungkamnya membuat jeda terasa seperti hukuman — dan tetap menerima pencapaian.
+
+Secara praktik pengguna yang dijeda tidak akan melewati ambang rentetan, karena `RecordSessionRollup` membekukan celah rentetan selama jeda. Tetapi itu konsekuensi, bukan aturannya.
+
+Selain itu: `remind_during_pause = false` **tidak boleh** membungkam hikmah. Itu sakelar khusus pengingat, dan membacanya dari jalur pemberitahuan adalah bug. Keduanya perlu tes.
+
+### Rencana selesai: perayaan, lalu senyap
+
+Ketika sebuah rencana selesai, `ReconcileDormant` menyetel `next_send_at = NULL` dan pengingat menjadi dorman — dan pada saat yang sama pencapaian `khatam_completed` terpicu. Pengguna menerima perayaan dan tidak menerima pengingat lagi. Gabungan itu memang perilaku yang benar, dan ia masuk skenario wajib lulus.
+
+## 4.11 Isi (`BR-NOTIF-3`, `BR-NOTIF-4`, `BR-NOTIF-11`)
+
+Katalog teks hidup di `internal/notification/usecase/copy.go`, meniru `internal/reminder/job/copy.go`: `RenderAchievement(kind, value) → Message{Title, Body}` dengan `facts` sebagai struct tertutup — `value` hanya membawa nilai ambangnya. Teks tidak disimpan di basis data.
+
+**Ikon: tepat satu per pesan, hanya di judul.** Push yang terlipat di layar kunci hampir hanya menampilkan judulnya, jadi ikon itulah yang memberi tahu pembaca lebih dulu apakah ini ayat atau pencapaian. Ikon di badan sekaligus mengubah pesan dari "bertanda" menjadi "berhias", dan badan mutiara ayat adalah teks Al-Qur'an — ia tidak diberi ikon apa pun selain penanda pesannya. Tangganya disengaja: 🌱 untuk langkah pertama dan sepekan, 🌿 sebulan, 🌳 seratus hari, 📖 ambang juz, 🏅 separuh perjalanan, 🎉 hanya untuk khatam selesai, dan 🌙 untuk mutiara ayat. Memakai tanda paling meriah untuk semuanya akan menghabiskan tandanya. Anggaran judul adalah 40 karakter **termasuk ikon dan spasinya**; yang terpanjang saat ini 36.
+
+**Anggaran panjang badan: 130–175 karakter, dua kalimat.** Bukan soal selera: Android dan iOS memotong badan push yang terlipat di sekitar 180 karakter, dan pesan yang kalimat keduanya terpotong terbaca lebih buruk daripada pesan pendek. Kalimat penutup pada badan mutiara ayat karena itu tidak ditambahkan — terjemahan ayat sudah memenuhi anggaran itu sendiri (`entity.HikmahMaxTranslationChars` = 300, dan badan push memakai versi utuh).
+
+`BR-NOTIF-3` adalah aturan paling berisiko di fitur ini, karena teks pencapaian adalah tempat bahasa "rentetanmu hampir putus" dan "tertinggal tiga hari" paling mudah menyelinap masuk. Persyaratan konkretnya:
+
+- **Rentetan yang putus tidak menghasilkan pemberitahuan apa pun.** Tidak ada jenis `streak_lost`, dan constraint `kind` adalah penegakannya.
+- **Pemberitahuan rentetan menyatakan pencapaiannya dan tidak menyebut kelangkaan.** "Sepekan penuh, tanpa putus", bukan "jangan putus sekarang".
+- **Ambang juz tidak pernah menyebut sisa juz, sisa halaman, atau tenggat.** Struct `facts` tertutup dan hanya memuat nilai ambangnya, sehingga teksnya secara fisik tidak dapat merujuk angka kegagalan.
+- **Badan mutiara ayat adalah teks Al-Qur'an beserta terjemahannya dan tidak lain.** Tidak ada "kamu belum membuka aplikasi selama empat hari".
+
+Perangkap `BR-NOTIF-4` yang perlu disebut khusus: isi refleksi dan tadabbur disimpan terenkripsi di `schedule_reflections.encrypted_content`, dan **tidak boleh** disalin ke `notification_items.body` maupun `payload`, karena itu memindahkan data terenkripsi ke kolom teks biasa. Nama rencana khatam adalah vektor kebocoran yang tidak kentara — ia teks bebas yang ditulis pengguna dan akan tampil di layar kunci, sehingga ia dikecualikan dari `AchievementEvent.Facts`.
+
+Penegakannya melampaui tinjauan manusia: sebuah tes menyebutkan setiap jenis di katalog dan memeriksa teks yang dihasilkan terhadap daftar frasa terlarang. Inilah tes untuk `BR-NOTIF-3` dan `BR-NOTIF-11` yang dituntut `AGENTS.md` §2.4.
+
+**Matikan satu langkah.** Mengikuti pola `BR-REM-6`: payload push memuat `category`, sehingga aksi pada notifikasi dapat langsung memanggil `PATCH /api/v1/notifications/preferences` dengan `{"hikmahEnabled": false}` tanpa membaca keadaan lebih dulu. Tanpa ini, push harian ke semua pengguna tanpa pembisuan di tempat adalah cara paling mungkin fitur ini menghasilkan uninstalasi permanen.
+
+## 4.12 Retensi (`BR-NOTIF-12`)
+
+Langkah `PruneNotificationItems`, dibatch, berjalan paling sering sekali sehari di tick flush: hapus baris `notification_items` yang lebih tua dari **90 hari**.
+
+Ia **tidak pernah** menyentuh `reminder_logs` — tabel itu adalah pengukuran `BR-REM-11`, dan memangkasnya akan menghancurkan data kegunaan. `BR-CORE-2` ("riwayat bacaan tidak pernah dihapus") tidak mencakup baris pemberitahuan: ia catatan pengiriman, bukan riwayat bacaan, dan riwayat bacaan yang sesungguhnya hidup di `reading_sessions` dan `user_daily_reading_stats` yang tidak tersentuh.
+
+`daily_verses` **tidak dipangkas.** Ia kecil (satu baris per hari, sekitar 365 baris per tahun), ia catatan beku atas apa yang pernah diterbitkan, dan menghapusnya akan membuat payload hikmah historis tidak dapat diselesaikan.
+
+## 4.13 Matriks Error
+
+| HTTP Status | Error Code | Keterangan |
+| --- | --- | --- |
+| `400` | `INVALID_REQUEST` | Payload tidak valid, atau `isRead` bukan boolean. |
+| `400` | `NOTIFICATION_CATEGORY_INVALID` | `category` di luar `reminder`, `pencapaian`, `hikmah`. |
+| `400` | `NOTIFICATION_SEND_HOUR_INVALID` | `hikmahSendHour` di luar 0–23. |
+| `422` | `NOTIFICATION_SEND_HOUR_CONFLICTS_QUIET_HOURS` | Jam kirim hikmah tidak punya slot layak dalam 120 menit; pesannya menyebut dua jam terdekat yang diterima. |
+| `401` | `UNAUTHORIZED` | Header keamanan atau access token tidak sah. |
+| `429` | `TOO_MANY_REQUESTS` | Rate limit terlampaui. |
+| `500` | `INTERNAL_SERVER_ERROR` | Kesalahan internal. |
+
+**Tidak ada kode `NOTIFICATION_NOT_FOUND`, dan ketiadaannya disengaja.** `PATCH /notifications/{id}` menjawab `204` tanpa syarat, termasuk untuk id yang tidak ada, bukan milik pemanggil, atau bukan UUID. Alasannya sama dengan `POST /reminders/{id}/opened`: aplikasi tidak punya cara memakai perbedaan itu, dan `404` versus `204` akan membuat endpoint ini dapat dipakai untuk menyelidiki id pemberitahuan milik orang lain.
+
+## 4.14 Checklist Verifikasi
+
+- [ ] Pusat pemberitahuan kosong sebelum ada pengiriman sungguhan, termasuk pada pemasangan baru (`BR-NOTIF-2`).
+- [ ] Pemberitahuan yang push-nya ditahan atau tidak mungkin dikirim tetap muncul di daftar (`BR-NOTIF-2`).
+- [ ] Setiap entri katalog teks lolos lint bahasa: tidak ada kata menyalahkan, tidak ada jumlah kegagalan, tidak ada perbandingan (`BR-NOTIF-3`).
+- [ ] Tidak ada isi refleksi, tadabbur, alasan jeda, atau nama rencana yang masuk ke judul, badan, `payload`, maupun `source_id` (`BR-NOTIF-4`).
+- [ ] Pada satu tanggal lokal, seluruh pembaca menerima ayat yang identik, dan ayat yang sama tidak terpilih lagi sampai kolam kandidat habis (`BR-NOTIF-5`).
+- [ ] Pilihan ayat yang sudah terbit tidak berubah walau penyaring kolam atau konstanta rotasinya diubah (`BR-NOTIF-5`).
+- [ ] Pengguna di dua zona waktu berbeda menerima ayat menurut tanggal lokalnya masing-masing (`BR-NOTIF-6`).
+- [ ] Setiap pencapaian terkirim tepat satu kali, walau job berjalan berkali-kali; rentetan yang putus tidak menghasilkan pemberitahuan (`BR-NOTIF-7`).
+- [ ] Pencapaian dan mutiara ayat tidak pernah menambah atau mengurangi hitungan `CountSentReminderLogsOnDate` (`BR-NOTIF-8`).
+- [ ] Tidak ada pengguna yang menerima lebih dari satu push sistem per hari lokal; pencapaian yang melewati batas tetap muncul di daftar (`BR-NOTIF-8`).
+- [ ] Tidak ada push kategori apa pun yang tiba di dalam jam tenang; pencapaian yang tertahan terkirim setelah jendelanya berakhir, bukan dibuang (`BR-NOTIF-9`).
+- [ ] Mutiara ayat tidak pernah tiba pada jam tenang walau jam kirimnya diubah setelah penjadwalan (`BR-NOTIF-9`).
+- [ ] Mutiara ayat aktif tanpa diminta, dan dapat dimatikan satu langkah dari dalam pemberitahuannya sendiri (`BR-NOTIF-10`).
+- [ ] Tidak ada ajakan berlangganan dan tidak ada angka yang memeringkat pada pemberitahuan sistem (`BR-NOTIF-11`).
+- [ ] Menandai terbaca tidak mengubah apa pun bagi pengguna lain; `read-all` aman diulang (`BR-NOTIF-12`).
+- [ ] Pemangkasan tidak pernah menghapus `reminder_logs`, `reading_sessions`, `user_daily_reading_stats`, `schedule_reflections`, atau `daily_verses` (`BR-NOTIF-12`).
+- [ ] Pengingat berumur lebih dari 24 jam tetap dapat ditandai terbaca pada daftar (`§4.1`).
+- [ ] Jeda tidak membungkam hikmah maupun pencapaian, dan `remindDuringPause = false` tidak berpengaruh pada keduanya (`§4.10`).
+- [ ] Rencana selesai menghasilkan perayaan dan tidak menghasilkan pengingat berikutnya (`§4.10`).
+- [ ] `ck_reminder_logs_kind` tidak pernah dilonggarkan (`§4.2`).
+- [ ] Unit test seluruh `BR-NOTIF`, dan unit test tambahan untuk mesin pengingat yang belum bertes (`§2.14`).
+- [ ] `make check` hijau.

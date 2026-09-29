@@ -140,3 +140,24 @@ type AnalyticsData struct {
 	RecentSessions  []RecentSession `json:"recentSessions"`
 	CompletedPlans  []CompletedPlan `json:"completedPlans"`
 }
+
+// MilestoneCandidate is the slice of reading state achievement detection reads.
+// It is deliberately a separate type: the notification domain asks a narrow
+// question, and handing it the whole analytics read model would invite it to
+// depend on fields that have nothing to do with milestones.
+type MilestoneCandidate struct {
+	UserID          string
+	CurrentStreak   int
+	LongestStreak   int
+	TotalPagesRead  int
+	PagesReadToday  int
+	TotalKhatamDone int
+	LastActiveDate  time.Time
+}
+
+// LastActiveOn is the local date the streak belongs to. It is carried per row
+// rather than assumed from the caller's date, because the stored date is the
+// reader's local one.
+func (c MilestoneCandidate) LastActiveOn() time.Time {
+	return c.LastActiveDate
+}

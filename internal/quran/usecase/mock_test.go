@@ -91,3 +91,14 @@ func (m *mockQuranRepository) GetSurahAudioTiming(ctx context.Context, reciterID
 	}
 	return entity.SurahAudioTiming{}, false, nil
 }
+
+func (m *mockQuranRepository) CountHikmahVersePool(ctx context.Context, minChars, maxChars int) (int, error) {
+	return 0, nil
+}
+
+func (m *mockQuranRepository) GetHikmahVersePoolEntry(
+	ctx context.Context,
+	minChars, maxChars, index int,
+) (entity.HikmahVerse, bool, error) {
+	return entity.HikmahVerse{}, false, nil
+}

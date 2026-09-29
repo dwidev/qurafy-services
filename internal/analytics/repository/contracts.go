@@ -16,4 +16,10 @@ type AnalyticsRepository interface {
 	RecordSessionRollup(ctx context.Context, userID string, activityDate time.Time, durationSeconds, pagesRead, versesRead int, windowKey string, pauseRanges entity.PauseRanges) error
 	RecordTargetMet(ctx context.Context, userID string, activityDate time.Time) error
 	RecordPlanCompleted(ctx context.Context, userID string, planID string, completedAt time.Time, totalReadingSeconds, totalDays int) error
+
+	// ListMilestoneCandidates returns the readers whose streak or page total may
+	// have crossed a threshold. It is narrowed to a three-day window around the
+	// caller's date because the stored date is the reader's local one, so each
+	// row carries its own last active date rather than assuming the caller's.
+	ListMilestoneCandidates(ctx context.Context, localDate time.Time) ([]entity.MilestoneCandidate, error)
 }

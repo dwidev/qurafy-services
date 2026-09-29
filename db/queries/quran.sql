@@ -56,3 +56,18 @@ SELECT id, reciter_id, surah_id, audio_url, duration_ms, verse_timings, created_
 FROM surah_audio_timings
 WHERE reciter_id = $1 AND surah_id = $2
 LIMIT 1;
+
+-- name: CountHikmahVersePool :one
+SELECT count(*)
+FROM verses
+WHERE char_length(translation_id) BETWEEN $1::int AND $2::int;
+
+-- name: GetHikmahVersePoolEntry :one
+SELECT v.id, v.verse_key, v.translation_id, v.surah_id, v.verse_number,
+       s.name_id, s.name_en
+FROM verses v
+JOIN surahs s ON s.id = v.surah_id
+WHERE char_length(v.translation_id) BETWEEN $1::int AND $2::int
+ORDER BY v.id ASC
+OFFSET $3
+LIMIT 1;

@@ -25,12 +25,15 @@ import (
 	khatamrepo "qurafy-services/internal/khatam/repository"
 	khatamusecase "qurafy-services/internal/khatam/usecase"
 	appmiddleware "qurafy-services/internal/middleware"
+	notificationhandler "qurafy-services/internal/notification/handler"
+	notificationjob "qurafy-services/internal/notification/job"
+	notificationrepo "qurafy-services/internal/notification/repository"
+	notificationusecase "qurafy-services/internal/notification/usecase"
 	quranhandler "qurafy-services/internal/quran/handler"
 	quranrepo "qurafy-services/internal/quran/repository"
 	quranusecase "qurafy-services/internal/quran/usecase"
 	reminderhandler "qurafy-services/internal/reminder/handler"
 	reminderjob "qurafy-services/internal/reminder/job"
-	reminderpush "qurafy-services/internal/reminder/push"
 	reminderrepo "qurafy-services/internal/reminder/repository"
 	reminderusecase "qurafy-services/internal/reminder/usecase"
 	savedversehandler "qurafy-services/internal/savedverse/handler"
@@ -40,6 +43,7 @@ import (
 	settingsrepo "qurafy-services/internal/settings/repository"
 	settingsusecase "qurafy-services/internal/settings/usecase"
 	"qurafy-services/pkg/database"
+	"qurafy-services/pkg/push"
 	quranpkg "qurafy-services/pkg/quran"
 	redispkg "qurafy-services/pkg/redis"
 	"qurafy-services/pkg/timeutil"
@@ -146,14 +150,33 @@ func main() {
 		plans:     khatamPlanRepository,
 		schedules: khatamScheduleRepository,
 	}
+	reminderRepository := reminderrepo.NewReminderRepository(dbPool)
+	deviceRepository := reminderrepo.NewDeviceRepository(dbPool)
 	reminderService := reminderusecase.New(
-		reminderrepo.NewReminderRepository(dbPool),
-		reminderrepo.NewDeviceRepository(dbPool),
+		reminderRepository,
+		deviceRepository,
 		reminderrepo.NewLogRepository(dbPool),
 		redis,
 		reminderPlanAdapter,
 		reminderPlanAdapter,
 	)
+
+	notificationDeviceAdapter := &notificationDeviceAdapter{devices: deviceRepository}
+	notificationService := notificationusecase.New(
+		notificationrepo.NewItemRepository(dbPool),
+		notificationrepo.NewDailyVerseRepository(dbPool),
+		notificationrepo.NewPreferencesRepository(dbPool),
+		&notificationVersePoolAdapter{quran: quranRepository},
+		notificationDeviceAdapter,
+		&notificationProgressAdapter{analytics: analyticsRepository},
+		&notificationScheduleAdapter{reminders: reminderRepository},
+	)
+	reminderAchievementAdapter := &achievementAdapter{notifications: notificationService}
+
+	// Wired after both services exist rather than at construction, because the
+	// khatam service is built first. The seam is optional: with no recorder, a
+	// completion behaves exactly as it did before this feature.
+	khatamService.WithAchievementRecorder(reminderAchievementAdapter)
 
 	server := &http.Server{
 		Addr: ":" + config.Port,
@@ -170,6 +193,7 @@ func main() {
 			SavedVerse:     savedversehandler.New(savedVerseService),
 			Analytics:      analyticshandler.New(analyticsService),
 			Reminders:      reminderhandler.New(reminderService),
+			Notifications:  notificationhandler.New(notificationService),
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
@@ -190,21 +214,43 @@ func main() {
 	// alongside the other dependencies it would silently outlive the server and
 	// ignore the shutdown signal.
 	if config.ReminderEnabled {
-		var reminderSender reminderjob.Sender
+		var reminderSender push.Sender
 
 		if messagingClient, messagingErr := appfirebase.NewMessagingClient(startupCtx, firebaseApp); messagingErr != nil {
 			logger.Error("initialize Firebase Messaging; reminders will not be delivered", "error", messagingErr)
 		} else {
-			reminderSender = reminderpush.NewFCMSender(messagingClient)
+			reminderSender = push.NewFCMSender(messagingClient)
 		}
 
 		reminderJob := reminderjob.New(reminderService, reminderSender, redis, logger, reminderjob.Options{
 			Interval:      config.ReminderTickInterval,
 			CatchUpWindow: config.ReminderCatchUp,
 			Concurrency:   config.ReminderConcurrency,
-		})
+		}).WithProjector(&reminderProjectionAdapter{notifications: notificationService})
 
 		go reminderJob.Run(shutdownCtx)
+	}
+
+	// The notification job is launched after shutdownCtx exists for the same
+	// reason as the reminder job, and it runs beside it rather than inside it:
+	// the reminder tick's deadline is its own interval, and a verse fan-out
+	// sharing that budget could push reminder delivery past it.
+	if config.NotificationEnabled {
+		var notificationSender push.Sender
+
+		if messagingClient, messagingErr := appfirebase.NewMessagingClient(startupCtx, firebaseApp); messagingErr != nil {
+			logger.Error("initialize Firebase Messaging; notifications will not be delivered", "error", messagingErr)
+		} else {
+			notificationSender = push.NewFCMSender(messagingClient)
+		}
+
+		notificationJob := notificationjob.New(notificationService, notificationSender, redis, logger, notificationjob.Options{
+			FlushInterval:     config.NotificationFlushInterval,
+			ReconcileInterval: config.NotificationReconcileInterval,
+			Concurrency:       config.NotificationConcurrency,
+		})
+
+		go notificationJob.Run(shutdownCtx)
 	}
 
 	select {

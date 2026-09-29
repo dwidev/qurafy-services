@@ -1,0 +1,236 @@
+package usecase
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"qurafy-services/internal/notification/entity"
+)
+
+// TestKhatamCelebrationHappensOnce is BR-NOTIF-7: a repeated call, whether from a
+// retry or a second job run, must not celebrate twice.
+func TestKhatamCelebrationHappensOnce(t *testing.T) {
+	service, items, _, _, _ := testService(t)
+	ctx := context.Background()
+
+	if err := service.RecordKhatamCompleted(ctx, "user-1", "plan-a"); err != nil {
+		t.Fatalf("record: %v", err)
+	}
+
+	if err := service.RecordKhatamCompleted(ctx, "user-1", "plan-a"); err != nil {
+		t.Fatalf("record again: %v", err)
+	}
+
+	all := items.all()
+	if len(all) != 1 {
+		t.Fatalf("expected exactly one row, got %d", len(all))
+	}
+
+	if all[0].Kind != entity.KindKhatamCompleted {
+		t.Errorf("expected kind %s, got %s", entity.KindKhatamCompleted, all[0].Kind)
+	}
+
+	if all[0].PushStatus != entity.PushPending {
+		t.Errorf("expected the push to be queued, got %s", all[0].PushStatus)
+	}
+}
+
+// TestSecondPlanIsNotAFirstPlan covers the evergreen key: only the very first
+// plan is welcomed.
+func TestSecondPlanIsNotAFirstPlan(t *testing.T) {
+	service, items, _, _, _ := testService(t)
+	ctx := context.Background()
+
+	if err := service.RecordFirstPlan(ctx, "user-1"); err != nil {
+		t.Fatalf("record: %v", err)
+	}
+
+	if err := service.RecordFirstPlan(ctx, "user-1"); err != nil {
+		t.Fatalf("record again: %v", err)
+	}
+
+	if got := len(items.all()); got != 1 {
+		t.Errorf("expected one row, got %d", got)
+	}
+}
+
+// TestKhatamCelebrationIsPerPlan is the other side: a second finished khatam is
+// its own moment.
+func TestKhatamCelebrationIsPerPlan(t *testing.T) {
+	service, items, _, _, _ := testService(t)
+	ctx := context.Background()
+
+	_ = service.RecordKhatamCompleted(ctx, "user-1", "plan-a")
+	_ = service.RecordKhatamCompleted(ctx, "user-1", "plan-b")
+
+	if got := len(items.all()); got != 2 {
+		t.Errorf("expected two rows, got %d", got)
+	}
+}
+
+func TestReconcileAchievementsRecordsAStreakMilestone(t *testing.T) {
+	service, items, _, _, _ := testService(t)
+	ctx := context.Background()
+
+	lastActive := time.Date(2026, 9, 29, 0, 0, 0, 0, time.UTC)
+
+	service.progress = &fakeProgress{candidates: []entity.Progress{{
+		UserID:         "user-1",
+		CurrentStreak:  7,
+		LastActiveDate: &lastActive,
+	}}}
+
+	recorded, err := service.ReconcileAchievements(ctx, time.Date(2026, 9, 29, 12, 0, 0, 0, time.UTC), 10)
+	if err != nil {
+		t.Fatalf("reconcile: %v", err)
+	}
+
+	if recorded != 1 {
+		t.Fatalf("expected one milestone recorded, got %d", recorded)
+	}
+
+	all := items.all()
+	if all[0].Kind != entity.KindStreak7 {
+		t.Errorf("expected kind %s, got %s", entity.KindStreak7, all[0].Kind)
+	}
+}
+
+// TestStreakMilestoneDoesNotRepeatTheNextDay is the reason the dedup key carries
+// the run's start rather than the current date.
+func TestStreakMilestoneDoesNotRepeatTheNextDay(t *testing.T) {
+	service, items, _, _, _ := testService(t)
+	ctx := context.Background()
+
+	firstActive := time.Date(2026, 9, 29, 0, 0, 0, 0, time.UTC)
+	service.progress = &fakeProgress{candidates: []entity.Progress{{
+		UserID:         "user-1",
+		CurrentStreak:  7,
+		LastActiveDate: &firstActive,
+	}}}
+
+	if _, err := service.ReconcileAchievements(ctx, time.Date(2026, 9, 29, 12, 0, 0, 0, time.UTC), 10); err != nil {
+		t.Fatalf("first reconcile: %v", err)
+	}
+
+	// The next morning the streak is eight; the run is the same one.
+	nextActive := time.Date(2026, 9, 30, 0, 0, 0, 0, time.UTC)
+	service.progress = &fakeProgress{candidates: []entity.Progress{{
+		UserID:         "user-1",
+		CurrentStreak:  8,
+		LastActiveDate: &nextActive,
+	}}}
+
+	if _, err := service.ReconcileAchievements(ctx, time.Date(2026, 9, 30, 12, 0, 0, 0, time.UTC), 10); err != nil {
+		t.Fatalf("second reconcile: %v", err)
+	}
+
+	if got := len(items.all()); got != 1 {
+		t.Errorf("expected the milestone to stay recorded once, got %d rows", got)
+	}
+}
+
+// TestRebuiltStreakEarnsASecondCelebration is the counterpart: a reader who lost
+// a streak and rebuilt it deserves the moment again.
+func TestRebuiltStreakEarnsASecondCelebration(t *testing.T) {
+	service, items, _, _, _ := testService(t)
+	ctx := context.Background()
+
+	firstActive := time.Date(2026, 9, 29, 0, 0, 0, 0, time.UTC)
+	service.progress = &fakeProgress{candidates: []entity.Progress{{
+		UserID: "user-1", CurrentStreak: 7, LastActiveDate: &firstActive,
+	}}}
+
+	if _, err := service.ReconcileAchievements(ctx, time.Date(2026, 9, 29, 12, 0, 0, 0, time.UTC), 10); err != nil {
+		t.Fatalf("first reconcile: %v", err)
+	}
+
+	secondActive := time.Date(2026, 11, 10, 0, 0, 0, 0, time.UTC)
+	service.progress = &fakeProgress{candidates: []entity.Progress{{
+		UserID: "user-1", CurrentStreak: 7, LastActiveDate: &secondActive,
+	}}}
+
+	if _, err := service.ReconcileAchievements(ctx, time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC), 10); err != nil {
+		t.Fatalf("second reconcile: %v", err)
+	}
+
+	if got := len(items.all()); got != 2 {
+		t.Errorf("expected a second celebration, got %d rows", got)
+	}
+}
+
+func TestReconcileAchievementsRecordsAJuzMilestone(t *testing.T) {
+	service, items, _, _, _ := testService(t)
+	ctx := context.Background()
+
+	lastActive := time.Date(2026, 9, 29, 0, 0, 0, 0, time.UTC)
+
+	service.progress = &fakeProgress{candidates: []entity.Progress{{
+		UserID:         "user-1",
+		TotalPagesRead: 105,
+		PagesReadToday: 10,
+		LastActiveDate: &lastActive,
+	}}}
+
+	if _, err := service.ReconcileAchievements(ctx, time.Date(2026, 9, 29, 12, 0, 0, 0, time.UTC), 10); err != nil {
+		t.Fatalf("reconcile: %v", err)
+	}
+
+	all := items.all()
+	if len(all) != 1 {
+		t.Fatalf("expected one milestone, got %d", len(all))
+	}
+
+	if all[0].Kind != entity.KindJuz5 {
+		t.Errorf("expected kind %s, got %s", entity.KindJuz5, all[0].Kind)
+	}
+}
+
+// TestReconcileAchievementsHonoursTheSwitch keeps the achievement channel
+// silenceable on its own.
+func TestReconcileAchievementsHonoursTheSwitch(t *testing.T) {
+	service, items, _, preferences, _ := testService(t)
+	ctx := context.Background()
+
+	preferences.byUser["user-1"] = entity.Preferences{
+		UserID:            "user-1",
+		PencapaianEnabled: false,
+	}
+
+	lastActive := time.Date(2026, 9, 29, 0, 0, 0, 0, time.UTC)
+	service.progress = &fakeProgress{candidates: []entity.Progress{{
+		UserID: "user-1", CurrentStreak: 7, LastActiveDate: &lastActive,
+	}}}
+
+	recorded, err := service.ReconcileAchievements(ctx, time.Date(2026, 9, 29, 12, 0, 0, 0, time.UTC), 10)
+	if err != nil {
+		t.Fatalf("reconcile: %v", err)
+	}
+
+	if recorded != 0 || len(items.all()) != 0 {
+		t.Errorf("expected nothing recorded for a silenced reader, got %d", recorded)
+	}
+}
+
+// TestReconcileAchievementsUsesTheRowsOwnDate guards the timezone seam: the
+// stored date is the reader's local one, so the milestone must be judged against
+// the row rather than against the caller's UTC date.
+func TestReconcileAchievementsUsesTheRowsOwnDate(t *testing.T) {
+	service, _, _, _, _ := testService(t)
+	ctx := context.Background()
+
+	lastActive := time.Date(2026, 9, 28, 0, 0, 0, 0, time.UTC)
+	progress := &fakeProgress{candidates: []entity.Progress{{
+		UserID: "user-1", CurrentStreak: 7, LastActiveDate: &lastActive,
+	}}}
+
+	service.progress = progress
+
+	if _, err := service.ReconcileAchievements(ctx, time.Date(2026, 9, 29, 4, 0, 0, 0, time.UTC), 10); err != nil {
+		t.Fatalf("reconcile: %v", err)
+	}
+
+	if !progress.askedFor.Equal(time.Date(2026, 9, 29, 0, 0, 0, 0, time.UTC)) {
+		t.Errorf("expected the caller's date to be passed through, got %s", progress.askedFor)
+	}
+}
