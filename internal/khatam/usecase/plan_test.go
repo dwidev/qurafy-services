@@ -2,23 +2,24 @@ package usecase
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
 	"qurafy-services/internal/khatam/entity"
+	"qurafy-services/internal/khatam/repository"
 	"qurafy-services/pkg/apperror"
+	"qurafy-services/pkg/database"
 	"qurafy-services/pkg/timeutil"
 )
 
 func TestCreatePlan_DefaultStartDateToToday(t *testing.T) {
 	planRepo := &mockPlanRepo{}
-	scheduleRepo := &mockScheduleRepo{
-		createManyFn: func(ctx context.Context, schedules []entity.PlanSchedule) error {
-			return nil
-		},
-	}
+	ktx := &mockKhatamTx{}
 
-	svc := New(planRepo, scheduleRepo, nil, nil, nil)
+	svc := New(planRepo, nil, nil, &mockTxBeginner{}, nil)
+	svc.newTx = func(database.Tx) repository.KhatamTx { return ktx }
+
 	today := timeutil.Today()
 
 	plan, schedules, err := svc.CreatePlan(context.Background(), CreatePlanInput{
@@ -37,19 +38,18 @@ func TestCreatePlan_DefaultStartDateToToday(t *testing.T) {
 	if len(schedules) != 30 {
 		t.Errorf("expected 30 schedules, got %d", len(schedules))
 	}
+
+	if len(ktx.createdSchedules) != 30 {
+		t.Errorf("expected 30 saved schedules, got %d", len(ktx.createdSchedules))
+	}
 }
 
 func TestCreatePlan_Success(t *testing.T) {
 	planRepo := &mockPlanRepo{}
-	var savedSchedules []entity.PlanSchedule
-	scheduleRepo := &mockScheduleRepo{
-		createManyFn: func(ctx context.Context, schedules []entity.PlanSchedule) error {
-			savedSchedules = schedules
-			return nil
-		},
-	}
+	ktx := &mockKhatamTx{}
 
-	svc := New(planRepo, scheduleRepo, nil, nil, nil)
+	svc := New(planRepo, nil, nil, &mockTxBeginner{}, nil)
+	svc.newTx = func(database.Tx) repository.KhatamTx { return ktx }
 
 	today := timeutil.Today()
 	startDate := today
@@ -74,8 +74,49 @@ func TestCreatePlan_Success(t *testing.T) {
 		t.Errorf("expected 30 schedules, got %d", len(schedules))
 	}
 
-	if len(savedSchedules) != 30 {
-		t.Errorf("expected 30 saved schedules, got %d", len(savedSchedules))
+	if len(ktx.createdSchedules) != 30 {
+		t.Errorf("expected 30 saved schedules, got %d", len(ktx.createdSchedules))
+	}
+}
+
+// TestCreatePlan_RollsBackWhenSchedulesFail guards the reason the two writes
+// share a transaction: a plan left without its schedule is an active plan the
+// reader can neither complete nor replace, because only one active plan is
+// allowed at a time.
+func TestCreatePlan_RollsBackWhenSchedulesFail(t *testing.T) {
+	planRepo := &mockPlanRepo{}
+	txn := &mockTx{}
+	ktx := &mockKhatamTx{
+		createSchedulesFn: func(context.Context, []entity.PlanSchedule) error {
+			return errors.New("schedule write failed")
+		},
+	}
+
+	svc := New(planRepo, nil, nil, &mockTxBeginner{
+		beginTxFn: func(context.Context) (database.Tx, error) {
+			return txn, nil
+		},
+	}, nil)
+	svc.newTx = func(database.Tx) repository.KhatamTx { return ktx }
+
+	today := timeutil.Today()
+
+	_, _, err := svc.CreatePlan(context.Background(), CreatePlanInput{
+		UserID:        "user-1",
+		StartDate:     today,
+		TargetDate:    today.Add(29 * 24 * time.Hour),
+		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
+	})
+	if err == nil {
+		t.Fatal("expected the schedule failure to surface")
+	}
+
+	if !txn.rolledBack {
+		t.Error("expected the transaction to be rolled back")
+	}
+
+	if txn.committed {
+		t.Error("expected the transaction not to be committed")
 	}
 }
 

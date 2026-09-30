@@ -323,6 +323,7 @@ func (m *mockTx) Rollback(ctx context.Context) error {
 }
 
 type mockKhatamTx struct {
+	createPlanFn      func(ctx context.Context, plan entity.KhatamPlan) (entity.KhatamPlan, error)
 	createSessionFn   func(ctx context.Context, session entity.ReadingSession) (entity.ReadingSession, error)
 	updateStatusFn    func(ctx context.Context, id string, status entity.ScheduleStatus) error
 	updatePlanFn      func(ctx context.Context, id string, status entity.PlanStatus) error
@@ -340,12 +341,23 @@ type mockKhatamTx struct {
 	createSchedulesFn  func(ctx context.Context, schedules []entity.PlanSchedule) error
 
 	locked           bool
+	createdPlans     []entity.KhatamPlan
 	createdPauses    []entity.PlanPause
 	pausedUntilCalls []*time.Time
 	targetDate       time.Time
 	deletedFrom      *time.Time
 	deletedUntouched bool
 	createdSchedules []entity.PlanSchedule
+}
+
+func (m *mockKhatamTx) CreatePlan(ctx context.Context, plan entity.KhatamPlan) (entity.KhatamPlan, error) {
+	if m.createPlanFn != nil {
+		return m.createPlanFn(ctx, plan)
+	}
+
+	m.createdPlans = append(m.createdPlans, plan)
+
+	return plan, nil
 }
 
 func (m *mockKhatamTx) CreateSession(ctx context.Context, s entity.ReadingSession) (entity.ReadingSession, error) {

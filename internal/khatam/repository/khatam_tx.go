@@ -24,6 +24,10 @@ func NewKhatamTx(tx generated.DBTX) KhatamTx {
 	}
 }
 
+func (h *khatamTx) CreatePlan(ctx context.Context, plan entity.KhatamPlan) (entity.KhatamPlan, error) {
+	return createPlan(ctx, h.tx, plan)
+}
+
 func (h *khatamTx) CreateSession(ctx context.Context, session entity.ReadingSession) (entity.ReadingSession, error) {
 	return createSession(ctx, h.tx, session)
 }

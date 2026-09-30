@@ -154,9 +154,9 @@ func enrichSchedules(schedules []entity.PlanSchedule) []entity.PlanSchedule {
 	return schedules
 }
 
-// beginLockedTx opens a transaction and takes a row lock on the plan, so two
-// concurrent resumes (or a double tap) cannot interleave their delete and insert.
-func (s *Service) beginLockedTx(ctx context.Context, planID string) (repository.KhatamTx, database.Tx, error) {
+// beginTx opens a transaction and builds the khatam-scoped runner over it. The
+// caller owns the commit and the rollback.
+func (s *Service) beginTx(ctx context.Context) (repository.KhatamTx, database.Tx, error) {
 	if s.tx == nil {
 		return nil, nil, apperror.WithMessage(apperror.ErrInternal, "transaction runner is not configured")
 	}
@@ -170,6 +170,17 @@ func (s *Service) beginLockedTx(ctx context.Context, planID string) (repository.
 	if ktx == nil {
 		_ = txn.Rollback(ctx)
 		return nil, nil, apperror.WithMessage(apperror.ErrInternal, "transaction runner is not configured")
+	}
+
+	return ktx, txn, nil
+}
+
+// beginLockedTx opens a transaction and takes a row lock on the plan, so two
+// concurrent resumes (or a double tap) cannot interleave their delete and insert.
+func (s *Service) beginLockedTx(ctx context.Context, planID string) (repository.KhatamTx, database.Tx, error) {
+	ktx, txn, err := s.beginTx(ctx)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	if err := ktx.LockPlan(ctx, planID); err != nil {

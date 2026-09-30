@@ -75,7 +75,16 @@ func (s *Service) CreatePlan(ctx context.Context, input CreatePlanInput) (entity
 		return entity.KhatamPlan{}, nil, err
 	}
 
-	created, err := s.plans.Create(ctx, plan)
+	ktx, txn, err := s.beginTx(ctx)
+	if err != nil {
+		return entity.KhatamPlan{}, nil, err
+	}
+
+	defer func() {
+		_ = txn.Rollback(ctx)
+	}()
+
+	created, err := ktx.CreatePlan(ctx, plan)
 	if err != nil {
 		return entity.KhatamPlan{}, nil, err
 	}
@@ -85,13 +94,14 @@ func (s *Service) CreatePlan(ctx context.Context, input CreatePlanInput) (entity
 		schedules[i].PlanID = created.ID
 	}
 
-	if err := s.schedules.CreateMany(ctx, schedules); err != nil {
+	if err := ktx.CreateSchedules(ctx, schedules); err != nil {
 		return entity.KhatamPlan{}, nil, err
 	}
 
-	// Emitted once per reader, ever. The dedup key carries no discriminator, so
-	// the unique index decides: the first plan wins the insert and every later
-	// one conflicts, which also makes this safe on the creation retry path.
+	if err := txn.Commit(ctx); err != nil {
+		return entity.KhatamPlan{}, nil, err
+	}
+
 	s.recordFirstPlan(ctx, created.UserID)
 
 	return created, schedules, nil

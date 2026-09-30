@@ -54,7 +54,7 @@ func (r *planRepository) FindByID(ctx context.Context, id string) (entity.Khatam
 	return plan, true, mapErr
 }
 
-func (r *planRepository) Create(ctx context.Context, plan entity.KhatamPlan) (entity.KhatamPlan, error) {
+func createPlan(ctx context.Context, db generated.DBTX, plan entity.KhatamPlan) (entity.KhatamPlan, error) {
 	id, err := parseUUID(plan.ID)
 	if err != nil {
 		return entity.KhatamPlan{}, err
@@ -65,7 +65,7 @@ func (r *planRepository) Create(ctx context.Context, plan entity.KhatamPlan) (en
 		return entity.KhatamPlan{}, err
 	}
 
-	created, err := generated.New(r.pool).CreateKhatamPlan(ctx, generated.CreateKhatamPlanParams{
+	created, err := generated.New(db).CreateKhatamPlan(ctx, generated.CreateKhatamPlanParams{
 		ID:            id,
 		UserID:        userID,
 		Name:          text(plan.Name),
@@ -77,6 +77,10 @@ func (r *planRepository) Create(ctx context.Context, plan entity.KhatamPlan) (en
 	})
 
 	return mapPlan(created, err)
+}
+
+func (r *planRepository) Create(ctx context.Context, plan entity.KhatamPlan) (entity.KhatamPlan, error) {
+	return createPlan(ctx, r.pool, plan)
 }
 
 func (r *planRepository) UpdateTargetDate(ctx context.Context, id string, target time.Time) error {
