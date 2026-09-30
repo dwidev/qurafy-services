@@ -55,7 +55,6 @@ type quietHoursResponse struct {
 
 type preferencesResponse struct {
 	HikmahEnabled           bool               `json:"hikmahEnabled"`
-	HikmahSendHour          int                `json:"hikmahSendHour"`
 	HikmahEffectiveSendTime string             `json:"hikmahEffectiveSendTime"`
 	Shifted                 bool               `json:"shifted"`
 	PencapaianEnabled       bool               `json:"pencapaianEnabled"`
@@ -78,7 +77,6 @@ type readAllRequest struct {
 type updatePreferencesRequest struct {
 	HikmahEnabled     *bool `json:"hikmahEnabled"`
 	PencapaianEnabled *bool `json:"pencapaianEnabled"`
-	HikmahSendHour    *int  `json:"hikmahSendHour"`
 }
 
 func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
@@ -237,7 +235,6 @@ func (h *Handler) UpdatePreferences(w http.ResponseWriter, r *http.Request) {
 		UserID:            userID,
 		HikmahEnabled:     request.HikmahEnabled,
 		PencapaianEnabled: request.PencapaianEnabled,
-		HikmahSendHour:    request.HikmahSendHour,
 	})
 	if err != nil {
 		httpresponse.AppError(w, err)
@@ -318,7 +315,6 @@ func toItemResponse(item entity.Item) itemResponse {
 func toPreferencesResponse(view usecase.PreferencesView) preferencesResponse {
 	return preferencesResponse{
 		HikmahEnabled:           view.HikmahEnabled,
-		HikmahSendHour:          view.HikmahSendHour,
 		HikmahEffectiveSendTime: view.EffectiveSendTime,
 		Shifted:                 view.Shifted,
 		PencapaianEnabled:       view.PencapaianEnabled,

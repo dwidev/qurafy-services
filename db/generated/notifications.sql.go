@@ -266,7 +266,7 @@ func (q *Queries) FindDailyVerse(ctx context.Context, verseDate pgtype.Date) (Da
 }
 
 const findNotificationPreferences = `-- name: FindNotificationPreferences :one
-SELECT user_id, hikmah_enabled, pencapaian_enabled, hikmah_send_hour, hikmah_next_send_at, last_reconciled_at, created_at, updated_at FROM notification_preferences WHERE user_id = $1
+SELECT user_id, hikmah_enabled, pencapaian_enabled, hikmah_next_send_at, last_reconciled_at, created_at, updated_at FROM notification_preferences WHERE user_id = $1
 `
 
 func (q *Queries) FindNotificationPreferences(ctx context.Context, userID pgtype.UUID) (NotificationPreference, error) {
@@ -276,7 +276,6 @@ func (q *Queries) FindNotificationPreferences(ctx context.Context, userID pgtype
 		&i.UserID,
 		&i.HikmahEnabled,
 		&i.PencapaianEnabled,
-		&i.HikmahSendHour,
 		&i.HikmahNextSendAt,
 		&i.LastReconciledAt,
 		&i.CreatedAt,
@@ -286,7 +285,7 @@ func (q *Queries) FindNotificationPreferences(ctx context.Context, userID pgtype
 }
 
 const listDormantHikmahPreferences = `-- name: ListDormantHikmahPreferences :many
-SELECT p.user_id, p.hikmah_enabled, p.pencapaian_enabled, p.hikmah_send_hour, p.hikmah_next_send_at, p.last_reconciled_at, p.created_at, p.updated_at, s.timezone, s.send_hour, s.quiet_hours_enabled,
+SELECT p.user_id, p.hikmah_enabled, p.pencapaian_enabled, p.hikmah_next_send_at, p.last_reconciled_at, p.created_at, p.updated_at, s.timezone, s.quiet_hours_enabled,
        s.quiet_hours_start_minutes, s.quiet_hours_end_minutes
 FROM notification_preferences p
 LEFT JOIN user_reminder_settings s ON s.user_id = p.user_id
@@ -300,13 +299,11 @@ type ListDormantHikmahPreferencesRow struct {
 	UserID                 pgtype.UUID
 	HikmahEnabled          bool
 	PencapaianEnabled      bool
-	HikmahSendHour         pgtype.Int2
 	HikmahNextSendAt       pgtype.Timestamptz
 	LastReconciledAt       pgtype.Timestamptz
 	CreatedAt              pgtype.Timestamptz
 	UpdatedAt              pgtype.Timestamptz
 	Timezone               pgtype.Text
-	SendHour               pgtype.Int2
 	QuietHoursEnabled      pgtype.Bool
 	QuietHoursStartMinutes pgtype.Int2
 	QuietHoursEndMinutes   pgtype.Int2
@@ -325,13 +322,11 @@ func (q *Queries) ListDormantHikmahPreferences(ctx context.Context, limit int32)
 			&i.UserID,
 			&i.HikmahEnabled,
 			&i.PencapaianEnabled,
-			&i.HikmahSendHour,
 			&i.HikmahNextSendAt,
 			&i.LastReconciledAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.Timezone,
-			&i.SendHour,
 			&i.QuietHoursEnabled,
 			&i.QuietHoursStartMinutes,
 			&i.QuietHoursEndMinutes,
@@ -347,7 +342,7 @@ func (q *Queries) ListDormantHikmahPreferences(ctx context.Context, limit int32)
 }
 
 const listDueHikmahPreferences = `-- name: ListDueHikmahPreferences :many
-SELECT p.user_id, p.hikmah_enabled, p.pencapaian_enabled, p.hikmah_send_hour, p.hikmah_next_send_at, p.last_reconciled_at, p.created_at, p.updated_at, s.timezone, s.send_hour, s.quiet_hours_enabled,
+SELECT p.user_id, p.hikmah_enabled, p.pencapaian_enabled, p.hikmah_next_send_at, p.last_reconciled_at, p.created_at, p.updated_at, s.timezone, s.quiet_hours_enabled,
        s.quiet_hours_start_minutes, s.quiet_hours_end_minutes
 FROM notification_preferences p
 LEFT JOIN user_reminder_settings s ON s.user_id = p.user_id
@@ -367,13 +362,11 @@ type ListDueHikmahPreferencesRow struct {
 	UserID                 pgtype.UUID
 	HikmahEnabled          bool
 	PencapaianEnabled      bool
-	HikmahSendHour         pgtype.Int2
 	HikmahNextSendAt       pgtype.Timestamptz
 	LastReconciledAt       pgtype.Timestamptz
 	CreatedAt              pgtype.Timestamptz
 	UpdatedAt              pgtype.Timestamptz
 	Timezone               pgtype.Text
-	SendHour               pgtype.Int2
 	QuietHoursEnabled      pgtype.Bool
 	QuietHoursStartMinutes pgtype.Int2
 	QuietHoursEndMinutes   pgtype.Int2
@@ -392,13 +385,11 @@ func (q *Queries) ListDueHikmahPreferences(ctx context.Context, arg ListDueHikma
 			&i.UserID,
 			&i.HikmahEnabled,
 			&i.PencapaianEnabled,
-			&i.HikmahSendHour,
 			&i.HikmahNextSendAt,
 			&i.LastReconciledAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.Timezone,
-			&i.SendHour,
 			&i.QuietHoursEnabled,
 			&i.QuietHoursStartMinutes,
 			&i.QuietHoursEndMinutes,
@@ -681,37 +672,28 @@ const upsertNotificationPreferences = `-- name: UpsertNotificationPreferences :o
 INSERT INTO notification_preferences (
     user_id,
     hikmah_enabled,
-    pencapaian_enabled,
-    hikmah_send_hour
-) VALUES ($1, $2, $3, $4)
+    pencapaian_enabled
+) VALUES ($1, $2, $3)
 ON CONFLICT (user_id) DO UPDATE SET
     hikmah_enabled = EXCLUDED.hikmah_enabled,
     pencapaian_enabled = EXCLUDED.pencapaian_enabled,
-    hikmah_send_hour = EXCLUDED.hikmah_send_hour,
     updated_at = NOW()
-RETURNING user_id, hikmah_enabled, pencapaian_enabled, hikmah_send_hour, hikmah_next_send_at, last_reconciled_at, created_at, updated_at
+RETURNING user_id, hikmah_enabled, pencapaian_enabled, hikmah_next_send_at, last_reconciled_at, created_at, updated_at
 `
 
 type UpsertNotificationPreferencesParams struct {
 	UserID            pgtype.UUID
 	HikmahEnabled     bool
 	PencapaianEnabled bool
-	HikmahSendHour    pgtype.Int2
 }
 
 func (q *Queries) UpsertNotificationPreferences(ctx context.Context, arg UpsertNotificationPreferencesParams) (NotificationPreference, error) {
-	row := q.db.QueryRow(ctx, upsertNotificationPreferences,
-		arg.UserID,
-		arg.HikmahEnabled,
-		arg.PencapaianEnabled,
-		arg.HikmahSendHour,
-	)
+	row := q.db.QueryRow(ctx, upsertNotificationPreferences, arg.UserID, arg.HikmahEnabled, arg.PencapaianEnabled)
 	var i NotificationPreference
 	err := row.Scan(
 		&i.UserID,
 		&i.HikmahEnabled,
 		&i.PencapaianEnabled,
-		&i.HikmahSendHour,
 		&i.HikmahNextSendAt,
 		&i.LastReconciledAt,
 		&i.CreatedAt,

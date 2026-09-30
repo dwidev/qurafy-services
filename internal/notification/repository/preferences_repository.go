@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"qurafy-services/db/generated"
@@ -55,16 +54,10 @@ func (r *preferencesRepository) Upsert(ctx context.Context, preferences entity.P
 		return entity.Preferences{}, err
 	}
 
-	var sendHour pgtype.Int2
-	if preferences.HikmahSendHour != nil {
-		sendHour = pgtype.Int2{Int16: int16(*preferences.HikmahSendHour), Valid: true}
-	}
-
 	row, err := generated.New(r.pool).UpsertNotificationPreferences(ctx, generated.UpsertNotificationPreferencesParams{
 		UserID:            parsed,
 		HikmahEnabled:     preferences.HikmahEnabled,
 		PencapaianEnabled: preferences.PencapaianEnabled,
-		HikmahSendHour:    sendHour,
 	})
 	if err != nil {
 		return entity.Preferences{}, err

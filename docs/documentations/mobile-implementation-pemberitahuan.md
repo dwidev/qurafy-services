@@ -173,10 +173,10 @@ Jangan menurunkan lencana dari daftar yang sudah dimuat: halaman pertama hanya m
 
 Sakelar mutiara ayat dan pencapaian. Semua field opsional pada `PATCH`.
 
-Bentuk responsnya memuat `hikmahEnabled`, `hikmahSendHour`, `hikmahEffectiveSendTime`, `pencapaianEnabled`, dan `quietHours`. Perhatikan:
+Bentuk responsnya memuat `hikmahEnabled`, `hikmahEffectiveSendTime`, `pencapaianEnabled`, dan `quietHours`. Perhatikan:
 
 - **`hikmahEnabled` berdefault `true`.** Mutiara ayat menyala sendiri sejak pemasangan, berbeda dari pengingat (`BR-NOTIF-10`). Layar pengaturan harus menampilkan keadaan sebenarnya, bukan mengasumsikan mati.
-- **`hikmahEffectiveSendTime` dapat berbeda dari `hikmahSendHour`.** Jam tenang dapat menggesernya, persis seperti `effectiveSendTime` pada pengingat. Tampilkan `hikmahEffectiveSendTime` sebagai jam yang akan dialami pengguna, dan jelaskan pergeserannya bila berbeda — pola yang sudah ada di `reminder_shift_notice.dart`.
+- **Jam kirim mutiara ayat tetap, pukul 05:00 waktu lokal, untuk semua pengguna.** Aplikasi tidak menyediakan pemilih jam. Jam tenang tetap dapat menggeser kiriman, persis seperti `effectiveSendTime` pada pengingat; tampilkan `hikmahEffectiveSendTime` sebagai jam yang akan dialami pengguna, dan jelaskan pergeserannya bila `shifted` bernilai `true` — pola yang sudah ada di `reminder_shift_notice.dart`.
 - **`quietHours` berasal dari pengaturan pengingat yang sama.** Layar ini tidak boleh menawarkan pengubahan jam tenang; ia hanya menampilkannya.
 
 ### 3.7 Error yang mungkin diterima
@@ -184,8 +184,8 @@ Bentuk responsnya memuat `hikmahEnabled`, `hikmahSendHour`, `hikmahEffectiveSend
 | HTTP | Code | Penanganan di aplikasi |
 | --- | --- | --- |
 | `400` | `NOTIFICATION_CATEGORY_INVALID` | Bug aplikasi, bukan masukan pengguna. Kirim kategori hanya dari `NotificationCategory.wireValue`. |
-| `400` | `NOTIFICATION_SEND_HOUR_INVALID` | Batasi pemilih jam ke 0–23. |
-| `422` | `NOTIFICATION_SEND_HOUR_CONFLICTS_QUIET_HOURS` | Tampilkan sebagai lembar pilihan, seperti `send_hour_conflict_sheet.dart`. Pesannya sudah memuat dua jam terdekat yang akan diterima — tawarkan keduanya, jangan menyusun ulang kalimatnya. |
+
+Jam kirim mutiara ayat tidak lagi punya error validasi: jamnya tetap pukul 05:00 lokal dan bukan pilihan pengguna, sehingga `NOTIFICATION_SEND_HOUR_INVALID` dan `NOTIFICATION_SEND_HOUR_CONFLICTS_QUIET_HOURS` sudah tidak ada.
 
 Tidak ada `404` untuk pemberitahuan, dan itu disengaja. Jangan menulis penanganannya.
 

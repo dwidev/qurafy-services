@@ -113,7 +113,6 @@ type NotificationPreference struct {
 	UserID            pgtype.UUID
 	HikmahEnabled     bool
 	PencapaianEnabled bool
-	HikmahSendHour    pgtype.Int2
 	HikmahNextSendAt  pgtype.Timestamptz
 	LastReconciledAt  pgtype.Timestamptz
 	CreatedAt         pgtype.Timestamptz

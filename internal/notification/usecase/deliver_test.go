@@ -14,8 +14,7 @@ import (
 // which is 19:00 there.
 func quietSchedule() entity.Schedule {
 	return entity.Schedule{
-		Timezone:         "Asia/Jakarta",
-		ReminderSendHour: 20,
+		Timezone: "Asia/Jakarta",
 		QuietHours: quiethours.QuietHours{
 			Enabled:      true,
 			StartMinutes: 18 * 60,

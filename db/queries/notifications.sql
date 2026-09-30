@@ -126,18 +126,16 @@ SELECT * FROM notification_preferences WHERE user_id = $1;
 INSERT INTO notification_preferences (
     user_id,
     hikmah_enabled,
-    pencapaian_enabled,
-    hikmah_send_hour
-) VALUES ($1, $2, $3, $4)
+    pencapaian_enabled
+) VALUES ($1, $2, $3)
 ON CONFLICT (user_id) DO UPDATE SET
     hikmah_enabled = EXCLUDED.hikmah_enabled,
     pencapaian_enabled = EXCLUDED.pencapaian_enabled,
-    hikmah_send_hour = EXCLUDED.hikmah_send_hour,
     updated_at = NOW()
 RETURNING *;
 
 -- name: ListDueHikmahPreferences :many
-SELECT p.*, s.timezone, s.send_hour, s.quiet_hours_enabled,
+SELECT p.*, s.timezone, s.quiet_hours_enabled,
        s.quiet_hours_start_minutes, s.quiet_hours_end_minutes
 FROM notification_preferences p
 LEFT JOIN user_reminder_settings s ON s.user_id = p.user_id
@@ -159,7 +157,7 @@ LIMIT $1
 ON CONFLICT (user_id) DO NOTHING;
 
 -- name: ListDormantHikmahPreferences :many
-SELECT p.*, s.timezone, s.send_hour, s.quiet_hours_enabled,
+SELECT p.*, s.timezone, s.quiet_hours_enabled,
        s.quiet_hours_start_minutes, s.quiet_hours_end_minutes
 FROM notification_preferences p
 LEFT JOIN user_reminder_settings s ON s.user_id = p.user_id

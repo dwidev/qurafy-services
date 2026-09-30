@@ -162,7 +162,6 @@ func mapPreferences(row generated.NotificationPreference) entity.Preferences {
 		UserID:            formatUUID(row.UserID),
 		HikmahEnabled:     row.HikmahEnabled,
 		PencapaianEnabled: row.PencapaianEnabled,
-		HikmahSendHour:    intPtr(row.HikmahSendHour),
 		HikmahNextSendAt:  timePtr(row.HikmahNextSendAt),
 		LastReconciledAt:  timePtr(row.LastReconciledAt),
 	}
@@ -186,14 +185,12 @@ func mapDailyVerse(row generated.DailyVerse) entity.DailyVerse {
 func mapScheduledPreference(
 	preferences entity.Preferences,
 	timezone *string,
-	reminderSendHour *int,
 	quietHoursEnabled *bool,
 	quietStart *int,
 	quietEnd *int,
 ) entity.ScheduledPreference {
 	schedule := entity.Schedule{
-		Timezone:         entity.DefaultTimezone,
-		ReminderSendHour: entity.DefaultHikmahSendHour,
+		Timezone: entity.DefaultTimezone,
 		QuietHours: quiethours.QuietHours{
 			Enabled:      true,
 			StartMinutes: 22 * 60,
@@ -203,10 +200,6 @@ func mapScheduledPreference(
 
 	if timezone != nil && *timezone != "" {
 		schedule.Timezone = *timezone
-	}
-
-	if reminderSendHour != nil {
-		schedule.ReminderSendHour = *reminderSendHour
 	}
 
 	if quietHoursEnabled != nil {
@@ -233,12 +226,10 @@ func mapDuePreference(row generated.ListDueHikmahPreferencesRow) entity.Schedule
 			UserID:            formatUUID(row.UserID),
 			HikmahEnabled:     row.HikmahEnabled,
 			PencapaianEnabled: row.PencapaianEnabled,
-			HikmahSendHour:    intPtr(row.HikmahSendHour),
 			HikmahNextSendAt:  timePtr(row.HikmahNextSendAt),
 			LastReconciledAt:  timePtr(row.LastReconciledAt),
 		},
 		stringPtr(row.Timezone),
-		intPtr(row.SendHour),
 		boolPtr(row.QuietHoursEnabled),
 		intPtr(row.QuietHoursStartMinutes),
 		intPtr(row.QuietHoursEndMinutes),
@@ -251,12 +242,10 @@ func mapDormantPreference(row generated.ListDormantHikmahPreferencesRow) entity.
 			UserID:            formatUUID(row.UserID),
 			HikmahEnabled:     row.HikmahEnabled,
 			PencapaianEnabled: row.PencapaianEnabled,
-			HikmahSendHour:    intPtr(row.HikmahSendHour),
 			HikmahNextSendAt:  timePtr(row.HikmahNextSendAt),
 			LastReconciledAt:  timePtr(row.LastReconciledAt),
 		},
 		stringPtr(row.Timezone),
-		intPtr(row.SendHour),
 		boolPtr(row.QuietHoursEnabled),
 		intPtr(row.QuietHoursStartMinutes),
 		intPtr(row.QuietHoursEndMinutes),

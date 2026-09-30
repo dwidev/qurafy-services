@@ -65,8 +65,7 @@ func (a *notificationScheduleAdapter) Schedule(ctx context.Context, userID strin
 
 	if !found {
 		return notificationentity.Schedule{
-			Timezone:         reminderentity.DefaultTimezone,
-			ReminderSendHour: reminderentity.DefaultSendHour,
+			Timezone: reminderentity.DefaultTimezone,
 			QuietHours: quiethours.QuietHours{
 				Enabled:      reminderentity.DefaultQuietHoursEnabled,
 				StartMinutes: reminderentity.DefaultQuietStartMinutes,
@@ -76,9 +75,8 @@ func (a *notificationScheduleAdapter) Schedule(ctx context.Context, userID strin
 	}
 
 	return notificationentity.Schedule{
-		Timezone:         shared.Timezone,
-		ReminderSendHour: shared.SendHour,
-		QuietHours:       shared.QuietHours,
+		Timezone:   shared.Timezone,
+		QuietHours: shared.QuietHours,
 	}, nil
 }
 

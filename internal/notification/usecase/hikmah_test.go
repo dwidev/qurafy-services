@@ -169,6 +169,19 @@ func TestFanOutHikmahSchedulesTheNextOne(t *testing.T) {
 	if !next.After(now) {
 		t.Errorf("expected a future send time, got %s", next)
 	}
+
+	// The verse goes out at the one global hour, in the reader's local zone, not
+	// at any per-reader hour. The test clock is 19:00 Jakarta, so the next slot
+	// is tomorrow 05:00 there.
+	jakarta, err := time.LoadLocation("Asia/Jakarta")
+	if err != nil {
+		t.Fatalf("load Asia/Jakarta: %v", err)
+	}
+
+	local := next.In(jakarta)
+	if local.Hour() != entity.HikmahSendHour || local.Minute() != 0 {
+		t.Errorf("expected the next send at %02d:00 local, got %s", entity.HikmahSendHour, local)
+	}
 }
 
 // TestBackfillTodayHikmahGivesTheRowToAReaderTheFanOutMissed is the lazy half:

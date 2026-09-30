@@ -761,13 +761,10 @@ CREATE TABLE IF NOT EXISTS notification_preferences (
     user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     hikmah_enabled BOOLEAN NOT NULL DEFAULT TRUE,
     pencapaian_enabled BOOLEAN NOT NULL DEFAULT TRUE,
-    hikmah_send_hour SMALLINT NULL,
     hikmah_next_send_at TIMESTAMPTZ NULL,
     last_reconciled_at TIMESTAMPTZ NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    CONSTRAINT ck_np_send_hour
-        CHECK (hikmah_send_hour IS NULL OR hikmah_send_hour BETWEEN 0 AND 23)
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE INDEX IF NOT EXISTS idx_notification_preferences_due
@@ -789,7 +786,7 @@ Catatan desain:
 - **`local_date`** adalah tanggal lokal pengguna saat baris dibuat, mencerminkan `reminder_logs.local_date`. Ia ada untuk batas atas push sistem (`BR-NOTIF-8`); tanpa itu query batas harus memakai rentang `created_at` dan kehilangan indeks kesetaraan.
 - **`payload`** memuat peta `data` yang sama dengan yang dibawa FCM, sehingga aplikasi memiliki satu kontrak tautan dalam untuk daftar dan push sekaligus. Isinya hanya pengenal (`BR-NOTIF-4`).
 - **`push_status = 'not_applicable'`** untuk kategori `reminder` membuat indeks `idx_notification_items_pushed_cap` murni indeks push sistem, sehingga query batas tidak memerlukan predikat kategori.
-- **`hikmah_send_hour NULL` berarti "ikuti `user_reminder_settings.send_hour`"**. `BR-NOTIF-8` di PRD menyebut satu jam global; kolomnya tetap ada agar jam itu dapat disetel per pengguna tanpa migrasi baru bila produk berubah pikiran. Jam tenang **dibaca dari `user_reminder_settings`, tidak pernah diduplikasi** — jendela tenang yang disalin dijamin akan melenceng.
+- **Jam kirim mutiara ayat tetap pukul 05:00 waktu lokal untuk semua pengguna.** Ia **bukan** pengaturan per pengguna, jadi `hikmah_send_hour` sudah dihapus (migrasi `0019`). Jam tenang **dibaca dari `user_reminder_settings`, tidak pernah diduplikasi** — jendela tenang yang disalin dijamin akan melenceng — dan tetap dapat menggeser kiriman keluar jendela.
 
 ### Garis merah pada `ck_reminder_logs_kind`
 
@@ -1115,8 +1112,6 @@ Ia **tidak pernah** menyentuh `reminder_logs` — tabel itu adalah pengukuran `B
 | --- | --- | --- |
 | `400` | `INVALID_REQUEST` | Payload tidak valid, atau `isRead` bukan boolean. |
 | `400` | `NOTIFICATION_CATEGORY_INVALID` | `category` di luar `reminder`, `pencapaian`, `hikmah`. |
-| `400` | `NOTIFICATION_SEND_HOUR_INVALID` | `hikmahSendHour` di luar 0–23. |
-| `422` | `NOTIFICATION_SEND_HOUR_CONFLICTS_QUIET_HOURS` | Jam kirim hikmah tidak punya slot layak dalam 120 menit; pesannya menyebut dua jam terdekat yang diterima. |
 | `401` | `UNAUTHORIZED` | Header keamanan atau access token tidak sah. |
 | `429` | `TOO_MANY_REQUESTS` | Rate limit terlampaui. |
 | `500` | `INTERNAL_SERVER_ERROR` | Kesalahan internal. |

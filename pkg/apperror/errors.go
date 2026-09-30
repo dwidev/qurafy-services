@@ -51,9 +51,7 @@ var (
 	// Notification centre. There is deliberately no NOTIFICATION_NOT_FOUND:
 	// mark-read answers 204 unconditionally so the endpoint cannot be used to
 	// probe for another reader's notification ids.
-	ErrNotificationCategoryInvalid  = New("NOTIFICATION_CATEGORY_INVALID", "notification category is not recognised", 400)
-	ErrNotificationSendHourInvalid  = New("NOTIFICATION_SEND_HOUR_INVALID", "hikmahSendHour must be a whole hour between 0 and 23", 400)
-	ErrNotificationSendHourConflict = New("NOTIFICATION_SEND_HOUR_CONFLICTS_QUIET_HOURS", "hikmahSendHour falls inside quiet hours with no allowed time within 2 hours", 422)
+	ErrNotificationCategoryInvalid = New("NOTIFICATION_CATEGORY_INVALID", "notification category is not recognised", 400)
 )
 
 func WithMessage(base *Error, message string) *Error {

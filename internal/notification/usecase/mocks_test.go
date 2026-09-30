@@ -475,9 +475,8 @@ func (f *fakeSchedule) Schedule(context.Context, string) (entity.Schedule, error
 // that is not about quiet hours does not accidentally trip over them.
 func defaultScheduleFor() entity.Schedule {
 	return entity.Schedule{
-		Timezone:         "Asia/Jakarta",
-		ReminderSendHour: 20,
-		QuietHours:       quiethours.QuietHours{},
+		Timezone:   "Asia/Jakarta",
+		QuietHours: quiethours.QuietHours{},
 	}
 }
 

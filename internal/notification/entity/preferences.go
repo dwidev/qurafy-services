@@ -16,8 +16,11 @@ import (
 const (
 	DefaultHikmahEnabled     = true
 	DefaultPencapaianEnabled = true
-	DefaultHikmahSendHour    = 5
-	MaxSendHour              = 23
+	// HikmahSendHour is the one hour the daily verse goes out at, read in each
+	// reader's local timezone. It is not a per-reader setting: the verse is the
+	// same for everyone, so there is nothing to personalise. Quiet hours may
+	// still shift the actual instant out of the window.
+	HikmahSendHour = 5
 	// DefaultTimezone matches the reminder default, so a reader who has never
 	// touched either setting is placed identically by both schedulers.
 	DefaultTimezone = "Asia/Jakarta"
@@ -28,29 +31,16 @@ type Preferences struct {
 	UserID            string
 	HikmahEnabled     bool
 	PencapaianEnabled bool
-	// HikmahSendHour overrides the global hour when set. Nil means "use the
-	// reminder send hour", so the global setting can change without a migration.
-	HikmahSendHour   *int
-	HikmahNextSendAt *time.Time
-	LastReconciledAt *time.Time
-}
-
-// EffectiveSendHour resolves the hour the daily verse goes out at.
-func (p Preferences) EffectiveSendHour(fallback int) int {
-	if p.HikmahSendHour != nil {
-		return *p.HikmahSendHour
-	}
-
-	return fallback
+	HikmahNextSendAt  *time.Time
+	LastReconciledAt  *time.Time
 }
 
 // Schedule is the slice of reminder settings the notification scheduler reads.
 // It is passed in rather than stored here because a quiet window duplicated
 // into a second table is a quiet window guaranteed to drift.
 type Schedule struct {
-	Timezone         string
-	QuietHours       quiethours.QuietHours
-	ReminderSendHour int
+	Timezone   string
+	QuietHours quiethours.QuietHours
 }
 
 // ScheduledPreference pairs one reader's switches with the schedule they are

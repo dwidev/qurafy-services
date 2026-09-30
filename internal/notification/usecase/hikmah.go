@@ -149,7 +149,7 @@ func (s *Service) FanOutHikmah(ctx context.Context, now time.Time, limit int) (H
 			}
 		}
 
-		sendHour := preference.Preferences.EffectiveSendHour(preference.Schedule.ReminderSendHour)
+		sendHour := entity.HikmahSendHour
 
 		next, ok := quiethours.NextSendSlot(now, sendHour, preference.Schedule.QuietHours, loc)
 		if !ok {
@@ -271,7 +271,7 @@ func (s *Service) ReconcileHikmahDormant(ctx context.Context, now time.Time, lim
 		touched = append(touched, userID)
 
 		loc := locationFor(preference.Schedule.Timezone)
-		sendHour := preference.Preferences.EffectiveSendHour(preference.Schedule.ReminderSendHour)
+		sendHour := entity.HikmahSendHour
 
 		next, ok := quiethours.NextSendSlot(now, sendHour, preference.Schedule.QuietHours, loc)
 		if !ok {
