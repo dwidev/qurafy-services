@@ -1,0 +1,167 @@
+package usecase
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"qurafy-services/internal/reminder/entity"
+	"qurafy-services/pkg/quiethours"
+)
+
+// fakeReminderRepo is the smallest store the settings half needs. It records
+// every write so a test can assert what a patch persisted.
+type fakeReminderRepo struct {
+	settings    entity.ReminderSharedSettings
+	hasSettings bool
+	kinds       []entity.UserReminder
+
+	upsertedSettings []entity.ReminderSharedSettings
+	upsertedKinds    []entity.UserReminder
+}
+
+func (f *fakeReminderRepo) FindSettingsByUserID(context.Context, string) (entity.ReminderSharedSettings, bool, error) {
+	return f.settings, f.hasSettings, nil
+}
+
+func (f *fakeReminderRepo) UpsertSettings(_ context.Context, settings entity.ReminderSharedSettings) (entity.ReminderSharedSettings, error) {
+	f.upsertedSettings = append(f.upsertedSettings, settings)
+	f.settings = settings
+	f.hasSettings = true
+
+	return settings, nil
+}
+
+func (f *fakeReminderRepo) FindByUserID(context.Context, string) ([]entity.UserReminder, error) {
+	return f.kinds, nil
+}
+
+func (f *fakeReminderRepo) UpsertKind(_ context.Context, reminder entity.UserReminder) (entity.UserReminder, error) {
+	f.upsertedKinds = append(f.upsertedKinds, reminder)
+
+	return reminder, nil
+}
+
+func (f *fakeReminderRepo) DeactivateKinds(context.Context, string, []entity.ReminderKind) (int, error) {
+	return 0, nil
+}
+
+func (f *fakeReminderRepo) UpdateNextSendAt(context.Context, string, *time.Time) error {
+	return nil
+}
+
+func (f *fakeReminderRepo) ListDue(context.Context, time.Time, int) ([]entity.ScheduledReminder, error) {
+	return nil, nil
+}
+
+func (f *fakeReminderRepo) ListDormant(context.Context, int) ([]entity.ScheduledReminder, error) {
+	return nil, nil
+}
+
+func (f *fakeReminderRepo) TouchReconciled(context.Context, []string, time.Time) error {
+	return nil
+}
+
+func jakartaLocation(t *testing.T) *time.Location {
+	t.Helper()
+
+	loc, err := time.LoadLocation("Asia/Jakarta")
+	if err != nil {
+		t.Fatalf("load Asia/Jakarta: %v", err)
+	}
+
+	return loc
+}
+
+// TestUpdateReminders_SendHourChangeReschedulesActiveKinds guards the case that
+// reads as "I set the hour and nothing ever arrived": the daily reminder was
+// switched on at the default hour, then the hour was changed. The already-active
+// kind must pick up the new slot, not keep waiting for the old one.
+func TestUpdateReminders_SendHourChangeReschedulesActiveKinds(t *testing.T) {
+	loc := jakartaLocation(t)
+	now := time.Date(2026, 9, 30, 15, 0, 0, 0, loc)
+	staleSlot := time.Date(2026, 9, 30, 20, 0, 0, 0, loc)
+
+	repo := &fakeReminderRepo{
+		hasSettings: true,
+		settings: entity.ReminderSharedSettings{
+			UserID:   "user-1",
+			Timezone: "Asia/Jakarta",
+			SendHour: 20,
+			QuietHours: quiethours.QuietHours{
+				Enabled:      true,
+				StartMinutes: 22 * 60,
+				EndMinutes:   4*60 + 30,
+			},
+		},
+		kinds: []entity.UserReminder{
+			{UserID: "user-1", Kind: entity.ReminderKindDaily, IsActive: true, NextSendAt: &staleSlot},
+		},
+	}
+
+	service := New(repo, nil, nil, nil, nil, nil).WithClock(func() time.Time { return now })
+
+	sendHour := 18
+
+	if _, err := service.UpdateReminders(context.Background(), UpdateRemindersInput{
+		UserID:   "user-1",
+		SendHour: &sendHour,
+	}); err != nil {
+		t.Fatalf("update reminders: %v", err)
+	}
+
+	if len(repo.upsertedKinds) != 1 {
+		t.Fatalf("expected the active daily kind to be rescheduled once, got %d writes", len(repo.upsertedKinds))
+	}
+
+	written := repo.upsertedKinds[0]
+	if written.Kind != entity.ReminderKindDaily || !written.IsActive {
+		t.Fatalf("unexpected kind write: %+v", written)
+	}
+
+	want := time.Date(2026, 9, 30, 18, 0, 0, 0, loc)
+	if written.NextSendAt == nil || !written.NextSendAt.Equal(want) {
+		t.Errorf("expected next send at %s, got %v", want, written.NextSendAt)
+	}
+}
+
+// TestUpdateReminders_UnchangedScheduleLeavesKindsAlone keeps BR-REM-3: a patch
+// that does not move the schedule and names no kind must not rewrite any kind,
+// so switching one reminder on never disturbs another.
+func TestUpdateReminders_UnchangedScheduleLeavesKindsAlone(t *testing.T) {
+	loc := jakartaLocation(t)
+	now := time.Date(2026, 9, 30, 15, 0, 0, 0, loc)
+	slot := time.Date(2026, 9, 30, 20, 0, 0, 0, loc)
+
+	repo := &fakeReminderRepo{
+		hasSettings: true,
+		settings: entity.ReminderSharedSettings{
+			UserID:   "user-1",
+			Timezone: "Asia/Jakarta",
+			SendHour: 20,
+			QuietHours: quiethours.QuietHours{
+				Enabled:      true,
+				StartMinutes: 22 * 60,
+				EndMinutes:   4*60 + 30,
+			},
+		},
+		kinds: []entity.UserReminder{
+			{UserID: "user-1", Kind: entity.ReminderKindDaily, IsActive: true, NextSendAt: &slot},
+		},
+	}
+
+	service := New(repo, nil, nil, nil, nil, nil).WithClock(func() time.Time { return now })
+
+	sendHour := 20
+
+	if _, err := service.UpdateReminders(context.Background(), UpdateRemindersInput{
+		UserID:   "user-1",
+		SendHour: &sendHour,
+	}); err != nil {
+		t.Fatalf("update reminders: %v", err)
+	}
+
+	if len(repo.upsertedKinds) != 0 {
+		t.Errorf("expected no kind writes when the schedule did not move, got %+v", repo.upsertedKinds)
+	}
+}

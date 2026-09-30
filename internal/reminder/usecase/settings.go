@@ -132,11 +132,21 @@ func (s *Service) UpdateReminders(ctx context.Context, input UpdateRemindersInpu
 		return RemindersView{}, err
 	}
 
+	previous := shared
+
 	if err := applySharedPatch(&shared, input); err != nil {
 		return RemindersView{}, err
 	}
 
 	shared.Timezone = locationFor(shared.Timezone).String()
+
+	// A change to when a reminder is sent must move the schedule of every kind
+	// already switched on, not only the kinds this patch names. Without it, a
+	// reader who switches the daily reminder on and then changes the hour keeps
+	// waiting for the old hour, which looks like nothing was ever sent.
+	scheduleMoved := shared.SendHour != previous.SendHour ||
+		shared.Timezone != previous.Timezone ||
+		shared.QuietHours != previous.QuietHours
 
 	requested, err := s.resolveRequestedKinds(ctx, input)
 	if err != nil {
@@ -176,7 +186,7 @@ func (s *Service) UpdateReminders(ctx context.Context, input UpdateRemindersInpu
 
 	shared = persisted
 
-	for kind, active := range requested {
+	for kind, active := range kindsToWrite(requested, existing, scheduleMoved) {
 		nextSendAt := nextSendAtFor(active, slot, slotOK)
 
 		if _, err := s.reminders.UpsertKind(ctx, entity.UserReminder{
@@ -337,6 +347,39 @@ func nextSendAtFor(active bool, slot time.Time, slotOK bool) *time.Time {
 
 	value := slot
 	return &value
+}
+
+// kindsToWrite returns the kinds a patch must persist. It is normally only the
+// kinds the patch names, so switching one on leaves the others untouched
+// (BR-REM-3). When the shared schedule moved, every kind already switched on is
+// included as well, so a new send hour or timezone takes effect immediately
+// instead of at the next send.
+func kindsToWrite(
+	requested map[entity.ReminderKind]bool,
+	existing []entity.UserReminder,
+	scheduleMoved bool,
+) map[entity.ReminderKind]bool {
+	kinds := make(map[entity.ReminderKind]bool, len(requested))
+
+	for kind, active := range requested {
+		kinds[kind] = active
+	}
+
+	if !scheduleMoved {
+		return kinds
+	}
+
+	for _, reminder := range existing {
+		if !reminder.IsActive {
+			continue
+		}
+
+		if _, named := kinds[reminder.Kind]; !named {
+			kinds[reminder.Kind] = true
+		}
+	}
+
+	return kinds
 }
 
 // sendHourConflictError builds the rejection for a send hour that cannot be
