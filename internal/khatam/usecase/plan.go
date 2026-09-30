@@ -24,9 +24,9 @@ type CreatePlanInput struct {
 	StartSource   entity.StartSource
 }
 
-func (s *Service) CreatePlan(ctx context.Context, input CreatePlanInput) (entity.KhatamPlan, []entity.PlanSchedule, error) {
+func (s *Service) CreatePlan(ctx context.Context, input CreatePlanInput) (entity.KhatamPlan, []entity.PlanSchedule, *entity.Notification, error) {
 	if input.UserID == "" {
-		return entity.KhatamPlan{}, nil, apperror.ErrInvalidRequest
+		return entity.KhatamPlan{}, nil, nil, apperror.ErrInvalidRequest
 	}
 
 	if input.StartDate.IsZero() {
@@ -34,19 +34,19 @@ func (s *Service) CreatePlan(ctx context.Context, input CreatePlanInput) (entity
 	}
 
 	if timeutil.BeforeDate(input.StartDate, timeutil.Today(ctx)) {
-		return entity.KhatamPlan{}, nil, apperror.WithMessage(apperror.ErrInvalidRequest, "start date must be on or after today")
+		return entity.KhatamPlan{}, nil, nil, apperror.WithMessage(apperror.ErrInvalidRequest, "start date must be on or after today")
 	}
 
 	if timeutil.BeforeDate(input.TargetDate, input.StartDate) {
-		return entity.KhatamPlan{}, nil, apperror.WithMessage(apperror.ErrInvalidRequest, "target date must be on or after start date")
+		return entity.KhatamPlan{}, nil, nil, apperror.WithMessage(apperror.ErrInvalidRequest, "target date must be on or after start date")
 	}
 
 	if active, ok, err := s.plans.FindActiveByUserID(ctx, input.UserID); err != nil {
 		if !errors.Is(err, sql.ErrNoRows) {
-			return entity.KhatamPlan{}, nil, fmt.Errorf("check active plan: %w", err)
+			return entity.KhatamPlan{}, nil, nil, fmt.Errorf("check active plan: %w", err)
 		}
 	} else if ok && active.ID != "" {
-		return entity.KhatamPlan{}, nil, apperror.New("KHATAM_PLAN_ALREADY_ACTIVE", "user already has an active khatam plan", 409)
+		return entity.KhatamPlan{}, nil, nil, apperror.New("KHATAM_PLAN_ALREADY_ACTIVE", "user already has an active khatam plan", 409)
 	}
 
 	// Resolve starting position ke (surah, ayah) kanonik, apapun bentuk input
@@ -54,7 +54,7 @@ func (s *Service) CreatePlan(ctx context.Context, input CreatePlanInput) (entity
 	// (approximate — lihat pkg/quran ApproxVerseForPage). §5.2 PRD.
 	surah, ayah, err := resolveStartPosition(input.StartPosition)
 	if err != nil {
-		return entity.KhatamPlan{}, nil, err
+		return entity.KhatamPlan{}, nil, nil, err
 	}
 
 	startPosition := EnrichPosition(entity.ReadingPosition{Surah: surah, Verse: ayah})
@@ -72,12 +72,12 @@ func (s *Service) CreatePlan(ctx context.Context, input CreatePlanInput) (entity
 
 	schedules, err := GenerateSchedules(plan.StartPosition, plan.StartDate, plan.TargetDate)
 	if err != nil {
-		return entity.KhatamPlan{}, nil, err
+		return entity.KhatamPlan{}, nil, nil, err
 	}
 
 	ktx, txn, err := s.beginTx(ctx)
 	if err != nil {
-		return entity.KhatamPlan{}, nil, err
+		return entity.KhatamPlan{}, nil, nil, err
 	}
 
 	defer func() {
@@ -86,7 +86,7 @@ func (s *Service) CreatePlan(ctx context.Context, input CreatePlanInput) (entity
 
 	created, err := ktx.CreatePlan(ctx, plan)
 	if err != nil {
-		return entity.KhatamPlan{}, nil, err
+		return entity.KhatamPlan{}, nil, nil, err
 	}
 
 	for i := range schedules {
@@ -95,16 +95,21 @@ func (s *Service) CreatePlan(ctx context.Context, input CreatePlanInput) (entity
 	}
 
 	if err := ktx.CreateSchedules(ctx, schedules); err != nil {
-		return entity.KhatamPlan{}, nil, err
+		return entity.KhatamPlan{}, nil, nil, err
 	}
 
 	if err := txn.Commit(ctx); err != nil {
-		return entity.KhatamPlan{}, nil, err
+		return entity.KhatamPlan{}, nil, nil, err
 	}
 
-	s.recordFirstPlan(ctx, created.UserID)
+	// Emitted once per reader, ever, and only after the plan has committed. The
+	// dedup key carries no discriminator, so the unique index decides: the first
+	// plan wins the insert and every later one conflicts, which also makes this
+	// safe on the creation retry path. The celebration comes back so the handler
+	// can hand its text to the app, which shows it without composing its own.
+	celebration := s.recordFirstPlan(ctx, created.UserID)
 
-	return created, schedules, nil
+	return created, schedules, celebration, nil
 }
 
 func (s *Service) ActivePlan(ctx context.Context, userID string) (entity.ActivePlanDashboard, error) {

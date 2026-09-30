@@ -42,12 +42,22 @@ func TestSecondPlanIsNotAFirstPlan(t *testing.T) {
 	service, items, _, _, _ := testService(t)
 	ctx := context.Background()
 
-	if err := service.RecordFirstPlan(ctx, "user-1"); err != nil {
+	_, created, err := service.RecordFirstPlan(ctx, "user-1")
+	if err != nil {
 		t.Fatalf("record: %v", err)
 	}
 
-	if err := service.RecordFirstPlan(ctx, "user-1"); err != nil {
+	if !created {
+		t.Error("expected the first call to create the celebration")
+	}
+
+	_, created, err = service.RecordFirstPlan(ctx, "user-1")
+	if err != nil {
 		t.Fatalf("record again: %v", err)
+	}
+
+	if created {
+		t.Error("expected the second call to be a no-op")
 	}
 
 	if got := len(items.all()); got != 1 {
@@ -241,8 +251,13 @@ func TestReconcileAchievementsUsesTheRowsOwnDate(t *testing.T) {
 func TestFirstPlanIsAListRowWithoutAPush(t *testing.T) {
 	service, items, _, _, _ := testService(t)
 
-	if err := service.RecordFirstPlan(context.Background(), "user-1"); err != nil {
+	_, created, err := service.RecordFirstPlan(context.Background(), "user-1")
+	if err != nil {
 		t.Fatalf("record: %v", err)
+	}
+
+	if !created {
+		t.Fatal("expected the row to be created")
 	}
 
 	all := items.all()

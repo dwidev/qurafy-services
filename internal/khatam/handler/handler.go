@@ -102,7 +102,7 @@ func (h *Handler) CreatePlan(w http.ResponseWriter, r *http.Request) {
 		request.StartSource = entity.StartSourceManual
 	}
 
-	plan, schedules, err := h.khatam.CreatePlan(r.Context(), usecase.CreatePlanInput{
+	plan, schedules, celebration, err := h.khatam.CreatePlan(r.Context(), usecase.CreatePlanInput{
 		UserID:        userID,
 		Name:          request.Name,
 		StartDate:     startDate,
@@ -115,9 +115,13 @@ func (h *Handler) CreatePlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// notification is the server-authored first-plan text, or null when this was
+	// not the reader's first plan. The app shows it locally; it never composes
+	// the wording itself.
 	httpresponse.Respond(w, http.StatusCreated, map[string]any{
-		"plan":      plan,
-		"schedules": schedules,
+		"plan":         plan,
+		"schedules":    schedules,
+		"notification": celebration,
 	}, nil)
 }
 

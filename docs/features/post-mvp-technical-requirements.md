@@ -895,19 +895,14 @@ Mengikuti pola isolasi domain yang sudah ada (`reminderPlanAdapter` di `cmd/api/
 
 ```go
 type AchievementRecorder interface {
-    Record(ctx context.Context, event AchievementEvent) error
-}
-
-type AchievementEvent struct {
-    UserID     string
-    Kind       string   // "first_plan" | "khatam_completed"
-    PlanID     string
-    Facts      AchievementFacts
-    OccurredAt time.Time
+    RecordKhatamCompleted(ctx context.Context, userID, planID string) error
+    // RecordFirstPlan reports the first-plan celebration's server-authored text,
+    // or nil when this was not the reader's first plan.
+    RecordFirstPlan(ctx context.Context, userID string) (*entity.Notification, error)
 }
 ```
 
-`Facts` adalah struct tertutup, bukan map, meniru `ReminderFacts`. Isinya **tidak memuat nama rencana**: nama rencana adalah teks bebas yang ditulis pengguna dan akan tampil di layar kunci, sehingga ia dikecualikan oleh `BR-NOTIF-4`.
+`entity.Notification` adalah struct lokal kecil (pengenal, kategori, jenis, judul, isi) yang dikembalikan ke handler create-plan, sehingga aplikasi dapat menampilkan momen plan pertama secara lokal tanpa menyusun kalimatnya sendiri. Pesan **tidak pernah memuat nama rencana**: nama rencana adalah teks bebas yang ditulis pengguna dan akan tampil di layar kunci, sehingga ia dikecualikan oleh `BR-NOTIF-4`.
 
 `AnalyticsCacheInvalidator` pada service yang sama adalah preseden yang lebih dekat: kolaborator pasca-tindakan yang opsional, dipasang lewat metode `With*`, dan kegagalannya tidak fatal. Bentuk itu dipakai persis.
 

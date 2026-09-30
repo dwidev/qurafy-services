@@ -590,10 +590,19 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
         "estimatedReading": "37m",
         "status": null
       }
-    ]
+    ],
+    "notification": {
+      "notificationId": "a74e1b30-1234-5678-90ab-cdef12345678",
+      "category": "pencapaian",
+      "kind": "first_plan",
+      "title": "🌱 Langkah pertamamu dimulai",
+      "body": "Rencana khatammu sudah siap. Hari ini halaman pertama perjalananmu — jalani dengan tenang, sedikit demi sedikit, dan nikmati setiap bagiannya."
+    }
   }
 }
 ```
+
+_(Catatan: `notification` hanya terisi ketika ini adalah **plan pertama** pengguna, dan `null` untuk plan berikutnya. Teksnya disusun server (kategori `pencapaian`, jenis `first_plan`) dan aplikasi menampilkannya sebagai **notifikasi lokal**, bukan push — karena pembaca sedang di dalam aplikasi saat membuat plan. Aplikasi tidak boleh menyusun ulang kalimatnya (`BR-NOTIF-3`); `notification` adalah satu-satunya sumber teksnya. `notificationId` dipakai untuk menautkan momen itu ke baris di daftar pemberitahuan.)_
 
 ### 3.3 Get Active Khatam Plan (Home Dashboard)
 

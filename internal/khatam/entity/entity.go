@@ -52,6 +52,19 @@ type KhatamPlan struct {
 	Pauses            []PlanPause     `json:"pauses"`
 }
 
+// Notification is the server-authored text of a moment the reader is told about
+// while they are in the app. The first plan is the only one so far: the reader
+// has just created it, so nothing is pushed, and the app renders this text as a
+// local notification. The wording comes from the notification domain and is
+// never composed by the app.
+type Notification struct {
+	NotificationID string `json:"notificationId"`
+	Category       string `json:"category"`
+	Kind           string `json:"kind"`
+	Title          string `json:"title"`
+	Body           string `json:"body"`
+}
+
 // PauseReason is the short, fixed reason a user picks when pausing. Kept as a
 // closed set so the pause history stays aggregatable and the free-text note
 // stays optional. The values mirror the reason chips in the app one to one.

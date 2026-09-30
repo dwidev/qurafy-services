@@ -5,6 +5,7 @@ import (
 	"time"
 
 	analyticsrepo "qurafy-services/internal/analytics/repository"
+	khatamentity "qurafy-services/internal/khatam/entity"
 	notificationentity "qurafy-services/internal/notification/entity"
 	notificationusecase "qurafy-services/internal/notification/usecase"
 	quranentity "qurafy-services/internal/quran/entity"
@@ -168,8 +169,23 @@ func (a *achievementAdapter) RecordKhatamCompleted(ctx context.Context, userID s
 	return a.notifications.RecordKhatamCompleted(ctx, userID, planID)
 }
 
-func (a *achievementAdapter) RecordFirstPlan(ctx context.Context, userID string) error {
-	return a.notifications.RecordFirstPlan(ctx, userID)
+// RecordFirstPlan reports the first-plan celebration as the khatam domain's own
+// type, so the handler can return it in the create-plan response. It is nil when
+// this was not the reader's first plan, when the recorder is unwired, or when the
+// write failed: the celebration is a side effect and never blocks the plan.
+func (a *achievementAdapter) RecordFirstPlan(ctx context.Context, userID string) (*khatamentity.Notification, error) {
+	item, created, err := a.notifications.RecordFirstPlan(ctx, userID)
+	if err != nil || !created {
+		return nil, err
+	}
+
+	return &khatamentity.Notification{
+		NotificationID: item.ID,
+		Category:       string(item.Category),
+		Kind:           string(item.Kind),
+		Title:          item.Title,
+		Body:           item.Body,
+	}, nil
 }
 
 // reminderProjectionAdapter satisfies the reminder job's projector, so a

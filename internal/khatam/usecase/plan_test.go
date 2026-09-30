@@ -22,13 +22,17 @@ func TestCreatePlan_DefaultStartDateToToday(t *testing.T) {
 
 	today := timeutil.Today()
 
-	plan, schedules, err := svc.CreatePlan(context.Background(), CreatePlanInput{
+	plan, schedules, celebration, err := svc.CreatePlan(context.Background(), CreatePlanInput{
 		UserID:        "user-1",
 		TargetDate:    today.Add(29 * 24 * time.Hour),
 		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if celebration != nil {
+		t.Errorf("expected no celebration without a recorder, got %+v", celebration)
 	}
 
 	if !plan.StartDate.Equal(today) {
@@ -55,7 +59,7 @@ func TestCreatePlan_Success(t *testing.T) {
 	startDate := today
 	targetDate := today.Add(29 * 24 * time.Hour) // 30 days inclusive
 
-	plan, schedules, err := svc.CreatePlan(context.Background(), CreatePlanInput{
+	plan, schedules, _, err := svc.CreatePlan(context.Background(), CreatePlanInput{
 		UserID:        "user-1",
 		StartDate:     startDate,
 		TargetDate:    targetDate,
@@ -101,7 +105,7 @@ func TestCreatePlan_RollsBackWhenSchedulesFail(t *testing.T) {
 
 	today := timeutil.Today()
 
-	_, _, err := svc.CreatePlan(context.Background(), CreatePlanInput{
+	_, _, _, err := svc.CreatePlan(context.Background(), CreatePlanInput{
 		UserID:        "user-1",
 		StartDate:     today,
 		TargetDate:    today.Add(29 * 24 * time.Hour),
@@ -120,6 +124,83 @@ func TestCreatePlan_RollsBackWhenSchedulesFail(t *testing.T) {
 	}
 }
 
+// fakeAchievementRecorder stands in for the notification adapter. It reports a
+// fixed celebration, or nil when the reader has had a plan before.
+type fakeAchievementRecorder struct {
+	celebration *entity.Notification
+	err         error
+}
+
+func (f *fakeAchievementRecorder) RecordKhatamCompleted(context.Context, string, string) error {
+	return nil
+}
+
+func (f *fakeAchievementRecorder) RecordFirstPlan(context.Context, string) (*entity.Notification, error) {
+	return f.celebration, f.err
+}
+
+func newCreatePlanService(t *testing.T, recorder AchievementRecorder) *Service {
+	t.Helper()
+
+	ktx := &mockKhatamTx{}
+	svc := New(&mockPlanRepo{}, nil, nil, &mockTxBeginner{}, nil)
+	svc.newTx = func(database.Tx) repository.KhatamTx { return ktx }
+	svc.WithAchievementRecorder(recorder)
+
+	return svc
+}
+
+// TestCreatePlan_ReturnsTheFirstPlanCelebration is what lets the app show the
+// first-plan moment locally: the create response carries the server-authored
+// text, so the app never composes the wording itself.
+func TestCreatePlan_ReturnsTheFirstPlanCelebration(t *testing.T) {
+	celebration := &entity.Notification{
+		NotificationID: "notif-1",
+		Category:       "pencapaian",
+		Kind:           "first_plan",
+		Title:          "Langkah pertamamu dimulai",
+		Body:           "Rencana khatammu sudah siap.",
+	}
+
+	svc := newCreatePlanService(t, &fakeAchievementRecorder{celebration: celebration})
+
+	today := timeutil.Today()
+	_, _, got, err := svc.CreatePlan(context.Background(), CreatePlanInput{
+		UserID:        "user-1",
+		StartDate:     today,
+		TargetDate:    today.Add(29 * 24 * time.Hour),
+		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if got != celebration {
+		t.Fatalf("expected the celebration to be returned, got %+v", got)
+	}
+}
+
+// TestCreatePlan_NoCelebrationAfterTheFirstPlan keeps the replayed create from
+// re-celebrating: the recorder reports nil, so the response has no notification.
+func TestCreatePlan_NoCelebrationAfterTheFirstPlan(t *testing.T) {
+	svc := newCreatePlanService(t, &fakeAchievementRecorder{})
+
+	today := timeutil.Today()
+	_, _, got, err := svc.CreatePlan(context.Background(), CreatePlanInput{
+		UserID:        "user-1",
+		StartDate:     today,
+		TargetDate:    today.Add(29 * 24 * time.Hour),
+		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if got != nil {
+		t.Errorf("expected no celebration on a repeat, got %+v", got)
+	}
+}
+
 func TestCreatePlan_ActivePlanConflict(t *testing.T) {
 	planRepo := &mockPlanRepo{
 		findActiveFn: func(ctx context.Context, userID string) (entity.KhatamPlan, bool, error) {
@@ -130,7 +211,7 @@ func TestCreatePlan_ActivePlanConflict(t *testing.T) {
 	svc := New(planRepo, nil, nil, nil, nil)
 
 	today := timeutil.Today()
-	_, _, err := svc.CreatePlan(context.Background(), CreatePlanInput{
+	_, _, _, err := svc.CreatePlan(context.Background(), CreatePlanInput{
 		UserID:        "user-1",
 		StartDate:     today,
 		TargetDate:    today.Add(30 * 24 * time.Hour),
@@ -154,7 +235,7 @@ func TestCreatePlan_TargetBeforeStartDate(t *testing.T) {
 	svc := New(&mockPlanRepo{}, nil, nil, nil, nil)
 
 	today := timeutil.Today()
-	_, _, err := svc.CreatePlan(context.Background(), CreatePlanInput{
+	_, _, _, err := svc.CreatePlan(context.Background(), CreatePlanInput{
 		UserID:        "user-1",
 		StartDate:     today.Add(24 * time.Hour),
 		TargetDate:    today,

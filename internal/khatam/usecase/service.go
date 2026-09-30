@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 
+	"qurafy-services/internal/khatam/entity"
 	"qurafy-services/internal/khatam/repository"
 	"qurafy-services/pkg/database"
 	"qurafy-services/pkg/entitlement"
@@ -31,7 +32,9 @@ type AnalyticsCacheInvalidator interface {
 // completion: the achievement is a side effect, not part of the work.
 type AchievementRecorder interface {
 	RecordKhatamCompleted(ctx context.Context, userID string, planID string) error
-	RecordFirstPlan(ctx context.Context, userID string) error
+	// RecordFirstPlan records the first-plan celebration and returns its
+	// server-authored text, or nil when this was not the reader's first plan.
+	RecordFirstPlan(ctx context.Context, userID string) (*entity.Notification, error)
 }
 
 type Service struct {
@@ -108,13 +111,19 @@ func (s *Service) recordKhatamCompleted(ctx context.Context, userID string, plan
 }
 
 // recordFirstPlan emits the welcome celebration for a reader's first plan,
-// swallowing failure for the same reason.
-func (s *Service) recordFirstPlan(ctx context.Context, userID string) {
+// swallowing failure for the same reason. It returns the server-authored text so
+// the caller can hand it to the app, or nil when there is nothing to show.
+func (s *Service) recordFirstPlan(ctx context.Context, userID string) *entity.Notification {
 	if s.achievements == nil || userID == "" {
-		return
+		return nil
 	}
 
-	_ = s.achievements.RecordFirstPlan(ctx, userID)
+	celebration, err := s.achievements.RecordFirstPlan(ctx, userID)
+	if err != nil {
+		return nil
+	}
+
+	return celebration
 }
 
 type freeTierProvider struct{}

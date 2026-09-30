@@ -31,22 +31,24 @@ func (s *Service) RecordKhatamCompleted(ctx context.Context, userID string, plan
 // dedup key carries no discriminator, so the unique index expresses "once ever"
 // as a database constraint rather than as a count query, and the plan-creation
 // retry path is safe without any extra check.
-func (s *Service) RecordFirstPlan(ctx context.Context, userID string) error {
+//
+// It returns the row and whether it was newly created, so the caller can hand its
+// text back to the app; a repeat call reports created=false and has no row to
+// show.
+func (s *Service) RecordFirstPlan(ctx context.Context, userID string) (entity.Item, bool, error) {
 	if strings.TrimSpace(userID) == "" {
-		return nil
+		return entity.Item{}, false, nil
 	}
 
 	localDate, err := s.localDateFor(ctx, userID, s.now())
 	if err != nil {
-		return err
+		return entity.Item{}, false, err
 	}
 
 	// The reader is in the app that just created the plan, so the celebration is
 	// a list row only. There is no push: one would reach a device the reader is
 	// already looking at.
-	_, _, err = s.emitMilestoneItem(ctx, userID, entity.FirstPlanMilestone(), localDate, entity.PushNotApplicable)
-
-	return err
+	return s.emitMilestoneItem(ctx, userID, entity.FirstPlanMilestone(), localDate, entity.PushNotApplicable)
 }
 
 // ReconcileAchievements scans the readers whose counters may have crossed a
