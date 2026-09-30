@@ -41,14 +41,12 @@ func (s *Service) RecordFirstPlan(ctx context.Context, userID string) error {
 		return err
 	}
 
-	item, created, err := s.emitMilestoneItem(ctx, userID, entity.FirstPlanMilestone(), localDate)
-	if err != nil || !created {
-		return err
-	}
+	// The reader is in the app that just created the plan, so the celebration is
+	// a list row only. There is no push: one would reach a device the reader is
+	// already looking at.
+	_, _, err = s.emitMilestoneItem(ctx, userID, entity.FirstPlanMilestone(), localDate, entity.PushNotApplicable)
 
-	s.dispatchPushDirect(ctx, item)
-
-	return nil
+	return err
 }
 
 // ReconcileAchievements scans the readers whose counters may have crossed a
@@ -106,7 +104,7 @@ func (s *Service) ReconcileAchievements(ctx context.Context, now time.Time, limi
 		milestones = append(milestones, entity.JuzMilestones(pagesBefore, progress.TotalPagesRead)...)
 
 		for _, milestone := range milestones {
-			_, created, err := s.emitMilestoneItem(ctx, progress.UserID, milestone, localDate)
+			_, created, err := s.emitMilestoneItem(ctx, progress.UserID, milestone, localDate, entity.PushPending)
 			if err != nil {
 				// Stop this reader rather than retrying the same failing write for
 				// every milestone; the next tick picks them up again.
@@ -129,7 +127,7 @@ func (s *Service) emitMilestone(ctx context.Context, userID string, milestone en
 		return err
 	}
 
-	_, _, err = s.emitMilestoneItem(ctx, userID, milestone, localDate)
+	_, _, err = s.emitMilestoneItem(ctx, userID, milestone, localDate, entity.PushPending)
 
 	return err
 }
@@ -146,14 +144,16 @@ func (s *Service) localDateFor(ctx context.Context, userID string, now time.Time
 	return localDateOf(now, locationFor(schedule.Timezone)), nil
 }
 
-// emitMilestoneItem records one milestone and reports the row and whether it was new.
-// The unique index on the dedup key is the arbiter: a repeat emission
-// returns no row and therefore queues no push.
+// emitMilestoneItem records one milestone and reports the row and whether it was
+// new. The unique index on the dedup key is the arbiter: a repeat emission
+// returns no row and therefore queues no push. pushStatus lets a milestone the
+// reader has already been shown in the app be a list row only.
 func (s *Service) emitMilestoneItem(
 	ctx context.Context,
 	userID string,
 	milestone entity.Milestone,
 	localDate time.Time,
+	pushStatus entity.PushStatus,
 ) (entity.Item, bool, error) {
 	message := RenderAchievement(milestone.Kind, milestone.Value)
 
@@ -171,7 +171,7 @@ func (s *Service) emitMilestoneItem(
 		Body:       message.Body,
 		Payload:    payload,
 		DedupKey:   milestone.DedupKey,
-		PushStatus: entity.PushPending,
+		PushStatus: pushStatus,
 	})
 	if err != nil {
 		return entity.Item{}, false, err

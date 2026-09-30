@@ -235,38 +235,27 @@ func TestReconcileAchievementsUsesTheRowsOwnDate(t *testing.T) {
 	}
 }
 
-type directPushRecorder struct {
-	calls []string
-}
-
-func (r *directPushRecorder) Send(
-	_ context.Context,
-	data entity.ImmediateData,
-) error {
-	r.calls = append(r.calls, string(data.Kind)+":"+data.UserID+":"+data.ItemID)
-	return nil
-}
-
-func TestFirstPlanDispatchesPushDirectly(t *testing.T) {
+// TestFirstPlanIsAListRowWithoutAPush pins the deliberate choice: the reader is
+// already in the app that created the plan, so the celebration is recorded for
+// the notification centre and no push is queued for it.
+func TestFirstPlanIsAListRowWithoutAPush(t *testing.T) {
 	service, items, _, _, _ := testService(t)
-	recorder := &directPushRecorder{}
-	service.WithImmediatePusher(recorder)
 
-	ctx := context.Background()
-
-	if err := service.RecordFirstPlan(ctx, "user-1"); err != nil {
+	if err := service.RecordFirstPlan(context.Background(), "user-1"); err != nil {
 		t.Fatalf("record: %v", err)
-	}
-
-	time.Sleep(50 * time.Millisecond)
-
-	if len(recorder.calls) != 1 {
-		t.Fatalf("expected 1 direct push call, got %d", len(recorder.calls))
 	}
 
 	all := items.all()
 	if len(all) != 1 {
 		t.Fatalf("expected 1 item stored, got %d", len(all))
+	}
+
+	if all[0].Kind != entity.KindFirstPlan {
+		t.Errorf("expected kind %s, got %s", entity.KindFirstPlan, all[0].Kind)
+	}
+
+	if all[0].PushStatus != entity.PushNotApplicable {
+		t.Errorf("expected a list-only row, got push status %s", all[0].PushStatus)
 	}
 }
 

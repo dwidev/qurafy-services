@@ -89,8 +89,10 @@ func IsValidKind(value string) bool {
 type PushStatus string
 
 const (
-	// PushNotApplicable marks a reminder projection: its push state lives in
-	// reminder_logs, and this table only carries the list row.
+	// PushNotApplicable marks a row that is deliberately not pushed: a reminder
+	// projection, whose push state lives in reminder_logs, or an in-app
+	// celebration the reader has already been shown, like the first-plan
+	// message. The row still appears in the list.
 	PushNotApplicable PushStatus = "not_applicable"
 	// PushPending means the row is queued for the flusher.
 	PushPending PushStatus = "pending"

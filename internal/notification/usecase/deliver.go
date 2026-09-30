@@ -2,7 +2,6 @@ package usecase
 
 import (
 	"context"
-	"strings"
 	"time"
 
 	"qurafy-services/internal/notification/entity"
@@ -189,69 +188,10 @@ func (s *Service) systemPushesSent(ctx context.Context, userID string, localDate
 	return s.items.CountSystemPushesOnDate(ctx, userID, localDate)
 }
 
-// overSystemCeiling reports whether the reader has already spent the day's
-// system push allowance.
-func (s *Service) overSystemCeiling(ctx context.Context, userID string, localDate time.Time) (bool, error) {
-	sent, err := s.systemPushesSent(ctx, userID, localDate)
-	if err != nil {
-		return false, err
-	}
-
-	return sent >= entity.MaxSystemPushesPerDay, nil
-}
-
 func (s *Service) activeTokens(ctx context.Context, userID string) ([]string, error) {
 	if s.devices == nil {
 		return nil, nil
 	}
 
 	return s.devices.ActiveTokens(ctx, userID)
-}
-
-// dispatchPushDirect attempts an immediate push send for interactive events.
-// A failure leaves the item in PushPending state so the background scheduler
-// can pick it up and retry.
-func (s *Service) dispatchPushDirect(ctx context.Context, item entity.Item) {
-	if s.sender == nil || strings.TrimSpace(item.ID) == "" {
-		return
-	}
-
-	now := s.now()
-	schedule, err := s.scheduleFor(ctx, item.UserID)
-	if err != nil {
-		return
-	}
-
-	loc := locationFor(schedule.Timezone)
-	minuteOfDay := now.In(loc).Hour()*60 + now.In(loc).Minute()
-
-	if quiethours.IsQuietAt(minuteOfDay, schedule.QuietHours) {
-		return
-	}
-
-	over, err := s.overSystemCeiling(ctx, item.UserID, localDateOf(now, loc))
-	if err != nil || over {
-		return
-	}
-
-	tokens, err := s.activeTokens(ctx, item.UserID)
-	if err != nil || len(tokens) == 0 {
-		return
-	}
-
-	go func() {
-		sendCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-
-		data := entity.ImmediateData{
-			ItemID:  item.ID,
-			UserID:  item.UserID,
-			Kind:    item.Kind,
-			Title:   item.Title,
-			Body:    item.Body,
-			Payload: item.Payload,
-			Tokens:  tokens,
-		}
-		_ = s.sender.Send(sendCtx, data)
-	}()
 }

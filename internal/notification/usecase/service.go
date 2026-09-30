@@ -40,10 +40,6 @@ type ProgressReader interface {
 // Service is the notification centre: the read model the app renders, the
 // switches that govern system notifications, and the decisions the background
 // job makes.
-type ImmediateSender interface {
-	Send(ctx context.Context, data entity.ImmediateData) error
-}
-
 type Service struct {
 	items       repository.ItemRepository
 	verses      repository.DailyVerseRepository
@@ -52,7 +48,6 @@ type Service struct {
 	devices     DeviceRegistry
 	progress    ProgressReader
 	schedule    ScheduleReader
-	sender      ImmediateSender
 	now         func() time.Time
 }
 
@@ -78,13 +73,6 @@ func New(
 		schedule:    schedule,
 		now:         time.Now,
 	}
-}
-
-// WithPushSender registers an immediate push dispatcher for interactive events.
-func (s *Service) WithImmediatePusher(sender ImmediateSender) *Service {
-	s.sender = sender
-
-	return s
 }
 
 // WithClock swaps the clock. Tests use it to pin "now" without touching the

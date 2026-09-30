@@ -242,11 +242,6 @@ func main() {
 			logger.Error("initialize Firebase Messaging; notifications will not be delivered", "error", messagingErr)
 		} else {
 			notificationSender = push.NewFCMSender(messagingClient)
-			notificationService.WithImmediatePusher(&notificationPushAdapter{
-				sender:        notificationSender,
-				notifications: notificationService,
-				logger:        logger,
-			})
 		}
 
 		notificationJob := notificationjob.New(notificationService, notificationSender, redis, logger, notificationjob.Options{
