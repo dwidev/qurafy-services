@@ -54,18 +54,37 @@ func (s *Service) PreparePushBatch(ctx context.Context, now time.Time, limit int
 	summary.Pending = len(pending)
 
 	dispatches := make([]Dispatch, 0, len(pending))
+
+	if len(pending) == 0 {
+		return dispatches, summary, nil
+	}
+
+	// Three set-based reads replace what used to be three queries per item, so one
+	// pass costs a constant number of queries however large the batch is. They are
+	// all-or-nothing: a failure fails the tick, which the job retries next minute.
+	userIDs := distinctUserIDs(pending)
+
+	schedules, err := s.scheduleForUsers(ctx, userIDs)
+	if err != nil {
+		return nil, summary, err
+	}
+
+	// Every zone's "today" is within a day of UTC today, so a one-day lookback
+	// covers the whole batch.
+	counts, err := s.items.CountSystemPushesByUserAndDate(ctx, userIDs, localDateOf(now, time.UTC).AddDate(0, 0, -1))
+	if err != nil {
+		return nil, summary, err
+	}
+
+	tokensByUser, err := s.tokensForUsers(ctx, userIDs)
+	if err != nil {
+		return nil, summary, err
+	}
+
 	approved := make(map[string]int, len(pending))
 
 	for _, item := range pending {
-		// A single item's failure must not hold back the rest of the batch: the
-		// row stays pending and is retried on a later tick, and the reader's
-		// other notifications still go out.
-		schedule, err := s.scheduleFor(ctx, item.UserID)
-		if err != nil {
-			summary.Failed++
-			continue
-		}
-
+		schedule := schedules[item.UserID]
 		loc := locationFor(schedule.Timezone)
 		localDate := localDateOf(now, loc)
 
@@ -97,16 +116,10 @@ func (s *Service) PreparePushBatch(ctx context.Context, now time.Time, limit int
 			continue
 		}
 
-		sent, err := s.systemPushesSent(ctx, item.UserID, localDate)
-		if err != nil {
-			summary.Failed++
-			continue
-		}
-
 		// Count the pushes this pass has already approved for the reader. They
 		// are still pending in the database, so the stored count alone would let
 		// two items of the same batch both pass the ceiling.
-		if sent+approved[item.UserID] >= entity.MaxSystemPushesPerDay {
+		if counts[item.UserID][localDate.Format("2006-01-02")]+approved[item.UserID] >= entity.MaxSystemPushesPerDay {
 			if err := s.suppress(ctx, item.ID); err != nil {
 				summary.Failed++
 				continue
@@ -117,11 +130,7 @@ func (s *Service) PreparePushBatch(ctx context.Context, now time.Time, limit int
 			continue
 		}
 
-		tokens, err := s.activeTokens(ctx, item.UserID)
-		if err != nil {
-			summary.Failed++
-			continue
-		}
+		tokens := tokensByUser[item.UserID]
 
 		if len(tokens) == 0 {
 			// A reader with no device still keeps the list row; only the push is
@@ -152,6 +161,48 @@ func (s *Service) PreparePushBatch(ctx context.Context, now time.Time, limit int
 	}
 
 	return dispatches, summary, nil
+}
+
+// distinctUserIDs returns the readers in a batch, each once, preserving order so
+// the batched reads are deterministic.
+func distinctUserIDs(items []entity.Item) []string {
+	seen := make(map[string]struct{}, len(items))
+	userIDs := make([]string, 0, len(items))
+
+	for _, item := range items {
+		if _, ok := seen[item.UserID]; ok {
+			continue
+		}
+
+		seen[item.UserID] = struct{}{}
+		userIDs = append(userIDs, item.UserID)
+	}
+
+	return userIDs
+}
+
+// scheduleForUsers resolves the batch's schedules in one read.
+func (s *Service) scheduleForUsers(ctx context.Context, userIDs []string) (map[string]entity.Schedule, error) {
+	if s.schedule == nil {
+		schedules := make(map[string]entity.Schedule, len(userIDs))
+
+		for _, userID := range userIDs {
+			schedules[userID] = defaultSchedule()
+		}
+
+		return schedules, nil
+	}
+
+	return s.schedule.Schedules(ctx, userIDs)
+}
+
+// tokensForUsers resolves the batch's tokens in one read.
+func (s *Service) tokensForUsers(ctx context.Context, userIDs []string) (map[string][]string, error) {
+	if s.devices == nil {
+		return map[string][]string{}, nil
+	}
+
+	return s.devices.ActiveTokensForUsers(ctx, userIDs)
 }
 
 // verseDisposition is what the flusher should do with a pending daily verse.
@@ -223,20 +274,4 @@ func (s *Service) Prune(ctx context.Context, now time.Time, limit int) (int, err
 
 func (s *Service) suppress(ctx context.Context, itemID string) error {
 	return s.items.MarkPushTerminal(ctx, itemID, entity.PushSuppressed)
-}
-
-// systemPushesSent counts the system pushes that reached the reader on a local
-// date. Reminder projections never appear in this count: their push status is
-// `not_applicable`, so the ceiling is a pure system-push ceiling with no
-// category predicate.
-func (s *Service) systemPushesSent(ctx context.Context, userID string, localDate time.Time) (int, error) {
-	return s.items.CountSystemPushesOnDate(ctx, userID, localDate)
-}
-
-func (s *Service) activeTokens(ctx context.Context, userID string) ([]string, error) {
-	if s.devices == nil {
-		return nil, nil
-	}
-
-	return s.devices.ActiveTokens(ctx, userID)
 }

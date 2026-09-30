@@ -32,6 +32,20 @@ func (f *fakeReminderRepo) FindSettingsByUserID(context.Context, string) (entity
 	return f.settings, f.hasSettings, nil
 }
 
+func (f *fakeReminderRepo) FindSettingsByUserIDs(_ context.Context, userIDs []string) (map[string]entity.ReminderSharedSettings, error) {
+	settings := make(map[string]entity.ReminderSharedSettings, len(userIDs))
+
+	if !f.hasSettings {
+		return settings, nil
+	}
+
+	for _, userID := range userIDs {
+		settings[userID] = f.settings
+	}
+
+	return settings, nil
+}
+
 func (f *fakeReminderRepo) UpsertSettings(_ context.Context, settings entity.ReminderSharedSettings) (entity.ReminderSharedSettings, error) {
 	f.upsertedSettings = append(f.upsertedSettings, settings)
 	f.settings = settings

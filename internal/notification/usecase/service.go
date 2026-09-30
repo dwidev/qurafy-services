@@ -15,7 +15,9 @@ import (
 // the reminder domain's device store, so the notification domain never reads
 // another domain's tables.
 type DeviceRegistry interface {
-	ActiveTokens(ctx context.Context, userID string) ([]string, error)
+	// ActiveTokensForUsers returns the tokens to fan out to, grouped by reader, in
+	// one read for a whole batch.
+	ActiveTokensForUsers(ctx context.Context, userIDs []string) (map[string][]string, error)
 	InvalidateTokens(ctx context.Context, tokens []string) error
 }
 
@@ -25,6 +27,11 @@ type DeviceRegistry interface {
 // table is a quiet window guaranteed to drift.
 type ScheduleReader interface {
 	Schedule(ctx context.Context, userID string) (entity.Schedule, error)
+
+	// Schedules resolves a whole batch at once, keyed by reader, so the flusher
+	// does not read one row per item. Readers with no reminder settings row get
+	// the same defaults the single reader falls back to.
+	Schedules(ctx context.Context, userIDs []string) (map[string]entity.Schedule, error)
 }
 
 // ProgressReader answers the milestone questions achievement detection asks.

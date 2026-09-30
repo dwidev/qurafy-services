@@ -87,24 +87,44 @@ func (q *Queries) CountNotificationItems(ctx context.Context, arg CountNotificat
 	return count, err
 }
 
-const countSystemPushesOnDate = `-- name: CountSystemPushesOnDate :one
-SELECT count(*)
+const countSystemPushesByUserAndDate = `-- name: CountSystemPushesByUserAndDate :many
+SELECT user_id, local_date, count(*) AS sent
 FROM notification_items
-WHERE user_id = $1
-  AND local_date = $2
-  AND push_status = 'sent'
+WHERE push_status = 'sent'
+  AND user_id = ANY($1::uuid[])
+  AND local_date >= $2
+GROUP BY user_id, local_date
 `
 
-type CountSystemPushesOnDateParams struct {
-	UserID    pgtype.UUID
+type CountSystemPushesByUserAndDateParams struct {
+	Column1   []pgtype.UUID
 	LocalDate pgtype.Date
 }
 
-func (q *Queries) CountSystemPushesOnDate(ctx context.Context, arg CountSystemPushesOnDateParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countSystemPushesOnDate, arg.UserID, arg.LocalDate)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
+type CountSystemPushesByUserAndDateRow struct {
+	UserID    pgtype.UUID
+	LocalDate pgtype.Date
+	Sent      int64
+}
+
+func (q *Queries) CountSystemPushesByUserAndDate(ctx context.Context, arg CountSystemPushesByUserAndDateParams) ([]CountSystemPushesByUserAndDateRow, error) {
+	rows, err := q.db.Query(ctx, countSystemPushesByUserAndDate, arg.Column1, arg.LocalDate)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CountSystemPushesByUserAndDateRow
+	for rows.Next() {
+		var i CountSystemPushesByUserAndDateRow
+		if err := rows.Scan(&i.UserID, &i.LocalDate, &i.Sent); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const countUnreadNotifications = `-- name: CountUnreadNotifications :one

@@ -967,12 +967,13 @@ Urutan prioritas ketika beberapa pencapaian jatuh pada hari yang sama, meniru `e
 
     khatam_completed 4  >  streak_100 3  >  streak_30 3  >  streak_7 2  >  juz_* 2  >  first_plan 1
 
-Query batasnya satu hitungan kesetaraan yang memakai `idx_notification_items_pushed_cap`:
+Query batasnya kini satu query batch untuk seluruh pembaca dalam satu tick, bukan satu query per pembaca, dan tetap memakai `idx_notification_items_pushed_cap`:
 
 ```sql
--- name: CountSystemPushesOnDate :one
-SELECT count(*) FROM notification_items
-WHERE user_id = $1 AND local_date = $2 AND push_status = 'sent';
+-- name: CountSystemPushesByUserAndDate :many
+SELECT user_id, local_date, count(*) FROM notification_items
+WHERE push_status = 'sent' AND user_id = ANY($1::uuid[]) AND local_date >= $2
+GROUP BY user_id, local_date;
 ```
 
 Karena baris pengingat berstatus `not_applicable`, tidak diperlukan predikat kategori.

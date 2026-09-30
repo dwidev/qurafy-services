@@ -26,16 +26,26 @@ type notificationDeviceAdapter struct {
 	devices reminderrepo.DeviceRepository
 }
 
-func (a *notificationDeviceAdapter) ActiveTokens(ctx context.Context, userID string) ([]string, error) {
-	devices, err := a.devices.FindActiveByUserID(ctx, userID)
+func (a *notificationDeviceAdapter) ActiveTokensForUsers(ctx context.Context, userIDs []string) (map[string][]string, error) {
+	if len(userIDs) == 0 {
+		return map[string][]string{}, nil
+	}
+
+	devices, err := a.devices.FindActiveByUserIDs(ctx, userIDs)
 	if err != nil {
 		return nil, err
 	}
 
-	tokens := make([]string, 0, len(devices))
+	tokens := make(map[string][]string, len(devices))
 
-	for _, device := range devices {
-		tokens = append(tokens, device.Token)
+	for userID, userDevices := range devices {
+		userTokens := make([]string, 0, len(userDevices))
+
+		for _, device := range userDevices {
+			userTokens = append(userTokens, device.Token)
+		}
+
+		tokens[userID] = userTokens
 	}
 
 	return tokens, nil
@@ -58,6 +68,20 @@ type notificationScheduleAdapter struct {
 	reminders reminderrepo.ReminderRepository
 }
 
+// defaultNotificationSchedule is the schedule a reader with no reminder settings
+// row is placed against. The single and batched readers share it so the two
+// cannot drift.
+func defaultNotificationSchedule() notificationentity.Schedule {
+	return notificationentity.Schedule{
+		Timezone: reminderentity.DefaultTimezone,
+		QuietHours: quiethours.QuietHours{
+			Enabled:      reminderentity.DefaultQuietHoursEnabled,
+			StartMinutes: reminderentity.DefaultQuietStartMinutes,
+			EndMinutes:   reminderentity.DefaultQuietEndMinutes,
+		},
+	}
+}
+
 func (a *notificationScheduleAdapter) Schedule(ctx context.Context, userID string) (notificationentity.Schedule, error) {
 	shared, found, err := a.reminders.FindSettingsByUserID(ctx, userID)
 	if err != nil {
@@ -65,20 +89,42 @@ func (a *notificationScheduleAdapter) Schedule(ctx context.Context, userID strin
 	}
 
 	if !found {
-		return notificationentity.Schedule{
-			Timezone: reminderentity.DefaultTimezone,
-			QuietHours: quiethours.QuietHours{
-				Enabled:      reminderentity.DefaultQuietHoursEnabled,
-				StartMinutes: reminderentity.DefaultQuietStartMinutes,
-				EndMinutes:   reminderentity.DefaultQuietEndMinutes,
-			},
-		}, nil
+		return defaultNotificationSchedule(), nil
 	}
 
 	return notificationentity.Schedule{
 		Timezone:   shared.Timezone,
 		QuietHours: shared.QuietHours,
 	}, nil
+}
+
+func (a *notificationScheduleAdapter) Schedules(ctx context.Context, userIDs []string) (map[string]notificationentity.Schedule, error) {
+	schedules := make(map[string]notificationentity.Schedule, len(userIDs))
+
+	if len(userIDs) == 0 {
+		return schedules, nil
+	}
+
+	settings, err := a.reminders.FindSettingsByUserIDs(ctx, userIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, userID := range userIDs {
+		shared, found := settings[userID]
+
+		if !found {
+			schedules[userID] = defaultNotificationSchedule()
+			continue
+		}
+
+		schedules[userID] = notificationentity.Schedule{
+			Timezone:   shared.Timezone,
+			QuietHours: shared.QuietHours,
+		}
+	}
+
+	return schedules, nil
 }
 
 // notificationProgressAdapter exposes the reading counters achievement detection

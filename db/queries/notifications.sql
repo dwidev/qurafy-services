@@ -72,12 +72,13 @@ WHERE push_status = 'pending'
 ORDER BY created_at
 LIMIT $1;
 
--- name: CountSystemPushesOnDate :one
-SELECT count(*)
+-- name: CountSystemPushesByUserAndDate :many
+SELECT user_id, local_date, count(*) AS sent
 FROM notification_items
-WHERE user_id = $1
-  AND local_date = $2
-  AND push_status = 'sent';
+WHERE push_status = 'sent'
+  AND user_id = ANY($1::uuid[])
+  AND local_date >= $2
+GROUP BY user_id, local_date;
 
 -- name: MarkNotificationPushed :exec
 UPDATE notification_items

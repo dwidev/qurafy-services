@@ -38,10 +38,12 @@ type ItemRepository interface {
 	// ListPendingPush returns rows waiting for delivery, oldest first.
 	ListPendingPush(ctx context.Context, limit int) ([]entity.Item, error)
 
-	// CountSystemPushesOnDate counts the pushes of the system class that reached
-	// the reader on a local date. Reminder projections are excluded by their
-	// push status, not by a category filter (BR-NOTIF-8).
-	CountSystemPushesOnDate(ctx context.Context, userID string, localDate time.Time) (int, error)
+	// CountSystemPushesByUserAndDate counts, per reader and local date, the pushes
+	// of the system class that reached them from the given date onward. Reminder
+	// projections are excluded by their push status, not by a category filter
+	// (BR-NOTIF-8). It is one query for a whole batch, so the flusher does not
+	// count per item.
+	CountSystemPushesByUserAndDate(ctx context.Context, userIDs []string, from time.Time) (map[string]map[string]int, error)
 
 	MarkPushed(ctx context.Context, id string, providerMessageID string, deviceCount int, at time.Time) error
 	MarkPushFailed(ctx context.Context, id string) error

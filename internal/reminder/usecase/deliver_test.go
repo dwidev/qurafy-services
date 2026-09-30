@@ -28,6 +28,18 @@ func (f *fakeDeviceRepo) FindActiveByUserID(_ context.Context, userID string) ([
 	return f.byUser[userID], nil
 }
 
+func (f *fakeDeviceRepo) FindActiveByUserIDs(_ context.Context, userIDs []string) (map[string][]entity.UserDevice, error) {
+	devices := make(map[string][]entity.UserDevice, len(userIDs))
+
+	for _, userID := range userIDs {
+		if userDevices, ok := f.byUser[userID]; ok {
+			devices[userID] = userDevices
+		}
+	}
+
+	return devices, nil
+}
+
 func (f *fakeDeviceRepo) MarkInvalid(_ context.Context, tokens []string) (int, error) {
 	f.invalid = append(f.invalid, tokens...)
 

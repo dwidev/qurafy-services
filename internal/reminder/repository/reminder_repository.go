@@ -39,6 +39,26 @@ func (r *reminderRepository) FindSettingsByUserID(ctx context.Context, userID st
 	return mapSharedSettings(row), true, nil
 }
 
+func (r *reminderRepository) FindSettingsByUserIDs(ctx context.Context, userIDs []string) (map[string]entity.ReminderSharedSettings, error) {
+	parsed, err := parseUUIDs(userIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := generated.New(r.pool).ListReminderSettingsByUserIDs(ctx, parsed)
+	if err != nil {
+		return nil, err
+	}
+
+	settings := make(map[string]entity.ReminderSharedSettings, len(rows))
+
+	for _, row := range rows {
+		settings[formatUUID(row.UserID)] = mapSharedSettings(row)
+	}
+
+	return settings, nil
+}
+
 func (r *reminderRepository) UpsertSettings(ctx context.Context, settings entity.ReminderSharedSettings) (entity.ReminderSharedSettings, error) {
 	parsed, err := parseUUID(settings.UserID)
 	if err != nil {

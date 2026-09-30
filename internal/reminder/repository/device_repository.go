@@ -71,6 +71,27 @@ func (r *deviceRepository) FindActiveByUserID(ctx context.Context, userID string
 	return devices, nil
 }
 
+func (r *deviceRepository) FindActiveByUserIDs(ctx context.Context, userIDs []string) (map[string][]entity.UserDevice, error) {
+	parsed, err := parseUUIDs(userIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := generated.New(r.pool).ListActiveUserDevicesByUserIDs(ctx, parsed)
+	if err != nil {
+		return nil, err
+	}
+
+	devices := make(map[string][]entity.UserDevice, len(rows))
+
+	for _, row := range rows {
+		userID := formatUUID(row.UserID)
+		devices[userID] = append(devices[userID], mapDevice(row))
+	}
+
+	return devices, nil
+}
+
 func (r *deviceRepository) MarkInvalid(ctx context.Context, tokens []string) (int, error) {
 	if len(tokens) == 0 {
 		return 0, nil

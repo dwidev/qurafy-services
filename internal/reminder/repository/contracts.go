@@ -15,6 +15,11 @@ type ReminderRepository interface {
 	// they touch a reminder for the first time.
 	FindSettingsByUserID(ctx context.Context, userID string) (entity.ReminderSharedSettings, bool, error)
 
+	// FindSettingsByUserIDs returns the settings for a whole batch, keyed by user
+	// id. Readers with no row yet are simply absent, so one query serves every
+	// reader in a batch.
+	FindSettingsByUserIDs(ctx context.Context, userIDs []string) (map[string]entity.ReminderSharedSettings, error)
+
 	// UpsertSettings writes the whole user-level settings row.
 	UpsertSettings(ctx context.Context, settings entity.ReminderSharedSettings) (entity.ReminderSharedSettings, error)
 
@@ -55,6 +60,10 @@ type DeviceRepository interface {
 
 	// FindActiveByUserID returns every token delivery should fan out to.
 	FindActiveByUserID(ctx context.Context, userID string) ([]entity.UserDevice, error)
+
+	// FindActiveByUserIDs returns the active tokens for a whole batch, grouped by
+	// reader, so a fan-out reads them in one query.
+	FindActiveByUserIDs(ctx context.Context, userIDs []string) (map[string][]entity.UserDevice, error)
 
 	// MarkInvalid switches tokens off after the provider reported them gone.
 	MarkInvalid(ctx context.Context, tokens []string) (int, error)

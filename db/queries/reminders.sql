@@ -1,6 +1,9 @@
 -- name: FindReminderSettingsByUserID :one
 SELECT * FROM user_reminder_settings WHERE user_id = $1;
 
+-- name: ListReminderSettingsByUserIDs :many
+SELECT * FROM user_reminder_settings WHERE user_id = ANY($1::uuid[]);
+
 -- name: UpsertReminderSettings :one
 INSERT INTO user_reminder_settings (
     user_id,
@@ -111,6 +114,11 @@ WHERE user_id = $1
 
 -- name: FindActiveUserDevices :many
 SELECT * FROM user_devices WHERE user_id = $1 AND is_active ORDER BY created_at;
+
+-- name: ListActiveUserDevicesByUserIDs :many
+SELECT * FROM user_devices
+WHERE is_active AND user_id = ANY($1::uuid[])
+ORDER BY user_id, created_at;
 
 -- name: MarkUserDevicesInvalid :execrows
 UPDATE user_devices

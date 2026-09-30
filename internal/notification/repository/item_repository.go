@@ -213,21 +213,33 @@ func (r *itemRepository) ListPendingPush(ctx context.Context, limit int) ([]enti
 	return items, nil
 }
 
-func (r *itemRepository) CountSystemPushesOnDate(ctx context.Context, userID string, localDate time.Time) (int, error) {
-	parsed, err := parseUUID(userID)
+func (r *itemRepository) CountSystemPushesByUserAndDate(ctx context.Context, userIDs []string, from time.Time) (map[string]map[string]int, error) {
+	parsed, err := parseUUIDs(userIDs)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 
-	count, err := generated.New(r.pool).CountSystemPushesOnDate(ctx, generated.CountSystemPushesOnDateParams{
-		UserID:    parsed,
-		LocalDate: date(localDate),
+	rows, err := generated.New(r.pool).CountSystemPushesByUserAndDate(ctx, generated.CountSystemPushesByUserAndDateParams{
+		Column1:   parsed,
+		LocalDate: date(from),
 	})
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 
-	return int(count), nil
+	counts := make(map[string]map[string]int, len(rows))
+
+	for _, row := range rows {
+		userID := formatUUID(row.UserID)
+
+		if counts[userID] == nil {
+			counts[userID] = map[string]int{}
+		}
+
+		counts[userID][row.LocalDate.Time.Format("2006-01-02")] = int(row.Sent)
+	}
+
+	return counts, nil
 }
 
 func (r *itemRepository) MarkPushed(ctx context.Context, id string, providerMessageID string, deviceCount int, at time.Time) error {

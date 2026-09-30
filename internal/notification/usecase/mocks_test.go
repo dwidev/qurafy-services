@@ -18,6 +18,13 @@ type fakeItemRepo struct {
 	items  []entity.Item
 	err    error
 	errFor map[string]error
+
+	// terminalErrFor makes the terminal write fail for one item, to exercise the
+	// per-item write isolation that survives the batched reads.
+	terminalErrFor map[string]error
+	// countCalls records how many times the batched count was read, so a test can
+	// prove the per-item count is gone.
+	countCalls int
 }
 
 func (f *fakeItemRepo) Create(_ context.Context, item entity.Item) (entity.Item, bool, error) {
@@ -212,23 +219,37 @@ func (f *fakeItemRepo) ListPendingPush(_ context.Context, limit int) ([]entity.I
 	return pending, nil
 }
 
-func (f *fakeItemRepo) CountSystemPushesOnDate(_ context.Context, userID string, localDate time.Time) (int, error) {
+func (f *fakeItemRepo) CountSystemPushesByUserAndDate(_ context.Context, userIDs []string, from time.Time) (map[string]map[string]int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	count := 0
+	f.countCalls++
+
+	wanted := make(map[string]struct{}, len(userIDs))
+
+	for _, userID := range userIDs {
+		wanted[userID] = struct{}{}
+	}
+
+	counts := make(map[string]map[string]int)
 
 	for _, item := range f.items {
-		if item.UserID != userID || item.PushStatus != entity.PushSent {
+		if _, ok := wanted[item.UserID]; !ok {
 			continue
 		}
 
-		if item.LocalDate.Equal(localDate) {
-			count++
+		if item.PushStatus != entity.PushSent || item.LocalDate.Before(from) {
+			continue
 		}
+
+		if counts[item.UserID] == nil {
+			counts[item.UserID] = map[string]int{}
+		}
+
+		counts[item.UserID][item.LocalDate.Format("2006-01-02")]++
 	}
 
-	return count, nil
+	return counts, nil
 }
 
 func (f *fakeItemRepo) MarkPushed(_ context.Context, id string, _ string, _ int, at time.Time) error {
@@ -240,13 +261,25 @@ func (f *fakeItemRepo) MarkPushFailed(_ context.Context, id string) error {
 }
 
 func (f *fakeItemRepo) MarkPushTerminal(_ context.Context, id string, status entity.PushStatus) error {
-	return f.setStatus(id, status, nil)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if err := f.terminalErrFor[id]; err != nil {
+		return err
+	}
+
+	return f.applyStatus(id, status, nil)
 }
 
 func (f *fakeItemRepo) setStatus(id string, status entity.PushStatus, at *time.Time) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
+	return f.applyStatus(id, status, at)
+}
+
+// applyStatus expects the caller to hold the mutex.
+func (f *fakeItemRepo) applyStatus(id string, status entity.PushStatus, at *time.Time) error {
 	for index, item := range f.items {
 		if item.ID != id {
 			continue
@@ -432,15 +465,22 @@ func (f *fakeVersePool) PoolEntry(_ context.Context, index int) (entity.HikmahVe
 type fakeDevices struct {
 	tokens      map[string][]string
 	invalidated []string
-	errFor      map[string]error
+	// tokensCalls records how many times the batched read happened.
+	tokensCalls int
 }
 
-func (f *fakeDevices) ActiveTokens(_ context.Context, userID string) ([]string, error) {
-	if err := f.errFor[userID]; err != nil {
-		return nil, err
+func (f *fakeDevices) ActiveTokensForUsers(_ context.Context, userIDs []string) (map[string][]string, error) {
+	f.tokensCalls++
+
+	tokens := make(map[string][]string, len(userIDs))
+
+	for _, userID := range userIDs {
+		if userTokens, ok := f.tokens[userID]; ok {
+			tokens[userID] = userTokens
+		}
 	}
 
-	return f.tokens[userID], nil
+	return tokens, nil
 }
 
 func (f *fakeDevices) InvalidateTokens(_ context.Context, tokens []string) error {
@@ -465,10 +505,24 @@ func (f *fakeProgress) ListMilestoneCandidates(_ context.Context, localDate time
 // fakeSchedule returns one schedule for every reader.
 type fakeSchedule struct {
 	schedule entity.Schedule
+	// schedulesCalls records how many times the batched read happened.
+	schedulesCalls int
 }
 
 func (f *fakeSchedule) Schedule(context.Context, string) (entity.Schedule, error) {
 	return f.schedule, nil
+}
+
+func (f *fakeSchedule) Schedules(_ context.Context, userIDs []string) (map[string]entity.Schedule, error) {
+	f.schedulesCalls++
+
+	schedules := make(map[string]entity.Schedule, len(userIDs))
+
+	for _, userID := range userIDs {
+		schedules[userID] = f.schedule
+	}
+
+	return schedules, nil
 }
 
 // defaultScheduleFor returns a quiet-hours-free schedule in Jakarta, so a test

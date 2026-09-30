@@ -289,13 +289,17 @@ func TestReminderRowsAreNotCountedAgainstTheCeiling(t *testing.T) {
 		t.Fatalf("project: %v", err)
 	}
 
-	count, err := items.CountSystemPushesOnDate(context.Background(), "user-1", time.Date(2026, 9, 29, 0, 0, 0, 0, time.UTC))
+	counts, err := items.CountSystemPushesByUserAndDate(
+		context.Background(),
+		[]string{"user-1"},
+		time.Date(2026, 9, 29, 0, 0, 0, 0, time.UTC),
+	)
 	if err != nil {
 		t.Fatalf("count: %v", err)
 	}
 
-	if count != 0 {
-		t.Errorf("expected a reminder row not to count against the system ceiling, got %d", count)
+	if counts["user-1"]["2026-09-29"] != 0 {
+		t.Errorf("expected a reminder row not to count against the system ceiling, got %d", counts["user-1"]["2026-09-29"])
 	}
 }
 
@@ -453,17 +457,16 @@ func TestSystemCeilingHoldsWithinOneBatch(t *testing.T) {
 	}
 }
 
-// TestPreparePushBatchOneBadItemDoesNotHoldBackTheBatch guards the batch loop:
-// a row that cannot be decided stays pending, and the reader's other rows still
-// go out.
-func TestPreparePushBatchOneBadItemDoesNotHoldBackTheBatch(t *testing.T) {
-	items := &fakeItemRepo{}
+// TestPreparePushBatchOneBadWriteDoesNotHoldBackTheBatch keeps the per-item write
+// isolation that survives the batched reads: a terminal write that fails for one
+// row must not stop the rest.
+func TestPreparePushBatchOneBadWriteDoesNotHoldBackTheBatch(t *testing.T) {
+	items := &fakeItemRepo{
+		terminalErrFor: map[string]error{"a": errors.New("transient")},
+	}
 	service := newTestService(
 		items, newFakeDailyVerseRepo(), newFakePreferencesRepo(), poolOf(3),
-		&fakeDevices{
-			tokens: map[string][]string{"user-b": {"token-b"}},
-			errFor: map[string]error{"user-a": errors.New("transient")},
-		},
+		&fakeDevices{tokens: map[string][]string{}}, // no devices: both take the skipped write
 		&fakeProgress{},
 		&fakeSchedule{schedule: defaultScheduleFor()},
 	)
@@ -487,15 +490,75 @@ func TestPreparePushBatchOneBadItemDoesNotHoldBackTheBatch(t *testing.T) {
 		10,
 	)
 	if err != nil {
-		t.Fatalf("expected the bad item to be skipped, got error %v", err)
+		t.Fatalf("expected the failed write to be skipped, got error %v", err)
 	}
 
 	if summary.Failed != 1 {
-		t.Errorf("expected 1 failed item, got %d", summary.Failed)
+		t.Errorf("expected 1 failed write, got %d", summary.Failed)
 	}
 
-	if len(dispatches) != 1 || dispatches[0].UserID != "user-b" {
-		t.Fatalf("expected user-b's dispatch to survive, got %+v", dispatches)
+	if summary.Skipped != 1 {
+		t.Errorf("expected the healthy row to be skipped, got %d", summary.Skipped)
+	}
+
+	if len(dispatches) != 0 {
+		t.Errorf("expected no dispatches without devices, got %d", len(dispatches))
+	}
+}
+
+// TestPreparePushBatchBatchesItsSupportReads guards the N+1 fix: however many
+// items are pending, the schedules, ceiling counts, and tokens are each read
+// once for the whole batch.
+func TestPreparePushBatchBatchesItsSupportReads(t *testing.T) {
+	items := &fakeItemRepo{}
+	devices := &fakeDevices{tokens: map[string][]string{
+		"user-a": {"token-a"},
+		"user-b": {"token-b"},
+	}}
+	schedule := &fakeSchedule{schedule: defaultScheduleFor()}
+
+	service := newTestService(
+		items, newFakeDailyVerseRepo(), newFakePreferencesRepo(), poolOf(3),
+		devices, &fakeProgress{}, schedule,
+	)
+
+	today := time.Date(2026, 9, 29, 0, 0, 0, 0, time.UTC)
+
+	seedPending(items, entity.Item{
+		ID: "a1", UserID: "user-a", Category: entity.CategoryPencapaian,
+		Kind: entity.KindFirstPlan, LocalDate: today,
+		DedupKey: "achievement:first_plan", PushStatus: entity.PushPending,
+	})
+	seedPending(items, entity.Item{
+		ID: "b1", UserID: "user-b", Category: entity.CategoryPencapaian,
+		Kind: entity.KindKhatamCompleted, LocalDate: today,
+		DedupKey: "achievement:khatam_completed:plan-b", PushStatus: entity.PushPending,
+	})
+	// A second row for a reader already seen must not trigger another read.
+	seedPending(items, entity.Item{
+		ID: "b2", UserID: "user-b", Category: entity.CategoryPencapaian,
+		Kind: entity.KindJuz5, LocalDate: today,
+		DedupKey: "achievement:juz_5", PushStatus: entity.PushPending,
+	})
+
+	if _, _, err := service.PreparePushBatch(
+		context.Background(),
+		time.Date(2026, 9, 29, 12, 0, 0, 0, time.UTC),
+		10,
+	); err != nil {
+		t.Fatalf("prepare: %v", err)
+	}
+
+	if schedule.schedulesCalls != 1 {
+		t.Errorf("expected one batched schedule read, got %d", schedule.schedulesCalls)
+	}
+
+	if devices.tokensCalls != 1 {
+		t.Errorf("expected one batched token read, got %d", devices.tokensCalls)
+	}
+
+	if items.countCalls != 1 {
+		t.Errorf("expected one batched ceiling read, got %d", items.countCalls)
 	}
 }
 

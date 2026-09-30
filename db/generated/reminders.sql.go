@@ -207,6 +207,43 @@ func (q *Queries) HasResumeReminderLogForPause(ctx context.Context, arg HasResum
 	return exists, err
 }
 
+const listActiveUserDevicesByUserIDs = `-- name: ListActiveUserDevicesByUserIDs :many
+SELECT id, user_id, token, platform, device_id, is_active, last_seen_at, invalidated_at, created_at, updated_at FROM user_devices
+WHERE is_active AND user_id = ANY($1::uuid[])
+ORDER BY user_id, created_at
+`
+
+func (q *Queries) ListActiveUserDevicesByUserIDs(ctx context.Context, dollar_1 []pgtype.UUID) ([]UserDevice, error) {
+	rows, err := q.db.Query(ctx, listActiveUserDevicesByUserIDs, dollar_1)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []UserDevice
+	for rows.Next() {
+		var i UserDevice
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.Token,
+			&i.Platform,
+			&i.DeviceID,
+			&i.IsActive,
+			&i.LastSeenAt,
+			&i.InvalidatedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDormantUserReminders = `-- name: ListDormantUserReminders :many
 SELECT
     r.id,
@@ -336,6 +373,39 @@ func (q *Queries) ListDueUserReminders(ctx context.Context, arg ListDueUserRemin
 			&i.QuietHoursEnabled,
 			&i.QuietHoursStartMinutes,
 			&i.QuietHoursEndMinutes,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listReminderSettingsByUserIDs = `-- name: ListReminderSettingsByUserIDs :many
+SELECT user_id, timezone, send_hour, quiet_hours_enabled, quiet_hours_start_minutes, quiet_hours_end_minutes, created_at, updated_at FROM user_reminder_settings WHERE user_id = ANY($1::uuid[])
+`
+
+func (q *Queries) ListReminderSettingsByUserIDs(ctx context.Context, dollar_1 []pgtype.UUID) ([]UserReminderSetting, error) {
+	rows, err := q.db.Query(ctx, listReminderSettingsByUserIDs, dollar_1)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []UserReminderSetting
+	for rows.Next() {
+		var i UserReminderSetting
+		if err := rows.Scan(
+			&i.UserID,
+			&i.Timezone,
+			&i.SendHour,
+			&i.QuietHoursEnabled,
+			&i.QuietHoursStartMinutes,
+			&i.QuietHoursEndMinutes,
+			&i.CreatedAt,
+			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}
