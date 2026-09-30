@@ -92,7 +92,7 @@ var achievementIcons = map[entity.Kind]string{
 func RenderHikmah(verse entity.HikmahVerse) Message {
 	return Message{
 		Title: iconMoon + " " + hikmahTitle,
-		Body:  "\"" + verse.TranslationID + "\" (QS. " + verse.SurahName() + ": " + strconv.Itoa(verse.VerseNumber) + ")",
+		Body:  "\"" + verse.TranslationID + "\" (QS. " + verse.SurahName + ": " + strconv.Itoa(verse.VerseNumber) + ")",
 	}
 }
 

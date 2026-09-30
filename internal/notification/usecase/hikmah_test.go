@@ -18,7 +18,7 @@ func poolOf(size int) *fakeVersePool {
 			VerseKey:      "1:" + string(rune('1'+index)),
 			VerseNumber:   index + 1,
 			TranslationID: "Terjemahan ayat.",
-			SurahNameID:   "Al-Fatihah",
+			SurahName:     "Al-Fatihah",
 		})
 	}
 
@@ -72,7 +72,7 @@ func TestResolveDailyVersePublishesOnceAndFreezes(t *testing.T) {
 		ID:            999,
 		VerseNumber:   9,
 		TranslationID: "Ayat yang sama sekali berbeda.",
-		SurahNameID:   "An-Nas",
+		SurahName:     "An-Nas",
 	}}
 
 	second, err := service.ResolveDailyVerse(ctx, localDate)

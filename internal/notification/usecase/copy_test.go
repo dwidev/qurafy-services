@@ -126,7 +126,7 @@ func TestBodyCarriesNoIcon(t *testing.T) {
 	verse := entity.HikmahVerse{
 		VerseNumber:   133,
 		TranslationID: "Dan bersegeralah kamu kepada ampunan Tuhanmu.",
-		SurahNameID:   "Ali 'Imran",
+		SurahName:     "Ali 'Imran",
 	}
 
 	if body := RenderHikmah(verse).Body; strings.ContainsAny(body, icons) {
@@ -138,7 +138,7 @@ func TestBodyCarriesNoIcon(t *testing.T) {
 // by every reader every day and therefore the one most likely to be changed by
 // accident.
 func TestHikmahTitleCarriesItsOwnIcon(t *testing.T) {
-	verse := entity.HikmahVerse{VerseNumber: 1, TranslationID: "Terjemahan.", SurahNameEN: "Al-Fatihah"}
+	verse := entity.HikmahVerse{VerseNumber: 1, TranslationID: "Terjemahan.", SurahName: "Al-Fatihah"}
 
 	if title := RenderHikmah(verse).Title; !strings.HasPrefix(title, iconMoon+" ") {
 		t.Errorf("expected the hikmah title to open with %q, got %q", iconMoon, title)
@@ -149,7 +149,7 @@ func TestRenderHikmahCarriesTheReference(t *testing.T) {
 	verse := entity.HikmahVerse{
 		VerseNumber:   133,
 		TranslationID: "Dan bersegeralah kamu kepada ampunan Tuhanmu.",
-		SurahNameID:   "Ali 'Imran",
+		SurahName:     "Ali 'Imran",
 	}
 
 	message := RenderHikmah(verse)
@@ -167,16 +167,22 @@ func TestRenderHikmahCarriesTheReference(t *testing.T) {
 	}
 }
 
-// TestRenderHikmahFallsBackToTheEnglishName covers the surahs the seed left
-// untranslated: the message must still name the surah rather than show a gap.
-func TestRenderHikmahFallsBackToTheEnglishName(t *testing.T) {
+// TestRenderHikmahNamesTheSurahByItsLatinName pins the choice: the body carries
+// the transliterated name the pool provides ("Al-Baqarah"), never the translated
+// meaning ("Sapi Betina").
+func TestRenderHikmahNamesTheSurahByItsLatinName(t *testing.T) {
 	verse := entity.HikmahVerse{
 		VerseNumber:   1,
 		TranslationID: "Terjemahan.",
-		SurahNameEN:   "Al-Fatihah",
+		SurahName:     "Al-Baqarah",
 	}
 
-	if !strings.Contains(RenderHikmah(verse).Body, "Al-Fatihah: 1") {
-		t.Errorf("expected the fallback name, got %q", RenderHikmah(verse).Body)
+	body := RenderHikmah(verse).Body
+	if !strings.Contains(body, "Al-Baqarah: 1") {
+		t.Errorf("expected the Latin surah name in the body, got %q", body)
+	}
+
+	if strings.Contains(body, "Sapi Betina") {
+		t.Errorf("expected the translated meaning to stay out of the body, got %q", body)
 	}
 }

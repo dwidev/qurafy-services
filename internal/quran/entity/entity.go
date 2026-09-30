@@ -69,6 +69,8 @@ type HikmahVerse struct {
 	SurahID       int
 	VerseNumber   int
 	TranslationID string
-	SurahNameID   string
-	SurahNameEN   string
+	// SurahName is the Latin transliteration the message shows, e.g. "Al-Baqarah".
+	// The translated meaning (name_id / name_en) is deliberately not used: a push
+	// that says "Sapi Betina" names the surah's meaning, not the surah.
+	SurahName string
 }

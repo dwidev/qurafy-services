@@ -31,7 +31,7 @@ func (q *Queries) CountHikmahVersePool(ctx context.Context, arg CountHikmahVerse
 
 const getHikmahVersePoolEntry = `-- name: GetHikmahVersePoolEntry :one
 SELECT v.id, v.verse_key, v.translation_id, v.surah_id, v.verse_number,
-       s.name_id, s.name_en
+       s.name_simple
 FROM verses v
 JOIN surahs s ON s.id = v.surah_id
 WHERE char_length(v.translation_id) BETWEEN $1::int AND $2::int
@@ -52,8 +52,7 @@ type GetHikmahVersePoolEntryRow struct {
 	TranslationID string
 	SurahID       int16
 	VerseNumber   int16
-	NameID        string
-	NameEn        string
+	NameSimple    string
 }
 
 func (q *Queries) GetHikmahVersePoolEntry(ctx context.Context, arg GetHikmahVersePoolEntryParams) (GetHikmahVersePoolEntryRow, error) {
@@ -65,8 +64,7 @@ func (q *Queries) GetHikmahVersePoolEntry(ctx context.Context, arg GetHikmahVers
 		&i.TranslationID,
 		&i.SurahID,
 		&i.VerseNumber,
-		&i.NameID,
-		&i.NameEn,
+		&i.NameSimple,
 	)
 	return i, err
 }

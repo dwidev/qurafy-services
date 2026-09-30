@@ -154,8 +154,7 @@ func mapHikmahVerse(verse quranentity.HikmahVerse) notificationentity.HikmahVers
 		SurahID:       verse.SurahID,
 		VerseNumber:   verse.VerseNumber,
 		TranslationID: verse.TranslationID,
-		SurahNameID:   verse.SurahNameID,
-		SurahNameEN:   verse.SurahNameEN,
+		SurahName:     verse.SurahName,
 	}
 }
 

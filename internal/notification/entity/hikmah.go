@@ -37,18 +37,10 @@ type HikmahVerse struct {
 	SurahID       int
 	VerseNumber   int
 	TranslationID string
-	SurahNameID   string
-	SurahNameEN   string
-}
-
-// SurahName returns the Indonesian name, falling back to the English one for
-// the surahs the seed did not translate.
-func (v HikmahVerse) SurahName() string {
-	if v.SurahNameID != "" {
-		return v.SurahNameID
-	}
-
-	return v.SurahNameEN
+	// SurahName is the Latin transliteration the message shows, e.g. "Al-Baqarah".
+	// The translated meaning (name_id / name_en) is deliberately not used: a push
+	// that says "Sapi Betina" names the surah's meaning, not the surah.
+	SurahName string
 }
 
 // PoolIndexForDate returns the pool position for a local calendar date.

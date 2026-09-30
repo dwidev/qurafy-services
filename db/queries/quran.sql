@@ -64,7 +64,7 @@ WHERE char_length(translation_id) BETWEEN $1::int AND $2::int;
 
 -- name: GetHikmahVersePoolEntry :one
 SELECT v.id, v.verse_key, v.translation_id, v.surah_id, v.verse_number,
-       s.name_id, s.name_en
+       s.name_simple
 FROM verses v
 JOIN surahs s ON s.id = v.surah_id
 WHERE char_length(v.translation_id) BETWEEN $1::int AND $2::int

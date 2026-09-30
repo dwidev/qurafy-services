@@ -366,7 +366,6 @@ func (r *quranRepository) GetHikmahVersePoolEntry(
 		SurahID:       int(row.SurahID),
 		VerseNumber:   int(row.VerseNumber),
 		TranslationID: row.TranslationID,
-		SurahNameID:   row.NameID,
-		SurahNameEN:   row.NameEn,
+		SurahName:     row.NameSimple,
 	}, true, nil
 }
