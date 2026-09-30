@@ -121,7 +121,6 @@ func defaultSharedSettings(userID string) entity.ReminderSharedSettings {
 			StartMinutes: entity.DefaultQuietStartMinutes,
 			EndMinutes:   entity.DefaultQuietEndMinutes,
 		},
-		RemindDuringPause: entity.DefaultRemindDuringPause,
 	}
 }
 

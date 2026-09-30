@@ -255,7 +255,6 @@ CREATE TABLE IF NOT EXISTS user_reminder_settings (
     quiet_hours_enabled BOOLEAN NOT NULL DEFAULT TRUE,
     quiet_hours_start_minutes SMALLINT NOT NULL DEFAULT 1320,
     quiet_hours_end_minutes SMALLINT NOT NULL DEFAULT 270,
-    remind_during_pause BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT ck_urs_send_hour CHECK (send_hour BETWEEN 0 AND 23),

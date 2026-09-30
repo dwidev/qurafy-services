@@ -302,7 +302,6 @@ type UserReminderSetting struct {
 	QuietHoursEnabled      bool
 	QuietHoursStartMinutes int16
 	QuietHoursEndMinutes   int16
-	RemindDuringPause      bool
 	CreatedAt              pgtype.Timestamptz
 	UpdatedAt              pgtype.Timestamptz
 }

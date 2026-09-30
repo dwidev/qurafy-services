@@ -8,16 +8,14 @@ INSERT INTO user_reminder_settings (
     send_hour,
     quiet_hours_enabled,
     quiet_hours_start_minutes,
-    quiet_hours_end_minutes,
-    remind_during_pause
-) VALUES ($1, $2, $3, $4, $5, $6, $7)
+    quiet_hours_end_minutes
+) VALUES ($1, $2, $3, $4, $5, $6)
 ON CONFLICT (user_id) DO UPDATE SET
     timezone = EXCLUDED.timezone,
     send_hour = EXCLUDED.send_hour,
     quiet_hours_enabled = EXCLUDED.quiet_hours_enabled,
     quiet_hours_start_minutes = EXCLUDED.quiet_hours_start_minutes,
     quiet_hours_end_minutes = EXCLUDED.quiet_hours_end_minutes,
-    remind_during_pause = EXCLUDED.remind_during_pause,
     updated_at = NOW()
 RETURNING *;
 
@@ -57,8 +55,7 @@ SELECT
     s.send_hour,
     s.quiet_hours_enabled,
     s.quiet_hours_start_minutes,
-    s.quiet_hours_end_minutes,
-    s.remind_during_pause
+    s.quiet_hours_end_minutes
 FROM user_reminders r
 JOIN user_reminder_settings s ON s.user_id = r.user_id
 WHERE r.is_active
@@ -79,8 +76,7 @@ SELECT
     s.send_hour,
     s.quiet_hours_enabled,
     s.quiet_hours_start_minutes,
-    s.quiet_hours_end_minutes,
-    s.remind_during_pause
+    s.quiet_hours_end_minutes
 FROM user_reminders r
 JOIN user_reminder_settings s ON s.user_id = r.user_id
 WHERE r.is_active

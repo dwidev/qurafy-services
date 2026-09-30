@@ -52,7 +52,6 @@ func (r *reminderRepository) UpsertSettings(ctx context.Context, settings entity
 		QuietHoursEnabled:      settings.QuietHours.Enabled,
 		QuietHoursStartMinutes: int16(settings.QuietHours.StartMinutes),
 		QuietHoursEndMinutes:   int16(settings.QuietHours.EndMinutes),
-		RemindDuringPause:      settings.RemindDuringPause,
 	})
 	if err != nil {
 		return entity.ReminderSharedSettings{}, err

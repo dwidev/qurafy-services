@@ -143,7 +143,12 @@ func (s *Service) processUserGroup(
 		}
 	}
 
-	if winner >= 0 && sentToday >= limits.ReminderMaxPerDay {
+	// The package ceiling caps how many reminders go out in a local day. A resume
+	// is exempt: it is a one-shot state-change message, not a reminder in the
+	// package-quota sense, and BR-PAUSE-11 promises it exactly once per pause. A
+	// reader who resumes the same day after the daily already went out still gets
+	// the comeback message.
+	if winner >= 0 && decisions[winner].Kind != entity.ReminderKindResume && sentToday >= limits.ReminderMaxPerDay {
 		reason := entity.SkipTierLimit
 		decisions[winner].Send = false
 		decisions[winner].Log = true

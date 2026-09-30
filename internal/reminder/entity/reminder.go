@@ -131,7 +131,6 @@ const (
 	DefaultQuietHoursEnabled = true
 	DefaultQuietStartMinutes = 22 * 60
 	DefaultQuietEndMinutes   = 4*60 + 30
-	DefaultRemindDuringPause = false
 )
 
 // MaxSendHour bounds the chosen send hour, mirroring the database constraint.
@@ -166,11 +165,10 @@ type UserReminder struct {
 // It lives apart from UserReminder so a single value never has to be kept in
 // step across several rows.
 type ReminderSharedSettings struct {
-	UserID            string
-	Timezone          string
-	SendHour          int
-	QuietHours        quiethours.QuietHours
-	RemindDuringPause bool
+	UserID     string
+	Timezone   string
+	SendHour   int
+	QuietHours quiethours.QuietHours
 }
 
 // ReminderSettings pairs the shared settings with the per-kind switches, which

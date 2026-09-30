@@ -36,7 +36,6 @@ type RemindersView struct {
 	EffectiveSendTime string
 	Shifted           bool
 	QuietHours        quiethours.QuietHours
-	RemindDuringPause bool
 	Kinds             []ReminderKindView
 }
 
@@ -51,13 +50,12 @@ type QuietHoursInput struct {
 // absent means do not touch, which is what keeps enabling one kind from
 // disturbing the others (BR-REM-3).
 type UpdateRemindersInput struct {
-	UserID            string
-	TimezoneHeader    string
-	SendHour          *int
-	Timezone          *string
-	QuietHours        *QuietHoursInput
-	RemindDuringPause *bool
-	Kinds             map[string]bool
+	UserID         string
+	TimezoneHeader string
+	SendHour       *int
+	Timezone       *string
+	QuietHours     *QuietHoursInput
+	Kinds          map[string]bool
 }
 
 // GetReminders returns the reminder settings, creating nothing. A user who has
@@ -248,10 +246,6 @@ func applySharedPatch(shared *entity.ReminderSharedSettings, input UpdateReminde
 		}
 
 		shared.SendHour = *input.SendHour
-	}
-
-	if input.RemindDuringPause != nil {
-		shared.RemindDuringPause = *input.RemindDuringPause
 	}
 
 	if input.QuietHours != nil {
@@ -544,7 +538,6 @@ func buildView(
 		EffectiveSendTime: effective,
 		Shifted:           shifted,
 		QuietHours:        shared.QuietHours,
-		RemindDuringPause: shared.RemindDuringPause,
 		Kinds:             views,
 	}
 }

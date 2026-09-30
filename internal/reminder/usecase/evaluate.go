@@ -92,9 +92,10 @@ func (s *Service) evaluateReminder(ctx context.Context, row entity.ScheduledRemi
 
 	pauseEndedOn, stillPaused := planPauseState(plan, localDate, loc)
 
-	if stillPaused && !row.Shared.RemindDuringPause {
-		// Still inside the pause and the reader did not ask to be reminded
-		// through it. Not a candidate.
+	if stillPaused {
+		// A pause silences the plan's reminders entirely: no daily, weekend, or
+		// behind message goes out while the reader is stepped away. Only the
+		// one-shot resume fires, and only once the pause ends. Not a candidate.
 		return decision, nil
 	}
 

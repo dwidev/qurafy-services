@@ -52,7 +52,6 @@ type remindersResponse struct {
 	EffectiveSendTime string                 `json:"effectiveSendTime"`
 	Shifted           bool                   `json:"shifted"`
 	QuietHours        quietHoursResponse     `json:"quietHours"`
-	RemindDuringPause bool                   `json:"remindDuringPause"`
 	Kinds             []reminderKindResponse `json:"kinds"`
 }
 
@@ -63,11 +62,10 @@ type quietHoursRequest struct {
 }
 
 type updateRemindersRequest struct {
-	SendHour          *int               `json:"sendHour"`
-	Timezone          *string            `json:"timezone"`
-	QuietHours        *quietHoursRequest `json:"quietHours"`
-	RemindDuringPause *bool              `json:"remindDuringPause"`
-	Kinds             map[string]bool    `json:"kinds"`
+	SendHour   *int               `json:"sendHour"`
+	Timezone   *string            `json:"timezone"`
+	QuietHours *quietHoursRequest `json:"quietHours"`
+	Kinds      map[string]bool    `json:"kinds"`
 }
 
 type disableRequest struct {
@@ -112,13 +110,12 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 
 	view, err := h.reminders.UpdateReminders(r.Context(), usecase.UpdateRemindersInput{
-		UserID:            userID,
-		TimezoneHeader:    r.Header.Get("X-Timezone"),
-		SendHour:          request.SendHour,
-		Timezone:          request.Timezone,
-		QuietHours:        toQuietHoursInput(request.QuietHours),
-		RemindDuringPause: request.RemindDuringPause,
-		Kinds:             request.Kinds,
+		UserID:         userID,
+		TimezoneHeader: r.Header.Get("X-Timezone"),
+		SendHour:       request.SendHour,
+		Timezone:       request.Timezone,
+		QuietHours:     toQuietHoursInput(request.QuietHours),
+		Kinds:          request.Kinds,
 	})
 	if err != nil {
 		httpresponse.AppError(w, err)
@@ -324,7 +321,6 @@ func toResponse(view usecase.RemindersView) remindersResponse {
 			StartTime:    quiethours.FormatMinuteOfDay(view.QuietHours.StartMinutes),
 			EndTime:      quiethours.FormatMinuteOfDay(view.QuietHours.EndMinutes),
 		},
-		RemindDuringPause: view.RemindDuringPause,
-		Kinds:             kinds,
+		Kinds: kinds,
 	}
 }

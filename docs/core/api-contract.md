@@ -1308,7 +1308,6 @@ Dua catatan yang berlaku untuk seluruh area ini:
       "startTime": "22:00",
       "endTime": "04:30"
     },
-    "remindDuringPause": false,
     "kinds": [
       {
         "kind": "daily",
@@ -1347,7 +1346,7 @@ _(Catatan: `offerAvailable` bernilai `false` selama pengguna belum pernah membua
 ### 4.2 Update Reminders
 
 - **Endpoint:** `PATCH /api/v1/reminders`
-- **Description:** Menyalakan atau memadamkan jenis pengingat dan mengubah pengaturan bersama. Semua field **opsional**: field yang tidak dikirim tidak diubah. Menyalakan jenis pertama adalah satu-satunya cara baris pengingat lahir, sehingga pengingat tidak pernah aktif dengan sendirinya (`BR-REM-1`).
+- **Description:** Menyalakan atau memadamkan jenis pengingat dan mengubah pengaturan bersama. Semua field **opsional**: field yang tidak dikirim tidak diubah. Menyalakan jenis pertama adalah satu-satunya cara baris pengingat lahir, sehingga pengingat tidak pernah aktif dengan sendirinya (`BR-REM-1`). Saat rencana dijeda, pengingat berhenti sepenuhnya; hanya satu pesan `resume` yang dikirim ketika jeda berakhir (`BR-PAUSE-11`).
 
 **Request Body:**
 
@@ -1360,7 +1359,6 @@ _(Catatan: `offerAvailable` bernilai `false` selama pengguna belum pernah membua
     "startMinutes": 1320,
     "endMinutes": 270
   },
-  "remindDuringPause": false,
   "kinds": {
     "daily": true,
     "weekend": false

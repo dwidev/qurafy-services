@@ -109,7 +109,6 @@ func mapSharedSettings(row generated.UserReminderSetting) entity.ReminderSharedS
 			StartMinutes: int(row.QuietHoursStartMinutes),
 			EndMinutes:   int(row.QuietHoursEndMinutes),
 		},
-		RemindDuringPause: row.RemindDuringPause,
 	}
 }
 
@@ -143,7 +142,6 @@ func mapDueReminder(row generated.ListDueUserRemindersRow) entity.ScheduledRemin
 				StartMinutes: int(row.QuietHoursStartMinutes),
 				EndMinutes:   int(row.QuietHoursEndMinutes),
 			},
-			RemindDuringPause: row.RemindDuringPause,
 		},
 	}
 }
@@ -167,7 +165,6 @@ func mapDormantReminder(row generated.ListDormantUserRemindersRow) entity.Schedu
 				StartMinutes: int(row.QuietHoursStartMinutes),
 				EndMinutes:   int(row.QuietHoursEndMinutes),
 			},
-			RemindDuringPause: row.RemindDuringPause,
 		},
 	}
 }

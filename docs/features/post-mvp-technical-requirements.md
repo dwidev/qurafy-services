@@ -231,7 +231,6 @@ CREATE TABLE IF NOT EXISTS user_reminder_settings (
     quiet_hours_enabled BOOLEAN NOT NULL DEFAULT TRUE,
     quiet_hours_start_minutes SMALLINT NOT NULL DEFAULT 1320,
     quiet_hours_end_minutes SMALLINT NOT NULL DEFAULT 270,
-    remind_during_pause BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT ck_urs_send_hour CHECK (send_hour BETWEEN 0 AND 23),
@@ -529,12 +528,11 @@ Perlakuan tiap keadaan:
 | --- | --- |
 | Ada rencana aktif, tidak dijeda | Pengingat berjalan normal. |
 | Tidak ada rencana aktif (selesai, dibatalkan, atau belum pernah ada) | `next_send_at` disetel `NULL`. Tidak ada pengingat, tidak ada baris log. Sakelar pengguna tetap `is_active = true`, sehingga memulai rencana baru menghidupkannya kembali lewat rekonsiliasi (§2.6). |
-| Sedang dijeda, `remind_during_pause = false` | Tidak dikirim. `next_send_at` dimajukan. Tidak ada baris log, karena pengingatnya tidak pernah menjadi kandidat. |
-| Sedang dijeda, `remind_during_pause = true` | Pengingat berjalan seperti biasa. Ini klausa ketiga `BR-PAUSE-11`. |
+| Sedang dijeda | Tidak dikirim sama sekali. `next_send_at` dimajukan. Tidak ada baris log, karena pengingatnya tidak pernah menjadi kandidat. |
 
 ### Klausa kedua: satu pesan saat jeda berakhir
 
-`BR-PAUSE-11` berbunyi lengkap: *"Selama jeda, pengingat harian dihentikan, **dan diganti satu pesan saat jeda berakhir**, kecuali pengguna memilih untuk tetap diingatkan."* Catatan pengerjaan Mode Jeda (`backend-roadmap.md` §10.2) baru menutup klausa pertama. Dokumen ini menutup ketiganya.
+`BR-PAUSE-11` berbunyi lengkap: *"Selama jeda, pengingat harian dihentikan, **dan diganti satu pesan saat jeda berakhir**, kecuali pengguna memilih untuk tetap diingatkan."* Klausa pengecualian itu **dihapus**: jeda kini selalu membungkam seluruh pengingat rencana, tanpa opsi "tetap diingatkan". Catatan pengerjaan Mode Jeda (`backend-roadmap.md` §10.2) baru menutup klausa pertama. Dokumen ini menutup keduanya.
 
 Deteksi "jeda baru berakhir" tidak memerlukan scheduler atau kolom baru. Rencana yang `paused_until`-nya sudah lewat sementara `is_paused` masih benar persis berarti jedanya baru berakhir dan resume malasnya (§1.7) belum berjalan. Dari keadaan itu:
 
@@ -623,7 +621,7 @@ Semua pesan penolakan menyebut batas yang dilampaui beserta angkanya, tanpa baha
 - [ ] Tidak ada catatan tadabbur, refleksi, atau catatan alasan jeda yang masuk ke isi pesan maupun ke `reminder_logs` (`BR-REM-7`).
 - [ ] Token perangkat tidak pernah muncul di log; yang dicatat hanya jumlahnya (`BR-REM-7`).
 - [ ] Rencana yang selesai atau dibatalkan menghentikan pengingat tanpa mematikan sakelar pengguna, dan memulai rencana baru menghidupkannya kembali (`BR-REM-8`).
-- [ ] Selama jeda, pengingat tidak dikirim kecuali `remindDuringPause` menyala (`BR-PAUSE-11`).
+- [ ] Selama jeda, pengingat tidak dikirim sama sekali (`BR-PAUSE-11`).
 - [ ] Jeda yang berakhir dalam 72 jam menghasilkan tepat satu pesan kembali, walau job berjalan berkali-kali; jeda yang berakhir lebih lama tidak menghasilkan pesan (`BR-PAUSE-11`).
 - [ ] Pengingat mengikuti zona waktu tersimpan, dan tersimpan ulang ketika header `X-Timezone` berubah; header tidak valid tidak mengubah yang tersimpan (`BR-REM-9`).
 - [ ] Pengingat harian tidak dikirim bila pengguna sudah membaca hari itu; pengingat kontekstual yang dinyalakan untuk tujuan lain tetap dikirim (`BR-REM-10`).
@@ -1066,7 +1064,7 @@ Untuk pengingat, `BR-REM-10` tidak berubah dan tetap dievaluasi di `evaluateRemi
 
 Secara praktik pengguna yang dijeda tidak akan melewati ambang rentetan, karena `RecordSessionRollup` membekukan celah rentetan selama jeda. Tetapi itu konsekuensi, bukan aturannya.
 
-Selain itu: `remind_during_pause = false` **tidak boleh** membungkam hikmah. Itu sakelar khusus pengingat, dan membacanya dari jalur pemberitahuan adalah bug. Keduanya perlu tes.
+Selain itu, jeda **tidak boleh** membungkam hikmah: hikmah tidak membaca keadaan jeda sama sekali, dan membacanya dari jalur pemberitahuan adalah bug. Keduanya perlu tes.
 
 ### Rencana selesai: perayaan, lalu senyap
 
@@ -1132,7 +1130,7 @@ Ia **tidak pernah** menyentuh `reminder_logs` — tabel itu adalah pengukuran `B
 - [ ] Menandai terbaca tidak mengubah apa pun bagi pengguna lain; `read-all` aman diulang (`BR-NOTIF-12`).
 - [ ] Pemangkasan tidak pernah menghapus `reminder_logs`, `reading_sessions`, `user_daily_reading_stats`, `schedule_reflections`, atau `daily_verses` (`BR-NOTIF-12`).
 - [ ] Pengingat berumur lebih dari 24 jam tetap dapat ditandai terbaca pada daftar (`§4.1`).
-- [ ] Jeda tidak membungkam hikmah maupun pencapaian, dan `remindDuringPause = false` tidak berpengaruh pada keduanya (`§4.10`).
+- [ ] Jeda tidak membungkam hikmah maupun pencapaian (`§4.10`).
 - [ ] Rencana selesai menghasilkan perayaan dan tidak menghasilkan pengingat berikutnya (`§4.10`).
 - [ ] `ck_reminder_logs_kind` tidak pernah dilonggarkan (`§4.2`).
 - [ ] Unit test seluruh `BR-NOTIF`, dan unit test tambahan untuk mesin pengingat yang belum bertes (`§2.14`).
