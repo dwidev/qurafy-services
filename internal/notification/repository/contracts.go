@@ -61,7 +61,16 @@ type DailyVerseRepository interface {
 // PreferencesRepository stores the system notification switches and the
 // scheduling state the job maintains for them.
 type PreferencesRepository interface {
+	// Find returns the reader's switches. The bool is false when no row exists
+	// yet, which is the normal state until they touch the panel or the backfill
+	// reaches them.
 	Find(ctx context.Context, userID string) (entity.Preferences, bool, error)
+
+	// BackfillMissing creates the default row for readers who do not have one
+	// yet, so the daily verse can be scheduled for them. It returns how many
+	// rows it created.
+	BackfillMissing(ctx context.Context, limit int) (int, error)
+
 	Upsert(ctx context.Context, preferences entity.Preferences) (entity.Preferences, error)
 
 	// ListDue returns enabled rows whose send time has arrived, oldest first.

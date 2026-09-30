@@ -217,6 +217,18 @@ func (s *Service) BackfillTodayHikmah(ctx context.Context, userID string) error 
 	return err
 }
 
+// ReconcileHikmahPreferences materializes the default switches row for readers
+// who do not have one yet.
+//
+// The daily verse is on without being asked for (BR-NOTIF-10), and the
+// scheduler can only see readers who have a row. A reader created after the
+// original backfill migration would otherwise never be scheduled for a verse.
+// This runs on the reconcile bucket, so such a reader is picked up within
+// minutes, and it is idempotent: readers who already have a row are untouched.
+func (s *Service) ReconcileHikmahPreferences(ctx context.Context, limit int) (int, error) {
+	return s.preferences.BackfillMissing(ctx, limit)
+}
+
 // ReconcileHikmahDormant gives a send time back to rows that lost one, which
 // happens when the reconcile pass found no placeable slot. The round-robin
 // cursor keeps a large dormant set from starving.

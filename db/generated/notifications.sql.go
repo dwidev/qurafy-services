@@ -11,6 +11,26 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const backfillMissingNotificationPreferences = `-- name: BackfillMissingNotificationPreferences :execrows
+INSERT INTO notification_preferences (user_id)
+SELECT u.id
+FROM users u
+WHERE NOT EXISTS (
+    SELECT 1 FROM notification_preferences p WHERE p.user_id = u.id
+)
+ORDER BY u.created_at DESC
+LIMIT $1
+ON CONFLICT (user_id) DO NOTHING
+`
+
+func (q *Queries) BackfillMissingNotificationPreferences(ctx context.Context, limit int32) (int64, error) {
+	result, err := q.db.Exec(ctx, backfillMissingNotificationPreferences, limit)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const claimDailyVerse = `-- name: ClaimDailyVerse :one
 INSERT INTO daily_verses (verse_date, verse_id, selection_algo, push_title, push_body)
 VALUES ($1, $2, $3, $4, $5)

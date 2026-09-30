@@ -147,6 +147,17 @@ WHERE p.hikmah_enabled
 ORDER BY p.hikmah_next_send_at
 LIMIT $2;
 
+-- name: BackfillMissingNotificationPreferences :execrows
+INSERT INTO notification_preferences (user_id)
+SELECT u.id
+FROM users u
+WHERE NOT EXISTS (
+    SELECT 1 FROM notification_preferences p WHERE p.user_id = u.id
+)
+ORDER BY u.created_at DESC
+LIMIT $1
+ON CONFLICT (user_id) DO NOTHING;
+
 -- name: ListDormantHikmahPreferences :many
 SELECT p.*, s.timezone, s.send_hour, s.quiet_hours_enabled,
        s.quiet_hours_start_minutes, s.quiet_hours_end_minutes

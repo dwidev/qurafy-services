@@ -40,6 +40,15 @@ func (r *preferencesRepository) Find(ctx context.Context, userID string) (entity
 	return mapPreferences(row), true, nil
 }
 
+func (r *preferencesRepository) BackfillMissing(ctx context.Context, limit int) (int, error) {
+	affected, err := generated.New(r.pool).BackfillMissingNotificationPreferences(ctx, int32(limit))
+	if err != nil {
+		return 0, err
+	}
+
+	return int(affected), nil
+}
+
 func (r *preferencesRepository) Upsert(ctx context.Context, preferences entity.Preferences) (entity.Preferences, error) {
 	parsed, err := parseUUID(preferences.UserID)
 	if err != nil {

@@ -246,3 +246,21 @@ func TestHikmahPayloadCarriesOnlyIdentifiers(t *testing.T) {
 		t.Errorf("expected exactly three payload keys, got %d: %v", len(all[0].Payload), all[0].Payload)
 	}
 }
+
+// TestReconcileHikmahPreferencesBackfillsMissingRows guards the fix for readers
+// created after the backfill migration: without a preferences row the scheduler
+// can never see them, so their daily verse would never be scheduled
+// (BR-NOTIF-10).
+func TestReconcileHikmahPreferencesBackfillsMissingRows(t *testing.T) {
+	service, _, _, preferences, _ := testService(t)
+	preferences.backfilled = 2
+
+	got, err := service.ReconcileHikmahPreferences(context.Background(), 200)
+	if err != nil {
+		t.Fatalf("reconcile preferences: %v", err)
+	}
+
+	if got != 2 {
+		t.Errorf("expected 2 backfilled rows, got %d", got)
+	}
+}

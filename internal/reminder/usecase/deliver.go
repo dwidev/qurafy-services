@@ -29,6 +29,13 @@ type TickSummary struct {
 	Cancelled  int
 	Dispatched int
 	Reclaimed  int
+	// Failed counts readers whose group could not be processed. Their slots are
+	// retried on a later tick, so one reader's error does not stop the rest.
+	Failed int
+	// Undeliverable counts winners that had no device to deliver to. Their send
+	// time is left untouched so a device registered later the same day can still
+	// receive the reminder.
+	Undeliverable int
 }
 
 // ProcessDue evaluates every due reminder, chooses at most one per reader per
@@ -61,7 +68,16 @@ func (s *Service) ProcessDue(ctx context.Context, now time.Time, limit int, catc
 	for _, group := range groupByUser(due) {
 		groupDispatches, groupSummary, err := s.processUserGroup(ctx, group, now, catchUpWindow)
 		if err != nil {
-			return nil, summary, err
+			// One reader's failure must not take the rest of the batch with it.
+			// The dispatches already collected are still delivered, and the
+			// failed reader is picked up again on a later tick. Only a cancelled
+			// context stops the pass.
+			if ctx.Err() != nil {
+				return nil, summary, ctx.Err()
+			}
+
+			summary.Failed++
+			continue
 		}
 
 		dispatches = append(dispatches, groupDispatches...)
@@ -69,6 +85,7 @@ func (s *Service) ProcessDue(ctx context.Context, now time.Time, limit int, catc
 		summary.Skipped += groupSummary.Skipped
 		summary.Cancelled += groupSummary.Cancelled
 		summary.Dispatched += groupSummary.Dispatched
+		summary.Undeliverable += groupSummary.Undeliverable
 	}
 
 	return dispatches, summary, nil
@@ -157,6 +174,8 @@ func (s *Service) processUserGroup(
 		case outcome.dispatch != nil:
 			dispatches = append(dispatches, *outcome.dispatch)
 			summary.Dispatched++
+		case outcome.undeliverable:
+			summary.Undeliverable++
 		case outcome.cancelled:
 			summary.Cancelled++
 		case outcome.skipped:
@@ -172,20 +191,24 @@ func (s *Service) processUserGroup(
 }
 
 type decisionOutcome struct {
-	dispatch  *Dispatch
-	skipped   bool
-	cancelled bool
+	dispatch      *Dispatch
+	skipped       bool
+	cancelled     bool
+	undeliverable bool
 }
 
 // recordDecision writes the log row a decision calls for and, for the winning
 // reminder, claims the slot and resolves the delivery targets.
 func (s *Service) recordDecision(ctx context.Context, decision Decision, isWinner bool) (decisionOutcome, error) {
-	if err := s.reminders.UpdateNextSendAt(ctx, decision.Reminder.ID, decision.NextSendAt); err != nil {
-		return decisionOutcome{}, err
-	}
-
+	// The winner's send time is advanced by claimForDelivery, and only once a
+	// device exists to deliver to. Advancing it here would burn the day for a
+	// reader whose device has not registered yet.
 	if isWinner {
 		return s.claimForDelivery(ctx, decision)
+	}
+
+	if err := s.reminders.UpdateNextSendAt(ctx, decision.Reminder.ID, decision.NextSendAt); err != nil {
+		return decisionOutcome{}, err
 	}
 
 	if !decision.Log {
@@ -211,6 +234,10 @@ func (s *Service) recordDecision(ctx context.Context, decision Decision, isWinne
 // claimForDelivery resolves the reader's devices first and only then claims the
 // slot. Claiming first would burn the day on a reader who has no device to
 // deliver to, and the slot would then be unavailable when a device reappears.
+//
+// With no device the send time is deliberately left where it is: the row stays
+// due, and a device that registers later the same day can still receive the
+// reminder. The catch-up window ends the attempt if none appears.
 func (s *Service) claimForDelivery(ctx context.Context, decision Decision) (decisionOutcome, error) {
 	devices, err := s.devices.FindActiveByUserID(ctx, decision.Reminder.UserID)
 	if err != nil {
@@ -218,7 +245,7 @@ func (s *Service) claimForDelivery(ctx context.Context, decision Decision) (deci
 	}
 
 	if len(devices) == 0 {
-		return decisionOutcome{}, nil
+		return decisionOutcome{undeliverable: true}, nil
 	}
 
 	entry := s.logEntry(decision)
@@ -227,6 +254,12 @@ func (s *Service) claimForDelivery(ctx context.Context, decision Decision) (deci
 
 	log, claimed, err := s.logs.ClaimSlot(ctx, entry)
 	if err != nil {
+		return decisionOutcome{}, err
+	}
+
+	// The slot is settled whether this tick claimed it or another already did,
+	// so the row moves on to its next send.
+	if err := s.reminders.UpdateNextSendAt(ctx, decision.Reminder.ID, decision.NextSendAt); err != nil {
 		return decisionOutcome{}, err
 	}
 

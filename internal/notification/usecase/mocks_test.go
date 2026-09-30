@@ -339,11 +339,12 @@ func (f *fakeDailyVerseRepo) Claim(_ context.Context, verse entity.DailyVerse) (
 
 // fakePreferencesRepo is an in-memory switch store.
 type fakePreferencesRepo struct {
-	mu        sync.Mutex
-	byUser    map[string]entity.Preferences
-	due       []entity.ScheduledPreference
-	dormant   []entity.ScheduledPreference
-	nextSends map[string]*time.Time
+	mu         sync.Mutex
+	byUser     map[string]entity.Preferences
+	due        []entity.ScheduledPreference
+	dormant    []entity.ScheduledPreference
+	nextSends  map[string]*time.Time
+	backfilled int
 }
 
 func newFakePreferencesRepo() *fakePreferencesRepo {
@@ -369,6 +370,13 @@ func (f *fakePreferencesRepo) Upsert(_ context.Context, preferences entity.Prefe
 	f.byUser[preferences.UserID] = preferences
 
 	return preferences, nil
+}
+
+func (f *fakePreferencesRepo) BackfillMissing(_ context.Context, _ int) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return f.backfilled, nil
 }
 
 func (f *fakePreferencesRepo) ListDue(_ context.Context, _ time.Time, _ int) ([]entity.ScheduledPreference, error) {

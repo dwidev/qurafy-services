@@ -179,6 +179,15 @@ func (j *Job) RunOnce(ctx context.Context, now time.Time) error {
 	// The milestone scan is expensive and has no deadline, so it runs on its own
 	// bucket even though it shares the tick.
 	if j.acquireLock(ctx, "reconcile", j.opts.ReconcileInterval, now) {
+		backfilled, err := j.notifications.ReconcileHikmahPreferences(ctx, j.opts.BatchSize)
+		if err != nil {
+			return err
+		}
+
+		if backfilled > 0 {
+			j.logger.Info("hikmah preferences backfilled", "count", backfilled)
+		}
+
 		recorded, err := j.notifications.ReconcileAchievements(ctx, now, j.opts.BatchSize)
 		if err != nil {
 			return err

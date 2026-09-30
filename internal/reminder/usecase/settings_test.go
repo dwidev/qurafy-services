@@ -15,9 +15,17 @@ type fakeReminderRepo struct {
 	settings    entity.ReminderSharedSettings
 	hasSettings bool
 	kinds       []entity.UserReminder
+	due         []entity.ScheduledReminder
+	dormant     []entity.ScheduledReminder
 
 	upsertedSettings []entity.ReminderSharedSettings
 	upsertedKinds    []entity.UserReminder
+	nextSendAtCalls  []nextSendAtCall
+}
+
+type nextSendAtCall struct {
+	id    string
+	value *time.Time
 }
 
 func (f *fakeReminderRepo) FindSettingsByUserID(context.Context, string) (entity.ReminderSharedSettings, bool, error) {
@@ -46,16 +54,18 @@ func (f *fakeReminderRepo) DeactivateKinds(context.Context, string, []entity.Rem
 	return 0, nil
 }
 
-func (f *fakeReminderRepo) UpdateNextSendAt(context.Context, string, *time.Time) error {
+func (f *fakeReminderRepo) UpdateNextSendAt(_ context.Context, id string, nextSendAt *time.Time) error {
+	f.nextSendAtCalls = append(f.nextSendAtCalls, nextSendAtCall{id: id, value: nextSendAt})
+
 	return nil
 }
 
 func (f *fakeReminderRepo) ListDue(context.Context, time.Time, int) ([]entity.ScheduledReminder, error) {
-	return nil, nil
+	return f.due, nil
 }
 
 func (f *fakeReminderRepo) ListDormant(context.Context, int) ([]entity.ScheduledReminder, error) {
-	return nil, nil
+	return f.dormant, nil
 }
 
 func (f *fakeReminderRepo) TouchReconciled(context.Context, []string, time.Time) error {

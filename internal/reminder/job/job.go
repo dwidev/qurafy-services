@@ -183,6 +183,8 @@ func (j *Job) RunOnce(ctx context.Context, now time.Time) (usecase.TickSummary, 
 		"cancelled", summary.Cancelled,
 		"dormant", summary.Dormant,
 		"reclaimed", summary.Reclaimed,
+		"failed", summary.Failed,
+		"undeliverable", summary.Undeliverable,
 	)
 
 	j.deliverAll(ctx, dispatches)
