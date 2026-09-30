@@ -85,7 +85,8 @@ type LogRepository interface {
 
 	// CountSentOnDate counts the reminders that reached the user on a local
 	// date. Slots that failed, were skipped, or were cancelled did not reach
-	// anyone, so they do not consume the daily ceiling.
+	// anyone, and a slot still in flight has not reached anyone yet either, so
+	// none of them consume the daily ceiling.
 	CountSentOnDate(ctx context.Context, userID string, localDate time.Time) (int, error)
 
 	// HasResumeLogForPause reports whether a comeback message has already been

@@ -64,6 +64,10 @@ func TestPreparePushBatchDispatchesToEveryDevice(t *testing.T) {
 	if summary.Pending != 1 {
 		t.Errorf("expected one pending row, got %d", summary.Pending)
 	}
+
+	if summary.Dispatched != 1 {
+		t.Errorf("expected one dispatch reported, got %d", summary.Dispatched)
+	}
 }
 
 // TestReaderWithoutADeviceKeepsTheRow is the deliberate divergence from the

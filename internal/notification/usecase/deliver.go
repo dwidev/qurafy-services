@@ -137,6 +137,7 @@ func (s *Service) PreparePushBatch(ctx context.Context, now time.Time, limit int
 			Payload:  item.Payload,
 			Tokens:   tokens,
 		})
+		summary.Dispatched++
 	}
 
 	return dispatches, summary, nil

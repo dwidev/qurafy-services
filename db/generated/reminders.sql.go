@@ -76,7 +76,7 @@ SELECT count(*)
 FROM reminder_logs
 WHERE user_id = $1
   AND local_date = $2
-  AND status IN ('sent', 'pending')
+  AND status = 'sent'
 `
 
 type CountSentReminderLogsOnDateParams struct {
