@@ -95,11 +95,11 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Settle today's verse before reading the list, so a reader the fan-out has
-	// not reached yet still finds it. It is the lazy half of the fan-out.
-	if err := h.notifications.BackfillTodayHikmah(r.Context(), userID); err != nil {
-		httpresponse.AppError(w, err)
-		return
-	}
+	// not reached yet still finds it. It is the lazy half of the fan-out and it is
+	// best-effort: the list is the product, and a verse that could not be prepared
+	// must not take the whole notification centre down with it. The push is never
+	// sent from here anyway; the scheduler owns it.
+	_ = h.notifications.BackfillTodayHikmah(r.Context(), userID)
 
 	result, err := h.notifications.List(r.Context(), query)
 	if err != nil {
@@ -179,10 +179,9 @@ func (h *Handler) UnreadCount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.notifications.BackfillTodayHikmah(r.Context(), userID); err != nil {
-		httpresponse.AppError(w, err)
-		return
-	}
+	// Best-effort, same reason as the list: the count must render even when the
+	// verse cannot be prepared.
+	_ = h.notifications.BackfillTodayHikmah(r.Context(), userID)
 
 	summary, err := h.notifications.UnreadCount(r.Context(), userID)
 	if err != nil {

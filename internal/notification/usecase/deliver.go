@@ -34,13 +34,15 @@ type PushSummary struct {
 
 // PreparePushBatch decides what may go out now.
 //
-// Quiet hours bind every category, but the two system kinds are held
-// differently. A verse is scheduled, so its send instant was already placed
-// outside the window; if it is still here when the window opens, it lost its day
-// and is suppressed rather than deferred, because delivering it tomorrow would
-// show yesterday's verse as today's. An achievement is deferred instead: it has
-// no "today" identity, it is equally true tomorrow, and its list row is already
-// waiting, so holding the push costs the reader nothing.
+// Quiet hours bind every category. An achievement is deferred rather than dropped
+// while the window is open: it has no "today" identity, it is equally true
+// tomorrow, and its list row is already waiting, so holding the push costs the
+// reader nothing.
+//
+// The daily verse is the one scheduled kind, so it is held until its fixed hour
+// and dropped once its day has passed, rather than dispatched whenever it happens
+// to be queued. That keeps the verse push at the verse hour even when the app
+// wrote the row early by being opened.
 func (s *Service) PreparePushBatch(ctx context.Context, now time.Time, limit int) ([]Dispatch, PushSummary, error) {
 	var summary PushSummary
 
@@ -65,25 +67,35 @@ func (s *Service) PreparePushBatch(ctx context.Context, now time.Time, limit int
 		}
 
 		loc := locationFor(schedule.Timezone)
-		minuteOfDay := now.In(loc).Hour()*60 + now.In(loc).Minute()
+		localDate := localDateOf(now, loc)
 
-		if quiethours.IsQuietAt(minuteOfDay, schedule.QuietHours) {
-			if item.Category == entity.CategoryHikmah && localDateOf(now, loc).After(item.LocalDate) {
-				// The verse lost its day while the window was closed.
+		if item.Category == entity.CategoryHikmah {
+			// A verse is the one system kind that is scheduled. It may reach the
+			// flusher before its hour, because opening the app writes the row
+			// early, so it waits for its slot and is dropped once its day has
+			// passed. That keeps every verse push at the verse hour no matter when
+			// the row appeared, and whether the app was open at all.
+			switch dispositionForVerse(item, schedule, now, loc, localDate) {
+			case verseHold:
+				continue
+			case verseSuppress:
 				if err := s.suppress(ctx, item.ID); err != nil {
 					summary.Failed++
 					continue
 				}
 
 				summary.Suppressed++
+				continue
 			}
-
-			// Otherwise it waits: an achievement until the window ends, a verse
-			// until a flusher tick lands outside the window on the same day.
-			continue
 		}
 
-		localDate := localDateOf(now, loc)
+		minuteOfDay := now.In(loc).Hour()*60 + now.In(loc).Minute()
+
+		// An achievement is deferred rather than dropped while the window is open:
+		// it has no "today" identity and its list row is already waiting.
+		if quiethours.IsQuietAt(minuteOfDay, schedule.QuietHours) {
+			continue
+		}
 
 		sent, err := s.systemPushesSent(ctx, item.UserID, localDate)
 		if err != nil {
@@ -140,6 +152,39 @@ func (s *Service) PreparePushBatch(ctx context.Context, now time.Time, limit int
 	}
 
 	return dispatches, summary, nil
+}
+
+// verseDisposition is what the flusher should do with a pending daily verse.
+type verseDisposition int
+
+const (
+	// verseSend lets the verse through to the normal quiet-hours and ceiling checks.
+	verseSend verseDisposition = iota
+	// verseHold keeps it pending until the verse hour arrives.
+	verseHold
+	// verseSuppress drops it: the day it belonged to has passed, or has no slot.
+	verseSuppress
+)
+
+// dispositionForVerse decides what to do with a pending daily verse. The verse is
+// the one scheduled system kind, so it is held until its fixed hour and dropped
+// once its day has gone. A row the app wrote early, by opening before the hour,
+// therefore waits instead of jumping the queue.
+func dispositionForVerse(item entity.Item, schedule entity.Schedule, now time.Time, loc *time.Location, localDate time.Time) verseDisposition {
+	if localDate.After(item.LocalDate) {
+		return verseSuppress
+	}
+
+	slot, ok := quiethours.ResolveSendSlot(item.LocalDate, entity.HikmahSendHour, schedule.QuietHours, loc)
+	if !ok {
+		return verseSuppress
+	}
+
+	if now.Before(slot) {
+		return verseHold
+	}
+
+	return verseSend
 }
 
 // MarkPushed records a successful delivery.

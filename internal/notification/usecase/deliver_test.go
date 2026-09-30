@@ -498,3 +498,74 @@ func TestPreparePushBatchOneBadItemDoesNotHoldBackTheBatch(t *testing.T) {
 		t.Fatalf("expected user-b's dispatch to survive, got %+v", dispatches)
 	}
 }
+
+// TestVerseBeforeItsHourIsHeld is the app-open guard: a verse row written early
+// (opening the app before the verse hour) must wait for its hour instead of being
+// pushed at once.
+func TestVerseBeforeItsHourIsHeld(t *testing.T) {
+	items := &fakeItemRepo{}
+	service := newTestService(
+		items, newFakeDailyVerseRepo(), newFakePreferencesRepo(), poolOf(3),
+		&fakeDevices{tokens: map[string][]string{"user-1": {"token-a"}}},
+		&fakeProgress{},
+		&fakeSchedule{schedule: defaultScheduleFor()},
+	)
+
+	// 03:00 Jakarta, two hours before the 05:00 verse hour.
+	now := time.Date(2026, 9, 29, 20, 0, 0, 0, time.UTC)
+	verseDate := time.Date(2026, 9, 30, 0, 0, 0, 0, time.UTC)
+
+	seedPending(items, entity.Item{
+		ID: "verse-1", UserID: "user-1", Category: entity.CategoryHikmah,
+		Kind: entity.KindDailyVerse, LocalDate: verseDate,
+		DedupKey: entity.HikmahDedupKey(verseDate), PushStatus: entity.PushPending,
+	})
+
+	dispatches, summary, err := service.PreparePushBatch(context.Background(), now, 10)
+	if err != nil {
+		t.Fatalf("prepare: %v", err)
+	}
+
+	if len(dispatches) != 0 {
+		t.Fatalf("expected the verse to wait for its hour, got %d dispatches", len(dispatches))
+	}
+
+	if summary.Suppressed != 0 {
+		t.Errorf("expected the verse to be held, not suppressed, got %d", summary.Suppressed)
+	}
+
+	if got := items.statusOf(entity.HikmahDedupKey(verseDate)); got != entity.PushPending {
+		t.Errorf("expected the verse to stay pending, got %s", got)
+	}
+}
+
+// TestVerseDispatchesAtItsHour is the other side: once the hour has arrived the
+// verse goes out normally.
+func TestVerseDispatchesAtItsHour(t *testing.T) {
+	items := &fakeItemRepo{}
+	service := newTestService(
+		items, newFakeDailyVerseRepo(), newFakePreferencesRepo(), poolOf(3),
+		&fakeDevices{tokens: map[string][]string{"user-1": {"token-a"}}},
+		&fakeProgress{},
+		&fakeSchedule{schedule: defaultScheduleFor()},
+	)
+
+	// 06:00 Jakarta, after the 05:00 verse hour.
+	now := time.Date(2026, 9, 29, 23, 0, 0, 0, time.UTC)
+	verseDate := time.Date(2026, 9, 30, 0, 0, 0, 0, time.UTC)
+
+	seedPending(items, entity.Item{
+		ID: "verse-1", UserID: "user-1", Category: entity.CategoryHikmah,
+		Kind: entity.KindDailyVerse, LocalDate: verseDate,
+		DedupKey: entity.HikmahDedupKey(verseDate), PushStatus: entity.PushPending,
+	})
+
+	dispatches, _, err := service.PreparePushBatch(context.Background(), now, 10)
+	if err != nil {
+		t.Fatalf("prepare: %v", err)
+	}
+
+	if len(dispatches) != 1 {
+		t.Fatalf("expected the verse to go out at its hour, got %d dispatches", len(dispatches))
+	}
+}
