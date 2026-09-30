@@ -77,9 +77,16 @@ func (s *Service) GetReminders(ctx context.Context, userID string, timezoneHeade
 		shared = defaultSharedSettings(userID)
 	}
 
+	kinds, err := s.reminders.FindByUserID(ctx, userID)
+	if err != nil {
+		return RemindersView{}, err
+	}
+
 	// The stored timezone wins until the client reports a different one. Only a
 	// user who has already opted in gets that refresh persisted: a plain read
-	// must not write a settings row and thereby make the user look opted in.
+	// must not write a settings row and thereby make the user look opted in. The
+	// send time is re-anchored at the same time, because the send hour is a local
+	// hour and the stored instant belongs to the old zone.
 	if header := timezoneFromHeader(timezoneHeader); header != "" && header != shared.Timezone {
 		shared.Timezone = header
 
@@ -90,12 +97,14 @@ func (s *Service) GetReminders(ctx context.Context, userID string, timezoneHeade
 			}
 
 			shared = persisted
-		}
-	}
 
-	kinds, err := s.reminders.FindByUserID(ctx, userID)
-	if err != nil {
-		return RemindersView{}, err
+			rescheduled, reschedErr := s.rescheduleActiveKinds(ctx, userID, shared, kinds)
+			if reschedErr != nil {
+				return RemindersView{}, reschedErr
+			}
+
+			kinds = rescheduled
+		}
 	}
 
 	tier, err := s.tierFor(ctx, userID)
@@ -380,6 +389,51 @@ func kindsToWrite(
 	}
 
 	return kinds
+}
+
+// rescheduleActiveKinds re-anchors the send time of every kind already switched
+// on after the stored timezone moves. The send hour is a local hour, so the same
+// instant is a different clock time in the new zone; without this a travelling
+// reader would keep the old zone's send time until their next edit. It returns
+// the kinds as persisted, so the read model reflects the new schedule without a
+// second query.
+func (s *Service) rescheduleActiveKinds(
+	ctx context.Context,
+	userID string,
+	shared entity.ReminderSharedSettings,
+	existing []entity.UserReminder,
+) ([]entity.UserReminder, error) {
+	loc := locationFor(shared.Timezone)
+
+	slot, slotOK := quiethours.NextSendSlot(s.now(), shared.SendHour, shared.QuietHours, loc)
+	if !slotOK {
+		return existing, nil
+	}
+
+	updated := make([]entity.UserReminder, 0, len(existing))
+
+	for _, reminder := range existing {
+		if !reminder.IsActive {
+			updated = append(updated, reminder)
+			continue
+		}
+
+		value := slot
+
+		saved, err := s.reminders.UpsertKind(ctx, entity.UserReminder{
+			UserID:     userID,
+			Kind:       reminder.Kind,
+			IsActive:   true,
+			NextSendAt: &value,
+		})
+		if err != nil {
+			return nil, err
+		}
+
+		updated = append(updated, saved)
+	}
+
+	return updated, nil
 }
 
 // sendHourConflictError builds the rejection for a send hour that cannot be

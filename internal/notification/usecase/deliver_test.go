@@ -405,3 +405,46 @@ func TestPruneDropsOnlyOldRowsAndNeverReminderLogs(t *testing.T) {
 		t.Errorf("expected only the recent row to survive, got %v", remaining)
 	}
 }
+
+// TestSystemCeilingHoldsWithinOneBatch guards the case where two of a reader's
+// system items are queued at once: they are both still pending during the pass,
+// so the stored count alone would let both through.
+func TestSystemCeilingHoldsWithinOneBatch(t *testing.T) {
+	items := &fakeItemRepo{}
+	service := newTestService(
+		items, newFakeDailyVerseRepo(), newFakePreferencesRepo(), poolOf(3),
+		&fakeDevices{tokens: map[string][]string{"user-1": {"token-a"}}},
+		&fakeProgress{},
+		&fakeSchedule{schedule: defaultScheduleFor()},
+	)
+
+	today := time.Date(2026, 9, 29, 0, 0, 0, 0, time.UTC)
+
+	seedPending(items, entity.Item{
+		ID: "pending-1", UserID: "user-1", Category: entity.CategoryHikmah,
+		Kind: entity.KindDailyVerse, LocalDate: today,
+		DedupKey: "hikmah:2026-09-29", PushStatus: entity.PushPending,
+	})
+	seedPending(items, entity.Item{
+		ID: "pending-2", UserID: "user-1", Category: entity.CategoryPencapaian,
+		Kind: entity.KindKhatamCompleted, LocalDate: today,
+		DedupKey: "achievement:khatam_completed:plan-a", PushStatus: entity.PushPending,
+	})
+
+	dispatches, summary, err := service.PreparePushBatch(
+		context.Background(),
+		time.Date(2026, 9, 29, 12, 0, 0, 0, time.UTC),
+		10,
+	)
+	if err != nil {
+		t.Fatalf("prepare: %v", err)
+	}
+
+	if len(dispatches) != 1 {
+		t.Errorf("expected only one push to be approved, got %d", len(dispatches))
+	}
+
+	if summary.Suppressed != 1 {
+		t.Errorf("expected the second item to be suppressed, got %d", summary.Suppressed)
+	}
+}

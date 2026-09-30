@@ -269,3 +269,28 @@ func TestFirstPlanDispatchesPushDirectly(t *testing.T) {
 		t.Fatalf("expected 1 item stored, got %d", len(all))
 	}
 }
+
+// TestAchievementIsStampedInTheReadersTimezone guards the ceiling: the row and
+// the ceiling that counts it must agree on the day, otherwise a reader east of
+// UTC gets two system pushes in one local day. At 19:00 UTC it is already the
+// next day in Jakarta.
+func TestAchievementIsStampedInTheReadersTimezone(t *testing.T) {
+	service, items, _, _, _ := testService(t)
+	service.WithClock(func() time.Time {
+		return time.Date(2026, 9, 29, 19, 0, 0, 0, time.UTC)
+	})
+
+	if err := service.RecordKhatamCompleted(context.Background(), "user-1", "plan-a"); err != nil {
+		t.Fatalf("record: %v", err)
+	}
+
+	all := items.all()
+	if len(all) != 1 {
+		t.Fatalf("expected one row, got %d", len(all))
+	}
+
+	want := time.Date(2026, 9, 30, 0, 0, 0, 0, time.UTC)
+	if !all[0].LocalDate.Equal(want) {
+		t.Errorf("expected the row stamped %s, got %s", want, all[0].LocalDate)
+	}
+}

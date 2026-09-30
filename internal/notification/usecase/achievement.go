@@ -36,7 +36,12 @@ func (s *Service) RecordFirstPlan(ctx context.Context, userID string) error {
 		return nil
 	}
 
-	item, created, err := s.emitMilestoneItem(ctx, userID, entity.FirstPlanMilestone(), s.now())
+	localDate, err := s.localDateFor(ctx, userID, s.now())
+	if err != nil {
+		return err
+	}
+
+	item, created, err := s.emitMilestoneItem(ctx, userID, entity.FirstPlanMilestone(), localDate)
 	if err != nil || !created {
 		return err
 	}
@@ -85,6 +90,11 @@ func (s *Service) ReconcileAchievements(ctx context.Context, now time.Time, limi
 			continue
 		}
 
+		localDate, err := s.localDateFor(ctx, progress.UserID, now)
+		if err != nil {
+			return recorded, err
+		}
+
 		milestones := entity.StreakMilestones(progress.CurrentStreak, *progress.LastActiveDate)
 
 		// The page total only ever grows, so the day's reading is the interval
@@ -93,7 +103,7 @@ func (s *Service) ReconcileAchievements(ctx context.Context, now time.Time, limi
 		milestones = append(milestones, entity.JuzMilestones(pagesBefore, progress.TotalPagesRead)...)
 
 		for _, milestone := range milestones {
-			_, created, err := s.emitMilestoneItem(ctx, progress.UserID, milestone, now)
+			_, created, err := s.emitMilestoneItem(ctx, progress.UserID, milestone, localDate)
 			if err != nil {
 				return recorded, err
 			}
@@ -109,9 +119,26 @@ func (s *Service) ReconcileAchievements(ctx context.Context, now time.Time, limi
 
 // emitMilestone records one milestone, ignoring whether it was new.
 func (s *Service) emitMilestone(ctx context.Context, userID string, milestone entity.Milestone, now time.Time) error {
-	_, _, err := s.emitMilestoneItem(ctx, userID, milestone, now)
+	localDate, err := s.localDateFor(ctx, userID, now)
+	if err != nil {
+		return err
+	}
+
+	_, _, err = s.emitMilestoneItem(ctx, userID, milestone, localDate)
 
 	return err
+}
+
+// localDateFor returns the reader's local calendar date for an instant. System
+// rows are stamped with it so the daily ceiling, which is evaluated in the same
+// zone, counts them on the day the reader actually experienced.
+func (s *Service) localDateFor(ctx context.Context, userID string, now time.Time) (time.Time, error) {
+	schedule, err := s.scheduleFor(ctx, userID)
+	if err != nil {
+		return time.Time{}, err
+	}
+
+	return localDateOf(now, locationFor(schedule.Timezone)), nil
 }
 
 // emitMilestoneItem records one milestone and reports the row and whether it was new.
@@ -121,10 +148,9 @@ func (s *Service) emitMilestoneItem(
 	ctx context.Context,
 	userID string,
 	milestone entity.Milestone,
-	now time.Time,
+	localDate time.Time,
 ) (entity.Item, bool, error) {
 	message := RenderAchievement(milestone.Kind, milestone.Value)
-	localDate := localDateOf(now, time.UTC)
 
 	payload := map[string]string{
 		"category": string(entity.CategoryPencapaian),

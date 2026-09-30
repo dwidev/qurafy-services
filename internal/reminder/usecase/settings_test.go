@@ -175,3 +175,46 @@ func TestUpdateReminders_UnchangedScheduleLeavesKindsAlone(t *testing.T) {
 		t.Errorf("expected no kind writes when the schedule did not move, got %+v", repo.upsertedKinds)
 	}
 }
+
+// TestGetReminders_TimezoneChangeReschedulesActiveKinds guards the read path:
+// the send hour is a local hour, so a new timezone must re-anchor the stored
+// instant rather than leave it in the old zone.
+func TestGetReminders_TimezoneChangeReschedulesActiveKinds(t *testing.T) {
+	jakarta := jakartaLocation(t)
+
+	london, err := time.LoadLocation("Europe/London")
+	if err != nil {
+		t.Fatalf("load Europe/London: %v", err)
+	}
+
+	now := time.Date(2026, 9, 30, 15, 0, 0, 0, jakarta) // 09:00 London
+	staleSlot := time.Date(2026, 9, 30, 20, 0, 0, 0, jakarta)
+
+	repo := &fakeReminderRepo{
+		hasSettings: true,
+		settings: entity.ReminderSharedSettings{
+			UserID:   "user-1",
+			Timezone: "Asia/Jakarta",
+			SendHour: 20,
+		},
+		kinds: []entity.UserReminder{
+			{UserID: "user-1", Kind: entity.ReminderKindDaily, IsActive: true, NextSendAt: &staleSlot},
+		},
+	}
+
+	service := New(repo, nil, nil, nil, nil, nil).WithClock(func() time.Time { return now })
+
+	if _, err := service.GetReminders(context.Background(), "user-1", "Europe/London"); err != nil {
+		t.Fatalf("get reminders: %v", err)
+	}
+
+	if len(repo.upsertedKinds) != 1 {
+		t.Fatalf("expected the active kind to be re-anchored, got %d writes", len(repo.upsertedKinds))
+	}
+
+	want := time.Date(2026, 9, 30, 20, 0, 0, 0, london)
+	got := repo.upsertedKinds[0].NextSendAt
+	if got == nil || !got.Equal(want) {
+		t.Errorf("expected next send at %s, got %v", want, got)
+	}
+}

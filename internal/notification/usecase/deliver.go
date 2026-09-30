@@ -50,6 +50,7 @@ func (s *Service) PreparePushBatch(ctx context.Context, now time.Time, limit int
 	summary.Pending = len(pending)
 
 	dispatches := make([]Dispatch, 0, len(pending))
+	approved := make(map[string]int, len(pending))
 
 	for _, item := range pending {
 		schedule, err := s.scheduleFor(ctx, item.UserID)
@@ -75,12 +76,17 @@ func (s *Service) PreparePushBatch(ctx context.Context, now time.Time, limit int
 			continue
 		}
 
-		over, err := s.overSystemCeiling(ctx, item.UserID, localDateOf(now, loc))
+		localDate := localDateOf(now, loc)
+
+		sent, err := s.systemPushesSent(ctx, item.UserID, localDate)
 		if err != nil {
 			return nil, summary, err
 		}
 
-		if over {
+		// Count the pushes this pass has already approved for the reader. They
+		// are still pending in the database, so the stored count alone would let
+		// two items of the same batch both pass the ceiling.
+		if sent+approved[item.UserID] >= entity.MaxSystemPushesPerDay {
 			if err := s.suppress(ctx, item.ID); err != nil {
 				return nil, summary, err
 			}
@@ -106,6 +112,8 @@ func (s *Service) PreparePushBatch(ctx context.Context, now time.Time, limit int
 
 			continue
 		}
+
+		approved[item.UserID]++
 
 		dispatches = append(dispatches, Dispatch{
 			ItemID:   item.ID,
@@ -160,12 +168,18 @@ func (s *Service) suppress(ctx context.Context, itemID string) error {
 	return s.items.MarkPushTerminal(ctx, itemID, entity.PushSuppressed)
 }
 
+// systemPushesSent counts the system pushes that reached the reader on a local
+// date. Reminder projections never appear in this count: their push status is
+// `not_applicable`, so the ceiling is a pure system-push ceiling with no
+// category predicate.
+func (s *Service) systemPushesSent(ctx context.Context, userID string, localDate time.Time) (int, error) {
+	return s.items.CountSystemPushesOnDate(ctx, userID, localDate)
+}
+
 // overSystemCeiling reports whether the reader has already spent the day's
-// system push allowance. Reminder projections never appear in this count: their
-// push status is `not_applicable`, so the ceiling is a pure system-push ceiling
-// with no category predicate.
+// system push allowance.
 func (s *Service) overSystemCeiling(ctx context.Context, userID string, localDate time.Time) (bool, error) {
-	sent, err := s.items.CountSystemPushesOnDate(ctx, userID, localDate)
+	sent, err := s.systemPushesSent(ctx, userID, localDate)
 	if err != nil {
 		return false, err
 	}

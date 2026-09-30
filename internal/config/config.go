@@ -104,6 +104,11 @@ func Load() (Config, error) {
 	notificationConcurrency, err := requirePositiveInt("NOTIFICATION_DELIVERY_CONCURRENCY")
 	problems = collect(problems, err)
 
+	// A catch-up window shorter than the tick can never observe a due reminder
+	// before it is stale, which would silently cancel every send. Fail at
+	// startup rather than at 03:00.
+	problems = collect(problems, validateReminderWindow(reminderTick, reminderCatchUp))
+
 	if len(problems) > 0 {
 		return Config{}, errors.Join(problems...)
 	}
@@ -139,6 +144,27 @@ func collect(problems []error, err error) []error {
 	}
 
 	return problems
+}
+
+// validateReminderWindow rejects a catch-up window shorter than the tick
+// interval. A reminder is only observed on a tick, so a window smaller than the
+// interval would mark every reminder as missed before it could ever be
+// delivered. Both are left at zero when their own parse already failed, so this
+// does not double-report a missing key.
+func validateReminderWindow(tick, catchUp time.Duration) error {
+	if tick <= 0 || catchUp <= 0 {
+		return nil
+	}
+
+	if catchUp < tick {
+		return fmt.Errorf(
+			"REMINDER_CATCHUP_WINDOW_SECONDS must be at least REMINDER_TICK_SECONDS: %s < %s",
+			catchUp,
+			tick,
+		)
+	}
+
+	return nil
 }
 
 func requireEnv(key string) (string, error) {
