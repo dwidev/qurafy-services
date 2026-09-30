@@ -36,7 +36,14 @@ func (s *Service) RecordFirstPlan(ctx context.Context, userID string) error {
 		return nil
 	}
 
-	return s.emitMilestone(ctx, userID, entity.FirstPlanMilestone(), s.now())
+	item, created, err := s.emitMilestoneItem(ctx, userID, entity.FirstPlanMilestone(), s.now())
+	if err != nil || !created {
+		return err
+	}
+
+	s.dispatchPushDirect(ctx, item)
+
+	return nil
 }
 
 // ReconcileAchievements scans the readers whose counters may have crossed a
@@ -86,7 +93,7 @@ func (s *Service) ReconcileAchievements(ctx context.Context, now time.Time, limi
 		milestones = append(milestones, entity.JuzMilestones(pagesBefore, progress.TotalPagesRead)...)
 
 		for _, milestone := range milestones {
-			created, err := s.emitMilestoneCreated(ctx, progress.UserID, milestone, now)
+			_, created, err := s.emitMilestoneItem(ctx, progress.UserID, milestone, now)
 			if err != nil {
 				return recorded, err
 			}
@@ -102,20 +109,20 @@ func (s *Service) ReconcileAchievements(ctx context.Context, now time.Time, limi
 
 // emitMilestone records one milestone, ignoring whether it was new.
 func (s *Service) emitMilestone(ctx context.Context, userID string, milestone entity.Milestone, now time.Time) error {
-	_, err := s.emitMilestoneCreated(ctx, userID, milestone, now)
+	_, _, err := s.emitMilestoneItem(ctx, userID, milestone, now)
 
 	return err
 }
 
-// emitMilestoneCreated records one milestone and reports whether the row was
-// new. The unique index on the dedup key is the arbiter: a repeat emission
+// emitMilestoneItem records one milestone and reports the row and whether it was new.
+// The unique index on the dedup key is the arbiter: a repeat emission
 // returns no row and therefore queues no push.
-func (s *Service) emitMilestoneCreated(
+func (s *Service) emitMilestoneItem(
 	ctx context.Context,
 	userID string,
 	milestone entity.Milestone,
 	now time.Time,
-) (bool, error) {
+) (entity.Item, bool, error) {
 	message := RenderAchievement(milestone.Kind, milestone.Value)
 	localDate := localDateOf(now, time.UTC)
 
@@ -124,7 +131,7 @@ func (s *Service) emitMilestoneCreated(
 		"kind":     string(milestone.Kind),
 	}
 
-	_, created, err := s.items.Create(ctx, entity.Item{
+	item, created, err := s.items.Create(ctx, entity.Item{
 		UserID:     userID,
 		Category:   entity.CategoryPencapaian,
 		Kind:       milestone.Kind,
@@ -136,10 +143,10 @@ func (s *Service) emitMilestoneCreated(
 		PushStatus: entity.PushPending,
 	})
 	if err != nil {
-		return false, err
+		return entity.Item{}, false, err
 	}
 
-	return created, nil
+	return item, created, nil
 }
 
 // pencapaianEnabled reports whether the reader still wants achievement

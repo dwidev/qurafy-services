@@ -234,3 +234,38 @@ func TestReconcileAchievementsUsesTheRowsOwnDate(t *testing.T) {
 		t.Errorf("expected the caller's date to be passed through, got %s", progress.askedFor)
 	}
 }
+
+type directPushRecorder struct {
+	calls []string
+}
+
+func (r *directPushRecorder) Send(
+	_ context.Context,
+	data entity.ImmediateData,
+) error {
+	r.calls = append(r.calls, string(data.Kind)+":"+data.UserID+":"+data.ItemID)
+	return nil
+}
+
+func TestFirstPlanDispatchesPushDirectly(t *testing.T) {
+	service, items, _, _, _ := testService(t)
+	recorder := &directPushRecorder{}
+	service.WithImmediatePusher(recorder)
+
+	ctx := context.Background()
+
+	if err := service.RecordFirstPlan(ctx, "user-1"); err != nil {
+		t.Fatalf("record: %v", err)
+	}
+
+	time.Sleep(50 * time.Millisecond)
+
+	if len(recorder.calls) != 1 {
+		t.Fatalf("expected 1 direct push call, got %d", len(recorder.calls))
+	}
+
+	all := items.all()
+	if len(all) != 1 {
+		t.Fatalf("expected 1 item stored, got %d", len(all))
+	}
+}

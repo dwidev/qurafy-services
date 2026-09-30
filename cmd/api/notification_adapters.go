@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"log/slog"
 	"time"
 
 	analyticsrepo "qurafy-services/internal/analytics/repository"
+	"qurafy-services/internal/notification/entity"
 	notificationentity "qurafy-services/internal/notification/entity"
 	notificationusecase "qurafy-services/internal/notification/usecase"
 	quranentity "qurafy-services/internal/quran/entity"
@@ -12,6 +14,7 @@ import (
 	reminderentity "qurafy-services/internal/reminder/entity"
 	reminderjob "qurafy-services/internal/reminder/job"
 	reminderrepo "qurafy-services/internal/reminder/repository"
+	"qurafy-services/pkg/push"
 	"qurafy-services/pkg/quiethours"
 )
 
@@ -190,4 +193,43 @@ func (a *reminderProjectionAdapter) ProjectReminder(ctx context.Context, project
 		Body:          projection.Body,
 		LocalDate:     projection.LocalDate,
 	})
+}
+
+// notificationPushAdapter adapts push.Sender to notificationusecase.ImmediateSender,
+// handling FCM delivery and updating delivery status immediately.
+type notificationPushAdapter struct {
+	sender        push.Sender
+	notifications *notificationusecase.Service
+	logger        *slog.Logger
+}
+
+func (a *notificationPushAdapter) Send(ctx context.Context, data entity.ImmediateData) error {
+	if a.sender == nil || len(data.Tokens) == 0 {
+		return nil
+	}
+
+	msg := data.ToPushMessage()
+	result, err := a.sender.Send(ctx, msg)
+	itemID := data.ItemID
+
+	if err != nil {
+		a.logger.Error("direct notification delivery failed", "kind", data.Kind, "item_id", itemID)
+		_ = a.notifications.MarkPushFailed(ctx, itemID, nil)
+		return err
+	}
+
+	if result.SuccessCount == 0 {
+		_ = a.notifications.MarkPushFailed(ctx, itemID, result.StaleTokens)
+		return nil
+	}
+
+	if err := a.notifications.MarkPushed(ctx, itemID, result.MessageID, result.SuccessCount, time.Now()); err != nil {
+		a.logger.Error("record direct notification delivery", "item_id", itemID, "error", err)
+	}
+
+	if len(result.StaleTokens) > 0 {
+		_ = a.notifications.InvalidateTokens(ctx, result.StaleTokens)
+	}
+
+	return nil
 }
