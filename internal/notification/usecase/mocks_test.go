@@ -14,14 +14,19 @@ import (
 // same way the unique index does, because most of what these tests check is that
 // a repeated emission produces no second row.
 type fakeItemRepo struct {
-	mu    sync.Mutex
-	items []entity.Item
-	err   error
+	mu     sync.Mutex
+	items  []entity.Item
+	err    error
+	errFor map[string]error
 }
 
 func (f *fakeItemRepo) Create(_ context.Context, item entity.Item) (entity.Item, bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
+	if err := f.errFor[item.UserID]; err != nil {
+		return entity.Item{}, false, err
+	}
 
 	if f.err != nil {
 		return entity.Item{}, false, f.err
@@ -427,9 +432,14 @@ func (f *fakeVersePool) PoolEntry(_ context.Context, index int) (entity.HikmahVe
 type fakeDevices struct {
 	tokens      map[string][]string
 	invalidated []string
+	errFor      map[string]error
 }
 
 func (f *fakeDevices) ActiveTokens(_ context.Context, userID string) ([]string, error) {
+	if err := f.errFor[userID]; err != nil {
+		return nil, err
+	}
+
 	return f.tokens[userID], nil
 }
 

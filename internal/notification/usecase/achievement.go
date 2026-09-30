@@ -77,9 +77,12 @@ func (s *Service) ReconcileAchievements(ctx context.Context, now time.Time, limi
 	recorded := 0
 
 	for _, progress := range candidates {
+		// A reader whose counters cannot be read is skipped, not fatal: the scan
+		// is idempotent and runs again on the next tick. Only the candidate query
+		// itself is allowed to fail the pass.
 		enabled, err := s.pencapaianEnabled(ctx, progress.UserID)
 		if err != nil {
-			return recorded, err
+			continue
 		}
 
 		if !enabled {
@@ -92,7 +95,7 @@ func (s *Service) ReconcileAchievements(ctx context.Context, now time.Time, limi
 
 		localDate, err := s.localDateFor(ctx, progress.UserID, now)
 		if err != nil {
-			return recorded, err
+			continue
 		}
 
 		milestones := entity.StreakMilestones(progress.CurrentStreak, *progress.LastActiveDate)
@@ -105,7 +108,9 @@ func (s *Service) ReconcileAchievements(ctx context.Context, now time.Time, limi
 		for _, milestone := range milestones {
 			_, created, err := s.emitMilestoneItem(ctx, progress.UserID, milestone, localDate)
 			if err != nil {
-				return recorded, err
+				// Stop this reader rather than retrying the same failing write for
+				// every milestone; the next tick picks them up again.
+				break
 			}
 
 			if created {

@@ -28,6 +28,9 @@ type PushSummary struct {
 	Dispatched int
 	Suppressed int
 	Skipped    int
+	// Failed counts items that could not be decided this pass. They stay pending
+	// and are retried on a later tick, so one bad row does not hold back the rest.
+	Failed int
 }
 
 // PreparePushBatch decides what may go out now.
@@ -53,9 +56,13 @@ func (s *Service) PreparePushBatch(ctx context.Context, now time.Time, limit int
 	approved := make(map[string]int, len(pending))
 
 	for _, item := range pending {
+		// A single item's failure must not hold back the rest of the batch: the
+		// row stays pending and is retried on a later tick, and the reader's
+		// other notifications still go out.
 		schedule, err := s.scheduleFor(ctx, item.UserID)
 		if err != nil {
-			return nil, summary, err
+			summary.Failed++
+			continue
 		}
 
 		loc := locationFor(schedule.Timezone)
@@ -65,7 +72,8 @@ func (s *Service) PreparePushBatch(ctx context.Context, now time.Time, limit int
 			if item.Category == entity.CategoryHikmah && localDateOf(now, loc).After(item.LocalDate) {
 				// The verse lost its day while the window was closed.
 				if err := s.suppress(ctx, item.ID); err != nil {
-					return nil, summary, err
+					summary.Failed++
+					continue
 				}
 
 				summary.Suppressed++
@@ -80,7 +88,8 @@ func (s *Service) PreparePushBatch(ctx context.Context, now time.Time, limit int
 
 		sent, err := s.systemPushesSent(ctx, item.UserID, localDate)
 		if err != nil {
-			return nil, summary, err
+			summary.Failed++
+			continue
 		}
 
 		// Count the pushes this pass has already approved for the reader. They
@@ -88,7 +97,8 @@ func (s *Service) PreparePushBatch(ctx context.Context, now time.Time, limit int
 		// two items of the same batch both pass the ceiling.
 		if sent+approved[item.UserID] >= entity.MaxSystemPushesPerDay {
 			if err := s.suppress(ctx, item.ID); err != nil {
-				return nil, summary, err
+				summary.Failed++
+				continue
 			}
 
 			summary.Suppressed++
@@ -98,14 +108,16 @@ func (s *Service) PreparePushBatch(ctx context.Context, now time.Time, limit int
 
 		tokens, err := s.activeTokens(ctx, item.UserID)
 		if err != nil {
-			return nil, summary, err
+			summary.Failed++
+			continue
 		}
 
 		if len(tokens) == 0 {
 			// A reader with no device still keeps the list row; only the push is
 			// skipped, because the list is the product.
 			if err := s.items.MarkPushTerminal(ctx, item.ID, entity.PushSkipped); err != nil {
-				return nil, summary, err
+				summary.Failed++
+				continue
 			}
 
 			summary.Skipped++

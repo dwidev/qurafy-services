@@ -12,6 +12,10 @@ import (
 type HikmahFanOut struct {
 	Verses    int
 	Delivered int
+	// Failed counts readers whose row could not be written this pass. Their row
+	// stays due and is retried on a later tick, and the dedup key keeps the
+	// retry from writing a second row.
+	Failed int
 }
 
 // ResolveDailyVerse returns the verse published for a local date, publishing it
@@ -107,13 +111,26 @@ func (s *Service) FanOutHikmah(ctx context.Context, now time.Time, limit int) (H
 		return summary, err
 	}
 
+	// The verse is frozen per local date, so it is resolved once per date rather
+	// than once per reader. Readers in different zones can be on different local
+	// dates within the same pass.
+	verses := make(map[string]entity.DailyVerse, 1)
+
 	for _, preference := range due {
 		loc := locationFor(preference.Schedule.Timezone)
 		localDate := localDateOf(now, loc)
+		key := localDate.Format("2006-01-02")
 
-		verse, verseErr := s.ResolveDailyVerse(ctx, localDate)
-		if verseErr != nil {
-			return summary, verseErr
+		verse, resolved := verses[key]
+
+		if !resolved {
+			published, verseErr := s.ResolveDailyVerse(ctx, localDate)
+			if verseErr != nil {
+				return summary, verseErr
+			}
+
+			verse = published
+			verses[key] = published
 		}
 
 		if verse.VerseID != 0 {
@@ -121,7 +138,10 @@ func (s *Service) FanOutHikmah(ctx context.Context, now time.Time, limit int) (H
 
 			created, createErr := s.createHikmahItem(ctx, preference.Preferences.UserID, verse, localDate)
 			if createErr != nil {
-				return summary, createErr
+				// One reader's write failure must not hold back the rest of the
+				// batch; this row stays due and is retried next tick.
+				summary.Failed++
+				continue
 			}
 
 			if created {
@@ -136,15 +156,16 @@ func (s *Service) FanOutHikmah(ctx context.Context, now time.Time, limit int) (H
 			// No placeable slot at all: leave the row dormant so the reconcile
 			// pass retries it rather than spinning on the same failing query.
 			if updateErr := s.preferences.UpdateNextSendAt(ctx, preference.Preferences.UserID, nil); updateErr != nil {
-				return summary, updateErr
+				summary.Failed++
 			}
 
 			continue
 		}
 
 		value := next
+
 		if updateErr := s.preferences.UpdateNextSendAt(ctx, preference.Preferences.UserID, &value); updateErr != nil {
-			return summary, updateErr
+			summary.Failed++
 		}
 	}
 

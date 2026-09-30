@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -262,5 +263,31 @@ func TestReconcileHikmahPreferencesBackfillsMissingRows(t *testing.T) {
 
 	if got != 2 {
 		t.Errorf("expected 2 backfilled rows, got %d", got)
+	}
+}
+
+// TestFanOutHikmahOneBadReaderDoesNotHoldBackTheBatch guards the fan-out loop: a
+// reader whose row cannot be written is skipped, and the rest still get theirs.
+func TestFanOutHikmahOneBadReaderDoesNotHoldBackTheBatch(t *testing.T) {
+	service, items, _, preferences, _ := testService(t)
+	items.errFor = map[string]error{"user-a": errors.New("transient")}
+
+	now := time.Date(2026, 9, 29, 12, 0, 0, 0, time.UTC)
+	preferences.due = []entity.ScheduledPreference{
+		{Preferences: entity.Preferences{UserID: "user-a", HikmahEnabled: true}, Schedule: defaultScheduleFor()},
+		{Preferences: entity.Preferences{UserID: "user-b", HikmahEnabled: true}, Schedule: defaultScheduleFor()},
+	}
+
+	summary, err := service.FanOutHikmah(context.Background(), now, 10)
+	if err != nil {
+		t.Fatalf("expected the failing reader to be skipped, got error %v", err)
+	}
+
+	if summary.Failed != 1 {
+		t.Errorf("expected 1 failed reader, got %d", summary.Failed)
+	}
+
+	if summary.Delivered != 1 {
+		t.Errorf("expected the healthy reader to be delivered, got %d", summary.Delivered)
 	}
 }

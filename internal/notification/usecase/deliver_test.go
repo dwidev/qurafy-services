@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -446,5 +447,51 @@ func TestSystemCeilingHoldsWithinOneBatch(t *testing.T) {
 
 	if summary.Suppressed != 1 {
 		t.Errorf("expected the second item to be suppressed, got %d", summary.Suppressed)
+	}
+}
+
+// TestPreparePushBatchOneBadItemDoesNotHoldBackTheBatch guards the batch loop:
+// a row that cannot be decided stays pending, and the reader's other rows still
+// go out.
+func TestPreparePushBatchOneBadItemDoesNotHoldBackTheBatch(t *testing.T) {
+	items := &fakeItemRepo{}
+	service := newTestService(
+		items, newFakeDailyVerseRepo(), newFakePreferencesRepo(), poolOf(3),
+		&fakeDevices{
+			tokens: map[string][]string{"user-b": {"token-b"}},
+			errFor: map[string]error{"user-a": errors.New("transient")},
+		},
+		&fakeProgress{},
+		&fakeSchedule{schedule: defaultScheduleFor()},
+	)
+
+	today := time.Date(2026, 9, 29, 0, 0, 0, 0, time.UTC)
+
+	seedPending(items, entity.Item{
+		ID: "a", UserID: "user-a", Category: entity.CategoryPencapaian,
+		Kind: entity.KindFirstPlan, LocalDate: today,
+		DedupKey: "achievement:first_plan", PushStatus: entity.PushPending,
+	})
+	seedPending(items, entity.Item{
+		ID: "b", UserID: "user-b", Category: entity.CategoryPencapaian,
+		Kind: entity.KindKhatamCompleted, LocalDate: today,
+		DedupKey: "achievement:khatam_completed:plan-b", PushStatus: entity.PushPending,
+	})
+
+	dispatches, summary, err := service.PreparePushBatch(
+		context.Background(),
+		time.Date(2026, 9, 29, 12, 0, 0, 0, time.UTC),
+		10,
+	)
+	if err != nil {
+		t.Fatalf("expected the bad item to be skipped, got error %v", err)
+	}
+
+	if summary.Failed != 1 {
+		t.Errorf("expected 1 failed item, got %d", summary.Failed)
+	}
+
+	if len(dispatches) != 1 || dispatches[0].UserID != "user-b" {
+		t.Fatalf("expected user-b's dispatch to survive, got %+v", dispatches)
 	}
 }
