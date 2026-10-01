@@ -14,7 +14,21 @@ type Message struct {
 	Body   string
 	Data   map[string]string
 	Tokens []string
+	// ChannelID names the Android notification channejl to post to. It must match
+	// a channel the app registers; an empty value falls back to the provider's own
+	// channel, which the app does not control.
+	ChannelID string
 }
+
+// The Android notification channels the app registers. FCM posts to the channel
+// named by Message.ChannelID, so the two sides share these ids as part of the
+// push contract.
+const (
+	// ChannelReminders carries the plan's reminders.
+	ChannelReminders = "qurafy_reminders"
+	// ChannelNotifications carries the daily verse and achievements.
+	ChannelNotifications = "qurafy_notifications"
+)
 
 // Result is the outcome of one multicast send. StaleTokens holds the tokens the
 // provider reported as gone, so they can be switched off rather than retried

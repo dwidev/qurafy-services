@@ -1765,6 +1765,8 @@ _(Catatan: `category` adalah yang membuat aksi "matikan" pada notifikasi bekerja
 
 _(Catatan: pengingat tetap memakai payload pada §4.7 dan `reminderLogId`, bukan `notificationId`. Keduanya jalur terpisah dan tidak boleh tertukar.)_
 
+_(Catatan Android: server memposting lewat channel notifikasi `qurafy_reminders` untuk pengingat, dan `qurafy_notifications` untuk mutiara ayat serta pencapaian. Aplikasi **wajib mendaftarkan kedua channel itu** (id-nya bagian dari kontrak ini); kalau tidak, FCM memakai channel bawaannya, yang importance dan suaranya tidak dikontrol aplikasi.)_
+
 ---
 
 ## 6. User Settings (`/api/v1/settings`)

@@ -38,6 +38,13 @@ func (s *FCMSender) Send(ctx context.Context, message Message) (Result, error) {
 			Title: message.Title,
 			Body:  message.Body,
 		},
+		Android: &messaging.AndroidConfig{
+			Priority: "high",
+			Notification: &messaging.AndroidNotification{
+				ChannelID: message.ChannelID,
+				Sound:     "default",
+			},
+		},
 		Data: message.Data,
 	}
 

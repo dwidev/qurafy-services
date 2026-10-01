@@ -269,10 +269,11 @@ func (j *Job) deliver(ctx context.Context, dispatch usecase.Dispatch) {
 	}
 
 	result, err := j.sender.Send(ctx, push.Message{
-		Title:  dispatch.Title,
-		Body:   dispatch.Body,
-		Data:   dispatch.Payload,
-		Tokens: dispatch.Tokens,
+		Title:     dispatch.Title,
+		Body:      dispatch.Body,
+		Data:      dispatch.Payload,
+		Tokens:    dispatch.Tokens,
+		ChannelID: push.ChannelNotifications,
 	})
 	if err != nil {
 		// The provider's error text can echo the token, so only the shape of the

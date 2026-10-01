@@ -243,7 +243,8 @@ func (j *Job) deliver(ctx context.Context, dispatch usecase.Dispatch) {
 			"kind":          string(dispatch.Kind),
 			"reminderLogId": dispatch.LogID,
 		},
-		Tokens: dispatch.Tokens,
+		Tokens:    dispatch.Tokens,
+		ChannelID: push.ChannelReminders,
 	})
 	if err != nil {
 		// The provider's error text can echo the token, so only the shape of the
