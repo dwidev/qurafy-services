@@ -293,3 +293,193 @@ FROM plan_schedules
 WHERE plan_id = $1
   AND scheduled_date < $2
   AND (status IS NULL OR status = 'missed');
+
+-- name: ListKhatamArchivesByUserID :many
+SELECT
+    kp.id,
+    kp.name,
+    kp.start_position,
+    kp.start_source,
+    kp.start_date,
+    kp.completed_at,
+    kp.total_days,
+    kp.total_reading_seconds,
+    kp.adjustment_count,
+    COALESCE(s.name_simple, '') AS starting_surah_name,
+    (
+        SELECT count(DISTINCT page_number)::int
+        FROM plan_schedules archive_schedule
+        JOIN reading_sessions archive_session ON archive_session.schedule_id = archive_schedule.id
+        CROSS JOIN LATERAL generate_series(
+            LEAST(
+                (archive_session.start_position->>'page')::int,
+                COALESCE((archive_session.end_position->>'page')::int, (archive_session.start_position->>'page')::int)
+            ),
+            GREATEST(
+                (archive_session.start_position->>'page')::int,
+                COALESCE((archive_session.end_position->>'page')::int, (archive_session.start_position->>'page')::int)
+            )
+        ) AS page_series(page_number)
+        WHERE archive_schedule.plan_id = kp.id
+          AND page_number BETWEEN 1 AND 604
+    ) AS pages_read
+FROM khatam_plans kp
+LEFT JOIN surahs s ON s.id = (kp.start_position->>'surah')::smallint
+WHERE kp.user_id = $1
+  AND kp.status = 'completed'
+  AND kp.completed_at IS NOT NULL
+ORDER BY kp.completed_at DESC, kp.id DESC
+LIMIT $2 OFFSET $3;
+
+-- name: CountKhatamArchivesByUserID :one
+SELECT count(*)::int
+FROM khatam_plans
+WHERE user_id = $1
+  AND status = 'completed'
+  AND completed_at IS NOT NULL;
+
+-- name: GetKhatamArchiveByUserID :one
+SELECT
+    kp.id,
+    kp.name,
+    kp.start_position,
+    kp.start_source,
+    kp.start_date,
+    kp.completed_at,
+    kp.total_days,
+    kp.total_reading_seconds,
+    kp.adjustment_count,
+    COALESCE(s.name_simple, '') AS starting_surah_name,
+    (
+        SELECT count(DISTINCT page_number)::int
+        FROM plan_schedules archive_schedule
+        JOIN reading_sessions archive_session ON archive_session.schedule_id = archive_schedule.id
+        CROSS JOIN LATERAL generate_series(
+            LEAST(
+                (archive_session.start_position->>'page')::int,
+                COALESCE((archive_session.end_position->>'page')::int, (archive_session.start_position->>'page')::int)
+            ),
+            GREATEST(
+                (archive_session.start_position->>'page')::int,
+                COALESCE((archive_session.end_position->>'page')::int, (archive_session.start_position->>'page')::int)
+            )
+        ) AS page_series(page_number)
+        WHERE archive_schedule.plan_id = kp.id
+          AND page_number BETWEEN 1 AND 604
+    ) AS pages_read
+FROM khatam_plans kp
+LEFT JOIN surahs s ON s.id = (kp.start_position->>'surah')::smallint
+WHERE kp.id = $1
+  AND kp.user_id = $2
+  AND kp.status = 'completed'
+  AND kp.completed_at IS NOT NULL;
+
+-- name: GetKhatamArchiveDetailRowsByUserID :many
+SELECT
+    kp.id AS archive_id,
+    kp.name AS archive_name,
+    kp.start_position AS archive_start_position,
+    kp.start_source AS archive_start_source,
+    kp.start_date AS archive_start_date,
+    kp.completed_at AS archive_completed_at,
+    kp.total_days AS archive_total_days,
+    kp.total_reading_seconds AS archive_total_reading_seconds,
+    kp.adjustment_count AS archive_adjustment_count,
+    COALESCE(s.name_simple, '') AS archive_starting_surah_name,
+    (
+        SELECT count(DISTINCT page_number)::int
+        FROM plan_schedules archive_schedule
+        JOIN reading_sessions archive_session ON archive_session.schedule_id = archive_schedule.id
+        CROSS JOIN LATERAL generate_series(
+            LEAST(
+                (archive_session.start_position->>'page')::int,
+                COALESCE((archive_session.end_position->>'page')::int, (archive_session.start_position->>'page')::int)
+            ),
+            GREATEST(
+                (archive_session.start_position->>'page')::int,
+                COALESCE((archive_session.end_position->>'page')::int, (archive_session.start_position->>'page')::int)
+            )
+        ) AS page_series(page_number)
+        WHERE archive_schedule.plan_id = kp.id
+          AND page_number BETWEEN 1 AND 604
+    ) AS archive_pages_read,
+    ps.id AS schedule_id,
+    ps.day_number,
+    ps.scheduled_date,
+    ps.start_position AS schedule_start_position,
+    ps.end_position AS schedule_end_position,
+    ps.status AS schedule_status,
+    rs.id AS session_id,
+    rs.start_position AS session_start_position,
+    rs.end_position AS session_end_position,
+    rs.started_at AS session_started_at,
+    rs.ended_at AS session_ended_at,
+    rs.duration_seconds AS session_duration_seconds
+FROM khatam_plans kp
+LEFT JOIN surahs s ON s.id = (kp.start_position->>'surah')::smallint
+LEFT JOIN plan_schedules ps ON ps.plan_id = kp.id
+LEFT JOIN reading_sessions rs ON rs.schedule_id = ps.id
+WHERE kp.id = $1
+  AND kp.user_id = $2
+  AND kp.status = 'completed'
+  AND kp.completed_at IS NOT NULL
+ORDER BY ps.scheduled_date ASC NULLS LAST, ps.day_number ASC NULLS LAST, rs.started_at ASC NULLS LAST, rs.created_at ASC NULLS LAST;
+
+-- name: ExportKhatamArchiveHistoryByUserID :many
+SELECT
+    kp.id AS archive_id,
+    kp.name AS archive_name,
+    kp.start_position AS archive_start_position,
+    kp.start_source AS archive_start_source,
+    kp.start_date AS archive_start_date,
+    kp.completed_at AS archive_completed_at,
+    kp.total_days AS archive_total_days,
+    kp.total_reading_seconds AS archive_total_reading_seconds,
+    kp.adjustment_count AS archive_adjustment_count,
+    COALESCE(s.name_simple, '') AS archive_starting_surah_name,
+    (
+        SELECT count(DISTINCT page_number)::int
+        FROM plan_schedules archive_schedule
+        JOIN reading_sessions archive_session ON archive_session.schedule_id = archive_schedule.id
+        CROSS JOIN LATERAL generate_series(
+            LEAST(
+                (archive_session.start_position->>'page')::int,
+                COALESCE((archive_session.end_position->>'page')::int, (archive_session.start_position->>'page')::int)
+            ),
+            GREATEST(
+                (archive_session.start_position->>'page')::int,
+                COALESCE((archive_session.end_position->>'page')::int, (archive_session.start_position->>'page')::int)
+            )
+        ) AS page_series(page_number)
+        WHERE archive_schedule.plan_id = kp.id
+          AND page_number BETWEEN 1 AND 604
+    ) AS archive_pages_read,
+    ps.id AS schedule_id,
+    ps.day_number,
+    ps.scheduled_date,
+    ps.start_position AS schedule_start_position,
+    ps.end_position AS schedule_end_position,
+    ps.status AS schedule_status,
+    rs.id AS session_id,
+    rs.start_position AS session_start_position,
+    rs.end_position AS session_end_position,
+    rs.started_at AS session_started_at,
+    rs.ended_at AS session_ended_at,
+    rs.duration_seconds AS session_duration_seconds
+FROM khatam_plans kp
+LEFT JOIN surahs s ON s.id = (kp.start_position->>'surah')::smallint
+LEFT JOIN plan_schedules ps ON ps.plan_id = kp.id
+LEFT JOIN reading_sessions rs ON rs.schedule_id = ps.id
+WHERE kp.user_id = $1
+  AND kp.status = 'completed'
+  AND kp.completed_at IS NOT NULL
+ORDER BY kp.completed_at DESC, kp.id DESC, ps.scheduled_date ASC NULLS LAST, ps.day_number ASC NULLS LAST, rs.started_at ASC NULLS LAST, rs.created_at ASC NULLS LAST;
+
+-- name: IncrementKhatamPlanAdjustmentCount :exec
+UPDATE khatam_plans
+SET adjustment_count = CASE
+        WHEN adjustment_count IS NULL THEN NULL
+        ELSE adjustment_count + 1
+    END,
+    updated_at = now()
+WHERE id = $1;

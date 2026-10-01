@@ -261,6 +261,7 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 		ktx = repository.NewKhatamTx(txn.PgxTx())
 	}
 
+	closingSessionCreated := false
 	cmp, cErr := ComparePositions(closingStartPos, endPos)
 	if cErr == nil && cmp <= 0 {
 		startedAt := input.EndedAt.Add(-time.Duration(input.DurationSeconds) * time.Second)
@@ -277,6 +278,7 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 		if err != nil {
 			return entity.CompleteScheduleResult{}, err
 		}
+		closingSessionCreated = true
 
 		if planFound && plan.UserID != "" {
 			startIdx, sErr := quranpkg.GlobalVerseIndex(closingStartPos.Surah, closingStartPos.Verse)
@@ -336,18 +338,30 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 		}
 
 		if planFound && plan.UserID != "" {
-			totalDays, _, _ := s.schedules.GetProgressStats(ctx, schedule.PlanID)
+			totalDays, _, statsErr := s.schedules.GetProgressStats(ctx, schedule.PlanID)
+			if statsErr != nil {
+				return entity.CompleteScheduleResult{}, statsErr
+			}
+
 			totalDuration := 0
 			if s.sessions != nil {
-				if allSessions, sErr := s.sessions.FindByPlanID(ctx, schedule.PlanID); sErr == nil {
-					for _, sess := range allSessions {
-						if sess.DurationSeconds != nil {
-							totalDuration += *sess.DurationSeconds
-						}
+				allSessions, sessionsErr := s.sessions.FindByPlanID(ctx, schedule.PlanID)
+				if sessionsErr != nil {
+					return entity.CompleteScheduleResult{}, sessionsErr
+				}
+
+				for _, sess := range allSessions {
+					if sess.DurationSeconds != nil {
+						totalDuration += *sess.DurationSeconds
 					}
 				}
 			}
-			_ = ktx.CompletePlanWithStats(ctx, schedule.PlanID, plan.UserID, input.EndedAt, totalDuration, totalDays)
+			if closingSessionCreated {
+				totalDuration += input.DurationSeconds
+			}
+			if err := ktx.CompletePlanWithStats(ctx, schedule.PlanID, plan.UserID, input.EndedAt, totalDuration, totalDays); err != nil {
+				return entity.CompleteScheduleResult{}, err
+			}
 		}
 	}
 

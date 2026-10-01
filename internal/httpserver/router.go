@@ -77,6 +77,10 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 
 			khatam.Post("/plans", dependencies.Khatam.CreatePlan)
 			khatam.Get("/plans/active", dependencies.Khatam.ActivePlan)
+			khatam.Get("/plans/archive/export", dependencies.Khatam.ExportArchives)
+			khatam.Get("/plans", dependencies.Khatam.ListArchives)
+			khatam.Get("/plans/{id}/archive/share", dependencies.Khatam.ArchiveShareSummary)
+			khatam.Get("/plans/{id}/archive", dependencies.Khatam.Archive)
 			khatam.Get("/plans/{id}", dependencies.Khatam.Detail)
 			khatam.Get("/plans/{id}/schedules", dependencies.Khatam.Schedules)
 			khatam.Get("/plans/{id}/overview", dependencies.Khatam.Overview)

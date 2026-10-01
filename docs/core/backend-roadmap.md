@@ -219,13 +219,15 @@ Aturan: `BR-PAUSE-1` … `BR-PAUSE-12` (`docs/core/prd-next-phase.md` §6.4).
 
 Aturan: `BR-ARCH-1` … `BR-ARCH-8` (`docs/core/prd-next-phase.md` §8.4).
 
-- [ ] Read model arsip: daftar khatam, ringkasan per khatam (tanggal mulai dan selesai, jumlah hari, total waktu, jumlah halaman, surah awal, berapa kali rencana diubah) (`BR-ARCH-8`)
-- [ ] `GET /api/v1/tracker/khatam/plans?status=completed` — daftar arsip, gratis tanpa batas (`BR-ARCH-2`)
-- [ ] `GET /api/v1/tracker/khatam/plans/:id/archive` — ringkasan perjalanan satu khatam
-- [ ] Ekspor riwayat khatam (`BR-ARCH-5`)
-- [ ] Statistik lanjutan dan laporan perjalanan (kemampuan Pro — bergantung pada pemeriksaan hak akses di §13)
-- [ ] Cap khatam tidak muncul pada rencana yang belum selesai (`BR-ARCH-6`)
-- [ ] Unit test seluruh `BR-ARCH`
+- [ ] Read model arsip: tanggal mulai/selesai, hari, detik baca, halaman mushaf unik, surah awal, posisi/sumber awal, dan adjustment count (`BR-ARCH-8`; count legacy `null` bila tak diketahui)
+- [ ] `GET /api/v1/tracker/khatam/plans?status=completed` — daftar completed milik pengguna, gratis tanpa batas
+- [ ] `GET /api/v1/tracker/khatam/plans/:id/archive` — ringkasan + history per hari dan sesi dalam satu response, gratis
+- [ ] `GET /api/v1/tracker/khatam/plans/archive/export` — ekspor CSV seluruh ringkasan dan history sesi, gratis (`BR-ARCH-5`)
+- [ ] `GET /api/v1/tracker/khatam/plans/:id/archive/share` — payload ringkasan aman untuk native share sheet; Pro saja, tanpa render gambar/link server
+- [ ] Persist adjustment count baru secara atomik pada regenerate, pause, dan resume; migration meninggalkan nilai historis `NULL`
+- [ ] Statistik lanjutan, laporan perjalanan/tahunan Pro di luar cakupan tahap ini (bergantung pada pemeriksaan hak akses di §13)
+- [ ] Cap khatam hanya pada plan completed dengan completion timestamp valid; tidak ada tanggal fallback (`BR-ARCH-6`)
+- [ ] Unit test seluruh `BR-ARCH`, termasuk kepemilikan, halaman unik, ekspor, paket, dan privasi
 
 **Exit criteria Fase A:** pengguna dapat diingatkan pada jam pilihannya, menjeda dan melanjutkan rencana tanpa kehilangan satu pun riwayat, dan melihat arsip khatamnya. Seluruh aturan `BR-REM`, `BR-PAUSE`, `BR-ARCH` punya test yang lolos.
 

@@ -200,6 +200,15 @@ func (h *khatamTx) UpdateTargetDate(ctx context.Context, planID string, targetDa
 	})
 }
 
+func (h *khatamTx) IncrementAdjustmentCount(ctx context.Context, planID string) error {
+	parsed, err := parseUUID(planID)
+	if err != nil {
+		return err
+	}
+
+	return generated.New(h.tx).IncrementKhatamPlanAdjustmentCount(ctx, parsed)
+}
+
 func (h *khatamTx) DeleteFutureSchedules(ctx context.Context, planID string, from time.Time) error {
 	parsed, err := parseUUID(planID)
 	if err != nil {

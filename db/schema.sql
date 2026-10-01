@@ -31,6 +31,7 @@ CREATE TABLE khatam_plans (
     total_days INTEGER NOT NULL DEFAULT 0,
     last_regenerated_at TIMESTAMPTZ NULL,
     paused_until DATE NULL,
+    adjustment_count INTEGER NULL DEFAULT 0 CHECK (adjustment_count IS NULL OR adjustment_count >= 0),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );

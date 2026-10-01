@@ -636,7 +636,67 @@ Semua pesan penolakan menyebut batas yang dilampaui beserta angkanya, tanpa baha
 
 # 3. Arsip Khatam
 
-Belum ditulis. Aturan bisnis: `BR-ARCH-1` … `BR-ARCH-8` (`docs/core/prd-next-phase.md` §8.4).
+**Aturan bisnis:** `BR-ARCH-1` … `BR-ARCH-8` (`docs/core/prd-next-phase.md` §8.4). **Checklist kerja:** `docs/core/backend-roadmap.md` §10.3. **Kontrak:** `docs/core/api-contract.md` §3.15–§3.18.
+
+Arsip adalah read model permanen untuk setiap plan yang benar-benar selesai. Ia bukan analytics global dan tidak mengubah proses completion. Daftar, ringkasan dasar, serta ekspor CSV gratis tanpa batas; payload ringkasan untuk berbagi adalah kemampuan Pro. Akses arsip milik pengguna tetap ada setelah Pro berakhir.
+
+## 3.1 Domain Model dan Sumber Data
+
+`KhatamArchive` dibangun dari `khatam_plans` yang statusnya `completed`, schedule dan sesi bacaan yang terhubung melalui plan, serta metadata Quran lokal. Tidak ada tabel arsip salinan: baris plan yang selesai adalah sumber kebenaran dan tidak boleh dihapus oleh alur aplikasi biasa (`BR-ARCH-1`, `BR-ARCH-7`). Setiap query list/detail wajib membatasi hasil dengan `user_id` dari JWT; ID plan saja tidak cukup.
+
+Read model memuat:
+
+- ID plan, judul (dengan judul bawaan bila nama kosong), posisi awal, sumber posisi awal, tanggal mulai, dan tanggal selesai;
+- jumlah hari dan total detik membaca yang disimpan ketika completion;
+- jumlah halaman mushaf **unik** yang disentuh rentang sesi plan. Union halaman dihitung dari posisi awal/akhir sesi memakai metadata lokal; sesi yang menyentuh halaman sama lebih dari sekali hanya menambah satu halaman;
+- jumlah penyesuaian plan.
+
+Jumlah penyesuaian adalah penghitung aksi perubahan yang berhasil pada plan, bukan penghitung perubahan nilai target. Regenerate yang berhasil dan aksi pause/resume yang berhasil dihitung sebagai penyesuaian; operasi gagal dan retry yang tidak melakukan aksi baru tidak dihitung. Plan baru mulai dari `0`. Untuk plan yang sudah ada saat migration, nilai tetap `NULL` karena `last_regenerated_at` hanya menyimpan waktu terakhir dan tidak cukup untuk merekonstruksi jumlah historis. Nilai `NULL` berarti tidak diketahui, bukan nol.
+
+Tidak ada refleksi, catatan tadabbur, atau alasan jeda di query arsip/ekspor/share. Hanya status plan `completed` yang mendapat cap khatam; `active` dan `cancelled` tidak disertakan (`BR-ARCH-4`, `BR-ARCH-6`). `completed_at IS NULL` pada baris completed diperlakukan sebagai data tidak valid untuk arsip: jangan menggantinya dengan `now()` atau tanggal perkiraan; keluarkan entri dari hasil dan catat anomali secara internal tanpa data sensitif.
+
+## 3.2 Skema dan SQL
+
+Migration baru menambahkan `khatam_plans.adjustment_count INTEGER NULL CHECK (adjustment_count IS NULL OR adjustment_count >= 0)`. Plan yang dibuat sesudah migration ditulis dengan nilai `0`; plan existing dibiarkan `NULL`. Semua perubahan skema dibuat dalam migration baru up/down dan dicerminkan ke `db/schema.sql`.
+
+Query sqlc di `db/queries/khatam.sql` menyediakan:
+
+- list completed milik user, diurutkan `completed_at DESC, id DESC`, paginated dengan limit/offset, serta hitung total;
+- detail satu arsip berdasarkan `user_id` + `plan_id` + `status = 'completed'`, beserta semua schedule dan sesi plan dalam satu read query tanpa N+1;
+- ekspor semua arsip completed milik user sebagai CSV flattened: satu row per sesi, metadata plan/schedule diulang, dan schedule tanpa sesi tetap menghasilkan row dengan kolom sesi kosong;
+- agregat halaman unik per plan dari sesi, tanpa membaca tabel statistik pengguna yang dapat menghitung bacaan di luar plan atau halaman yang sama berulang.
+
+Detail arsip mengembalikan seluruh schedule yang masih tersimpan, termasuk schedule tanpa sesi (`sessions: []`). `status` adalah nilai persisted (`completed`, `missed`, atau `null`); status turunan `paused` tidak ditambahkan ke history. Null pada `endPosition`, `endedAt`, atau `durationSeconds` dipertahankan. Reflection dan alasan jeda tidak diproyeksikan ke detail maupun export.
+
+Semua raw SQL tetap berada di query sqlc dan hasil `sqlc generate` dikomit. Query arsip hanya membaca plan completed; ia tidak menjalankan auto-missed, resume malas, regenerate, atau efek samping lain.
+
+Penambahan `adjustment_count` pada SQL harus atomik bersama aksi yang dihitung:
+
+- `Regenerate`: naik satu di dalam transaksi yang membangun ulang jadwal;
+- `Pause`: naik satu ketika event pause baru tercatat dalam transaksi;
+- `Resume` eksplisit atau resume malas: naik satu hanya ketika aksi resume benar-benar mengubah keadaan, di transaksi yang sama dengan penyusunan ulang.
+
+Retry idempoten tidak boleh menambah hitungan lagi. Jalur otomatis yang memanggil logika resume wajib menggunakan update kondisional/lock plan yang sudah ada; `NULL` pada plan lama tetap `NULL` karena histori sebelumnya tidak diketahui.
+
+## 3.3 API, Ekspor, dan Paket
+
+Semua endpoint arsip dilindungi API security headers + Bearer Token. Endpoint list menerima `page` (default 1) dan `limit` (default 10, max 50); response memakai standar pagination API. Daftar selalu mengembalikan array langsung di `data`, termasuk saat kosong. Detail mengembalikan `404 KHATAM_ARCHIVE_NOT_FOUND` untuk ID tidak ada, bukan milik pemanggil, belum completed, atau tanpa completion timestamp, agar kepemilikan tidak dapat ditebak.
+
+CSV diekspor langsung sebagai `text/csv; charset=utf-8` dengan `Content-Disposition: attachment`. CSV diratakan menjadi satu row per sesi, dengan metadata arsip dan schedule diulang. Schedule tanpa sesi tetap menghasilkan row dengan kolom sesi kosong; arsip tanpa schedule menghasilkan row ringkasan saja. `adjustmentCount` dapat kosong bila tidak diketahui. CSV boleh memuat posisi dan waktu sesi, tetapi tidak memuat reflection, catatan tadabbur, alasan jeda, atau teks bebas privat. Escaping CSV memakai writer standar Go; nilai teks yang berawalan `=`, `+`, `-`, atau `@` harus dinetralisasi untuk mencegah formula spreadsheet saat dibuka.
+
+Endpoint share hanya mengembalikan payload ringkasan angka/tanggal/surah untuk plan completed milik pengguna. Ia tidak menerima teks tambahan dan tidak memasukkan nama plan, refleksi, catatan tadabbur, alasan jeda, atau data bebas lain. Mobile merender dan menggunakan native share sheet; server tidak membuat gambar atau tautan publik. Endpoint share memerlukan tier Pro dan gagal tertutup bila tier tidak dapat dipastikan. Karena resolver langganan belum tersedia, wiring sekarang tetap default Free; akses Pro baru hidup ketika adapter langganan dipasang. Akses list, detail, serta CSV tidak memanggil TierProvider.
+
+## 3.4 Uji Wajib
+
+- Hanya plan completed milik user pemanggil masuk ke list, detail, export, dan share; plan aktif/batal serta plan user lain tidak mendapat cap khatam.
+- `completed_at` null tidak menjadi waktu saat ini; array kosong tetap `[]`; urutan dan pagination deterministik.
+- Union halaman tidak menggandakan halaman yang disentuh beberapa sesi dan tidak memasukkan sesi plan lain.
+- `adjustment_count` plan baru dimulai nol; aksi berhasil menambah sekali; gagal/retry tidak menambah; legacy tetap null.
+- Durasi/hari berasal dari completion snapshot; detail/CSV/share tidak memuat refleksi, catatan tadabbur, atau alasan jeda.
+- Detail memuat semua schedule tersimpan beserta sesi dalam urutan deterministik; schedule tanpa sesi tetap ada dan null pada sesi tetap null.
+- CSV memuat satu row per sesi (atau satu row kosong sesi untuk schedule tanpa sesi), dengan metadata plan/schedule berulang, MIME/disposition benar, escaping dan formula neutralization.
+- List/detail/CSV gratis dan tidak memanggil TierProvider; share ditolak untuk Free/error resolver dan diterima untuk Pro.
+- Tidak ada query Arsip yang mengubah plan, schedule, session, atau reflection. `make check` hijau.
 
 ---
 

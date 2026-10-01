@@ -1085,6 +1085,226 @@
           ]
         },
         {
+          "name": "List Khatam Archives",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/tracker/khatam/plans?status=completed&page=1&limit=10",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tracker",
+                "khatam",
+                "plans"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Archive list is returned', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Data is an array', function () { pm.expect(pm.response.json().data).to.be.an('array'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Export Khatam Archives CSV",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/csv",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/tracker/khatam/plans/archive/export",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tracker",
+                "khatam",
+                "plans",
+                "archive",
+                "export"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Content type is CSV', function () { pm.expect(pm.response.headers.get('Content-Type')).to.include('text/csv'); });",
+                  "pm.test('CSV includes reading history columns', function () { pm.expect(pm.response.text()).to.include('sessionId'); pm.expect(pm.response.text()).to.include('scheduledDate'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Khatam Archive Detail",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/tracker/khatam/plans/{{plan_id}}/archive",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tracker",
+                "khatam",
+                "plans",
+                "{{plan_id}}",
+                "archive"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Archive detail and reading history are returned', function () { pm.response.to.have.status(200); var data = pm.response.json().data; pm.expect(data.archive.planId).to.exist; pm.expect(data.readingHistory.days).to.be.an('array'); });",
+                  "pm.test('History days include sessions arrays', function () { var days = pm.response.json().data.readingHistory.days; days.forEach(function (day) { pm.expect(day.sessions).to.be.an('array'); }); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Khatam Archive Share Summary (Pro)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/tracker/khatam/plans/{{plan_id}}/archive/share",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tracker",
+                "khatam",
+                "plans",
+                "{{plan_id}}",
+                "archive",
+                "share"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Pro share summary is available', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Share payload excludes private fields', function () { var body = pm.response.text(); pm.expect(body).not.to.include('reflection'); pm.expect(body).not.to.include('adjustmentCount'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "Get Khatam Plan Detail",
           "request": {
             "method": "GET",

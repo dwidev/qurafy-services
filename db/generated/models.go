@@ -84,6 +84,7 @@ type KhatamPlan struct {
 	TotalDays           int32
 	LastRegeneratedAt   pgtype.Timestamptz
 	PausedUntil         pgtype.Date
+	AdjustmentCount     pgtype.Int4
 	CreatedAt           pgtype.Timestamptz
 	UpdatedAt           pgtype.Timestamptz
 }

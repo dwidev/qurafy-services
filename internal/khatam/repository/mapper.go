@@ -68,39 +68,35 @@ func int4(value *int) pgtype.Int4 {
 	return pgtype.Int4{Int32: int32(*value), Valid: true}
 }
 
-func mapPlan(row generated.KhatamPlan, err error) (entity.KhatamPlan, error) {
-	if err != nil {
-		return entity.KhatamPlan{}, err
-	}
-
-	var name *string
-	if row.Name.Valid {
-		name = &row.Name.String
+func mapPlan(id, userID pgtype.UUID, name pgtype.Text, startPosition []byte, startSource string, startDate, targetDate pgtype.Date, status string, lastRegeneratedAtValue pgtype.Timestamptz, pausedUntilValue pgtype.Date) entity.KhatamPlan {
+	var planName *string
+	if name.Valid {
+		planName = &name.String
 	}
 
 	var lastRegeneratedAt *time.Time
-	if row.LastRegeneratedAt.Valid {
-		lastRegeneratedAt = &row.LastRegeneratedAt.Time
+	if lastRegeneratedAtValue.Valid {
+		lastRegeneratedAt = &lastRegeneratedAtValue.Time
 	}
 
 	var pausedUntil *time.Time
-	if row.PausedUntil.Valid {
-		pausedUntil = &row.PausedUntil.Time
+	if pausedUntilValue.Valid {
+		pausedUntil = &pausedUntilValue.Time
 	}
 
 	return entity.KhatamPlan{
-		ID:                uuid.UUID(row.ID.Bytes).String(),
-		UserID:            uuid.UUID(row.UserID.Bytes).String(),
-		Name:              name,
-		StartPosition:     unmarshalPosition(row.StartPosition),
-		StartSource:       entity.StartSource(row.StartSource),
-		StartDate:         row.StartDate.Time,
-		TargetDate:        row.TargetDate.Time,
-		Status:            entity.PlanStatus(row.Status),
+		ID:                uuid.UUID(id.Bytes).String(),
+		UserID:            uuid.UUID(userID.Bytes).String(),
+		Name:              planName,
+		StartPosition:     unmarshalPosition(startPosition),
+		StartSource:       entity.StartSource(startSource),
+		StartDate:         startDate.Time,
+		TargetDate:        targetDate.Time,
+		Status:            entity.PlanStatus(status),
 		LastRegeneratedAt: lastRegeneratedAt,
-		IsPaused:          row.PausedUntil.Valid,
+		IsPaused:          pausedUntilValue.Valid,
 		PausedUntil:       pausedUntil,
-	}, nil
+	}
 }
 
 // withinPauseRange reports whether a schedule date falls inside one of the plan's

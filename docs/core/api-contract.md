@@ -1270,6 +1270,170 @@ _(Catatan: `schedules` berisi deretan jadwal baru dari hari resume sampai `targe
 | `409` | `PLAN_NOT_PAUSED` | Rencana tidak sedang dijeda |
 | `409` | `KHATAM_PLAN_NOT_ACTIVE` | Rencana sudah `completed`/`cancelled` |
 
+### 3.15 List Completed Khatam Archives
+
+- **Endpoint:** `GET /api/v1/tracker/khatam/plans?status=completed`
+- **Auth:** API Security Headers + Bearer Token.
+- **Description:** Daftar ringkasan dasar seluruh plan completed milik pengguna. Gratis tanpa batas jumlah maupun usia. Plan active/cancelled tidak pernah muncul.
+- **Query Parameters:** `status` wajib bernilai `completed`; `page` opsional (default `1`, minimum `1`); `limit` opsional (default `10`, maksimum `50`).
+
+**Response `200 OK`:** `data` langsung berupa array dan memakai pagination standar.
+
+```json
+{
+  "code": "200",
+  "message": "success",
+  "data": [
+    {
+      "planId": "f8c3b2a1-1234-5678-90ab-cdef12345678",
+      "title": "Khatam Ramadhan",
+      "startPosition": {
+        "page": 1,
+        "surah": 1,
+        "verse": 1,
+        "juz": 1,
+        "surahName": "Al-Fatihah"
+      },
+      "startSource": "manual",
+      "startDate": "2026-09-06",
+      "completedAt": "2026-10-06T12:30:00Z",
+      "totalDays": 30,
+      "totalReadingSeconds": 45000,
+      "pagesRead": 604,
+      "startingSurah": {
+        "number": 1,
+        "name": "Al-Fatihah"
+      },
+      "adjustmentCount": null
+    }
+  ],
+  "pagination": {
+    "page": 1,
+    "limit": 10,
+    "totalItems": 1,
+    "totalPages": 1,
+    "hasNextPage": false
+  }
+}
+```
+
+`pagesRead` adalah jumlah halaman mushaf unik yang disentuh sesi plan; pembacaan ulang halaman tidak dihitung lagi. `adjustmentCount` bernilai `null` jika riwayat plan berasal dari sebelum penghitung tersedia dan jumlahnya tidak dapat diketahui; plan baru mulai dari `0`. List kosong mengembalikan `"data": []`.
+
+**Error:** `400 INVALID_REQUEST` bila parameter pagination/status tidak valid; `401 UNAUTHORIZED` untuk autentikasi tidak sah.
+
+### 3.16 Get Completed Khatam Archive
+
+- **Endpoint:** `GET /api/v1/tracker/khatam/plans/:id/archive`
+- **Auth:** API Security Headers + Bearer Token.
+- **Description:** Ringkasan dasar dan history bacaan satu plan completed milik pengguna. Gratis.
+
+**Response `200 OK`:**
+
+```json
+{
+  "code": "200",
+  "message": "success",
+  "data": {
+    "archive": {
+      "planId": "f8c3b2a1-1234-5678-90ab-cdef12345678",
+      "title": "Khatam Ramadhan",
+      "startPosition": {
+        "page": 1,
+        "surah": 1,
+        "verse": 1,
+        "juz": 1,
+        "surahName": "Al-Fatihah"
+      },
+      "startSource": "manual",
+      "startDate": "2026-09-06",
+      "completedAt": "2026-10-06T12:30:00Z",
+      "totalDays": 30,
+      "totalReadingSeconds": 45000,
+      "pagesRead": 604,
+      "startingSurah": { "number": 1, "name": "Al-Fatihah" },
+      "adjustmentCount": null
+    },
+    "readingHistory": {
+      "days": [
+        {
+          "scheduleId": "s1234567-1234-5678-90ab-cdef12345678",
+          "dayNumber": 1,
+          "scheduledDate": "2026-09-06",
+          "startPosition": { "page": 1, "surah": 1, "verse": 1, "juz": 1, "surahName": "Al-Fatihah" },
+          "endPosition": { "page": 21, "surah": 2, "verse": 141, "juz": 1, "surahName": "Al-Baqarah" },
+          "status": "completed",
+          "sessions": [
+            {
+              "sessionId": "ses-1234567-1234-5678-90ab-cdef12345678",
+              "sessionNumber": 1,
+              "startPosition": { "page": 1, "surah": 1, "verse": 1, "juz": 1, "surahName": "Al-Fatihah" },
+              "endPosition": { "page": 4, "surah": 2, "verse": 25, "juz": 1, "surahName": "Al-Baqarah" },
+              "startedAt": "2026-09-06T08:30:00Z",
+              "endedAt": "2026-09-06T08:40:00Z",
+              "durationSeconds": 600
+            }
+          ]
+        },
+        {
+          "scheduleId": "s2234567-1234-5678-90ab-cdef12345678",
+          "dayNumber": 2,
+          "scheduledDate": "2026-09-07",
+          "startPosition": { "page": 22, "surah": 2, "verse": 142, "juz": 2, "surahName": "Al-Baqarah" },
+          "endPosition": { "page": 42, "surah": 3, "verse": 91, "juz": 3, "surahName": "Ali 'Imran" },
+          "status": null,
+          "sessions": []
+        }
+      ]
+    }
+  }
+}
+```
+
+`days` diurutkan `scheduledDate` lalu `dayNumber`; `sessions` diurutkan `startedAt` lalu waktu pembuatan. Semua schedule yang masih tersimpan untuk plan disertakan, termasuk yang tidak memiliki sesi. `status` hanya mencerminkan nilai persisted (`completed`, `missed`, atau `null`); status turunan `paused` tidak ditambahkan pada arsip historis. `endedAt`, `durationSeconds`, dan `endPosition` dapat `null` bila tidak tercatat. History hanya berisi jadwal dan sesi, tanpa reflection, catatan, atau alasan pause.
+
+- **Error:** `404 KHATAM_ARCHIVE_NOT_FOUND` bila plan tidak ada, bukan milik pengguna, belum completed, atau tidak memiliki waktu completion yang valid. Semua kondisi tersebut menggunakan respons sama.
+
+### 3.17 Export Khatam Archive
+
+- **Endpoint:** `GET /api/v1/tracker/khatam/plans/archive/export`
+- **Auth:** API Security Headers + Bearer Token.
+- **Description:** Ekspor semua arsip pengguna tanpa batas paket, dalam CSV UTF-8. Ekspor tidak dipaginasi.
+- **Response `200 OK`:** `Content-Type: text/csv; charset=utf-8`, `Content-Disposition: attachment; filename="qurafy-khatam-archive.csv"`.
+- **Kolom CSV berurutan:** `planId,title,startPage,startSurah,startVerse,startJuz,startSource,startDate,completedAt,totalDays,totalReadingSeconds,pagesRead,startingSurahNumber,startingSurahName,adjustmentCount,scheduledDate,dayNumber,scheduleStatus,scheduleStartPage,scheduleStartSurah,scheduleStartVerse,scheduleStartJuz,scheduleEndPage,scheduleEndSurah,scheduleEndVerse,scheduleEndJuz,sessionId,sessionNumber,startedAt,endedAt,sessionStartPage,sessionStartSurah,sessionStartVerse,sessionStartJuz,sessionEndPage,sessionEndSurah,sessionEndVerse,sessionEndJuz,durationSeconds`.
+- CSV diratakan: satu row untuk setiap sesi dan metadata plan/schedule diulang pada setiap row. Schedule yang tidak memiliki sesi tetap menghasilkan satu row dengan kolom sesi kosong; arsip tanpa schedule yang tersimpan menghasilkan satu row ringkasan dengan kolom schedule dan sesi kosong.
+- `adjustmentCount`, status/posisi akhir nullable, waktu selesai sesi, dan durasi kosong bila nilainya tidak diketahui. Catatan/refleksi pribadi tidak pernah diekspor. Field CSV di-escape sesuai standar; nilai teks yang diawali karakter formula spreadsheet dinetralisasi.
+- **Error:** `401 UNAUTHORIZED` untuk autentikasi tidak sah.
+
+### 3.18 Get Pro Khatam Share Summary
+
+- **Endpoint:** `GET /api/v1/tracker/khatam/plans/:id/archive/share`
+- **Auth:** API Security Headers + Bearer Token.
+- **Description:** Payload ringkasan aman untuk ditampilkan dan dibagikan melalui native share sheet mobile; hanya plan completed milik pengguna dan hanya untuk Pro. Server tidak menghasilkan gambar atau tautan publik.
+
+**Response `200 OK`:**
+
+```json
+{
+  "code": "200",
+  "message": "success",
+  "data": {
+    "startDate": "2026-09-06",
+    "completedAt": "2026-10-06T12:30:00Z",
+    "totalDays": 30,
+    "totalReadingSeconds": 45000,
+    "pagesRead": 604,
+    "startingSurah": {
+      "number": 1,
+      "name": "Al-Fatihah"
+    }
+  }
+}
+```
+
+Payload tidak memuat nama plan (teks bebas), refleksi, catatan tadabbur, alasan jeda, atau data bebas lain. Daftar, detail, dan ekspor tetap gratis tanpa pemeriksaan tier.
+
+**Error:** `404 KHATAM_ARCHIVE_NOT_FOUND` untuk plan tidak ditemukan/bukan milik pengguna/belum completed/tanggal completion tidak valid; `422 ARCHIVE_SHARE_PRO_REQUIRED` bila tier bukan Pro atau entitlement belum tersedia.
+
 ---
 
 ## 4. Reminders (`/api/v1/reminders`)
@@ -2352,7 +2516,11 @@ GET /api/v1/quran/recitations/:recitationId/verses/:verseKey
 # Khatam Plan
 POST   /api/v1/tracker/khatam/plans
 GET    /api/v1/tracker/khatam/plans/active
+GET    /api/v1/tracker/khatam/plans?status=completed&page=:page&limit=:limit
+GET    /api/v1/tracker/khatam/plans/archive/export
 GET    /api/v1/tracker/khatam/plans/:id
+GET    /api/v1/tracker/khatam/plans/:id/archive
+GET    /api/v1/tracker/khatam/plans/:id/archive/share
 GET    /api/v1/tracker/khatam/plans/:id/overview
 POST   /api/v1/tracker/khatam/plans/:id/regenerate
 POST   /api/v1/tracker/khatam/plans/:id/cancel
@@ -2424,6 +2592,7 @@ GET    /api/v1/analytics?days=:days&recentLimit=:recentLimit
 | `400`       | `NOTIFICATION_SEND_HOUR_INVALID` | Jam kirim mutiara ayat di luar 0–23                     |
 | `401`       | `UNAUTHORIZED`               | Missing/invalid API security headers atau JWT access token |
 | `404`       | `SAVED_VERSE_NOT_FOUND`      | Resource not found                                         |
+| `404`       | `KHATAM_ARCHIVE_NOT_FOUND`   | Arsip tidak ada, bukan milik pengguna, belum completed, atau completion timestamp tidak valid |
 | `409`       | `KHATAM_PLAN_ALREADY_ACTIVE` | Active plan conflict                                       |
 | `409`       | `KHATAM_PLAN_NOT_ACTIVE`     | Rencana sudah selesai atau dibatalkan                      |
 | `409`       | `PLAN_NOT_PAUSED`            | Resume diminta pada rencana yang tidak dijeda              |
@@ -2435,6 +2604,7 @@ GET    /api/v1/analytics?days=:days&recentLimit=:recentLimit
 | `422`       | `REMINDER_QUIET_HOURS_TOO_LONG` | Jam tenang menyisakan kurang dari 240 menit bebas per hari |
 | `422`       | `REMINDER_SEND_HOUR_CONFLICTS_QUIET_HOURS` | Jam kirim jatuh di jam tenang tanpa waktu layak dalam 120 menit |
 | `422`       | `REMINDER_TIER_REQUIRED`     | Jenis pengingat ini memerlukan Qurafy Pro                  |
+| `422`       | `ARCHIVE_SHARE_PRO_REQUIRED` | Ringkasan khatam untuk dibagikan memerlukan Qurafy Pro      |
 | `422`       | `REMINDER_DAILY_LIMIT_EXCEEDED` | Jumlah jenis pengingat melampaui batas paket            |
 | `422`       | `REMINDER_DEVICE_LIMIT_EXCEEDED` | Jumlah perangkat terdaftar melampaui batas            |
 | `422`       | `NOTIFICATION_SEND_HOUR_CONFLICTS_QUIET_HOURS` | Jam kirim mutiara ayat jatuh di jam tenang tanpa waktu layak dalam 120 menit |

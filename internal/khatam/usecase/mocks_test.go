@@ -12,11 +12,14 @@ import (
 )
 
 type mockPlanRepo struct {
-	findActiveFn func(ctx context.Context, userID string) (entity.KhatamPlan, bool, error)
-	findByIDFn   func(ctx context.Context, id string) (entity.KhatamPlan, bool, error)
-	createFn     func(ctx context.Context, plan entity.KhatamPlan) (entity.KhatamPlan, error)
-	updateDateFn func(ctx context.Context, id string, targetDate time.Time) error
-	updateStatFn func(ctx context.Context, id string, status entity.PlanStatus) error
+	listArchivesFn         func(ctx context.Context, userID string, limit, offset int) ([]entity.KhatamArchive, int, error)
+	findArchiveDetailFn    func(ctx context.Context, userID, planID string) (entity.KhatamArchiveDetail, bool, error)
+	exportArchiveHistoryFn func(ctx context.Context, userID string) ([]entity.KhatamArchiveExportRow, error)
+	findActiveFn           func(ctx context.Context, userID string) (entity.KhatamPlan, bool, error)
+	findByIDFn             func(ctx context.Context, id string) (entity.KhatamPlan, bool, error)
+	createFn               func(ctx context.Context, plan entity.KhatamPlan) (entity.KhatamPlan, error)
+	updateDateFn           func(ctx context.Context, id string, targetDate time.Time) error
+	updateStatFn           func(ctx context.Context, id string, status entity.PlanStatus) error
 
 	pausesFn       func(ctx context.Context, planID string) ([]entity.PlanPause, error)
 	latestPauseFn  func(ctx context.Context, planID string) (entity.PlanPause, bool, error)
@@ -25,6 +28,27 @@ type mockPlanRepo struct {
 	updatePauseFn  func(ctx context.Context, pauseID string, endDate time.Time, shiftDays int) error
 	rangesByUserFn func(ctx context.Context, userID string) ([]entity.PauseRange, error)
 	hasAnyPlanFn   func(ctx context.Context, userID string) (bool, error)
+}
+
+func (m *mockPlanRepo) ListArchives(ctx context.Context, userID string, limit, offset int) ([]entity.KhatamArchive, int, error) {
+	if m.listArchivesFn != nil {
+		return m.listArchivesFn(ctx, userID, limit, offset)
+	}
+	return []entity.KhatamArchive{}, 0, nil
+}
+
+func (m *mockPlanRepo) FindArchiveDetail(ctx context.Context, userID, planID string) (entity.KhatamArchiveDetail, bool, error) {
+	if m.findArchiveDetailFn != nil {
+		return m.findArchiveDetailFn(ctx, userID, planID)
+	}
+	return entity.KhatamArchiveDetail{}, false, nil
+}
+
+func (m *mockPlanRepo) ExportArchiveHistory(ctx context.Context, userID string) ([]entity.KhatamArchiveExportRow, error) {
+	if m.exportArchiveHistoryFn != nil {
+		return m.exportArchiveHistoryFn(ctx, userID)
+	}
+	return []entity.KhatamArchiveExportRow{}, nil
 }
 
 func (m *mockPlanRepo) FindActiveByUserID(ctx context.Context, userID string) (entity.KhatamPlan, bool, error) {
@@ -323,22 +347,24 @@ func (m *mockTx) Rollback(ctx context.Context) error {
 }
 
 type mockKhatamTx struct {
-	createPlanFn      func(ctx context.Context, plan entity.KhatamPlan) (entity.KhatamPlan, error)
-	createSessionFn   func(ctx context.Context, session entity.ReadingSession) (entity.ReadingSession, error)
-	updateStatusFn    func(ctx context.Context, id string, status entity.ScheduleStatus) error
-	updatePlanFn      func(ctx context.Context, id string, status entity.PlanStatus) error
-	recordRollupFn    func(ctx context.Context, userID string, activityDate time.Time, durationSeconds, pagesRead, versesRead int, windowKey string) error
-	recordTargetMetFn func(ctx context.Context, userID string, activityDate time.Time) error
+	completePlanWithStatsFn func(ctx context.Context, planID, userID string, completedAt time.Time, totalReadingSeconds, totalDays int) error
+	createPlanFn            func(ctx context.Context, plan entity.KhatamPlan) (entity.KhatamPlan, error)
+	createSessionFn         func(ctx context.Context, session entity.ReadingSession) (entity.ReadingSession, error)
+	updateStatusFn          func(ctx context.Context, id string, status entity.ScheduleStatus) error
+	updatePlanFn            func(ctx context.Context, id string, status entity.PlanStatus) error
+	recordRollupFn          func(ctx context.Context, userID string, activityDate time.Time, durationSeconds, pagesRead, versesRead int, windowKey string) error
+	recordTargetMetFn       func(ctx context.Context, userID string, activityDate time.Time) error
 
-	lockPlanFn         func(ctx context.Context, planID string) error
-	createPauseFn      func(ctx context.Context, pause entity.PlanPause) (entity.PlanPause, error)
-	updatePauseFn      func(ctx context.Context, pauseID string, endDate time.Time, shiftDays int) error
-	setPausedUntilFn   func(ctx context.Context, planID string, pausedUntil *time.Time) error
-	updateTargetDateFn func(ctx context.Context, planID string, targetDate time.Time) error
-	deleteFutureFn     func(ctx context.Context, planID string, from time.Time) error
-	deleteUntouchedFn  func(ctx context.Context, planID string) error
-	maxDayNumberFn     func(ctx context.Context, planID string) int
-	createSchedulesFn  func(ctx context.Context, schedules []entity.PlanSchedule) error
+	lockPlanFn            func(ctx context.Context, planID string) error
+	createPauseFn         func(ctx context.Context, pause entity.PlanPause) (entity.PlanPause, error)
+	updatePauseFn         func(ctx context.Context, pauseID string, endDate time.Time, shiftDays int) error
+	setPausedUntilFn      func(ctx context.Context, planID string, pausedUntil *time.Time) error
+	updateTargetDateFn    func(ctx context.Context, planID string, targetDate time.Time) error
+	incrementAdjustmentFn func(ctx context.Context, planID string) error
+	deleteFutureFn        func(ctx context.Context, planID string, from time.Time) error
+	deleteUntouchedFn     func(ctx context.Context, planID string) error
+	maxDayNumberFn        func(ctx context.Context, planID string) int
+	createSchedulesFn     func(ctx context.Context, schedules []entity.PlanSchedule) error
 
 	locked           bool
 	createdPlans     []entity.KhatamPlan
@@ -426,6 +452,9 @@ func (m *mockRedisStore) DelPattern(ctx context.Context, pattern string) error {
 }
 
 func (m *mockKhatamTx) CompletePlanWithStats(ctx context.Context, planID, userID string, completedAt time.Time, totalReadingSeconds, totalDays int) error {
+	if m.completePlanWithStatsFn != nil {
+		return m.completePlanWithStatsFn(ctx, planID, userID, completedAt, totalReadingSeconds, totalDays)
+	}
 	return nil
 }
 
@@ -465,6 +494,13 @@ func (m *mockKhatamTx) UpdateTargetDate(ctx context.Context, planID string, targ
 		return m.updateTargetDateFn(ctx, planID, targetDate)
 	}
 	m.targetDate = targetDate
+	return nil
+}
+
+func (m *mockKhatamTx) IncrementAdjustmentCount(ctx context.Context, planID string) error {
+	if m.incrementAdjustmentFn != nil {
+		return m.incrementAdjustmentFn(ctx, planID)
+	}
 	return nil
 }
 

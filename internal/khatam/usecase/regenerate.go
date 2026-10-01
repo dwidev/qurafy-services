@@ -55,6 +55,10 @@ func (s *Service) Regenerate(ctx context.Context, planID string, targetDate time
 		return entity.KhatamPlan{}, nil, err
 	}
 
+	if err := ktx.IncrementAdjustmentCount(ctx, plan.ID); err != nil {
+		return entity.KhatamPlan{}, nil, err
+	}
+
 	if err := txn.Commit(ctx); err != nil {
 		return entity.KhatamPlan{}, nil, err
 	}

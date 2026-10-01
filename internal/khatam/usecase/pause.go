@@ -171,6 +171,10 @@ func (s *Service) Pause(ctx context.Context, input PauseInput) (entity.PauseResu
 		return entity.PauseResult{}, err
 	}
 
+	if err := ktx.IncrementAdjustmentCount(ctx, plan.ID); err != nil {
+		return entity.PauseResult{}, err
+	}
+
 	if err := ktx.SetPausedUntil(ctx, plan.ID, &endDate); err != nil {
 		return entity.PauseResult{}, err
 	}
@@ -338,6 +342,10 @@ func (s *Service) resumePlan(ctx context.Context, plan entity.KhatamPlan, today 
 
 	created, err := rebuildSchedule(ctx, ktx, plan, anchor, newTarget, true)
 	if err != nil {
+		return entity.ResumeResult{}, err
+	}
+
+	if err := ktx.IncrementAdjustmentCount(ctx, plan.ID); err != nil {
 		return entity.ResumeResult{}, err
 	}
 

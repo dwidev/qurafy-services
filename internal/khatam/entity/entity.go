@@ -37,6 +37,69 @@ const (
 	StartSourceScan   StartSource = "scan"
 )
 
+type KhatamArchiveDetail struct {
+	Archive        KhatamArchive        `json:"archive"`
+	ReadingHistory KhatamArchiveHistory `json:"readingHistory"`
+}
+
+type KhatamArchiveHistory struct {
+	Days []KhatamArchiveDay `json:"days"`
+}
+
+type KhatamArchiveDay struct {
+	ScheduleID    string                 `json:"scheduleId"`
+	DayNumber     int                    `json:"dayNumber"`
+	ScheduledDate string                 `json:"scheduledDate"`
+	StartPosition ReadingPosition        `json:"startPosition"`
+	EndPosition   ReadingPosition        `json:"endPosition"`
+	Status        *ScheduleStatus        `json:"status"`
+	Sessions      []KhatamArchiveSession `json:"sessions"`
+}
+
+type KhatamArchiveSession struct {
+	SessionID       string           `json:"sessionId"`
+	SessionNumber   int              `json:"sessionNumber"`
+	StartPosition   ReadingPosition  `json:"startPosition"`
+	EndPosition     *ReadingPosition `json:"endPosition"`
+	StartedAt       time.Time        `json:"startedAt"`
+	EndedAt         *time.Time       `json:"endedAt"`
+	DurationSeconds *int             `json:"durationSeconds"`
+}
+
+type KhatamArchiveExportRow struct {
+	Archive KhatamArchive
+	Day     *KhatamArchiveDay
+	Session *KhatamArchiveSession
+}
+
+type KhatamArchive struct {
+	PlanID              string          `json:"planId"`
+	Title               string          `json:"title"`
+	StartPosition       ReadingPosition `json:"startPosition"`
+	StartSource         StartSource     `json:"startSource"`
+	StartDate           string          `json:"startDate"`
+	CompletedAt         time.Time       `json:"completedAt"`
+	TotalDays           int             `json:"totalDays"`
+	TotalReadingSeconds int             `json:"totalReadingSeconds"`
+	PagesRead           int             `json:"pagesRead"`
+	StartingSurah       StartingSurah   `json:"startingSurah"`
+	AdjustmentCount     *int            `json:"adjustmentCount"`
+}
+
+type StartingSurah struct {
+	Number int    `json:"number"`
+	Name   string `json:"name"`
+}
+
+type KhatamArchiveShareSummary struct {
+	StartDate           string        `json:"startDate"`
+	CompletedAt         time.Time     `json:"completedAt"`
+	TotalDays           int           `json:"totalDays"`
+	TotalReadingSeconds int           `json:"totalReadingSeconds"`
+	PagesRead           int           `json:"pagesRead"`
+	StartingSurah       StartingSurah `json:"startingSurah"`
+}
+
 type KhatamPlan struct {
 	ID                string          `json:"id"`
 	UserID            string          `json:"userId"`

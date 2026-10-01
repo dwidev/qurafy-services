@@ -188,6 +188,68 @@ func TestCompleteSchedule_PlanCompletedOnFinalVerse(t *testing.T) {
 	}
 }
 
+func TestCompleteSchedule_PlanStatsIncludeClosingSession(t *testing.T) {
+	schedule := entity.PlanSchedule{
+		ID:            "sch-last",
+		PlanID:        "plan-1",
+		DayNumber:     30,
+		StartPosition: entity.ReadingPosition{Surah: 114, Verse: 1},
+		EndPosition:   entity.ReadingPosition{Surah: 114, Verse: 6},
+	}
+	plan := entity.KhatamPlan{ID: "plan-1", UserID: "user-1", Status: entity.PlanStatusActive}
+	oldDuration := 600
+	oldSession := entity.ReadingSession{ID: "session-old", DurationSeconds: &oldDuration}
+	var totalReadingSeconds int
+
+	planRepo := &mockPlanRepo{
+		findByIDFn: func(context.Context, string) (entity.KhatamPlan, bool, error) {
+			return plan, true, nil
+		},
+	}
+	scheduleRepo := &mockScheduleRepo{
+		findByIDFn: func(context.Context, string) (entity.PlanSchedule, bool, error) {
+			return schedule, true, nil
+		},
+		getProgressStatsFn: func(context.Context, string) (int, int, error) {
+			return 30, 29, nil
+		},
+	}
+	sessionRepo := &mockSessionRepo{
+		findByScheduleIDFn: func(context.Context, string) ([]entity.ReadingSession, error) {
+			return nil, nil
+		},
+		findByPlanIDFn: func(context.Context, string) ([]entity.ReadingSession, error) {
+			return []entity.ReadingSession{oldSession}, nil
+		},
+	}
+	mockKtx := &mockKhatamTx{
+		createSessionFn: func(_ context.Context, session entity.ReadingSession) (entity.ReadingSession, error) {
+			return session, nil
+		},
+		updateStatusFn: func(context.Context, string, entity.ScheduleStatus) error { return nil },
+		updatePlanFn:   func(context.Context, string, entity.PlanStatus) error { return nil },
+	}
+	mockKtx.completePlanWithStatsFn = func(_ context.Context, _, _ string, _ time.Time, totalSeconds, _ int) error {
+		totalReadingSeconds = totalSeconds
+		return nil
+	}
+	svc := New(planRepo, scheduleRepo, sessionRepo, &mockTxBeginner{}, nil)
+	svc.newTx = func(database.Tx) repository.KhatamTx { return mockKtx }
+
+	_, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
+		ScheduleID:      "sch-last",
+		EndPosition:     entity.ReadingPosition{Surah: 114, Verse: 6},
+		EndedAt:         time.Now(),
+		DurationSeconds: 300,
+	})
+	if err != nil {
+		t.Fatalf("unexpected completion error: %v", err)
+	}
+	if totalReadingSeconds != 900 {
+		t.Fatalf("expected prior 600 seconds plus closing 300 seconds, got %d", totalReadingSeconds)
+	}
+}
+
 func TestCompleteSchedule_Idempotency(t *testing.T) {
 	redisStore := newMockRedisStore()
 	redisStore.store["idempotency:req-duplicate"] = "1"

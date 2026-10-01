@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -123,6 +124,84 @@ func (h *Handler) CreatePlan(w http.ResponseWriter, r *http.Request) {
 		"schedules":    schedules,
 		"notification": celebration,
 	}, nil)
+}
+
+func (h *Handler) ListArchives(w http.ResponseWriter, r *http.Request) {
+	userID := strings.TrimSpace(appmiddleware.UserID(r.Context()))
+	if userID == "" {
+		httpresponse.AppError(w, apperror.ErrUnauthorized)
+		return
+	}
+
+	if status := r.URL.Query().Get("status"); status != "completed" {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "status must be completed"))
+		return
+	}
+
+	params := pagination.FromRequest(r)
+	if rawPage := r.URL.Query().Get("page"); rawPage != "" {
+		parsed, err := strconv.Atoi(rawPage)
+		if err != nil || parsed < 1 {
+			httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "page must be a positive integer"))
+			return
+		}
+	}
+	if rawLimit := r.URL.Query().Get("limit"); rawLimit != "" {
+		parsed, err := strconv.Atoi(rawLimit)
+		if err != nil || parsed < 1 {
+			httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "limit must be a positive integer"))
+			return
+		}
+	}
+
+	archives, meta, err := h.khatam.ListArchives(r.Context(), userID, params)
+	if err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	httpresponse.Paginated(w, http.StatusOK, archives, meta)
+}
+
+func (h *Handler) Archive(w http.ResponseWriter, r *http.Request) {
+	userID := strings.TrimSpace(appmiddleware.UserID(r.Context()))
+	if userID == "" {
+		httpresponse.AppError(w, apperror.ErrUnauthorized)
+		return
+	}
+
+	archive, err := h.khatam.Archive(r.Context(), userID, strings.TrimSpace(chi.URLParam(r, "id")))
+	httpresponse.Respond(w, http.StatusOK, archive, err)
+}
+
+func (h *Handler) ExportArchives(w http.ResponseWriter, r *http.Request) {
+	userID := strings.TrimSpace(appmiddleware.UserID(r.Context()))
+	if userID == "" {
+		httpresponse.AppError(w, apperror.ErrUnauthorized)
+		return
+	}
+
+	content, err := h.khatam.ExportArchives(r.Context(), userID)
+	if err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="qurafy-khatam-archive.csv"`)
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(content)
+}
+
+func (h *Handler) ArchiveShareSummary(w http.ResponseWriter, r *http.Request) {
+	userID := strings.TrimSpace(appmiddleware.UserID(r.Context()))
+	if userID == "" {
+		httpresponse.AppError(w, apperror.ErrUnauthorized)
+		return
+	}
+
+	summary, err := h.khatam.ArchiveShareSummary(r.Context(), userID, strings.TrimSpace(chi.URLParam(r, "id")))
+	httpresponse.Respond(w, http.StatusOK, summary, err)
 }
 
 func (h *Handler) ActivePlan(w http.ResponseWriter, r *http.Request) {

@@ -9,6 +9,9 @@ import (
 )
 
 type PlanRepository interface {
+	ListArchives(context.Context, string, int, int) ([]entity.KhatamArchive, int, error)
+	FindArchiveDetail(context.Context, string, string) (entity.KhatamArchiveDetail, bool, error)
+	ExportArchiveHistory(context.Context, string) ([]entity.KhatamArchiveExportRow, error)
 	FindActiveByUserID(context.Context, string) (entity.KhatamPlan, bool, error)
 	FindByID(context.Context, string) (entity.KhatamPlan, bool, error)
 	Create(context.Context, entity.KhatamPlan) (entity.KhatamPlan, error)
@@ -75,6 +78,7 @@ type KhatamTx interface {
 	UpdatePause(context.Context, string, time.Time, int) error
 	SetPausedUntil(ctx context.Context, planID string, pausedUntil *time.Time) error
 	UpdateTargetDate(context.Context, string, time.Time) error
+	IncrementAdjustmentCount(context.Context, string) error
 	DeleteFutureSchedules(context.Context, string, time.Time) error
 	DeleteUntouchedSchedulesInPauseRanges(context.Context, string) error
 	MaxDayNumber(context.Context, string) (int, error)

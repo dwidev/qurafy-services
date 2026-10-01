@@ -45,6 +45,7 @@ func TestRegenerate_TodayNotCompleted(t *testing.T) {
 	var deletedFutureDate time.Time
 	var createdNewSchedules []entity.PlanSchedule
 	var updatedTargetDate time.Time
+	adjustmentCount := 0
 
 	planRepo := &mockPlanRepo{
 		findByIDFn: func(ctx context.Context, id string) (entity.KhatamPlan, bool, error) {
@@ -97,6 +98,10 @@ func TestRegenerate_TodayNotCompleted(t *testing.T) {
 			createdNewSchedules = schedules
 			return nil
 		},
+		incrementAdjustmentFn: func(context.Context, string) error {
+			adjustmentCount++
+			return nil
+		},
 	}
 
 	svc := New(planRepo, scheduleRepo, nil, &mockTxBeginner{}, nil)
@@ -105,6 +110,9 @@ func TestRegenerate_TodayNotCompleted(t *testing.T) {
 	_, _, err := svc.Regenerate(context.Background(), "plan-1", newTarget)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
+	}
+	if adjustmentCount != 1 {
+		t.Fatalf("expected one adjustment to be recorded, got %d", adjustmentCount)
 	}
 
 	// When today is not completed, DeleteFuture deletes starting from today
