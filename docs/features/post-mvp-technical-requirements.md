@@ -2,7 +2,7 @@
 
 Satu dokumen kebutuhan teknis untuk seluruh fitur pasca-MVP, sesuai `docs/core/backend-roadmap.md` §9.1. Setiap fitur punya satu bagian; bagian ditulis sebelum kodenya dimulai.
 
-**Rujukan:** `docs/core/prd-next-phase.md` (PRD bisnis pasca-MVP), `docs/core/qurafy-subs-pro.md` (paket Gratis/Pro), `docs/core/backend-requirements.md` (aturan engineering), `docs/core/api-contract.md` (kontrak API).
+**Rujukan:** `docs/core/prd-next-phase.md` (PRD bisnis pasca-MVP), `docs/core/subscription-feature-spec.md` (paket Gratis/Pro), `docs/core/backend-requirements.md` (aturan engineering), `docs/core/api-contract.md` (kontrak API).
 
 **Isi:**
 
@@ -353,7 +353,7 @@ Empat jenis, tiga di antaranya dapat dimatikan pengguna:
 
 **Satu kiriman per pengguna per hari lokal.** Bila lebih dari satu jenis jatuh tempo pada hari yang sama, hanya satu yang dikirim, dipilih menurut prioritas `resume` > `behind` > `weekend` > `daily`. Jenis yang kalah dicatat `skipped` dengan `skip_reason = 'higher_priority_sent'`.
 
-Alasannya kutipan PRD §5.4 sendiri: *"Yang dibeli Pro adalah pengingat yang tepat sasaran, **bukan pengingat yang lebih banyak**."* Tanpa aturan ini, hari Jumat di mana pengguna juga tertinggal akan memicu tiga notifikasi pada jam yang sama — persis risiko yang PRD §5.7 sebut sebagai risiko utama. Batas tiga per hari (`BR-REM-2`, `qurafy-subs-pro.md` §6.7) tetap dijaga sebagai **langit-langit**, bukan target; membatasi diri pada satu per hari tidak pernah melanggar langit-langit.
+Alasannya kutipan PRD §5.4 sendiri: *"Yang dibeli Pro adalah pengingat yang tepat sasaran, **bukan pengingat yang lebih banyak**."* Tanpa aturan ini, hari Jumat di mana pengguna juga tertinggal akan memicu tiga notifikasi pada jam yang sama — persis risiko yang PRD §5.7 sebut sebagai risiko utama. Batas tiga per hari (`BR-REM-2`, `subscription-feature-spec.md` §2) tetap dijaga sebagai **langit-langit**, bukan target; membatasi diri pada satu per hari tidak pernah melanggar langit-langit.
 
 **Ambang `behind` adalah satu hari lampau.** Angka ini tidak ada di PRD dan ditetapkan di sini. Perhitungannya **diturunkan dari jadwal, bukan dibaca dari kolom `status`**: baris dihitung tertinggal bila `scheduled_date < hari ini` dan `status IS NULL OR status = 'missed'`. Sebabnya `MarkPastSchedulesAsMissed` hanya berjalan di jalur baca aplikasi (`internal/khatam/usecase/schedule.go`, `overview.go`, `plan.go`), sehingga pengguna yang belum membuka aplikasi akan selamanya terlihat tidak tertinggal kalau kita membaca kolom `status` saja.
 
@@ -569,11 +569,11 @@ Server menyusun judul dan badan pesan sepenuhnya; aplikasi tidak menyusun kalima
 
 ## 2.12 Paket Gratis dan Pro
 
-Pengingat harian tunggal **gratis selamanya** (`MR-7`, `qurafy-subs-pro.md` §4). Karena itu jalur `daily` **tidak boleh** melewati pemeriksaan hak akses sama sekali.
+Pengingat harian tunggal **gratis selamanya** (`MR-7`, `subscription-feature-spec.md` §1.2). Karena itu jalur `daily` **tidak boleh** melewati pemeriksaan hak akses sama sekali.
 
 Ini diuji secara struktural, bukan dengan inspeksi: test menyuntikkan penyedia tier yang **menggagalkan test kalau metodenya pernah dipanggil**, lalu menjalankan penyalakan, penjadwalan, dan pengiriman `daily` dari ujung ke ujung. Satu test kedua memakai penyedia normal untuk membuktikan seam-nya memang hidup bagi `weekend` dan `behind`, sehingga test pertama tidak hampa.
 
-Yang Pro tambahkan, mengikuti `qurafy-subs-pro.md` §6.2:
+Yang Pro tambahkan, mengikuti `subscription-feature-spec.md` §2:
 
 | Kemampuan | Gratis | Pro |
 | --- | --- | --- |
@@ -628,7 +628,7 @@ Semua pesan penolakan menyebut batas yang dilampaui beserta angkanya, tanpa baha
 - [ ] Pembukaan dalam 24 jam tercatat; di luar itu tidak; pencatatan ulang tidak mengubah apa pun; baris yang dilewati tidak dapat ditandai berguna (`BR-REM-11`).
 - [ ] Menjalankan job dua kali pada hari lokal yang sama menghasilkan nol kiriman tambahan, termasuk ketika kunci Redis terbuang (`BR-REM-2`, §2.8).
 - [ ] Jalur `daily` berjalan penuh dengan penyedia tier yang menggagalkan test bila disentuh (`MR-7`).
-- [ ] Jenis Pro ditolak di paket Gratis, dan diterima saat tier Pro (`qurafy-subs-pro.md` §6.2).
+- [ ] Jenis Pro ditolak di paket Gratis, dan diterima saat tier Pro (`subscription-feature-spec.md` §2).
 - [ ] Tidak ada baris `plan_schedules`, `reading_sessions`, atau `schedule_reflections` yang berubah karena fitur ini, pada semua kasus di atas.
 - [ ] `make check` hijau.
 

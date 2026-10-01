@@ -4,11 +4,11 @@
 **Status:** Menunggu persetujuan pemilik produk
 **Cakupan:** Enam fitur pasca-MVP dan rencana rilisnya
 **Sifat dokumen:** Kebutuhan bisnis. Tidak memuat rincian teknis, bentuk data, atau pilihan teknologi.
-**Rujukan:** `docs/core/prd-core.md` (aturan inti produk) · `docs/core/qurafy-subs-pro.md` (paket dan langganan) · `docs/core/api-contract.md` · `docs/core/backend-requirements.md`
+**Rujukan:** `docs/core/prd-core.md` (aturan inti produk) · `docs/core/subscription-feature-spec.md` (paket dan langganan) · `docs/core/api-contract.md` · `docs/core/backend-requirements.md`
 
 > **Aturan presedensi:** Aturan bisnis inti pada `docs/core/prd-core.md` §8 tetap mengikat dan **hanya boleh diperluas**. Bila dokumen ini bertentangan dengan dokumen itu, aturan inti yang menang.
 
-Dokumen ini menggantikan `docs/business-roadmap-post-mvp.md` dan `docs/prd-post-mvp.md` yang sudah dihapus. Pembagian paket Gratis dan Pro tidak lagi ditulis di sini — sumbernya `docs/core/qurafy-subs-pro.md`.
+Dokumen ini menggantikan `docs/business-roadmap-post-mvp.md` dan `docs/prd-post-mvp.md` yang sudah dihapus. Pembagian paket Gratis dan Pro tidak lagi ditulis di sini — sumbernya `docs/core/subscription-feature-spec.md`.
 
 ---
 
@@ -29,7 +29,7 @@ Perjalanan khatam berlangsung dari 30 hari sampai lebih dari satu tahun. Dalam r
 
 Qurafy sudah melampaui cakupan MVP awal. Yang **sudah berjalan dan dinikmati pengguna tanpa biaya**: pembaca Al-Qur'an beserta terjemahan dan audio murottal, simpanan ayat (favorit, penanda, catatan tadabbur), wawasan bacaan (rentetan hari, grafik mingguan, perbandingan bulanan, waktu baca terbaik, kecepatan baca), dan catatan refleksi harian yang terenkripsi.
 
-> **Yang gratis saat rilis, tetap gratis sesudahnya.** Dokumen ini tidak boleh mencabut, membatasi, atau memindahkan kemampuan itu ke paket berbayar di kemudian hari. Aplikasi belum dirilis dan belum punya pengguna, sehingga aturan ini adalah komitmen ke depan, bukan perbaikan masa lalu. Garis merahnya ada di `docs/core/qurafy-subs-pro.md` §4 dan §7.2.
+> **Yang gratis saat rilis, tetap gratis sesudahnya.** Dokumen ini tidak boleh mencabut, membatasi, atau memindahkan kemampuan itu ke paket berbayar di kemudian hari. Aplikasi belum dirilis dan belum punya pengguna, sehingga aturan ini adalah komitmen ke depan, bukan perbaikan masa lalu. Garis merahnya ada di `docs/core/subscription-feature-spec.md` §4 dan §7.2.
 
 Satu prinsip menaungi seluruh dokumen dan mengalahkan pertimbangan lain, termasuk pertimbangan bisnis:
 
@@ -164,7 +164,7 @@ Fase A menahan pengguna yang sudah ada. Fase B memperkuat nilai dan mendatangkan
 
 ### 4.4 Hubungan dengan paket Gratis dan Pro
 
-Ketujuh fitur ini **tersedia di paket Gratis**. Yang dibuka Pro adalah kedalaman, skala, dan kenyamanan di dalamnya — bukan akses ke fiturnya. Matriks lengkapnya ada di `docs/core/qurafy-subs-pro.md` §6; setiap fitur di bawah hanya menyebut pembagiannya sekilas pada sub-bagian terakhir.
+Ketujuh fitur ini **tersedia di paket Gratis**. Yang dibuka Pro adalah kedalaman, skala, dan kenyamanan di dalamnya — bukan akses ke fiturnya. Matriks lengkapnya ada di `docs/core/subscription-feature-spec.md` §6; setiap fitur di bawah hanya menyebut pembagiannya sekilas pada sub-bagian terakhir.
 
 Prinsip pembatasnya satu: **perjalanan gratis harus tetap utuh dan menyenangkan.**
 
@@ -213,7 +213,7 @@ Pengguna memilih satu jam yang paling memungkinkan untuk membaca. Qurafy menging
 
 ### 5.6 Paket
 
-Pengingat harian tunggal gratis. Pro menambahkan pengingat kontekstual dan pilihan nada, dengan batas tiga per hari dan kewajiban menyalakan tiap pengingat satu per satu. Rincian di `docs/core/qurafy-subs-pro.md` §6.2.
+Pengingat harian tunggal gratis. Pro menambahkan pengingat kontekstual dan pilihan nada, dengan batas tiga per hari dan kewajiban menyalakan tiap pengingat satu per satu. Rincian di `docs/core/subscription-feature-spec.md` §6.2.
 
 ### 5.7 Risiko dan metrik
 
@@ -270,7 +270,7 @@ Pengguna memilih jeda sampai tanggal tertentu. Perjalanan khatamnya menunggu, ta
 
 ### 6.6 Paket
 
-Jeda tersedia untuk semua paket; yang berbeda hanya batasnya. Rincian di `docs/core/qurafy-subs-pro.md` §6.1.
+Jeda tersedia untuk semua paket; yang berbeda hanya batasnya. Rincian di `docs/core/subscription-feature-spec.md` §6.1.
 
 ### 6.7 Risiko dan metrik
 
@@ -351,7 +351,7 @@ Pengguna memiliki daftar khatam yang pernah diselesaikan, masing-masing dengan r
 
 ### 8.6 Paket
 
-Daftar khatam, ringkasan dasar, dan ekspor gratis selamanya. Pro menambahkan statistik lanjutan, laporan perjalanan per khatam, laporan tahunan, dan tampilan ringkasan yang layak dibagikan. Rincian di `docs/core/qurafy-subs-pro.md` §6.1 dan §6.4.
+Daftar khatam, ringkasan dasar, dan ekspor gratis selamanya. Pro menambahkan statistik lanjutan, laporan perjalanan per khatam, laporan tahunan, dan tampilan ringkasan yang layak dibagikan. Rincian di `docs/core/subscription-feature-spec.md` §6.1 dan §6.4.
 
 ### 8.7 Risiko dan metrik
 
@@ -401,7 +401,7 @@ Bagian ini paling sensitif dalam dokumen ini. Kesalahan pada teks atau makna aya
 
 ### 9.6 Paket
 
-Kartu ayat gratis dengan tanda Qurafy dan pilihan tampilan terbatas. Pro menghilangkan tanda Qurafy dan menambah pilihan tampilan. Rincian di `docs/core/qurafy-subs-pro.md` §6.5.
+Kartu ayat gratis dengan tanda Qurafy dan pilihan tampilan terbatas. Pro menghilangkan tanda Qurafy dan menambah pilihan tampilan. Rincian di `docs/core/subscription-feature-spec.md` §6.5.
 
 ### 9.7 Risiko dan metrik
 
@@ -451,7 +451,7 @@ Pengguna membuat kelompok khatam, membagi bagian bacaan di antara anggota, lalu 
 
 ### 10.6 Paket
 
-Bergabung selalu gratis. Membuat kelompok gratis sampai 5 anggota; Pro sampai 50 anggota, boleh beberapa kelompok, dengan rincian per anggota dan laporan periode. Rincian di `docs/core/qurafy-subs-pro.md` §6.5.
+Bergabung selalu gratis. Membuat kelompok gratis sampai 5 anggota; Pro sampai 50 anggota, boleh beberapa kelompok, dengan rincian per anggota dan laporan periode. Rincian di `docs/core/subscription-feature-spec.md` §6.5.
 
 ### 10.7 Risiko dan metrik
 
@@ -504,7 +504,7 @@ Saat Ramadan, Qurafy menawarkan target yang lazim dijalani umat: satu juz per ha
 
 ### 11.6 Paket
 
-Mode Ramadan gratis penuh, termasuk sasaran Ramadan yang dipakai ulang. Pro menambahkan kemampuan menyimpan beberapa sasaran lain di luar Ramadan. Rincian di `docs/core/qurafy-subs-pro.md` §6.5.
+Mode Ramadan gratis penuh, termasuk sasaran Ramadan yang dipakai ulang. Pro menambahkan kemampuan menyimpan beberapa sasaran lain di luar Ramadan. Rincian di `docs/core/subscription-feature-spec.md` §6.5.
 
 ### 11.7 Risiko dan metrik
 
@@ -574,7 +574,7 @@ Halaman itu tidak pernah membangunkan siapa pun dengan sendirinya. Isi yang tida
 
 ### 12.6 Paket
 
-Pusat pemberitahuan tersedia penuh di paket Gratis: riwayat pengingat, pencapaian, dan mutiara ayat tanpa batas maupun penahan. Yang bukan kemampuan berbayar adalah hak melihat apa yang sudah dikatakan Qurafy kepada pengguna, dan menahannya akan melanggar prinsip bahwa perjalanan gratis harus tetap utuh. Rincian pembagian paket ada di `docs/core/qurafy-subs-pro.md` §6.
+Pusat pemberitahuan tersedia penuh di paket Gratis: riwayat pengingat, pencapaian, dan mutiara ayat tanpa batas maupun penahan. Yang bukan kemampuan berbayar adalah hak melihat apa yang sudah dikatakan Qurafy kepada pengguna, dan menahannya akan melanggar prinsip bahwa perjalanan gratis harus tetap utuh. Rincian pembagian paket ada di `docs/core/subscription-feature-spec.md` §6.
 
 ### 12.7 Risiko dan metrik
 
@@ -625,7 +625,7 @@ Metrik: tingkat pembukaan mutiara ayat, jumlah pemadaman mutiara ayat, jumlah kh
 | **A** | Pengingat, Mode Jeda, Arsip Khatam | Pengguna tidak berhenti di tengah perjalanan |
 | **B** | Kartu Ayat untuk Berbagi | Nilai harian dan jalur pertumbuhan |
 | **C** | Khatam Bareng, Mode Ramadan | Komunitas dan musim permintaan tertinggi |
-| **D** | Qurafy Pro (`docs/core/qurafy-subs-pro.md`) | Pendapatan berkelanjutan. **Dirilis bersamaan dengan rilis perdana**, sehingga Fase A menjadi penghalang rilis |
+| **D** | Qurafy Pro (`docs/core/subscription-feature-spec.md`) | Pendapatan berkelanjutan. **Dirilis bersamaan dengan rilis perdana**, sehingga Fase A menjadi penghalang rilis |
 | **E** | Pusat Pemberitahuan | Alasan kembali membuka aplikasi di luar kewajiban harian |
 
 > **Fase E hanya bergantung pada Fase A**, karena ia memakai ulang mesin pengiriman Pengingat. Posisinya di urutan huruf tidak mengikat: ia boleh ditarik lebih awal begitu Fase A selesai, dan urutan rilis sebenarnya tetap menjadi keputusan pemilik produk.
@@ -637,7 +637,7 @@ Metrik: tingkat pembukaan mutiara ayat, jumlah pemadaman mutiara ayat, jumlah kh
 | **A** | Dokumen ini disetujui; keputusan §16.1 nomor 1 sampai 3 diambil; cara pengukuran metrik §3.2 tersedia |
 | **B** | Minimal tiga fitur Fase A berjalan; pemeriksaan kebenaran teks dan sumber kartu ayat sudah disiapkan |
 | **C** | Fase A selesai seluruhnya; Mode Jeda dan Pengingat terbukti dipakai; aturan kerahasiaan kelompok disetujui |
-| **D** | Fase A selesai (Pengingat, Mode Jeda, Arsip Khatam) karena Pro dirilis bersamaan rilis perdana; keputusan paket dan harga diambil (`docs/core/qurafy-subs-pro.md` §12) |
+| **D** | Fase A selesai (Pengingat, Mode Jeda, Arsip Khatam) karena Pro dirilis bersamaan rilis perdana; keputusan paket dan harga diambil (`docs/core/subscription-feature-spec.md` §12) |
 | **E** | Fase A selesai; penyaring panjang ayat dan sumber terjemahannya sudah diperiksa terhadap `BR-NOTIF-4` |
 
 ### 15.3 Peluncuran bertahap
@@ -655,7 +655,7 @@ Satu fitur, ukur, lalu lanjut. Merilis beberapa fitur sekaligus membuat penyebab
 | 1 | Apakah seluruh isi dokumen ini resmi masuk cakupan produk, menggantikan daftar non-goal MVP | Ya |
 | 2 | Mekanisme dan batas keringanan bagi yang tidak mampu | Tetapkan sekali, jalankan konsisten, catat kriterianya |
 | 3 | Apakah program sponsor dijalankan bersamaan dengan peluncuran Pro atau setelahnya | Setelah Pro stabil |
-| 4 | Apakah arsip khatam dan laporan perjalanan menjadi bagian gratis atau berbayar | Sudah dijawab: daftar gratis, laporan Pro (`docs/core/qurafy-subs-pro.md` §6.1) |
+| 4 | Apakah arsip khatam dan laporan perjalanan menjadi bagian gratis atau berbayar | Sudah dijawab: daftar gratis, laporan Pro (`docs/core/subscription-feature-spec.md` §6.1) |
 | 5 | Kebijakan kelompok tidak aktif | Sudah dijawab: arsip otomatis setelah 90 hari (BR-GROUP-9) |
 
 ### 16.2 Log keputusan atas pertentangan antar dokumen
@@ -671,9 +671,9 @@ Sebelas pertentangan berikut ditemukan antara dokumen sumber dan keadaan produk 
 | 5 | Batas kelompok: belum diputuskan vs sudah ditetapkan | Gratis 1 kelompok dikelola sampai 5 anggota; Pro sampai 50 anggota dan boleh beberapa kelompok. Bergabung selalu gratis (BR-GROUP-6, BR-GROUP-7) |
 | 6 | Arsip khatam gratis atau berbayar | Daftar dan ringkasan dasar gratis selamanya tanpa batas; Pro adalah statistik lanjutan dan laporan (BR-ARCH-2) |
 | 7 | Ramadan: mode gratis, tetapi sasaran tersimpan Ramadan di paket Pro | Mode Ramadan dan sasaran Ramadan gratis penuh tanpa batas pemakaian; Pro adalah sasaran lain di luar Ramadan (BR-RMD-1, BR-RMD-6) |
-| 8 | Cakupan langganan: dokumen lama mengecualikannya, dokumen Pro seluruhnya tentang langganan | Dokumen ini dan `docs/core/qurafy-subs-pro.md` menggantikan daftar non-goal MVP untuk langganan, catatan dan favorit, serta wawasan lanjutan |
-| 9 | Batas catatan: catatan bersifat rahasia dan dapat diekspor, rencana Pro membatasi 50 simpanan | Yang dibatasi hanya penambahan simpanan tadabbur baru. Favorit, penanda, dan refleksi harian tanpa batas. Catatan lama tidak pernah dihapus (`docs/core/qurafy-subs-pro.md` §7.2) |
-| 10 | Wawasan Pro melawan kemampuan yang sudah berjalan gratis | **Aplikasi belum rilis dan belum punya pengguna, jadi tidak ada hak lama yang mengikat.** Pemisahnya dibuat atas dasar fungsi: angka yang mengarahkan bacaan hari ini tetap gratis, wawasan mendalam menjadi Pro (`docs/core/qurafy-subs-pro.md` §6.4) |
+| 8 | Cakupan langganan: dokumen lama mengecualikannya, dokumen Pro seluruhnya tentang langganan | Dokumen ini dan `docs/core/subscription-feature-spec.md` menggantikan daftar non-goal MVP untuk langganan, catatan dan favorit, serta wawasan lanjutan |
+| 9 | Batas catatan: catatan bersifat rahasia dan dapat diekspor, rencana Pro membatasi 50 simpanan | Yang dibatasi hanya penambahan simpanan tadabbur baru. Favorit, penanda, dan refleksi harian tanpa batas. Catatan lama tidak pernah dihapus (`docs/core/subscription-feature-spec.md` §7.2) |
+| 10 | Wawasan Pro melawan kemampuan yang sudah berjalan gratis | **Aplikasi belum rilis dan belum punya pengguna, jadi tidak ada hak lama yang mengikat.** Pemisahnya dibuat atas dasar fungsi: angka yang mengarahkan bacaan hari ini tetap gratis, wawasan mendalam menjadi Pro (`docs/core/subscription-feature-spec.md` §6.4) |
 | 11 | Mutiara ayat aktif tanpa diminta melawan `BR-REM-1` ("pengingat tidak pernah aktif dengan sendirinya") dan prinsip §2.1 nomor 3 | **Diputuskan tetap aktif secara bawaan**, dan dicatat sebagai pengecualian eksplisit pada `BR-NOTIF-9`. Syarat wajibnya dua: tunduk pada jam tenang, dan dapat dimatikan satu langkah dari dalam pemberitahuannya sendiri. Pengecualian ditinjau ulang bila tingkat pemadaman tinggi |
 
 ---
@@ -682,7 +682,7 @@ Sebelas pertentangan berikut ditemukan antara dokumen sumber dan keadaan produk 
 
 ### 17.1 Dokumen produk
 
-`docs/prd-mvp.md`, `docs/business-roadmap-post-mvp.md`, `docs/prd-post-mvp.md`, dan `docs/qurafy-pro-plan.md` sudah dihapus dan digantikan oleh tiga dokumen: `docs/core/prd-core.md` (aturan inti produk), dokumen ini (fitur fase berikutnya), dan `docs/core/qurafy-subs-pro.md` (langganan). Seluruh rujukan pada dokumen lain sudah diarahkan ke tiga dokumen itu.
+`docs/prd-mvp.md`, `docs/business-roadmap-post-mvp.md`, `docs/prd-post-mvp.md`, dan `docs/qurafy-pro-plan.md` sudah dihapus dan digantikan oleh tiga dokumen: `docs/core/prd-core.md` (aturan inti produk), dokumen ini (fitur fase berikutnya), dan `docs/core/subscription-feature-spec.md` (langganan). Seluruh rujukan pada dokumen lain sudah diarahkan ke tiga dokumen itu.
 
 ### 17.2 Dokumen roadmap teknis
 
@@ -716,7 +716,7 @@ Dokumen ini berhenti pada batas bisnis. Segala rincian pelaksanaan — bentuk da
 | Mode Ramadan | BR-RMD-1 … BR-RMD-11 | 11 | §11.4 |
 | Pusat Pemberitahuan | BR-NOTIF-1 … BR-NOTIF-12 | 12 | §12.4 |
 
-> **Aturan hanya ditulis satu kali**, yaitu pada fitur yang memilikinya. Register ini adalah indeks, bukan salinan. Perubahan sebuah aturan belum selesai sebelum register ini diperbarui pada perubahan yang sama. Aturan monetisasi dan garis merah ada di `docs/core/qurafy-subs-pro.md`.
+> **Aturan hanya ditulis satu kali**, yaitu pada fitur yang memilikinya. Register ini adalah indeks, bukan salinan. Perubahan sebuah aturan belum selesai sebelum register ini diperbarui pada perubahan yang sama. Aturan monetisasi dan garis merah ada di `docs/core/subscription-feature-spec.md`.
 
 ---
 
@@ -739,7 +739,7 @@ Skenario berikut bersifat lintas sistem. Kriteria penerimaan per fitur ada pada 
 - ✓ **Bahasa tidak menghakimi.** Tidak ada satu pun teks yang menyebut kegagalan, keterlambatan, atau kemalasan pengguna.
 - ✓ **Zona waktu dihormati.** Pengingat, jadwal, dan rentetan hari mengikuti zona waktu pengguna.
 - ✓ **Ramadan tidak memaksa.** Tidak ada rencana pengguna yang berubah menjadi target Ramadan tanpa persetujuannya.
-- ✓ **Tawaran tidak muncul pada momen yang dilarang.** Tidak ada tawaran langganan saat pengguna menjalani hari terlewat, baru menjeda, atau membuka catatannya (`docs/core/qurafy-subs-pro.md` §9.1).
+- ✓ **Tawaran tidak muncul pada momen yang dilarang.** Tidak ada tawaran langganan saat pengguna menjalani hari terlewat, baru menjeda, atau membuka catatannya (`docs/core/subscription-feature-spec.md` §9.1).
 - ✓ **Pemberitahuan tidak pernah dikarang.** Pusat pemberitahuan kosong sebelum ada pengiriman sungguhan, dan tidak ada satu pun baris di dalamnya yang tidak pernah terkirim.
 - ✓ **Mutiara ayat sama untuk semua.** Pada tanggal yang sama, seluruh pengguna menerima pemberitahuan mutiara ayat dengan ayat yang identik.
 - ✓ **Pencapaian tidak pernah berulang.** Pencapaian yang sama tidak pernah dikirim dua kali kepada pengguna yang sama, walau mesin pengirim berjalan berkali-kali.

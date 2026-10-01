@@ -12,7 +12,8 @@ Reference documents (read these first before starting work):
 
 - `docs/core/prd-core.md` — core product requirements, domain model, and the binding business rules (shared with the mobile repo)
 - `docs/core/prd-next-phase.md` — business requirements for the next features (reminder, pause mode, khatam archive, share cards, group khatam, Ramadan mode)
-- `docs/core/qurafy-subs-pro.md` — subscription plan: free vs Pro package split, pricing, red lines, subscription rules
+- `docs/core/subscription-feature-spec.md` — subscription plan: free vs Pro package split, pricing, red lines, subscription rules
+- `docs/core/subscription-backend-roadmap.md` — backend execution roadmap for subscription & next features
 - `docs/core/api-contract.md` — the single source of truth for API contract: endpoints, request/response shapes, error format (shared with the mobile repo)
 - `docs/core/backend-requirements.md` — this repo's engineering rules: business logic contracts, Go best practices, database design, Redis usage
 - `docs/core/backend-tech-stack.md` — definitive package list (router, DB driver, migration tool, etc.) — the source of truth for what to `go get`

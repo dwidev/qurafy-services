@@ -1,7 +1,7 @@
 # Qurafy Backend — Requirements & Engineering Rules
 
 **Stack:** Go · PostgreSQL · Redis · Quran API (eksternal) · JWT Auth
-**Rujukan:** `docs/core/prd-core.md` (produk & business rules inti), `docs/core/prd-next-phase.md` (fitur fase berikutnya), `docs/core/qurafy-subs-pro.md` (langganan), repo Flutter untuk kontrak API yang sudah disepakati.
+**Rujukan:** `docs/core/prd-core.md` (produk & business rules inti), `docs/core/prd-next-phase.md` (fitur fase berikutnya), `docs/core/subscription-feature-spec.md` (langganan), repo Flutter untuk kontrak API yang sudah disepakati.
 
 Dokumen ini adalah rule tetap untuk implementasi backend — dibaca bersama `AGENTS.md` di repo ini.
 

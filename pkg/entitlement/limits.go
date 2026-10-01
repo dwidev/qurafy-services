@@ -3,7 +3,7 @@
 // tables arrive with the Pro phase, and the checks that matter now are the
 // capability numbers, which are pure data.
 //
-// Source of the numbers: docs/core/qurafy-subs-pro.md §6.1, §6.2, and §6.7.
+// Source of the numbers: docs/core/subscription-feature-spec.md §2.
 package entitlement
 
 // Tier identifies the package a user is entitled to.

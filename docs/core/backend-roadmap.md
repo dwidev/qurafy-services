@@ -1,6 +1,6 @@
 # Qurafy Backend — Roadmap
 
-**Rujukan:** `docs/core/prd-core.md` (produk & business rules inti), `docs/core/prd-next-phase.md` (fitur fase berikutnya), `docs/core/qurafy-subs-pro.md` (langganan), `docs/core/backend-requirements.md` (engineering rules & arsitektur), `docs/core/backend-tech-stack.md` (package list).
+**Rujukan:** `docs/core/prd-core.md` (produk & business rules inti), `docs/core/prd-next-phase.md` (fitur fase berikutnya), `docs/core/subscription-feature-spec.md` (langganan), `docs/core/backend-requirements.md` (engineering rules & arsitektur), `docs/core/backend-tech-stack.md` (package list).
 
 Urutan pengerjaan mengikuti dependency alami: infra dasar → auth (semua endpoint butuh ini) → quran proxy (dipakai reader & khatam) → khatam core (fitur utama) → hardening. Selaras `docs/core/prd-core.md` §4 (di luar cakupan MVP) dan §11 (arah berikutnya).
 
@@ -14,7 +14,7 @@ Backend ini adalah service inti untuk aplikasi Qurafy. Cakupan MVP:
 2. Quran proxy/cache
 3. Khatam tracker
 
-Cakupan setelah MVP diperluas mengikuti `docs/core/prd-next-phase.md`: pengingat, mode jeda, arsip khatam, kartu ayat, khatam bareng, mode Ramadan, dan langganan Qurafy Pro (`docs/core/qurafy-subs-pro.md`). Rencana teknisnya ada di §10 sampai §13.
+Cakupan setelah MVP diperluas mengikuti `docs/core/prd-next-phase.md`: pengingat, mode jeda, arsip khatam, kartu ayat, khatam bareng, mode Ramadan, dan langganan Qurafy Pro (`docs/core/subscription-feature-spec.md`). Rencana teknisnya ada di §10 sampai §13.
 
 Prinsip utamanya:
 
@@ -169,7 +169,7 @@ Roadmap fase 0–4 di atas sudah selesai. Fase berikutnya mengikuti `docs/core/p
 3. **Setiap aturan bisnis yang tersentuh wajib punya test pada PR yang sama.** ID-nya sudah ditetapkan: `BR-REM`, `BR-PAUSE`, `BR-ARCH`, `BR-SHARE`, `BR-GROUP`, `BR-RMD`, dan `MR` untuk aturan langganan.
 4. **Perubahan skema selalu migration baru** (up + down), tidak pernah mengedit migration yang sudah jalan.
 5. **Aturan inti `docs/core/backend-requirements.md` §2 tetap mengikat** dan hanya boleh diperluas.
-6. **Hak akses diperiksa per kemampuan, bukan per peran global** — supaya garis merah `docs/core/qurafy-subs-pro.md` §4 tidak mungkin dilanggar tanpa sengaja.
+6. **Hak akses diperiksa per kemampuan, bukan per peran global** — supaya garis merah `docs/core/subscription-feature-spec.md` §4 tidak mungkin dilanggar tanpa sengaja.
 
 > **Fase A adalah penghalang rilis.** Qurafy Pro dirilis bersamaan dengan rilis perdana, sehingga Pengingat, Mode Jeda, dan Arsip Khatam harus selesai sebelum aplikasi dirilis — bukan sesudahnya.
 
@@ -284,7 +284,7 @@ Aturan: `BR-RMD-1` … `BR-RMD-11` (`docs/core/prd-next-phase.md` §11.4).
 
 ## 13. Phase 8 — Fase D: Qurafy Pro
 
-Aturan: `MR-1` … `MR-21` (`docs/core/qurafy-subs-pro.md` §4 dan §7). **Dirilis bersamaan dengan rilis perdana**, sehingga fase ini berjalan bersamaan dengan Phase 5 dan bukan setelahnya.
+Aturan: `MR-1` … `MR-21` (`docs/core/subscription-feature-spec.md` §4 dan §7). **Dirilis bersamaan dengan rilis perdana**, sehingga fase ini berjalan bersamaan dengan Phase 5 dan bukan setelahnya.
 
 - [ ] Dokumen kebutuhan teknis langganan: katalog paket, validasi struk toko aplikasi, siklus hidup langganan
 - [ ] Migration: `subscriptions`, `subscription_events`, `user_entitlements` (atau bentuk setara), `lifetime_grants` untuk kuota Anggota Pendiri
@@ -293,8 +293,8 @@ Aturan: `MR-1` … `MR-21` (`docs/core/qurafy-subs-pro.md` §4 dan §7). **Diril
 - [ ] Uji coba 7 hari, masa tenggang 7 hari, pembatalan satu langkah, pemberitahuan sebelum uji coba berakhir (`MR-13` … `MR-17`)
 - [ ] Uji khusus: langganan berakhir di tengah rencana tidak menghentikan apa pun (`MR-11`)
 - [ ] Uji khusus: turun paket tidak menghapus data; catatan lama tetap dapat dibuka (`MR-12`, `MR-19`, `MR-20`)
-- [ ] Batas yang mengikat: jeda, pengingat, kelompok, simpanan tadabbur (`docs/core/qurafy-subs-pro.md` §6.7)
-- [ ] Pemeriksaan hak akses untuk wawasan mendalam dan laporan (`docs/core/qurafy-subs-pro.md` §6.4)
+- [ ] Batas yang mengikat: jeda, pengingat, kelompok, simpanan tadabbur (`docs/core/subscription-feature-spec.md` §6.7)
+- [ ] Pemeriksaan hak akses untuk wawasan mendalam dan laporan (`docs/core/subscription-feature-spec.md` §6.4)
 - [ ] Penegakan larangan: tidak ada jalur yang menahan data pengguna karena status langganan (`MR-21`)
 - [ ] Unit test seluruh aturan `MR` yang bersifat teknis
 

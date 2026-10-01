@@ -3,7 +3,7 @@
 **Versi:** 3.0 (konsolidasi)
 **Status:** MVP sudah dikerjakan dan berjalan
 **Sifat dokumen:** Kebutuhan bisnis inti. Ringkas dengan sengaja — detail pelaksanaan ada di dokumen teknis.
-**Rujukan:** `docs/core/prd-next-phase.md` (fase berikutnya) · `docs/core/qurafy-subs-pro.md` (langganan) · `docs/core/api-contract.md` (kontrak antarmuka) · `docs/core/backend-requirements.md` (aturan teknis)
+**Rujukan:** `docs/core/prd-next-phase.md` (fase berikutnya) · `docs/core/subscription-feature-spec.md` (langganan) · `docs/core/api-contract.md` (kontrak antarmuka) · `docs/core/backend-requirements.md` (aturan teknis)
 
 > **Aturan presedensi:** Aturan bisnis pada §8 dokumen ini adalah aturan inti produk. Aturan itu **hanya boleh diperluas**, tidak boleh dikurangi, oleh dokumen lain. Bila ada pertentangan antara dokumen ini dan dokumen lain, dokumen ini yang menang.
 
@@ -56,7 +56,7 @@ Muslim yang ingin membaca Al-Qur'an secara teratur dengan target khatam yang ia 
 
 **Sudah selesai setelah MVP:** simpanan ayat (favorit, penanda, catatan tadabbur), wawasan bacaan (rentetan hari, grafik, perbandingan, kecepatan baca), audio murottal, dan catatan refleksi harian yang terenkripsi.
 
-**Dijadwalkan di dokumen lain:** pengingat harian, mode jeda, arsip khatam, kartu ayat untuk berbagi, khatam bareng, dan mode Ramadan → `docs/core/prd-next-phase.md`. Langganan → `docs/core/qurafy-subs-pro.md`.
+**Dijadwalkan di dokumen lain:** pengingat harian, mode jeda, arsip khatam, kartu ayat untuk berbagi, khatam bareng, dan mode Ramadan → `docs/core/prd-next-phase.md`. Langganan → `docs/core/subscription-feature-spec.md`.
 
 ---
 
@@ -263,4 +263,4 @@ Keadaan pengujian dan utang teknis dicatat di `docs/core/backend-roadmap.md`.
 Arah pengembangan berikutnya tidak lagi ditentukan dokumen ini:
 
 - **Fitur fase berikutnya** (pengingat, mode jeda, arsip khatam, kartu ayat, khatam bareng, mode Ramadan) → `docs/core/prd-next-phase.md`
-- **Langganan Qurafy Pro** (paket, harga, garis merah, aturan langganan) → `docs/core/qurafy-subs-pro.md`
+- **Langganan Qurafy Pro** (paket, harga, garis merah, aturan langganan) → `docs/core/subscription-feature-spec.md`
