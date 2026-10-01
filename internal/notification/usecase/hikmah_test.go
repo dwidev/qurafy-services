@@ -279,28 +279,49 @@ func TestReconcileHikmahPreferencesBackfillsMissingRows(t *testing.T) {
 	}
 }
 
-// TestFanOutHikmahOneBadReaderDoesNotHoldBackTheBatch guards the fan-out loop: a
-// reader whose row cannot be written is skipped, and the rest still get theirs.
-func TestFanOutHikmahOneBadReaderDoesNotHoldBackTheBatch(t *testing.T) {
+// TestFanOutHikmahSurfacesAWriteFailure: the fan-out writes are set-based now, so
+// a write failure fails the pass (the tick is retried next minute) rather than
+// skipping a single reader.
+func TestFanOutHikmahSurfacesAWriteFailure(t *testing.T) {
 	service, items, _, preferences, _ := testService(t)
-	items.errFor = map[string]error{"user-a": errors.New("transient")}
+	items.err = errors.New("transient")
+
+	now := time.Date(2026, 9, 29, 12, 0, 0, 0, time.UTC)
+	preferences.due = []entity.ScheduledPreference{
+		{Preferences: entity.Preferences{UserID: "user-a", HikmahEnabled: true}, Schedule: defaultScheduleFor()},
+	}
+
+	if _, err := service.FanOutHikmah(context.Background(), now, 10); err == nil {
+		t.Fatal("expected the write failure to surface")
+	}
+}
+
+// TestFanOutHikmahBatchesItsWrites guards the bulk fan-out: several readers on one
+// date cost one insert and one schedule update, not one each.
+func TestFanOutHikmahBatchesItsWrites(t *testing.T) {
+	service, items, _, preferences, _ := testService(t)
 
 	now := time.Date(2026, 9, 29, 12, 0, 0, 0, time.UTC)
 	preferences.due = []entity.ScheduledPreference{
 		{Preferences: entity.Preferences{UserID: "user-a", HikmahEnabled: true}, Schedule: defaultScheduleFor()},
 		{Preferences: entity.Preferences{UserID: "user-b", HikmahEnabled: true}, Schedule: defaultScheduleFor()},
+		{Preferences: entity.Preferences{UserID: "user-c", HikmahEnabled: true}, Schedule: defaultScheduleFor()},
 	}
 
 	summary, err := service.FanOutHikmah(context.Background(), now, 10)
 	if err != nil {
-		t.Fatalf("expected the failing reader to be skipped, got error %v", err)
+		t.Fatalf("fan-out: %v", err)
 	}
 
-	if summary.Failed != 1 {
-		t.Errorf("expected 1 failed reader, got %d", summary.Failed)
+	if summary.Delivered != 3 {
+		t.Errorf("expected 3 delivered, got %d", summary.Delivered)
 	}
 
-	if summary.Delivered != 1 {
-		t.Errorf("expected the healthy reader to be delivered, got %d", summary.Delivered)
+	if items.verseRowCalls != 1 {
+		t.Errorf("expected one bulk insert, got %d", items.verseRowCalls)
+	}
+
+	if preferences.batchCalls != 1 {
+		t.Errorf("expected one batched schedule update, got %d", preferences.batchCalls)
 	}
 }

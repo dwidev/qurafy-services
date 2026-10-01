@@ -53,6 +53,29 @@ func (r *itemRepository) Create(ctx context.Context, item entity.Item) (entity.I
 	return mapItem(row), true, nil
 }
 
+func (r *itemRepository) CreateDailyVerseRows(ctx context.Context, userIDs []string, verse entity.DailyVerse, localDate time.Time, payload map[string]string, dedupKey string) (int, error) {
+	parsed, err := parseUUIDs(userIDs)
+	if err != nil {
+		return 0, err
+	}
+
+	affected, err := generated.New(r.pool).CreateDailyVerseRows(ctx, generated.CreateDailyVerseRowsParams{
+		UserIds:   parsed,
+		Category:  string(entity.CategoryHikmah),
+		Kind:      string(entity.KindDailyVerse),
+		LocalDate: date(localDate),
+		Title:     verse.PushTitle,
+		Body:      verse.PushBody,
+		Payload:   encodePayload(payload),
+		DedupKey:  dedupKey,
+	})
+	if err != nil {
+		return 0, err
+	}
+
+	return int(affected), nil
+}
+
 func (r *itemRepository) List(ctx context.Context, userID string, filter ListFilter) ([]entity.Item, error) {
 	parsed, err := parseUUID(userID)
 	if err != nil {

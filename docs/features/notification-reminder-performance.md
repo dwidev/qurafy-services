@@ -74,5 +74,5 @@ Sistem notifikasi dan pengingat di Qurafy menggunakan pola **Dual-Track Delivery
 - [x] Optimasi SQL: Batch query data pendukung delivery di `internal/notification/repository/`
 - [x] Refactor `PreparePushBatch` untuk konsumsi data batch
 - [~] Tambahkan bounded dispatcher worker pool untuk `ImmediatePusher` — tidak relevan lagi; direct push dihapus (first plan kini list-only, verse/pencapaian lewat flusher)
-- [ ] Optimasi bulk insert fan-out ayat hikmah
+- [x] Optimasi bulk insert fan-out ayat hikmah
 - [ ] Benchmark latency dan throughput background job

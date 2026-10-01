@@ -25,6 +25,8 @@ type fakeItemRepo struct {
 	// countCalls records how many times the batched count was read, so a test can
 	// prove the per-item count is gone.
 	countCalls int
+	// verseRowCalls records how many bulk verse inserts happened.
+	verseRowCalls int
 }
 
 func (f *fakeItemRepo) Create(_ context.Context, item entity.Item) (entity.Item, bool, error) {
@@ -56,6 +58,52 @@ func (f *fakeItemRepo) Create(_ context.Context, item entity.Item) (entity.Item,
 	f.items = append(f.items, item)
 
 	return item, true, nil
+}
+
+func (f *fakeItemRepo) CreateDailyVerseRows(_ context.Context, userIDs []string, verse entity.DailyVerse, localDate time.Time, payload map[string]string, dedupKey string) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.verseRowCalls++
+
+	if f.err != nil {
+		return 0, f.err
+	}
+
+	created := 0
+
+	for _, userID := range userIDs {
+		exists := false
+
+		for _, item := range f.items {
+			if item.UserID == userID && item.DedupKey == dedupKey {
+				exists = true
+				break
+			}
+		}
+
+		if exists {
+			continue
+		}
+
+		f.items = append(f.items, entity.Item{
+			ID:         "item-" + dedupKey + "-" + userID,
+			UserID:     userID,
+			Category:   entity.CategoryHikmah,
+			Kind:       entity.KindDailyVerse,
+			LocalDate:  localDate,
+			Title:      verse.PushTitle,
+			Body:       verse.PushBody,
+			Payload:    payload,
+			DedupKey:   dedupKey,
+			PushStatus: entity.PushPending,
+			CreatedAt:  time.Date(2026, 9, 29, 12, 0, 0, 0, time.UTC),
+		})
+
+		created++
+	}
+
+	return created, nil
 }
 
 func (f *fakeItemRepo) List(_ context.Context, userID string, filter repository.ListFilter) ([]entity.Item, error) {
@@ -383,6 +431,8 @@ type fakePreferencesRepo struct {
 	dormant    []entity.ScheduledPreference
 	nextSends  map[string]*time.Time
 	backfilled int
+	// batchCalls records how many batched schedule updates happened.
+	batchCalls int
 }
 
 func newFakePreferencesRepo() *fakePreferencesRepo {
@@ -436,6 +486,19 @@ func (f *fakePreferencesRepo) UpdateNextSendAt(_ context.Context, userID string,
 	defer f.mu.Unlock()
 
 	f.nextSends[userID] = nextSendAt
+
+	return nil
+}
+
+func (f *fakePreferencesRepo) UpdateNextSendAtBatch(_ context.Context, values []repository.NextSendAt) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.batchCalls++
+
+	for _, value := range values {
+		f.nextSends[value.UserID] = value.NextSendAt
+	}
 
 	return nil
 }

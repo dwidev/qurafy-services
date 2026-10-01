@@ -15,6 +15,31 @@ INSERT INTO notification_items (
 ON CONFLICT (user_id, dedup_key) DO NOTHING
 RETURNING *;
 
+-- name: CreateDailyVerseRows :execrows
+INSERT INTO notification_items (
+    user_id,
+    category,
+    kind,
+    local_date,
+    title,
+    body,
+    payload,
+    dedup_key,
+    push_status
+)
+SELECT
+    uid,
+    sqlc.arg('category'),
+    sqlc.arg('kind'),
+    sqlc.arg('local_date'),
+    sqlc.arg('title'),
+    sqlc.arg('body'),
+    sqlc.arg('payload'),
+    sqlc.arg('dedup_key'),
+    'pending'
+FROM unnest(sqlc.arg('user_ids')::uuid[]) AS uid
+ON CONFLICT (user_id, dedup_key) DO NOTHING;
+
 -- name: ListNotificationItems :many
 SELECT *
 FROM notification_items
@@ -171,6 +196,13 @@ LIMIT $1;
 UPDATE notification_preferences
 SET hikmah_next_send_at = $2, updated_at = NOW()
 WHERE user_id = $1;
+
+-- name: UpdateHikmahNextSendAtBatch :exec
+UPDATE notification_preferences p
+SET hikmah_next_send_at = n.next_send_at, updated_at = NOW()
+FROM unnest(sqlc.arg('user_ids')::uuid[]) WITH ORDINALITY AS u(user_id, ord)
+JOIN unnest(sqlc.arg('next_send_at')::timestamptz[]) WITH ORDINALITY AS n(next_send_at, ord) USING (ord)
+WHERE p.user_id = u.user_id;
 
 -- name: TouchHikmahReconciled :exec
 UPDATE notification_preferences

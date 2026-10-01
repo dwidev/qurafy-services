@@ -174,6 +174,60 @@ func (q *Queries) CountUnreadNotificationsByCategory(ctx context.Context, userID
 	return items, nil
 }
 
+const createDailyVerseRows = `-- name: CreateDailyVerseRows :execrows
+INSERT INTO notification_items (
+    user_id,
+    category,
+    kind,
+    local_date,
+    title,
+    body,
+    payload,
+    dedup_key,
+    push_status
+)
+SELECT
+    uid,
+    $1,
+    $2,
+    $3,
+    $4,
+    $5,
+    $6,
+    $7,
+    'pending'
+FROM unnest($8::uuid[]) AS uid
+ON CONFLICT (user_id, dedup_key) DO NOTHING
+`
+
+type CreateDailyVerseRowsParams struct {
+	Category  string
+	Kind      string
+	LocalDate pgtype.Date
+	Title     string
+	Body      string
+	Payload   []byte
+	DedupKey  string
+	UserIds   []pgtype.UUID
+}
+
+func (q *Queries) CreateDailyVerseRows(ctx context.Context, arg CreateDailyVerseRowsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, createDailyVerseRows,
+		arg.Category,
+		arg.Kind,
+		arg.LocalDate,
+		arg.Title,
+		arg.Body,
+		arg.Payload,
+		arg.DedupKey,
+		arg.UserIds,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const createNotificationItem = `-- name: CreateNotificationItem :one
 INSERT INTO notification_items (
     user_id,
@@ -685,6 +739,24 @@ type UpdateHikmahNextSendAtParams struct {
 
 func (q *Queries) UpdateHikmahNextSendAt(ctx context.Context, arg UpdateHikmahNextSendAtParams) error {
 	_, err := q.db.Exec(ctx, updateHikmahNextSendAt, arg.UserID, arg.HikmahNextSendAt)
+	return err
+}
+
+const updateHikmahNextSendAtBatch = `-- name: UpdateHikmahNextSendAtBatch :exec
+UPDATE notification_preferences p
+SET hikmah_next_send_at = n.next_send_at, updated_at = NOW()
+FROM unnest($1::uuid[]) WITH ORDINALITY AS u(user_id, ord)
+JOIN unnest($2::timestamptz[]) WITH ORDINALITY AS n(next_send_at, ord) USING (ord)
+WHERE p.user_id = u.user_id
+`
+
+type UpdateHikmahNextSendAtBatchParams struct {
+	UserIds    []pgtype.UUID
+	NextSendAt []pgtype.Timestamptz
+}
+
+func (q *Queries) UpdateHikmahNextSendAtBatch(ctx context.Context, arg UpdateHikmahNextSendAtBatchParams) error {
+	_, err := q.db.Exec(ctx, updateHikmahNextSendAtBatch, arg.UserIds, arg.NextSendAt)
 	return err
 }
 

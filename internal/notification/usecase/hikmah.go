@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"qurafy-services/internal/notification/entity"
+	"qurafy-services/internal/notification/repository"
 	"qurafy-services/pkg/quiethours"
 )
 
@@ -12,10 +13,6 @@ import (
 type HikmahFanOut struct {
 	Verses    int
 	Delivered int
-	// Failed counts readers whose row could not be written this pass. Their row
-	// stays due and is retried on a later tick, and the dedup key keeps the
-	// retry from writing a second row.
-	Failed int
 }
 
 // ResolveDailyVerse returns the verse published for a local date, publishing it
@@ -103,6 +100,10 @@ func (s *Service) pickVerse(ctx context.Context, localDate time.Time) (entity.Da
 // A reader with no active device still gets the row: the list is the product,
 // and a reader who reads the verse in the app instead of from the push has still
 // received the feature. The push is skipped rather than the row.
+//
+// The writes are set-based. The verse is identical for every reader on a local
+// date, so one insert per date covers them all and one update sets every next
+// send time: a batch of readers costs a handful of queries, not two per reader.
 func (s *Service) FanOutHikmah(ctx context.Context, now time.Time, limit int) (HikmahFanOut, error) {
 	var summary HikmahFanOut
 
@@ -111,65 +112,106 @@ func (s *Service) FanOutHikmah(ctx context.Context, now time.Time, limit int) (H
 		return summary, err
 	}
 
+	if len(due) == 0 {
+		return summary, nil
+	}
+
 	// The verse is frozen per local date, so it is resolved once per date rather
 	// than once per reader. Readers in different zones can be on different local
 	// dates within the same pass.
-	verses := make(map[string]entity.DailyVerse, 1)
+	groups := make(map[string]*hikmahGroup, 1)
+	order := make([]string, 0, 1)
+	nextSends := make([]repository.NextSendAt, 0, len(due))
 
 	for _, preference := range due {
 		loc := locationFor(preference.Schedule.Timezone)
 		localDate := localDateOf(now, loc)
 		key := localDate.Format("2006-01-02")
 
-		verse, resolved := verses[key]
+		group, ok := groups[key]
 
-		if !resolved {
-			published, verseErr := s.ResolveDailyVerse(ctx, localDate)
+		if !ok {
+			verse, verseErr := s.ResolveDailyVerse(ctx, localDate)
 			if verseErr != nil {
 				return summary, verseErr
 			}
 
-			verse = published
-			verses[key] = published
+			group = &hikmahGroup{localDate: localDate, verse: verse}
+			groups[key] = group
+			order = append(order, key)
 		}
 
-		if verse.VerseID != 0 {
+		if group.verse.VerseID != 0 {
+			group.userIDs = append(group.userIDs, preference.Preferences.UserID)
 			summary.Verses++
-
-			created, createErr := s.createHikmahItem(ctx, preference.Preferences.UserID, verse, localDate)
-			if createErr != nil {
-				// One reader's write failure must not hold back the rest of the
-				// batch; this row stays due and is retried next tick.
-				summary.Failed++
-				continue
-			}
-
-			if created {
-				summary.Delivered++
-			}
 		}
 
-		sendHour := entity.HikmahSendHour
+		// A reader with no placeable slot is left dormant, so the reconcile pass
+		// retries it rather than spinning on the same failing query.
+		var nextAt *time.Time
 
-		next, ok := quiethours.NextSendSlot(now, sendHour, preference.Schedule.QuietHours, loc)
-		if !ok {
-			// No placeable slot at all: leave the row dormant so the reconcile
-			// pass retries it rather than spinning on the same failing query.
-			if updateErr := s.preferences.UpdateNextSendAt(ctx, preference.Preferences.UserID, nil); updateErr != nil {
-				summary.Failed++
-			}
-
-			continue
+		if next, slotOK := quiethours.NextSendSlot(now, entity.HikmahSendHour, preference.Schedule.QuietHours, loc); slotOK {
+			value := next
+			nextAt = &value
 		}
 
-		value := next
+		nextSends = append(nextSends, repository.NextSendAt{
+			UserID:     preference.Preferences.UserID,
+			NextSendAt: nextAt,
+		})
+	}
 
-		if updateErr := s.preferences.UpdateNextSendAt(ctx, preference.Preferences.UserID, &value); updateErr != nil {
-			summary.Failed++
+	for _, key := range order {
+		created, writeErr := s.writeVerseRows(ctx, groups[key])
+		if writeErr != nil {
+			return summary, writeErr
 		}
+
+		summary.Delivered += created
+	}
+
+	if err := s.preferences.UpdateNextSendAtBatch(ctx, nextSends); err != nil {
+		return summary, err
 	}
 
 	return summary, nil
+}
+
+// hikmahGroup is every reader on one local date, who all share the same verse.
+type hikmahGroup struct {
+	localDate time.Time
+	verse     entity.DailyVerse
+	userIDs   []string
+}
+
+// hikmahFanOutChunkSize bounds how many readers one insert statement carries.
+const hikmahFanOutChunkSize = 500
+
+// writeVerseRows inserts the day's verse row for every reader in the group, in
+// chunks, and reports how many rows were newly created. The dedup key makes a
+// repeated fan-out harmless.
+func (s *Service) writeVerseRows(ctx context.Context, group *hikmahGroup) (int, error) {
+	payload := map[string]string{
+		"category":  string(entity.CategoryHikmah),
+		"kind":      string(entity.KindDailyVerse),
+		"verseDate": group.localDate.Format("2006-01-02"),
+	}
+	dedupKey := entity.HikmahDedupKey(group.localDate)
+
+	created := 0
+
+	for start := 0; start < len(group.userIDs); start += hikmahFanOutChunkSize {
+		end := min(start+hikmahFanOutChunkSize, len(group.userIDs))
+
+		inserted, err := s.items.CreateDailyVerseRows(ctx, group.userIDs[start:end], group.verse, group.localDate, payload, dedupKey)
+		if err != nil {
+			return created, err
+		}
+
+		created += inserted
+	}
+
+	return created, nil
 }
 
 // createHikmahItem writes one reader's row for the day. The dedup key makes a

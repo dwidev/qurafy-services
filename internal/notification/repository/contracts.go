@@ -38,6 +38,11 @@ type ItemRepository interface {
 	// ListPendingPush returns rows waiting for delivery, oldest first.
 	ListPendingPush(ctx context.Context, limit int) ([]entity.Item, error)
 
+	// CreateDailyVerseRows writes one verse row per reader in a single statement,
+	// so the fan-out does not issue one insert per reader. It returns how many
+	// rows were newly created; a repeated fan-out conflicts and inserts nothing.
+	CreateDailyVerseRows(ctx context.Context, userIDs []string, verse entity.DailyVerse, localDate time.Time, payload map[string]string, dedupKey string) (int, error)
+
 	// CountSystemPushesByUserAndDate counts, per reader and local date, the pushes
 	// of the system class that reached them from the given date onward. Reminder
 	// projections are excluded by their push status, not by a category filter
@@ -58,6 +63,13 @@ type DailyVerseRepository interface {
 
 	// Claim inserts the day's verse, or reports that one was already published.
 	Claim(ctx context.Context, verse entity.DailyVerse) (entity.DailyVerse, bool, error)
+}
+
+// NextSendAt is one reader's next verse send instant. A nil instant marks the
+// row dormant, the same as the single-reader update.
+type NextSendAt struct {
+	UserID     string
+	NextSendAt *time.Time
 }
 
 // PreferencesRepository stores the system notification switches and the
@@ -85,6 +97,10 @@ type PreferencesRepository interface {
 	// UpdateNextSendAt stores the next send instant, or nil to mark the row
 	// dormant.
 	UpdateNextSendAt(ctx context.Context, userID string, nextSendAt *time.Time) error
+
+	// UpdateNextSendAtBatch stores many readers' next send instants in one
+	// statement, so the fan-out does not update one row per reader.
+	UpdateNextSendAtBatch(ctx context.Context, values []NextSendAt) error
 
 	// TouchReconciled advances the round-robin cursor on the named rows.
 	TouchReconciled(ctx context.Context, userIDs []string, at time.Time) error

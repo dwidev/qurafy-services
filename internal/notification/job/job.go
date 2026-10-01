@@ -222,7 +222,6 @@ func (j *Job) RunOnce(ctx context.Context, now time.Time) error {
 		"skipped", summary.Skipped,
 		"failed", summary.Failed,
 		"verses", fanOut.Verses,
-		"fanout_failed", fanOut.Failed,
 	)
 
 	j.deliverAll(ctx, dispatches)

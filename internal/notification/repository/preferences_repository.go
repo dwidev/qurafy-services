@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"qurafy-services/db/generated"
@@ -108,6 +109,30 @@ func (r *preferencesRepository) UpdateNextSendAt(ctx context.Context, userID str
 	return generated.New(r.pool).UpdateHikmahNextSendAt(ctx, generated.UpdateHikmahNextSendAtParams{
 		UserID:           parsed,
 		HikmahNextSendAt: optionalTimestamptz(nextSendAt),
+	})
+}
+
+func (r *preferencesRepository) UpdateNextSendAtBatch(ctx context.Context, values []NextSendAt) error {
+	if len(values) == 0 {
+		return nil
+	}
+
+	userIDs := make([]string, 0, len(values))
+	nextSends := make([]pgtype.Timestamptz, 0, len(values))
+
+	for _, value := range values {
+		userIDs = append(userIDs, value.UserID)
+		nextSends = append(nextSends, optionalTimestamptz(value.NextSendAt))
+	}
+
+	parsed, err := parseUUIDs(userIDs)
+	if err != nil {
+		return err
+	}
+
+	return generated.New(r.pool).UpdateHikmahNextSendAtBatch(ctx, generated.UpdateHikmahNextSendAtBatchParams{
+		UserIds:    parsed,
+		NextSendAt: nextSends,
 	})
 }
 
