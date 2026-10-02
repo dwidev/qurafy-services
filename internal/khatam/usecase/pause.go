@@ -125,7 +125,10 @@ func (s *Service) Pause(ctx context.Context, input PauseInput) (entity.PauseResu
 	}
 
 	days := timeutil.DaysInclusive(startDate, endDate)
-	if days > limits.PauseMaxDays {
+
+	// A zero limit means the capability is unmetered (Pro), so the product check
+	// is skipped. Logical date validation above still applies to every tier.
+	if limits.PauseMaxDays > 0 && days > limits.PauseMaxDays {
 		return entity.PauseResult{}, apperror.New(
 			"PAUSE_DURATION_EXCEEDED",
 			fmt.Sprintf("a pause may last at most %d days on your package, requested %d days", limits.PauseMaxDays, days),
@@ -133,7 +136,7 @@ func (s *Service) Pause(ctx context.Context, input PauseInput) (entity.PauseResu
 		)
 	}
 
-	if count+1 > limits.PauseMaxCount {
+	if limits.PauseMaxCount > 0 && count+1 > limits.PauseMaxCount {
 		return entity.PauseResult{}, apperror.New(
 			"PAUSE_COUNT_EXCEEDED",
 			fmt.Sprintf("a plan may be paused at most %d times on your package, this would be pause number %d", limits.PauseMaxCount, count+1),
@@ -141,7 +144,7 @@ func (s *Service) Pause(ctx context.Context, input PauseInput) (entity.PauseResu
 		)
 	}
 
-	if shiftedSoFar+days > limits.PauseMaxTotalShiftDays {
+	if limits.PauseMaxTotalShiftDays > 0 && shiftedSoFar+days > limits.PauseMaxTotalShiftDays {
 		return entity.PauseResult{}, apperror.New(
 			"PAUSE_TOTAL_SHIFT_EXCEEDED",
 			fmt.Sprintf("total target shift may not exceed %d days on your package, this would reach %d days", limits.PauseMaxTotalShiftDays, shiftedSoFar+days),

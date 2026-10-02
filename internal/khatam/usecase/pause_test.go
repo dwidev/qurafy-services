@@ -275,22 +275,87 @@ func TestPause_RejectsThirdPauseOnFreeTier(t *testing.T) {
 	}
 }
 
-func TestPause_RejectsTotalShiftBeyondProTier(t *testing.T) {
+// Phase 3.2: Pro pause limits are unmetered (0 skips every product check).
+func TestPause_ProTierIsUnmetered(t *testing.T) {
 	fixture := newPauseFixture(t, activePlan(), func(f *pauseFixture) {
-		f.planRepo.countPausesFn = func(context.Context, string) (int, error) { return 3, nil }
-		f.planRepo.sumShiftFn = func(context.Context, string) (int, error) { return 88, nil }
+		f.planRepo.countPausesFn = func(context.Context, string) (int, error) { return 10, nil }
+		f.planRepo.sumShiftFn = func(context.Context, string) (int, error) { return 500, nil }
 	})
 
+	fixture.svc.WithTierProvider(mockTierProvider{tier: entitlement.TierPro})
+
+	result, err := fixture.svc.Pause(context.Background(), PauseInput{
+		PlanID:  "plan-1",
+		UserID:  "user-1",
+		EndDate: timeutil.Today().AddDate(0, 0, 30),
+	})
+	if err != nil {
+		t.Fatalf("Pro pause beyond old Free caps must succeed, got %v", err)
+	}
+
+	if result.Projection.ShiftDays != 31 {
+		t.Errorf("expected a projected shift of 31 days, got %d", result.Projection.ShiftDays)
+	}
+}
+
+// Phase 3.2: Pro still honours logical date validation for every tier.
+func TestPause_ProTierStillRejectsPastEndDate(t *testing.T) {
+	fixture := newPauseFixture(t, activePlan(), nil)
 	fixture.svc.WithTierProvider(mockTierProvider{tier: entitlement.TierPro})
 
 	_, err := fixture.svc.Pause(context.Background(), PauseInput{
 		PlanID:  "plan-1",
 		UserID:  "user-1",
-		EndDate: timeutil.Today().AddDate(0, 0, 2),
+		EndDate: timeutil.Today().AddDate(0, 0, -1),
 	})
 
-	if code := appErrCode(t, err); code != "PAUSE_TOTAL_SHIFT_EXCEEDED" {
-		t.Errorf("expected PAUSE_TOTAL_SHIFT_EXCEEDED, got %s", code)
+	if code := appErrCode(t, err); code != "INVALID_REQUEST" {
+		t.Errorf("expected INVALID_REQUEST for past end date, got %s", code)
+	}
+}
+
+// Phase 3.2 (MR-11/MR-12): downgrade never cancels a running pause. Free caps
+// apply only to the next Pause action, so Resume works without a tier check.
+func TestResume_RunningPauseSurvivesDowngrade(t *testing.T) {
+	today := timeutil.Today()
+	pausedUntil := today.AddDate(0, 0, 30)
+
+	plan := activePlan()
+	plan.IsPaused = true
+	plan.PausedUntil = &pausedUntil
+
+	fixture := newPauseFixture(t, plan, func(f *pauseFixture) {
+		f.planRepo.latestPauseFn = func(context.Context, string) (entity.PlanPause, bool, error) {
+			return entity.PlanPause{ID: "pause-1", PlanID: "plan-1", Sequence: 1, StartDate: today.AddDate(0, 0, -30), EndDate: pausedUntil}, true, nil
+		}
+		f.planRepo.pausesFn = func(context.Context, string) ([]entity.PlanPause, error) {
+			return []entity.PlanPause{{ID: "pause-1", PlanID: "plan-1", Sequence: 1, StartDate: today.AddDate(0, 0, -30), EndDate: today, ShiftDays: 31}}, nil
+		}
+	})
+
+	// The tier provider stays at its default (Free): a long Pro pause created
+	// before the downgrade must still resume cleanly.
+	fixture.svc.schedules = &mockScheduleRepo{
+		findLastCompFn: func(context.Context, string) (entity.PlanSchedule, bool, error) {
+			return entity.PlanSchedule{
+				ID: "sch-past", PlanID: "plan-1",
+				StartPosition: entity.ReadingPosition{Surah: 2, Verse: 1},
+				EndPosition:   entity.ReadingPosition{Surah: 2, Verse: 50},
+			}, true, nil
+		},
+		findByPlanIDFn: func(context.Context, string) ([]entity.PlanSchedule, error) { return nil, nil },
+		findTodayFn: func(context.Context, string, time.Time) (entity.PlanSchedule, bool, error) {
+			return entity.PlanSchedule{}, false, nil
+		},
+	}
+
+	result, err := fixture.svc.Resume(context.Background(), "plan-1", "user-1", "")
+	if err != nil {
+		t.Fatalf("resume of a pre-downgrade Pro pause must succeed on Free, got %v", err)
+	}
+
+	if result.Plan.IsPaused {
+		t.Error("expected the plan to be resumed")
 	}
 }
 

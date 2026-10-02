@@ -34,9 +34,9 @@ type Limits struct {
 func LimitsFor(tier Tier) Limits {
 	if tier == TierPro {
 		return Limits{
-			PauseMaxDays:           30,
-			PauseMaxCount:          6,
-			PauseMaxTotalShiftDays: 90,
+			PauseMaxDays:           0,
+			PauseMaxCount:          0,
+			PauseMaxTotalShiftDays: 0,
 			ReminderMaxPerDay:      3,
 		}
 	}
