@@ -2,12 +2,23 @@ package usecase
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
 	"qurafy-services/internal/reminder/entity"
+	"qurafy-services/pkg/apperror"
+	"qurafy-services/pkg/entitlement"
 	"qurafy-services/pkg/quiethours"
 )
+
+type testTierProvider struct {
+	tier entitlement.Tier
+}
+
+func (p testTierProvider) Tier(context.Context, string) (entitlement.Tier, error) {
+	return p.tier, nil
+}
 
 // fakeReminderRepo is the smallest store the settings half needs. It records
 // every write so a test can assert what a patch persisted.
@@ -123,7 +134,9 @@ func TestUpdateReminders_SendHourChangeReschedulesActiveKinds(t *testing.T) {
 		},
 	}
 
-	service := New(repo, nil, nil, nil, nil, nil).WithClock(func() time.Time { return now })
+	service := New(repo, nil, nil, nil, nil, nil).
+		WithClock(func() time.Time { return now }).
+		WithTierProvider(testTierProvider{tier: entitlement.TierPro})
 
 	sendHour := 18
 
@@ -230,5 +243,37 @@ func TestGetReminders_TimezoneChangeReschedulesActiveKinds(t *testing.T) {
 	got := repo.upsertedKinds[0].NextSendAt
 	if got == nil || !got.Equal(want) {
 		t.Errorf("expected next send at %s, got %v", want, got)
+	}
+}
+
+func TestUpdateReminders_FreeTierRejectsCustomSendHour(t *testing.T) {
+	repo := &fakeReminderRepo{}
+	service := New(repo, nil, nil, nil, nil, nil)
+
+	sendHour := 18
+
+	if _, err := service.UpdateReminders(context.Background(), UpdateRemindersInput{
+		UserID:   "user-1",
+		SendHour: &sendHour,
+	}); !errors.Is(err, apperror.ErrReminderCustomSendHourProRequired) {
+		t.Fatalf("expected ErrReminderCustomSendHourProRequired, got %v", err)
+	}
+
+	if len(repo.upsertedSettings) != 0 || len(repo.upsertedKinds) != 0 {
+		t.Fatalf("expected no writes for a rejected patch, got settings=%+v kinds=%+v", repo.upsertedSettings, repo.upsertedKinds)
+	}
+}
+
+func TestGetReminders_DefaultSendHourIsNotCustom(t *testing.T) {
+	repo := &fakeReminderRepo{}
+	service := New(repo, nil, nil, nil, nil, nil)
+
+	view, err := service.GetReminders(context.Background(), "user-1", "")
+	if err != nil {
+		t.Fatalf("get reminders: %v", err)
+	}
+
+	if view.SendHour != entity.DefaultSendHour || view.SendHourIsCustom {
+		t.Fatalf("expected default sendHour %d with SendHourIsCustom=false, got %d custom=%v", entity.DefaultSendHour, view.SendHour, view.SendHourIsCustom)
 	}
 }

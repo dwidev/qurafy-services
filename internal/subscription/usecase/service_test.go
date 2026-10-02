@@ -3,6 +3,7 @@ package usecase_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
@@ -95,6 +96,21 @@ func (m *memoryCache) Del(_ context.Context, keys ...string) error {
 
 func (m *memoryCache) DelPattern(_ context.Context, _ string) error { return nil }
 
+// faultyCache wraps memoryCache and forces Get to fail, emulating a Redis blip.
+type faultyCache struct {
+	*memoryCache
+	err func(key string) error
+}
+
+func (f *faultyCache) Get(ctx context.Context, key string) (string, bool, error) {
+	if f.err != nil {
+		if err := f.err(key); err != nil {
+			return "", false, err
+		}
+	}
+	return f.memoryCache.Get(ctx, key)
+}
+
 func TestService_ResolveTier(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 10, 2, 8, 0, 0, 0, time.UTC)
@@ -180,6 +196,26 @@ func TestService_ResolveTier(t *testing.T) {
 		tier, err := svc.ResolveTier(ctx, "user-exp-1")
 		if err != nil || tier != entitlement.TierFree {
 			t.Fatalf("expected Free for expired, got %v, err %v", tier, err)
+		}
+	})
+
+	t.Run("redis error falls through to database so Pro survives a cache blip", func(t *testing.T) {
+		repo := newMemorySubRepo()
+		repo.activeSubs["user-pro-blip"] = entity.Subscription{
+			UserID:    "user-pro-blip",
+			Tier:      entity.TierPro,
+			Status:    entity.StatusActive,
+			ExpiresAt: &future,
+		}
+		cache := &faultyCache{
+			memoryCache: newMemoryCache(),
+			err:         func(string) error { return errors.New("redis unavailable") },
+		}
+		svc := usecase.New(repo, cache).WithClock(func() time.Time { return now })
+
+		tier, err := svc.ResolveTier(ctx, "user-pro-blip")
+		if err != nil || tier != entitlement.TierPro {
+			t.Fatalf("expected Pro despite cache outage, got %v, err %v", tier, err)
 		}
 	})
 }

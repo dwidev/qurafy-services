@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"qurafy-services/internal/reminder/entity"
+	"qurafy-services/pkg/entitlement"
 	"qurafy-services/pkg/quiethours"
 )
 
@@ -115,6 +116,23 @@ func (s *Service) evaluateReminder(ctx context.Context, row entity.ScheduledRemi
 			decision.Status = entity.ReminderStatusPending
 			decision.Facts = ReminderFacts{LocalDate: localDate, PauseEndedOn: pauseEndedOn}
 
+			return decision, nil
+		}
+	}
+
+	// Runtime tier guard: a Pro kind (weekend/behind) whose switch is still on
+	// in the database but whose user has downgraded to Free is skipped without
+	// altering user settings.
+	if entity.IsProKind(row.Reminder.Kind) {
+		tier, tierErr := s.tierFor(ctx, row.Reminder.UserID)
+		if tierErr != nil {
+			return Decision{}, tierErr
+		}
+		if tier != entitlement.TierPro {
+			reason := entity.SkipTierLimit
+			decision.SkipReason = &reason
+			decision.Log = true
+			decision.Status = entity.ReminderStatusSkipped
 			return decision, nil
 		}
 	}

@@ -11,8 +11,17 @@ import (
 	"qurafy-services/internal/analytics/entity"
 	"qurafy-services/internal/analytics/usecase"
 	"qurafy-services/pkg/apperror"
+	"qurafy-services/pkg/entitlement"
 	"qurafy-services/pkg/timeutil"
 )
+
+type mockTierProvider struct {
+	tier entitlement.Tier
+}
+
+func (m mockTierProvider) Tier(context.Context, string) (entitlement.Tier, error) {
+	return m.tier, nil
+}
 
 type mockAnalyticsRepo struct {
 	summary        entity.Summary
@@ -115,13 +124,21 @@ func (r *mockRedisStore) DelPattern(ctx context.Context, pattern string) error {
 }
 
 func TestGetAnalytics_Unauthorized(t *testing.T) {
-	svc := usecase.New(&mockAnalyticsRepo{}, newMockRedis())
+	svc := usecase.New(&mockAnalyticsRepo{}, newMockRedis()).WithTierProvider(mockTierProvider{tier: entitlement.TierPro})
 	_, err := svc.GetAnalytics(context.Background(), "", usecase.AnalyticsParams{})
 	if err == nil {
 		t.Fatal("expected unauthorized error, got nil")
 	}
 	if !errors.Is(err, apperror.ErrUnauthorized) {
 		t.Errorf("expected ErrUnauthorized, got %v", err)
+	}
+}
+
+func TestGetAnalytics_FreeTierRejected(t *testing.T) {
+	svc := usecase.New(&mockAnalyticsRepo{}, newMockRedis())
+	_, err := svc.GetAnalytics(context.Background(), "user-1", usecase.AnalyticsParams{})
+	if !errors.Is(err, apperror.ErrAnalyticsProRequired) {
+		t.Fatalf("expected ErrAnalyticsProRequired, got %v", err)
 	}
 }
 
@@ -157,7 +174,7 @@ func TestGetAnalytics_Success(t *testing.T) {
 		},
 	}
 	cache := newMockRedis()
-	svc := usecase.New(repo, cache)
+	svc := usecase.New(repo, cache).WithTierProvider(mockTierProvider{tier: entitlement.TierPro})
 
 	res, err := svc.GetAnalytics(context.Background(), "user-123", usecase.AnalyticsParams{Days: 30, RecentLimit: 5})
 	if err != nil {
@@ -205,7 +222,7 @@ func TestGetAnalytics_CacheHit(t *testing.T) {
 	_ = cache.Set(context.Background(), fmt.Sprintf("analytics:global:user-cached:%s:%d:%d:35:5", timeutil.Today().Format(timeutil.DateFormat), int(timeutil.Today().Month()), timeutil.Today().Year()), string(raw), time.Hour)
 
 	repo := &mockAnalyticsRepo{err: apperror.ErrDatabaseUnavailable}
-	svc := usecase.New(repo, cache)
+	svc := usecase.New(repo, cache).WithTierProvider(mockTierProvider{tier: entitlement.TierPro})
 
 	res, err := svc.GetAnalytics(context.Background(), "user-cached", usecase.AnalyticsParams{})
 	if err != nil {
@@ -223,7 +240,7 @@ func TestGetAnalytics_ZeroPagesSpeedInsight(t *testing.T) {
 			TotalPagesRead:      0,
 		},
 	}
-	svc := usecase.New(repo, newMockRedis())
+	svc := usecase.New(repo, newMockRedis()).WithTierProvider(mockTierProvider{tier: entitlement.TierPro})
 
 	res, err := svc.GetAnalytics(context.Background(), "user-zero", usecase.AnalyticsParams{})
 	if err != nil {

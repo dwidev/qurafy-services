@@ -10,3 +10,5 @@
 # index saja tidak cukup, karena Finder akan membuatnya lagi di setiap folder
 # yang dibuka.
 .DS_Store
+
+.commandcode

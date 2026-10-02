@@ -154,7 +154,8 @@ func main() {
 
 	analyticsRepository := analyticsrepo.NewAnalyticsRepository(dbPool)
 	analyticsService := analyticsusecase.New(analyticsRepository, redis).
-		WithPauseRangeReader(&pauseRangeAdapter{plans: khatamPlanRepository})
+		WithPauseRangeReader(&pauseRangeAdapter{plans: khatamPlanRepository}).
+		WithTierProvider(subscriptionTierProvider)
 
 	reminderPlanAdapter := &reminderPlanAdapter{
 		plans:     khatamPlanRepository,
@@ -169,7 +170,7 @@ func main() {
 		redis,
 		reminderPlanAdapter,
 		reminderPlanAdapter,
-	).WithTierProvider(subscriptionTierProvider)
+	).WithTierProvider(subscriptionTierProvider).WithDefaultSendHour(config.ReminderDefaultSendHour)
 
 	notificationDeviceAdapter := &notificationDeviceAdapter{devices: deviceRepository}
 	notificationService := notificationusecase.New(

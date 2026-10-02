@@ -58,9 +58,9 @@ func (s *Service) ResolveTier(ctx context.Context, userID string) (entitlement.T
 				return entitlement.TierFree, nil
 			}
 		}
-		if err != nil {
-			return entitlement.TierFree, nil
-		}
+		// A cache error is not an entitlement error: fall through and let the
+		// database answer. Free is only the last resort when storage is down,
+		// not when the accelerator is.
 	}
 
 	if s.subscriptions == nil {

@@ -45,6 +45,14 @@ func (s *Service) Archive(ctx context.Context, userID, planID string) (entity.Kh
 }
 
 func (s *Service) ExportArchives(ctx context.Context, userID string) ([]byte, error) {
+	tier, err := s.tiers.Tier(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if tier != entitlement.TierPro {
+		return nil, apperror.ErrArchiveExportProRequired
+	}
+
 	rows, err := s.plans.ExportArchiveHistory(ctx, userID)
 	if err != nil {
 		return nil, err

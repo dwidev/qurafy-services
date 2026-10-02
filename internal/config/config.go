@@ -30,10 +30,11 @@ type Config struct {
 	BasicAuthUser     string
 	BasicAuthPassword string
 
-	ReminderEnabled      bool
-	ReminderTickInterval time.Duration
-	ReminderCatchUp      time.Duration
-	ReminderConcurrency  int
+	ReminderEnabled         bool
+	ReminderTickInterval    time.Duration
+	ReminderCatchUp         time.Duration
+	ReminderConcurrency     int
+	ReminderDefaultSendHour int
 
 	NotificationEnabled           bool
 	NotificationFlushInterval     time.Duration
@@ -92,6 +93,9 @@ func Load() (Config, error) {
 	reminderConcurrency, err := requirePositiveInt("REMINDER_DELIVERY_CONCURRENCY")
 	problems = collect(problems, err)
 
+	reminderDefaultSendHour, err := optionalSendHour("REMINDER_DEFAULT_SEND_HOUR")
+	problems = collect(problems, err)
+
 	notificationEnabled, err := requireBool("NOTIFICATION_ENABLED")
 	problems = collect(problems, err)
 
@@ -126,10 +130,11 @@ func Load() (Config, error) {
 		BasicAuthUser:     basicAuthUser,
 		BasicAuthPassword: basicAuthPassword,
 
-		ReminderEnabled:      reminderEnabled,
-		ReminderTickInterval: reminderTick,
-		ReminderCatchUp:      reminderCatchUp,
-		ReminderConcurrency:  reminderConcurrency,
+		ReminderEnabled:         reminderEnabled,
+		ReminderTickInterval:    reminderTick,
+		ReminderCatchUp:         reminderCatchUp,
+		ReminderConcurrency:     reminderConcurrency,
+		ReminderDefaultSendHour: reminderDefaultSendHour,
 
 		NotificationEnabled:           notificationEnabled,
 		NotificationFlushInterval:     notificationFlush,
@@ -226,4 +231,18 @@ func requireBool(key string) (bool, error) {
 	}
 
 	return value, nil
+}
+
+func optionalSendHour(key string) (int, error) {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return 20, nil // default 20 per spec
+	}
+
+	hour, err := strconv.Atoi(raw)
+	if err != nil || hour < 0 || hour > 23 {
+		return 0, fmt.Errorf("%s must be a whole hour between 0 and 23, got %q", key, raw)
+	}
+
+	return hour, nil
 }

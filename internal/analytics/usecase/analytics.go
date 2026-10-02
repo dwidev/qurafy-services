@@ -9,6 +9,7 @@ import (
 
 	"qurafy-services/internal/analytics/entity"
 	"qurafy-services/pkg/apperror"
+	"qurafy-services/pkg/entitlement"
 	"qurafy-services/pkg/timeutil"
 )
 
@@ -32,6 +33,16 @@ type AnalyticsParams struct {
 func (s *Service) GetAnalytics(ctx context.Context, userID string, params AnalyticsParams) (entity.AnalyticsData, error) {
 	if userID == "" {
 		return entity.AnalyticsData{}, apperror.ErrUnauthorized
+	}
+
+	// Gate: the historical retrospective is a Pro feature. The daily progress
+	// endpoints (/plans/active, /plans/:id/overview) live in khatam and stay free.
+	tier, err := s.tierFor(ctx, userID)
+	if err != nil {
+		return entity.AnalyticsData{}, err
+	}
+	if tier != entitlement.TierPro {
+		return entity.AnalyticsData{}, apperror.ErrAnalyticsProRequired
 	}
 
 	today := timeutil.Today(ctx)

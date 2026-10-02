@@ -7,6 +7,7 @@ import (
 
 	"qurafy-services/internal/analytics/entity"
 	"qurafy-services/internal/analytics/usecase"
+	"qurafy-services/pkg/entitlement"
 	"qurafy-services/pkg/timeutil"
 )
 
@@ -59,7 +60,7 @@ func TestGetAnalytics_KeepsStreakDuringPause(t *testing.T) {
 		},
 	}
 
-	svc := usecase.New(repo, nil).WithPauseRangeReader(staticPauseRanges{
+	svc := usecase.New(repo, nil).WithTierProvider(mockTierProvider{tier: entitlement.TierPro}).WithPauseRangeReader(staticPauseRanges{
 		ranges: entity.PauseRanges{
 			{StartDate: today.AddDate(0, 0, -3), EndDate: today.AddDate(0, 0, -1)},
 		},
@@ -87,7 +88,7 @@ func TestGetAnalytics_ResetsStreakWhenGapWasNotPaused(t *testing.T) {
 		},
 	}
 
-	svc := usecase.New(repo, nil).WithPauseRangeReader(staticPauseRanges{
+	svc := usecase.New(repo, nil).WithTierProvider(mockTierProvider{tier: entitlement.TierPro}).WithPauseRangeReader(staticPauseRanges{
 		ranges: entity.PauseRanges{
 			{StartDate: today.AddDate(0, 0, -10), EndDate: today.AddDate(0, 0, -9)},
 		},
@@ -106,23 +107,18 @@ func TestGetAnalytics_ResetsStreakWhenGapWasNotPaused(t *testing.T) {
 // Paused days must read as paused on the calendar, never as missed.
 func TestGetAnalytics_MarksPausedCalendarDays(t *testing.T) {
 	today := dateOnly(timeutil.Today())
-	targetMonth := int(today.Month())
-	targetYear := today.Year()
-
-	pausedDay := time.Date(targetYear, today.Month(), 1, 0, 0, 0, 0, time.UTC)
-	if targetMonth == int(today.Month()) && pausedDay.After(today) {
-		pausedDay = today.AddDate(0, 0, -1)
-	}
+	pausedDay := today.AddDate(0, 0, -1)
+	targetMonth := int(pausedDay.Month())
 
 	repo := &mockAnalyticsRepo{}
 
-	svc := usecase.New(repo, nil).WithPauseRangeReader(staticPauseRanges{
+	svc := usecase.New(repo, nil).WithTierProvider(mockTierProvider{tier: entitlement.TierPro}).WithPauseRangeReader(staticPauseRanges{
 		ranges: entity.PauseRanges{{StartDate: pausedDay, EndDate: pausedDay}},
 	})
 
 	data, err := svc.GetAnalytics(context.Background(), "user-1", usecase.AnalyticsParams{
 		Month: targetMonth,
-		Year:  targetYear,
+		Year:  today.Year(),
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)

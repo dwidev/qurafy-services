@@ -124,6 +124,13 @@ func defaultSharedSettings(userID string) entity.ReminderSharedSettings {
 	}
 }
 
+// isCustomSendHour reports whether the stored hour differs from the server
+// default. The read model uses it so the app can show which hours are a Pro
+// choice rather than the shipped value.
+func (s *Service) isCustomSendHour(hour int) bool {
+	return hour != s.defaultSendHour
+}
+
 // defaultKindReminder builds the shape returned for a kind the user has never
 // touched, so the read model always lists every toggleable kind.
 func defaultKindReminder(userID string, kind entity.ReminderKind) entity.UserReminder {

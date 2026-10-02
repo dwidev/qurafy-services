@@ -49,6 +49,7 @@ type remindersResponse struct {
 	MaxPerDay         int                    `json:"maxPerDay"`
 	Timezone          string                 `json:"timezone"`
 	SendHour          int                    `json:"sendHour"`
+	SendHourIsCustom  bool                   `json:"sendHourIsCustom"`
 	EffectiveSendTime string                 `json:"effectiveSendTime"`
 	Shifted           bool                   `json:"shifted"`
 	QuietHours        quietHoursResponse     `json:"quietHours"`
@@ -312,6 +313,7 @@ func toResponse(view usecase.RemindersView) remindersResponse {
 		MaxPerDay:         view.MaxPerDay,
 		Timezone:          view.Timezone,
 		SendHour:          view.SendHour,
+		SendHourIsCustom:  view.SendHourIsCustom,
 		EffectiveSendTime: view.EffectiveSendTime,
 		Shifted:           view.Shifted,
 		QuietHours: quietHoursResponse{

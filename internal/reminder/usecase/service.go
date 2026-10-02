@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"qurafy-services/internal/reminder/entity"
 	"qurafy-services/internal/reminder/repository"
 	"qurafy-services/pkg/entitlement"
 	redispkg "qurafy-services/pkg/redis"
@@ -67,14 +68,15 @@ type DayReading struct {
 }
 
 type Service struct {
-	reminders repository.ReminderRepository
-	devices   repository.DeviceRepository
-	logs      repository.LogRepository
-	cache     redispkg.Store
-	plans     PlanStateReader
-	reading   ReadingStateReader
-	tiers     TierProvider
-	now       func() time.Time
+	reminders       repository.ReminderRepository
+	devices         repository.DeviceRepository
+	logs            repository.LogRepository
+	cache           redispkg.Store
+	plans           PlanStateReader
+	reading         ReadingStateReader
+	tiers           TierProvider
+	now             func() time.Time
+	defaultSendHour int
 }
 
 // New builds the reminder service. The plan and reading readers are optional so
@@ -89,15 +91,26 @@ func New(
 	reading ReadingStateReader,
 ) *Service {
 	return &Service{
-		reminders: reminders,
-		devices:   devices,
-		logs:      logs,
-		cache:     cache,
-		plans:     plans,
-		reading:   reading,
-		tiers:     freeTierProvider{},
-		now:       time.Now,
+		reminders:       reminders,
+		devices:         devices,
+		logs:            logs,
+		cache:           cache,
+		plans:           plans,
+		reading:         reading,
+		tiers:           freeTierProvider{},
+		now:             time.Now,
+		defaultSendHour: entity.DefaultSendHour,
 	}
+}
+
+// WithDefaultSendHour overrides the server's default send hour. Wiring happens
+// in cmd/api from REMINDER_DEFAULT_SEND_HOUR; zero keeps the built-in default.
+func (s *Service) WithDefaultSendHour(hour int) *Service {
+	if hour >= 0 && hour <= entity.MaxSendHour {
+		s.defaultSendHour = hour
+	}
+
+	return s
 }
 
 // WithTierProvider swaps the entitlement resolver. Wiring happens in cmd/api;

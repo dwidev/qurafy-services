@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"qurafy-services/internal/khatam/entity"
+	"qurafy-services/pkg/apperror"
 	"qurafy-services/pkg/entitlement"
 	"qurafy-services/pkg/pagination"
 )
@@ -70,7 +71,7 @@ func TestExportArchives_EscapesCSVAndPreservesUnknownAdjustmentCount(t *testing.
 			}
 			return []entity.KhatamArchiveExportRow{{Archive: archive}}, nil
 		},
-	}, nil, nil, nil, nil).WithTierProvider(failingTierProvider{})
+	}, nil, nil, nil, nil).WithTierProvider(mockTierProvider{tier: entitlement.TierPro})
 
 	content, err := service.ExportArchives(context.Background(), "user-1")
 	if err != nil {
@@ -139,7 +140,7 @@ func TestExportArchives_FlattensSessionsAndKeepsEmptyScheduleRows(t *testing.T) 
 		exportArchiveHistoryFn: func(context.Context, string) ([]entity.KhatamArchiveExportRow, error) {
 			return rows, nil
 		},
-	}, nil, nil, nil, nil)
+	}, nil, nil, nil, nil).WithTierProvider(mockTierProvider{tier: entitlement.TierPro})
 
 	content, err := service.ExportArchives(context.Background(), "user-1")
 	if err != nil {
@@ -192,6 +193,13 @@ func TestArchiveShareSummary_RequiresProAndReturnsSafePayload(t *testing.T) {
 	}
 	if payload.StartingSurah.Name != "Al-Fatihah" {
 		t.Fatalf("expected canonical surah name, got %q", payload.StartingSurah.Name)
+	}
+}
+
+func TestExportArchives_FreeTierRejected(t *testing.T) {
+	service := New(&mockPlanRepo{}, nil, nil, nil, nil)
+	if _, err := service.ExportArchives(context.Background(), "user-1"); !errors.Is(err, apperror.ErrArchiveExportProRequired) {
+		t.Fatalf("expected ErrArchiveExportProRequired, got %v", err)
 	}
 }
 

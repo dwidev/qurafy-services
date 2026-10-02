@@ -33,6 +33,7 @@ type RemindersView struct {
 	MaxPerDay         int
 	Timezone          string
 	SendHour          int
+	SendHourIsCustom  bool
 	EffectiveSendTime string
 	Shifted           bool
 	QuietHours        quiethours.QuietHours
@@ -115,7 +116,7 @@ func (s *Service) GetReminders(ctx context.Context, userID string, timezoneHeade
 		return RemindersView{}, err
 	}
 
-	return buildView(shared, kinds, tier, offerAvailable), nil
+	return buildView(shared, kinds, tier, offerAvailable, s.isCustomSendHour(shared.SendHour)), nil
 }
 
 // UpdateReminders applies a patch. It is the only path that creates a reminder
@@ -154,6 +155,19 @@ func (s *Service) UpdateReminders(ctx context.Context, input UpdateRemindersInpu
 	scheduleMoved := shared.SendHour != previous.SendHour ||
 		shared.Timezone != previous.Timezone ||
 		shared.QuietHours != previous.QuietHours
+
+	// Gate custom sendHour: Free users may not choose an hour other than the
+	// server default. Only an explicit request is checked, so a downgraded user
+	// whose stored hour is no longer the default can still edit everything else.
+	if input.SendHour != nil && *input.SendHour != s.defaultSendHour {
+		tier, tierErr := s.tierFor(ctx, input.UserID)
+		if tierErr != nil {
+			return RemindersView{}, tierErr
+		}
+		if tier != entitlement.TierPro {
+			return RemindersView{}, apperror.ErrReminderCustomSendHourProRequired
+		}
+	}
 
 	requested, err := s.resolveRequestedKinds(ctx, input)
 	if err != nil {
@@ -221,7 +235,7 @@ func (s *Service) UpdateReminders(ctx context.Context, input UpdateRemindersInpu
 		return RemindersView{}, err
 	}
 
-	return buildView(shared, kinds, tier, offerAvailable), nil
+	return buildView(shared, kinds, tier, offerAvailable, s.isCustomSendHour(shared.SendHour)), nil
 }
 
 func applySharedPatch(shared *entity.ReminderSharedSettings, input UpdateRemindersInput) error {
@@ -491,6 +505,7 @@ func buildView(
 	kinds []entity.UserReminder,
 	tier entitlement.Tier,
 	offerAvailable bool,
+	sendHourIsCustom bool,
 ) RemindersView {
 	loc := locationFor(shared.Timezone)
 	stored := make(map[entity.ReminderKind]entity.UserReminder, len(kinds))
@@ -535,6 +550,7 @@ func buildView(
 		MaxPerDay:         entitlement.LimitsFor(tier).ReminderMaxPerDay,
 		Timezone:          shared.Timezone,
 		SendHour:          shared.SendHour,
+		SendHourIsCustom:  sendHourIsCustom,
 		EffectiveSendTime: effective,
 		Shifted:           shifted,
 		QuietHours:        shared.QuietHours,
