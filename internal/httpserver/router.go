@@ -16,6 +16,7 @@ import (
 	reminderhandler "qurafy-services/internal/reminder/handler"
 	savedversehandler "qurafy-services/internal/savedverse/handler"
 	settingshandler "qurafy-services/internal/settings/handler"
+	subscriptionhandler "qurafy-services/internal/subscription/handler"
 	"qurafy-services/pkg/apperror"
 	"qurafy-services/pkg/database"
 	"qurafy-services/pkg/httpresponse"
@@ -34,6 +35,7 @@ type Dependencies struct {
 	Analytics      *analyticshandler.Handler
 	Reminders      *reminderhandler.Handler
 	Notifications  *notificationhandler.Handler
+	Subscriptions  *subscriptionhandler.Handler
 	RateLimiter    func(http.Handler) http.Handler
 	BasicAuth      func(http.Handler) http.Handler
 }
@@ -70,6 +72,15 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 			auth.Post("/google", dependencies.Auth.Google)
 			auth.Post("/refresh", dependencies.Auth.Refresh)
 			auth.With(dependencies.AuthMiddleware).Post("/logout", dependencies.Auth.Logout)
+		})
+
+		api.Route("/me", func(me chi.Router) {
+			me.Use(dependencies.AuthMiddleware)
+			me.Get("/entitlements", dependencies.Subscriptions.Entitlements)
+		})
+
+		api.Route("/subscriptions", func(subs chi.Router) {
+			subs.Post("/webhook/{provider}", dependencies.Subscriptions.Webhook)
 		})
 
 		api.Route("/tracker/khatam", func(khatam chi.Router) {

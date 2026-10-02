@@ -208,6 +208,30 @@ type ScheduleReflection struct {
 	UpdatedAt        pgtype.Timestamptz
 }
 
+type Subscription struct {
+	ID                pgtype.UUID
+	UserID            pgtype.UUID
+	Tier              string
+	Status            string
+	Provider          string
+	ProviderSubID     pgtype.Text
+	StartedAt         pgtype.Timestamptz
+	ExpiresAt         pgtype.Timestamptz
+	CancelAtPeriodEnd bool
+	Environment       string
+	CreatedAt         pgtype.Timestamptz
+	UpdatedAt         pgtype.Timestamptz
+}
+
+type SubscriptionEvent struct {
+	ID          pgtype.UUID
+	EventID     string
+	Provider    string
+	EventType   string
+	Payload     []byte
+	ProcessedAt pgtype.Timestamptz
+}
+
 type Surah struct {
 	ID              int16
 	NameArabic      string

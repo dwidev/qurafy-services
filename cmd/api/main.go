@@ -42,7 +42,11 @@ import (
 	settingshandler "qurafy-services/internal/settings/handler"
 	settingsrepo "qurafy-services/internal/settings/repository"
 	settingsusecase "qurafy-services/internal/settings/usecase"
+	subscriptionhandler "qurafy-services/internal/subscription/handler"
+	subscriptionrepo "qurafy-services/internal/subscription/repository"
+	subscriptionusecase "qurafy-services/internal/subscription/usecase"
 	"qurafy-services/pkg/database"
+	"qurafy-services/pkg/entitlement"
 	"qurafy-services/pkg/push"
 	quranpkg "qurafy-services/pkg/quran"
 	redispkg "qurafy-services/pkg/redis"
@@ -120,6 +124,12 @@ func main() {
 	khatamService := khatamusecase.New(khatamPlanRepository, khatamScheduleRepository, khatamSessionRepository, txBeginner, redis).
 		WithAnalyticsCache(&analyticsCacheAdapter{cache: redis})
 
+	subscriptionRepository := subscriptionrepo.New(dbPool)
+	subscriptionService := subscriptionusecase.New(subscriptionRepository, redis)
+	subscriptionHandler := subscriptionhandler.New(subscriptionService)
+	subscriptionTierProvider := &subscriptionTierProvider{subscriptions: subscriptionService}
+	khatamService.WithTierProvider(subscriptionTierProvider)
+
 	quranRepository := quranrepo.NewQuranRepository(dbPool)
 	quranScheduleAdapter := &scheduleAdapter{schedules: khatamScheduleRepository}
 	quranService := quranusecase.New(quranRepository, redis, quranScheduleAdapter)
@@ -159,7 +169,7 @@ func main() {
 		redis,
 		reminderPlanAdapter,
 		reminderPlanAdapter,
-	)
+	).WithTierProvider(subscriptionTierProvider)
 
 	notificationDeviceAdapter := &notificationDeviceAdapter{devices: deviceRepository}
 	notificationService := notificationusecase.New(
@@ -194,6 +204,7 @@ func main() {
 			Analytics:      analyticshandler.New(analyticsService),
 			Reminders:      reminderhandler.New(reminderService),
 			Notifications:  notificationhandler.New(notificationService),
+			Subscriptions:  subscriptionHandler,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
@@ -281,6 +292,7 @@ func (a *scheduleAdapter) FindSchedule(ctx context.Context, scheduleID string) (
 	if err != nil || !ok {
 		return quranusecase.ScheduleInfo{}, ok, err
 	}
+
 	return quranusecase.ScheduleInfo{
 		ID:         schedule.ID,
 		StartPage:  schedule.StartPosition.Page,
@@ -417,4 +429,18 @@ func (a *reminderPlanAdapter) CountUnreadPastDays(ctx context.Context, userID st
 	}
 
 	return a.schedules.CountUnreadPastDays(ctx, plan.ID, beforeDate)
+}
+
+// subscriptionTierProvider adapts the subscription domain's authoritative tier
+// calculation to the TierProvider interface consumed by khatam and reminder.
+type subscriptionTierProvider struct {
+	subscriptions *subscriptionusecase.Service
+}
+
+func (p *subscriptionTierProvider) Tier(ctx context.Context, userID string) (entitlement.Tier, error) {
+	if p.subscriptions == nil {
+		return entitlement.TierFree, nil
+	}
+
+	return p.subscriptions.ResolveTier(ctx, userID)
 }
