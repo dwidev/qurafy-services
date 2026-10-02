@@ -116,7 +116,7 @@ func (q *Queries) CountUnreadPastSchedules(ctx context.Context, arg CountUnreadP
 const createKhatamPlan = `-- name: CreateKhatamPlan :one
 INSERT INTO khatam_plans (id, user_id, name, start_position, start_source, start_date, target_date, status, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), now())
-RETURNING id, user_id, name, start_position, start_source, start_date, target_date, status, completed_at, total_reading_seconds, total_days, last_regenerated_at, paused_until, smart_recovery_count, created_at, updated_at
+RETURNING id, user_id, name, start_position, start_source, start_date, target_date, status, completed_at, total_reading_seconds, total_days, last_regenerated_at, paused_until, smart_recovery_count, last_smart_recovery_at, created_at, updated_at
 `
 
 type CreateKhatamPlanParams struct {
@@ -145,6 +145,7 @@ type CreateKhatamPlanRow struct {
 	LastRegeneratedAt   pgtype.Timestamptz
 	PausedUntil         pgtype.Date
 	SmartRecoveryCount  int32
+	LastSmartRecoveryAt pgtype.Timestamptz
 	CreatedAt           pgtype.Timestamptz
 	UpdatedAt           pgtype.Timestamptz
 }
@@ -176,6 +177,7 @@ func (q *Queries) CreateKhatamPlan(ctx context.Context, arg CreateKhatamPlanPara
 		&i.LastRegeneratedAt,
 		&i.PausedUntil,
 		&i.SmartRecoveryCount,
+		&i.LastSmartRecoveryAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -531,7 +533,7 @@ func (q *Queries) ExportKhatamArchiveHistoryByUserID(ctx context.Context, userID
 }
 
 const findActiveKhatamPlanByUserID = `-- name: FindActiveKhatamPlanByUserID :one
-SELECT id, user_id, name, start_position, start_source, start_date, target_date, status, completed_at, total_reading_seconds, total_days, last_regenerated_at, paused_until, smart_recovery_count, created_at, updated_at
+SELECT id, user_id, name, start_position, start_source, start_date, target_date, status, completed_at, total_reading_seconds, total_days, last_regenerated_at, paused_until, smart_recovery_count, last_smart_recovery_at, created_at, updated_at
 FROM khatam_plans
 WHERE user_id = $1 AND status = 'active'
 LIMIT 1
@@ -552,6 +554,7 @@ type FindActiveKhatamPlanByUserIDRow struct {
 	LastRegeneratedAt   pgtype.Timestamptz
 	PausedUntil         pgtype.Date
 	SmartRecoveryCount  int32
+	LastSmartRecoveryAt pgtype.Timestamptz
 	CreatedAt           pgtype.Timestamptz
 	UpdatedAt           pgtype.Timestamptz
 }
@@ -574,6 +577,7 @@ func (q *Queries) FindActiveKhatamPlanByUserID(ctx context.Context, userID pgtyp
 		&i.LastRegeneratedAt,
 		&i.PausedUntil,
 		&i.SmartRecoveryCount,
+		&i.LastSmartRecoveryAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -614,7 +618,7 @@ func (q *Queries) FindKhatamConsistencyByPlanID(ctx context.Context, planID pgty
 }
 
 const findKhatamPlanByID = `-- name: FindKhatamPlanByID :one
-SELECT id, user_id, name, start_position, start_source, start_date, target_date, status, completed_at, total_reading_seconds, total_days, last_regenerated_at, paused_until, smart_recovery_count, created_at, updated_at
+SELECT id, user_id, name, start_position, start_source, start_date, target_date, status, completed_at, total_reading_seconds, total_days, last_regenerated_at, paused_until, smart_recovery_count, last_smart_recovery_at, created_at, updated_at
 FROM khatam_plans
 WHERE id = $1
 LIMIT 1
@@ -635,6 +639,7 @@ type FindKhatamPlanByIDRow struct {
 	LastRegeneratedAt   pgtype.Timestamptz
 	PausedUntil         pgtype.Date
 	SmartRecoveryCount  int32
+	LastSmartRecoveryAt pgtype.Timestamptz
 	CreatedAt           pgtype.Timestamptz
 	UpdatedAt           pgtype.Timestamptz
 }
@@ -657,6 +662,7 @@ func (q *Queries) FindKhatamPlanByID(ctx context.Context, id pgtype.UUID) (FindK
 		&i.LastRegeneratedAt,
 		&i.PausedUntil,
 		&i.SmartRecoveryCount,
+		&i.LastSmartRecoveryAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -1491,18 +1497,6 @@ func (q *Queries) IncrementKhatamPlanAdjustmentCount(ctx context.Context, id pgt
 	return err
 }
 
-const incrementKhatamPlanSmartRecoveryCount = `-- name: IncrementKhatamPlanSmartRecoveryCount :exec
-UPDATE khatam_plans
-SET smart_recovery_count = smart_recovery_count + 1,
-    updated_at = now()
-WHERE id = $1
-`
-
-func (q *Queries) IncrementKhatamPlanSmartRecoveryCount(ctx context.Context, id pgtype.UUID) error {
-	_, err := q.db.Exec(ctx, incrementKhatamPlanSmartRecoveryCount, id)
-	return err
-}
-
 const listKhatamArchivesByUserID = `-- name: ListKhatamArchivesByUserID :many
 SELECT
     kp.id,
@@ -1627,6 +1621,19 @@ type MarkPastSchedulesAsMissedParams struct {
 
 func (q *Queries) MarkPastSchedulesAsMissed(ctx context.Context, arg MarkPastSchedulesAsMissedParams) error {
 	_, err := q.db.Exec(ctx, markPastSchedulesAsMissed, arg.PlanID, arg.ScheduledDate)
+	return err
+}
+
+const recordKhatamPlanSmartRecovery = `-- name: RecordKhatamPlanSmartRecovery :exec
+UPDATE khatam_plans
+SET smart_recovery_count = smart_recovery_count + 1,
+    last_smart_recovery_at = now(),
+    updated_at = now()
+WHERE id = $1
+`
+
+func (q *Queries) RecordKhatamPlanSmartRecovery(ctx context.Context, id pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, recordKhatamPlanSmartRecovery, id)
 	return err
 }
 

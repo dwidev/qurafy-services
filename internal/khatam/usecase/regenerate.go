@@ -33,8 +33,13 @@ func (s *Service) Regenerate(ctx context.Context, planID string, targetDate time
 			return entity.KhatamPlan{}, nil, err
 		}
 
-		if tier == entitlement.TierFree && plan.SmartRecoveryCount >= 2 {
-			return entity.KhatamPlan{}, nil, apperror.ErrSmartRecoveryLimitExceeded
+		if tier == entitlement.TierFree && smartRecoveryWindowActive(plan.LastSmartRecoveryAt, time.Now()) {
+			nextAvailable := plan.LastSmartRecoveryAt.UTC().Add(SmartRecoveryWindowDuration)
+			err := apperror.WithData(
+				apperror.ErrSmartRecoveryLimitExceeded,
+				map[string]any{"nextAvailableAt": nextAvailable.Format(time.RFC3339)},
+			)
+			return entity.KhatamPlan{}, nil, err
 		}
 	}
 
@@ -76,10 +81,12 @@ func (s *Service) Regenerate(ctx context.Context, planID string, targetDate time
 	}
 
 	if operation == entity.RegenerateOperationSmartRecovery {
-		if err := ktx.IncrementSmartRecoveryCount(ctx, plan.ID); err != nil {
+		if err := ktx.RecordSmartRecovery(ctx, plan.ID); err != nil {
 			return entity.KhatamPlan{}, nil, err
 		}
 		plan.SmartRecoveryCount++
+		nowAt := time.Now().UTC()
+		plan.LastSmartRecoveryAt = &nowAt
 	}
 
 	if err := txn.Commit(ctx); err != nil {
@@ -103,4 +110,17 @@ func highestPosValue(highestPos *entity.ReadingPosition, defaultPos entity.Readi
 		return *highestPos
 	}
 	return defaultPos
+}
+
+// SmartRecoveryWindowDuration is the Free-tier recovery window: 1x per
+// rolling 7 days, gated on last_smart_recovery_at. ponytail: calendar-week
+// reset when retention metrics justify the added scheduler/cron complexity.
+const SmartRecoveryWindowDuration = 7 * 24 * time.Hour
+
+func smartRecoveryWindowActive(lastUsedAt *time.Time, now time.Time) bool {
+	if lastUsedAt == nil {
+		return false
+	}
+
+	return now.Sub(lastUsedAt.UTC()) < SmartRecoveryWindowDuration
 }

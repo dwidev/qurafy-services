@@ -9,6 +9,9 @@ type Error struct {
 	Code       string
 	Message    string
 	HTTPStatus int
+	// Data carries optional machine-readable context for the client, e.g.
+	// `nextAvailableAt` on a quota error. It is nil for most errors.
+	Data map[string]any
 }
 
 func (e *Error) Error() string { return e.Message }
@@ -48,7 +51,7 @@ var (
 	ErrReminderDeviceLimitExceeded       = New("REMINDER_DEVICE_LIMIT_EXCEEDED", "device limit reached", 422)
 	ErrReminderPlanRequired              = New("REMINDER_PLAN_REQUIRED", "a khatam plan is required before reminders can be enabled", 409)
 	ErrReminderCustomSendHourProRequired = New("REMINDER_CUSTOM_SEND_HOUR_PRO_REQUIRED", "custom reminder send hour requires Qurafy Pro", 422)
-	ErrSmartRecoveryLimitExceeded        = New("SMART_RECOVERY_LIMIT_EXCEEDED", "free tier limit of 2 smart recoveries exceeded", 422)
+	ErrSmartRecoveryLimitExceeded        = New("SMART_RECOVERY_LIMIT_EXCEEDED", "smart recovery is available once per 7 rolling days on free tier", 422)
 	ErrArchiveExportProRequired          = New("ARCHIVE_EXPORT_PRO_REQUIRED", "exporting khatam archive CSV requires Qurafy Pro", 422)
 	ErrArchiveShareProRequired           = New("ARCHIVE_SHARE_PRO_REQUIRED", "sharing khatam archive summary requires Qurafy Pro", 422)
 	ErrAnalyticsProRequired              = New("ANALYTICS_PRO_REQUIRED", "historical analytics requires Qurafy Pro", 422)
@@ -65,7 +68,11 @@ var (
 )
 
 func WithMessage(base *Error, message string) *Error {
-	return New(base.Code, message, base.HTTPStatus)
+	return &Error{Code: base.Code, Message: message, HTTPStatus: base.HTTPStatus, Data: base.Data}
+}
+
+func WithData(base *Error, data map[string]any) *Error {
+	return &Error{Code: base.Code, Message: base.Message, HTTPStatus: base.HTTPStatus, Data: data}
 }
 
 func As(err error) *Error {

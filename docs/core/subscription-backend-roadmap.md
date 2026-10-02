@@ -30,7 +30,7 @@ Garis eksekusi bersifat sekuensial. Fase berikutnya tidak dapat dimulai sebelum 
                                     ▼
 ┌────────────────────────────────────────────────────────────────────────┐
 │ Phase 3: Adaptasi & Gating Fitur Existing (Server-Side Enforcement)    │
-│ - Khatam: Smart Recovery (counter 2x) & Mode Jeda (unmetered Pro)      │
+│ - Khatam: Smart Recovery (rolling 7 hari) & Mode Jeda (unmetered Pro)   │
 │ - Archive: Export CSV & Share Summary Pro-gated                        │
 │ - Reminder: Custom Send Hour & Weekend/Behind Pro-gated                │
 │ - Analytics: Historical Weekly/Monthly Pro-gated                       │
@@ -150,8 +150,8 @@ CREATE TABLE subscription_events (
 ### Phase 3: Adaptasi & Gating Fitur Existing
 
 **1. Smart Recovery vs Target Change (`internal/khatam`):**
-- Migrasi: `ALTER TABLE khatam_plans ADD COLUMN smart_recovery_count INT NOT NULL DEFAULT 0;`
-- Logika `regenerate.go`: Jika `operation == "smart_recovery"`, Free dibatasi tepat 2x per plan (tolak ke-3 dengan `422 SMART_RECOVERY_LIMIT_EXCEEDED`). `target_change` tidak menyentuh counter.
+- Migrasi: `ALTER TABLE khatam_plans ADD COLUMN smart_recovery_count INT NOT NULL DEFAULT 0;` dan `ADD COLUMN last_smart_recovery_at TIMESTAMPTZ NULL;`.
+- Logika `regenerate.go`: Jika `operation == "smart_recovery"`, Free dibatasi 1x per rolling 7 hari kalender per plan (tolak permintaan kedua jika `last_smart_recovery_at` < 7 hari lalu dengan `422 SMART_RECOVERY_LIMIT_EXCEEDED` + `data.nextAvailableAt`). `target_change` tidak menyentuh counter maupun timestamp.
 
 **2. Mode Jeda Pro (`pkg/entitlement` & `internal/khatam`):**
 - Perbarui `pkg/entitlement/limits.go`: `LimitsFor(TierPro)` mengembalikan `PauseMaxDays: 0` (representasi unmetered).
@@ -238,7 +238,7 @@ CREATE TABLE group_invitations (
 | Fitur | Skenario Uji Validasi | Hasil yang Diharapkan |
 |---|---|---|
 | **Entitlement** | Purchase atau Renewal pada perangkat A, restore pada perangkat B | Snapshot entitlement identik di kedua perangkat |
-| **Smart Recovery** | User Free melakukan `smart_recovery` 2x lalu request ke-3 | Dua request pertama sukses, request ke-3 ditolak `422 SMART_RECOVERY_LIMIT_EXCEEDED` |
+| **Smart Recovery** | User Free melakukan `smart_recovery` 1x lalu request ke-2 dalam < 7 hari | Request pertama sukses, request ke-2 ditolak `422 SMART_RECOVERY_LIMIT_EXCEEDED` |
 | **Target Change** | User Free melakukan 5x `target_change` berurutan | Seluruhnya sukses, counter `smart_recovery_count` tetap 0 |
 | **Mode Jeda** | User Pro menjeda selama 45 hari berturut-turut | Berhasil tanpa error `PAUSE_DURATION_EXCEEDED` |
 | **Mode Jeda Downgrade** | Expiry Pro terjadi saat user sedang dalam jeda 20 hari | Jeda tetap aktif hingga `paused_until`, Free limit hanya berlaku pada jeda selanjutnya |

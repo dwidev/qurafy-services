@@ -355,17 +355,17 @@ type mockKhatamTx struct {
 	recordRollupFn          func(ctx context.Context, userID string, activityDate time.Time, durationSeconds, pagesRead, versesRead int, windowKey string) error
 	recordTargetMetFn       func(ctx context.Context, userID string, activityDate time.Time) error
 
-	lockPlanFn               func(ctx context.Context, planID string) error
-	createPauseFn            func(ctx context.Context, pause entity.PlanPause) (entity.PlanPause, error)
-	updatePauseFn            func(ctx context.Context, pauseID string, endDate time.Time, shiftDays int) error
-	setPausedUntilFn         func(ctx context.Context, planID string, pausedUntil *time.Time) error
-	updateTargetDateFn       func(ctx context.Context, planID string, targetDate time.Time) error
-	incrementAdjustmentFn    func(ctx context.Context, planID string) error
-	incrementSmartRecoveryFn func(ctx context.Context, planID string) error
-	deleteFutureFn           func(ctx context.Context, planID string, from time.Time) error
-	deleteUntouchedFn        func(ctx context.Context, planID string) error
-	maxDayNumberFn           func(ctx context.Context, planID string) int
-	createSchedulesFn        func(ctx context.Context, schedules []entity.PlanSchedule) error
+	lockPlanFn            func(ctx context.Context, planID string) error
+	createPauseFn         func(ctx context.Context, pause entity.PlanPause) (entity.PlanPause, error)
+	updatePauseFn         func(ctx context.Context, pauseID string, endDate time.Time, shiftDays int) error
+	setPausedUntilFn      func(ctx context.Context, planID string, pausedUntil *time.Time) error
+	updateTargetDateFn    func(ctx context.Context, planID string, targetDate time.Time) error
+	incrementAdjustmentFn func(ctx context.Context, planID string) error
+	recordSmartRecoveryFn func(ctx context.Context, planID string) error
+	deleteFutureFn        func(ctx context.Context, planID string, from time.Time) error
+	deleteUntouchedFn     func(ctx context.Context, planID string) error
+	maxDayNumberFn        func(ctx context.Context, planID string) int
+	createSchedulesFn     func(ctx context.Context, schedules []entity.PlanSchedule) error
 
 	locked           bool
 	createdPlans     []entity.KhatamPlan
@@ -505,9 +505,9 @@ func (m *mockKhatamTx) IncrementAdjustmentCount(ctx context.Context, planID stri
 	return nil
 }
 
-func (m *mockKhatamTx) IncrementSmartRecoveryCount(ctx context.Context, planID string) error {
-	if m.incrementSmartRecoveryFn != nil {
-		return m.incrementSmartRecoveryFn(ctx, planID)
+func (m *mockKhatamTx) RecordSmartRecovery(ctx context.Context, planID string) error {
+	if m.recordSmartRecoveryFn != nil {
+		return m.recordSmartRecoveryFn(ctx, planID)
 	}
 	return nil
 }

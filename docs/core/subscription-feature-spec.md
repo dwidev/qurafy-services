@@ -56,7 +56,7 @@ Tabel ini menetapkan hak akses, batas angka, dan status penegakan (*enforcement*
 |---|---|---|---|---|
 | **Baca Mushaf & Audio Qari** | Penuh (seluruh qari & terjemahan) | Penuh | Lisensi konten standar | Endpoint Quran API tetap publik/terotentikasi standar |
 | **Active Khatam Plan** | 1 plan aktif hingga tuntas | 1 plan aktif (sama) | Aturan domain khatam | `GET /plans/active` & `GET /plans/:id/overview` selalu terbuka |
-| **Smart Recovery (Jadwal Terlewat)** | Maksimal 2x pemulihan per plan | Tanpa kuota produk (*unmetered*) | Ya, counter atomik di DB | `POST .../regenerate` wajib kirim `operation: "smart_recovery"`. Error: `422 SMART_RECOVERY_LIMIT_EXCEEDED` |
+| **Smart Recovery (Jadwal Terlewat)** | Maksimal 1x per rolling 7 hari kalender per plan (window per plan, gated timestamp) | Tanpa kuota produk (*unmetered*) | Ya, gated timestamp `last_smart_recovery_at` + counter atomik di DB | `POST .../regenerate` wajib kirim `operation: "smart_recovery"`. Error: `422 SMART_RECOVERY_LIMIT_EXCEEDED` + `data.nextAvailableAt` |
 | **Ubah Target Tanggal Biasa** | Bebas sesuai batas logis plan | Bebas | Validasi domain standar | `POST .../regenerate` kirim `operation: "target_change"`. Tidak memakan kuota recovery |
 | **Mode Jeda (Pause Plan)** | Max 3 hari/jeda, 2x/plan, total shift 6 hari | Tanpa kuota produk (*unmetered*) | Ya, evaluasi batas produk | Free tolak via `PAUSE_*_EXCEEDED`. Pro bebas kuota produk, tetap patuh validasi tanggal logis & anti-abuse |
 | **Progress & Status Hari Ini** | Terbuka penuh di Home | Terbuka penuh di Home | Ya | Read model active plan tidak boleh di-gate |
@@ -83,7 +83,7 @@ Tabel ini menetapkan hak akses, batas angka, dan status penegakan (*enforcement*
 ## 3. Spesifikasi Perubahan Fitur Existing
 
 ### 3.1 Khatam Tracker — Regenerate & Smart Recovery
-- **Tujuan:** Membedakan antara pemulihan jadwal terlewat (*Smart Recovery*) yang berkuota dengan pergeseran target khatam biasa (*Target Change*) yang bebas kuota.
+- **Tujuan:** Membedakan antara pemulihan jadwal terlewat (*Smart Recovery*) yang berkuota rolling 7 hari dengan pergeseran target khatam biasa (*Target Change*) yang bebas kuota.
 - **Perubahan Kontrak (`POST /api/v1/tracker/khatam/plans/:id/regenerate`):**
   - Request body wajib memuat:
     ```json
@@ -95,8 +95,10 @@ Tabel ini menetapkan hak akses, batas angka, dan status penegakan (*enforcement*
 - **Aturan Bisnis & Penegakan Backend:**
   - Jika `operation == "smart_recovery"`:
     - Server memeriksa tier user via `TierProvider`.
-    - Jika tier adalah `free`: periksa nilai `smart_recovery_count` pada plan. Jika sudah mencapai 2, tolak dengan error `422 SMART_RECOVERY_LIMIT_EXCEEDED`.
-    - Jika lolos, dalam transaksi DB yang sama dengan pembuatan jadwal baru, lakukan increment atomik: `smart_recovery_count = smart_recovery_count + 1`.
+    - Jika tier adalah `free`:
+      - Periksa kolom `last_smart_recovery_at` pada plan. Jika timestamp < 7 hari yang lalu, tolak dengan error `422 SMART_RECOVERY_LIMIT_EXCEEDED`; respons error membawa `data: {"nextAvailableAt": "<RFC3339>"}` (timestamp kapan recovery berikutnya available). Bentuk error umum: `{"code": "SMART_RECOVERY_LIMIT_EXCEEDED", "message": "...", "data": {"nextAvailableAt": "..."}}`.
+      - Jika lolos atau kolom null (belum pernah recovery), dalam transaksi DB yang sama dengan pembuatan jadwal baru, lakukan: (1) increment atomik counter `smart_recovery_count`, (2) set `last_smart_recovery_at = now()`.
+    - Jika tier adalah `pro`: lewati pengecekan timestamp, increment counter untuk telemetri.
   - Jika `operation == "target_change"`:
     - Tidak memeriksa atau memotong kuota recovery. Berlaku validasi tanggal target standar (`targetDate > today`).
   - Sesi bacaan yang sudah selesai dan jadwal masa lalu tidak boleh dihapus atau dimutasi.
@@ -233,7 +235,7 @@ Server mengekspos daftar feature key terstandarisasi untuk dikonsumsi oleh aplik
 | `reminder_behind` | Pengingat saat bacaan mulai tertinggal | Backend API Guard & Worker |
 | `reminder_custom_send_hour` | Bebas menentukan jam kirim pengingat harian | Backend API Guard |
 | `unlimited_pause` | Mode jeda tanpa batas durasi, jumlah, atau pergeseran | Backend Logic Guard |
-| `unlimited_recovery` | Smart Recovery tanpa batas kuota produk (melewati batas 2x) | Backend Logic Guard |
+| `unlimited_recovery` | Smart Recovery tanpa batas kuota produk (melewati jendela rolling 7 hari) | Backend Logic Guard |
 | `group_khatam_host` | Hak membuat dan mengelola grup khatam (kapasitas 50 member) | Backend API Guard |
 | `weekly_recap` | Banner rekap tilawah mingguan setiap Senin pagi | Backend API Guard |
 | `background_audio` | Pemutaran audio murottal di latar belakang & layar mati | Flutter Native Audio Player |
@@ -249,7 +251,7 @@ Seluruh endpoint protected mengembalikan format error standar dengan HTTP status
 
 | Kode Galat | HTTP Status | Pesan Error Kanonis | Penyebab |
 |---|---|---|---|
-| `SMART_RECOVERY_LIMIT_EXCEEDED` | 422 | `free tier limit of 2 smart recoveries exceeded` | User Free meminta recovery ke-3 pada plan yang sama |
+| `SMART_RECOVERY_LIMIT_EXCEEDED` | 422 | `smart recovery is available once per 7 rolling days on free tier` | User Free meminta recovery kedua dalam kurun 7 hari dari pemakaian terakhir |
 | `ARCHIVE_EXPORT_PRO_REQUIRED` | 422 | `exporting khatam archive CSV requires Qurafy Pro` | User Free memanggil endpoint export arsip CSV |
 | `ARCHIVE_SHARE_PRO_REQUIRED` | 422 | `sharing khatam archive summary requires Qurafy Pro` | User Free memanggil endpoint ringkasan share arsip |
 | `REMINDER_CUSTOM_SEND_HOUR_PRO_REQUIRED` | 422 | `custom reminder send hour requires Qurafy Pro` | User Free mencoba menyetel jam kirim di luar default server |

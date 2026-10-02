@@ -68,7 +68,7 @@ func int4(value *int) pgtype.Int4 {
 	return pgtype.Int4{Int32: int32(*value), Valid: true}
 }
 
-func mapPlan(id, userID pgtype.UUID, name pgtype.Text, startPosition []byte, startSource string, startDate, targetDate pgtype.Date, status string, lastRegeneratedAtValue pgtype.Timestamptz, pausedUntilValue pgtype.Date, smartRecoveryCount int32) entity.KhatamPlan {
+func mapPlan(id, userID pgtype.UUID, name pgtype.Text, startPosition []byte, startSource string, startDate, targetDate pgtype.Date, status string, lastRegeneratedAtValue pgtype.Timestamptz, pausedUntilValue pgtype.Date, smartRecoveryCount int32, lastSmartRecoveryAtValue pgtype.Timestamptz) entity.KhatamPlan {
 	var planName *string
 	if name.Valid {
 		planName = &name.String
@@ -84,19 +84,25 @@ func mapPlan(id, userID pgtype.UUID, name pgtype.Text, startPosition []byte, sta
 		pausedUntil = &pausedUntilValue.Time
 	}
 
+	var lastSmartRecoveryAt *time.Time
+	if lastSmartRecoveryAtValue.Valid {
+		lastSmartRecoveryAt = &lastSmartRecoveryAtValue.Time
+	}
+
 	return entity.KhatamPlan{
-		ID:                 uuid.UUID(id.Bytes).String(),
-		UserID:             uuid.UUID(userID.Bytes).String(),
-		Name:               planName,
-		StartPosition:      unmarshalPosition(startPosition),
-		StartSource:        entity.StartSource(startSource),
-		StartDate:          startDate.Time,
-		TargetDate:         targetDate.Time,
-		Status:             entity.PlanStatus(status),
-		LastRegeneratedAt:  lastRegeneratedAt,
-		IsPaused:           pausedUntilValue.Valid,
-		PausedUntil:        pausedUntil,
-		SmartRecoveryCount: int(smartRecoveryCount),
+		ID:                  uuid.UUID(id.Bytes).String(),
+		UserID:              uuid.UUID(userID.Bytes).String(),
+		Name:                planName,
+		StartPosition:       unmarshalPosition(startPosition),
+		StartSource:         entity.StartSource(startSource),
+		StartDate:           startDate.Time,
+		TargetDate:          targetDate.Time,
+		Status:              entity.PlanStatus(status),
+		LastRegeneratedAt:   lastRegeneratedAt,
+		IsPaused:            pausedUntilValue.Valid,
+		PausedUntil:         pausedUntil,
+		SmartRecoveryCount:  int(smartRecoveryCount),
+		LastSmartRecoveryAt: lastSmartRecoveryAt,
 	}
 }
 

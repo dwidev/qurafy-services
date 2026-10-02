@@ -114,19 +114,20 @@ type KhatamArchiveShareSummary struct {
 }
 
 type KhatamPlan struct {
-	ID                 string          `json:"id"`
-	UserID             string          `json:"userId"`
-	Name               *string         `json:"name,omitempty"`
-	StartPosition      ReadingPosition `json:"startPosition"`
-	StartSource        StartSource     `json:"startSource"`
-	StartDate          time.Time       `json:"startDate"`
-	TargetDate         time.Time       `json:"targetDate"`
-	Status             PlanStatus      `json:"status"`
-	LastRegeneratedAt  *time.Time      `json:"lastRegeneratedAt,omitempty"`
-	IsPaused           bool            `json:"isPaused"`
-	PausedUntil        *time.Time      `json:"pausedUntil"`
-	SmartRecoveryCount int             `json:"smartRecoveryCount"`
-	Pauses             []PlanPause     `json:"pauses"`
+	ID                  string          `json:"id"`
+	UserID              string          `json:"userId"`
+	Name                *string         `json:"name,omitempty"`
+	StartPosition       ReadingPosition `json:"startPosition"`
+	StartSource         StartSource     `json:"startSource"`
+	StartDate           time.Time       `json:"startDate"`
+	TargetDate          time.Time       `json:"targetDate"`
+	Status              PlanStatus      `json:"status"`
+	LastRegeneratedAt   *time.Time      `json:"lastRegeneratedAt,omitempty"`
+	IsPaused            bool            `json:"isPaused"`
+	PausedUntil         *time.Time      `json:"pausedUntil"`
+	SmartRecoveryCount  int             `json:"smartRecoveryCount"`
+	LastSmartRecoveryAt *time.Time      `json:"lastSmartRecoveryAt,omitempty"`
+	Pauses              []PlanPause     `json:"pauses"`
 }
 
 // Notification is the server-authored text of a moment the reader is told about

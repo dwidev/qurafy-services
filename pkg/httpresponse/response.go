@@ -57,7 +57,17 @@ func AppError(w http.ResponseWriter, err error) {
 
 	appErr := apperror.As(err)
 	logErrorWithCaller(context.Background(), appErr, err)
-	ErrorJSON(w, appErr.HTTPStatus, appErr.Code, appErr.Message)
+	JSON(w, appErr.HTTPStatus, errorBody{
+		Code:    appErr.Code,
+		Message: appErr.Message,
+		Data:    appErr.Data,
+	})
+}
+
+type errorBody struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+	Data    any    `json:"data,omitempty"`
 }
 
 func Respond(w http.ResponseWriter, status int, value any, err error) {

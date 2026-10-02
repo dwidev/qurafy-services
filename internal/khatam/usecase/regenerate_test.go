@@ -2,7 +2,6 @@ package usecase
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"time"
 
@@ -353,19 +352,20 @@ func TestRegenerate_ResumeFromMaxSessionEndPosition(t *testing.T) {
 	}
 }
 
-func newRegenerateSuccessFixture(t *testing.T, tier entitlement.Tier, smartRecoveryCount int) (context.Context, *Service, entity.KhatamPlan, *int) {
+func newRegenerateSuccessFixture(t *testing.T, tier entitlement.Tier, smartRecoveryCount int, lastSmartRecoveryAt *time.Time) (context.Context, *Service, entity.KhatamPlan, *int) {
 	t.Helper()
 
 	today := timeutil.Today()
 
 	plan := entity.KhatamPlan{
-		ID:                 "plan-1",
-		UserID:             "user-1",
-		StartPosition:      entity.ReadingPosition{Surah: 1, Verse: 1},
-		StartDate:          today.Add(-5 * 24 * time.Hour),
-		TargetDate:         today.Add(10 * 24 * time.Hour),
-		Status:             entity.PlanStatusActive,
-		SmartRecoveryCount: smartRecoveryCount,
+		ID:                  "plan-1",
+		UserID:              "user-1",
+		StartPosition:       entity.ReadingPosition{Surah: 1, Verse: 1},
+		StartDate:           today.Add(-5 * 24 * time.Hour),
+		TargetDate:          today.Add(10 * 24 * time.Hour),
+		Status:              entity.PlanStatusActive,
+		SmartRecoveryCount:  smartRecoveryCount,
+		LastSmartRecoveryAt: lastSmartRecoveryAt,
 	}
 
 	lastCompletedSchedule := entity.PlanSchedule{
@@ -398,7 +398,7 @@ func newRegenerateSuccessFixture(t *testing.T, tier entitlement.Tier, smartRecov
 	smartRecoveryCalls := 0
 	ktx := &mockKhatamTx{
 		maxDayNumberFn: func(ctx context.Context, planID string) int { return 5 },
-		incrementSmartRecoveryFn: func(context.Context, string) error {
+		recordSmartRecoveryFn: func(context.Context, string) error {
 			smartRecoveryCalls++
 			return nil
 		},
@@ -410,8 +410,33 @@ func newRegenerateSuccessFixture(t *testing.T, tier entitlement.Tier, smartRecov
 	return context.Background(), svc, plan, &smartRecoveryCalls
 }
 
-func TestRegenerate_SmartRecovery_FreeBelowQuotaSucceedsAndCounts(t *testing.T) {
-	ctx, svc, _, smartRecoveryCalls := newRegenerateSuccessFixture(t, entitlement.TierFree, 1)
+func TestRegenerate_SmartRecovery_FreeFirstTimeSucceedsAndRecordsTimestamp(t *testing.T) {
+	ctx, svc, _, smartRecoveryCalls := newRegenerateSuccessFixture(t, entitlement.TierFree, 0, nil)
+
+	today := timeutil.Today()
+	target := today.Add(20 * 24 * time.Hour)
+
+	plan, _, err := svc.Regenerate(ctx, "plan-1", target, entity.RegenerateOperationSmartRecovery)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if *smartRecoveryCalls != 1 {
+		t.Fatalf("expected smart recovery counter to increment once, got %d", *smartRecoveryCalls)
+	}
+
+	if plan.SmartRecoveryCount != 1 {
+		t.Errorf("expected returned plan count 1, got %d", plan.SmartRecoveryCount)
+	}
+
+	if plan.LastSmartRecoveryAt == nil {
+		t.Fatal("expected LastSmartRecoveryAt to be set on success")
+	}
+}
+
+func TestRegenerate_SmartRecovery_FreeAfter7DaysSucceeds(t *testing.T) {
+	eightDaysAgo := time.Now().UTC().Add(-8 * 24 * time.Hour)
+	ctx, svc, _, smartRecoveryCalls := newRegenerateSuccessFixture(t, entitlement.TierFree, 1, &eightDaysAgo)
 
 	today := timeutil.Today()
 	target := today.Add(20 * 24 * time.Hour)
@@ -430,15 +455,21 @@ func TestRegenerate_SmartRecovery_FreeBelowQuotaSucceedsAndCounts(t *testing.T) 
 	}
 }
 
-func TestRegenerate_SmartRecovery_FreeAtQuotaIsRejected(t *testing.T) {
-	ctx, svc, _, smartRecoveryCalls := newRegenerateSuccessFixture(t, entitlement.TierFree, 2)
+func TestRegenerate_SmartRecovery_FreeWithin7DaysIsRejectedWithNextAvailable(t *testing.T) {
+	threeDaysAgo := time.Now().UTC().Add(-3 * 24 * time.Hour)
+	ctx, svc, _, smartRecoveryCalls := newRegenerateSuccessFixture(t, entitlement.TierFree, 1, &threeDaysAgo)
 
 	today := timeutil.Today()
 	target := today.Add(20 * 24 * time.Hour)
 
 	_, _, err := svc.Regenerate(ctx, "plan-1", target, entity.RegenerateOperationSmartRecovery)
-	if !errors.Is(err, apperror.ErrSmartRecoveryLimitExceeded) {
+	appErr := apperror.As(err)
+	if appErr.Code != apperror.ErrSmartRecoveryLimitExceeded.Code {
 		t.Fatalf("expected SMART_RECOVERY_LIMIT_EXCEEDED, got %v", err)
+	}
+
+	if appErr.Data == nil || appErr.Data["nextAvailableAt"] == nil {
+		t.Fatalf("expected nextAvailableAt in error Data, got %v", appErr.Data)
 	}
 
 	if *smartRecoveryCalls != 0 {
@@ -446,8 +477,9 @@ func TestRegenerate_SmartRecovery_FreeAtQuotaIsRejected(t *testing.T) {
 	}
 }
 
-func TestRegenerate_SmartRecovery_ProIsUnmetered(t *testing.T) {
-	ctx, svc, _, smartRecoveryCalls := newRegenerateSuccessFixture(t, entitlement.TierPro, 5)
+func TestRegenerate_SmartRecovery_ProIsUnmeteredEvenWithin7Days(t *testing.T) {
+	yesterday := time.Now().UTC().Add(-24 * time.Hour)
+	ctx, svc, _, smartRecoveryCalls := newRegenerateSuccessFixture(t, entitlement.TierPro, 5, &yesterday)
 
 	today := timeutil.Today()
 	target := today.Add(20 * 24 * time.Hour)
@@ -467,14 +499,15 @@ func TestRegenerate_SmartRecovery_ProIsUnmetered(t *testing.T) {
 }
 
 func TestRegenerate_TargetChange_DoesNotConsumeSmartRecoveryQuota(t *testing.T) {
-	ctx, svc, _, smartRecoveryCalls := newRegenerateSuccessFixture(t, entitlement.TierFree, 2)
+	yesterday := time.Now().UTC().Add(-24 * time.Hour)
+	ctx, svc, _, smartRecoveryCalls := newRegenerateSuccessFixture(t, entitlement.TierFree, 2, &yesterday)
 
 	today := timeutil.Today()
 	target := today.Add(25 * 24 * time.Hour)
 
 	plan, _, err := svc.Regenerate(ctx, "plan-1", target, entity.RegenerateOperationTargetChange)
 	if err != nil {
-		t.Fatalf("target change above smart recovery quota must succeed, got %v", err)
+		t.Fatalf("target change within recovery window must succeed, got %v", err)
 	}
 
 	if *smartRecoveryCalls != 0 {
@@ -487,7 +520,7 @@ func TestRegenerate_TargetChange_DoesNotConsumeSmartRecoveryQuota(t *testing.T) 
 }
 
 func TestRegenerate_InvalidOperationIsRejected(t *testing.T) {
-	ctx, svc, _, _ := newRegenerateSuccessFixture(t, entitlement.TierFree, 0)
+	ctx, svc, _, _ := newRegenerateSuccessFixture(t, entitlement.TierFree, 0, nil)
 
 	today := timeutil.Today()
 	target := today.Add(20 * 24 * time.Hour)

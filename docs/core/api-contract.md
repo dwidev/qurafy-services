@@ -828,7 +828,7 @@ _(Catatan: `notification` hanya terisi ketika ini adalah **plan pertama** penggu
 ```
 
 - `operation`: wajib, salah satu dari `smart_recovery` | `target_change`.
-  - `smart_recovery`: pemulihan karena jadwal terlewat. Free dibatasi tepat 2 kali per plan (`422 SMART_RECOVERY_LIMIT_EXCEEDED` pada pemakaian ke-3); Pro tanpa kuota produk. Jumlah pemakaian disimpan per plan/user dan di-increment atomik di dalam transaksi regenerate yang sukses.
+  - `smart_recovery`: pemulihan karena jadwal terlewat. Free dibatasi 1x per rolling 7 hari kalender per plan (tolak `422 SMART_RECOVERY_LIMIT_EXCEEDED`; respons error membawa `data.nextAvailableAt` RFC3339 sesuai §10); Pro tanpa kuota produk. Timestamp pemakaian (`last_smart_recovery_at`) dan counter disimpan per plan/user dan di-update atomik di dalam transaksi regenerate yang sukses.
   - `target_change`: perubahan target tanggal biasa. Tidak memeriksa dan tidak mengurangi kuota Smart Recovery; seluruh validasi tanggal dan aturan plan tetap berlaku.
   - Operasi tidak dikenal ditolak `400 INVALID_REQUEST`.
 
@@ -839,7 +839,7 @@ _(Catatan: `notification` hanya terisi ketika ini adalah **plan pertama** penggu
 | HTTP | Code | Kapan |
 | --- | --- | --- |
 | `400` | `INVALID_REQUEST` | Body bukan JSON valid, `targetDate` tidak sah, atau `operation` hilang/tidak dikenal |
-| `422` | `SMART_RECOVERY_LIMIT_EXCEEDED` | Pengguna Free memakai Smart Recovery ke-3 pada plan yang sama |
+| `422` | `SMART_RECOVERY_LIMIT_EXCEEDED` | Pengguna Free meminta Smart Recovery dalam kurun 7 hari dari pemakaian terakhir pada plan yang sama |
 
 ### 3.7 Cancel Plan
 
@@ -2613,6 +2613,17 @@ POST   /api/v1/tracker/khatam/groups/:groupId/leave
 }
 ```
 
+Respons error juga dapat memuat field `data` (opsional) untuk konteks mesin yang dibutuhkan client, misalnya:
+```json
+{
+  "code": "SMART_RECOVERY_LIMIT_EXCEEDED",
+  "message": "smart recovery is available once per 7 rolling days on free tier",
+  "data": {
+    "nextAvailableAt": "2026-10-09T08:00:00Z"
+  }
+}
+```
+
 | HTTP Status | Code Example                 | Description                                                |
 | ----------- | ---------------------------- | ---------------------------------------------------------- |
 | `400`       | `INVALID_REQUEST`            | Validation failure / invalid JSON / bad date format        |
@@ -2642,7 +2653,7 @@ POST   /api/v1/tracker/khatam/groups/:groupId/leave
 | `422`       | `REMINDER_CUSTOM_SEND_HOUR_PRO_REQUIRED` | Jam kirim custom (`sendHour` bukan default server) memerlukan Qurafy Pro |
 | `422`       | `ARCHIVE_EXPORT_PRO_REQUIRED` | Ekspor archive CSV memerlukan Qurafy Pro                   |
 | `422`       | `ARCHIVE_SHARE_PRO_REQUIRED` | Ringkasan khatam untuk dibagikan memerlukan Qurafy Pro      |
-| `422`       | `SMART_RECOVERY_LIMIT_EXCEEDED` | Batas 2 kali Smart Recovery paket Free terlampaui         |
+| `422`       | `SMART_RECOVERY_LIMIT_EXCEEDED` | Batas 1x per rolling 7 hari Smart Recovery paket Free terlampaui         |
 | `422`       | `ANALYTICS_PRO_REQUIRED`    | Historical analytics (weekly/monthly/yearly) memerlukan Qurafy Pro |
 | `422`       | `WEEKLY_RECAP_PRO_REQUIRED` | Weekly recap memerlukan Qurafy Pro                         |
 | `422`       | `GROUP_KHATAM_HOST_PRO_REQUIRED` | Membuat/mengelola group khatam memerlukan Qurafy Pro    |

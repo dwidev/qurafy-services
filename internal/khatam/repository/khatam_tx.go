@@ -209,13 +209,13 @@ func (h *khatamTx) IncrementAdjustmentCount(ctx context.Context, planID string) 
 	return generated.New(h.tx).IncrementKhatamPlanAdjustmentCount(ctx, parsed)
 }
 
-func (h *khatamTx) IncrementSmartRecoveryCount(ctx context.Context, planID string) error {
+func (h *khatamTx) RecordSmartRecovery(ctx context.Context, planID string) error {
 	parsed, err := parseUUID(planID)
 	if err != nil {
 		return err
 	}
 
-	return generated.New(h.tx).IncrementKhatamPlanSmartRecoveryCount(ctx, parsed)
+	return generated.New(h.tx).RecordKhatamPlanSmartRecovery(ctx, parsed)
 }
 
 func (h *khatamTx) DeleteFutureSchedules(ctx context.Context, planID string, from time.Time) error {

@@ -33,6 +33,7 @@ CREATE TABLE khatam_plans (
     paused_until DATE NULL,
     adjustment_count INTEGER NULL DEFAULT 0 CHECK (adjustment_count IS NULL OR adjustment_count >= 0),
     smart_recovery_count INTEGER NOT NULL DEFAULT 0 CHECK (smart_recovery_count >= 0),
+    last_smart_recovery_at TIMESTAMPTZ NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
