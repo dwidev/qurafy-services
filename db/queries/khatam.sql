@@ -1,16 +1,16 @@
 -- name: CreateKhatamPlan :one
 INSERT INTO khatam_plans (id, user_id, name, start_position, start_source, start_date, target_date, status, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), now())
-RETURNING id, user_id, name, start_position, start_source, start_date, target_date, status, completed_at, total_reading_seconds, total_days, last_regenerated_at, paused_until, created_at, updated_at;
+RETURNING id, user_id, name, start_position, start_source, start_date, target_date, status, completed_at, total_reading_seconds, total_days, last_regenerated_at, paused_until, smart_recovery_count, created_at, updated_at;
 
 -- name: FindActiveKhatamPlanByUserID :one
-SELECT id, user_id, name, start_position, start_source, start_date, target_date, status, completed_at, total_reading_seconds, total_days, last_regenerated_at, paused_until, created_at, updated_at
+SELECT id, user_id, name, start_position, start_source, start_date, target_date, status, completed_at, total_reading_seconds, total_days, last_regenerated_at, paused_until, smart_recovery_count, created_at, updated_at
 FROM khatam_plans
 WHERE user_id = $1 AND status = 'active'
 LIMIT 1;
 
 -- name: FindKhatamPlanByID :one
-SELECT id, user_id, name, start_position, start_source, start_date, target_date, status, completed_at, total_reading_seconds, total_days, last_regenerated_at, paused_until, created_at, updated_at
+SELECT id, user_id, name, start_position, start_source, start_date, target_date, status, completed_at, total_reading_seconds, total_days, last_regenerated_at, paused_until, smart_recovery_count, created_at, updated_at
 FROM khatam_plans
 WHERE id = $1
 LIMIT 1;
@@ -481,5 +481,11 @@ SET adjustment_count = CASE
         WHEN adjustment_count IS NULL THEN NULL
         ELSE adjustment_count + 1
     END,
+    updated_at = now()
+WHERE id = $1;
+
+-- name: IncrementKhatamPlanSmartRecoveryCount :exec
+UPDATE khatam_plans
+SET smart_recovery_count = smart_recovery_count + 1,
     updated_at = now()
 WHERE id = $1;

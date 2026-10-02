@@ -85,6 +85,7 @@ type KhatamPlan struct {
 	LastRegeneratedAt   pgtype.Timestamptz
 	PausedUntil         pgtype.Date
 	AdjustmentCount     pgtype.Int4
+	SmartRecoveryCount  int32
 	CreatedAt           pgtype.Timestamptz
 	UpdatedAt           pgtype.Timestamptz
 }

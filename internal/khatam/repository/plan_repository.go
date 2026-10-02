@@ -245,7 +245,7 @@ func (r *planRepository) FindActiveByUserID(ctx context.Context, userID string) 
 		return entity.KhatamPlan{}, false, err
 	}
 
-	plan := mapPlan(row.ID, row.UserID, row.Name, row.StartPosition, row.StartSource, row.StartDate, row.TargetDate, row.Status, row.LastRegeneratedAt, row.PausedUntil)
+	plan := mapPlan(row.ID, row.UserID, row.Name, row.StartPosition, row.StartSource, row.StartDate, row.TargetDate, row.Status, row.LastRegeneratedAt, row.PausedUntil, row.SmartRecoveryCount)
 	return plan, true, nil
 }
 
@@ -263,7 +263,7 @@ func (r *planRepository) FindByID(ctx context.Context, id string) (entity.Khatam
 		return entity.KhatamPlan{}, false, err
 	}
 
-	plan := mapPlan(row.ID, row.UserID, row.Name, row.StartPosition, row.StartSource, row.StartDate, row.TargetDate, row.Status, row.LastRegeneratedAt, row.PausedUntil)
+	plan := mapPlan(row.ID, row.UserID, row.Name, row.StartPosition, row.StartSource, row.StartDate, row.TargetDate, row.Status, row.LastRegeneratedAt, row.PausedUntil, row.SmartRecoveryCount)
 	return plan, true, nil
 }
 
@@ -293,7 +293,7 @@ func createPlan(ctx context.Context, db generated.DBTX, plan entity.KhatamPlan) 
 		return entity.KhatamPlan{}, err
 	}
 
-	return mapPlan(created.ID, created.UserID, created.Name, created.StartPosition, created.StartSource, created.StartDate, created.TargetDate, created.Status, created.LastRegeneratedAt, created.PausedUntil), nil
+	return mapPlan(created.ID, created.UserID, created.Name, created.StartPosition, created.StartSource, created.StartDate, created.TargetDate, created.Status, created.LastRegeneratedAt, created.PausedUntil, created.SmartRecoveryCount), nil
 }
 
 func (r *planRepository) Create(ctx context.Context, plan entity.KhatamPlan) (entity.KhatamPlan, error) {

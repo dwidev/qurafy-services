@@ -2,12 +2,15 @@ package usecase
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
 	"qurafy-services/internal/khatam/entity"
 	"qurafy-services/internal/khatam/repository"
+	"qurafy-services/pkg/apperror"
 	"qurafy-services/pkg/database"
+	"qurafy-services/pkg/entitlement"
 	"qurafy-services/pkg/timeutil"
 )
 
@@ -107,7 +110,7 @@ func TestRegenerate_TodayNotCompleted(t *testing.T) {
 	svc := New(planRepo, scheduleRepo, nil, &mockTxBeginner{}, nil)
 	svc.newTx = func(tx database.Tx) repository.KhatamTx { return ktx }
 
-	_, _, err := svc.Regenerate(context.Background(), "plan-1", newTarget)
+	_, _, err := svc.Regenerate(context.Background(), "plan-1", newTarget, entity.RegenerateOperationTargetChange)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -226,7 +229,7 @@ func TestRegenerate_TodayCompleted_PreservesTodayAndStartsTomorrow(t *testing.T)
 	svc := New(planRepo, scheduleRepo, nil, &mockTxBeginner{}, nil)
 	svc.newTx = func(tx database.Tx) repository.KhatamTx { return ktx }
 
-	_, _, err := svc.Regenerate(context.Background(), "plan-1", newTarget)
+	_, _, err := svc.Regenerate(context.Background(), "plan-1", newTarget, entity.RegenerateOperationTargetChange)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -334,7 +337,7 @@ func TestRegenerate_ResumeFromMaxSessionEndPosition(t *testing.T) {
 	svc := New(planRepo, scheduleRepo, sessionRepo, &mockTxBeginner{}, nil)
 	svc.newTx = func(tx database.Tx) repository.KhatamTx { return ktx }
 
-	_, _, err := svc.Regenerate(context.Background(), "plan-1", newTarget)
+	_, _, err := svc.Regenerate(context.Background(), "plan-1", newTarget, entity.RegenerateOperationTargetChange)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -347,5 +350,155 @@ func TestRegenerate_ResumeFromMaxSessionEndPosition(t *testing.T) {
 	firstNew := createdNewSchedules[0]
 	if firstNew.StartPosition.Surah != 2 || firstNew.StartPosition.Verse != 81 {
 		t.Errorf("expected schedule to resume from MAX session position 2:81, got %d:%d", firstNew.StartPosition.Surah, firstNew.StartPosition.Verse)
+	}
+}
+
+func newRegenerateSuccessFixture(t *testing.T, tier entitlement.Tier, smartRecoveryCount int) (context.Context, *Service, entity.KhatamPlan, *int) {
+	t.Helper()
+
+	today := timeutil.Today()
+
+	plan := entity.KhatamPlan{
+		ID:                 "plan-1",
+		UserID:             "user-1",
+		StartPosition:      entity.ReadingPosition{Surah: 1, Verse: 1},
+		StartDate:          today.Add(-5 * 24 * time.Hour),
+		TargetDate:         today.Add(10 * 24 * time.Hour),
+		Status:             entity.PlanStatusActive,
+		SmartRecoveryCount: smartRecoveryCount,
+	}
+
+	lastCompletedSchedule := entity.PlanSchedule{
+		ID:            "sch-past-5",
+		PlanID:        "plan-1",
+		DayNumber:     5,
+		ScheduledDate: today.Add(-1 * 24 * time.Hour),
+		StartPosition: entity.ReadingPosition{Surah: 2, Verse: 1},
+		EndPosition:   entity.ReadingPosition{Surah: 2, Verse: 100},
+	}
+
+	planRepo := &mockPlanRepo{
+		findByIDFn: func(ctx context.Context, id string) (entity.KhatamPlan, bool, error) {
+			return plan, true, nil
+		},
+	}
+
+	scheduleRepo := &mockScheduleRepo{
+		findLastCompFn: func(ctx context.Context, planID string) (entity.PlanSchedule, bool, error) {
+			return lastCompletedSchedule, true, nil
+		},
+		findTodayFn: func(ctx context.Context, planID string, date time.Time) (entity.PlanSchedule, bool, error) {
+			return entity.PlanSchedule{}, false, nil
+		},
+		findByPlanIDFn: func(ctx context.Context, planID string) ([]entity.PlanSchedule, error) {
+			return []entity.PlanSchedule{lastCompletedSchedule}, nil
+		},
+	}
+
+	smartRecoveryCalls := 0
+	ktx := &mockKhatamTx{
+		maxDayNumberFn: func(ctx context.Context, planID string) int { return 5 },
+		incrementSmartRecoveryFn: func(context.Context, string) error {
+			smartRecoveryCalls++
+			return nil
+		},
+	}
+
+	svc := New(planRepo, scheduleRepo, nil, &mockTxBeginner{}, nil).WithTierProvider(mockTierProvider{tier: tier})
+	svc.newTx = func(tx database.Tx) repository.KhatamTx { return ktx }
+
+	return context.Background(), svc, plan, &smartRecoveryCalls
+}
+
+func TestRegenerate_SmartRecovery_FreeBelowQuotaSucceedsAndCounts(t *testing.T) {
+	ctx, svc, _, smartRecoveryCalls := newRegenerateSuccessFixture(t, entitlement.TierFree, 1)
+
+	today := timeutil.Today()
+	target := today.Add(20 * 24 * time.Hour)
+
+	plan, _, err := svc.Regenerate(ctx, "plan-1", target, entity.RegenerateOperationSmartRecovery)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if *smartRecoveryCalls != 1 {
+		t.Fatalf("expected smart recovery counter to increment once, got %d", *smartRecoveryCalls)
+	}
+
+	if plan.SmartRecoveryCount != 2 {
+		t.Errorf("expected returned plan count 2, got %d", plan.SmartRecoveryCount)
+	}
+}
+
+func TestRegenerate_SmartRecovery_FreeAtQuotaIsRejected(t *testing.T) {
+	ctx, svc, _, smartRecoveryCalls := newRegenerateSuccessFixture(t, entitlement.TierFree, 2)
+
+	today := timeutil.Today()
+	target := today.Add(20 * 24 * time.Hour)
+
+	_, _, err := svc.Regenerate(ctx, "plan-1", target, entity.RegenerateOperationSmartRecovery)
+	if !errors.Is(err, apperror.ErrSmartRecoveryLimitExceeded) {
+		t.Fatalf("expected SMART_RECOVERY_LIMIT_EXCEEDED, got %v", err)
+	}
+
+	if *smartRecoveryCalls != 0 {
+		t.Errorf("expected no counter increment on rejection, got %d", *smartRecoveryCalls)
+	}
+}
+
+func TestRegenerate_SmartRecovery_ProIsUnmetered(t *testing.T) {
+	ctx, svc, _, smartRecoveryCalls := newRegenerateSuccessFixture(t, entitlement.TierPro, 5)
+
+	today := timeutil.Today()
+	target := today.Add(20 * 24 * time.Hour)
+
+	plan, _, err := svc.Regenerate(ctx, "plan-1", target, entity.RegenerateOperationSmartRecovery)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if *smartRecoveryCalls != 1 {
+		t.Fatalf("expected smart recovery counter to increment once, got %d", *smartRecoveryCalls)
+	}
+
+	if plan.SmartRecoveryCount != 6 {
+		t.Errorf("expected returned plan count 6, got %d", plan.SmartRecoveryCount)
+	}
+}
+
+func TestRegenerate_TargetChange_DoesNotConsumeSmartRecoveryQuota(t *testing.T) {
+	ctx, svc, _, smartRecoveryCalls := newRegenerateSuccessFixture(t, entitlement.TierFree, 2)
+
+	today := timeutil.Today()
+	target := today.Add(25 * 24 * time.Hour)
+
+	plan, _, err := svc.Regenerate(ctx, "plan-1", target, entity.RegenerateOperationTargetChange)
+	if err != nil {
+		t.Fatalf("target change above smart recovery quota must succeed, got %v", err)
+	}
+
+	if *smartRecoveryCalls != 0 {
+		t.Errorf("expected target change to skip smart recovery counter, got %d", *smartRecoveryCalls)
+	}
+
+	if plan.SmartRecoveryCount != 2 {
+		t.Errorf("expected smart recovery count to stay 2, got %d", plan.SmartRecoveryCount)
+	}
+}
+
+func TestRegenerate_InvalidOperationIsRejected(t *testing.T) {
+	ctx, svc, _, _ := newRegenerateSuccessFixture(t, entitlement.TierFree, 0)
+
+	today := timeutil.Today()
+	target := today.Add(20 * 24 * time.Hour)
+
+	_, _, err := svc.Regenerate(ctx, "plan-1", target, "")
+	if apperror.As(err).Code != apperror.ErrInvalidRequest.Code {
+		t.Fatalf("expected invalid request for empty operation, got %v", err)
+	}
+
+	_, _, err = svc.Regenerate(ctx, "plan-1", target, "unknown")
+	if apperror.As(err).Code != apperror.ErrInvalidRequest.Code {
+		t.Fatalf("expected invalid request for unknown operation, got %v", err)
 	}
 }

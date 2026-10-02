@@ -54,7 +54,8 @@ type completeScheduleRequest struct {
 }
 
 type regenerateRequest struct {
-	TargetDate string `json:"targetDate"`
+	TargetDate string                     `json:"targetDate"`
+	Operation  entity.RegenerateOperation `json:"operation"`
 }
 
 type pauseRequest struct {
@@ -375,7 +376,12 @@ func (h *Handler) Regenerate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	plan, schedules, err := h.khatam.Regenerate(r.Context(), planID, targetDate)
+	if !entity.IsValidRegenerateOperation(request.Operation) {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "operation must be smart_recovery or target_change"))
+		return
+	}
+
+	plan, schedules, err := h.khatam.Regenerate(r.Context(), planID, targetDate, request.Operation)
 	httpresponse.Respond(w, http.StatusOK, map[string]any{
 		"plan":      plan,
 		"schedules": schedules,

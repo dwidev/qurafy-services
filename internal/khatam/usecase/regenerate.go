@@ -6,13 +6,18 @@ import (
 
 	"qurafy-services/internal/khatam/entity"
 	"qurafy-services/pkg/apperror"
+	"qurafy-services/pkg/entitlement"
 	"qurafy-services/pkg/timeutil"
 )
 
 // Regenerate recomputes the remaining schedule from the last recorded reading
 // position. It shares one engine with resume (see schedule_engine.go) and writes
 // inside a single transaction.
-func (s *Service) Regenerate(ctx context.Context, planID string, targetDate time.Time) (entity.KhatamPlan, []entity.PlanSchedule, error) {
+func (s *Service) Regenerate(ctx context.Context, planID string, targetDate time.Time, operation entity.RegenerateOperation) (entity.KhatamPlan, []entity.PlanSchedule, error) {
+	if !entity.IsValidRegenerateOperation(operation) {
+		return entity.KhatamPlan{}, nil, apperror.WithMessage(apperror.ErrInvalidRequest, "operation must be smart_recovery or target_change")
+	}
+
 	plan, ok, err := s.plans.FindByID(ctx, planID)
 	if err != nil {
 		return entity.KhatamPlan{}, nil, err
@@ -20,6 +25,17 @@ func (s *Service) Regenerate(ctx context.Context, planID string, targetDate time
 
 	if !ok {
 		return entity.KhatamPlan{}, nil, apperror.ErrInvalidRequest
+	}
+
+	if operation == entity.RegenerateOperationSmartRecovery {
+		tier, err := s.tiers.Tier(ctx, plan.UserID)
+		if err != nil {
+			return entity.KhatamPlan{}, nil, err
+		}
+
+		if tier == entitlement.TierFree && plan.SmartRecoveryCount >= 2 {
+			return entity.KhatamPlan{}, nil, apperror.ErrSmartRecoveryLimitExceeded
+		}
 	}
 
 	today := timeutil.Today(ctx)
@@ -57,6 +73,13 @@ func (s *Service) Regenerate(ctx context.Context, planID string, targetDate time
 
 	if err := ktx.IncrementAdjustmentCount(ctx, plan.ID); err != nil {
 		return entity.KhatamPlan{}, nil, err
+	}
+
+	if operation == entity.RegenerateOperationSmartRecovery {
+		if err := ktx.IncrementSmartRecoveryCount(ctx, plan.ID); err != nil {
+			return entity.KhatamPlan{}, nil, err
+		}
+		plan.SmartRecoveryCount++
 	}
 
 	if err := txn.Commit(ctx); err != nil {

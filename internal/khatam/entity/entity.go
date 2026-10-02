@@ -37,6 +37,19 @@ const (
 	StartSourceScan   StartSource = "scan"
 )
 
+// RegenerateOperation distinguishes why a plan schedule was rebuilt. The
+// operation is supplied by the client and validated server-side.
+type RegenerateOperation string
+
+const (
+	RegenerateOperationSmartRecovery RegenerateOperation = "smart_recovery"
+	RegenerateOperationTargetChange  RegenerateOperation = "target_change"
+)
+
+func IsValidRegenerateOperation(value RegenerateOperation) bool {
+	return value == RegenerateOperationSmartRecovery || value == RegenerateOperationTargetChange
+}
+
 type KhatamArchiveDetail struct {
 	Archive        KhatamArchive        `json:"archive"`
 	ReadingHistory KhatamArchiveHistory `json:"readingHistory"`
@@ -101,18 +114,19 @@ type KhatamArchiveShareSummary struct {
 }
 
 type KhatamPlan struct {
-	ID                string          `json:"id"`
-	UserID            string          `json:"userId"`
-	Name              *string         `json:"name,omitempty"`
-	StartPosition     ReadingPosition `json:"startPosition"`
-	StartSource       StartSource     `json:"startSource"`
-	StartDate         time.Time       `json:"startDate"`
-	TargetDate        time.Time       `json:"targetDate"`
-	Status            PlanStatus      `json:"status"`
-	LastRegeneratedAt *time.Time      `json:"lastRegeneratedAt,omitempty"`
-	IsPaused          bool            `json:"isPaused"`
-	PausedUntil       *time.Time      `json:"pausedUntil"`
-	Pauses            []PlanPause     `json:"pauses"`
+	ID                 string          `json:"id"`
+	UserID             string          `json:"userId"`
+	Name               *string         `json:"name,omitempty"`
+	StartPosition      ReadingPosition `json:"startPosition"`
+	StartSource        StartSource     `json:"startSource"`
+	StartDate          time.Time       `json:"startDate"`
+	TargetDate         time.Time       `json:"targetDate"`
+	Status             PlanStatus      `json:"status"`
+	LastRegeneratedAt  *time.Time      `json:"lastRegeneratedAt,omitempty"`
+	IsPaused           bool            `json:"isPaused"`
+	PausedUntil        *time.Time      `json:"pausedUntil"`
+	SmartRecoveryCount int             `json:"smartRecoveryCount"`
+	Pauses             []PlanPause     `json:"pauses"`
 }
 
 // Notification is the server-authored text of a moment the reader is told about

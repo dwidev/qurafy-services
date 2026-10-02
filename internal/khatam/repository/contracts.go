@@ -79,6 +79,7 @@ type KhatamTx interface {
 	SetPausedUntil(ctx context.Context, planID string, pausedUntil *time.Time) error
 	UpdateTargetDate(context.Context, string, time.Time) error
 	IncrementAdjustmentCount(context.Context, string) error
+	IncrementSmartRecoveryCount(context.Context, string) error
 	DeleteFutureSchedules(context.Context, string, time.Time) error
 	DeleteUntouchedSchedulesInPauseRanges(context.Context, string) error
 	MaxDayNumber(context.Context, string) (int, error)
