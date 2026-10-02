@@ -2589,7 +2589,22 @@ GET    /api/v1/saved-verses/status?surahNumber=:surahNumber
 # Analytics & Statistics
 GET    /api/v1/analytics?days=:days&recentLimit=:recentLimit
 GET    /api/v1/analytics/yearly?year=:year
-
+# Response 200 (example for ?year=2026 when today is October):
+# {
+#   "year": 2026,
+#   "totals": { "totalDurationSeconds": 86400, "totalPagesRead": 240, "totalSessionsCount": 120, "activeDays": 96 },
+#   "months": [
+#     { "monthNumber": 10, "month": "Oktober", "isAvailable": true,
+#       "totalDurationSeconds": 3600, "totalPagesRead": 20, "totalSessionsCount": 5, "activeDays": 4 },
+#     { "monthNumber": 11, "month": "November", "isAvailable": false,
+#       "totalDurationSeconds": null, "totalPagesRead": null, "totalSessionsCount": null, "activeDays": null }
+#   ]
+# }
+# - months always contains exactly 12 entries (1..12)
+# - when isAvailable is false all metric fields are null (future months are not counted as missed)
+# - omitted ?year defaults to the current year per X-Timezone
+# Errors:
+# - 422 ANALYTICS_PRO_REQUIRED (Free tier gated)
 # Weekly Recap (target)
 GET    /api/v1/recaps/weekly?weekStart=:weekStart
 

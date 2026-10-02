@@ -124,6 +124,11 @@
       "key": "reminder_log_id",
       "value": "",
       "type": "string"
+    },
+    {
+      "key": "analytics_year",
+      "value": "2026",
+      "type": "string"
     }
   ],
   "item": [
@@ -3418,6 +3423,94 @@
             "description": "Mengambil statistik tilawah global dengan parameter kustom: riwayat harian 7 hari dan 10 sesi terbaru."
           },
           "response": []
+        },
+        {
+          "name": "Get Yearly Analytics (Pro)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/analytics/yearly?year={{analytics_year}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "analytics",
+                "yearly"
+              ],
+              "query": [
+                {
+                  "key": "year",
+                  "value": "{{analytics_year}}",
+                  "description": "Tahun kalender (default: tahun berjalan berdasarkan X-Timezone)"
+                }
+              ]
+            },
+            "description": "Mengambil statistik tilawah tahunan kalender (Januari–Desember) dalam 12 bucket. Memerlukan Qurafy Pro — user Free ditolak dengan `422 ANALYTICS_PRO_REQUIRED`. Bulan yang belum berjalan dikembalikan dengan `isAvailable: false` dan metrik bernilai `null`."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200 or 422 (Pro gated)', function () {",
+                  "    pm.expect([200, 422]).to.include(pm.response.code);",
+                  "});",
+                  "",
+                  "if (pm.response.code === 200) {",
+                  "    var data = pm.response.json().data;",
+                  "    pm.test('Exactly 12 month buckets', function () {",
+                  "        pm.expect(data.months).to.have.lengthOf(12);",
+                  "    });",
+                  "    pm.test('Each bucket has monthNumber, month, isAvailable', function () {",
+                  "        data.months.forEach(function (m) {",
+                  "            pm.expect(m).to.have.property('monthNumber');",
+                  "            pm.expect(m).to.have.property('month');",
+                  "            pm.expect(m).to.have.property('isAvailable');",
+                  "        });",
+                  "    });",
+                  "    pm.test('Totals object is present', function () {",
+                  "        pm.expect(data).to.have.property('totals');",
+                  "    });",
+                  "} else {",
+                  "    var res = pm.response.json();",
+                  "    pm.test('Error code is ANALYTICS_PRO_REQUIRED', function () {",
+                  "        pm.expect(res.code).to.eql('ANALYTICS_PRO_REQUIRED');",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ]
         }
       ]
     }
