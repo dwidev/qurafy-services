@@ -2605,8 +2605,22 @@ GET    /api/v1/analytics/yearly?year=:year
 # - omitted ?year defaults to the current year per X-Timezone
 # Errors:
 # - 422 ANALYTICS_PRO_REQUIRED (Free tier gated)
-# Weekly Recap (target)
-GET    /api/v1/recaps/weekly?weekStart=:weekStart
+GET    /api/v1/recaps/weekly?weekStart=:weekStart # X-Timezone header required
+# Response 200 (example for weekStart 2026-09-28):
+# {
+#   "weekStart": "2026-09-28", "weekEnd": "2026-10-04", "weekLabel": "28 Sep - 4 Okt 2026",
+#   "isEmpty": false,
+#   "totalDurationMinutes": 135, "totalPagesRead": 30,
+#   "activeDays": 5, "targetMetDays": 4, "missedDays": 1, "pausedDays": 1,
+#   "dailyBreakdown": [
+#     { "date": "2026-09-28", "dayName": "Sen", "status": "completed",
+#       "durationMinutes": 25, "pagesRead": 6, "isTargetMet": true }
+#   ]
+# }
+# - status enum: "completed" | "paused" | "missed" | "today" | "upcoming"
+# - exactly 7 items from weekStart through weekStart+6
+# Errors:
+# - 422 WEEKLY_RECAP_PRO_REQUIRED (Free tier gated)
 
 # Khatam Groups (target)
 POST   /api/v1/tracker/khatam/groups

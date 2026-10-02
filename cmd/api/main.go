@@ -32,6 +32,9 @@ import (
 	quranhandler "qurafy-services/internal/quran/handler"
 	quranrepo "qurafy-services/internal/quran/repository"
 	quranusecase "qurafy-services/internal/quran/usecase"
+	recapentity "qurafy-services/internal/recap/entity"
+	recaphandler "qurafy-services/internal/recap/handler"
+	recapusecase "qurafy-services/internal/recap/usecase"
 	reminderhandler "qurafy-services/internal/reminder/handler"
 	reminderjob "qurafy-services/internal/reminder/job"
 	reminderrepo "qurafy-services/internal/reminder/repository"
@@ -157,6 +160,10 @@ func main() {
 		WithPauseRangeReader(&pauseRangeAdapter{plans: khatamPlanRepository}).
 		WithTierProvider(subscriptionTierProvider)
 
+	recapService := recapusecase.New(&recapDailyStatsAdapter{analytics: analyticsRepository}).
+		WithTierProvider(subscriptionTierProvider).
+		WithPauseRangeReader(&recapPauseRangeAdapter{plans: khatamPlanRepository})
+
 	reminderPlanAdapter := &reminderPlanAdapter{
 		plans:     khatamPlanRepository,
 		schedules: khatamScheduleRepository,
@@ -203,6 +210,7 @@ func main() {
 			Settings:       settingshandler.New(settingsService),
 			SavedVerse:     savedversehandler.New(savedVerseService),
 			Analytics:      analyticshandler.New(analyticsService),
+			Recaps:         recaphandler.New(recapService),
 			Reminders:      reminderhandler.New(reminderService),
 			Notifications:  notificationhandler.New(notificationService),
 			Subscriptions:  subscriptionHandler,
@@ -344,6 +352,65 @@ func (a *analyticsCacheAdapter) InvalidateAnalytics(ctx context.Context, userID 
 	}
 
 	return a.cache.DelPattern(ctx, analyticsusecase.GlobalCachePattern(userID))
+}
+
+// recapDailyStatsAdapter exposes the analytics read model to the recap domain as
+// the narrower recap entity, dropping fields the recap must not read.
+type recapDailyStatsAdapter struct {
+	analytics analyticsrepo.AnalyticsRepository
+}
+
+func (a *recapDailyStatsAdapter) FindDailyStatsRange(ctx context.Context, userID string, startDate, endDate time.Time) ([]recapentity.DailyStat, error) {
+	stats, _, err := a.analytics.FindDailyStatsRange(ctx, userID, startDate, endDate)
+	if err != nil {
+		return nil, err
+	}
+
+	converted := make([]recapentity.DailyStat, 0, len(stats))
+	for _, stat := range stats {
+		parsedDate, pErr := timeutil.ParseDate(stat.Date)
+		if pErr != nil {
+			continue
+		}
+
+		converted = append(converted, recapentity.DailyStat{
+			Date:            parsedDate,
+			DurationSeconds: stat.DurationSeconds,
+			PagesRead:       stat.PagesRead,
+			VersesRead:      stat.VersesRead,
+			SessionCount:    stat.SessionCount,
+			IsTargetMet:     stat.IsTargetMet,
+		})
+	}
+
+	return converted, nil
+}
+
+// recapPauseRangeAdapter exposes khatam pause windows to the recap domain without
+// letting recap touch khatam tables.
+type recapPauseRangeAdapter struct {
+	plans khatamrepo.PlanRepository
+}
+
+func (a *recapPauseRangeAdapter) FindPauseRanges(ctx context.Context, userID string) (recapentity.PauseRanges, error) {
+	ranges, err := a.plans.FindPauseRangesByUserID(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+
+	if len(ranges) == 0 {
+		return nil, nil
+	}
+
+	converted := make(recapentity.PauseRanges, 0, len(ranges))
+	for _, window := range ranges {
+		converted = append(converted, recapentity.PauseRange{
+			StartDate: timeutil.DateOnly(window.StartDate),
+			EndDate:   timeutil.DateOnly(window.EndDate),
+		})
+	}
+
+	return converted, nil
 }
 
 // reminderPlanAdapter answers the plan and reading questions the reminder domain

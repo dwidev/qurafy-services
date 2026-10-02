@@ -129,6 +129,11 @@
       "key": "analytics_year",
       "value": "2026",
       "type": "string"
+    },
+    {
+      "key": "week_start",
+      "value": "2026-09-28",
+      "type": "string"
     }
   ],
   "item": [
@@ -3505,6 +3510,99 @@
                   "    var res = pm.response.json();",
                   "    pm.test('Error code is ANALYTICS_PRO_REQUIRED', function () {",
                   "        pm.expect(res.code).to.eql('ANALYTICS_PRO_REQUIRED');",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Weekly Recap (Pro)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/recaps/weekly?weekStart={{week_start}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "recaps",
+                "weekly"
+              ],
+              "query": [
+                {
+                  "key": "weekStart",
+                  "value": "{{week_start}}",
+                  "description": "Senin waktu lokal user (format YYYY-MM-DD)"
+                }
+              ]
+            },
+            "description": "Mengambil rekap tilawah mingguan in-app untuk Senin pagi. Memerlukan Qurafy Pro — user Free ditolak dengan `422 WEEKLY_RECAP_PRO_REQUIRED`. `weekStart` harus hari Senin dan tidak boleh di masa depan. Payload memuat agregat numerik saja (tanpa refleksi/pause reason, MR-21 allowlist)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200 or 422 (Pro gated)', function () {",
+                  "    pm.expect([200, 422]).to.include(pm.response.code);",
+                  "});",
+                  "",
+                  "if (pm.response.code === 200) {",
+                  "    var data = pm.response.json().data;",
+                  "    pm.test('Exactly 7 daily breakdown items', function () {",
+                  "        pm.expect(data.dailyBreakdown).to.have.lengthOf(7);",
+                  "    });",
+                  "    pm.test('Has weekStart and weekEnd', function () {",
+                  "        pm.expect(data).to.have.property('weekStart');",
+                  "        pm.expect(data).to.have.property('weekEnd');",
+                  "    });",
+                  "    pm.test('Has isEmpty and missedDays/pausedDays', function () {",
+                  "        pm.expect(data).to.have.property('isEmpty');",
+                  "        pm.expect(data).to.have.property('missedDays');",
+                  "        pm.expect(data).to.have.property('pausedDays');",
+                  "    });",
+                  "    pm.test('Payload has no private fields (MR-21)', function () {",
+                  "        var body = pm.response.text();",
+                  "        pm.expect(body).not.to.include('reflection');",
+                  "        pm.expect(body).not.to.include('pauseReason');",
+                  "        pm.expect(body).not.to.include('timeDistribution');",
+                  "    });",
+                  "} else {",
+                  "    var res = pm.response.json();",
+                  "    pm.test('Error code is WEEKLY_RECAP_PRO_REQUIRED', function () {",
+                  "        pm.expect(res.code).to.eql('WEEKLY_RECAP_PRO_REQUIRED');",
                   "    });",
                   "}"
                 ]

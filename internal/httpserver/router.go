@@ -13,6 +13,7 @@ import (
 	appmiddleware "qurafy-services/internal/middleware"
 	notificationhandler "qurafy-services/internal/notification/handler"
 	quranhandler "qurafy-services/internal/quran/handler"
+	recaphandler "qurafy-services/internal/recap/handler"
 	reminderhandler "qurafy-services/internal/reminder/handler"
 	savedversehandler "qurafy-services/internal/savedverse/handler"
 	settingshandler "qurafy-services/internal/settings/handler"
@@ -33,6 +34,7 @@ type Dependencies struct {
 	Settings       *settingshandler.Handler
 	SavedVerse     *savedversehandler.Handler
 	Analytics      *analyticshandler.Handler
+	Recaps         *recaphandler.Handler
 	Reminders      *reminderhandler.Handler
 	Notifications  *notificationhandler.Handler
 	Subscriptions  *subscriptionhandler.Handler
@@ -140,6 +142,12 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 
 			analytics.Get("/", dependencies.Analytics.GetAnalytics)
 			analytics.Get("/yearly", dependencies.Analytics.GetYearlyAnalytics)
+		})
+
+		api.Route("/recaps", func(recaps chi.Router) {
+			recaps.Use(dependencies.AuthMiddleware)
+
+			recaps.Get("/weekly", dependencies.Recaps.GetWeeklyRecap)
 		})
 
 		api.Route("/reminders", func(reminders chi.Router) {

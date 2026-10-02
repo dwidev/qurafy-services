@@ -1,0 +1,162 @@
+package usecase
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"qurafy-services/internal/recap/entity"
+	"qurafy-services/pkg/apperror"
+	"qurafy-services/pkg/entitlement"
+	"qurafy-services/pkg/timeutil"
+)
+
+// GetWeeklyRecap returns the on-demand in-app recap for the week beginning at
+// weekStart (must be the Monday local date). It reads the preceding week's
+// stats from user_daily_reading_stats via a single ranged query and produces
+// a paused-aware breakdown per day.
+// ponytail: if push-on-Monday or "seen" achievements arrive, dedup needs
+//   weekly_recap_records (UNIQUE user_id, week_start); this read-model stays.
+
+var dayNames = []string{"Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"}
+
+func (s *Service) GetWeeklyRecap(ctx context.Context, userID string, weekStartRaw string) (entity.WeeklyRecap, error) {
+	if strings.TrimSpace(userID) == "" {
+		return entity.WeeklyRecap{}, apperror.ErrUnauthorized
+	}
+
+	tier, err := s.tierFor(ctx, userID)
+	if err != nil {
+		return entity.WeeklyRecap{}, err
+	}
+	if tier != entitlement.TierPro {
+		return entity.WeeklyRecap{}, apperror.ErrWeeklyRecapProRequired
+	}
+
+	weekStart, err := timeutil.ParseDate(strings.TrimSpace(weekStartRaw))
+	if err != nil {
+		return entity.WeeklyRecap{}, apperror.WithMessage(
+			apperror.ErrInvalidRequest,
+			"weekStart must be a valid date (YYYY-MM-DD)",
+		)
+	}
+
+	if weekStart.Weekday() != time.Monday {
+		return entity.WeeklyRecap{}, apperror.WithMessage(
+			apperror.ErrInvalidRequest,
+			"weekStart must be a Monday",
+		)
+	}
+
+	today := timeutil.Today(ctx)
+	if timeutil.AfterDate(weekStart, today) {
+		return entity.WeeklyRecap{}, apperror.WithMessage(
+			apperror.ErrInvalidRequest,
+			"weekStart cannot be in the future",
+		)
+	}
+
+	weekEnd := weekStart.AddDate(0, 0, 6)
+	pauseRanges := s.pauseRanges(ctx, userID)
+
+	if s.repo == nil {
+		return entity.WeeklyRecap{}, apperror.ErrInternal
+	}
+
+	stats, err := s.repo.FindDailyStatsRange(ctx, userID, weekStart, weekEnd)
+	if err != nil {
+		return entity.WeeklyRecap{}, err
+	}
+
+	statByDate := make(map[string]entity.DailyStat, len(stats))
+	for _, st := range stats {
+		statByDate[timeutil.FormatDate(st.Date)] = st
+	}
+
+	result := entity.WeeklyRecap{
+		WeekStart:      weekStart.Format(timeutil.DateFormat),
+		WeekEnd:        weekEnd.Format(timeutil.DateFormat),
+		WeekLabel:      weekLabel(weekStart, weekEnd),
+		DailyBreakdown: make([]entity.DailyRecap, 7),
+	}
+
+	totalDurationSeconds := 0
+	totalPagesRead := 0
+
+	for i := range 7 {
+		day := weekStart.AddDate(0, 0, i)
+		dateStr := day.Format(timeutil.DateFormat)
+
+		durationSeconds := 0
+		pagesRead := 0
+		isTargetMet := false
+
+		if st, ok := statByDate[dateStr]; ok {
+			durationSeconds = st.DurationSeconds
+			pagesRead = st.PagesRead
+			isTargetMet = st.IsTargetMet
+		}
+
+		status := resolveDailyStatus(day, today, pauseRanges, durationSeconds, pagesRead)
+
+		result.DailyBreakdown[i] = entity.DailyRecap{
+			Date:            dateStr,
+			DayName:         dayNames[i],
+			Status:          status,
+			DurationMinutes: timeutil.SecondsToMinutes(durationSeconds),
+			PagesRead:       pagesRead,
+			IsTargetMet:     isTargetMet,
+		}
+
+		totalDurationSeconds += durationSeconds
+		totalPagesRead += pagesRead
+
+		switch status {
+		case "completed":
+			result.ActiveDays++
+			if isTargetMet {
+				result.TargetMetDays++
+			}
+		case "paused":
+			result.PausedDays++
+		case "missed":
+			result.MissedDays++
+		}
+	}
+
+	result.TotalDurationMinutes = timeutil.SecondsToMinutes(totalDurationSeconds)
+	result.TotalPagesRead = totalPagesRead
+	result.IsEmpty = result.ActiveDays == 0
+
+	return result, nil
+}
+
+func resolveDailyStatus(
+	day time.Time,
+	today time.Time,
+	pauseRanges entity.PauseRanges,
+	durationSeconds, pagesRead int,
+) string {
+	if durationSeconds > 0 || pagesRead > 0 {
+		return "completed"
+	}
+	if pauseRanges.Covers(day) {
+		return "paused"
+	}
+	if timeutil.EqualDate(day, today) {
+		return "today"
+	}
+	if timeutil.AfterDate(day, today) {
+		return "upcoming"
+	}
+	return "missed"
+}
+
+func weekLabel(start, end time.Time) string {
+	abbr := []string{"", "Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"}
+	if start.Month() == end.Month() {
+		return fmt.Sprintf("%d - %d %s %d", start.Day(), end.Day(), abbr[end.Month()], end.Year())
+	}
+	return fmt.Sprintf("%d %s - %d %s %d", start.Day(), abbr[start.Month()], end.Day(), abbr[end.Month()], end.Year())
+}
