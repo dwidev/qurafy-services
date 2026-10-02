@@ -824,10 +824,22 @@ _(Catatan: `notification` hanya terisi ketika ini adalah **plan pertama** penggu
 **Request:**
 
 ```json
-{ "targetDate": "2026-10-20" }
+{ "targetDate": "2026-10-20", "operation": "smart_recovery" }
 ```
 
-**Response shape:** sama seperti §3.2 (`plan` + `schedules` baru dari hari ini/besok ke depan).
+- `operation`: wajib, salah satu dari `smart_recovery` | `target_change`.
+  - `smart_recovery`: pemulihan karena jadwal terlewat. Free dibatasi tepat 2 kali per plan (`422 SMART_RECOVERY_LIMIT_EXCEEDED` pada pemakaian ke-3); Pro tanpa kuota produk. Jumlah pemakaian disimpan per plan/user dan di-increment atomik di dalam transaksi regenerate yang sukses.
+  - `target_change`: perubahan target tanggal biasa. Tidak memeriksa dan tidak mengurangi kuota Smart Recovery; seluruh validasi tanggal dan aturan plan tetap berlaku.
+  - Operasi tidak dikenal ditolak `400 INVALID_REQUEST`.
+
+**Response shape:** sama seperti §3.2 (`plan` + `schedules` baru dari hari ini/besok ke depan). Response dapat memuat `smartRecoveryCount` (Free) agar client tahu sisa kuota; bentuk pasti kolomnya ditetapkan saat Phase 2–3.
+
+**Error:**
+
+| HTTP | Code | Kapan |
+| --- | --- | --- |
+| `400` | `INVALID_REQUEST` | Body bukan JSON valid, `targetDate` tidak sah, atau `operation` hilang/tidak dikenal |
+| `422` | `SMART_RECOVERY_LIMIT_EXCEEDED` | Pengguna Free memakai Smart Recovery ke-3 pada plan yang sama |
 
 ### 3.7 Cancel Plan
 
@@ -1397,12 +1409,17 @@ _(Catatan: `schedules` berisi deretan jadwal baru dari hari resume sampai `targe
 
 - **Endpoint:** `GET /api/v1/tracker/khatam/plans/archive/export`
 - **Auth:** API Security Headers + Bearer Token.
-- **Description:** Ekspor semua arsip pengguna tanpa batas paket, dalam CSV UTF-8. Ekspor tidak dipaginasi.
+- **Description:** Ekspor semua arsip pengguna dalam CSV UTF-8; ekspor tidak dipaginasi. Pro-gated untuk akses data terstruktur.
 - **Response `200 OK`:** `Content-Type: text/csv; charset=utf-8`, `Content-Disposition: attachment; filename="qurafy-khatam-archive.csv"`.
 - **Kolom CSV berurutan:** `planId,title,startPage,startSurah,startVerse,startJuz,startSource,startDate,completedAt,totalDays,totalReadingSeconds,pagesRead,startingSurahNumber,startingSurahName,adjustmentCount,scheduledDate,dayNumber,scheduleStatus,scheduleStartPage,scheduleStartSurah,scheduleStartVerse,scheduleStartJuz,scheduleEndPage,scheduleEndSurah,scheduleEndVerse,scheduleEndJuz,sessionId,sessionNumber,startedAt,endedAt,sessionStartPage,sessionStartSurah,sessionStartVerse,sessionStartJuz,sessionEndPage,sessionEndSurah,sessionEndVerse,sessionEndJuz,durationSeconds`.
 - CSV diratakan: satu row untuk setiap sesi dan metadata plan/schedule diulang pada setiap row. Schedule yang tidak memiliki sesi tetap menghasilkan satu row dengan kolom sesi kosong; arsip tanpa schedule yang tersimpan menghasilkan satu row ringkasan dengan kolom schedule dan sesi kosong.
 - `adjustmentCount`, status/posisi akhir nullable, waktu selesai sesi, dan durasi kosong bila nilainya tidak diketahui. Catatan/refleksi pribadi tidak pernah diekspor. Field CSV di-escape sesuai standar; nilai teks yang diawali karakter formula spreadsheet dinetralisasi.
-- **Error:** `401 UNAUTHORIZED` untuk autentikasi tidak sah.
+- **Error:**
+
+  | HTTP | Code | Kapan |
+  | --- | --- | --- |
+  | `401` | `UNAUTHORIZED` | Header keamanan atau access token tidak sah |
+  | `422` | `ARCHIVE_EXPORT_PRO_REQUIRED` | Pengguna bukan Pro atau entitlement belum tersedia. List (`GET /plans?status=completed`) dan detail (`GET /plans/:id/archive`) tetap Free. |
 
 ### 3.18 Get Pro Khatam Share Summary
 
@@ -1430,7 +1447,7 @@ _(Catatan: `schedules` berisi deretan jadwal baru dari hari resume sampai `targe
 }
 ```
 
-Payload tidak memuat nama plan (teks bebas), refleksi, catatan tadabbur, alasan jeda, atau data bebas lain. Daftar, detail, dan ekspor tetap gratis tanpa pemeriksaan tier.
+Payload tidak memuat nama plan (teks bebas), refleksi, catatan tadabbur, alasan jeda, atau data bebas lain. Daftar dan detail arsip tetap gratis tanpa pemeriksaan tier; hanya ekspor CSV (`§3.17`) dan share summary ini yang Pro-gated.
 
 **Error:** `404 KHATAM_ARCHIVE_NOT_FOUND` untuk plan tidak ditemukan/bukan milik pengguna/belum completed/tanggal completion tidak valid; `422 ARCHIVE_SHARE_PRO_REQUIRED` bila tier bukan Pro atau entitlement belum tersedia.
 
@@ -1445,7 +1462,7 @@ Pengingat bacaan harian. Aturan bisnisnya `BR-REM-1` … `BR-REM-11` (`docs/core
 Dua catatan yang berlaku untuk seluruh area ini:
 
 - **Zona waktu.** Header `X-Timezone` (§0.4) menentukan jam kirim dihitung. Nilainya disimpan server saat berubah, karena pengiriman terjadi di latar belakang tanpa request dari pengguna. Header yang tidak dapat diresolusi diabaikan dan nilai tersimpan dipertahankan — ia tidak pernah menghasilkan error.
-- **Jam kirim.** `sendHour` adalah satu jam untuk seluruh pengingat pengguna, bukan satu jam per jenis. Server dapat menggesernya bila jatuh di dalam jam tenang; `effectiveSendTime` pada response adalah jam yang benar-benar akan dipakai.
+- **Jam kirim.** `sendHour` adalah satu jam untuk seluruh pengingat pengguna, bukan satu jam per jenis. Free memakai jam default konfigurasi server; mengubahnya ke jam lain (custom) memerlukan Pro (`422 REMINDER_CUSTOM_SEND_HOUR_PRO_REQUIRED`). Server dapat menggesernya bila jatuh di dalam jam tenang; `effectiveSendTime` pada response adalah jam yang benar-benar akan dipakai. Response GET memuat `sendHourIsCustom` (`true` bila `sendHour` berbeda dari default server). Jam tenang tetap dapat dibaca/diubah seluruh tier.
 
 ### 4.1 Get Reminders
 
@@ -1463,6 +1480,7 @@ Dua catatan yang berlaku untuk seluruh area ini:
     "maxPerDay": 1,
     "timezone": "Asia/Jakarta",
     "sendHour": 23,
+    "sendHourIsCustom": true,
     "effectiveSendTime": "21:59",
     "shifted": true,
     "quietHours": {
@@ -1534,13 +1552,13 @@ _(Catatan: `offerAvailable` bernilai `false` selama pengguna belum pernah membua
 
 | Field | Aturan |
 | --- | --- |
-| `sendHour` | Bilangan bulat 0–23. Ditolak bila jatuh di dalam jam tenang dan tidak ada waktu layak dalam 120 menit. |
+| `sendHour` | Bilangan bulat 0–23. Mengubahnya ke jam selain default server memerlukan Pro (`422 REMINDER_CUSTOM_SEND_HOUR_PRO_REQUIRED`); nilai yang sama dengan default diperlakukan idempoten. Ditolak bila jatuh di dalam jam tenang tanpa waktu layak dalam 120 menit. |
 | `timezone` | Nama IANA yang dapat diresolusi `time.LoadLocation`. |
 | `quietHours.startMinutes` / `endMinutes` | 0–1439. Nilai sama saat jam tenang aktif ditolak. Harus menyisakan minimal 240 menit bebas per hari. |
 | `quietHours.enabled` | `false` berarti tidak ada jam tenang; `startMinutes` dan `endMinutes` diabaikan. |
 | `kinds.<kind>` | Hanya `daily`, `weekend`, `behind`. `behind` dan `weekend` ditolak di paket Gratis. |
 
-**Response `200 OK`:** bentuk `data` sama persis seperti §4.1, sehingga aplikasi dapat langsung menampilkan `effectiveSendTime` hasil pergeseran tanpa permintaan ulang.
+**Response `200 OK`:** bentuk `data` sama persis seperti §4.1 (termasuk `sendHourIsCustom`), sehingga aplikasi dapat langsung menampilkan `effectiveSendTime` hasil pergeseran tanpa permintaan ulang. Server juga memvalidasi tier ketika menghitung jadwal pengiriman, bukan hanya saat preferensi diubah — pengingat jenis Pro yang masih aktif pada pengguna downgrade tidak dikirim.
 
 **Error:**
 
@@ -1553,7 +1571,8 @@ _(Catatan: `offerAvailable` bernilai `false` selama pengguna belum pernah membua
 | `409` | `REMINDER_PLAN_REQUIRED` | Pengingat dinyalakan sebelum pengguna pernah membuat rencana |
 | `422` | `REMINDER_QUIET_HOURS_TOO_LONG` | Jam tenang menyisakan kurang dari 240 menit bebas per hari |
 | `422` | `REMINDER_SEND_HOUR_CONFLICTS_QUIET_HOURS` | `sendHour` di dalam jam tenang tanpa waktu layak dalam 120 menit |
-| `422` | `REMINDER_TIER_REQUIRED` | Jenis Pro dinyalakan di paket Gratis |
+| `422` | `REMINDER_TIER_REQUIRED` | Jenis Pro (`weekend`/`behind`) dinyalakan di paket Gratis |
+| `422` | `REMINDER_CUSTOM_SEND_HOUR_PRO_REQUIRED` | `sendHour` custom dinyalakan di paket Gratis |
 | `422` | `REMINDER_DAILY_LIMIT_EXCEEDED` | Jumlah jenis yang dinyalakan melampaui batas paket |
 
 ### 4.3 Disable Reminders (One Step)
@@ -2503,6 +2522,10 @@ POST /api/v1/auth/google
 POST /api/v1/auth/refresh
 POST /api/v1/auth/logout
 
+# Entitlement (target)
+GET  /api/v1/me/entitlements
+POST /api/v1/subscriptions/webhook/:provider
+
 # Quran (proxy + cache)
 GET /api/v1/quran/metadata
 GET /api/v1/quran/chapters
@@ -2565,6 +2588,18 @@ GET    /api/v1/saved-verses/status?surahNumber=:surahNumber
 
 # Analytics & Statistics
 GET    /api/v1/analytics?days=:days&recentLimit=:recentLimit
+GET    /api/v1/analytics/yearly?year=:year
+
+# Weekly Recap (target)
+GET    /api/v1/recaps/weekly?weekStart=:weekStart
+
+# Khatam Groups (target)
+POST   /api/v1/tracker/khatam/groups
+GET    /api/v1/tracker/khatam/groups
+GET    /api/v1/tracker/khatam/groups/:groupId
+POST   /api/v1/tracker/khatam/groups/:groupId/invitations
+POST   /api/v1/tracker/khatam/groups/join
+POST   /api/v1/tracker/khatam/groups/:groupId/leave
 ````
 
 ---
@@ -2604,7 +2639,16 @@ GET    /api/v1/analytics?days=:days&recentLimit=:recentLimit
 | `422`       | `REMINDER_QUIET_HOURS_TOO_LONG` | Jam tenang menyisakan kurang dari 240 menit bebas per hari |
 | `422`       | `REMINDER_SEND_HOUR_CONFLICTS_QUIET_HOURS` | Jam kirim jatuh di jam tenang tanpa waktu layak dalam 120 menit |
 | `422`       | `REMINDER_TIER_REQUIRED`     | Jenis pengingat ini memerlukan Qurafy Pro                  |
+| `422`       | `REMINDER_CUSTOM_SEND_HOUR_PRO_REQUIRED` | Jam kirim custom (`sendHour` bukan default server) memerlukan Qurafy Pro |
+| `422`       | `ARCHIVE_EXPORT_PRO_REQUIRED` | Ekspor archive CSV memerlukan Qurafy Pro                   |
 | `422`       | `ARCHIVE_SHARE_PRO_REQUIRED` | Ringkasan khatam untuk dibagikan memerlukan Qurafy Pro      |
+| `422`       | `SMART_RECOVERY_LIMIT_EXCEEDED` | Batas 2 kali Smart Recovery paket Free terlampaui         |
+| `422`       | `ANALYTICS_PRO_REQUIRED`    | Historical analytics (weekly/monthly/yearly) memerlukan Qurafy Pro |
+| `422`       | `WEEKLY_RECAP_PRO_REQUIRED` | Weekly recap memerlukan Qurafy Pro                         |
+| `422`       | `GROUP_KHATAM_HOST_PRO_REQUIRED` | Membuat/mengelola group khatam memerlukan Qurafy Pro    |
+| `422`       | `GROUP_MEMBER_LIMIT_EXCEEDED` | Group sudah penuh (50 anggota termasuk host)              |
+| `410`       | `GROUP_INVITATION_EXPIRED`  | Token undangan group kedaluwarsa atau dicabut              |
+| `404`       | `GROUP_INVITATION_INVALID`  | Token undangan group tidak valid                           |
 | `422`       | `REMINDER_DAILY_LIMIT_EXCEEDED` | Jumlah jenis pengingat melampaui batas paket            |
 | `422`       | `REMINDER_DEVICE_LIMIT_EXCEEDED` | Jumlah perangkat terdaftar melampaui batas            |
 | `422`       | `NOTIFICATION_SEND_HOUR_CONFLICTS_QUIET_HOURS` | Jam kirim mutiara ayat jatuh di jam tenang tanpa waktu layak dalam 120 menit |

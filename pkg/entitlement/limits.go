@@ -3,7 +3,7 @@
 // tables arrive with the Pro phase, and the checks that matter now are the
 // capability numbers, which are pure data.
 //
-// Source of the numbers: docs/core/subscription-feature-spec.md §2.
+// Source of the numbers: docs/core/subscription-feature-spec.md §1.3 and §2.
 package entitlement
 
 // Tier identifies the package a user is entitled to.

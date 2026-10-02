@@ -16,7 +16,7 @@ import (
 )
 
 var errKhatamArchiveNotFound = apperror.New("KHATAM_ARCHIVE_NOT_FOUND", "khatam archive was not found", 404)
-var errArchiveShareProRequired = apperror.New("ARCHIVE_SHARE_PRO_REQUIRED", "sharing a khatam summary requires Qurafy Pro", 422)
+var errArchiveShareProRequired = apperror.ErrArchiveShareProRequired
 
 func (s *Service) ListArchives(ctx context.Context, userID string, params pagination.Params) ([]entity.KhatamArchive, pagination.Meta, error) {
 	archives, total, err := s.plans.ListArchives(ctx, userID, params.Limit, params.Offset())
