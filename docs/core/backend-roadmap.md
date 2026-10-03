@@ -183,15 +183,15 @@ Roadmap fase 0–4 di atas sudah selesai. Fase berikutnya mengikuti `docs/core/p
 
 Aturan: `BR-REM-1` … `BR-REM-11` (`docs/core/business-rules.md` §3.1), ditambah `BR-PAUSE-11` (`docs/core/business-rules.md` §3.2) yang ditunda saat Mode Jeda.
 
-- [ ] Migration: `user_reminder_settings` (zona waktu, jam kirim, jam tenang, izin tetap diingatkan saat jeda — satu baris per pengguna), `user_reminders` (jenis pengingat, aktif, waktu kirim berikutnya — satu baris per jenis), `user_devices` (token push per perangkat), `reminder_logs` (terkirim, dibuka — untuk metrik `BR-REM-11`)
-- [ ] Penjadwal pengirim harian + dedup harian di Redis (`BR-REM-2`, `BR-REM-10`)
-- [ ] Penanganan jam tenang: geser ke waktu terdekat yang diizinkan, atau batalkan (`BR-REM-4`)
-- [ ] Pengingat kontekstual Pro: menjelang akhir pekan dan saat bacaan mulai tertinggal, wajib dinyalakan satu per satu (`BR-REM-3`)
-- [ ] Pengingat berhenti saat rencana dijeda, selesai, atau dibatalkan (`BR-REM-8`)
-- [ ] Pesan kembali tepat satu kali saat jeda berakhir (`BR-PAUSE-11`)
-- [ ] Penghentian satu langkah dari dalam pengingat (`BR-REM-6`)
-- [ ] Endpoint `/api/v1/reminders` sesuai `docs/core/api-contract.md` §4
-- [ ] Unit test seluruh `BR-REM` dan `BR-PAUSE-11`
+- [x] Migration: `user_reminder_settings` (zona waktu, jam kirim, jam tenang, izin tetap diingatkan saat jeda — satu baris per pengguna), `user_reminders` (jenis pengingat, aktif, waktu kirim berikutnya — satu baris per jenis), `user_devices` (token push per perangkat), `reminder_logs` (terkirim, dibuka — untuk metrik `BR-REM-11`) — migration `0017_daily_reminders.sql`
+- [x] Penjadwal pengirim harian + dedup harian di Redis (`BR-REM-2`, `BR-REM-10`) — `internal/reminder/job`
+- [x] Penanganan jam tenang: geser ke waktu terdekat yang diizinkan, atau batalkan (`BR-REM-4`) — `internal/reminder/usecase/quiet.go`
+- [x] Pengingat kontekstual Pro: menjelang akhir pekan dan saat bacaan mulai tertinggal, wajib dinyalakan satu per satu (`BR-REM-3`) — `internal/reminder/usecase/evaluate.go`
+- [x] Pengingat berhenti saat rencana dijeda, selesai, atau dibatalkan (`BR-REM-8`)
+- [x] Pesan kembali tepat satu kali saat jeda berakhir (`BR-PAUSE-11`) — `internal/reminder/job/projector.go`
+- [x] Penghentian satu langkah dari dalam pengingat (`BR-REM-6`) — `POST /api/v1/reminders/disable`
+- [x] Endpoint `/api/v1/reminders` sesuai `docs/core/api-contract.md` §4
+- [x] Unit test seluruh `BR-REM` dan `BR-PAUSE-11`
 
 > **Catatan desain:** dua keputusan menyimpang dari teks asli bagian ini, keduanya dibahas di `docs/features/post-mvp-technical-requirements.md` §2.
 >
@@ -212,24 +212,24 @@ Aturan: `BR-PAUSE-1` … `BR-PAUSE-12` (`docs/core/business-rules.md` §3.2).
 
 > **Catatan pengerjaan (Mode Jeda):** kebutuhan teknisnya ada di `docs/features/post-mvp-technical-requirements.md` §1, kontraknya di `docs/core/api-contract.md` §3.13 & §3.14. Tiga hal yang perlu diketahui:
 >
-> 1. **`BR-PAUSE-11` masih terbuka** (pengingat dihentikan selama jeda, diganti satu pesan saat jeda berakhir, kecuali pengguna memilih tetap diingatkan) karena fitur pengingat belum ada. Keadaan jeda sudah dapat dibaca dari `khatam_plans.paused_until` dan `plan_pauses`, sehingga fitur pengingat tinggal menghormatinya. **Ketiga klausanya dilunasi pada §10.1**, dan kebutuhan teknisnya sudah tertulis di `docs/features/post-mvp-technical-requirements.md` §2.9.
+> 1. **`BR-PAUSE-11` dilunasi pada §10.1** (pengingat dihentikan selama jeda, diganti satu pesan saat jeda berakhir, kecuali pengguna memilih tetap diingatkan). Keadaan jeda dibaca dari `khatam_plans.paused_until` dan `plan_pauses`. Kebutuhan teknisnya ada di `docs/features/post-mvp-technical-requirements.md` §2.9.
 > 2. **Resume berjalan malas** pada jalur baca saat `paused_until` sudah lewat tanggal, mengikuti pola `MarkPastMissed`; tidak ada scheduler.
 > 3. **Alasan jeda opsional** (`reasonCode` + `reasonNote`, migrasi `0015`): jeda tetap sah tanpa alasan, kode dibatasi himpunan tetap, dan catatan disimpan sebagai teks biasa sehingga tidak boleh masuk log.
-> 4. **Batas paket dibaca lewat `pkg/entitlement`** dengan bawaan Gratis. Batas Pro (`LimitsFor(entitlement.TierPro)`) sudah ada dan teruji, tetapi belum ada cara pengguna menjadi Pro sampai fase langganan.
+> 4. **Batas paket dibaca lewat `pkg/entitlement`** dengan bawaan Gratis. Batas Pro (`LimitsFor(entitlement.TierPro)`) sudah ada dan teruji. Cara pengguna menjadi Pro sekarang ada dua: webhook toko (seam HMAC, menunggu integrasi Play/Apple asli) dan endpoint operator `POST /api/v1/admin/subscriptions/grant` (lihat §15).
 
 ### 10.3 Arsip Khatam
 
 Aturan: `BR-ARCH-1` … `BR-ARCH-8` (`docs/core/business-rules.md` §3.3).
 
-- [ ] Read model arsip: tanggal mulai/selesai, hari, detik baca, halaman mushaf unik, surah awal, posisi/sumber awal, dan adjustment count (`BR-ARCH-8`; count legacy `null` bila tak diketahui)
-- [ ] `GET /api/v1/tracker/khatam/plans?status=completed` — daftar completed milik pengguna, gratis tanpa batas
-- [ ] `GET /api/v1/tracker/khatam/plans/:id/archive` — ringkasan + history per hari dan sesi dalam satu response, gratis
-- [ ] `GET /api/v1/tracker/khatam/plans/archive/export` — ekspor CSV seluruh ringkasan dan history sesi, gratis (`BR-ARCH-5`)
-- [ ] `GET /api/v1/tracker/khatam/plans/:id/archive/share` — payload ringkasan aman untuk native share sheet; Pro saja, tanpa render gambar/link server
-- [ ] Persist adjustment count baru secara atomik pada regenerate, pause, dan resume; migration meninggalkan nilai historis `NULL`
-- [ ] Statistik lanjutan, laporan perjalanan/tahunan Pro di luar cakupan tahap ini (bergantung pada pemeriksaan hak akses di §13)
-- [ ] Cap khatam hanya pada plan completed dengan completion timestamp valid; tidak ada tanggal fallback (`BR-ARCH-6`)
-- [ ] Unit test seluruh `BR-ARCH`, termasuk kepemilikan, halaman unik, ekspor, paket, dan privasi
+- [x] Read model arsip: tanggal mulai/selesai, hari, detik baca, halaman mushaf unik, surah awal, posisi/sumber awal, dan adjustment count (`BR-ARCH-8`; count legacy `null` bila tak diketahui)
+- [x] `GET /api/v1/tracker/khatam/plans?status=completed` — daftar completed milik pengguna, gratis tanpa batas
+- [x] `GET /api/v1/tracker/khatam/plans/:id/archive` — ringkasan + history per hari dan sesi dalam satu response, gratis
+- [x] `GET /api/v1/tracker/khatam/plans/archive/export` — ekspor CSV seluruh ringkasan dan history sesi, gratis (`BR-ARCH-5`)
+- [x] `GET /api/v1/tracker/khatam/plans/:id/archive/share` — payload ringkasan aman untuk native share sheet; Pro saja, tanpa render gambar/link server
+- [x] Persist adjustment count baru secara atomik pada regenerate, pause, dan resume; migration meninggalkan nilai historis `NULL` — migration `0021_khatam_archive_adjustment_count.sql`
+- [x] Statistik lanjutan, laporan perjalanan/tahunan Pro di luar cakupan tahap ini (bergantung pada pemeriksaan hak akses di §13) — analitik tahunan & weekly recap selesai di §15.4
+- [x] Cap khatam hanya pada plan completed dengan completion timestamp valid; tidak ada tanggal fallback (`BR-ARCH-6`)
+- [x] Unit test seluruh `BR-ARCH`, termasuk kepemilikan, halaman unik, ekspor, paket, dan privasi
 
 **Exit criteria Fase A:** pengguna dapat diingatkan pada jam pilihannya, menjeda dan melanjutkan rencana tanpa kehilangan satu pun riwayat, dan melihat arsip khatamnya. Seluruh aturan `BR-REM`, `BR-PAUSE`, `BR-ARCH` punya test yang lolos.
 
@@ -291,17 +291,17 @@ Aturan: `BR-RMD-1` … `BR-RMD-11` (`docs/core/business-rules.md` §5.1).
 
 Aturan: `MR-1` … `MR-21` (`docs/core/subscription-feature-spec.md` §4 dan §7). **Dirilis bersamaan dengan rilis perdana**, sehingga fase ini berjalan bersamaan dengan Phase 5 dan bukan setelahnya.
 
-- [ ] Dokumen kebutuhan teknis langganan: katalog paket, validasi struk toko aplikasi, siklus hidup langganan
-- [ ] Migration: `subscriptions`, `subscription_events`, `user_entitlements` (atau bentuk setara), `lifetime_grants` untuk kuota Anggota Pendiri
-- [ ] Validasi pembelian dari toko aplikasi + penerimaan pemberitahuan pembaruan, pembatalan, dan gagal bayar
-- [ ] Pemeriksaan hak akses **per kemampuan**, bukan per peran global, sehingga kemampuan gratis tidak mungkin ikut tertutup (`MR-1` … `MR-10`, `MR-18`)
-- [ ] Uji coba 7 hari, masa tenggang 7 hari, pembatalan satu langkah, pemberitahuan sebelum uji coba berakhir (`MR-13` … `MR-17`)
-- [ ] Uji khusus: langganan berakhir di tengah rencana tidak menghentikan apa pun (`MR-11`)
-- [ ] Uji khusus: turun paket tidak menghapus data; catatan lama tetap dapat dibuka (`MR-12`, `MR-19`, `MR-20`)
-- [ ] Batas yang mengikat: jeda, pengingat, kelompok, simpanan tadabbur (`docs/core/subscription-feature-spec.md` §6.7)
-- [ ] Pemeriksaan hak akses untuk wawasan mendalam dan laporan (`docs/core/subscription-feature-spec.md` §6.4)
-- [ ] Penegakan larangan: tidak ada jalur yang menahan data pengguna karena status langganan (`MR-21`)
-- [ ] Unit test seluruh aturan `MR` yang bersifat teknis
+- [x] Dokumen kebutuhan teknis langganan: katalog paket, validasi struk toko aplikasi, siklus hidup langganan
+- [x] Migration: `subscriptions`, `subscription_events`, `user_entitlements` (atau bentuk setara), `lifetime_grants` untuk kuota Anggota Pendiri — migration `0022_subscriptions.sql`
+- [ ] Validasi pembelian dari toko aplikasi + penerimaan pemberitahuan pembaruan, pembatalan, dan gagal bayar — **seam siap (`internal/subscription/iap`, verifier HMAC, endpoint `POST /api/v1/subscriptions/webhook/:provider` + grant manual operator), integrasi Play/Apple asli tertunda sampai akun developer tersedia**
+- [x] Pemeriksaan hak akses **per kemampuan**, bukan per peran global, sehingga kemampuan gratis tidak mungkin ikut tertutup (`MR-1` … `MR-10`, `MR-18`) — `pkg/entitlement`, `GET /api/v1/me/entitlements`
+- [ ] Uji coba 7 hari, masa tenggang 7 hari, pembatalan satu langkah, pemberitahuan sebelum uji coba berakhir (`MR-13` … `MR-17`) — mesin kebijakan status (`active`/`grace`/`expired`/`refunded`/`revoked`) sudah ada; alur uji coba & pembatalan via toko menunggu integrasi store
+- [x] Uji khusus: langganan berakhir di tengah rencana tidak menghentikan apa pun (`MR-11`)
+- [x] Uji khusus: turun paket tidak menghapus data; catatan lama tetap dapat dibuka (`MR-12`, `MR-19`, `MR-20`)
+- [x] Batas yang mengikat: jeda, pengingat, kelompok, simpanan tadabbur (`docs/core/subscription-feature-spec.md` §6.7`)
+- [x] Pemeriksaan hak akses untuk wawasan mendalam dan laporan (`docs/core/subscription-feature-spec.md` §6.4`) — `422 ANALYTICS_PRO_REQUIRED`, `422 WEEKLY_RECAP_PRO_REQUIRED`
+- [x] Penegakan larangan: tidak ada jalur yang menahan data pengguna karena status langganan (`MR-21`)
+- [x] Unit test seluruh aturan `MR` yang bersifat teknis
 
 **Exit criteria Fase D:** hak akses Pro berjalan tanpa satu pun kemampuan gratis ikut tertutup, dan perjalanan khatam pengguna tidak pernah terhenti karena langganan berakhir.
 
@@ -311,20 +311,20 @@ Aturan: `MR-1` … `MR-21` (`docs/core/subscription-feature-spec.md` §4 dan §7
 
 Aturan: `BR-NOTIF-1` … `BR-NOTIF-12` (`docs/core/business-rules.md` §7). **Ketergantungan kerasnya hanya Fase A**, karena ia memakai ulang tabel perangkat, mesin jam tenang, dan kanal pengiriman yang sudah dibangun di §10.
 
-- [ ] Prasyarat: ekstraksi `Sender`, `PushMessage`, `PushResult`, dan `FCMSender` dari `internal/reminder/` ke `pkg/push/`, dengan commit sendiri sehingga job pengingat tetap hijau (`AGENTS.md` §2.5)
-- [ ] Migration: `notification_items` (kategori, jenis, judul, badan, `payload`, `source_id`, `dedup_key`, `read_at`, keadaan push — satu baris per pengguna per pemberitahuan), `daily_verses` (satu baris per tanggal), `notification_preferences` (sakelar dan penjadwalan hikmah — satu baris per pengguna)
-- [ ] Proyeksi pengingat: setiap pengingat berstatus `sent` menulis satu baris daftar, best-effort, tanpa pernah menahan jalur pengiriman (`BR-NOTIF-2`)
-- [ ] Pemilihan mutiara ayat: kolam kandidat tersaring panjang, rotasi modulo yang menghabiskan satu putaran penuh sebelum mengulang, dan pembekuan hasil per tanggal (`BR-NOTIF-5`, `BR-NOTIF-6`)
-- [ ] Pencapaian: emisi inline setelah commit untuk khatam selesai dan rencana pertama, lewat adapter di `cmd/api` (`BR-NOTIF-7`)
-- [ ] Pencapaian: pass rekonsiliasi untuk ambang rentetan hari dan juz, dibaca dari keadaan yang sudah commit (`BR-NOTIF-7`)
-- [ ] Batas atas push sistem satu per hari lokal, dengan pencapaian yang melewatinya tetap tercatat di daftar (`BR-NOTIF-8`)
-- [ ] Jam tenang berlaku untuk seluruh push; mutiara ayat dijadwalkan ulang, pencapaian ditahan lalu dikirim (`BR-NOTIF-9`)
-- [ ] Job pengirim sendiri dengan dua irama dan dua kunci, diluncurkan setelah `shutdownCtx` ada (`BR-NOTIF-8`, `BR-NOTIF-9`)
-- [ ] Sakelar mutiara ayat aktif bawaan, dapat dimatikan satu langkah dari dalam pemberitahuannya sendiri (`BR-NOTIF-10`)
-- [ ] Lint bahasa atas seluruh katalog teks: tanpa kata menyalahkan, tanpa jumlah kegagalan, tanpa perbandingan, tanpa ajakan berlangganan (`BR-NOTIF-3`, `BR-NOTIF-11`)
-- [ ] Retensi: pemangkasan baris pemberitahuan berumur lebih dari 90 hari, tidak pernah menyentuh catatan pengingat, riwayat bacaan, catatan, maupun refleksi (`BR-NOTIF-12`)
-- [ ] Endpoint `/api/v1/notifications` sesuai `docs/core/api-contract.md` §5
-- [ ] Unit test seluruh `BR-NOTIF`, ditambah test mesin keputusan pengingat yang belum bertes (`§10.1`)
+- [x] Prasyarat: ekstraksi `Sender`, `PushMessage`, `PushResult`, dan `FCMSender` dari `internal/reminder/` ke `pkg/push/`, dengan commit sendiri sehingga job pengingat tetap hijau (`AGENTS.md` §2.5)
+- [x] Migration: `notification_items` (kategori, jenis, judul, badan, `payload`, `source_id`, `dedup_key`, `read_at`, keadaan push — satu baris per pengguna per pemberitahuan), `daily_verses` (satu baris per tanggal), `notification_preferences` (sakelar dan penjadwalan hikmah — satu baris per pengguna) — migration `0018_notification_center.sql`
+- [x] Proyeksi pengingat: setiap pengingat berstatus `sent` menulis satu baris daftar, best-effort, tanpa pernah menahan jalur pengiriman (`BR-NOTIF-2`) — `internal/reminder/job/projector.go`
+- [x] Pemilihan mutiara ayat: kolam kandidat tersaring panjang, rotasi modulo yang menghabiskan satu putaran penuh sebelum mengulang, dan pembekuan hasil per tanggal (`BR-NOTIF-5`, `BR-NOTIF-6`) — `internal/notification/usecase/hikmah.go`
+- [x] Pencapaian: emisi inline setelah commit untuk khatam selesai dan rencana pertama, lewat adapter di `cmd/api` (`BR-NOTIF-7`)
+- [x] Pencapaian: pass rekonsiliasi untuk ambang rentetan hari dan juz, dibaca dari keadaan yang sudah commit (`BR-NOTIF-7`)
+- [x] Batas atas push sistem satu per hari lokal, dengan pencapaian yang melewatinya tetap tercatat di daftar (`BR-NOTIF-8`)
+- [x] Jam tenang berlaku untuk seluruh push; mutiara ayat dijadwalkan ulang, pencapaian ditahan lalu dikirim (`BR-NOTIF-9`)
+- [x] Job pengirim sendiri dengan dua irama dan dua kunci, diluncurkan setelah `shutdownCtx` ada (`BR-NOTIF-8`, `BR-NOTIF-9`) — `internal/notification/job/job.go`
+- [x] Sakelar mutiara ayat aktif bawaan, dapat dimatikan satu langkah dari dalam pemberitahuannya sendiri (`BR-NOTIF-10`)
+- [x] Lint bahasa atas seluruh katalog teks: tanpa kata menyalahkan, tanpa jumlah kegagalan, tanpa perbandingan, tanpa ajakan berlangganan (`BR-NOTIF-3`, `BR-NOTIF-11`) — `internal/notification/usecase/copy_test.go`
+- [x] Retensi: pemangkasan baris pemberitahuan berumur lebih dari 90 hari, tidak pernah menyentuh catatan pengingat, riwayat bacaan, catatan, maupun refleksi (`BR-NOTIF-12`)
+- [x] Endpoint `/api/v1/notifications` sesuai `docs/core/api-contract.md` §5
+- [x] Unit test seluruh `BR-NOTIF`, ditambah test mesin keputusan pengingat yang belum bertes (`§10.1`)
 
 > **Catatan keputusan:** tiga hal menyimpang dari bentuk paling sederhana, ketiganya dibahas di `docs/features/post-mvp-technical-requirements.md` §4.
 >
@@ -339,6 +339,8 @@ Aturan: `BR-NOTIF-1` … `BR-NOTIF-12` (`docs/core/business-rules.md` §7). **Ke
 ## 15. Detail Eksekusi Langganan (Qurafy Pro)
 
 > Bagian ini adalah gabungan dari roadmap langganan sebelumnya (`subscription-backend-roadmap.md`, kini dihapus). Ringkasan fase langganan (Phase 8/Fase D) ada di §13; detail urutan teknisnya di bawah. Aturan bisnis: `docs/core/subscription-feature-spec.md`.
+>
+> **Status per fase:** Phase 1–4 **selesai**. Yang tersisa hanya integrasi toko asli (Play/Apple), yang tertunda sampai akun developer tersedia: seam-nya sudah siap (`internal/subscription/iap`, verifier HMAC per provider, `POST /api/v1/subscriptions/webhook/:provider`), dan selama belum ada pembelian nyata entitlement Pro diberikan lewat endpoint operator `POST /api/v1/admin/subscriptions/grant` (di bawah basic-auth, tanpa reader JWT).
 
 ### 15.1 Phase 1 — API Contract & Error Register Freeze
 
@@ -365,7 +367,7 @@ ErrGroupAssignmentForbidden          // 403 GROUP_ASSIGNMENT_FORBIDDEN
 ErrGroupArchived                     // 409 GROUP_ARCHIVED
 ```
 
-**DoD Phase 1:** `api-contract.md` dan `apperror/errors.go` selaras tanpa kontradiksi penamaan; `make check` hijau; unit test `pkg/apperror` memverifikasi pemetaan HTTP status & pesan error.
+**DoD Phase 1:** `api-contract.md` dan `apperror/errors.go` selaras tanpa kontradiksi penamaan; `make check` hijau; unit test `pkg/apperror` memverifikasi pemetaan HTTP status & pesan error. — **Selesai.** Sentinels terdaftar di `pkg/apperror/errors.go`; endpoint baru (`/me/entitlements`, `/analytics/yearly`, `/recaps/weekly`) sudah masuk `api-contract.md` §9. 9 endpoint Khatam Groups masih tercatat sebagai target karena fitur belum diimplementasikan (§12.1).
 
 ### 15.2 Phase 2 — Domain Subscription & Authoritative Entitlement Engine
 
@@ -404,7 +406,7 @@ CREATE TABLE subscription_events (
 
 **C. Penyambungan Tier Provider Dinamis (`cmd/api/main.go`):** buat `SubscriptionTierProvider` yang mengimplementasikan `TierProvider`; ganti seluruh instansiasi `freeTierProvider` pada domain `khatam`, `reminder`, `analytics`; cache Redis `entitlement:user:<user_id>` (TTL 5–15 menit, invalidasi seketika saat webhook/pembelian masuk).
 
-**DoD Phase 2:** unit test usecase subscription mencakup pembelian sukses, perpanjangan, kedaluwarsa otomatis, refund penuh, grace period, penolakan event duplikat; `GET /me/entitlements` respons konsisten lintas perangkat.
+**DoD Phase 2:** unit test usecase subscription mencakup pembelian sukses, perpanjangan, kedaluwarsa otomatis, refund penuh, grace period, penolakan event duplikat; `GET /me/entitlements` respons konsisten lintas perangkat. — **Selesai.** Proses webhook kini memakai satu transaksi DB (`subscription_tx.go`): baris event dan baris langganan commit bersama, sehingga retry toko tidak pernah menemukan event tercatat tanpa entitlement berubah.
 
 ### 15.3 Phase 3 — Adaptasi & Gating Fitur Existing (Server-Side Enforcement)
 
@@ -414,14 +416,14 @@ CREATE TABLE subscription_events (
 4. **Pengingat Send Hour (`internal/reminder`):** konfig `REMINDER_DEFAULT_SEND_HOUR` (default 20); validasi `sendHourIsCustom`, blokir custom hour Free; worker `reminderjob` menyaring pengiriman bila entitlement habis.
 5. **Retrospektif Analytics (`internal/analytics`):** injeksi `TierProvider`, tolak Free pada `GetAnalytics` (`422 ANALYTICS_PRO_REQUIRED`); `/plans/active` & `/overview` tetap Free.
 
-**DoD Phase 3:** seluruh unit test `khatam`, `reminder`, `analytics` lulus; tidak ada regresi Free; kode galat persis `api-contract.md`.
+**DoD Phase 3:** seluruh unit test `khatam`, `reminder`, `analytics` lulus; tidak ada regresi Free; kode galat persis `api-contract.md`. — **Selesai.**
 
 ### 15.4 Phase 4 — Fitur Baru: Analytics Tahunan & Weekly Recap
 
 1. **Analytics Tahunan (`internal/analytics`):** `GET /api/v1/analytics/yearly?year=YYYY` (Header `X-Timezone`); agregasi sqlc per bulan kalender 1–12; `totalPagesRead`, `totalDurationSeconds`, `totalSessionsCount`, `activeDays`; bulan masa depan `isAvailable: false`.
 2. **Weekly Recap In-App (`internal/recap`):** `GET /api/v1/recaps/weekly?weekStart=YYYY-MM-DD` (Header `X-Timezone`); read-model Senin pagi, diskualifikasi data privat (tanpa reflection/note/pause reason), dedup per `user + local week`, explicit empty state.
 
-**DoD Phase 4:** endpoint terdaftar di chi router `httpserver/router.go`; unit test agregasi tahunan & mingguan coverage penuh.
+**DoD Phase 4:** endpoint terdaftar di chi router `httpserver/router.go`; unit test agregasi tahunan & mingguan coverage penuh. — **Selesai** (`GET /api/v1/analytics/yearly`, `GET /api/v1/recaps/weekly`).
 
 ### 15.5 Matriks Validasi & Acceptance Test
 
