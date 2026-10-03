@@ -941,6 +941,83 @@
       ]
     },
     {
+      "name": "Subscriptions & Entitlements",
+      "description": "Endpoints untuk membaca status langganan dan entitlement Qurafy Pro pengguna.",
+      "item": [
+        {
+          "name": "Get My Entitlements",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/me/entitlements",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "me",
+                "entitlements"
+              ]
+            },
+            "description": "Mengambil snapshot otoritatif hak akses (entitlement) pengguna saat ini (tier: 'free' | 'pro', status: 'none' | 'active' | 'grace' | 'expired' | 'refunded' | 'revoked', expiresAt, dan daftar activeFeatureKeys). Dipanggil oleh mobile saat app start atau setelah restore/purchase."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "var data = pm.response.json().data;",
+                  "pm.test('Has tier property', function () {",
+                  "    pm.expect(data).to.have.property('tier');",
+                  "    pm.expect(['free', 'pro']).to.include(data.tier);",
+                  "});",
+                  "pm.test('Has status property', function () {",
+                  "    pm.expect(data).to.have.property('status');",
+                  "});",
+                  "pm.test('Has features array', function () {",
+                  "    pm.expect(data.features).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
       "name": "Khatam Tracker",
       "item": [
         {
