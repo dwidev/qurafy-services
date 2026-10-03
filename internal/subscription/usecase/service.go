@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
 	"qurafy-services/internal/subscription/entity"
 	subscriptionRepository "qurafy-services/internal/subscription/repository"
+	"qurafy-services/pkg/database"
 	"qurafy-services/pkg/entitlement"
 	redispkg "qurafy-services/pkg/redis"
 )
@@ -21,19 +23,53 @@ func entitlementCacheKey(userID string) string {
 
 type Service struct {
 	subscriptions subscriptionRepository.Repository
+	tx            database.TxBeginner
+	newTx         func(database.Tx) subscriptionRepository.SubscriptionTx
 	cache         redispkg.Store
 	now           func() time.Time
+	logger        *slog.Logger
 }
 
 func New(
 	subscriptions subscriptionRepository.Repository,
+	tx database.TxBeginner,
 	cache redispkg.Store,
 ) *Service {
 	return &Service{
 		subscriptions: subscriptions,
-		cache:         cache,
-		now:           time.Now,
+		tx:            tx,
+		newTx: func(txn database.Tx) subscriptionRepository.SubscriptionTx {
+			if txn == nil {
+				return nil
+			}
+
+			return subscriptionRepository.NewSubscriptionTx(txn.PgxTx())
+		},
+		cache:  cache,
+		now:    time.Now,
+		logger: slog.Default(),
 	}
+}
+
+// WithLogger swaps the logger. It exists for wiring and tests; the default is
+// the process logger so a subscription failure is never silent.
+func (s *Service) WithLogger(logger *slog.Logger) *Service {
+	if logger != nil {
+		s.logger = logger
+	}
+
+	return s
+}
+
+// WithTxFactory swaps how a transaction becomes the webhook's write seam. It
+// exists for tests, which supply a fence that fails the subscription write on
+// purpose to prove the event row rolls back with it.
+func (s *Service) WithTxFactory(factory func(database.Tx) subscriptionRepository.SubscriptionTx) *Service {
+	if factory != nil {
+		s.newTx = factory
+	}
+
+	return s
 }
 
 func (s *Service) WithClock(now func() time.Time) *Service {
@@ -162,7 +198,28 @@ func (s *Service) ProcessWebhookEvent(ctx context.Context, provider, eventID, ev
 		return nil
 	}
 
-	inserted, err := s.subscriptions.InsertEvent(ctx, entity.SubscriptionEvent{
+	// The event row and the subscription row must land together. Recording the
+	// event first and the subscription second, each on its own pool connection,
+	// leaves a window where the event is committed but the entitlement never
+	// is — and the store's retry would then be absorbed as a duplicate.
+	if s.tx == nil {
+		return fmt.Errorf("transaction runner is not configured")
+	}
+
+	txn, err := s.tx.BeginTx(ctx)
+	if err != nil {
+		return fmt.Errorf("begin tx: %w", err)
+	}
+	defer txn.Rollback(ctx)
+
+	var stx subscriptionRepository.SubscriptionTx
+	if s.newTx != nil {
+		stx = s.newTx(txn)
+	} else {
+		stx = subscriptionRepository.NewSubscriptionTx(txn.PgxTx())
+	}
+
+	inserted, err := stx.InsertEvent(ctx, entity.SubscriptionEvent{
 		EventID:   eventID,
 		Provider:  entity.Provider(provider),
 		EventType: eventType,
@@ -171,23 +228,44 @@ func (s *Service) ProcessWebhookEvent(ctx context.Context, provider, eventID, ev
 	if err != nil {
 		return err
 	}
+
+	// A duplicate is not an error: it is how webhook replay is absorbed. There
+	// is nothing left to write, so the transaction is committed only to release
+	// it.
 	if !inserted {
-		return nil
+		s.logger.DebugContext(ctx, "subscription webhook duplicate absorbed",
+			"provider", provider,
+			"event_id", eventID,
+			"event_type", eventType,
+		)
+
+		return txn.Commit(ctx)
 	}
 
 	var payload WebhookPayload
 	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
-		return nil
+		return fmt.Errorf("decode webhook payload: %w", err)
 	}
 
 	if payload.UserID == nil || strings.TrimSpace(*payload.UserID) == "" {
-		return nil
+		return fmt.Errorf("webhook payload is missing userId")
 	}
 	userID := strings.TrimSpace(*payload.UserID)
 
 	status, tier, err := mapWebhookState(eventType, payload)
 	if err != nil {
-		return nil
+		// An unrecognised event type is the failure that used to vanish: the
+		// event was recorded and the reader left unchanged with no trace. It is
+		// logged at warn so a store adding an event type we do not map is
+		// visible rather than silent. The event row still rolls back, so the
+		// store's retry is not lost.
+		s.logger.WarnContext(ctx, "subscription webhook event type is not mapped",
+			"provider", provider,
+			"event_id", eventID,
+			"event_type", eventType,
+		)
+
+		return err
 	}
 
 	startedAt := s.now()
@@ -205,7 +283,7 @@ func (s *Service) ProcessWebhookEvent(ctx context.Context, provider, eventID, ev
 		environment = strings.TrimSpace(*payload.Environment)
 	}
 
-	_, err = s.subscriptions.UpsertByProviderSubID(ctx, entity.Subscription{
+	_, err = stx.UpsertByProviderSubID(ctx, entity.Subscription{
 		UserID:            userID,
 		Tier:              tier,
 		Status:            status,
@@ -220,7 +298,22 @@ func (s *Service) ProcessWebhookEvent(ctx context.Context, provider, eventID, ev
 		return err
 	}
 
+	if err := txn.Commit(ctx); err != nil {
+		return err
+	}
+
+	// Invalidation runs after the commit: a cache drop before a failed commit
+	// would only make the next read re-cache the still-correct old tier.
 	_ = s.InvalidateEntitlement(ctx, userID)
+
+	s.logger.InfoContext(ctx, "subscription webhook applied",
+		"provider", provider,
+		"event_id", eventID,
+		"event_type", eventType,
+		"user_id", userID,
+		"status", string(status),
+		"tier", string(tier),
+	)
 
 	return nil
 }

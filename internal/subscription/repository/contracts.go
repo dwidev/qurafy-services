@@ -28,3 +28,16 @@ type Repository interface {
 	// absorbed.
 	InsertEvent(ctx context.Context, event entity.SubscriptionEvent) (bool, error)
 }
+
+// SubscriptionTx is the transaction-scoped view of the same writes. The webhook
+// path runs through it so the event row and the subscription row commit
+// together; a partial write would strand a paid reader on the free tier,
+// because the replay would be absorbed as a duplicate event.
+type SubscriptionTx interface {
+	InsertEvent(ctx context.Context, event entity.SubscriptionEvent) (bool, error)
+	UpsertByProviderSubID(ctx context.Context, subscription entity.Subscription) (entity.Subscription, error)
+	// Insert writes a brand-new subscription row. It is used by an operator
+	// grant, which carries no provider subscription id and so cannot key on
+	// (provider, provider_sub_id).
+	Insert(ctx context.Context, subscription entity.Subscription) (entity.Subscription, error)
+}

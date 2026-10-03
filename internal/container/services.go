@@ -2,6 +2,7 @@ package container
 
 import (
 	"fmt"
+	"log/slog"
 
 	"qurafy-services/internal/adapter"
 	analyticsrepo "qurafy-services/internal/analytics/repository"
@@ -41,7 +42,7 @@ type services struct {
 	subscription *subscriptionusecase.Service
 }
 
-func buildServices(cfg appconfig.Config, infra *infrastructure) (*services, error) {
+func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Logger) (*services, error) {
 	dbPool := infra.dbPool
 	redis := infra.redis
 
@@ -61,7 +62,7 @@ func buildServices(cfg appconfig.Config, infra *infrastructure) (*services, erro
 
 	// Subscription (tier provider wired into khatam, analytics, recap, reminder)
 	subscriptionRepo := subscriptionrepo.New(dbPool)
-	subscriptionService := subscriptionusecase.New(subscriptionRepo, redis)
+	subscriptionService := subscriptionusecase.New(subscriptionRepo, txBeginner, redis).WithLogger(logger)
 	tierProvider := adapter.NewSubscriptionTier(subscriptionService)
 	khatamService.WithTierProvider(tierProvider)
 

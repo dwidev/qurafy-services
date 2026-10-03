@@ -83,9 +83,10 @@ func (r *subscriptionRepository) InsertEvent(ctx context.Context, event entity.S
 		Payload:   event.Payload,
 	})
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if isNoRows(err) {
 			return false, nil
 		}
+
 		return false, err
 	}
 

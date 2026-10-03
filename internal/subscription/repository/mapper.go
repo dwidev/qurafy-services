@@ -1,14 +1,23 @@
 package repository
 
 import (
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"qurafy-services/db/generated"
 	"qurafy-services/internal/subscription/entity"
 )
+
+// isNoRows reports whether an error is pgx's "no rows" sentinel. It is shared so
+// the pool-backed and transaction-backed writers agree on how an absorbed
+// ON CONFLICT DO NOTHING is recognised.
+func isNoRows(err error) bool {
+	return errors.Is(err, pgx.ErrNoRows)
+}
 
 func parseUUID(value string) (pgtype.UUID, error) {
 	id, err := uuid.Parse(value)

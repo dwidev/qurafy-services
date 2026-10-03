@@ -65,6 +65,11 @@ var (
 	// mark-read answers 204 unconditionally so the endpoint cannot be used to
 	// probe for another reader's notification ids.
 	ErrNotificationCategoryInvalid = New("NOTIFICATION_CATEGORY_INVALID", "notification category is not recognised", 400)
+
+	// Subscription. A webhook that fails its signature check is rejected before
+	// it can touch an entitlement.
+	ErrSignatureInvalid         = New("SIGNATURE_INVALID", "notification signature is invalid", 401)
+	ErrSubscriptionGrantInvalid = New("SUBSCRIPTION_GRANT_INVALID", "grant request is invalid", 400)
 )
 
 func WithMessage(base *Error, message string) *Error {

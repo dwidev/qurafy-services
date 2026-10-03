@@ -7,6 +7,7 @@ import (
 
 	analyticshandler "qurafy-services/internal/analytics/handler"
 	authhandler "qurafy-services/internal/auth/handler"
+	appconfig "qurafy-services/internal/config"
 	"qurafy-services/internal/httpserver"
 	khatamhandler "qurafy-services/internal/khatam/handler"
 	appmiddleware "qurafy-services/internal/middleware"
@@ -17,6 +18,7 @@ import (
 	savedversehandler "qurafy-services/internal/savedverse/handler"
 	settingshandler "qurafy-services/internal/settings/handler"
 	subscriptionhandler "qurafy-services/internal/subscription/handler"
+	"qurafy-services/internal/subscription/iap"
 )
 
 type handlers struct {
@@ -32,7 +34,7 @@ type handlers struct {
 	subscription *subscriptionhandler.Handler
 }
 
-func buildHandlers(svc *services) *handlers {
+func buildHandlers(svc *services, verifier iap.Verifier, logger *slog.Logger) *handlers {
 	return &handlers{
 		auth:         authhandler.New(svc.auth),
 		khatam:       khatamhandler.New(svc.khatam),
@@ -43,8 +45,20 @@ func buildHandlers(svc *services) *handlers {
 		recap:        recaphandler.New(svc.recap),
 		reminder:     reminderhandler.New(svc.reminder),
 		notification: notificationhandler.New(svc.notification),
-		subscription: subscriptionhandler.New(svc.subscription),
+		subscription: subscriptionhandler.New(svc.subscription, verifier, logger),
 	}
+}
+
+// buildIAPVerifier assembles the purchase-notification verifier from config.
+//
+// It is the interim shared-secret guard: a provider with no secret stays
+// unconfigured and its webhook is rejected. When the real store integrations
+// land, only this constructor changes — the handler and service do not.
+func buildIAPVerifier(cfg appconfig.Config) iap.Verifier {
+	return iap.NewHMACVerifier(map[string]string{
+		iap.ProviderPlayStore: cfg.PlayStoreWebhookSecret,
+		iap.ProviderAppStore:  cfg.AppStoreWebhookSecret,
+	})
 }
 
 func (c *Container) Router(logger *slog.Logger) http.Handler {

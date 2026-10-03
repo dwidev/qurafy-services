@@ -65,7 +65,7 @@ func New(ctx context.Context, cfg appconfig.Config, logger *slog.Logger) (app *C
 		return nil, fmt.Errorf("open infrastructure: %w", err)
 	}
 
-	svc, svcErr := buildServices(cfg, infra)
+	svc, svcErr := buildServices(cfg, infra, logger)
 	if svcErr != nil {
 		infra.close()
 		return nil, fmt.Errorf("build services: %w", svcErr)
@@ -83,7 +83,7 @@ func New(ctx context.Context, cfg appconfig.Config, logger *slog.Logger) (app *C
 		NotificationEnabled: cfg.NotificationEnabled,
 		cfg:                 cfg,
 		svc:                 svc,
-		handlers:            buildHandlers(svc),
+		handlers:            buildHandlers(svc, buildIAPVerifier(cfg), logger),
 		jobs:                buildJobs(svc, cfg, infra.redis, logger),
 		sender:              buildFCMSender(ctx, infra.firebaseApp, logger),
 		logger:              logger,
