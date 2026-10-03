@@ -1,0 +1,62 @@
+package adapter
+
+import (
+	"context"
+
+	analyticsentity "qurafy-services/internal/analytics/entity"
+	analyticsusecase "qurafy-services/internal/analytics/usecase"
+	khatamrepo "qurafy-services/internal/khatam/repository"
+	redispkg "qurafy-services/pkg/redis"
+	"qurafy-services/pkg/timeutil"
+)
+
+// AnalyticsPauseRange exposes khatam pause windows to the analytics domain
+// without letting analytics touch khatam tables.
+type AnalyticsPauseRange struct {
+	plans khatamrepo.PlanRepository
+}
+
+// NewAnalyticsPauseRange builds an AnalyticsPauseRange adapter.
+func NewAnalyticsPauseRange(plans khatamrepo.PlanRepository) *AnalyticsPauseRange {
+	return &AnalyticsPauseRange{plans: plans}
+}
+
+func (a *AnalyticsPauseRange) FindPauseRanges(ctx context.Context, userID string) (analyticsentity.PauseRanges, error) {
+	ranges, err := a.plans.FindPauseRangesByUserID(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+
+	if len(ranges) == 0 {
+		return nil, nil
+	}
+
+	converted := make(analyticsentity.PauseRanges, 0, len(ranges))
+	for _, window := range ranges {
+		converted = append(converted, analyticsentity.PauseRange{
+			StartDate: timeutil.DateOnly(window.StartDate),
+			EndDate:   timeutil.DateOnly(window.EndDate),
+		})
+	}
+
+	return converted, nil
+}
+
+// AnalyticsCacheInvalidator drops the analytics read model after a pause or
+// resume, so a cached response cannot hide the new streak or calendar.
+type AnalyticsCacheInvalidator struct {
+	cache redispkg.Store
+}
+
+// NewAnalyticsCacheInvalidator builds an AnalyticsCacheInvalidator adapter.
+func NewAnalyticsCacheInvalidator(cache redispkg.Store) *AnalyticsCacheInvalidator {
+	return &AnalyticsCacheInvalidator{cache: cache}
+}
+
+func (a *AnalyticsCacheInvalidator) InvalidateAnalytics(ctx context.Context, userID string) error {
+	if a.cache == nil {
+		return nil
+	}
+
+	return a.cache.DelPattern(ctx, analyticsusecase.GlobalCachePattern(userID))
+}

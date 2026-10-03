@@ -1,7 +1,9 @@
 // Package entitlement holds the capability limits that differ between the free
-// package and Qurafy Pro. It is intentionally free of storage: the subscription
-// tables arrive with the Pro phase, and the checks that matter now are the
-// capability numbers, which are pure data.
+// package and Qurafy Pro. limits.go stays free of storage — the numbers are
+// pure data; provider.go adds the resolution contract (Provider, Free,
+// Resolver) that the domains share, but no storage of its own. The
+// authoritative tier still comes from the subscription domain, wired in
+// cmd/api.
 //
 // Source of the numbers: docs/core/subscription-feature-spec.md §1.3 and §2.
 package entitlement

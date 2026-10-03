@@ -1,0 +1,41 @@
+package container
+
+import (
+	"log/slog"
+
+	"qurafy-services/internal/adapter"
+	appconfig "qurafy-services/internal/config"
+	notificationjob "qurafy-services/internal/notification/job"
+	reminderjob "qurafy-services/internal/reminder/job"
+	"qurafy-services/pkg/push"
+	redispkg "qurafy-services/pkg/redis"
+)
+
+type jobs struct {
+	reminderFn     func(sender push.Sender) *reminderjob.Job
+	notificationFn func(sender push.Sender) *notificationjob.Job
+}
+
+func buildJobs(
+	svc *services,
+	cfg appconfig.Config,
+	redis redispkg.Store,
+	logger *slog.Logger,
+) *jobs {
+	return &jobs{
+		reminderFn: func(sender push.Sender) *reminderjob.Job {
+			return reminderjob.New(svc.reminder, sender, redis, logger, reminderjob.Options{
+				Interval:      cfg.ReminderTickInterval,
+				CatchUpWindow: cfg.ReminderCatchUp,
+				Concurrency:   cfg.ReminderConcurrency,
+			}).WithProjector(adapter.NewNotificationReminderProjection(svc.notification))
+		},
+		notificationFn: func(sender push.Sender) *notificationjob.Job {
+			return notificationjob.New(svc.notification, sender, redis, logger, notificationjob.Options{
+				FlushInterval:     cfg.NotificationFlushInterval,
+				ReconcileInterval: cfg.NotificationReconcileInterval,
+				Concurrency:       cfg.NotificationConcurrency,
+			})
+		},
+	}
+}

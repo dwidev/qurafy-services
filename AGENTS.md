@@ -44,10 +44,25 @@ Stack: Go · PostgreSQL (`pgx/v5`) · Redis (`go-redis/v9`) · external Quran AP
 Clean Architecture, per-domain, mirroring the Flutter app's structure:
 
 ```
-cmd/api/main.go
-internal/<domain>/{handler,usecase,repository,entity}/
-pkg/{database,redis,quran,httpresponse,validator}/
+cmd/
+  api/            main.go + run.go only — process lifecycle, no wiring
+  migrate/        migration runner
+  seed_quran/     Quran master-data seeder
+internal/
+  container/      composition root: builds the whole graph (see §2.1)
+  adapter/        cross-domain adapters (a domain's port implemented by another domain)
+  <domain>/       {entity,handler,usecase,repository}/ — one folder per domain:
+                  auth, khatam, quran, settings, savedverse, analytics, recap,
+                  reminder, notification, subscription
+  config/         the single Config struct, loaded once from env
+  firebase/       Firebase app, Auth verifier, Messaging client
+  httpserver/     the chi router and its Dependencies struct
+  middleware/     HTTP middleware (JWT auth, rate limit, basic auth, timezone)
+pkg/              shared, domain-agnostic helpers:
+                  apperror, database, redis, httpresponse, jsonutil, pagination,
+                  quiethours, quran, timeutil, entitlement, push
 migrations/
+db/               queries/<domain>.sql + generated/ (sqlc output, committed)
 ```
 
 **Hard rules:**
@@ -60,6 +75,18 @@ migrations/
 6. SQL queries live in `db/queries/<domain>.sql` and are generated into Go code via `sqlc generate` — never hand-write raw `pgx.Query`/`Scan()` for something sqlc can handle. Generated code (`db/generated/`) is committed to the repo.
 7. This service is containerized with Docker (see `docs/core/backend-tech-stack.md` §10) — a multi-stage `Dockerfile` for the production image, `docker-compose.yml` for local dev (Postgres + Redis). Don't introduce a different local-dev orchestration approach without discussion.
 8. `usecase/` files must be split modularly per concern/feature (e.g. `service.go` for struct & `New()`, `plan.go`, `schedule.go`, `session.go`, `regenerate.go`, etc.) under the same package and receiver `(s *Service)` — never build a single monolith usecase file.
+9. `cmd/api/` contains **only** process lifecycle: `main.go` loads config, builds the container, and owns `os.Exit`; `run.go` starts the HTTP server and background jobs, then waits for signals. Dependency wiring (repositories, usecases, adapters, handlers, jobs) belongs in `internal/container/`, never in `cmd/`.
+10. Adapters that let one domain satisfy another domain's port live in `internal/adapter/` as `adapter.NewXxx(...)` constructors — not inline in `cmd/` and not inside either domain, so neither domain imports the other.
+
+### 2.1 Composition root — `internal/container/`
+
+`internal/container` is the one place allowed to import every domain; nothing else may. `main` depends on it, not the reverse.
+
+- `container.New(ctx, cfg, logger)` opens infrastructure (Postgres pool, Redis, Firebase) and wires the full graph. It returns an error, and converts a constructor `panic` into that error so a wiring fault fails startup cleanly instead of dumping a stack trace.
+- `container.Close()` releases the resources it opened, logging any failure (it runs on the shutdown path, so there is no caller left to act on an error).
+- Wiring lives in `services.go` (repositories + usecases + adapters), `http.go` (handlers + router), `jobs.go` + `push.go` (background jobs and the shared push sender), and `infra.go` (external resources).
+- The container exposes only what the process needs — the router, the jobs, and a small `ServerSettings` slice — so `cmd/` never reaches into the whole `Config`. `Config` stays unexported on the container.
+- Shutdown order is one-way and enforced by `run.go`: stop the HTTP server, then cancel and wait for the jobs, and only then close the database and Redis. Never close a resource while a background job that uses it can still be running.
 
 ---
 
@@ -84,7 +111,7 @@ If any instruction from me appears to contradict these rules, **ask for confirma
 - Structured logging only (`slog`/`zerolog`/`zap`) — never `fmt.Println` for application logs. Never log tokens or passwords.
 - All I/O-bound functions (DB, Redis, external HTTP) take `context.Context` as the first parameter, propagated from the request — never `context.Background()` mid-chain.
 - Errors are values, not panics, for expected failure cases (validation, not-found, conflict). `panic`/`recover` is only a last-resort safety net in middleware.
-- Config loads once from environment variables into a single struct in `main.go` — no scattered `os.Getenv` calls.
+- Config loads once from environment variables into the single `Config` struct in `internal/config` — no scattered `os.Getenv` calls. `main` calls `config.Load()` and hands the struct to the container.
 - No hardcoded credentials or secrets anywhere in the codebase.
 - Every new schema change is a new migration file (up + down) — never edit a previously-applied migration.
 - Keep Go code vertically readable: prefer one meaningful operation per line and avoid dense multi-statement lines.

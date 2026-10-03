@@ -8,10 +8,9 @@ import (
 	"qurafy-services/pkg/entitlement"
 )
 
-// TierProvider resolves the package a user is entitled to.
-type TierProvider interface {
-	Tier(ctx context.Context, userID string) (entitlement.Tier, error)
-}
+// TierProvider is the entitlement resolver this domain consumes. It is an
+// alias for the shared contract in pkg/entitlement.
+type TierProvider = entitlement.Provider
 
 // DailyStatsReader provides the per-date aggregates needed to build a weekly recap.
 // The adapter from the analytics repository should implement this interface,
@@ -29,19 +28,17 @@ type PauseRangeReader interface {
 type Service struct {
 	repo   DailyStatsReader
 	pauses PauseRangeReader
-	tiers  TierProvider
+	tiers  entitlement.Resolver
 }
 
 func New(repo DailyStatsReader) *Service {
-	return &Service{repo: repo}
+	return &Service{repo: repo, tiers: entitlement.NewResolver(nil)}
 }
 
 // WithTierProvider wires the entitlement resolver that gates the weekly recap.
 // Without it every user is treated as free.
 func (s *Service) WithTierProvider(provider TierProvider) *Service {
-	if provider != nil {
-		s.tiers = provider
-	}
+	s.tiers = entitlement.NewResolver(provider)
 
 	return s
 }
@@ -57,10 +54,6 @@ func (s *Service) WithPauseRangeReader(reader PauseRangeReader) *Service {
 }
 
 func (s *Service) tierFor(ctx context.Context, userID string) (entitlement.Tier, error) {
-	if s.tiers == nil {
-		return entitlement.TierFree, nil
-	}
-
 	return s.tiers.Tier(ctx, userID)
 }
 

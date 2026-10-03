@@ -9,11 +9,9 @@ import (
 	redispkg "qurafy-services/pkg/redis"
 )
 
-// TierProvider resolves the package a user is entitled to. Wired from cmd/api
-// via the subscription entitlement provider; nil means every tier is free.
-type TierProvider interface {
-	Tier(ctx context.Context, userID string) (entitlement.Tier, error)
-}
+// TierProvider is the entitlement resolver this domain consumes. It is an
+// alias for the shared contract in pkg/entitlement.
+type TierProvider = entitlement.Provider
 
 // PauseRangeReader supplies the user's khatam pause windows. The khatam domain owns
 // the table; cmd/api adapts it, the same way the quran domain adapts schedules.
@@ -25,13 +23,14 @@ type Service struct {
 	repo   repository.AnalyticsRepository
 	cache  redispkg.Store
 	pauses PauseRangeReader
-	tiers  TierProvider
+	tiers  entitlement.Resolver
 }
 
 func New(repo repository.AnalyticsRepository, cache redispkg.Store) *Service {
 	return &Service{
 		repo:  repo,
 		cache: cache,
+		tiers: entitlement.NewResolver(nil),
 	}
 }
 
@@ -46,18 +45,12 @@ func (s *Service) WithPauseRangeReader(reader PauseRangeReader) *Service {
 // WithTierProvider wires the entitlement resolver that gates the retrospective
 // analytics. Without it every user is treated as free.
 func (s *Service) WithTierProvider(provider TierProvider) *Service {
-	if provider != nil {
-		s.tiers = provider
-	}
+	s.tiers = entitlement.NewResolver(provider)
 
 	return s
 }
 
 func (s *Service) tierFor(ctx context.Context, userID string) (entitlement.Tier, error) {
-	if s.tiers == nil {
-		return entitlement.TierFree, nil
-	}
-
 	return s.tiers.Tier(ctx, userID)
 }
 

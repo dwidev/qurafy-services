@@ -1,0 +1,141 @@
+package container
+
+import (
+	"fmt"
+
+	"qurafy-services/internal/adapter"
+	analyticsrepo "qurafy-services/internal/analytics/repository"
+	analyticsusecase "qurafy-services/internal/analytics/usecase"
+	authrepo "qurafy-services/internal/auth/repository"
+	authusecase "qurafy-services/internal/auth/usecase"
+	appconfig "qurafy-services/internal/config"
+	appfirebase "qurafy-services/internal/firebase"
+	khatamrepo "qurafy-services/internal/khatam/repository"
+	khatamusecase "qurafy-services/internal/khatam/usecase"
+	notificationrepo "qurafy-services/internal/notification/repository"
+	notificationusecase "qurafy-services/internal/notification/usecase"
+	quranrepo "qurafy-services/internal/quran/repository"
+	quranusecase "qurafy-services/internal/quran/usecase"
+	recapusecase "qurafy-services/internal/recap/usecase"
+	reminderrepo "qurafy-services/internal/reminder/repository"
+	reminderusecase "qurafy-services/internal/reminder/usecase"
+	savedverserepo "qurafy-services/internal/savedverse/repository"
+	savedverseusecase "qurafy-services/internal/savedverse/usecase"
+	settingsrepo "qurafy-services/internal/settings/repository"
+	settingsusecase "qurafy-services/internal/settings/usecase"
+	subscriptionrepo "qurafy-services/internal/subscription/repository"
+	subscriptionusecase "qurafy-services/internal/subscription/usecase"
+	"qurafy-services/pkg/database"
+)
+
+type services struct {
+	auth         *authusecase.Service
+	khatam       *khatamusecase.Service
+	quran        *quranusecase.Service
+	settings     *settingsusecase.Service
+	savedVerse   *savedverseusecase.Service
+	analytics    *analyticsusecase.Service
+	recap        *recapusecase.Service
+	reminder     *reminderusecase.Service
+	notification *notificationusecase.Service
+	subscription *subscriptionusecase.Service
+}
+
+func buildServices(cfg appconfig.Config, infra *infrastructure) (*services, error) {
+	dbPool := infra.dbPool
+	redis := infra.redis
+
+	txBeginner := database.NewTxBeginner(dbPool)
+
+	firebaseVerifier, err := appfirebase.NewAuthVerifier(infra.firebaseApp)
+	if err != nil {
+		return nil, fmt.Errorf("firebase auth verifier: %w", err)
+	}
+
+	// Khatam
+	khatamPlanRepo := khatamrepo.NewPlanRepository(dbPool)
+	khatamScheduleRepo := khatamrepo.NewScheduleRepository(dbPool)
+	khatamSessionRepo := khatamrepo.NewSessionRepository(dbPool)
+	khatamService := khatamusecase.New(khatamPlanRepo, khatamScheduleRepo, khatamSessionRepo, txBeginner, redis).
+		WithAnalyticsCache(adapter.NewAnalyticsCacheInvalidator(redis))
+
+	// Subscription (tier provider wired into khatam, analytics, recap, reminder)
+	subscriptionRepo := subscriptionrepo.New(dbPool)
+	subscriptionService := subscriptionusecase.New(subscriptionRepo, redis)
+	tierProvider := adapter.NewSubscriptionTier(subscriptionService)
+	khatamService.WithTierProvider(tierProvider)
+
+	// Quran
+	quranRepo := quranrepo.NewQuranRepository(dbPool)
+	quranService := quranusecase.New(quranRepo, redis, adapter.NewQuranSchedule(khatamScheduleRepo))
+
+	// Auth
+	userRepo := authrepo.NewUserRepository(dbPool)
+	refreshRepo := authrepo.NewAuthRepository(dbPool)
+	authService := authusecase.New(
+		userRepo,
+		refreshRepo,
+		firebaseVerifier,
+		redis,
+		cfg.JWTSecret,
+		cfg.AccessTokenTTL,
+		cfg.RefreshTokenTTL,
+	)
+
+	// Settings
+	settingsService := settingsusecase.New(settingsrepo.NewSettingsRepository(dbPool))
+
+	// Saved verses
+	savedVerseService := savedverseusecase.New(savedverserepo.NewSavedVerseRepository(dbPool), redis)
+
+	// Analytics
+	analyticsRepo := analyticsrepo.NewAnalyticsRepository(dbPool)
+	analyticsService := analyticsusecase.New(analyticsRepo, redis).
+		WithPauseRangeReader(adapter.NewAnalyticsPauseRange(khatamPlanRepo)).
+		WithTierProvider(tierProvider)
+
+	// Recap
+	recapService := recapusecase.New(adapter.NewRecapDailyStats(analyticsRepo)).
+		WithTierProvider(tierProvider).
+		WithPauseRangeReader(adapter.NewRecapPauseRange(khatamPlanRepo))
+
+	// Reminder
+	reminderPlanAdapter := adapter.NewReminderPlan(khatamPlanRepo, khatamScheduleRepo)
+	reminderRepo := reminderrepo.NewReminderRepository(dbPool)
+	deviceRepo := reminderrepo.NewDeviceRepository(dbPool)
+	reminderService := reminderusecase.New(
+		reminderRepo,
+		deviceRepo,
+		reminderrepo.NewLogRepository(dbPool),
+		redis,
+		reminderPlanAdapter,
+		reminderPlanAdapter,
+	).WithTierProvider(tierProvider).WithDefaultSendHour(cfg.ReminderDefaultSendHour)
+
+	// Notification
+	notificationService := notificationusecase.New(
+		notificationrepo.NewItemRepository(dbPool),
+		notificationrepo.NewDailyVerseRepository(dbPool),
+		notificationrepo.NewPreferencesRepository(dbPool),
+		adapter.NewNotificationVersePool(quranRepo),
+		adapter.NewNotificationDevice(deviceRepo),
+		adapter.NewNotificationProgress(analyticsRepo),
+		adapter.NewNotificationSchedule(reminderRepo),
+	)
+
+	// Cross-domain seam: khatam completions → notification achievements.
+	khatamService.WithAchievementRecorder(adapter.NewNotificationAchievement(notificationService))
+
+	return &services{
+		auth:         authService,
+		khatam:       khatamService,
+		quran:        quranService,
+		settings:     settingsService,
+		savedVerse:   savedVerseService,
+		analytics:    analyticsService,
+		recap:        recapService,
+		reminder:     reminderService,
+		notification: notificationService,
+		subscription: subscriptionService,
+	}, nil
+}

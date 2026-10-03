@@ -1,4 +1,4 @@
-package main
+package adapter
 
 import (
 	"context"
@@ -16,17 +16,22 @@ import (
 	"qurafy-services/pkg/quiethours"
 )
 
-// The notification domain answers its own questions and never reaches into
+// The  notificationdomain answers its own questions and never reaches into
 // another domain's tables. Everything below is the seam: each adapter lives here
-// so the domains stay ignorant of one another, the same shape already used by
-// reminderPlanAdapter, scheduleAdapter, and pauseRangeAdapter.
+// so the domains stay ignorant of one another, the same shape used by the other
+// domain adapters in this package.
 
-// notificationDeviceAdapter exposes the reminder domain's push tokens.
-type notificationDeviceAdapter struct {
+// NotificationDevice exposes the reminder domain's push tokens.
+type NotificationDevice struct {
 	devices reminderrepo.DeviceRepository
 }
 
-func (a *notificationDeviceAdapter) ActiveTokensForUsers(ctx context.Context, userIDs []string) (map[string][]string, error) {
+// NewNotificationDevice builds a NotificationDevice adapter.
+func NewNotificationDevice(devices reminderrepo.DeviceRepository) *NotificationDevice {
+	return &NotificationDevice{devices: devices}
+}
+
+func (a *NotificationDevice) ActiveTokensForUsers(ctx context.Context, userIDs []string) (map[string][]string, error) {
 	if len(userIDs) == 0 {
 		return map[string][]string{}, nil
 	}
@@ -51,7 +56,7 @@ func (a *notificationDeviceAdapter) ActiveTokensForUsers(ctx context.Context, us
 	return tokens, nil
 }
 
-func (a *notificationDeviceAdapter) InvalidateTokens(ctx context.Context, tokens []string) error {
+func (a *NotificationDevice) InvalidateTokens(ctx context.Context, tokens []string) error {
 	if len(tokens) == 0 {
 		return nil
 	}
@@ -61,16 +66,18 @@ func (a *notificationDeviceAdapter) InvalidateTokens(ctx context.Context, tokens
 	return err
 }
 
-// notificationScheduleAdapter reads the timezone and quiet window from the
-// reminder settings, which is their only home. A quiet window copied into a
-// second table is a quiet window guaranteed to drift.
-type notificationScheduleAdapter struct {
+// NotificationSchedule reads the timezone and quiet window from the reminder
+// settings, which is their only home. A quiet window copied into a second table
+// is a quiet window guaranteed to drift.
+type NotificationSchedule struct {
 	reminders reminderrepo.ReminderRepository
 }
 
-// defaultNotificationSchedule is the schedule a reader with no reminder settings
-// row is placed against. The single and batched readers share it so the two
-// cannot drift.
+// NewNotificationSchedule builds a NotificationSchedule adapter.
+func NewNotificationSchedule(reminders reminderrepo.ReminderRepository) *NotificationSchedule {
+	return &NotificationSchedule{reminders: reminders}
+}
+
 func defaultNotificationSchedule() notificationentity.Schedule {
 	return notificationentity.Schedule{
 		Timezone: reminderentity.DefaultTimezone,
@@ -82,7 +89,7 @@ func defaultNotificationSchedule() notificationentity.Schedule {
 	}
 }
 
-func (a *notificationScheduleAdapter) Schedule(ctx context.Context, userID string) (notificationentity.Schedule, error) {
+func (a *NotificationSchedule) Schedule(ctx context.Context, userID string) (notificationentity.Schedule, error) {
 	shared, found, err := a.reminders.FindSettingsByUserID(ctx, userID)
 	if err != nil {
 		return notificationentity.Schedule{}, err
@@ -98,7 +105,7 @@ func (a *notificationScheduleAdapter) Schedule(ctx context.Context, userID strin
 	}, nil
 }
 
-func (a *notificationScheduleAdapter) Schedules(ctx context.Context, userIDs []string) (map[string]notificationentity.Schedule, error) {
+func (a *NotificationSchedule) Schedules(ctx context.Context, userIDs []string) (map[string]notificationentity.Schedule, error) {
 	schedules := make(map[string]notificationentity.Schedule, len(userIDs))
 
 	if len(userIDs) == 0 {
@@ -127,14 +134,19 @@ func (a *notificationScheduleAdapter) Schedules(ctx context.Context, userIDs []s
 	return schedules, nil
 }
 
-// notificationProgressAdapter exposes the reading counters achievement detection
-// reads. It is narrowed to a three-day window around the caller's date, because
-// the stored date is the reader's local one while the job reasons in UTC.
-type notificationProgressAdapter struct {
+// NotificationProgress exposes the reading counters achievement detection reads.
+// It is narrowed to a three-day window around the caller's date, because the
+// stored date is the reader's local one while the job reasons in UTC.
+type NotificationProgress struct {
 	analytics analyticsrepo.AnalyticsRepository
 }
 
-func (a *notificationProgressAdapter) ListMilestoneCandidates(
+// NewNotificationProgress builds a NotificationProgress adapter.
+func NewNotificationProgress(analytics analyticsrepo.AnalyticsRepository) *NotificationProgress {
+	return &NotificationProgress{analytics: analytics}
+}
+
+func (a *NotificationProgress) ListMilestoneCandidates(
 	ctx context.Context,
 	localDate time.Time,
 ) ([]notificationentity.Progress, error) {
@@ -162,13 +174,18 @@ func (a *notificationProgressAdapter) ListMilestoneCandidates(
 	return progress, nil
 }
 
-// notificationVersePoolAdapter exposes the verse corpus to the notification
-// domain, which must not read the verses table itself.
-type notificationVersePoolAdapter struct {
+// NotificationVersePool exposes the verse corpus to the notification domain,
+// which must not read the verses table itself.
+type NotificationVersePool struct {
 	quran quranrepo.QuranRepository
 }
 
-func (a *notificationVersePoolAdapter) PoolSize(ctx context.Context) (int, error) {
+// NewNotificationVersePool builds a NotificationVersePool adapter.
+func NewNotificationVersePool(quran quranrepo.QuranRepository) *NotificationVersePool {
+	return &NotificationVersePool{quran: quran}
+}
+
+func (a *NotificationVersePool) PoolSize(ctx context.Context) (int, error) {
 	return a.quran.CountHikmahVersePool(
 		ctx,
 		notificationentity.HikmahMinTranslationChars,
@@ -176,7 +193,7 @@ func (a *notificationVersePoolAdapter) PoolSize(ctx context.Context) (int, error
 	)
 }
 
-func (a *notificationVersePoolAdapter) PoolEntry(
+func (a *NotificationVersePool) PoolEntry(
 	ctx context.Context,
 	index int,
 ) (notificationentity.HikmahVerse, bool, error) {
@@ -204,21 +221,26 @@ func mapHikmahVerse(verse quranentity.HikmahVerse) notificationentity.HikmahVers
 	}
 }
 
-// achievementAdapter satisfies the khatam domain's recorder, so a finished
+// NotificationAchievement satisfies the khatam domain's recorder, so a finished
 // khatam or a first plan lands in the notification list.
-type achievementAdapter struct {
+type NotificationAchievement struct {
 	notifications *notificationusecase.Service
 }
 
-func (a *achievementAdapter) RecordKhatamCompleted(ctx context.Context, userID string, planID string) error {
+// NewNotificationAchievement builds a NotificationAchievement adapter.
+func NewNotificationAchievement(notifications *notificationusecase.Service) *NotificationAchievement {
+	return &NotificationAchievement{notifications: notifications}
+}
+
+func (a *NotificationAchievement) RecordKhatamCompleted(ctx context.Context, userID string, planID string) error {
 	return a.notifications.RecordKhatamCompleted(ctx, userID, planID)
 }
 
 // RecordFirstPlan reports the first-plan celebration as the khatam domain's own
 // type, so the handler can return it in the create-plan response. It is nil when
-// this was not the reader's first plan, when the recorder is unwired, or when the
-// write failed: the celebration is a side effect and never blocks the plan.
-func (a *achievementAdapter) RecordFirstPlan(ctx context.Context, userID string) (*khatamentity.Notification, error) {
+// this was not the reader's first plan, when the recorder is unwired, or when
+// the write failed: the celebration is a side effect and never blocks the plan.
+func (a *NotificationAchievement) RecordFirstPlan(ctx context.Context, userID string) (*khatamentity.Notification, error) {
 	item, created, err := a.notifications.RecordFirstPlan(ctx, userID)
 	if err != nil || !created {
 		return nil, err
@@ -233,13 +255,18 @@ func (a *achievementAdapter) RecordFirstPlan(ctx context.Context, userID string)
 	}, nil
 }
 
-// reminderProjectionAdapter satisfies the reminder job's projector, so a
+// NotificationReminderProjection satisfies the reminder job's projector, so a
 // delivered reminder lands in the notification list.
-type reminderProjectionAdapter struct {
+type NotificationReminderProjection struct {
 	notifications *notificationusecase.Service
 }
 
-func (a *reminderProjectionAdapter) ProjectReminder(ctx context.Context, projection reminderjob.Projection) error {
+// NewNotificationReminderProjection builds a NotificationReminderProjection adapter.
+func NewNotificationReminderProjection(notifications *notificationusecase.Service) *NotificationReminderProjection {
+	return &NotificationReminderProjection{notifications: notifications}
+}
+
+func (a *NotificationReminderProjection) ProjectReminder(ctx context.Context, projection reminderjob.Projection) error {
 	return a.notifications.ProjectReminder(ctx, notificationusecase.ReminderProjection{
 		UserID:        projection.UserID,
 		ReminderLogID: projection.ReminderLogID,

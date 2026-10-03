@@ -25,7 +25,11 @@ import (
 )
 
 type Dependencies struct {
-	DB             database.Pinger
+	DB database.Pinger
+	// AuthReady reports whether the Firebase Auth client was built at startup.
+	// Firebase has no cheap liveness call, so readiness reflects the fact that
+	// token verification can run, not a per-request network round trip.
+	AuthReady      func() error
 	Redis          redis.Pinger
 	Auth           *authhandler.Handler
 	AuthMiddleware func(http.Handler) http.Handler
@@ -61,6 +65,12 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 		if err := dependencies.Redis.Ping(request.Context()); err != nil {
 			httpresponse.AppError(w, apperror.ErrRedisUnavailable)
 			return
+		}
+		if dependencies.AuthReady != nil {
+			if err := dependencies.AuthReady(); err != nil {
+				httpresponse.AppError(w, apperror.ErrGoogleTokenInvalid)
+				return
+			}
 		}
 		httpresponse.JSON(w, http.StatusOK, map[string]string{"status": "ready"})
 	})

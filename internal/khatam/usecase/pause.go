@@ -498,16 +498,7 @@ func normalizePauseReason(code *entity.PauseReason, note *string) (*entity.Pause
 }
 
 func (s *Service) pauseLimits(ctx context.Context, userID string) (entitlement.Limits, error) {
-	if s.tiers == nil {
-		return entitlement.LimitsFor(entitlement.TierFree), nil
-	}
-
-	tier, err := s.tiers.Tier(ctx, userID)
-	if err != nil {
-		return entitlement.Limits{}, err
-	}
-
-	return entitlement.LimitsFor(tier), nil
+	return s.tiers.Limits(ctx, userID)
 }
 
 func (s *Service) ownedActivePlan(ctx context.Context, planID, userID string) (entity.KhatamPlan, error) {

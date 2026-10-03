@@ -12,29 +12,15 @@ import (
 	"qurafy-services/pkg/timeutil"
 )
 
-// reminderLimits resolves the package limits for a user. It mirrors the pause
-// side: the default is free, and the Pro implementation arrives with the
-// subscription phase.
+// reminderLimits resolves the package limits for a user. The fallback for an
+// absent provider lives in entitlement.Resolver.
 func (s *Service) reminderLimits(ctx context.Context, userID string) (entitlement.Limits, error) {
-	if s.tiers == nil {
-		return entitlement.LimitsFor(entitlement.TierFree), nil
-	}
-
-	tier, err := s.tiers.Tier(ctx, userID)
-	if err != nil {
-		return entitlement.Limits{}, err
-	}
-
-	return entitlement.LimitsFor(tier), nil
+	return s.tiers.Limits(ctx, userID)
 }
 
 // tierFor resolves just the tier, for the read model. The daily reminder never
 // calls this (MR-7).
 func (s *Service) tierFor(ctx context.Context, userID string) (entitlement.Tier, error) {
-	if s.tiers == nil {
-		return entitlement.TierFree, nil
-	}
-
 	return s.tiers.Tier(ctx, userID)
 }
 

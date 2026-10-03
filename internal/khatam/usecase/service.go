@@ -10,12 +10,10 @@ import (
 	redispkg "qurafy-services/pkg/redis"
 )
 
-// TierProvider resolves the package a user is entitled to. The free
-// implementation lives in cmd/api; the Pro one arrives with the subscription
-// phase and plugs into the same seam.
-type TierProvider interface {
-	Tier(ctx context.Context, userID string) (entitlement.Tier, error)
-}
+// TierProvider is the entitlement resolver this domain consumes. It is an
+// alias for the shared contract in pkg/entitlement so callers and tests keep
+// the local name while the plumbing lives in one place.
+type TierProvider = entitlement.Provider
 
 // AnalyticsCacheInvalidator drops the analytics read model for a user, so a
 // pause or resume is not hidden by a cached response.
@@ -44,7 +42,7 @@ type Service struct {
 	tx             database.TxBeginner
 	newTx          func(database.Tx) repository.KhatamTx
 	cache          redispkg.Store
-	tiers          TierProvider
+	tiers          entitlement.Resolver
 	analyticsCache AnalyticsCacheInvalidator
 	achievements   AchievementRecorder
 }
@@ -68,16 +66,14 @@ func New(
 			return repository.NewKhatamTx(txn.PgxTx())
 		},
 		cache: cache,
-		tiers: freeTierProvider{},
+		tiers: entitlement.NewResolver(nil),
 	}
 }
 
 // WithTierProvider swaps the entitlement resolver. Wiring happens in cmd/api;
 // tests use it to exercise the Pro limits without a subscription table.
 func (s *Service) WithTierProvider(provider TierProvider) *Service {
-	if provider != nil {
-		s.tiers = provider
-	}
+	s.tiers = entitlement.NewResolver(provider)
 
 	return s
 }
@@ -124,10 +120,4 @@ func (s *Service) recordFirstPlan(ctx context.Context, userID string) *entity.No
 	}
 
 	return celebration
-}
-
-type freeTierProvider struct{}
-
-func (freeTierProvider) Tier(context.Context, string) (entitlement.Tier, error) {
-	return entitlement.TierFree, nil
 }

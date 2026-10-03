@@ -10,13 +10,10 @@ import (
 	redispkg "qurafy-services/pkg/redis"
 )
 
-// TierProvider resolves the package a user is entitled to. The free
-// implementation is the default; the Pro one arrives with the subscription
-// phase and plugs into the same seam. The daily reminder must never consult it
-// (MR-7) — only the contextual kinds may.
-type TierProvider interface {
-	Tier(ctx context.Context, userID string) (entitlement.Tier, error)
-}
+// TierProvider is the entitlement resolver this domain consumes. It is an
+// alias for the shared contract in pkg/entitlement. The daily reminder must
+// never consult it (MR-7) — only the contextual kinds may.
+type TierProvider = entitlement.Provider
 
 // PlanStateReader answers the plan questions a reminder needs without letting
 // the reminder domain touch khatam tables. Implemented by an adapter in
@@ -74,7 +71,7 @@ type Service struct {
 	cache           redispkg.Store
 	plans           PlanStateReader
 	reading         ReadingStateReader
-	tiers           TierProvider
+	tiers           entitlement.Resolver
 	now             func() time.Time
 	defaultSendHour int
 }
@@ -97,7 +94,7 @@ func New(
 		cache:           cache,
 		plans:           plans,
 		reading:         reading,
-		tiers:           freeTierProvider{},
+		tiers:           entitlement.NewResolver(nil),
 		now:             time.Now,
 		defaultSendHour: entity.DefaultSendHour,
 	}
@@ -116,9 +113,7 @@ func (s *Service) WithDefaultSendHour(hour int) *Service {
 // WithTierProvider swaps the entitlement resolver. Wiring happens in cmd/api;
 // tests use it to exercise the Pro kinds without a subscription table.
 func (s *Service) WithTierProvider(provider TierProvider) *Service {
-	if provider != nil {
-		s.tiers = provider
-	}
+	s.tiers = entitlement.NewResolver(provider)
 
 	return s
 }
@@ -131,10 +126,4 @@ func (s *Service) WithClock(now func() time.Time) *Service {
 	}
 
 	return s
-}
-
-type freeTierProvider struct{}
-
-func (freeTierProvider) Tier(context.Context, string) (entitlement.Tier, error) {
-	return entitlement.TierFree, nil
 }
