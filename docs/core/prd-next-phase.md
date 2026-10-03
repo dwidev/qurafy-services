@@ -88,17 +88,7 @@ MVP membuat perjalanan khatam mungkin dimulai. Fase berikutnya membuat perjalana
 
 ### 2.2 Batasan MVP yang tetap berlaku
 
-| ID | Aturan | Catatan pada dokumen ini |
-| --- | --- | --- |
-| **BR-CORE-1** | Satu pengguna hanya memiliki satu rencana khatam aktif | Rencana yang dijeda **tetap** rencana aktif (§6.4) |
-| **BR-CORE-2** | Riwayat bacaan tidak pernah dihapus atau diubah | Berlaku mutlak untuk Mode Jeda, pemulihan hari terlewat, Khatam Bareng, dan berakhirnya langganan |
-| **BR-CORE-3** | Jadwal yang sudah lampau tidak pernah diubah | Mengubah target dan pemulihan hanya menyentuh hari ini ke depan |
-| **BR-CORE-4** | Status jadwal hanya selesai atau terlewat | Mode jeda tidak menambah status baru |
-| **BR-CORE-5** | Penyelesaian divalidasi sistem, bukan klaim pengguna | Berlaku juga untuk kemajuan kelompok |
-| **BR-CORE-6** | Layanan ini sumber kebenaran atas kemajuan dan penyelesaian | Berlaku juga untuk kemajuan kelompok |
-| **BR-CORE-7** | Penyelesaian berjalan utuh: berhasil seluruhnya atau tidak sama sekali | Tidak berubah |
-| **BR-CORE-8** | Permintaan yang diulang tidak menghasilkan pencatatan ganda | Berlaku untuk pencatatan dari pengingat, kartu ayat, dan kelompok |
-| **BR-CORE-9** | Kesalahan wajar dikembalikan sebagai pesan yang jelas | Berlaku untuk seluruh fitur baru |
+> **Teks lengkap aturan inti ada di `docs/core/business-rules.md` §2 (`BR-CORE-1` … `BR-CORE-9`).** Ringkasannya: satu rencana aktif, riwayat tidak pernah dihapus/diubah, jadwal lampau tak diubah, status hanya selesai/terlewat, penyelesaian divalidasi sistem, layanan sumber kebenaran, penyelesaian utuh (all-or-nothing), permintaan berulang aman, dan pesan kesalahan yang jelas. Catatan lintas fitur: rencana yang dijeda **tetap** rencana aktif (`BR-CORE-1`); validasi penyelesaian dan sumber kebenaran juga berlaku untuk kemajuan kelompok (`BR-CORE-5`, `BR-CORE-6`); keamanan permintaan berulang berlaku untuk pengingat, kartu ayat, dan kelompok (`BR-CORE-8`).
 
 ### 2.3 Larangan mengubah atau menghapus masa lalu
 
@@ -186,20 +176,7 @@ Pengguna memilih satu jam yang paling memungkinkan untuk membaca. Qurafy menging
 
 ### 5.4 Aturan bisnis
 
-1. **BR-REM-1 — Pengingat bersifat pilihan pengguna.** Tidak pernah aktif dengan sendirinya. Penawaran muncul setelah rencana pertama dibuat, bukan saat aplikasi pertama dibuka.
-2. **BR-REM-2 — Batas atas frekuensi.** Paket Gratis maksimal satu pengingat per hari; paket Pro maksimal tiga per hari.
-3. **BR-REM-3 — Pengingat tambahan wajib dinyalakan satu per satu.** Tidak ada paket yang menyalakannya otomatis.
-
-> **Yang dibeli Pro adalah pengingat yang tepat sasaran, bukan pengingat yang lebih banyak.** Pengingat Pro bersifat kontekstual: menjelang akhir pekan, atau saat bacaan mulai tertinggal.
-
-4. **BR-REM-4 — Jam tenang dipatuhi semua paket.** Pengingat yang jatuh pada jam tenang digeser ke waktu terdekat yang diizinkan, atau dibatalkan bila tidak ada waktu yang layak.
-5. **BR-REM-5 — Isi pengingat bersifat mengundang.** Dilarang memakai bahasa yang menyalahkan, menakut-nakuti, menyebut kegagalan, atau membandingkan pengguna dengan orang lain.
-6. **BR-REM-6 — Pengingat dapat dipadamkan dengan satu langkah**, dari dalam pengingat itu sendiri.
-7. **BR-REM-7 — Pengingat tidak memuat data sensitif**, termasuk isi catatan tadabbur dan refleksi pribadi.
-8. **BR-REM-8 — Pengingat selalu terikat pada rencana yang berjalan.** Bila rencana dijeda, pengingat mengikuti keadaan jeda; bila rencana selesai atau dibatalkan, pengingat berhenti.
-9. **BR-REM-9 — Pengingat mengikuti zona waktu pengguna**, dan menyesuaikan diri bila pengguna berpindah zona waktu.
-10. **BR-REM-10 — Pengingat tidak dikirim saat pengguna sudah membaca hari itu**, kecuali pengguna menyalakan pengingat tambahan untuk tujuan lain.
-11. **BR-REM-11 — Setiap pengingat mencatat apakah ia berguna** (dibaca dalam waktu wajar setelah dikirim), agar kualitas isi dan jam kirim dapat dievaluasi tanpa mengganggu pengguna.
+> **Teks lengkap 11 aturan ada di `docs/core/business-rules.md` §3.1 (`BR-REM-1` … `BR-REM-11`).** Ringkasannya: pengingat bersifat pilihan pengguna, batas Gratis 1/hari & Pro 3/hari, pengingat tambahan dinyalakan satu per satu, jam tenang dipatuhi, bahasa mengundang, dapat dipadamkan satu langkah, tanpa data sensitif, terikat rencana berjalan, mengikuti zona waktu, tidak dikirim bila sudah membaca hari itu, dan mencatat kegunaannya. Teks mengikat tinggal di register.
 
 ### 5.5 Kriteria penerimaan
 
@@ -239,24 +216,7 @@ Pengguna memilih jeda sampai tanggal tertentu. Perjalanan khatamnya menunggu, ta
 
 ### 6.4 Aturan bisnis
 
-1. **BR-PAUSE-1 — Jeda tidak menghapus apa pun.** Riwayat bacaan, jadwal lampau, catatan, dan refleksi tetap utuh.
-2. **BR-PAUSE-2 — Rencana yang dijeda tetap rencana aktif.** Jeda adalah penanda pada rencana yang sama, bukan status baru, sehingga pengguna tetap tidak dapat membuat rencana kedua.
-
-> Dengan aturan ini, aturan inti tentang satu rencana aktif tidak dilanggar, dan tidak ada celah untuk menjalankan dua perjalanan sekaligus.
-
-3. **BR-PAUSE-3 — Saat jeda berakhir, jadwal dilanjutkan dari posisi bacaan terakhir yang benar-benar terekam**, bukan dari posisi yang seharusnya menurut jadwal.
-4. **BR-PAUSE-4 — Jeda wajib menyebut tanggal selesainya.** Jeda tanpa tanggal akhir adalah pembatalan yang menyamar, dan tidak diizinkan.
-5. **BR-PAUSE-5 — Batas jeda per paket.** Gratis: maksimal 3 hari per jeda, 2 kali per rencana. Pro: maksimal 30 hari per jeda, 6 kali per rencana, dengan total pergeseran target tidak melebihi 90 hari.
-6. **BR-PAUSE-6 — Memperpanjang jeda dihitung sebagai jeda baru**, sehingga batas pada BR-PAUSE-5 tetap berlaku.
-7. **BR-PAUSE-7 — Rentetan hari dibekukan selama jeda, untuk semua paket.** Hari di dalam rentang jeda tidak memutus rentetan dan tidak menambahnya; rentetan dilanjutkan dari nilai sebelum jeda.
-
-> Pembekuan rentetan berlaku sama untuk Gratis dan Pro. Ini bukan fitur berbayar. Cara mencegah penyalahgunaan jeda adalah batas pada BR-PAUSE-5, bukan menjadikan rentetan sebagai barang dagangan.
-
-8. **BR-PAUSE-8 — Selama jeda, pengguna tetap dapat membaca lebih awal bila ingin.** Bacaan itu tetap tercatat dan menggeser posisi lanjutan.
-9. **BR-PAUSE-9 — Jeda tidak mengubah status jadwal yang sudah lampau.** Jadwal yang sudah terlewat tetap terlewat dan tetap tersimpan pada riwayat; penanganannya mengikuti pemulihan otomatis yang sudah berjalan.
-10. **BR-PAUSE-10 — Pengguna tetap dapat membatalkan rencana saat dijeda.** Jeda tidak boleh menjadi jebakan yang mengunci pengguna.
-11. **BR-PAUSE-11 — Selama jeda, pengingat harian dihentikan** dan diganti satu pesan saat jeda berakhir, kecuali pengguna memilih untuk tetap diingatkan.
-12. **BR-PAUSE-12 — Target tanggal bergeser, dan pengguna diberi tahu.** Tidak ada pergeseran target tanpa sepengetahuan pengguna.
+> **Teks lengkap 12 aturan ada di `docs/core/business-rules.md` §3.2 (`BR-PAUSE-1` … `BR-PAUSE-12`).** Ringkasannya: jeda tidak menghapus apa pun, rencana dijeda tetap rencana aktif, lanjut dari posisi bacaan terekam, wajib tanggal selesai, batas per paket (Gratis 3 hari/2x, Pro 30 hari/6x geser ≤90 hari), perpanjangan = jeda baru, rentetan dibekukan untuk semua paket, boleh baca lebih awal, jadwal lampau tak berubah, boleh batal saat jeda, pengingat dihentikan diganti satu pesan, target bergeser dengan pemberitahuan. Teks mengikat tinggal di register.
 
 ### 6.5 Kriteria penerimaan
 
@@ -327,17 +287,7 @@ Pengguna memiliki daftar khatam yang pernah diselesaikan, masing-masing dengan r
 
 ### 8.4 Aturan bisnis
 
-1. **BR-ARCH-1 — Arsip bersifat permanen.** Riwayat khatam tidak pernah hilang, termasuk bila pengguna mengulang, menjeda, mengganti rencana, atau berhenti berlangganan.
-2. **BR-ARCH-2 — Daftar khatam dan ringkasan dasarnya gratis selamanya**, tanpa batas jumlah dan tanpa batas usia.
-
-> **Daftar riwayat khatam tidak boleh dipindahkan ke paket berbayar, dibatasi jumlahnya, atau dikunci dengan alasan apa pun.** Melihat kembali perjalanan ibadah sendiri adalah hak pengguna, bukan fitur.
-
-3. **BR-ARCH-3 — Statistik hanya berisi pencapaian pengguna sendiri.** Tidak ada perbandingan dengan pengguna lain di seluruh produk.
-4. **BR-ARCH-4 — Statistik tidak menampilkan catatan pribadi pengguna**, termasuk catatan tadabbur dan refleksi harian.
-5. **BR-ARCH-5 — Pengguna dapat mengekspor riwayat khatamnya** kapan saja, tanpa biaya dan tanpa syarat.
-6. **BR-ARCH-6 — Cap "khatam" hanya muncul pada perjalanan yang benar-benar selesai.** Rencana yang belum selesai boleh memiliki ringkasan, tetapi tidak boleh terlihat seolah sudah khatam.
-7. **BR-ARCH-7 — Arsip tidak dapat terhapus secara tidak sengaja.** Bila pengguna memang ingin menghapus data pribadinya, jalurnya harus disengaja dan akibatnya dijelaskan.
-8. **BR-ARCH-8 — Setiap entri arsip menyimpan asal muasal perjalanan**: posisi awal, tanggal mulai, tanggal selesai, dan berapa kali rencana itu diubah.
+> **Teks lengkap 8 aturan ada di `docs/core/business-rules.md` §3.3 (`BR-ARCH-1` … `BR-ARCH-8`).** Ringkasannya: arsip permanen, daftar & ringkasan dasar gratis selamanya, statistik hanya milik sendiri tanpa perbandingan, tanpa catatan pribadi, dapat diekspor kapan saja, cap khatam hanya pada perjalanan selesai, tidak terhapus tanpa sengaja, dan menyimpan asal muasal perjalanan. Teks mengikat tinggal di register.
 
 ### 8.5 Kriteria penerimaan
 
@@ -377,18 +327,7 @@ Pengguna memilih ayat — dari halaman baca atau dari ayat yang disimpan — mem
 
 ### 9.4 Aturan bisnis
 
-Bagian ini paling sensitif dalam dokumen ini. Kesalahan pada teks atau makna ayat yang menyebar luas merusak reputasi secara permanen.
-
-1. **BR-SHARE-1 — Ayat tidak boleh dipotong sebagian.** Yang dibagikan adalah ayat utuh sesuai nomor ayatnya.
-2. **BR-SHARE-2 — Sumber selalu tercantum.** Nama surah dan nomor ayat wajib tampil pada gambar.
-3. **BR-SHARE-3 — Teks Arab tidak boleh diubah, ditambah, atau dihias ulang** dengan cara yang mengubah bacaannya. Hiasan visual diperbolehkan; perubahan teks tidak.
-4. **BR-SHARE-4 — Terjemahan wajib mencantumkan sumber resminya.** Tidak ada terjemahan yang berasal dari pengguna.
-5. **BR-SHARE-5 — Pesan pribadi tidak boleh menempel pada teks ayat.** Bila pengguna menambahkan pesan, pesan itu tampil terpisah dan jelas bukan bagian dari ayat.
-6. **BR-SHARE-6 — Catatan pribadi pengguna tidak ikut terbawa ke gambar**, termasuk catatan tadabbur dan refleksi.
-7. **BR-SHARE-7 — Gambar tidak boleh menyerupai fatwa, nasihat keagamaan resmi, atau atribusi kepada tokoh tertentu.**
-8. **BR-SHARE-8 — Ayat dibaca langsung dari sumber data resmi Qurafy, bukan diketik pengguna.**
-9. **BR-SHARE-9 — Identitas Qurafy tampil wajar pada kartu versi gratis**, sebagai tanda asal, bukan iklan yang mengganggu.
-10. **BR-SHARE-10 — Kartu tidak boleh menampilkan angka kemajuan pribadi yang bersifat memamerkan**, kecuali pengguna secara sadar memilih membagikan ringkasan perjalanannya (§8).
+> Bagian ini paling sensitif dalam dokumen ini. Kesalahan pada teks atau makna ayat yang menyebar luas merusak reputasi secara permanen. **Teks lengkap 10 aturan ada di `docs/core/business-rules.md` §4.1 (`BR-SHARE-1` … `BR-SHARE-10`).** Ringkasannya: ayat tidak dipotong, sumber selalu tercantum, teks Arab tidak diubah, terjemahan bersumber resmi, pesan pribadi terpisah, tanpa catatan pribadi, tidak menyerupai fatwa, dibaca dari sumber resmi, identitas Qurafy wajar di versi gratis, dan tanpa angka memamerkan. Teks mengikat tinggal di register.
 
 ### 9.5 Kriteria penerimaan
 
@@ -427,17 +366,7 @@ Pengguna membuat kelompok khatam, membagi bagian bacaan di antara anggota, lalu 
 
 ### 10.4 Aturan bisnis
 
-1. **BR-GROUP-1 — Ibadah bersifat pribadi secara bawaan.** Kemajuan anggota hanya terlihat oleh anggota kelompok yang bersangkutan, dan setiap anggota harus menyetujui sebelum kemajuannya ditampilkan.
-2. **BR-GROUP-2 — Anggota dapat keluar kapan saja**, tanpa merusak kelompok dan tanpa kehilangan riwayat bacaan pribadinya.
-3. **BR-GROUP-3 — Dilarang menampilkan peringkat yang mempermalukan.** Tidak ada daftar anggota paling lambat, tidak ada perbandingan antar pengguna, dan tidak ada pemberitahuan yang menyoroti anggota yang tertinggal.
-4. **BR-GROUP-4 — Kelompok tidak memiliki kuasa atas rencana pribadi seseorang.** Rencana pribadi tetap utuh dan tidak dapat diubah, dijeda, atau dibatalkan oleh kelompok.
-5. **BR-GROUP-5 — Konten pribadi tidak dibagikan ke kelompok**, termasuk catatan tadabbur dan refleksi. Yang terlihat hanya angka kemajuan.
-6. **BR-GROUP-6 — Bergabung ke kelompok selalu gratis, tanpa batas.** Yang dibatasi adalah jumlah kelompok yang dikelola dan kapasitas anggotanya.
-7. **BR-GROUP-7 — Batas kapasitas kelompok.** Gratis: satu kelompok yang dikelola, sampai 5 anggota. Pro: sampai 50 anggota dan boleh mengelola beberapa kelompok sekaligus.
-8. **BR-GROUP-8 — Mengikuti kelompok tidak mewajibkan mengikuti rencana kelompok.** Anggota yang sudah punya rencana pribadi tetap dapat bergabung tanpa mengubah rencananya.
-9. **BR-GROUP-9 — Kelompok tidak aktif diarsipkan otomatis setelah 90 hari tanpa kegiatan**, dapat dipulihkan, dan tidak pernah dihapus. Riwayat kemajuan anggota tetap tersimpan.
-10. **BR-GROUP-10 — Anggota baru yang bergabung di tengah perjalanan mengikuti bagian yang tersisa**, bukan bagian yang sudah selesai. Bagian yang belum tersentuh dihitung ulang agar tidak ada yang terlewat.
-11. **BR-GROUP-11 — Kemajuan kelompok dihitung dari kemajuan pribadi yang sah**, bukan dari klaim anggota. Aturan validasi penyelesaian tetap berlaku penuh.
+> **Teks lengkap 11 aturan ada di `docs/core/business-rules.md` §5.5 (`BR-GROUP-1` … `BR-GROUP-11`).** Ringkasannya: ibadah pribadi secara bawaan (consent dulu), boleh keluar kapan saja, dilarang peringkat yang mempermalukan, kelompok tak berkuasa atas rencana pribadi, konten pribadi tidak dibagikan, bergabung gratis tanpa batas, batas kapasitas per paket (Gratis 1 grup/5, Pro 50/multi), tak mewajibkan ikut rencana kelompok, arsip otomatis 90 hari, anggota baru ikut bagian tersisa, kemajuan dari kemajuan pribadi sah. Teks mengikat tinggal di register.
 
 ### 10.5 Kriteria penerimaan
 
@@ -452,6 +381,8 @@ Pengguna membuat kelompok khatam, membagi bagian bacaan di antara anggota, lalu 
 ### 10.6 Paket
 
 Bergabung selalu gratis. Membuat kelompok gratis sampai 5 anggota; Pro sampai 50 anggota, boleh beberapa kelompok, dengan rincian per anggota dan laporan periode. Rincian di `docs/core/subscription-feature-spec.md` §6.5.
+
+> **Model teknis** (pembagian estafet per ayat, giliran hari → slot jam → porsi, relay, consent, wire shape API) ada di `docs/features/khatam-group.md`.
 
 ### 10.7 Risiko dan metrik
 
@@ -477,20 +408,7 @@ Saat Ramadan, Qurafy menawarkan target yang lazim dijalani umat: satu juz per ha
 
 ### 11.4 Aturan bisnis
 
-1. **BR-RMD-1 — Mode Ramadan bersifat musiman.** Hanya ditawarkan pada rentang Ramadan menurut kalender Hijriah.
-
-> **Akses Mode Ramadan tidak dibatasi dalam bentuk apa pun, termasuk bila pengguna memakai sasaran yang sama berulang kali.** Ramadan adalah musim kedatangan pengguna terbesar; membatasinya menghancurkan peluang yang justru paling besar sepanjang tahun.
-
-2. **BR-RMD-2 — Target Ramadan adalah pilihan, bukan paksaan.** Rencana yang sedang berjalan tidak pernah diubah secara otomatis.
-3. **BR-RMD-3 — Perpindahan masuk dan keluar mode Ramadan tidak menghapus apa pun.** Riwayat bacaan, jadwal lampau, catatan, dan refleksi tetap utuh.
-4. **BR-RMD-4 — Aturan satu rencana aktif tetap berlaku.** Bila pengguna sudah memiliki rencana berjalan, target Ramadan dijalankan sebagai perubahan target pada rencana itu, bukan sebagai rencana kedua.
-5. **BR-RMD-5 — Frekuensi pengingat tidak dinaikkan pada Ramadan.** Batas pada BR-REM-2 tetap berlaku.
-6. **BR-RMD-6 — Sasaran Ramadan dapat dipakai ulang tanpa batas dan tanpa biaya.** Yang menjadi kemampuan Pro hanyalah sasaran simpanan di luar Ramadan.
-7. **BR-RMD-7 — Batas sasaran simpanan pada paket Gratis tidak boleh menjadi penghalang masuk mode Ramadan.**
-8. **BR-RMD-8 — Setelah Ramadan berakhir, pengguna diberi pilihan yang jelas**: melanjutkan rencana dengan target biasa, atau menutupnya dengan baik.
-9. **BR-RMD-9 — Acuan awal dan akhir Ramadan mengikuti penetapan pemerintah sebagai bawaan**; pengguna yang mengikuti perhitungan lain dapat mengalihkan acuannya sendiri, dan peralihan itu gratis.
-10. **BR-RMD-10 — Tampilan Ramadan tidak boleh mengubah cara membaca**, tidak mengubah teks, dan tidak menambahkan unsur yang menyimpang dari tata cara.
-11. **BR-RMD-11 — Ringkasan Ramadan perjalanan pengguna tersedia untuk semua pengguna**, dan tetap dapat dibuka setelah Ramadan berakhir.
+> **Teks lengkap 11 aturan ada di `docs/core/business-rules.md` §5.1 (`BR-RMD-1` … `BR-RMD-11`).** Ringkasannya: mode musiman, target pilihan bukan paksaan, perpindahan tidak menghapus apa pun, satu rencana aktif tetap berlaku, frekuensi pengingat tidak naik, sasaran Ramadan bebas dipakai ulang, batas sasaran Free tak menghalangi masuk mode, pilihan jelas pasca-Ramadan, acuan penetapan pemerintah (bisa dialihkan gratis), tampilan tidak mengubah cara membaca, ringkasan Ramadan tetap dapat dibuka. Teks mengikat tinggal di register.
 
 ### 11.5 Kriteria penerimaan
 
@@ -540,22 +458,7 @@ Halaman itu tidak pernah membangunkan siapa pun dengan sendirinya. Isi yang tida
 
 ### 12.4 Aturan bisnis
 
-1. **BR-NOTIF-1 — Hanya tiga kategori.** Pusat pemberitahuan memuat pengingat, pencapaian, dan mutiara ayat. Tidak ada kategori keempat tanpa perubahan pada dokumen ini lebih dulu.
-2. **BR-NOTIF-2 — Riwayat hanya memuat yang benar-benar terkirim, dan daftar bersifat pasif.** Tidak ada satu pun baris yang dibuat tanpa pengiriman sungguhan. Halaman kosong adalah keadaan yang sah dan harus tampil sebagai halaman kosong, bukan diisi contoh. Sebaliknya, pemberitahuan yang push-nya tertunda, tertahan, atau tidak mungkin dikirim **tetap tercatat pada daftar**: daftar tidak pernah membangunkan siapa pun, sehingga mencatatnya tidak merugikan, sedangkan menghilangkannya membuat pengguna kehilangan hal yang sebenarnya sudah menjadi miliknya.
-3. **BR-NOTIF-3 — Bahasa pemberitahuan bersifat mengundang.** Larangan `BR-REM-5` berlaku penuh di sini. Pusat pemberitahuan tidak pernah menyebut jumlah pengingat yang terlewat, tidak pernah menghitung hari kegagalan, dan tidak pernah membandingkan pengguna dengan pengguna lain.
-4. **BR-NOTIF-4 — Pemberitahuan tidak memuat data sensitif.** Larangan `BR-REM-7` berlaku penuh. Judul, badan, dan rujukan sumbernya tidak pernah memuat isi catatan tadabbur, refleksi pribadi, atau alasan jeda. Nama rencana khatam dikecualikan meskipun milik pengguna sendiri, karena ia teks bebas yang akan tampil di layar kunci.
-5. **BR-NOTIF-5 — Mutiara ayat adalah satu ayat per tanggal lokal.** Ayat dipilih sistem, bukan pengguna, dan pada satu tanggal lokal seluruh pembaca menerima ayat yang sama persis. Ayat yang sama tidak terpilih lagi sampai seluruh putaran kandidat habis, dan pilihan yang sudah terbit tidak pernah dihitung ulang.
-6. **BR-NOTIF-6 — Mutiara ayat mengikuti zona waktu pembaca.** Tanggal yang dimaksud adalah tanggal lokal pengguna, sebagaimana `BR-REM-9`. Dua pengguna di zona waktu berbeda karena itu dapat menerima ayat berbeda pada saat yang sama, dan itu memang benar: masing-masing sedang menjalani harinya sendiri.
-7. **BR-NOTIF-7 — Pencapaian dirayakan tepat sekali.** Setiap pencapaian dikirim satu kali per pengguna, dan pengiriman ulang atas pencapaian yang sama tidak pernah terjadi, termasuk bila permintaan diulang atau mesin pengirim berjalan berkali-kali. Rentetan hari yang putus tidak pernah menghasilkan pemberitahuan apa pun.
-8. **BR-NOTIF-8 — Pencapaian dan mutiara ayat adalah kelas frekuensi terpisah, dengan batas atasnya sendiri.** Keduanya tidak memakan jatah harian `BR-REM-2` dan tidak pernah menggantikan pengingat bacaan pengguna; batas Gratis satu per hari dan Pro tiga per hari tetap hanya mengikat pengingat. Karena terpisah, kelas ini wajib punya batasnya sendiri: **paling banyak satu push sistem per hari lokal**, di luar pengingat. Pencapaian yang tidak kebagian jatah tetap muncul di daftar, hanya push-nya yang ditahan.
-9. **BR-NOTIF-9 — Jam tenang mengikat semua push.** Tidak ada push kategori apa pun yang tiba di dalam jam tenang pengguna. Mutiara ayat dijadwalkan ulang ke waktu terdekat yang diizinkan; pencapaian ditahan sampai jam tenang berakhir dan barunya dikirim, bukan dibuang.
-10. **BR-NOTIF-10 — Mutiara ayat aktif secara bawaan.** Berbeda dari pengingat, mutiara ayat menyala sendiri sejak pengguna memasang aplikasi, dan pengguna mematikannya bila tidak menginginkannya.
-
-> **Ini pengecualian yang disengaja atas `BR-REM-1` dan prinsip §2.1 nomor 3.** Alasannya: mutiara ayat bukan pengingat tugas, melainkan isi yang berdiri sendiri, dan satu ayat sehari dinilai cukup ringan untuk hadir tanpa diminta. Karena pengecualian ini membebani pengguna tanpa persetujuannya lebih dulu, tiga syarat menyertainya dan bersifat wajib. Pertama, mutiara ayat tunduk pada jam tenang (`BR-NOTIF-9`), sehingga ia tidak pernah tiba saat pengguna tidur. Kedua, ia terhitung pada batas atas push sistem (`BR-NOTIF-8`), sehingga kehadirannya tidak menumpuk dengan pencapaian di hari yang sama. Ketiga, ia dapat dimatikan dalam satu langkah dari dalam pemberitahuannya sendiri, mengikuti pola `BR-REM-6`. Bila metrik §3.2 menunjukkan pemadaman yang tinggi, pengecualian ini ditinjau ulang sebelum fitur berikutnya dikerjakan.
-
-11. **BR-NOTIF-11 — Tidak ada tawaran dan tidak ada perbandingan di dalam pemberitahuan sistem.** Pencapaian dan mutiara ayat tidak pernah memuat ajakan berlangganan, tidak pernah menyebut pengguna lain, dan tidak pernah menampilkan angka yang memeringkat. Momen pencapaian adalah momen perhatian tinggi, dan justru karena itu ia dilarang dipakai untuk berjualan.
-
-12. **BR-NOTIF-12 — Status dibaca milik masing-masing pengguna, dan catatannya berumur terbatas.** Menandai satu pesan terbaca tidak pernah mengubah apa pun bagi pengguna lain, termasuk pada mutiara ayat yang isinya sama untuk semua orang. Baris pemberitahuan disimpan untuk jangka waktu terbatas lalu dibuang; pembuangan itu tidak pernah menyentuh riwayat bacaan, catatan, refleksi, maupun catatan kegunaan pengingat `BR-REM-11`, yang seluruhnya di luar jangkauannya.
+> **Teks lengkap 12 aturan ada di `docs/core/business-rules.md` §7 (`BR-NOTIF-1` … `BR-NOTIF-12`).** Ringkasannya: hanya tiga kategori, riwayat hanya yang benar-benar terkirim & daftar pasif, bahasa mengundang, tanpa data sensitif, mutiara ayat satu per tanggal lokal, mengikuti zona waktu pembaca, pencapaian tepat sekali, kelas frekuensi terpisah dengan batas satu push sistem/hari, jam tenang mengikat semua push, mutiara ayat aktif bawaan (pengecualian `BR-REM-1` dengan tiga syarat wajib), tanpa tawaran/perbandingan, status dibaca milik masing-masing dengan retensi terbatas. Teks mengikat tinggal di register.
 
 ### 12.5 Kriteria penerimaan
 
@@ -698,25 +601,21 @@ Dokumen ini berhenti pada batas bisnis. Segala rincian pelaksanaan — bentuk da
 
 ## 18. Register Aturan Bisnis
 
-### 18.1 Aturan lintas fitur
+> **Teks lengkap seluruh aturan bisnis kini terpusat di `docs/core/business-rules.md`.** Dokumen ini hanya memuat **indeks** agar pembaca PRD tahu di mana aturan fitur ini tinggal. Tidak ada teks aturan yang disalin di sini.
 
-| ID | Aturan | Sumber |
-| --- | --- | --- |
-| BR-CORE-1 … BR-CORE-9 | Aturan inti produk | `docs/core/prd-core.md` §8 dan §2.2 dokumen ini |
-
-### 18.2 Indeks aturan per fitur
-
-| Fitur | ID | Jumlah | Lokasi teks |
+| Fitur | ID | Jumlah | Teks aturan di |
 | --- | --- | --- | --- |
-| Pengingat | BR-REM-1 … BR-REM-11 | 11 | §5.4 |
-| Mode Jeda | BR-PAUSE-1 … BR-PAUSE-12 | 12 | §6.4 |
-| Arsip Khatam | BR-ARCH-1 … BR-ARCH-8 | 8 | §8.4 |
-| Kartu Ayat | BR-SHARE-1 … BR-SHARE-10 | 10 | §9.4 |
-| Khatam Bareng | BR-GROUP-1 … BR-GROUP-11 | 11 | §10.4 |
-| Mode Ramadan | BR-RMD-1 … BR-RMD-11 | 11 | §11.4 |
-| Pusat Pemberitahuan | BR-NOTIF-1 … BR-NOTIF-12 | 12 | §12.4 |
+| Inti produk | BR-CORE-1 … BR-CORE-9 | 9 | `business-rules.md` §2 |
+| Pengingat | BR-REM-1 … BR-REM-11 | 11 | `business-rules.md` §3.1 |
+| Mode Jeda | BR-PAUSE-1 … BR-PAUSE-12 | 12 | `business-rules.md` §3.2 |
+| Arsip Khatam | BR-ARCH-1 … BR-ARCH-8 | 8 | `business-rules.md` §3.3 |
+| Kartu Ayat | BR-SHARE-1 … BR-SHARE-10 | 10 | `business-rules.md` §4.1 |
+| Khatam Bareng | BR-GROUP-1 … BR-GROUP-11 | 11 | `business-rules.md` §5.5 |
+| Mode Ramadan | BR-RMD-1 … BR-RMD-11 | 11 | `business-rules.md` §5.1 |
+| Pusat Pemberitahuan | BR-NOTIF-1 … BR-NOTIF-12 | 12 | `business-rules.md` §7 |
+| Garis merah langganan | MR-1 … MR-21 | 21 | `business-rules.md` §6 |
 
-> **Aturan hanya ditulis satu kali**, yaitu pada fitur yang memilikinya. Register ini adalah indeks, bukan salinan. Perubahan sebuah aturan belum selesai sebelum register ini diperbarui pada perubahan yang sama. Aturan monetisasi dan garis merah ada di `docs/core/subscription-feature-spec.md`.
+> **Aturan hanya ditulis satu kali**, yaitu di `docs/core/business-rules.md`. Perubahan sebuah aturan belum selesai sebelum register tunggal itu diperbarui pada perubahan yang sama.
 
 ---
 

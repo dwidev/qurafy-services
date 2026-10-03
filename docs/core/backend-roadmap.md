@@ -1,6 +1,8 @@
 # Qurafy Backend — Roadmap
 
-**Rujukan:** `docs/core/prd-core.md` (produk & business rules inti), `docs/core/prd-next-phase.md` (fitur fase berikutnya), `docs/core/subscription-feature-spec.md` (langganan), `docs/core/backend-requirements.md` (engineering rules & arsitektur), `docs/core/backend-tech-stack.md` (package list).
+**Status:** **Satu-satunya roadmap backend** Qurafy (MVP + seluruh fitur pasca-MVP, termasuk langganan Qurafy Pro). Menggabungkan dan menggantikan `subscription-backend-roadmap.md` (berkas lama, sudah dihapus).
+
+**Rujukan:** `docs/core/prd-core.md` (produk & business rules inti), `docs/core/prd-next-phase.md` (fitur fase berikutnya), `docs/core/subscription-feature-spec.md` (langganan), `docs/core/backend-requirements.md` (engineering rules & arsitektur), `docs/core/backend-tech-stack.md` (package list), `docs/features/khatam-group.md` (spesifikasi Khatam Bareng).
 
 Urutan pengerjaan mengikuti dependency alami: infra dasar → auth (semua endpoint butuh ini) → quran proxy (dipakai reader & khatam) → khatam core (fitur utama) → hardening. Selaras `docs/core/prd-core.md` §4 (di luar cakupan MVP) dan §11 (arah berikutnya).
 
@@ -179,7 +181,7 @@ Roadmap fase 0–4 di atas sudah selesai. Fase berikutnya mengikuti `docs/core/p
 
 ### 10.1 Pengingat Harian
 
-Aturan: `BR-REM-1` … `BR-REM-11` (`docs/core/prd-next-phase.md` §5.4), ditambah `BR-PAUSE-11` (`docs/core/prd-next-phase.md` §6.4) yang ditunda saat Mode Jeda.
+Aturan: `BR-REM-1` … `BR-REM-11` (`docs/core/business-rules.md` §3.1), ditambah `BR-PAUSE-11` (`docs/core/business-rules.md` §3.2) yang ditunda saat Mode Jeda.
 
 - [ ] Migration: `user_reminder_settings` (zona waktu, jam kirim, jam tenang, izin tetap diingatkan saat jeda — satu baris per pengguna), `user_reminders` (jenis pengingat, aktif, waktu kirim berikutnya — satu baris per jenis), `user_devices` (token push per perangkat), `reminder_logs` (terkirim, dibuka — untuk metrik `BR-REM-11`)
 - [ ] Penjadwal pengirim harian + dedup harian di Redis (`BR-REM-2`, `BR-REM-10`)
@@ -198,7 +200,7 @@ Aturan: `BR-REM-1` … `BR-REM-11` (`docs/core/prd-next-phase.md` §5.4), ditamb
 
 ### 10.2 Mode Jeda
 
-Aturan: `BR-PAUSE-1` … `BR-PAUSE-12` (`docs/core/prd-next-phase.md` §6.4).
+Aturan: `BR-PAUSE-1` … `BR-PAUSE-12` (`docs/core/business-rules.md` §3.2).
 
 - [x] Migration: kolom penanda jeda pada `khatam_plans` + tabel `plan_pauses` (mulai, selesai, urutan jeda, pergeseran target)
 - [x] `POST /api/v1/tracker/khatam/plans/:id/pause` — wajib tanggal selesai (`BR-PAUSE-4`), validasi batas per paket (`BR-PAUSE-5`, `BR-PAUSE-6`)
@@ -217,7 +219,7 @@ Aturan: `BR-PAUSE-1` … `BR-PAUSE-12` (`docs/core/prd-next-phase.md` §6.4).
 
 ### 10.3 Arsip Khatam
 
-Aturan: `BR-ARCH-1` … `BR-ARCH-8` (`docs/core/prd-next-phase.md` §8.4).
+Aturan: `BR-ARCH-1` … `BR-ARCH-8` (`docs/core/business-rules.md` §3.3).
 
 - [ ] Read model arsip: tanggal mulai/selesai, hari, detik baca, halaman mushaf unik, surah awal, posisi/sumber awal, dan adjustment count (`BR-ARCH-8`; count legacy `null` bila tak diketahui)
 - [ ] `GET /api/v1/tracker/khatam/plans?status=completed` — daftar completed milik pengguna, gratis tanpa batas
@@ -235,7 +237,7 @@ Aturan: `BR-ARCH-1` … `BR-ARCH-8` (`docs/core/prd-next-phase.md` §8.4).
 
 ## 11. Phase 6 — Fase B: Kartu Ayat untuk Berbagi
 
-Aturan: `BR-SHARE-1` … `BR-SHARE-10` (`docs/core/prd-next-phase.md` §9.4).
+Aturan: `BR-SHARE-1` … `BR-SHARE-10` (`docs/core/business-rules.md` §4.1).
 
 - [ ] Payload kartu ayat: teks ayat utuh, nomor ayat, nama surah, dan sumber terjemahan — dibaca dari data lokal, bukan diketik pengguna (`BR-SHARE-1`, `BR-SHARE-2`, `BR-SHARE-4`, `BR-SHARE-8`)
 - [ ] Penguncian teks dan sumber pada payload, sehingga tidak ada kartu yang dapat dibuat tanpa melewatinya (`BR-SHARE-3`)
@@ -252,22 +254,25 @@ Aturan: `BR-SHARE-1` … `BR-SHARE-10` (`docs/core/prd-next-phase.md` §9.4).
 
 ### 12.1 Khatam Bareng
 
-Aturan: `BR-GROUP-1` … `BR-GROUP-11` (`docs/core/prd-next-phase.md` §10.4).
+Aturan: `BR-GROUP-1` … `BR-GROUP-11` (`docs/core/business-rules.md` §5.5).
+**Spesifikasi lengkap (model estafet, algoritma, skema DB, wire shape API): `docs/features/khatam-group.md` — dokumen otoritatif fitur ini.** Fase ini hanya ringkasan eksekusi.
 
-- [ ] Migration: `khatam_groups`, `group_members`, `group_assignments`, `group_invites`
-- [ ] Endpoint: buat kelompok, undang dan gabung, keluar, detail beserta kemajuan bersama
+- [ ] Migration `0025_khatam_groups.sql`: `khatam_groups`, `group_members`, `group_assignments` (porsi estafet per ayat), `group_invites` (skema lengkap: `khatam-group.md` §8)
+- [ ] Algoritma estafet: bagi rata 6.236 ayat ke semua anggota; giliran **hari → slot jam → porsi**; rekalkulasi bagian tersisa saat komposisi berubah (`BR-GROUP-10`)
+- [ ] Endpoint (wire shape: `khatam-group.md` §6): buat kelompok, undang dan gabung, keluar, papan giliran, relay porsi, consent visibilitas, detail beserta kemajuan bersama
 - [ ] Persetujuan keterlihatan per anggota, **bawaan tertutup** (`BR-GROUP-1`)
 - [ ] Tidak ada query yang menghasilkan urutan atau peringkat anggota; larangan dibuktikan dengan test (`BR-GROUP-3`)
 - [ ] Keluar kelompok tidak menyentuh riwayat bacaan pribadi (`BR-GROUP-2`)
 - [ ] Kelompok tidak dapat mengubah rencana pribadi anggota (`BR-GROUP-4`)
 - [ ] Batas jumlah kelompok dan kapasitas anggota per paket (`BR-GROUP-6`, `BR-GROUP-7`)
 - [ ] Anggota baru mengikuti bagian yang tersisa, bagian yang belum tersentuh dihitung ulang (`BR-GROUP-10`)
+- [ ] Kemajuan porsi hanya dari kemajuan pribadi sah, bukan klaim manual (`BR-GROUP-11`)
 - [ ] Job arsip otomatis setelah 90 hari tanpa kegiatan, dapat dipulihkan, tidak pernah dihapus (`BR-GROUP-9`)
 - [ ] Unit test seluruh `BR-GROUP`
 
 ### 12.2 Mode Ramadan
 
-Aturan: `BR-RMD-1` … `BR-RMD-11` (`docs/core/prd-next-phase.md` §11.4).
+Aturan: `BR-RMD-1` … `BR-RMD-11` (`docs/core/business-rules.md` §5.1).
 
 - [ ] Utilitas kalender Hijriah: acuan bawaan penetapan pemerintah, peralihan gratis (`BR-RMD-9`)
 - [ ] Deteksi rentang Ramadan dan penawaran target satu juz per hari sebagai pilihan (`BR-RMD-1`, `BR-RMD-2`)
@@ -304,7 +309,7 @@ Aturan: `MR-1` … `MR-21` (`docs/core/subscription-feature-spec.md` §4 dan §7
 
 ## 14. Phase 9 — Fase E: Pusat Pemberitahuan
 
-Aturan: `BR-NOTIF-1` … `BR-NOTIF-12` (`docs/core/prd-next-phase.md` §12.4). **Ketergantungan kerasnya hanya Fase A**, karena ia memakai ulang tabel perangkat, mesin jam tenang, dan kanal pengiriman yang sudah dibangun di §10.
+Aturan: `BR-NOTIF-1` … `BR-NOTIF-12` (`docs/core/business-rules.md` §7). **Ketergantungan kerasnya hanya Fase A**, karena ia memakai ulang tabel perangkat, mesin jam tenang, dan kanal pengiriman yang sudah dibangun di §10.
 
 - [ ] Prasyarat: ekstraksi `Sender`, `PushMessage`, `PushResult`, dan `FCMSender` dari `internal/reminder/` ke `pkg/push/`, dengan commit sendiri sehingga job pengingat tetap hijau (`AGENTS.md` §2.5)
 - [ ] Migration: `notification_items` (kategori, jenis, judul, badan, `payload`, `source_id`, `dedup_key`, `read_at`, keadaan push — satu baris per pengguna per pemberitahuan), `daily_verses` (satu baris per tanggal), `notification_preferences` (sakelar dan penjadwalan hikmah — satu baris per pengguna)
@@ -331,7 +336,126 @@ Aturan: `BR-NOTIF-1` … `BR-NOTIF-12` (`docs/core/prd-next-phase.md` §12.4). *
 
 ---
 
-## 15. Utang Teknis MVP
+## 15. Detail Eksekusi Langganan (Qurafy Pro)
+
+> Bagian ini adalah gabungan dari roadmap langganan sebelumnya (`subscription-backend-roadmap.md`, kini dihapus). Ringkasan fase langganan (Phase 8/Fase D) ada di §13; detail urutan teknisnya di bawah. Aturan bisnis: `docs/core/subscription-feature-spec.md`.
+
+### 15.1 Phase 1 — API Contract & Error Register Freeze
+
+**Tujuan:** Membekukan seluruh kontrak wire response/error sebelum perubahan data dan logika domain menyentuh database.
+
+**A. Sinkronisasi Kontrak (`docs/core/api-contract.md`):** daftarkan endpoint baru ke tabel endpoint & ringkasan error — `GET /api/v1/me/entitlements`, `GET /api/v1/analytics/yearly?year=YYYY`, `GET /api/v1/recaps/weekly?weekStart=YYYY-MM-DD`, serta 9 endpoint `Khatam Groups` (wire shape lengkap: `docs/features/khatam-group.md` §6).
+
+**B. Registrasi Error Sentinels (`pkg/apperror/errors.go`):**
+```go
+ErrSmartRecoveryLimitExceeded        // 422 SMART_RECOVERY_LIMIT_EXCEEDED
+ErrArchiveExportProRequired          // 422 ARCHIVE_EXPORT_PRO_REQUIRED
+ErrArchiveShareProRequired           // 422 ARCHIVE_SHARE_PRO_REQUIRED
+ErrReminderCustomSendHourProRequired // 422 REMINDER_CUSTOM_SEND_HOUR_PRO_REQUIRED
+ErrAnalyticsProRequired              // 422 ANALYTICS_PRO_REQUIRED
+ErrWeeklyRecapProRequired            // 422 WEEKLY_RECAP_PRO_REQUIRED
+ErrGroupHostLimitExceeded            // 422 GROUP_HOST_LIMIT_EXCEEDED (host melebihi kuota grup paketnya; Free 1 grup)
+ErrGroupMemberLimitExceeded          // 422 GROUP_MEMBER_LIMIT_EXCEEDED
+ErrGroupInvitationExpired            // 410 GROUP_INVITATION_EXPIRED
+ErrGroupInvitationInvalid            // 404 GROUP_INVITATION_INVALID
+ErrGroupNotFound                     // 404 GROUP_NOT_FOUND
+ErrGroupMembershipRequired           // 403 GROUP_MEMBERSHIP_REQUIRED
+ErrGroupAssignmentNotFound           // 404 GROUP_ASSIGNMENT_NOT_FOUND
+ErrGroupAssignmentForbidden          // 403 GROUP_ASSIGNMENT_FORBIDDEN
+ErrGroupArchived                     // 409 GROUP_ARCHIVED
+```
+
+**DoD Phase 1:** `api-contract.md` dan `apperror/errors.go` selaras tanpa kontradiksi penamaan; `make check` hijau; unit test `pkg/apperror` memverifikasi pemetaan HTTP status & pesan error.
+
+### 15.2 Phase 2 — Domain Subscription & Authoritative Entitlement Engine
+
+**A. Migrasi Database (`migrations/0022_subscriptions.sql`):**
+```sql
+CREATE TABLE subscriptions (
+    id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id             UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    tier                TEXT NOT NULL CHECK (tier IN ('free', 'pro')),
+    status              TEXT NOT NULL CHECK (status IN ('active', 'grace', 'expired', 'refunded', 'revoked')),
+    provider            TEXT NOT NULL, -- 'play_store', 'app_store', 'stripe', 'lifetime_founder'
+    provider_sub_id     TEXT,
+    started_at          TIMESTAMPTZ NOT NULL,
+    expires_at          TIMESTAMPTZ,
+    cancel_at_period_end BOOLEAN NOT NULL DEFAULT false,
+    environment         TEXT NOT NULL DEFAULT 'production',
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at          TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_subscriptions_user_lookup ON subscriptions(user_id, status, expires_at);
+
+CREATE TABLE subscription_events (
+    id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    event_id            TEXT NOT NULL UNIQUE, -- Idempotency key eksternal dari Store
+    provider            TEXT NOT NULL,
+    event_type          TEXT NOT NULL,
+    payload             JSONB NOT NULL,
+    processed_at        TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+```
+
+**B. Domain `internal/subscription`:**
+- **Repository:** `FindActiveByUserID(ctx, userID)` dengan prioritas status aktif/terbaru (`WHERE status IN ('active', 'grace') AND (expires_at IS NULL OR expires_at > now())`).
+- **Usecase:** `ResolveTier` (fallback aman ke `TierFree` bila outage/tiada record), `GetEntitlements` (snapshot kanonis tier/status/expiresAt/`activeFeatureKeys`), `ProcessWebhookEvent` (proses pembelian/perpanjangan/pembatalan/refund atomik, dedup via constraint `subscription_events.event_id`).
+- **Handler:** `GET /api/v1/me/entitlements`, `POST /api/v1/subscriptions/webhook/:provider`.
+
+**C. Penyambungan Tier Provider Dinamis (`cmd/api/main.go`):** buat `SubscriptionTierProvider` yang mengimplementasikan `TierProvider`; ganti seluruh instansiasi `freeTierProvider` pada domain `khatam`, `reminder`, `analytics`; cache Redis `entitlement:user:<user_id>` (TTL 5–15 menit, invalidasi seketika saat webhook/pembelian masuk).
+
+**DoD Phase 2:** unit test usecase subscription mencakup pembelian sukses, perpanjangan, kedaluwarsa otomatis, refund penuh, grace period, penolakan event duplikat; `GET /me/entitlements` respons konsisten lintas perangkat.
+
+### 15.3 Phase 3 — Adaptasi & Gating Fitur Existing (Server-Side Enforcement)
+
+1. **Smart Recovery vs Target Change (`internal/khatam`):** migrasi `smart_recovery_count` + `last_smart_recovery_at`; `operation == "smart_recovery"` Free dibatasi 1x/rolling 7 hari (tolak ke-2 dengan `422 SMART_RECOVERY_LIMIT_EXCEEDED` + `data.nextAvailableAt`); `target_change` tidak menyentuh counter.
+2. **Mode Jeda Pro (`pkg/entitlement` & `internal/khatam`):** `LimitsFor(TierPro)` → `PauseMaxDays: 0` (unmetered); limit `0` melewati cek durasi produk, tetap tunduk validasi tanggal & proteksi downgrade (MR-12).
+3. **Ekspor CSV Arsip (`internal/khatam`):** handler `ExportArchives` cek tier (`422 ARCHIVE_EXPORT_PRO_REQUIRED`); list & detail arsip tetap gratis.
+4. **Pengingat Send Hour (`internal/reminder`):** konfig `REMINDER_DEFAULT_SEND_HOUR` (default 20); validasi `sendHourIsCustom`, blokir custom hour Free; worker `reminderjob` menyaring pengiriman bila entitlement habis.
+5. **Retrospektif Analytics (`internal/analytics`):** injeksi `TierProvider`, tolak Free pada `GetAnalytics` (`422 ANALYTICS_PRO_REQUIRED`); `/plans/active` & `/overview` tetap Free.
+
+**DoD Phase 3:** seluruh unit test `khatam`, `reminder`, `analytics` lulus; tidak ada regresi Free; kode galat persis `api-contract.md`.
+
+### 15.4 Phase 4 — Fitur Baru: Analytics Tahunan & Weekly Recap
+
+1. **Analytics Tahunan (`internal/analytics`):** `GET /api/v1/analytics/yearly?year=YYYY` (Header `X-Timezone`); agregasi sqlc per bulan kalender 1–12; `totalPagesRead`, `totalDurationSeconds`, `totalSessionsCount`, `activeDays`; bulan masa depan `isAvailable: false`.
+2. **Weekly Recap In-App (`internal/recap`):** `GET /api/v1/recaps/weekly?weekStart=YYYY-MM-DD` (Header `X-Timezone`); read-model Senin pagi, diskualifikasi data privat (tanpa reflection/note/pause reason), dedup per `user + local week`, explicit empty state.
+
+**DoD Phase 4:** endpoint terdaftar di chi router `httpserver/router.go`; unit test agregasi tahunan & mingguan coverage penuh.
+
+### 15.5 Matriks Validasi & Acceptance Test
+
+| Fitur | Skenario Uji Validasi | Hasil yang Diharapkan |
+|---|---|---|
+| **Entitlement** | Purchase atau Renewal pada perangkat A, restore pada perangkat B | Snapshot entitlement identik di kedua perangkat |
+| **Smart Recovery** | User Free melakukan `smart_recovery` 1x lalu request ke-2 dalam < 7 hari | Request pertama sukses, ke-2 ditolak `422 SMART_RECOVERY_LIMIT_EXCEEDED` |
+| **Target Change** | User Free 5x `target_change` berurutan | Semua sukses, `smart_recovery_count` tetap 0 |
+| **Mode Jeda** | User Pro menjeda 45 hari berturut-turut | Berhasil tanpa `PAUSE_DURATION_EXCEEDED` |
+| **Mode Jeda Downgrade** | Expiry Pro saat user dalam jeda 20 hari | Jeda tetap aktif hingga `paused_until`; Free limit hanya pada jeda berikutnya |
+| **Arsip View vs Export** | User Free `GET /plans?status=completed` dan `/plans/archive/export` | List sukses, Export ditolak `422 ARCHIVE_EXPORT_PRO_REQUIRED` |
+| **Reminder Custom Hour** | User Free set jam 22:00 (default 20:00) | Ditolak `422 REMINDER_CUSTOM_SEND_HOUR_PRO_REQUIRED` |
+| **Reminder Quiet Hours** | User Free ubah jam tenang 22:00–04:30 | Berhasil tanpa penolakan tier |
+| **Analytics Gate** | User Free panggil `/api/v1/analytics` | Ditolak `422 ANALYTICS_PRO_REQUIRED` |
+| **Active Progress** | User Free panggil `GET /plans/active` | Berhasil menampilkan status jadwal hari ini |
+| **Group Race** | 2 request join bersamaan saat grup Pro berisi 49 anggota | 1 sukses jadi anggota ke-50, 1 ditolak `GROUP_MEMBER_LIMIT_EXCEEDED` |
+| **Group Host Free** | User Free membuat grup kedua | Ditolak `422 GROUP_HOST_LIMIT_EXCEEDED` |
+| **Group Porsi Estafet** | Grup 50 anggota, targetDate 30 hari | Mushaf terbagi tepat 6.236 ayat tanpa memotong ayat; hari dipecah slot jam |
+| **Group Consent** | Anggota belum memberi consent | Kemajuannya tersembunyi/anonim bagi anggota lain (`BR-GROUP-1`) |
+| **Weekly Recap** | User Free `GET /recaps/weekly?weekStart=...` | Ditolak `422 WEEKLY_RECAP_PRO_REQUIRED` |
+
+### 15.6 Protokol Teknis Wajib per Fase
+
+1. **Update Kontrak & Dokumen:** sinkronkan perubahan ke dokumen terkait sebelum menulis kode migrasi.
+2. **Tulis Migrasi (Goose Up/Down):** file migrasi baru tanpa mengedit yang lama; jalankan `goose up`.
+3. **Generate Type-Safe Query (sqlc):** query di `db/queries/`, jalankan `sqlc generate`.
+4. **Tulis Unit Test:** di `internal/<domain>/usecase/*_test.go` dengan mock repository (TDD).
+5. **Implementasi Domain & Handler:** business logic di `usecase`, endpoint tipis di `handler`.
+6. **Quality Gate:** `make check` (format, vet, full test) lulus 100% tanpa regresi.
+7. **Handoff Mobile:** dokumentasikan perubahan payload ke tim mobile Flutter sebelum staging.
+
+---
+
+## 16. Utang Teknis MVP
 
 - [ ] Integration test DB (`testcontainers-go`)
 - [ ] Load test dasar untuk endpoint yang paling sering dipanggil (`today`, `quran/pages`)
@@ -340,7 +464,7 @@ Keduanya belum dikerjakan, bukan karena ditolak, melainkan karena belum dipriori
 
 ---
 
-## 16. Definition of Done (Fase Selanjutnya)
+## 17. Definition of Done (Fase Selanjutnya)
 
 Berlaku untuk seluruh fase di atas:
 

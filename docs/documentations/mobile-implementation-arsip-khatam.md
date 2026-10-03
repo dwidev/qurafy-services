@@ -1,6 +1,6 @@
 # Mobile Implementation Guide: Arsip Khatam
 
-**Rujukan kontrak:** `docs/core/api-contract.md` §3.15–§3.18. **Aturan produk:** `docs/core/prd-next-phase.md` §8 (`BR-ARCH-1` … `BR-ARCH-8`). **Pembagian Gratis/Pro:** `docs/core/subscription-feature-spec.md` §6.1.
+**Rujukan kontrak:** `docs/core/api-contract.md` §3.15–§3.18. **Aturan produk:** `docs/core/business-rules.md` §3.3 (`BR-ARCH-1` … `BR-ARCH-8`). **Pembagian Gratis/Pro:** `docs/core/subscription-feature-spec.md` §6.1.
 
 Dokumen ini memandu implementasi Arsip Khatam di aplikasi Qurafy (Flutter), dari entry point dan daftar sampai detail, ekspor CSV, dan berbagi ringkasan.
 

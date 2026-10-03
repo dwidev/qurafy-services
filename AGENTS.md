@@ -10,14 +10,30 @@ This is the backend API service for Qurafy — a Quran khatam-planning mobile ap
 
 Reference documents (read these first before starting work):
 
-- `docs/core/prd-core.md` — core product requirements, domain model, and the binding business rules (shared with the mobile repo)
+- `docs/core/business-rules.md` — **single source of truth for all business rules** (`BR-CORE`, `BR-REM`, `BR-PAUSE`, `BR-ARCH`, `BR-SHARE`, `BR-GROUP`, `BR-RMD`, `BR-NOTIF`, `MR`). Read this before touching business logic; other docs only reference rule IDs
+- `docs/core/prd-core.md` — core product requirements, domain model, and MVP flows (business rules moved to `business-rules.md`)
 - `docs/core/prd-next-phase.md` — business requirements for the next features (reminder, pause mode, khatam archive, share cards, group khatam, Ramadan mode)
 - `docs/core/subscription-feature-spec.md` — subscription plan: free vs Pro package split, pricing, red lines, subscription rules
-- `docs/core/subscription-backend-roadmap.md` — backend execution roadmap for subscription & next features
 - `docs/core/api-contract.md` — the single source of truth for API contract: endpoints, request/response shapes, error format (shared with the mobile repo)
 - `docs/core/backend-requirements.md` — this repo's engineering rules: business logic contracts, Go best practices, database design, Redis usage
 - `docs/core/backend-tech-stack.md` — definitive package list (router, DB driver, migration tool, etc.) — the source of truth for what to `go get`
-- `docs/core/backend-roadmap.md` — project goals, phased build order (checklist per phase), and Definition of Done
+- `docs/core/backend-roadmap.md` — project goals, phased build order (checklist per phase), Definition of Done, and the subscription (Qurafy Pro) execution detail
+- `docs/features/khatam-group.md` — authoritative requirement spec for the Group Khatam (Khatam Bareng) feature
+
+### Document map — where each kind of truth lives
+
+Documents are split by **kind of information**, not by feature. Before writing or editing docs, put the change in the right home:
+
+| Kind of information | Home | Rule |
+| --- | --- | --- |
+| **Binding business rules** (`BR-*`, `MR-*`) | `docs/core/business-rules.md` | Single source of truth. Write/edit rules **only** here. Everywhere else references the rule ID — never copy the rule text |
+| **Business context** (problem, goals, metrics, risks, acceptance criteria) | `docs/core/prd-core.md` (MVP), `docs/core/prd-next-phase.md` (post-MVP features), `docs/core/subscription-feature-spec.md` (Free vs Pro) | These are PRDs. They describe *why/what*; they only reference rule IDs |
+| **Technical contracts & execution** (schema, wire shape, roadmap, engineering rules) | `docs/core/api-contract.md`, `docs/core/backend-requirements.md`, `docs/core/backend-roadmap.md`, `docs/features/khatam-group.md` | Implementation detail lives here, not in PRDs |
+
+Practical consequences:
+- Changing a business rule → edit `business-rules.md` only; update its index there. Do not edit PRDs for a rule change.
+- A PRD section titled "Aturan bisnis" / "Business rules" is an **index/pointer**, not the rule text. The rule text lives in `business-rules.md`.
+- When adding a rule, give it an ID in `business-rules.md` §8 index; when adding a feature, add it to the relevant PRD, not to a new per-feature doc (per `prd-next-phase.md` §17.3).
 
 Stack: Go · PostgreSQL (`pgx/v5`) · Redis (`go-redis/v9`) · external Quran API · JWT (`golang-jwt/jwt/v5`) · `chi` router · `goose` migrations. Full package list: `docs/core/backend-tech-stack.md`.
 

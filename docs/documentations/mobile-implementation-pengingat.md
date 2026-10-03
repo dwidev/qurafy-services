@@ -2,7 +2,7 @@
 
 Panduan untuk sisi Flutter. Backend sudah selesai; dokumen ini menjelaskan apa yang perlu dibangun di aplikasi: model data, panggilan API, penanganan payload push, dan tampilan pengaturan pengingat.
 
-**Rujukan:** `docs/core/api-contract.md` §4 (kontrak endpoint), `docs/features/post-mvp-technical-requirements.md` §2 (keputusan teknis), `docs/core/prd-next-phase.md` §5 (aturan bisnis `BR-REM-1`…`BR-REM-11`).
+**Rujukan:** `docs/core/api-contract.md` §4 (kontrak endpoint), `docs/features/post-mvp-technical-requirements.md` §2 (keputusan teknis), `docs/core/business-rules.md` §3.1 (aturan bisnis `BR-REM-1`…`BR-REM-11`).
 
 ---
 

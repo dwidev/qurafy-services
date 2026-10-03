@@ -3,9 +3,9 @@
 **Versi:** 3.0 (konsolidasi)
 **Status:** MVP sudah dikerjakan dan berjalan
 **Sifat dokumen:** Kebutuhan bisnis inti. Ringkas dengan sengaja — detail pelaksanaan ada di dokumen teknis.
-**Rujukan:** `docs/core/prd-next-phase.md` (fase berikutnya) · `docs/core/subscription-feature-spec.md` (langganan) · `docs/core/api-contract.md` (kontrak antarmuka) · `docs/core/backend-requirements.md` (aturan teknis)
+**Rujukan:** `docs/core/business-rules.md` (register tunggal aturan bisnis) · `docs/core/prd-next-phase.md` (fase berikutnya) · `docs/core/subscription-feature-spec.md` (langganan) · `docs/core/api-contract.md` (kontrak antarmuka) · `docs/core/backend-requirements.md` (aturan teknis)
 
-> **Aturan presedensi:** Aturan bisnis pada §8 dokumen ini adalah aturan inti produk. Aturan itu **hanya boleh diperluas**, tidak boleh dikurangi, oleh dokumen lain. Bila ada pertentangan antara dokumen ini dan dokumen lain, dokumen ini yang menang.
+> **Aturan presedensi:** Teks aturan bisnis inti produk kini tinggal di `docs/core/business-rules.md` §2 (`BR-CORE-1` … `BR-CORE-9`). Aturan itu **hanya boleh diperluas**, tidak boleh dikurangi, oleh dokumen lain. Bila ada pertentangan antara register itu dan dokumen lain, register yang menang.
 
 ---
 
@@ -206,18 +206,21 @@ Bentuk rinci skema, kolom, dan batasan ada di `docs/core/backend-requirements.md
 
 ## 8. Aturan Bisnis Inti
 
-Aturan berikut wajib ditegakkan di dalam kode, bukan hanya ditulis di dokumen. Setiap aturan wajib memiliki pengujian.
+> **Aturan bisnis kini terpusat di `docs/core/business-rules.md` §2 (`BR-CORE-1` … `BR-CORE-9`).** Bagian ini sengaja tidak lagi menyalin teks aturannya; dokumen ini adalah PRD (latar, target pengguna, alur, fitur), sedangkan teks aturan mengikat tinggal di register tunggal itu.
 
-1. Satu pengguna hanya memiliki satu rencana khatam **aktif**.
-2. Satu rencana memiliki banyak jadwal harian, satu jadwal per hari.
-3. Satu jadwal dapat memiliki banyak sesi bacaan.
-4. Pengguna hanya dapat menyelesaikan bacaan yang termasuk jadwal hari itu (batas keras).
-5. Jadwal berstatus **selesai** hanya jika seluruh target hari itu tuntas — divalidasi oleh layanan.
-6. Jadwal yang tidak selesai sampai tanggalnya berakhir berstatus **terlewat**. Bacaan yang sudah tercatat tetap tersimpan.
-7. Penyesuaian rencana **tidak pernah menghapus** riwayat bacaan.
-8. Penyesuaian rencana menghitung ulang jadwal dari **posisi bacaan nyata terakhir**, bukan dari target lama.
-9. Mengubah tanggal target tidak menghapus riwayat bacaan.
-10. Layanan ini adalah **sumber kebenaran** atas kemajuan dan penyelesaian bacaan — aplikasi mobile tidak pernah menjadi otoritas status.
+Aturan inti berikut wajib ditegakkan di dalam kode, bukan hanya ditulis di dokumen. Setiap aturan wajib memiliki pengujian.
+
+- Satu pengguna hanya memiliki satu rencana khatam **aktif** (`BR-CORE-1`).
+- Riwayat bacaan **tidak pernah** dihapus atau diubah (`BR-CORE-2`).
+- Jadwal yang sudah lampau **tidak pernah** diubah (`BR-CORE-3`).
+- Status jadwal hanya **selesai** atau **terlewat** (`BR-CORE-4`).
+- Penyelesaian **divalidasi sistem**, bukan klaim pengguna (`BR-CORE-5`).
+- Layanan ini **sumber kebenaran** atas kemajuan dan penyelesaian (`BR-CORE-6`).
+- Penyelesaian berjalan **utuh**: berhasil seluruhnya atau tidak sama sekali (`BR-CORE-7`).
+- Permintaan yang **diulang tidak menghasilkan pencatatan ganda** (`BR-CORE-8`).
+- Kesalahan wajar dikembalikan sebagai **pesan yang jelas** (`BR-CORE-9`).
+
+Dua rincian turunan yang tetap berlaku penuh sebagai konsekuensinya: jadwal berstatus **selesai** hanya jika seluruh target hari itu tuntas (turunan `BR-CORE-5`/`BR-CORE-6`), dan penyesuaian rencana menghitung ulang jadwal dari **posisi bacaan nyata terakhir**, bukan dari target lama (turunan `BR-CORE-3`).
 
 ---
 
@@ -262,5 +265,6 @@ Keadaan pengujian dan utang teknis dicatat di `docs/core/backend-roadmap.md`.
 
 Arah pengembangan berikutnya tidak lagi ditentukan dokumen ini:
 
-- **Fitur fase berikutnya** (pengingat, mode jeda, arsip khatam, kartu ayat, khatam bareng, mode Ramadan) → `docs/core/prd-next-phase.md`
-- **Langganan Qurafy Pro** (paket, harga, garis merah, aturan langganan) → `docs/core/subscription-feature-spec.md`
+- **Fitur fase berikutnya** (pengingat, mode jeda, arsip khatam, kartu ayat, khatam bareng, mode Ramadan) → `docs/core/prd-next-phase.md`; aturan bisnisnya di `docs/core/business-rules.md`
+- **Langganan Qurafy Pro** (paket, harga, garis merah, aturan langganan) → `docs/core/subscription-feature-spec.md`; garis merah `MR-*` di `docs/core/business-rules.md` §6
+- **Seluruh aturan bisnis (register tunggal)** → `docs/core/business-rules.md`

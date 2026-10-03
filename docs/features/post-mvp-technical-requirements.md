@@ -15,7 +15,7 @@ Satu dokumen kebutuhan teknis untuk seluruh fitur pasca-MVP, sesuai `docs/core/b
 
 # 1. Mode Jeda
 
-**Aturan bisnis:** `BR-PAUSE-1` … `BR-PAUSE-12` (`docs/core/prd-next-phase.md` §6.4). **Checklist kerja:** `docs/core/backend-roadmap.md` §10.2. **Kontrak:** `docs/core/api-contract.md` §3.13 & §3.14.
+**Aturan bisnis:** `BR-PAUSE-1` … `BR-PAUSE-12` (`docs/core/business-rules.md` §3.2). **Checklist kerja:** `docs/core/backend-roadmap.md` §10.2. **Kontrak:** `docs/core/api-contract.md` §3.13 & §3.14.
 
 Dokumen ini melengkapi PRD dengan keputusan teknis: bentuk skema, semantik rentang jeda, perlakuan baris jadwal di dalam rentang jeda, mekanika pembekuan rentetan hari, dan bentuk penolakan saat batas paket dilampaui.
 
@@ -195,7 +195,7 @@ Semua pesan penolakan menyebut batas yang dilampaui beserta angkanya, tanpa baha
 
 # 2. Pengingat Harian
 
-**Aturan bisnis:** `BR-REM-1` … `BR-REM-11` (`docs/core/prd-next-phase.md` §5.4), ditambah `BR-PAUSE-11` (`docs/core/prd-next-phase.md` §6.4) yang ditunda saat Mode Jeda. **Checklist kerja:** `docs/core/backend-roadmap.md` §10.1. **Kontrak:** `docs/core/api-contract.md` §4.
+**Aturan bisnis:** `BR-REM-1` … `BR-REM-11` (`docs/core/business-rules.md` §3.1), ditambah `BR-PAUSE-11` (`docs/core/business-rules.md` §3.2) yang ditunda saat Mode Jeda. **Checklist kerja:** `docs/core/backend-roadmap.md` §10.1. **Kontrak:** `docs/core/api-contract.md` §4.
 
 Dokumen ini melengkapi PRD dengan keputusan teknis: kanal pengiriman, bentuk skema, jenis pengingat, semantik jam tenang dan pergeseran waktu kirim, cara penjadwalan, perlakuan saat rencana dijeda, isi pesan, dan cara mengukur kegunaan.
 
@@ -636,7 +636,7 @@ Semua pesan penolakan menyebut batas yang dilampaui beserta angkanya, tanpa baha
 
 # 3. Arsip Khatam
 
-**Aturan bisnis:** `BR-ARCH-1` … `BR-ARCH-8` (`docs/core/prd-next-phase.md` §8.4). **Checklist kerja:** `docs/core/backend-roadmap.md` §10.3. **Kontrak:** `docs/core/api-contract.md` §3.15–§3.18.
+**Aturan bisnis:** `BR-ARCH-1` … `BR-ARCH-8` (`docs/core/business-rules.md` §3.3). **Checklist kerja:** `docs/core/backend-roadmap.md` §10.3. **Kontrak:** `docs/core/api-contract.md` §3.15–§3.18.
 
 Arsip adalah read model permanen untuk setiap plan yang benar-benar selesai. Ia bukan analytics global dan tidak mengubah proses completion. Daftar, ringkasan dasar, serta ekspor CSV gratis tanpa batas; payload ringkasan untuk berbagi adalah kemampuan Pro. Akses arsip milik pengguna tetap ada setelah Pro berakhir.
 
@@ -702,7 +702,7 @@ Endpoint share hanya mengembalikan payload ringkasan angka/tanggal/surah untuk p
 
 # 4. Pusat Pemberitahuan
 
-**Aturan bisnis:** `BR-NOTIF-1` … `BR-NOTIF-12` (`docs/core/prd-next-phase.md` §12.4). **Checklist kerja:** `docs/core/backend-roadmap.md` §14. **Kontrak:** `docs/core/api-contract.md` §5.
+**Aturan bisnis:** `BR-NOTIF-1` … `BR-NOTIF-12` (`docs/core/business-rules.md` §7). **Checklist kerja:** `docs/core/backend-roadmap.md` §14. **Kontrak:** `docs/core/api-contract.md` §5.
 
 Dokumen ini melengkapi PRD dengan keputusan teknis: bentuk skema, cara memilih dan membekukan mutiara ayat, cara mendeteksi pencapaian, batas atas frekuensi sistem, perlakuan jam tenang, arsitektur job pengirim, retensi, dan cara mengukur kegunaannya.
 

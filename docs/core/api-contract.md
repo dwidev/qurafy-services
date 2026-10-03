@@ -1457,7 +1457,7 @@ Payload tidak memuat nama plan (teks bebas), refleksi, catatan tadabbur, alasan 
 
 **Auth:** API Security Headers + Bearer Token.
 
-Pengingat bacaan harian. Aturan bisnisnya `BR-REM-1` … `BR-REM-11` (`docs/core/prd-next-phase.md` §5.4) dan `BR-PAUSE-11` (`docs/core/prd-next-phase.md` §6.4); keputusan teknisnya `docs/features/post-mvp-technical-requirements.md` §2.
+Pengingat bacaan harian. Aturan bisnisnya `BR-REM-1` … `BR-REM-11` (`docs/core/business-rules.md` §3.1) dan `BR-PAUSE-11` (`docs/core/business-rules.md` §3.2); keputusan teknisnya `docs/features/post-mvp-technical-requirements.md` §2.
 
 Dua catatan yang berlaku untuk seluruh area ini:
 
@@ -1722,7 +1722,7 @@ _(Catatan: teks pesan disusun server seluruhnya dan tidak boleh disusun ulang ap
 
 **Auth:** API Security Headers + Bearer Token.
 
-Pusat pemberitahuan: riwayat apa saja yang pernah dikatakan Qurafy kepada pengguna. Aturan bisnisnya `BR-NOTIF-1` … `BR-NOTIF-12` (`docs/core/prd-next-phase.md` §12.4); keputusan teknisnya `docs/features/post-mvp-technical-requirements.md` §4.
+Pusat pemberitahuan: riwayat apa saja yang pernah dikatakan Qurafy kepada pengguna. Aturan bisnisnya `BR-NOTIF-1` … `BR-NOTIF-12` (`docs/core/business-rules.md` §7); keputusan teknisnya `docs/features/post-mvp-technical-requirements.md` §4.
 
 Dua catatan yang berlaku untuk seluruh area ini:
 
@@ -2522,8 +2522,22 @@ POST /api/v1/auth/google
 POST /api/v1/auth/refresh
 POST /api/v1/auth/logout
 
-# Entitlement (target)
+# Entitlement
 GET  /api/v1/me/entitlements
+# Response 200:
+# {
+#   "tier": "pro",                       // "free" | "pro"
+#   "status": "active",                  // "none" | "active" | "grace" | "expired" | "refunded" | "revoked"
+#   "expiresAt": "2027-01-01T00:00:00Z", // null untuk Free / lifetime
+#   "cancelAtPeriodEnd": false,
+#   "features": [                        // daftar feature key yang aktif
+#     "analytics_history", "archive_export", "archive_share",
+#     "reminder_weekend", "reminder_behind", "reminder_custom_send_hour",
+#     "unlimited_pause", "unlimited_recovery", "group_khatam_host",
+#     "weekly_recap", "background_audio", "share_card_styles",
+#     "pro_badge", "priority_feature_review"
+#   ]
+# }
 POST /api/v1/subscriptions/webhook/:provider
 
 # Quran (proxy + cache)
@@ -2623,12 +2637,16 @@ GET    /api/v1/recaps/weekly?weekStart=:weekStart # X-Timezone header required
 # - 422 WEEKLY_RECAP_PRO_REQUIRED (Free tier gated)
 
 # Khatam Groups (target)
+# Wire shape lengkap (request/response) ada di docs/features/khatam-group.md §6.
 POST   /api/v1/tracker/khatam/groups
 GET    /api/v1/tracker/khatam/groups
 GET    /api/v1/tracker/khatam/groups/:groupId
 POST   /api/v1/tracker/khatam/groups/:groupId/invitations
 POST   /api/v1/tracker/khatam/groups/join
 POST   /api/v1/tracker/khatam/groups/:groupId/leave
+GET    /api/v1/tracker/khatam/groups/:groupId/assignments
+POST   /api/v1/tracker/khatam/groups/:groupId/assignments/:assignmentId/relay
+POST   /api/v1/tracker/khatam/groups/:groupId/visibility
 ````
 
 ---
@@ -2685,8 +2703,13 @@ Respons error juga dapat memuat field `data` (opsional) untuk konteks mesin yang
 | `422`       | `SMART_RECOVERY_LIMIT_EXCEEDED` | Batas 1x per rolling 7 hari Smart Recovery paket Free terlampaui         |
 | `422`       | `ANALYTICS_PRO_REQUIRED`    | Historical analytics (weekly/monthly/yearly) memerlukan Qurafy Pro |
 | `422`       | `WEEKLY_RECAP_PRO_REQUIRED` | Weekly recap memerlukan Qurafy Pro                         |
-| `422`       | `GROUP_KHATAM_HOST_PRO_REQUIRED` | Membuat/mengelola group khatam memerlukan Qurafy Pro    |
-| `422`       | `GROUP_MEMBER_LIMIT_EXCEEDED` | Group sudah penuh (50 anggota termasuk host)              |
+| `422`       | `GROUP_HOST_LIMIT_EXCEEDED` | Host melebihi kuota grup paketnya (Free dibatasi 1 grup) — naik Pro untuk beberapa grup |
+| `422`       | `GROUP_MEMBER_LIMIT_EXCEEDED` | Group sudah penuh (kapasitas sesuai paket host: Free 5 / Pro 50) |
+| `404`       | `GROUP_NOT_FOUND`           | Group khatam tidak ditemukan                               |
+| `403`       | `GROUP_MEMBERSHIP_REQUIRED` | Pemanggil bukan anggota group                              |
+| `404`       | `GROUP_ASSIGNMENT_NOT_FOUND` | Porsi estafet (assignment) tidak ditemukan                |
+| `403`       | `GROUP_ASSIGNMENT_FORBIDDEN` | Mengambil porsi yang belum dibuka untuk relay              |
+| `409`       | `GROUP_ARCHIVED`            | Group terarsip (idle 90 hari) — pulihkan dulu              |
 | `410`       | `GROUP_INVITATION_EXPIRED`  | Token undangan group kedaluwarsa atau dicabut              |
 | `404`       | `GROUP_INVITATION_INVALID`  | Token undangan group tidak valid                           |
 | `422`       | `REMINDER_DAILY_LIMIT_EXCEEDED` | Jumlah jenis pengingat melampaui batas paket            |

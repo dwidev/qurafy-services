@@ -17,34 +17,17 @@ Qurafy menganut model **freemium berkeadilan** dengan batasan moral dan bisnis y
 - **Kemampuan (Boleh Menjadi Pro):** Fleksibilitas tanpa kuota produk (unlimited pause & recovery), wawasan historis mendalam (retrospektif weekly/monthly/yearly), ketepatan pengingat kontekstual, alat berbagi & ekspor arsip, serta skala kolaborasi kelompok (group khatam).
 
 ### 1.2 Garis Merah Mengikat (`MR-1` s/d `MR-21`)
-1. **MR-1 s/d MR-10 (Hak Ibadah Pengguna):**
-   - Menjalankan satu active KhatamPlan sampai selesai, mencatat bacaan, dan melihat jadwal hari ini tidak boleh di-paywall.
-   - Mode jeda dan pemulihan jadwal tertinggal wajib tersedia di Free sebagai jalan keluar saat sakit/berhalangan.
-   - Daftar dan detail riwayat khatam yang sudah selesai (arsip) dapat dibuka gratis selamanya tanpa batas jumlah atau usia arsip.
-   - Catatan pribadi, refleksi harian, dan tadabbur selalu milik pengguna dan tidak boleh dikunci saat langganan berakhir.
-2. **MR-11 s/d MR-17 (Siklus Hidup Langganan):**
-   - Berakhirnya langganan Pro tidak pernah membatalkan plan aktif atau menghapus session yang sudah tercatat.
-   - Downgrade tidak membatalkan jeda yang sedang aktif. Batas Free hanya berlaku untuk aksi jeda *berikutnya*.
-   - Satu langganan berlaku untuk satu akun pengguna dan tersinkronisasi di seluruh perangkat pengguna.
-3. **MR-18 s/d MR-21 (Larangan Penyanderaan Data):**
-   - Fitur yang gratis pada rilis perdana tidak boleh ditarik atau dipindahkan ke paket berbayar di kemudian hari.
-   - Data ibadah tidak boleh dijadikan alat negosiasi, tidak boleh ada ancaman kehilangan data, dan dilarang menampilkan pesan paywall yang menakut-nakuti pada saat pengguna sedang berhalangan/tertinggal.
+
+> **Teks lengkap 21 garis merah langganan ada di `docs/core/business-rules.md` §6.** Ringkasannya:
+> - **MR-1 s/d MR-10 (Hak Ibadah Pengguna):** menjalankan satu plan aktif sampai selesai, mencatat, dan melihat jadwal hari ini tidak boleh di-paywall; mode jeda & pemulihan wajib tersedia di Free; daftar/detail arsip khatam gratis selamanya; catatan, refleksi, tadabbur tidak boleh dikunci saat langganan berakhir.
+> - **MR-11 s/d MR-17 (Siklus Hidup Langganan):** langganan berakhir tidak membatalkan plan aktif atau menghapus session; downgrade tidak membatalkan jeda aktif; satu langganan untuk satu akun tersinkron di seluruh perangkat.
+> - **MR-18 s/d MR-21 (Larangan Penyanderaan Data):** fitur yang gratis pada rilis perdana tidak boleh ditarik ke paket berbayar; data ibadah tidak boleh menjadi alat negosiasi atau ancaman kehilangan data.
+>
+> Detail aturan siklus hidup (MR-11 … MR-21) juga ada di register tersebut.
 
 ### 1.3 Detail Aturan Siklus Hidup Langganan
 
-| ID | Aturan Mengikat |
-|---|---|
-| **MR-11** | Langganan yang berakhir tidak menghentikan apa pun. Pengguna tetap membaca, mencatat, dan menyelesaikan rencana yang sedang berjalan. |
-| **MR-12** | Penurunan paket tidak menghapus data. Simpanan, catatan, dan refleksi yang sudah ada tetap utuh dan dapat dibuka. Yang berlaku adalah batas penambahan baru. |
-| **MR-13** | Tidak ada penagihan otomatis mendadak. Uji coba gratis wajib mengirim pemberitahuan sebelum berakhir. |
-| **MR-14** | Pembatalan renewal bersifat satu langkah, mudah ditemukan, tanpa perlu menghubungi dukungan. |
-| **MR-15** | Masa tenggang 7 hari setelah gagal bayar sebelum hak Pro ditangguhkan. |
-| **MR-16** | Pengembalian dana mengikuti ketentuan toko aplikasi; Qurafy tidak mempersulit permintaan yang wajar. |
-| **MR-17** | Satu langganan berlaku untuk satu pengguna dan aktif di seluruh perangkat pengguna tersebut. |
-| **MR-18** | Kemampuan yang gratis pada rilis perdana tetap gratis. Tidak boleh dikunci, dibatasi, atau dipindahkan ke paket berbayar di kemudian hari. |
-| **MR-19** | Batas simpanan hanya berlaku untuk penambahan baru; pengguna diberi tahu sebelum batas tercapai, dan tidak ada simpanan lama yang dihapus. |
-| **MR-20** | Pengguna yang berhenti berlangganan tetap dapat membuka seluruh catatan dan refleksinya; hanya penambahan baru yang tertahan. |
-| **MR-21** | Data ibadah pengguna tidak pernah menjadi alat negosiasi. Qurafy tidak menahan riwayat, catatan, refleksi, atau arsip khatam untuk mendorong perpanjangan, dan tidak menampilkan ancaman kehilangan data sebagai cara menagih. |
+> **Teks lengkap MR-11 … MR-21 ada di `docs/core/business-rules.md` §6.2.** Tidak disalin ulang di sini.
 
 ---
 
@@ -68,8 +51,8 @@ Tabel ini menetapkan hak akses, batas angka, dan status penegakan (*enforcement*
 | **Pengingat: Frekuensi & Jam Kirim** | 1x sehari, jam default server (cth: 20:00) | Bebas tentukan jam custom (00:00-23:00) | Ya, validasi setting & cron | Free tolak custom send hour (`422 REMINDER_CUSTOM_SEND_HOUR_PRO_REQUIRED`) |
 | **Pengingat: Jam Tenang (Quiet Hours)** | Bebas diatur | Bebas diatur | Validasi rentang jam | Terbuka untuk seluruh tier |
 | **Pengingat: Kontekstual Weekend & Behind**| Tidak tersedia | Tersedia (opsional dinyalakan) | Ya, filter jenis & cron | Free tolak jenis Pro (`422 REMINDER_TIER_REQUIRED`) |
-| **Group Khatam: Host (Buat & Kelola)** | Tidak bisa membuat grup | Bisa membuat grup, max 50 anggota | Ya, cek entitlement host | `POST /groups` tolak Free via `422 GROUP_KHATAM_HOST_PRO_REQUIRED` |
-| **Group Khatam: Member (Bergabung)** | Bisa bergabung via link/token undangan | Bisa bergabung | Ya, atomik cap 50 orang | Terbuka untuk Free & Pro via `POST /groups/join`. Anggota ke-51 tolak `422 GROUP_MEMBER_LIMIT_EXCEEDED` |
+| **Group Khatam: Host (Buat & Kelola)** | Boleh **1 grup**, maks **5 anggota** | Boleh **beberapa grup**, maks **50 anggota** | Ya, cek kuota host per paket (`BR-GROUP-7`) | `POST /groups` Free melebihi kuota → `422 GROUP_HOST_LIMIT_EXCEEDED` |
+| **Group Khatam: Member (Bergabung)** | Gratis & tanpa batas grup | Gratis & tanpa batas grup | Ya, atomik cap anggota | Terbuka untuk Free & Pro via `POST /groups/join`. Penuh → `422 GROUP_MEMBER_LIMIT_EXCEEDED` |
 | **Weekly Recap (Senin Pagi)** | Tidak ada | Banner in-app setiap Senin pagi | Ya, read-model on-demand | `GET /api/v1/recaps/weekly` gated Pro (`422 WEEKLY_RECAP_PRO_REQUIRED`) |
 | **Murottal Background & Lockscreen** | Player hanya saat app aktif | Kontrol audio saat layar mati | Client/native check | Didukung via flag feature key `background_audio` |
 | **Share-Card Styles (Ayat/Schedule)** | Template dasar (standar) | Seluruh variasi template premium | Client rendering check | Didukung via flag feature key `share_card_styles` |
@@ -200,25 +183,26 @@ Tabel ini menetapkan hak akses, batas angka, dan status penegakan (*enforcement*
   - Mengembalikan *explicit empty state* jika tidak terdapat rekaman bacaan pada pekan terkait.
   - Gated Pro: Mengembalikan `422 WEEKLY_RECAP_PRO_REQUIRED`.
 
-### 4.4 Group Khatam Core
-- **Tujuan:** Membuka kolaborasi tilawah kelompok dengan batas anggota aman, perlindungan privasi ketat, dan tanpa toxic leaderboard.
-- **Model Hak Akses:**
-  - **Host Grup:** Wajib memiliki entitlement Pro (`group_khatam_host`). Pengguna Free ditolak saat membuat grup (`422 GROUP_KHATAM_HOST_PRO_REQUIRED`).
-  - **Anggota Grup:** Pengguna Free maupun Pro dapat bergabung secara gratis menggunakan token undangan yang valid.
+### 4.4 Khatam Bareng (Group Khatam) — Model Estafet
+
+> **Detail lengkap ada di dokumen otoritatif: `docs/features/khatam-group.md`.** Ringkasan berikut hanya menyangkut aspek paket Free vs Pro.
+
+- **Tujuan:** Menuntaskan satu mushaf bersama-sama lebih cepat dengan membagi seluruh Al-Qur'an rata ke semua anggota, dibaca bergiliran menurut jadwal **hari → slot waktu → porsi ayat** yang di-generate otomatis. Tanpa rasa diawasi: kerahasiaan sebagai bawaan, tanpa peringkat.
+- **Model Hak Akses (`BR-GROUP-7`):**
+  - **Host:** Free boleh mengelola **1 grup dengan maks 5 anggota**; Qurafy Pro boleh mengelola **beberapa grup dengan maks 50 anggota**. Melebihi kuota → `422 GROUP_HOST_LIMIT_EXCEEDED`.
+  - **Anggota:** Pengguna Free maupun Pro dapat bergabung secara **gratis dan tanpa batas** menggunakan token undangan yang valid (`BR-GROUP-6`).
 - **Batas Kapasitas Atomik:**
-  - Maksimal **50 anggota total per grup (termasuk host)**.
-  - Pengecekan kuota anggota dan penambahan member baru wajib dijalankan dalam satu transaksi serializable dengan kunci baris database (`FOR UPDATE`) untuk mencegah *race condition* (anggota ke-51 ditolak `422 GROUP_MEMBER_LIMIT_EXCEEDED`).
-- **Privasi & Zero-Ranking (MR-21 & BR-GROUP-3):**
-  - Grup hanya menampilkan persentase kemajuan bersama dan hitungan sisa hari menuju target khatam kelompok.
-  - Dilarang menyediakan leaderboard peringkat bacaan, daftar anggota terlambat, atau perbandingan kecepatan tilawah antaranggota.
-  - Bergabung atau keluar dari grup tidak memengaruhi dan tidak menghapus active KhatamPlan pribadi pengguna.
-- **Daftar Endpoint Group:**
-  - `POST /api/v1/tracker/khatam/groups` (Host Pro)
-  - `GET /api/v1/tracker/khatam/groups` (List grup pengguna)
-  - `GET /api/v1/tracker/khatam/groups/:groupId` (Detail & progres kolektif)
-  - `POST /api/v1/tracker/khatam/groups/:groupId/invitations` (Buat token undangan)
-  - `POST /api/v1/tracker/khatam/groups/join` (Menerima undangan & bergabung)
-  - `POST /api/v1/tracker/khatam/groups/:groupId/leave` (Keluar dari grup)
+  - Batas anggota mengikuti paket host (Free 5 / Pro 50).
+  - Pengecekan kuota anggota dan penambahan member baru wajib dijalankan dalam satu transaksi serializable dengan kunci baris database (`FOR UPDATE`) untuk mencegah *race condition* (anggota ke-(cap+1) ditolak `422 GROUP_MEMBER_LIMIT_EXCEEDED`).
+- **Sumber Kemajuan (`BR-GROUP-11`):** Porsi ditandai selesai **hanya** dari kemajuan pribadi yang sah (sesi baca app tervalidasi), bukan klaim tombol manual. Baca Quran fisik tetap dicatat sebagai sesi di app.
+- **Privasi & Zero-Ranking (`BR-GROUP-1`, `BR-GROUP-3`, `BR-GROUP-5`):**
+  - Kemajuan anggota hanya terlihat setelah anggota tersebut **memberi consent** (bawaan tersembunyi).
+  - Grup hanya menampilkan persentase kemajuan bersama, ayat tersisa, dan hitungan hari menuju target.
+  - Dilarang menyediakan leaderboard, daftar anggota terlambat, atau perbandingan kecepatan tilawah antaranggota.
+  - Konten pribadi (catatan tadabbur, refleksi) tidak pernah muncul di tampilan grup.
+  - Bergabung atau keluar dari grup tidak memengaruhi active KhatamPlan pribadi (`BR-GROUP-2`, `BR-GROUP-4`, `BR-GROUP-8`).
+- **Lifecycle:** Grup tidak aktif selama 90 hari diarsipkan otomatis, dapat dipulihkan, dan tidak pernah dihapus (`BR-GROUP-9`).
+- **Daftar Endpoint Group:** lihat `docs/features/khatam-group.md` §6.
 
 ---
 
@@ -236,7 +220,7 @@ Server mengekspos daftar feature key terstandarisasi untuk dikonsumsi oleh aplik
 | `reminder_custom_send_hour` | Bebas menentukan jam kirim pengingat harian | Backend API Guard |
 | `unlimited_pause` | Mode jeda tanpa batas durasi, jumlah, atau pergeseran | Backend Logic Guard |
 | `unlimited_recovery` | Smart Recovery tanpa batas kuota produk (melewati jendela rolling 7 hari) | Backend Logic Guard |
-| `group_khatam_host` | Hak membuat dan mengelola grup khatam (kapasitas 50 member) | Backend API Guard |
+| `group_khatam_host` | Memperluas host Khatam Bareng ke Pro (beberapa grup & maks 50 anggota; Free dibatasi 1 grup/5 anggota) | Backend API Guard |
 | `weekly_recap` | Banner rekap tilawah mingguan setiap Senin pagi | Backend API Guard |
 | `background_audio` | Pemutaran audio murottal di latar belakang & layar mati | Flutter Native Audio Player |
 | `share_card_styles` | Membuka katalog template kartu ayat/schedule premium | Flutter UI Share Sheet |
@@ -258,8 +242,13 @@ Seluruh endpoint protected mengembalikan format error standar dengan HTTP status
 | `REMINDER_TIER_REQUIRED` | 422 | `selected reminder kind requires Qurafy Pro` | User Free mencoba mengaktifkan reminder weekend/behind |
 | `ANALYTICS_PRO_REQUIRED` | 422 | `historical analytics requires Qurafy Pro` | User Free memanggil endpoint analitik mingguan/bulanan/tahunan |
 | `WEEKLY_RECAP_PRO_REQUIRED` | 422 | `weekly recap requires Qurafy Pro` | User Free memanggil endpoint weekly recap |
-| `GROUP_KHATAM_HOST_PRO_REQUIRED` | 422 | `hosting a khatam group requires Qurafy Pro` | User Free memanggil endpoint pembuatan grup |
-| `GROUP_MEMBER_LIMIT_EXCEEDED` | 422 | `group has reached maximum capacity of 50 members` | Permintaan join saat grup telah berisi 50 orang |
+| `GROUP_HOST_LIMIT_EXCEEDED` | 422 | `host group quota exceeded for current plan` | Host melebihi kuota grup paketnya (Free dibatasi 1 grup) |
+| `GROUP_MEMBER_LIMIT_EXCEEDED` | 422 | `group has reached maximum capacity` | Permintaan join saat grup penuh (Free 5 / Pro 50) |
+| `GROUP_NOT_FOUND` | 404 | `khatam group not found` | Grup tidak ditemukan |
+| `GROUP_MEMBERSHIP_REQUIRED` | 403 | `caller is not a member of this group` | Pemanggil bukan anggota grup |
+| `GROUP_ASSIGNMENT_NOT_FOUND` | 404 | `group assignment not found` | Porsi estafet tidak ditemukan |
+| `GROUP_ASSIGNMENT_FORBIDDEN` | 403 | `assignment is not open for relay` | Mengambil porsi yang belum dibuka |
+| `GROUP_ARCHIVED` | 409 | `group is archived` | Grup terarsip (idle 90 hari) |
 | `GROUP_INVITATION_EXPIRED` | 410 | `invitation token has expired or been revoked` | Token undangan kedaluwarsa atau dicabut host |
 | `GROUP_INVITATION_INVALID` | 404 | `invitation token is invalid` | Token undangan tidak ditemukan di sistem |
 

@@ -1,6 +1,6 @@
 # Mobile Implementation Guide: Pusat Pemberitahuan (Notification Center)
 
-**Rujukan:** `docs/core/api-contract.md` §5 (kontrak endpoint), `docs/features/post-mvp-technical-requirements.md` §4 (keputusan teknis), `docs/core/prd-next-phase.md` §12 (aturan bisnis `BR-NOTIF-1` … `BR-NOTIF-12`).
+**Rujukan:** `docs/core/api-contract.md` §5 (kontrak endpoint), `docs/features/post-mvp-technical-requirements.md` §4 (keputusan teknis), `docs/core/business-rules.md` §7 (aturan bisnis `BR-NOTIF-1` … `BR-NOTIF-12`).
 
 Dokumen ini memandu implementasi Pusat Pemberitahuan di aplikasi Qurafy (Flutter): dari mengganti data contoh yang sekarang ada, menyambung ke API, sampai menangani semua keadaan tepi.
 

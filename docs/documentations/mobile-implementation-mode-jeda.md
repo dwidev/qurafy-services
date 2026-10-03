@@ -1,6 +1,6 @@
 # Mobile Implementation Guide: Mode Jeda (Pause Mode)
 
-Dokumen ini memandu implementasi Mode Jeda di aplikasi Qurafy (Flutter): dari membuat UI, menyambung ke API, sampai menangani semua keadaan tepi. Rujukan kontrak: `docs/core/api-contract.md` §3.13 & §3.14. Rujukan aturan bisnis: `docs/core/prd-next-phase.md` §6.4 (`BR-PAUSE-1` … `BR-PAUSE-12`).
+Dokumen ini memandu implementasi Mode Jeda di aplikasi Qurafy (Flutter): dari membuat UI, menyambung ke API, sampai menangani semua keadaan tepi. Rujukan kontrak: `docs/core/api-contract.md` §3.13 & §3.14. Rujukan aturan bisnis: `docs/core/business-rules.md` §3.2 (`BR-PAUSE-1` … `BR-PAUSE-12`).
 
 Backend sudah selesai dan teruji. Yang dibutuhkan dari sisi mobile: satu alur jeda, satu alur lanjut, dan penyesuaian kecil di layar yang sudah ada (dashboard, plan detail, reader, kalender, analytics).
 
