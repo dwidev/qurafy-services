@@ -123,7 +123,9 @@ func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Log
 		adapter.NewNotificationDevice(deviceRepo),
 		adapter.NewNotificationProgress(analyticsRepo),
 		adapter.NewNotificationSchedule(reminderRepo),
-	)
+	).
+		WithRecapReader(adapter.NewNotificationRecap(recapService)).
+		WithTierProvider(tierProvider)
 
 	// Cross-domain seam: khatam completions → notification achievements.
 	khatamService.WithAchievementRecorder(adapter.NewNotificationAchievement(notificationService))

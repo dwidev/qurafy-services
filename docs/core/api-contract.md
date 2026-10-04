@@ -1754,7 +1754,7 @@ Dua catatan yang berlaku untuk seluruh area ini:
 | --- | --- | --- | --- |
 | `page` | integer | tidak | Berdefault `1`. |
 | `limit` | integer | tidak | Berdefault `10`, maksimum `50`. |
-| `category` | string | tidak | `reminder`, `pencapaian`, atau `hikmah`. Bila kosong, seluruh kategori dikembalikan. |
+| `category` | string | tidak | `reminder`, `pencapaian`, `hikmah`, atau `recap`. Bila kosong, seluruh kategori dikembalikan. |
 | `unreadOnly` | boolean | tidak | Bila `true`, hanya yang belum dibaca. |
 
 **Response `200 OK`:**
@@ -1792,6 +1792,21 @@ Dua catatan yang berlaku untuk seluruh area ini:
       "isRead": true,
       "createdAt": "2026-09-29T05:00:00Z",
       "readAt": "2026-09-29T05:12:40Z"
+    },
+    {
+      "id": "b81f2c47-1234-5678-90ab-cdef12345678",
+      "category": "recap",
+      "kind": "weekly_recap",
+      "title": "📈 Rekap mingguanmu siap",
+      "body": "Pekan 21 - 27 Sep 2026: 5 hari membaca, 32 halaman, 90 menit. Buka untuk melihat rinciannya.",
+      "payload": {
+        "category": "recap",
+        "kind": "weekly_recap",
+        "weekStart": "2026-09-21"
+      },
+      "isRead": false,
+      "createdAt": "2026-09-28T06:00:00Z",
+      "readAt": null
     }
   ],
   "pagination": {
@@ -1810,7 +1825,7 @@ _(Catatan: `payload` memuat peta `data` yang sama dengan yang dibawa push (§5.7
 
 | HTTP | Code | Kapan |
 | --- | --- | --- |
-| `400` | `NOTIFICATION_CATEGORY_INVALID` | `category` di luar ketiga nilai yang dikenal |
+| `400` | `NOTIFICATION_CATEGORY_INVALID` | `category` di luar nilai yang dikenal (`reminder`, `pencapaian`, `hikmah`, `recap`) |
 | `401` | `UNAUTHORIZED` | Header keamanan atau access token tidak sah |
 
 ### 5.2 Update Notification
@@ -1868,7 +1883,7 @@ _(Catatan: `updatedCount` adalah jumlah baris yang benar-benar berubah, sehingga
 
 | HTTP | Code | Kapan |
 | --- | --- | --- |
-| `400` | `NOTIFICATION_CATEGORY_INVALID` | `category` di luar ketiga nilai yang dikenal |
+| `400` | `NOTIFICATION_CATEGORY_INVALID` | `category` di luar nilai yang dikenal (`reminder`, `pencapaian`, `hikmah`, `recap`) |
 
 ### 5.4 Unread Count
 
@@ -2930,7 +2945,7 @@ Respons error juga dapat memuat field `data` (opsional) untuk konteks mesin yang
 | `400`       | `REMINDER_TIMEZONE_INVALID`  | Zona waktu pengingat bukan nama IANA yang sah              |
 | `400`       | `REMINDER_QUIET_HOURS_INVALID` | Jam tenang pengingat tidak sah                           |
 | `400`       | `REMINDER_KIND_INVALID`      | Jenis pengingat tidak dikenal                              |
-| `400`       | `NOTIFICATION_CATEGORY_INVALID` | Kategori pemberitahuan di luar `reminder`, `pencapaian`, `hikmah` |
+| `400`       | `NOTIFICATION_CATEGORY_INVALID` | Kategori pemberitahuan di luar `reminder`, `pencapaian`, `hikmah`, `recap` |
 | `400`       | `NOTIFICATION_SEND_HOUR_INVALID` | Jam kirim mutiara ayat di luar 0–23                     |
 | `401`       | `UNAUTHORIZED`               | Missing/invalid API security headers atau JWT access token |
 | `401`       | `SIGNATURE_INVALID`          | Signature webhook langganan tidak valid (ditolak sebelum menyentuh entitlement) |

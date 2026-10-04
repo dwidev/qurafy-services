@@ -88,13 +88,14 @@ func (s *Service) PreparePushBatch(ctx context.Context, now time.Time, limit int
 		loc := locationFor(schedule.Timezone)
 		localDate := localDateOf(now, loc)
 
-		if item.Category == entity.CategoryHikmah {
-			// A verse is the one system kind that is scheduled. It may reach the
-			// flusher before its hour, because opening the app writes the row
-			// early, so it waits for its slot and is dropped once its day has
-			// passed. That keeps every verse push at the verse hour no matter when
-			// the row appeared, and whether the app was open at all.
-			switch dispositionForVerse(item, schedule, now, loc, localDate) {
+		if item.Category == entity.CategoryHikmah || item.Category == entity.CategoryRecap {
+			// The verse and the weekly recap are the two scheduled system kinds.
+			// Their rows can reach the flusher before their hour, because opening
+			// the app or a fan-out tick can write them early, so each waits for its
+			// own slot and is dropped once its day has passed. That keeps every
+			// verse at the verse hour and every recap at its Monday hour, no matter
+			// when the row appeared.
+			switch dispositionForScheduled(item, schedule, now, loc, localDate) {
 			case verseHold:
 				continue
 			case verseSuppress:
@@ -217,16 +218,22 @@ const (
 	verseSuppress
 )
 
-// dispositionForVerse decides what to do with a pending daily verse. The verse is
-// the one scheduled system kind, so it is held until its fixed hour and dropped
-// once its day has gone. A row the app wrote early, by opening before the hour,
-// therefore waits instead of jumping the queue.
-func dispositionForVerse(item entity.Item, schedule entity.Schedule, now time.Time, loc *time.Location, localDate time.Time) verseDisposition {
+// dispositionForScheduled decides what to do with a pending scheduled push — the
+// daily verse or the weekly recap. Both are held until their own fixed hour and
+// dropped once their day has gone, so a row written early waits instead of
+// jumping the queue. The send hour is chosen by category: the verse goes out
+// daily, the recap only on its Monday.
+func dispositionForScheduled(item entity.Item, schedule entity.Schedule, now time.Time, loc *time.Location, localDate time.Time) verseDisposition {
 	if localDate.After(item.LocalDate) {
 		return verseSuppress
 	}
 
-	slot, ok := quiethours.ResolveSendSlot(item.LocalDate, entity.HikmahSendHour, schedule.QuietHours, loc)
+	sendHour := entity.HikmahSendHour
+	if item.Category == entity.CategoryRecap {
+		sendHour = entity.WeeklyRecapSendHour
+	}
+
+	slot, ok := quiethours.ResolveSendSlot(item.LocalDate, sendHour, schedule.QuietHours, loc)
 	if !ok {
 		return verseSuppress
 	}

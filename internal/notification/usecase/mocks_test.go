@@ -7,6 +7,7 @@ import (
 
 	"qurafy-services/internal/notification/entity"
 	"qurafy-services/internal/notification/repository"
+	"qurafy-services/pkg/entitlement"
 	"qurafy-services/pkg/quiethours"
 )
 
@@ -433,12 +434,21 @@ type fakePreferencesRepo struct {
 	backfilled int
 	// batchCalls records how many batched schedule updates happened.
 	batchCalls int
+
+	// The recap cursor is a separate due/dormant set so the weekly pass can be
+	// exercised without the daily verse's rows interfering.
+	recapDue          []entity.ScheduledPreference
+	recapDormant      []entity.ScheduledPreference
+	recapNextSends    map[string]*time.Time
+	recapBatchCalls   int
+	recapTouchedUsers []string
 }
 
 func newFakePreferencesRepo() *fakePreferencesRepo {
 	return &fakePreferencesRepo{
-		byUser:    map[string]entity.Preferences{},
-		nextSends: map[string]*time.Time{},
+		byUser:         map[string]entity.Preferences{},
+		nextSends:      map[string]*time.Time{},
+		recapNextSends: map[string]*time.Time{},
 	}
 }
 
@@ -503,7 +513,48 @@ func (f *fakePreferencesRepo) UpdateNextSendAtBatch(_ context.Context, values []
 	return nil
 }
 
-func (f *fakePreferencesRepo) TouchReconciled(_ context.Context, _ []string, _ time.Time) error {
+func (f *fakePreferencesRepo) TouchReconciled(_ context.Context, userIDs []string, _ time.Time) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.recapTouchedUsers = append(f.recapTouchedUsers, userIDs...)
+
+	return nil
+}
+
+func (f *fakePreferencesRepo) ListDueRecap(_ context.Context, _ time.Time, _ int) ([]entity.ScheduledPreference, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return f.recapDue, nil
+}
+
+func (f *fakePreferencesRepo) ListDormantRecap(_ context.Context, _ int) ([]entity.ScheduledPreference, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return f.recapDormant, nil
+}
+
+func (f *fakePreferencesRepo) UpdateRecapNextSendAt(_ context.Context, userID string, nextSendAt *time.Time) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.recapNextSends[userID] = nextSendAt
+
+	return nil
+}
+
+func (f *fakePreferencesRepo) UpdateRecapNextSendAtBatch(_ context.Context, values []repository.NextSendAt) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.recapBatchCalls++
+
+	for _, value := range values {
+		f.recapNextSends[value.UserID] = value.NextSendAt
+	}
+
 	return nil
 }
 
@@ -586,6 +637,38 @@ func (f *fakeSchedule) Schedules(_ context.Context, userIDs []string) (map[strin
 	}
 
 	return schedules, nil
+}
+
+// fakeRecapReader returns one fixed summary per reader, keyed by the week start
+// the caller asked about, so a test can prove the fan-out asked for last week.
+type fakeRecapReader struct {
+	// byWeekStart maps a "YYYY-MM-DD" week start to the summary to return. A
+	// missing key means "no recap", which is how an empty week is expressed.
+	byWeekStart map[string]entity.WeeklyRecapSummary
+	askedFor    []string
+	err         error
+}
+
+func (f *fakeRecapReader) WeeklyRecapSummary(_ context.Context, userID string, weekStart time.Time) (entity.WeeklyRecapSummary, bool, error) {
+	key := weekStart.Format("2006-01-02")
+	f.askedFor = append(f.askedFor, key)
+
+	if f.err != nil {
+		return entity.WeeklyRecapSummary{}, false, f.err
+	}
+
+	summary, ok := f.byWeekStart[key]
+
+	return summary, ok, nil
+}
+
+// fakeTierProvider reports one fixed tier for every reader.
+type fakeTierProvider struct {
+	tier entitlement.Tier
+}
+
+func (p fakeTierProvider) Tier(context.Context, string) (entitlement.Tier, error) {
+	return p.tier, nil
 }
 
 // defaultScheduleFor returns a quiet-hours-free schedule in Jakarta, so a test

@@ -53,6 +53,12 @@ const (
 	// because the verse already fills the push body budget on its own
 	// (entity.HikmahMaxTranslationChars).
 	hikmahTitle = "Mutiara Ayat Hari Ini"
+
+	// The recap body is assembled by RenderWeeklyRecap from the week's numbers.
+	// It states the week plainly — days read, pages, minutes — and invites the
+	// reader in for the detail. It never names a day missed and never compares the
+	// week with a target, so it stays inside BR-NOTIF-3.
+	recapTitle = "Rekap mingguanmu siap"
 )
 
 // Icons mark the category before the title is read. A collapsed push on the lock
@@ -67,13 +73,14 @@ const (
 // hundred days, a medal at the half-way mark, and confetti reserved for the one
 // moment that earns it. Using the loudest mark for everything would spend it.
 const (
-	iconSprout = "🌱"
-	iconFern   = "🌿"
-	iconTree   = "🌳"
-	iconBook   = "📖"
-	iconMedal  = "🏅"
-	iconParty  = "🎉"
-	iconMoon   = "🌙"
+	iconSprout       = "🌱"
+	iconFern         = "🌿"
+	iconTree         = "🌳"
+	iconBook         = "📖"
+	iconMedal        = "🏅"
+	iconParty        = "🎉"
+	iconMoon         = "🌙"
+	iconCalendarRise = "📈"
 )
 
 var achievementIcons = map[entity.Kind]string{
@@ -94,6 +101,37 @@ func RenderHikmah(verse entity.HikmahVerse) Message {
 		Title: iconMoon + " " + hikmahTitle,
 		Body:  "\"" + verse.TranslationID + "\" (QS. " + verse.SurahName + ": " + strconv.Itoa(verse.VerseNumber) + ")",
 	}
+}
+
+// RenderWeeklyRecap composes the Monday-morning summary from the week's numbers.
+//
+// It names only what the reader did — days, pages, minutes — and never a day the
+// reader did not read, so the message counts a week's work without counting its
+// gaps (BR-NOTIF-3). The renderer is only ever reached for a non-empty week: an
+// empty one is dropped before a row is written, so there is no wording here for a
+// week with nothing in it.
+func RenderWeeklyRecap(summary entity.WeeklyRecapSummary) Message {
+	return Message{
+		Title: iconCalendarRise + " " + recapTitle,
+		Body:  recapBody(summary),
+	}
+}
+
+// recapBody states the week's shape in one sentence, then invites the reader to
+// open the recap. Minutes are dropped when the week held no measured time, so a
+// reader who reads without the timer is not told they spent zero minutes.
+func recapBody(summary entity.WeeklyRecapSummary) string {
+	body := "Pekan " + summary.WeekLabel + ": " + strconv.Itoa(summary.ActiveDays) + " hari membaca"
+
+	if summary.TotalPagesRead > 0 {
+		body += ", " + strconv.Itoa(summary.TotalPagesRead) + " halaman"
+	}
+
+	if summary.TotalDurationMinutes > 0 {
+		body += ", " + strconv.Itoa(summary.TotalDurationMinutes) + " menit"
+	}
+
+	return body + ". Buka untuk melihat rinciannya."
 }
 
 // iconFor returns the mark for a kind, or the empty string for a kind the
@@ -181,12 +219,24 @@ func AllCopy() []string {
 		juz10Title, juz10Body,
 		juz15Title, juz15Body,
 		hikmahTitle,
+		recapTitle,
 	}
 
 	for _, kind := range AchievementKinds() {
 		message := RenderAchievement(kind, 0)
 		copy = append(copy, message.Title, message.Body)
 	}
+
+	// The recap body is assembled at run time, so a sample is rendered here and
+	// linted alongside the constants: a banned word slipped into the renderer
+	// would otherwise never be seen by the test that walks the catalogue.
+	sample := RenderWeeklyRecap(entity.WeeklyRecapSummary{
+		WeekLabel:            "1 - 7 Sep 2026",
+		ActiveDays:           5,
+		TotalPagesRead:       32,
+		TotalDurationMinutes: 90,
+	})
+	copy = append(copy, sample.Title, sample.Body)
 
 	return copy
 }

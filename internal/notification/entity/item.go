@@ -2,8 +2,8 @@ package entity
 
 import "time"
 
-// Category is the kind of thing the reader was told. Only three exist, and the
-// database check constraint enforces the same list (BR-NOTIF-1).
+// Category is the kind of thing the reader was told. The database check
+// constraint enforces the same list (BR-NOTIF-1).
 type Category string
 
 const (
@@ -14,19 +14,23 @@ const (
 	CategoryPencapaian Category = "pencapaian"
 	// CategoryHikmah is the daily verse, identical for every reader on a date.
 	CategoryHikmah Category = "hikmah"
+	// CategoryRecap is the weekly reading summary. It is Pro-only, which is why
+	// it is a category of its own rather than a pencapaian: a Pro reader can
+	// silence achievements and still want the recap, and the filter needs to tell
+	// the two apart.
+	CategoryRecap Category = "recap"
 )
 
 // FilterableCategories lists the categories the app offers as filters, in the
 // order it presents them.
 func FilterableCategories() []Category {
-	return []Category{CategoryReminder, CategoryPencapaian, CategoryHikmah}
+	return []Category{CategoryReminder, CategoryPencapaian, CategoryHikmah, CategoryRecap}
 }
 
-// IsValidCategory reports whether the value is one of the three known
-// categories.
+// IsValidCategory reports whether the value is one of the known categories.
 func IsValidCategory(value string) bool {
 	switch Category(value) {
-	case CategoryReminder, CategoryPencapaian, CategoryHikmah:
+	case CategoryReminder, CategoryPencapaian, CategoryHikmah, CategoryRecap:
 		return true
 	default:
 		return false
@@ -52,6 +56,7 @@ const (
 	KindJuz10           Kind = "juz_10"
 	KindJuz15           Kind = "juz_15"
 	KindDailyVerse      Kind = "daily_verse"
+	KindWeeklyRecap     Kind = "weekly_recap"
 )
 
 // CategoryOf reports the category a kind belongs to. An unknown kind falls to
@@ -63,6 +68,8 @@ func CategoryOf(kind Kind) Category {
 		return CategoryReminder
 	case KindDailyVerse:
 		return CategoryHikmah
+	case KindWeeklyRecap:
+		return CategoryRecap
 	default:
 		return CategoryPencapaian
 	}
@@ -76,7 +83,8 @@ func IsValidKind(value string) bool {
 		KindFirstPlan, KindKhatamCompleted,
 		KindStreak7, KindStreak30, KindStreak100,
 		KindJuz5, KindJuz10, KindJuz15,
-		KindDailyVerse:
+		KindDailyVerse,
+		KindWeeklyRecap:
 		return true
 	default:
 		return false

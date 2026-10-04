@@ -340,7 +340,7 @@ func (q *Queries) FindDailyVerse(ctx context.Context, verseDate pgtype.Date) (Da
 }
 
 const findNotificationPreferences = `-- name: FindNotificationPreferences :one
-SELECT user_id, hikmah_enabled, pencapaian_enabled, hikmah_next_send_at, last_reconciled_at, created_at, updated_at FROM notification_preferences WHERE user_id = $1
+SELECT user_id, hikmah_enabled, pencapaian_enabled, hikmah_next_send_at, recap_next_send_at, last_reconciled_at, created_at, updated_at FROM notification_preferences WHERE user_id = $1
 `
 
 func (q *Queries) FindNotificationPreferences(ctx context.Context, userID pgtype.UUID) (NotificationPreference, error) {
@@ -351,6 +351,7 @@ func (q *Queries) FindNotificationPreferences(ctx context.Context, userID pgtype
 		&i.HikmahEnabled,
 		&i.PencapaianEnabled,
 		&i.HikmahNextSendAt,
+		&i.RecapNextSendAt,
 		&i.LastReconciledAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
@@ -359,7 +360,7 @@ func (q *Queries) FindNotificationPreferences(ctx context.Context, userID pgtype
 }
 
 const listDormantHikmahPreferences = `-- name: ListDormantHikmahPreferences :many
-SELECT p.user_id, p.hikmah_enabled, p.pencapaian_enabled, p.hikmah_next_send_at, p.last_reconciled_at, p.created_at, p.updated_at, s.timezone, s.quiet_hours_enabled,
+SELECT p.user_id, p.hikmah_enabled, p.pencapaian_enabled, p.hikmah_next_send_at, p.recap_next_send_at, p.last_reconciled_at, p.created_at, p.updated_at, s.timezone, s.quiet_hours_enabled,
        s.quiet_hours_start_minutes, s.quiet_hours_end_minutes
 FROM notification_preferences p
 LEFT JOIN user_reminder_settings s ON s.user_id = p.user_id
@@ -374,6 +375,7 @@ type ListDormantHikmahPreferencesRow struct {
 	HikmahEnabled          bool
 	PencapaianEnabled      bool
 	HikmahNextSendAt       pgtype.Timestamptz
+	RecapNextSendAt        pgtype.Timestamptz
 	LastReconciledAt       pgtype.Timestamptz
 	CreatedAt              pgtype.Timestamptz
 	UpdatedAt              pgtype.Timestamptz
@@ -397,6 +399,66 @@ func (q *Queries) ListDormantHikmahPreferences(ctx context.Context, limit int32)
 			&i.HikmahEnabled,
 			&i.PencapaianEnabled,
 			&i.HikmahNextSendAt,
+			&i.RecapNextSendAt,
+			&i.LastReconciledAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Timezone,
+			&i.QuietHoursEnabled,
+			&i.QuietHoursStartMinutes,
+			&i.QuietHoursEndMinutes,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDormantRecapPreferences = `-- name: ListDormantRecapPreferences :many
+SELECT p.user_id, p.hikmah_enabled, p.pencapaian_enabled, p.hikmah_next_send_at, p.recap_next_send_at, p.last_reconciled_at, p.created_at, p.updated_at, s.timezone, s.quiet_hours_enabled,
+       s.quiet_hours_start_minutes, s.quiet_hours_end_minutes
+FROM notification_preferences p
+LEFT JOIN user_reminder_settings s ON s.user_id = p.user_id
+WHERE p.pencapaian_enabled
+  AND p.recap_next_send_at IS NULL
+ORDER BY p.last_reconciled_at ASC NULLS FIRST
+LIMIT $1
+`
+
+type ListDormantRecapPreferencesRow struct {
+	UserID                 pgtype.UUID
+	HikmahEnabled          bool
+	PencapaianEnabled      bool
+	HikmahNextSendAt       pgtype.Timestamptz
+	RecapNextSendAt        pgtype.Timestamptz
+	LastReconciledAt       pgtype.Timestamptz
+	CreatedAt              pgtype.Timestamptz
+	UpdatedAt              pgtype.Timestamptz
+	Timezone               pgtype.Text
+	QuietHoursEnabled      pgtype.Bool
+	QuietHoursStartMinutes pgtype.Int2
+	QuietHoursEndMinutes   pgtype.Int2
+}
+
+func (q *Queries) ListDormantRecapPreferences(ctx context.Context, limit int32) ([]ListDormantRecapPreferencesRow, error) {
+	rows, err := q.db.Query(ctx, listDormantRecapPreferences, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListDormantRecapPreferencesRow
+	for rows.Next() {
+		var i ListDormantRecapPreferencesRow
+		if err := rows.Scan(
+			&i.UserID,
+			&i.HikmahEnabled,
+			&i.PencapaianEnabled,
+			&i.HikmahNextSendAt,
+			&i.RecapNextSendAt,
 			&i.LastReconciledAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
@@ -416,7 +478,7 @@ func (q *Queries) ListDormantHikmahPreferences(ctx context.Context, limit int32)
 }
 
 const listDueHikmahPreferences = `-- name: ListDueHikmahPreferences :many
-SELECT p.user_id, p.hikmah_enabled, p.pencapaian_enabled, p.hikmah_next_send_at, p.last_reconciled_at, p.created_at, p.updated_at, s.timezone, s.quiet_hours_enabled,
+SELECT p.user_id, p.hikmah_enabled, p.pencapaian_enabled, p.hikmah_next_send_at, p.recap_next_send_at, p.last_reconciled_at, p.created_at, p.updated_at, s.timezone, s.quiet_hours_enabled,
        s.quiet_hours_start_minutes, s.quiet_hours_end_minutes
 FROM notification_preferences p
 LEFT JOIN user_reminder_settings s ON s.user_id = p.user_id
@@ -437,6 +499,7 @@ type ListDueHikmahPreferencesRow struct {
 	HikmahEnabled          bool
 	PencapaianEnabled      bool
 	HikmahNextSendAt       pgtype.Timestamptz
+	RecapNextSendAt        pgtype.Timestamptz
 	LastReconciledAt       pgtype.Timestamptz
 	CreatedAt              pgtype.Timestamptz
 	UpdatedAt              pgtype.Timestamptz
@@ -460,6 +523,72 @@ func (q *Queries) ListDueHikmahPreferences(ctx context.Context, arg ListDueHikma
 			&i.HikmahEnabled,
 			&i.PencapaianEnabled,
 			&i.HikmahNextSendAt,
+			&i.RecapNextSendAt,
+			&i.LastReconciledAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Timezone,
+			&i.QuietHoursEnabled,
+			&i.QuietHoursStartMinutes,
+			&i.QuietHoursEndMinutes,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDueRecapPreferences = `-- name: ListDueRecapPreferences :many
+SELECT p.user_id, p.hikmah_enabled, p.pencapaian_enabled, p.hikmah_next_send_at, p.recap_next_send_at, p.last_reconciled_at, p.created_at, p.updated_at, s.timezone, s.quiet_hours_enabled,
+       s.quiet_hours_start_minutes, s.quiet_hours_end_minutes
+FROM notification_preferences p
+LEFT JOIN user_reminder_settings s ON s.user_id = p.user_id
+WHERE p.pencapaian_enabled
+  AND p.recap_next_send_at IS NOT NULL
+  AND p.recap_next_send_at <= $1
+ORDER BY p.recap_next_send_at
+LIMIT $2
+`
+
+type ListDueRecapPreferencesParams struct {
+	RecapNextSendAt pgtype.Timestamptz
+	Limit           int32
+}
+
+type ListDueRecapPreferencesRow struct {
+	UserID                 pgtype.UUID
+	HikmahEnabled          bool
+	PencapaianEnabled      bool
+	HikmahNextSendAt       pgtype.Timestamptz
+	RecapNextSendAt        pgtype.Timestamptz
+	LastReconciledAt       pgtype.Timestamptz
+	CreatedAt              pgtype.Timestamptz
+	UpdatedAt              pgtype.Timestamptz
+	Timezone               pgtype.Text
+	QuietHoursEnabled      pgtype.Bool
+	QuietHoursStartMinutes pgtype.Int2
+	QuietHoursEndMinutes   pgtype.Int2
+}
+
+func (q *Queries) ListDueRecapPreferences(ctx context.Context, arg ListDueRecapPreferencesParams) ([]ListDueRecapPreferencesRow, error) {
+	rows, err := q.db.Query(ctx, listDueRecapPreferences, arg.RecapNextSendAt, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListDueRecapPreferencesRow
+	for rows.Next() {
+		var i ListDueRecapPreferencesRow
+		if err := rows.Scan(
+			&i.UserID,
+			&i.HikmahEnabled,
+			&i.PencapaianEnabled,
+			&i.HikmahNextSendAt,
+			&i.RecapNextSendAt,
 			&i.LastReconciledAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
@@ -760,6 +889,40 @@ func (q *Queries) UpdateHikmahNextSendAtBatch(ctx context.Context, arg UpdateHik
 	return err
 }
 
+const updateRecapNextSendAt = `-- name: UpdateRecapNextSendAt :exec
+UPDATE notification_preferences
+SET recap_next_send_at = $2, updated_at = NOW()
+WHERE user_id = $1
+`
+
+type UpdateRecapNextSendAtParams struct {
+	UserID          pgtype.UUID
+	RecapNextSendAt pgtype.Timestamptz
+}
+
+func (q *Queries) UpdateRecapNextSendAt(ctx context.Context, arg UpdateRecapNextSendAtParams) error {
+	_, err := q.db.Exec(ctx, updateRecapNextSendAt, arg.UserID, arg.RecapNextSendAt)
+	return err
+}
+
+const updateRecapNextSendAtBatch = `-- name: UpdateRecapNextSendAtBatch :exec
+UPDATE notification_preferences p
+SET recap_next_send_at = n.next_send_at, updated_at = NOW()
+FROM unnest($1::uuid[]) WITH ORDINALITY AS u(user_id, ord)
+JOIN unnest($2::timestamptz[]) WITH ORDINALITY AS n(next_send_at, ord) USING (ord)
+WHERE p.user_id = u.user_id
+`
+
+type UpdateRecapNextSendAtBatchParams struct {
+	UserIds    []pgtype.UUID
+	NextSendAt []pgtype.Timestamptz
+}
+
+func (q *Queries) UpdateRecapNextSendAtBatch(ctx context.Context, arg UpdateRecapNextSendAtBatchParams) error {
+	_, err := q.db.Exec(ctx, updateRecapNextSendAtBatch, arg.UserIds, arg.NextSendAt)
+	return err
+}
+
 const upsertNotificationPreferences = `-- name: UpsertNotificationPreferences :one
 INSERT INTO notification_preferences (
     user_id,
@@ -770,7 +933,7 @@ ON CONFLICT (user_id) DO UPDATE SET
     hikmah_enabled = EXCLUDED.hikmah_enabled,
     pencapaian_enabled = EXCLUDED.pencapaian_enabled,
     updated_at = NOW()
-RETURNING user_id, hikmah_enabled, pencapaian_enabled, hikmah_next_send_at, last_reconciled_at, created_at, updated_at
+RETURNING user_id, hikmah_enabled, pencapaian_enabled, hikmah_next_send_at, recap_next_send_at, last_reconciled_at, created_at, updated_at
 `
 
 type UpsertNotificationPreferencesParams struct {
@@ -787,6 +950,7 @@ func (q *Queries) UpsertNotificationPreferences(ctx context.Context, arg UpsertN
 		&i.HikmahEnabled,
 		&i.PencapaianEnabled,
 		&i.HikmahNextSendAt,
+		&i.RecapNextSendAt,
 		&i.LastReconciledAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,

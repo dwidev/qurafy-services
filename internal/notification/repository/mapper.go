@@ -163,6 +163,7 @@ func mapPreferences(row generated.NotificationPreference) entity.Preferences {
 		HikmahEnabled:     row.HikmahEnabled,
 		PencapaianEnabled: row.PencapaianEnabled,
 		HikmahNextSendAt:  timePtr(row.HikmahNextSendAt),
+		RecapNextSendAt:   timePtr(row.RecapNextSendAt),
 		LastReconciledAt:  timePtr(row.LastReconciledAt),
 	}
 }
@@ -243,6 +244,40 @@ func mapDormantPreference(row generated.ListDormantHikmahPreferencesRow) entity.
 			HikmahEnabled:     row.HikmahEnabled,
 			PencapaianEnabled: row.PencapaianEnabled,
 			HikmahNextSendAt:  timePtr(row.HikmahNextSendAt),
+			LastReconciledAt:  timePtr(row.LastReconciledAt),
+		},
+		stringPtr(row.Timezone),
+		boolPtr(row.QuietHoursEnabled),
+		intPtr(row.QuietHoursStartMinutes),
+		intPtr(row.QuietHoursEndMinutes),
+	)
+}
+
+func mapDueRecapPreference(row generated.ListDueRecapPreferencesRow) entity.ScheduledPreference {
+	return mapScheduledPreference(
+		entity.Preferences{
+			UserID:            formatUUID(row.UserID),
+			HikmahEnabled:     row.HikmahEnabled,
+			PencapaianEnabled: row.PencapaianEnabled,
+			HikmahNextSendAt:  timePtr(row.HikmahNextSendAt),
+			RecapNextSendAt:   timePtr(row.RecapNextSendAt),
+			LastReconciledAt:  timePtr(row.LastReconciledAt),
+		},
+		stringPtr(row.Timezone),
+		boolPtr(row.QuietHoursEnabled),
+		intPtr(row.QuietHoursStartMinutes),
+		intPtr(row.QuietHoursEndMinutes),
+	)
+}
+
+func mapDormantRecapPreference(row generated.ListDormantRecapPreferencesRow) entity.ScheduledPreference {
+	return mapScheduledPreference(
+		entity.Preferences{
+			UserID:            formatUUID(row.UserID),
+			HikmahEnabled:     row.HikmahEnabled,
+			PencapaianEnabled: row.PencapaianEnabled,
+			HikmahNextSendAt:  timePtr(row.HikmahNextSendAt),
+			RecapNextSendAt:   timePtr(row.RecapNextSendAt),
 			LastReconciledAt:  timePtr(row.LastReconciledAt),
 		},
 		stringPtr(row.Timezone),

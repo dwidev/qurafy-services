@@ -152,6 +152,75 @@ func (r *preferencesRepository) TouchReconciled(ctx context.Context, userIDs []s
 	})
 }
 
+func (r *preferencesRepository) ListDueRecap(ctx context.Context, now time.Time, limit int) ([]entity.ScheduledPreference, error) {
+	rows, err := generated.New(r.pool).ListDueRecapPreferences(ctx, generated.ListDueRecapPreferencesParams{
+		RecapNextSendAt: timestamptz(now),
+		Limit:           int32(limit),
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	due := make([]entity.ScheduledPreference, 0, len(rows))
+
+	for _, row := range rows {
+		due = append(due, mapDueRecapPreference(row))
+	}
+
+	return due, nil
+}
+
+func (r *preferencesRepository) ListDormantRecap(ctx context.Context, limit int) ([]entity.ScheduledPreference, error) {
+	rows, err := generated.New(r.pool).ListDormantRecapPreferences(ctx, int32(limit))
+	if err != nil {
+		return nil, err
+	}
+
+	dormant := make([]entity.ScheduledPreference, 0, len(rows))
+
+	for _, row := range rows {
+		dormant = append(dormant, mapDormantRecapPreference(row))
+	}
+
+	return dormant, nil
+}
+
+func (r *preferencesRepository) UpdateRecapNextSendAt(ctx context.Context, userID string, nextSendAt *time.Time) error {
+	parsed, err := parseUUID(userID)
+	if err != nil {
+		return err
+	}
+
+	return generated.New(r.pool).UpdateRecapNextSendAt(ctx, generated.UpdateRecapNextSendAtParams{
+		UserID:          parsed,
+		RecapNextSendAt: optionalTimestamptz(nextSendAt),
+	})
+}
+
+func (r *preferencesRepository) UpdateRecapNextSendAtBatch(ctx context.Context, values []NextSendAt) error {
+	if len(values) == 0 {
+		return nil
+	}
+
+	userIDs := make([]string, 0, len(values))
+	nextSends := make([]pgtype.Timestamptz, 0, len(values))
+
+	for _, value := range values {
+		userIDs = append(userIDs, value.UserID)
+		nextSends = append(nextSends, optionalTimestamptz(value.NextSendAt))
+	}
+
+	parsed, err := parseUUIDs(userIDs)
+	if err != nil {
+		return err
+	}
+
+	return generated.New(r.pool).UpdateRecapNextSendAtBatch(ctx, generated.UpdateRecapNextSendAtBatchParams{
+		UserIds:    parsed,
+		NextSendAt: nextSends,
+	})
+}
+
 type dailyVerseRepository struct {
 	pool *pgxpool.Pool
 }

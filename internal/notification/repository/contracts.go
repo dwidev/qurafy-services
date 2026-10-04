@@ -104,6 +104,23 @@ type PreferencesRepository interface {
 
 	// TouchReconciled advances the round-robin cursor on the named rows.
 	TouchReconciled(ctx context.Context, userIDs []string, at time.Time) error
+
+	// ListDueRecap returns enabled rows whose recap send time has arrived,
+	// oldest first. The recap shares the pencapaian switch rather than owning a
+	// third one.
+	ListDueRecap(ctx context.Context, now time.Time, limit int) ([]entity.ScheduledPreference, error)
+
+	// ListDormantRecap returns enabled rows with no recap send time, least
+	// recently reconciled first so the round-robin stays fair.
+	ListDormantRecap(ctx context.Context, limit int) ([]entity.ScheduledPreference, error)
+
+	// UpdateRecapNextSendAt stores the next recap send instant, or nil to mark
+	// the cursor dormant.
+	UpdateRecapNextSendAt(ctx context.Context, userID string, nextSendAt *time.Time) error
+
+	// UpdateRecapNextSendAtBatch stores many readers' next recap instants in one
+	// statement.
+	UpdateRecapNextSendAtBatch(ctx context.Context, values []NextSendAt) error
 }
 
 // VersePoolRepository is the candidate set the daily verse is drawn from. It is

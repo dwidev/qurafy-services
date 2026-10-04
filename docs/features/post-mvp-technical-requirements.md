@@ -713,19 +713,22 @@ Dokumen ini melengkapi PRD dengan keputusan teknis: bentuk skema, cara memilih d
 
 Pusat pemberitahuan adalah **catatan yang menghadap pengguna**: apa saja yang pernah dikatakan Qurafy kepada seseorang, kapan, dan sudah dibaca atau belum. Ia bukan mesin penjadwalan — penjadwalan tetap milik Pengingat.
 
-Tiga kategori, dan tidak lebih (`BR-NOTIF-1`):
+Empat kategori (`BR-NOTIF-1`):
 
 | Kategori | Isi | Pemicu | Aktif bawaan |
 | --- | --- | --- | --- |
 | `reminder` | Riwayat pengingat yang benar-benar terkirim | Mesin Pengingat (§2) | Mengikuti sakelar pengingat |
 | `pencapaian` | Rencana pertama, khatam selesai, rentetan hari, ambang juz | Tindakan pengguna | Ya, satu sakelar untuk seluruh kategori |
 | `hikmah` | Satu ayat per tanggal lokal | Penjadwal harian | Ya, satu sakelar sendiri (`BR-NOTIF-10`) |
+| `recap` | Ringkasan bacaan minggu sebelumnya | Penjadwal mingguan (Senin 06:00 lokal) | Pro saja; mengikuti sakelar `pencapaian` |
+
+`recap` menjadi kategori sendiri, bukan bagian dari `pencapaian`, karena dua alasan. Pertama, hanya Pro yang menerimanya, dan memisahkannya membuat filter di aplikasi dapat menyembunyikannya untuk pengguna Gratis tanpa menyembunyikan pencapaian. Kedua, pengguna Pro dapat mematikan pencapaian dan tetap ingin recap; keduanya berbagi satu sakelar hari ini, tetapi kategorinya tetap berbeda agar pemisahan itu mungkin tanpa migrasi.
 
 ### Tiga tabel, bukan satu
 
 **`notification_items`** — baris per pengguna. Ini yang dibaca aplikasi.
 **`daily_verses`** — satu baris per tanggal. Isi mutiara ayat disimpan **sekali**, bukan disalin ke tiap pengguna.
-**`notification_preferences`** — satu baris per pengguna. Sakelar dan keadaan penjadwalan hikmah.
+**`notification_preferences`** — satu baris per pengguna. Sakelar dan keadaan penjadwalan hikmah **dan** recap (dua kursor terpisah, satu per jadwal).
 
 ### Mengapa `reminder_logs` tidak dipakai ulang sebagai daftar
 
@@ -750,7 +753,7 @@ Penulisan proyeksi bersifat **best-effort**: kegagalannya dicatat sebagai galat 
 
 ## 4.2 Skema Database
 
-Migration `0018_notification_center.sql` (up + down). `db/schema.sql` disunting bersamaan karena sqlc membaca berkas itu.
+Migration `0018_notification_center.sql` (up + down), diperluas `0025_weekly_recap_notification.sql` untuk kategori `recap`, kind `weekly_recap`, dan kursor `recap_next_send_at`. `db/schema.sql` disunting bersamaan karena sqlc membaca berkas itu.
 
 ```sql
 CREATE TABLE IF NOT EXISTS notification_items (
@@ -774,13 +777,14 @@ CREATE TABLE IF NOT EXISTS notification_items (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT uq_notification_items_dedup UNIQUE (user_id, dedup_key),
     CONSTRAINT ck_notification_items_category
-        CHECK (category IN ('reminder', 'pencapaian', 'hikmah')),
+        CHECK (category IN ('reminder', 'pencapaian', 'hikmah', 'recap')),
     CONSTRAINT ck_notification_items_kind CHECK (kind IN (
         'daily', 'weekend', 'behind', 'resume',
         'first_plan', 'khatam_completed',
         'streak_7', 'streak_30', 'streak_100',
         'juz_5', 'juz_10', 'juz_15',
-        'daily_verse'
+        'daily_verse',
+        'weekly_recap'
     )),
     CONSTRAINT ck_notification_items_push_status CHECK (push_status IN (
         'not_applicable', 'pending', 'sent', 'failed', 'skipped', 'suppressed'
@@ -821,6 +825,7 @@ CREATE TABLE IF NOT EXISTS notification_preferences (
     hikmah_enabled BOOLEAN NOT NULL DEFAULT TRUE,
     pencapaian_enabled BOOLEAN NOT NULL DEFAULT TRUE,
     hikmah_next_send_at TIMESTAMPTZ NULL,
+    recap_next_send_at TIMESTAMPTZ NULL,
     last_reconciled_at TIMESTAMPTZ NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -832,6 +837,9 @@ CREATE INDEX IF NOT EXISTS idx_notification_preferences_due
 CREATE INDEX IF NOT EXISTS idx_notification_preferences_dormant
     ON notification_preferences (last_reconciled_at NULLS FIRST)
     WHERE hikmah_enabled AND hikmah_next_send_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_notification_preferences_recap_due
+    ON notification_preferences (recap_next_send_at)
+    WHERE pencapaian_enabled AND recap_next_send_at IS NOT NULL;
 
 INSERT INTO notification_preferences (user_id)
 SELECT id FROM users
@@ -1059,8 +1067,8 @@ Konfigurasi baru: `NOTIFICATION_ENABLED`, `NOTIFICATION_FLUSH_SECONDS` (bawaan 6
 
 | Irama | Kunci | Pekerjaan |
 | --- | --- | --- |
-| 60 detik | `notification:flush:<bucket>` | Fan-out hikmah yang jatuh tempo, lalu flush baris `push_status = 'pending'` |
-| 5 menit | `notification:reconcile:<bucket>` | Pass ambang pencapaian |
+| 60 detik | `notification:flush:<bucket>` | Fan-out hikmah yang jatuh tempo dan fan-out recap mingguan, lalu flush baris `push_status = 'pending'` |
+| 5 menit | `notification:reconcile:<bucket>` | Rekonsiliasi dorman recap, lalu pass ambang pencapaian |
 
 Kunci rekonsiliasi diklaim **di dalam** tick flush, bukan oleh ticker kedua. Hasilnya satu goroutine dan satu jalur shutdown, tetapi pemindaian mahal tetap berjalan paling sering lima menit sekali. Ini meniru desain ticker tunggal pada job pengingat dan memakai ulang idiom bucket `Incr` apa adanya.
 
@@ -1069,10 +1077,23 @@ Urutan satu tick flush:
 1. Klaim kunci flush.
 2. Rekonsiliasi preferensi dorman — baris `hikmah_enabled` dengan `hikmah_next_send_at IS NULL` mendapat slotnya, meniru `ReconcileDormant`.
 3. Fan-out hikmah — untuk setiap baris preferensi yang jatuh tempo: selesaikan tanggal lokalnya, `ResolveDailyVerse`, sisipkan baris `notification_items` dengan `ON CONFLICT DO NOTHING`, lalu majukan `hikmah_next_send_at`.
-4. Klaim kunci rekonsiliasi; bila didapat, jalankan pass ambang pencapaian.
-5. Flush push — baris `pending` terlama lebih dulu, batch terbatas, kolam pekerja terbatas.
+4. Klaim kunci rekonsiliasi; bila didapat, jalankan rekonsiliasi dorman recap, lalu pass ambang pencapaian.
+5. Fan-out recap mingguan — untuk setiap baris preferensi recap yang jatuh tempo: lewati bila bukan Pro, hitung ringkasan minggu sebelumnya, lewati bila minggu kosong, sisipkan baris `notification_items` dengan `ON CONFLICT DO NOTHING`, lalu majukan `recap_next_send_at`.
+6. Flush push — baris `pending` terlama lebih dulu, batch terbatas, kolam pekerja terbatas.
 
-Hanya langkah kelima yang berbicara dengan FCM. Langkah dua sampai empat hanya menulis baris. Urutan itu memastikan tumpukan push tidak pernah memblokir deteksi pencapaian.
+Hanya langkah keenam yang berbicara dengan FCM. Langkah dua sampai lima hanya menulis baris. Urutan itu memastikan tumpukan push tidak pernah memblokir deteksi pencapaian.
+
+### Recap mingguan: Senin 06:00 waktu lokal, Pro saja
+
+Recap adalah satu-satunya jenis sistem selain hikmah yang **dijadwalkan**, dan ia memakai kursor sendiri `recap_next_send_at` supaya jadwalnya tidak dapat mengganggu jadwal ayat. Aturannya:
+
+- **Waktu kirim tetap Senin 06:00 waktu lokal**, bukan pengaturan per pengguna, karena recap merangkum pekan kalender bersama. Jam tenang tetap berlaku dan dapat menggeser instant-nya (meski 06:00 biasanya di luar jendela bawaan). Ia memakai `ResolveSendSlot` yang sama dengan hikmah, sehingga pergeseran tidak pernah melewati tengah malam dan tidak pernah berpindah hari.
+- **Pekan yang dicakup adalah pekan yang berakhir kemarin.** Karena kiriman jatuh pada Senin, itu adalah pekan yang dimulai Senin tujuh hari sebelumnya. Kunci dedup adalah tanggal Senin itu (`recap:<YYYY-MM-DD>`), jadi pass yang berjalan dua kali menulis satu baris dan pengguna tidak pernah menerima pekan yang sama dua kali.
+- **Pro saja.** Fan-out memanggil `tierFor`. Pengguna Gratis yang berbagi sakelar `pencapaian` dilewati, tetapi kursornya tetap dimajukan supaya tidak ditinjau berulang tiap tick; bila ia berlangganan Pro nanti, pekan berikutnya sudah menunggu.
+- **Minggu kosong tidak dikirim.** Bila ringkasan minggu sebelumnya memiliki nol hari aktif, tidak ada baris dan tidak ada push. Ini yang membedakan recap dari pengingat: recap melaporkan apa yang terjadi, dan bila tidak ada yang terjadi memang tidak ada laporan. Sebuah pesan Senin tentang pekan yang tidak dibaca akan terasa menegur, dan itu dilarang `BR-NOTIF-3`.
+- **Sakelar mengikuti `pencapaian`.** Tidak ada sakelar ketiga, mengikuti keputusan bahwa recap adalah pesan kelas pencapaian. Filter kategori tetap terpisah (`recap`), sehingga aplikasi dapat menyembunyikannya untuk pengguna Gratis tanpa menyembunyikan pencapaian.
+
+Ringkasan yang dioper lintas domain bersifat **angka saja** — jumlah hari aktif, halaman, menit, dan hari target terpenuhi (`BR-NOTIF-4`). Tidak ada nama rencana, nama surah, atau refleksi. Adapter `NotificationRecap` mempersempit model baca recap penuh menjadi irisan itu, sama seperti adapter lain di `internal/adapter`.
 
 ### Aturan satu pengingat per hari tidak berubah
 
@@ -1136,7 +1157,9 @@ Ketika sebuah rencana selesai, `ReconcileDormant` menyetel `next_send_at = NULL`
 
 Katalog teks hidup di `internal/notification/usecase/copy.go`, meniru `internal/reminder/job/copy.go`: `RenderAchievement(kind, value) → Message{Title, Body}` dengan `facts` sebagai struct tertutup — `value` hanya membawa nilai ambangnya. Teks tidak disimpan di basis data.
 
-**Ikon: tepat satu per pesan, hanya di judul.** Push yang terlipat di layar kunci hampir hanya menampilkan judulnya, jadi ikon itulah yang memberi tahu pembaca lebih dulu apakah ini ayat atau pencapaian. Ikon di badan sekaligus mengubah pesan dari "bertanda" menjadi "berhias", dan badan mutiara ayat adalah teks Al-Qur'an — ia tidak diberi ikon apa pun selain penanda pesannya. Tangganya disengaja: 🌱 untuk langkah pertama dan sepekan, 🌿 sebulan, 🌳 seratus hari, 📖 ambang juz, 🏅 separuh perjalanan, 🎉 hanya untuk khatam selesai, dan 🌙 untuk mutiara ayat. Memakai tanda paling meriah untuk semuanya akan menghabiskan tandanya. Anggaran judul adalah 40 karakter **termasuk ikon dan spasinya**; yang terpanjang saat ini 36.
+Recap tidak memakai `RenderAchievement`: bentuknya berbeda (ia merangkum pekan, bukan menandai ambang), jadi ia punya perender sendiri `RenderWeeklyRecap(summary) → Message{Title, Body}`. Isinya hanya angka — hari aktif, halaman, menit — dan tidak pernah menyebut hari yang tidak dibaca. Menit dihilangkan bila pekan tidak mencatat waktu, supaya pembaca yang membaca tanpa timer tidak diberi tahu "0 menit".
+
+**Ikon: tepat satu per pesan, hanya di judul.** Push yang terlipat di layar kunci hampir hanya menampilkan judulnya, jadi ikon itulah yang memberi tahu pembaca lebih dulu apakah ini ayat atau pencapaian. Ikon di badan sekaligus mengubah pesan dari "bertanda" menjadi "berhias", dan badan mutiara ayat adalah teks Al-Qur'an — ia tidak diberi ikon apa pun selain penanda pesannya. Tangganya disengaja: 🌱 untuk langkah pertama dan sepekan, 🌿 sebulan, 🌳 seratus hari, 📖 ambang juz, 🏅 separuh perjalanan, 🎉 hanya untuk khatam selesai, 🌙 untuk mutiara ayat, dan 📈 untuk recap mingguan. Memakai tanda paling meriah untuk semuanya akan menghabiskan tandanya. Anggaran judul adalah 40 karakter **termasuk ikon dan spasinya**; yang terpanjang saat ini 36.
 
 **Anggaran panjang badan: 130–175 karakter, dua kalimat.** Bukan soal selera: Android dan iOS memotong badan push yang terlipat di sekitar 180 karakter, dan pesan yang kalimat keduanya terpotong terbaca lebih buruk daripada pesan pendek. Kalimat penutup pada badan mutiara ayat karena itu tidak ditambahkan — terjemahan ayat sudah memenuhi anggaran itu sendiri (`entity.HikmahMaxTranslationChars` = 300, dan badan push memakai versi utuh).
 

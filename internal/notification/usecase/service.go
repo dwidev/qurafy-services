@@ -7,6 +7,7 @@ import (
 
 	"qurafy-services/internal/notification/entity"
 	"qurafy-services/internal/notification/repository"
+	"qurafy-services/pkg/entitlement"
 	"qurafy-services/pkg/timeutil"
 )
 
@@ -44,6 +45,22 @@ type ProgressReader interface {
 	ListMilestoneCandidates(ctx context.Context, localDate time.Time) ([]entity.Progress, error)
 }
 
+// RecapReader hands over the weekly recap a message is built from. It is
+// implemented by an adapter in cmd/api over the recap domain, so the
+// notification domain never reads recap tables. The summary is numbers-only
+// (BR-NOTIF-4): the adapter narrows the full recap to the slice copy may use.
+type RecapReader interface {
+	// WeeklyRecapSummary returns the recap for the week beginning at weekStart
+	// (a Monday, in the reader's local date). The bool is false when there is no
+	// recap to show, which is what stops an empty week from being announced.
+	WeeklyRecapSummary(ctx context.Context, userID string, weekStart time.Time) (entity.WeeklyRecapSummary, bool, error)
+}
+
+// TierProvider is the entitlement resolver this domain consumes. It is an alias
+// for the shared contract in pkg/entitlement. The recap fan-out is the only
+// caller: only Pro readers receive a weekly recap.
+type TierProvider = entitlement.Provider
+
 // Service is the notification centre: the read model the app renders, the
 // switches that govern system notifications, and the decisions the background
 // job makes.
@@ -55,6 +72,8 @@ type Service struct {
 	devices     DeviceRegistry
 	progress    ProgressReader
 	schedule    ScheduleReader
+	recap       RecapReader
+	tiers       entitlement.Resolver
 	now         func() time.Time
 }
 
@@ -78,8 +97,28 @@ func New(
 		devices:     devices,
 		progress:    progress,
 		schedule:    schedule,
+		tiers:       entitlement.NewResolver(nil),
 		now:         time.Now,
 	}
+}
+
+// WithRecapReader wires the weekly recap source. Without it the recap fan-out
+// records nothing, which is the correct state for a deployment that has not
+// enabled the feature.
+func (s *Service) WithRecapReader(reader RecapReader) *Service {
+	if reader != nil {
+		s.recap = reader
+	}
+
+	return s
+}
+
+// WithTierProvider swaps the entitlement resolver that gates the Pro-only recap.
+// Without it every reader is treated as free, so no recap is ever sent.
+func (s *Service) WithTierProvider(provider TierProvider) *Service {
+	s.tiers = entitlement.NewResolver(provider)
+
+	return s
 }
 
 // WithClock swaps the clock. Tests use it to pin "now" without touching the
@@ -90,6 +129,11 @@ func (s *Service) WithClock(now func() time.Time) *Service {
 	}
 
 	return s
+}
+
+// tierFor resolves a reader's tier, used to keep the recap inside the Pro plan.
+func (s *Service) tierFor(ctx context.Context, userID string) (entitlement.Tier, error) {
+	return s.tiers.Tier(ctx, userID)
 }
 
 // locationFor resolves a stored timezone. A value that no longer resolves falls

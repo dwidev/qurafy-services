@@ -195,7 +195,7 @@ Bagian ini paling sensitif: kesalahan pada teks atau makna ayat yang menyebar lu
 
 ## 7. Aturan Fitur Fase E — Pusat Pemberitahuan (`BR-NOTIF`)
 
-1. **BR-NOTIF-1 — Hanya tiga kategori.** Pusat pemberitahuan memuat pengingat, pencapaian, dan mutiara ayat. Tidak ada kategori keempat tanpa perubahan pada dokumen ini lebih dulu.
+1. **BR-NOTIF-1 — Empat kategori.** Pusat pemberitahuan memuat pengingat, pencapaian, mutiara ayat, dan recap mingguan. Tidak ada kategori kelima tanpa perubahan pada dokumen ini lebih dulu. Recap menjadi kategori sendiri meski hari ini berbagi sakelar dengan pencapaian, karena hanya Pro yang menerimanya; memisahkan kategorinya membuat filter aplikasi dapat menyembunyikannya untuk pengguna Gratis tanpa menyembunyikan pencapaian.
 2. **BR-NOTIF-2 — Riwayat hanya memuat yang benar-benar terkirim, dan daftar bersifat pasif.** Tidak ada satu pun baris yang dibuat tanpa pengiriman sungguhan. Halaman kosong adalah keadaan yang sah dan harus tampil sebagai halaman kosong, bukan diisi contoh. Sebaliknya, pemberitahuan yang push-nya tertunda, tertahan, atau tidak mungkin dikirim **tetap tercatat pada daftar**: daftar tidak pernah membangunkan siapa pun, sehingga mencatatnya tidak merugikan, sedangkan menghilangkannya membuat pengguna kehilangan hal yang sebenarnya sudah menjadi miliknya.
 3. **BR-NOTIF-3 — Bahasa pemberitahuan bersifat mengundang.** Larangan `BR-REM-5` berlaku penuh di sini. Pusat pemberitahuan tidak pernah menyebut jumlah pengingat yang terlewat, tidak pernah menghitung hari kegagalan, dan tidak pernah membandingkan pengguna dengan pengguna lain.
 4. **BR-NOTIF-4 — Pemberitahuan tidak memuat data sensitif.** Larangan `BR-REM-7` berlaku penuh. Judul, badan, dan rujukan sumbernya tidak pernah memuat isi catatan tadabbur, refleksi pribadi, atau alasan jeda. Nama rencana khatam dikecualikan meskipun milik pengguna sendiri, karena ia teks bebas yang akan tampil di layar kunci.
@@ -208,6 +208,7 @@ Bagian ini paling sensitif: kesalahan pada teks atau makna ayat yang menyebar lu
     > **Ini pengecualian yang disengaja atas `BR-REM-1` dan prinsip lima §2.1 nomor 3.** Alasannya: mutiara ayat bukan pengingat tugas, melainkan isi yang berdiri sendiri, dan satu ayat sehari dinilai cukup ringan untuk hadir tanpa diminta. Tiga syarat wajib menyertainya: (1) tunduk pada jam tenang (`BR-NOTIF-9`); (2) terhitung pada batas atas push sistem (`BR-NOTIF-8`); (3) dapat dimatikan dalam satu langkah dari dalam pemberitahuannya sendiri, mengikuti pola `BR-REM-6`. Bila metrik menunjukkan pemadaman tinggi, pengecualian ini ditinjau ulang sebelum fitur berikutnya dikerjakan.
 11. **BR-NOTIF-11 — Tidak ada tawaran dan tidak ada perbandingan di dalam pemberitahuan sistem.** Pencapaian dan mutiara ayat tidak pernah memuat ajakan berlangganan, tidak pernah menyebut pengguna lain, dan tidak pernah menampilkan angka yang memeringkat. Momen pencapaian adalah momen perhatian tinggi, dan justru karena itu ia dilarang dipakai untuk berjualan.
 12. **BR-NOTIF-12 — Status dibaca milik masing-masing pengguna, dan catatannya berumur terbatas.** Menandai satu pesan terbaca tidak pernah mengubah apa pun bagi pengguna lain, termasuk pada mutiara ayat yang isinya sama untuk semua orang. Baris pemberitahuan disimpan untuk jangka waktu terbatas lalu dibuang; pembuangan itu tidak pernah menyentuh riwayat bacaan, catatan, refleksi, maupun catatan kegunaan pengingat `BR-REM-11`, yang seluruhnya di luar jangkauannya.
+13. **BR-NOTIF-13 — Recap mingguan hanya untuk Pro, dan pekan yang kosong tidak diumumkan.** Recap dikirim pada Senin pukul 06:00 waktu lokal dan hanya kepada pengguna Pro; pengguna Gratis tidak menerimanya sama sekali. Isinya hanya ringkasan angka pekan sebelumnya — hari aktif, halaman, dan menit — dan **tidak pernah** menyebut hari yang tidak dibaca. Bila pekan sebelumnya tidak memiliki satu hari membaca pun, tidak ada baris dan tidak ada push: recap melaporkan apa yang terjadi, dan bila tidak ada yang terjadi memang tidak ada laporan. Satu pekan dikirim tepat sekali, dijaga kunci dedup bertanggal Senin pekan itu.
 
 ---
 
@@ -222,7 +223,7 @@ Bagian ini paling sensitif: kesalahan pada teks atau makna ayat yang menyebar lu
 | Kartu Ayat | BR-SHARE-1 … BR-SHARE-10 | 10 | §4.1 | `prd-next-phase.md` §9 |
 | Khatam Bareng | BR-GROUP-1 … BR-GROUP-11 | 11 | §5.5 | `prd-next-phase.md` §10 · `features/khatam-group.md` |
 | Mode Ramadan | BR-RMD-1 … BR-RMD-11 | 11 | §5.1 | `prd-next-phase.md` §11 |
-| Pusat Pemberitahuan | BR-NOTIF-1 … BR-NOTIF-12 | 12 | §7 | `prd-next-phase.md` §12 |
+| Pusat Pemberitahuan | BR-NOTIF-1 … BR-NOTIF-13 | 13 | §7 | `prd-next-phase.md` §12 |
 | Garis merah langganan | MR-1 … MR-21 | 21 | §6 | `subscription-feature-spec.md` |
 
 **Skenario wajib lulus tingkat sistem** (lintas fitur) ada di `docs/core/prd-next-phase.md` §19; **daftar bersama + tambahan per fitur** ada di §21 dokumen yang sama.

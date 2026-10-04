@@ -90,6 +90,41 @@ func TestAchievementCopyFitsThePushBodyBudget(t *testing.T) {
 	}
 }
 
+// TestWeeklyRecapFitsThePushBudget keeps the recap message inside the same band
+// as the rest of the catalogue: a full week of numbers must still fit a
+// collapsed push without truncating.
+func TestWeeklyRecapFitsThePushBudget(t *testing.T) {
+	const (
+		maxBodyRunes  = 180
+		maxTitleRunes = 40
+	)
+
+	// A deliberately long week: a wide date range, and the largest plausible
+	// numbers a seven-day span can produce.
+	message := RenderWeeklyRecap(entity.WeeklyRecapSummary{
+		WeekLabel:            "28 Des 2026 - 3 Jan 2027",
+		ActiveDays:           7,
+		TotalPagesRead:       604,
+		TotalDurationMinutes: 1440,
+	})
+
+	if message.Title == "" || message.Body == "" {
+		t.Fatal("expected a non-empty recap message")
+	}
+
+	if runes := utf8.RuneCountInString(message.Body); runes > maxBodyRunes {
+		t.Errorf("recap body is %d characters, above the %d ceiling: %q", runes, maxBodyRunes, message.Body)
+	}
+
+	if runes := utf8.RuneCountInString(message.Title); runes > maxTitleRunes {
+		t.Errorf("recap title is %d characters, above the %d ceiling: %q", runes, maxTitleRunes, message.Title)
+	}
+
+	if !strings.HasPrefix(message.Title, iconCalendarRise+" ") {
+		t.Errorf("expected the recap title to open with %q, got %q", iconCalendarRise, message.Title)
+	}
+}
+
 // TestEveryAchievementKindHasAnIcon keeps a new kind from shipping unmarked. The
 // map is separate from the wording switch, so adding a kind in one place and not
 // the other would leave a message whose only visual cue is missing.

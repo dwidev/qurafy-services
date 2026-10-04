@@ -117,6 +117,7 @@ type NotificationPreference struct {
 	HikmahEnabled     bool
 	PencapaianEnabled bool
 	HikmahNextSendAt  pgtype.Timestamptz
+	RecapNextSendAt   pgtype.Timestamptz
 	LastReconciledAt  pgtype.Timestamptz
 	CreatedAt         pgtype.Timestamptz
 	UpdatedAt         pgtype.Timestamptz

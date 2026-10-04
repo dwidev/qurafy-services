@@ -32,6 +32,7 @@ type Preferences struct {
 	HikmahEnabled     bool
 	PencapaianEnabled bool
 	HikmahNextSendAt  *time.Time
+	RecapNextSendAt   *time.Time
 	LastReconciledAt  *time.Time
 }
 

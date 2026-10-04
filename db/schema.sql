@@ -366,13 +366,14 @@ CREATE TABLE IF NOT EXISTS notification_items (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT uq_notification_items_dedup UNIQUE (user_id, dedup_key),
     CONSTRAINT ck_notification_items_category
-        CHECK (category IN ('reminder', 'pencapaian', 'hikmah')),
+        CHECK (category IN ('reminder', 'pencapaian', 'hikmah', 'recap')),
     CONSTRAINT ck_notification_items_kind CHECK (kind IN (
         'daily', 'weekend', 'behind', 'resume',
         'first_plan', 'khatam_completed',
         'streak_7', 'streak_30', 'streak_100',
         'juz_5', 'juz_10', 'juz_15',
-        'daily_verse'
+        'daily_verse',
+        'weekly_recap'
     )),
     CONSTRAINT ck_notification_items_push_status CHECK (push_status IN (
         'not_applicable', 'pending', 'sent', 'failed', 'skipped', 'suppressed'
@@ -419,6 +420,7 @@ CREATE TABLE IF NOT EXISTS notification_preferences (
     hikmah_enabled BOOLEAN NOT NULL DEFAULT TRUE,
     pencapaian_enabled BOOLEAN NOT NULL DEFAULT TRUE,
     hikmah_next_send_at TIMESTAMPTZ NULL,
+    recap_next_send_at TIMESTAMPTZ NULL,
     last_reconciled_at TIMESTAMPTZ NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -431,6 +433,10 @@ CREATE INDEX IF NOT EXISTS idx_notification_preferences_due
 CREATE INDEX IF NOT EXISTS idx_notification_preferences_dormant
     ON notification_preferences (last_reconciled_at NULLS FIRST)
     WHERE hikmah_enabled AND hikmah_next_send_at IS NULL;
+
+CREATE INDEX IF NOT EXISTS idx_notification_preferences_recap_due
+    ON notification_preferences (recap_next_send_at)
+    WHERE pencapaian_enabled AND recap_next_send_at IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS subscriptions (
     id                   UUID PRIMARY KEY DEFAULT gen_random_uuid(),

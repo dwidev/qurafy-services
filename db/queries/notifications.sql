@@ -208,3 +208,36 @@ WHERE p.user_id = u.user_id;
 UPDATE notification_preferences
 SET last_reconciled_at = $2
 WHERE user_id = ANY($1::uuid[]);
+
+-- name: ListDueRecapPreferences :many
+SELECT p.*, s.timezone, s.quiet_hours_enabled,
+       s.quiet_hours_start_minutes, s.quiet_hours_end_minutes
+FROM notification_preferences p
+LEFT JOIN user_reminder_settings s ON s.user_id = p.user_id
+WHERE p.pencapaian_enabled
+  AND p.recap_next_send_at IS NOT NULL
+  AND p.recap_next_send_at <= $1
+ORDER BY p.recap_next_send_at
+LIMIT $2;
+
+-- name: ListDormantRecapPreferences :many
+SELECT p.*, s.timezone, s.quiet_hours_enabled,
+       s.quiet_hours_start_minutes, s.quiet_hours_end_minutes
+FROM notification_preferences p
+LEFT JOIN user_reminder_settings s ON s.user_id = p.user_id
+WHERE p.pencapaian_enabled
+  AND p.recap_next_send_at IS NULL
+ORDER BY p.last_reconciled_at ASC NULLS FIRST
+LIMIT $1;
+
+-- name: UpdateRecapNextSendAt :exec
+UPDATE notification_preferences
+SET recap_next_send_at = $2, updated_at = NOW()
+WHERE user_id = $1;
+
+-- name: UpdateRecapNextSendAtBatch :exec
+UPDATE notification_preferences p
+SET recap_next_send_at = n.next_send_at, updated_at = NOW()
+FROM unnest(sqlc.arg('user_ids')::uuid[]) WITH ORDINALITY AS u(user_id, ord)
+JOIN unnest(sqlc.arg('next_send_at')::timestamptz[]) WITH ORDINALITY AS n(next_send_at, ord) USING (ord)
+WHERE p.user_id = u.user_id;

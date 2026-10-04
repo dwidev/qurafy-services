@@ -188,6 +188,17 @@ func (j *Job) RunOnce(ctx context.Context, now time.Time) error {
 			j.logger.Info("hikmah preferences backfilled", "count", backfilled)
 		}
 
+		// The recap's dormant pass shares the reconcile bucket: both give a send
+		// time back to a row that lost one, and neither has a deadline.
+		revivedRecap, err := j.notifications.ReconcileRecapDormant(ctx, now, j.opts.BatchSize)
+		if err != nil {
+			return err
+		}
+
+		if revivedRecap > 0 {
+			j.logger.Info("recap rows revived", "count", revivedRecap)
+		}
+
 		recorded, err := j.notifications.ReconcileAchievements(ctx, now, j.opts.BatchSize)
 		if err != nil {
 			return err
@@ -196,6 +207,15 @@ func (j *Job) RunOnce(ctx context.Context, now time.Time) error {
 		if recorded > 0 {
 			j.logger.Info("achievements recorded", "count", recorded)
 		}
+	}
+
+	recapFanOut, err := j.notifications.FanOutWeeklyRecap(ctx, now, j.opts.BatchSize)
+	if err != nil {
+		return err
+	}
+
+	if recapFanOut.Sent > 0 {
+		j.logger.Info("weekly recaps published", "due", recapFanOut.Due, "sent", recapFanOut.Sent)
 	}
 
 	// Retention runs at most once a day, on its own day-long bucket.

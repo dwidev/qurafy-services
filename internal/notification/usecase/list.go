@@ -105,7 +105,7 @@ func buildFilter(query ListQuery) (repository.ListFilter, error) {
 	if !entity.IsValidCategory(trimmed) {
 		return filter, apperror.WithMessage(
 			apperror.ErrNotificationCategoryInvalid,
-			"category must be one of reminder, pencapaian, hikmah",
+			"category must be one of reminder, pencapaian, hikmah, recap",
 		)
 	}
 

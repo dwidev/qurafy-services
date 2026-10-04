@@ -94,7 +94,7 @@ func parseOptionalCategory(raw *string) (*entity.Category, error) {
 	if !entity.IsValidCategory(trimmed) {
 		return nil, apperror.WithMessage(
 			apperror.ErrNotificationCategoryInvalid,
-			"category must be one of reminder, pencapaian, hikmah",
+			"category must be one of reminder, pencapaian, hikmah, recap",
 		)
 	}
 
