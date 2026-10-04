@@ -88,3 +88,80 @@ func TestOptionalList(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateIAPCredentials(t *testing.T) {
+	full := iapCredentials{
+		playPackageName:        "com.qurafy.app",
+		playServiceAccountJSON: "{}",
+		appleBundleID:          "com.qurafy.app",
+		appleIssuerID:          "issuer",
+		appleKeyID:             "key",
+		applePrivateKey:        "-----BEGIN PRIVATE KEY-----",
+	}
+
+	cases := []struct {
+		name     string
+		required []string
+		creds    iapCredentials
+		wantErr  bool
+	}{
+		{name: "no required providers", required: nil, creds: iapCredentials{}},
+		{name: "play with full credentials", required: []string{"play_store"}, creds: full},
+		{name: "apple with full credentials", required: []string{"app_store"}, creds: full},
+		{
+			name:     "play missing service account",
+			required: []string{"play_store"},
+			creds:    iapCredentials{playPackageName: "com.qurafy.app"},
+			wantErr:  true,
+		},
+		{
+			name:     "apple missing private key",
+			required: []string{"app_store"},
+			creds:    iapCredentials{appleBundleID: "x", appleIssuerID: "y", appleKeyID: "z"},
+			wantErr:  true,
+		},
+		{name: "unknown provider", required: []string{"epic"}, creds: full, wantErr: true},
+	}
+
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			err := validateIAPCredentials(testCase.required, testCase.creds)
+
+			if testCase.wantErr && err == nil {
+				t.Fatal("expected an error")
+			}
+
+			if !testCase.wantErr && err != nil {
+				t.Fatalf("expected no error, got %v", err)
+			}
+		})
+	}
+}
+
+func TestValidateNoHMACInProduction(t *testing.T) {
+	cases := []struct {
+		name       string
+		allowHMAC  bool
+		appVersion string
+		wantErr    bool
+	}{
+		{name: "HMAC off is always fine", allowHMAC: false, appVersion: "1.0.0"},
+		{name: "HMAC on in a dev build is allowed", allowHMAC: true, appVersion: "dev"},
+		{name: "HMAC on in a local build is allowed", allowHMAC: true, appVersion: "local-1"},
+		{name: "HMAC on in production is refused", allowHMAC: true, appVersion: "1.2.3", wantErr: true},
+	}
+
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			err := validateNoHMACInProduction(testCase.allowHMAC, testCase.appVersion)
+
+			if testCase.wantErr && err == nil {
+				t.Fatal("expected an error")
+			}
+
+			if !testCase.wantErr && err != nil {
+				t.Fatalf("expected no error, got %v", err)
+			}
+		})
+	}
+}

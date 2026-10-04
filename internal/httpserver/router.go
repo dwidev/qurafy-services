@@ -92,7 +92,21 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 		})
 
 		api.Route("/subscriptions", func(subs chi.Router) {
+			// The webhook is public by design: the store calls it without a
+			// session, and the verifier authenticates the request instead. Play's
+			// arrives as a Pub/Sub push (OIDC bearer), Apple's as a signedPayload
+			// JWS.
 			subs.Post("/webhook/{provider}", dependencies.Subscriptions.Webhook)
+
+			// The catalogue is safe to read once signed in; prices come from the
+			// store SDK on the client.
+			subs.With(dependencies.AuthMiddleware).Get("/plans", dependencies.Subscriptions.Plans)
+
+			// Verifying a purchase writes an entitlement, so it needs a session
+			// and a rate limit: a weak limit keeps someone from hammering the
+			// store through us with guessed tokens.
+			subs.With(dependencies.AuthMiddleware, dependencies.RateLimiter).
+				Post("/verify", dependencies.Subscriptions.Verify)
 		})
 
 		api.Route("/tracker/khatam", func(khatam chi.Router) {

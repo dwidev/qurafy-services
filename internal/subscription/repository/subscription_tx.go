@@ -44,15 +44,18 @@ func (t *subscriptionTx) UpsertByProviderSubID(ctx context.Context, subscription
 	}
 
 	row, err := generated.New(t.tx).UpsertSubscriptionByProviderSubID(ctx, generated.UpsertSubscriptionByProviderSubIDParams{
-		UserID:            parsed,
-		Tier:              string(subscription.Tier),
-		Status:            string(subscription.Status),
-		Provider:          string(subscription.Provider),
-		ProviderSubID:     text(subscription.ProviderSubID),
-		StartedAt:         timestamptz(&subscription.StartedAt),
-		ExpiresAt:         timestamptz(subscription.ExpiresAt),
-		CancelAtPeriodEnd: subscription.CancelAtPeriodEnd,
-		Environment:       subscription.Environment,
+		UserID:                parsed,
+		Tier:                  string(subscription.Tier),
+		Status:                string(subscription.Status),
+		Provider:              string(subscription.Provider),
+		ProviderSubID:         text(subscription.ProviderSubID),
+		OriginalTransactionID: text(subscription.OriginalTransactionID),
+		LinkedPurchaseToken:   text(subscription.LinkedPurchaseToken),
+		LastVerifiedAt:        timestamptz(subscription.LastVerifiedAt),
+		StartedAt:             timestamptz(&subscription.StartedAt),
+		ExpiresAt:             timestamptz(subscription.ExpiresAt),
+		CancelAtPeriodEnd:     subscription.CancelAtPeriodEnd,
+		Environment:           subscription.Environment,
 	})
 	if err != nil {
 		return entity.Subscription{}, err
@@ -68,19 +71,48 @@ func (t *subscriptionTx) Insert(ctx context.Context, subscription entity.Subscri
 	}
 
 	row, err := generated.New(t.tx).InsertSubscription(ctx, generated.InsertSubscriptionParams{
-		UserID:            parsed,
-		Tier:              string(subscription.Tier),
-		Status:            string(subscription.Status),
-		Provider:          string(subscription.Provider),
-		ProviderSubID:     text(subscription.ProviderSubID),
-		StartedAt:         timestamptz(&subscription.StartedAt),
-		ExpiresAt:         timestamptz(subscription.ExpiresAt),
-		CancelAtPeriodEnd: subscription.CancelAtPeriodEnd,
-		Environment:       subscription.Environment,
+		UserID:                parsed,
+		Tier:                  string(subscription.Tier),
+		Status:                string(subscription.Status),
+		Provider:              string(subscription.Provider),
+		ProviderSubID:         text(subscription.ProviderSubID),
+		OriginalTransactionID: text(subscription.OriginalTransactionID),
+		LinkedPurchaseToken:   text(subscription.LinkedPurchaseToken),
+		LastVerifiedAt:        timestamptz(subscription.LastVerifiedAt),
+		StartedAt:             timestamptz(&subscription.StartedAt),
+		ExpiresAt:             timestamptz(subscription.ExpiresAt),
+		CancelAtPeriodEnd:     subscription.CancelAtPeriodEnd,
+		Environment:           subscription.Environment,
 	})
 	if err != nil {
 		return entity.Subscription{}, err
 	}
 
 	return mapSubscription(row), nil
+}
+
+func (t *subscriptionTx) InsertVerification(ctx context.Context, verification entity.IAPVerification) (bool, error) {
+	parsed, err := parseUUID(verification.UserID)
+	if err != nil {
+		return false, err
+	}
+
+	row, err := generated.New(t.tx).InsertIAPVerification(ctx, generated.InsertIAPVerificationParams{
+		UserID:        parsed,
+		Provider:      string(verification.Provider),
+		ProviderSubID: text(verification.ProviderSubID),
+		TransactionID: verification.TransactionID,
+		Environment:   verification.Environment,
+		Status:        string(verification.Status),
+		RequestHash:   verification.RequestHash,
+	})
+	if err != nil {
+		if isNoRows(err) {
+			return false, nil
+		}
+
+		return false, err
+	}
+
+	return row.ID.Valid, nil
 }

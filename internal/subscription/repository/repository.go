@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"qurafy-services/db/generated"
@@ -58,21 +59,54 @@ func (r *subscriptionRepository) UpsertByProviderSubID(ctx context.Context, subs
 	}
 
 	row, err := generated.New(r.pool).UpsertSubscriptionByProviderSubID(ctx, generated.UpsertSubscriptionByProviderSubIDParams{
-		UserID:            parsed,
-		Tier:              string(subscription.Tier),
-		Status:            string(subscription.Status),
-		Provider:          string(subscription.Provider),
-		ProviderSubID:     text(subscription.ProviderSubID),
-		StartedAt:         timestamptz(&subscription.StartedAt),
-		ExpiresAt:         timestamptz(subscription.ExpiresAt),
-		CancelAtPeriodEnd: subscription.CancelAtPeriodEnd,
-		Environment:       subscription.Environment,
+		UserID:                parsed,
+		Tier:                  string(subscription.Tier),
+		Status:                string(subscription.Status),
+		Provider:              string(subscription.Provider),
+		ProviderSubID:         text(subscription.ProviderSubID),
+		OriginalTransactionID: text(subscription.OriginalTransactionID),
+		LinkedPurchaseToken:   text(subscription.LinkedPurchaseToken),
+		LastVerifiedAt:        timestamptz(subscription.LastVerifiedAt),
+		StartedAt:             timestamptz(&subscription.StartedAt),
+		ExpiresAt:             timestamptz(subscription.ExpiresAt),
+		CancelAtPeriodEnd:     subscription.CancelAtPeriodEnd,
+		Environment:           subscription.Environment,
 	})
 	if err != nil {
 		return entity.Subscription{}, err
 	}
 
 	return mapSubscription(row), nil
+}
+
+func (r *subscriptionRepository) FindByProviderSubID(ctx context.Context, provider entity.Provider, providerSubID string) (entity.Subscription, bool, error) {
+	row, err := generated.New(r.pool).FindSubscriptionByProviderSubID(ctx, generated.FindSubscriptionByProviderSubIDParams{
+		Provider:      string(provider),
+		ProviderSubID: text(&providerSubID),
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return entity.Subscription{}, false, nil
+		}
+		return entity.Subscription{}, false, err
+	}
+
+	return mapSubscription(row), true, nil
+}
+
+func (r *subscriptionRepository) FindByOriginalTransactionID(ctx context.Context, provider entity.Provider, originalTransactionID string) (entity.Subscription, bool, error) {
+	row, err := generated.New(r.pool).FindSubscriptionByOriginalTransactionID(ctx, generated.FindSubscriptionByOriginalTransactionIDParams{
+		Provider:              string(provider),
+		OriginalTransactionID: pgtype.Text{String: originalTransactionID, Valid: true},
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return entity.Subscription{}, false, nil
+		}
+		return entity.Subscription{}, false, err
+	}
+
+	return mapSubscription(row), true, nil
 }
 
 func (r *subscriptionRepository) InsertEvent(ctx context.Context, event entity.SubscriptionEvent) (bool, error) {

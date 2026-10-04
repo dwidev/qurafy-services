@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -53,6 +54,24 @@ type Config struct {
 	// process to start. Empty means none are required, which is the state while
 	// the stores are not connected.
 	IAPRequiredProviders []string
+
+	// Google Play server-side verification.
+	PlayPackageName        string
+	PlayServiceAccountJSON string
+	PlayPubSubAudience     string
+
+	// App Store server-side verification.
+	AppleBundleID    string
+	AppleIssuerID    string
+	AppleKeyID       string
+	ApplePrivateKey  string
+	AppleEnvironment string
+	AppleRootCAsPEM  string
+
+	// IAPAllowHMAC keeps the interim shared-secret verifier available. It exists
+	// only so local development and tests can post a neutral envelope; a
+	// production deployment must leave it false (see validateNoHMACInProduction).
+	IAPAllowHMAC bool
 }
 
 // Load reads the environment and reports every problem it finds at once, so a
@@ -125,6 +144,18 @@ func Load() (Config, error) {
 	appStoreWebhookSecret := optionalEnv("APP_STORE_WEBHOOK_SECRET")
 	iapRequiredProviders := optionalList("IAP_REQUIRED_PROVIDERS")
 
+	playPackageName := optionalEnv("PLAY_PACKAGE_NAME")
+	playServiceAccountJSON := optionalEnv("PLAY_SERVICE_ACCOUNT_JSON")
+	playPubSubAudience := optionalEnv("PLAY_PUBSUB_AUDIENCE")
+
+	appleBundleID := optionalEnv("APPLE_BUNDLE_ID")
+	appleIssuerID := optionalEnv("APPLE_ISSUER_ID")
+	appleKeyID := optionalEnv("APPLE_KEY_ID")
+	applePrivateKey := optionalEnv("APPLE_PRIVATE_KEY")
+	appleEnvironment := optionalEnv("APPLE_ENVIRONMENT")
+	appleRootCAsPEM := optionalEnv("APPLE_ROOT_CA_PEM")
+	iapAllowHMAC := optionalBool("IAP_ALLOW_HMAC")
+
 	// A catch-up window shorter than the tick can never observe a due reminder
 	// before it is stale, which would silently cancel every send. Fail at
 	// startup rather than at 03:00.
@@ -137,6 +168,22 @@ func Load() (Config, error) {
 		"play_store": playStoreWebhookSecret,
 		"app_store":  appStoreWebhookSecret,
 	}))
+
+	// A required provider must also have its server-side credentials, or a real
+	// purchase can never be verified. This is what turns the store integration
+	// on; leaving it unset keeps the provider off rather than half-wired.
+	problems = collect(problems, validateIAPCredentials(iapRequiredProviders, iapCredentials{
+		playPackageName:        playPackageName,
+		playServiceAccountJSON: playServiceAccountJSON,
+		appleBundleID:          appleBundleID,
+		appleIssuerID:          appleIssuerID,
+		appleKeyID:             appleKeyID,
+		applePrivateKey:        applePrivateKey,
+	}))
+
+	// The interim HMAC verifier must never be the guard in production: it is a
+	// shared secret, not a store check. Allowing it is a development affordance.
+	problems = collect(problems, validateNoHMACInProduction(iapAllowHMAC, appVersion))
 
 	if len(problems) > 0 {
 		return Config{}, errors.Join(problems...)
@@ -169,6 +216,19 @@ func Load() (Config, error) {
 		PlayStoreWebhookSecret: playStoreWebhookSecret,
 		AppStoreWebhookSecret:  appStoreWebhookSecret,
 		IAPRequiredProviders:   iapRequiredProviders,
+
+		PlayPackageName:        playPackageName,
+		PlayServiceAccountJSON: playServiceAccountJSON,
+		PlayPubSubAudience:     playPubSubAudience,
+
+		AppleBundleID:    appleBundleID,
+		AppleIssuerID:    appleIssuerID,
+		AppleKeyID:       appleKeyID,
+		ApplePrivateKey:  applePrivateKey,
+		AppleEnvironment: appleEnvironment,
+		AppleRootCAsPEM:  appleRootCAsPEM,
+
+		IAPAllowHMAC: iapAllowHMAC,
 	}, nil
 }
 
@@ -312,6 +372,96 @@ func requireBool(key string) (bool, error) {
 	}
 
 	return value, nil
+}
+
+// optionalBool reads a variable that defaults to false when unset or blank. An
+// unparseable value is ignored in favour of the safe default rather than
+// crashing startup over a development-only toggle.
+func optionalBool(key string) bool {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return false
+	}
+
+	value, err := strconv.ParseBool(raw)
+	if err != nil {
+		return false
+	}
+
+	return value
+}
+
+// iapCredentials is the set of secrets a provider needs to verify a purchase
+// server-side. It is a struct rather than a map so a missing field is a compile
+// error at the call site, not a silently empty lookup.
+type iapCredentials struct {
+	playPackageName        string
+	playServiceAccountJSON string
+	appleBundleID          string
+	appleIssuerID          string
+	appleKeyID             string
+	applePrivateKey        string
+}
+
+// validateIAPCredentials requires the server-side credentials for every provider
+// named as required. Without them the webhook secret alone would start a process
+// that can never verify a real purchase.
+func validateIAPCredentials(required []string, creds iapCredentials) error {
+	for _, provider := range required {
+		switch provider {
+		case "play_store":
+			missing := firstMissing(map[string]string{
+				"PLAY_PACKAGE_NAME":         creds.playPackageName,
+				"PLAY_SERVICE_ACCOUNT_JSON": creds.playServiceAccountJSON,
+			})
+			if missing != "" {
+				return fmt.Errorf("%s is required when IAP_REQUIRED_PROVIDERS includes %q", missing, provider)
+			}
+		case "app_store":
+			missing := firstMissing(map[string]string{
+				"APPLE_BUNDLE_ID":   creds.appleBundleID,
+				"APPLE_ISSUER_ID":   creds.appleIssuerID,
+				"APPLE_KEY_ID":      creds.appleKeyID,
+				"APPLE_PRIVATE_KEY": creds.applePrivateKey,
+			})
+			if missing != "" {
+				return fmt.Errorf("%s is required when IAP_REQUIRED_PROVIDERS includes %q", missing, provider)
+			}
+		default:
+			return fmt.Errorf("IAP_REQUIRED_PROVIDERS names unknown provider %q", provider)
+		}
+	}
+
+	return nil
+}
+
+// firstMissing returns the first key whose value is blank, for a stable error
+// that names one concrete fix rather than a set.
+func firstMissing(values map[string]string) string {
+	keys := make([]string, 0, len(values))
+	for key := range values {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+
+	for _, key := range keys {
+		if strings.TrimSpace(values[key]) == "" {
+			return key
+		}
+	}
+
+	return ""
+}
+
+// validateNoHMACInProduction refuses the interim HMAC verifier in a production
+// build. It is the guard SEC-WHK-1 is about: a shared secret that can mint Pro
+// must not be the only check once real stores are live.
+func validateNoHMACInProduction(allowHMAC bool, appVersion string) error {
+	if allowHMAC && !strings.Contains(strings.ToLower(appVersion), "dev") && !strings.Contains(strings.ToLower(appVersion), "local") {
+		return fmt.Errorf("IAP_ALLOW_HMAC must not be enabled outside a development build")
+	}
+
+	return nil
 }
 
 func optionalSendHour(key string) (int, error) {

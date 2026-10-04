@@ -48,6 +48,55 @@ func (h *Handler) Entitlements(w http.ResponseWriter, r *http.Request) {
 	httpresponse.Respond(w, http.StatusOK, view, nil)
 }
 
+// Plans serves the purchase catalogue. Prices are not included: the client reads
+// the live price from the store SDK and only takes identity, features, and SKUs
+// from here.
+func (h *Handler) Plans(w http.ResponseWriter, r *http.Request) {
+	plans := h.subscriptions.ListPlans()
+
+	httpresponse.Respond(w, http.StatusOK, map[string]any{"plans": plans}, nil)
+}
+
+// verifyRequest is the client's proof of purchase. The backend verifies it with
+// the store before writing any entitlement, so this body is never trusted on its
+// own.
+type verifyRequest struct {
+	Provider      string `json:"provider"`
+	ProductID     string `json:"productId"`
+	PurchaseToken string `json:"purchaseToken"`
+	TransactionID string `json:"transactionId"`
+}
+
+// Verify checks a client purchase proof with the store and returns the reader's
+// refreshed entitlement snapshot, so the client can update without a second
+// round trip.
+func (h *Handler) Verify(w http.ResponseWriter, r *http.Request) {
+	userID := strings.TrimSpace(appmiddleware.UserID(r.Context()))
+	if userID == "" {
+		httpresponse.AppError(w, apperror.ErrUnauthorized)
+		return
+	}
+
+	var request verifyRequest
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&request); err != nil {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid JSON body"))
+		return
+	}
+
+	view, err := h.subscriptions.VerifyPurchase(r.Context(), userID, subscriptionUsecase.VerifyPurchaseInput{
+		Provider:      request.Provider,
+		ProductID:     request.ProductID,
+		PurchaseToken: request.PurchaseToken,
+		TransactionID: request.TransactionID,
+	})
+	if err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	httpresponse.Respond(w, http.StatusOK, view, nil)
+}
+
 // webhookRequest is the provider-neutral envelope every store adapter
 // normalises into before it reaches the service. The raw body is verified
 // against the provider's signature before this envelope is decoded.
@@ -107,10 +156,10 @@ func (h *Handler) Webhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var request webhookRequest
-	if err := json.Unmarshal(body, &request); err != nil {
-		logger.WarnContext(r.Context(), "subscription webhook rejected: body is not valid JSON", "error", err)
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid JSON body"))
+	request, err := normalizeWebhook(provider, body)
+	if err != nil {
+		logger.WarnContext(r.Context(), "subscription webhook rejected: body could not be normalised", "error", err)
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid webhook body"))
 		return
 	}
 
@@ -145,6 +194,42 @@ func (h *Handler) Webhook(w http.ResponseWriter, r *http.Request) {
 		Code:    "200",
 		Message: "success",
 	})
+}
+
+// normalizeWebhook folds a store's raw body into the provider-neutral envelope
+// the service reads. It prefers the provider's own shape (Pub/Sub for Play,
+// signedPayload for Apple) and falls back to the neutral envelope, which is
+// what a dev adapter posts directly.
+func normalizeWebhook(provider string, body []byte) (webhookRequest, error) {
+	switch provider {
+	case iap.ProviderPlayStore:
+		notification, err := iap.NormalizePlayRTDN(body)
+		if err == nil {
+			return toWebhookRequest(notification), nil
+		}
+	case iap.ProviderAppStore:
+		notification, err := iap.NormalizeAppleV2(body)
+		if err == nil {
+			return toWebhookRequest(notification), nil
+		}
+	}
+
+	// Neutral envelope: either a dev adapter or a shape the provider normaliser
+	// did not recognise.
+	var request webhookRequest
+	if err := json.Unmarshal(body, &request); err != nil {
+		return webhookRequest{}, err
+	}
+
+	return request, nil
+}
+
+func toWebhookRequest(notification iap.NormalizedNotification) webhookRequest {
+	return webhookRequest{
+		EventID:   notification.EventID,
+		EventType: notification.EventType,
+		Payload:   json.RawMessage(notification.Payload),
+	}
 }
 
 // signatureError maps a verifier failure to the client-facing error. An

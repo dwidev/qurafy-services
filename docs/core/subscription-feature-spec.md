@@ -14,7 +14,7 @@ Qurafy menganut model **freemium berkeadilan** dengan batasan moral dan bisnis y
 
 ### 1.1 Isi vs Kemampuan
 - **Isi (Selalu Gratis Selamanya):** Seluruh teks Al-Qur'an, seluruh terjemahan yang tersedia, tafsir, audio murottal dari seluruh qari, pencarian ayat, serta pengaturan tampilan huruf/tema. Isi ini berasal dari sumber terbuka dan tidak pernah dimasukkan ke dalam paket berbayar.
-- **Kemampuan (Boleh Menjadi Pro):** Fleksibilitas tanpa kuota produk (unlimited pause & recovery), wawasan historis mendalam (retrospektif weekly/monthly/yearly), ketepatan pengingat kontekstual, alat berbagi & ekspor arsip, serta skala kolaborasi kelompok (group khatam).
+- **Kemampuan (Boleh Menjadi Pro):** Kelonggaran tanpa kuota produk (unlimited pause), wawasan historis mendalam (retrospektif weekly/monthly/yearly), ketepatan pengingat kontekstual, alat berbagi & ekspor arsip, serta skala kolaborasi kelompok (group khatam). Smart Recovery **bukan** kemampuan Pro: pemulihan jadwal tertinggal gratis untuk semua paket (`MR-1`…`MR-10`).
 
 ### 1.2 Garis Merah Mengikat (`MR-1` s/d `MR-21`)
 
@@ -39,9 +39,9 @@ Tabel ini menetapkan hak akses, batas angka, dan status penegakan (*enforcement*
 |---|---|---|---|---|
 | **Baca Mushaf & Audio Qari** | Penuh (seluruh qari & terjemahan) | Penuh | Lisensi konten standar | Endpoint Quran API tetap publik/terotentikasi standar |
 | **Active Khatam Plan** | 1 plan aktif hingga tuntas | 1 plan aktif (sama) | Aturan domain khatam | `GET /plans/active` & `GET /plans/:id/overview` selalu terbuka |
-| **Smart Recovery (Jadwal Terlewat)** | Maksimal 1x per rolling 7 hari kalender per plan (window per plan, gated timestamp) | Tanpa kuota produk (*unmetered*) | Ya, gated timestamp `last_smart_recovery_at` + counter atomik di DB | `POST .../regenerate` wajib kirim `operation: "smart_recovery"`. Error: `422 SMART_RECOVERY_LIMIT_EXCEEDED` + `data.nextAvailableAt` |
+| **Smart Recovery (Jadwal Terlewat)** | **Tanpa kuota** — gratis penuh untuk semua paket | Tanpa kuota produk (*unmetered*) | Tidak ada gating tier (pemulihan adalah hak ibadah, `MR-1`…`MR-10`) | `POST .../regenerate` kirim `operation: "smart_recovery"`. Counter `smart_recovery_count` + `last_smart_recovery_at` tetap dicatat untuk telemetri |
 | **Ubah Target Tanggal Biasa** | Bebas sesuai batas logis plan | Bebas | Validasi domain standar | `POST .../regenerate` kirim `operation: "target_change"`. Tidak memakan kuota recovery |
-| **Mode Jeda (Pause Plan)** | Max 3 hari/jeda, 2x/plan, total shift 6 hari | Tanpa kuota produk (*unmetered*) | Ya, evaluasi batas produk | Free tolak via `PAUSE_*_EXCEEDED`. Pro bebas kuota produk, tetap patuh validasi tanggal logis & anti-abuse |
+| **Mode Jeda (Pause Plan)** | Max **5 hari/jeda**, 2x/plan, total shift **10 hari** | Tanpa kuota produk (*unmetered*) | Ya, evaluasi batas produk | Free tolak via `PAUSE_*_EXCEEDED`. Pro bebas kuota produk, tetap patuh validasi tanggal logis & anti-abuse |
 | **Progress & Status Hari Ini** | Terbuka penuh di Home | Terbuka penuh di Home | Ya | Read model active plan tidak boleh di-gate |
 | **Historical Analytics (Weekly/Monthly)** | Terkunci (paywall) | Terbuka penuh | Ya, autoritatif server | `GET /api/v1/analytics` menolak Free dengan `422 ANALYTICS_PRO_REQUIRED` |
 | **Yearly Analytics (Tahunan Kalender)** | Terkunci | Terbuka (12 bucket bulan kalender) | Ya, agregasi DB | `GET /api/v1/analytics/yearly?year=YYYY` gated Pro (`422 ANALYTICS_PRO_REQUIRED`) |
@@ -66,7 +66,7 @@ Tabel ini menetapkan hak akses, batas angka, dan status penegakan (*enforcement*
 ## 3. Spesifikasi Perubahan Fitur Existing
 
 ### 3.1 Khatam Tracker — Regenerate & Smart Recovery
-- **Tujuan:** Membedakan antara pemulihan jadwal terlewat (*Smart Recovery*) yang berkuota rolling 7 hari dengan pergeseran target khatam biasa (*Target Change*) yang bebas kuota.
+- **Tujuan:** Membedakan antara pemulihan jadwal terlewat (*Smart Recovery*) dan pergeseran target khatam biasa (*Target Change*). **Smart Recovery gratis tanpa kuota untuk semua paket** — pemulihan jadwal tertinggal adalah hak ibadah (`MR-1`…`MR-10`) dan tidak boleh di-paywall maupun dibatasi.
 - **Perubahan Kontrak (`POST /api/v1/tracker/khatam/plans/:id/regenerate`):**
   - Request body wajib memuat:
     ```json
@@ -77,19 +77,17 @@ Tabel ini menetapkan hak akses, batas angka, dan status penegakan (*enforcement*
     ```
 - **Aturan Bisnis & Penegakan Backend:**
   - Jika `operation == "smart_recovery"`:
-    - Server memeriksa tier user via `TierProvider`.
-    - Jika tier adalah `free`:
-      - Periksa kolom `last_smart_recovery_at` pada plan. Jika timestamp < 7 hari yang lalu, tolak dengan error `422 SMART_RECOVERY_LIMIT_EXCEEDED`; respons error membawa `data: {"nextAvailableAt": "<RFC3339>"}` (timestamp kapan recovery berikutnya available). Bentuk error umum: `{"code": "SMART_RECOVERY_LIMIT_EXCEEDED", "message": "...", "data": {"nextAvailableAt": "..."}}`.
-      - Jika lolos atau kolom null (belum pernah recovery), dalam transaksi DB yang sama dengan pembuatan jadwal baru, lakukan: (1) increment atomik counter `smart_recovery_count`, (2) set `last_smart_recovery_at = now()`.
-    - Jika tier adalah `pro`: lewati pengecekan timestamp, increment counter untuk telemetri.
+    - Tidak ada pemeriksaan tier maupun kuota. Setiap pengguna (Gratis atau Pro) boleh melakukan Smart Recovery kapan saja.
+    - Dalam transaksi DB yang sama dengan pembuatan jadwal baru, lakukan: (1) increment atomik counter `smart_recovery_count`, (2) set `last_smart_recovery_at = now()` — keduanya **semata-mata untuk telemetri**, bukan penegakan kuota.
   - Jika `operation == "target_change"`:
-    - Tidak memeriksa atau memotong kuota recovery. Berlaku validasi tanggal target standar (`targetDate > today`).
+    - Berlaku validasi tanggal target standar (`targetDate > today`). Tidak menyentuh counter `smart_recovery_count`.
   - Sesi bacaan yang sudah selesai dan jadwal masa lalu tidak boleh dihapus atau dimutasi.
+  - Karena kedua operasi memakai mesin jadwal yang sama (`rebuildSchedule`), tidak ada lagi perbedaan kemampuan antara keduanya; yang tersisa hanyalah semantik niat pengguna.
 
 ### 3.2 Khatam Tracker — Mode Jeda & Proteksi Downgrade
-- **Tujuan:** Memberikan kelonggaran jeda tanpa kuota produk bagi Pro, menjaga batas ketat bagi Free, dan melindungi user yang downgrade di tengah masa jeda.
+- **Tujuan:** Memberikan kelonggaran jeda tanpa kuota produk bagi Pro, menjaga batas longgar namun tetap terukur bagi Free, dan melindungi user yang downgrade di tengah masa jeda.
 - **Aturan Batas:**
-  - **Free:** Maksimal 3 hari inklusif per aksi jeda, maksimal 2 kali jeda per plan, dan akumulasi pergeseran target maksimal 6 hari. Pelanggaran memicu `422 PAUSE_DURATION_EXCEEDED`, `422 PAUSE_COUNT_EXCEEDED`, atau `422 PAUSE_TOTAL_SHIFT_EXCEEDED`.
+  - **Free:** Maksimal **5 hari inklusif** per aksi jeda, maksimal 2 kali jeda per plan, dan akumulasi pergeseran target maksimal **10 hari**. Pelanggaran memicu `422 PAUSE_DURATION_EXCEEDED`, `422 PAUSE_COUNT_EXCEEDED`, atau `422 PAUSE_TOTAL_SHIFT_EXCEEDED`.
   - **Pro:** Tidak ada kuota produk (`PauseMaxDays: 0`, `PauseMaxCount: 0`, `PauseMaxTotalShiftDays: 0`). User Pro tetap wajib memenuhi validasi tanggal logis (`endDate >= today`), idempotency, dan rate limit.
 - **Proteksi Downgrade (MR-11 & MR-12):**
   - Jika user Pro sedang berada dalam status jeda aktif (`is_paused = true`), lalu status Pro-nya habis (*expired* atau *downgrade*), jeda yang sedang berjalan **tidak dibatalkan secara paksa**. Plan tetap dalam status jeda hingga tanggal `paused_until` tercapai atau di-resume manual oleh user.
@@ -153,7 +151,6 @@ Tabel ini menetapkan hak akses, batas angka, dan status penegakan (*enforcement*
           "reminder_behind",
           "reminder_custom_send_hour",
           "unlimited_pause",
-          "unlimited_recovery",
           "group_khatam_host",
           "weekly_recap",
           "background_audio",
@@ -219,13 +216,28 @@ Server mengekspos daftar feature key terstandarisasi untuk dikonsumsi oleh aplik
 | `reminder_behind` | Pengingat saat bacaan mulai tertinggal | Backend API Guard & Worker |
 | `reminder_custom_send_hour` | Bebas menentukan jam kirim pengingat harian | Backend API Guard |
 | `unlimited_pause` | Mode jeda tanpa batas durasi, jumlah, atau pergeseran | Backend Logic Guard |
-| `unlimited_recovery` | Smart Recovery tanpa batas kuota produk (melewati jendela rolling 7 hari) | Backend Logic Guard |
 | `group_khatam_host` | Memperluas host Khatam Bareng ke Pro (beberapa grup & maks 50 anggota; Free dibatasi 1 grup/5 anggota) | Backend API Guard |
 | `weekly_recap` | Banner rekap tilawah mingguan setiap Senin pagi | Backend API Guard |
 | `background_audio` | Pemutaran audio murottal di latar belakang & layar mati | Flutter Native Audio Player |
 | `share_card_styles` | Membuka katalog template kartu ayat/schedule premium | Flutter UI Share Sheet |
 | `pro_badge` | Menampilkan lencana Qurafy Pro di profil pengguna | Flutter Profile Header |
 | `priority_feature_review` | Penanda prioritas peninjauan umpan balik pengguna | Operasional Customer Support |
+
+### 5.1 Katalog Paket & SKU Toko
+
+Selain feature key, server mengekspos **katalog paket** di `GET /api/v1/subscriptions/plans` (lihat `api-contract.md` §9.1.3). Katalog memuat identitas paket, periode tagihan, daftar feature key, dan **SKU tiap toko**, tetapi **bukan harga**.
+
+**Alasan harga tidak ada di server:** dengan penagihan toko (Google Play Billing / StoreKit), harga resmi ditentukan toko dan berbeda per region, mata uang, dan pajak lokal. Klien membaca harga dari SDK toko pada runtime; server hanya menyuplai identitas, fitur, dan SKU. Ini menghindari harga basi dan penolakan review.
+
+Katalog adalah **konstanta kode** (`internal/subscription/entity/catalog.go`), bukan tabel DB: himpunan paket berubah hanya saat SKU baru dirilis ke toko, yang sudah memerlukan rilis aplikasi dan konfigurasi toko. Tidak ada migrasi maupun permukaan admin yang perlu diamankan.
+
+| Paket | Tier | Periode | Play SKU | App Store SKU |
+|---|---|---|---|---|
+| Free | `free` | — | — | — |
+| Qurafy Pro Bulanan | `pro` | `monthly` | `qurafy_pro_monthly` | `qurafy.pro.monthly` |
+| Qurafy Pro Tahunan | `pro` | `yearly` | `qurafy_pro_yearly` | `qurafy.pro.yearly` |
+
+_(Catatan: SKU harus **persis** sama dengan yang dikonfigurasi di Play Console dan App Store Connect. SKU yang tidak cocok membuat verifikasi menolak pembelian sah, maka keduanya adalah konstanta bernama, bukan string lepas. Verifikasi pembelian memakai `POST /api/v1/subscriptions/verify` — lihat `api-contract.md` §9.1.4.)_
 
 ---
 
@@ -235,7 +247,6 @@ Seluruh endpoint protected mengembalikan format error standar dengan HTTP status
 
 | Kode Galat | HTTP Status | Pesan Error Kanonis | Penyebab |
 |---|---|---|---|
-| `SMART_RECOVERY_LIMIT_EXCEEDED` | 422 | `smart recovery is available once per 7 rolling days on free tier` | User Free meminta recovery kedua dalam kurun 7 hari dari pemakaian terakhir |
 | `ARCHIVE_EXPORT_PRO_REQUIRED` | 422 | `exporting khatam archive CSV requires Qurafy Pro` | User Free memanggil endpoint export arsip CSV |
 | `ARCHIVE_SHARE_PRO_REQUIRED` | 422 | `sharing khatam archive summary requires Qurafy Pro` | User Free memanggil endpoint ringkasan share arsip |
 | `REMINDER_CUSTOM_SEND_HOUR_PRO_REQUIRED` | 422 | `custom reminder send hour requires Qurafy Pro` | User Free mencoba menyetel jam kirim di luar default server |
@@ -251,6 +262,9 @@ Seluruh endpoint protected mengembalikan format error standar dengan HTTP status
 | `GROUP_ARCHIVED` | 409 | `group is archived` | Grup terarsip (idle 90 hari) |
 | `GROUP_INVITATION_EXPIRED` | 410 | `invitation token has expired or been revoked` | Token undangan kedaluwarsa atau dicabut host |
 | `GROUP_INVITATION_INVALID` | 404 | `invitation token is invalid` | Token undangan tidak ditemukan di sistem |
+| `PURCHASE_RECEIPT_INVALID` | 422 | `purchase receipt could not be verified` | Toko menolak bukti pembelian pada `POST /subscriptions/verify` |
+| `PURCHASE_PRODUCT_UNKNOWN` | 422 | `purchase product is not recognised` | `productId` bukan bagian katalog, atau produk hasil verifikasi tidak cocok |
+| `PURCHASE_PROVIDER_UNAVAILABLE` | 503 | `purchase provider is not available` | Kredensial provider IAP belum dikonfigurasi atau toko tidak dapat dihubungi |
 
 ---
 

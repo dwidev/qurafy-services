@@ -63,6 +63,7 @@ func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Log
 	// Subscription (tier provider wired into khatam, analytics, recap, reminder)
 	subscriptionRepo := subscriptionrepo.New(dbPool)
 	subscriptionService := subscriptionusecase.New(subscriptionRepo, txBeginner, redis).WithLogger(logger)
+	subscriptionService.WithStoreClients(buildStoreClients(cfg))
 	tierProvider := adapter.NewSubscriptionTier(subscriptionService)
 	khatamService.WithTierProvider(tierProvider)
 

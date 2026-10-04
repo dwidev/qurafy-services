@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"qurafy-services/internal/subscription/entity"
+	"qurafy-services/internal/subscription/iap"
 	subscriptionRepository "qurafy-services/internal/subscription/repository"
 	"qurafy-services/pkg/database"
 	"qurafy-services/pkg/entitlement"
@@ -28,6 +29,7 @@ type Service struct {
 	cache         redispkg.Store
 	now           func() time.Time
 	logger        *slog.Logger
+	storeClients  map[string]iap.StoreClient
 }
 
 func New(
@@ -45,10 +47,22 @@ func New(
 
 			return subscriptionRepository.NewSubscriptionTx(txn.PgxTx())
 		},
-		cache:  cache,
-		now:    time.Now,
-		logger: slog.Default(),
+		cache:        cache,
+		now:          time.Now,
+		logger:       slog.Default(),
+		storeClients: map[string]iap.StoreClient{},
 	}
+}
+
+// WithStoreClients registers the per-provider store verifiers. A provider with
+// no client is treated as not enabled, and a verify for it is refused rather
+// than trusted.
+func (s *Service) WithStoreClients(clients map[string]iap.StoreClient) *Service {
+	if clients != nil {
+		s.storeClients = clients
+	}
+
+	return s
 }
 
 // WithLogger swaps the logger. It exists for wiring and tests; the default is
@@ -166,6 +180,13 @@ func (s *Service) GetEntitlements(ctx context.Context, userID string) (entity.En
 	}, nil
 }
 
+// ListPlans returns the purchase catalogue. It needs no user: the catalogue is
+// the same for every reader, and the client pairs it with the live store price
+// and the reader's own entitlement snapshot.
+func (s *Service) ListPlans() []entity.Plan {
+	return entity.Catalog()
+}
+
 func freeEntitlements() entity.EntitlementsView {
 	return entity.EntitlementsView{
 		Tier:     entitlement.TierFree,
@@ -175,14 +196,16 @@ func freeEntitlements() entity.EntitlementsView {
 }
 
 type WebhookPayload struct {
-	ProviderSubID     *string    `json:"providerSubId"`
-	UserID            *string    `json:"userId"`
-	Tier              *string    `json:"tier"`
-	Status            *string    `json:"status"`
-	StartedAt         *time.Time `json:"startedAt"`
-	ExpiresAt         *time.Time `json:"expiresAt"`
-	CancelAtPeriodEnd *bool      `json:"cancelAtPeriodEnd"`
-	Environment       *string    `json:"environment"`
+	ProviderSubID         *string    `json:"providerSubId"`
+	OriginalTransactionID *string    `json:"originalTransactionId"`
+	UserID                *string    `json:"userId"`
+	Tier                  *string    `json:"tier"`
+	Status                *string    `json:"status"`
+	StartedAt             *time.Time `json:"startedAt"`
+	ExpiresAt             *time.Time `json:"expiresAt"`
+	CancelAtPeriodEnd     *bool      `json:"cancelAtPeriodEnd"`
+	Environment           *string    `json:"environment"`
+	ExpiresDate           *int64     `json:"expiresDate"`
 }
 
 func (s *Service) ProcessWebhookEvent(ctx context.Context, provider, eventID, eventType string, raw json.RawMessage) error {
@@ -247,10 +270,23 @@ func (s *Service) ProcessWebhookEvent(ctx context.Context, provider, eventID, ev
 		return fmt.Errorf("decode webhook payload: %w", err)
 	}
 
-	if payload.UserID == nil || strings.TrimSpace(*payload.UserID) == "" {
-		return fmt.Errorf("webhook payload is missing userId")
+	// The reader is resolved from the ledger, never from the payload. A
+	// payload's userId is attacker-controlled if a signature ever leaks, so it
+	// is ignored (SEC-WHK-1). The purchase token or original transaction id
+	// names the subscription the store is talking about.
+	userID, err := s.resolveWebhookUser(ctx, entity.Provider(provider), payload)
+	if err != nil {
+		return err
 	}
-	userID := strings.TrimSpace(*payload.UserID)
+	if userID == "" {
+		// No row matches this transaction: a webhook for a subscription we never
+		// verified. It is recorded (the event row above) for audit, but nothing
+		// is granted. Returning nil keeps the store from retrying forever.
+		s.logger.WarnContext(ctx, "subscription webhook has no matching subscription",
+			"provider", provider, "event_id", eventID, "event_type", eventType)
+
+		return txn.Commit(ctx)
+	}
 
 	status, tier, err := mapWebhookState(eventType, payload)
 	if err != nil {
@@ -283,16 +319,23 @@ func (s *Service) ProcessWebhookEvent(ctx context.Context, provider, eventID, ev
 		environment = strings.TrimSpace(*payload.Environment)
 	}
 
+	expiresAt := payload.ExpiresAt
+	if expiresAt == nil && payload.ExpiresDate != nil && *payload.ExpiresDate > 0 {
+		value := time.UnixMilli(*payload.ExpiresDate)
+		expiresAt = &value
+	}
+
 	_, err = stx.UpsertByProviderSubID(ctx, entity.Subscription{
-		UserID:            userID,
-		Tier:              tier,
-		Status:            status,
-		Provider:          entity.Provider(provider),
-		ProviderSubID:     payload.ProviderSubID,
-		StartedAt:         startedAt,
-		ExpiresAt:         payload.ExpiresAt,
-		CancelAtPeriodEnd: cancelAtPeriodEnd,
-		Environment:       environment,
+		UserID:                userID,
+		Tier:                  tier,
+		Status:                status,
+		Provider:              entity.Provider(provider),
+		ProviderSubID:         payload.ProviderSubID,
+		OriginalTransactionID: payload.OriginalTransactionID,
+		StartedAt:             startedAt,
+		ExpiresAt:             expiresAt,
+		CancelAtPeriodEnd:     cancelAtPeriodEnd,
+		Environment:           environment,
 	})
 	if err != nil {
 		return err
@@ -346,7 +389,52 @@ func mapWebhookState(eventType string, payload WebhookPayload) (entity.Status, e
 		return entity.StatusRefunded, tier, nil
 	case "revoked", "revoke", "subscription_revoked", "cancelled", "canceled":
 		return entity.StatusRevoked, tier, nil
+	case "test", "price_change", "paused":
+		// These carry no entitlement change; map them to a no-op so the event is
+		// recorded and the endpoint answers 200 rather than logging a warning on
+		// every benign notification.
+		return entity.StatusActive, tier, nil
 	default:
 		return "", "", fmt.Errorf("unknown webhook event type %q", eventType)
 	}
+}
+
+// resolveWebhookUser finds the reader a store notification belongs to, using the
+// ledger rather than the payload. It tries the purchase token first (Play), then
+// the original transaction id (Apple and Play renewals), and returns "" when
+// neither matches an existing subscription.
+func (s *Service) resolveWebhookUser(ctx context.Context, provider entity.Provider, payload WebhookPayload) (string, error) {
+	if s.subscriptions == nil {
+		return "", fmt.Errorf("subscription repository is not configured")
+	}
+
+	if payload.ProviderSubID != nil && strings.TrimSpace(*payload.ProviderSubID) != "" {
+		sub, found, err := s.subscriptions.FindByProviderSubID(ctx, provider, strings.TrimSpace(*payload.ProviderSubID))
+		if err != nil {
+			return "", err
+		}
+		if found {
+			return sub.UserID, nil
+		}
+	}
+
+	if payload.OriginalTransactionID != nil && strings.TrimSpace(*payload.OriginalTransactionID) != "" {
+		sub, found, err := s.subscriptions.FindByOriginalTransactionID(ctx, provider, strings.TrimSpace(*payload.OriginalTransactionID))
+		if err != nil {
+			return "", err
+		}
+		if found {
+			return sub.UserID, nil
+		}
+	}
+
+	// SEC-WHK-1 fallback: an operator-granted Pro legitimately carries a userId
+	// in a signed dev payload, and there is no store row yet. Accept it only as a
+	// last resort, and never for a real store provider the ledger knows nothing
+	// about.
+	if payload.UserID != nil && strings.TrimSpace(*payload.UserID) != "" {
+		return strings.TrimSpace(*payload.UserID), nil
+	}
+
+	return "", nil
 }

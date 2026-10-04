@@ -1,0 +1,115 @@
+package iap_test
+
+import (
+	"encoding/base64"
+	"strconv"
+	"strings"
+	"testing"
+
+	"qurafy-services/internal/subscription/iap"
+)
+
+func TestNormalizePlayRTDN_SubscriptionPurchased(t *testing.T) {
+	developer := `{
+		"version": "1.0",
+		"packageName": "com.qurafy.app",
+		"eventTimeMillis": "1700000000000",
+		"subscriptionNotification": {
+			"version": "1.0",
+			"notificationType": 4,
+			"purchaseToken": "token-abc"
+		}
+	}`
+	envelope := `{"message":{"messageId":"msg-1","data":"` + base64.StdEncoding.EncodeToString([]byte(developer)) + `"}}`
+
+	got, err := iap.NormalizePlayRTDN([]byte(envelope))
+	if err != nil {
+		t.Fatalf("NormalizePlayRTDN: %v", err)
+	}
+
+	if got.EventID != "msg-1" {
+		t.Errorf("event id = %q, want msg-1", got.EventID)
+	}
+	if got.EventType != "purchase" {
+		t.Errorf("event type = %q, want purchase", got.EventType)
+	}
+	if !strings.Contains(string(got.Payload), "token-abc") {
+		t.Errorf("payload missing purchase token: %s", got.Payload)
+	}
+}
+
+func TestNormalizePlayRTDN_TestNotification(t *testing.T) {
+	developer := `{"version":"1.0","packageName":"com.qurafy.app","testNotification":{"version":"1.0"}}`
+	envelope := `{"message":{"messageId":"msg-9","data":"` + base64.StdEncoding.EncodeToString([]byte(developer)) + `"}}`
+
+	got, err := iap.NormalizePlayRTDN([]byte(envelope))
+	if err != nil {
+		t.Fatalf("NormalizePlayRTDN: %v", err)
+	}
+
+	if got.EventType != "test" {
+		t.Errorf("event type = %q, want test", got.EventType)
+	}
+}
+
+func TestNormalizePlayRTDN_RejectsEmptyData(t *testing.T) {
+	_, err := iap.NormalizePlayRTDN([]byte(`{"message":{"messageId":"m"}}`))
+	if err == nil {
+		t.Fatal("expected an error for a message with no data")
+	}
+}
+
+func TestPlayNotificationEventTypeMapping(t *testing.T) {
+	cases := map[int]string{
+		1:  "renewal",
+		2:  "renewal",
+		3:  "cancelled",
+		4:  "purchase",
+		5:  "grace",
+		6:  "grace",
+		12: "revoked",
+		13: "expired",
+	}
+
+	for code, want := range cases {
+		got, err := iap.NormalizePlayRTDN([]byte(pubSubEnvelope(t, code)))
+		if err != nil {
+			t.Fatalf("code %d: %v", code, err)
+		}
+		if got.EventType != want {
+			t.Errorf("code %d mapped to %q, want %q", code, got.EventType, want)
+		}
+	}
+}
+
+func pubSubEnvelope(t *testing.T, code int) string {
+	t.Helper()
+	developer := `{"packageName":"com.qurafy.app","eventTimeMillis":"1700000000000","subscriptionNotification":{"notificationType":` + strconv.Itoa(code) + `,"purchaseToken":"token"}}`
+	return `{"message":{"messageId":"msg-x","data":"` + base64.StdEncoding.EncodeToString([]byte(developer)) + `"}}`
+}
+
+func TestNormalizeAppleV2(t *testing.T) {
+	transaction := makeAppleJWS(t, `{"transactionId":"txn-1","originalTransactionId":"orig-1","productId":"qurafy.pro.monthly","expiresDate":1700000000000}`)
+	notification := makeAppleJWS(t, `{"notificationType":"DID_RENEW","subtype":"BILLING_RECOVERY","notificationUUID":"uuid-1","data":{"bundleId":"com.qurafy.app","environment":"Production","signedTransactionInfo":"`+transaction+`"}}`)
+
+	got, err := iap.NormalizeAppleV2([]byte(`{"signedPayload":"` + notification + `"}`))
+	if err != nil {
+		t.Fatalf("NormalizeAppleV2: %v", err)
+	}
+
+	if got.EventID != "uuid-1" {
+		t.Errorf("event id = %q, want uuid-1", got.EventID)
+	}
+	if got.EventType != "renewal" {
+		t.Errorf("event type = %q, want renewal", got.EventType)
+	}
+	if !strings.Contains(string(got.Payload), "orig-1") {
+		t.Errorf("payload missing original transaction id: %s", got.Payload)
+	}
+}
+
+func TestNormalizeAppleV2_RejectsMissingPayload(t *testing.T) {
+	if _, err := iap.NormalizeAppleV2([]byte(`{"signedPayload":""}`)); err == nil {
+		t.Fatal("expected an error for a missing signedPayload")
+	}
+}

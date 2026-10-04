@@ -62,6 +62,18 @@ type DailyVerse struct {
 	CreatedAt     pgtype.Timestamptz
 }
 
+type IapVerification struct {
+	ID            pgtype.UUID
+	UserID        pgtype.UUID
+	Provider      string
+	ProviderSubID pgtype.Text
+	TransactionID string
+	Environment   string
+	Status        string
+	RequestHash   string
+	CreatedAt     pgtype.Timestamptz
+}
+
 type IdempotencyKey struct {
 	RequestID    pgtype.UUID
 	UserID       pgtype.UUID
@@ -212,18 +224,21 @@ type ScheduleReflection struct {
 }
 
 type Subscription struct {
-	ID                pgtype.UUID
-	UserID            pgtype.UUID
-	Tier              string
-	Status            string
-	Provider          string
-	ProviderSubID     pgtype.Text
-	StartedAt         pgtype.Timestamptz
-	ExpiresAt         pgtype.Timestamptz
-	CancelAtPeriodEnd bool
-	Environment       string
-	CreatedAt         pgtype.Timestamptz
-	UpdatedAt         pgtype.Timestamptz
+	ID                    pgtype.UUID
+	UserID                pgtype.UUID
+	Tier                  string
+	Status                string
+	Provider              string
+	ProviderSubID         pgtype.Text
+	OriginalTransactionID pgtype.Text
+	LinkedPurchaseToken   pgtype.Text
+	LastVerifiedAt        pgtype.Timestamptz
+	StartedAt             pgtype.Timestamptz
+	ExpiresAt             pgtype.Timestamptz
+	CancelAtPeriodEnd     bool
+	Environment           string
+	CreatedAt             pgtype.Timestamptz
+	UpdatedAt             pgtype.Timestamptz
 }
 
 type SubscriptionEvent struct {

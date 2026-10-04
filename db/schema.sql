@@ -439,18 +439,21 @@ CREATE INDEX IF NOT EXISTS idx_notification_preferences_recap_due
     WHERE pencapaian_enabled AND recap_next_send_at IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS subscriptions (
-    id                   UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_id              UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    tier                 TEXT NOT NULL CHECK (tier IN ('free', 'pro')),
-    status               TEXT NOT NULL CHECK (status IN ('active', 'grace', 'expired', 'refunded', 'revoked')),
-    provider             TEXT NOT NULL,
-    provider_sub_id      TEXT,
-    started_at           TIMESTAMPTZ NOT NULL,
-    expires_at           TIMESTAMPTZ,
-    cancel_at_period_end BOOLEAN NOT NULL DEFAULT false,
-    environment          TEXT NOT NULL DEFAULT 'production',
-    created_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at           TIMESTAMPTZ NOT NULL DEFAULT now()
+    id                       UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id                  UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    tier                     TEXT NOT NULL CHECK (tier IN ('free', 'pro')),
+    status                   TEXT NOT NULL CHECK (status IN ('active', 'grace', 'expired', 'refunded', 'revoked')),
+    provider                 TEXT NOT NULL,
+    provider_sub_id          TEXT,
+    original_transaction_id  TEXT,
+    linked_purchase_token    TEXT,
+    last_verified_at         TIMESTAMPTZ,
+    started_at               TIMESTAMPTZ NOT NULL,
+    expires_at               TIMESTAMPTZ,
+    cancel_at_period_end     BOOLEAN NOT NULL DEFAULT false,
+    environment              TEXT NOT NULL DEFAULT 'production',
+    created_at               TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at               TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE INDEX IF NOT EXISTS idx_subscriptions_user_lookup
@@ -458,6 +461,10 @@ CREATE INDEX IF NOT EXISTS idx_subscriptions_user_lookup
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_subscriptions_provider_sub
     ON subscriptions(provider, provider_sub_id);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_subscriptions_original_transaction
+    ON subscriptions (provider, original_transaction_id)
+    WHERE original_transaction_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS subscription_events (
     id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -470,4 +477,22 @@ CREATE TABLE IF NOT EXISTS subscription_events (
 
 CREATE INDEX IF NOT EXISTS idx_subscription_events_provider
     ON subscription_events(provider, processed_at);
+
+CREATE TABLE IF NOT EXISTS iap_verifications (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id         UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    provider        TEXT NOT NULL,
+    provider_sub_id TEXT,
+    transaction_id  TEXT NOT NULL,
+    environment     TEXT NOT NULL DEFAULT 'production',
+    status          TEXT NOT NULL CHECK (status IN ('verified', 'rejected', 'replayed')),
+    request_hash    TEXT NOT NULL,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_iap_verifications_transaction
+    ON iap_verifications (provider, transaction_id, environment);
+
+CREATE INDEX IF NOT EXISTS idx_iap_verifications_user
+    ON iap_verifications (user_id, created_at DESC);
 

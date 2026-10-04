@@ -33,6 +33,22 @@ func mapSubscription(row generated.Subscription) entity.Subscription {
 		providerSubID = &row.ProviderSubID.String
 	}
 
+	var originalTransactionID *string
+	if row.OriginalTransactionID.Valid {
+		originalTransactionID = &row.OriginalTransactionID.String
+	}
+
+	var linkedPurchaseToken *string
+	if row.LinkedPurchaseToken.Valid {
+		linkedPurchaseToken = &row.LinkedPurchaseToken.String
+	}
+
+	var lastVerifiedAt *time.Time
+	if row.LastVerifiedAt.Valid {
+		value := row.LastVerifiedAt.Time
+		lastVerifiedAt = &value
+	}
+
 	var expiresAt *time.Time
 	if row.ExpiresAt.Valid {
 		value := row.ExpiresAt.Time
@@ -40,18 +56,21 @@ func mapSubscription(row generated.Subscription) entity.Subscription {
 	}
 
 	return entity.Subscription{
-		ID:                uuid.UUID(row.ID.Bytes).String(),
-		UserID:            uuid.UUID(row.UserID.Bytes).String(),
-		Tier:              entity.Tier(row.Tier),
-		Status:            entity.Status(row.Status),
-		Provider:          entity.Provider(row.Provider),
-		ProviderSubID:     providerSubID,
-		StartedAt:         row.StartedAt.Time,
-		ExpiresAt:         expiresAt,
-		CancelAtPeriodEnd: row.CancelAtPeriodEnd,
-		Environment:       row.Environment,
-		CreatedAt:         row.CreatedAt.Time,
-		UpdatedAt:         row.UpdatedAt.Time,
+		ID:                    uuid.UUID(row.ID.Bytes).String(),
+		UserID:                uuid.UUID(row.UserID.Bytes).String(),
+		Tier:                  entity.Tier(row.Tier),
+		Status:                entity.Status(row.Status),
+		Provider:              entity.Provider(row.Provider),
+		ProviderSubID:         providerSubID,
+		OriginalTransactionID: originalTransactionID,
+		LinkedPurchaseToken:   linkedPurchaseToken,
+		LastVerifiedAt:        lastVerifiedAt,
+		StartedAt:             row.StartedAt.Time,
+		ExpiresAt:             expiresAt,
+		CancelAtPeriodEnd:     row.CancelAtPeriodEnd,
+		Environment:           row.Environment,
+		CreatedAt:             row.CreatedAt.Time,
+		UpdatedAt:             row.UpdatedAt.Time,
 	}
 }
 

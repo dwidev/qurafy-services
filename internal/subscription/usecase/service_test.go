@@ -21,17 +21,19 @@ import (
 )
 
 type memorySubRepo struct {
-	activeSubs   map[string]entity.Subscription
-	latestSubs   map[string]entity.Subscription
-	events       map[string]entity.SubscriptionEvent
-	upsertCalled []entity.Subscription
+	activeSubs    map[string]entity.Subscription
+	latestSubs    map[string]entity.Subscription
+	events        map[string]entity.SubscriptionEvent
+	upsertCalled  []entity.Subscription
+	verifications map[string]entity.IAPVerification
 }
 
 func newMemorySubRepo() *memorySubRepo {
 	return &memorySubRepo{
-		activeSubs: make(map[string]entity.Subscription),
-		latestSubs: make(map[string]entity.Subscription),
-		events:     make(map[string]entity.SubscriptionEvent),
+		activeSubs:    make(map[string]entity.Subscription),
+		latestSubs:    make(map[string]entity.Subscription),
+		events:        make(map[string]entity.SubscriptionEvent),
+		verifications: make(map[string]entity.IAPVerification),
 	}
 }
 
@@ -54,6 +56,30 @@ func (m *memorySubRepo) UpsertByProviderSubID(_ context.Context, s entity.Subscr
 		delete(m.activeSubs, s.UserID)
 	}
 	return s, nil
+}
+
+func (m *memorySubRepo) FindByProviderSubID(_ context.Context, provider entity.Provider, providerSubID string) (entity.Subscription, bool, error) {
+	for _, sub := range m.latestSubs {
+		if sub.Provider == provider && sub.ProviderSubID != nil && *sub.ProviderSubID == providerSubID {
+			return sub, true, nil
+		}
+	}
+	return entity.Subscription{}, false, nil
+}
+
+func (m *memorySubRepo) FindByOriginalTransactionID(_ context.Context, provider entity.Provider, originalTransactionID string) (entity.Subscription, bool, error) {
+	for _, sub := range m.latestSubs {
+		if sub.Provider == provider && sub.OriginalTransactionID != nil && *sub.OriginalTransactionID == originalTransactionID {
+			return sub, true, nil
+		}
+	}
+	return entity.Subscription{}, false, nil
+}
+
+// Upserted returns the subscriptions written so far, so a test can prove a
+// replayed verify wrote nothing new.
+func (m *memorySubRepo) Upserted() []entity.Subscription {
+	return m.upsertCalled
 }
 
 func (m *memorySubRepo) InsertEvent(_ context.Context, e entity.SubscriptionEvent) (bool, error) {
@@ -96,12 +122,22 @@ func (w *txSubscriptionWriter) Insert(_ context.Context, s entity.Subscription) 
 	return s, nil
 }
 
+func (w *txSubscriptionWriter) InsertVerification(_ context.Context, v entity.IAPVerification) (bool, error) {
+	key := string(v.Provider) + "|" + v.TransactionID + "|" + v.Environment
+	if _, exists := w.repo.verifications[key]; exists {
+		return false, nil
+	}
+	w.tx.stagedVerification = &v
+	return true, nil
+}
+
 // fakeTx stages writes so a rollback can drop them, mirroring a real
 // transaction rather than writing straight through.
 type fakeTx struct {
-	repo        *memorySubRepo
-	stagedEvent *entity.SubscriptionEvent
-	stagedSub   *entity.Subscription
+	repo               *memorySubRepo
+	stagedEvent        *entity.SubscriptionEvent
+	stagedSub          *entity.Subscription
+	stagedVerification *entity.IAPVerification
 }
 
 func (t *fakeTx) PgxTx() pgx.Tx { return nil }
@@ -113,6 +149,10 @@ func (t *fakeTx) Commit(context.Context) error {
 	if t.stagedSub != nil {
 		_, _ = t.repo.UpsertByProviderSubID(context.Background(), *t.stagedSub)
 	}
+	if t.stagedVerification != nil {
+		key := string(t.stagedVerification.Provider) + "|" + t.stagedVerification.TransactionID + "|" + t.stagedVerification.Environment
+		t.repo.verifications[key] = *t.stagedVerification
+	}
 
 	return nil
 }
@@ -120,6 +160,7 @@ func (t *fakeTx) Commit(context.Context) error {
 func (t *fakeTx) Rollback(context.Context) error {
 	t.stagedEvent = nil
 	t.stagedSub = nil
+	t.stagedVerification = nil
 
 	return nil
 }
@@ -357,8 +398,8 @@ func TestService_GetEntitlements(t *testing.T) {
 		if view.Tier != entitlement.TierPro || view.Status != entity.StatusActive {
 			t.Errorf("unexpected tier/status: %v/%v", view.Tier, view.Status)
 		}
-		if len(view.Features) != 14 {
-			t.Fatalf("expected exactly 14 Pro features, got %d (%v)", len(view.Features), view.Features)
+		if len(view.Features) != 13 {
+			t.Fatalf("expected exactly 13 Pro features, got %d (%v)", len(view.Features), view.Features)
 		}
 		if view.ExpiresAt == nil || !view.ExpiresAt.Equal(future) {
 			t.Errorf("ExpiresAt = %v, want %v", view.ExpiresAt, future)

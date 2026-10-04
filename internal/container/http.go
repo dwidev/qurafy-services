@@ -1,6 +1,7 @@
 package container
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"time"
@@ -49,16 +50,72 @@ func buildHandlers(svc *services, verifier iap.Verifier, logger *slog.Logger) *h
 	}
 }
 
-// buildIAPVerifier assembles the purchase-notification verifier from config.
+// buildStoreClients assembles the per-provider receipt verifiers from config.
+// A provider whose credentials are absent is left out of the map, so a verify
+// for it is refused with PURCHASE_PROVIDER_UNAVAILABLE rather than trusted.
+func buildStoreClients(cfg appconfig.Config) map[string]iap.StoreClient {
+	clients := make(map[string]iap.StoreClient)
+
+	if cfg.PlayPackageName != "" && cfg.PlayServiceAccountJSON != "" {
+		client, err := iap.NewPlayClient(context.Background(), iap.PlayConfig{
+			PackageName:        cfg.PlayPackageName,
+			ServiceAccountJSON: []byte(cfg.PlayServiceAccountJSON),
+		})
+		if err == nil {
+			clients[iap.ProviderPlayStore] = client
+		}
+	}
+
+	if cfg.AppleBundleID != "" && cfg.AppleIssuerID != "" && cfg.AppleKeyID != "" && cfg.ApplePrivateKey != "" {
+		client, err := iap.NewAppleClient(iap.AppleConfig{
+			BundleID:      cfg.AppleBundleID,
+			IssuerID:      cfg.AppleIssuerID,
+			KeyID:         cfg.AppleKeyID,
+			PrivateKeyPEM: []byte(cfg.ApplePrivateKey),
+			Environment:   cfg.AppleEnvironment,
+		})
+		if err == nil {
+			clients[iap.ProviderAppStore] = client
+		}
+	}
+
+	return clients
+}
+
+// buildIAPVerifier assembles the webhook verifier from config.
 //
-// It is the interim shared-secret guard: a provider with no secret stays
-// unconfigured and its webhook is rejected. When the real store integrations
-// land, only this constructor changes — the handler and service do not.
+// With the real stores wired, each provider gets the check its store uses:
+// Google-signed OIDC for Play RTDN via Pub/Sub, and an Apple-authored JWS chain
+// for App Store notifications. The interim HMAC guard is kept only when
+// IAP_ALLOW_HMAC is set (development), so a deploy without store credentials can
+// still exercise the endpoint locally without opening the door in production.
 func buildIAPVerifier(cfg appconfig.Config) iap.Verifier {
-	return iap.NewHMACVerifier(map[string]string{
-		iap.ProviderPlayStore: cfg.PlayStoreWebhookSecret,
-		iap.ProviderAppStore:  cfg.AppStoreWebhookSecret,
-	})
+	verifiers := make(map[string]iap.Verifier)
+
+	if cfg.PlayPubSubAudience != "" {
+		verifiers[iap.ProviderPlayStore] = iap.NewPlayOIDCVerifier(cfg.PlayPubSubAudience)
+	}
+
+	if cfg.AppleRootCAsPEM != "" {
+		if appleVerifier, err := iap.NewAppleNotificationVerifier([]byte(cfg.AppleRootCAsPEM)); err == nil {
+			verifiers[iap.ProviderAppStore] = appleVerifier
+		}
+	}
+
+	if cfg.IAPAllowHMAC {
+		hmac := iap.NewHMACVerifier(map[string]string{
+			iap.ProviderPlayStore: cfg.PlayStoreWebhookSecret,
+			iap.ProviderAppStore:  cfg.AppStoreWebhookSecret,
+		})
+		if _, ok := verifiers[iap.ProviderPlayStore]; !ok {
+			verifiers[iap.ProviderPlayStore] = hmac
+		}
+		if _, ok := verifiers[iap.ProviderAppStore]; !ok {
+			verifiers[iap.ProviderAppStore] = hmac
+		}
+	}
+
+	return iap.NewMultiVerifier(verifiers)
 }
 
 func (c *Container) Router(logger *slog.Logger) http.Handler {

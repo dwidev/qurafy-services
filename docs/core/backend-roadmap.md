@@ -350,7 +350,6 @@ Aturan: `BR-NOTIF-1` … `BR-NOTIF-12` (`docs/core/business-rules.md` §7). **Ke
 
 **B. Registrasi Error Sentinels (`pkg/apperror/errors.go`):**
 ```go
-ErrSmartRecoveryLimitExceeded        // 422 SMART_RECOVERY_LIMIT_EXCEEDED
 ErrArchiveExportProRequired          // 422 ARCHIVE_EXPORT_PRO_REQUIRED
 ErrArchiveShareProRequired           // 422 ARCHIVE_SHARE_PRO_REQUIRED
 ErrReminderCustomSendHourProRequired // 422 REMINDER_CUSTOM_SEND_HOUR_PRO_REQUIRED
@@ -408,9 +407,11 @@ CREATE TABLE subscription_events (
 
 **DoD Phase 2:** unit test usecase subscription mencakup pembelian sukses, perpanjangan, kedaluwarsa otomatis, refund penuh, grace period, penolakan event duplikat; `GET /me/entitlements` respons konsisten lintas perangkat. — **Selesai.** Proses webhook kini memakai satu transaksi DB (`subscription_tx.go`): baris event dan baris langganan commit bersama, sehingga retry toko tidak pernah menemukan event tercatat tanpa entitlement berubah.
 
+**IAP store nyata (implementasi lanjutan).** Integrasi Google Play + App Store dikerjakan: verifikasi receipt server-side (`iap/play.go` via Google Play Developer API, `iap/apple.go` via App Store Server API), endpoint klien `POST /subscriptions/verify` (`VerifyPurchase`) yang menulis entitlement dari sesi login (bukan payload), katalog `GET /subscriptions/plans`, dan verifier webhook asli (OIDC Google untuk Pub/Sub Play, rantai JWS Apple). Webhook tidak lagi menurunkan `userId` dari payload — di-resolve dari ledger `subscriptions` + `iap_verifications` (menutup SEC-WHK-1). Migrasi `0026_subscription_iap_ledger.sql` menambah `original_transaction_id`, `linked_purchase_token`, `last_verified_at`, dan tabel `iap_verifications`.
+
 ### 15.3 Phase 3 — Adaptasi & Gating Fitur Existing (Server-Side Enforcement)
 
-1. **Smart Recovery vs Target Change (`internal/khatam`):** migrasi `smart_recovery_count` + `last_smart_recovery_at`; `operation == "smart_recovery"` Free dibatasi 1x/rolling 7 hari (tolak ke-2 dengan `422 SMART_RECOVERY_LIMIT_EXCEEDED` + `data.nextAvailableAt`); `target_change` tidak menyentuh counter.
+1. **Smart Recovery vs Target Change (`internal/khatam`):** migrasi `smart_recovery_count` + `last_smart_recovery_at`; `operation == "smart_recovery"` **gratis tanpa kuota untuk semua paket** (tidak ada gating tier); `target_change` tidak menyentuh counter. — **Direvisi:** sebelumnya Free dibatasi 1x/rolling 7 hari; pembatasan dicabut karena pemulihan adalah hak ibadah (`MR-1`…`MR-10`) dan karena `target_change` memakai mesin jadwal yang sama sehingga kuota recovery tidak bermakna.
 2. **Mode Jeda Pro (`pkg/entitlement` & `internal/khatam`):** `LimitsFor(TierPro)` → `PauseMaxDays: 0` (unmetered); limit `0` melewati cek durasi produk, tetap tunduk validasi tanggal & proteksi downgrade (MR-12).
 3. **Ekspor CSV Arsip (`internal/khatam`):** handler `ExportArchives` cek tier (`422 ARCHIVE_EXPORT_PRO_REQUIRED`); list & detail arsip tetap gratis.
 4. **Pengingat Send Hour (`internal/reminder`):** konfig `REMINDER_DEFAULT_SEND_HOUR` (default 20); validasi `sendHourIsCustom`, blokir custom hour Free; `storedSendHour` tetap dilaporkan terpisah agar pilihan lama tidak hilang (`MR-12`); worker `reminderjob` menyaring pengiriman bila entitlement habis — termasuk menjadwalkan ulang baris yang tersimpan pada jam custom Pro lama ke default, dan tidak mengirim pada jam itu.
@@ -430,9 +431,10 @@ CREATE TABLE subscription_events (
 | Fitur | Skenario Uji Validasi | Hasil yang Diharapkan |
 |---|---|---|
 | **Entitlement** | Purchase atau Renewal pada perangkat A, restore pada perangkat B | Snapshot entitlement identik di kedua perangkat |
-| **Smart Recovery** | User Free melakukan `smart_recovery` 1x lalu request ke-2 dalam < 7 hari | Request pertama sukses, ke-2 ditolak `422 SMART_RECOVERY_LIMIT_EXCEEDED` |
+| **Smart Recovery** | User Free melakukan `smart_recovery` berkali-kali dalam < 7 hari | Semua sukses — recovery gratis tanpa kuota untuk semua paket |
 | **Target Change** | User Free 5x `target_change` berurutan | Semua sukses, `smart_recovery_count` tetap 0 |
 | **Mode Jeda** | User Pro menjeda 45 hari berturut-turut | Berhasil tanpa `PAUSE_DURATION_EXCEEDED` |
+| **Mode Jeda (Free)** | User Free menjeda 5 hari | Berhasil (batas baru); 6 hari ditolak `PAUSE_DURATION_EXCEEDED` |
 | **Mode Jeda Downgrade** | Expiry Pro saat user dalam jeda 20 hari | Jeda tetap aktif hingga `paused_until`; Free limit hanya pada jeda berikutnya |
 | **Arsip View vs Export** | User Free `GET /plans?status=completed` dan `/plans/archive/export` | List sukses, Export ditolak `422 ARCHIVE_EXPORT_PRO_REQUIRED` |
 | **Reminder Custom Hour** | User Free set jam 22:00 (default 20:00) | Ditolak `422 REMINDER_CUSTOM_SEND_HOUR_PRO_REQUIRED` |

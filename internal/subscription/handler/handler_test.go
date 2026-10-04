@@ -10,11 +10,13 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 
+	appmiddleware "qurafy-services/internal/middleware"
 	subscriptionEntity "qurafy-services/internal/subscription/entity"
 	subscriptionHandler "qurafy-services/internal/subscription/handler"
 	"qurafy-services/internal/subscription/iap"
@@ -58,6 +60,24 @@ func (m *memorySubRepo) InsertEvent(_ context.Context, e subscriptionEntity.Subs
 	return true, nil
 }
 
+func (m *memorySubRepo) FindByProviderSubID(_ context.Context, provider subscriptionEntity.Provider, providerSubID string) (subscriptionEntity.Subscription, bool, error) {
+	for _, s := range m.active {
+		if s.Provider == provider && s.ProviderSubID != nil && *s.ProviderSubID == providerSubID {
+			return s, true, nil
+		}
+	}
+	return subscriptionEntity.Subscription{}, false, nil
+}
+
+func (m *memorySubRepo) FindByOriginalTransactionID(_ context.Context, provider subscriptionEntity.Provider, originalTransactionID string) (subscriptionEntity.Subscription, bool, error) {
+	for _, s := range m.active {
+		if s.Provider == provider && s.OriginalTransactionID != nil && *s.OriginalTransactionID == originalTransactionID {
+			return s, true, nil
+		}
+	}
+	return subscriptionEntity.Subscription{}, false, nil
+}
+
 // fakeTxBeginner and txWriter give the handler test a working transaction seam
 // without a database, so the webhook path can be exercised end to end.
 type fakeTxBeginner struct{}
@@ -82,6 +102,15 @@ func (w txWriter) UpsertByProviderSubID(ctx context.Context, s subscriptionEntit
 
 func (w txWriter) Insert(ctx context.Context, s subscriptionEntity.Subscription) (subscriptionEntity.Subscription, error) {
 	return w.repo.UpsertByProviderSubID(ctx, s)
+}
+
+func (w txWriter) InsertVerification(_ context.Context, v subscriptionEntity.IAPVerification) (bool, error) {
+	key := string(v.Provider) + "|" + v.TransactionID + "|" + v.Environment
+	if w.repo.events[key] {
+		return false, nil
+	}
+	w.repo.events[key] = true
+	return true, nil
 }
 
 func newService(repo *memorySubRepo) *subscriptionUsecase.Service {
@@ -110,6 +139,77 @@ func sign(body []byte) string {
 	mac.Write(body)
 
 	return hex.EncodeToString(mac.Sum(nil))
+}
+
+func TestHandler_Plans_ReturnsCatalogue(t *testing.T) {
+	h := newHandler(newMemorySubRepo())
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/subscriptions/plans", nil)
+	rr := httptest.NewRecorder()
+
+	h.Plans(rr, req)
+
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rr.Code, rr.Body.String())
+	}
+
+	body := rr.Body.String()
+	for _, want := range []string{"free", "pro_monthly", "pro_yearly", "qurafy_pro_monthly", "qurafy.pro.monthly"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("catalogue response is missing %q: %s", want, body)
+		}
+	}
+	// Prices must not be served: the client reads them from the store SDK.
+	if strings.Contains(body, "price") {
+		t.Errorf("catalogue must not carry prices: %s", body)
+	}
+}
+
+func TestHandler_Verify_UnauthorizedWithoutPrincipal(t *testing.T) {
+	h := newHandler(newMemorySubRepo())
+
+	body := []byte(`{"provider":"play_store","productId":"qurafy_pro_monthly","purchaseToken":"t"}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/subscriptions/verify", bytes.NewReader(body))
+	rr := httptest.NewRecorder()
+
+	h.Verify(rr, req)
+
+	if rr.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 without a principal, got %d", rr.Code)
+	}
+}
+
+func TestHandler_Verify_UnknownProduct(t *testing.T) {
+	h := newHandler(newMemorySubRepo())
+
+	body := []byte(`{"provider":"play_store","productId":"qurafy_pro_weekly","purchaseToken":"t"}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/subscriptions/verify", bytes.NewReader(body))
+	req = req.WithContext(appmiddleware.WithPrincipal(req.Context(), appmiddleware.Principal{UserID: "u-1"}))
+	rr := httptest.NewRecorder()
+
+	h.Verify(rr, req)
+
+	if rr.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422 for an unknown product, got %d: %s", rr.Code, rr.Body.String())
+	}
+	if !strings.Contains(rr.Body.String(), "PURCHASE_PRODUCT_UNKNOWN") {
+		t.Errorf("expected PURCHASE_PRODUCT_UNKNOWN, got %s", rr.Body.String())
+	}
+}
+
+func TestHandler_Plans_PubliclyReadable(t *testing.T) {
+	// The catalogue is public at the handler layer; auth is enforced by the
+	// router middleware. This pins that the handler itself needs no principal.
+	h := newHandler(newMemorySubRepo())
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/subscriptions/plans", nil)
+	rr := httptest.NewRecorder()
+
+	h.Plans(rr, req)
+
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected the handler to serve the catalogue, got %d", rr.Code)
+	}
 }
 
 func TestHandler_Entitlements_Unauthorized(t *testing.T) {
