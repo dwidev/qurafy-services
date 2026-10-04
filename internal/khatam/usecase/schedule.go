@@ -381,7 +381,7 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 	// never be sent from within the khatam transaction, and a list row that could
 	// not be written must not undo a finished khatam.
 	if isPlanCompleted && planFound && plan.UserID != "" {
-		s.recordKhatamCompleted(ctx, plan.UserID, schedule.PlanID)
+		s.recordKhatamCompleted(ctx, plan.UserID, schedule.PlanID, plan.StartPosition)
 	}
 
 	progress, err := s.getProgressSnapshot(ctx, schedule.PlanID)

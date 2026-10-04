@@ -30,7 +30,7 @@ func TestEveryAchievementKindRendersSomething(t *testing.T) {
 	seen := map[string]bool{}
 
 	for _, kind := range AchievementKinds() {
-		message := RenderAchievement(kind, 0)
+		message := RenderAchievement(entity.Milestone{Kind: kind})
 
 		if message.Title == "" || message.Body == "" {
 			t.Errorf("kind %s rendered an empty message", kind)
@@ -71,7 +71,7 @@ func TestAchievementCopyFitsThePushBodyBudget(t *testing.T) {
 	)
 
 	for _, kind := range AchievementKinds() {
-		message := RenderAchievement(kind, 0)
+		message := RenderAchievement(entity.Milestone{Kind: kind})
 
 		if runes := utf8.RuneCountInString(message.Body); runes < minBodyRunes {
 			t.Errorf("kind %s: body is %d characters, below the %d floor, so it reads as a status line: %q",
@@ -141,7 +141,7 @@ func TestEveryAchievementKindHasAnIcon(t *testing.T) {
 			t.Errorf("kind %s: icon %q is %d characters, expected exactly one", kind, icon, runes)
 		}
 
-		if !strings.HasPrefix(RenderAchievement(kind, 0).Title, icon+" ") {
+		if !strings.HasPrefix(RenderAchievement(entity.Milestone{Kind: kind}).Title, icon+" ") {
 			t.Errorf("kind %s: rendered title does not open with the icon %q", kind, icon)
 		}
 	}
@@ -153,7 +153,7 @@ func TestBodyCarriesNoIcon(t *testing.T) {
 	const icons = "🌱🌿🌳📖🏅🎉🌙"
 
 	for _, kind := range AchievementKinds() {
-		if body := RenderAchievement(kind, 0).Body; strings.ContainsAny(body, icons) {
+		if body := RenderAchievement(entity.Milestone{Kind: kind}).Body; strings.ContainsAny(body, icons) {
 			t.Errorf("kind %s: body carries an icon: %q", kind, body)
 		}
 	}
@@ -219,5 +219,83 @@ func TestRenderHikmahNamesTheSurahByItsLatinName(t *testing.T) {
 
 	if strings.Contains(body, "Sapi Betina") {
 		t.Errorf("expected the translated meaning to stay out of the body, got %q", body)
+	}
+}
+
+// TestKhatamFullBodyClaimsTheWholeQuran pins the full form's wording: only a plan
+// that began at Al-Fatihah 1:1 may claim the first page.
+func TestKhatamFullBodyClaimsTheWholeQuran(t *testing.T) {
+	message := khatamCopy(&entity.KhatamFact{IsFull: true})
+
+	if !strings.Contains(message.Body, "halaman pertama sampai halaman terakhir") {
+		t.Errorf("expected the whole-Quran wording, got %q", message.Body)
+	}
+
+	if strings.Contains(message.Body, khatamContinuedUnknownSurah) {
+		t.Errorf("the full form must not use the partway fallback, got %q", message.Body)
+	}
+}
+
+// TestKhatamContinuedBodyNamesTheSurah pins the partway form: it names the surah
+// the plan began at and never claims the first page.
+func TestKhatamContinuedBodyNamesTheSurah(t *testing.T) {
+	message := khatamCopy(&entity.KhatamFact{IsFull: false, StartingSurah: "An-Nas"})
+
+	if !strings.Contains(message.Body, "An-Nas") {
+		t.Errorf("expected the starting surah to be named, got %q", message.Body)
+	}
+
+	if strings.Contains(message.Body, "halaman pertama") {
+		t.Errorf("a partway plan must not claim the first page, got %q", message.Body)
+	}
+}
+
+// TestKhatamContinuedWithoutNameStaysHonest pins the fallback for a plan whose
+// starting surah name is missing: the sentence must still read whole and true,
+// never a half-built phrase and never a claim of the first page.
+func TestKhatamContinuedWithoutNameStaysHonest(t *testing.T) {
+	message := khatamCopy(&entity.KhatamFact{IsFull: false})
+
+	if !strings.Contains(message.Body, khatamContinuedUnknownSurah) {
+		t.Errorf("expected the partway fallback, got %q", message.Body)
+	}
+
+	if strings.Contains(message.Body, "halaman pertama") {
+		t.Errorf("the fallback must not claim the first page, got %q", message.Body)
+	}
+
+	if strings.Contains(message.Body, "dari  sampai") {
+		t.Errorf("the fallback left a gap where the surah should be, got %q", message.Body)
+	}
+}
+
+// TestKhatamContinuedBodyFitsTheBudgetWithTheLongestName guards the one body
+// whose length varies by input: the longest surah name must not push it past the
+// collapsed-push ceiling.
+func TestKhatamContinuedBodyFitsTheBudgetWithTheLongestName(t *testing.T) {
+	const maxBodyRunes = 180
+
+	for _, name := range []string{"An-Nas", "Ali 'Imran", "Al-Muzzammil", "Al-Muthaffifin", "At-Takwir"} {
+		message := khatamCopy(&entity.KhatamFact{IsFull: false, StartingSurah: name})
+
+		if runes := utf8.RuneCountInString(message.Body); runes > maxBodyRunes {
+			t.Errorf("surah %q: body is %d characters, above the %d ceiling: %q",
+				name, runes, maxBodyRunes, message.Body)
+		}
+	}
+}
+
+// TestKhatamTitleIsTheSameForBothForms records the choice: only the body tells
+// the two apart, so the title — the half a collapsed push shows — is identical.
+func TestKhatamTitleIsTheSameForBothForms(t *testing.T) {
+	full := khatamCopy(&entity.KhatamFact{IsFull: true})
+	continued := khatamCopy(&entity.KhatamFact{IsFull: false, StartingSurah: "An-Nas"})
+
+	if full.Title != continued.Title {
+		t.Errorf("expected one shared title, got %q and %q", full.Title, continued.Title)
+	}
+
+	if full.Body == continued.Body {
+		t.Error("expected the two bodies to differ")
 	}
 }

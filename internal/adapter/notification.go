@@ -232,8 +232,12 @@ func NewNotificationAchievement(notifications *notificationusecase.Service) *Not
 	return &NotificationAchievement{notifications: notifications}
 }
 
-func (a *NotificationAchievement) RecordKhatamCompleted(ctx context.Context, userID string, planID string) error {
-	return a.notifications.RecordKhatamCompleted(ctx, userID, planID)
+func (a *NotificationAchievement) RecordKhatamCompleted(ctx context.Context, userID string, planID string, start khatamentity.ReadingPosition) error {
+	return a.notifications.RecordKhatamCompleted(ctx, userID, planID, notificationentity.KhatamStart{
+		Surah:     start.Surah,
+		Verse:     start.Verse,
+		SurahName: start.SurahName,
+	})
 }
 
 // RecordFirstPlan reports the first-plan celebration as the khatam domain's own

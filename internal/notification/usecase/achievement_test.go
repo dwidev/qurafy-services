@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,11 +15,11 @@ func TestKhatamCelebrationHappensOnce(t *testing.T) {
 	service, items, _, _, _ := testService(t)
 	ctx := context.Background()
 
-	if err := service.RecordKhatamCompleted(ctx, "user-1", "plan-a"); err != nil {
+	if err := service.RecordKhatamCompleted(ctx, "user-1", "plan-a", khatamFullStart()); err != nil {
 		t.Fatalf("record: %v", err)
 	}
 
-	if err := service.RecordKhatamCompleted(ctx, "user-1", "plan-a"); err != nil {
+	if err := service.RecordKhatamCompleted(ctx, "user-1", "plan-a", khatamFullStart()); err != nil {
 		t.Fatalf("record again: %v", err)
 	}
 
@@ -71,8 +72,8 @@ func TestKhatamCelebrationIsPerPlan(t *testing.T) {
 	service, items, _, _, _ := testService(t)
 	ctx := context.Background()
 
-	_ = service.RecordKhatamCompleted(ctx, "user-1", "plan-a")
-	_ = service.RecordKhatamCompleted(ctx, "user-1", "plan-b")
+	_ = service.RecordKhatamCompleted(ctx, "user-1", "plan-a", khatamFullStart())
+	_ = service.RecordKhatamCompleted(ctx, "user-1", "plan-b", khatamFullStart())
 
 	if got := len(items.all()); got != 2 {
 		t.Errorf("expected two rows, got %d", got)
@@ -284,7 +285,7 @@ func TestAchievementIsStampedInTheReadersTimezone(t *testing.T) {
 		return time.Date(2026, 9, 29, 19, 0, 0, 0, time.UTC)
 	})
 
-	if err := service.RecordKhatamCompleted(context.Background(), "user-1", "plan-a"); err != nil {
+	if err := service.RecordKhatamCompleted(context.Background(), "user-1", "plan-a", khatamFullStart()); err != nil {
 		t.Fatalf("record: %v", err)
 	}
 
@@ -296,5 +297,75 @@ func TestAchievementIsStampedInTheReadersTimezone(t *testing.T) {
 	want := time.Date(2026, 9, 30, 0, 0, 0, 0, time.UTC)
 	if !all[0].LocalDate.Equal(want) {
 		t.Errorf("expected the row stamped %s, got %s", want, all[0].LocalDate)
+	}
+}
+
+// khatamFullStart is the start position of a plan that covers the whole Quran.
+func khatamFullStart() entity.KhatamStart {
+	return entity.KhatamStart{Surah: 1, Verse: 1, SurahName: "Al-Fatihah"}
+}
+
+// TestKhatamFromFirstPageClaimsTheWholeQuran pins the full form: a plan that
+// began at Al-Fatihah 1:1 did carry the reader through the whole Quran, and the
+// wording says so.
+func TestKhatamFromFirstPageClaimsTheWholeQuran(t *testing.T) {
+	service, items, _, _, _ := testService(t)
+
+	if err := service.RecordKhatamCompleted(context.Background(), "user-1", "plan-a", khatamFullStart()); err != nil {
+		t.Fatalf("record: %v", err)
+	}
+
+	all := items.all()
+	if len(all) != 1 {
+		t.Fatalf("expected one row, got %d", len(all))
+	}
+
+	if !strings.Contains(all[0].Body, "halaman pertama sampai halaman terakhir") {
+		t.Errorf("expected the whole-Quran wording, got %q", all[0].Body)
+	}
+}
+
+// TestKhatamFromLaterSurahNamesTheSurah is the honest other form: a plan that
+// began at An-Nas finished its schedule, not the whole Quran, so the wording
+// names the surah and never claims the first page.
+func TestKhatamFromLaterSurahNamesTheSurah(t *testing.T) {
+	service, items, _, _, _ := testService(t)
+
+	start := entity.KhatamStart{Surah: 114, Verse: 1, SurahName: "An-Nas"}
+	if err := service.RecordKhatamCompleted(context.Background(), "user-1", "plan-a", start); err != nil {
+		t.Fatalf("record: %v", err)
+	}
+
+	all := items.all()
+	if len(all) != 1 {
+		t.Fatalf("expected one row, got %d", len(all))
+	}
+
+	if !strings.Contains(all[0].Body, "An-Nas") {
+		t.Errorf("expected the starting surah to be named, got %q", all[0].Body)
+	}
+
+	if strings.Contains(all[0].Body, "halaman pertama") {
+		t.Errorf("a mid-Quran plan must not claim the first page, got %q", all[0].Body)
+	}
+}
+
+// TestKhatamFromLaterAyahOfFatihahIsPartway pins the boundary: beginning at
+// Al-Fatihah ayah 3 is not the whole Quran, even though it is the same surah.
+func TestKhatamFromLaterAyahOfFatihahIsPartway(t *testing.T) {
+	service, items, _, _, _ := testService(t)
+
+	start := entity.KhatamStart{Surah: 1, Verse: 3, SurahName: "Al-Fatihah"}
+	if err := service.RecordKhatamCompleted(context.Background(), "user-1", "plan-a", start); err != nil {
+		t.Fatalf("record: %v", err)
+	}
+
+	all := items.all()
+	if len(all) != 1 {
+		t.Fatalf("expected one row, got %d", len(all))
+	}
+
+	if strings.Contains(all[0].Body, "halaman pertama") {
+		t.Errorf("a plan that began at ayah 3 must not claim the first page, got %q", all[0].Body)
 	}
 }

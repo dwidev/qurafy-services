@@ -125,13 +125,20 @@ func TestCreatePlan_RollsBackWhenSchedulesFail(t *testing.T) {
 }
 
 // fakeAchievementRecorder stands in for the notification adapter. It reports a
-// fixed celebration, or nil when the reader has had a plan before.
+// fixed celebration, or nil when the reader has had a plan before. It records
+// the last khatam start it was handed, so a test can assert the position was
+// passed through untouched.
 type fakeAchievementRecorder struct {
 	celebration *entity.Notification
 	err         error
+	khatamStart entity.ReadingPosition
+	khatamCalls int
 }
 
-func (f *fakeAchievementRecorder) RecordKhatamCompleted(context.Context, string, string) error {
+func (f *fakeAchievementRecorder) RecordKhatamCompleted(_ context.Context, _, _ string, start entity.ReadingPosition) error {
+	f.khatamStart = start
+	f.khatamCalls++
+
 	return nil
 }
 

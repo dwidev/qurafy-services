@@ -1819,7 +1819,7 @@ Dua catatan yang berlaku untuk seluruh area ini:
 }
 ```
 
-_(Catatan: `payload` memuat peta `data` yang sama dengan yang dibawa push (§5.7), sehingga logika tautan dalam aplikasi untuk daftar dan untuk ketukan notifikasi adalah kode yang sama. `kind` bernilai salah satu dari `daily`, `weekend`, `behind`, `resume`, `first_plan`, `khatam_completed`, `streak_7`, `streak_30`, `streak_100`, `juz_5`, `juz_10`, `juz_15`, atau `daily_verse`. Teks `title` dan `body` dibekukan saat pemberitahuan dibuat, sehingga riwayat tidak pernah berubah kalimatnya ketika katalog teks diperbarui.)_
+_(Catatan: `payload` memuat peta `data` yang sama dengan yang dibawa push (§5.7), sehingga logika tautan dalam aplikasi untuk daftar dan untuk ketukan notifikasi adalah kode yang sama. `kind` bernilai salah satu dari `daily`, `weekend`, `behind`, `resume`, `first_plan`, `khatam_completed`, `streak_7`, `streak_30`, `streak_100`, `juz_5`, `juz_10`, `juz_15`, atau `daily_verse`. Teks `title` dan `body` dibekukan saat pemberitahuan dibuat, sehingga riwayat tidak pernah berubah kalimatnya ketika katalog teks diperbarui. Khusus `khatam_completed`, bentuk `body` mengikuti titik mulai rencana: "dari halaman pertama sampai halaman terakhir Al-Qur'an" bila rencana dimulai di Al-Fatihah 1:1, atau "dari <nama surah> sampai halaman terakhir Al-Qur'an" bila dimulai di tempat lain. Bentuk `title` dan skema `payload` tidak berubah.)_
 
 **Error:**
 

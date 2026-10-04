@@ -140,8 +140,8 @@ func TestFirstPlanKeyIsEvergreen(t *testing.T) {
 }
 
 func TestKhatamKeyIsPerPlan(t *testing.T) {
-	first := KhatamCompletedMilestone("plan-a")
-	second := KhatamCompletedMilestone("plan-b")
+	first := KhatamCompletedMilestone("plan-a", KhatamFact{IsFull: true})
+	second := KhatamCompletedMilestone("plan-b", KhatamFact{IsFull: false, StartingSurah: "An-Nas"})
 
 	if first.DedupKey == second.DedupKey {
 		t.Error("expected a distinct key per plan")
@@ -149,6 +149,39 @@ func TestKhatamKeyIsPerPlan(t *testing.T) {
 
 	if got := first.DedupKey; got != "achievement:khatam_completed:plan-a" {
 		t.Errorf("unexpected key %s", got)
+	}
+}
+
+// TestKhatamKeyIgnoresStart pins that where a plan began never enters the dedup
+// key: a plan is celebrated once, and the same plan with a different fact must
+// still collide on the same key.
+func TestKhatamKeyIgnoresStart(t *testing.T) {
+	full := KhatamCompletedMilestone("plan-a", KhatamFact{IsFull: true})
+	continued := KhatamCompletedMilestone("plan-a", KhatamFact{IsFull: false, StartingSurah: "An-Nas"})
+
+	if full.DedupKey != continued.DedupKey {
+		t.Errorf("start position leaked into the dedup key: %s vs %s", full.DedupKey, continued.DedupKey)
+	}
+}
+
+func TestKhatamStartFact(t *testing.T) {
+	cases := []struct {
+		name  string
+		start KhatamStart
+		full  bool
+	}{
+		{"al-fatihah first ayah is the whole quran", KhatamStart{Surah: 1, Verse: 1}, true},
+		{"an earlier ayah of al-fatihah already began partway", KhatamStart{Surah: 1, Verse: 3}, false},
+		{"a later surah is partway", KhatamStart{Surah: 2, Verse: 1}, false},
+		{"the last surah is partway", KhatamStart{Surah: 114, Verse: 1, SurahName: "An-Nas"}, false},
+	}
+
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			if got := testCase.start.Fact().IsFull; got != testCase.full {
+				t.Errorf("IsFull = %v, want %v", got, testCase.full)
+			}
+		})
 	}
 }
 

@@ -250,6 +250,78 @@ func TestCompleteSchedule_PlanStatsIncludeClosingSession(t *testing.T) {
 	}
 }
 
+// TestCompleteSchedule_PassesStartPositionToTheRecorder pins that the plan's
+// starting position — the fact the wording needs to tell a whole-Quran khatam
+// from a partway one — reaches the recorder untouched. The plan began at An-Nas,
+// so a regression that dropped or zeroed the start would show up here.
+func TestCompleteSchedule_PassesStartPositionToTheRecorder(t *testing.T) {
+	schedule := entity.PlanSchedule{
+		ID:            "sch-last",
+		PlanID:        "plan-1",
+		DayNumber:     30,
+		StartPosition: entity.ReadingPosition{Surah: 114, Verse: 1},
+		EndPosition:   entity.ReadingPosition{Surah: 114, Verse: 6},
+	}
+	start := entity.ReadingPosition{Surah: 114, Verse: 1, SurahName: "An-Nas"}
+	plan := entity.KhatamPlan{ID: "plan-1", UserID: "user-1", Status: entity.PlanStatusActive, StartPosition: start}
+
+	recorder := &fakeAchievementRecorder{}
+
+	planRepo := &mockPlanRepo{
+		findByIDFn: func(context.Context, string) (entity.KhatamPlan, bool, error) {
+			return plan, true, nil
+		},
+	}
+	scheduleRepo := &mockScheduleRepo{
+		findByIDFn: func(context.Context, string) (entity.PlanSchedule, bool, error) {
+			return schedule, true, nil
+		},
+		getProgressStatsFn: func(context.Context, string) (int, int, error) {
+			return 30, 29, nil
+		},
+	}
+	sessionRepo := &mockSessionRepo{
+		findByScheduleIDFn: func(context.Context, string) ([]entity.ReadingSession, error) {
+			return nil, nil
+		},
+		findByPlanIDFn: func(context.Context, string) ([]entity.ReadingSession, error) {
+			return nil, nil
+		},
+	}
+	mockKtx := &mockKhatamTx{
+		createSessionFn: func(_ context.Context, session entity.ReadingSession) (entity.ReadingSession, error) {
+			return session, nil
+		},
+		updateStatusFn: func(context.Context, string, entity.ScheduleStatus) error { return nil },
+		updatePlanFn:   func(context.Context, string, entity.PlanStatus) error { return nil },
+	}
+	mockKtx.completePlanWithStatsFn = func(context.Context, string, string, time.Time, int, int) error {
+		return nil
+	}
+
+	svc := New(planRepo, scheduleRepo, sessionRepo, &mockTxBeginner{}, nil)
+	svc.newTx = func(database.Tx) repository.KhatamTx { return mockKtx }
+	svc.WithAchievementRecorder(recorder)
+
+	_, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
+		ScheduleID:      "sch-last",
+		EndPosition:     entity.ReadingPosition{Surah: 114, Verse: 6},
+		EndedAt:         time.Now(),
+		DurationSeconds: 300,
+	})
+	if err != nil {
+		t.Fatalf("unexpected completion error: %v", err)
+	}
+
+	if recorder.khatamCalls != 1 {
+		t.Fatalf("expected exactly one khatam celebration, got %d", recorder.khatamCalls)
+	}
+
+	if recorder.khatamStart != start {
+		t.Errorf("expected start %+v to reach the recorder, got %+v", start, recorder.khatamStart)
+	}
+}
+
 func TestCompleteSchedule_Idempotency(t *testing.T) {
 	redisStore := newMockRedisStore()
 	redisStore.store["idempotency:req-duplicate"] = "1"

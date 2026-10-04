@@ -19,12 +19,17 @@ type AchievementInput struct {
 
 // RecordKhatamCompleted records the celebration for a finished plan. It is
 // called after the khatam transaction has committed, never inside it.
-func (s *Service) RecordKhatamCompleted(ctx context.Context, userID string, planID string) error {
+//
+// start is the plan's starting position, which is all the wording needs to tell
+// a whole-Quran khatam from one that began mid-Quran. It is read here rather than
+// stored again on the plan: a derived boolean would have to be backfilled and
+// kept in step with start_position, and the plan already carries the truth.
+func (s *Service) RecordKhatamCompleted(ctx context.Context, userID string, planID string, start entity.KhatamStart) error {
 	if strings.TrimSpace(userID) == "" || strings.TrimSpace(planID) == "" {
 		return nil
 	}
 
-	return s.emitMilestone(ctx, userID, entity.KhatamCompletedMilestone(planID), s.now())
+	return s.emitMilestone(ctx, userID, entity.KhatamCompletedMilestone(planID, start.Fact()), s.now())
 }
 
 // RecordFirstPlan records the celebration for a reader's very first plan. The
@@ -157,7 +162,7 @@ func (s *Service) emitMilestoneItem(
 	localDate time.Time,
 	pushStatus entity.PushStatus,
 ) (entity.Item, bool, error) {
-	message := RenderAchievement(milestone.Kind, milestone.Value)
+	message := RenderAchievement(milestone)
 
 	payload := map[string]string{
 		"category": string(entity.CategoryPencapaian),

@@ -26,8 +26,45 @@ type Milestone struct {
 	Kind     Kind
 	DedupKey string
 	// Value is the number the message states: the streak length or the juz
-	// count. It is the only fact the copy may use.
+	// count. It is the only numeric fact the copy may use.
 	Value int
+	// Khatam carries the starting point of a finished plan, so the wording can
+	// tell a whole-Quran khatam apart from one that began mid-Quran. It is set
+	// only for KindKhatamCompleted; every other kind leaves it nil.
+	Khatam *KhatamFact
+}
+
+// KhatamFact is what the khatam wording needs to know about where a plan began.
+// It is derived from the plan's stored start position rather than stored again:
+// a boolean column copied from start_position is a fact guaranteed to drift.
+type KhatamFact struct {
+	// IsFull is true when the plan began at Al-Fatihah 1:1, which is the only
+	// start that means the reader covered the whole Quran.
+	IsFull bool
+	// StartingSurah is the Indonesian name of the surah the plan began at. It may
+	// be empty on rows written before the name was enriched; the wording falls
+	// back to a general sentence in that case.
+	StartingSurah string
+}
+
+// KhatamStart is the notification domain's own view of a plan's starting point,
+// expressed in the coordinates it needs rather than in the khatam domain's full
+// ReadingPosition. The adapter maps between them, so neither domain has to know
+// the other's type.
+type KhatamStart struct {
+	Surah     int
+	Verse     int
+	SurahName string
+}
+
+// Fact reduces a start position to the wording's fact. A whole-Quran khatam is
+// the single point Al-Fatihah 1:1; every other start, including a later ayah of
+// Al-Fatihah, is a plan the reader began partway through.
+func (s KhatamStart) Fact() KhatamFact {
+	return KhatamFact{
+		IsFull:        s.Surah == 1 && s.Verse == 1,
+		StartingSurah: s.SurahName,
+	}
 }
 
 // StreakMilestones returns every streak threshold the current run has reached.
@@ -93,11 +130,14 @@ func JuzMilestones(pagesBefore, pagesAfter int) []Milestone {
 	return milestones
 }
 
-// KhatamCompletedMilestone is emitted once per finished plan.
-func KhatamCompletedMilestone(planID string) Milestone {
+// KhatamCompletedMilestone is emitted once per finished plan. The fact carries
+// where the plan began, so the wording can differ, but it never enters the dedup
+// key: a plan is celebrated once regardless of where it started.
+func KhatamCompletedMilestone(planID string, fact KhatamFact) Milestone {
 	return Milestone{
 		Kind:     KindKhatamCompleted,
 		DedupKey: "achievement:khatam_completed:" + planID,
+		Khatam:   &fact,
 	}
 }
 

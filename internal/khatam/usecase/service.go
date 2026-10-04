@@ -29,7 +29,11 @@ type AnalyticsCacheInvalidator interface {
 // transaction, and a notification that could not be written must not undo a
 // completion: the achievement is a side effect, not part of the work.
 type AchievementRecorder interface {
-	RecordKhatamCompleted(ctx context.Context, userID string, planID string) error
+	// RecordKhatamCompleted records the finished-plan celebration. start is the
+	// plan's starting position: the notification domain derives from it whether
+	// the reader covered the whole Quran or began partway, without the plan
+	// carrying a second, drift-prone field for it.
+	RecordKhatamCompleted(ctx context.Context, userID string, planID string, start entity.ReadingPosition) error
 	// RecordFirstPlan records the first-plan celebration and returns its
 	// server-authored text, or nil when this was not the reader's first plan.
 	RecordFirstPlan(ctx context.Context, userID string) (*entity.Notification, error)
@@ -98,12 +102,12 @@ func (s *Service) WithAchievementRecorder(recorder AchievementRecorder) *Service
 // Swallowing is deliberate and matches the error discipline already used for
 // RecordTargetMet and CompletePlanWithStats: the completion is the work, and a
 // missing list row must not turn a finished khatam into a failed request.
-func (s *Service) recordKhatamCompleted(ctx context.Context, userID string, planID string) {
+func (s *Service) recordKhatamCompleted(ctx context.Context, userID string, planID string, start entity.ReadingPosition) {
 	if s.achievements == nil || userID == "" || planID == "" {
 		return
 	}
 
-	_ = s.achievements.RecordKhatamCompleted(ctx, userID, planID)
+	_ = s.achievements.RecordKhatamCompleted(ctx, userID, planID, start)
 }
 
 // recordFirstPlan emits the welcome celebration for a reader's first plan,

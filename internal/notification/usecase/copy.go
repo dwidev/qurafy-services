@@ -31,8 +31,23 @@ const (
 	firstPlanTitle = "Langkah pertamamu dimulai"
 	firstPlanBody  = "Rencana khatammu sudah siap, dimulai dari halaman pertama. Hari ini bagian pertamamu — jalani dengan tenang, sedikit demi sedikit, dan nikmati setiap bagiannya."
 
-	khatamTitle = "Khatam! Selamat, ya"
-	khatamBody  = "Rencana khatammu tuntas, dari halaman pertama sampai halaman terakhir Al-Qur'an. Semoga kebiasaan membaca yang kamu bangun hari ini bertahan jauh setelah rencana ini usai."
+	// The khatam has two forms, chosen by where the plan began. "Full" is only
+	// true when the plan started at Al-Fatihah 1:1; a plan that began mid-Quran
+	// finished its own schedule, not the whole Quran, so the wording names the
+	// surah it started at instead of claiming the first page. The title is the
+	// same either way — only the body differs.
+	khatamTitle    = "Khatam! Selamat, ya"
+	khatamFullBody = "Rencana khatammu tuntas, dari halaman pertama sampai halaman terakhir Al-Qur'an. Semoga kebiasaan membaca yang kamu bangun hari ini bertahan jauh setelah rencana ini usai."
+	// The continued body is assembled from a prefix and a tail so the starting
+	// surah drops into the middle. The tail is shared verbatim with the full form,
+	// so the closing sentence never drifts between the two.
+	khatamContinuedPrefix = "Rencana khatammu tuntas, dari "
+	khatamContinuedTail   = " sampai halaman terakhir Al-Qur'an. Semoga kebiasaan membaca yang kamu bangun hari ini bertahan jauh setelah rencana ini usai."
+	// khatamContinuedUnknownSurah is the fallback for a plan whose starting surah
+	// name is missing, which can happen on rows written before the name was
+	// enriched. It stays true without naming a surah: it never claims the first
+	// page, and it fits the same push-body budget as a named surah.
+	khatamContinuedUnknownSurah = "titik awalmu"
 
 	streak7Title   = "Sepekan penuh, tanpa putus"
 	streak7Body    = "Tujuh hari berturut-turut kamu membaca tanpa putus. Ritme inilah yang membuat perjalanan panjang terasa ringan. Pertahankan, ya — kamu sedang membangun sesuatu yang baik."
@@ -144,15 +159,16 @@ func iconFor(kind entity.Kind) string {
 
 // RenderAchievement composes an achievement message.
 //
-// The facts it may use are deliberately limited to the milestone value, so the
-// text physically cannot reference a remaining target, a deadline, or a count of
-// missed days. An unknown kind falls back to the first-plan wording rather than
-// sending nothing, but no unknown kind can reach here in the first place: the
-// database check constraint rejects it at insert.
-func RenderAchievement(kind entity.Kind, value int) Message {
-	message := achievementCopy(kind)
+// The facts it may use are deliberately limited to the milestone's own fields —
+// its value, and for a khatam the point it began at — so the text physically
+// cannot reference a remaining target, a deadline, or a count of missed days. An
+// unknown kind falls back to the first-plan wording rather than sending nothing,
+// but no unknown kind can reach here in the first place: the database check
+// constraint rejects it at insert.
+func RenderAchievement(milestone entity.Milestone) Message {
+	message := achievementCopy(milestone)
 
-	if icon := iconFor(kind); icon != "" {
+	if icon := iconFor(milestone.Kind); icon != "" {
 		message.Title = icon + " " + message.Title
 	}
 
@@ -162,13 +178,13 @@ func RenderAchievement(kind entity.Kind, value int) Message {
 // achievementCopy holds the wording without its icon, so the two can be reviewed
 // apart: the icon ladder is a visual decision, the wording is a voice decision,
 // and a reviewer checking BR-NOTIF-3 should not have to read past an emoji.
-func achievementCopy(kind entity.Kind) Message {
-	switch kind {
+func achievementCopy(milestone entity.Milestone) Message {
+	switch milestone.Kind {
 	case entity.KindFirstPlan:
 		return Message{Title: firstPlanTitle, Body: firstPlanBody}
 
 	case entity.KindKhatamCompleted:
-		return Message{Title: khatamTitle, Body: khatamBody}
+		return khatamCopy(milestone.Khatam)
 
 	case entity.KindStreak7:
 		return Message{Title: streak7Title, Body: streak7Body}
@@ -193,6 +209,31 @@ func achievementCopy(kind entity.Kind) Message {
 	}
 }
 
+// khatamCopy chooses the wording a finished plan deserves, from where it began.
+//
+// A plan that began at Al-Fatihah 1:1 carried the reader through the whole Quran,
+// so the full sentence is true. A plan that began anywhere else finished its own
+// schedule: it is still a real khatam of the plan, and the wording says so by
+// naming the surah it started at rather than claiming a first page the reader
+// never opened. A missing name — possible on rows written before the name was
+// enriched — falls back to a sentence that stays true without naming a surah.
+//
+// A nil fact, which only a caller that built the milestone wrongly could produce,
+// is treated as the continued form with no name: refusing to name a surah is
+// always honest, whereas claiming the first page might not be.
+func khatamCopy(fact *entity.KhatamFact) Message {
+	if fact != nil && fact.IsFull {
+		return Message{Title: khatamTitle, Body: khatamFullBody}
+	}
+
+	start := khatamContinuedUnknownSurah
+	if fact != nil && fact.StartingSurah != "" {
+		start = fact.StartingSurah
+	}
+
+	return Message{Title: khatamTitle, Body: khatamContinuedPrefix + start + khatamContinuedTail}
+}
+
 // AchievementKinds is every kind the catalogue can render, for the wording lint.
 func AchievementKinds() []entity.Kind {
 	return []entity.Kind{
@@ -211,7 +252,8 @@ func AchievementKinds() []entity.Kind {
 func AllCopy() []string {
 	copy := []string{
 		firstPlanTitle, firstPlanBody,
-		khatamTitle, khatamBody,
+		khatamTitle, khatamFullBody,
+		khatamContinuedPrefix, khatamContinuedTail, khatamContinuedUnknownSurah,
 		streak7Title, streak7Body,
 		streak30Title, streak30Body,
 		streak100Title, streak100Body,
@@ -223,9 +265,16 @@ func AllCopy() []string {
 	}
 
 	for _, kind := range AchievementKinds() {
-		message := RenderAchievement(kind, 0)
+		// A nil khatam fact renders the continued-without-a-name form, so the
+		// lint sees the honest fallback for the one kind whose body varies.
+		message := RenderAchievement(entity.Milestone{Kind: kind})
 		copy = append(copy, message.Title, message.Body)
 	}
+
+	// The khatam's other two bodies are chosen at run time and are not reachable
+	// from a bare kind, so each is rendered here and linted alongside the rest.
+	copy = append(copy, khatamFullBody, khatamContinuedPrefix+khatamContinuedUnknownSurah+khatamContinuedTail)
+	copy = append(copy, khatamCopy(&entity.KhatamFact{StartingSurah: "An-Nas"}).Body)
 
 	// The recap body is assembled at run time, so a sample is rendered here and
 	// linted alongside the constants: a banned word slipped into the renderer
