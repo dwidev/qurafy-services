@@ -219,7 +219,7 @@ func TestGetAnalytics_CacheHit(t *testing.T) {
 		Summary: entity.Summary{TotalPagesRead: 999},
 	}
 	raw, _ := json.Marshal(cachedData)
-	_ = cache.Set(context.Background(), fmt.Sprintf("analytics:global:user-cached:%s:%d:%d:35:5", timeutil.Today().Format(timeutil.DateFormat), int(timeutil.Today().Month()), timeutil.Today().Year()), string(raw), time.Hour)
+	_ = cache.Set(context.Background(), fmt.Sprintf("analytics:global:user-cached:%s:%d:%d:0:35:5", timeutil.Today().Format(timeutil.DateFormat), int(timeutil.Today().Month()), timeutil.Today().Year()), string(raw), time.Hour)
 
 	repo := &mockAnalyticsRepo{err: apperror.ErrDatabaseUnavailable}
 	svc := usecase.New(repo, cache).WithTierProvider(mockTierProvider{tier: entitlement.TierPro})
@@ -230,6 +230,79 @@ func TestGetAnalytics_CacheHit(t *testing.T) {
 	}
 	if res.Summary.TotalPagesRead != 999 {
 		t.Errorf("expected cached TotalPagesRead 999, got %d", res.Summary.TotalPagesRead)
+	}
+}
+
+// TestGetAnalytics_WeekOffset checks that weekOffset shifts the weekly view
+// (and the week range label) into the past.
+func TestGetAnalytics_WeekOffset(t *testing.T) {
+	svc := usecase.New(&mockAnalyticsRepo{}, newMockRedis()).WithTierProvider(mockTierProvider{tier: entitlement.TierPro})
+
+	today := timeutil.Today()
+	thisMonday, _ := timeutil.WeekRangeOffset(today, 0)
+	lastMonday, _ := timeutil.WeekRangeOffset(today, 1)
+
+	current, err := svc.GetAnalytics(context.Background(), "user-week", usecase.AnalyticsParams{WeekOffset: 0})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if current.WeeklyOverview.Bars[0].Date != thisMonday.Format(timeutil.DateFormat) {
+		t.Errorf("offset 0: expected first bar %s, got %s",
+			thisMonday.Format(timeutil.DateFormat), current.WeeklyOverview.Bars[0].Date)
+	}
+
+	previous, err := svc.GetAnalytics(context.Background(), "user-week", usecase.AnalyticsParams{WeekOffset: 1})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if previous.WeeklyOverview.Bars[0].Date != lastMonday.Format(timeutil.DateFormat) {
+		t.Errorf("offset 1: expected first bar %s, got %s",
+			lastMonday.Format(timeutil.DateFormat), previous.WeeklyOverview.Bars[0].Date)
+	}
+	if previous.WeeklyOverview.WeekRange == current.WeeklyOverview.WeekRange {
+		t.Errorf("expected different weekRange between offset 0 and 1, both %q", current.WeeklyOverview.WeekRange)
+	}
+
+	// negative offset clamps to the current week, so it must match offset 0
+	clamped, err := svc.GetAnalytics(context.Background(), "user-week-clamped", usecase.AnalyticsParams{WeekOffset: -5})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if clamped.WeeklyOverview.Bars[0].Date != thisMonday.Format(timeutil.DateFormat) {
+		t.Errorf("negative offset: expected clamp to current week %s, got %s",
+			thisMonday.Format(timeutil.DateFormat), clamped.WeeklyOverview.Bars[0].Date)
+	}
+}
+
+// TestGetAnalytics_BackdatedMonth checks that a past month is rendered from its
+// own first day — a different calendar/label than the current month.
+func TestGetAnalytics_BackdatedMonth(t *testing.T) {
+	svc := usecase.New(&mockAnalyticsRepo{}, newMockRedis()).WithTierProvider(mockTierProvider{tier: entitlement.TierPro})
+
+	today := timeutil.Today()
+	prev := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, -1, 0)
+
+	res, err := svc.GetAnalytics(context.Background(), "user-month", usecase.AnalyticsParams{
+		Month: int(prev.Month()),
+		Year:  prev.Year(),
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	fullMonths := []string{
+		"", "Januari", "Februari", "Maret", "April", "Mei", "Juni",
+		"Juli", "Agustus", "September", "Oktober", "November", "Desember",
+	}
+	if res.MonthlyOverview.Year != prev.Year() || res.MonthlyOverview.Month != fullMonths[int(prev.Month())] {
+		t.Errorf("expected monthly overview for %s %d, got %s %d",
+			prev.Format("Jan"), prev.Year(), res.MonthlyOverview.Month, res.MonthlyOverview.Year)
+	}
+	if len(res.MonthlyOverview.Calendar) == 0 {
+		t.Error("expected a non-empty calendar for the backdated month")
+	}
+	if got := res.MonthlyOverview.Calendar[0].Date; got != prev.Format(timeutil.DateFormat) {
+		t.Errorf("expected first calendar day %s, got %s", prev.Format(timeutil.DateFormat), got)
 	}
 }
 

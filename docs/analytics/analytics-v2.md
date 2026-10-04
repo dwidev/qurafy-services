@@ -24,8 +24,11 @@ Saat ini respons `GET /api/v1/analytics` hanya menyediakan array mentah `dailySt
 - **Query Parameters:**
   - `month` (integer, opsional, `1-12`, default: bulan berjalan)
   - `year` (integer, opsional, default: tahun berjalan)
+  - `weekOffset` (integer, opsional, default: `0`; `0` = minggu ini, `1` = minggu lalu, dst. Nilai negatif di-clamp ke `0`. Menggeser `weeklyOverview` dan `comparison.thisWeek/lastWeek`)
   - `days` (integer, opsional, default: `35`, min: `7`, max: `90`)
   - `recentLimit` (integer, opsional, default: `5`, max: `20`)
+
+> **Backdate:** `month` + `year` menavigasi `monthlyOverview`/`comparison.thisMonth/lastMonth` ke bulan lampau (dirender sebagai bulan penuh); `weekOffset` menavigasi `weeklyOverview`/`comparison.thisWeek/lastWeek` ke minggu lampau (Senin–Minggu penuh). Keduanya boleh digabung.
 
 ---
 

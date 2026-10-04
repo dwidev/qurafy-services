@@ -2295,8 +2295,11 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
 - **Query Parameters:**
   - `month` (integer, opsional, `1-12`, default: bulan berjalan)
   - `year` (integer, opsional, default: tahun berjalan)
+  - `weekOffset` (integer, opsional, default: 0; `0` = minggu ini, `1` = minggu lalu, dst. Nilai negatif di-clamp ke 0)
   - `days` (integer, opsional, default: 35, min: 7, max: 90)
   - `recentLimit` (integer, opsional, default: 5, max: 20)
+
+> **Backdate:** kirim `month` + `year` untuk melihat bulan lampau (mis. `?month=3&year=2025`) dan/atau `weekOffset` untuk melihat minggu lampau (mis. `?weekOffset=1`). Bulan/minggu lampau dirender sebagai periode penuh (bulan penuh / Senin–Minggu penuh), dan objek `comparison` mengikuti periode yang dipilih.
 
 > **Catatan Durasi untuk Klien Mobile:**
 >
@@ -2782,7 +2785,7 @@ DELETE /api/v1/saved-verses?surahNumber=:surahNumber&verseNumber=:verseNumber&ty
 GET    /api/v1/saved-verses/status?surahNumber=:surahNumber
 
 # Analytics & Statistics
-GET    /api/v1/analytics?days=:days&recentLimit=:recentLimit
+GET    /api/v1/analytics?days=:days&recentLimit=:recentLimit&month=:month&year=:year&weekOffset=:weekOffset
 GET    /api/v1/analytics/yearly?year=:year
 GET    /api/v1/recaps/weekly?weekStart=:weekStart
 # Bentuk tahunan ada di §8.2, rekap mingguan di §8.3. Keduanya dibatasi ke Pro

@@ -3499,6 +3499,24 @@
                   "key": "recentLimit",
                   "value": "10",
                   "description": "Jumlah riwayat sesi terbaru (min: 1, max: 20, default: 5)"
+                },
+                {
+                  "key": "weekOffset",
+                  "value": "0",
+                  "description": "Geser tampilan mingguan ke belakang: 0 = minggu ini (default), 1 = minggu lalu, dst. Nilai negatif di-clamp ke 0.",
+                  "disabled": true
+                },
+                {
+                  "key": "month",
+                  "value": "3",
+                  "description": "Bulan untuk monthlyOverview & comparison (1-12, default: bulan berjalan).",
+                  "disabled": true
+                },
+                {
+                  "key": "year",
+                  "value": "2025",
+                  "description": "Tahun untuk parameter month (default: tahun berjalan).",
+                  "disabled": true
                 }
               ]
             },

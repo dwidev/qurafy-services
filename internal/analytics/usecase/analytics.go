@@ -20,12 +20,14 @@ const (
 	defaultRecentLimit = 5
 	minRecentLimit     = 1
 	maxRecentLimit     = 20
+	maxWeekOffset      = 260
 	cacheTTL           = 1 * time.Hour
 )
 
 type AnalyticsParams struct {
 	Month       int
 	Year        int
+	WeekOffset  int
 	Days        int
 	RecentLimit int
 }
@@ -78,7 +80,18 @@ func (s *Service) GetAnalytics(ctx context.Context, userID string, params Analyt
 		recentLimit = maxRecentLimit
 	}
 
-	cacheKey := fmt.Sprintf("analytics:global:%s:%s:%d:%d:%d:%d", userID, today.Format(timeutil.DateFormat), targetMonth, targetYear, days, recentLimit)
+	// weekOffset navigates the weekly view (and the thisWeek/lastWeek comparison)
+	// backwards: 0 = current week, 1 = previous week, and so on. Negative values
+	// are clamped to 0 so the parameter can never look into the future.
+	weekOffset := params.WeekOffset
+	if weekOffset < 0 {
+		weekOffset = 0
+	}
+	if weekOffset > maxWeekOffset {
+		weekOffset = maxWeekOffset
+	}
+
+	cacheKey := fmt.Sprintf("analytics:global:%s:%s:%d:%d:%d:%d:%d", userID, today.Format(timeutil.DateFormat), targetMonth, targetYear, weekOffset, days, recentLimit)
 	if s.cache != nil {
 		if cached, found, err := s.cache.Get(ctx, cacheKey); err == nil && found && cached != "" {
 			var data entity.AnalyticsData
@@ -101,10 +114,35 @@ func (s *Service) GetAnalytics(ctx context.Context, userID string, params Analyt
 		queryEnd = monthEnd
 	}
 
+	// Weekly view follows weekOffset; when weekOffset > 0 the range is the full
+	// Monday-Sunday of that past week, otherwise it runs up to today like before.
 	thisWeekStart, thisWeekEnd := timeutil.ThisWeekRange(today)
 	lastWeekStart, lastWeekEnd := timeutil.LastWeekRange(today)
+	if weekOffset > 0 {
+		weekStart, weekEnd := timeutil.WeekRangeOffset(today, weekOffset)
+		prevStart, prevEnd := timeutil.WeekRangeOffset(today, weekOffset+1)
+		thisWeekStart, thisWeekEnd = weekStart, weekEnd
+		lastWeekStart, lastWeekEnd = prevStart, prevEnd
+	}
+
+	// widen the dailyStats window so a back-dated week is always covered
+	if thisWeekStart.Before(queryStart) {
+		queryStart = thisWeekStart
+	}
+	if lastWeekStart.Before(queryStart) {
+		queryStart = lastWeekStart
+	}
+
+	// Monthly comparison follows the selected month. The current month keeps the
+	// "1st up to today" shape; a past month is compared as a full month against
+	// the full month before it.
 	thisMonthStart, thisMonthEnd := timeutil.ThisMonthRange(today)
 	lastMonthStart, lastMonthEnd := timeutil.LastMonthRange(today)
+	if targetMonth != int(today.Month()) || targetYear != today.Year() {
+		thisMonthStart, thisMonthEnd = monthStart, monthEnd
+		prevStart, prevEnd := timeutil.MonthRange(monthStart.AddDate(0, -1, 0).Year(), monthStart.AddDate(0, -1, 0).Month())
+		lastMonthStart, lastMonthEnd = prevStart, prevEnd
+	}
 
 	summary, err := s.repo.FindSummary(ctx, userID, today)
 	if err != nil {

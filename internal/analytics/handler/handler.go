@@ -47,6 +47,16 @@ func (h *Handler) GetAnalytics(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	weekOffset := 0
+	if wStr := r.URL.Query().Get("weekOffset"); wStr != "" {
+		if parsed, err := strconv.Atoi(wStr); err == nil {
+			weekOffset = parsed
+		} else {
+			httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "weekOffset must be a valid number"))
+			return
+		}
+	}
+
 	recentLimit := 0
 	if limitStr := r.URL.Query().Get("recentLimit"); limitStr != "" {
 		if parsed, err := strconv.Atoi(limitStr); err == nil {
@@ -57,6 +67,7 @@ func (h *Handler) GetAnalytics(w http.ResponseWriter, r *http.Request) {
 	data, err := h.analytics.GetAnalytics(r.Context(), userID, usecase.AnalyticsParams{
 		Month:       month,
 		Year:        year,
+		WeekOffset:  weekOffset,
 		Days:        days,
 		RecentLimit: recentLimit,
 	})

@@ -200,6 +200,33 @@ func LastWeekRange(today time.Time) (time.Time, time.Time) {
 	return lastWeekStart, lastWeekEnd
 }
 
+// WeekRangeFor mengembalikan Senin sampai Minggu dari minggu yang memuat ref.
+// Berbeda dengan ThisWeekRange, ujung minggu selalu hari Minggu penuh — dipakai
+// untuk menavigasi minggu lampau (mis. weekOffset > 0) yang bukan minggu berjalan.
+func WeekRangeFor(ref time.Time) (time.Time, time.Time) {
+	ref = DateOnly(ref)
+	offset := (int(ref.Weekday()) + 6) % 7
+	start := ref.AddDate(0, 0, -offset)
+	return start, start.AddDate(0, 0, 6)
+}
+
+// WeekRangeOffset mengembalikan Senin sampai Minggu untuk minggu yang tergeser
+// weeksAgo minggu ke belakang dari minggu yang memuat today. weeksAgo = 0 adalah
+// minggu berjalan (dengan ujung Minggu penuh), 1 adalah minggu lalu, dan seterusnya.
+func WeekRangeOffset(today time.Time, weeksAgo int) (time.Time, time.Time) {
+	if weeksAgo < 0 {
+		weeksAgo = 0
+	}
+	return WeekRangeFor(DateOnly(today).AddDate(0, 0, -7*weeksAgo))
+}
+
+// MonthRange mengembalikan tanggal 1 sampai hari terakhir bulan penuh untuk
+// tahun/bulan yang diberikan (tanpa memotong di hari ini).
+func MonthRange(year int, month time.Month) (time.Time, time.Time) {
+	start := time.Date(year, month, 1, 0, 0, 0, 0, time.UTC)
+	return start, start.AddDate(0, 1, -1)
+}
+
 // ThisMonthRange mengembalikan tanggal 1 bulan berjalan sampai hari ini.
 func ThisMonthRange(today time.Time) (time.Time, time.Time) {
 	today = DateOnly(today)

@@ -128,10 +128,29 @@ CREATE INDEX idx_user_daily_stats_range ON user_daily_reading_stats(user_id, act
 
 #### Query Parameters
 
-| Parameter     | Tipe    | Wajib | Keterangan                                                  |
-| :------------ | :------ | :---- | :---------------------------------------------------------- |
-| `days`        | integer | Tidak | Rentang riwayat harian (default: 35 hari, min: 7, max: 90). |
-| `recentLimit` | integer | Tidak | Jumlah riwayat sesi terbaru (default: 5, max: 20).          |
+| Parameter     | Tipe    | Wajib | Keterangan                                                                                     |
+| :------------ | :------ | :---- | :--------------------------------------------------------------------------------------------- |
+| `month`       | integer | Tidak | Bulan yang ditampilkan pada `monthlyOverview` & `comparison.thisMonth/lastMonth` (1–12, default: bulan berjalan). |
+| `year`        | integer | Tidak | Tahun untuk `month` (default: tahun berjalan).                                                 |
+| `weekOffset`  | integer | Tidak | Geser tampilan mingguan ke belakang: `0` = minggu ini (default), `1` = minggu lalu, `2` = dua minggu lalu, dst. Menentukan `weeklyOverview` & `comparison.thisWeek/lastWeek`. Nilai negatif di-clamp ke `0`. |
+| `days`        | integer | Tidak | Rentang riwayat harian (default: 35 hari, min: 7, max: 90).                                    |
+| `recentLimit` | integer | Tidak | Jumlah riwayat sesi terbaru (default: 5, max: 20).                                             |
+
+##### Navigasi Backdate
+
+- **Minggu lampau:** kirim `weekOffset` (mis. `?weekOffset=1` untuk minggu lalu). Range yang dikembalikan adalah Senin–Minggu **penuh** dari minggu tersebut, dan `comparison.thisWeek`/`lastWeek` ikut bergeser ke minggu itu vs minggu sebelumnya.
+- **Bulan lampau:** kirim `month` + `year` (mis. `?month=3&year=2025`). `monthlyOverview` dan `comparison.thisMonth`/`lastMonth` dirender sebagai **bulan penuh**; `comparison.lastMonth` memakai bulan penuh sebelumnya.
+- Kedua parameter bersifat independen dan boleh digabung, mis. `?month=3&year=2025&weekOffset=1`.
+- Saat `weekOffset=0` (default) perilaku lama dipertahankan: minggu berjalan dipotong sampai hari ini, dan bila `month`/`year` menunjuk bulan berjalan, `thisMonth` tetap "tanggal 1 s.d hari ini".
+
+##### Contoh
+
+```
+GET /api/v1/analytics?weekOffset=2
+GET /api/v1/analytics?month=3&year=2025
+GET /api/v1/analytics?month=3&year=2025&weekOffset=1&days=60
+```
+
 
 #### Response `200 OK`
 
@@ -292,7 +311,7 @@ CREATE INDEX idx_user_daily_stats_range ON user_daily_reading_stats(user_id, act
 
 ## 5. Strategi Caching (Redis)
 
-- **Key:** `analytics:global:{userId}:{days}:{recentLimit}`
+- **Key:** `analytics:global:{userId}:{today}:{month}:{year}:{weekOffset}:{days}:{recentLimit}`
 - **TTL:** 1 Jam
 - **Invalidation Triggers:**
   - Sesi baca baru dicatat (`POST /api/v1/tracker/khatam/schedules/:id/sessions`).

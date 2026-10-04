@@ -135,6 +135,70 @@ func TestDateOnly_UTCToWIB(t *testing.T) {
 	}
 }
 
+func TestWeekRangeFor(t *testing.T) {
+	// Wednesday 2026-09-09 → week is Mon 2026-09-07 .. Sun 2026-09-13
+	ref := time.Date(2026, 9, 9, 10, 0, 0, 0, time.UTC)
+	start, end := timeutil.WeekRangeFor(ref)
+
+	if start.Format(timeutil.DateFormat) != "2026-09-07" {
+		t.Errorf("expected start 2026-09-07, got %s", start.Format(timeutil.DateFormat))
+	}
+	if end.Format(timeutil.DateFormat) != "2026-09-13" {
+		t.Errorf("expected end 2026-09-13, got %s", end.Format(timeutil.DateFormat))
+	}
+	if end.Weekday() != time.Sunday {
+		t.Errorf("expected end to be Sunday, got %s", end.Weekday())
+	}
+}
+
+func TestWeekRangeOffset(t *testing.T) {
+	today := time.Date(2026, 9, 9, 10, 0, 0, 0, time.UTC) // Wednesday
+
+	start, end := timeutil.WeekRangeOffset(today, 0)
+	if start.Format(timeutil.DateFormat) != "2026-09-07" || end.Format(timeutil.DateFormat) != "2026-09-13" {
+		t.Errorf("offset 0: expected 2026-09-07..2026-09-13, got %s..%s",
+			start.Format(timeutil.DateFormat), end.Format(timeutil.DateFormat))
+	}
+
+	start, end = timeutil.WeekRangeOffset(today, 1)
+	if start.Format(timeutil.DateFormat) != "2026-08-31" || end.Format(timeutil.DateFormat) != "2026-09-06" {
+		t.Errorf("offset 1: expected 2026-08-31..2026-09-06, got %s..%s",
+			start.Format(timeutil.DateFormat), end.Format(timeutil.DateFormat))
+	}
+
+	start, end = timeutil.WeekRangeOffset(today, 2)
+	if start.Format(timeutil.DateFormat) != "2026-08-24" || end.Format(timeutil.DateFormat) != "2026-08-30" {
+		t.Errorf("offset 2: expected 2026-08-24..2026-08-30, got %s..%s",
+			start.Format(timeutil.DateFormat), end.Format(timeutil.DateFormat))
+	}
+
+	// negative offsets clamp to the current week
+	start, _ = timeutil.WeekRangeOffset(today, -3)
+	if start.Format(timeutil.DateFormat) != "2026-09-07" {
+		t.Errorf("negative offset: expected clamp to 2026-09-07, got %s", start.Format(timeutil.DateFormat))
+	}
+}
+
+func TestMonthRange(t *testing.T) {
+	start, end := timeutil.MonthRange(2026, time.February)
+	if start.Format(timeutil.DateFormat) != "2026-02-01" || end.Format(timeutil.DateFormat) != "2026-02-28" {
+		t.Errorf("February 2026: expected 2026-02-01..2026-02-28, got %s..%s",
+			start.Format(timeutil.DateFormat), end.Format(timeutil.DateFormat))
+	}
+
+	// leap year
+	start, end = timeutil.MonthRange(2024, time.February)
+	if end.Format(timeutil.DateFormat) != "2024-02-29" {
+		t.Errorf("February 2024: expected leap day 2024-02-29, got %s", end.Format(timeutil.DateFormat))
+	}
+
+	start, end = timeutil.MonthRange(2026, time.December)
+	if start.Format(timeutil.DateFormat) != "2026-12-01" || end.Format(timeutil.DateFormat) != "2026-12-31" {
+		t.Errorf("December 2026: expected 2026-12-01..2026-12-31, got %s..%s",
+			start.Format(timeutil.DateFormat), end.Format(timeutil.DateFormat))
+	}
+}
+
 func TestSecondsToMinutes(t *testing.T) {
 	tests := []struct {
 		name    string
