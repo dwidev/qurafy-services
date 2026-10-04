@@ -669,6 +669,66 @@ func (q *Queries) FindKhatamPlanByID(ctx context.Context, id pgtype.UUID) (FindK
 	return i, err
 }
 
+const findKhatamPlanByIDForUser = `-- name: FindKhatamPlanByIDForUser :one
+SELECT id, user_id, name, start_position, start_source, start_date, target_date, status, completed_at, total_reading_seconds, total_days, last_regenerated_at, paused_until, smart_recovery_count, last_smart_recovery_at, created_at, updated_at
+FROM khatam_plans
+WHERE id = $1 AND user_id = $2
+LIMIT 1
+`
+
+type FindKhatamPlanByIDForUserParams struct {
+	ID     pgtype.UUID
+	UserID pgtype.UUID
+}
+
+type FindKhatamPlanByIDForUserRow struct {
+	ID                  pgtype.UUID
+	UserID              pgtype.UUID
+	Name                pgtype.Text
+	StartPosition       []byte
+	StartSource         string
+	StartDate           pgtype.Date
+	TargetDate          pgtype.Date
+	Status              string
+	CompletedAt         pgtype.Timestamptz
+	TotalReadingSeconds int32
+	TotalDays           int32
+	LastRegeneratedAt   pgtype.Timestamptz
+	PausedUntil         pgtype.Date
+	SmartRecoveryCount  int32
+	LastSmartRecoveryAt pgtype.Timestamptz
+	CreatedAt           pgtype.Timestamptz
+	UpdatedAt           pgtype.Timestamptz
+}
+
+// Owner-scoped lookup for every entry point that receives an id straight from
+// the client. The row is returned only when the caller owns it, so a plan id
+// that belongs to another reader reads as not found (SEC-AC-1).
+func (q *Queries) FindKhatamPlanByIDForUser(ctx context.Context, arg FindKhatamPlanByIDForUserParams) (FindKhatamPlanByIDForUserRow, error) {
+	row := q.db.QueryRow(ctx, findKhatamPlanByIDForUser, arg.ID, arg.UserID)
+	var i FindKhatamPlanByIDForUserRow
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Name,
+		&i.StartPosition,
+		&i.StartSource,
+		&i.StartDate,
+		&i.TargetDate,
+		&i.Status,
+		&i.CompletedAt,
+		&i.TotalReadingSeconds,
+		&i.TotalDays,
+		&i.LastRegeneratedAt,
+		&i.PausedUntil,
+		&i.SmartRecoveryCount,
+		&i.LastSmartRecoveryAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const findKhatamScheduleByID = `-- name: FindKhatamScheduleByID :one
 SELECT id, plan_id, day_number, scheduled_date, start_position, end_position, status, created_at, updated_at
 FROM plan_schedules
@@ -678,6 +738,38 @@ LIMIT 1
 
 func (q *Queries) FindKhatamScheduleByID(ctx context.Context, id pgtype.UUID) (PlanSchedule, error) {
 	row := q.db.QueryRow(ctx, findKhatamScheduleByID, id)
+	var i PlanSchedule
+	err := row.Scan(
+		&i.ID,
+		&i.PlanID,
+		&i.DayNumber,
+		&i.ScheduledDate,
+		&i.StartPosition,
+		&i.EndPosition,
+		&i.Status,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const findKhatamScheduleByIDForUser = `-- name: FindKhatamScheduleByIDForUser :one
+SELECT ps.id, ps.plan_id, ps.day_number, ps.scheduled_date, ps.start_position, ps.end_position, ps.status, ps.created_at, ps.updated_at
+FROM plan_schedules ps
+JOIN khatam_plans kp ON kp.id = ps.plan_id
+WHERE ps.id = $1 AND kp.user_id = $2
+LIMIT 1
+`
+
+type FindKhatamScheduleByIDForUserParams struct {
+	ID     pgtype.UUID
+	UserID pgtype.UUID
+}
+
+// Owner-scoped schedule lookup. Ownership lives on the plan, so the schedule is
+// joined to it and returned only for the reader who owns the plan (SEC-AC-1).
+func (q *Queries) FindKhatamScheduleByIDForUser(ctx context.Context, arg FindKhatamScheduleByIDForUserParams) (PlanSchedule, error) {
+	row := q.db.QueryRow(ctx, findKhatamScheduleByIDForUser, arg.ID, arg.UserID)
 	var i PlanSchedule
 	err := row.Scan(
 		&i.ID,

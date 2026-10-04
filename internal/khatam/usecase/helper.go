@@ -1,6 +1,7 @@
 package usecase
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"time"
@@ -12,6 +13,56 @@ import (
 	quranpkg "qurafy-services/pkg/quran"
 	"qurafy-services/pkg/timeutil"
 )
+
+// errPlanNotFound is the single not-found error for a plan that does not exist
+// or is not owned by the caller. The two cases share one error on purpose: a
+// distinct "forbidden" would let a caller probe for other readers' plan ids
+// (SEC-AC-1).
+var errPlanNotFound = apperror.New("KHATAM_PLAN_NOT_FOUND", "khatam plan is not found", 404)
+
+// errScheduleNotFound is the same not-found discipline for schedules.
+var errScheduleNotFound = apperror.New("KHATAM_SCHEDULE_NOT_FOUND", "schedule not found", 404)
+
+// ownedPlan loads a plan by id and fails with not-found unless userID owns it.
+// Every client-facing entry point that takes a plan id from the request must
+// go through here, so a plan id belonging to another reader can neither be read
+// nor mutated (SEC-AC-1).
+func (s *Service) ownedPlan(ctx context.Context, planID, userID string) (entity.KhatamPlan, error) {
+	if strings.TrimSpace(planID) == "" || strings.TrimSpace(userID) == "" {
+		return entity.KhatamPlan{}, errPlanNotFound
+	}
+
+	plan, ok, err := s.plans.FindByIDForUser(ctx, planID, userID)
+	if err != nil {
+		return entity.KhatamPlan{}, err
+	}
+
+	if !ok {
+		return entity.KhatamPlan{}, errPlanNotFound
+	}
+
+	return plan, nil
+}
+
+// ownedSchedule loads a schedule by id and fails with not-found unless the
+// caller owns the plan it belongs to. Ownership lives on the plan, so the
+// repository resolves it through a join (SEC-AC-1).
+func (s *Service) ownedSchedule(ctx context.Context, scheduleID, userID string) (entity.PlanSchedule, error) {
+	if strings.TrimSpace(scheduleID) == "" || strings.TrimSpace(userID) == "" {
+		return entity.PlanSchedule{}, errScheduleNotFound
+	}
+
+	schedule, ok, err := s.schedules.FindByIDForUser(ctx, scheduleID, userID)
+	if err != nil {
+		return entity.PlanSchedule{}, err
+	}
+
+	if !ok {
+		return entity.PlanSchedule{}, errScheduleNotFound
+	}
+
+	return schedule, nil
+}
 
 // EnrichPosition mengisi field derived (Juz, Page, SurahName) dari sumber
 // kebenaran Surah+Verse — BUKAN dari Page lagi (docs/core/backend-requirements.md §2.7-§2.8).

@@ -18,6 +18,8 @@ Reference documents (read these first before starting work):
 - `docs/core/backend-requirements.md` — this repo's engineering rules: business logic contracts, Go best practices, database design, Redis usage
 - `docs/core/backend-tech-stack.md` — definitive package list (router, DB driver, migration tool, etc.) — the source of truth for what to `go get`
 - `docs/core/backend-roadmap.md` — project goals, phased build order (checklist per phase), Definition of Done, and the subscription (Qurafy Pro) execution detail
+- `docs/core/security-register.md` — **single source of truth for security findings** (`SEC-*`): every vulnerability with severity, evidence, and fix. Read before touching auth, access control, webhooks, or secrets; reference rule IDs — never copy finding text elsewhere
+- `docs/core/security-remediation-roadmap.md` — phased execution plan to close the findings in `security-register.md`
 - `docs/features/khatam-group.md` — authoritative requirement spec for the Group Khatam (Khatam Bareng) feature
 
 ### Document map — where each kind of truth lives
@@ -29,6 +31,7 @@ Documents are split by **kind of information**, not by feature. Before writing o
 | **Binding business rules** (`BR-*`, `MR-*`) | `docs/core/business-rules.md` | Single source of truth. Write/edit rules **only** here. Everywhere else references the rule ID — never copy the rule text |
 | **Business context** (problem, goals, metrics, risks, acceptance criteria) | `docs/core/prd-core.md` (MVP), `docs/core/prd-next-phase.md` (post-MVP features), `docs/core/subscription-feature-spec.md` (Free vs Pro) | These are PRDs. They describe *why/what*; they only reference rule IDs |
 | **Technical contracts & execution** (schema, wire shape, roadmap, engineering rules) | `docs/core/api-contract.md`, `docs/core/backend-requirements.md`, `docs/core/backend-roadmap.md`, `docs/features/khatam-group.md` | Implementation detail lives here, not in PRDs |
+| **Security findings & their remediation** (`SEC-*`) | `docs/core/security-register.md` (register), `docs/core/security-remediation-roadmap.md` (execution) | Single source of truth for vulnerabilities. Record/edit a finding **only** in the register; reference the `SEC-*` ID elsewhere — never copy finding text. Update status only after verification evidence exists |
 
 Practical consequences:
 - Changing a business rule → edit `business-rules.md` only; update its index there. Do not edit PRDs for a rule change.

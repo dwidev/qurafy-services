@@ -17,7 +17,7 @@ import (
 	"github.com/google/uuid"
 )
 
-func (s *Service) Schedules(ctx context.Context, planID string, params pagination.Params, status string) ([]entity.PlanSchedule, pagination.Meta, error) {
+func (s *Service) Schedules(ctx context.Context, planID, userID string, params pagination.Params, status string) ([]entity.PlanSchedule, pagination.Meta, error) {
 	switch status {
 	case "", "all":
 		status = "all"
@@ -28,15 +28,13 @@ func (s *Service) Schedules(ctx context.Context, planID string, params paginatio
 
 	today := timeutil.Today(ctx)
 
-	plan, found, err := s.plans.FindByID(ctx, planID)
+	plan, err := s.ownedPlan(ctx, planID, userID)
 	if err != nil {
 		return nil, pagination.Meta{}, err
 	}
 
-	if found {
-		if _, _, resumeErr := s.ResumeIfExpired(ctx, plan); resumeErr != nil {
-			return nil, pagination.Meta{}, resumeErr
-		}
+	if _, _, resumeErr := s.ResumeIfExpired(ctx, plan); resumeErr != nil {
+		return nil, pagination.Meta{}, resumeErr
 	}
 
 	err = s.schedules.MarkPastMissed(ctx, planID, today)
@@ -130,6 +128,7 @@ func (s *Service) TodaySchedule(ctx context.Context, userID string) (entity.Plan
 
 type CompleteScheduleInput struct {
 	ScheduleID      string
+	UserID          string
 	EndPosition     entity.ReadingPosition
 	EndedAt         time.Time
 	DurationSeconds int
@@ -138,13 +137,12 @@ type CompleteScheduleInput struct {
 }
 
 func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleInput) (entity.CompleteScheduleResult, error) {
-	schedule, ok, err := s.schedules.FindByID(ctx, input.ScheduleID)
+	// The schedule is loaded through the owner-scoped lookup, so a schedule id
+	// that belongs to another reader reads as not found before any write
+	// (SEC-AC-1). plan is therefore guaranteed to belong to input.UserID.
+	schedule, err := s.ownedSchedule(ctx, input.ScheduleID, input.UserID)
 	if err != nil {
 		return entity.CompleteScheduleResult{}, err
-	}
-
-	if !ok {
-		return entity.CompleteScheduleResult{}, apperror.ErrInvalidRequest
 	}
 
 	var plan entity.KhatamPlan

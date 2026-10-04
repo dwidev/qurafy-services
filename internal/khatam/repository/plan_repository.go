@@ -267,6 +267,37 @@ func (r *planRepository) FindByID(ctx context.Context, id string) (entity.Khatam
 	return plan, true, nil
 }
 
+// FindByIDForUser returns the plan only when userID owns it. It is the lookup
+// every client-facing entry point must use, so an id that belongs to another
+// reader reads as not found instead of leaking or mutating their plan
+// (SEC-AC-1). It mirrors FindByID's not-found shape, so callers keep one error
+// path.
+func (r *planRepository) FindByIDForUser(ctx context.Context, id, userID string) (entity.KhatamPlan, bool, error) {
+	parsedID, err := parseUUID(id)
+	if err != nil {
+		return entity.KhatamPlan{}, false, err
+	}
+
+	parsedUserID, err := parseUUID(userID)
+	if err != nil {
+		return entity.KhatamPlan{}, false, err
+	}
+
+	row, err := generated.New(r.pool).FindKhatamPlanByIDForUser(ctx, generated.FindKhatamPlanByIDForUserParams{
+		ID:     parsedID,
+		UserID: parsedUserID,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return entity.KhatamPlan{}, false, nil
+		}
+		return entity.KhatamPlan{}, false, err
+	}
+
+	plan := mapPlan(row.ID, row.UserID, row.Name, row.StartPosition, row.StartSource, row.StartDate, row.TargetDate, row.Status, row.LastRegeneratedAt, row.PausedUntil, row.SmartRecoveryCount, row.LastSmartRecoveryAt)
+	return plan, true, nil
+}
+
 func createPlan(ctx context.Context, db generated.DBTX, plan entity.KhatamPlan) (entity.KhatamPlan, error) {
 	id, err := parseUUID(plan.ID)
 	if err != nil {

@@ -64,6 +64,7 @@ func TestCompleteSchedule_Success(t *testing.T) {
 	reqID := "req-123"
 	result, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
 		ScheduleID:      "sch-1",
+		UserID:          "user-1",
 		EndPosition:     entity.ReadingPosition{Surah: 2, Verse: 20},
 		EndedAt:         time.Now(),
 		DurationSeconds: 600,
@@ -118,6 +119,7 @@ func TestCompleteSchedule_HardBoundaryValidation(t *testing.T) {
 	// Outside boundary: Surah 2 Verse 50 is past Surah 2 Verse 25
 	_, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
 		ScheduleID:      "sch-1",
+		UserID:          "user-1",
 		EndPosition:     entity.ReadingPosition{Surah: 2, Verse: 50},
 		EndedAt:         time.Now(),
 		DurationSeconds: 300,
@@ -171,6 +173,7 @@ func TestCompleteSchedule_PlanCompletedOnFinalVerse(t *testing.T) {
 
 	result, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
 		ScheduleID:      "sch-last",
+		UserID:          "user-1",
 		EndPosition:     entity.ReadingPosition{Surah: 114, Verse: 6},
 		EndedAt:         time.Now(),
 		DurationSeconds: 300,
@@ -238,6 +241,7 @@ func TestCompleteSchedule_PlanStatsIncludeClosingSession(t *testing.T) {
 
 	_, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
 		ScheduleID:      "sch-last",
+		UserID:          "user-1",
 		EndPosition:     entity.ReadingPosition{Surah: 114, Verse: 6},
 		EndedAt:         time.Now(),
 		DurationSeconds: 300,
@@ -305,6 +309,7 @@ func TestCompleteSchedule_PassesStartPositionToTheRecorder(t *testing.T) {
 
 	_, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
 		ScheduleID:      "sch-last",
+		UserID:          "user-1",
 		EndPosition:     entity.ReadingPosition{Surah: 114, Verse: 6},
 		EndedAt:         time.Now(),
 		DurationSeconds: 300,
@@ -344,6 +349,7 @@ func TestCompleteSchedule_Idempotency(t *testing.T) {
 	reqID := "req-duplicate"
 	result, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
 		ScheduleID:      "sch-1",
+		UserID:          "user-1",
 		EndPosition:     entity.ReadingPosition{Surah: 2, Verse: 25},
 		EndedAt:         time.Now(),
 		DurationSeconds: 300,
@@ -400,6 +406,7 @@ func TestCompleteSchedule_NonUUIDRequestIDHandledGracefully(t *testing.T) {
 	reqID := "1789119030579"
 	_, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
 		ScheduleID:      "sch-1",
+		UserID:          "user-1",
 		EndPosition:     entity.ReadingPosition{Surah: 2, Verse: 20},
 		EndedAt:         time.Now(),
 		DurationSeconds: 600,
@@ -470,6 +477,7 @@ func TestCompleteSchedule_WithExistingSessions_ClosesRemainingRange(t *testing.T
 
 	_, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
 		ScheduleID:      "sch-1",
+		UserID:          "user-1",
 		EndPosition:     entity.ReadingPosition{Surah: 2, Verse: 56},
 		EndedAt:         time.Now(),
 		DurationSeconds: 400,
@@ -578,7 +586,7 @@ func TestSchedules_WithFilter(t *testing.T) {
 	params := pagination.Params{Page: 1, Limit: 10}
 
 	// Default / empty status -> "all"
-	_, _, err := svc.Schedules(context.Background(), "plan-1", params, "")
+	_, _, err := svc.Schedules(context.Background(), "plan-1", "user-1", params, "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -587,7 +595,7 @@ func TestSchedules_WithFilter(t *testing.T) {
 	}
 
 	// Filter "upcoming"
-	_, _, err = svc.Schedules(context.Background(), "plan-1", params, "upcoming")
+	_, _, err = svc.Schedules(context.Background(), "plan-1", "user-1", params, "upcoming")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -596,7 +604,7 @@ func TestSchedules_WithFilter(t *testing.T) {
 	}
 
 	// Filter "completed"
-	_, _, err = svc.Schedules(context.Background(), "plan-1", params, "completed")
+	_, _, err = svc.Schedules(context.Background(), "plan-1", "user-1", params, "completed")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -605,7 +613,7 @@ func TestSchedules_WithFilter(t *testing.T) {
 	}
 
 	// Invalid filter
-	_, _, err = svc.Schedules(context.Background(), "plan-1", params, "invalid_status")
+	_, _, err = svc.Schedules(context.Background(), "plan-1", "user-1", params, "invalid_status")
 	if err == nil {
 		t.Fatal("expected error for invalid status filter, got nil")
 	}
@@ -667,6 +675,7 @@ func TestCompleteSchedule_WithReflection(t *testing.T) {
 	iv := "sample-iv"
 	result, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
 		ScheduleID:      "sch-1",
+		UserID:          "user-1",
 		EndPosition:     entity.ReadingPosition{Surah: 1, Verse: 7},
 		EndedAt:         time.Now().UTC(),
 		DurationSeconds: 120,
@@ -758,6 +767,7 @@ func TestCompleteSchedule_ActivityDateTimezoneAware(t *testing.T) {
 	endedAtUTC := time.Date(2026, 9, 23, 22, 30, 0, 0, time.UTC)
 	_, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
 		ScheduleID:      "sch-tz",
+		UserID:          "user-1",
 		EndPosition:     entity.ReadingPosition{Surah: 1, Verse: 7},
 		EndedAt:         endedAtUTC,
 		DurationSeconds: 300,

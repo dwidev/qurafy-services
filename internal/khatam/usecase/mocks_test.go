@@ -17,6 +17,7 @@ type mockPlanRepo struct {
 	exportArchiveHistoryFn func(ctx context.Context, userID string) ([]entity.KhatamArchiveExportRow, error)
 	findActiveFn           func(ctx context.Context, userID string) (entity.KhatamPlan, bool, error)
 	findByIDFn             func(ctx context.Context, id string) (entity.KhatamPlan, bool, error)
+	findByIDForUserFn      func(ctx context.Context, id, userID string) (entity.KhatamPlan, bool, error)
 	createFn               func(ctx context.Context, plan entity.KhatamPlan) (entity.KhatamPlan, error)
 	updateDateFn           func(ctx context.Context, id string, targetDate time.Time) error
 	updateStatFn           func(ctx context.Context, id string, status entity.PlanStatus) error
@@ -62,6 +63,30 @@ func (m *mockPlanRepo) FindByID(ctx context.Context, id string) (entity.KhatamPl
 	if m.findByIDFn != nil {
 		return m.findByIDFn(ctx, id)
 	}
+	return entity.KhatamPlan{}, false, nil
+}
+
+// FindByIDForUser defaults to the owner-scoped behaviour. When a dedicated
+// function is not supplied it falls back to findByIDFn and applies the
+// ownership filter itself. A plan whose UserID is empty is treated as
+// unmodelled and returned as-is, so legacy tests that never set an owner keep
+// their setup; a plan carrying an owner is filtered exactly like production.
+func (m *mockPlanRepo) FindByIDForUser(ctx context.Context, id, userID string) (entity.KhatamPlan, bool, error) {
+	if m.findByIDForUserFn != nil {
+		return m.findByIDForUserFn(ctx, id, userID)
+	}
+
+	if m.findByIDFn != nil {
+		plan, ok, err := m.findByIDFn(ctx, id)
+		if err != nil || !ok {
+			return entity.KhatamPlan{}, ok, err
+		}
+		if plan.UserID != "" && plan.UserID != userID {
+			return entity.KhatamPlan{}, false, nil
+		}
+		return plan, true, nil
+	}
+
 	return entity.KhatamPlan{}, false, nil
 }
 
@@ -140,6 +165,8 @@ type mockScheduleRepo struct {
 	findByPlanIDFn        func(ctx context.Context, planID string) ([]entity.PlanSchedule, error)
 	findPaginatedFn       func(ctx context.Context, planID string, limit, offset int, status string) ([]entity.PlanSchedule, int, error)
 	findByIDFn            func(ctx context.Context, id string) (entity.PlanSchedule, bool, error)
+	findByIDForUserFn     func(ctx context.Context, id, userID string) (entity.PlanSchedule, bool, error)
+	ownerOfPlanFn         func(ctx context.Context, planID string) (string, bool, error)
 	findTodayFn           func(ctx context.Context, planID string, date time.Time) (entity.PlanSchedule, bool, error)
 	findNextUpcomingFn    func(ctx context.Context, planID string, afterDate time.Time) (entity.PlanSchedule, bool, error)
 	findLastCompFn        func(ctx context.Context, planID string) (entity.PlanSchedule, bool, error)
@@ -189,6 +216,41 @@ func (m *mockScheduleRepo) FindByID(ctx context.Context, id string) (entity.Plan
 		return m.findByIDFn(ctx, id)
 	}
 	return entity.PlanSchedule{}, false, nil
+}
+
+// FindByIDForUser falls back to findByIDFn. Ownership is only enforced when a
+// test wires ownerOfPlanFn (the schedule's plan owner) or findByIDForUserFn
+// directly; without either, the schedule is returned as-is so tests that do not
+// care about ownership keep their setup. findPlanByIDForUser is where the
+// cross-user path is asserted.
+func (m *mockScheduleRepo) FindByIDForUser(ctx context.Context, id, userID string) (entity.PlanSchedule, bool, error) {
+	if m.findByIDForUserFn != nil {
+		return m.findByIDForUserFn(ctx, id, userID)
+	}
+
+	if m.findByIDFn == nil {
+		return entity.PlanSchedule{}, false, nil
+	}
+
+	schedule, ok, err := m.findByIDFn(ctx, id)
+	if err != nil || !ok {
+		return entity.PlanSchedule{}, ok, err
+	}
+
+	if m.ownerOfPlanFn == nil {
+		return schedule, true, nil
+	}
+
+	owner, ok, err := m.ownerOfPlanFn(ctx, schedule.PlanID)
+	if err != nil || !ok {
+		return entity.PlanSchedule{}, ok, err
+	}
+
+	if owner != userID {
+		return entity.PlanSchedule{}, false, nil
+	}
+
+	return schedule, true, nil
 }
 
 func (m *mockScheduleRepo) FindTodayByPlanID(ctx context.Context, planID string, date time.Time) (entity.PlanSchedule, bool, error) {

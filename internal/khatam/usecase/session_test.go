@@ -45,6 +45,7 @@ func TestCreateSession_Success(t *testing.T) {
 
 	result, err := svc.CreateSession(context.Background(), CreateSessionInput{
 		ScheduleID:      "sch-1",
+		UserID:          "user-1",
 		StartPosition:   entity.ReadingPosition{Surah: 1, Verse: 1},
 		EndPosition:     &entity.ReadingPosition{Surah: 2, Verse: 20},
 		StartedAt:       startedAt,
@@ -93,6 +94,7 @@ func TestCreateSession_HardBoundaryValidation(t *testing.T) {
 	// 1. StartPosition before schedule boundary (1:1 is before 2:1)
 	_, err := svc.CreateSession(context.Background(), CreateSessionInput{
 		ScheduleID:    "sch-1",
+		UserID:        "user-1",
 		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
 		StartedAt:     time.Now(),
 	})
@@ -103,6 +105,7 @@ func TestCreateSession_HardBoundaryValidation(t *testing.T) {
 	// 2. EndPosition after schedule boundary (2:60 is after 2:50)
 	_, err = svc.CreateSession(context.Background(), CreateSessionInput{
 		ScheduleID:    "sch-1",
+		UserID:        "user-1",
 		StartPosition: entity.ReadingPosition{Surah: 2, Verse: 10},
 		EndPosition:   &entity.ReadingPosition{Surah: 2, Verse: 60},
 		StartedAt:     time.Now(),
@@ -114,6 +117,7 @@ func TestCreateSession_HardBoundaryValidation(t *testing.T) {
 	// 3a. EndPosition equal to StartPosition
 	_, err = svc.CreateSession(context.Background(), CreateSessionInput{
 		ScheduleID:    "sch-1",
+		UserID:        "user-1",
 		StartPosition: entity.ReadingPosition{Surah: 2, Verse: 20},
 		EndPosition:   &entity.ReadingPosition{Surah: 2, Verse: 20},
 		StartedAt:     time.Now(),
@@ -125,6 +129,7 @@ func TestCreateSession_HardBoundaryValidation(t *testing.T) {
 	// 3b. EndPosition before StartPosition
 	_, err = svc.CreateSession(context.Background(), CreateSessionInput{
 		ScheduleID:    "sch-1",
+		UserID:        "user-1",
 		StartPosition: entity.ReadingPosition{Surah: 2, Verse: 20},
 		EndPosition:   &entity.ReadingPosition{Surah: 2, Verse: 10},
 		StartedAt:     time.Now(),
@@ -171,6 +176,7 @@ func TestCreateSession_ContinuityValidation(t *testing.T) {
 	// Attempt to start session 2 at 2:10 (same verse as end of session 1) -> invalid continuity
 	_, err := svc.CreateSession(context.Background(), CreateSessionInput{
 		ScheduleID:    "sch-1",
+		UserID:        "user-1",
 		StartPosition: entity.ReadingPosition{Surah: 2, Verse: 10},
 		EndPosition:   &entity.ReadingPosition{Surah: 2, Verse: 20},
 		StartedAt:     time.Now(),
@@ -182,6 +188,7 @@ func TestCreateSession_ContinuityValidation(t *testing.T) {
 	// Attempt to start session 2 at 2:11 (next verse after 2:10) -> valid
 	result, err := svc.CreateSession(context.Background(), CreateSessionInput{
 		ScheduleID:    "sch-1",
+		UserID:        "user-1",
 		StartPosition: entity.ReadingPosition{Surah: 2, Verse: 11},
 		EndPosition:   &entity.ReadingPosition{Surah: 2, Verse: 20},
 		StartedAt:     time.Now(),
@@ -246,7 +253,7 @@ func TestGetSessionHistory_Success(t *testing.T) {
 
 	svc := New(nil, scheduleRepo, sessionRepo, nil, nil)
 
-	history, err := svc.GetSessionHistory(context.Background(), "sch-1")
+	history, err := svc.GetSessionHistory(context.Background(), "sch-1", "user-1")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -303,6 +310,7 @@ func TestCreateSession_MaxLimitExceeded(t *testing.T) {
 	svc := New(nil, scheduleRepo, sessionRepo, nil, nil)
 	_, err := svc.CreateSession(context.Background(), CreateSessionInput{
 		ScheduleID:    "sch-1",
+		UserID:        "user-1",
 		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
 	})
 	if err == nil {
@@ -375,6 +383,7 @@ func TestCreateSession_ActivityDateTimezoneAware(t *testing.T) {
 
 	_, err := svc.CreateSession(context.Background(), CreateSessionInput{
 		ScheduleID:      "sch-tz",
+		UserID:          "user-1",
 		StartPosition:   entity.ReadingPosition{Surah: 1, Verse: 1},
 		EndPosition:     &entity.ReadingPosition{Surah: 1, Verse: 7},
 		StartedAt:       startedAtUTC,

@@ -20,6 +20,7 @@ const MaxSessionsPerSchedule = 30
 
 type CreateSessionInput struct {
 	ScheduleID      string
+	UserID          string
 	StartPosition   entity.ReadingPosition
 	EndPosition     *entity.ReadingPosition
 	StartedAt       time.Time
@@ -33,13 +34,12 @@ func (s *Service) CreateSession(ctx context.Context, input CreateSessionInput) (
 		return entity.CreateSessionResult{}, apperror.ErrInvalidRequest
 	}
 
-	schedule, ok, err := s.schedules.FindByID(ctx, input.ScheduleID)
+	// Owner-scoped: a schedule id that belongs to another reader reads as not
+	// found, so no session (nor its analytics rollup, which is written under the
+	// plan owner's id) can be created against their plan (SEC-AC-1).
+	schedule, err := s.ownedSchedule(ctx, input.ScheduleID, input.UserID)
 	if err != nil {
 		return entity.CreateSessionResult{}, err
-	}
-
-	if !ok {
-		return entity.CreateSessionResult{}, apperror.New("KHATAM_SCHEDULE_NOT_FOUND", "schedule not found", 404)
 	}
 
 	if input.StartPosition.Surah <= 0 || input.StartPosition.Verse <= 0 {
@@ -251,18 +251,13 @@ func (s *Service) CreateSession(ctx context.Context, input CreateSessionInput) (
 	}, nil
 }
 
-func (s *Service) GetSessionHistory(ctx context.Context, scheduleID string) (entity.ScheduleSessionHistory, error) {
+func (s *Service) GetSessionHistory(ctx context.Context, scheduleID, userID string) (entity.ScheduleSessionHistory, error) {
 	if scheduleID == "" {
 		return entity.ScheduleSessionHistory{}, apperror.ErrInvalidRequest
 	}
 
-	_, ok, err := s.schedules.FindByID(ctx, scheduleID)
-	if err != nil {
+	if _, err := s.ownedSchedule(ctx, scheduleID, userID); err != nil {
 		return entity.ScheduleSessionHistory{}, err
-	}
-
-	if !ok {
-		return entity.ScheduleSessionHistory{}, apperror.New("KHATAM_SCHEDULE_NOT_FOUND", "schedule not found", 404)
 	}
 
 	sessions, err := s.sessions.FindByScheduleID(ctx, scheduleID)

@@ -7,6 +7,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	appmiddleware "qurafy-services/internal/middleware"
 	"qurafy-services/internal/quran/usecase"
 	"qurafy-services/pkg/apperror"
 	"qurafy-services/pkg/httpresponse"
@@ -81,9 +82,15 @@ func (h *Handler) VersesBySchedule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	userID := strings.TrimSpace(appmiddleware.UserID(r.Context()))
+	if userID == "" {
+		httpresponse.AppError(w, apperror.ErrUnauthorized)
+		return
+	}
+
 	audioRecitationID := audioParam(r)
 
-	payload, err := h.quran.VersesBySchedule(r.Context(), scheduleID, audioRecitationID)
+	payload, err := h.quran.VersesBySchedule(r.Context(), scheduleID, userID, audioRecitationID)
 	httpresponse.Respond(w, http.StatusOK, payload, err)
 }
 

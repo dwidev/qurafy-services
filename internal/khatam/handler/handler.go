@@ -223,7 +223,13 @@ func (h *Handler) Detail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	plan, err := h.khatam.Detail(r.Context(), planID)
+	userID := strings.TrimSpace(appmiddleware.UserID(r.Context()))
+	if userID == "" {
+		httpresponse.AppError(w, apperror.ErrUnauthorized)
+		return
+	}
+
+	plan, err := h.khatam.Detail(r.Context(), planID, userID)
 	httpresponse.Respond(w, http.StatusOK, plan, err)
 }
 
@@ -234,9 +240,15 @@ func (h *Handler) Schedules(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	userID := strings.TrimSpace(appmiddleware.UserID(r.Context()))
+	if userID == "" {
+		httpresponse.AppError(w, apperror.ErrUnauthorized)
+		return
+	}
+
 	status := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("status")))
 	params := pagination.FromRequest(r)
-	schedules, meta, err := h.khatam.Schedules(r.Context(), planID, params, status)
+	schedules, meta, err := h.khatam.Schedules(r.Context(), planID, userID, params, status)
 	if err != nil {
 		httpresponse.AppError(w, err)
 		return
@@ -260,6 +272,12 @@ func (h *Handler) CreateSession(w http.ResponseWriter, r *http.Request) {
 	scheduleID := strings.TrimSpace(chi.URLParam(r, "id"))
 	if scheduleID == "" {
 		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "schedule id is required"))
+		return
+	}
+
+	userID := strings.TrimSpace(appmiddleware.UserID(r.Context()))
+	if userID == "" {
+		httpresponse.AppError(w, apperror.ErrUnauthorized)
 		return
 	}
 
@@ -287,6 +305,7 @@ func (h *Handler) CreateSession(w http.ResponseWriter, r *http.Request) {
 
 	result, err := h.khatam.CreateSession(r.Context(), usecase.CreateSessionInput{
 		ScheduleID:      scheduleID,
+		UserID:          userID,
 		StartPosition:   request.StartPosition,
 		EndPosition:     request.EndPosition,
 		StartedAt:       startedAt,
@@ -309,7 +328,13 @@ func (h *Handler) Sessions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	history, err := h.khatam.GetSessionHistory(r.Context(), scheduleID)
+	userID := strings.TrimSpace(appmiddleware.UserID(r.Context()))
+	if userID == "" {
+		httpresponse.AppError(w, apperror.ErrUnauthorized)
+		return
+	}
+
+	history, err := h.khatam.GetSessionHistory(r.Context(), scheduleID, userID)
 	if err != nil {
 		httpresponse.AppError(w, err)
 		return
@@ -322,6 +347,12 @@ func (h *Handler) Complete(w http.ResponseWriter, r *http.Request) {
 	scheduleID := strings.TrimSpace(chi.URLParam(r, "id"))
 	if scheduleID == "" {
 		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "schedule id is required"))
+		return
+	}
+
+	userID := strings.TrimSpace(appmiddleware.UserID(r.Context()))
+	if userID == "" {
+		httpresponse.AppError(w, apperror.ErrUnauthorized)
 		return
 	}
 
@@ -339,6 +370,7 @@ func (h *Handler) Complete(w http.ResponseWriter, r *http.Request) {
 
 	result, err := h.khatam.CompleteSchedule(r.Context(), usecase.CompleteScheduleInput{
 		ScheduleID:      scheduleID,
+		UserID:          userID,
 		EndPosition:     request.EndPosition,
 		EndedAt:         endedAt,
 		DurationSeconds: request.Duration,
@@ -364,6 +396,12 @@ func (h *Handler) Regenerate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	userID := strings.TrimSpace(appmiddleware.UserID(r.Context()))
+	if userID == "" {
+		httpresponse.AppError(w, apperror.ErrUnauthorized)
+		return
+	}
+
 	var request regenerateRequest
 	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid JSON body"))
@@ -381,7 +419,7 @@ func (h *Handler) Regenerate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	plan, schedules, err := h.khatam.Regenerate(r.Context(), planID, targetDate, request.Operation)
+	plan, schedules, err := h.khatam.Regenerate(r.Context(), planID, userID, targetDate, request.Operation)
 	httpresponse.Respond(w, http.StatusOK, map[string]any{
 		"plan":      plan,
 		"schedules": schedules,
@@ -506,7 +544,13 @@ func (h *Handler) Cancel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err := h.khatam.Cancel(r.Context(), planID)
+	userID := strings.TrimSpace(appmiddleware.UserID(r.Context()))
+	if userID == "" {
+		httpresponse.AppError(w, apperror.ErrUnauthorized)
+		return
+	}
+
+	err := h.khatam.Cancel(r.Context(), planID, userID)
 	if err != nil {
 		httpresponse.AppError(w, err)
 		return

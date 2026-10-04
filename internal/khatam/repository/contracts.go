@@ -14,6 +14,10 @@ type PlanRepository interface {
 	ExportArchiveHistory(context.Context, string) ([]entity.KhatamArchiveExportRow, error)
 	FindActiveByUserID(context.Context, string) (entity.KhatamPlan, bool, error)
 	FindByID(context.Context, string) (entity.KhatamPlan, bool, error)
+	// FindByIDForUser is the owner-scoped lookup every client-facing entry
+	// point must use. It returns not-found when the plan belongs to another
+	// reader (SEC-AC-1).
+	FindByIDForUser(ctx context.Context, id, userID string) (entity.KhatamPlan, bool, error)
 	Create(context.Context, entity.KhatamPlan) (entity.KhatamPlan, error)
 	UpdateTargetDate(context.Context, string, time.Time) error
 	UpdateStatus(context.Context, string, entity.PlanStatus) error
@@ -34,6 +38,10 @@ type ScheduleRepository interface {
 	FindByPlanID(context.Context, string) ([]entity.PlanSchedule, error)
 	FindByPlanIDPaginated(ctx context.Context, planID string, limit, offset int, status string) ([]entity.PlanSchedule, int, error)
 	FindByID(context.Context, string) (entity.PlanSchedule, bool, error)
+	// FindByIDForUser is the owner-scoped schedule lookup. Ownership lives on
+	// the plan, so the query joins to it and returns not-found when the plan
+	// belongs to another reader (SEC-AC-1).
+	FindByIDForUser(ctx context.Context, id, userID string) (entity.PlanSchedule, bool, error)
 	FindTodayByPlanID(ctx context.Context, planID string, date time.Time) (entity.PlanSchedule, bool, error)
 	FindNextUpcomingByPlanID(ctx context.Context, planID string, afterDate time.Time) (entity.PlanSchedule, bool, error)
 	FindLastCompletedByPlanID(ctx context.Context, planID string) (entity.PlanSchedule, bool, error)

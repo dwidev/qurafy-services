@@ -405,7 +405,7 @@ func TestCancelPlan(t *testing.T) {
 
 	svc := New(planRepo, nil, nil, nil, nil)
 
-	err := svc.Cancel(context.Background(), "plan-to-cancel")
+	err := svc.Cancel(context.Background(), "plan-to-cancel", "user-1")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

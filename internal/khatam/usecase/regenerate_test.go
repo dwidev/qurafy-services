@@ -109,7 +109,7 @@ func TestRegenerate_TodayNotCompleted(t *testing.T) {
 	svc := New(planRepo, scheduleRepo, nil, &mockTxBeginner{}, nil)
 	svc.newTx = func(tx database.Tx) repository.KhatamTx { return ktx }
 
-	_, _, err := svc.Regenerate(context.Background(), "plan-1", newTarget, entity.RegenerateOperationTargetChange)
+	_, _, err := svc.Regenerate(context.Background(), "plan-1", "user-1", newTarget, entity.RegenerateOperationTargetChange)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -228,7 +228,7 @@ func TestRegenerate_TodayCompleted_PreservesTodayAndStartsTomorrow(t *testing.T)
 	svc := New(planRepo, scheduleRepo, nil, &mockTxBeginner{}, nil)
 	svc.newTx = func(tx database.Tx) repository.KhatamTx { return ktx }
 
-	_, _, err := svc.Regenerate(context.Background(), "plan-1", newTarget, entity.RegenerateOperationTargetChange)
+	_, _, err := svc.Regenerate(context.Background(), "plan-1", "user-1", newTarget, entity.RegenerateOperationTargetChange)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -336,7 +336,7 @@ func TestRegenerate_ResumeFromMaxSessionEndPosition(t *testing.T) {
 	svc := New(planRepo, scheduleRepo, sessionRepo, &mockTxBeginner{}, nil)
 	svc.newTx = func(tx database.Tx) repository.KhatamTx { return ktx }
 
-	_, _, err := svc.Regenerate(context.Background(), "plan-1", newTarget, entity.RegenerateOperationTargetChange)
+	_, _, err := svc.Regenerate(context.Background(), "plan-1", "user-1", newTarget, entity.RegenerateOperationTargetChange)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -416,7 +416,7 @@ func TestRegenerate_SmartRecovery_FreeFirstTimeSucceedsAndRecordsTimestamp(t *te
 	today := timeutil.Today()
 	target := today.Add(20 * 24 * time.Hour)
 
-	plan, _, err := svc.Regenerate(ctx, "plan-1", target, entity.RegenerateOperationSmartRecovery)
+	plan, _, err := svc.Regenerate(ctx, "plan-1", "user-1", target, entity.RegenerateOperationSmartRecovery)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -441,7 +441,7 @@ func TestRegenerate_SmartRecovery_FreeAfter7DaysSucceeds(t *testing.T) {
 	today := timeutil.Today()
 	target := today.Add(20 * 24 * time.Hour)
 
-	plan, _, err := svc.Regenerate(ctx, "plan-1", target, entity.RegenerateOperationSmartRecovery)
+	plan, _, err := svc.Regenerate(ctx, "plan-1", "user-1", target, entity.RegenerateOperationSmartRecovery)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -462,7 +462,7 @@ func TestRegenerate_SmartRecovery_FreeWithin7DaysIsRejectedWithNextAvailable(t *
 	today := timeutil.Today()
 	target := today.Add(20 * 24 * time.Hour)
 
-	_, _, err := svc.Regenerate(ctx, "plan-1", target, entity.RegenerateOperationSmartRecovery)
+	_, _, err := svc.Regenerate(ctx, "plan-1", "user-1", target, entity.RegenerateOperationSmartRecovery)
 	appErr := apperror.As(err)
 	if appErr.Code != apperror.ErrSmartRecoveryLimitExceeded.Code {
 		t.Fatalf("expected SMART_RECOVERY_LIMIT_EXCEEDED, got %v", err)
@@ -484,7 +484,7 @@ func TestRegenerate_SmartRecovery_ProIsUnmeteredEvenWithin7Days(t *testing.T) {
 	today := timeutil.Today()
 	target := today.Add(20 * 24 * time.Hour)
 
-	plan, _, err := svc.Regenerate(ctx, "plan-1", target, entity.RegenerateOperationSmartRecovery)
+	plan, _, err := svc.Regenerate(ctx, "plan-1", "user-1", target, entity.RegenerateOperationSmartRecovery)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -505,7 +505,7 @@ func TestRegenerate_TargetChange_DoesNotConsumeSmartRecoveryQuota(t *testing.T) 
 	today := timeutil.Today()
 	target := today.Add(25 * 24 * time.Hour)
 
-	plan, _, err := svc.Regenerate(ctx, "plan-1", target, entity.RegenerateOperationTargetChange)
+	plan, _, err := svc.Regenerate(ctx, "plan-1", "user-1", target, entity.RegenerateOperationTargetChange)
 	if err != nil {
 		t.Fatalf("target change within recovery window must succeed, got %v", err)
 	}
@@ -525,12 +525,12 @@ func TestRegenerate_InvalidOperationIsRejected(t *testing.T) {
 	today := timeutil.Today()
 	target := today.Add(20 * 24 * time.Hour)
 
-	_, _, err := svc.Regenerate(ctx, "plan-1", target, "")
+	_, _, err := svc.Regenerate(ctx, "plan-1", "user-1", target, "")
 	if apperror.As(err).Code != apperror.ErrInvalidRequest.Code {
 		t.Fatalf("expected invalid request for empty operation, got %v", err)
 	}
 
-	_, _, err = svc.Regenerate(ctx, "plan-1", target, "unknown")
+	_, _, err = svc.Regenerate(ctx, "plan-1", "user-1", target, "unknown")
 	if apperror.As(err).Code != apperror.ErrInvalidRequest.Code {
 		t.Fatalf("expected invalid request for unknown operation, got %v", err)
 	}

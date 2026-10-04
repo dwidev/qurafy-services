@@ -628,7 +628,7 @@ func TestCancel_ClosesRunningPause(t *testing.T) {
 		}
 	})
 
-	if err := fixture.svc.Cancel(context.Background(), "plan-1"); err != nil {
+	if err := fixture.svc.Cancel(context.Background(), "plan-1", "user-1"); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 

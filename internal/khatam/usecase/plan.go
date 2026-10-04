@@ -222,14 +222,10 @@ func buildCurrentScheduleOverview(sch entity.PlanSchedule, isToday bool) *entity
 	}
 }
 
-func (s *Service) Detail(ctx context.Context, planID string) (entity.KhatamPlan, error) {
-	plan, ok, err := s.plans.FindByID(ctx, planID)
+func (s *Service) Detail(ctx context.Context, planID, userID string) (entity.KhatamPlan, error) {
+	plan, err := s.ownedPlan(ctx, planID, userID)
 	if err != nil {
 		return entity.KhatamPlan{}, err
-	}
-
-	if !ok {
-		return entity.KhatamPlan{}, apperror.ErrInvalidRequest
 	}
 
 	plan, _, err = s.ResumeIfExpired(ctx, plan)
@@ -246,14 +242,10 @@ func (s *Service) Detail(ctx context.Context, planID string) (entity.KhatamPlan,
 
 // Cancel ends the plan. A pause that is still running is closed at today so the
 // streak freeze stops with the plan, and the pause history stays as a record.
-func (s *Service) Cancel(ctx context.Context, planID string) error {
-	plan, ok, err := s.plans.FindByID(ctx, planID)
+func (s *Service) Cancel(ctx context.Context, planID, userID string) error {
+	plan, err := s.ownedPlan(ctx, planID, userID)
 	if err != nil {
 		return err
-	}
-
-	if !ok {
-		return apperror.New("KHATAM_PLAN_NOT_FOUND", "khatam plan is not found", 404)
 	}
 
 	if err := s.plans.UpdateStatus(ctx, planID, entity.PlanStatusCancelled); err != nil {

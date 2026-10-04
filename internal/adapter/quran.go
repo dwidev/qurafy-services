@@ -3,6 +3,7 @@ package adapter
 import (
 	"context"
 
+	khatamentity "qurafy-services/internal/khatam/entity"
 	khatamrepo "qurafy-services/internal/khatam/repository"
 	quranusecase "qurafy-services/internal/quran/usecase"
 )
@@ -18,12 +19,16 @@ func NewQuranSchedule(schedules khatamrepo.ScheduleRepository) *QuranSchedule {
 	return &QuranSchedule{schedules: schedules}
 }
 
-func (a *QuranSchedule) FindSchedule(ctx context.Context, scheduleID string) (quranusecase.ScheduleInfo, bool, error) {
-	schedule, ok, err := a.schedules.FindByID(ctx, scheduleID)
+func (a *QuranSchedule) FindScheduleForUser(ctx context.Context, scheduleID, userID string) (quranusecase.ScheduleInfo, bool, error) {
+	schedule, ok, err := a.schedules.FindByIDForUser(ctx, scheduleID, userID)
 	if err != nil || !ok {
 		return quranusecase.ScheduleInfo{}, ok, err
 	}
 
+	return toScheduleInfo(schedule), true, nil
+}
+
+func toScheduleInfo(schedule khatamentity.PlanSchedule) quranusecase.ScheduleInfo {
 	return quranusecase.ScheduleInfo{
 		ID:         schedule.ID,
 		StartPage:  schedule.StartPosition.Page,
@@ -32,5 +37,5 @@ func (a *QuranSchedule) FindSchedule(ctx context.Context, scheduleID string) (qu
 		StartVerse: schedule.StartPosition.Verse,
 		EndSurah:   schedule.EndPosition.Surah,
 		EndVerse:   schedule.EndPosition.Verse,
-	}, true, nil
+	}
 }

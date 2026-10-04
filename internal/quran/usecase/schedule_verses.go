@@ -29,7 +29,7 @@ type ScheduleVersesResponse struct {
 	Verses        []json.RawMessage       `json:"verses"`
 }
 
-func (s *Service) VersesBySchedule(ctx context.Context, scheduleID string, audioRecitationID int) (ScheduleVersesResponse, error) {
+func (s *Service) VersesBySchedule(ctx context.Context, scheduleID, userID string, audioRecitationID int) (ScheduleVersesResponse, error) {
 	if strings.TrimSpace(scheduleID) == "" {
 		return ScheduleVersesResponse{}, apperror.WithMessage(apperror.ErrInvalidRequest, "schedule id is required")
 	}
@@ -38,7 +38,9 @@ func (s *Service) VersesBySchedule(ctx context.Context, scheduleID string, audio
 		return ScheduleVersesResponse{}, apperror.New("SCHEDULE_NOT_FOUND", "schedule provider not configured", 500)
 	}
 
-	schedule, ok, err := s.schedules.FindSchedule(ctx, scheduleID)
+	// Owner-scoped: the verses of a schedule that belongs to another reader must
+	// not be readable, so the id reads as not found (SEC-AC-1).
+	schedule, ok, err := s.schedules.FindScheduleForUser(ctx, scheduleID, userID)
 	if err != nil {
 		return ScheduleVersesResponse{}, fmt.Errorf("find schedule: %w", err)
 	}

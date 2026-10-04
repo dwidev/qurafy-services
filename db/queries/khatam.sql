@@ -15,6 +15,15 @@ FROM khatam_plans
 WHERE id = $1
 LIMIT 1;
 
+-- name: FindKhatamPlanByIDForUser :one
+-- Owner-scoped lookup for every entry point that receives an id straight from
+-- the client. The row is returned only when the caller owns it, so a plan id
+-- that belongs to another reader reads as not found (SEC-AC-1).
+SELECT id, user_id, name, start_position, start_source, start_date, target_date, status, completed_at, total_reading_seconds, total_days, last_regenerated_at, paused_until, smart_recovery_count, last_smart_recovery_at, created_at, updated_at
+FROM khatam_plans
+WHERE id = $1 AND user_id = $2
+LIMIT 1;
+
 -- name: FindKhatamSchedulesByPlanID :many
 SELECT id, plan_id, day_number, scheduled_date, start_position, end_position, status, created_at, updated_at
 FROM plan_schedules
@@ -68,6 +77,15 @@ ORDER BY day_number;
 SELECT id, plan_id, day_number, scheduled_date, start_position, end_position, status, created_at, updated_at
 FROM plan_schedules
 WHERE id = $1
+LIMIT 1;
+
+-- name: FindKhatamScheduleByIDForUser :one
+-- Owner-scoped schedule lookup. Ownership lives on the plan, so the schedule is
+-- joined to it and returned only for the reader who owns the plan (SEC-AC-1).
+SELECT ps.id, ps.plan_id, ps.day_number, ps.scheduled_date, ps.start_position, ps.end_position, ps.status, ps.created_at, ps.updated_at
+FROM plan_schedules ps
+JOIN khatam_plans kp ON kp.id = ps.plan_id
+WHERE ps.id = $1 AND kp.user_id = $2
 LIMIT 1;
 
 -- name: CreateKhatamSchedule :one

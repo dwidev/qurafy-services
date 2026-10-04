@@ -16,7 +16,6 @@ import (
 )
 
 var (
-	errPlanNotFound  = apperror.New("KHATAM_PLAN_NOT_FOUND", "khatam plan is not found", 404)
 	errPlanNotActive = apperror.New("KHATAM_PLAN_NOT_ACTIVE", "khatam plan is not active", 409)
 	errPlanNotPaused = apperror.New("PLAN_NOT_PAUSED", "khatam plan is not paused", 409)
 )
@@ -502,13 +501,9 @@ func (s *Service) pauseLimits(ctx context.Context, userID string) (entitlement.L
 }
 
 func (s *Service) ownedActivePlan(ctx context.Context, planID, userID string) (entity.KhatamPlan, error) {
-	plan, ok, err := s.plans.FindByID(ctx, planID)
+	plan, err := s.ownedPlan(ctx, planID, userID)
 	if err != nil {
 		return entity.KhatamPlan{}, err
-	}
-
-	if !ok || plan.UserID != userID {
-		return entity.KhatamPlan{}, errPlanNotFound
 	}
 
 	if plan.Status != entity.PlanStatusActive {

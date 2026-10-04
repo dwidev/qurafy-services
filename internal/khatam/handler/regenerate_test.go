@@ -9,6 +9,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"qurafy-services/internal/khatam/usecase"
+	appmiddleware "qurafy-services/internal/middleware"
 )
 
 func TestRegenerateHandlerValidation(t *testing.T) {
@@ -53,6 +54,7 @@ func TestRegenerateHandlerValidation(t *testing.T) {
 
 			req := httptest.NewRequest(http.MethodPost, "/plans/"+tt.planID+"/regenerate", bytes.NewBufferString(tt.body))
 			req.Header.Set("Content-Type", "application/json")
+			req = req.WithContext(appmiddleware.WithPrincipal(req.Context(), appmiddleware.Principal{UserID: "user-1"}))
 			rec := httptest.NewRecorder()
 
 			r.ServeHTTP(rec, req)

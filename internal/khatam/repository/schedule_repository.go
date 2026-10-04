@@ -206,6 +206,43 @@ func (r *scheduleRepository) FindByID(ctx context.Context, id string) (entity.Pl
 	return item, true, mapErr
 }
 
+// FindByIDForUser returns the schedule only when userID owns the plan it
+// belongs to. Ownership lives on the plan, so the generated query joins to it
+// and a schedule id that belongs to another reader reads as not found
+// (SEC-AC-1).
+func (r *scheduleRepository) FindByIDForUser(ctx context.Context, id, userID string) (entity.PlanSchedule, bool, error) {
+	parsedID, err := parseUUID(id)
+	if err != nil {
+		return entity.PlanSchedule{}, false, err
+	}
+
+	parsedUserID, err := parseUUID(userID)
+	if err != nil {
+		return entity.PlanSchedule{}, false, err
+	}
+
+	row, err := generated.New(r.pool).FindKhatamScheduleByIDForUser(ctx, generated.FindKhatamScheduleByIDForUserParams{
+		ID:     parsedID,
+		UserID: parsedUserID,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return entity.PlanSchedule{}, false, nil
+		}
+		return entity.PlanSchedule{}, false, err
+	}
+
+	planID := row.PlanID
+
+	ranges, err := r.pauseRangesByPlanID(ctx, planID)
+	if err != nil {
+		return entity.PlanSchedule{}, false, err
+	}
+
+	item, mapErr := mapSchedule(ctx, row, ranges, nil)
+	return item, true, mapErr
+}
+
 func (r *scheduleRepository) FindTodayByPlanID(ctx context.Context, planID string, d time.Time) (entity.PlanSchedule, bool, error) {
 	parsed, err := parseUUID(planID)
 	if err != nil {

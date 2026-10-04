@@ -19,8 +19,11 @@ type ScheduleInfo struct {
 	EndVerse   int
 }
 
+// ScheduleReader resolves a khatam schedule to the narrow boundary data the
+// Quran domain needs. The only lookup exposed to client-facing requests is the
+// owner-scoped variant; there is no non-owner lookup in this port.
 type ScheduleReader interface {
-	FindSchedule(ctx context.Context, scheduleID string) (ScheduleInfo, bool, error)
+	FindScheduleForUser(ctx context.Context, scheduleID, userID string) (ScheduleInfo, bool, error)
 }
 
 type Service struct {

@@ -11,19 +11,19 @@ import (
 )
 
 type mockScheduleReader struct {
-	findScheduleFn func(ctx context.Context, scheduleID string) (usecase.ScheduleInfo, bool, error)
+	findScheduleForUserFn func(ctx context.Context, scheduleID, userID string) (usecase.ScheduleInfo, bool, error)
 }
 
-func (m *mockScheduleReader) FindSchedule(ctx context.Context, scheduleID string) (usecase.ScheduleInfo, bool, error) {
-	if m.findScheduleFn != nil {
-		return m.findScheduleFn(ctx, scheduleID)
+func (m *mockScheduleReader) FindScheduleForUser(ctx context.Context, scheduleID, userID string) (usecase.ScheduleInfo, bool, error) {
+	if m.findScheduleForUserFn != nil {
+		return m.findScheduleForUserFn(ctx, scheduleID, userID)
 	}
 	return usecase.ScheduleInfo{}, false, nil
 }
 
 func TestVersesBySchedule_SuccessWithNextVerse(t *testing.T) {
 	reader := &mockScheduleReader{
-		findScheduleFn: func(ctx context.Context, scheduleID string) (usecase.ScheduleInfo, bool, error) {
+		findScheduleForUserFn: func(ctx context.Context, scheduleID, userID string) (usecase.ScheduleInfo, bool, error) {
 			return usecase.ScheduleInfo{
 				ID:         "sch-1",
 				StartPage:  1,
@@ -64,7 +64,7 @@ func TestVersesBySchedule_SuccessWithNextVerse(t *testing.T) {
 	}
 
 	svc := usecase.New(repo, nil, reader)
-	res, err := svc.VersesBySchedule(context.Background(), "sch-1", 7)
+	res, err := svc.VersesBySchedule(context.Background(), "sch-1", "user-1", 7)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -108,7 +108,7 @@ func TestVersesBySchedule_SuccessWithNextVerse(t *testing.T) {
 
 func TestVersesBySchedule_LastSchedule_NextVerseNil(t *testing.T) {
 	reader := &mockScheduleReader{
-		findScheduleFn: func(ctx context.Context, scheduleID string) (usecase.ScheduleInfo, bool, error) {
+		findScheduleForUserFn: func(ctx context.Context, scheduleID, userID string) (usecase.ScheduleInfo, bool, error) {
 			return usecase.ScheduleInfo{
 				ID:         "sch-last",
 				StartPage:  604,
@@ -138,7 +138,7 @@ func TestVersesBySchedule_LastSchedule_NextVerseNil(t *testing.T) {
 	}
 
 	svc := usecase.New(repo, nil, reader)
-	res, err := svc.VersesBySchedule(context.Background(), "sch-last", 7)
+	res, err := svc.VersesBySchedule(context.Background(), "sch-last", "user-1", 7)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -154,13 +154,13 @@ func TestVersesBySchedule_LastSchedule_NextVerseNil(t *testing.T) {
 
 func TestVersesBySchedule_NotFound(t *testing.T) {
 	reader := &mockScheduleReader{
-		findScheduleFn: func(ctx context.Context, scheduleID string) (usecase.ScheduleInfo, bool, error) {
+		findScheduleForUserFn: func(ctx context.Context, scheduleID, userID string) (usecase.ScheduleInfo, bool, error) {
 			return usecase.ScheduleInfo{}, false, nil
 		},
 	}
 
 	svc := usecase.New(nil, nil, reader)
-	_, err := svc.VersesBySchedule(context.Background(), "sch-notfound", 7)
+	_, err := svc.VersesBySchedule(context.Background(), "sch-notfound", "user-1", 7)
 	if err == nil {
 		t.Fatal("expected error for non-existent schedule, got nil")
 	}
@@ -168,7 +168,7 @@ func TestVersesBySchedule_NotFound(t *testing.T) {
 
 func TestVersesBySchedule_EmptyScheduleID(t *testing.T) {
 	svc := usecase.New(nil, nil, &mockScheduleReader{})
-	_, err := svc.VersesBySchedule(context.Background(), "", 7)
+	_, err := svc.VersesBySchedule(context.Background(), "", "user-1", 7)
 	if err == nil {
 		t.Fatal("expected error for empty schedule ID, got nil")
 	}
