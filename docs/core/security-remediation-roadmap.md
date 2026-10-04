@@ -120,11 +120,12 @@ Fase **paling berisiko dan paling luas dampaknya** — satu kelas bug menutup 13
 
 ### 5.2 `SEC-WHK-1` — Webhook tidak percaya `userId` mentah
 
-- [ ] S3.4 — Rancang mapping `providerSubId → internal userId` (tabel/repo) yang tersimpan sejak purchase pertama; webhook me-resolve `userId` dari situ, bukan dari payload.
-- [ ] S3.5 — Jadwalkan penggantian HMAC dengan verifikasi receipt asli (Google Play Developer API / Apple `verifyReceipt`) sebagai bagian DoD integrasi store — catat sebagai item terpisah di `backend-roadmap.md` dan `security-register.md` SEC-WHK-1.
-- [ ] S3.6 — Pastikan log tidak memuat signature/body (sudah benar — pertahankan sebagai invariant + test).
+- [ ] S3.4 — **Deferred:** implementasi fix yang benar bergantung pada IAP beneran (`verifyReceipt` / Google Play Developer API / Apple App Store Server API). Catat sebagai Definition of Done tiket integrasi store.
+- [x] S3.5 — Dokumentasikan status "Accepted / Deferred" di `security-register.md` beserta checklist perbaikan saat IAP diterapkan.
+- [ ] S3.6 — Rancang mapping `providerSubId → internal userId` saat purchase pertama kali tercatat; webhook nanti me-resolve `userId` dari mapping internal, bukan dari payload.
+- [ ] S3.7 — Pastikan log tidak memuat signature/body (sudah benar — pertahankan sebagai invariant + test).
 
-**Exit criteria:** rate limit tidak dapat dilumpuhkan dengan menjatuhkan Redis; webhook tidak dapat menetapkan entitlement ke `userId` arbitrer dari body.
+**Exit criteria:** rate limit tidak dapat dilumpuhkan dengan menjatuhkan Redis; webhook tidak dapat menetapkan entitlement ke `userId` arbitrer dari body (tercapai saat IAP selesai).
 
 ---
 

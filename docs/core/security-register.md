@@ -167,7 +167,7 @@ Attacker yang memanggil `POST /tracker/khatam/schedules/{id}/complete` dengan `{
 | Field | Nilai |
 |---|---|
 | **Severity** | **High** |
-| **Status** | Open |
+| **Status** | **Accepted / Deferred** |
 | **Keyakinan** | Tinggi |
 | **Kelas** | OWASP A01/A04 — Broken Access Control / Insecure Design |
 | **Pemilik** | Subscription domain |
@@ -187,14 +187,17 @@ stx.UpsertByProviderSubID(ctx, entity.Subscription{UserID: userID, Tier: tier, .
 
 `mapWebhookState` memetakan `eventType: "purchase"` → `StatusActive, TierPro`, sehingga satu request bertanda tangan valid cukup untuk mint Pro.
 
-**Konteks.** Ini "interim guard" (komentar di `internal/subscription/iap/verifier.go` menyebut belum ada verifikasi receipt ke store). Risiko nyata terjadi jika secret bocor (lihat SEC-SEC-1).
+**Konteks.** Ini "interim guard" (komentar di `internal/subscription/iap/verifier.go` menyebut belum ada verifikasi receipt ke store). Saat ini integrasi store belum live; webhook HMAC hanya ada sebagai placeholder sampai verifikasi receipt nyata diterapkan. Risiko nyata terjadi jika secret bocor (lihat SEC-SEC-1).
 
-**Perbaikan.**
+**Keputusan.** Fix yang benar memerlukan implementasi IAP beneran (`verifyReceipt` / Google Play Developer API) dan pencatatan pemetaan `providerSubId → userId` sejak purchase pertama. Karena itu, SEC-WHK-1 **diterima/ditunda** sampai tiket implementasi IAP dimulai. Saat itu, fix ini menjadi **Definition of Done** integrasi store.
 
-1. Setelah integrasi store live: ganti HMAC dengan verifikasi receipt asli (Google Play Developer API / Apple `verifyReceipt`).
-2. **Jangan** derive `userId` dari payload webhook — petakan `providerSubId → internal userId` yang tersimpan sejak purchase pertama.
-3. Rotasi secret webhook; pastikan tidak pernah masuk log (kode sudah benar: tidak melog signature/body).
-4. Batasi endpoint webhook: hanya terima dari IP/provider yang dikenal bila memungkinkan.
+**Perbaikan (checklist untuk tiket IAP).**
+
+1. Ganti verifikasi HMAC dengan verifikasi receipt asli ke store (Google Play Developer API / Apple App Store Server API).
+2. Sediakan endpoint client → server (atau gunakan purchase-token flow yang sudah ada) untuk merekam `providerSubId → userId` sebelum webhook datang.
+3. **Jangan** derive `userId` dari payload webhook — lookup dari pemetaan internal berdasarkan `providerSubId`.
+4. Rotasi secret webhook setelah go-live; pastikan tidak masuk log (kode sudah benar: tidak melog signature/body).
+5. Batasi endpoint webhook: hanya terima dari IP/provider yang dikenal bila memungkinkan.
 
 ---
 
