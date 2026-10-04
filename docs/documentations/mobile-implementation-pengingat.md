@@ -10,12 +10,13 @@ Panduan untuk sisi Flutter. Backend sudah selesai; dokumen ini menjelaskan apa y
 
 Pengingat adalah **preferensi tingkat-pengguna**, bukan bagian dari rencana. Yang terikat pada rencana adalah **pengirimannya**: tidak ada pengingat yang dikirim tanpa rencana aktif.
 
-Empat hal yang membentuk perilakunya:
+Lima hal yang membentuk perilakunya:
 
 1. **Pengingat tidak pernah aktif sendiri** (`BR-REM-1`). Penawaran baru muncul setelah pengguna punya rencana khatam, dan menyalakannya selalu aksi eksplisit pengguna.
 2. **Satu jam kirim untuk semua pengingat**, bukan satu jam per jenis. Pengguna memilih "jam 8 malam", bukan jam terpisah untuk tiap jenis.
 3. **Jam tenang bisa menggeser jam kirim.** Server memindahkan pengiriman ke waktu terdekat yang diizinkan, dan memberi tahu aplikasi lewat `effectiveSendTime` + `shifted` sehingga UI dapat menjelaskan kenapa jamnya berbeda dari yang dipilih.
 4. **Satu pengingat per hari.** Bila beberapa jenis jatuh tempo di hari yang sama, server hanya mengirim satu — yang paling informatif. Ini yang membuat paket Pro berarti "tepat sasaran", bukan "lebih banyak".
+5. **Jam custom adalah fitur Pro, dan pilihannya tidak hilang saat downgrade** (`MR-12`). Free memakai jam default server; bila pengguna pernah Pro dan memilih jam lain, pilihan itu tetap tersimpan dan berlaku lagi setelah upgrade. Response membawa `sendHour` (berlaku) dan `storedSendHour` (tersimpan) secara terpisah — lihat §2.2.
 
 ### Empat jenis pengingat
 
@@ -42,7 +43,10 @@ class ReminderSettings {
   final String tier;            // "free" | "pro"
   final int maxPerDay;
   final String timezone;
-  final int sendHour;           // 0..23, pilihan pengguna
+  final int sendHour;           // 0..23, jam yang BERLAKU  (JSON: sendHour)
+  final bool sendHourIsCustom;  // jam berlaku != default server (JSON: sendHourIsCustom)
+  final int storedSendHour;     // 0..23, jam yang TERSIMPAN  (JSON: storedSendHour)
+  final bool storedIsCustom;    // jam tersimpan != default server (JSON: storedSendHourIsCustom)
   final String effectiveSendTime; // "21:59", jam yang benar-benar dipakai
   final bool shifted;           // true bila berbeda dari sendHour
   final QuietHours quietHours;
@@ -66,16 +70,44 @@ class ReminderKindState {
 }
 ```
 
-Dua field yang paling mudah disalahpahami:
+Empat field yang paling mudah disalahpahami:
 
 - **`effectiveSendTime` bukan `sendHour`.** Ini jam yang benar-benar akan dipakai hari ini. Tampilkan yang ini pada layar, dan pakai `shifted` untuk menjelaskan bila berbeda dari pilihan pengguna.
 - **`nextSendAt` bisa `null`** walau `isActive` true. Itu artinya tidak ada rencana aktif, jadi pengingatnya sedang menunggu. Jangan tampilkan sebagai error.
+- **`sendHour` adalah jam yang berlaku, bukan yang dipilih.** Untuk pengguna Free, nilainya selalu default server — bahkan bila pengguna pernah memilih jam lain saat Pro. Pakai `sendHour` untuk menentukan jam mana yang aktif di pemilih jam.
+- **`storedSendHour` adalah yang dipilih dan tersimpan.** Ia bisa berbeda dari `sendHour` (§2.2). Pakai `storedSendHour` untuk menampilkan "pilihanmu tersimpan", bukan untuk menghitung kapan pengingat tiba.
 
 ### 2.2 Penanganan `sendHour`
 
 `sendHour` adalah bilangan bulat 0–23. Server menolak nilai di luar itu, dan menolak jam yang jatuh di dalam jam tenang bila tidak ada waktu layak dalam 120 menit (`422 REMINDER_SEND_HOUR_CONFLICTS_QUIET_HOURS`).
 
-Konsekuensi yang perlu diperhitungkan di UI: **jam kirim di dalam jam tenang bisa tidak punya waktu layak sama sekali.** Dengan jam tenang bawaan 22:00–04:30, memilih jam 02:00 ditolak — maju ke 04:30 berjarak 150 menit, melewati batas 120 menit; mundur ke 21:59 berjarak 241 menit. Jadi UI sebaiknya tidak menyediakan jam yang mustahil, atau menampilkan penolakannya dengan jelas dan menawarkan waktu terdekat.
+**Mengubah `sendHour` ke jam selain default server memerlukan Pro** (`422 REMINDER_CUSTOM_SEND_HOUR_PRO_REQUIRED`). Di paket Gratis, pemilih jam sebaiknya dinonaktifkan atau diarahkan ke penawaran Pro, bukan dibiarkan menghasilkan error.
+
+#### Kapan `sendHour` berbeda dari `storedSendHour`
+
+Keduanya sama untuk hampir semua pengguna. Perbedaannya hanya muncul saat **pengguna turun dari Pro ke Free**:
+
+| | Pengguna Free biasa | Pro | Free yang turun dari Pro |
+| --- | --- | --- | --- |
+| `sendHour` (berlaku) | default server | pilihan pengguna | default server |
+| `sendHourIsCustom` | `false` | `true` bila custom | `false` |
+| `storedSendHour` (tersimpan) | default server | pilihan pengguna | pilihan lama yang tersimpan |
+| `storedIsCustom` | `false` | `true` bila custom | `true` |
+
+Ini disengaja: server **tidak menghapus** pilihan custom pengguna saat downgrade (`MR-12` — downgrade tidak menghapus data). Pilihan itu hanya berhenti berlaku, dan akan langsung dipakai kembali bila pengguna berlangganan Pro lagi.
+
+Konsekuensi untuk UI:
+
+- **Tentukan jam yang aktif di pemilih dari `sendHour`**, bukan `storedSendHour`. Pemilih harus menunjukkan jam yang benar-benar berlaku.
+- **Bila `storedIsCustom && !sendHourIsCustom`** — pengguna turun dari Pro dan pilihan lama masih tersimpan. Tampilkan catatan, jangan diamkan:
+
+  > Pengingatmu sementara dikirim pada jam 20:00. Pilihan jam 23:00-mu tetap tersimpan dan akan aktif lagi bila kamu berlangganan Pro.
+
+- **Jangan kirim `sendHour` = `storedSendHour` saat Free.** Server menolak jam non-default untuk Free dengan `422`, termasuk saat nilainya sama dengan yang tersimpan. Untuk Free, hanya kirim `sendHour` yang sama dengan default server (nilai idempoten), atau jangan kirim field itu sama sekali.
+
+#### Jam kirim di dalam jam tenang
+
+Jam kirim di dalam jam tenang bisa tidak punya waktu layak sama sekali. Dengan jam tenang bawaan 22:00–04:30, memilih jam 02:00 ditolak — maju ke 04:30 berjarak 150 menit, melewati batas 120 menit; mundur ke 21:59 berjarak 241 menit. Jadi UI sebaiknya tidak menyediakan jam yang mustahil, atau menampilkan penolakannya dengan jelas dan menawarkan waktu terdekat.
 
 ### 2.3 Payload push — model baru
 
@@ -108,9 +140,12 @@ Semua endpoint memerlukan header keamanan API dan `Authorization: Bearer <access
     "tier": "free",
     "maxPerDay": 1,
     "timezone": "Asia/Jakarta",
-    "sendHour": 23,
-    "effectiveSendTime": "21:59",
-    "shifted": true,
+    "sendHour": 20,
+    "sendHourIsCustom": false,
+    "storedSendHour": 23,
+    "storedSendHourIsCustom": true,
+    "effectiveSendTime": "20:00",
+    "shifted": false,
     "quietHours": {
       "enabled": true,
       "startMinutes": 1320,
@@ -119,13 +154,15 @@ Semua endpoint memerlukan header keamanan API dan `Authorization: Bearer <access
       "endTime": "04:30"
     },
     "kinds": [
-      { "kind": "daily", "isActive": true, "requiresPro": false, "availableInTier": true, "nextSendAt": "2026-09-29T14:59:00Z" },
+      { "kind": "daily", "isActive": true, "requiresPro": false, "availableInTier": true, "nextSendAt": "2026-09-29T13:00:00Z" },
       { "kind": "weekend", "isActive": false, "requiresPro": true, "availableInTier": false, "nextSendAt": null },
       { "kind": "behind", "isActive": false, "requiresPro": true, "availableInTier": false, "nextSendAt": null }
     ]
   }
 }
 ```
+
+Contoh di atas adalah pengguna Free yang pernah Pro dan memilih jam 23: jam yang berlaku adalah default 20 (`sendHourIsCustom: false`), sementara pilihan lamanya tetap tersimpan (`storedSendHour: 23`, `storedSendHourIsCustom: true`).
 
 Seluruh endpoint di area ini mengembalikan `data` dengan bentuk yang sama, termasuk `PATCH`.
 
@@ -157,6 +194,8 @@ Body yang dikirim:
 Response memuat seluruh read model, jadi aplikasi tidak perlu `GET` ulang untuk menampilkan `effectiveSendTime` hasil pergeseran.
 
 **Menyalakan jenis Pro di paket Gratis ditolak `422 REMINDER_TIER_REQUIRED`.** Menyalakan pengingat sebelum pengguna pernah membuat rencana ditolak `409 REMINDER_PLAN_REQUIRED`.
+
+**Mengubah `sendHour` ke jam selain default server ditolak `422 REMINDER_CUSTOM_SEND_HOUR_PRO_REQUIRED` pada paket Gratis.** Ini berlaku juga bila pengguna mengirim ulang jam tersimpannya (`storedSendHour`) yang bukan default — misalnya mantan Pro yang mencoba memilih ulang jam 23 miliknya. Di paket Gratis, pemilih jam sebaiknya tidak mengirim `sendHour` selain default; arahkan pengguna ke penawaran Pro alih-alih mengirim permintaan yang pasti ditolak.
 
 **Jam kirim yang tidak bisa ditempatkan ditolak `422 REMINDER_SEND_HOUR_CONFLICTS_QUIET_HOURS`, dan `message`-nya sudah memuat semua yang dibutuhkan UI.** Contoh nyata:
 
@@ -230,6 +269,7 @@ Kedua field opsional; default waktu server dan `push_tap`. Response selalu **`20
 | `409` | `REMINDER_PLAN_REQUIRED` | Belum pernah membuat rencana; sembunyikan penawaran |
 | `422` | `REMINDER_QUIET_HOURS_TOO_LONG` | Jam tenang menyisakan kurang dari 4 jam bebas per hari |
 | `422` | `REMINDER_SEND_HOUR_CONFLICTS_QUIET_HOURS` | Jam kirim tidak punya waktu layak dalam 120 menit |
+| `422` | `REMINDER_CUSTOM_SEND_HOUR_PRO_REQUIRED` | Mengubah `sendHour` ke non-default di paket Gratis; tampilkan penawaran Pro |
 | `422` | `REMINDER_TIER_REQUIRED` | Jenis Pro di paket Gratis; tampilkan penawaran Pro |
 | `422` | `REMINDER_DAILY_LIMIT_EXCEEDED` | Jumlah jenis yang dinyalakan melampaui batas paket |
 | `422` | `REMINDER_DEVICE_LIMIT_EXCEEDED` | Perangkat aktif sudah mencapai batas |
@@ -304,7 +344,7 @@ Gunakan `offerAvailable`. Selama `false`, jangan tampilkan penawaran pengingat s
 ### 5.2 Komponen minimum
 
 - **Sakelar utama pengingat harian.** Memanggil `PATCH` dengan `{"kinds": {"daily": true|false}}`.
-- **Pemilih jam kirim.** Kirim `sendHour`. Bila server menolak dengan `REMINDER_SEND_HOUR_CONFLICTS_QUIET_HOURS`, `message`-nya sudah menyebut jam pilihan, jendela jam tenang, batas pergeseran, dan dua waktu terdekat yang layak (§3.2). Tawarkan dua waktu itu sebagai pilihan, jangan hanya menampilkan pesannya.
+- **Pemilih jam kirim.** Tampilkan `sendHour` (jam yang berlaku) sebagai nilai terpilih. Di paket Gratis, nonaktifkan pemilih dan arahkan ke penawaran Pro — mengubahnya ke non-default ditolak `422 REMINDER_CUSTOM_SEND_HOUR_PRO_REQUIRED` (§2.2). Bila `storedIsCustom && !sendHourIsCustom`, tampilkan catatan bahwa pilihan lama masih tersimpan. Bila server menolak dengan `REMINDER_SEND_HOUR_CONFLICTS_QUIET_HOURS`, `message`-nya sudah menyebut jam pilihan, jendela jam tenang, batas pergeseran, dan dua waktu terdekat yang layak (§3.2). Tawarkan dua waktu itu sebagai pilihan, jangan hanya menampilkan pesannya.
 - **Jam tenang.** Sakelar, jam mulai, jam selesai. Kirim dalam menit dari tengah malam, atau konversi dari pemilih jam di sisi aplikasi.
 - **Daftar jenis Pro.** Tampilkan `weekend` dan `behind` dengan penanda Pro bila `availableInTier` false. Setiap jenis punya sakelar sendiri (`BR-REM-3`) — tidak ada "nyalakan semua".
 
@@ -315,6 +355,18 @@ Bila `shifted` true, jangan tampilkan `sendHour` sebagai jam pengiriman. Tampilk
 > Pengingat dikirim sekitar 21:59, disesuaikan dari jam 23:00 agar tidak masuk jam tenang.
 
 Menampilkan jam yang tidak akan pernah dialami pengguna adalah cara paling mudah membuat fitur ini terasa rusak.
+
+### 5.3.1 Menampilkan pilihan yang tersimpan (mantan Pro)
+
+Bila `storedIsCustom && !sendHourIsCustom`, pengguna pernah Pro dan memilih jam custom, lalu turun ke Free. Jangan diamkan selisihnya — sebut bahwa pilihannya masih ada:
+
+> Pengingatmu sementara dikirim pada jam 20:00. Pilihan jam 23:00-mu tetap tersimpan dan akan aktif lagi bila kamu berlangganan Pro.
+
+Aturan yang perlu dijaga:
+
+- **Nilai terpilih di pemilih = `sendHour`**, bukan `storedSendHour`. Pemilih harus mencerminkan apa yang benar-benar berlaku.
+- **Jangan tampilkan `storedSendHour` sebagai jam pengiriman.** Ia hanya menjelaskan pilihan yang disimpan, bukan jadwal.
+- **Jangan menyamakan sendiri `storedSendHour` dengan `sendHour`.** Server yang menentukan default; aplikasi tidak perlu mengetahui angkanya.
 
 ### 5.4 Menampilkan jadwal berikutnya
 
@@ -354,5 +406,6 @@ Baris terakhir berarti aplikasi **tidak perlu** mematikan pengingat saat rencana
 5. Aksi matikan di notifikasi.
 6. Jam tenang.
 7. Daftar jenis Pro dengan penanda paket.
+8. Penanganan jam tersimpan (`storedSendHour`) untuk mantan Pro: catatan "pilihanmu tersimpan", dan penguncian pemilih jam di paket Gratis (§2.2, §5.2, §5.3.1).
 
-Langkah 1–3 sudah menghasilkan fitur yang berguna. Langkah 4 yang membuat metrik `BR-REM-11` terisi, jadi jangan ditunda terlalu lama setelah pengiriman berjalan.
+Langkah 1–3 sudah menghasilkan fitur yang berguna. Langkah 4 yang membuat metrik `BR-REM-11` terisi, jadi jangan ditunda terlalu lama setelah pengiriman berjalan. Langkah 8 bisa menyusul; ia hanya terasa saat ada pengguna yang downgrade dari Pro, tetapi jangan dihilangkan — tanpa itu, mantan Pro akan melihat pemilih jam yang menolak pilihannya sendiri.

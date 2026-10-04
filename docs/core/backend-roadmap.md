@@ -413,7 +413,7 @@ CREATE TABLE subscription_events (
 1. **Smart Recovery vs Target Change (`internal/khatam`):** migrasi `smart_recovery_count` + `last_smart_recovery_at`; `operation == "smart_recovery"` Free dibatasi 1x/rolling 7 hari (tolak ke-2 dengan `422 SMART_RECOVERY_LIMIT_EXCEEDED` + `data.nextAvailableAt`); `target_change` tidak menyentuh counter.
 2. **Mode Jeda Pro (`pkg/entitlement` & `internal/khatam`):** `LimitsFor(TierPro)` → `PauseMaxDays: 0` (unmetered); limit `0` melewati cek durasi produk, tetap tunduk validasi tanggal & proteksi downgrade (MR-12).
 3. **Ekspor CSV Arsip (`internal/khatam`):** handler `ExportArchives` cek tier (`422 ARCHIVE_EXPORT_PRO_REQUIRED`); list & detail arsip tetap gratis.
-4. **Pengingat Send Hour (`internal/reminder`):** konfig `REMINDER_DEFAULT_SEND_HOUR` (default 20); validasi `sendHourIsCustom`, blokir custom hour Free; worker `reminderjob` menyaring pengiriman bila entitlement habis.
+4. **Pengingat Send Hour (`internal/reminder`):** konfig `REMINDER_DEFAULT_SEND_HOUR` (default 20); validasi `sendHourIsCustom`, blokir custom hour Free; `storedSendHour` tetap dilaporkan terpisah agar pilihan lama tidak hilang (`MR-12`); worker `reminderjob` menyaring pengiriman bila entitlement habis — termasuk menjadwalkan ulang baris yang tersimpan pada jam custom Pro lama ke default, dan tidak mengirim pada jam itu.
 5. **Retrospektif Analytics (`internal/analytics`):** injeksi `TierProvider`, tolak Free pada `GetAnalytics` (`422 ANALYTICS_PRO_REQUIRED`); `/plans/active` & `/overview` tetap Free.
 
 **DoD Phase 3:** seluruh unit test `khatam`, `reminder`, `analytics` lulus; tidak ada regresi Free; kode galat persis `api-contract.md`. — **Selesai.**

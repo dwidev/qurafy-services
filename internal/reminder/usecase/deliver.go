@@ -364,6 +364,11 @@ func (s *Service) ReconcileDormant(ctx context.Context, now time.Time, limit int
 	for _, row := range dormant {
 		loc := locationFor(row.Shared.Timezone)
 
+		tier, tierErr := s.tierFor(ctx, row.Reminder.UserID)
+		if tierErr != nil {
+			return revived, tierErr
+		}
+
 		if _, ok, stateErr := s.activePlanState(ctx, row.Reminder.UserID); stateErr != nil {
 			return revived, stateErr
 		} else if !ok {
@@ -371,7 +376,12 @@ func (s *Service) ReconcileDormant(ctx context.Context, now time.Time, limit int
 			continue
 		}
 
-		if err := s.reminders.UpdateNextSendAt(ctx, row.Reminder.ID, nextSlotAfter(now, row.Shared, loc)); err != nil {
+		// Reviving a dormant row schedules its next send, so it must resolve the
+		// effective hour: a downgraded user's stale custom hour must not become
+		// the slot a revived reminder wakes at.
+		scheduled := s.effectiveSharedSettings(row.Shared, tier)
+
+		if err := s.reminders.UpdateNextSendAt(ctx, row.Reminder.ID, nextSlotAfter(now, scheduled, loc)); err != nil {
 			return revived, err
 		}
 

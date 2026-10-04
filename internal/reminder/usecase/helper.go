@@ -117,6 +117,33 @@ func (s *Service) isCustomSendHour(hour int) bool {
 	return hour != s.defaultSendHour
 }
 
+// effectiveSendHour is the hour a user is actually allowed to send at. A custom
+// hour is a Pro choice, so a Free user — including one who chose a custom hour
+// while Pro and then downgraded — is pinned back to the server default without
+// their stored row being rewritten. That keeps MR-12 intact: the choice is not
+// destroyed, it just stops taking effect, and upgrading again restores it.
+//
+// Every path that schedules a send must resolve the hour through here: the read
+// model, the settings write, and the delivery job. Reading SendHour directly is
+// only correct where the stored value itself is the subject, such as the tier
+// gate on an explicit custom-hour write.
+func (s *Service) effectiveSendHour(shared entity.ReminderSharedSettings, tier entitlement.Tier) int {
+	if tier != entitlement.TierPro {
+		return s.defaultSendHour
+	}
+
+	return shared.SendHour
+}
+
+// effectiveSharedSettings returns a copy of the settings with sendHour resolved
+// for the tier. Callers that schedule a send use this instead of the raw row so
+// a downgraded user's stale custom hour cannot leak into a delivery slot.
+func (s *Service) effectiveSharedSettings(shared entity.ReminderSharedSettings, tier entitlement.Tier) entity.ReminderSharedSettings {
+	shared.SendHour = s.effectiveSendHour(shared, tier)
+
+	return shared
+}
+
 // defaultKindReminder builds the shape returned for a kind the user has never
 // touched, so the read model always lists every toggleable kind.
 func defaultKindReminder(userID string, kind entity.ReminderKind) entity.UserReminder {

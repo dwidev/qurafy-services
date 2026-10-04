@@ -1463,7 +1463,18 @@ Pengingat bacaan harian. Aturan bisnisnya `BR-REM-1` … `BR-REM-11` (`docs/core
 Dua catatan yang berlaku untuk seluruh area ini:
 
 - **Zona waktu.** Header `X-Timezone` (§0.4) menentukan jam kirim dihitung. Nilainya disimpan server saat berubah, karena pengiriman terjadi di latar belakang tanpa request dari pengguna. Header yang tidak dapat diresolusi diabaikan dan nilai tersimpan dipertahankan — ia tidak pernah menghasilkan error.
-- **Jam kirim.** `sendHour` adalah satu jam untuk seluruh pengingat pengguna, bukan satu jam per jenis. Free memakai jam default konfigurasi server; mengubahnya ke jam lain (custom) memerlukan Pro (`422 REMINDER_CUSTOM_SEND_HOUR_PRO_REQUIRED`). Server dapat menggesernya bila jatuh di dalam jam tenang; `effectiveSendTime` pada response adalah jam yang benar-benar akan dipakai. Response GET memuat `sendHourIsCustom` (`true` bila `sendHour` berbeda dari default server). Jam tenang tetap dapat dibaca/diubah seluruh tier.
+- **Jam kirim.** `sendHour` adalah satu jam untuk seluruh pengingat pengguna, bukan satu jam per jenis. Free memakai jam default konfigurasi server; mengubahnya ke jam lain (custom) memerlukan Pro (`422 REMINDER_CUSTOM_SEND_HOUR_PRO_REQUIRED`). Server dapat menggesernya bila jatuh di dalam jam tenang; `effectiveSendTime` pada response adalah jam yang benar-benar akan dipakai.
+
+  Response memisahkan **jam yang berlaku** dari **jam yang tersimpan**:
+
+  - `sendHour` + `sendHourIsCustom` — jam yang benar-benar berlaku. `sendHourIsCustom` bernilai `true` hanya bila jam yang berlaku berbeda dari default server.
+  - `storedSendHour` + `storedSendHourIsCustom` — jam yang tersimpan pada baris pengguna, apa pun tier-nya.
+
+  Keduanya berbeda hanya saat pengguna **downgrade dari Pro**: pilihan custom yang lama tetap tersimpan (downgrade tidak menghapus data, `MR-12`) tetapi tidak lagi berlaku, sehingga `sendHour` kembali ke default server (`sendHourIsCustom: false`) sementara `storedSendHour` tetap memuat jam lama (`storedSendHourIsCustom: true`). Pengguna yang upgrade lagi akan langsung memakai jam tersimpan itu kembali. Untuk pengguna Pro, kedua pasangan bernilai sama.
+
+  Ini juga berlaku pada jalur scheduler: pengingat dijadwalkan dan dikirim memakai jam yang berlaku, bukan jam tersimpan. Pengguna downgrade yang barisnya masih memuat jam custom Pro tidak akan dikirim pada jam lama — server menjadwalkannya ulang ke default.
+
+  Jam tenang tetap dapat dibaca/diubah seluruh tier.
 
 ### 4.1 Get Reminders
 
@@ -1480,10 +1491,12 @@ Dua catatan yang berlaku untuk seluruh area ini:
     "tier": "free",
     "maxPerDay": 1,
     "timezone": "Asia/Jakarta",
-    "sendHour": 23,
-    "sendHourIsCustom": true,
-    "effectiveSendTime": "21:59",
-    "shifted": true,
+    "sendHour": 20,
+    "sendHourIsCustom": false,
+    "storedSendHour": 23,
+    "storedSendHourIsCustom": true,
+    "effectiveSendTime": "20:00",
+    "shifted": false,
     "quietHours": {
       "enabled": true,
       "startMinutes": 1320,
@@ -1497,7 +1510,7 @@ Dua catatan yang berlaku untuk seluruh area ini:
         "isActive": true,
         "requiresPro": false,
         "availableInTier": true,
-        "nextSendAt": "2026-09-29T14:59:00Z"
+        "nextSendAt": "2026-09-29T13:00:00Z"
       },
       {
         "kind": "weekend",
@@ -1518,7 +1531,7 @@ Dua catatan yang berlaku untuk seluruh area ini:
 }
 ```
 
-_(Catatan: `offerAvailable` bernilai `false` selama pengguna belum pernah membuat rencana khatam — itu cara `BR-REM-1` menahan penawaran sampai rencana pertama ada. `shifted` bernilai `true` bila `effectiveSendTime` berbeda dari `sendHour` karena jam tenang. `nextSendAt` bernilai `null` bila jenis itu tidak punya jadwal berikutnya, misalnya karena tidak ada rencana aktif.)_
+_(Catatan: `offerAvailable` bernilai `false` selama pengguna belum pernah membuat rencana khatam — itu cara `BR-REM-1` menahan penawaran sampai rencana pertama ada. `shifted` bernilai `true` bila `effectiveSendTime` berbeda dari `sendHour` karena jam tenang. `nextSendAt` bernilai `null` bila jenis itu tidak punya jadwal berikutnya, misalnya karena tidak ada rencana aktif. Contoh di atas menggambarkan pengguna Free yang pernah Pro dan memilih jam 23: jam yang berlaku adalah default 20, sementara jam tersimpannya tetap 23.)_
 
 **Error:**
 
@@ -1559,7 +1572,7 @@ _(Catatan: `offerAvailable` bernilai `false` selama pengguna belum pernah membua
 | `quietHours.enabled` | `false` berarti tidak ada jam tenang; `startMinutes` dan `endMinutes` diabaikan. |
 | `kinds.<kind>` | Hanya `daily`, `weekend`, `behind`. `behind` dan `weekend` ditolak di paket Gratis. |
 
-**Response `200 OK`:** bentuk `data` sama persis seperti §4.1 (termasuk `sendHourIsCustom`), sehingga aplikasi dapat langsung menampilkan `effectiveSendTime` hasil pergeseran tanpa permintaan ulang. Server juga memvalidasi tier ketika menghitung jadwal pengiriman, bukan hanya saat preferensi diubah — pengingat jenis Pro yang masih aktif pada pengguna downgrade tidak dikirim.
+**Response `200 OK`:** bentuk `data` sama persis seperti §4.1 (termasuk `sendHourIsCustom`, `storedSendHour`, dan `storedSendHourIsCustom`), sehingga aplikasi dapat langsung menampilkan `effectiveSendTime` hasil pergeseran tanpa permintaan ulang. Server memvalidasi tier saat menghitung jadwal pengiriman, bukan hanya saat preferensi diubah: pengingat jenis Pro yang masih aktif pada pengguna downgrade tidak dikirim, dan jam kirim yang berlaku untuk pengguna downgrade adalah default server — bukan jam custom Pro yang tersimpan.
 
 **Error:**
 

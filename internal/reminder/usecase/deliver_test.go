@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"qurafy-services/internal/reminder/entity"
+	"qurafy-services/pkg/entitlement"
 )
 
 // fakeDeviceRepo hands out a fixed token set per reader.
@@ -228,5 +229,91 @@ func TestProcessDue_WinnerWithoutDeviceKeepsItsSendTime(t *testing.T) {
 
 	if len(logs.claimed) != 0 {
 		t.Errorf("expected no slot claimed without a device, got %d", len(logs.claimed))
+	}
+}
+
+// TestProcessDue_DowngradedUserIsNotSentAtTheOldProHour guards the scheduler half
+// of the reported bug: a row whose stored time is a Pro custom hour stays due at
+// that hour after a downgrade, and the job used to fire it there. On Free the
+// effective hour is the default, so a row due before that hour must be moved to
+// the default slot and not delivered.
+func TestProcessDue_DowngradedUserIsNotSentAtTheOldProHour(t *testing.T) {
+	loc := jakartaLocation(t)
+
+	// The stale Pro hour (09:00) has arrived, but the default hour (20:00) has
+	// not. A correct pass sends nothing and reschedules to 20:00.
+	now := time.Date(2026, 9, 30, 9, 5, 0, 0, loc)
+
+	row := dueRow("user-a", time.Date(2026, 9, 30, 9, 0, 0, 0, loc))
+	row.Shared.SendHour = 9 // as stored while Pro
+
+	reminders := &fakeReminderRepo{due: []entity.ScheduledReminder{row}}
+
+	devices := &fakeDeviceRepo{byUser: map[string][]entity.UserDevice{
+		"user-a": {{UserID: "user-a", Token: "tok-a"}},
+	}}
+	logs := &fakeLogRepo{}
+
+	service := New(reminders, devices, logs, nil, &fakePlanReader{state: PlanState{PlanID: "plan-1"}, ok: true}, &fakeReadingReader{}).
+		WithClock(func() time.Time { return now }).
+		WithTierProvider(testTierProvider{tier: entitlement.TierFree})
+
+	dispatches, summary, err := service.ProcessDue(context.Background(), now, 100, 2*time.Hour)
+	if err != nil {
+		t.Fatalf("process due: %v", err)
+	}
+
+	if len(dispatches) != 0 {
+		t.Fatalf("expected no delivery at the old Pro hour, got %d dispatches", len(dispatches))
+	}
+
+	if summary.Dispatched != 0 {
+		t.Errorf("expected 0 dispatched, got %d", summary.Dispatched)
+	}
+
+	// The row's schedule must be moved to the default hour so it fires at 20:00.
+	if len(reminders.nextSendAtCalls) != 1 {
+		t.Fatalf("expected the row to be rescheduled once, got %d writes", len(reminders.nextSendAtCalls))
+	}
+
+	want := time.Date(2026, 9, 30, 20, 0, 0, 0, loc)
+	got := reminders.nextSendAtCalls[0].value
+	if got == nil || !got.Equal(want) {
+		t.Errorf("expected reschedule to the default hour %s, got %v", want, got)
+	}
+}
+
+// TestProcessDue_ProUserStillSentAtCustomHour is the counterweight: a Pro user's
+// custom hour must keep working, so the downgrade guard does not flatten every
+// custom hour for everyone.
+func TestProcessDue_ProUserStillSentAtCustomHour(t *testing.T) {
+	loc := jakartaLocation(t)
+	now := time.Date(2026, 9, 30, 9, 5, 0, 0, loc)
+
+	row := dueRow("user-a", time.Date(2026, 9, 30, 9, 0, 0, 0, loc))
+	row.Shared.SendHour = 9
+
+	reminders := &fakeReminderRepo{due: []entity.ScheduledReminder{row}}
+
+	devices := &fakeDeviceRepo{byUser: map[string][]entity.UserDevice{
+		"user-a": {{UserID: "user-a", Token: "tok-a"}},
+	}}
+	logs := &fakeLogRepo{}
+
+	service := New(reminders, devices, logs, nil, &fakePlanReader{state: PlanState{PlanID: "plan-1"}, ok: true}, &fakeReadingReader{}).
+		WithClock(func() time.Time { return now }).
+		WithTierProvider(testTierProvider{tier: entitlement.TierPro})
+
+	dispatches, summary, err := service.ProcessDue(context.Background(), now, 100, 2*time.Hour)
+	if err != nil {
+		t.Fatalf("process due: %v", err)
+	}
+
+	if summary.Dispatched != 1 || len(dispatches) != 1 {
+		t.Fatalf("expected the Pro custom hour to deliver, got dispatched=%d dispatches=%d", summary.Dispatched, len(dispatches))
+	}
+
+	if dispatches[0].UserID != "user-a" {
+		t.Errorf("expected user-a's dispatch, got %s", dispatches[0].UserID)
 	}
 }

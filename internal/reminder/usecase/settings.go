@@ -34,6 +34,8 @@ type RemindersView struct {
 	Timezone          string
 	SendHour          int
 	SendHourIsCustom  bool
+	StoredSendHour    int
+	StoredIsCustom    bool
 	EffectiveSendTime string
 	Shifted           bool
 	QuietHours        quiethours.QuietHours
@@ -81,6 +83,16 @@ func (s *Service) GetReminders(ctx context.Context, userID string, timezoneHeade
 		return RemindersView{}, err
 	}
 
+	// The tier decides which hour the user may actually send at, so it is
+	// resolved before anything schedules: a downgraded user's stored custom hour
+	// must not shape the response or the re-anchoring below.
+	tier, err := s.tierFor(ctx, userID)
+	if err != nil {
+		return RemindersView{}, err
+	}
+
+	effective := s.effectiveSharedSettings(shared, tier)
+
 	// The stored timezone wins until the client reports a different one. Only a
 	// user who has already opted in gets that refresh persisted: a plain read
 	// must not write a settings row and thereby make the user look opted in. The
@@ -88,6 +100,7 @@ func (s *Service) GetReminders(ctx context.Context, userID string, timezoneHeade
 	// hour and the stored instant belongs to the old zone.
 	if header := timezoneFromHeader(timezoneHeader); header != "" && header != shared.Timezone {
 		shared.Timezone = header
+		effective.Timezone = header
 
 		if found {
 			persisted, upsertErr := s.reminders.UpsertSettings(ctx, shared)
@@ -96,8 +109,9 @@ func (s *Service) GetReminders(ctx context.Context, userID string, timezoneHeade
 			}
 
 			shared = persisted
+			effective = s.effectiveSharedSettings(shared, tier)
 
-			rescheduled, reschedErr := s.rescheduleActiveKinds(ctx, userID, shared, kinds)
+			rescheduled, reschedErr := s.rescheduleActiveKinds(ctx, userID, effective, kinds)
 			if reschedErr != nil {
 				return RemindersView{}, reschedErr
 			}
@@ -106,17 +120,16 @@ func (s *Service) GetReminders(ctx context.Context, userID string, timezoneHeade
 		}
 	}
 
-	tier, err := s.tierFor(ctx, userID)
-	if err != nil {
-		return RemindersView{}, err
-	}
-
 	offerAvailable, err := s.hasAnyPlan(ctx, userID)
 	if err != nil {
 		return RemindersView{}, err
 	}
 
-	return buildView(shared, kinds, tier, offerAvailable, s.isCustomSendHour(shared.SendHour)), nil
+	// SendHour/sendHourIsCustom describe the hour in effect; storedSendHour and
+	// its flag describe what is on the row. They differ for a downgraded user
+	// whose Pro custom hour is kept (MR-12) but no longer applies, which is what
+	// lets the app say "your custom hour returns if you upgrade".
+	return s.buildView(effective, kinds, tier, offerAvailable, shared.SendHour), nil
 }
 
 // UpdateReminders applies a patch. It is the only path that creates a reminder
@@ -148,26 +161,36 @@ func (s *Service) UpdateReminders(ctx context.Context, input UpdateRemindersInpu
 
 	shared.Timezone = locationFor(shared.Timezone).String()
 
-	// A change to when a reminder is sent must move the schedule of every kind
-	// already switched on, not only the kinds this patch names. Without it, a
-	// reader who switches the daily reminder on and then changes the hour keeps
-	// waiting for the old hour, which looks like nothing was ever sent.
-	scheduleMoved := shared.SendHour != previous.SendHour ||
-		shared.Timezone != previous.Timezone ||
-		shared.QuietHours != previous.QuietHours
+	// The tier decides whether the hour the user is asking for may take effect,
+	// so it is resolved once, before anything is scheduled.
+	tier, err := s.tierFor(ctx, input.UserID)
+	if err != nil {
+		return RemindersView{}, err
+	}
 
 	// Gate custom sendHour: Free users may not choose an hour other than the
 	// server default. Only an explicit request is checked, so a downgraded user
 	// whose stored hour is no longer the default can still edit everything else.
-	if input.SendHour != nil && *input.SendHour != s.defaultSendHour {
-		tier, tierErr := s.tierFor(ctx, input.UserID)
-		if tierErr != nil {
-			return RemindersView{}, tierErr
-		}
-		if tier != entitlement.TierPro {
-			return RemindersView{}, apperror.ErrReminderCustomSendHourProRequired
-		}
+	if input.SendHour != nil && *input.SendHour != s.defaultSendHour && tier != entitlement.TierPro {
+		return RemindersView{}, apperror.ErrReminderCustomSendHourProRequired
 	}
+
+	// The stored row keeps whatever the user chose, but the schedule is built
+	// from the hour that is actually in effect. Without this a Free user whose
+	// Pro period left a custom hour behind would keep being scheduled at it,
+	// which is exactly what the GET response stops reporting.
+	previousEffective := s.effectiveSharedSettings(previous, tier)
+	effective := s.effectiveSharedSettings(shared, tier)
+
+	// A change to when a reminder is sent must move the schedule of every kind
+	// already switched on, not only the kinds this patch names. Without it, a
+	// reader who switches the daily reminder on and then changes the hour keeps
+	// waiting for the old hour, which looks like nothing was ever sent. The
+	// comparison is on the effective hour, so editing an inert stored hour on
+	// Free does not churn every kind's schedule.
+	scheduleMoved := effective.SendHour != previousEffective.SendHour ||
+		effective.Timezone != previousEffective.Timezone ||
+		effective.QuietHours != previousEffective.QuietHours
 
 	requested, err := s.resolveRequestedKinds(ctx, input)
 	if err != nil {
@@ -178,14 +201,14 @@ func (s *Service) UpdateReminders(ctx context.Context, input UpdateRemindersInpu
 		return RemindersView{}, err
 	}
 
-	loc := locationFor(shared.Timezone)
-	slot, slotOK := quiethours.NextSendSlot(s.now(), shared.SendHour, shared.QuietHours, loc)
+	loc := locationFor(effective.Timezone)
+	slot, slotOK := quiethours.NextSendSlot(s.now(), effective.SendHour, effective.QuietHours, loc)
 
 	// An unresolvable send time is refused when the user is choosing one, and
 	// when some kind will be left waiting on it. A patch that touches neither,
 	// with every kind off, is allowed through: there is nothing to schedule.
 	if !slotOK && (schedulePatchRequested(input) || anyRequestedActive(requested) || anyExistingActive(existing)) {
-		return RemindersView{}, sendHourConflictError(shared)
+		return RemindersView{}, sendHourConflictError(effective)
 	}
 
 	limits, err := s.reminderLimits(ctx, input.UserID)
@@ -206,6 +229,7 @@ func (s *Service) UpdateReminders(ctx context.Context, input UpdateRemindersInpu
 	}
 
 	shared = persisted
+	effective = s.effectiveSharedSettings(shared, tier)
 
 	for kind, active := range kindsToWrite(requested, existing, scheduleMoved) {
 		nextSendAt := nextSendAtFor(active, slot, slotOK)
@@ -225,17 +249,15 @@ func (s *Service) UpdateReminders(ctx context.Context, input UpdateRemindersInpu
 		return RemindersView{}, err
 	}
 
-	tier, err := s.tierFor(ctx, input.UserID)
-	if err != nil {
-		return RemindersView{}, err
-	}
-
 	offerAvailable, err := s.hasAnyPlan(ctx, input.UserID)
 	if err != nil {
 		return RemindersView{}, err
 	}
 
-	return buildView(shared, kinds, tier, offerAvailable, s.isCustomSendHour(shared.SendHour)), nil
+	// The response echoes the hour in effect, matching GET, and carries the stored
+	// hour alongside it: a Free user is not told their reminders will arrive at a
+	// custom hour they no longer have, but the app can still show that one is kept.
+	return s.buildView(effective, kinds, tier, offerAvailable, shared.SendHour), nil
 }
 
 func applySharedPatch(shared *entity.ReminderSharedSettings, input UpdateRemindersInput) error {
@@ -405,15 +427,19 @@ func kindsToWrite(
 // reader would keep the old zone's send time until their next edit. It returns
 // the kinds as persisted, so the read model reflects the new schedule without a
 // second query.
+//
+// scheduled must be the settings with sendHour already resolved for the tier, so
+// a downgraded user's re-anchored slot lands on the default hour rather than the
+// stale custom one.
 func (s *Service) rescheduleActiveKinds(
 	ctx context.Context,
 	userID string,
-	shared entity.ReminderSharedSettings,
+	scheduled entity.ReminderSharedSettings,
 	existing []entity.UserReminder,
 ) ([]entity.UserReminder, error) {
-	loc := locationFor(shared.Timezone)
+	loc := locationFor(scheduled.Timezone)
 
-	slot, slotOK := quiethours.NextSendSlot(s.now(), shared.SendHour, shared.QuietHours, loc)
+	slot, slotOK := quiethours.NextSendSlot(s.now(), scheduled.SendHour, scheduled.QuietHours, loc)
 	if !slotOK {
 		return existing, nil
 	}
@@ -500,12 +526,12 @@ func kindActive(existing []entity.UserReminder, requested map[entity.ReminderKin
 	return false
 }
 
-func buildView(
+func (s *Service) buildView(
 	shared entity.ReminderSharedSettings,
 	kinds []entity.UserReminder,
 	tier entitlement.Tier,
 	offerAvailable bool,
-	sendHourIsCustom bool,
+	storedSendHour int,
 ) RemindersView {
 	loc := locationFor(shared.Timezone)
 	stored := make(map[entity.ReminderKind]entity.UserReminder, len(kinds))
@@ -550,7 +576,9 @@ func buildView(
 		MaxPerDay:         entitlement.LimitsFor(tier).ReminderMaxPerDay,
 		Timezone:          shared.Timezone,
 		SendHour:          shared.SendHour,
-		SendHourIsCustom:  sendHourIsCustom,
+		SendHourIsCustom:  s.isCustomSendHour(shared.SendHour),
+		StoredSendHour:    storedSendHour,
+		StoredIsCustom:    s.isCustomSendHour(storedSendHour),
 		EffectiveSendTime: effective,
 		Shifted:           shifted,
 		QuietHours:        shared.QuietHours,

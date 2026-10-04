@@ -50,6 +50,8 @@ type remindersResponse struct {
 	Timezone          string                 `json:"timezone"`
 	SendHour          int                    `json:"sendHour"`
 	SendHourIsCustom  bool                   `json:"sendHourIsCustom"`
+	StoredSendHour    int                    `json:"storedSendHour"`
+	StoredIsCustom    bool                   `json:"storedSendHourIsCustom"`
 	EffectiveSendTime string                 `json:"effectiveSendTime"`
 	Shifted           bool                   `json:"shifted"`
 	QuietHours        quietHoursResponse     `json:"quietHours"`
@@ -314,6 +316,8 @@ func toResponse(view usecase.RemindersView) remindersResponse {
 		Timezone:          view.Timezone,
 		SendHour:          view.SendHour,
 		SendHourIsCustom:  view.SendHourIsCustom,
+		StoredSendHour:    view.StoredSendHour,
+		StoredIsCustom:    view.StoredIsCustom,
 		EffectiveSendTime: view.EffectiveSendTime,
 		Shifted:           view.Shifted,
 		QuietHours: quietHoursResponse{

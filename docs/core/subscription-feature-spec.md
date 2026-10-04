@@ -110,7 +110,7 @@ Tabel ini menetapkan hak akses, batas angka, dan status penegakan (*enforcement*
 ### 3.4 Pengingat — Custom Send Hour & Validasi Runtime
 - **Tujuan:** Pengguna Free menggunakan jam default server, pengguna Pro bebas mengatur waktu optimal membaca.
 - **Perubahan Kontrak (`/api/v1/reminders`):**
-  - Respons `GET /api/v1/reminders` menambahkan atribut `sendHourIsCustom: bool`.
+  - Respons `GET /api/v1/reminders` memisahkan jam yang berlaku dari jam tersimpan: `sendHour` + `sendHourIsCustom` (jam yang berlaku), dan `storedSendHour` + `storedSendHourIsCustom` (jam yang tersimpan pada baris pengguna). Keduanya berbeda hanya setelah downgrade: pilihan custom lama tetap tersimpan (`MR-12`) tetapi tidak berlaku, sehingga pengguna Free melihat jam default sebagai jam berlaku.
   - Pada `PATCH /api/v1/reminders`:
     - Request yang mengirim perubahan `sendHour` di luar jam default konfigurasi server (misal `20:00`) akan diperiksa status tier-nya. Jika Free, tolak dengan status `422 REMINDER_CUSTOM_SEND_HOUR_PRO_REQUIRED`.
     - Request aktivasi jenis reminder `weekend` atau `behind` oleh pengguna Free ditolak dengan status `422 REMINDER_TIER_REQUIRED`.

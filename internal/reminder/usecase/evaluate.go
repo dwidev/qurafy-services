@@ -72,7 +72,20 @@ func (s *Service) evaluateReminder(ctx context.Context, row entity.ScheduledRemi
 		Status:    entity.ReminderStatusSkipped,
 	}
 
-	nextSendAt := nextSlotAfter(now, row.Shared, loc)
+	// Runtime tier guard, for the schedule rather than the kind. A custom send
+	// hour is a Pro choice, so a Free user — including one whose Pro period left
+	// a custom hour stored — must be scheduled at the server default. The stored
+	// row is untouched (MR-12); only the hour this pass schedules against is
+	// overridden, which is what keeps an old Pro hour from firing after a
+	// downgrade.
+	tier, err := s.tierFor(ctx, row.Reminder.UserID)
+	if err != nil {
+		return Decision{}, err
+	}
+
+	scheduled := s.effectiveSharedSettings(row.Shared, tier)
+
+	nextSendAt := nextSlotAfter(now, scheduled, loc)
 	decision.NextSendAt = nextSendAt
 
 	plan, ok, err := s.activePlanState(ctx, row.Reminder.UserID)
@@ -122,19 +135,14 @@ func (s *Service) evaluateReminder(ctx context.Context, row entity.ScheduledRemi
 
 	// Runtime tier guard: a Pro kind (weekend/behind) whose switch is still on
 	// in the database but whose user has downgraded to Free is skipped without
-	// altering user settings.
-	if entity.IsProKind(row.Reminder.Kind) {
-		tier, tierErr := s.tierFor(ctx, row.Reminder.UserID)
-		if tierErr != nil {
-			return Decision{}, tierErr
-		}
-		if tier != entitlement.TierPro {
-			reason := entity.SkipTierLimit
-			decision.SkipReason = &reason
-			decision.Log = true
-			decision.Status = entity.ReminderStatusSkipped
-			return decision, nil
-		}
+	// altering user settings. getTier is already resolved above, so the guard
+	// reuses it rather than asking again.
+	if entity.IsProKind(row.Reminder.Kind) && tier != entitlement.TierPro {
+		reason := entity.SkipTierLimit
+		decision.SkipReason = &reason
+		decision.Log = true
+		decision.Status = entity.ReminderStatusSkipped
+		return decision, nil
 	}
 
 	reading, hasSchedule, err := s.dayReading(ctx, row.Reminder.UserID, localDate)
@@ -167,11 +175,37 @@ func (s *Service) evaluateReminder(ctx context.Context, row entity.ScheduledRemi
 		return decision, nil
 	}
 
+	// The row is due, but the hour that is actually in effect may still be ahead
+	// of now: a downgrade moves a custom hour back to the default, which can push
+	// today's slot later than the stale stored time that made the row due. Sending
+	// now would fire at the old Pro hour, so the decision sends nothing and only
+	// moves the schedule: decision.NextSendAt already holds the real next slot.
+	//
+	// A resume is exempt: it is triggered by a pause ending rather than by the
+	// clock, and BR-PAUSE-11 promises it once the pause is over.
+	if decision.Kind != entity.ReminderKindResume && todaySlotStillAhead(scheduled, localDate, now, loc) {
+		return decision, nil
+	}
+
 	decision.Send = true
 	decision.Log = true
 	decision.Status = entity.ReminderStatusPending
 
 	return decision, nil
+}
+
+// todaySlotStillAhead reports whether the effective send instant for the row's
+// local day has not arrived yet. It is how a due row is recognised as due only
+// on stale data — the stored time says yes, but the hour the user is allowed to
+// use says not yet. A day with no resolvable slot returns false: that is a
+// cancelled schedule, not a premature one, and the caller records it as such.
+func todaySlotStillAhead(shared entity.ReminderSharedSettings, localDate time.Time, now time.Time, loc *time.Location) bool {
+	slot, ok := quiethours.ResolveSendSlot(localDate, shared.SendHour, shared.QuietHours, loc)
+	if !ok {
+		return false
+	}
+
+	return slot.After(now)
 }
 
 // triggerApplies reports whether the contextual condition for a kind holds on
