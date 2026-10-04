@@ -95,15 +95,6 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 			subs.Post("/webhook/{provider}", dependencies.Subscriptions.Webhook)
 		})
 
-		// Operator-only surface. It is protected by the /api/v1 basic-auth guard
-		// and deliberately carries no reader JWT, so a leaked client token cannot
-		// mint Pro. The route exists only while the store integrations are not
-		// live; remove it once purchases flow through Google Play and the App
-		// Store.
-		api.Route("/admin/subscriptions", func(admin chi.Router) {
-			admin.Post("/grant", dependencies.Subscriptions.GrantPro)
-		})
-
 		api.Route("/tracker/khatam", func(khatam chi.Router) {
 			khatam.Use(dependencies.AuthMiddleware)
 

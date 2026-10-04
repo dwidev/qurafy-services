@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/go-chi/chi/v5"
 	chimiddleware "github.com/go-chi/chi/v5/middleware"
@@ -157,75 +156,4 @@ func signatureError(err error) *apperror.Error {
 	}
 
 	return apperror.ErrSignatureInvalid
-}
-
-// grantRequest is the operator-facing body for granting Pro without a store
-// receipt. durationDays is optional: omit it for a grant with no expiry.
-type grantRequest struct {
-	UserID       string `json:"userId"`
-	DurationDays *int   `json:"durationDays"`
-	Reason       string `json:"reason"`
-}
-
-// GrantPro grants Qurafy Pro to a reader by hand.
-//
-// The route sits behind the operator basic-auth guard, not the reader JWT: it
-// is an internal tool for beta testers and founding members while the store
-// integrations are not live, and it must not be reachable by a normal client
-// token even if one is compromised.
-func (h *Handler) GrantPro(w http.ResponseWriter, r *http.Request) {
-	logger := h.requestLogger(r)
-
-	var request grantRequest
-	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&request); err != nil {
-		logger.WarnContext(r.Context(), "subscription grant rejected: body is not valid JSON", "error", err)
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrSubscriptionGrantInvalid, "invalid JSON body"))
-		return
-	}
-
-	if strings.TrimSpace(request.UserID) == "" {
-		logger.WarnContext(r.Context(), "subscription grant rejected: userId is missing")
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrSubscriptionGrantInvalid, "userId is required"))
-		return
-	}
-
-	if request.DurationDays != nil && *request.DurationDays <= 0 {
-		logger.WarnContext(r.Context(), "subscription grant rejected: durationDays is not positive", "user_id", request.UserID)
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrSubscriptionGrantInvalid, "durationDays must be greater than zero"))
-		return
-	}
-
-	var duration *time.Duration
-	if request.DurationDays != nil {
-		value := time.Duration(*request.DurationDays) * 24 * time.Hour
-		duration = &value
-	}
-
-	subscription, err := h.subscriptions.GrantPro(r.Context(), subscriptionUsecase.GrantRequest{
-		UserID:   request.UserID,
-		Duration: duration,
-		Reason:   request.Reason,
-	})
-	if err != nil {
-		logger.ErrorContext(r.Context(), "subscription grant failed", "user_id", request.UserID, "error", err)
-		httpresponse.AppError(w, err)
-		return
-	}
-
-	// Granted Pro is a privileged action, so it is logged at info level as an
-	// audit trail. The reason is operator-supplied and is never logged, because
-	// it can name a person or a private arrangement.
-	logger.InfoContext(r.Context(), "subscription granted",
-		"user_id", subscription.UserID,
-		"provider", string(subscription.Provider),
-		"expires_at", subscription.ExpiresAt,
-	)
-
-	httpresponse.Respond(w, http.StatusOK, map[string]any{
-		"userId":    subscription.UserID,
-		"tier":      string(subscription.Tier),
-		"status":    string(subscription.Status),
-		"provider":  string(subscription.Provider),
-		"expiresAt": subscription.ExpiresAt,
-	}, nil)
 }

@@ -45,7 +45,7 @@ Kode berikut **belum** masuk review dan tidak boleh diasumsikan bersih:
 | **SEC-AC-1** | Broken Access Control (IDOR) di seluruh domain Khatam & endpoint Quran versi-by-schedule | **Critical** | Fixed | Tinggi |
 | **SEC-WHK-1** | Webhook langganan mempercayai `userId` dari body yang ditandatangani → mint Pro ke user arbitrer | **High** | Open | Tinggi |
 | **SEC-RL-1** | Rate limiter **fail-open** saat Redis error, di endpoint auth & mutasi | **High** | Open | Tinggi |
-| **SEC-AC-2** | `/admin/subscriptions/grant` hanya dijaga Basic Auth statis (tanpa identitas operator / RBAC / allowlist) | **High** | Open | Tinggi |
+| **SEC-AC-2** | `/admin/subscriptions/grant` hanya dijaga Basic Auth statis (tanpa identitas operator / RBAC / allowlist) | **High** | Fixed | Tinggi |
 | **SEC-SEC-1** | Secret lemah & berulang di `.env.local`/`.env.uat` + Firebase SA di disk | **High** | Open | Sedang |
 | **SEC-INF-1** | `sslmode=disable` di semua koneksi DB + Redis tanpa auth/TLS | **Medium** | Open | Tinggi |
 | **SEC-AUTH-1** | Blacklist token: Redis error → fail-closed → seluruh API terautentikasi bisa Down (DoS) | **Medium** | Open | Sedang |
@@ -236,7 +236,7 @@ if err != nil {
 | Field | Nilai |
 |---|---|
 | **Severity** | **High** |
-| **Status** | Open |
+| **Status** | **Fixed** |
 | **Keyakinan** | Tinggi |
 | **Kelas** | OWASP A01 — Broken Access Control / A07 — Auth Failures |
 | **Pemilik** | Subscription domain / Ops |
@@ -256,6 +256,10 @@ api.Route("/admin/subscriptions", func(admin chi.Router) {
 1. Hapus/disable di produksi, **atau** lindungi dengan auth operator sesungguhnya (per-operator credential / OIDC) + allowlist IP + audit log terpisah.
 2. Jangan pakai kredensial yang sama dengan guard `/api/v1`.
 3. Batasi masa berlaku tool ini; kode sudah menandai sebagai sementara — jadikan penghapusannya bagian dari Definition of Done integrasi store.
+
+**Resolusi — Fase S2 (✅ selesai).** Route `/admin/subscriptions/grant` dihapus dari `internal/httpserver/router.go`, dan method handler `GrantPro` beserta struct `grantRequest` dihapus dari `internal/subscription/handler/handler.go` (beserta test-nya). Usecase `GrantPro` tetap ada di `internal/subscription/usecase/grant.go` untuk tooling internal/manual bila dibutuhkan, tetapi **tidak ada jalur HTTP publik** yang mengarah ke sana lagi.
+
+**Bukti verifikasi.** Route tidak lagi terdaftar; test handler `GrantPro` dihapus; `go test ./...` hijau.
 
 ---
 

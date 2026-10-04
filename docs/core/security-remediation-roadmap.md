@@ -92,9 +92,9 @@ Fase **paling berisiko dan paling luas dampaknya** — satu kelas bug menutup 13
 
 ### 4.1 `SEC-AC-2` — Route grant Pro
 
-- [ ] S2.1 — Putuskan nasib route `/admin/subscriptions/grant`: **disable di produksi** (paling cepat) atau lindungi dengan auth operator sesungguhnya + allowlist IP + audit log.
-- [ ] S2.2 — Bila di-disable: hapus pendaftaran route dari `internal/httpserver/router.go` (dan simpan handler untuk pemakaian internal/produksi terbatas bila perlu). Update `api-contract.md` bila endpoint dihapus dari kontrak.
-- [ ] S2.3 — Pastikan guard-nya **tidak** memakai kredensial `BASIC_AUTH_*` yang sama dengan `/api/v1`.
+- [x] S2.1 — Putuskan nasib route `/admin/subscriptions/grant`: **disable di produksi** (paling cepat) atau lindungi dengan auth operator sesungguhnya + allowlist IP + audit log.
+- [x] S2.2 — Hapus pendaftaran route dari `internal/httpserver/router.go`; handler `GrantPro` dan struct `grantRequest` dihapus dari `internal/subscription/handler/handler.go` (serta test-nya). Usecase `GrantPro` tetap ada untuk tooling internal. Tidak ada perubahan `api-contract.md` karena route ini tidak pernah masuk kontrak publik.
+- [x] S2.3 — Route sudah tidak ada, sehingga tidak lagi memakai kredensial `BASIC_AUTH_*`.
 
 ### 4.2 `SEC-SEC-1` — Rotasi & higiene secret
 
