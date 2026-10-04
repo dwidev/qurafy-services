@@ -2672,6 +2672,8 @@ Read-model rekap mingguan untuk ditampilkan Senin pagi. Dibatasi ke Pro.
           }
         ],
         "reflection": {
+          "feelingEmoji": "🤲",
+          "feelingLabel": "Tenang & Bersyukur",
           "encryptedContent": "U2FsdGVkX1+vupppZksvRf5pq5g5XjFRIipRkw++0019uqYsXIPL...",
           "encryptionIv": "dGVzdC1pdi12aXZ2YWx1ZQ=="
         }
@@ -2697,7 +2699,7 @@ _`startPosition` dan `endPosition` adalah rentang **sesi baca aktual** hari itu 
 
 _`sessions` berisi seluruh sesi baca hari itu (muncul saat user membaca satu sesi atau lebih), masing-masing `startPosition`, `endPosition`, `durationSeconds`, `startedAt`, dan `endedAt`. Bila hari itu tanpa sesi, `startPosition`/`endPosition`/`sessions` tidak disertakan._
 
-_`reflection.encryptedContent` + `reflection.encryptionIv` adalah ciphertext refleksi apa adanya: backend **tidak pernah mendekripsi** isinya (E2E, lihat `docs/khatam/schedule-reflections.md`). Klien yang bertanggung jawab mendekripsi. Alasan jeda (`pauseReason`) dan distribusi waktu tetap tidak pernah disertakan.)_
+_`reflection` adalah refleksi hari itu, muncul hanya kalau hari itu punya jadwal dengan refleksi tersimpan. Isinya dua bagian dengan sifat privasi berbeda: `feelingEmoji` + `feelingLabel` adalah **mood plaintext** — disimpan terbuka sesuai `docs/khatam/schedule-reflections.md` §1 nomor 3 supaya app bisa memvisualisasikan dan memfilternya — sedangkan `encryptedContent` + `encryptionIv` adalah ciphertext badan refleksi apa adanya, yang backend **tidak pernah mendekripsi** (E2E, lihat `docs/khatam/schedule-reflections.md`). Klien yang bertanggung jawab mendekripsi badan tersebut. Alasan jeda (`pauseReason`) dan distribusi waktu tetap tidak pernah disertakan.)_
 
 **Error:**
 

@@ -75,18 +75,23 @@ type RecapSession struct {
 	EndedAt         *time.Time     `json:"endedAt,omitempty"`
 }
 
-// ReflectionPayload carries the client-encrypted reflection as-is. The backend
-// never decrypts it (E2E, docs/khatam/schedule-reflections.md); the weekly recap
-// only pipes the ciphertext through so the app can decrypt it locally.
+// ReflectionPayload carries the day's reflection. The body stays client-encrypted
+// and the backend never decrypts it (E2E, docs/khatam/schedule-reflections.md);
+// the recap only pipes the ciphertext through so the app can decrypt it locally.
+// The mood, by contrast, is deliberately plaintext — the spec stores it openly so
+// the app can visualise and filter by it — which is why feelingEmoji/feelingLabel
+// travel alongside the ciphertext rather than inside it.
 type ReflectionPayload struct {
+	FeelingEmoji     string  `json:"feelingEmoji,omitempty"`
+	FeelingLabel     string  `json:"feelingLabel,omitempty"`
 	EncryptedContent string  `json:"encryptedContent"`
 	EncryptionIv     *string `json:"encryptionIv,omitempty"`
 }
 
 // RecapSchedule is the per-date slice of a plan schedule the recap needs: which
-// plan the day belonged to, the surah it covered, the reflection ciphertext when
-// one exists, and the day's actual reading positions and sessions. Deliberately
-// narrow — no ids, no status.
+// plan the day belonged to, the surah it covered, the reflection when one exists
+// (plaintext mood plus ciphertext body), and the day's actual reading positions
+// and sessions. Deliberately narrow — no ids, no status.
 type RecapSchedule struct {
 	Date            time.Time
 	DayNumber       int

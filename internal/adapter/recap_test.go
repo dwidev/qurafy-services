@@ -3,9 +3,27 @@ package adapter
 import (
 	"context"
 	"testing"
+	"time"
 
+	khatamentity "qurafy-services/internal/khatam/entity"
+	khatamrepo "qurafy-services/internal/khatam/repository"
 	quranentity "qurafy-services/internal/quran/entity"
 )
+
+// fakeScheduleRepo serves the recap query without a database, so the adapter's
+// row-to-entity mapping (including the mood passthrough) is exercised directly.
+type fakeScheduleRepo struct {
+	khatamrepo.ScheduleRepository
+	schedules []khatamentity.RecapScheduleRow
+}
+
+func (f fakeScheduleRepo) FindSchedulesForRecap(context.Context, string, time.Time, time.Time) ([]khatamentity.RecapScheduleRow, error) {
+	return f.schedules, nil
+}
+
+func (f fakeScheduleRepo) FindSessionsForRecap(context.Context, string, time.Time, time.Time) ([]khatamentity.RecapSessionRow, error) {
+	return nil, nil
+}
 
 // fakeSurahLookup returns a surah whose transliteration and translated meaning
 // differ, which is exactly the shape that let the recap regress to "Sapi Betina".
@@ -70,5 +88,89 @@ func TestResolveSurahNonPositive(t *testing.T) {
 
 	if _, name, arabic := source.resolveSurah(context.Background(), 0); name != "" || arabic != "" {
 		t.Errorf("surah 0 must resolve empty, got %q / %q", name, arabic)
+	}
+}
+
+// TestFindSchedulesForRecapCarriesFeelingMood guards that the plaintext mood
+// survives the row-to-entity mapping. The mood is stored NOT NULL on the
+// reflection, so a reflection without it would be a silent data loss.
+func TestFindSchedulesForRecapCarriesFeelingMood(t *testing.T) {
+	encrypted := "ciphertext-base64"
+	iv := "test-iv"
+	emoji := "🤲"
+	label := "Tenang & Bersyukur"
+
+	source := NewRecapScheduleSource(
+		fakeScheduleRepo{schedules: []khatamentity.RecapScheduleRow{
+			{
+				ScheduleID:       "11111111-1111-1111-1111-111111111111",
+				PlanID:           "22222222-2222-2222-2222-222222222222",
+				PlanName:         "Khatam Ramadhan",
+				DayNumber:        1,
+				ScheduledDate:    time.Date(2026, time.September, 21, 0, 0, 0, 0, time.UTC),
+				StartPosition:    khatamentity.ReadingPosition{Page: 106, Surah: 5, Verse: 1, Juz: 6},
+				EncryptedContent: &encrypted,
+				EncryptionIv:     &iv,
+				FeelingEmoji:     &emoji,
+				FeelingLabel:     &label,
+			},
+		}},
+		fakeSurahLookup{surah: quranentity.Surah{ID: 5, NameSimple: "Al-Ma'idah", NameArabic: "المائدة"}},
+	)
+
+	rows, err := source.FindSchedulesForRecap(
+		context.Background(), "user-1",
+		time.Date(2026, time.September, 21, 0, 0, 0, 0, time.UTC),
+		time.Date(2026, time.September, 27, 0, 0, 0, 0, time.UTC),
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(rows) != 1 {
+		t.Fatalf("expected 1 schedule, got %d", len(rows))
+	}
+
+	reflection := rows[0].Reflection
+	if reflection == nil {
+		t.Fatal("expected a reflection to be carried through")
+	}
+	if reflection.FeelingEmoji != "🤲" || reflection.FeelingLabel != "Tenang & Bersyukur" {
+		t.Errorf("expected mood passthrough, got %q / %q", reflection.FeelingEmoji, reflection.FeelingLabel)
+	}
+	if reflection.EncryptedContent != "ciphertext-base64" {
+		t.Errorf("expected ciphertext passthrough, got %q", reflection.EncryptedContent)
+	}
+	if reflection.EncryptionIv == nil || *reflection.EncryptionIv != "test-iv" {
+		t.Errorf("expected iv passthrough, got %+v", reflection.EncryptionIv)
+	}
+}
+
+// TestFindSchedulesForRecapOmitsMoodWhenAbsent guards the LEFT JOIN case: a day
+// with no reflection must not gain an empty mood object.
+func TestFindSchedulesForRecapOmitsMoodWhenAbsent(t *testing.T) {
+	source := NewRecapScheduleSource(
+		fakeScheduleRepo{schedules: []khatamentity.RecapScheduleRow{
+			{
+				ScheduleID:    "11111111-1111-1111-1111-111111111111",
+				PlanID:        "22222222-2222-2222-2222-222222222222",
+				PlanName:      "Khatam Ramadhan",
+				DayNumber:     1,
+				ScheduledDate: time.Date(2026, time.September, 21, 0, 0, 0, 0, time.UTC),
+				StartPosition: khatamentity.ReadingPosition{Page: 106, Surah: 5, Verse: 1, Juz: 6},
+			},
+		}},
+		fakeSurahLookup{surah: quranentity.Surah{ID: 5, NameSimple: "Al-Ma'idah"}},
+	)
+
+	rows, err := source.FindSchedulesForRecap(
+		context.Background(), "user-1",
+		time.Date(2026, time.September, 21, 0, 0, 0, 0, time.UTC),
+		time.Date(2026, time.September, 27, 0, 0, 0, 0, time.UTC),
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if rows[0].Reflection != nil {
+		t.Errorf("expected no reflection for a reflectionless day, got %+v", rows[0].Reflection)
 	}
 }

@@ -248,6 +248,8 @@ func TestGetWeeklyRecap_EnrichesDaysWithPlanSurahAndReflection(t *testing.T) {
 			SurahNameID:     "Al-Ma'idah",
 			SurahNameArabic: "المائدة",
 			Reflection: &entity.ReflectionPayload{
+				FeelingEmoji:     "🤲",
+				FeelingLabel:     "Tenang & Bersyukur",
 				EncryptedContent: "ciphertext-base64",
 				EncryptionIv:     &iv,
 			},
@@ -285,6 +287,13 @@ func TestGetWeeklyRecap_EnrichesDaysWithPlanSurahAndReflection(t *testing.T) {
 	}
 	if monday.Reflection.EncryptionIv == nil || *monday.Reflection.EncryptionIv != "test-iv" {
 		t.Errorf("expected encryptionIv passthrough, got %+v", monday.Reflection.EncryptionIv)
+	}
+	// The mood is plaintext by design and travels alongside the ciphertext.
+	if monday.Reflection.FeelingEmoji != "🤲" {
+		t.Errorf("expected feelingEmoji '🤲', got %q", monday.Reflection.FeelingEmoji)
+	}
+	if monday.Reflection.FeelingLabel != "Tenang & Bersyukur" {
+		t.Errorf("expected feelingLabel 'Tenang & Bersyukur', got %q", monday.Reflection.FeelingLabel)
 	}
 
 	friday := res.DailyBreakdown[4]

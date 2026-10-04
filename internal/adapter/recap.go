@@ -127,10 +127,20 @@ func (a *RecapScheduleSource) FindSchedulesForRecap(ctx context.Context, userID 
 		}
 
 		if row.EncryptedContent != nil {
-			item.Reflection = &recapentity.ReflectionPayload{
+			payload := &recapentity.ReflectionPayload{
 				EncryptedContent: *row.EncryptedContent,
 				EncryptionIv:     row.EncryptionIv,
 			}
+			// The mood is plaintext by design (docs/khatam/schedule-reflections.md
+			// §1), stored NOT NULL on the reflection row, so it accompanies the
+			// ciphertext whenever a reflection exists.
+			if row.FeelingEmoji != nil {
+				payload.FeelingEmoji = *row.FeelingEmoji
+			}
+			if row.FeelingLabel != nil {
+				payload.FeelingLabel = *row.FeelingLabel
+			}
+			item.Reflection = payload
 		}
 
 		// The day's start/end come from the actual sessions, not the schedule:

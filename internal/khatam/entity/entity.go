@@ -377,9 +377,10 @@ type PlanSchedulesSummary struct {
 
 // RecapScheduleRow is the narrow slice of a schedule the weekly recap needs:
 // which plan the day belonged to, the surah it covered, and — when present —
-// the reflection ciphertext. The reflection is never decrypted here; the recap
-// passes the ciphertext through so the client can decrypt it (see
-// docs/khatam/schedule-reflections.md).
+// the reflection's plaintext mood plus its ciphertext. The mood (feeling_emoji,
+// feeling_label) is deliberately plaintext, per docs/khatam/schedule-reflections.md
+// §1: the app visualises and filters by it, so it is not part of the encrypted
+// payload. Only the reflection body stays ciphertext, never decrypted here.
 type RecapScheduleRow struct {
 	ScheduleID       string
 	PlanID           string
@@ -389,6 +390,8 @@ type RecapScheduleRow struct {
 	StartPosition    ReadingPosition
 	EncryptedContent *string
 	EncryptionIv     *string
+	FeelingEmoji     *string
+	FeelingLabel     *string
 }
 
 // RecapSessionRow is one reading session on a recap day, used to build the

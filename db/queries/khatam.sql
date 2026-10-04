@@ -518,7 +518,9 @@ SELECT
     ps.scheduled_date,
     ps.start_position,
     sr.encrypted_content,
-    sr.encryption_iv
+    sr.encryption_iv,
+    sr.feeling_emoji,
+    sr.feeling_label
 FROM plan_schedules ps
 JOIN khatam_plans kp ON kp.id = ps.plan_id
 LEFT JOIN schedule_reflections sr ON sr.schedule_id = ps.id

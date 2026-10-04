@@ -504,6 +504,14 @@ func (r *scheduleRepository) FindSchedulesForRecap(ctx context.Context, userID s
 			iv := row.EncryptionIv.String
 			item.EncryptionIv = &iv
 		}
+		if row.FeelingEmoji.Valid {
+			emoji := row.FeelingEmoji.String
+			item.FeelingEmoji = &emoji
+		}
+		if row.FeelingLabel.Valid {
+			label := row.FeelingLabel.String
+			item.FeelingLabel = &label
+		}
 
 		items = append(items, item)
 	}

@@ -886,7 +886,9 @@ SELECT
     ps.scheduled_date,
     ps.start_position,
     sr.encrypted_content,
-    sr.encryption_iv
+    sr.encryption_iv,
+    sr.feeling_emoji,
+    sr.feeling_label
 FROM plan_schedules ps
 JOIN khatam_plans kp ON kp.id = ps.plan_id
 LEFT JOIN schedule_reflections sr ON sr.schedule_id = ps.id
@@ -910,6 +912,8 @@ type FindKhatamSchedulesForRecapRow struct {
 	StartPosition    []byte
 	EncryptedContent pgtype.Text
 	EncryptionIv     pgtype.Text
+	FeelingEmoji     pgtype.Text
+	FeelingLabel     pgtype.Text
 }
 
 func (q *Queries) FindKhatamSchedulesForRecap(ctx context.Context, arg FindKhatamSchedulesForRecapParams) ([]FindKhatamSchedulesForRecapRow, error) {
@@ -930,6 +934,8 @@ func (q *Queries) FindKhatamSchedulesForRecap(ctx context.Context, arg FindKhata
 			&i.StartPosition,
 			&i.EncryptedContent,
 			&i.EncryptionIv,
+			&i.FeelingEmoji,
+			&i.FeelingLabel,
 		); err != nil {
 			return nil, err
 		}
