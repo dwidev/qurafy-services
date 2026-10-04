@@ -44,7 +44,7 @@ Kode berikut **belum** masuk review dan tidak boleh diasumsikan bersih:
 |---|---|---|---|---|
 | **SEC-AC-1** | Broken Access Control (IDOR) di seluruh domain Khatam & endpoint Quran versi-by-schedule | **Critical** | Fixed | Tinggi |
 | **SEC-WHK-1** | Webhook langganan mempercayai `userId` dari body yang ditandatangani → mint Pro ke user arbitrer | **High** | Open | Tinggi |
-| **SEC-RL-1** | Rate limiter **fail-open** saat Redis error, di endpoint auth & mutasi | **High** | Open | Tinggi |
+| **SEC-RL-1** | Rate limiter **fail-open** saat Redis error, di endpoint auth & mutasi | **High** | Fixed | Tinggi |
 | **SEC-AC-2** | `/admin/subscriptions/grant` hanya dijaga Basic Auth statis (tanpa identitas operator / RBAC / allowlist) | **High** | Fixed | Tinggi |
 | **SEC-SEC-1** | Secret lemah & berulang di `.env.local`/`.env.uat` + Firebase SA di disk | **High** | Open | Sedang |
 | **SEC-INF-1** | `sslmode=disable` di semua koneksi DB + Redis tanpa auth/TLS | **Medium** | Open | Tinggi |
@@ -203,7 +203,7 @@ stx.UpsertByProviderSubID(ctx, entity.Subscription{UserID: userID, Tier: tier, .
 | Field | Nilai |
 |---|---|
 | **Severity** | **High** |
-| **Status** | Open |
+| **Status** | **Fixed** |
 | **Keyakinan** | Tinggi |
 | **Kelas** | OWASP A04 — Insecure Design / A07 — Auth Failures |
 | **Pemilik** | Middleware |
@@ -226,8 +226,11 @@ if err != nil {
 **Perbaikan.**
 
 1. Endpoint sensitif (auth + mutasi) → **fail-closed**, atau fallback ke limiter in-memory saat Redis error.
-2. Pasang middleware `RealIP` yang aman (hanya percaya header dari proxy tepercaya) lalu turunkan IP klien yang benar.
-3. Tambahkan test: Redis error pada endpoint auth → request tetap dibatasi/ditolak sesuai kebijakan.
+2. Tambahkan test: Redis error pada endpoint auth → request tetap dibatasi/ditolak sesuai kebijakan.
+
+**Resolusi — Fase S3 (✅ selesai).** `RateLimit` sekarang memiliki in-memory fallback (`memoryLimiter`) yang aktif saat Redis error. `Store.Incr` error → fallback increment → jika melebihi limit, tetap 429. Fallback ini terbatas per proses, tetapi menjaga rate limiter tetap fail-closed. Test `TestRateLimit_RedisError_FallsBackToMemory` ditambahkan.
+
+**Sisa risiko (diterima / dipindahkan ke backlog).** Masalah `r.RemoteAddr` di belakang reverse proxy belum diperbaiki karena memerlukan setup `RealIP` yang mengenal proxy tepercaya. Ini bukan kelemahan rate-limit saat ini, tapi membuat limiter anonim kurang akurat. Catat sebagai hardening S4.
 
 ---
 

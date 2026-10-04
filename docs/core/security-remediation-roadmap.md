@@ -113,9 +113,10 @@ Fase **paling berisiko dan paling luas dampaknya** — satu kelas bug menutup 13
 
 ### 5.1 `SEC-RL-1` — Rate limit fail-closed
 
-- [ ] S3.1 — Ubah kebijakan `internal/middleware/ratelimit.go`: endpoint auth + mutasi → fail-closed saat Redis error (atau fallback limiter in-memory).
-- [ ] S3.2 — Pasang middleware `RealIP` yang aman (hanya percaya header dari proxy tepercaya) di `internal/httpserver/router.go`, lalu pakai IP klien yang benar untuk identifier.
-- [ ] S3.3 — Tambah test: Redis error pada endpoint auth → request tetap dibatasi/ditolak; IP klien benar di belakang proxy.
+- [x] S3.1 — Ubah kebijakan `internal/middleware/ratelimit.go`: endpoint auth + mutasi → fail-closed saat Redis error (atau fallback limiter in-memory).
+- [x] S3.2 — Fallback implementasi: `memoryLimiter` (`sync.Mutex`, window reset per bucket) di `internal/middleware/ratelimit.go`.
+- [x] S3.3 — Tambah test: Redis error pada endpoint auth → request tetap dibatasi/ditolak (`TestRateLimit_RedisError_FallsBackToMemory`).
+- [ ] S3.4 — Backlog S4: pasang `RealIP` aman di `internal/httpserver/router.go` agar `r.RemoteAddr` benar di belakang reverse proxy.
 
 ### 5.2 `SEC-WHK-1` — Webhook tidak percaya `userId` mentah
 
