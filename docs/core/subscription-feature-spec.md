@@ -89,6 +89,7 @@ Tabel ini menetapkan hak akses, batas angka, dan status penegakan (*enforcement*
 - **Aturan Batas:**
   - **Free:** Maksimal **5 hari inklusif** per aksi jeda, maksimal 2 kali jeda per plan, dan akumulasi pergeseran target maksimal **10 hari**. Pelanggaran memicu `422 PAUSE_DURATION_EXCEEDED`, `422 PAUSE_COUNT_EXCEEDED`, atau `422 PAUSE_TOTAL_SHIFT_EXCEEDED`.
   - **Pro:** Tidak ada kuota produk (`PauseMaxDays: 0`, `PauseMaxCount: 0`, `PauseMaxTotalShiftDays: 0`). User Pro tetap wajib memenuhi validasi tanggal logis (`endDate >= today`), idempotency, dan rate limit.
+  - **Distribusi angka ke klien:** Angka-angka ini **tidak disimpan klien**. Server mengirimnya di `GET /api/v1/me/entitlements` → `limits` (`maxDaysPerPause`, `maxPausesPerPlan`, `maxTotalShiftDays`, `maxRemindersPerDay`), dengan `0` berarti tanpa batas. Klien memakainya untuk batas UX di sheet jeda dan untuk menyusun pesan penolakan, sehingga angka di copy tidak pernah menyimpang dari `pkg/entitlement/limits.go`. Sumber kebenaran tunggal tetap `pkg/entitlement/limits.go`.
 - **Proteksi Downgrade (MR-11 & MR-12):**
   - Jika user Pro sedang berada dalam status jeda aktif (`is_paused = true`), lalu status Pro-nya habis (*expired* atau *downgrade*), jeda yang sedang berjalan **tidak dibatalkan secara paksa**. Plan tetap dalam status jeda hingga tanggal `paused_until` tercapai atau di-resume manual oleh user.
   - Aturan batas Free hanya ditegakkan saat user tersebut mencoba mengajukan permohonan jeda *berikutnya*.

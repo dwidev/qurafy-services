@@ -26,7 +26,7 @@ Poin penting untuk mobile:
 
 1. **`operation` wajib.** Request tanpa `operation` ditolak `400 INVALID_REQUEST`. Ini penyebab umum kegagalan di mobile yang masih memakai payload lama.
 2. **Tidak ada error kuota.** Kode `SMART_RECOVERY_LIMIT_EXCEEDED` sudah dihapus dari backend. Jangan menulis logika client untuk menanganinya.
-3. **Jeda tetap Pro-unggul.** Yang masih membedakan paket bukan recovery, melainkan **jeda**: Gratis dibatasi 5 hari/jeda, 2x/plan, total 10 hari; Pro unmetered. Lihat `mobile-implementation-mode-jeda.md`.
+3. **Jeda tetap Pro-unggul.** Yang masih membedakan paket bukan recovery, melainkan **jeda**: Gratis dibatasi 5 hari/jeda, 2x/plan, total 10 hari; Pro unmetered. Angka ini dibaca dari `limits` di `GET /me/entitlements`, bukan konstanta klien. Lihat `mobile-implementation-mode-jeda.md`.
 
 ### User flow
 

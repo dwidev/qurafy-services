@@ -1165,6 +1165,7 @@ _(Catatan: Field `reflection` bersifat opsional)_
 | Jumlah jeda per rencana | maksimal 2 kali | tanpa batas (unmetered) |
 | Total pergeseran target | maksimal 10 hari | tanpa batas (unmetered) |
 
+- Angka batas ini **tidak di-hardcode klien**. Klien membacanya dari `GET /api/v1/me/entitlements` → `limits` (§9.1.1) dan memakainya sebagai batas UX di sheet jeda. Sumber kebenaran di server tetap `pkg/entitlement/limits.go`.
 - Mengirim `pause` saat rencana sedang dijeda berarti **memperpanjang** jeda. Perpanjangan dihitung sebagai jeda baru, sehingga batas di atas tetap berlaku, dan rentangnya bersambung dengan jeda sebelumnya.
 - Pesan penolakan menyebut batas yang dilampaui dan nilainya, bukan sekadar "tidak diizinkan".
 
@@ -2832,11 +2833,30 @@ Ringkasan rutenya ada di daftar §9 di atas; bentuk lengkapnya di sini.
     "unlimited_pause", "group_khatam_host",
     "weekly_recap", "background_audio", "share_card_styles",
     "pro_badge", "priority_feature_review"
-  ]
+  ],
+  "limits": {
+    "maxDaysPerPause": 0,
+    "maxPausesPerPlan": 0,
+    "maxTotalShiftDays": 0,
+    "maxRemindersPerDay": 3
+  }
 }
 ```
 
 _(Catatan: `tier` bernilai `free` atau `pro`; `status` salah satu dari `none`, `active`, `grace`, `expired`, `refunded`, `revoked`. `expiresAt` bernilai `null` untuk Free maupun langganan tanpa kedaluwarsa. `features` berisi daftar feature key yang **aktif** — inilah yang dibaca klien, bukan `tier`, supaya penambahan kemampuan baru tidak memerlukan perubahan klien.)_
+
+**`limits` — batas mode jeda per paket:**
+
+Server adalah sumber kebenaran angka batas jeda (`pkg/entitlement/limits.go`); klien **tidak** menyimpan salinannya. Nilai **0 berarti tanpa batas** (unmetered). Contoh ini adalah Pro: jeda tanpa batas, pengingat maksimal 3/hari.
+
+| Field | Arti | Free | Pro |
+| --- | --- | --- | --- |
+| `maxDaysPerPause` | Panjang satu jeda, inklusif | `5` | `0` (tanpa batas) |
+| `maxPausesPerPlan` | Jumlah jeda (dan perpanjangan) per rencana | `2` | `0` (tanpa batas) |
+| `maxTotalShiftDays` | Total pergeseran tanggal target dari seluruh jeda | `10` | `0` (tanpa batas) |
+| `maxRemindersPerDay` | Batas pengingat per hari lokal | `1` | `3` |
+
+_(Catatan: `limits` disertakan pada **kedua** tier — pengguna Free pun menerima `5/2/10/1`. Nilai ini dipakai sheet jeda sebagai batas UX (disable tombol, batasi date picker) dan untuk menyusun pesan penolakan `422 PAUSE_*_EXCEEDED` (§3.13), sehingga angka di copy tidak pernah menyimpang dari yang ditegakkan server.)_
 
 #### 9.1.2 `POST /api/v1/subscriptions/webhook/:provider`
 

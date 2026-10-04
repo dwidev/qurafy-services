@@ -378,9 +378,18 @@ func TestService_GetEntitlements(t *testing.T) {
 		if len(view.Features) != 0 {
 			t.Errorf("expected 0 features for free, got %d", len(view.Features))
 		}
+		wantLimits := entity.PauseLimits{
+			MaxDaysPerPause:    5,
+			MaxPausesPerPlan:   2,
+			MaxTotalShiftDays:  10,
+			MaxRemindersPerDay: 1,
+		}
+		if view.Limits != wantLimits {
+			t.Errorf("free limits = %+v, want %+v", view.Limits, wantLimits)
+		}
 	})
 
-	t.Run("pro user receives 14 standard feature keys", func(t *testing.T) {
+	t.Run("pro user receives 13 standard feature keys", func(t *testing.T) {
 		repo := newMemorySubRepo()
 		repo.activeSubs["user-pro-snap"] = entity.Subscription{
 			UserID:            "user-pro-snap",
@@ -403,6 +412,13 @@ func TestService_GetEntitlements(t *testing.T) {
 		}
 		if view.ExpiresAt == nil || !view.ExpiresAt.Equal(future) {
 			t.Errorf("ExpiresAt = %v, want %v", view.ExpiresAt, future)
+		}
+		// Pro is unmetered on pauses, so every pause ceiling is zero. The
+		// reminder ceiling is 3, not zero, because Pro is still reminded at most
+		// three times a day.
+		wantLimits := entity.PauseLimits{MaxRemindersPerDay: 3}
+		if view.Limits != wantLimits {
+			t.Errorf("pro limits = %+v, want %+v", view.Limits, wantLimits)
 		}
 	})
 }

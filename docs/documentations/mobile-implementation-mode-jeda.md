@@ -464,9 +464,18 @@ Jangan tampilkan tombol jeda saat `plan.status != active`, dan jangan tampilkan 
 
 Batas tanggal di date picker:
 
-- Paket Gratis: maksimal **3 hari per jeda** (inklusif) dan **2 kali per rencana**.
+- Angka batas **tidak** di-hardcode di klien. Baca dari `GET /api/v1/me/entitlements` → `limits`: `maxDaysPerPause`, `maxPausesPerPlan`, `maxTotalShiftDays` (nilai `0` = tanpa batas, yaitu Pro). Paket Gratis saat ini `5 / 2 / 10`.
 - Tanggal mulai jeda = hari ini, kecuali jadwal hari ini sudah `completed` — saat itu mulai besok, sehingga batas atasnya bergeser satu hari. Ambil ini dari `today.status == 'completed'` pada data yang sudah dimuat.
 - Berhenti menawarkan jeda saat kuota habis; tampilkan alasannya, bukan tombol yang selalu gagal.
+
+```dart
+/// Batas jeda datang dari server, bukan konstanta di aplikasi.
+/// Nilai 0 berarti tier tersebut tanpa batas (Pro).
+final limits = entitlements.limits; // dari GET /me/entitlements
+
+bool canPause = limits.maxPausesPerPlan == 0
+    || plan.pauses.length < limits.maxPausesPerPlan;
+```
 
 Perhitungan proyeksi di sisi klien harus memakai rumus server:
 
@@ -573,16 +582,18 @@ Ambil angka dari `shift.*`, bukan dari hitungan klien. Inilah pemenuhan `BR-PAUS
 
 ## 6. Wording Paket
 
+Angka di tabel ini **diambil dari `limits` di `GET /me/entitlements`**, bukan konstanta di aplikasi; tabel hanya menggambarkan nilai saat ini.
+
 | Keadaan | Paket Gratis | Paket Pro |
 | --- | --- | --- |
-| Panjang satu jeda | maksimal 3 hari | maksimal 30 hari |
-| Jumlah jeda per rencana | 2 kali | 6 kali |
-| Total pergeseran target | 6 hari (turunan) | 90 hari |
+| Panjang satu jeda | maksimal 5 hari | tanpa batas |
+| Jumlah jeda per rencana | 2 kali | tanpa batas |
+| Total pergeseran target | 10 hari | tanpa batas |
 | Rentetan dibekukan | ya | ya (bukan fitur berbayar) |
 
-Saat kuota habis, tampilkan penjelasan dan arahkan ke halaman paket — bukan tombol mati tanpa alasan:
+Saat kuota habis, tampilkan penjelasan dan arahkan ke halaman paket — bukan tombol mati tanpa alasan _(angka berikut disisipkan dari `limits`, jangan ditulis mati)_:
 
-> "Jeda pada paket Gratis maksimal 3 hari dan 2 kali per rencana. Kuotamu sudah terpakai."
+> "Jeda pada paket Gratis maksimal {maxDaysPerPause} hari dan {maxPausesPerPlan} kali per rencana. Kuotamu sudah terpakai."
 
 ---
 
@@ -628,7 +639,7 @@ Setelah `pause` atau `resume` berhasil, segarkan minimal: plan aktif, plan detai
 - [ ] Catatan 281 karakter tidak dapat diketik (batas `maxLength`).
 - [ ] Riwayat jeda menampilkan "Jeda 18–20 Sep · Sakit"; kode tak dikenal ditampilkan tanpa label.
 - [ ] Alasan dan catatan tidak muncul di log, analytics event, maupun kartu share.
-- [ ] Jeda 3 hari pada paket Gratis berhasil; hari ke-4 tidak dapat dipilih.
+- [ ] Jeda 5 hari pada paket Gratis berhasil; hari ke-6 tidak dapat dipilih.
 - [ ] Jeda ke-3 pada paket Gratis ditolak dengan pesan yang menyebut batas.
 - [ ] Setelah jeda: banner muncul di Dashboard, Plan Detail, dan Reader.
 - [ ] Hari di dalam rentang jeda tampil netral sebagai "Dijeda" — tidak merah, tidak berbunyi "terlambat".

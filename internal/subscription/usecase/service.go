@@ -177,6 +177,7 @@ func (s *Service) GetEntitlements(ctx context.Context, userID string) (entity.En
 		ExpiresAt:         subscription.ExpiresAt,
 		CancelAtPeriodEnd: subscription.CancelAtPeriodEnd,
 		Features:          append([]string(nil), entity.ProFeatures...),
+		Limits:            limitsView(entitlement.TierPro),
 	}, nil
 }
 
@@ -192,6 +193,21 @@ func freeEntitlements() entity.EntitlementsView {
 		Tier:     entitlement.TierFree,
 		Status:   entity.StatusExpired,
 		Features: []string{},
+		Limits:   limitsView(entitlement.TierFree),
+	}
+}
+
+// limitsView maps the enforced limits onto the wire shape. It is the single
+// place the numbers cross from pkg/entitlement to the client, so a change to
+// the source of truth cannot drift from the snapshot.
+func limitsView(tier entitlement.Tier) entity.PauseLimits {
+	limits := entitlement.LimitsFor(tier)
+
+	return entity.PauseLimits{
+		MaxDaysPerPause:    limits.PauseMaxDays,
+		MaxPausesPerPlan:   limits.PauseMaxCount,
+		MaxTotalShiftDays:  limits.PauseMaxTotalShiftDays,
+		MaxRemindersPerDay: limits.ReminderMaxPerDay,
 	}
 }
 

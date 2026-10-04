@@ -129,10 +129,26 @@ type IAPVerification struct {
 	CreatedAt     time.Time
 }
 
+// PauseLimits carries the pause-and-resume ceilings of the reader's tier, so a
+// client can shape its UI (disable buttons, bound a date picker) and phrase a
+// rejection without keeping its own copy of the numbers. A zero value means the
+// capability is unmetered, which is why Pro reports zeros across the board.
+//
+// These mirror pkg/entitlement.Limits, which is the source of truth the server
+// enforces. They travel in the entitlement snapshot rather than the plan
+// catalogue because they depend on the reader's actual tier, not on the plan.
+type PauseLimits struct {
+	MaxDaysPerPause    int `json:"maxDaysPerPause"`
+	MaxPausesPerPlan   int `json:"maxPausesPerPlan"`
+	MaxTotalShiftDays  int `json:"maxTotalShiftDays"`
+	MaxRemindersPerDay int `json:"maxRemindersPerDay"`
+}
+
 type EntitlementsView struct {
-	Tier              Tier       `json:"tier"`
-	Status            Status     `json:"status"`
-	ExpiresAt         *time.Time `json:"expiresAt"`
-	CancelAtPeriodEnd bool       `json:"cancelAtPeriodEnd"`
-	Features          []string   `json:"features"`
+	Tier              Tier        `json:"tier"`
+	Status            Status      `json:"status"`
+	ExpiresAt         *time.Time  `json:"expiresAt"`
+	CancelAtPeriodEnd bool        `json:"cancelAtPeriodEnd"`
+	Features          []string    `json:"features"`
+	Limits            PauseLimits `json:"limits"`
 }
