@@ -1,6 +1,7 @@
 package usecase_test
 
 import (
+	"strings"
 	"testing"
 
 	"qurafy-services/internal/subscription/entity"
@@ -40,10 +41,68 @@ func TestListPlans_FreeHasNoProductsOrFeatures(t *testing.T) {
 		t.Errorf("free plan must carry no product ids, got %v", free.ProductIDs)
 	}
 	if len(free.Features) != 0 {
-		t.Errorf("free plan must carry no features, got %v", free.Features)
+		t.Errorf("free plan must carry no feature keys, got %v", free.Features)
 	}
 	if free.BillingPeriod != entity.BillingNone {
 		t.Errorf("free billing period = %q, want empty", free.BillingPeriod)
+	}
+	// The free row still carries display copy so the comparison table renders.
+	if len(free.FeatureItems) == 0 {
+		t.Error("free plan must carry display feature items")
+	}
+}
+
+func TestListPlans_FeatureItemsAreDisplayReady(t *testing.T) {
+	svc := usecase.New(nil, nil, nil)
+
+	plans := svc.ListPlans()
+
+	for _, plan := range plans {
+		if len(plan.FeatureItems) == 0 {
+			t.Errorf("%s carries no display feature items", plan.ID)
+			continue
+		}
+
+		for i, item := range plan.FeatureItems {
+			if strings.TrimSpace(item.Title) == "" {
+				t.Errorf("%s item %d has an empty title", plan.ID, i)
+			}
+			// The subtitle is optional, but when present it must not be blank
+			// whitespace pretending to be copy.
+			if item.Subtitle != "" && strings.TrimSpace(item.Subtitle) == "" {
+				t.Errorf("%s item %d has a blank subtitle", plan.ID, i)
+			}
+		}
+	}
+}
+
+func TestListPlans_ProFeatureItemsMatchPaywallCopy(t *testing.T) {
+	svc := usecase.New(nil, nil, nil)
+
+	plans := svc.ListPlans()
+	monthly := plans[1]
+	yearly := plans[2]
+
+	if len(monthly.FeatureItems) != 6 {
+		t.Fatalf("monthly feature items = %d, want 6", len(monthly.FeatureItems))
+	}
+
+	wantFirst := entity.PlanFeatureItem{
+		Title:    "Seluruh akses paket Free",
+		Subtitle: "Termasuk 30 Juz & audio qari",
+	}
+	if monthly.FeatureItems[0] != wantFirst {
+		t.Errorf("first pro item = %+v, want %+v", monthly.FeatureItems[0], wantFirst)
+	}
+
+	// Monthly and yearly differ in price, not in capability: the copy matches.
+	if len(yearly.FeatureItems) != len(monthly.FeatureItems) {
+		t.Errorf("yearly feature items = %d, want %d", len(yearly.FeatureItems), len(monthly.FeatureItems))
+	}
+	for i := range monthly.FeatureItems {
+		if yearly.FeatureItems[i] != monthly.FeatureItems[i] {
+			t.Errorf("yearly item %d = %+v, want %+v", i, yearly.FeatureItems[i], monthly.FeatureItems[i])
+		}
 	}
 }
 
@@ -74,10 +133,14 @@ func TestListPlans_FeaturesAreCopiesNotShared(t *testing.T) {
 
 	first := svc.ListPlans()
 	first[1].Features[0] = "mutated"
+	first[1].FeatureItems[0].Title = "mutated"
 
 	second := svc.ListPlans()
 	if second[1].Features[0] == "mutated" {
-		t.Fatal("catalog features leak between calls: a caller can corrupt the catalogue")
+		t.Fatal("catalog feature keys leak between calls: a caller can corrupt the catalogue")
+	}
+	if second[1].FeatureItems[0].Title == "mutated" {
+		t.Fatal("catalog feature items leak between calls: a caller can corrupt the catalogue")
 	}
 }
 

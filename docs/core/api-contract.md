@@ -2910,7 +2910,7 @@ _(Catatan: baris event dan baris langganan commit dalam **satu transaksi DB**. `
 #### 9.1.3 `GET /api/v1/subscriptions/plans`
 
 - **Auth:** API Security Headers + Bearer Token.
-- **Description:** Katalog paket yang boleh ditawarkan klien. **Tanpa harga** — harga resmi dibaca klien dari SDK toko (Play Billing / StoreKit), karena berbeda per region, mata uang, dan pajak lokal. Server memasok identitas, fitur, SKU, dan urutan.
+- **Description:** Katalog paket yang boleh ditawarkan klien. **Tanpa harga** — harga resmi dibaca klien dari SDK toko (Play Billing / StoreKit), karena berbeda per region, mata uang, dan pajak lokal. Server memasok identitas, fitur (key untuk gating), **teks fitur siap tampil** (`featureItems`) untuk layar paywall, SKU, dan urutan — sehingga copy fitur bisa diubah lewat deploy server tanpa rilis aplikasi.
 
 **Response `200 OK`:**
 
@@ -2923,6 +2923,12 @@ _(Catatan: baris event dan baris langganan commit dalam **satu transaksi DB**. `
       "displayName": "Gratis",
       "billingPeriod": "",
       "features": [],
+      "featureItems": [
+        { "title": "Baca mushaf & audio qari", "subtitle": "Seluruh qari & terjemahan" },
+        { "title": "Khatam tracker", "subtitle": "Satu rencana aktif & progres harian" },
+        { "title": "Smart Recovery", "subtitle": "Pulihkan jadwal tanpa batas" },
+        { "title": "Pengingat harian", "subtitle": "Satu pengingat setiap hari" }
+      ],
       "sortOrder": 0,
       "highlighted": false
     },
@@ -2933,6 +2939,14 @@ _(Catatan: baris event dan baris langganan commit dalam **satu transaksi DB**. `
       "billingPeriod": "monthly",
       "productIds": { "play_store": "qurafy_pro_monthly", "app_store": "qurafy.pro.monthly" },
       "features": ["analytics_history", "archive_export", "..."],
+      "featureItems": [
+        { "title": "Seluruh akses paket Free", "subtitle": "Termasuk 30 Juz & audio qari" },
+        { "title": "Jeda tanpa batas", "subtitle": "Durasi, jumlah, dan pergeseran bebas" },
+        { "title": "Analitik tilawah mendalam", "subtitle": "Grafik mingguan, bulanan & tahunan" },
+        { "title": "Pengingat cerdas tilawah", "subtitle": "Otomatis saat weekend & tertinggal" },
+        { "title": "Kustom jam notifikasi", "subtitle": "Fleksibel sesuai waktu luangmu" },
+        { "title": "Ekspor riwayat ke CSV", "subtitle": "Simpan & bagikan pencapaian" }
+      ],
       "sortOrder": 1,
       "highlighted": false
     },
@@ -2943,6 +2957,14 @@ _(Catatan: baris event dan baris langganan commit dalam **satu transaksi DB**. `
       "billingPeriod": "yearly",
       "productIds": { "play_store": "qurafy_pro_yearly", "app_store": "qurafy.pro.yearly" },
       "features": ["analytics_history", "archive_export", "..."],
+      "featureItems": [
+        { "title": "Seluruh akses paket Free", "subtitle": "Termasuk 30 Juz & audio qari" },
+        { "title": "Jeda tanpa batas", "subtitle": "Durasi, jumlah, dan pergeseran bebas" },
+        { "title": "Analitik tilawah mendalam", "subtitle": "Grafik mingguan, bulanan & tahunan" },
+        { "title": "Pengingat cerdas tilawah", "subtitle": "Otomatis saat weekend & tertinggal" },
+        { "title": "Kustom jam notifikasi", "subtitle": "Fleksibel sesuai waktu luangmu" },
+        { "title": "Ekspor riwayat ke CSV", "subtitle": "Simpan & bagikan pencapaian" }
+      ],
       "sortOrder": 2,
       "highlighted": true
     }
@@ -2950,7 +2972,7 @@ _(Catatan: baris event dan baris langganan commit dalam **satu transaksi DB**. `
 }
 ```
 
-_(Catatan: `billingPeriod` bernilai `` (Free), `monthly`, atau `yearly`. `productIds` hanya ada untuk paket berbayar. `features` pada paket Pro selalu sama dengan daftar di §9.1.1.)_
+_(Catatan: `billingPeriod` bernilai `` (Free), `monthly`, atau `yearly`. `productIds` hanya ada untuk paket berbayar. `features` adalah **feature key** untuk gating; `featureItems` adalah **teks siap tampil** (`title` tebal + `subtitle` pendukung, boleh kosong) supaya klien merender daftar fitur apa adanya tanpa menyimpan salinan copy-nya sendiri. Paket Pro bulanan dan tahunan berbagi `features` dan `featureItems` yang sama — yang membedakan hanya harga dan periode. `featureItems` Free berisi apa yang sudah dimiliki pembaca. `features` paket Pro selalu sama dengan daftar di §9.1.1.)_
 
 **Error:**
 

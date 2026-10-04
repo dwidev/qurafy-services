@@ -159,6 +159,14 @@ func TestHandler_Plans_ReturnsCatalogue(t *testing.T) {
 			t.Errorf("catalogue response is missing %q: %s", want, body)
 		}
 	}
+	// The display copy must be present so the mobile paywall can render it
+	// directly instead of keeping its own hardcoded list. "&" is escaped to
+	// \u0026 by encoding/json, so the assertions avoid the ampersands.
+	for _, want := range []string{"featureItems", "Seluruh akses paket Free", "Termasuk 30 Juz", "Jeda tanpa batas", "Ekspor riwayat ke CSV"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("catalogue response is missing display copy %q: %s", want, body)
+		}
+	}
 	// Prices must not be served: the client reads them from the store SDK.
 	if strings.Contains(body, "price") {
 		t.Errorf("catalogue must not carry prices: %s", body)

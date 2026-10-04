@@ -12,6 +12,7 @@ Backend sudah selesai dan teruji. Yang dibutuhkan sisi mobile: menampilkan katal
 | --- | --- |
 | Server otoritatif | Setelah pembelian SDK sukses, **wajib** panggil `POST /subscriptions/verify`. Jangan mengaktifkan Pro langsung dari status SDK. |
 | Harga dari toko | Tampilkan harga dari `ProductDetails` (Play) / `Product` (StoreKit). `GET /subscriptions/plans` hanya memberi fitur, nama, SKU, urutan. |
+| Copy fitur dari server | Render daftar fitur dari `featureItems` (`title` + `subtitle`) apa adanya. **Jangan** simpan salinan copy di mobile agar perubahan kata cukup lewat deploy server. |
 | SKU dari server | Ambil `productIds` dari katalog; jangan hardcode SKU di mobile. |
 | Feature key, bukan tier | Untuk gating UI, baca `features` dari `GET /me/entitlements`, bukan `tier`. |
 | Idempoten | Verifikasi boleh diulang (restore, retry). Server menyerap pengulangan; aman memanggil lagi. |
@@ -56,7 +57,7 @@ POST /api/v1/subscriptions/verify
 
 | Endpoint | Kapan | Catatan |
 | --- | --- | --- |
-| `GET /api/v1/subscriptions/plans` | Saat membuka paywall | Auth. Kembalikan `plans[]` (`id`, `tier`, `displayName`, `billingPeriod`, `productIds`, `features`, `sortOrder`, `highlighted`). |
+| `GET /api/v1/subscriptions/plans` | Saat membuka paywall | Auth. Kembalikan `plans[]` (`id`, `tier`, `displayName`, `billingPeriod`, `productIds`, `features`, `featureItems`, `sortOrder`, `highlighted`). Render daftar fitur dari `featureItems`. |
 | `POST /api/v1/subscriptions/verify` | Setelah pembelian SDK | Auth. Body `{ provider, productId, purchaseToken }` (Play) atau `{ provider, productId, transactionId }` (Apple). Balikan `EntitlementsView`. |
 | `GET /api/v1/me/entitlements` | Saat start & setelah verify | Auth. Sumber kebenaran gating. |
 

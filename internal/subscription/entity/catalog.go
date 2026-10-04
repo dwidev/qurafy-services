@@ -22,6 +22,15 @@ const (
 	BillingYearly  BillingPeriod = "yearly"
 )
 
+// PlanFeatureItem is one line of the plan's feature list, already shaped for
+// display: a bold title and an optional supporting subtitle. The client can
+// render these directly without mapping keys to copy, so copy changes ship in a
+// backend deploy rather than an app release.
+type PlanFeatureItem struct {
+	Title    string `json:"title"`
+	Subtitle string `json:"subtitle,omitempty"`
+}
+
 // Plan is one row in the purchase catalogue.
 type Plan struct {
 	ID            string            `json:"id"`
@@ -30,6 +39,7 @@ type Plan struct {
 	BillingPeriod BillingPeriod     `json:"billingPeriod"`
 	ProductIDs    map[string]string `json:"productIds,omitempty"`
 	Features      []string          `json:"features"`
+	FeatureItems  []PlanFeatureItem `json:"featureItems"`
 	SortOrder     int               `json:"sortOrder"`
 	Highlighted   bool              `json:"highlighted"`
 }
@@ -44,10 +54,36 @@ const (
 	AppleProductYearly  = "qurafy.pro.yearly"
 )
 
+// proFeatureItems is the display copy for the Pro plan feature list. It is the
+// same for the monthly and yearly rows: the difference between them is price
+// and billing period, not capability.
+//
+// The copy is Indonesian, ready for the paywall, and lives here so it can be
+// tuned without an app release. It is intentionally a separate list from
+// ProFeatures: the keys drive server-side gating, this drives the on-screen
+// comparison, and the two should be free to change independently.
+var proFeatureItems = []PlanFeatureItem{
+	{Title: "Seluruh akses paket Free", Subtitle: "Termasuk 30 Juz & audio qari"},
+	{Title: "Jeda tanpa batas", Subtitle: "Durasi, jumlah, dan pergeseran bebas"},
+	{Title: "Analitik tilawah mendalam", Subtitle: "Grafik mingguan, bulanan & tahunan"},
+	{Title: "Pengingat cerdas tilawah", Subtitle: "Otomatis saat weekend & tertinggal"},
+	{Title: "Kustom jam notifikasi", Subtitle: "Fleksibel sesuai waktu luangmu"},
+	{Title: "Ekspor riwayat ke CSV", Subtitle: "Simpan & bagikan pencapaian"},
+}
+
+// freeFeatureItems is the display copy for the Free plan. It states what the
+// reader already has so the comparison table renders from the server like the
+// Pro column, instead of the client inventing its own row.
+var freeFeatureItems = []PlanFeatureItem{
+	{Title: "Baca mushaf & audio qari", Subtitle: "Seluruh qari & terjemahan"},
+	{Title: "Khatam tracker", Subtitle: "Satu rencana aktif & progres harian"},
+	{Title: "Smart Recovery", Subtitle: "Pulihkan jadwal tanpa batas"},
+	{Title: "Pengingat harian", Subtitle: "Satu pengingat setiap hari"},
+}
+
 // Catalog returns the plans a client may offer, ordered for display. The free
-// row carries no product ids and no features because it grants nothing beyond
-// the always-free content; it exists so the client can render the comparison
-// table without inventing a row of its own.
+// row carries no product ids because it is not purchased; it exists so the
+// client can render the comparison table without inventing a row of its own.
 func Catalog() []Plan {
 	proFeatures := append([]string(nil), ProFeatures...)
 
@@ -58,6 +94,7 @@ func Catalog() []Plan {
 			DisplayName:   "Gratis",
 			BillingPeriod: BillingNone,
 			Features:      []string{},
+			FeatureItems:  cloneFeatureItems(freeFeatureItems),
 			SortOrder:     0,
 		},
 		{
@@ -69,9 +106,10 @@ func Catalog() []Plan {
 				string(ProviderPlayStore): PlayProductMonthly,
 				string(ProviderAppStore):  AppleProductMonthly,
 			},
-			Features:    append([]string(nil), proFeatures...),
-			SortOrder:   1,
-			Highlighted: false,
+			Features:     append([]string(nil), proFeatures...),
+			FeatureItems: cloneFeatureItems(proFeatureItems),
+			SortOrder:    1,
+			Highlighted:  false,
 		},
 		{
 			ID:            "pro_yearly",
@@ -82,11 +120,18 @@ func Catalog() []Plan {
 				string(ProviderPlayStore): PlayProductYearly,
 				string(ProviderAppStore):  AppleProductYearly,
 			},
-			Features:    append([]string(nil), proFeatures...),
-			SortOrder:   2,
-			Highlighted: true,
+			Features:     append([]string(nil), proFeatures...),
+			FeatureItems: cloneFeatureItems(proFeatureItems),
+			SortOrder:    2,
+			Highlighted:  true,
 		},
 	}
+}
+
+// cloneFeatureItems copies the list so a caller mutating the returned slice
+// cannot corrupt the catalogue shared by every request.
+func cloneFeatureItems(items []PlanFeatureItem) []PlanFeatureItem {
+	return append([]PlanFeatureItem(nil), items...)
 }
 
 // KnownProductID reports whether a SKU belongs to the catalogue, so a

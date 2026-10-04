@@ -225,9 +225,11 @@ Server mengekspos daftar feature key terstandarisasi untuk dikonsumsi oleh aplik
 
 ### 5.1 Katalog Paket & SKU Toko
 
-Selain feature key, server mengekspos **katalog paket** di `GET /api/v1/subscriptions/plans` (lihat `api-contract.md` §9.1.3). Katalog memuat identitas paket, periode tagihan, daftar feature key, dan **SKU tiap toko**, tetapi **bukan harga**.
+Selain feature key, server mengekspos **katalog paket** di `GET /api/v1/subscriptions/plans` (lihat `api-contract.md` §9.1.3). Katalog memuat identitas paket, periode tagihan, daftar feature key, **teks fitur siap tampil** (`featureItems`), dan **SKU tiap toko**, tetapi **bukan harga**.
 
-**Alasan harga tidak ada di server:** dengan penagihan toko (Google Play Billing / StoreKit), harga resmi ditentukan toko dan berbeda per region, mata uang, dan pajak lokal. Klien membaca harga dari SDK toko pada runtime; server hanya menyuplai identitas, fitur, dan SKU. Ini menghindari harga basi dan penolakan review.
+Setiap paket membawa `featureItems`: daftar `{ title, subtitle }` berbahasa Indonesia yang **siap dirender** di layar paywall. Ini memindahkan copy fitur dari aplikasi ke server, sehingga mengubah kata-kata (mis. "Jeda tanpa batas — Durasi, jumlah, dan pergeseran bebas") cukup lewat deploy server tanpa rilis aplikasi. `featureItems` berbeda dari `features`: yang pertama untuk tampilan, yang kedua untuk gating server. Paket Pro bulanan dan tahunan berbagi `featureItems` yang sama; paket Free punya daftarnya sendiri agar tabel perbandingan dirender penuh dari server.
+
+**Alasan harga tidak ada di server:** dengan penagihan toko (Google Play Billing / StoreKit), harga resmi ditentukan toko dan berbeda per region, mata uang, dan pajak lokal. Klien membaca harga dari SDK toko pada runtime; server hanya menyuplai identitas, fitur, copy, dan SKU. Ini menghindari harga basi dan penolakan review.
 
 Katalog adalah **konstanta kode** (`internal/subscription/entity/catalog.go`), bukan tabel DB: himpunan paket berubah hanya saat SKU baru dirilis ke toko, yang sudah memerlukan rilis aplikasi dan konfigurasi toko. Tidak ada migrasi maupun permukaan admin yang perlu diamankan.
 
