@@ -214,6 +214,10 @@ func (a *RecapScheduleSource) buildPosition(ctx context.Context, pos khatamentit
 
 // resolveSurah returns the surah id, Indonesian name, and Arabic name. Names are
 // memoised per surah number because a week's schedules repeat the same surah.
+//
+// The Latin transliteration (name_simple, e.g. "Al-Baqarah") is used, not the
+// translated meaning (name_id, e.g. "Sapi Betina"): the recap names the surah,
+// not its meaning. Same rule as the notification copy — see quranentity.Surah.
 func (a *RecapScheduleSource) resolveSurah(ctx context.Context, surah int) (int, string, string) {
 	if surah <= 0 {
 		return surah, "", ""
@@ -226,7 +230,7 @@ func (a *RecapScheduleSource) resolveSurah(ctx context.Context, surah int) (int,
 	nameID := ""
 	if a.surahs != nil {
 		if s, found, err := a.surahs.GetSurahByID(ctx, surah); err == nil && found {
-			nameID = s.NameId
+			nameID = s.NameSimple
 		}
 	}
 
