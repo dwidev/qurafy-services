@@ -49,10 +49,22 @@ type Decision struct {
 // ReminderFacts is the closed set of values a message may mention. It is a
 // struct rather than a map so nothing can be added to a message by accident,
 // and it holds nothing personal (BR-REM-7).
+//
+// The reading is described by both ends of its range. A message that names only
+// where the reading starts tells the reader less than the schedule already
+// knows; carrying the end as well lets the copy say exactly which passage the
+// day covers.
 type ReminderFacts struct {
-	LocalDate    time.Time
-	Pages        int
-	SurahName    string
+	LocalDate time.Time
+	Pages     int
+
+	// StartSurah, StartVerse, EndSurah and EndVerse describe the day's reading
+	// range. EndSurah equals StartSurah for a reading inside a single surah.
+	StartSurah string
+	StartVerse int
+	EndSurah   string
+	EndVerse   int
+
 	UnreadDays   int
 	PauseEndedOn *time.Time
 }
@@ -153,7 +165,10 @@ func (s *Service) evaluateReminder(ctx context.Context, row entity.ScheduledRemi
 	decision.Facts = ReminderFacts{
 		LocalDate:  localDate,
 		Pages:      reading.Pages,
-		SurahName:  reading.SurahName,
+		StartSurah: reading.StartSurah,
+		StartVerse: reading.StartVerse,
+		EndSurah:   reading.EndSurah,
+		EndVerse:   reading.EndVerse,
 		UnreadDays: 0,
 	}
 

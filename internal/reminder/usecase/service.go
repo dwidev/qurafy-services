@@ -58,10 +58,23 @@ type ReadingStateReader interface {
 
 // DayReading is the closed set of reading facts a reminder may use. It carries
 // nothing personal: no note contents, no reflections, no pause reason.
+//
+// The day's reading is a range, not a single point: it begins at one position
+// and ends at another, and the two often sit in different surahs. Both ends are
+// carried so a message can say "dari Al-Baqarah ayat 25 sampai Ali 'Imran ayat
+// 2" rather than only naming where the reading starts.
 type DayReading struct {
-	HasRead   bool
-	Pages     int
-	SurahName string
+	HasRead bool
+	Pages   int
+
+	// StartSurah and StartVerse are where today's reading begins.
+	StartSurah string
+	StartVerse int
+
+	// EndSurah and EndVerse are where it ends. EndSurah equals StartSurah for
+	// the common case of a reading that stays inside one surah.
+	EndSurah string
+	EndVerse int
 }
 
 type Service struct {

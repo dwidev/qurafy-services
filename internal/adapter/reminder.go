@@ -62,8 +62,11 @@ func (a *ReminderPlan) HasAnyPlan(ctx context.Context, userID string) (bool, err
 	return a.plans.HasAnyPlan(ctx, userID)
 }
 
-// DayReading describes the plan's schedule for one local date. Pages and the
-// surah name are the only facts a message may use (BR-REM-7).
+// DayReading describes the plan's schedule for one local date. The day's reading
+// is a range, so both its start and its end are reported: the two ends are what
+// let a message name the passage the reader is due to cover. Nothing here is
+// personal (BR-REM-7) — a surah name, a verse number, and pages are the whole of
+// it.
 func (a *ReminderPlan) DayReading(ctx context.Context, userID string, localDate time.Time) (reminderusecase.DayReading, bool, error) {
 	plan, found, err := a.plans.FindActiveByUserID(ctx, userID)
 	if err != nil || !found {
@@ -75,18 +78,36 @@ func (a *ReminderPlan) DayReading(ctx context.Context, userID string, localDate 
 		return reminderusecase.DayReading{}, false, err
 	}
 
-	surahName := schedule.StartPosition.SurahName
-	if surahName == "" {
-		surahName = quranpkg.SurahByNumber(schedule.StartPosition.Surah).NameEn
+	start := schedule.StartPosition
+	end := schedule.EndPosition
+
+	startSurah := surahNameOr(start)
+	endSurah := surahNameOr(end)
+	if endSurah == "" {
+		endSurah = startSurah
 	}
 
-	pages := max(schedule.EndPosition.Page-schedule.StartPosition.Page+1, 1)
+	pages := max(end.Page-start.Page+1, 1)
 
 	return reminderusecase.DayReading{
-		HasRead:   schedule.Status != nil && *schedule.Status == khatamentity.ScheduleStatusCompleted,
-		Pages:     pages,
-		SurahName: surahName,
+		HasRead:    schedule.Status != nil && *schedule.Status == khatamentity.ScheduleStatusCompleted,
+		Pages:      pages,
+		StartSurah: startSurah,
+		StartVerse: start.Verse,
+		EndSurah:   endSurah,
+		EndVerse:   end.Verse,
 	}, true, nil
+}
+
+// surahNameOr resolves a position's surah name, falling back to the in-memory
+// metadata when the stored name is empty. The fallback keeps a message
+// well-formed even for a position written before names were denormalised.
+func surahNameOr(position khatamentity.ReadingPosition) string {
+	if position.SurahName != "" {
+		return position.SurahName
+	}
+
+	return quranpkg.SurahByNumber(position.Surah).NameEn
 }
 
 // CountUnreadPastDays counts schedule days before the given date that were never

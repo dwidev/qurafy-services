@@ -29,10 +29,10 @@ type Message struct {
 // short one.
 const (
 	firstPlanTitle = "Langkah pertamamu dimulai"
-	firstPlanBody  = "Rencana khatammu sudah siap. Hari ini halaman pertama perjalananmu — jalani dengan tenang, sedikit demi sedikit, dan nikmati setiap bagiannya."
+	firstPlanBody  = "Rencana khatammu sudah siap, dimulai dari halaman pertama. Hari ini bagian pertamamu — jalani dengan tenang, sedikit demi sedikit, dan nikmati setiap bagiannya."
 
 	khatamTitle = "Khatam! Selamat, ya"
-	khatamBody  = "Seluruh jadwal rencanamu selesai, dari halaman pertama sampai terakhir. Semoga kebiasaan membaca yang kamu bangun hari ini bertahan jauh setelah rencana ini usai."
+	khatamBody  = "Rencana khatammu tuntas, dari halaman pertama sampai halaman terakhir Al-Qur'an. Semoga kebiasaan membaca yang kamu bangun hari ini bertahan jauh setelah rencana ini usai."
 
 	streak7Title   = "Sepekan penuh, tanpa putus"
 	streak7Body    = "Tujuh hari berturut-turut kamu membaca tanpa putus. Ritme inilah yang membuat perjalanan panjang terasa ringan. Pertahankan, ya — kamu sedang membangun sesuatu yang baik."
