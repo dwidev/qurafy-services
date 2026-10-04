@@ -12,7 +12,6 @@ func TestAppError_SentinelMapping(t *testing.T) {
 		wantCode   string
 		wantStatus int
 	}{
-		{apperror.ErrSmartRecoveryLimitExceeded, "SMART_RECOVERY_LIMIT_EXCEEDED", 422},
 		{apperror.ErrArchiveExportProRequired, "ARCHIVE_EXPORT_PRO_REQUIRED", 422},
 		{apperror.ErrArchiveShareProRequired, "ARCHIVE_SHARE_PRO_REQUIRED", 422},
 		{apperror.ErrReminderCustomSendHourProRequired, "REMINDER_CUSTOM_SEND_HOUR_PRO_REQUIRED", 422},

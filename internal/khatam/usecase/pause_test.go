@@ -248,14 +248,34 @@ func TestPause_RejectsDurationBeyondFreeTier(t *testing.T) {
 	fixture := newPauseFixture(t, activePlan(), nil)
 	today := timeutil.Today()
 
+	// Free allows at most 5 days per pause; 6 days (today + 5) is one over.
 	_, err := fixture.svc.Pause(context.Background(), PauseInput{
 		PlanID:  "plan-1",
 		UserID:  "user-1",
-		EndDate: today.AddDate(0, 0, 3),
+		EndDate: today.AddDate(0, 0, 5),
 	})
 
 	if code := appErrCode(t, err); code != "PAUSE_DURATION_EXCEEDED" {
 		t.Errorf("expected PAUSE_DURATION_EXCEEDED, got %s", code)
+	}
+}
+
+func TestPause_AcceptsFiveDayPauseOnFreeTier(t *testing.T) {
+	fixture := newPauseFixture(t, activePlan(), nil)
+	today := timeutil.Today()
+
+	// Today + 4 is a 5-day inclusive pause, the Free ceiling.
+	result, err := fixture.svc.Pause(context.Background(), PauseInput{
+		PlanID:  "plan-1",
+		UserID:  "user-1",
+		EndDate: today.AddDate(0, 0, 4),
+	})
+	if err != nil {
+		t.Fatalf("a 5-day pause must be allowed on Free, got %v", err)
+	}
+
+	if result.Projection.ShiftDays != 5 {
+		t.Errorf("expected a projected shift of 5 days, got %d", result.Projection.ShiftDays)
 	}
 }
 

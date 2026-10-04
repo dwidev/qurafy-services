@@ -158,13 +158,13 @@ Bagian ini paling sensitif: kesalahan pada teks atau makna ayat yang menyebar lu
 
 **Prinsip dasar:** Qurafy menganut model freemium berkeadilan — **tidak menjual ibadah dan tidak menjual isi Al-Qur'an.**
 - **Isi (selalu gratis selamanya):** seluruh teks Al-Qur'an, terjemahan, tafsir, audio murottal, pencarian ayat, pengaturan tampilan.
-- **Kemampuan (boleh Pro):** fleksibilitas tanpa kuota (pause & recovery), wawasan historis mendalam, ketepatan pengingat kontekstual, alat berbagi/ekspor arsip, skala kolaborasi kelompok.
+- **Kemampuan (boleh Pro):** kelonggaran tanpa kuota (pause), wawasan historis mendalam, ketepatan pengingat kontekstual, alat berbagi/ekspor arsip, skala kolaborasi kelompok. Smart Recovery **tidak** termasuk: pemulihan jadwal tertinggal gratis untuk semua paket.
 
 ### 6.1 Garis merah payung (`MR-1` s/d `MR-21`)
 
 1. **MR-1 s/d MR-10 (Hak Ibadah Pengguna):**
    - Menjalankan satu active KhatamPlan sampai selesai, mencatat bacaan, dan melihat jadwal hari ini tidak boleh di-paywall.
-   - Mode jeda dan pemulihan jadwal tertinggal wajib tersedia di Free sebagai jalan keluar saat sakit/berhalangan.
+   - Mode jeda wajib tersedia di Free sebagai jalan keluar saat sakit/berhalangan. Pemulihan jadwal tertinggal (Smart Recovery) **gratis dan tanpa kuota untuk semua paket** — pembatasan kuota recovery adalah pelanggaran garis merah ini.
    - Daftar dan detail riwayat khatam yang sudah selesai (arsip) dapat dibuka gratis selamanya tanpa batas jumlah atau usia arsip.
    - Catatan pribadi, refleksi harian, dan tadabbur selalu milik pengguna dan tidak boleh dikunci saat langganan berakhir.
 2. **MR-11 s/d MR-17 (Siklus Hidup Langganan):**

@@ -455,25 +455,26 @@ func TestRegenerate_SmartRecovery_FreeAfter7DaysSucceeds(t *testing.T) {
 	}
 }
 
-func TestRegenerate_SmartRecovery_FreeWithin7DaysIsRejectedWithNextAvailable(t *testing.T) {
+// Smart Recovery is free for every tier, so a second recovery inside the old
+// 7-day window must still succeed. This replaces the former rejection test.
+func TestRegenerate_SmartRecovery_FreeWithin7DaysSucceeds(t *testing.T) {
 	threeDaysAgo := time.Now().UTC().Add(-3 * 24 * time.Hour)
 	ctx, svc, _, smartRecoveryCalls := newRegenerateSuccessFixture(t, entitlement.TierFree, 1, &threeDaysAgo)
 
 	today := timeutil.Today()
 	target := today.Add(20 * 24 * time.Hour)
 
-	_, _, err := svc.Regenerate(ctx, "plan-1", "user-1", target, entity.RegenerateOperationSmartRecovery)
-	appErr := apperror.As(err)
-	if appErr.Code != apperror.ErrSmartRecoveryLimitExceeded.Code {
-		t.Fatalf("expected SMART_RECOVERY_LIMIT_EXCEEDED, got %v", err)
+	plan, _, err := svc.Regenerate(ctx, "plan-1", "user-1", target, entity.RegenerateOperationSmartRecovery)
+	if err != nil {
+		t.Fatalf("smart recovery must be free on every tier, got %v", err)
 	}
 
-	if appErr.Data == nil || appErr.Data["nextAvailableAt"] == nil {
-		t.Fatalf("expected nextAvailableAt in error Data, got %v", appErr.Data)
+	if *smartRecoveryCalls != 1 {
+		t.Fatalf("expected smart recovery counter to increment once, got %d", *smartRecoveryCalls)
 	}
 
-	if *smartRecoveryCalls != 0 {
-		t.Errorf("expected no counter increment on rejection, got %d", *smartRecoveryCalls)
+	if plan.SmartRecoveryCount != 2 {
+		t.Errorf("expected returned plan count 2, got %d", plan.SmartRecoveryCount)
 	}
 }
 

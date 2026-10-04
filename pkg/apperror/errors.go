@@ -51,7 +51,6 @@ var (
 	ErrReminderDeviceLimitExceeded       = New("REMINDER_DEVICE_LIMIT_EXCEEDED", "device limit reached", 422)
 	ErrReminderPlanRequired              = New("REMINDER_PLAN_REQUIRED", "a khatam plan is required before reminders can be enabled", 409)
 	ErrReminderCustomSendHourProRequired = New("REMINDER_CUSTOM_SEND_HOUR_PRO_REQUIRED", "custom reminder send hour requires Qurafy Pro", 422)
-	ErrSmartRecoveryLimitExceeded        = New("SMART_RECOVERY_LIMIT_EXCEEDED", "smart recovery is available once per 7 rolling days on free tier", 422)
 	ErrArchiveExportProRequired          = New("ARCHIVE_EXPORT_PRO_REQUIRED", "exporting khatam archive CSV requires Qurafy Pro", 422)
 	ErrArchiveShareProRequired           = New("ARCHIVE_SHARE_PRO_REQUIRED", "sharing khatam archive summary requires Qurafy Pro", 422)
 	ErrAnalyticsProRequired              = New("ANALYTICS_PRO_REQUIRED", "historical analytics requires Qurafy Pro", 422)
@@ -70,6 +69,13 @@ var (
 	// it can touch an entitlement.
 	ErrSignatureInvalid         = New("SIGNATURE_INVALID", "notification signature is invalid", 401)
 	ErrSubscriptionGrantInvalid = New("SUBSCRIPTION_GRANT_INVALID", "grant request is invalid", 400)
+
+	// In-app purchase verification. The verdict of a client receipt check:
+	// a rejected receipt (422) is the reader's payload being wrong; an
+	// unavailable store (503) is the server's problem, not theirs.
+	ErrPurchaseReceiptInvalid      = New("PURCHASE_RECEIPT_INVALID", "purchase receipt could not be verified", 422)
+	ErrPurchaseProductUnknown      = New("PURCHASE_PRODUCT_UNKNOWN", "purchase product is not recognised", 422)
+	ErrPurchaseProviderUnavailable = New("PURCHASE_PROVIDER_UNAVAILABLE", "purchase provider is not available", 503)
 )
 
 func WithMessage(base *Error, message string) *Error {

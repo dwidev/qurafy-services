@@ -41,7 +41,6 @@ const (
 	FeatureReminderBehind        = "reminder_behind"
 	FeatureReminderCustomSend    = "reminder_custom_send_hour"
 	FeatureUnlimitedPause        = "unlimited_pause"
-	FeatureUnlimitedRecovery     = "unlimited_recovery"
 	FeatureGroupKhatamHost       = "group_khatam_host"
 	FeatureWeeklyRecap           = "weekly_recap"
 	FeatureBackgroundAudio       = "background_audio"
@@ -58,7 +57,6 @@ var ProFeatures = []string{
 	FeatureReminderBehind,
 	FeatureReminderCustomSend,
 	FeatureUnlimitedPause,
-	FeatureUnlimitedRecovery,
 	FeatureGroupKhatamHost,
 	FeatureWeeklyRecap,
 	FeatureBackgroundAudio,
@@ -68,18 +66,21 @@ var ProFeatures = []string{
 }
 
 type Subscription struct {
-	ID                string
-	UserID            string
-	Tier              Tier
-	Status            Status
-	Provider          Provider
-	ProviderSubID     *string
-	StartedAt         time.Time
-	ExpiresAt         *time.Time
-	CancelAtPeriodEnd bool
-	Environment       string
-	CreatedAt         time.Time
-	UpdatedAt         time.Time
+	ID                    string
+	UserID                string
+	Tier                  Tier
+	Status                Status
+	Provider              Provider
+	ProviderSubID         *string
+	OriginalTransactionID *string
+	LinkedPurchaseToken   *string
+	LastVerifiedAt        *time.Time
+	StartedAt             time.Time
+	ExpiresAt             *time.Time
+	CancelAtPeriodEnd     bool
+	Environment           string
+	CreatedAt             time.Time
+	UpdatedAt             time.Time
 }
 
 func (s Subscription) IsActive(now time.Time) bool {
@@ -102,6 +103,30 @@ type SubscriptionEvent struct {
 	EventType   string
 	Payload     []byte
 	ProcessedAt time.Time
+}
+
+// VerificationStatus is the outcome recorded for one client receipt check.
+type VerificationStatus string
+
+const (
+	VerificationVerified VerificationStatus = "verified"
+	VerificationRejected VerificationStatus = "rejected"
+	VerificationReplayed VerificationStatus = "replayed"
+)
+
+// IAPVerification is the audit row for a client-initiated verification. Its
+// uniqueness key (provider, transaction, environment) is what makes a repeated
+// verify idempotent.
+type IAPVerification struct {
+	ID            string
+	UserID        string
+	Provider      Provider
+	ProviderSubID *string
+	TransactionID string
+	Environment   string
+	Status        VerificationStatus
+	RequestHash   string
+	CreatedAt     time.Time
 }
 
 type EntitlementsView struct {

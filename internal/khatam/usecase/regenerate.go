@@ -6,7 +6,6 @@ import (
 
 	"qurafy-services/internal/khatam/entity"
 	"qurafy-services/pkg/apperror"
-	"qurafy-services/pkg/entitlement"
 	"qurafy-services/pkg/timeutil"
 )
 
@@ -21,22 +20,6 @@ func (s *Service) Regenerate(ctx context.Context, planID, userID string, targetD
 	plan, err := s.ownedPlan(ctx, planID, userID)
 	if err != nil {
 		return entity.KhatamPlan{}, nil, err
-	}
-
-	if operation == entity.RegenerateOperationSmartRecovery {
-		tier, err := s.tiers.Tier(ctx, plan.UserID)
-		if err != nil {
-			return entity.KhatamPlan{}, nil, err
-		}
-
-		if tier == entitlement.TierFree && smartRecoveryWindowActive(plan.LastSmartRecoveryAt, time.Now()) {
-			nextAvailable := plan.LastSmartRecoveryAt.UTC().Add(SmartRecoveryWindowDuration)
-			err := apperror.WithData(
-				apperror.ErrSmartRecoveryLimitExceeded,
-				map[string]any{"nextAvailableAt": nextAvailable.Format(time.RFC3339)},
-			)
-			return entity.KhatamPlan{}, nil, err
-		}
 	}
 
 	today := timeutil.Today(ctx)
@@ -106,17 +89,4 @@ func highestPosValue(highestPos *entity.ReadingPosition, defaultPos entity.Readi
 		return *highestPos
 	}
 	return defaultPos
-}
-
-// SmartRecoveryWindowDuration is the Free-tier recovery window: 1x per
-// rolling 7 days, gated on last_smart_recovery_at. ponytail: calendar-week
-// reset when retention metrics justify the added scheduler/cron complexity.
-const SmartRecoveryWindowDuration = 7 * 24 * time.Hour
-
-func smartRecoveryWindowActive(lastUsedAt *time.Time, now time.Time) bool {
-	if lastUsedAt == nil {
-		return false
-	}
-
-	return now.Sub(lastUsedAt.UTC()) < SmartRecoveryWindowDuration
 }

@@ -44,11 +44,11 @@ func LimitsFor(tier Tier) Limits {
 	}
 
 	// Free has no explicit total-shift cap in the product document; it is
-	// bounded by 2 pauses of 3 days, so 6 days is the derived ceiling.
+	// bounded by 2 pauses of 5 days, so 10 days is the derived ceiling.
 	return Limits{
-		PauseMaxDays:           3,
+		PauseMaxDays:           5,
 		PauseMaxCount:          2,
-		PauseMaxTotalShiftDays: 6,
+		PauseMaxTotalShiftDays: 10,
 		ReminderMaxPerDay:      1,
 	}
 }
