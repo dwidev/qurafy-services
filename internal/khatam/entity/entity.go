@@ -375,6 +375,36 @@ type PlanSchedulesSummary struct {
 	Completed int `json:"completed"`
 }
 
+// RecapScheduleRow is the narrow slice of a schedule the weekly recap needs:
+// which plan the day belonged to, the surah it covered, and — when present —
+// the reflection ciphertext. The reflection is never decrypted here; the recap
+// passes the ciphertext through so the client can decrypt it (see
+// docs/khatam/schedule-reflections.md).
+type RecapScheduleRow struct {
+	ScheduleID       string
+	PlanID           string
+	PlanName         string
+	DayNumber        int
+	ScheduledDate    time.Time
+	StartPosition    ReadingPosition
+	EncryptedContent *string
+	EncryptionIv     *string
+}
+
+// RecapSessionRow is one reading session on a recap day, used to build the
+// per-day start/end positions and the session list. EndPosition may be nil for
+// a session that was never closed.
+type RecapSessionRow struct {
+	SessionID       string
+	ScheduleID      string
+	ScheduledDate   time.Time
+	StartPosition   ReadingPosition
+	EndPosition     *ReadingPosition
+	StartedAt       time.Time
+	EndedAt         *time.Time
+	DurationSeconds *int
+}
+
 type PlanOverview struct {
 	Plan             PlanSummary            `json:"plan"`
 	Progress         OverviewProgress       `json:"progress"`

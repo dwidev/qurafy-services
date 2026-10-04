@@ -186,6 +186,40 @@ Endpoint dashboard active plan menyertakan field `reflection` pada objek `curren
 
 ---
 
+### 3.5 `GET /api/v1/recaps/weekly`
+
+Weekly recap meng-echo refleksi sebagai ciphertext pada setiap item `dailyBreakdown`, berdampingan dengan `planName`, `surahNameId`, `surahNameArabic`, serta `startPosition`/`endPosition` dan `sessions` dari sesi baca aktual hari itu:
+
+```json
+{
+  "date": "2026-09-28",
+  "dayName": "Sen",
+  "status": "completed",
+  "planName": "Khatam Ramadhan #1",
+  "surahNameId": "Al-Ma'idah",
+  "surahNameArabic": "المائدة",
+  "startPosition": { "page": 106, "surah": 5, "verse": 1, "juz": 6, "surahName": "Al-Ma'idah", "surahNameAr": "المائدة" },
+  "endPosition": { "page": 112, "surah": 5, "verse": 40, "juz": 6, "surahName": "Al-Ma'idah", "surahNameAr": "المائدة" },
+  "sessions": [
+    {
+      "startPosition": { "page": 106, "surah": 5, "verse": 1, "juz": 6, "surahName": "Al-Ma'idah", "surahNameAr": "المائدة" },
+      "endPosition": { "page": 109, "surah": 5, "verse": 20, "juz": 6, "surahName": "Al-Ma'idah", "surahNameAr": "المائدة" },
+      "durationSeconds": 600,
+      "startedAt": "2026-09-28T05:10:00+07:00",
+      "endedAt": "2026-09-28T05:20:00+07:00"
+    }
+  ],
+  "reflection": {
+    "encryptedContent": "U2FsdGVkX1+vupppZksvRf5pq5g5XjFRIipRkw++0019uqYsXIPL...",
+    "encryptionIv": "dGVzdC1pdi12YWx1ZQ=="
+  }
+}
+```
+
+Backend tetap **buta**: hanya meneruskan `encrypted_content` dan `encryption_iv` apa adanya, tanpa dekripsi. Recap **tidak** menyertakan `feelingEmoji`/`feelingLabel`. Field `planName`/`surahName*`/`reflection` hanya muncul untuk hari yang punya jadwal khatam; `startPosition`/`endPosition`/`sessions` hanya muncul untuk hari yang punya sesi baca aktual.
+
+---
+
 ## 4. Business Rules & Validation
 
 1. **Transaction Atomicity:**

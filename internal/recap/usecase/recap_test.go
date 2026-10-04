@@ -46,6 +46,18 @@ func (m *mockPauseReader) FindPauseRanges(context.Context, string) (entity.Pause
 	return m.ranges, nil
 }
 
+type mockScheduleReader struct {
+	schedules []entity.RecapSchedule
+	err       error
+}
+
+func (m *mockScheduleReader) FindSchedulesForRecap(context.Context, string, time.Time, time.Time) ([]entity.RecapSchedule, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	return m.schedules, nil
+}
+
 func parseDate(val string) time.Time {
 	t, _ := timeutil.ParseDate(val)
 	return t
@@ -204,10 +216,11 @@ func TestGetWeeklyRecap_MR21NoPrivateFieldsInJSON(t *testing.T) {
 	}
 	jsonStr := string(marshaled)
 
-	// Disallowed private data per MR-21 and BR-RECAP:
+	// Still-disallowed private data per MR-21 and BR-RECAP. Reflection is no
+	// longer banned: it now flows through as client-encrypted ciphertext (see
+	// TestGetWeeklyRecap_ReflectionCiphertextPassthrough), which the backend
+	// cannot read.
 	disallowed := []string{
-		"reflection",
-		"note",
 		"pauseReason",
 		"reasonCode",
 		"timeDistribution",
@@ -218,6 +231,271 @@ func TestGetWeeklyRecap_MR21NoPrivateFieldsInJSON(t *testing.T) {
 		if containsSubstring(jsonStr, term) {
 			t.Errorf("MR-21 violation: JSON payload leaked private field %q: %s", term, jsonStr)
 		}
+	}
+}
+
+func TestGetWeeklyRecap_EnrichesDaysWithPlanSurahAndReflection(t *testing.T) {
+	stats := []entity.DailyStat{
+		{Date: parseDate("2020-01-06"), DurationSeconds: 600, PagesRead: 5, IsTargetMet: true},
+		{Date: parseDate("2020-01-10"), DurationSeconds: 1200, PagesRead: 10, IsTargetMet: true},
+	}
+	iv := "test-iv"
+	schedules := []entity.RecapSchedule{
+		{
+			Date:            parseDate("2020-01-06"),
+			DayNumber:       1,
+			PlanName:        "Khatam Ramadhan",
+			SurahNameID:     "Al-Ma'idah",
+			SurahNameArabic: "المائدة",
+			Reflection: &entity.ReflectionPayload{
+				EncryptedContent: "ciphertext-base64",
+				EncryptionIv:     &iv,
+			},
+		},
+		{
+			Date:            parseDate("2020-01-10"),
+			DayNumber:       5,
+			PlanName:        "Khatam Ramadhan",
+			SurahNameID:     "Al-An'am",
+			SurahNameArabic: "الأنعام",
+		},
+	}
+
+	svc := usecase.New(&mockStatsReader{stats: stats}).
+		WithTierProvider(mockTierProvider{tier: entitlement.TierPro}).
+		WithScheduleReader(&mockScheduleReader{schedules: schedules})
+
+	res, err := svc.GetWeeklyRecap(context.Background(), "user-1", "2020-01-06")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	monday := res.DailyBreakdown[0]
+	if monday.PlanName != "Khatam Ramadhan" {
+		t.Errorf("expected planName on Monday, got %q", monday.PlanName)
+	}
+	if monday.SurahNameID != "Al-Ma'idah" {
+		t.Errorf("expected surahNameId 'Al-Ma'idah', got %q", monday.SurahNameID)
+	}
+	if monday.SurahNameArabic != "المائدة" {
+		t.Errorf("expected surahNameArabic 'المائدة', got %q", monday.SurahNameArabic)
+	}
+	if monday.Reflection == nil || monday.Reflection.EncryptedContent != "ciphertext-base64" {
+		t.Fatalf("expected reflection ciphertext passed through, got %+v", monday.Reflection)
+	}
+	if monday.Reflection.EncryptionIv == nil || *monday.Reflection.EncryptionIv != "test-iv" {
+		t.Errorf("expected encryptionIv passthrough, got %+v", monday.Reflection.EncryptionIv)
+	}
+
+	friday := res.DailyBreakdown[4]
+	if friday.SurahNameID != "Al-An'am" {
+		t.Errorf("expected Friday surahNameId 'Al-An'am', got %q", friday.SurahNameID)
+	}
+	if friday.Reflection != nil {
+		t.Errorf("expected no reflection on Friday, got %+v", friday.Reflection)
+	}
+
+	// A day without a schedule stays bare (omitempty).
+	tuesday := res.DailyBreakdown[1]
+	if tuesday.PlanName != "" || tuesday.SurahNameID != "" || tuesday.Reflection != nil {
+		t.Errorf("expected Tuesday to have no plan/surah/reflection, got %+v", tuesday)
+	}
+}
+
+func intPtr(v int) *int { return &v }
+
+func TestGetWeeklyRecap_IncludesPositionsAndSessions(t *testing.T) {
+	stats := []entity.DailyStat{
+		{Date: parseDate("2020-01-06"), DurationSeconds: 900, PagesRead: 8, IsTargetMet: true},
+	}
+	startedAt := parseDate("2020-01-06")
+	schedules := []entity.RecapSchedule{
+		{
+			Date:            parseDate("2020-01-06"),
+			DayNumber:       1,
+			PlanName:        "Khatam Ramadhan",
+			SurahNameID:     "Al-Fatihah",
+			SurahNameArabic: "الفاتحة",
+			StartPosition: &entity.RecapPosition{
+				Page: intPtr(1), Surah: intPtr(1), Verse: intPtr(1), Juz: intPtr(1),
+				SurahName: "Al-Fatihah", SurahNameAr: "الفاتحة",
+			},
+			EndPosition: &entity.RecapPosition{
+				Page: intPtr(2), Surah: intPtr(2), Verse: intPtr(5), Juz: intPtr(1),
+				SurahName: "Al-Baqarah", SurahNameAr: "البقرة",
+			},
+			Sessions: []entity.RecapSession{
+				{
+					StartPosition:   &entity.RecapPosition{Page: intPtr(1), Surah: intPtr(1)},
+					EndPosition:     &entity.RecapPosition{Page: intPtr(1), Surah: intPtr(1)},
+					DurationSeconds: intPtr(300),
+					StartedAt:       &startedAt,
+				},
+				{
+					StartPosition:   &entity.RecapPosition{Page: intPtr(2), Surah: intPtr(2)},
+					EndPosition:     &entity.RecapPosition{Page: intPtr(2), Surah: intPtr(2)},
+					DurationSeconds: intPtr(600),
+					StartedAt:       &startedAt,
+				},
+			},
+		},
+	}
+
+	svc := usecase.New(&mockStatsReader{stats: stats}).
+		WithTierProvider(mockTierProvider{tier: entitlement.TierPro}).
+		WithScheduleReader(&mockScheduleReader{schedules: schedules})
+
+	res, err := svc.GetWeeklyRecap(context.Background(), "user-1", "2020-01-06")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	monday := res.DailyBreakdown[0]
+	if monday.StartPosition == nil || monday.StartPosition.SurahName != "Al-Fatihah" {
+		t.Fatalf("expected startPosition with surahName, got %+v", monday.StartPosition)
+	}
+	if monday.StartPosition.SurahNameAr != "الفاتحة" {
+		t.Errorf("expected startPosition surahNameAr, got %q", monday.StartPosition.SurahNameAr)
+	}
+	if monday.EndPosition == nil || monday.EndPosition.SurahName != "Al-Baqarah" {
+		t.Fatalf("expected endPosition with surahName, got %+v", monday.EndPosition)
+	}
+	if len(monday.Sessions) != 2 {
+		t.Fatalf("expected 2 sessions, got %d", len(monday.Sessions))
+	}
+	if monday.Sessions[0].DurationSeconds == nil || *monday.Sessions[0].DurationSeconds != 300 {
+		t.Errorf("expected first session 300s, got %+v", monday.Sessions[0].DurationSeconds)
+	}
+	if monday.Sessions[1].StartedAt == nil {
+		t.Errorf("expected second session startedAt, got nil")
+	}
+
+	// A day without sessions omits positions and sessions entirely.
+	tuesday := res.DailyBreakdown[1]
+	if tuesday.StartPosition != nil || tuesday.EndPosition != nil || tuesday.Sessions != nil {
+		t.Errorf("expected bare day without sessions, got %+v", tuesday)
+	}
+}
+
+func TestGetWeeklyRecap_PositionsOmittedInJSONWhenAbsent(t *testing.T) {
+	svc := usecase.New(&mockStatsReader{}).WithTierProvider(mockTierProvider{tier: entitlement.TierPro})
+	res, err := svc.GetWeeklyRecap(context.Background(), "user-1", "2020-01-06")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	marshaled, err := json.Marshal(res)
+	if err != nil {
+		t.Fatalf("marshal error: %v", err)
+	}
+
+	var payload map[string]any
+	if err := json.Unmarshal(marshaled, &payload); err != nil {
+		t.Fatalf("unmarshal error: %v", err)
+	}
+
+	days := payload["dailyBreakdown"].([]any)
+	day0 := days[0].(map[string]any)
+	for _, key := range []string{"startPosition", "endPosition", "sessions"} {
+		if _, present := day0[key]; present {
+			t.Errorf("expected %q to be omitted for a bare day, got %v", key, day0[key])
+		}
+	}
+}
+
+func TestGetWeeklyRecap_ReflectionCiphertextPassthrough(t *testing.T) {
+	stats := []entity.DailyStat{
+		{Date: parseDate("2020-01-06"), DurationSeconds: 600, PagesRead: 5, IsTargetMet: true},
+	}
+	schedules := []entity.RecapSchedule{
+		{
+			Date:            parseDate("2020-01-06"),
+			DayNumber:       1,
+			PlanName:        "Khatam Ramadhan",
+			SurahNameID:     "Al-Fatihah",
+			SurahNameArabic: "الفاتحة",
+			Reflection:      &entity.ReflectionPayload{EncryptedContent: "U2FsdGVkX1+abc=="},
+		},
+	}
+
+	svc := usecase.New(&mockStatsReader{stats: stats}).
+		WithTierProvider(mockTierProvider{tier: entitlement.TierPro}).
+		WithScheduleReader(&mockScheduleReader{schedules: schedules})
+
+	res, err := svc.GetWeeklyRecap(context.Background(), "user-1", "2020-01-06")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	marshaled, err := json.Marshal(res)
+	if err != nil {
+		t.Fatalf("marshal error: %v", err)
+	}
+
+	var payload map[string]any
+	if err := json.Unmarshal(marshaled, &payload); err != nil {
+		t.Fatalf("unmarshal error: %v", err)
+	}
+
+	days := payload["dailyBreakdown"].([]any)
+	day0 := days[0].(map[string]any)
+
+	reflection, ok := day0["reflection"].(map[string]any)
+	if !ok {
+		t.Fatalf("expected reflection object, got %T", day0["reflection"])
+	}
+	if reflection["encryptedContent"] != "U2FsdGVkX1+abc==" {
+		t.Errorf("expected ciphertext passed through verbatim, got %v", reflection["encryptedContent"])
+	}
+	if _, hasIv := reflection["encryptionIv"]; hasIv {
+		t.Errorf("expected encryptionIv omitted when absent, got %v", reflection["encryptionIv"])
+	}
+}
+
+func TestGetWeeklyRecap_LowestDayNumberWinsOnDateCollision(t *testing.T) {
+	stats := []entity.DailyStat{
+		{Date: parseDate("2020-01-06"), DurationSeconds: 600, PagesRead: 5, IsTargetMet: true},
+	}
+	schedules := []entity.RecapSchedule{
+		{Date: parseDate("2020-01-06"), DayNumber: 9, PlanName: "Later Plan", SurahNameID: "An-Nas"},
+		{Date: parseDate("2020-01-06"), DayNumber: 2, PlanName: "Earlier Plan", SurahNameID: "Al-Fatihah"},
+	}
+
+	svc := usecase.New(&mockStatsReader{stats: stats}).
+		WithTierProvider(mockTierProvider{tier: entitlement.TierPro}).
+		WithScheduleReader(&mockScheduleReader{schedules: schedules})
+
+	res, err := svc.GetWeeklyRecap(context.Background(), "user-1", "2020-01-06")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if res.DailyBreakdown[0].PlanName != "Earlier Plan" {
+		t.Errorf("expected lowest day number to win, got %q", res.DailyBreakdown[0].PlanName)
+	}
+	if res.DailyBreakdown[0].SurahNameID != "Al-Fatihah" {
+		t.Errorf("expected surah from lowest day number, got %q", res.DailyBreakdown[0].SurahNameID)
+	}
+}
+
+func TestGetWeeklyRecap_ScheduleReaderErrorDegradesGracefully(t *testing.T) {
+	stats := []entity.DailyStat{
+		{Date: parseDate("2020-01-06"), DurationSeconds: 600, PagesRead: 5, IsTargetMet: true},
+	}
+
+	svc := usecase.New(&mockStatsReader{stats: stats}).
+		WithTierProvider(mockTierProvider{tier: entitlement.TierPro}).
+		WithScheduleReader(&mockScheduleReader{err: errors.New("boom")})
+
+	res, err := svc.GetWeeklyRecap(context.Background(), "user-1", "2020-01-06")
+	if err != nil {
+		t.Fatalf("expected enrichment error to be swallowed, got %v", err)
+	}
+	if res.ActiveDays != 1 {
+		t.Errorf("expected recap metrics intact, got ActiveDays=%d", res.ActiveDays)
+	}
+	if res.DailyBreakdown[0].PlanName != "" {
+		t.Errorf("expected no plan name on degraded read, got %q", res.DailyBreakdown[0].PlanName)
 	}
 }
 

@@ -74,6 +74,8 @@ func (s *Service) GetWeeklyRecap(ctx context.Context, userID string, weekStartRa
 		statByDate[timeutil.FormatDate(st.Date)] = st
 	}
 
+	scheduleByDate := s.scheduleByDate(ctx, userID, weekStart, weekEnd)
+
 	result := entity.WeeklyRecap{
 		WeekStart:      weekStart.Format(timeutil.DateFormat),
 		WeekEnd:        weekEnd.Format(timeutil.DateFormat),
@@ -100,7 +102,7 @@ func (s *Service) GetWeeklyRecap(ctx context.Context, userID string, weekStartRa
 
 		status := resolveDailyStatus(day, today, pauseRanges, durationSeconds, pagesRead)
 
-		result.DailyBreakdown[i] = entity.DailyRecap{
+		recap := entity.DailyRecap{
 			Date:            dateStr,
 			DayName:         dayNames[i],
 			Status:          status,
@@ -108,6 +110,18 @@ func (s *Service) GetWeeklyRecap(ctx context.Context, userID string, weekStartRa
 			PagesRead:       pagesRead,
 			IsTargetMet:     isTargetMet,
 		}
+
+		if sched, ok := scheduleByDate[dateStr]; ok {
+			recap.PlanName = sched.PlanName
+			recap.SurahNameID = sched.SurahNameID
+			recap.SurahNameArabic = sched.SurahNameArabic
+			recap.StartPosition = sched.StartPosition
+			recap.EndPosition = sched.EndPosition
+			recap.Sessions = sched.Sessions
+			recap.Reflection = sched.Reflection
+		}
+
+		result.DailyBreakdown[i] = recap
 
 		totalDurationSeconds += durationSeconds
 		totalPagesRead += pagesRead
@@ -159,4 +173,30 @@ func weekLabel(start, end time.Time) string {
 		return fmt.Sprintf("%d - %d %s %d", start.Day(), end.Day(), abbr[end.Month()], end.Year())
 	}
 	return fmt.Sprintf("%d %s - %d %s %d", start.Day(), abbr[start.Month()], end.Day(), abbr[end.Month()], end.Year())
+}
+
+// scheduleByDate loads the week's schedules once and indexes them by local date.
+// When more than one schedule lands on the same date, the lowest day number wins
+// so the recap is deterministic. A reader error degrades to an empty map: the
+// plan/surah/reflection enrichment is best-effort and must not fail the recap.
+func (s *Service) scheduleByDate(ctx context.Context, userID string, weekStart, weekEnd time.Time) map[string]entity.RecapSchedule {
+	if s.schedules == nil {
+		return nil
+	}
+
+	schedules, err := s.schedules.FindSchedulesForRecap(ctx, userID, weekStart, weekEnd)
+	if err != nil {
+		return nil
+	}
+
+	byDate := make(map[string]entity.RecapSchedule, len(schedules))
+	for _, sched := range schedules {
+		key := timeutil.FormatDate(sched.Date)
+		if existing, ok := byDate[key]; ok && existing.DayNumber <= sched.DayNumber {
+			continue
+		}
+		byDate[key] = sched
+	}
+
+	return byDate
 }

@@ -565,6 +565,14 @@ func (m *mockScheduleRepo) FindReflectionsByScheduleIDs(ctx context.Context, sch
 	return nil, nil
 }
 
+func (m *mockScheduleRepo) FindSchedulesForRecap(ctx context.Context, userID string, startDate, endDate time.Time) ([]entity.RecapScheduleRow, error) {
+	return nil, nil
+}
+
+func (m *mockScheduleRepo) FindSessionsForRecap(ctx context.Context, userID string, startDate, endDate time.Time) ([]entity.RecapSessionRow, error) {
+	return nil, nil
+}
+
 func (m *mockKhatamTx) CreateReflection(ctx context.Context, ref entity.ScheduleReflection) (entity.ScheduleReflection, error) {
 	return ref, nil
 }

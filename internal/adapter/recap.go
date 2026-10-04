@@ -5,8 +5,11 @@ import (
 	"time"
 
 	analyticsrepo "qurafy-services/internal/analytics/repository"
+	khatamentity "qurafy-services/internal/khatam/entity"
 	khatamrepo "qurafy-services/internal/khatam/repository"
+	quranentity "qurafy-services/internal/quran/entity"
 	recapentity "qurafy-services/internal/recap/entity"
+	quranpkg "qurafy-services/pkg/quran"
 	"qurafy-services/pkg/timeutil"
 )
 
@@ -77,4 +80,159 @@ func (a *RecapPauseRange) FindPauseRanges(ctx context.Context, userID string) (r
 	}
 
 	return converted, nil
+}
+
+// surahNameLookup resolves a surah number to its Indonesian display name. The
+// quran repository satisfies it; a narrow interface keeps the adapter testable.
+type surahNameLookup interface {
+	GetSurahByID(ctx context.Context, id int) (quranentity.Surah, bool, error)
+}
+
+// RecapScheduleSource exposes the per-date schedule slice (plan name + surah +
+// reflection ciphertext) to the recap domain without letting recap touch khatam
+// tables. Surah names are resolved here: Indonesian from the quran repository,
+// Arabic from the static mushaf metadata.
+type RecapScheduleSource struct {
+	schedules khatamrepo.ScheduleRepository
+	surahs    surahNameLookup
+	cache     map[int]recapentity.RecapSchedule
+}
+
+// NewRecapScheduleSource builds a RecapScheduleSource adapter.
+func NewRecapScheduleSource(schedules khatamrepo.ScheduleRepository, surahs surahNameLookup) *RecapScheduleSource {
+	return &RecapScheduleSource{schedules: schedules, surahs: surahs, cache: make(map[int]recapentity.RecapSchedule)}
+}
+
+func (a *RecapScheduleSource) FindSchedulesForRecap(ctx context.Context, userID string, startDate, endDate time.Time) ([]recapentity.RecapSchedule, error) {
+	rows, err := a.schedules.FindSchedulesForRecap(ctx, userID, startDate, endDate)
+	if err != nil {
+		return nil, err
+	}
+
+	sessionsByDate, err := a.sessionsByDate(ctx, userID, startDate, endDate)
+	if err != nil {
+		return nil, err
+	}
+
+	converted := make([]recapentity.RecapSchedule, 0, len(rows))
+	for _, row := range rows {
+		_, surahNameID, surahNameArabic := a.resolveSurah(ctx, row.StartPosition.Surah)
+
+		item := recapentity.RecapSchedule{
+			Date:            timeutil.DateOnly(row.ScheduledDate),
+			DayNumber:       row.DayNumber,
+			PlanName:        row.PlanName,
+			SurahNameID:     surahNameID,
+			SurahNameArabic: surahNameArabic,
+		}
+
+		if row.EncryptedContent != nil {
+			item.Reflection = &recapentity.ReflectionPayload{
+				EncryptedContent: *row.EncryptedContent,
+				EncryptionIv:     row.EncryptionIv,
+			}
+		}
+
+		// The day's start/end come from the actual sessions, not the schedule:
+		// what the reader really read is more truthful than what was planned.
+		if sessions, ok := sessionsByDate[timeutil.FormatDate(row.ScheduledDate)]; ok && len(sessions) > 0 {
+			item.StartPosition = sessions[0].StartPosition
+			item.Sessions = sessions
+			for _, session := range sessions {
+				if session.EndPosition != nil {
+					item.EndPosition = session.EndPosition
+				}
+			}
+		}
+
+		converted = append(converted, item)
+	}
+
+	return converted, nil
+}
+
+// sessionsByDate loads the week's sessions once and groups them by local
+// schedule date, preserving the query's started_at order so the first session
+// is the day's start and the last end is the day's end.
+func (a *RecapScheduleSource) sessionsByDate(ctx context.Context, userID string, startDate, endDate time.Time) (map[string][]recapentity.RecapSession, error) {
+	rows, err := a.schedules.FindSessionsForRecap(ctx, userID, startDate, endDate)
+	if err != nil {
+		return nil, err
+	}
+
+	grouped := make(map[string][]recapentity.RecapSession, len(rows))
+	for _, row := range rows {
+		session := recapentity.RecapSession{
+			StartPosition:   a.buildPosition(ctx, row.StartPosition),
+			DurationSeconds: row.DurationSeconds,
+		}
+		if row.EndPosition != nil {
+			session.EndPosition = a.buildPosition(ctx, *row.EndPosition)
+		}
+		if !row.StartedAt.IsZero() {
+			startedAt := row.StartedAt
+			session.StartedAt = &startedAt
+		}
+		session.EndedAt = row.EndedAt
+
+		key := timeutil.FormatDate(row.ScheduledDate)
+		grouped[key] = append(grouped[key], session)
+	}
+
+	return grouped, nil
+}
+
+// buildPosition maps a stored reading position into the recap shape, resolving
+// the surah's Indonesian and Arabic names.
+func (a *RecapScheduleSource) buildPosition(ctx context.Context, pos khatamentity.ReadingPosition) *recapentity.RecapPosition {
+	_, surahNameID, surahNameArabic := a.resolveSurah(ctx, pos.Surah)
+
+	position := &recapentity.RecapPosition{
+		SurahName:   surahNameID,
+		SurahNameAr: surahNameArabic,
+	}
+
+	if pos.Page > 0 {
+		page := pos.Page
+		position.Page = &page
+	}
+	if pos.Surah > 0 {
+		surah := pos.Surah
+		position.Surah = &surah
+	}
+	if pos.Verse > 0 {
+		verse := pos.Verse
+		position.Verse = &verse
+	}
+	if pos.Juz > 0 {
+		juz := pos.Juz
+		position.Juz = &juz
+	}
+
+	return position
+}
+
+// resolveSurah returns the surah id, Indonesian name, and Arabic name. Names are
+// memoised per surah number because a week's schedules repeat the same surah.
+func (a *RecapScheduleSource) resolveSurah(ctx context.Context, surah int) (int, string, string) {
+	if surah <= 0 {
+		return surah, "", ""
+	}
+
+	if cached, ok := a.cache[surah]; ok {
+		return surah, cached.SurahNameID, cached.SurahNameArabic
+	}
+
+	nameID := ""
+	if a.surahs != nil {
+		if s, found, err := a.surahs.GetSurahByID(ctx, surah); err == nil && found {
+			nameID = s.NameId
+		}
+	}
+
+	nameArabic := quranpkg.SurahByNumber(surah).NameAr
+
+	a.cache[surah] = recapentity.RecapSchedule{SurahNameID: nameID, SurahNameArabic: nameArabic}
+
+	return surah, nameID, nameArabic
 }

@@ -25,10 +25,18 @@ type PauseRangeReader interface {
 	FindPauseRanges(ctx context.Context, userID string) (entity.PauseRanges, error)
 }
 
+// ScheduleReader supplies the per-date plan/surah/reflection slice for the recap.
+// The khatam domain owns the tables; the adapter maps its rows into the narrow
+// recap entity and resolves surah names.
+type ScheduleReader interface {
+	FindSchedulesForRecap(ctx context.Context, userID string, startDate, endDate time.Time) ([]entity.RecapSchedule, error)
+}
+
 type Service struct {
-	repo   DailyStatsReader
-	pauses PauseRangeReader
-	tiers  entitlement.Resolver
+	repo      DailyStatsReader
+	pauses    PauseRangeReader
+	schedules ScheduleReader
+	tiers     entitlement.Resolver
 }
 
 func New(repo DailyStatsReader) *Service {
@@ -48,6 +56,16 @@ func (s *Service) WithTierProvider(provider TierProvider) *Service {
 func (s *Service) WithPauseRangeReader(reader PauseRangeReader) *Service {
 	if reader != nil {
 		s.pauses = reader
+	}
+
+	return s
+}
+
+// WithScheduleReader wires plan name, surah, and reflection ciphertext into the
+// recap. Without it the breakdown keeps only its aggregate numbers.
+func (s *Service) WithScheduleReader(reader ScheduleReader) *Service {
+	if reader != nil {
+		s.schedules = reader
 	}
 
 	return s

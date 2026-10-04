@@ -2617,14 +2617,69 @@ Read-model rekap mingguan untuk ditampilkan Senin pagi. Dibatasi ke Pro.
         "status": "completed",
         "durationMinutes": 25,
         "pagesRead": 6,
-        "isTargetMet": true
+        "isTargetMet": true,
+        "planName": "Khatam Ramadhan #1",
+        "surahNameId": "Al-Ma'idah",
+        "surahNameArabic": "المائدة",
+        "startPosition": {
+          "page": 106,
+          "surah": 5,
+          "verse": 1,
+          "juz": 6,
+          "surahName": "Al-Ma'idah",
+          "surahNameAr": "المائدة"
+        },
+        "endPosition": {
+          "page": 112,
+          "surah": 5,
+          "verse": 40,
+          "juz": 6,
+          "surahName": "Al-Ma'idah",
+          "surahNameAr": "المائدة"
+        },
+        "sessions": [
+          {
+            "startPosition": { "page": 106, "surah": 5, "verse": 1, "juz": 6, "surahName": "Al-Ma'idah", "surahNameAr": "المائدة" },
+            "endPosition": { "page": 109, "surah": 5, "verse": 20, "juz": 6, "surahName": "Al-Ma'idah", "surahNameAr": "المائدة" },
+            "durationSeconds": 600,
+            "startedAt": "2026-09-28T05:10:00+07:00",
+            "endedAt": "2026-09-28T05:20:00+07:00"
+          },
+          {
+            "startPosition": { "page": 109, "surah": 5, "verse": 20, "juz": 6, "surahName": "Al-Ma'idah", "surahNameAr": "المائدة" },
+            "endPosition": { "page": 112, "surah": 5, "verse": 40, "juz": 6, "surahName": "Al-Ma'idah", "surahNameAr": "المائدة" },
+            "durationSeconds": 900,
+            "startedAt": "2026-09-28T20:05:00+07:00",
+            "endedAt": "2026-09-28T20:20:00+07:00"
+          }
+        ],
+        "reflection": {
+          "encryptedContent": "U2FsdGVkX1+vupppZksvRf5pq5g5XjFRIipRkw++0019uqYsXIPL...",
+          "encryptionIv": "dGVzdC1pdi12aXZ2YWx1ZQ=="
+        }
+      },
+      {
+        "date": "2026-09-29",
+        "dayName": "Sel",
+        "status": "missed",
+        "durationMinutes": 0,
+        "pagesRead": 0,
+        "isTargetMet": false
       }
     ]
   }
 }
 ```
 
-_(Catatan: `dailyBreakdown` berisi tepat 7 item dari `weekStart` sampai `weekStart+6`. `status` bernilai salah satu dari `completed`, `paused`, `missed`, `today`, `upcoming`. Read-model ini mendiskualifikasi data privat — tanpa refleksi, catatan tadabbur, maupun alasan jeda — dan dideduplikasi per `user + pekan lokal`. `isEmpty` bernilai `true` saat pekan itu tidak punya aktivitas sama sekali.)_
+_(Catatan: `dailyBreakdown` berisi tepat 7 item dari `weekStart` sampai `weekStart+6`. `status` bernilai salah satu dari `completed`, `paused`, `missed`, `today`, `upcoming`. Read-model ini dideduplikasi per `user + pekan lokal`. `isEmpty` bernilai `true` saat pekan itu tidak punya aktivitas sama sekali._
+
+_Field `planName`, `surahNameId`, `surahNameArabic` bersifat opsional dan hanya muncul saat hari itu punya jadwal khatam; hari tanpa jadwal menghilangkannya (`omitempty`). Saat satu tanggal punya lebih dari satu jadwal, jadwal dengan `dayNumber` terkecil yang dipakai. `surahNameId` adalah nama surah versi Indonesia dan `surahNameArabic` versi Arab._
+
+_`startPosition` dan `endPosition` adalah rentang **sesi baca aktual** hari itu (bukan yang dijadwalkan): `startPosition` = sesi paling awal, `endPosition` = sesi paling akhir. Keduanya hanya muncul kalau ada sesi baca. Setiap posisi berisi `page`, `surah`, `verse`, `juz` (nullable — field hilang bila tidak diketahui) plus `surahName` (Indonesia) dan `surahNameAr` (Arab)._
+
+_`sessions` berisi seluruh sesi baca hari itu (muncul saat user membaca satu sesi atau lebih), masing-masing `startPosition`, `endPosition`, `durationSeconds`, `startedAt`, dan `endedAt`. Bila hari itu tanpa sesi, `startPosition`/`endPosition`/`sessions` tidak disertakan._
+
+_`reflection.encryptedContent` + `reflection.encryptionIv` adalah ciphertext refleksi apa adanya: backend **tidak pernah mendekripsi** isinya (E2E, lihat `docs/khatam/schedule-reflections.md`). Klien yang bertanggung jawab mendekripsi. Alasan jeda (`pauseReason`) dan distribusi waktu tetap tidak pernah disertakan.)_
 
 **Error:**
 

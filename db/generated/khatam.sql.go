@@ -785,6 +785,70 @@ func (q *Queries) FindKhatamSchedulesByPlanIDPaginated(ctx context.Context, arg 
 	return items, nil
 }
 
+const findKhatamSchedulesForRecap = `-- name: FindKhatamSchedulesForRecap :many
+SELECT
+    ps.id AS schedule_id,
+    ps.plan_id,
+    kp.name AS plan_name,
+    ps.day_number,
+    ps.scheduled_date,
+    ps.start_position,
+    sr.encrypted_content,
+    sr.encryption_iv
+FROM plan_schedules ps
+JOIN khatam_plans kp ON kp.id = ps.plan_id
+LEFT JOIN schedule_reflections sr ON sr.schedule_id = ps.id
+WHERE kp.user_id = $1
+  AND ps.scheduled_date BETWEEN $2 AND $3
+ORDER BY ps.scheduled_date ASC, ps.day_number ASC
+`
+
+type FindKhatamSchedulesForRecapParams struct {
+	UserID          pgtype.UUID
+	ScheduledDate   pgtype.Date
+	ScheduledDate_2 pgtype.Date
+}
+
+type FindKhatamSchedulesForRecapRow struct {
+	ScheduleID       pgtype.UUID
+	PlanID           pgtype.UUID
+	PlanName         pgtype.Text
+	DayNumber        int32
+	ScheduledDate    pgtype.Date
+	StartPosition    []byte
+	EncryptedContent pgtype.Text
+	EncryptionIv     pgtype.Text
+}
+
+func (q *Queries) FindKhatamSchedulesForRecap(ctx context.Context, arg FindKhatamSchedulesForRecapParams) ([]FindKhatamSchedulesForRecapRow, error) {
+	rows, err := q.db.Query(ctx, findKhatamSchedulesForRecap, arg.UserID, arg.ScheduledDate, arg.ScheduledDate_2)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FindKhatamSchedulesForRecapRow
+	for rows.Next() {
+		var i FindKhatamSchedulesForRecapRow
+		if err := rows.Scan(
+			&i.ScheduleID,
+			&i.PlanID,
+			&i.PlanName,
+			&i.DayNumber,
+			&i.ScheduledDate,
+			&i.StartPosition,
+			&i.EncryptedContent,
+			&i.EncryptionIv,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const findKhatamSessionByID = `-- name: FindKhatamSessionByID :one
 SELECT id, schedule_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at
 FROM reading_sessions
@@ -910,6 +974,70 @@ func (q *Queries) FindKhatamSessionsByScheduleIDs(ctx context.Context, dollar_1 
 			&i.DurationSeconds,
 			&i.RequestID,
 			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const findKhatamSessionsForRecap = `-- name: FindKhatamSessionsForRecap :many
+SELECT
+    rs.id AS session_id,
+    rs.schedule_id,
+    ps.scheduled_date,
+    rs.start_position,
+    rs.end_position,
+    rs.started_at,
+    rs.ended_at,
+    rs.duration_seconds
+FROM reading_sessions rs
+JOIN plan_schedules ps ON ps.id = rs.schedule_id
+JOIN khatam_plans kp ON kp.id = ps.plan_id
+WHERE kp.user_id = $1
+  AND ps.scheduled_date BETWEEN $2 AND $3
+ORDER BY ps.scheduled_date ASC, rs.started_at ASC, rs.created_at ASC
+`
+
+type FindKhatamSessionsForRecapParams struct {
+	UserID          pgtype.UUID
+	ScheduledDate   pgtype.Date
+	ScheduledDate_2 pgtype.Date
+}
+
+type FindKhatamSessionsForRecapRow struct {
+	SessionID       pgtype.UUID
+	ScheduleID      pgtype.UUID
+	ScheduledDate   pgtype.Date
+	StartPosition   []byte
+	EndPosition     []byte
+	StartedAt       pgtype.Timestamptz
+	EndedAt         pgtype.Timestamptz
+	DurationSeconds pgtype.Int4
+}
+
+func (q *Queries) FindKhatamSessionsForRecap(ctx context.Context, arg FindKhatamSessionsForRecapParams) ([]FindKhatamSessionsForRecapRow, error) {
+	rows, err := q.db.Query(ctx, findKhatamSessionsForRecap, arg.UserID, arg.ScheduledDate, arg.ScheduledDate_2)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FindKhatamSessionsForRecapRow
+	for rows.Next() {
+		var i FindKhatamSessionsForRecapRow
+		if err := rows.Scan(
+			&i.SessionID,
+			&i.ScheduleID,
+			&i.ScheduledDate,
+			&i.StartPosition,
+			&i.EndPosition,
+			&i.StartedAt,
+			&i.EndedAt,
+			&i.DurationSeconds,
 		); err != nil {
 			return nil, err
 		}

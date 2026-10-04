@@ -421,7 +421,7 @@ CREATE TABLE subscription_events (
 ### 15.4 Phase 4 — Fitur Baru: Analytics Tahunan & Weekly Recap
 
 1. **Analytics Tahunan (`internal/analytics`):** `GET /api/v1/analytics/yearly?year=YYYY` (Header `X-Timezone`); agregasi sqlc per bulan kalender 1–12; `totalPagesRead`, `totalDurationSeconds`, `totalSessionsCount`, `activeDays`; bulan masa depan `isAvailable: false`.
-2. **Weekly Recap In-App (`internal/recap`):** `GET /api/v1/recaps/weekly?weekStart=YYYY-MM-DD` (Header `X-Timezone`); read-model Senin pagi, diskualifikasi data privat (tanpa reflection/note/pause reason), dedup per `user + local week`, explicit empty state.
+2. **Weekly Recap In-App (`internal/recap`):** `GET /api/v1/recaps/weekly?weekStart=YYYY-MM-DD` (Header `X-Timezone`); read-model Senin pagi, dedup per `user + local week`, explicit empty state. Setiap hari dilengkapi `planName`, `surahNameId`, `surahNameArabic`, `startPosition`/`endPosition` (dari sesi baca aktual), dan daftar `sessions`; refleksi diteruskan sebagai ciphertext E2E (`encryptedContent`/`encryptionIv`) tanpa dekripsi — backend tetap buta. Alasan jeda (`pauseReason`) tetap tidak disertakan.
 
 **DoD Phase 4:** endpoint terdaftar di chi router `httpserver/router.go`; unit test agregasi tahunan & mingguan coverage penuh. — **Selesai** (`GET /api/v1/analytics/yearly`, `GET /api/v1/recaps/weekly`).
 

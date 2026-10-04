@@ -34,18 +34,75 @@ func (ranges PauseRanges) Covers(day time.Time) bool {
 }
 
 // DailyRecap is a single day in the weekly recap breakdown (always 7 items).
+// Plan/surah/reflection/position fields are optional: days with no schedule or
+// no session leave them empty so the recap never invents data for a blank day.
 type DailyRecap struct {
-	Date            string `json:"date"`
-	DayName         string `json:"dayName"`
-	Status          string `json:"status"` // "completed" | "paused" | "missed" | "today" | "upcoming"
-	DurationMinutes int    `json:"durationMinutes"`
-	PagesRead       int    `json:"pagesRead"`
-	IsTargetMet     bool   `json:"isTargetMet"`
+	Date            string             `json:"date"`
+	DayName         string             `json:"dayName"`
+	Status          string             `json:"status"` // "completed" | "paused" | "missed" | "today" | "upcoming"
+	DurationMinutes int                `json:"durationMinutes"`
+	PagesRead       int                `json:"pagesRead"`
+	IsTargetMet     bool               `json:"isTargetMet"`
+	PlanName        string             `json:"planName,omitempty"`
+	SurahNameID     string             `json:"surahNameId,omitempty"`
+	SurahNameArabic string             `json:"surahNameArabic,omitempty"`
+	StartPosition   *RecapPosition     `json:"startPosition,omitempty"`
+	EndPosition     *RecapPosition     `json:"endPosition,omitempty"`
+	Sessions        []RecapSession     `json:"sessions,omitempty"`
+	Reflection      *ReflectionPayload `json:"reflection,omitempty"`
+}
+
+// RecapPosition is a reading position as the recap exposes it. SurahName is the
+// Indonesian name and SurahNameAr the Arabic one; both may be empty when the
+// surah is unknown. All fields are pointers so a missing value stays absent
+// rather than collapsing to zero.
+type RecapPosition struct {
+	Page        *int   `json:"page,omitempty"`
+	Surah       *int   `json:"surah,omitempty"`
+	Verse       *int   `json:"verse,omitempty"`
+	Juz         *int   `json:"juz,omitempty"`
+	SurahName   string `json:"surahName,omitempty"`
+	SurahNameAr string `json:"surahNameAr,omitempty"`
+}
+
+// RecapSession is one reading session on a recap day. Reported only when the
+// reader ran one or more sessions that day.
+type RecapSession struct {
+	StartPosition   *RecapPosition `json:"startPosition,omitempty"`
+	EndPosition     *RecapPosition `json:"endPosition,omitempty"`
+	DurationSeconds *int           `json:"durationSeconds,omitempty"`
+	StartedAt       *time.Time     `json:"startedAt,omitempty"`
+	EndedAt         *time.Time     `json:"endedAt,omitempty"`
+}
+
+// ReflectionPayload carries the client-encrypted reflection as-is. The backend
+// never decrypts it (E2E, docs/khatam/schedule-reflections.md); the weekly recap
+// only pipes the ciphertext through so the app can decrypt it locally.
+type ReflectionPayload struct {
+	EncryptedContent string  `json:"encryptedContent"`
+	EncryptionIv     *string `json:"encryptionIv,omitempty"`
+}
+
+// RecapSchedule is the per-date slice of a plan schedule the recap needs: which
+// plan the day belonged to, the surah it covered, the reflection ciphertext when
+// one exists, and the day's actual reading positions and sessions. Deliberately
+// narrow — no ids, no status.
+type RecapSchedule struct {
+	Date            time.Time
+	DayNumber       int
+	PlanName        string
+	SurahNameID     string
+	SurahNameArabic string
+	StartPosition   *RecapPosition
+	EndPosition     *RecapPosition
+	Sessions        []RecapSession
+	Reflection      *ReflectionPayload
 }
 
 // WeeklyRecap represents the in-app Monday morning recap. It exposes only
-// allowable aggregate data, explicitly marking empty state when there was no
-// reading activity (MR-21, BR-RECAP).
+// allowable data, explicitly marking empty state when there was no reading
+// activity (MR-21, BR-RECAP). Reflections are included only as client-encrypted
+// ciphertext; the backend does not hold the plaintext.
 type WeeklyRecap struct {
 	WeekStart            string       `json:"weekStart"`
 	WeekEnd              string       `json:"weekEnd"`

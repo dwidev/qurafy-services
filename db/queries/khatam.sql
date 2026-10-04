@@ -490,3 +490,37 @@ SET smart_recovery_count = smart_recovery_count + 1,
     last_smart_recovery_at = now(),
     updated_at = now()
 WHERE id = $1;
+
+-- name: FindKhatamSchedulesForRecap :many
+SELECT
+    ps.id AS schedule_id,
+    ps.plan_id,
+    kp.name AS plan_name,
+    ps.day_number,
+    ps.scheduled_date,
+    ps.start_position,
+    sr.encrypted_content,
+    sr.encryption_iv
+FROM plan_schedules ps
+JOIN khatam_plans kp ON kp.id = ps.plan_id
+LEFT JOIN schedule_reflections sr ON sr.schedule_id = ps.id
+WHERE kp.user_id = $1
+  AND ps.scheduled_date BETWEEN $2 AND $3
+ORDER BY ps.scheduled_date ASC, ps.day_number ASC;
+
+-- name: FindKhatamSessionsForRecap :many
+SELECT
+    rs.id AS session_id,
+    rs.schedule_id,
+    ps.scheduled_date,
+    rs.start_position,
+    rs.end_position,
+    rs.started_at,
+    rs.ended_at,
+    rs.duration_seconds
+FROM reading_sessions rs
+JOIN plan_schedules ps ON ps.id = rs.schedule_id
+JOIN khatam_plans kp ON kp.id = ps.plan_id
+WHERE kp.user_id = $1
+  AND ps.scheduled_date BETWEEN $2 AND $3
+ORDER BY ps.scheduled_date ASC, rs.started_at ASC, rs.created_at ASC;

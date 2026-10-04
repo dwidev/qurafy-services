@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -430,6 +431,91 @@ func (r *scheduleRepository) FindReflectionsByScheduleIDs(ctx context.Context, s
 	}
 
 	return reflections, nil
+}
+
+func (r *scheduleRepository) FindSchedulesForRecap(ctx context.Context, userID string, startDate, endDate time.Time) ([]entity.RecapScheduleRow, error) {
+	parsed, err := parseUUID(userID)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := generated.New(r.pool).FindKhatamSchedulesForRecap(ctx, generated.FindKhatamSchedulesForRecapParams{
+		UserID:          parsed,
+		ScheduledDate:   date(startDate),
+		ScheduledDate_2: date(endDate),
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	items := make([]entity.RecapScheduleRow, 0, len(rows))
+	for _, row := range rows {
+		item := entity.RecapScheduleRow{
+			ScheduleID:    uuid.UUID(row.ScheduleID.Bytes).String(),
+			PlanID:        uuid.UUID(row.PlanID.Bytes).String(),
+			PlanName:      row.PlanName.String,
+			DayNumber:     int(row.DayNumber),
+			ScheduledDate: row.ScheduledDate.Time,
+			StartPosition: unmarshalPosition(row.StartPosition),
+		}
+
+		if row.EncryptedContent.Valid {
+			content := row.EncryptedContent.String
+			item.EncryptedContent = &content
+		}
+		if row.EncryptionIv.Valid {
+			iv := row.EncryptionIv.String
+			item.EncryptionIv = &iv
+		}
+
+		items = append(items, item)
+	}
+
+	return items, nil
+}
+
+func (r *scheduleRepository) FindSessionsForRecap(ctx context.Context, userID string, startDate, endDate time.Time) ([]entity.RecapSessionRow, error) {
+	parsed, err := parseUUID(userID)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := generated.New(r.pool).FindKhatamSessionsForRecap(ctx, generated.FindKhatamSessionsForRecapParams{
+		UserID:          parsed,
+		ScheduledDate:   date(startDate),
+		ScheduledDate_2: date(endDate),
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	items := make([]entity.RecapSessionRow, 0, len(rows))
+	for _, row := range rows {
+		item := entity.RecapSessionRow{
+			SessionID:     uuid.UUID(row.SessionID.Bytes).String(),
+			ScheduleID:    uuid.UUID(row.ScheduleID.Bytes).String(),
+			ScheduledDate: row.ScheduledDate.Time,
+			StartPosition: unmarshalPosition(row.StartPosition),
+			StartedAt:     row.StartedAt.Time,
+		}
+
+		if len(row.EndPosition) > 0 {
+			end := unmarshalPosition(row.EndPosition)
+			item.EndPosition = &end
+		}
+		if row.EndedAt.Valid {
+			endedAt := row.EndedAt.Time
+			item.EndedAt = &endedAt
+		}
+		if row.DurationSeconds.Valid {
+			seconds := int(row.DurationSeconds.Int32)
+			item.DurationSeconds = &seconds
+		}
+
+		items = append(items, item)
+	}
+
+	return items, nil
 }
 
 func (r *scheduleRepository) CountUnreadPastDays(ctx context.Context, planID string, before time.Time) (int, error) {
