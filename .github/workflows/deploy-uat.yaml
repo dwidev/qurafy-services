@@ -14,35 +14,7 @@ env:
   IMAGE_NAME: ${{ github.repository }}
 
 jobs:
-  # test:
-  #   runs-on: ubuntu-latest
-  #   steps:
-  #     - name: Checkout
-  #       uses: actions/checkout@v6
-
-  #     - name: Set up Go
-  #       uses: actions/setup-go@v5
-  #       with:
-  #         go-version-file: go.mod
-  #         cache: true
-
-  #     - name: Check formatting
-  #       run: |
-  #         unformatted=$(gofmt -l .)
-  #         if [ -n "$unformatted" ]; then
-  #           echo "These files need gofmt:"
-  #           echo "$unformatted"
-  #           exit 1
-  #         fi
-
-  #     - name: Vet
-  #       run: go vet ./...
-
-  #     - name: Test
-  #       run: go test ./...
-
   build:
-    needs: test
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
