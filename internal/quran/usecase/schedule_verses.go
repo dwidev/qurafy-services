@@ -29,6 +29,25 @@ type ScheduleVersesResponse struct {
 	Verses        []json.RawMessage       `json:"verses"`
 }
 
+// withSurahNames decorates a raw verse with the names of the surah it belongs
+// to. A schedule range can span more than two surahs, so the reader is handed
+// the surah name on every verse instead of inferring it from the start and end
+// positions alone. On a merge failure the verse is returned untouched: a
+// missing label must never drop the verse from the response.
+func withSurahNames(verse json.RawMessage, surah int) json.RawMessage {
+	meta := quran.SurahByNumber(surah)
+
+	merged, err := jsonutil.MergeRaw(verse, map[string]any{
+		"surahName":       meta.NameEn,
+		"surahNameArabic": meta.NameAr,
+	})
+	if err != nil {
+		return verse
+	}
+
+	return merged
+}
+
 func (s *Service) VersesBySchedule(ctx context.Context, scheduleID, userID string, audioRecitationID int) (ScheduleVersesResponse, error) {
 	if strings.TrimSpace(scheduleID) == "" {
 		return ScheduleVersesResponse{}, apperror.WithMessage(apperror.ErrInvalidRequest, "schedule id is required")
@@ -99,6 +118,8 @@ func (s *Service) VersesBySchedule(ctx context.Context, scheduleID, userID strin
 	for _, v := range allVersesRaw {
 		surah, ayah := extractVerseIdentity(v)
 		if surah <= 0 || ayah <= 0 {
+			// The verse carries no usable identity, so its surah is unknown and
+			// no name can be attached. Keep the verse rather than dropping it.
 			scheduleVerses = append(scheduleVerses, v)
 			continue
 		}
@@ -109,19 +130,10 @@ func (s *Service) VersesBySchedule(ctx context.Context, scheduleID, userID strin
 		}
 
 		if idx >= startVerse && idx <= endVerse {
-			scheduleVerses = append(scheduleVerses, v)
+			scheduleVerses = append(scheduleVerses, withSurahNames(v, surah))
 		} else if includesNextVerse && idx == nextVerseIdx {
-			nextSurahMeta := quran.SurahByNumber(surah)
-			merged, mErr := jsonutil.MergeRaw(v, map[string]any{
-				"surahName": nextSurahMeta.NameEn,
-			})
-			if mErr == nil {
-				nextVerseRaw = &merged
-			} else {
-				rawCopy := make(json.RawMessage, len(v))
-				copy(rawCopy, v)
-				nextVerseRaw = &rawCopy
-			}
+			merged := withSurahNames(v, surah)
+			nextVerseRaw = &merged
 		}
 	}
 

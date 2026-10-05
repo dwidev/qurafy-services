@@ -353,7 +353,7 @@ Semua endpoint di bawah ini: **Auth:** API Security Headers. Proxy read-only ke 
   - `page` (optional int, default `1`)
   - `per_page` (optional int, default `20`, max `50`)
   - `audio` (optional int, default: 7 - recitation ID)
-- **Description:** Mengembalikan ayat-ayat yang masuk ke dalam rentang `startPosition` s/d `endPosition` dari sebuah `PlanSchedule`. Digunakan oleh screen Focus / Reader saat user membaca tilawah harian.
+- **Description:** Mengembalikan ayat-ayat yang masuk ke dalam rentang `startPosition` s/d `endPosition` dari sebuah `PlanSchedule`. Digunakan oleh screen Focus / Reader saat user membaca tilawah harian. Setiap ayat membawa `surahName` dan `surahNameArabic` miliknya sendiri, karena satu rentang dapat melintasi lebih dari dua surah — `startPosition`/`endPosition` hanya menunjukkan ujung rentang, bukan seluruh surah yang tercakup.
 
 **Response `200 OK`:**
 
@@ -384,6 +384,8 @@ Semua endpoint di bawah ini: **Auth:** API Security Headers. Proxy read-only ke 
         "verseNumber": 1,
         "verseKey": "1:1",
         "chapterId": 1,
+        "surahName": "Al-Fatihah",
+        "surahNameArabic": "الفاتحة",
         "pageNumber": 1,
         "juzNumber": 1,
         "bismillahPre": false,
@@ -418,6 +420,7 @@ Semua endpoint di bawah ini: **Auth:** API Security Headers. Proxy read-only ke 
       "verseKey": "2:142",
       "chapterId": 2,
       "surahName": "Al-Baqarah",
+      "surahNameArabic": "البقرة",
       "pageNumber": 22,
       "juzNumber": 2,
       "bismillahPre": false,
