@@ -330,6 +330,7 @@ func formatVerseMap(v entity.Verse, recitationID int, segments [][]any) map[stri
 		"chapterId":       v.SurahID,
 		"pageNumber":      v.PageNumber,
 		"juzNumber":       v.JuzNumber,
+		"bismillahPre":    v.BismillahPre,
 		"textUthmani":     v.TextUthmani,
 		"qpcUthmaniHafs":  qpcHafs,
 		"transliteration": v.Transliteration,

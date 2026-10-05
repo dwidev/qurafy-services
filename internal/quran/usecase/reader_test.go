@@ -152,6 +152,50 @@ func TestVersesByChapter_RejectsInvalidPagination(t *testing.T) {
 	}
 }
 
+// TestVersesByJuz_ExposesBismillahMarker pins the cross-surah contract: a juz
+// list spans several surahs, so the client needs to know which verse opens a
+// surah that carries a bismillah header.
+func TestVersesByJuz_ExposesBismillahMarker(t *testing.T) {
+	cache := &readerCache{values: make(map[string]string)}
+	repo := &mockQuranRepository{
+		listVersesByJuzFn: func(_ context.Context, _ int) ([]entity.Verse, error) {
+			return []entity.Verse{
+				// Last verse of Al-Fatihah (surah 1) - never a bismillah header.
+				{ID: 7, SurahID: 1, VerseNumber: 7, VerseKey: "1:7", BismillahPre: false},
+				// First verse of Al-Baqarah (surah 2) - opens with a bismillah.
+				{ID: 8, SurahID: 2, VerseNumber: 1, VerseKey: "2:1", BismillahPre: true},
+				// Later verse of Al-Baqarah - not a header.
+				{ID: 9, SurahID: 2, VerseNumber: 2, VerseKey: "2:2", BismillahPre: false},
+			}, nil
+		},
+	}
+
+	svc := usecase.New(repo, cache, nil)
+	payload, err := svc.VersesByJuz(context.Background(), 1, 7)
+	if err != nil {
+		t.Fatalf("VersesByJuz() error = %v", err)
+	}
+
+	var verses []struct {
+		VerseKey     string `json:"verseKey"`
+		BismillahPre bool   `json:"bismillahPre"`
+	}
+	if err := json.Unmarshal(payload, &verses); err != nil {
+		t.Fatalf("failed to unmarshal verses payload: %v", err)
+	}
+
+	if len(verses) != 3 {
+		t.Fatalf("verse count = %d, want 3", len(verses))
+	}
+
+	want := map[string]bool{"1:7": false, "2:1": true, "2:2": false}
+	for _, v := range verses {
+		if v.BismillahPre != want[v.VerseKey] {
+			t.Errorf("verse %s bismillahPre = %v, want %v", v.VerseKey, v.BismillahPre, want[v.VerseKey])
+		}
+	}
+}
+
 func TestVersesByChapter_WithAudioSegments(t *testing.T) {
 	cache := &readerCache{values: make(map[string]string)}
 	repo := &mockQuranRepository{

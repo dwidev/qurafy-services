@@ -85,6 +85,27 @@ func TestSurahByNumber(t *testing.T) {
 	}
 }
 
+func TestHasBismillahPre(t *testing.T) {
+	tests := []struct {
+		surah int
+		want  bool
+	}{
+		{1, false},  // Al-Fatihah carries the bismillah as verse 1, not as a header.
+		{2, true},   // Al-Baqarah opens with a bismillah header.
+		{9, false},  // At-Tawbah is the sole surah without a bismillah.
+		{27, true},  // An-Naml: still opens with a header (Sulayman's letter aside).
+		{114, true}, // An-Nas.
+		{115, false},
+		{0, false},
+	}
+
+	for _, tt := range tests {
+		if got := quran.HasBismillahPre(tt.surah); got != tt.want {
+			t.Errorf("HasBismillahPre(%d) = %v, want %v", tt.surah, got, tt.want)
+		}
+	}
+}
+
 func TestGetMetadata(t *testing.T) {
 	meta := quran.GetMetadata()
 	if meta.TotalVerses != 6236 {

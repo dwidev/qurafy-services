@@ -27,6 +27,10 @@ type Verse struct {
 	VerseKey           string          `json:"verseKey"`
 	JuzNumber          int             `json:"juzNumber"`
 	PageNumber         int             `json:"pageNumber"`
+	// BismillahPre marks the verse that follows a bismillah header, i.e. the
+	// first verse of a surah that opens with one. Only verse 1 of those surahs
+	// carries it, so a cross-surah list can tell where to print the line.
+	BismillahPre       bool            `json:"bismillahPre"`
 	TextUthmani        string          `json:"textUthmani"`
 	TextUthmaniSimple  string          `json:"textUthmaniSimple"`
 	TextUthmaniTajweed string          `json:"textUthmaniTajweed"`

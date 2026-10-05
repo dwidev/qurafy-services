@@ -144,6 +144,25 @@ const (
 	TotalVerses = 6236
 )
 
+// bismillahPreOverride pins the surahs whose bismillah handling departs from the
+// default (every surah opens with it). At-Tawbah is the only surah that does not
+// open with the bismillah, and Al-Fatihah carries it as its first numbered
+// verse rather than as a separate header, so it must not be prefixed again.
+var bismillahPreOverride = map[int]bool{
+	1: false,
+	9: false,
+}
+
+// HasBismillahPre reports whether a surah is opened with the bismillah line
+// before its first verse. It mirrors the source `bismillah_pre` flag: true for
+// all surahs except At-Tawbah (9) and Al-Fatihah (1).
+func HasBismillahPre(surah int) bool {
+	if override, ok := bismillahPreOverride[surah]; ok {
+		return override
+	}
+	return surah >= 1 && surah <= 114
+}
+
 type juzBoundary struct {
 	Surah int
 	Ayah  int

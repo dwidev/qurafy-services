@@ -9,7 +9,15 @@ import (
 
 	"qurafy-services/db/generated"
 	"qurafy-services/internal/quran/entity"
+	quranmeta "qurafy-services/pkg/quran"
 )
+
+// verseBismillahPre derives the per-verse bismillah marker from the surah the
+// verse belongs to. It is a pure function of (surah, verse number) kept in one
+// place so every verse projection agrees.
+func verseBismillahPre(surahID, verseNumber int) bool {
+	return verseNumber == 1 && quranmeta.HasBismillahPre(surahID)
+}
 
 type quranRepository struct {
 	pool *pgxpool.Pool
@@ -190,6 +198,7 @@ func mapVerse(row generated.Verse) entity.Verse {
 		VerseKey:           row.VerseKey,
 		JuzNumber:          int(row.JuzNumber),
 		PageNumber:         int(row.PageNumber),
+		BismillahPre:       verseBismillahPre(int(row.SurahID), int(row.VerseNumber)),
 		TextUthmani:        row.TextUthmani,
 		TextUthmaniSimple:  row.TextUthmaniSimple,
 		TextUthmaniTajweed: row.TextUthmaniTajweed,
@@ -213,6 +222,7 @@ func mapVerseFromSurah(row generated.ListVersesBySurahRow) entity.Verse {
 		VerseKey:           row.VerseKey,
 		JuzNumber:          int(row.JuzNumber),
 		PageNumber:         int(row.PageNumber),
+		BismillahPre:       verseBismillahPre(int(row.SurahID), int(row.VerseNumber)),
 		TextUthmani:        row.TextUthmani,
 		TextUthmaniSimple:  row.TextUthmaniSimple,
 		TextUthmaniTajweed: row.TextUthmaniTajweed,
@@ -236,6 +246,7 @@ func mapVerseFromJuz(row generated.ListVersesByJuzRow) entity.Verse {
 		VerseKey:           row.VerseKey,
 		JuzNumber:          int(row.JuzNumber),
 		PageNumber:         int(row.PageNumber),
+		BismillahPre:       verseBismillahPre(int(row.SurahID), int(row.VerseNumber)),
 		TextUthmani:        row.TextUthmani,
 		TextUthmaniSimple:  row.TextUthmaniSimple,
 		TextUthmaniTajweed: row.TextUthmaniTajweed,
@@ -259,6 +270,7 @@ func mapVerseFromPage(row generated.ListVersesByPageRow) entity.Verse {
 		VerseKey:           row.VerseKey,
 		JuzNumber:          int(row.JuzNumber),
 		PageNumber:         int(row.PageNumber),
+		BismillahPre:       verseBismillahPre(int(row.SurahID), int(row.VerseNumber)),
 		TextUthmani:        row.TextUthmani,
 		TextUthmaniSimple:  row.TextUthmaniSimple,
 		TextUthmaniTajweed: row.TextUthmaniTajweed,
@@ -282,6 +294,7 @@ func mapVerseFromRange(row generated.ListVersesByGlobalRangeRow) entity.Verse {
 		VerseKey:           row.VerseKey,
 		JuzNumber:          int(row.JuzNumber),
 		PageNumber:         int(row.PageNumber),
+		BismillahPre:       verseBismillahPre(int(row.SurahID), int(row.VerseNumber)),
 		TextUthmani:        row.TextUthmani,
 		TextUthmaniSimple:  row.TextUthmaniSimple,
 		TextUthmaniTajweed: row.TextUthmaniTajweed,
@@ -305,6 +318,7 @@ func mapVerseFromKey(row generated.GetVerseByKeyRow) entity.Verse {
 		VerseKey:           row.VerseKey,
 		JuzNumber:          int(row.JuzNumber),
 		PageNumber:         int(row.PageNumber),
+		BismillahPre:       verseBismillahPre(int(row.SurahID), int(row.VerseNumber)),
 		TextUthmani:        row.TextUthmani,
 		TextUthmaniSimple:  row.TextUthmaniSimple,
 		TextUthmaniTajweed: row.TextUthmaniTajweed,
