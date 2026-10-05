@@ -65,11 +65,14 @@ type ScheduleRepository interface {
 	// range (keyed by the schedule's date), for the weekly recap's per-day
 	// positions and session list.
 	FindSessionsForRecap(ctx context.Context, userID string, startDate, endDate time.Time) ([]entity.RecapSessionRow, error)
-	// CountUnreadPastDays counts schedule days before the given date that hold
-	// neither a completion nor a reading session. It is derived from the
-	// schedule rather than read from the stored status, because missed days are
-	// only marked when the app reads them.
-	CountUnreadPastDays(ctx context.Context, planID string, before time.Time) (int, error)
+	// IsBehind reports whether the reader is currently behind: the most recent
+	// schedule day before the given date is still unread. Only the latest past
+	// day matters, so a reader who missed days and then resumed is no longer
+	// behind — the contextual reminder means "you are behind now", not "you were
+	// once behind". Historical missed rows stay untouched (BR-PAUSE-9,
+	// BR-ARCH-1); this only changes how they are read. A plan with no past
+	// schedule day is not behind.
+	IsBehind(ctx context.Context, planID string, before time.Time) (bool, error)
 }
 
 type SessionRepository interface {

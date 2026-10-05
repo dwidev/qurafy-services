@@ -65,7 +65,6 @@ type ReminderFacts struct {
 	EndSurah   string
 	EndVerse   int
 
-	UnreadDays   int
 	PauseEndedOn *time.Time
 }
 
@@ -169,7 +168,6 @@ func (s *Service) evaluateReminder(ctx context.Context, row entity.ScheduledRemi
 		StartVerse: reading.StartVerse,
 		EndSurah:   reading.EndSurah,
 		EndVerse:   reading.EndVerse,
-		UnreadDays: 0,
 	}
 
 	if applies, err := s.triggerApplies(ctx, row.Reminder.Kind, row.Reminder.UserID, localDate, &decision.Facts); err != nil {
@@ -237,14 +235,7 @@ func (s *Service) triggerApplies(
 		return localDate.Weekday() == entity.WeekendEveWeekday, nil
 
 	case entity.ReminderKindBehind:
-		unread, err := s.unreadPastDays(ctx, userID, localDate)
-		if err != nil {
-			return false, err
-		}
-
-		facts.UnreadDays = unread
-
-		return unread >= entity.BehindUnreadDaysThreshold, nil
+		return s.isBehind(ctx, userID, localDate)
 
 	default:
 		return true, nil
@@ -316,10 +307,13 @@ func (s *Service) dayReading(ctx context.Context, userID string, localDate time.
 	return s.reading.DayReading(ctx, userID, localDate)
 }
 
-func (s *Service) unreadPastDays(ctx context.Context, userID string, before time.Time) (int, error) {
+// isBehind reports whether the reader is currently behind: the most recent
+// schedule day before today is still unread. A reader who fell behind and then
+// resumed is no longer behind, because only the latest past day is examined.
+func (s *Service) isBehind(ctx context.Context, userID string, before time.Time) (bool, error) {
 	if s.reading == nil {
-		return 0, nil
+		return false, nil
 	}
 
-	return s.reading.CountUnreadPastDays(ctx, userID, before)
+	return s.reading.IsBehind(ctx, userID, before)
 }

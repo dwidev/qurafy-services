@@ -110,14 +110,16 @@ func surahNameOr(position khatamentity.ReadingPosition) string {
 	return quranpkg.SurahByNumber(position.Surah).NameEn
 }
 
-// CountUnreadPastDays counts schedule days before the given date that were never
-// completed. It counts rows rather than reading the stored status, because
-// missed days are only marked when the app reads them.
-func (a *ReminderPlan) CountUnreadPastDays(ctx context.Context, userID string, beforeDate time.Time) (int, error) {
+// IsBehind reports whether the reader is currently behind: the plan's most
+// recent schedule day before the given date has not been completed. Only the
+// latest past day matters, so a reader who missed days and then resumed is no
+// longer behind. Historical missed rows are never altered (BR-PAUSE-9,
+// BR-ARCH-1); this only reads them.
+func (a *ReminderPlan) IsBehind(ctx context.Context, userID string, beforeDate time.Time) (bool, error) {
 	plan, found, err := a.plans.FindActiveByUserID(ctx, userID)
 	if err != nil || !found {
-		return 0, err
+		return false, err
 	}
 
-	return a.schedules.CountUnreadPastDays(ctx, plan.ID, beforeDate)
+	return a.schedules.IsBehind(ctx, plan.ID, beforeDate)
 }

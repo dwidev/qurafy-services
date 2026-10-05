@@ -111,15 +111,22 @@ func (f *fakePlanReader) HasAnyPlan(context.Context, string) (bool, error) {
 }
 
 // fakeReadingReader reports no schedule for the day, so a daily reminder is a
-// candidate (nothing has been read).
-type fakeReadingReader struct{}
+// candidate (nothing has been read). behindFn lets a test pin the "currently
+// behind" answer for the contextual reminder.
+type fakeReadingReader struct {
+	behindFn func() (bool, error)
+}
 
 func (f *fakeReadingReader) DayReading(context.Context, string, time.Time) (DayReading, bool, error) {
 	return DayReading{}, false, nil
 }
 
-func (f *fakeReadingReader) CountUnreadPastDays(context.Context, string, time.Time) (int, error) {
-	return 0, nil
+func (f *fakeReadingReader) IsBehind(context.Context, string, time.Time) (bool, error) {
+	if f.behindFn != nil {
+		return f.behindFn()
+	}
+
+	return false, nil
 }
 
 func dueRow(userID string, slot time.Time) entity.ScheduledReminder {

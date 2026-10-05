@@ -563,19 +563,19 @@ func (r *scheduleRepository) FindSessionsForRecap(ctx context.Context, userID st
 	return items, nil
 }
 
-func (r *scheduleRepository) CountUnreadPastDays(ctx context.Context, planID string, before time.Time) (int, error) {
+func (r *scheduleRepository) IsBehind(ctx context.Context, planID string, before time.Time) (bool, error) {
 	parsed, err := parseUUID(planID)
 	if err != nil {
-		return 0, err
+		return false, err
 	}
 
-	count, err := generated.New(r.pool).CountUnreadPastSchedules(ctx, generated.CountUnreadPastSchedulesParams{
+	behind, err := generated.New(r.pool).LastPastScheduleIsUnread(ctx, generated.LastPastScheduleIsUnreadParams{
 		PlanID:        parsed,
 		ScheduledDate: date(before),
 	})
 	if err != nil {
-		return 0, err
+		return false, err
 	}
 
-	return int(count), nil
+	return behind, nil
 }

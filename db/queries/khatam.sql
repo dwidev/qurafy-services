@@ -305,12 +305,23 @@ ORDER BY pp.start_date ASC;
 -- name: HasAnyKhatamPlan :one
 SELECT EXISTS(SELECT 1 FROM khatam_plans WHERE user_id = $1);
 
--- name: CountUnreadPastSchedules :one
-SELECT count(*)
-FROM plan_schedules
-WHERE plan_id = $1
-  AND scheduled_date < $2
-  AND (status IS NULL OR status = 'missed');
+-- name: LastPastScheduleIsUnread :one
+-- Reports whether the reader is currently behind: the most recent schedule day
+-- before the given date is still unread. Historical missed days are ignored, so
+-- a reader who fell behind and then resumed is no longer behind — the reminder
+-- means "you are behind now", not "you were once behind". A plan with no past
+-- schedule day is not behind.
+SELECT COALESCE(
+    (
+        SELECT (ps.status IS NULL OR ps.status = 'missed')
+        FROM plan_schedules ps
+        WHERE ps.plan_id = $1
+          AND ps.scheduled_date < $2
+        ORDER BY ps.scheduled_date DESC
+        LIMIT 1
+    ),
+    false
+)::boolean AS behind;
 
 -- name: ListKhatamArchivesByUserID :many
 SELECT

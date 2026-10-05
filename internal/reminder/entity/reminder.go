@@ -138,13 +138,6 @@ const (
 // that enforces them is shared with the notification scheduler.
 const MaxSendHour = 23
 
-// BehindUnreadDaysThreshold is how many past days with no reading make the
-// behind reminder due. The product document says only "when reading starts to
-// fall behind" and names no number, so the value is fixed here: one missed day
-// is enough, and the contextual reminder outranks the generic daily one so the
-// reader gets the more informative message.
-const BehindUnreadDaysThreshold = 1
-
 // WeekendEveWeekday is the local weekday the weekend reminder fires on, being
 // the day before the weekend the product document describes (Saturday and
 // Sunday).

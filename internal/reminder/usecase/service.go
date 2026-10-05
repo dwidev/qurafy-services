@@ -48,12 +48,12 @@ type ReadingStateReader interface {
 	// as having read nothing: there was nothing to read.
 	DayReading(ctx context.Context, userID string, localDate time.Time) (DayReading, bool, error)
 
-	// CountUnreadPastDays counts schedule days before the given date that hold
-	// no completion. It is derived from the schedule rather than read from the
-	// stored status, because missed days are only marked when the app reads
-	// them, so a reader who never opens the app would otherwise never look
-	// behind.
-	CountUnreadPastDays(ctx context.Context, userID string, beforeDate time.Time) (int, error)
+	// IsBehind reports whether the reader is currently behind: the most recent
+	// schedule day before the given date has not been completed. Only the latest
+	// past day matters, so a reader who missed days and then resumed is no longer
+	// behind — the contextual reminder means "you are behind now", not "you were
+	// once behind". A plan with no past schedule day is not behind.
+	IsBehind(ctx context.Context, userID string, beforeDate time.Time) (bool, error)
 }
 
 // DayReading is the closed set of reading facts a reminder may use. It carries
