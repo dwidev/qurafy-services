@@ -265,10 +265,10 @@ func TestJoin_UnknownCode(t *testing.T) {
 	}
 }
 
-// TestPrivacy_ConsentGatesProgress memastikan bagi ANGGOTA BIASA, anggota baru
-// tanpa consent tampil hasConsent=false & progressPercent null. Pemanggil adalah
-// anggota biasa (bukan host); host tidak dibatasi consent (lihat test khusus host).
-func TestPrivacy_ConsentGatesProgress(t *testing.T) {
+// TestPrivacy_HiddenMemberGatedFromOthers memastikan anggota yang secara sadar
+// MENYEMBUNYIKAN progresnya (progress_visible=false) tampil hasConsent=false &
+// progressPercent null bagi anggota biasa lain. Pemanggil bukan host.
+func TestPrivacy_HiddenMemberGatedFromOthers(t *testing.T) {
 	svc, store := newTestService(entitlement.TierFree)
 	group, _ := svc.CreateGroup(context.Background(), CreateGroupInput{
 		HostUserID: "u-host", Name: "G", Mode: "estafet",
@@ -278,9 +278,10 @@ func TestPrivacy_ConsentGatesProgress(t *testing.T) {
 		UserID: "u-viewer", Role: grouventity.MemberRoleMember, ProgressVisible: true,
 		MembershipStatus: grouventity.MembershipActive, JoinedAt: time.Now(), Name: "u-viewer",
 	})
+	// u-shy menyembunyikan progresnya (bukan bawaan lagi).
 	store.members[group.ID] = append(store.members[group.ID], repository.MemberRow{
-		UserID: "u-2", Role: grouventity.MemberRoleMember,
-		MembershipStatus: grouventity.MembershipActive, JoinedAt: time.Now(), Name: "u-2",
+		UserID: "u-shy", Role: grouventity.MemberRoleMember, ProgressVisible: false,
+		MembershipStatus: grouventity.MembershipActive, JoinedAt: time.Now(), Name: "u-shy",
 	})
 
 	detail, err := svc.Detail(context.Background(), group.ID, "u-viewer")
@@ -288,15 +289,60 @@ func TestPrivacy_ConsentGatesProgress(t *testing.T) {
 		t.Fatalf("Detail: %v", err)
 	}
 	for _, m := range detail.Members {
-		if m.ID == "u-2" {
+		if m.ID == "u-shy" {
 			if m.HasConsent {
-				t.Error("anggota baru harus hasConsent=false")
+				t.Error("anggota yang menyembunyikan progres harus hasConsent=false")
 			}
 			if m.ProgressPercent != nil {
-				t.Errorf("progressPercent harus null tanpa consent, dapat %v", *m.ProgressPercent)
+				t.Errorf("progressPercent harus null saat disembunyikan, dapat %v", *m.ProgressPercent)
 			}
 		}
 	}
+}
+
+// TestPrivacy_NewMemberVisibleByDefault memastikan anggota yang BARU bergabung
+// (via CreateGroup untuk host, dan via Join untuk anggota) tampil TERLIHAT
+// secara bawaan — tidak ada yang disembunyikan sampai ia memilih menyembunyikan.
+func TestPrivacy_NewMemberVisibleByDefault(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+
+	group, err := svc.CreateGroup(ctx, CreateGroupInput{
+		HostUserID: "u-host", Name: "G", Mode: "estafet",
+		TargetDate: day(2026, 10, 6), Timezone: "UTC",
+	})
+	if err != nil {
+		t.Fatalf("CreateGroup: %v", err)
+	}
+
+	// Host sebagai anggota pertama: bawaan terlihat.
+	if !memberVisible(store, group.ID, "u-host") {
+		t.Fatalf("host harus terlihat secara bawaan")
+	}
+
+	// Anggota kedua via Join: bawaan terlihat.
+	invite, err := svc.InviteInfo(ctx, group.ID, "u-host")
+	if err != nil {
+		t.Fatalf("InviteInfo: %v", err)
+	}
+	if _, err := svc.Join(ctx, JoinInput{UserID: "u-anggota", Code: invite.Code}); err != nil {
+		t.Fatalf("Join: %v", err)
+	}
+
+	if !memberVisible(store, group.ID, "u-anggota") {
+		t.Fatalf("anggota baru harus TERLIHAT secara bawaan")
+	}
+}
+
+// memberVisible melaporkan consent tersimpan seorang anggota (via ListActive,
+// yang membawa progress_visible).
+func memberVisible(store *memStore, groupID, userID string) bool {
+	for _, row := range store.members[groupID] {
+		if row.UserID == userID && row.MembershipStatus == grouventity.MembershipActive {
+			return row.ProgressVisible
+		}
+	}
+	return false
 }
 
 func TestTakeSlot_Atomic(t *testing.T) {

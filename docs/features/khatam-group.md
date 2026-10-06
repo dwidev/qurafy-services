@@ -35,7 +35,7 @@ Khatam Bareng memungkinkan sekelompok pengguna **menuntaskan bacaan bersama-sama
 **Aturan yang mengikat wire shape:**
 
 1. **Tanpa peringkat.** Jangan kirim field yang mengurutkan/membandingkan anggota — termasuk di analitik & riwayat (`BR-GROUP-3`).
-2. **Consent menentukan angka.** Anggota tanpa consent **tidak** dikirim angkanya — bukan `0`. Pakai `hasConsent` + `progressPercent` (nullable).
+2. **Progress terlihat secara bawaan.** Anggota baru langsung TERLIHAT ke anggota lain; yang bisa dilakukan anggota adalah **menyembunyikan** lewat Setelan Privasi setelah bergabung. Bila disembunyikan, angkanya **tidak** dikirim — bukan `0`. Pakai `hasConsent` + `progressPercent` (nullable). Host selalu melihat semuanya (`BR-GROUP-1` pengecualian host).
 3. **Mode terkunci** setelah grup dibuat — tak ada endpoint ganti mode.
 4. **Konten pribadi tak bocor** ke grup (refleksi, catatan tadabbur tidak ada di payload grup; `BR-GROUP-5`).
 5. **`missed` netral** — tidak ada makna "gagal".
@@ -70,7 +70,7 @@ Khatam Bareng memungkinkan sekelompok pengguna **menuntaskan bacaan bersama-sama
 | 6   | Host                         | **Free**: kelola 1 grup, maks **5 anggota**. **Pro**: maks **50 anggota**, boleh kelola beberapa grup (`BR-GROUP-7`)                                                  |
 | 7   | Join                         | Selalu **gratis, tanpa batas** untuk semua tier (`BR-GROUP-6`)                                                                                                     |
 | 8   | Anggota baru di tengah jalan | Mengikuti **bagian tersisa**; bagian yang belum tersentuh **dihitung ulang** (`BR-GROUP-10`) — lihat §3.A.4                                                        |
-| 9   | Visibilitas kemajuan         | Anggota **harus memberi consent** sebelum kemajuannya terlihat (`BR-GROUP-1`). Field wire: `hasConsent` + `progressPercent` (nullable)                             |
+| 9   | Visibilitas kemajuan         | Kemajuan anggota **terlihat secara bawaan**; anggota dapat **menyembunyikannya** lewat Setelan Privasi setelah bergabung (`BR-GROUP-1`). Host selalu melihat semuanya. Field wire: `hasConsent` + `progressPercent` (nullable) |
 | 10  | Grup idle                    | Diarsipkan otomatis setelah **90 hari tanpa kegiatan**, dapat dipulihkan, tidak pernah dihapus (`BR-GROUP-9`)                                                      |
 | 11  | Kapasitas                    | Atomik `FOR UPDATE` saat join untuk mencegah race (`GROUP_FULL`)                                                                                                     |
 
@@ -189,7 +189,7 @@ Aturan mengikat lintas bagian ini: `BR-GROUP-1` … `BR-GROUP-14`, `BR-NOTIF-1`,
 
 Mengikat (`BR-GROUP-1`, `BR-GROUP-3`, `BR-GROUP-5`, `MR-21`):
 
-1. **Consent dulu — antar-anggota.** Kemajuan seorang anggota **tidak terlihat** anggota lain sebelum ia menyetujui (default: tersembunyi). Snapshot grup menampilkan anggota tanpa consent sebagai "tersembunyi/anonim". **Pengecualian host:** host melihat kemajuan **seluruh** anggota tanpa consent — angka, bacaan, dan nama pemegang porsi. Flag `hasConsent` tetap dilaporkan apa adanya; yang dibuka host adalah datanya, bukan flag consentnya.
+1. **Terlihat secara bawaan — antar-anggota.** Kemajuan anggota **terlihat** ke anggota lain secara bawaan; anggota yang ingin menyembunyikannya memakai Setelan Privasi **setelah bergabung** (`hasConsent` → `false`). Snapshot grup menampilkan anggota yang disembunyikan sebagai "tersembunyi/anonim". **Pengecualian host:** host melihat kemajuan **seluruh** anggota tanpa peduli consent — angka, bacaan, dan nama pemegang porsi. Flag `hasConsent` tetap dilaporkan apa adanya; yang dibuka host adalah datanya, bukan flag consentnya.
 2. **Yang boleh tampil:**
    - **Umum:** persentase kemajuan kolektif, jumlah ayat tersisa, hitungan hari menuju `targetDate`, dan **"bila consent diberikan"** status orang tersebut.
    - **Mode Estafet:** status porsi (`belum / giliran hari ini / selesai / dibuka untuk relay`).
@@ -305,7 +305,7 @@ Prefix: `/api/v1/khatam/groups`. Semua endpoint butuh Auth (Security Headers + B
 | `name`            | string      | tidak    | Nama tampil.                                                                                                           |
 | `isHost`          | bool        | tidak    | Host grup.                                                                                                             |
 | `isMe`            | bool        | tidak    | Anggota ini adalah pemanggil. Klien memakai ini untuk mengenali "giliranmu".                                           |
-| `hasConsent`      | bool        | tidak    | Consent visibilitas progres. Bawaan `false`. Dilaporkan **apa adanya**, termasuk ke host.                              |
+| `hasConsent`      | bool        | tidak    | Visibilitas progres ke anggota lain. **Bawaan `true` (terlihat)**; anggota dapat menyembunyikannya lewat Setelan Privasi setelah bergabung. Dilaporkan **apa adanya**, termasuk ke host. |
 | `progressPercent` | int (0–100) | **ya**   | **Bermakna bila `hasConsent` `true` ATAU pemanggil host.** Bila `false` **dan bukan host**, kirim `null` — **jangan kirim `0`**. |
 
 > **Aturan host:** pemanggil yang merupakan host grup selalu menerima `progressPercent` seluruh anggota, walau `hasConsent` anggota itu `false`. `hasConsent` tetap `false` (apa adanya) — klien host boleh menampilkan angka tanpa label "tersembunyi".
@@ -677,7 +677,7 @@ Field opsional — kirim hanya yang berubah. **`mode` TIDAK boleh** ada di sini 
 
 **Response `200`:** `data` = `{ "visibilityOn": true }`.
 
-> Layar **Privasi** tersendiri (ikon gear di header Detail). Default `false` (tersembunyi). Hanya berlaku untuk pemanggil sendiri.
+> Layar **Privasi** tersendiri (ikon gear di header Detail), **dapat diakses setelah bergabung**. Bawaan anggota baru adalah `true` (**terlihat**); gunakan `visibilityOn:false` untuk **menyembunyikan** progres dari anggota lain. Hanya berlaku untuk pemanggil sendiri. Host tetap melihat semuanya — menyembunyikan tidak menyembunyikan dari host (`BR-GROUP-1` pengecualian host).
 
 ---
 
@@ -732,7 +732,7 @@ Field opsional — kirim hanya yang berubah. **`mode` TIDAK boleh** ada di sini 
 
 `GET /api/v1/khatam/groups/user-search?q=ais&excludeIds=u-fajar`
 
-**Response `200`:** `data` = array `GroupMember` (semua `hasConsent:false`, tanpa progres — consent diatur anggota sendiri, bukan saat diundang).
+**Response `200`:** `data` = array `{ id, name }` (tanpa progres/consent — kandidat belum menjadi anggota). Anggota baru yang bergabung tampil terlihat secara bawaan dan dapat menyembunyikan progresnya sendiri lewat Setelan Privasi.
 
 > Kueri kosong → klien menampilkan ajakan mengetik. Backend boleh mengembalikan `[]`.
 
@@ -795,9 +795,9 @@ Dipakai layar **Analitik grup** — dibuka dari Detail ("Perjalanan grup" → "A
 
 **Kapan `memberDetails`/`contributions` "kaya" vs "kosong"?**
 
-- Anggota **ber-consent** → `readings` berisi porsi yang benar-benar dipegangnya (minimal 1). UI **tidak** menampilkan kartu kosong.
-- Anggota **tanpa consent** → `readings: []` + angka `0`. UI menampilkan ikon mata + "Progres disembunyikan".
-- **Pemegang tersembunyi** (`isHidden:true` pada papan) → bacaan itu **tidak** muncul di `memberDetails` siapa pun.
+- Anggota **ber-consent** (bawaan) → `readings` berisi porsi yang benar-benar dipegangnya (minimal 1). UI **tidak** menampilkan kartu kosong.
+- Anggota yang **menyembunyikan progres** → `readings: []` + angka `0`. UI menampilkan ikon mata + "Progres disembunyikan".
+- **Pemegang tersembunyi** (`isHidden:true` pada papan) → bacaan itu **tidak** muncul di `memberDetails` anggota biasa (host tetap melihat).
 
 **Error:** `403 GROUP_NOT_MEMBER` · `404 GROUP_NOT_FOUND`.
 
@@ -960,7 +960,7 @@ CREATE TABLE group_members (
     group_id            UUID NOT NULL REFERENCES khatam_groups(id) ON DELETE CASCADE,
     user_id             UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     role                TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('host', 'member')),
-    progress_visible    BOOLEAN NOT NULL DEFAULT false,  -- consent (BR-GROUP-1) → hasConsent
+    progress_visible    BOOLEAN NOT NULL DEFAULT true,   -- visibilitas progres ke anggota lain (BR-GROUP-1) → hasConsent; bawaan TERLIHAT, anggota dapat menyembunyikan setelah bergabung
     membership_status   TEXT NOT NULL DEFAULT 'active'
                           CHECK (membership_status IN ('active', 'left')),  -- untuk status riwayat "left"
     joined_at           TIMESTAMPTZ NOT NULL DEFAULT now(),

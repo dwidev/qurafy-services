@@ -12,7 +12,9 @@ import (
 const userSearchLimit = 20
 
 // SearchUsers mencari pengguna untuk undang manual di layar Buat Grup (§6.13).
-// Semua hasil hasConsent:false tanpa progres; consent diatur anggota sendiri.
+// Hasil hanya id + nama; tidak ada progres maupun status consent (kandidat belum
+// menjadi anggota). Anggota baru yang bergabung tampil TERLIHAT secara bawaan
+// dan dapat menyembunyikan progresnya sendiri lewat Setelan Privasi.
 func (s *Service) SearchUsers(ctx context.Context, userID, query string, excludeIDs []string) ([]grouventity.UserSearchResult, error) {
 	if userID == "" {
 		return nil, apperror.ErrUnauthorized

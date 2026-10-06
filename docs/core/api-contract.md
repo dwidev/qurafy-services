@@ -1551,7 +1551,7 @@ Model Dart UI mobile **dipetakan 1:1** ke objek di bawah (nama field sama, camel
 | `name`            | string     | tidak    | Nama tampil.                                                                                  |
 | `isHost`          | bool       | tidak    | Host grup.                                                                                    |
 | `isMe`            | bool       | tidak    | Anggota ini pemanggil — dipakai klien untuk "giliranmu".                                       |
-| `hasConsent`      | bool       | tidak    | Consent visibilitas progres. Bawaan `false`. Dilaporkan apa adanya, termasuk ke host.         |
+| `hasConsent`      | bool       | tidak    | Visibilitas progres ke anggota lain. **Bawaan `true` (terlihat)**; anggota dapat menyembunyikan lewat Setelan Privasi setelah bergabung. Dilaporkan apa adanya, termasuk ke host. |
 | `progressPercent` | int (0–100) | **ya**   | **Bermakna bila `hasConsent:true` ATAU pemanggil host.** Bila `false` **dan bukan host**, server kirim `null` — **jangan `0`**. |
 
 > Aturan klien **non-host**: `visibleProgress = hasConsent ? progressPercent : null`; UI menampilkan **"Tersembunyi"** saat `null`.
@@ -1930,7 +1930,7 @@ Field opsional — kirim hanya yang berubah. **`mode` TIDAK boleh** ada di sini 
 
 ### 3.20.10 `PUT /groups/{groupId}/privacy` — Privasi (consent)
 
-**Auth:** Bearer + anggota (semua anggota, **bukan** host-only). Berlaku hanya untuk pemanggil sendiri. Default `false` (tersembunyi).
+**Auth:** Bearer + anggota (semua anggota, **bukan** host-only). Berlaku hanya untuk pemanggil sendiri. **Bawaan `true` (terlihat)** — anggota baru sudah terlihat tanpa aksi apa pun; pakai `visibilityOn:false` untuk **menyembunyikan** progres dari anggota lain. Dapat diakses **setelah bergabung**. Host tetap melihat semuanya (menyembunyikan tidak menyembunyikan dari host).
 
 ```json
 { "visibilityOn": true }
@@ -1972,7 +1972,7 @@ Field opsional — kirim hanya yang berubah. **`mode` TIDAK boleh** ada di sini 
 { "code": "200", "message": "success", "data": [ { "id": "u-aisyah", "name": "Aisyah" } ] }
 ```
 
-> Hasil **tanpa** progres/consent — consent diatur anggota sendiri saat bergabung, bukan saat diundang.
+> Hasil **tanpa** progres/consent (kandidat belum menjadi anggota). Setelah bergabung, anggota tampil **terlihat secara bawaan** dan dapat menyembunyikan progresnya sendiri lewat Setelan Privasi (§3.20.10).
 
 ---
 

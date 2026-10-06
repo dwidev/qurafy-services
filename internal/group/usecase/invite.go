@@ -179,7 +179,7 @@ func (s *Service) Join(ctx context.Context, input JoinInput) (JoinResult, error)
 			return apperror.ErrGroupFull
 		}
 
-		if _, mErr := tx.CreateMember(ctx, locked.ID, input.UserID, grouventity.MemberRoleMember, false); mErr != nil {
+		if _, mErr := tx.CreateMember(ctx, locked.ID, input.UserID, grouventity.MemberRoleMember, grouventity.DefaultProgressVisible); mErr != nil {
 			return mErr
 		}
 

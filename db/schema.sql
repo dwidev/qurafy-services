@@ -530,7 +530,7 @@ CREATE TABLE IF NOT EXISTS group_members (
     group_id          UUID NOT NULL REFERENCES khatam_groups(id) ON DELETE CASCADE,
     user_id           UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     role              TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('host', 'member')),
-    progress_visible  BOOLEAN NOT NULL DEFAULT false,
+    progress_visible  BOOLEAN NOT NULL DEFAULT true,
     membership_status TEXT NOT NULL DEFAULT 'active'
                         CHECK (membership_status IN ('active', 'left')),
     joined_at         TIMESTAMPTZ NOT NULL DEFAULT now(),

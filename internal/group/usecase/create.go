@@ -89,7 +89,7 @@ func (s *Service) CreateGroup(ctx context.Context, input CreateGroupInput) (grou
 			return cErr
 		}
 
-		if _, mErr := tx.CreateMember(ctx, group.ID, input.HostUserID, grouventity.MemberRoleHost, false); mErr != nil {
+		if _, mErr := tx.CreateMember(ctx, group.ID, input.HostUserID, grouventity.MemberRoleHost, grouventity.DefaultProgressVisible); mErr != nil {
 			return mErr
 		}
 

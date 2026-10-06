@@ -38,6 +38,13 @@ const (
 	MemberRoleMember MemberRole = "member"
 )
 
+// DefaultProgressVisible adalah consent awal seorang anggota saat bergabung.
+// Bawaan TERLIHAT: kemajuan anggota baru langsung tampil ke anggota lain. Yang
+// bisa dilakukan anggota adalah MENYEMBUNYIKAN lewat Setelan Privasi setelah ia
+// bergabung (PUT /groups/{groupId}/privacy). Host tetap melihat semuanya
+// (BR-GROUP-1 pengecualian host). Lihat docs/features/khatam-group.md §5/§6.10.
+const DefaultProgressVisible = true
+
 // RelaySlotStatus adalah status satu porsi estafet.
 type RelaySlotStatus string
 

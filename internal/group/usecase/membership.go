@@ -53,8 +53,10 @@ func (s *Service) UpdateSettings(ctx context.Context, groupID, userID string, na
 	return s.groupViewFor(ctx, updated, userID)
 }
 
-// UpdatePrivacy menyetel consent visibilitas progres pemanggil. Berlaku hanya
-// untuk diri sendiri; semua anggota boleh, bukan host-only (§6.10).
+// UpdatePrivacy menyetel consent visibilitas progres pemanggil. Bawaan anggota
+// baru adalah TERLIHAT (grouventity.DefaultProgressVisible): anggota hanya bisa
+// MENYEMBUNYIKAN lewat endpoint ini, setelah ia bergabung. Berlaku untuk diri
+// sendiri; semua anggota boleh, bukan host-only (§6.10).
 func (s *Service) UpdatePrivacy(ctx context.Context, groupID, userID string, visible bool) error {
 	if _, err := s.memberGroup(ctx, groupID, userID); err != nil {
 		return err
