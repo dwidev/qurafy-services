@@ -1878,10 +1878,19 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail.
 { "code": "GRP-8FA2-31KD", "personalPlanAction": "keep" }
 ```
 
-| Field                | Catatan                                                                                                                                           |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `code`               | Kode dari deep link / tempel manual.                                                                                                              |
-| `personalPlanAction` | `keep` (bawaan) \| `pause`. `pause` memakai kuota jeda paket (`BR-PAUSE`, `BR-GROUP-13`); bila kuota habis → `422 PAUSE_QUOTA_EXCEEDED`.           |
+| Field                | Catatan                                                                                                                                                                                                    |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `code`               | Kode dari deep link / tempel manual.                                                                                                                                                                       |
+| `personalPlanAction` | `keep` (bawaan) \| `pause`. `pause` menjeda rencana pribadi aktif pemanggil dan **memakai kuota jeda paketnya** (`BR-PAUSE`, `BR-GROUP-13`); bila kuota habis → `422 PAUSE_QUOTA_EXCEEDED`. Lihat catatan di bawah. |
+
+> **Perilaku `pause` (dipilih anggota, bukan kelompok):**
+>
+> - Hanya berlaku bila pemanggil punya **rencana pribadi aktif**. Bila tidak ada, ini no-op (join tetap jalan, `200`).
+> - **Sudah dijeda** → tidak menumpuk jeda; join tidak menghabiskan kuota berkali-kali.
+> - Jeda dihitung sebagai **satu jeda biasa** dan memakan kuota paket pemanggil: untuk **Free** ini berarti 1 dari 2 slot jeda + panjang jeda hingga 5 hari + pergeseran target hingga 5 hari. **Pro** unmetered (tidak terpakai).
+> - Panjang jeda = sampai `targetDate` rencana pribadi, **dijepit ke batas paket** (Free: 5 hari). Karena itu rencana pribadi milik Free dengan target jauh akan dijeda 5 hari saja, bukan sampai target.
+> - Batas hari dihitung pada zona `X-Timezone` pemanggil.
+> - **Wording UI yang diwajibkan** sebelum pengguna memilih: sampaikan bahwa menjeda akan memakai kuota jeda mereka (sisa slot + panjangnya).
 
 **Response `200 OK`:**
 

@@ -29,6 +29,7 @@ import (
 	subscriptionrepo "qurafy-services/internal/subscription/repository"
 	subscriptionusecase "qurafy-services/internal/subscription/usecase"
 	"qurafy-services/pkg/database"
+	"qurafy-services/pkg/entitlement"
 )
 
 type services struct {
@@ -81,7 +82,7 @@ func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Log
 		grouprepo.NewTxManager(txBeginner),
 	).
 		WithTierProvider(tierProvider).
-		WithPersonalPlanManager(adapter.NewGroupPersonalPlan(khatamPlanRepo, khatamService))
+		WithPersonalPlanManager(adapter.NewGroupPersonalPlan(khatamPlanRepo, khatamService, entitlement.NewResolver(tierProvider)))
 
 	// Quran
 	quranRepo := quranrepo.NewQuranRepository(dbPool)

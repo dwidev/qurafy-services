@@ -242,7 +242,7 @@ Kegiatan kelompok memakai **kategori pemberitahuan `kelompok`** (kategori ke-5, 
   1. **Jeda** rencana pribadinya, atau
   2. **Tetap jalan**.
      Keputusan ini **milik anggota**, bukan kelompok (menegaskan `BR-GROUP-4`). Kelompok tidak pernah memaksa menjeda/membatalkan.
-- **Jeda yang dipilih dihitung sebagai jeda biasa** dan tunduk pada kuota paket (`BR-PAUSE`), sehingga bukan celah jeda tak terbatas. Di aplikasi mobile ditampilkan **info wording** yang menjelaskan hal ini sebelum pengguna memilih.
+- **Jeda yang dipilih dihitung sebagai jeda biasa** dan tunduk pada kuota paket (`BR-PAUSE`), sehingga bukan celah jeda tak terbatas. Panjang jeda = sampai `targetDate` rencana pribadi, **dijepit ke batas panjang paket** (Free: 5 hari; Pro unmetered). Karena join memilih tanggalnya sendiri, pemakai Free dengan target jauh akan dijeda 5 hari saja. Di aplikasi mobile ditampilkan **info wording** yang menjelaskan hal ini sebelum pengguna memilih (memakai sisa slot kuota + panjang jeda).
 - **Isolasi data total (`BR-GROUP-12`).** Bila pengguna memilih "tetap jalan":
   - Satu sesi baca boleh dicatat **sekali** dengan **penanda tujuan terpisah** (grup vs pribadi) — lihat catatan penanda tujuan sesi di §8.
   - Kemajuan bertujuan grup **tidak pernah** masuk ke statistik pribadi, dan sebaliknya.
