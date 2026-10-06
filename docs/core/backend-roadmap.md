@@ -252,17 +252,19 @@ Aturan: `BR-SHARE-1` … `BR-SHARE-10` (`docs/core/business-rules.md` §4.1).
 
 ## 12. Phase 7 — Fase C: Khatam Bareng & Mode Ramadan
 
-### 12.1 Khatam Bareng — Dua Tahap Rilis
+### 12.1 Khatam Bareng — Tiga Tahap Rilis
 
 Aturan: `BR-GROUP-1` … `BR-GROUP-14` (`docs/core/business-rules.md` §5.5).
 **Spesifikasi lengkap (mode estafet: algoritma, skema DB, wire shape API): `docs/features/khatam-group.md` — dokumen otoritatif fitur ini, termasuk bentuk wire shape (diselaraskan dengan model Dart UI mobile).** Fase ini hanya ringkasan eksekusi.
 
-> **Urutan rilis:** Khatam Bareng dikerjakan dalam **dua tahap berurutan**. **Tahap 1 (12.1.1) mengirim Mode Estafet lengkap** — termasuk seluruh config pendukungnya (notifikasi, perlakuan accept invitation, perlakuan rencana pribadi, dan detail config lain). **Tahap 2 (12.1.2) baru menambah Mode Khatam Bersama** di atas fondasi yang sudah stabil. Mode Khatam Bersama **tidak dimulai** sebelum UI mobile-nya disusun ulang dan Tahap 1 selesai & teruji (`khatam-group.md` §11).
+> **Urutan rilis:** Khatam Bareng dikerjakan dalam **tiga tahap berurutan**.
+> **Tahap 1 (12.1.1) mengirim inti Mode Estafet** — grup, anggota, porsi, relay, undangan, privasi, riwayat, analitik, arsip. **Tahap 2 (12.1.2) mengirim notifikasi grup** — ditunda sampai **UI mobile selesai**, atas permintaan produk. **Tahap 3 (12.1.3) baru menambah Mode Khatam Bersama** di atas fondasi yang sudah stabil.
+> Mode Khatam Bersama **tidak dimulai** sebelum UI mobile-nya disusun ulang dan tahap sebelumnya selesai & teruji (`khatam-group.md` §11).
 
-#### 12.1.1 Tahap 1 — Mode Estafet (lengkap + config pendukung)
+#### 12.1.1 Tahap 1 — Inti Mode Estafet
 
 **Fondasi & algoritma:**
-- [ ] Migration: `khatam_groups` (kolom `mode` disiapkan, default `estafet`; kolom `is_started` untuk lobby; kolom rentang target nullable untuk persiapan Tahap 2), `group_members` (partial unique index **satu grup aktif per pengguna**), `group_relay_slots` (porsi estafet per ayat), `group_invites` (kode + token hash; skema lengkap: `khatam-group.md` §8). Tabel khusus Mode Bersama (`group_daily_goals`, `group_daily_completions`) **belum dibuat** di tahap ini
+- [ ] Migration: `khatam_groups` (kolom `mode` disiapkan, default `estafet`; kolom `is_started` untuk lobby; kolom rentang target nullable untuk persiapan Mode Bersama), `group_members` (partial unique index **satu grup aktif per pengguna**), `group_relay_slots` (porsi estafet per ayat), `group_invites` (kode + token hash; skema lengkap: `khatam-group.md` §8). Tabel khusus Mode Bersama (`group_daily_goals`, `group_daily_completions`) **belum dibuat** di tahap ini
 - [ ] Algoritma **mode estafet**: bagi rata 6.236 ayat ke semua anggota; giliran **hari → slot jam → porsi**; rekalkulasi bagian tersisa saat komposisi berubah (`BR-GROUP-10`)
 - [ ] Endpoint estafet (wire shape: `khatam-group.md` §6): `GET /groups/me`, buat kelompok (mode estafet), `start` dari lobby, detail (potongan `relaySlots` + `openRelaySlots` + `openRelayCount`), papan giliran berpaginasi `GET /groups/:id/relay-slots`, ambil porsi `POST .../relay-slots/:slotId/take`, kelola undangan (`invite`/`close`/`reopen`), gabung (`POST /groups/join`), ubah identitas (`PATCH`), privasi (`PUT .../privacy`), keluar (`DELETE .../membership`), pulihkan arsip (`POST .../restore`), analitik `GET .../analytics`, riwayat `GET /groups/history` + `GET /groups/history/:id`, cari pengguna `GET /groups/user-search`
 - [ ] Persetujuan keterlihatan per anggota, **bawaan tertutup** (`BR-GROUP-1`)
@@ -272,13 +274,6 @@ Aturan: `BR-GROUP-1` … `BR-GROUP-14` (`docs/core/business-rules.md` §5.5).
 - [ ] Anggota baru mengikuti bagian yang tersisa, bagian yang belum tersentuh dihitung ulang (`BR-GROUP-10`)
 - [ ] Kemajuan porsi hanya dari kemajuan pribadi sah, bukan klaim manual (`BR-GROUP-11`)
 - [ ] Job arsip otomatis setelah 90 hari tanpa kegiatan, dapat dipulihkan, tidak pernah dihapus (`BR-GROUP-9`)
-
-**Config notifikasi (diputuskan: kategori `kelompok`, lihat `khatam-group.md` §5.1 & `BR-NOTIF-14`):**
-- [ ] Config jenis notifikasi grup: **giliran hari ini** (pakai jam kirim pengingat user), **porsi dibuka untuk relay** (broadcast ke semua tanpa sebut nama), **anggota baru bergabung**, **undangan diterima**, **kelompok selesai**
-- [ ] Kategori pemberitahuan **kelompok** (kategori ke-5): tambah ke enum kategori server + Flutter (`reminder`/`pencapaian`/`hikmah`/`recap`/`kelompok`), update `api-contract.md` §5 filter/unread-count
-- [ ] Sakelar preferensi **`groupEnabled`** (satu sakelar kategori, menyala bawaan, semua tier) di `GET`/`PATCH /api/v1/notifications/preferences` — bentuk field final di `khatam-group.md` §5.1
-- [ ] Tunduk **jam tenang** (`BR-NOTIF-9`) & **batas push sistem 1/hari** (`BR-NOTIF-8`); rekalkulasi porsi **tanpa push** (cukup tampil di halaman grup)
-- [ ] Tidak ada notifikasi yang menyoroti anggota tertinggal (`BR-GROUP-3`)
 
 **Config accept invitation (diputuskan, lihat `khatam-group.md` §5.2):**
 - [ ] Join **langsung masuk** (tanpa approve host), kode **multi-pakai**
@@ -292,21 +287,32 @@ Aturan: `BR-GROUP-1` … `BR-GROUP-14` (`docs/core/business-rules.md` §5.5).
 
 **Config detail lain:**
 - [ ] Perlakuan host keluar (alih kepemilikan / grup arsip), ubah `targetDate` (**host saja**, hari ini ke depan), endpoint **`POST /groups/:id/restore`** (`BR-GROUP-9`)
-- [ ] Guard mode (disiapkan untuk Tahap 2): endpoint estafet tetap valid; **`daily-progress`, `targetRange`, dan tabel Mode Bersama belum ada** (`khatam-group.md` §11); server menolak mode selain `estafet` → `422 GROUP_MODE_UNSUPPORTED`
+- [ ] Guard mode (disiapkan untuk Mode Bersama): endpoint estafet tetap valid; **`daily-progress`, `targetRange`, dan tabel Mode Bersama belum ada** (`khatam-group.md` §11); server menolak mode selain `estafet` → `422 GROUP_MODE_UNSUPPORTED`
 
 - [ ] Unit test seluruh `BR-GROUP` untuk jalur estafet + config pendukung
 
-> **Config sudah dibekukan** (notifikasi, accept invitation, perlakuan rencana pribadi, detail lain) — keputusan final tercatat di `khatam-group.md` §5.1–§5.3, §10, dan `business-rules.md` §5.5/§7. Tahap 1 siap dikerjakan.
+> **Inti estafet sudah dibekukan** (kontrak, algoritma, accept invitation, perlakuan rencana pribadi, detail lain) — keputusan final tercatat di `khatam-group.md` §5.2–§5.3, §10, dan `business-rules.md` §5.5. Tahap 1 siap dikerjakan. **Notifikasi grup sengaja dikeluarkan dari tahap ini** (lihat Tahap 2).
 
-#### 12.1.2 Tahap 2 — Mode Khatam Bersama
+#### 12.1.2 Tahap 2 — Notifikasi Grup (ditunda sampai UI mobile selesai)
 
-> Dikerjakan **setelah** Tahap 1 selesai & stabil. Reuse fondasi: grup, anggota, undangan, consent, kanal notifikasi, perlakuan rencana pribadi.
+> **DITUNDA atas permintaan produk.** Ditulis & dikerjakan **setelah UI mobile Khatam Bareng selesai**, bersamaan atau setelah penutupan Tahap 1. Kontrak notifikasi sudah dibekukan di `khatam-group.md` §5.1 & `BR-NOTIF-14`, jadi tahap ini murni eksekusi.
 
-- [ ] Migration lanjutan: tabel `group_daily_goals` + `group_daily_completions` (**skema belum ditulis** — tambahkan ke `khatam-group.md` §8 saat Tahap 2 dimulai; Tahap 1 sengaja belum memuatnya, §11)
+- [ ] Kategori pemberitahuan **`kelompok`** (kategori ke-5): tambah ke enum kategori server + Flutter (`reminder`/`pencapaian`/`hikmah`/`recap`/`kelompok`), update `api-contract.md` §5 filter/unread-count
+- [ ] Config jenis notifikasi grup (`khatam-group.md` §5.1): **giliran hari ini** (pakai jam kirim pengingat user), **porsi dibuka untuk relay** (broadcast ke semua tanpa sebut nama), **anggota baru bergabung**, **undangan diterima**, **kelompok selesai**
+- [ ] Sakelar preferensi **`groupEnabled`** (satu sakelar kategori, menyala bawaan, semua tier) di `GET`/`PATCH /api/v1/notifications/preferences` — bentuk field final di `khatam-group.md` §5.1
+- [ ] Tunduk **jam tenang** (`BR-NOTIF-9`) & **batas push sistem 1/hari** (`BR-NOTIF-8`); rekalkulasi porsi **tanpa push** (cukup tampil di halaman grup)
+- [ ] Tidak ada notifikasi yang menyoroti anggota tertinggal (`BR-GROUP-3`)
+- [ ] Unit test kanal notifikasi grup
+
+#### 12.1.3 Tahap 3 — Mode Khatam Bersama
+
+> Dikerjakan **setelah** Tahap 1 & 2 selesai & stabil. Reuse fondasi: grup, anggota, undangan, consent, kanal notifikasi (dari Tahap 2), perlakuan rencana pribadi.
+
+- [ ] Migration lanjutan: tabel `group_daily_goals` + `group_daily_completions` (**skema belum ditulis** — tambahkan ke `khatam-group.md` §8 saat tahap ini dimulai; Tahap 1 sengaja belum memuatnya, §11)
 - [ ] Algoritma **mode khatam bersama**: bagi rentang target host ke `D` hari jadi `daily goal`; semua anggota baca `daily goal` yang sama; progres agregat "M dari N" tanpa identitas (`BR-GROUP-3`)
 - [ ] Endpoint bersama: `POST /groups` dengan `mode: bersama` + `target`; `GET /groups/:groupId/daily-progress`; response `GET /groups/:groupId` bervariasi mode
-- [ ] Guard mode: mode selain `estafet` → `GROUP_MODE_UNSUPPORTED` di Tahap 1; Tahap 2 membuka `bersama` dan menambah `daily-progress`
-- [ ] Notifikasi mode bersama: **target harian** & **grup selesai bersama** (pakai kanal yang sudah ada dari Tahap 1)
+- [ ] Guard mode: mode selain `estafet` → `GROUP_MODE_UNSUPPORTED` di Tahap 1; tahap ini membuka `bersama` dan menambah `daily-progress`
+- [ ] Notifikasi mode bersama: **target harian** & **grup selesai bersama** (pakai kanal yang sudah ada dari Tahap 2)
 - [ ] Perlakuan anggota baru bergabung di tengah (mulai dari hari bergabung), anggota keluar, ubah `targetDate` di tengah (rekalkulasi sisa rentang)
 - [ ] Unit test mode khatam bersama (rentang tepat `T_target`, tanpa relay, "M dari N" tanpa identitas)
 
@@ -323,9 +329,11 @@ Aturan: `BR-RMD-1` … `BR-RMD-11` (`docs/core/business-rules.md` §5.1).
 - [ ] Ringkasan Ramadan tetap dapat dibuka setelah Ramadan berakhir (`BR-RMD-11`)
 - [ ] Unit test seluruh `BR-RMD`
 
-**Exit criteria Tahap 1 (Mode Estafet):** kelompok khatam mode estafet berjalan lengkap — porsi terbagi tepat, relay berfungsi, notifikasi & config pendukung (accept invitation, perlakuan rencana pribadi) aktif — tanpa satu pun tampilan yang memeringkat atau membocorkan catatan pribadi.
+**Exit criteria Tahap 1 (Inti Estafet):** kelompok khatam mode estafet berjalan lengkap — porsi terbagi tepat, relay berfungsi, accept invitation & perlakuan rencana pribadi aktif — tanpa satu pun tampilan yang memeringkat atau membocorkan catatan pribadi.
 
-**Exit criteria Tahap 2 (Mode Khatam Bersama):** mode khatam bersama berjalan di atas fondasi Tahap 1; host dapat menetapkan rentang target, semua anggota menyelesaikan target bersama, progres hanya "M dari N" tanpa identitas.
+**Exit criteria Tahap 2 (Notifikasi Grup):** notifikasi grup aktif lewat kategori `kelompok` dengan satu sakelar `groupEnabled`, tunduk jam tenang & batas push; tidak ada notifikasi yang menyoroti anggota tertinggal.
+
+**Exit criteria Tahap 3 (Mode Khatam Bersama):** mode khatam bersama berjalan di atas fondasi sebelumnya; host dapat menetapkan rentang target, semua anggota menyelesaikan target bersama, progres hanya "M dari N" tanpa identitas.
 
 **Exit criteria Fase C (keseluruhan):** kedua mode Khatam Bareng berjalan tanpa satu pun tampilan yang memeringkat atau membocorkan catatan pribadi; mode Ramadan dapat dipakai dan ditinggalkan tanpa menghapus apa pun.
 

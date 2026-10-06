@@ -1,0 +1,111 @@
+package repository
+
+import (
+	"context"
+	"time"
+
+	grouventity "qurafy-services/internal/group/entity"
+)
+
+// GroupRecord adalah view persistence sebuah grup untuk keputusan usecase
+// (memuat field yang tidak muncul di payload, seperti host, timezone, status).
+type GroupRecord = groupRecord
+
+// MemberRecord adalah view persistence seorang anggota.
+type MemberRecord = memberRecord
+
+// RelaySlotRecord adalah view persistence satu porsi estafet.
+type RelaySlotRecord = relaySlotRecord
+
+// InviteRecord adalah view persistence satu undangan.
+type InviteRecord = inviteRecord
+
+// MemberRow adalah anggota + nama tampil untuk payload.
+type MemberRow = memberRow
+
+// GroupRepository adalah akses storage untuk grup khatam.
+type GroupRepository interface {
+	Create(ctx context.Context, hostUserID, name string, mode grouventity.GroupMode, timezone string, startDate, targetDate time.Time) (GroupRecord, error)
+	FindByID(ctx context.Context, id string) (GroupRecord, bool, error)
+	// LockForUpdate membaca grup dengan row lock, dipakai saat cek kuota/join
+	// agar cap anggota atomik (GROUP_FULL).
+	LockForUpdate(ctx context.Context, id string) (GroupRecord, bool, error)
+	CountActiveHostedBy(ctx context.Context, userID string) (int, error)
+	Start(ctx context.Context, id string) (GroupRecord, bool, error)
+	UpdateIdentity(ctx context.Context, id string, name *string, targetDate *time.Time) (GroupRecord, error)
+	SetStatus(ctx context.Context, id string, status grouventity.GroupStatus) error
+	TouchActivity(ctx context.Context, id string) error
+	ListIdleActive(ctx context.Context, before time.Time, limit int) ([]GroupRecord, error)
+	CompleteIfFinished(ctx context.Context, id string) error
+}
+
+// MemberRepository adalah akses storage untuk keanggotaan grup.
+type MemberRepository interface {
+	Create(ctx context.Context, groupID, userID string, role grouventity.MemberRole, progressVisible bool) (MemberRecord, error)
+	FindActiveByUser(ctx context.Context, userID string) (MemberRecord, bool, error)
+	Find(ctx context.Context, groupID, userID string) (MemberRecord, bool, error)
+	ListActive(ctx context.Context, groupID string) ([]MemberRow, error)
+	CountActive(ctx context.Context, groupID string) (int, error)
+	SetVisibility(ctx context.Context, groupID, userID string, visible bool) error
+	Leave(ctx context.Context, groupID, userID string) error
+	PromoteOldestToHost(ctx context.Context, groupID string) error
+	ReassignHost(ctx context.Context, groupID, newHostUserID string) error
+	ListActiveUserIDs(ctx context.Context, groupID string) ([]string, error)
+}
+
+// RelaySlotRepository adalah akses storage untuk porsi estafet.
+type RelaySlotRepository interface {
+	CreateMany(ctx context.Context, groupID string, slots []RelaySlotRecord) error
+	ListByGroup(ctx context.Context, groupID string) ([]RelaySlotRecord, error)
+	ListPaged(ctx context.Context, groupID string, status *string, onDate *time.Time, limit, offset int) ([]RelaySlotRecord, int, error)
+	FindByID(ctx context.Context, groupID, slotID string) (RelaySlotRecord, bool, error)
+	// Take mengklaim porsi secara atomik. bool false = sudah diambil orang lain.
+	Take(ctx context.Context, groupID, slotID, userID string) (RelaySlotRecord, bool, error)
+	ListOpen(ctx context.Context, groupID string, limit int) ([]RelaySlotRecord, error)
+	CountOpen(ctx context.Context, groupID string) (int, error)
+	MarkPastMissed(ctx context.Context, groupID string, before time.Time) error
+	OpenMissed(ctx context.Context, groupID string, before time.Time) error
+	CountByStatus(ctx context.Context, groupID string) (map[grouventity.RelaySlotStatus]int, error)
+	ListReadingsByAssignees(ctx context.Context, groupID string, assignees []string) ([]RelaySlotRecord, error)
+	ListProgressPoints(ctx context.Context, groupID string, from, to time.Time) ([]ProgressPointRecord, error)
+}
+
+// ProgressPointRecord adalah satu titik progres kolektif harian.
+type ProgressPointRecord struct {
+	Date string
+	Done int
+}
+
+// InviteRepository adalah akses storage untuk undangan.
+type InviteRepository interface {
+	Create(ctx context.Context, groupID, code, tokenHash string, expiresAt time.Time) (InviteRecord, error)
+	FindLatestByGroup(ctx context.Context, groupID string) (InviteRecord, bool, error)
+	FindByCode(ctx context.Context, code string) (InviteRecord, bool, error)
+	Close(ctx context.Context, inviteID string) (InviteRecord, bool, error)
+	Reopen(ctx context.Context, inviteID string) (InviteRecord, bool, error)
+}
+
+// UserSearchRepository mencari pengguna untuk undang manual.
+type UserSearchRepository interface {
+	SearchForInvite(ctx context.Context, query string, excludeIDs []string, limit int) ([]UserSearchRecord, error)
+}
+
+// UserSearchRecord adalah satu hasil pencarian pengguna.
+type UserSearchRecord struct {
+	ID   string
+	Name string
+}
+
+// GroupTx adalah operasi grup yang harus berjalan dalam satu transaksi (mis.
+// pembuatan grup + anggota host pertama + porsi awal, atau join + cap atomik).
+type GroupTx interface {
+	CreateGroup(ctx context.Context, hostUserID, name string, mode grouventity.GroupMode, timezone string, startDate, targetDate time.Time) (GroupRecord, error)
+	CreateMember(ctx context.Context, groupID, userID string, role grouventity.MemberRole, progressVisible bool) (MemberRecord, error)
+	CreateRelaySlots(ctx context.Context, groupID string, slots []RelaySlotRecord) error
+	LockGroup(ctx context.Context, id string) (GroupRecord, bool, error)
+}
+
+// TxManager membuka transaksi untuk operasi lintas tabel.
+type TxManager interface {
+	RunInTx(ctx context.Context, fn func(GroupTx) error) error
+}

@@ -1,0 +1,261 @@
+package repository
+
+import (
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"qurafy-services/db/generated"
+	grouventity "qurafy-services/internal/group/entity"
+	"qurafy-services/pkg/timeutil"
+)
+
+func parseUUID(value string) (pgtype.UUID, error) {
+	id, err := uuid.Parse(value)
+	if err != nil {
+		return pgtype.UUID{}, err
+	}
+
+	return pgtype.UUID{Bytes: id, Valid: true}, nil
+}
+
+func parseUUIDs(values []string) ([]pgtype.UUID, error) {
+	parsed := make([]pgtype.UUID, 0, len(values))
+
+	for _, value := range values {
+		id, err := parseUUID(value)
+		if err != nil {
+			return nil, err
+		}
+
+		parsed = append(parsed, id)
+	}
+
+	return parsed, nil
+}
+
+func formatUUID(value pgtype.UUID) string {
+	if !value.Valid {
+		return ""
+	}
+	return uuid.UUID(value.Bytes).String()
+}
+
+func date(value time.Time) pgtype.Date {
+	return pgtype.Date{Time: timeutil.DateOnly(value), Valid: true}
+}
+
+func text(value *string) pgtype.Text {
+	if value == nil {
+		return pgtype.Text{}
+	}
+	return pgtype.Text{String: *value, Valid: true}
+}
+
+func timestamptz(value time.Time) pgtype.Timestamptz {
+	return pgtype.Timestamptz{Time: value, Valid: true}
+}
+
+func timeOf(value pgtype.Timestamptz) time.Time {
+	return value.Time
+}
+
+func timePtr(value pgtype.Timestamptz) *time.Time {
+	if !value.Valid {
+		return nil
+	}
+	result := value.Time
+	return &result
+}
+
+func dateTime(value pgtype.Date) time.Time {
+	return value.Time
+}
+
+// timeOfDayPtr mengubah pgtype.Time (mikrodetik sejak tengah malam) menjadi
+// *time.Time pada tanggal acuan yang diberikan.
+func timeOfDayPtr(value pgtype.Time, onDate time.Time) *time.Time {
+	if !value.Valid {
+		return nil
+	}
+	result := time.Date(onDate.Year(), onDate.Month(), onDate.Day(), 0, 0, 0, 0, onDate.Location()).
+		Add(time.Duration(value.Microseconds) * time.Microsecond)
+	return &result
+}
+
+func intPtr(value pgtype.Int4) *int {
+	if !value.Valid {
+		return nil
+	}
+	result := int(value.Int32)
+	return &result
+}
+
+// mapGroup merakit entity.Group dari baris khatam_groups. Nilai turunan
+// (memberCount, collectiveProgressPercent, previewMembers) diisi lapisan usecase.
+func mapGroup(row generated.KhatamGroup) grouventity.Group {
+	return grouventity.Group{
+		ID:         formatUUID(row.ID),
+		Name:       row.Name,
+		Mode:       grouventity.GroupMode(row.Mode),
+		TargetDate: dateOnlyString(row.TargetDate.Time),
+		IsArchived: row.Status == string(grouventity.GroupStatusArchived),
+		IsStarted:  row.IsStarted,
+	}
+}
+
+// mapGroupFromHistoryRow merakit entity.Group dari baris history yang lebih kaya.
+func mapGroupFromHistoryRow(row generated.FindGroupHistoryForUserRow) grouventity.Group {
+	return grouventity.Group{
+		ID:         formatUUID(row.ID),
+		Name:       row.Name,
+		Mode:       grouventity.GroupMode(row.Mode),
+		TargetDate: dateOnlyString(row.TargetDate.Time),
+		IsArchived: row.Status == string(grouventity.GroupStatusArchived),
+		IsStarted:  row.IsStarted,
+	}
+}
+
+// groupRecord adalah view persistence dari khatam_groups yang dipakai usecase
+// untuk keputusan (bukan payload): memuat field yang tidak ada di entity.Group.
+type groupRecord struct {
+	ID           string
+	HostUserID   string
+	Mode         grouventity.GroupMode
+	HostTimezone string
+	StartDate    time.Time
+	TargetDate   time.Time
+	IsStarted    bool
+	Status       grouventity.GroupStatus
+	LastActivity time.Time
+}
+
+func mapGroupRecord(row generated.KhatamGroup) groupRecord {
+	return groupRecord{
+		ID:           formatUUID(row.ID),
+		HostUserID:   formatUUID(row.HostUserID),
+		Mode:         grouventity.GroupMode(row.Mode),
+		HostTimezone: row.HostTimezone,
+		StartDate:    row.StartDate.Time,
+		TargetDate:   row.TargetDate.Time,
+		IsStarted:    row.IsStarted,
+		Status:       grouventity.GroupStatus(row.Status),
+		LastActivity: row.LastActivityAt.Time,
+	}
+}
+
+// memberRecord adalah view persistence dari group_members.
+type memberRecord struct {
+	ID               string
+	GroupID          string
+	UserID           string
+	Role             grouventity.MemberRole
+	ProgressVisible  bool
+	MembershipStatus grouventity.MembershipStatus
+	JoinedAt         time.Time
+	LeftAt           *time.Time
+}
+
+func mapMemberRecord(row generated.GroupMember) memberRecord {
+	return memberRecord{
+		ID:               formatUUID(row.ID),
+		GroupID:          formatUUID(row.GroupID),
+		UserID:           formatUUID(row.UserID),
+		Role:             grouventity.MemberRole(row.Role),
+		ProgressVisible:  row.ProgressVisible,
+		MembershipStatus: grouventity.MembershipStatus(row.MembershipStatus),
+		JoinedAt:         row.JoinedAt.Time,
+		LeftAt:           timePtr(row.LeftAt),
+	}
+}
+
+// memberRow adalah anggota + nama tampil, dipakai untuk payload roster.
+type memberRow struct {
+	UserID           string
+	Role             grouventity.MemberRole
+	ProgressVisible  bool
+	MembershipStatus grouventity.MembershipStatus
+	JoinedAt         time.Time
+	Name             string
+}
+
+func mapMemberRow(row generated.ListActiveMemberRowsRow) memberRow {
+	return memberRow{
+		UserID:           formatUUID(row.UserID),
+		Role:             grouventity.MemberRole(row.Role),
+		ProgressVisible:  row.ProgressVisible,
+		MembershipStatus: grouventity.MembershipStatus(row.MembershipStatus),
+		JoinedAt:         row.JoinedAt.Time,
+		Name:             row.DisplayName,
+	}
+}
+
+// relaySlotRecord adalah view persistence dari group_relay_slots.
+type relaySlotRecord struct {
+	ID            string
+	GroupID       string
+	AssigneeID    *string
+	DayNumber     int
+	ScheduledDate time.Time
+	SlotStart     *time.Time
+	SlotEnd       *time.Time
+	StartSurah    int
+	StartAyah     int
+	EndSurah      int
+	EndAyah       int
+	Status        grouventity.RelaySlotStatus
+	OpenForRelay  bool
+	CompletedAt   *time.Time
+}
+
+func mapRelaySlotRecord(row generated.GroupRelaySlot) relaySlotRecord {
+	rec := relaySlotRecord{
+		ID:            formatUUID(row.ID),
+		GroupID:       formatUUID(row.GroupID),
+		DayNumber:     int(row.DayNumber),
+		ScheduledDate: row.ScheduledDate.Time,
+		StartSurah:    int(row.StartSurah),
+		StartAyah:     int(row.StartAyah),
+		EndSurah:      int(row.EndSurah),
+		EndAyah:       int(row.EndAyah),
+		Status:        grouventity.RelaySlotStatus(row.Status),
+		OpenForRelay:  row.OpenForRelay,
+		CompletedAt:   timePtr(row.CompletedAt),
+	}
+	if row.AssigneeID.Valid {
+		id := formatUUID(row.AssigneeID)
+		rec.AssigneeID = &id
+	}
+	rec.SlotStart = timeOfDayPtr(row.SlotStart, row.ScheduledDate.Time)
+	rec.SlotEnd = timeOfDayPtr(row.SlotEnd, row.ScheduledDate.Time)
+	return rec
+}
+
+// inviteRecord adalah view persistence dari group_invites.
+type inviteRecord struct {
+	ID        string
+	GroupID   string
+	Code      string
+	ExpiresAt time.Time
+	IsClosed  bool
+	ClosedAt  *time.Time
+	CreatedAt time.Time
+}
+
+func mapInviteRecord(row generated.GroupInvite) inviteRecord {
+	return inviteRecord{
+		ID:        formatUUID(row.ID),
+		GroupID:   formatUUID(row.GroupID),
+		Code:      row.Code,
+		ExpiresAt: row.ExpiresAt.Time,
+		IsClosed:  row.IsClosed,
+		ClosedAt:  timePtr(row.ClosedAt),
+		CreatedAt: row.CreatedAt.Time,
+	}
+}
+
+// dateOnlyString merender tanggal sebagai "YYYY-MM-DD".
+func dateOnlyString(value time.Time) string {
+	return value.Format("2006-01-02")
+}
