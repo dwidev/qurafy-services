@@ -81,6 +81,7 @@ func timeOfDayPtr(value pgtype.Time, onDate time.Time) *time.Time {
 type groupRecord struct {
 	ID           string
 	HostUserID   string
+	Name         string
 	Mode         grouventity.GroupMode
 	HostTimezone string
 	StartDate    time.Time
@@ -94,6 +95,7 @@ func mapGroupRecord(row generated.KhatamGroup) groupRecord {
 	return groupRecord{
 		ID:           formatUUID(row.ID),
 		HostUserID:   formatUUID(row.HostUserID),
+		Name:         row.Name,
 		Mode:         grouventity.GroupMode(row.Mode),
 		HostTimezone: row.HostTimezone,
 		StartDate:    row.StartDate.Time,
@@ -217,4 +219,36 @@ func mapInviteRecord(row generated.GroupInvite) inviteRecord {
 // dateOnlyString merender tanggal sebagai "YYYY-MM-DD".
 func dateOnlyString(value time.Time) string {
 	return value.Format("2006-01-02")
+}
+
+// mapHistoryGroup merakit groupRecord dari kolom grup pada baris history (yang
+// memuat kolom khatam_groups yang sama, plus kolom keanggotaan).
+func mapHistoryGroup(id, hostUserID pgtype.UUID, name, mode, timezone string, startDate, targetDate time.Time, isStarted bool, status string, lastActivity time.Time) groupRecord {
+	return groupRecord{
+		ID:           formatUUID(id),
+		HostUserID:   formatUUID(hostUserID),
+		Name:         name,
+		Mode:         grouventity.GroupMode(mode),
+		HostTimezone: timezone,
+		StartDate:    startDate,
+		TargetDate:   targetDate,
+		IsStarted:    isStarted,
+		Status:       grouventity.GroupStatus(status),
+		LastActivity: lastActivity,
+	}
+}
+
+// relaySlotUpdate adalah satu perubahan porsi yang belum selesai saat
+// rekalkulasi komposisi (BR-GROUP-10). Mengubah pemegang dan rentang ayat,
+// melepas flag terbuka, dan mengembalikan status ke scheduled.
+type relaySlotUpdate struct {
+	ID           string
+	AssigneeID   *string
+	StartSurah   int
+	StartAyah    int
+	EndSurah     int
+	EndAyah      int
+	OpenForRelay bool
+	Status       grouventity.RelaySlotStatus
+	UpdatedAt    time.Time
 }

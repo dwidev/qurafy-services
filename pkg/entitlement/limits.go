@@ -29,6 +29,14 @@ type Limits struct {
 	// free package never exceeds one because only the daily reminder is
 	// available to it, and that one is free for good (MR-7).
 	ReminderMaxPerDay int
+	// GroupHostMaxGroups is how many groups one reader may host at once
+	// (BR-GROUP-7). Join as a member is always free and unlimited (BR-GROUP-6),
+	// so this gates hosting only.
+	GroupHostMaxGroups int
+	// GroupMaxMembers is the member capacity of one group, decided by the
+	// host's package (BR-GROUP-7). Bounds only new members; a group that is
+	// already larger after a downgrade keeps its people (BR-GROUP-14).
+	GroupMaxMembers int
 }
 
 // LimitsFor returns the limits of a tier. An unknown tier falls back to free,
@@ -40,6 +48,8 @@ func LimitsFor(tier Tier) Limits {
 			PauseMaxCount:          0,
 			PauseMaxTotalShiftDays: 0,
 			ReminderMaxPerDay:      3,
+			GroupHostMaxGroups:     0, // 0 = unmetered: Pro hosts several groups
+			GroupMaxMembers:        50,
 		}
 	}
 
@@ -50,5 +60,7 @@ func LimitsFor(tier Tier) Limits {
 		PauseMaxCount:          2,
 		PauseMaxTotalShiftDays: 10,
 		ReminderMaxPerDay:      1,
+		GroupHostMaxGroups:     1,
+		GroupMaxMembers:        5,
 	}
 }

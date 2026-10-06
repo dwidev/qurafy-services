@@ -132,6 +132,40 @@ func (t *groupTx) LockGroup(ctx context.Context, id string) (GroupRecord, bool, 
 	return mapGroupRecord(row), true, nil
 }
 
+func (t *groupTx) StartGroup(ctx context.Context, id string, startDate time.Time) (GroupRecord, bool, error) {
+	parsed, err := parseUUID(id)
+	if err != nil {
+		return GroupRecord{}, false, err
+	}
+
+	row, err := t.q.StartKhatamGroupAt(ctx, generated.StartKhatamGroupAtParams{
+		StartDate: date(startDate),
+		ID:        parsed,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return GroupRecord{}, false, nil
+		}
+		return GroupRecord{}, false, err
+	}
+
+	return mapGroupRecord(row), true, nil
+}
+
+func (t *groupTx) CountActiveTx(ctx context.Context, groupID string) (int, error) {
+	parsed, err := parseUUID(groupID)
+	if err != nil {
+		return 0, err
+	}
+
+	count, err := t.q.CountActiveMembers(ctx, parsed)
+	if err != nil {
+		return 0, err
+	}
+
+	return int(count), nil
+}
+
 // slotJSON adalah bentuk JSON per porsi yang dibaca CreateRelaySlots.
 type slotJSON struct {
 	AssigneeID    string `json:"assignee_id"`

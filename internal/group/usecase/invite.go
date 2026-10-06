@@ -1,0 +1,254 @@
+package usecase
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	grouventity "qurafy-services/internal/group/entity"
+	"qurafy-services/internal/group/repository"
+	"qurafy-services/pkg/apperror"
+)
+
+// InviteInfo mengembalikan info undangan grup (host saja). Bila grup belum
+// punya undangan, satu dibuat saat itu juga (§6.7).
+func (s *Service) InviteInfo(ctx context.Context, groupID, userID string) (grouventity.GroupInvite, error) {
+	record, err := s.hostGroup(ctx, groupID, userID)
+	if err != nil {
+		return grouventity.GroupInvite{}, err
+	}
+
+	invite, err := s.ensureInvite(ctx, record)
+	if err != nil {
+		return grouventity.GroupInvite{}, err
+	}
+
+	return inviteView(invite), nil
+}
+
+// CloseInvite menutup undangan tanpa menghentikan grup (§5.2). Host saja.
+func (s *Service) CloseInvite(ctx context.Context, groupID, userID string) (grouventity.GroupInvite, error) {
+	record, err := s.hostGroup(ctx, groupID, userID)
+	if err != nil {
+		return grouventity.GroupInvite{}, err
+	}
+
+	// Window join lewat: undangan ditutup permanen, reopen pun ditolak (§10 butir 8).
+	if s.joinWindowExpired(record) {
+		return grouventity.GroupInvite{}, apperror.ErrInviteWindowExpired
+	}
+
+	invite, err := s.ensureInvite(ctx, record)
+	if err != nil {
+		return grouventity.GroupInvite{}, err
+	}
+
+	if invite.IsClosed {
+		return grouventity.GroupInvite{}, apperror.ErrInviteAlreadyClosed
+	}
+
+	closed, ok, err := s.invites.Close(ctx, invite.ID)
+	if err != nil {
+		return grouventity.GroupInvite{}, err
+	}
+	if !ok {
+		return grouventity.GroupInvite{}, apperror.ErrInviteAlreadyClosed
+	}
+
+	_ = s.groups.TouchActivity(ctx, groupID)
+
+	return inviteView(closed), nil
+}
+
+// ReopenInvite membuka undangan lagi. Ditolak bila window join sudah lewat
+// (§5.2, INVITE_WINDOW_EXPIRED).
+func (s *Service) ReopenInvite(ctx context.Context, groupID, userID string) (grouventity.GroupInvite, error) {
+	record, err := s.hostGroup(ctx, groupID, userID)
+	if err != nil {
+		return grouventity.GroupInvite{}, err
+	}
+
+	if s.joinWindowExpired(record) {
+		return grouventity.GroupInvite{}, apperror.ErrInviteWindowExpired
+	}
+
+	invite, err := s.ensureInvite(ctx, record)
+	if err != nil {
+		return grouventity.GroupInvite{}, err
+	}
+
+	reopened, ok, err := s.invites.Reopen(ctx, invite.ID)
+	if err != nil {
+		return grouventity.GroupInvite{}, err
+	}
+	if !ok {
+		return grouventity.GroupInvite{}, apperror.ErrInviteCodeNotFound
+	}
+
+	return inviteView(reopened), nil
+}
+
+// JoinInput adalah masukan join via kode/tautan.
+type JoinInput struct {
+	UserID             string
+	Code               string
+	PersonalPlanAction string // "keep" (default) | "pause"
+}
+
+// JoinResult adalah hasil join; PortionsRecalculated menandai bahwa pembagian
+// porsi dihitung ulang karena komposisi berubah (§6.8).
+type JoinResult struct {
+	Group                grouventity.Group `json:"group"`
+	PortionsRecalculated bool              `json:"portionsRecalculated"`
+}
+
+// Join menambahkan pemanggil ke grup via kode undangan. Langsung masuk tanpa
+// persetujuan host; cap anggota atomik lewat row lock (§5.2, §6.8).
+func (s *Service) Join(ctx context.Context, input JoinInput) (JoinResult, error) {
+	if input.UserID == "" {
+		return JoinResult{}, apperror.ErrUnauthorized
+	}
+
+	code := strings.TrimSpace(strings.ToUpper(input.Code))
+	if code == "" {
+		return JoinResult{}, apperror.ErrInviteCodeNotFound
+	}
+
+	// Pemanggil belum boleh punya keanggotaan aktif lain (satu grup aktif, §1).
+	if _, found, err := s.members.FindActiveByUser(ctx, input.UserID); err != nil {
+		return JoinResult{}, err
+	} else if found {
+		return JoinResult{}, apperror.WithMessage(apperror.ErrGroupFull, "you are already an active member of a group")
+	}
+
+	invite, found, err := s.invites.FindByCode(ctx, code)
+	if err != nil {
+		return JoinResult{}, err
+	}
+	if !found {
+		return JoinResult{}, apperror.ErrInviteCodeNotFound
+	}
+
+	record, ok, err := s.groups.FindByID(ctx, invite.GroupID)
+	if err != nil {
+		return JoinResult{}, err
+	}
+	if !ok {
+		return JoinResult{}, apperror.ErrInviteCodeNotFound
+	}
+
+	if invite.IsClosed {
+		return JoinResult{}, apperror.ErrInviteClosed
+	}
+
+	// Window join = 7 hari pertama sejak start_date (TZ host).
+	if s.joinWindowExpired(record) {
+		return JoinResult{}, apperror.ErrInviteClosed
+	}
+
+	limits, err := s.limitsFor(ctx, record.HostUserID)
+	if err != nil {
+		return JoinResult{}, err
+	}
+
+	// Jeda rencana pribadi diputuskan di luar transaksi: kuota paket dicek
+	// lewat port khatam, jadi tidak boleh menahan row lock grup.
+	if input.PersonalPlanAction == "pause" {
+		if err := s.pausePersonalPlan(ctx, input.UserID); err != nil {
+			return JoinResult{}, err
+		}
+	}
+
+	var recalculated bool
+	err = s.tx.RunInTx(ctx, func(tx repository.GroupTx) error {
+		locked, lOk, lErr := tx.LockGroup(ctx, record.ID)
+		if lErr != nil {
+			return lErr
+		}
+		if !lOk {
+			return apperror.ErrInviteCodeNotFound
+		}
+
+		// Cap atomik: row lock grup membuat dua join bersamaan terserialisasi,
+		// dan hitungan anggota dibaca di dalam transaksi yang sama.
+		count, cErr := tx.CountActiveTx(ctx, locked.ID)
+		if cErr != nil {
+			return cErr
+		}
+		if limits.GroupMaxMembers > 0 && count >= limits.GroupMaxMembers {
+			return apperror.ErrGroupFull
+		}
+
+		if _, mErr := tx.CreateMember(ctx, locked.ID, input.UserID, grouventity.MemberRoleMember, false); mErr != nil {
+			return mErr
+		}
+
+		// Anggota baru saat grup berjalan memicu rekalkulasi porsi (§10 butir 10).
+		if locked.IsStarted {
+			recalculated = true
+		}
+
+		return nil
+	})
+	if err != nil {
+		return JoinResult{}, err
+	}
+
+	// Rekalkulasi di luar transaksi join: porsi selesai tetap, sisanya dibagi
+	// ulang memakai algoritma yang sama. Best-effort — join sudah sah.
+	if recalculated {
+		if rErr := s.recalculatePortions(ctx, record); rErr != nil {
+			recalculated = false
+		}
+	}
+
+	_ = s.groups.TouchActivity(ctx, record.ID)
+
+	group, err := s.groupViewFor(ctx, record, input.UserID)
+	if err != nil {
+		return JoinResult{}, err
+	}
+
+	return JoinResult{Group: group, PortionsRecalculated: recalculated}, nil
+}
+
+// pausePersonalPlan memanggil port khatam untuk menjeda rencana pribadi. Bila
+// tidak ada port (mis. belum diwiring), join tetap jalan tanpa jeda.
+func (s *Service) pausePersonalPlan(ctx context.Context, userID string) error {
+	if s.personal == nil {
+		return nil
+	}
+
+	return s.personal.PauseActivePlan(ctx, userID)
+}
+
+// joinWindowExpired mengembalikan true bila window join 7 hari sudah lewat.
+func (s *Service) joinWindowExpired(record repository.GroupRecord) bool {
+	start := record.StartDate
+	if start.IsZero() {
+		start = s.todayIn(loadTimezone(record.HostTimezone))
+	}
+
+	windowEnd := start.AddDate(0, 0, joinWindowDays)
+	today := s.todayIn(loadTimezone(record.HostTimezone))
+
+	// Bandingkan awal hari: window mencakup hari ke-7 penuh.
+	return today.After(windowEnd)
+}
+
+// inviteView merakit payload undangan (§6.7).
+func inviteView(rec repository.InviteRecord) grouventity.GroupInvite {
+	view := grouventity.GroupInvite{
+		Code:       rec.Code,
+		InviteLink: inviteLinkBase + rec.Code,
+		IsClosed:   rec.IsClosed,
+		ValidUntil: rec.ExpiresAt.Format(time.RFC3339),
+	}
+
+	if rec.ClosedAt != nil {
+		closedAt := rec.ClosedAt.Format(time.RFC3339)
+		view.ClosedAt = &closedAt
+	}
+
+	return view
+}

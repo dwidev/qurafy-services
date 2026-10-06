@@ -76,6 +76,7 @@ var (
 	ErrInviteCodeNotFound     = New("INVITE_CODE_NOT_FOUND", "invitation code is invalid or has expired", 404)
 	ErrInviteClosed           = New("INVITE_CLOSED", "invitations for this group are closed", 409)
 	ErrInviteWindowExpired    = New("INVITE_WINDOW_EXPIRED", "the join window for this group has expired", 409)
+	ErrPauseQuotaExceeded     = New("PAUSE_QUOTA_EXCEEDED", "pausing your personal plan would exceed your package's pause quota", 422)
 	ErrInviteAlreadyClosed    = New("INVITE_ALREADY_CLOSED", "invitations are already closed", 409)
 	ErrRelaySlotAlreadyTaken  = New("RELAY_SLOT_ALREADY_TAKEN", "this portion has already been taken", 409)
 	ErrRelaySlotNotOpen       = New("RELAY_SLOT_NOT_OPEN", "this portion is not open for relay", 409)

@@ -33,6 +33,15 @@ SET is_started = true, updated_at = now()
 WHERE id = $1 AND is_started = false
 RETURNING *;
 
+-- name: StartKhatamGroupAt :one
+UPDATE khatam_groups
+SET is_started = true,
+    start_date = sqlc.arg('start_date'),
+    updated_at = now(),
+    last_activity_at = now()
+WHERE id = sqlc.arg('id') AND is_started = false
+RETURNING *;
+
 -- name: UpdateKhatamGroupIdentity :one
 UPDATE khatam_groups
 SET name = COALESCE(sqlc.narg('name'), name),
@@ -165,6 +174,22 @@ SELECT
     a->>'status',
     (a->>'open_for_relay')::boolean
 FROM jsonb_array_elements(sqlc.arg('slots')::jsonb) AS a;
+
+-- name: ReassignRelaySlots :exec
+UPDATE group_relay_slots AS s
+SET assignee_id    = (a->>'assignee_id')::uuid,
+    start_surah    = (a->>'start_surah')::int,
+    start_ayah     = (a->>'start_ayah')::int,
+    end_surah      = (a->>'end_surah')::int,
+    end_ayah       = (a->>'end_ayah')::int,
+    open_for_relay = (a->>'open_for_relay')::boolean,
+    status         = a->>'status',
+    completed_at   = NULL,
+    updated_at     = now()
+FROM jsonb_array_elements(sqlc.arg('slots')::jsonb) AS a
+WHERE s.id = (a->>'id')::uuid
+  AND s.group_id = sqlc.arg('group_id')
+  AND s.status <> 'done';
 
 -- name: ListRelaySlotsByGroup :many
 SELECT * FROM group_relay_slots
@@ -306,3 +331,12 @@ SELECT g.*, m.membership_status, m.role AS member_role
 FROM group_members m
 JOIN khatam_groups g ON g.id = m.group_id
 WHERE m.user_id = $1 AND g.id = $2;
+
+-- name: ListGroupMembersAll :many
+-- Semua anggota yang pernah ikut (aktif maupun keluar), untuk layar Detail
+-- riwayat (§6.16). Urut roster (joined_at), bukan peringkat (BR-GROUP-3).
+SELECT m.user_id, u.name, m.role, m.progress_visible, m.membership_status, m.joined_at
+FROM group_members m
+JOIN users u ON u.id = m.user_id
+WHERE m.group_id = $1
+ORDER BY m.joined_at ASC;

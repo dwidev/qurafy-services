@@ -1,0 +1,647 @@
+package usecase
+
+import (
+	"context"
+	"sort"
+	"sync"
+	"time"
+
+	grouventity "qurafy-services/internal/group/entity"
+	"qurafy-services/internal/group/repository"
+)
+
+// memStore adalah implementasi in-memory seluruh port repository grup. Dipakai
+// tes usecase untuk menguji aturan end-to-end tanpa database: atomisitas join,
+// privasi consent, rekalkulasi porsi, dan turunan status riwayat.
+type memStore struct {
+	mu      sync.Mutex
+	groups  map[string]repository.GroupRecord
+	members map[string][]repository.MemberRow // groupID → members
+	users   map[string]string                 // userID → display name
+	slots   map[string][]repository.RelaySlotRecord
+	invites map[string]repository.InviteRecord
+	history map[string][]string // userID → groupIDs (riwayat)
+
+	seq int
+}
+
+func newMemStore() *memStore {
+	return &memStore{
+		groups:  map[string]repository.GroupRecord{},
+		members: map[string][]repository.MemberRow{},
+		users:   map[string]string{},
+		slots:   map[string][]repository.RelaySlotRecord{},
+		invites: map[string]repository.InviteRecord{},
+		history: map[string][]string{},
+	}
+}
+
+func (m *memStore) nextID(prefix string) string {
+	m.seq++
+	return prefix + "-" + itoa(m.seq)
+}
+
+func itoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	digits := ""
+	for n > 0 {
+		digits = string(rune('0'+n%10)) + digits
+		n /= 10
+	}
+	return digits
+}
+
+// --- GroupRepository ---
+
+func (m *memStore) FindByID(ctx context.Context, id string) (repository.GroupRecord, bool, error) {
+	rec, ok := m.groups[id]
+	return rec, ok, nil
+}
+
+func (m *memStore) LockForUpdate(ctx context.Context, id string) (repository.GroupRecord, bool, error) {
+	return m.FindByID(ctx, id)
+}
+
+func (m *memStore) CountActiveHostedBy(ctx context.Context, userID string) (int, error) {
+	count := 0
+	for _, g := range m.groups {
+		if g.HostUserID == userID && g.Status == grouventity.GroupStatusActive {
+			count++
+		}
+	}
+	return count, nil
+}
+
+func (m *memStore) Start(ctx context.Context, id string) (repository.GroupRecord, bool, error) {
+	rec, ok := m.groups[id]
+	if !ok || rec.IsStarted {
+		return repository.GroupRecord{}, false, nil
+	}
+	rec.IsStarted = true
+	m.groups[id] = rec
+	return rec, true, nil
+}
+
+func (m *memStore) UpdateIdentity(ctx context.Context, id string, name *string, targetDate *time.Time) (repository.GroupRecord, error) {
+	rec := m.groups[id]
+	if name != nil {
+		rec.Name = *name
+	}
+	if targetDate != nil {
+		rec.TargetDate = *targetDate
+	}
+	m.groups[id] = rec
+	return rec, nil
+}
+
+func (m *memStore) SetStatus(ctx context.Context, id string, status grouventity.GroupStatus) error {
+	rec := m.groups[id]
+	rec.Status = status
+	m.groups[id] = rec
+	return nil
+}
+
+func (m *memStore) TouchActivity(ctx context.Context, id string) error {
+	rec := m.groups[id]
+	rec.LastActivity = time.Now()
+	m.groups[id] = rec
+	return nil
+}
+
+func (m *memStore) ListIdleActive(ctx context.Context, before time.Time, limit int) ([]repository.GroupRecord, error) {
+	out := make([]repository.GroupRecord, 0)
+	for _, g := range m.groups {
+		if g.Status == grouventity.GroupStatusActive && g.LastActivity.Before(before) {
+			out = append(out, g)
+		}
+	}
+	return out, nil
+}
+
+func (m *memStore) CompleteIfFinished(ctx context.Context, id string) error {
+	return nil
+}
+
+// --- MemberRepository ---
+
+func (m *memStore) Create(ctx context.Context, groupID, userID string, role grouventity.MemberRole, progressVisible bool) (repository.MemberRecord, error) {
+	name := m.users[userID]
+	if name == "" {
+		name = userID
+		m.users[userID] = name
+	}
+	m.members[groupID] = append(m.members[groupID], repository.MemberRow{
+		UserID:           userID,
+		Role:             role,
+		ProgressVisible:  progressVisible,
+		MembershipStatus: grouventity.MembershipActive,
+		JoinedAt:         time.Now(),
+		Name:             name,
+	})
+	return repository.MemberRecord{UserID: userID, GroupID: groupID, Role: role}, nil
+}
+
+func (m *memStore) FindActiveByUser(ctx context.Context, userID string) (repository.MemberRecord, bool, error) {
+	for gid, members := range m.members {
+		for _, row := range members {
+			if row.UserID == userID && row.MembershipStatus == grouventity.MembershipActive {
+				return repository.MemberRecord{UserID: userID, GroupID: gid, Role: row.Role, MembershipStatus: row.MembershipStatus}, true, nil
+			}
+		}
+	}
+	return repository.MemberRecord{}, false, nil
+}
+
+func (m *memStore) Find(ctx context.Context, groupID, userID string) (repository.MemberRecord, bool, error) {
+	for _, row := range m.members[groupID] {
+		if row.UserID == userID {
+			return repository.MemberRecord{UserID: userID, GroupID: groupID, Role: row.Role, MembershipStatus: row.MembershipStatus}, true, nil
+		}
+	}
+	return repository.MemberRecord{}, false, nil
+}
+
+func (m *memStore) ListActive(ctx context.Context, groupID string) ([]repository.MemberRow, error) {
+	out := make([]repository.MemberRow, 0)
+	for _, row := range m.members[groupID] {
+		if row.MembershipStatus == grouventity.MembershipActive {
+			out = append(out, row)
+		}
+	}
+	return out, nil
+}
+
+func (m *memStore) CountActive(ctx context.Context, groupID string) (int, error) {
+	rows, _ := m.ListActive(ctx, groupID)
+	return len(rows), nil
+}
+
+func (m *memStore) SetVisibility(ctx context.Context, groupID, userID string, visible bool) error {
+	members := m.members[groupID]
+	for i := range members {
+		if members[i].UserID == userID {
+			members[i].ProgressVisible = visible
+		}
+	}
+	m.members[groupID] = members
+	return nil
+}
+
+func (m *memStore) Leave(ctx context.Context, groupID, userID string) error {
+	members := m.members[groupID]
+	for i := range members {
+		if members[i].UserID == userID {
+			members[i].MembershipStatus = grouventity.MembershipLeft
+		}
+	}
+	m.members[groupID] = members
+	return nil
+}
+
+func (m *memStore) PromoteOldestToHost(ctx context.Context, groupID string) error {
+	members := m.members[groupID]
+	var oldest *int
+	for i := range members {
+		if members[i].MembershipStatus != grouventity.MembershipActive {
+			continue
+		}
+		if oldest == nil || members[i].JoinedAt.Before(members[*oldest].JoinedAt) {
+			idx := i
+			oldest = &idx
+		}
+	}
+	if oldest != nil {
+		members[*oldest].Role = grouventity.MemberRoleHost
+		m.members[groupID] = members
+		rec := m.groups[groupID]
+		rec.HostUserID = members[*oldest].UserID
+		m.groups[groupID] = rec
+	}
+	return nil
+}
+
+func (m *memStore) ReassignHost(ctx context.Context, groupID, newHostUserID string) error {
+	rec := m.groups[groupID]
+	rec.HostUserID = newHostUserID
+	m.groups[groupID] = rec
+	return nil
+}
+
+func (m *memStore) ListActiveUserIDs(ctx context.Context, groupID string) ([]string, error) {
+	rows, _ := m.ListActive(ctx, groupID)
+	out := make([]string, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, row.UserID)
+	}
+	return out, nil
+}
+
+// --- RelaySlotRepository ---
+
+func (m *memStore) CreateMany(ctx context.Context, groupID string, slots []repository.RelaySlotRecord) error {
+	for i := range slots {
+		slots[i].ID = m.nextID("slot")
+		slots[i].GroupID = groupID
+	}
+	m.slots[groupID] = append(m.slots[groupID], slots...)
+	return nil
+}
+
+func (m *memStore) ListByGroup(ctx context.Context, groupID string) ([]repository.RelaySlotRecord, error) {
+	out := append([]repository.RelaySlotRecord(nil), m.slots[groupID]...)
+	sortSlots(out)
+	return out, nil
+}
+
+func (m *memStore) ListPaged(ctx context.Context, groupID string, status *string, onDate *time.Time, limit, offset int) ([]repository.RelaySlotRecord, int, error) {
+	all, _ := m.ListByGroup(ctx, groupID)
+	filtered := make([]repository.RelaySlotRecord, 0, len(all))
+	for _, rec := range all {
+		if status != nil && string(rec.Status) != *status {
+			continue
+		}
+		if onDate != nil && !sameDate(rec.ScheduledDate, *onDate) {
+			continue
+		}
+		filtered = append(filtered, rec)
+	}
+	total := len(filtered)
+	if offset > total {
+		offset = total
+	}
+	end := offset + limit
+	if end > total {
+		end = total
+	}
+	return filtered[offset:end], total, nil
+}
+
+func (m *memStore) findRelaySlot(ctx context.Context, groupID, slotID string) (repository.RelaySlotRecord, bool, error) {
+	for _, rec := range m.slots[groupID] {
+		if rec.ID == slotID {
+			return rec, true, nil
+		}
+	}
+	return repository.RelaySlotRecord{}, false, nil
+}
+
+func (m *memStore) Take(ctx context.Context, groupID, slotID, userID string) (repository.RelaySlotRecord, bool, error) {
+	slots := m.slots[groupID]
+	for i := range slots {
+		if slots[i].ID != slotID {
+			continue
+		}
+		if slots[i].AssigneeID != nil || !slots[i].OpenForRelay {
+			return repository.RelaySlotRecord{}, false, nil
+		}
+		uid := userID
+		slots[i].AssigneeID = &uid
+		slots[i].Status = grouventity.RelaySlotRunning
+		slots[i].OpenForRelay = false
+		m.slots[groupID] = slots
+		return slots[i], true, nil
+	}
+	return repository.RelaySlotRecord{}, false, nil
+}
+
+func (m *memStore) ListOpen(ctx context.Context, groupID string, limit int) ([]repository.RelaySlotRecord, error) {
+	out := make([]repository.RelaySlotRecord, 0)
+	for _, rec := range m.slots[groupID] {
+		if rec.OpenForRelay && rec.AssigneeID == nil {
+			out = append(out, rec)
+		}
+	}
+	return out, nil
+}
+
+func (m *memStore) CountOpen(ctx context.Context, groupID string) (int, error) {
+	rows, _ := m.ListOpen(ctx, groupID, 0)
+	return len(rows), nil
+}
+
+func (m *memStore) MarkPastMissed(ctx context.Context, groupID string, before time.Time) error {
+	slots := m.slots[groupID]
+	for i := range slots {
+		if slots[i].ScheduledDate.Before(startOfDay(before)) && slots[i].Status == grouventity.RelaySlotScheduled {
+			slots[i].Status = grouventity.RelaySlotMissed
+		}
+	}
+	m.slots[groupID] = slots
+	return nil
+}
+
+func (m *memStore) OpenMissed(ctx context.Context, groupID string, before time.Time) error {
+	slots := m.slots[groupID]
+	for i := range slots {
+		if slots[i].ScheduledDate.Before(startOfDay(before)) && slots[i].Status == grouventity.RelaySlotMissed {
+			slots[i].OpenForRelay = true
+			slots[i].AssigneeID = nil
+		}
+	}
+	m.slots[groupID] = slots
+	return nil
+}
+
+func (m *memStore) ReassignRemaining(ctx context.Context, groupID string, updates []repository.RelaySlotUpdate) error {
+	byID := map[string]repository.RelaySlotUpdate{}
+	for _, u := range updates {
+		byID[u.ID] = u
+	}
+	slots := m.slots[groupID]
+	for i := range slots {
+		if slots[i].Status == grouventity.RelaySlotDone {
+			continue
+		}
+		u, ok := byID[slots[i].ID]
+		if !ok {
+			continue
+		}
+		slots[i].AssigneeID = u.AssigneeID
+		slots[i].StartSurah = u.StartSurah
+		slots[i].StartAyah = u.StartAyah
+		slots[i].EndSurah = u.EndSurah
+		slots[i].EndAyah = u.EndAyah
+		slots[i].OpenForRelay = u.OpenForRelay
+		slots[i].Status = u.Status
+	}
+	m.slots[groupID] = slots
+	return nil
+}
+
+func (m *memStore) CountByStatus(ctx context.Context, groupID string) (map[grouventity.RelaySlotStatus]int, error) {
+	out := map[grouventity.RelaySlotStatus]int{}
+	for _, rec := range m.slots[groupID] {
+		out[rec.Status]++
+	}
+	return out, nil
+}
+
+func (m *memStore) ListReadingsByAssignees(ctx context.Context, groupID string, assignees []string) ([]repository.RelaySlotRecord, error) {
+	wanted := map[string]bool{}
+	for _, a := range assignees {
+		wanted[a] = true
+	}
+	out := make([]repository.RelaySlotRecord, 0)
+	for _, rec := range m.slots[groupID] {
+		if rec.AssigneeID != nil && wanted[*rec.AssigneeID] {
+			out = append(out, rec)
+		}
+	}
+	return out, nil
+}
+
+func (m *memStore) ListProgressPoints(ctx context.Context, groupID string, from, to time.Time) ([]repository.ProgressPointRecord, error) {
+	byDate := map[string]int{}
+	for _, rec := range m.slots[groupID] {
+		if rec.Status != grouventity.RelaySlotDone {
+			continue
+		}
+		key := rec.ScheduledDate.Format("2006-01-02")
+		byDate[key]++
+	}
+	keys := make([]string, 0, len(byDate))
+	for k := range byDate {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	out := make([]repository.ProgressPointRecord, 0, len(keys))
+	for _, k := range keys {
+		out = append(out, repository.ProgressPointRecord{Date: k, Done: byDate[k]})
+	}
+	return out, nil
+}
+
+// --- InviteRepository ---
+
+func (m *memStore) createInvite(ctx context.Context, groupID, code, tokenHash string, expiresAt time.Time) (repository.InviteRecord, error) {
+	rec := repository.InviteRecord{ID: m.nextID("inv"), GroupID: groupID, Code: code, ExpiresAt: expiresAt}
+	m.invites[rec.ID] = rec
+	return rec, nil
+}
+
+func (m *memStore) findLatestInvite(ctx context.Context, groupID string) (repository.InviteRecord, bool, error) {
+	for _, rec := range m.invites {
+		if rec.GroupID == groupID {
+			return rec, true, nil
+		}
+	}
+	return repository.InviteRecord{}, false, nil
+}
+
+func (m *memStore) findInviteByCode(ctx context.Context, code string) (repository.InviteRecord, bool, error) {
+	for _, rec := range m.invites {
+		if rec.Code == code {
+			return rec, true, nil
+		}
+	}
+	return repository.InviteRecord{}, false, nil
+}
+
+func (m *memStore) closeInvite(ctx context.Context, inviteID string) (repository.InviteRecord, bool, error) {
+	rec, ok := m.invites[inviteID]
+	if !ok || rec.IsClosed {
+		return repository.InviteRecord{}, false, nil
+	}
+	rec.IsClosed = true
+	now := time.Now()
+	rec.ClosedAt = &now
+	m.invites[inviteID] = rec
+	return rec, true, nil
+}
+
+func (m *memStore) reopenInvite(ctx context.Context, inviteID string) (repository.InviteRecord, bool, error) {
+	rec, ok := m.invites[inviteID]
+	if !ok {
+		return repository.InviteRecord{}, false, nil
+	}
+	rec.IsClosed = false
+	rec.ClosedAt = nil
+	m.invites[inviteID] = rec
+	return rec, true, nil
+}
+
+// --- UserSearchRepository ---
+
+func (m *memStore) SearchForInvite(ctx context.Context, query string, excludeIDs []string, limit int) ([]repository.UserSearchRecord, error) {
+	excluded := map[string]bool{}
+	for _, id := range excludeIDs {
+		excluded[id] = true
+	}
+	out := make([]repository.UserSearchRecord, 0)
+	for id, name := range m.users {
+		if excluded[id] {
+			continue
+		}
+		out = append(out, repository.UserSearchRecord{ID: id, Name: name})
+	}
+	return out, nil
+}
+
+// --- HistoryRepository ---
+
+func (m *memStore) ListHistoryForUser(ctx context.Context, userID string) ([]repository.HistoryRow, error) {
+	out := make([]repository.HistoryRow, 0)
+	for _, gid := range m.history[userID] {
+		rec, ok := m.groups[gid]
+		if !ok {
+			continue
+		}
+		membership := grouventity.MembershipLeft
+		for _, row := range m.members[gid] {
+			if row.UserID == userID && row.MembershipStatus == grouventity.MembershipActive {
+				membership = grouventity.MembershipActive
+			}
+		}
+		out = append(out, repository.HistoryRow{GroupID: gid, Group: rec, MembershipStatus: membership})
+	}
+	return out, nil
+}
+
+func (m *memStore) FindHistoryForUser(ctx context.Context, groupID, userID string) (repository.HistoryRow, bool, error) {
+	rows, _ := m.ListHistoryForUser(ctx, userID)
+	for _, row := range rows {
+		if row.GroupID == groupID {
+			return row, true, nil
+		}
+	}
+	return repository.HistoryRow{}, false, nil
+}
+
+func (m *memStore) ListHistoryMembers(ctx context.Context, groupID string) ([]repository.MemberRow, error) {
+	out := append([]repository.MemberRow(nil), m.members[groupID]...)
+	return out, nil
+}
+
+// --- TxManager ---
+
+func (m *memStore) tx() repository.GroupTx { return &memTx{store: m} }
+
+type memTx struct{ store *memStore }
+
+func (t *memTx) CreateGroup(ctx context.Context, hostUserID, name string, mode grouventity.GroupMode, timezone string, startDate, targetDate time.Time) (repository.GroupRecord, error) {
+	rec := repository.GroupRecord{
+		ID:           t.store.nextID("grp"),
+		HostUserID:   hostUserID,
+		Name:         name,
+		Mode:         mode,
+		HostTimezone: timezone,
+		StartDate:    startDate,
+		TargetDate:   targetDate,
+		Status:       grouventity.GroupStatusActive,
+		LastActivity: time.Now(),
+	}
+	t.store.groups[rec.ID] = rec
+	return rec, nil
+}
+
+func (t *memTx) CreateMember(ctx context.Context, groupID, userID string, role grouventity.MemberRole, progressVisible bool) (repository.MemberRecord, error) {
+	return t.store.Create(ctx, groupID, userID, role, progressVisible)
+}
+
+func (t *memTx) CreateRelaySlots(ctx context.Context, groupID string, slots []repository.RelaySlotRecord) error {
+	return t.store.CreateMany(ctx, groupID, slots)
+}
+
+func (t *memTx) LockGroup(ctx context.Context, id string) (repository.GroupRecord, bool, error) {
+	return t.store.FindByID(ctx, id)
+}
+
+func (t *memTx) StartGroup(ctx context.Context, id string, startDate time.Time) (repository.GroupRecord, bool, error) {
+	rec, ok := t.store.groups[id]
+	if !ok || rec.IsStarted {
+		return repository.GroupRecord{}, false, nil
+	}
+	rec.IsStarted = true
+	rec.StartDate = startDate
+	t.store.groups[id] = rec
+	return rec, true, nil
+}
+
+func (t *memTx) CountActiveTx(ctx context.Context, groupID string) (int, error) {
+	return t.store.CountActive(ctx, groupID)
+}
+
+func (m *memStore) RunInTx(ctx context.Context, fn func(repository.GroupTx) error) error {
+	return fn(m.tx())
+}
+
+// --- helpers ---
+
+func sortSlots(rows []repository.RelaySlotRecord) {
+	sort.SliceStable(rows, func(i, j int) bool {
+		if !sameDate(rows[i].ScheduledDate, rows[j].ScheduledDate) {
+			return rows[i].ScheduledDate.Before(rows[j].ScheduledDate)
+		}
+		return slotMinute(rows[i]) < slotMinute(rows[j])
+	})
+}
+
+func slotMinute(rec repository.RelaySlotRecord) int {
+	if rec.SlotStart == nil {
+		return -1
+	}
+	return rec.SlotStart.Hour()*60 + rec.SlotStart.Minute()
+}
+
+func sameDate(a, b time.Time) bool {
+	return a.Year() == b.Year() && a.Month() == b.Month() && a.Day() == b.Day()
+}
+
+func startOfDay(t time.Time) time.Time {
+	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, t.Location())
+}
+
+// --- Adapter: memStore sebagai gabungan port dengan nama metode bentrok ---
+//
+// GroupRepository.Create dan InviteRepository.Create sama-sama bernama Create
+// tetapi berbentuk berbeda, jadi keduanya tidak bisa hidup langsung di satu
+// tipe. Type kecil berikut memetakan tiap interface ke memStore.
+
+type memGroupRepo struct{ *memStore }
+
+func (r memGroupRepo) Create(ctx context.Context, hostUserID, name string, mode grouventity.GroupMode, timezone string, startDate, targetDate time.Time) (repository.GroupRecord, error) {
+	rec := repository.GroupRecord{
+		ID:           r.nextID("grp"),
+		HostUserID:   hostUserID,
+		Name:         name,
+		Mode:         mode,
+		HostTimezone: timezone,
+		StartDate:    startDate,
+		TargetDate:   targetDate,
+		Status:       grouventity.GroupStatusActive,
+		LastActivity: time.Now(),
+	}
+	r.groups[rec.ID] = rec
+	return rec, nil
+}
+
+type memInviteRepo struct{ *memStore }
+
+func (r memInviteRepo) Create(ctx context.Context, groupID, code, tokenHash string, expiresAt time.Time) (repository.InviteRecord, error) {
+	return r.createInvite(ctx, groupID, code, tokenHash, expiresAt)
+}
+
+func (r memInviteRepo) FindLatestByGroup(ctx context.Context, groupID string) (repository.InviteRecord, bool, error) {
+	return r.findLatestInvite(ctx, groupID)
+}
+
+func (r memInviteRepo) FindByCode(ctx context.Context, code string) (repository.InviteRecord, bool, error) {
+	return r.findInviteByCode(ctx, code)
+}
+
+func (r memInviteRepo) Close(ctx context.Context, inviteID string) (repository.InviteRecord, bool, error) {
+	return r.closeInvite(ctx, inviteID)
+}
+
+func (r memInviteRepo) Reopen(ctx context.Context, inviteID string) (repository.InviteRecord, bool, error) {
+	return r.reopenInvite(ctx, inviteID)
+}
+
+// memRelayRepo memetakan RelaySlotRepository (FindByID-nya beda tanda tangan).
+type memRelayRepo struct{ *memStore }
+
+func (r memRelayRepo) FindByID(ctx context.Context, groupID, slotID string) (repository.RelaySlotRecord, bool, error) {
+	return r.findRelaySlot(ctx, groupID, slotID)
+}

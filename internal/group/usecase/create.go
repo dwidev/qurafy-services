@@ -1,0 +1,215 @@
+package usecase
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	grouventity "qurafy-services/internal/group/entity"
+	"qurafy-services/internal/group/repository"
+	"qurafy-services/pkg/apperror"
+	"qurafy-services/pkg/timeutil"
+)
+
+// CreateGroupInput adalah masukan pembuatan grup.
+type CreateGroupInput struct {
+	HostUserID    string
+	Name          string
+	Mode          string
+	TargetDate    time.Time
+	Timezone      string
+	InviteUserIDs []string
+}
+
+// CreateGroup membuat grup mode estafet. Pembuat otomatis host & anggota ke-1.
+// Grup lahir di ruang tunggu (isStarted:false): porsi belum dibagi sampai host
+// menekan Start (§6.2, §6.5).
+func (s *Service) CreateGroup(ctx context.Context, input CreateGroupInput) (grouventity.Group, error) {
+	if input.HostUserID == "" {
+		return grouventity.Group{}, apperror.ErrUnauthorized
+	}
+
+	name := strings.TrimSpace(input.Name)
+	if name == "" {
+		return grouventity.Group{}, apperror.ErrGroupNameRequired
+	}
+
+	// v1 hanya estafet. Mode apa pun selain estafet ditolak (§10 butir 7).
+	if input.Mode == "" {
+		input.Mode = string(grouventity.GroupModeEstafet)
+	}
+	if input.Mode != string(grouventity.GroupModeEstafet) {
+		return grouventity.Group{}, apperror.ErrGroupModeUnsupported
+	}
+
+	timezone := strings.TrimSpace(input.Timezone)
+	if timezone == "" {
+		timezone = "UTC"
+	}
+
+	loc := loadTimezone(timezone)
+	today := s.todayIn(loc)
+	targetDate := timeutil.DateOnly(input.TargetDate)
+	if !timeutil.AfterDate(targetDate, today) {
+		return grouventity.Group{}, apperror.ErrGroupTargetDateInvalid
+	}
+
+	// Kuota host: Free 1 grup, Pro bebas (BR-GROUP-7). Hosted-by count, bukan
+	// keanggotaan; host Pro boleh mengelola beberapa grup (§4).
+	limits, err := s.limitsFor(ctx, input.HostUserID)
+	if err != nil {
+		return grouventity.Group{}, err
+	}
+
+	if limits.GroupHostMaxGroups > 0 {
+		hosted, cErr := s.groups.CountActiveHostedBy(ctx, input.HostUserID)
+		if cErr != nil {
+			return grouventity.Group{}, cErr
+		}
+		if hosted+1 > limits.GroupHostMaxGroups {
+			return grouventity.Group{}, apperror.ErrGroupHostLimitExceeded
+		}
+	}
+
+	// Pembuat belum boleh punya keanggotaan aktif (satu grup aktif per pengguna,
+	// §1). Ini yang menegakkan partial unique index pada jalur aplikasi juga.
+	if _, found, mErr := s.members.FindActiveByUser(ctx, input.HostUserID); mErr != nil {
+		return grouventity.Group{}, mErr
+	} else if found {
+		return grouventity.Group{}, apperror.WithMessage(apperror.ErrGroupHostLimitExceeded, "you are already an active member of a group")
+	}
+
+	// Awal grup = hari ini (TZ host). Porsi dihitung relatif ke titik ini saat Start.
+	startDate := today
+
+	var created repository.GroupRecord
+	err = s.tx.RunInTx(ctx, func(tx repository.GroupTx) error {
+		group, cErr := tx.CreateGroup(ctx, input.HostUserID, name, grouventity.GroupMode(input.Mode), timezone, startDate, targetDate)
+		if cErr != nil {
+			return cErr
+		}
+
+		if _, mErr := tx.CreateMember(ctx, group.ID, input.HostUserID, grouventity.MemberRoleHost, false); mErr != nil {
+			return mErr
+		}
+
+		created = group
+		return nil
+	})
+	if err != nil {
+		return grouventity.Group{}, err
+	}
+
+	// Undangan awal: kode + tautan hidup sampai startDate+7 hari (§10 butir 4).
+	if _, iErr := s.ensureInvite(ctx, created); iErr != nil {
+		return grouventity.Group{}, iErr
+	}
+
+	// Undang pengguna awal langsung (opsional). Kegagalan satu undangan tidak
+	// menggagalkan pembuatan grup: grup sudah ada, invite menyusul.
+	for _, userID := range dedupeIDs(input.InviteUserIDs, input.HostUserID) {
+		_ = s.addMemberIfRoom(ctx, created, userID)
+	}
+
+	return s.groupViewFor(ctx, created, input.HostUserID)
+}
+
+// groupViewFor merakit Group lengkap untuk seorang pemanggil (roster + progres).
+func (s *Service) groupViewFor(ctx context.Context, record repository.GroupRecord, viewerID string) (grouventity.Group, error) {
+	members, err := s.members.ListActive(ctx, record.ID)
+	if err != nil {
+		return grouventity.Group{}, err
+	}
+
+	percent, err := s.collectivePercent(ctx, record.ID)
+	if err != nil {
+		return grouventity.Group{}, err
+	}
+
+	return buildGroup(record, viewerID, members, percent), nil
+}
+
+// collectivePercent menghitung progres kolektif = porsi tuntas / total porsi.
+func (s *Service) collectivePercent(ctx context.Context, groupID string) (int, error) {
+	counts, err := s.relaySlots.CountByStatus(ctx, groupID)
+	if err != nil {
+		return 0, err
+	}
+
+	total := 0
+	done := 0
+	for status, n := range counts {
+		total += n
+		if status == grouventity.RelaySlotDone {
+			done = n
+		}
+	}
+
+	if total == 0 {
+		return 0, nil
+	}
+
+	return done * 100 / total, nil
+}
+
+// ensureInvite memastikan grup punya undangan aktif; tanpa invite, grup tetap
+// sah (host dapat membukanya lagi), jadi kegagalan tidak fatal di jalur lihat.
+func (s *Service) ensureInvite(ctx context.Context, record repository.GroupRecord) (repository.InviteRecord, error) {
+	if existing, found, err := s.invites.FindLatestByGroup(ctx, record.ID); err != nil {
+		return repository.InviteRecord{}, err
+	} else if found {
+		return existing, nil
+	}
+
+	code, token, err := s.newInviteCode()
+	if err != nil {
+		return repository.InviteRecord{}, err
+	}
+
+	expires := record.StartDate.AddDate(0, 0, joinWindowDays)
+
+	return s.invites.Create(ctx, record.ID, code, hashToken(token), expires)
+}
+
+// addMemberIfRoom menambah anggota bila kapasitas host mengizinkan; dipakai
+// untuk undangan awal dan join. Cap dihitung dari paket host terkini (BR-GROUP-7);
+// saat grup sudah lebih besar dari cap (grandfather), anggota baru ditolak (§4.1).
+func (s *Service) addMemberIfRoom(ctx context.Context, record repository.GroupRecord, userID string) error {
+	if userID == record.HostUserID {
+		return nil
+	}
+
+	limits, err := s.limitsFor(ctx, record.HostUserID)
+	if err != nil {
+		return err
+	}
+
+	count, err := s.members.CountActive(ctx, record.ID)
+	if err != nil {
+		return err
+	}
+
+	if limits.GroupMaxMembers > 0 && count >= limits.GroupMaxMembers {
+		return apperror.ErrGroupFull
+	}
+
+	_, err = s.members.Create(ctx, record.ID, userID, grouventity.MemberRoleMember, false)
+	return err
+}
+
+// dedupeIDs membuang host & duplikat dari daftar undangan.
+func dedupeIDs(ids []string, hostID string) []string {
+	seen := map[string]bool{hostID: true}
+	out := make([]string, 0, len(ids))
+
+	for _, id := range ids {
+		id = strings.TrimSpace(id)
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		out = append(out, id)
+	}
+
+	return out
+}

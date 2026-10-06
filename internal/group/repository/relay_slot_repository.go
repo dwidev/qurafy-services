@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -293,4 +294,58 @@ func mapRelaySlots(rows []generated.GroupRelaySlot) []RelaySlotRecord {
 		out = append(out, mapRelaySlotRecord(row))
 	}
 	return out
+}
+
+func (r *relaySlotRepository) ReassignRemaining(ctx context.Context, groupID string, updates []RelaySlotUpdate) error {
+	if len(updates) == 0 {
+		return nil
+	}
+
+	parsed, err := parseUUID(groupID)
+	if err != nil {
+		return err
+	}
+
+	payload, err := marshalSlotUpdates(updates)
+	if err != nil {
+		return err
+	}
+
+	return generated.New(r.pool).ReassignRelaySlots(ctx, generated.ReassignRelaySlotsParams{
+		GroupID: parsed,
+		Slots:   payload,
+	})
+}
+
+// slotUpdateJSON adalah bentuk JSON per porsi yang dibaca ReassignRelaySlots.
+type slotUpdateJSON struct {
+	ID           string `json:"id"`
+	AssigneeID   string `json:"assignee_id"`
+	StartSurah   int    `json:"start_surah"`
+	StartAyah    int    `json:"start_ayah"`
+	EndSurah     int    `json:"end_surah"`
+	EndAyah      int    `json:"end_ayah"`
+	Status       string `json:"status"`
+	OpenForRelay bool   `json:"open_for_relay"`
+}
+
+func marshalSlotUpdates(updates []RelaySlotUpdate) ([]byte, error) {
+	items := make([]slotUpdateJSON, 0, len(updates))
+	for _, update := range updates {
+		item := slotUpdateJSON{
+			ID:           update.ID,
+			StartSurah:   update.StartSurah,
+			StartAyah:    update.StartAyah,
+			EndSurah:     update.EndSurah,
+			EndAyah:      update.EndAyah,
+			Status:       string(update.Status),
+			OpenForRelay: update.OpenForRelay,
+		}
+		if update.AssigneeID != nil {
+			item.AssigneeID = *update.AssigneeID
+		}
+		items = append(items, item)
+	}
+
+	return json.Marshal(items)
 }

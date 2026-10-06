@@ -795,6 +795,52 @@ func (q *Queries) ListGroupHistoryForUser(ctx context.Context, userID pgtype.UUI
 	return items, nil
 }
 
+const listGroupMembersAll = `-- name: ListGroupMembersAll :many
+SELECT m.user_id, u.name, m.role, m.progress_visible, m.membership_status, m.joined_at
+FROM group_members m
+JOIN users u ON u.id = m.user_id
+WHERE m.group_id = $1
+ORDER BY m.joined_at ASC
+`
+
+type ListGroupMembersAllRow struct {
+	UserID           pgtype.UUID
+	Name             string
+	Role             string
+	ProgressVisible  bool
+	MembershipStatus string
+	JoinedAt         pgtype.Timestamptz
+}
+
+// Semua anggota yang pernah ikut (aktif maupun keluar), untuk layar Detail
+// riwayat (§6.16). Urut roster (joined_at), bukan peringkat (BR-GROUP-3).
+func (q *Queries) ListGroupMembersAll(ctx context.Context, groupID pgtype.UUID) ([]ListGroupMembersAllRow, error) {
+	rows, err := q.db.Query(ctx, listGroupMembersAll, groupID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListGroupMembersAllRow
+	for rows.Next() {
+		var i ListGroupMembersAllRow
+		if err := rows.Scan(
+			&i.UserID,
+			&i.Name,
+			&i.Role,
+			&i.ProgressVisible,
+			&i.MembershipStatus,
+			&i.JoinedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listGroupProgressPoints = `-- name: ListGroupProgressPoints :many
 
 SELECT scheduled_date,
@@ -1216,6 +1262,33 @@ func (q *Queries) ReassignGroupHost(ctx context.Context, arg ReassignGroupHostPa
 	return err
 }
 
+const reassignRelaySlots = `-- name: ReassignRelaySlots :exec
+UPDATE group_relay_slots AS s
+SET assignee_id    = (a->>'assignee_id')::uuid,
+    start_surah    = (a->>'start_surah')::int,
+    start_ayah     = (a->>'start_ayah')::int,
+    end_surah      = (a->>'end_surah')::int,
+    end_ayah       = (a->>'end_ayah')::int,
+    open_for_relay = (a->>'open_for_relay')::boolean,
+    status         = a->>'status',
+    completed_at   = NULL,
+    updated_at     = now()
+FROM jsonb_array_elements($2::jsonb) AS a
+WHERE s.id = (a->>'id')::uuid
+  AND s.group_id = $1
+  AND s.status <> 'done'
+`
+
+type ReassignRelaySlotsParams struct {
+	GroupID pgtype.UUID
+	Slots   []byte
+}
+
+func (q *Queries) ReassignRelaySlots(ctx context.Context, arg ReassignRelaySlotsParams) error {
+	_, err := q.db.Exec(ctx, reassignRelaySlots, arg.GroupID, arg.Slots)
+	return err
+}
+
 const reopenGroupInvite = `-- name: ReopenGroupInvite :one
 UPDATE group_invites
 SET is_closed = false, closed_at = NULL
@@ -1308,6 +1381,45 @@ RETURNING id, host_user_id, name, mode, host_timezone, start_date, target_date, 
 
 func (q *Queries) StartKhatamGroup(ctx context.Context, id pgtype.UUID) (KhatamGroup, error) {
 	row := q.db.QueryRow(ctx, startKhatamGroup, id)
+	var i KhatamGroup
+	err := row.Scan(
+		&i.ID,
+		&i.HostUserID,
+		&i.Name,
+		&i.Mode,
+		&i.HostTimezone,
+		&i.StartDate,
+		&i.TargetDate,
+		&i.IsStarted,
+		&i.TargetStartSurah,
+		&i.TargetStartAyah,
+		&i.TargetEndSurah,
+		&i.TargetEndAyah,
+		&i.Status,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.LastActivityAt,
+	)
+	return i, err
+}
+
+const startKhatamGroupAt = `-- name: StartKhatamGroupAt :one
+UPDATE khatam_groups
+SET is_started = true,
+    start_date = $1,
+    updated_at = now(),
+    last_activity_at = now()
+WHERE id = $2 AND is_started = false
+RETURNING id, host_user_id, name, mode, host_timezone, start_date, target_date, is_started, target_start_surah, target_start_ayah, target_end_surah, target_end_ayah, status, created_at, updated_at, last_activity_at
+`
+
+type StartKhatamGroupAtParams struct {
+	StartDate pgtype.Date
+	ID        pgtype.UUID
+}
+
+func (q *Queries) StartKhatamGroupAt(ctx context.Context, arg StartKhatamGroupAtParams) (KhatamGroup, error) {
+	row := q.db.QueryRow(ctx, startKhatamGroupAt, arg.StartDate, arg.ID)
 	var i KhatamGroup
 	err := row.Scan(
 		&i.ID,

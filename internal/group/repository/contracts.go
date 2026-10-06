@@ -17,6 +17,9 @@ type MemberRecord = memberRecord
 // RelaySlotRecord adalah view persistence satu porsi estafet.
 type RelaySlotRecord = relaySlotRecord
 
+// RelaySlotUpdate adalah satu perubahan porsi saat rekalkulasi komposisi.
+type RelaySlotUpdate = relaySlotUpdate
+
 // InviteRecord adalah view persistence satu undangan.
 type InviteRecord = inviteRecord
 
@@ -65,6 +68,10 @@ type RelaySlotRepository interface {
 	CountOpen(ctx context.Context, groupID string) (int, error)
 	MarkPastMissed(ctx context.Context, groupID string, before time.Time) error
 	OpenMissed(ctx context.Context, groupID string, before time.Time) error
+	// ReassignRemaining menulis ulang porsi yang belum selesai setelah komposisi
+	// grup berubah (BR-GROUP-10). Atomik: seluruh update dalam satu transaksi
+	// supaya papan tidak pernah memperlihatkan pembagian separuh jalan.
+	ReassignRemaining(ctx context.Context, groupID string, updates []RelaySlotUpdate) error
 	CountByStatus(ctx context.Context, groupID string) (map[grouventity.RelaySlotStatus]int, error)
 	ListReadingsByAssignees(ctx context.Context, groupID string, assignees []string) ([]RelaySlotRecord, error)
 	ListProgressPoints(ctx context.Context, groupID string, from, to time.Time) ([]ProgressPointRecord, error)
@@ -90,6 +97,21 @@ type UserSearchRepository interface {
 	SearchForInvite(ctx context.Context, query string, excludeIDs []string, limit int) ([]UserSearchRecord, error)
 }
 
+// HistoryRepository membaca riwayat grup yang pernah diikuti pemanggil.
+type HistoryRepository interface {
+	ListHistoryForUser(ctx context.Context, userID string) ([]HistoryRow, error)
+	FindHistoryForUser(ctx context.Context, groupID, userID string) (HistoryRow, bool, error)
+	ListHistoryMembers(ctx context.Context, groupID string) ([]MemberRow, error)
+}
+
+// HistoryRow adalah satu grup riwayat + status keanggotaan pemanggil.
+type HistoryRow struct {
+	GroupID          string
+	Group            GroupRecord
+	MembershipStatus grouventity.MembershipStatus
+	MemberRole       grouventity.MemberRole
+}
+
 // UserSearchRecord adalah satu hasil pencarian pengguna.
 type UserSearchRecord struct {
 	ID   string
@@ -103,6 +125,12 @@ type GroupTx interface {
 	CreateMember(ctx context.Context, groupID, userID string, role grouventity.MemberRole, progressVisible bool) (MemberRecord, error)
 	CreateRelaySlots(ctx context.Context, groupID string, slots []RelaySlotRecord) error
 	LockGroup(ctx context.Context, id string) (GroupRecord, bool, error)
+	// StartGroup menandai grup mulai (is_started=true) sekaligus menggeser
+	// start_date ke hari ini. bool false = sudah mulai sebelumnya.
+	StartGroup(ctx context.Context, id string, startDate time.Time) (GroupRecord, bool, error)
+	// CountActiveTx menghitung anggota aktif DI DALAM transaksi, supaya cap
+	// keanggotaan atomik terhadap row lock grup (GROUP_FULL, §5.2).
+	CountActiveTx(ctx context.Context, groupID string) (int, error)
 }
 
 // TxManager membuka transaksi untuk operasi lintas tabel.
