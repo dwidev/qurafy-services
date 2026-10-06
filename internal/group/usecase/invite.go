@@ -179,8 +179,23 @@ func (s *Service) Join(ctx context.Context, input JoinInput) (JoinResult, error)
 			return apperror.ErrGroupFull
 		}
 
-		if _, mErr := tx.CreateMember(ctx, locked.ID, input.UserID, grouventity.MemberRoleMember, grouventity.DefaultProgressVisible); mErr != nil {
-			return mErr
+		// Bila pengguna punya undangan pending untuk grup ini, join via kode
+		// mengangkatnya jadi anggota aktif (bukan menyisipkan baris kedua yang
+		// melanggar UNIQUE(group_id, user_id)).
+		existing, found, fErr := tx.FindMembershipTx(ctx, locked.ID, input.UserID)
+		if fErr != nil {
+			return fErr
+		}
+		if found && existing.MembershipStatus == grouventity.MembershipPending {
+			if _, ok, aErr := tx.AcceptPendingTx(ctx, locked.ID, input.UserID); aErr != nil {
+				return aErr
+			} else if !ok {
+				return apperror.ErrInviteCodeNotFound
+			}
+		} else {
+			if _, mErr := tx.CreateMember(ctx, locked.ID, input.UserID, grouventity.MemberRoleMember, grouventity.DefaultProgressVisible); mErr != nil {
+				return mErr
+			}
 		}
 
 		// Anggota baru saat grup berjalan memicu rekalkulasi porsi (§10 butir 10).

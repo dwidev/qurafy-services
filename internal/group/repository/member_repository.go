@@ -3,8 +3,10 @@ package repository
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"qurafy-services/db/generated"
@@ -192,4 +194,93 @@ func (r *memberRepository) ListActiveUserIDs(ctx context.Context, groupID string
 	}
 
 	return ids, nil
+}
+
+func (r *memberRepository) CreatePending(ctx context.Context, groupID, userID string, progressVisible bool, invitedAt time.Time) (MemberRecord, error) {
+	group, err := parseUUID(groupID)
+	if err != nil {
+		return MemberRecord{}, err
+	}
+	user, err := parseUUID(userID)
+	if err != nil {
+		return MemberRecord{}, err
+	}
+
+	row, err := generated.New(r.pool).CreatePendingMember(ctx, generated.CreatePendingMemberParams{
+		GroupID:         group,
+		UserID:          user,
+		ProgressVisible: progressVisible,
+		InvitedAt:       pgtype.Timestamptz{Time: invitedAt, Valid: true},
+	})
+	if err != nil {
+		return MemberRecord{}, err
+	}
+
+	return mapMemberRecord(row), nil
+}
+
+func (r *memberRepository) ListPendingInvitations(ctx context.Context, userID string, before time.Time) ([]PendingInviteRow, error) {
+	parsed, err := parseUUID(userID)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := generated.New(r.pool).ListPendingInvitationsForUser(ctx, generated.ListPendingInvitationsForUserParams{
+		UserID:    parsed,
+		InvitedAt: pgtype.Timestamptz{Time: before, Valid: true},
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	out := make([]PendingInviteRow, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, mapPendingInviteRow(row))
+	}
+
+	return out, nil
+}
+
+func (r *memberRepository) AcceptPending(ctx context.Context, groupID, userID string) (MemberRecord, bool, error) {
+	group, err := parseUUID(groupID)
+	if err != nil {
+		return MemberRecord{}, false, err
+	}
+	user, err := parseUUID(userID)
+	if err != nil {
+		return MemberRecord{}, false, err
+	}
+
+	row, err := generated.New(r.pool).AcceptMembership(ctx, generated.AcceptMembershipParams{
+		GroupID: group,
+		UserID:  user,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return MemberRecord{}, false, nil
+		}
+		return MemberRecord{}, false, err
+	}
+
+	return mapMemberRecord(row), true, nil
+}
+
+func (r *memberRepository) RejectPending(ctx context.Context, groupID, userID string) error {
+	group, err := parseUUID(groupID)
+	if err != nil {
+		return err
+	}
+	user, err := parseUUID(userID)
+	if err != nil {
+		return err
+	}
+
+	return generated.New(r.pool).RejectMembership(ctx, generated.RejectMembershipParams{
+		GroupID: group,
+		UserID:  user,
+	})
+}
+
+func (r *memberRepository) ExpirePending(ctx context.Context, before time.Time) error {
+	return generated.New(r.pool).ExpirePendingInvitations(ctx, pgtype.Timestamptz{Time: before, Valid: true})
 }

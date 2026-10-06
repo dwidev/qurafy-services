@@ -64,7 +64,7 @@ func (s *Service) Detail(ctx context.Context, groupID, userID string) (grouventi
 	}
 
 	detail.RelaySlots = s.upcomingSlots(all, userID, loc, names, holderConsent)
-	detail.OpenRelaySlots = s.openSlotPreview(all, names, holderConsent)
+	detail.OpenRelaySlots = s.openSlotPreview(all, userID, names, holderConsent)
 	detail.OpenRelayCount = len(openSlots(all))
 
 	return detail, nil
@@ -115,7 +115,7 @@ func (s *Service) RelaySlots(ctx context.Context, groupID, userID string, params
 
 	slots := make([]grouventity.RelaySlot, 0, len(records))
 	for _, rec := range records {
-		slot := s.buildSlotWithHolder(rec, names, holderConsent)
+		slot := s.buildSlotWithHolder(rec, userID, names, holderConsent)
 
 		// Filter "open" hanya meloloskan porsi terbuka.
 		if status == "open" && !slot.IsOpenForRelay {
@@ -165,7 +165,7 @@ func (s *Service) upcomingSlots(all []repository.RelaySlotRecord, userID string,
 	// Giliran pemanggil pada/ setelah hari ini lebih dulu (hero "giliranku").
 	for _, rec := range mine {
 		if !rec.ScheduledDate.Before(today) {
-			out = append(out, s.buildSlotWithHolder(rec, names, consent))
+			out = append(out, s.buildSlotWithHolder(rec, userID, names, consent))
 		}
 		if len(out) >= 1 {
 			break
@@ -184,14 +184,14 @@ func (s *Service) upcomingSlots(all []repository.RelaySlotRecord, userID string,
 		if rec.ScheduledDate.Before(today) {
 			continue
 		}
-		out = append(out, s.buildSlotWithHolder(rec, names, consent))
+		out = append(out, s.buildSlotWithHolder(rec, userID, names, consent))
 	}
 
 	return out
 }
 
 // openSlotPreview mengambil 5 porsi terbuka terdekat (§10 butir 16–17).
-func (s *Service) openSlotPreview(all []repository.RelaySlotRecord, names map[string]string, consent map[string]bool) []grouventity.RelaySlot {
+func (s *Service) openSlotPreview(all []repository.RelaySlotRecord, viewerUserID string, names map[string]string, consent map[string]bool) []grouventity.RelaySlot {
 	open := openSlots(all)
 	sortByTime(open)
 
@@ -202,14 +202,14 @@ func (s *Service) openSlotPreview(all []repository.RelaySlotRecord, names map[st
 
 	out := make([]grouventity.RelaySlot, 0, limit)
 	for _, rec := range open[:limit] {
-		out = append(out, s.buildSlotWithHolder(rec, names, consent))
+		out = append(out, s.buildSlotWithHolder(rec, viewerUserID, names, consent))
 	}
 
 	return out
 }
 
 // buildSlotWithHolder merakit porsi dengan nama & consent pemegangnya.
-func (s *Service) buildSlotWithHolder(rec repository.RelaySlotRecord, names map[string]string, consent map[string]bool) grouventity.RelaySlot {
+func (s *Service) buildSlotWithHolder(rec repository.RelaySlotRecord, viewerUserID string, names map[string]string, consent map[string]bool) grouventity.RelaySlot {
 	var holderName string
 	var holderConsent bool
 	if rec.AssigneeID != nil {
@@ -217,7 +217,7 @@ func (s *Service) buildSlotWithHolder(rec repository.RelaySlotRecord, names map[
 		holderConsent = consent[*rec.AssigneeID]
 	}
 
-	return buildRelaySlot(rec, holderName, holderConsent)
+	return buildRelaySlot(rec, viewerUserID, holderName, holderConsent)
 }
 
 // openSlots menyaring porsi yang terbuka untuk relay.

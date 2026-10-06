@@ -11,6 +11,35 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const acceptMembership = `-- name: AcceptMembership :one
+UPDATE group_members
+SET membership_status = 'active', joined_at = now(), invited_at = NULL
+WHERE group_id = $1 AND user_id = $2 AND membership_status = 'pending'
+RETURNING id, group_id, user_id, role, progress_visible, membership_status, joined_at, invited_at, left_at
+`
+
+type AcceptMembershipParams struct {
+	GroupID pgtype.UUID
+	UserID  pgtype.UUID
+}
+
+func (q *Queries) AcceptMembership(ctx context.Context, arg AcceptMembershipParams) (GroupMember, error) {
+	row := q.db.QueryRow(ctx, acceptMembership, arg.GroupID, arg.UserID)
+	var i GroupMember
+	err := row.Scan(
+		&i.ID,
+		&i.GroupID,
+		&i.UserID,
+		&i.Role,
+		&i.ProgressVisible,
+		&i.MembershipStatus,
+		&i.JoinedAt,
+		&i.InvitedAt,
+		&i.LeftAt,
+	)
+	return i, err
+}
+
 const closeGroupInvite = `-- name: CloseGroupInvite :one
 UPDATE group_invites
 SET is_closed = true, closed_at = now()
@@ -202,7 +231,7 @@ const createGroupMember = `-- name: CreateGroupMember :one
 
 INSERT INTO group_members (group_id, user_id, role, progress_visible)
 VALUES ($1, $2, $3, $4)
-RETURNING id, group_id, user_id, role, progress_visible, membership_status, joined_at, left_at
+RETURNING id, group_id, user_id, role, progress_visible, membership_status, joined_at, invited_at, left_at
 `
 
 type CreateGroupMemberParams struct {
@@ -231,6 +260,7 @@ func (q *Queries) CreateGroupMember(ctx context.Context, arg CreateGroupMemberPa
 		&i.ProgressVisible,
 		&i.MembershipStatus,
 		&i.JoinedAt,
+		&i.InvitedAt,
 		&i.LeftAt,
 	)
 	return i, err
@@ -290,6 +320,41 @@ func (q *Queries) CreateKhatamGroup(ctx context.Context, arg CreateKhatamGroupPa
 	return i, err
 }
 
+const createPendingMember = `-- name: CreatePendingMember :one
+INSERT INTO group_members (group_id, user_id, role, progress_visible, membership_status, invited_at)
+VALUES ($1, $2, 'member', $3, 'pending', $4)
+RETURNING id, group_id, user_id, role, progress_visible, membership_status, joined_at, invited_at, left_at
+`
+
+type CreatePendingMemberParams struct {
+	GroupID         pgtype.UUID
+	UserID          pgtype.UUID
+	ProgressVisible bool
+	InvitedAt       pgtype.Timestamptz
+}
+
+func (q *Queries) CreatePendingMember(ctx context.Context, arg CreatePendingMemberParams) (GroupMember, error) {
+	row := q.db.QueryRow(ctx, createPendingMember,
+		arg.GroupID,
+		arg.UserID,
+		arg.ProgressVisible,
+		arg.InvitedAt,
+	)
+	var i GroupMember
+	err := row.Scan(
+		&i.ID,
+		&i.GroupID,
+		&i.UserID,
+		&i.Role,
+		&i.ProgressVisible,
+		&i.MembershipStatus,
+		&i.JoinedAt,
+		&i.InvitedAt,
+		&i.LeftAt,
+	)
+	return i, err
+}
+
 const createRelaySlots = `-- name: CreateRelaySlots :exec
 
 INSERT INTO group_relay_slots (
@@ -340,6 +405,19 @@ func (q *Queries) DeleteKhatamGroup(ctx context.Context, id pgtype.UUID) (int64,
 	return result.RowsAffected(), nil
 }
 
+const expirePendingInvitations = `-- name: ExpirePendingInvitations :exec
+UPDATE group_members
+SET membership_status = 'left', left_at = now()
+WHERE membership_status = 'pending'
+  AND invited_at IS NOT NULL
+  AND invited_at <= $1
+`
+
+func (q *Queries) ExpirePendingInvitations(ctx context.Context, invitedAt pgtype.Timestamptz) error {
+	_, err := q.db.Exec(ctx, expirePendingInvitations, invitedAt)
+	return err
+}
+
 const findActiveInviteByGroup = `-- name: FindActiveInviteByGroup :one
 SELECT id, group_id, code, token_hash, expires_at, is_closed, closed_at, created_at FROM group_invites
 WHERE group_id = $1
@@ -364,7 +442,7 @@ func (q *Queries) FindActiveInviteByGroup(ctx context.Context, groupID pgtype.UU
 }
 
 const findActiveMembership = `-- name: FindActiveMembership :one
-SELECT id, group_id, user_id, role, progress_visible, membership_status, joined_at, left_at FROM group_members
+SELECT id, group_id, user_id, role, progress_visible, membership_status, joined_at, invited_at, left_at FROM group_members
 WHERE user_id = $1 AND membership_status = 'active'
 `
 
@@ -379,6 +457,7 @@ func (q *Queries) FindActiveMembership(ctx context.Context, userID pgtype.UUID) 
 		&i.ProgressVisible,
 		&i.MembershipStatus,
 		&i.JoinedAt,
+		&i.InvitedAt,
 		&i.LeftAt,
 	)
 	return i, err
@@ -521,10 +600,10 @@ func (q *Queries) FindKhatamGroupByIDForUpdate(ctx context.Context, id pgtype.UU
 
 const findMemberRow = `-- name: FindMemberRow :many
 SELECT m.id, m.user_id, m.role, m.progress_visible, m.membership_status,
-       m.joined_at, m.left_at, u.name AS display_name
+       m.joined_at, m.invited_at, m.left_at, u.name AS display_name
 FROM group_members m
 JOIN users u ON u.id = m.user_id
-WHERE m.group_id = $1 AND m.membership_status = 'active'
+WHERE m.group_id = $1 AND m.membership_status IN ('active', 'pending')
 ORDER BY m.joined_at ASC
 LIMIT $2
 `
@@ -541,6 +620,7 @@ type FindMemberRowRow struct {
 	ProgressVisible  bool
 	MembershipStatus string
 	JoinedAt         pgtype.Timestamptz
+	InvitedAt        pgtype.Timestamptz
 	LeftAt           pgtype.Timestamptz
 	DisplayName      string
 }
@@ -561,6 +641,7 @@ func (q *Queries) FindMemberRow(ctx context.Context, arg FindMemberRowParams) ([
 			&i.ProgressVisible,
 			&i.MembershipStatus,
 			&i.JoinedAt,
+			&i.InvitedAt,
 			&i.LeftAt,
 			&i.DisplayName,
 		); err != nil {
@@ -575,7 +656,7 @@ func (q *Queries) FindMemberRow(ctx context.Context, arg FindMemberRowParams) ([
 }
 
 const findMembership = `-- name: FindMembership :one
-SELECT id, group_id, user_id, role, progress_visible, membership_status, joined_at, left_at FROM group_members
+SELECT id, group_id, user_id, role, progress_visible, membership_status, joined_at, invited_at, left_at FROM group_members
 WHERE group_id = $1 AND user_id = $2
 `
 
@@ -595,6 +676,34 @@ func (q *Queries) FindMembership(ctx context.Context, arg FindMembershipParams) 
 		&i.ProgressVisible,
 		&i.MembershipStatus,
 		&i.JoinedAt,
+		&i.InvitedAt,
+		&i.LeftAt,
+	)
+	return i, err
+}
+
+const findPendingMembership = `-- name: FindPendingMembership :one
+SELECT id, group_id, user_id, role, progress_visible, membership_status, joined_at, invited_at, left_at FROM group_members
+WHERE group_id = $1 AND user_id = $2 AND membership_status = 'pending'
+`
+
+type FindPendingMembershipParams struct {
+	GroupID pgtype.UUID
+	UserID  pgtype.UUID
+}
+
+func (q *Queries) FindPendingMembership(ctx context.Context, arg FindPendingMembershipParams) (GroupMember, error) {
+	row := q.db.QueryRow(ctx, findPendingMembership, arg.GroupID, arg.UserID)
+	var i GroupMember
+	err := row.Scan(
+		&i.ID,
+		&i.GroupID,
+		&i.UserID,
+		&i.Role,
+		&i.ProgressVisible,
+		&i.MembershipStatus,
+		&i.JoinedAt,
+		&i.InvitedAt,
 		&i.LeftAt,
 	)
 	return i, err
@@ -652,10 +761,10 @@ func (q *Queries) LeaveGroup(ctx context.Context, arg LeaveGroupParams) error {
 const listActiveMemberRows = `-- name: ListActiveMemberRows :many
 
 SELECT m.id, m.user_id, m.role, m.progress_visible, m.membership_status,
-       m.joined_at, m.left_at, u.name AS display_name
+       m.joined_at, m.invited_at, m.left_at, u.name AS display_name
 FROM group_members m
 JOIN users u ON u.id = m.user_id
-WHERE m.group_id = $1 AND m.membership_status = 'active'
+WHERE m.group_id = $1 AND m.membership_status IN ('active', 'pending')
 ORDER BY m.joined_at ASC
 `
 
@@ -666,6 +775,7 @@ type ListActiveMemberRowsRow struct {
 	ProgressVisible  bool
 	MembershipStatus string
 	JoinedAt         pgtype.Timestamptz
+	InvitedAt        pgtype.Timestamptz
 	LeftAt           pgtype.Timestamptz
 	DisplayName      string
 }
@@ -689,6 +799,7 @@ func (q *Queries) ListActiveMemberRows(ctx context.Context, groupID pgtype.UUID)
 			&i.ProgressVisible,
 			&i.MembershipStatus,
 			&i.JoinedAt,
+			&i.InvitedAt,
 			&i.LeftAt,
 			&i.DisplayName,
 		); err != nil {
@@ -703,7 +814,7 @@ func (q *Queries) ListActiveMemberRows(ctx context.Context, groupID pgtype.UUID)
 }
 
 const listActiveMembersByGroup = `-- name: ListActiveMembersByGroup :many
-SELECT id, group_id, user_id, role, progress_visible, membership_status, joined_at, left_at FROM group_members
+SELECT id, group_id, user_id, role, progress_visible, membership_status, joined_at, invited_at, left_at FROM group_members
 WHERE group_id = $1 AND membership_status = 'active'
 ORDER BY joined_at ASC
 `
@@ -725,6 +836,7 @@ func (q *Queries) ListActiveMembersByGroup(ctx context.Context, groupID pgtype.U
 			&i.ProgressVisible,
 			&i.MembershipStatus,
 			&i.JoinedAt,
+			&i.InvitedAt,
 			&i.LeftAt,
 		); err != nil {
 			return nil, err
@@ -814,7 +926,7 @@ const listGroupMembersAll = `-- name: ListGroupMembersAll :many
 SELECT m.user_id, u.name, m.role, m.progress_visible, m.membership_status, m.joined_at
 FROM group_members m
 JOIN users u ON u.id = m.user_id
-WHERE m.group_id = $1
+WHERE m.group_id = $1 AND m.membership_status <> 'pending'
 ORDER BY m.joined_at ASC
 `
 
@@ -829,6 +941,7 @@ type ListGroupMembersAllRow struct {
 
 // Semua anggota yang pernah ikut (aktif maupun keluar), untuk layar Detail
 // riwayat (§6.16). Urut roster (joined_at), bukan peringkat (BR-GROUP-3).
+// Undangan pending dikecualikan: yang belum di-ACC bukan peserta.
 func (q *Queries) ListGroupMembersAll(ctx context.Context, groupID pgtype.UUID) ([]ListGroupMembersAllRow, error) {
 	rows, err := q.db.Query(ctx, listGroupMembersAll, groupID)
 	if err != nil {
@@ -1086,6 +1199,76 @@ func (q *Queries) ListOpenRelaySlots(ctx context.Context, arg ListOpenRelaySlots
 	return items, nil
 }
 
+const listPendingInvitationsForUser = `-- name: ListPendingInvitationsForUser :many
+SELECT m.id, m.group_id, m.user_id, m.role, m.progress_visible, m.membership_status,
+       m.joined_at, m.invited_at, m.left_at, g.name AS group_name, g.mode AS group_mode,
+       g.target_date, g.host_user_id, h.name AS host_name
+FROM group_members m
+JOIN khatam_groups g ON g.id = m.group_id
+JOIN users h ON h.id = g.host_user_id
+WHERE m.user_id = $1
+  AND m.membership_status = 'pending'
+  AND (m.invited_at IS NULL OR m.invited_at > $2)
+ORDER BY m.invited_at DESC
+`
+
+type ListPendingInvitationsForUserParams struct {
+	UserID    pgtype.UUID
+	InvitedAt pgtype.Timestamptz
+}
+
+type ListPendingInvitationsForUserRow struct {
+	ID               pgtype.UUID
+	GroupID          pgtype.UUID
+	UserID           pgtype.UUID
+	Role             string
+	ProgressVisible  bool
+	MembershipStatus string
+	JoinedAt         pgtype.Timestamptz
+	InvitedAt        pgtype.Timestamptz
+	LeftAt           pgtype.Timestamptz
+	GroupName        string
+	GroupMode        string
+	TargetDate       pgtype.Date
+	HostUserID       pgtype.UUID
+	HostName         string
+}
+
+func (q *Queries) ListPendingInvitationsForUser(ctx context.Context, arg ListPendingInvitationsForUserParams) ([]ListPendingInvitationsForUserRow, error) {
+	rows, err := q.db.Query(ctx, listPendingInvitationsForUser, arg.UserID, arg.InvitedAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPendingInvitationsForUserRow
+	for rows.Next() {
+		var i ListPendingInvitationsForUserRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.GroupID,
+			&i.UserID,
+			&i.Role,
+			&i.ProgressVisible,
+			&i.MembershipStatus,
+			&i.JoinedAt,
+			&i.InvitedAt,
+			&i.LeftAt,
+			&i.GroupName,
+			&i.GroupMode,
+			&i.TargetDate,
+			&i.HostUserID,
+			&i.HostName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRelaySlotsByGroup = `-- name: ListRelaySlotsByGroup :many
 SELECT id, group_id, assignee_id, day_number, scheduled_date, slot_start, slot_end, start_surah, start_ayah, end_surah, end_ayah, status, open_for_relay, completed_at, created_at, updated_at FROM group_relay_slots
 WHERE group_id = $1
@@ -1301,6 +1484,22 @@ type ReassignRelaySlotsParams struct {
 
 func (q *Queries) ReassignRelaySlots(ctx context.Context, arg ReassignRelaySlotsParams) error {
 	_, err := q.db.Exec(ctx, reassignRelaySlots, arg.GroupID, arg.Slots)
+	return err
+}
+
+const rejectMembership = `-- name: RejectMembership :exec
+UPDATE group_members
+SET membership_status = 'left', left_at = now()
+WHERE group_id = $1 AND user_id = $2 AND membership_status = 'pending'
+`
+
+type RejectMembershipParams struct {
+	GroupID pgtype.UUID
+	UserID  pgtype.UUID
+}
+
+func (q *Queries) RejectMembership(ctx context.Context, arg RejectMembershipParams) error {
+	_, err := q.db.Exec(ctx, rejectMembership, arg.GroupID, arg.UserID)
 	return err
 }
 

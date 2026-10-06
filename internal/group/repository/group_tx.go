@@ -166,6 +166,54 @@ func (t *groupTx) CountActiveTx(ctx context.Context, groupID string) (int, error
 	return int(count), nil
 }
 
+func (t *groupTx) FindMembershipTx(ctx context.Context, groupID, userID string) (MemberRecord, bool, error) {
+	group, err := parseUUID(groupID)
+	if err != nil {
+		return MemberRecord{}, false, err
+	}
+	user, err := parseUUID(userID)
+	if err != nil {
+		return MemberRecord{}, false, err
+	}
+
+	row, err := t.q.FindMembership(ctx, generated.FindMembershipParams{
+		GroupID: group,
+		UserID:  user,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return MemberRecord{}, false, nil
+		}
+		return MemberRecord{}, false, err
+	}
+
+	return mapMemberRecord(row), true, nil
+}
+
+func (t *groupTx) AcceptPendingTx(ctx context.Context, groupID, userID string) (MemberRecord, bool, error) {
+	group, err := parseUUID(groupID)
+	if err != nil {
+		return MemberRecord{}, false, err
+	}
+	user, err := parseUUID(userID)
+	if err != nil {
+		return MemberRecord{}, false, err
+	}
+
+	row, err := t.q.AcceptMembership(ctx, generated.AcceptMembershipParams{
+		GroupID: group,
+		UserID:  user,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return MemberRecord{}, false, nil
+		}
+		return MemberRecord{}, false, err
+	}
+
+	return mapMemberRecord(row), true, nil
+}
+
 // slotJSON adalah bentuk JSON per porsi yang dibaca CreateRelaySlots.
 type slotJSON struct {
 	AssigneeID    string `json:"assignee_id"`

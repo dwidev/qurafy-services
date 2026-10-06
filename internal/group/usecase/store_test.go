@@ -183,25 +183,125 @@ func (m *memStore) FindActiveByUser(ctx context.Context, userID string) (reposit
 func (m *memStore) Find(ctx context.Context, groupID, userID string) (repository.MemberRecord, bool, error) {
 	for _, row := range m.members[groupID] {
 		if row.UserID == userID {
-			return repository.MemberRecord{UserID: userID, GroupID: groupID, Role: row.Role, MembershipStatus: row.MembershipStatus}, true, nil
+			return repository.MemberRecord{
+				UserID:           userID,
+				GroupID:          groupID,
+				Role:             row.Role,
+				MembershipStatus: row.MembershipStatus,
+				InvitedAt:        row.InvitedAt,
+			}, true, nil
 		}
 	}
 	return repository.MemberRecord{}, false, nil
 }
 
+// ListActive mencerminkan query roster nyata: mengembalikan anggota AKTIF dan
+// undangan PENDING (host melihat keduanya di roster).
 func (m *memStore) ListActive(ctx context.Context, groupID string) ([]repository.MemberRow, error) {
 	out := make([]repository.MemberRow, 0)
 	for _, row := range m.members[groupID] {
-		if row.MembershipStatus == grouventity.MembershipActive {
+		if row.MembershipStatus == grouventity.MembershipActive || row.MembershipStatus == grouventity.MembershipPending {
 			out = append(out, row)
 		}
 	}
 	return out, nil
 }
 
+// CountActive mencerminkan CountActiveMembers nyata: hanya anggota AKTIF.
+// Undangan pending tidak dihitung (pending tidak memesan slot).
 func (m *memStore) CountActive(ctx context.Context, groupID string) (int, error) {
-	rows, _ := m.ListActive(ctx, groupID)
-	return len(rows), nil
+	count := 0
+	for _, row := range m.members[groupID] {
+		if row.MembershipStatus == grouventity.MembershipActive {
+			count++
+		}
+	}
+	return count, nil
+}
+
+func (m *memStore) CreatePending(ctx context.Context, groupID, userID string, progressVisible bool, invitedAt time.Time) (repository.MemberRecord, error) {
+	name := m.users[userID]
+	if name == "" {
+		name = userID
+		m.users[userID] = name
+	}
+	invited := invitedAt
+	m.members[groupID] = append(m.members[groupID], repository.MemberRow{
+		UserID:           userID,
+		Role:             grouventity.MemberRoleMember,
+		ProgressVisible:  progressVisible,
+		MembershipStatus: grouventity.MembershipPending,
+		JoinedAt:         invitedAt,
+		InvitedAt:        &invited,
+		Name:             name,
+	})
+	return repository.MemberRecord{UserID: userID, GroupID: groupID, MembershipStatus: grouventity.MembershipPending, InvitedAt: &invited}, nil
+}
+
+func (m *memStore) ListPendingInvitations(ctx context.Context, userID string, before time.Time) ([]repository.PendingInviteRow, error) {
+	out := make([]repository.PendingInviteRow, 0)
+	for gid, members := range m.members {
+		for _, row := range members {
+			if row.UserID != userID || row.MembershipStatus != grouventity.MembershipPending {
+				continue
+			}
+			if row.InvitedAt != nil && !row.InvitedAt.After(before) {
+				continue
+			}
+			rec := m.groups[gid]
+			invited := time.Now()
+			if row.InvitedAt != nil {
+				invited = *row.InvitedAt
+			}
+			out = append(out, repository.PendingInviteRow{
+				GroupID:    gid,
+				GroupName:  rec.Name,
+				Mode:       string(rec.Mode),
+				TargetDate: rec.TargetDate,
+				HostID:     rec.HostUserID,
+				HostName:   m.users[rec.HostUserID],
+				InvitedAt:  invited,
+			})
+		}
+	}
+	return out, nil
+}
+
+func (m *memStore) AcceptPending(ctx context.Context, groupID, userID string) (repository.MemberRecord, bool, error) {
+	members := m.members[groupID]
+	for i := range members {
+		if members[i].UserID == userID && members[i].MembershipStatus == grouventity.MembershipPending {
+			members[i].MembershipStatus = grouventity.MembershipActive
+			members[i].JoinedAt = time.Now()
+			members[i].InvitedAt = nil
+			m.members[groupID] = members
+			return repository.MemberRecord{UserID: userID, GroupID: groupID, MembershipStatus: grouventity.MembershipActive}, true, nil
+		}
+	}
+	return repository.MemberRecord{}, false, nil
+}
+
+func (m *memStore) RejectPending(ctx context.Context, groupID, userID string) error {
+	members := m.members[groupID]
+	for i := range members {
+		if members[i].UserID == userID && members[i].MembershipStatus == grouventity.MembershipPending {
+			members[i].MembershipStatus = grouventity.MembershipLeft
+		}
+	}
+	m.members[groupID] = members
+	return nil
+}
+
+func (m *memStore) ExpirePending(ctx context.Context, before time.Time) error {
+	for gid, members := range m.members {
+		for i := range members {
+			if members[i].MembershipStatus == grouventity.MembershipPending && members[i].InvitedAt != nil && !members[i].InvitedAt.After(before) {
+				members[i].MembershipStatus = grouventity.MembershipLeft
+			}
+		}
+		m.members[gid] = members
+	}
+	return nil
 }
 
 func (m *memStore) SetVisibility(ctx context.Context, groupID, userID string, visible bool) error {
@@ -587,6 +687,14 @@ func (t *memTx) StartGroup(ctx context.Context, id string, startDate time.Time) 
 
 func (t *memTx) CountActiveTx(ctx context.Context, groupID string) (int, error) {
 	return t.store.CountActive(ctx, groupID)
+}
+
+func (t *memTx) FindMembershipTx(ctx context.Context, groupID, userID string) (repository.MemberRecord, bool, error) {
+	return t.store.Find(ctx, groupID, userID)
+}
+
+func (t *memTx) AcceptPendingTx(ctx context.Context, groupID, userID string) (repository.MemberRecord, bool, error) {
+	return t.store.AcceptPending(ctx, groupID, userID)
 }
 
 func (m *memStore) RunInTx(ctx context.Context, fn func(repository.GroupTx) error) error {

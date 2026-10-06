@@ -135,8 +135,8 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 
 		// Khatam Bareng — kelompok khatam estafet. Prefix dari
 		// docs/features/khatam-group.md §6. Literal "me", "history", "join",
-		// "user-search" didaftarkan sebelum "/{groupId}" agar chi tidak
-		// salah mencocokkannya sebagai id grup.
+		// "user-search", "invitations" didaftarkan sebelum "/{groupId}" agar chi
+		// tidak salah mencocokkannya sebagai id grup.
 		api.Route("/khatam/groups", func(groups chi.Router) {
 			groups.Use(dependencies.AuthMiddleware)
 
@@ -144,6 +144,7 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 			groups.Get("/history", dependencies.Group.History)
 			groups.Get("/history/{groupId}", dependencies.Group.HistoryDetail)
 			groups.Get("/user-search", dependencies.Group.UserSearch)
+			groups.Get("/invitations", dependencies.Group.Invitations)
 			groups.Post("/join", dependencies.Group.Join)
 
 			groups.Post("/", dependencies.Group.Create)
@@ -154,6 +155,8 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 			groups.Get("/{groupId}/invite", dependencies.Group.InviteInfo)
 			groups.Post("/{groupId}/invite/close", dependencies.Group.CloseInvite)
 			groups.Post("/{groupId}/invite/reopen", dependencies.Group.ReopenInvite)
+			groups.Post("/{groupId}/invitations/accept", dependencies.Group.AcceptInvitation)
+			groups.Post("/{groupId}/invitations/reject", dependencies.Group.RejectInvitation)
 			groups.Patch("/{groupId}", dependencies.Group.UpdateSettings)
 			groups.Put("/{groupId}/privacy", dependencies.Group.UpdatePrivacy)
 			groups.Delete("/{groupId}/membership", dependencies.Group.Leave)

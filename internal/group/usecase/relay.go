@@ -48,5 +48,6 @@ func (s *Service) TakeSlot(ctx context.Context, groupID, slotID, userID string) 
 		return grouventity.RelaySlot{}, err
 	}
 
-	return buildRelaySlot(taken, nameMap(membersRows)[userID], true), nil
+	// Porsi ini baru saja diambil pemanggil → isMe:true.
+	return buildRelaySlot(taken, userID, nameMap(membersRows)[userID], true), nil
 }

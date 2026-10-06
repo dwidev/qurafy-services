@@ -196,3 +196,37 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 
 	httpresponse.NoContent(w)
 }
+
+// AcceptInvitation — POST /groups/{groupId}/invitations/accept. Terima undangan
+// pending → jadi anggota aktif (§6.17). Kapasitas dicek ulang saat ini; bila
+// grup penuh, `409 GROUP_FULL`.
+func (h *Handler) AcceptInvitation(w http.ResponseWriter, r *http.Request) {
+	userID, ok := h.userID(w, r)
+	if !ok {
+		return
+	}
+
+	group, err := h.groups.AcceptInvitation(r.Context(), chi.URLParam(r, "groupId"), userID)
+	if err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	httpresponse.Success(w, http.StatusOK, group)
+}
+
+// RejectInvitation — POST /groups/{groupId}/invitations/reject. Tolak undangan
+// pending (§6.17).
+func (h *Handler) RejectInvitation(w http.ResponseWriter, r *http.Request) {
+	userID, ok := h.userID(w, r)
+	if !ok {
+		return
+	}
+
+	if err := h.groups.RejectInvitation(r.Context(), chi.URLParam(r, "groupId"), userID); err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	httpresponse.NoContent(w)
+}

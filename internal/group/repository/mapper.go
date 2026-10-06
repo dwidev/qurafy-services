@@ -115,6 +115,7 @@ type memberRecord struct {
 	ProgressVisible  bool
 	MembershipStatus grouventity.MembershipStatus
 	JoinedAt         time.Time
+	InvitedAt        *time.Time
 	LeftAt           *time.Time
 }
 
@@ -127,6 +128,7 @@ func mapMemberRecord(row generated.GroupMember) memberRecord {
 		ProgressVisible:  row.ProgressVisible,
 		MembershipStatus: grouventity.MembershipStatus(row.MembershipStatus),
 		JoinedAt:         row.JoinedAt.Time,
+		InvitedAt:        timePtr(row.InvitedAt),
 		LeftAt:           timePtr(row.LeftAt),
 	}
 }
@@ -138,7 +140,31 @@ type memberRow struct {
 	ProgressVisible  bool
 	MembershipStatus grouventity.MembershipStatus
 	JoinedAt         time.Time
+	InvitedAt        *time.Time
 	Name             string
+}
+
+// pendingInviteRow adalah satu undangan pending + konteks grup/host-nya (§6.17).
+type pendingInviteRow struct {
+	GroupID    string
+	GroupName  string
+	Mode       string
+	TargetDate time.Time
+	HostID     string
+	HostName   string
+	InvitedAt  time.Time
+}
+
+func mapPendingInviteRow(row generated.ListPendingInvitationsForUserRow) pendingInviteRow {
+	return pendingInviteRow{
+		GroupID:    formatUUID(row.GroupID),
+		GroupName:  row.GroupName,
+		Mode:       row.GroupMode,
+		TargetDate: row.TargetDate.Time,
+		HostID:     formatUUID(row.HostUserID),
+		HostName:   row.HostName,
+		InvitedAt:  row.InvitedAt.Time,
+	}
 }
 
 func mapMemberRow(row generated.ListActiveMemberRowsRow) memberRow {
@@ -148,6 +174,7 @@ func mapMemberRow(row generated.ListActiveMemberRowsRow) memberRow {
 		ProgressVisible:  row.ProgressVisible,
 		MembershipStatus: grouventity.MembershipStatus(row.MembershipStatus),
 		JoinedAt:         row.JoinedAt.Time,
+		InvitedAt:        timePtr(row.InvitedAt),
 		Name:             row.DisplayName,
 	}
 }

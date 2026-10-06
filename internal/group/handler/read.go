@@ -124,6 +124,22 @@ func (h *Handler) HistoryDetail(w http.ResponseWriter, r *http.Request) {
 	httpresponse.Success(w, http.StatusOK, detail)
 }
 
+// Invitations — GET /groups/invitations. Undangan pending pemanggil (§6.17).
+func (h *Handler) Invitations(w http.ResponseWriter, r *http.Request) {
+	userID, ok := h.userID(w, r)
+	if !ok {
+		return
+	}
+
+	invitations, err := h.groups.ListInvitations(r.Context(), userID)
+	if err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	httpresponse.Success(w, http.StatusOK, invitations)
+}
+
 // UserSearch — GET /groups/user-search?q=&excludeIds= (§6.13).
 func (h *Handler) UserSearch(w http.ResponseWriter, r *http.Request) {
 	userID, ok := h.userID(w, r)

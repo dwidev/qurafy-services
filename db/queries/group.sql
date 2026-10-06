@@ -92,6 +92,11 @@ INSERT INTO group_members (group_id, user_id, role, progress_visible)
 VALUES ($1, $2, $3, $4)
 RETURNING *;
 
+-- name: CreatePendingMember :one
+INSERT INTO group_members (group_id, user_id, role, progress_visible, membership_status, invited_at)
+VALUES ($1, $2, 'member', $3, 'pending', $4)
+RETURNING *;
+
 -- name: FindActiveMembership :one
 SELECT * FROM group_members
 WHERE user_id = $1 AND membership_status = 'active';
@@ -108,6 +113,40 @@ ORDER BY joined_at ASC;
 -- name: CountActiveMembers :one
 SELECT count(*) FROM group_members
 WHERE group_id = $1 AND membership_status = 'active';
+
+-- name: ListPendingInvitationsForUser :many
+SELECT m.id, m.group_id, m.user_id, m.role, m.progress_visible, m.membership_status,
+       m.joined_at, m.invited_at, m.left_at, g.name AS group_name, g.mode AS group_mode,
+       g.target_date, g.host_user_id, h.name AS host_name
+FROM group_members m
+JOIN khatam_groups g ON g.id = m.group_id
+JOIN users h ON h.id = g.host_user_id
+WHERE m.user_id = $1
+  AND m.membership_status = 'pending'
+  AND (m.invited_at IS NULL OR m.invited_at > $2)
+ORDER BY m.invited_at DESC;
+
+-- name: FindPendingMembership :one
+SELECT * FROM group_members
+WHERE group_id = $1 AND user_id = $2 AND membership_status = 'pending';
+
+-- name: AcceptMembership :one
+UPDATE group_members
+SET membership_status = 'active', joined_at = now(), invited_at = NULL
+WHERE group_id = $1 AND user_id = $2 AND membership_status = 'pending'
+RETURNING *;
+
+-- name: RejectMembership :exec
+UPDATE group_members
+SET membership_status = 'left', left_at = now()
+WHERE group_id = $1 AND user_id = $2 AND membership_status = 'pending';
+
+-- name: ExpirePendingInvitations :exec
+UPDATE group_members
+SET membership_status = 'left', left_at = now()
+WHERE membership_status = 'pending'
+  AND invited_at IS NOT NULL
+  AND invited_at <= $1;
 
 -- name: UpdateMemberVisibility :exec
 UPDATE group_members
@@ -142,18 +181,18 @@ WHERE group_id = $1 AND membership_status = 'active';
 
 -- name: ListActiveMemberRows :many
 SELECT m.id, m.user_id, m.role, m.progress_visible, m.membership_status,
-       m.joined_at, m.left_at, u.name AS display_name
+       m.joined_at, m.invited_at, m.left_at, u.name AS display_name
 FROM group_members m
 JOIN users u ON u.id = m.user_id
-WHERE m.group_id = $1 AND m.membership_status = 'active'
+WHERE m.group_id = $1 AND m.membership_status IN ('active', 'pending')
 ORDER BY m.joined_at ASC;
 
 -- name: FindMemberRow :many
 SELECT m.id, m.user_id, m.role, m.progress_visible, m.membership_status,
-       m.joined_at, m.left_at, u.name AS display_name
+       m.joined_at, m.invited_at, m.left_at, u.name AS display_name
 FROM group_members m
 JOIN users u ON u.id = m.user_id
-WHERE m.group_id = $1 AND m.membership_status = 'active'
+WHERE m.group_id = $1 AND m.membership_status IN ('active', 'pending')
 ORDER BY m.joined_at ASC
 LIMIT sqlc.arg('limit');
 
@@ -341,8 +380,9 @@ WHERE m.user_id = $1 AND g.id = $2;
 -- name: ListGroupMembersAll :many
 -- Semua anggota yang pernah ikut (aktif maupun keluar), untuk layar Detail
 -- riwayat (§6.16). Urut roster (joined_at), bukan peringkat (BR-GROUP-3).
+-- Undangan pending dikecualikan: yang belum di-ACC bukan peserta.
 SELECT m.user_id, u.name, m.role, m.progress_visible, m.membership_status, m.joined_at
 FROM group_members m
 JOIN users u ON u.id = m.user_id
-WHERE m.group_id = $1
+WHERE m.group_id = $1 AND m.membership_status <> 'pending'
 ORDER BY m.joined_at ASC;

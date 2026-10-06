@@ -52,9 +52,10 @@ func TestCreateGroup_TargetMustBeStrictlyFuture(t *testing.T) {
 	}
 }
 
-// TestCreateGroup_InvitesInitialMembersAndDedupes memastikan undangan awal
-// menambah anggota, membuang duplikat & host.
-func TestCreateGroup_InvitesInitialMembersAndDedupes(t *testing.T) {
+// TestCreateGroup_InvitesInitialMembersAsPending memastikan undangan awal saat
+// buat grup masuk sebagai PENDING (bukan anggota aktif), membuang duplikat &
+// host. Yang diundang menunggu ACC sendiri (§6.17).
+func TestCreateGroup_InvitesInitialMembersAsPending(t *testing.T) {
 	svc, store := newTestService(entitlement.TierFree)
 
 	group, err := svc.CreateGroup(context.Background(), CreateGroupInput{
@@ -64,10 +65,22 @@ func TestCreateGroup_InvitesInitialMembersAndDedupes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateGroup: %v", err)
 	}
-	// host + a + b + c = 4 (duplikat & kosong & host dibuang, cap Free 5 cukup).
+
+	// Hanya host yang aktif. Undangan awal tidak dihitung sebagai anggota aktif.
 	count, _ := store.CountActive(context.Background(), group.ID)
-	if count != 4 {
-		t.Fatalf("anggota = %d, mau 4 (dedupe)", count)
+	if count != 1 {
+		t.Fatalf("anggota aktif = %d, mau 1 (hanya host)", count)
+	}
+
+	// Tiga undangan pending: a, b, c (duplikat, kosong, dan host dibuang).
+	pending := 0
+	for _, row := range store.members[group.ID] {
+		if row.MembershipStatus == grouventity.MembershipPending {
+			pending++
+		}
+	}
+	if pending != 3 {
+		t.Fatalf("undangan pending = %d, mau 3 (a, b, c)", pending)
 	}
 }
 

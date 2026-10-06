@@ -81,6 +81,7 @@ type GroupMember struct {
 	ProgressVisible  bool
 	MembershipStatus string
 	JoinedAt         pgtype.Timestamptz
+	InvitedAt        pgtype.Timestamptz
 	LeftAt           pgtype.Timestamptz
 }
 

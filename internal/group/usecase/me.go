@@ -169,11 +169,13 @@ func (s *Service) Start(ctx context.Context, groupID, userID string) (grouventit
 }
 
 // orderedMemberIDs mengembalikan ID anggota aktif urut joined_at menaik.
+// Undangan pending dikecualikan: belum dapat porsi.
 func (s *Service) orderedMemberIDs(ctx context.Context, groupID string) ([]string, error) {
 	members, err := s.members.ListActive(ctx, groupID)
 	if err != nil {
 		return nil, err
 	}
+	members = activeMembers(members)
 
 	pairs := make([]memberJoin, 0, len(members))
 	for _, m := range members {

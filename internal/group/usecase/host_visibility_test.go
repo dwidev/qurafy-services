@@ -16,7 +16,9 @@ import (
 // dan riwayat grup.
 
 // seedHostVisibilityGroup menyiapkan grup berisi host + satu anggota tanpa
-// consent ("u-shy") yang memegang satu porsi tuntas.
+// consent ("u-shy") yang memegang satu porsi tuntas, plus anggota ketiga tanpa
+// consent ("u-shy2") yang memegang porsi lain — supaya dari sudut pandang
+// u-shy ada porsi ORANG LAIN tanpa consent yang benar-benar tersembunyi.
 func seedHostVisibilityGroup(t *testing.T) (*Service, *memStore, string) {
 	t.Helper()
 
@@ -27,11 +29,17 @@ func seedHostVisibilityGroup(t *testing.T) (*Service, *memStore, string) {
 		UserID: "u-shy", Role: grouventity.MemberRoleMember, ProgressVisible: false,
 		MembershipStatus: grouventity.MembershipActive, JoinedAt: time.Now(), Name: shyDisplayName,
 	})
+	store.members[groupID] = append(store.members[groupID], repository.MemberRow{
+		UserID: "u-shy2", Role: grouventity.MemberRoleMember, ProgressVisible: false,
+		MembershipStatus: grouventity.MembershipActive, JoinedAt: time.Now(), Name: shy2DisplayName,
+	})
 	hostSlot := slotDone(groupID, day(2026, 9, 12), "u-host")
 	hostSlot.ID = "slot-host"
 	shySlot := slotDone(groupID, day(2026, 9, 13), "u-shy")
 	shySlot.ID = "slot-shy"
-	store.slots[groupID] = []repository.RelaySlotRecord{hostSlot, shySlot}
+	shy2Slot := slotDone(groupID, day(2026, 9, 14), "u-shy2")
+	shy2Slot.ID = "slot-shy2"
+	store.slots[groupID] = []repository.RelaySlotRecord{hostSlot, shySlot, shy2Slot}
 	g := store.groups[groupID]
 	g.IsStarted = true
 	store.groups[groupID] = g
@@ -39,9 +47,12 @@ func seedHostVisibilityGroup(t *testing.T) (*Service, *memStore, string) {
 	return svc, store, groupID
 }
 
-// shyDisplayName adalah nama tampil anggota tanpa consent pada seed di atas;
-// wire membawa nama ini (bukan userID) sebagai holderName.
-const shyDisplayName = "Ustadz Shy"
+// shyDisplayName & shy2DisplayName adalah nama tampil anggota tanpa consent
+// pada seed di atas; wire membawa nama ini (bukan userID) sebagai holderName.
+const (
+	shyDisplayName  = "Ustadz Shy"
+	shy2DisplayName = "Ustadz Shy Dua"
+)
 
 // TestHostSeesAll_DetailMembers: host melihat anggota tanpa consent dengan
 // isHidden:false dan nama pemegangnya.
@@ -58,12 +69,20 @@ func TestHostSeesAll_DetailMembers(t *testing.T) {
 		t.Fatalf("Detail (host): %v", err)
 	}
 
-	// Anggota biasa: porsi u-shy tersembunyi.
-	if visibleSlotFor(memberView.RelaySlots, shyDisplayName) != nil {
-		t.Fatalf("anggota biasa: porsi u-shy harus tersembunyi")
+	// Anggota biasa (u-shy): porsi MILIKNYA SENDIRI selalu terlihat (isMe:true),
+	// tetapi porsi anggota lain tanpa consent (u-shy2) tetap tersembunyi.
+	if visibleSlotFor(memberView.RelaySlots, shy2DisplayName) != nil {
+		t.Fatalf("anggota biasa: porsi u-shy2 (orang lain, tanpa consent) harus tersembunyi")
 	}
 	if !hasHiddenSlot(memberView.RelaySlots) {
 		t.Fatalf("anggota biasa: harus ada porsi isHidden, dapat %+v", memberView.RelaySlots)
+	}
+	ownSlot := slotForMe(memberView.RelaySlots)
+	if ownSlot == nil {
+		t.Fatalf("anggota biasa: porsi miliknya harus ditandai isMe, dapat %+v", memberView.RelaySlots)
+	}
+	if ownSlot.IsHidden {
+		t.Fatalf("anggota biasa: porsi miliknya sendiri tak boleh isHidden")
 	}
 
 	// Host: porsi u-shy terlihat dengan nama.
@@ -186,4 +205,14 @@ func hasHiddenSlot(slots []grouventity.RelaySlot) bool {
 		}
 	}
 	return false
+}
+
+// slotForMe mengembalikan porsi pertama bertanda isMe (milik pemanggil), atau nil.
+func slotForMe(slots []grouventity.RelaySlot) *grouventity.RelaySlot {
+	for i := range slots {
+		if slots[i].IsMe {
+			return &slots[i]
+		}
+	}
+	return nil
 }

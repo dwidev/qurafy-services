@@ -1470,11 +1470,11 @@ Fitur **khatam berkelompok (estafet)** — satu kelompok, satu mushaf dibagi per
 **Berlaku untuk semua endpoint di bawah ini:**
 
 - **Auth:** API Security Headers + `Authorization: Bearer <accessToken>`.
-- **Header `X-Timezone`:** opsional tapi dianjurkan — menentukan batas hari kalender untuk status porsi (`scheduled`/`running`/`done`/`missed`) dan label `date`/`timeRange`. Fallback `Asia/Jakarta` (§0).
+- **Header `X-Timezone`:** opsional tapi dianjurkan — menentukan batas hari kalender untuk status porsi (`scheduled`/`running`/`done`/`missed`) dan label `date`/`timeRange`. **Batas hari inilah tenggat mengikat** porsi (selesai sebelum `23:59:59` hari itu); `timeRange` hanyalah perkiraan (§3.20.0 `RelaySlot`). Fallback `Asia/Jakarta` (§0).
 - **Envelope:** `{"code","message","data"}` (camelCase). Error mengikuti §0.
 - **Mode:** hanya `"estafet"` di v1. Mode `"bersama"` ditunda → kirim `422 GROUP_MODE_UNSUPPORTED`.
 - **Satu pengguna = satu grup aktif.** `/groups/me` karena itu satu objek atau `null`, bukan daftar.
-- **Reservasi path:** literal `me`, `history`, `join`, `user-search` didaftarkan sebelum `/{groupId}`; klien **tidak perlu** URL-encode khusus untuk keduanya.
+- **Reservasi path:** literal `me`, `history`, `join`, `user-search`, `invitations` didaftarkan sebelum `/{groupId}`; klien **tidak perlu** URL-encode khusus untuk keduanya.
 
 **Daftar endpoint:**
 
@@ -1496,6 +1496,9 @@ Fitur **khatam berkelompok (estafet)** — satu kelompok, satu mushaf dibagi per
 | `DELETE` | `/groups/{groupId}?confirm=true`                | host            | `204`  |
 | `POST`   | `/groups/{groupId}/restore`                     | anggota         | `200`  |
 | `GET`    | `/groups/user-search?q=&excludeIds=`            | Bearer          | `200`  |
+| `GET`    | `/groups/invitations`                           | Bearer          | `200`  |
+| `POST`   | `/groups/{groupId}/invitations/accept`          | Bearer (diundang) | `200` |
+| `POST`   | `/groups/{groupId}/invitations/reject`          | Bearer (diundang) | `204` |
 | `GET`    | `/groups/{groupId}/analytics`                   | anggota         | `200`  |
 | `GET`    | `/groups/history`                               | Bearer          | `200`  |
 | `GET`    | `/groups/history/{groupId}`                     | peserta grup    | `200`  |
@@ -1520,8 +1523,9 @@ Model Dart UI mobile **dipetakan 1:1** ke objek di bawah (nama field sama, camel
   "isHost": true,
   "isStarted": true,
   "members": [
-    { "id": "m-1", "name": "Kamu", "isHost": true, "isMe": true, "hasConsent": true, "progressPercent": 46 },
-    { "id": "m-3", "name": "Fajar", "isHost": false, "isMe": false, "hasConsent": true, "progressPercent": 30 }
+    { "id": "m-1", "name": "Kamu", "isHost": true, "isMe": true, "membershipStatus": "active", "hasConsent": true, "progressPercent": 46 },
+    { "id": "m-3", "name": "Fajar", "isHost": false, "isMe": false, "membershipStatus": "active", "hasConsent": true, "progressPercent": 30 },
+    { "id": "m-7", "name": "Salma", "isHost": false, "isMe": false, "membershipStatus": "pending", "hasConsent": true, "progressPercent": null }
   ]
 }
 ```
@@ -1532,27 +1536,30 @@ Model Dart UI mobile **dipetakan 1:1** ke objek di bawah (nama field sama, camel
 | `name`                      | string                 | tidak              | Muncul di notifikasi & layar kunci.                                                     |
 | `mode`                      | string                 | tidak              | Terkunci setelah dibuat. v1 hanya `"estafet"`.                                          |
 | `targetDate`                | string (`YYYY-MM-DD`)  | tidak              | Sisa hari dihitung klien.                                                               |
-| `memberCount`               | int                    | tidak              | Jumlah anggota **total** (angka, bukan panjang array).                                  |
+| `memberCount`               | int                    | tidak              | Jumlah anggota **AKTIF** (angka, bukan panjang array). **Undangan `pending` tidak dihitung.** |
 | `collectiveProgressPercent` | int (0–100)            | tidak              | Progres **kolektif**, bukan angka pribadi.                                              |
 | `isArchived`                | bool                   | tidak              | `true` = arsip otomatis (90 hari tanpa kegiatan).                                       |
 | `isHost`                    | bool                   | tidak              | Pemanggil adalah host grup ini.                                                         |
 | `isStarted`                 | bool                   | tidak              | `false` = masih ruang tunggu (lobby); porsi/progres belum jalan.                        |
-| `members`                   | array `GroupMember`    | tidak (boleh `[]`) | Daftar anggota. **Penuh** di `/groups/me`, `/groups/{id}`, `/groups/history/{id}`; **cuplikan (maks 5)** di kartu ringkas `GroupArchiveSummary` (§3.20.15). Pakai `memberCount` untuk total. |
+| `members`                   | array `GroupMember`    | tidak (boleh `[]`) | Daftar anggota **+ undangan pending**. **Penuh** di `/groups/me`, `/groups/{id}`, `/groups/history/{id}`; **cuplikan (maks 5)** di kartu ringkas `GroupArchiveSummary` (§3.20.15). Pakai `memberCount` untuk total. |
 
 > **`members` vs `memberCount`:** `members` boleh **lebih pendek** dari `memberCount` — pada kartu ringkas (`GroupArchiveSummary`) hanya 5 pertama untuk tumpukan avatar. Jangan simpulkan jumlah anggota dari `len(members)`; pakai `memberCount`. Untuk roster lengkap, ambil dari `/groups/me`, `/groups/{id}`, atau `/groups/history/{id}`.
+>
+> **Anggota `pending`** (diundang manual oleh host, belum menekan Terima) tetap tampil di roster dengan `membershipStatus:"pending"`, tetapi **tidak dihitung** di `memberCount` dan `progressPercent`-nya selalu `null`. Roster riwayat (`/groups/history/{id}`) tidak menyertakan pending (belum pernah jadi peserta).
 
 #### `GroupMember`
 
 ```json
-{ "id": "m-1", "name": "Kamu", "isHost": true, "isMe": true, "hasConsent": true, "progressPercent": 46 }
+{ "id": "m-1", "name": "Kamu", "isHost": true, "isMe": true, "membershipStatus": "active", "hasConsent": true, "progressPercent": 46 }
 ```
 
-| Field             | Tipe       | Nullable | Catatan                                                                                       |
-| ----------------- | ---------- | -------- | --------------------------------------------------------------------------------------------- |
+| Field              | Tipe       | Nullable | Catatan                                                                                       |
+| ------------------ | ---------- | -------- | --------------------------------------------------------------------------------------------- |
 | `id`              | string     | tidak    | ID pengguna.                                                                                  |
 | `name`            | string     | tidak    | Nama tampil.                                                                                  |
 | `isHost`          | bool       | tidak    | Host grup.                                                                                    |
 | `isMe`            | bool       | tidak    | Anggota ini pemanggil — dipakai klien untuk "giliranmu".                                       |
+| `membershipStatus` | string    | tidak    | `"active"` (anggota penuh) atau `"pending"` (diundang, belum Terima). Tampil di roster host; `pending` tanpa progres. |
 | `hasConsent`      | bool       | tidak    | Visibilitas progres ke anggota lain. **Bawaan `true` (terlihat)**; anggota dapat menyembunyikan lewat Setelan Privasi setelah bergabung. Dilaporkan apa adanya, termasuk ke host. |
 | `progressPercent` | int (0–100) | **ya**   | **Bermakna bila `hasConsent:true` ATAU pemanggil host.** Bila `false` **dan bukan host**, server kirim `null` — **jangan `0`**. |
 
@@ -1574,6 +1581,7 @@ Model Dart UI mobile **dipetakan 1:1** ke objek di bawah (nama field sama, camel
   "verseCount": 20,
   "status": "running",
   "holderName": "Kamu",
+  "isMe": true,
   "isHidden": false,
   "isOpenForRelay": false
 }
@@ -1583,18 +1591,36 @@ Model Dart UI mobile **dipetakan 1:1** ke objek di bawah (nama field sama, camel
 | ---------------- | ------------------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------- |
 | `id`             | string                                                  | tidak    |                                                                                                             |
 | `dayNumber`      | int                                                     | tidak    | Nomor hari porsi.                                                                                           |
-| `date`           | string (`YYYY-MM-DD`)                                   | tidak    | Tanggal porsi.                                                                                              |
-| `timeRange`      | string                                                  | tidak    | Slot jam, mis. `"05:00 – 14:00"`.                                                                           |
+| `date`           | string (`YYYY-MM-DD`)                                   | tidak    | Tanggal giliran porsi. **Ini yang mengikat**: porsi harus selesai sebelum `23:59:59` pada tanggal ini (TZ host). |
+| `timeRange`      | string                                                  | tidak    | **Perkiraan** rentang jam giliran, mis. `"05:00 – 14:00"`. **Bukan** jadwal mengikat — pemegang bebas membaca kapan saja sepanjang `date`. Lihat catatan di bawah. |
 | `verseRange`     | string                                                  | tidak    | Label siap tampil, mis. `"Al-Baqarah 21 – 141"`.                                                            |
 | `start`          | object `VersePosition`                                  | **ya**   | `null` bila data terstruktur tak tersedia — kartu jatuh ke `verseRange`.                                    |
 | `end`            | object `VersePosition`                                  | ya       | `null` mengikuti aturan `start`.                                                                            |
 | `verseCount`     | int                                                     | ya       | Jumlah ayat porsi.                                                                                          |
-| `status`         | `"scheduled"` \| `"running"` \| `"done"` \| `"missed"`  | tidak    | `missed` netral (bukan penilaian).                                                                          |
-| `holderName`     | string                                                  | **ya**   | Nama pemegang bila consent ada ATAU pemanggil host. `null` + `isHidden:false` = "Belum dipegang". |
-| `isHidden`       | bool                                                    | tidak    | Pemegang ada tapi tanpa consent (dan bukan host) → UI "Tersembunyi". **Selalu `false` untuk host.** Bawaan `false`. |
+| `status`         | `"scheduled"` \| `"running"` \| `"done"` \| `"missed"`  | tidak    | `scheduled` **termasuk porsi hari ini yang gilirannya berjalan**; `running` = sudah diambil/dibaca. Lihat **semantik status** di bawah. `missed` netral (bukan penilaian). |
+| `holderName`     | string                                                  | **ya**   | Nama pemegang bila consent ada ATAU pemanggil host ATAU porsi milik pemanggil (`isMe:true`). `null` + `isHidden:false` = "Belum dipegang". |
+| `isMe`           | bool                                                    | tidak    | **`true` bila porsi ini milik pemanggil.** **Klien WAJIB memakai `isMe` untuk "giliranmu"** — jangan menyimpulkan dari `status`. Bawaan `false`. |
+| `isHidden`       | bool                                                    | tidak    | Pemegang ada tapi tanpa consent (dan bukan host) → UI "Tersembunyi". **Selalu `false` bila `isMe:true` atau host.** Bawaan `false`. |
 | `isOpenForRelay` | bool                                                    | tidak    | Porsi terbuka untuk diambil → UI menampilkan tombol "Ambil". Bawaan `false`.                                |
 
+> ### ⚠️ Semantik `status` — jangan pakai untuk "giliranmu"
+>
+> | Status | Arti | Kapan |
+> | --- | --- | --- |
+> | `scheduled` | Porsi menunggu dibaca. **Termasuk porsi HARI INI yang gilirannya sedang berjalan.** | Selama belum diambil & belum lewat tenggat |
+> | `running` | **Sudah diambil/dibaca** oleh pemegangnya | Setelah aksi "Ambil"/"Mulai baca" |
+> | `done` | Selesai | Setelah pemegang menandai selesai |
+> | `missed` | Lewat tenggat | Setelah `date < hari ini` |
+>
+> **Kesalahan umum:** menganggap `running` = "giliranku sekarang" lalu menyembunyikan `scheduled`. Akibatnya **porsi hari ini tidak muncul** padahal itu justru bagian pemanggil yang harus dibaca. **Gunakan `isMe`**, bukan `status`, untuk menentukan "giliranmu". Porsi `scheduled` hari ini **wajib ditampilkan** dengan tombol "Mulai baca".
+
 Papan **selalu urut waktu** (hari → jam).
+
+> **`timeRange` adalah PERKIRAAN, bukan jadwal mengikat.** Server membagi jendela 05:00–23:00 secara rata ke porsi hari itu hanya untuk memberi *urutan tampilan* di papan giliran. Pemegang porsi **boleh membaca kapan saja** sepanjang `date`-nya.
+>
+> **Yang mengikat adalah `date`** (deadline): porsi harus selesai sebelum **`23:59:59` pada `date`** (TZ host). Lewat itu → `status:"missed"` + `isOpenForRelay:true` (siapa pun boleh ambil alih).
+>
+> **Wajib untuk klien:** jangan pernah memblokir atau memaksa pemegang membaca hanya di dalam `timeRange`. Beri label pada `timeRange` sebagai **perkiraan** (mis. "Perkiraan giliran" / "± 3 jam"), dan tampilkan tenggat sebagai **"Selesai sebelum 24:00 · <tanggal>"**. Menyembunyikan tombol baca di luar `timeRange` adalah bug.
 
 **Arti `isOpenForRelay`:** `true` = porsi **belum ada pemegang** dan boleh diambil siapa pun (server yang menetapkan; pemicunya *belum ada pemegang*, bukan porsi terlewat). Setelah diambil → `status:"running"`, `holderName`=pengambil, `isOpenForRelay:false`.
 
@@ -1726,11 +1752,13 @@ Grup aktif yang diikuti pemanggil. Karena satu pengguna = satu grup aktif, ini s
 | `mode`          | tidak | Bila kosong, server memakai `"estafet"`. Nilai selain `"estafet"` → `422 GROUP_MODE_UNSUPPORTED`. |
 | `targetDate`    | ya    | Harus > hari ini → `422 GROUP_TARGET_DATE_INVALID`.                                              |
 | `timezone`      | tidak | IANA. Bila kosong, server memakai `"UTC"`; klien dianjurkan mengirim zona perangkat.             |
-| `inviteUserIds` | tidak | Pengguna yang langsung diundang. Pembuat otomatis jadi host & anggota pertama.                    |
+| `inviteUserIds` | tidak | Pengguna yang diundang. Masuk sebagai **undangan pending** (`membershipStatus:"pending"`) — menunggu mereka menekan Terima (§3.20.19), **bukan** langsung anggota aktif. Pembuat otomatis jadi host & anggota pertama. |
 
-**Response `201 Created`:** `data` = objek `Group` lengkap dengan `isHost:true`, `isStarted:false`, `members` = pembuat + yang diundang.
+**Response `201 Created`:** `data` = objek `Group` lengkap dengan `isHost:true`, `isStarted:false`, `members` = pembuat (aktif) + yang diundang (pending).
 
 > Setelah ini UI masuk **ruang tunggu** (lobby): kode/QR undangan + roster anggota, sampai host menekan Start.
+>
+> **Yang diundang belum jadi anggota** sampai mereka menerima undangan (§3.20.19). Mereka tampil di roster host dengan `membershipStatus:"pending"` dan tidak dihitung `memberCount`.
 
 **Error:** `422 GROUP_NAME_REQUIRED` · `422 GROUP_MODE_UNSUPPORTED` · `422 GROUP_TARGET_DATE_INVALID` · `422 GROUP_HOST_LIMIT_EXCEEDED`.
 
@@ -1757,7 +1785,7 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail. Roster anggota 
         "verseRange": "Al-Baqarah 41 – 60",
         "start": { "surah": 2, "verse": 41, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة", "juz": 1, "page": 5 },
         "end": { "surah": 2, "verse": 60, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة", "juz": 1, "page": 7 },
-        "verseCount": 20, "status": "running", "holderName": "Kamu", "isHidden": false, "isOpenForRelay": false
+        "verseCount": 20, "status": "running", "holderName": "Kamu", "isMe": true, "isHidden": false, "isOpenForRelay": false
       }
     ],
     "openRelaySlots": [
@@ -1766,7 +1794,7 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail. Roster anggota 
         "verseRange": "Ali Imran 1 – 30",
         "start": { "surah": 3, "verse": 1, "surahNameId": "Ali 'Imran", "surahNameArabic": "آل عمران", "juz": 3, "page": 9 },
         "end": { "surah": 3, "verse": 30, "surahNameId": "Ali 'Imran", "surahNameArabic": "آل عمران", "juz": 3, "page": 11 },
-        "verseCount": 30, "status": "scheduled", "holderName": null, "isHidden": false, "isOpenForRelay": true
+        "verseCount": 30, "status": "scheduled", "holderName": null, "isMe": false, "isHidden": false, "isOpenForRelay": true
       }
     ],
     "openRelayCount": 7
@@ -1816,6 +1844,8 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail. Roster anggota 
   "pagination": { "page": 1, "limit": 20, "totalItems": 63, "totalPages": 4, "hasNextPage": true }
 }
 ```
+
+> **`timeRange` di papan ini = perkiraan urutan, bukan jadwal.** Lihat catatan lengkap di §3.20.0 `RelaySlot`. Deadline porsi tetap **sebelum `23:59:59` pada `date`**.
 
 **Error:** `400 INVALID_REQUEST` (`date` bukan `YYYY-MM-DD`, atau `status` di luar daftar) · `403 GROUP_NOT_MEMBER`.
 
@@ -2116,6 +2146,71 @@ Layar **Detail riwayat**: nama, label status, progres akhir, aksi "Lihat analiti
 
 ---
 
+### 3.20.19 Undangan pending (diundang → Terima/Tolak)
+
+Saat host membuat grup dengan `inviteUserIds` (§3.20.2), pengguna yang dipilih **tidak langsung menjadi anggota aktif**. Mereka masuk sebagai **undangan pending** dan menunggu keputusan sendiri. Ini memisahkan "diundang" dari "bergabung": roster host menampilkan mereka dengan `membershipStatus:"pending"` (§3.20.0), tetapi mereka **belum** dapat porsi, **belum** dihitung `memberCount`, dan **belum** bisa membuka Detail.
+
+**Aturan kunci:**
+
+- **Pending memesan slot?** Tidak. Kapasitas dicek **ulang saat Terima** ("first-accept wins"). Bila grup sudah penuh saat Terima → `409 GROUP_FULL`.
+- **Satu grup aktif per pengguna** tetap berlaku: bila pemanggil sudah jadi anggota aktif di grup lain, Terima → `409 ALREADY_IN_ACTIVE_GROUP`.
+- **Kedaluwarsa:** undangan pending berlaku **7 hari** sejak dikirim. Lewat itu dianggap hilang (`404 INVITATION_NOT_FOUND`), tanpa perlu aksi.
+- **Join via kode** (§3.20.8): bila pemanggil sudah punya undangan pending untuk grup yang sama, ia diangkat jadi anggota aktif (bukan baris ganda).
+
+#### `GET /groups/invitations` — Daftar undangan pending
+
+`GET /api/v1/khatam/groups/invitations`
+
+**Auth:** Bearer. **Response `200 OK`:** `data` = array `GroupInvitation` (boleh `[]`). Hanya undangan yang belum kedaluwarsa.
+
+```json
+{
+  "code": "200",
+  "message": "success",
+  "data": [
+    {
+      "groupId": "grp-estafet-1",
+      "groupName": "Khatam Keluarga",
+      "mode": "estafet",
+      "targetDate": "2026-10-06",
+      "hostId": "u-host",
+      "hostName": "Fahmi",
+      "invitedAt": "2026-09-12T08:00:00Z",
+      "expiresAt": "2026-09-19T08:00:00Z"
+    }
+  ]
+}
+```
+
+| Field       | Tipe                  | Catatan                                |
+| ----------- | --------------------- | -------------------------------------- |
+| `groupId`   | string                | ID grup pengundang.                    |
+| `groupName` | string                | Nama grup.                             |
+| `mode`      | string                | Terkunci; v1 `"estafet"`.              |
+| `targetDate`| string (`YYYY-MM-DD`) | Target grup.                           |
+| `hostId`    | string                | ID host.                               |
+| `hostName`  | string                | Nama tampil host.                      |
+| `invitedAt` | string (RFC3339)      | Kapan undangan dikirim (UTC).          |
+| `expiresAt` | string (RFC3339)      | Kapan undangan kedaluwarsa (UTC).      |
+
+#### `POST /groups/{groupId}/invitations/accept` — Terima undangan
+
+**Auth:** Bearer + pemanggil adalah penerima undangan pending itu. Tanpa body.
+
+**Response `200 OK`:** `data` = `Group` terbaru dari sudut pandang penerima (ia kini `isMe`, `membershipStatus:"active"`).
+
+**Error:** `404 GROUP_NOT_FOUND` · `404 INVITATION_NOT_FOUND` (tak ada pending / sudah kedaluwarsa) · `409 GROUP_FULL` (grup penuh saat Terima) · `409 ALREADY_IN_ACTIVE_GROUP` (sudah aktif di grup lain).
+
+#### `POST /groups/{groupId}/invitations/reject` — Tolak undangan
+
+**Auth:** Bearer + pemanggil adalah penerima undangan pending itu. Tanpa body.
+
+**Response `204 No Content`** (tanpa body).
+
+**Error:** `404 INVITATION_NOT_FOUND`.
+
+---
+
 ### 3.20.18 Error register (Khatam Bareng)
 
 Error mengikuti envelop §0 (`{"code","message"}`). Kode-kode ini **dipetakan ke layar** di klien.
@@ -2137,6 +2232,8 @@ Error mengikuti envelop §0 (`{"code","message"}`). Kode-kode ini **dipetakan ke
 | `INVITE_CLOSED`             | 409  | Undangan ditutup host / window join lewat.             |
 | `INVITE_WINDOW_EXPIRED`     | 409  | Lewat masa berlaku.                                    |
 | `INVITE_ALREADY_CLOSED`     | 409  | Stop ulang undangan yang sudah tutup.                  |
+| `INVITATION_NOT_FOUND`      | 404  | Tak ada undangan pending (belum diundang / sudah diterima / ditolak / kedaluwarsa). |
+| `ALREADY_IN_ACTIVE_GROUP`   | 409  | Terima undangan saat sudah aktif di grup lain.         |
 | `RELAY_SLOT_ALREADY_TAKEN`  | 409  | Porsi sudah dipegang.                                  |
 | `RELAY_SLOT_NOT_OPEN`       | 409  | Porsi tidak terbuka untuk relay.                       |
 | `NOT_GROUP_PARTICIPANT`     | 403  | Grup bukan bagian dari riwayat pemanggil.              |

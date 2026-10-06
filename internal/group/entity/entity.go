@@ -26,8 +26,9 @@ const (
 type MembershipStatus string
 
 const (
-	MembershipActive MembershipStatus = "active"
-	MembershipLeft   MembershipStatus = "left"
+	MembershipActive  MembershipStatus = "active"
+	MembershipLeft    MembershipStatus = "left"
+	MembershipPending MembershipStatus = "pending"
 )
 
 // MemberRole adalah peran anggota dalam grup.
@@ -100,13 +101,30 @@ type Group struct {
 // GroupMember adalah satu anggota seperti tampil di wire shape §6.0.2.
 // ProgressPercent nullable: dikirim angka bila pemanggil boleh melihatnya
 // (anggota itu terlihat ATAU pemanggil host); selain itu null (jangan 0).
+//
+// MembershipStatus: "active" (anggota penuh) atau "pending" (diundang, belum
+// menekan Terima — tampil di roster host tapi belum dapat porsi).
 type GroupMember struct {
-	ID              string `json:"id"`
-	Name            string `json:"name"`
-	IsHost          bool   `json:"isHost"`
-	IsMe            bool   `json:"isMe"`
-	HasConsent      bool   `json:"hasConsent"`
-	ProgressPercent *int   `json:"progressPercent"`
+	ID               string           `json:"id"`
+	Name             string           `json:"name"`
+	IsHost           bool             `json:"isHost"`
+	IsMe             bool             `json:"isMe"`
+	MembershipStatus MembershipStatus `json:"membershipStatus"`
+	HasConsent       bool             `json:"hasConsent"`
+	ProgressPercent  *int             `json:"progressPercent"`
+}
+
+// GroupInvitation adalah satu undangan pending untuk pemanggil (§6.17):
+// grup yang mengundangnya, siapa hostnya, dan kapan undangan berakhir.
+type GroupInvitation struct {
+	GroupID    string `json:"groupId"`
+	GroupName  string `json:"groupName"`
+	Mode       string `json:"mode"`
+	TargetDate string `json:"targetDate"`
+	HostID     string `json:"hostId"`
+	HostName   string `json:"hostName"`
+	InvitedAt  string `json:"invitedAt"`
+	ExpiresAt  string `json:"expiresAt"`
 }
 
 // RelaySlot adalah satu porsi estafet seperti tampil di wire shape §6.0.3.
@@ -121,6 +139,7 @@ type RelaySlot struct {
 	VerseCount     *int            `json:"verseCount"`
 	Status         RelaySlotStatus `json:"status"`
 	HolderName     *string         `json:"holderName"`
+	IsMe           bool            `json:"isMe"`
 	IsHidden       bool            `json:"isHidden"`
 	IsOpenForRelay bool            `json:"isOpenForRelay"`
 }

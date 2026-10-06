@@ -41,6 +41,7 @@ func TestGroupRoutesAreRegistered(t *testing.T) {
 		{http.MethodGet, "/api/v1/khatam/groups/history"},
 		{http.MethodGet, "/api/v1/khatam/groups/history/grp-1"},
 		{http.MethodGet, "/api/v1/khatam/groups/user-search"},
+		{http.MethodGet, "/api/v1/khatam/groups/invitations"},
 		{http.MethodPost, "/api/v1/khatam/groups/join"},
 	}
 
@@ -67,6 +68,8 @@ func TestGroupRoutesAreRegistered(t *testing.T) {
 		{http.MethodGet, "/api/v1/khatam/groups/grp-1/invite"},
 		{http.MethodPost, "/api/v1/khatam/groups/grp-1/invite/close"},
 		{http.MethodPost, "/api/v1/khatam/groups/grp-1/invite/reopen"},
+		{http.MethodPost, "/api/v1/khatam/groups/grp-1/invitations/accept"},
+		{http.MethodPost, "/api/v1/khatam/groups/grp-1/invitations/reject"},
 		{http.MethodPatch, "/api/v1/khatam/groups/grp-1"},
 		{http.MethodPut, "/api/v1/khatam/groups/grp-1/privacy"},
 		{http.MethodDelete, "/api/v1/khatam/groups/grp-1/membership"},

@@ -532,8 +532,9 @@ CREATE TABLE IF NOT EXISTS group_members (
     role              TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('host', 'member')),
     progress_visible  BOOLEAN NOT NULL DEFAULT true,
     membership_status TEXT NOT NULL DEFAULT 'active'
-                        CHECK (membership_status IN ('active', 'left')),
+                        CHECK (membership_status IN ('active', 'left', 'pending')),
     joined_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+    invited_at        TIMESTAMPTZ,
     left_at           TIMESTAMPTZ,
     UNIQUE (group_id, user_id)
 );
@@ -541,6 +542,10 @@ CREATE TABLE IF NOT EXISTS group_members (
 CREATE UNIQUE INDEX IF NOT EXISTS uq_group_members_one_active
     ON group_members(user_id)
     WHERE membership_status = 'active';
+
+CREATE INDEX IF NOT EXISTS idx_group_members_pending
+    ON group_members(invited_at)
+    WHERE membership_status = 'pending';
 
 CREATE INDEX IF NOT EXISTS idx_group_members_group ON group_members(group_id);
 

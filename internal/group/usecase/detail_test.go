@@ -63,6 +63,50 @@ func TestDetail_HeroShowsCallersUpcomingSlot(t *testing.T) {
 	}
 }
 
+// TestDetail_TodayScheduledSlotMarkedIsMe mengunci bug: porsi HARI INI milik
+// pemanggil statusnya masih "scheduled" (belum diambil), dan mobile dulu salah
+// menganggap hanya "running" = giliranku sehingga porsi ini tak tampil.
+// Kontrak: isMe=true harus dikirim untuk porsi hari ini, terlepas dari status.
+func TestDetail_TodayScheduledSlotMarkedIsMe(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
+
+	// Porsi hari ini (2026-09-12) milik u-host dengan status scheduled —
+	// persis keadaan nyata sebelum user menekan "mulai baca".
+	todaySlot := slot(groupID, 1, day(2026, 9, 12), 1, 1, 1, 100, grouventity.RelaySlotScheduled, "u-host")
+	start := day(2026, 9, 12).Add(5 * time.Hour)
+	end := day(2026, 9, 12).Add(23 * time.Hour)
+	todaySlot.SlotStart = &start
+	todaySlot.SlotEnd = &end
+	store.slots[groupID] = []repository.RelaySlotRecord{todaySlot}
+	g := store.groups[groupID]
+	g.IsStarted = true
+	store.groups[groupID] = g
+
+	detail, err := svc.Detail(ctx, groupID, "u-host")
+	if err != nil {
+		t.Fatalf("Detail: %v", err)
+	}
+	if len(detail.RelaySlots) == 0 {
+		t.Fatal("porsi hari ini (scheduled) harus tampil, bukan hilang")
+	}
+
+	first := detail.RelaySlots[0]
+	if !first.IsMe {
+		t.Fatalf("porsi hari ini milik pemanggil harus isMe:true, dapat %+v", first)
+	}
+	if first.Status != grouventity.RelaySlotScheduled {
+		t.Fatalf("status porsi hari ini harus scheduled, dapat %s", first.Status)
+	}
+	if first.IsHidden {
+		t.Fatal("porsi milik pemanggil tak boleh isHidden")
+	}
+	if first.TimeRange == "" {
+		t.Fatal("timeRange harus terisi (perkiraan jam), bukan string kosong")
+	}
+}
+
 // TestDetail_OpenSlotCountAndPreviewCap memastikan openRelayCount benar dan
 // cuplikan terbuka dibatasi 5.
 func TestDetail_OpenSlotCountAndPreviewCap(t *testing.T) {

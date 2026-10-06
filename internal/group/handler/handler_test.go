@@ -31,6 +31,7 @@ func TestHandlersRequireAuthenticatedUser(t *testing.T) {
 		{name: "history", method: http.MethodGet, h: handler.History},
 		{name: "history-detail", method: http.MethodGet, h: handler.HistoryDetail},
 		{name: "user-search", method: http.MethodGet, h: handler.UserSearch},
+		{name: "invitations", method: http.MethodGet, h: handler.Invitations},
 		{name: "create", method: http.MethodPost, h: handler.Create},
 		{name: "start", method: http.MethodPost, h: handler.Start},
 		{name: "take", method: http.MethodPost, h: handler.TakeSlot},
@@ -42,6 +43,8 @@ func TestHandlersRequireAuthenticatedUser(t *testing.T) {
 		{name: "invite", method: http.MethodGet, h: handler.InviteInfo},
 		{name: "invite-close", method: http.MethodPost, h: handler.CloseInvite},
 		{name: "invite-reopen", method: http.MethodPost, h: handler.ReopenInvite},
+		{name: "invitation-accept", method: http.MethodPost, h: handler.AcceptInvitation},
+		{name: "invitation-reject", method: http.MethodPost, h: handler.RejectInvitation},
 		{name: "join", method: http.MethodPost, h: handler.Join},
 	}
 

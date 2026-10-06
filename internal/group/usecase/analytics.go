@@ -26,6 +26,8 @@ func (s *Service) Analytics(ctx context.Context, groupID, userID string) (grouve
 	if err != nil {
 		return grouventity.GroupAnalytics{}, err
 	}
+	// Analitik hanya soal anggota aktif; undangan pending belum bagian grup.
+	membersRows = activeMembers(membersRows)
 
 	all, err := s.relaySlots.ListByGroup(ctx, groupID)
 	if err != nil {

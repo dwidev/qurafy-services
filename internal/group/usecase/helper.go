@@ -30,8 +30,9 @@ const analyticsPointWindow = 30
 // supaya repository tetap murni persistence.
 //
 // memberLimit membatasi panjang Group.Members: 0 = penuh (roster lengkap), >0 =
-// cuplikan maksimal sebanyak itu (kartu ringkas). MemberCount tetap total
-// anggota sebenarnya, terlepas dari pemotongan.
+// cuplikan maksimal sebanyak itu (kartu ringkas). MemberCount tetap jumlah
+// anggota AKTIF sebenarnya (undangan pending tidak dihitung), terlepas dari
+// pemotongan roster.
 func buildGroup(record repository.GroupRecord, v viewer, members []repository.MemberRow, progressPercent, memberLimit int) grouventity.Group {
 	membersOut := make([]grouventity.GroupMember, 0, len(members))
 	for _, m := range members {
@@ -46,7 +47,7 @@ func buildGroup(record repository.GroupRecord, v viewer, members []repository.Me
 		Name:                      record.Name,
 		Mode:                      record.Mode,
 		TargetDate:                record.TargetDate.Format("2006-01-02"),
-		MemberCount:               len(members),
+		MemberCount:               len(activeMembers(members)),
 		CollectiveProgressPercent: progressPercent,
 		IsArchived:                record.Status == grouventity.GroupStatusArchived,
 		IsHost:                    record.HostUserID == v.ID,
@@ -78,19 +79,47 @@ func (v viewer) hasConsentWire(memberConsent bool) bool {
 	return memberConsent
 }
 
+// isActiveMember melaporkan apakah baris roster ini anggota aktif. Baris dengan
+// status kosong dianggap aktif (kompatibilitas store lama/pengujian).
+func isActiveMember(m repository.MemberRow) bool {
+	return m.MembershipStatus == "" || m.MembershipStatus == grouventity.MembershipActive
+}
+
+// activeMembers menyaring hanya anggota aktif. Dipakai jalur yang menghitung
+// porsi, progres, dan analitik: anggota `pending` (belum ACC) belum bagian grup
+// sehingga tak boleh masuk perhitungan mana pun.
+func activeMembers(rows []repository.MemberRow) []repository.MemberRow {
+	out := make([]repository.MemberRow, 0, len(rows))
+	for _, m := range rows {
+		if isActiveMember(m) {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
 // buildMember merakit satu anggota. progressPercent diisi ketika consent ada
 // ATAU pemanggil host (host melihat semua progres); tanpa itu nilai tetap nil
 // sehingga wire shape mengirim `null`, bukan `0` (BR-GROUP-1, §6.0.2).
+//
+// Anggota `pending` (diundang, belum ACC) selalu tanpa progres: belum dianggap
+// bagian grup. Statusnya diteruskan apa adanya agar klien menandainya "menunggu".
 func buildMember(m repository.MemberRow, v viewer, progress *int) grouventity.GroupMember {
-	member := grouventity.GroupMember{
-		ID:         m.UserID,
-		Name:       m.Name,
-		IsHost:     m.Role == grouventity.MemberRoleHost,
-		IsMe:       m.UserID == v.ID,
-		HasConsent: v.hasConsentWire(m.ProgressVisible),
+	status := m.MembershipStatus
+	if status == "" {
+		status = grouventity.MembershipActive
 	}
 
-	if v.canSeeProgress(m.ProgressVisible) && progress != nil {
+	member := grouventity.GroupMember{
+		ID:               m.UserID,
+		Name:             m.Name,
+		IsHost:           m.Role == grouventity.MemberRoleHost,
+		IsMe:             m.UserID == v.ID,
+		MembershipStatus: status,
+		HasConsent:       v.hasConsentWire(m.ProgressVisible),
+	}
+
+	if status == grouventity.MembershipActive && v.canSeeProgress(m.ProgressVisible) && progress != nil {
 		p := *progress
 		member.ProgressPercent = &p
 	}
@@ -201,7 +230,10 @@ func verseRangeLabel(startSurah, startAyah, endSurah, endAyah int) string {
 // buildRelaySlot merakit satu porsi estafet, menerapkan aturan privasi pemegang
 // (§6.0.3): nama pemegang hanya muncul bila consent; tanpa consent dan ada
 // pemegang → isHidden:true.
-func buildRelaySlot(rec repository.RelaySlotRecord, holderName string, holderHasConsent bool) grouventity.RelaySlot {
+//
+// viewerUserID adalah pemanggil: bila ia pemegang porsi ini, IsMe=true dan nama
+// pemegang selalu terisi (tak mungkin "tersembunyi" dari dirinya sendiri).
+func buildRelaySlot(rec repository.RelaySlotRecord, viewerUserID, holderName string, holderHasConsent bool) grouventity.RelaySlot {
 	slot := grouventity.RelaySlot{
 		ID:             rec.ID,
 		DayNumber:      rec.DayNumber,
@@ -216,6 +248,17 @@ func buildRelaySlot(rec repository.RelaySlotRecord, holderName string, holderHas
 	}
 
 	if rec.AssigneeID != nil {
+		// Porsi milik pemanggil selalu dikenali sebagai miliknya sendiri.
+		if viewerUserID != "" && *rec.AssigneeID == viewerUserID {
+			slot.IsMe = true
+			name := holderName
+			if name == "" {
+				name = "Kamu"
+			}
+			slot.HolderName = &name
+			return slot
+		}
+
 		if holderHasConsent && holderName != "" {
 			name := holderName
 			slot.HolderName = &name

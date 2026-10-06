@@ -105,10 +105,12 @@ func (s *Service) CreateGroup(ctx context.Context, input CreateGroupInput) (grou
 		return grouventity.Group{}, iErr
 	}
 
-	// Undang pengguna awal langsung (opsional). Kegagalan satu undangan tidak
-	// menggagalkan pembuatan grup: grup sudah ada, invite menyusul.
+	// Undang pengguna awal (opsional) sebagai anggota PENDING — bukan aktif.
+	// Host menunggu tiap orang menekan Terima; anggota baru dihitung/dapat porsi
+	// hanya setelah ACC (§6.17). Kegagalan satu undangan tidak menggagalkan
+	// pembuatan grup: grup sudah ada, undangan menyusul.
 	for _, userID := range dedupeIDs(input.InviteUserIDs, input.HostUserID) {
-		_ = s.addMemberIfRoom(ctx, created, userID)
+		_ = s.inviteMember(ctx, created, userID)
 	}
 
 	return s.groupViewFor(ctx, created, input.HostUserID)
@@ -189,29 +191,24 @@ func (s *Service) ensureInvite(ctx context.Context, record repository.GroupRecor
 	return s.invites.Create(ctx, record.ID, code, hashToken(token), expires)
 }
 
-// addMemberIfRoom menambah anggota bila kapasitas host mengizinkan; dipakai
-// untuk undangan awal dan join. Cap dihitung dari paket host terkini (BR-GROUP-7);
-// saat grup sudah lebih besar dari cap (grandfather), anggota baru ditolak (§4.1).
-func (s *Service) addMemberIfRoom(ctx context.Context, record repository.GroupRecord, userID string) error {
+// inviteMember menambahkan undangan PENDING untuk userID. Berbeda dari tambah
+// anggota langsung: yang diundang belum jadi anggota aktif sampai ia menekan
+// Terima (§6.17). Karena pending tidak memesan slot, kapasitas TIDAK dicek di
+// sini — dicek ulang saat ACC. Yang dicek: user belum jadi anggota (aktif atau
+// pending) di grup ini, agar tak ada undangan ganda.
+func (s *Service) inviteMember(ctx context.Context, record repository.GroupRecord, userID string) error {
 	if userID == record.HostUserID {
 		return nil
 	}
 
-	limits, err := s.limitsFor(ctx, record.HostUserID)
-	if err != nil {
+	if _, found, err := s.members.Find(ctx, record.ID, userID); err != nil {
 		return err
+	} else if found {
+		// Sudah ada baris (aktif, pending, atau keluar) — jangan undang ulang.
+		return nil
 	}
 
-	count, err := s.members.CountActive(ctx, record.ID)
-	if err != nil {
-		return err
-	}
-
-	if limits.GroupMaxMembers > 0 && count >= limits.GroupMaxMembers {
-		return apperror.ErrGroupFull
-	}
-
-	_, err = s.members.Create(ctx, record.ID, userID, grouventity.MemberRoleMember, false)
+	_, err := s.members.CreatePending(ctx, record.ID, userID, grouventity.DefaultProgressVisible, s.clock())
 	return err
 }
 

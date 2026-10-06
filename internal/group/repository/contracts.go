@@ -26,6 +26,9 @@ type InviteRecord = inviteRecord
 // MemberRow adalah anggota + nama tampil untuk payload.
 type MemberRow = memberRow
 
+// PendingInviteRow adalah satu undangan pending + konteks grup/host (§6.17).
+type PendingInviteRow = pendingInviteRow
+
 // GroupRepository adalah akses storage untuk grup khatam.
 type GroupRepository interface {
 	Create(ctx context.Context, hostUserID, name string, mode grouventity.GroupMode, timezone string, startDate, targetDate time.Time) (GroupRecord, error)
@@ -48,6 +51,8 @@ type GroupRepository interface {
 // MemberRepository adalah akses storage untuk keanggotaan grup.
 type MemberRepository interface {
 	Create(ctx context.Context, groupID, userID string, role grouventity.MemberRole, progressVisible bool) (MemberRecord, error)
+	// CreatePending menambah undangan pending (belum jadi anggota aktif).
+	CreatePending(ctx context.Context, groupID, userID string, progressVisible bool, invitedAt time.Time) (MemberRecord, error)
 	FindActiveByUser(ctx context.Context, userID string) (MemberRecord, bool, error)
 	Find(ctx context.Context, groupID, userID string) (MemberRecord, bool, error)
 	ListActive(ctx context.Context, groupID string) ([]MemberRow, error)
@@ -57,6 +62,16 @@ type MemberRepository interface {
 	PromoteOldestToHost(ctx context.Context, groupID string) error
 	ReassignHost(ctx context.Context, groupID, newHostUserID string) error
 	ListActiveUserIDs(ctx context.Context, groupID string) ([]string, error)
+	// ListPendingInvitations mengembalikan undangan pending pemanggil yang belum
+	// kedaluwarsa (invited_at > before).
+	ListPendingInvitations(ctx context.Context, userID string, before time.Time) ([]PendingInviteRow, error)
+	// AcceptPending mengubah pending → active. bool false = tak ada baris pending
+	// (sudah diterima/ditolak/kedaluwarsa). Atomik.
+	AcceptPending(ctx context.Context, groupID, userID string) (MemberRecord, bool, error)
+	// RejectPending menandai pending → left. Dipakai juga saat menolak.
+	RejectPending(ctx context.Context, groupID, userID string) error
+	// ExpirePending menandai semua undangan pending yang lewat tenggat → left.
+	ExpirePending(ctx context.Context, before time.Time) error
 }
 
 // RelaySlotRepository adalah akses storage untuk porsi estafet.
@@ -134,6 +149,11 @@ type GroupTx interface {
 	// CountActiveTx menghitung anggota aktif DI DALAM transaksi, supaya cap
 	// keanggotaan atomik terhadap row lock grup (GROUP_FULL, §5.2).
 	CountActiveTx(ctx context.Context, groupID string) (int, error)
+	// FindMembershipTx membaca keanggotaan (status apa pun) di dalam transaksi.
+	FindMembershipTx(ctx context.Context, groupID, userID string) (MemberRecord, bool, error)
+	// AcceptPendingTx mengubah undangan pending → aktif di dalam transaksi
+	// (dipakai join via kode agar tidak menabrak baris pending yang sudah ada).
+	AcceptPendingTx(ctx context.Context, groupID, userID string) (MemberRecord, bool, error)
 }
 
 // TxManager membuka transaksi untuk operasi lintas tabel.
