@@ -1,0 +1,296 @@
+package repository
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"qurafy-services/db/generated"
+	grouventity "qurafy-services/internal/group/entity"
+)
+
+type relaySlotRepository struct {
+	pool *pgxpool.Pool
+}
+
+// NewRelaySlotRepository builds the relay portion store.
+func NewRelaySlotRepository(pool *pgxpool.Pool) RelaySlotRepository {
+	return &relaySlotRepository{pool: pool}
+}
+
+func (r *relaySlotRepository) CreateMany(ctx context.Context, groupID string, slots []RelaySlotRecord) error {
+	if len(slots) == 0 {
+		return nil
+	}
+
+	parsed, err := parseUUID(groupID)
+	if err != nil {
+		return err
+	}
+
+	// Satu INSERT untuk seluruh porsi; query sqlc membacanya lewat
+	// jsonb_array_elements.
+	payload, err := marshalSlots(slots)
+	if err != nil {
+		return err
+	}
+
+	return generated.New(r.pool).CreateRelaySlots(ctx, generated.CreateRelaySlotsParams{
+		GroupID: parsed,
+		Slots:   payload,
+	})
+}
+
+func (r *relaySlotRepository) ListByGroup(ctx context.Context, groupID string) ([]RelaySlotRecord, error) {
+	parsed, err := parseUUID(groupID)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := generated.New(r.pool).ListRelaySlotsByGroup(ctx, parsed)
+	if err != nil {
+		return nil, err
+	}
+
+	return mapRelaySlots(rows), nil
+}
+
+func (r *relaySlotRepository) ListPaged(ctx context.Context, groupID string, status *string, onDate *time.Time, limit, offset int) ([]RelaySlotRecord, int, error) {
+	parsed, err := parseUUID(groupID)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	var dateParam pgtype.Date
+	if onDate != nil {
+		dateParam = date(*onDate)
+	}
+
+	rows, err := generated.New(r.pool).ListRelaySlotsPaged(ctx, generated.ListRelaySlotsPagedParams{
+		GroupID: parsed,
+		Status:  text(status),
+		Date:    dateParam,
+		Limit:   int32(limit),
+		Offset:  int32(offset),
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+
+	total, err := generated.New(r.pool).CountRelaySlots(ctx, generated.CountRelaySlotsParams{
+		GroupID: parsed,
+		Status:  text(status),
+		Date:    dateParam,
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+
+	return mapRelaySlots(rows), int(total), nil
+}
+
+func (r *relaySlotRepository) FindByID(ctx context.Context, groupID, slotID string) (RelaySlotRecord, bool, error) {
+	group, err := parseUUID(groupID)
+	if err != nil {
+		return RelaySlotRecord{}, false, err
+	}
+	slot, err := parseUUID(slotID)
+	if err != nil {
+		return RelaySlotRecord{}, false, err
+	}
+
+	row, err := generated.New(r.pool).FindRelaySlotByID(ctx, generated.FindRelaySlotByIDParams{
+		ID:      slot,
+		GroupID: group,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return RelaySlotRecord{}, false, nil
+		}
+		return RelaySlotRecord{}, false, err
+	}
+
+	return mapRelaySlotRecord(row), true, nil
+}
+
+func (r *relaySlotRepository) Take(ctx context.Context, groupID, slotID, userID string) (RelaySlotRecord, bool, error) {
+	group, err := parseUUID(groupID)
+	if err != nil {
+		return RelaySlotRecord{}, false, err
+	}
+	slot, err := parseUUID(slotID)
+	if err != nil {
+		return RelaySlotRecord{}, false, err
+	}
+	user, err := parseUUID(userID)
+	if err != nil {
+		return RelaySlotRecord{}, false, err
+	}
+
+	row, err := generated.New(r.pool).TakeRelaySlot(ctx, generated.TakeRelaySlotParams{
+		ID:         slot,
+		GroupID:    group,
+		AssigneeID: user,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			// Sudah diambil orang lain atau tidak terbuka: 0 baris.
+			return RelaySlotRecord{}, false, nil
+		}
+		return RelaySlotRecord{}, false, err
+	}
+
+	return mapRelaySlotRecord(row), true, nil
+}
+
+func (r *relaySlotRepository) ListOpen(ctx context.Context, groupID string, limit int) ([]RelaySlotRecord, error) {
+	parsed, err := parseUUID(groupID)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := generated.New(r.pool).ListOpenRelaySlots(ctx, generated.ListOpenRelaySlotsParams{
+		GroupID: parsed,
+		Limit:   int32(limit),
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return mapRelaySlots(rows), nil
+}
+
+func (r *relaySlotRepository) CountOpen(ctx context.Context, groupID string) (int, error) {
+	parsed, err := parseUUID(groupID)
+	if err != nil {
+		return 0, err
+	}
+
+	count, err := generated.New(r.pool).CountOpenRelaySlots(ctx, parsed)
+	if err != nil {
+		return 0, err
+	}
+
+	return int(count), nil
+}
+
+func (r *relaySlotRepository) MarkPastMissed(ctx context.Context, groupID string, before time.Time) error {
+	parsed, err := parseUUID(groupID)
+	if err != nil {
+		return err
+	}
+
+	return generated.New(r.pool).MarkPastRelaySlotsMissed(ctx, generated.MarkPastRelaySlotsMissedParams{
+		GroupID:       parsed,
+		ScheduledDate: date(before),
+	})
+}
+
+func (r *relaySlotRepository) OpenMissed(ctx context.Context, groupID string, before time.Time) error {
+	parsed, err := parseUUID(groupID)
+	if err != nil {
+		return err
+	}
+
+	return generated.New(r.pool).OpenMissedRelaySlots(ctx, generated.OpenMissedRelaySlotsParams{
+		GroupID:       parsed,
+		ScheduledDate: date(before),
+	})
+}
+
+func (r *relaySlotRepository) CountByStatus(ctx context.Context, groupID string) (map[grouventity.RelaySlotStatus]int, error) {
+	parsed, err := parseUUID(groupID)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := generated.New(r.pool).CountRelaySlotsByStatus(ctx, parsed)
+	if err != nil {
+		return nil, err
+	}
+
+	out := make(map[grouventity.RelaySlotStatus]int, len(rows))
+	for _, row := range rows {
+		out[grouventity.RelaySlotStatus(row.Status)] = int(row.Total)
+	}
+
+	return out, nil
+}
+
+func (r *relaySlotRepository) ListReadingsByAssignees(ctx context.Context, groupID string, assignees []string) ([]RelaySlotRecord, error) {
+	parsed, err := parseUUID(groupID)
+	if err != nil {
+		return nil, err
+	}
+	parsedAssignees, err := parseUUIDs(assignees)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := generated.New(r.pool).ListMemberReadings(ctx, generated.ListMemberReadingsParams{
+		GroupID: parsed,
+		Column2: parsedAssignees,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	out := make([]RelaySlotRecord, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, relaySlotRecord{
+			ID:            formatUUID(row.ID),
+			GroupID:       groupID,
+			DayNumber:     int(row.DayNumber),
+			ScheduledDate: row.ScheduledDate.Time,
+			SlotStart:     timeOfDayPtr(row.SlotStart, row.ScheduledDate.Time),
+			SlotEnd:       timeOfDayPtr(row.SlotEnd, row.ScheduledDate.Time),
+			StartSurah:    int(row.StartSurah),
+			StartAyah:     int(row.StartAyah),
+			EndSurah:      int(row.EndSurah),
+			EndAyah:       int(row.EndAyah),
+			Status:        grouventity.RelaySlotStatus(row.Status),
+			CompletedAt:   timePtr(row.CompletedAt),
+		})
+	}
+
+	return out, nil
+}
+
+func (r *relaySlotRepository) ListProgressPoints(ctx context.Context, groupID string, from, to time.Time) ([]ProgressPointRecord, error) {
+	parsed, err := parseUUID(groupID)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := generated.New(r.pool).ListGroupProgressPoints(ctx, generated.ListGroupProgressPointsParams{
+		GroupID:         parsed,
+		ScheduledDate:   date(from),
+		ScheduledDate_2: date(to),
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	out := make([]ProgressPointRecord, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, ProgressPointRecord{
+			Date: dateOnlyString(row.ScheduledDate.Time),
+			Done: int(row.Done),
+		})
+	}
+
+	return out, nil
+}
+
+// mapRelaySlots memetakan sekumpulan baris porsi.
+func mapRelaySlots(rows []generated.GroupRelaySlot) []RelaySlotRecord {
+	out := make([]RelaySlotRecord, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, mapRelaySlotRecord(row))
+	}
+	return out
+}
