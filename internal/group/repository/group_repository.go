@@ -177,3 +177,17 @@ func (r *groupRepository) CompleteIfFinished(ctx context.Context, id string) err
 
 	return generated.New(r.pool).CompleteKhatamGroupIfFinished(ctx, parsed)
 }
+
+func (r *groupRepository) Delete(ctx context.Context, id string) (bool, error) {
+	parsed, err := parseUUID(id)
+	if err != nil {
+		return false, err
+	}
+
+	rows, err := generated.New(r.pool).DeleteKhatamGroup(ctx, parsed)
+	if err != nil {
+		return false, err
+	}
+
+	return rows > 0, nil
+}

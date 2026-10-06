@@ -77,6 +77,12 @@ WHERE g.id = sqlc.arg('id')
       WHERE s.group_id = g.id AND s.status <> 'done'
   );
 
+-- name: DeleteKhatamGroup :execrows
+-- Hapus permanen satu grup. group_members, group_relay_slots, dan group_invites
+-- ikut terhapus lewat ON DELETE CASCADE, jadi anggota otomatis keluar dan seluruh
+-- porsi estafet hilang. Rencana khatam pribadi anggota TIDAK disentuh.
+DELETE FROM khatam_groups WHERE id = $1;
+
 -- ---------------------------------------------------------------------------
 -- Members
 -- ---------------------------------------------------------------------------

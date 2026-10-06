@@ -177,3 +177,22 @@ func (h *Handler) Restore(w http.ResponseWriter, r *http.Request) {
 
 	httpresponse.Success(w, http.StatusOK, group)
 }
+
+// Delete — DELETE /groups/{groupId}?confirm=true. Hapus grup PERMANEN (hard
+// delete): anggota keluar otomatis, seluruh porsi & undangan terhapus. Host saja.
+// Wajib `confirm=true` supaya tidak terhapus karena kesalahan.
+func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
+	userID, ok := h.userID(w, r)
+	if !ok {
+		return
+	}
+
+	confirm := strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("confirm")), "true")
+
+	if err := h.groups.DeleteGroup(r.Context(), chi.URLParam(r, "groupId"), userID, confirm); err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	httpresponse.NoContent(w)
+}

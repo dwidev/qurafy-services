@@ -270,6 +270,7 @@ Prefix: `/api/v1/khatam/groups`. Semua endpoint butuh Auth (Security Headers + B
 | `PATCH`  | `/groups/{groupId}`                           | Ubah nama & `targetDate` (mode terkunci)                                                          | Host                                            |
 | `PUT`    | `/groups/{groupId}/privacy`                   | Consent visibilitas progres pemanggil                                                             | Anggota (diri sendiri)                          |
 | `DELETE` | `/groups/{groupId}/membership`                | Keluar grup                                                                                       | Anggota                                         |
+| `DELETE` | `/groups/{groupId}?confirm=true`              | **Hapus grup permanen** (hard delete): anggota keluar otomatis, semua porsi & undangan terhapus    | Host; wajib `confirm=true`                      |
 | `POST`   | `/groups/{groupId}/restore`                   | Pulihkan grup terarsip (`isArchived:true` → `false`)                                              | Anggota; grup harus arsip                       |
 | `GET`    | `/groups/user-search`                         | Cari pengguna untuk undang manual di Buat Grup                                                    | Bearer                                          |
 | `GET`    | `/groups/{groupId}/analytics`                 | Analitik grup (read-only)                                                                         | Anggota                                         |
@@ -692,6 +693,33 @@ Field opsional — kirim hanya yang berubah. **`mode` TIDAK boleh** ada di sini 
 **Response `200`:** `data` = `Group` dengan `isArchived:false`. Riwayat kemajuan tetap utuh.
 
 **Error:** `409 GROUP_NOT_ARCHIVED` · `403 GROUP_NOT_MEMBER`.
+
+---
+
+### 6.12b `DELETE /groups/{groupId}` — Hapus grup permanen (hard delete)
+
+`DELETE /api/v1/khatam/groups/grp-1?confirm=true`
+
+**Auth:** Bearer + **host**. Menghapus grup **secara permanen** — bukan arsip. Berlaku pada status apa pun (lobby, berjalan, arsip, selesai).
+
+**Efek (semuanya dalam satu `DELETE FROM khatam_groups WHERE id=$1`, via `ON DELETE CASCADE`):**
+
+1. **Anggota otomatis keluar** — baris `group_members` ikut terhapus.
+2. **Seluruh porsi relay dihapus** — baris `group_relay_slots` ikut terhapus.
+3. **Undangan dihapus** — baris `group_invites` ikut terhapus.
+4. Grup hilang dari `/groups/me`, `/groups/history`, dan `/groups/{id}`.
+
+**Response `204`** (tanpa body).
+
+**Wajib konfirmasi.** Tanpa `confirm=true` → `400 INVALID_REQUEST`. Ini mencegah penghapusan karena kesalahan; klien **wajib** menampilkan dialog konfirmasi sebelum memanggil.
+
+> **Rencana khatam pribadi anggota TIDAK disentuh** (`BR-GROUP-2`, `BR-GROUP-4`). Jeda KhatamPlan yang sedang berjalan **dibiarkan apa adanya** — hard delete grup tidak melanjutkan/membatalkan jeda siapa pun, dan tidak memakai kuota jeda siapa pun.
+
+> **Wording dialog konfirmasi UI:** judul _"Hapus grup ini permanen?"_, isi _"Seluruh aktivitas grup — anggota, porsi giliran, dan undangan — akan dihapus permanen dan **tidak bisa dipulihkan**. Rencana khatam pribadimu tidak terpengaruh."_ Tombol destruktif berwarna merah.
+
+**Beda arsip vs hapus:** arsip (§6.11/§6.12) hanya menyembunyikan dan **bisa dipulihkan**; hard delete **final** — data hilang, tidak ada restore.
+
+**Error:** `404 GROUP_NOT_FOUND` · `403 GROUP_NOT_MEMBER` · `403 GROUP_HOST_ONLY` · `400 INVALID_REQUEST` (tanpa `confirm=true`).
 
 ---
 

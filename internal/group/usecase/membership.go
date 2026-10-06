@@ -103,6 +103,38 @@ func (s *Service) Leave(ctx context.Context, groupID, userID string) error {
 	return s.groups.TouchActivity(ctx, groupID)
 }
 
+// DeleteGroup menghapus grup secara PERMANEN (hard delete): seluruh aktivitas
+// grup hilang — anggota otomatis keluar, semua porsi estafet dan undangan
+// terhapus (ON DELETE CASCADE). Hanya host yang boleh, dan wajib mengonfirmasi
+// lewat `confirm` agar tidak terhapus karena kesalahan. Dapat dilakukan pada
+// status apa pun.
+//
+// Rencana khatam pribadi anggota TIDAK disentuh: jeda yang sedang berjalan
+// dibiarkan apa adanya (keputusan produk; lihat docs/features/khatam-group.md).
+// Riwayat grup tidak bisa dipulihkan setelah ini; beda dari arsip (§6.11/§6.12)
+// yang hanya menyembunyikan.
+func (s *Service) DeleteGroup(ctx context.Context, groupID, userID string, confirm bool) error {
+	if !confirm {
+		return apperror.WithMessage(apperror.ErrInvalidRequest, "group deletion requires confirmation")
+	}
+
+	record, err := s.hostGroup(ctx, groupID, userID)
+	if err != nil {
+		return err
+	}
+
+	deleted, err := s.groups.Delete(ctx, record.ID)
+	if err != nil {
+		return err
+	}
+	if !deleted {
+		// Balapan: grup hilang di antara pengecekan host dan penghapusan.
+		return apperror.ErrGroupNotFound
+	}
+
+	return nil
+}
+
 // Restore memulihkan grup terarsip. Anggota saja; grup harus arsip (§6.12).
 func (s *Service) Restore(ctx context.Context, groupID, userID string) (grouventity.Group, error) {
 	record, err := s.memberGroup(ctx, groupID, userID)

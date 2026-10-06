@@ -40,6 +40,9 @@ type GroupRepository interface {
 	TouchActivity(ctx context.Context, id string) error
 	ListIdleActive(ctx context.Context, before time.Time, limit int) ([]GroupRecord, error)
 	CompleteIfFinished(ctx context.Context, id string) error
+	// Delete menghapus grup secara permanen. Anggota, porsi relay, dan undangan
+	// ikut terhapus lewat ON DELETE CASCADE. bool false = grup tidak ada.
+	Delete(ctx context.Context, id string) (bool, error)
 }
 
 // MemberRepository adalah akses storage untuk keanggotaan grup.

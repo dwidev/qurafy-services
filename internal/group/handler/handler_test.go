@@ -37,6 +37,7 @@ func TestHandlersRequireAuthenticatedUser(t *testing.T) {
 		{name: "update", method: http.MethodPatch, h: handler.UpdateSettings},
 		{name: "privacy", method: http.MethodPut, h: handler.UpdatePrivacy},
 		{name: "leave", method: http.MethodDelete, h: handler.Leave},
+		{name: "delete", method: http.MethodDelete, h: handler.Delete},
 		{name: "restore", method: http.MethodPost, h: handler.Restore},
 		{name: "invite", method: http.MethodGet, h: handler.InviteInfo},
 		{name: "invite-close", method: http.MethodPost, h: handler.CloseInvite},

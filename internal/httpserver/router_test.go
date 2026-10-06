@@ -17,7 +17,7 @@ type okPinger struct{}
 
 func (okPinger) Ping(context.Context) error { return nil }
 
-// TestGroupRoutesAreRegistered memastikan 18 endpoint Khatam Bareng terdaftar
+// TestGroupRoutesAreRegistered memastikan 19 endpoint Khatam Bareng terdaftar
 // dengan path yang benar. Sebuah route yang ada menjawab lewat middleware auth
 // (401); route yang tidak ada menjawab 404, sehingga keduanya bisa dibedakan
 // tanpa menyalakan service.
@@ -70,6 +70,7 @@ func TestGroupRoutesAreRegistered(t *testing.T) {
 		{http.MethodPatch, "/api/v1/khatam/groups/grp-1"},
 		{http.MethodPut, "/api/v1/khatam/groups/grp-1/privacy"},
 		{http.MethodDelete, "/api/v1/khatam/groups/grp-1/membership"},
+		{http.MethodDelete, "/api/v1/khatam/groups/grp-1"},
 		{http.MethodPost, "/api/v1/khatam/groups/grp-1/restore"},
 		{http.MethodGet, "/api/v1/khatam/groups/grp-1/analytics"},
 	}

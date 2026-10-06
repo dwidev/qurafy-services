@@ -124,6 +124,32 @@ func (m *memStore) CompleteIfFinished(ctx context.Context, id string) error {
 	return nil
 }
 
+func (m *memStore) Delete(ctx context.Context, id string) (bool, error) {
+	if _, ok := m.groups[id]; !ok {
+		return false, nil
+	}
+	// Cascade: anggota, porsi, dan undangan ikut terhapus.
+	delete(m.groups, id)
+	delete(m.members, id)
+	delete(m.slots, id)
+	for inviteID, inv := range m.invites {
+		if inv.GroupID == id {
+			delete(m.invites, inviteID)
+		}
+	}
+	for userID, groupIDs := range m.history {
+		kept := groupIDs[:0]
+		for _, gid := range groupIDs {
+			if gid != id {
+				kept = append(kept, gid)
+			}
+		}
+		m.history[userID] = kept
+	}
+
+	return true, nil
+}
+
 // --- MemberRepository ---
 
 func (m *memStore) Create(ctx context.Context, groupID, userID string, role grouventity.MemberRole, progressVisible bool) (repository.MemberRecord, error) {

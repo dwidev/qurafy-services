@@ -1493,6 +1493,7 @@ Fitur **khatam berkelompok (estafet)** — satu kelompok, satu mushaf dibagi per
 | `PATCH`  | `/groups/{groupId}`                             | host            | `200`  |
 | `PUT`    | `/groups/{groupId}/privacy`                     | anggota (diri)  | `200`  |
 | `DELETE` | `/groups/{groupId}/membership`                  | anggota         | `204`  |
+| `DELETE` | `/groups/{groupId}?confirm=true`                | host            | `204`  |
 | `POST`   | `/groups/{groupId}/restore`                     | anggota         | `200`  |
 | `GET`    | `/groups/user-search?q=&excludeIds=`            | Bearer          | `200`  |
 | `GET`    | `/groups/{groupId}/analytics`                   | anggota         | `200`  |
@@ -2086,7 +2087,23 @@ Layar **Detail riwayat**: nama, label status, progres akhir, aksi "Lihat analiti
 
 ---
 
-### 3.20.17 Error register (Khatam Bareng)
+### 3.20.17 `DELETE /groups/{groupId}` — Hapus grup permanen (hard delete)
+
+`DELETE /api/v1/khatam/groups/grp-1?confirm=true`
+
+**Auth:** Bearer + **host**. Menghapus grup **secara permanen**: seluruh aktivitas grup hilang — **anggota otomatis keluar, semua porsi relay dan undangan terhapus**. Berlaku pada status apa pun (lobby, berjalan, arsip, selesai). Beda dari arsip (§3.20.11/§3.20.12) yang hanya menyembunyikan dan bisa dipulihkan.
+
+**Query:** `confirm` — **wajib** bernilai `true`. Tanpa itu → `400 INVALID_REQUEST` (mencegah terhapus karena kesalahan).
+
+**Response `204 No Content`** (tanpa body).
+
+> **Rencana pribadi tidak disentuh.** Jeda KhatamPlan pribadi anggota **dibiarkan apa adanya** — hard delete grup tidak melanjutkan/membatalkan jeda siapa pun. **Riwayat tidak bisa dipulihkan** setelah ini.
+
+**Error:** `404 GROUP_NOT_FOUND` · `403 GROUP_NOT_MEMBER` · `403 GROUP_HOST_ONLY` · `400 INVALID_REQUEST` (tanpa `confirm=true`).
+
+---
+
+### 3.20.18 Error register (Khatam Bareng)
 
 Error mengikuti envelop §0 (`{"code","message"}`). Kode-kode ini **dipetakan ke layar** di klien.
 
@@ -2111,6 +2128,7 @@ Error mengikuti envelop §0 (`{"code","message"}`). Kode-kode ini **dipetakan ke
 | `RELAY_SLOT_NOT_OPEN`       | 409  | Porsi tidak terbuka untuk relay.                       |
 | `NOT_GROUP_PARTICIPANT`     | 403  | Grup bukan bagian dari riwayat pemanggil.              |
 | `PAUSE_QUOTA_EXCEEDED`      | 422  | Gabung dengan `pause` melebihi kuota jeda.             |
+| `INVALID_REQUEST`           | 400  | Hapus grup (§3.20.17) tanpa `confirm=true`, `status` filter tak dikenal, `targetDate` bukan `YYYY-MM-DD`. |
 
 Sentinel legacy `GROUP_MEMBER_LIMIT_EXCEEDED`, `GROUP_INVITATION_EXPIRED`, `GROUP_INVITATION_INVALID`, `GROUP_KHATAM_HOST_PRO_REQUIRED` **tidak dipakai** lagi — digantikan kode di atas (`GROUP_MEMBER_LIMIT_EXCEEDED` → `GROUP_FULL`).
 

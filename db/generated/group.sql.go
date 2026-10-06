@@ -325,6 +325,21 @@ func (q *Queries) CreateRelaySlots(ctx context.Context, arg CreateRelaySlotsPara
 	return err
 }
 
+const deleteKhatamGroup = `-- name: DeleteKhatamGroup :execrows
+DELETE FROM khatam_groups WHERE id = $1
+`
+
+// Hapus permanen satu grup. group_members, group_relay_slots, dan group_invites
+// ikut terhapus lewat ON DELETE CASCADE, jadi anggota otomatis keluar dan seluruh
+// porsi estafet hilang. Rencana khatam pribadi anggota TIDAK disentuh.
+func (q *Queries) DeleteKhatamGroup(ctx context.Context, id pgtype.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteKhatamGroup, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const findActiveInviteByGroup = `-- name: FindActiveInviteByGroup :one
 SELECT id, group_id, code, token_hash, expires_at, is_closed, closed_at, created_at FROM group_invites
 WHERE group_id = $1

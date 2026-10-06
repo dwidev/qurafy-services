@@ -157,6 +157,7 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 			groups.Patch("/{groupId}", dependencies.Group.UpdateSettings)
 			groups.Put("/{groupId}/privacy", dependencies.Group.UpdatePrivacy)
 			groups.Delete("/{groupId}/membership", dependencies.Group.Leave)
+			groups.Delete("/{groupId}", dependencies.Group.Delete)
 			groups.Post("/{groupId}/restore", dependencies.Group.Restore)
 			groups.Get("/{groupId}/analytics", dependencies.Group.Analytics)
 		})
