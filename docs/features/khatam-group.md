@@ -253,7 +253,7 @@ Kegiatan kelompok memakai **kategori pemberitahuan `kelompok`** (kategori ke-5, 
 
 ## 6. Kontrak API (Wire Shape Lengkap)
 
-Prefix: `/api/v1/khatam/groups`. Semua endpoint butuh Auth (Security Headers + Bearer Token) + header `X-Timezone` (lihat `api-contract.md` §0). Envelope response = `{"code","message","data"}` (`camelCase`). Wire shape di bagian ini **otoritatif**; `docs/core/api-contract.md` §9 hanya memuat daftar path ringkas.
+Prefix: `/api/v1/khatam/groups`. Semua endpoint butuh Auth (Security Headers + Bearer Token) + header `X-Timezone` (lihat `api-contract.md` §0). Envelope response = `{"code","message","data"}` (`camelCase`). Wire shape di bagian ini **otoritatif**; salinannya untuk klien mobile ada di `docs/core/api-contract.md` §3.20 (source of truth kontrak bersama), dengan §9 memuat daftar path ringkas.
 
 | Method   | Path                                          | Deskripsi                                                                                         | Gating                                          |
 | -------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
