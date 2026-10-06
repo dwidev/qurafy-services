@@ -57,20 +57,12 @@ func timestamptz(value time.Time) pgtype.Timestamptz {
 	return pgtype.Timestamptz{Time: value, Valid: true}
 }
 
-func timeOf(value pgtype.Timestamptz) time.Time {
-	return value.Time
-}
-
 func timePtr(value pgtype.Timestamptz) *time.Time {
 	if !value.Valid {
 		return nil
 	}
 	result := value.Time
 	return &result
-}
-
-func dateTime(value pgtype.Date) time.Time {
-	return value.Time
 }
 
 // timeOfDayPtr mengubah pgtype.Time (mikrodetik sejak tengah malam) menjadi
@@ -82,39 +74,6 @@ func timeOfDayPtr(value pgtype.Time, onDate time.Time) *time.Time {
 	result := time.Date(onDate.Year(), onDate.Month(), onDate.Day(), 0, 0, 0, 0, onDate.Location()).
 		Add(time.Duration(value.Microseconds) * time.Microsecond)
 	return &result
-}
-
-func intPtr(value pgtype.Int4) *int {
-	if !value.Valid {
-		return nil
-	}
-	result := int(value.Int32)
-	return &result
-}
-
-// mapGroup merakit entity.Group dari baris khatam_groups. Nilai turunan
-// (memberCount, collectiveProgressPercent, previewMembers) diisi lapisan usecase.
-func mapGroup(row generated.KhatamGroup) grouventity.Group {
-	return grouventity.Group{
-		ID:         formatUUID(row.ID),
-		Name:       row.Name,
-		Mode:       grouventity.GroupMode(row.Mode),
-		TargetDate: dateOnlyString(row.TargetDate.Time),
-		IsArchived: row.Status == string(grouventity.GroupStatusArchived),
-		IsStarted:  row.IsStarted,
-	}
-}
-
-// mapGroupFromHistoryRow merakit entity.Group dari baris history yang lebih kaya.
-func mapGroupFromHistoryRow(row generated.FindGroupHistoryForUserRow) grouventity.Group {
-	return grouventity.Group{
-		ID:         formatUUID(row.ID),
-		Name:       row.Name,
-		Mode:       grouventity.GroupMode(row.Mode),
-		TargetDate: dateOnlyString(row.TargetDate.Time),
-		IsArchived: row.Status == string(grouventity.GroupStatusArchived),
-		IsStarted:  row.IsStarted,
-	}
 }
 
 // groupRecord adalah view persistence dari khatam_groups yang dipakai usecase
