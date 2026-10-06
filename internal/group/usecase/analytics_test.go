@@ -153,8 +153,9 @@ func TestSlotBreakdown_CountsOpenSeparately(t *testing.T) {
 	}
 }
 
-// TestAnalytics_ConsentGatesMemberReadings membuktikan anggota tanpa consent
-// tampil dengan readings kosong + angka 0; pemegang dengan consent membawa data.
+// TestAnalytics_ConsentGatesMemberReadings membuktikan bagi ANGGOTA BIASA,
+// anggota tanpa consent tampil dengan readings kosong + angka 0; pemegang dengan
+// consent membawa data. Pemanggil adalah anggota biasa, bukan host.
 func TestAnalytics_ConsentGatesMemberReadings(t *testing.T) {
 	svc, store := newTestService(entitlement.TierFree)
 	ctx := context.Background()
@@ -167,10 +168,67 @@ func TestAnalytics_ConsentGatesMemberReadings(t *testing.T) {
 		t.Fatalf("CreateGroup: %v", err)
 	}
 
-	// u-host: consent ON, punya 1 porsi tuntas.
+	// u-viewer: consent ON (pemanggil, anggota biasa).
 	if err := svc.UpdatePrivacy(ctx, group.ID, "u-host", true); err != nil {
 		t.Fatalf("UpdatePrivacy: %v", err)
 	}
+	store.members[group.ID] = append(store.members[group.ID], repository.MemberRow{
+		UserID: "u-viewer", Role: grouventity.MemberRoleMember, ProgressVisible: true,
+		MembershipStatus: grouventity.MembershipActive, JoinedAt: time.Now(), Name: "u-viewer",
+	})
+	// u-shy: consent OFF, punya 1 porsi tuntas.
+	store.members[group.ID] = append(store.members[group.ID], repository.MemberRow{
+		UserID: "u-shy", Role: grouventity.MemberRoleMember,
+		MembershipStatus: grouventity.MembershipActive, JoinedAt: time.Now(), Name: "u-shy",
+	})
+	store.slots[group.ID] = []repository.RelaySlotRecord{
+		slotDone(group.ID, day(2026, 9, 5), "u-viewer"),
+		slotDone(group.ID, day(2026, 9, 5), "u-shy"),
+	}
+
+	analytic, err := svc.Analytics(ctx, group.ID, "u-viewer")
+	if err != nil {
+		t.Fatalf("Analytics: %v", err)
+	}
+
+	byID := map[string]grouventity.MemberDetail{}
+	for _, d := range analytic.MemberDetails {
+		byID[d.Member.ID] = d
+	}
+
+	viewerDetail := byID["u-viewer"]
+	if len(viewerDetail.Readings) != 1 || viewerDetail.PortionsDone != 1 || viewerDetail.VersesRead != 1 {
+		t.Fatalf("anggota dengan consent harus punya bacaan: %+v", viewerDetail)
+	}
+
+	shyDetail := byID["u-shy"]
+	if len(shyDetail.Readings) != 0 || shyDetail.PortionsDone != 0 || shyDetail.VersesRead != 0 || shyDetail.PortionsTaken != 0 {
+		t.Fatalf("anggota tanpa consent harus kosong: %+v", shyDetail)
+	}
+
+	// Kontribusi juga menahan progress untuk yang tanpa consent.
+	for _, c := range analytic.Contributions {
+		if c.Member.ID == "u-shy" && c.Member.ProgressPercent != nil {
+			t.Fatalf("progressPercent tanpa consent harus nil, dapat %v", *c.Member.ProgressPercent)
+		}
+	}
+}
+
+// TestAnalytics_HostSeesAllMembers membuktikan HOST melihat readings & angka
+// seluruh anggota, termasuk yang belum memberi consent — tidak ada yang
+// disembunyikan bagi host (BR-GROUP-1 dikecualikan untuk host).
+func TestAnalytics_HostSeesAllMembers(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+
+	group, err := svc.CreateGroup(ctx, CreateGroupInput{
+		HostUserID: "u-host", Name: "G", Mode: "estafet",
+		TargetDate: day(2026, 10, 6), Timezone: "UTC",
+	})
+	if err != nil {
+		t.Fatalf("CreateGroup: %v", err)
+	}
+
 	// u-shy: consent OFF, punya 1 porsi tuntas.
 	store.members[group.ID] = append(store.members[group.ID], repository.MemberRow{
 		UserID: "u-shy", Role: grouventity.MemberRoleMember,
@@ -191,20 +249,19 @@ func TestAnalytics_ConsentGatesMemberReadings(t *testing.T) {
 		byID[d.Member.ID] = d
 	}
 
-	hostDetail := byID["u-host"]
-	if len(hostDetail.Readings) != 1 || hostDetail.PortionsDone != 1 || hostDetail.VersesRead != 1 {
-		t.Fatalf("host dengan consent harus punya bacaan: %+v", hostDetail)
-	}
-
 	shyDetail := byID["u-shy"]
-	if len(shyDetail.Readings) != 0 || shyDetail.PortionsDone != 0 || shyDetail.VersesRead != 0 || shyDetail.PortionsTaken != 0 {
-		t.Fatalf("anggota tanpa consent harus kosong: %+v", shyDetail)
+	if len(shyDetail.Readings) != 1 || shyDetail.PortionsDone != 1 || shyDetail.VersesRead != 1 {
+		t.Fatalf("host harus lihat bacaan anggota tanpa consent: %+v", shyDetail)
+	}
+	// hasConsent tetap nilai asli (false), walau angka terlihat host.
+	if shyDetail.Member.HasConsent {
+		t.Fatalf("hasConsent anggota tanpa consent tetap false untuk host")
 	}
 
-	// Kontribusi juga menahan progress untuk yang tanpa consent.
+	// Kontribusi host membawa progress walau anggota tanpa consent.
 	for _, c := range analytic.Contributions {
-		if c.Member.ID == "u-shy" && c.Member.ProgressPercent != nil {
-			t.Fatalf("progressPercent tanpa consent harus nil, dapat %v", *c.Member.ProgressPercent)
+		if c.Member.ID == "u-shy" && c.Member.ProgressPercent == nil {
+			t.Fatalf("host harus melihat progress anggota tanpa consent, dapat nil")
 		}
 	}
 }

@@ -9,16 +9,18 @@ import (
 )
 
 // TestBuildMemberWithProgress_ConsentGatesPercent memastikan persentase hanya
-// dihitung bila consent ada; tanpa consent nil.
+// dihitung bila consent ada; tanpa consent nil — kecuali pemanggil host, yang
+// melihat semua (BR-GROUP-1 dikalahkan khusus host).
 func TestBuildMemberWithProgress_ConsentGatesPercent(t *testing.T) {
 	held := []repository.RelaySlotRecord{
 		{Status: grouventity.RelaySlotDone},
 		{Status: grouventity.RelaySlotScheduled},
 	}
+	member := viewer{ID: "viewer"}
 
 	t.Run("dengan consent", func(t *testing.T) {
 		m := repository.MemberRow{UserID: "u", Name: "U", ProgressVisible: true}
-		got := buildMemberWithProgress(m, "viewer", held)
+		got := buildMemberWithProgress(m, member, held)
 		if got.ProgressPercent == nil || *got.ProgressPercent != 50 {
 			t.Fatalf("persen = %v, mau 50", got.ProgressPercent)
 		}
@@ -26,15 +28,28 @@ func TestBuildMemberWithProgress_ConsentGatesPercent(t *testing.T) {
 
 	t.Run("tanpa consent", func(t *testing.T) {
 		m := repository.MemberRow{UserID: "u", Name: "U", ProgressVisible: false}
-		got := buildMemberWithProgress(m, "viewer", held)
+		got := buildMemberWithProgress(m, member, held)
 		if got.ProgressPercent != nil {
 			t.Fatalf("tanpa consent persen harus nil, dapat %v", *got.ProgressPercent)
 		}
 	})
 
+	t.Run("host melihat walau tanpa consent", func(t *testing.T) {
+		m := repository.MemberRow{UserID: "u", Name: "U", ProgressVisible: false}
+		host := viewer{ID: "u-host", IsHost: true}
+		got := buildMemberWithProgress(m, host, held)
+		if got.ProgressPercent == nil || *got.ProgressPercent != 50 {
+			t.Fatalf("host harus lihat persen 50, dapat %v", got.ProgressPercent)
+		}
+		// hasConsent tetap nilai asli (bukan dipaksa true).
+		if got.HasConsent {
+			t.Fatalf("host tetap menerima hasConsent asli = false")
+		}
+	})
+
 	t.Run("consent tanpa porsi", func(t *testing.T) {
 		m := repository.MemberRow{UserID: "u", Name: "U", ProgressVisible: true}
-		got := buildMemberWithProgress(m, "viewer", nil)
+		got := buildMemberWithProgress(m, member, nil)
 		if got.ProgressPercent == nil || *got.ProgressPercent != 0 {
 			t.Fatalf("tanpa porsi persen = 0, dapat %v", got.ProgressPercent)
 		}
@@ -42,19 +57,64 @@ func TestBuildMemberWithProgress_ConsentGatesPercent(t *testing.T) {
 }
 
 // TestBuildMemberFull_AddsProgressWhenProvided memastikan progres dipasang bila
-// tersedia di map & consent ada.
+// tersedia di map & consent ada; host mendapat progres walau anggota tanpa consent.
 func TestBuildMemberFull_AddsProgressWhenProvided(t *testing.T) {
+	member := viewer{ID: "viewer"}
 	m := repository.MemberRow{UserID: "u", Name: "U", ProgressVisible: true}
-	got := buildMemberFull(m, "viewer", map[string]int{"u": 42})
+	got := buildMemberFull(m, member, map[string]int{"u": 42})
 	if got.ProgressPercent == nil || *got.ProgressPercent != 42 {
 		t.Fatalf("persen = %v, mau 42", got.ProgressPercent)
 	}
 
-	// Tanpa consent meski map ada → nil.
+	// Tanpa consent meski map ada → nil (anggota biasa).
 	shy := repository.MemberRow{UserID: "u", Name: "U", ProgressVisible: false}
-	gotShy := buildMemberFull(shy, "viewer", map[string]int{"u": 42})
+	gotShy := buildMemberFull(shy, member, map[string]int{"u": 42})
 	if gotShy.ProgressPercent != nil {
 		t.Fatalf("tanpa consent harus nil")
+	}
+
+	// Host → progres tetap dipasang.
+	gotHost := buildMemberFull(shy, viewer{ID: "u-host", IsHost: true}, map[string]int{"u": 42})
+	if gotHost.ProgressPercent == nil || *gotHost.ProgressPercent != 42 {
+		t.Fatalf("host harus lihat persen 42, dapat %v", gotHost.ProgressPercent)
+	}
+}
+
+// TestEffectiveConsent_HostForcesAllVisible memastikan host melihat semua pemegang
+// porsi (consent map diangkat), anggota biasa tidak.
+func TestEffectiveConsent_HostForcesAllVisible(t *testing.T) {
+	base := map[string]bool{"u-1": true, "u-2": false}
+
+	member := effectiveConsent(base, false)
+	if member["u-2"] {
+		t.Fatalf("anggota biasa: u-2 tanpa consent tetap false")
+	}
+
+	host := effectiveConsent(base, true)
+	if !host["u-1"] || !host["u-2"] {
+		t.Fatalf("host harus melihat semua, dapat %+v", host)
+	}
+
+	// Tidak memutasi map asal.
+	if base["u-2"] {
+		t.Fatalf("map asal tidak boleh termutasi")
+	}
+}
+
+// TestBuildMemberDetail_HostSeesAll memastikan host melihat readings & angka
+// anggota tanpa consent; anggota biasa tidak.
+func TestBuildMemberDetail_HostSeesAll(t *testing.T) {
+	readings := []grouventity.MemberReading{{ID: "r-1"}}
+	shy := repository.MemberRow{UserID: "u-shy", Name: "Shy", ProgressVisible: false}
+
+	memberDetail := buildMemberDetail(shy, viewer{ID: "v"}, nil, readings, 3, 2, 120)
+	if len(memberDetail.Readings) != 0 || memberDetail.PortionsDone != 0 || memberDetail.VersesRead != 0 {
+		t.Fatalf("anggota biasa tidak boleh lihat rincian tanpa consent: %+v", memberDetail)
+	}
+
+	hostDetail := buildMemberDetail(shy, viewer{ID: "u-host", IsHost: true}, nil, readings, 3, 2, 120)
+	if len(hostDetail.Readings) != 1 || hostDetail.PortionsDone != 2 || hostDetail.VersesRead != 120 {
+		t.Fatalf("host harus lihat semua rincian: %+v", hostDetail)
 	}
 }
 

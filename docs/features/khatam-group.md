@@ -157,8 +157,9 @@ Hari 30 ⏤ ...          ...    : An-Nas 6  (khatam)
 | ------------------------------- | ------------------------------------- | --------------------------------------------- | ---------------------------------------------- |
 | **Host (buat & kelola grup)**   | Boleh, **1 grup**, maks **5 anggota** | Boleh, **beberapa grup**, maks **50 anggota** | `BR-GROUP-7`; cek kuota host via entitlement   |
 | **Join sebagai anggota**        | Gratis, tanpa batas grup              | Gratis, tanpa batas grup                      | `BR-GROUP-6`; atomik cap sesuai kapasitas grup |
-| **Lihat kemajuan kolektif**     | Ya (setelah consent)                  | Ya (setelah consent)                          | `BR-GROUP-1`                                   |
+| **Lihat kemajuan kolektif**     | Ya                                    | Ya                                            | `BR-GROUP-1`                                   |
 | **Lihat kemajuan anggota lain** | Hanya bila anggota itu consent        | Hanya bila anggota itu consent                | `BR-GROUP-1`                                   |
+| **Lihat kemajuan seluruh anggota (khusus host)** | **Ya, tanpa consent**    | **Ya, tanpa consent**                         | `BR-GROUP-1` (pengecualian host)               |
 
 > **Catatan perubahan dari dokumen lama:** dokumen sebelumnya (`subscription-feature-spec.md` §2 & §4.4, roadmap lama) menyatakan _host wajib Pro tanpa kecuali_. Sesuai `BR-GROUP-7` yang otoritatif, **Free kini boleh menjadi host** dengan batas kecil (1 grup, ≤5 anggota). Batas ini berlaku **sama untuk kedua mode** — pilihan mode tidak dipagari tier.
 
@@ -188,7 +189,7 @@ Aturan mengikat lintas bagian ini: `BR-GROUP-1` … `BR-GROUP-14`, `BR-NOTIF-1`,
 
 Mengikat (`BR-GROUP-1`, `BR-GROUP-3`, `BR-GROUP-5`, `MR-21`):
 
-1. **Consent dulu.** Kemajuan seorang anggota **tidak terlihat** anggota lain sebelum ia menyetujui (default: tersembunyi). Snapshot grup menampilkan anggota tanpa consent sebagai "tersembunyi/anonim".
+1. **Consent dulu — antar-anggota.** Kemajuan seorang anggota **tidak terlihat** anggota lain sebelum ia menyetujui (default: tersembunyi). Snapshot grup menampilkan anggota tanpa consent sebagai "tersembunyi/anonim". **Pengecualian host:** host melihat kemajuan **seluruh** anggota tanpa consent — angka, bacaan, dan nama pemegang porsi. Flag `hasConsent` tetap dilaporkan apa adanya; yang dibuka host adalah datanya, bukan flag consentnya.
 2. **Yang boleh tampil:**
    - **Umum:** persentase kemajuan kolektif, jumlah ayat tersisa, hitungan hari menuju `targetDate`, dan **"bila consent diberikan"** status orang tersebut.
    - **Mode Estafet:** status porsi (`belum / giliran hari ini / selesai / dibuka untuk relay`).
@@ -304,10 +305,12 @@ Prefix: `/api/v1/khatam/groups`. Semua endpoint butuh Auth (Security Headers + B
 | `name`            | string      | tidak    | Nama tampil.                                                                                                           |
 | `isHost`          | bool        | tidak    | Host grup.                                                                                                             |
 | `isMe`            | bool        | tidak    | Anggota ini adalah pemanggil. Klien memakai ini untuk mengenali "giliranmu".                                           |
-| `hasConsent`      | bool        | tidak    | Consent visibilitas progres. Bawaan `false`.                                                                           |
-| `progressPercent` | int (0–100) | **ya**   | **Hanya bermakna bila `hasConsent` `true`.** Bila `false`, kirim `null` — **jangan kirim `0`**.                        |
+| `hasConsent`      | bool        | tidak    | Consent visibilitas progres. Bawaan `false`. Dilaporkan **apa adanya**, termasuk ke host.                              |
+| `progressPercent` | int (0–100) | **ya**   | **Bermakna bila `hasConsent` `true` ATAU pemanggil host.** Bila `false` **dan bukan host**, kirim `null` — **jangan kirim `0`**. |
 
-> Klien memaksa: `visibleProgress = hasConsent ? progressPercent : null`. UI menampilkan `"Tersembunyi"` saat `null`.
+> **Aturan host:** pemanggil yang merupakan host grup selalu menerima `progressPercent` seluruh anggota, walau `hasConsent` anggota itu `false`. `hasConsent` tetap `false` (apa adanya) — klien host boleh menampilkan angka tanpa label "tersembunyi".
+>
+> **Aturan non-host:** klien memaksa `visibleProgress = hasConsent ? progressPercent : null`. UI menampilkan `"Tersembunyi"` saat `null`.
 
 #### 6.0.3 `RelaySlot` (mode Estafet)
 
@@ -322,8 +325,8 @@ Prefix: `/api/v1/khatam/groups`. Semua endpoint butuh Auth (Security Headers + B
 | `end`            | object `VersePosition`                                 | ya       | Posisi akhir porsi. `null` mengikuti aturan `start`.                                                       |
 | `verseCount`     | int                                                    | ya       | Jumlah ayat porsi.                                                                                         |
 | `status`         | `"scheduled"` \| `"running"` \| `"done"` \| `"missed"` | tidak    | `missed` netral.                                                                                           |
-| `holderName`     | string                                                 | **ya**   | Nama pemegang bila consent ada. `null` + `isHidden:false` = "Belum dipegang".                              |
-| `isHidden`       | bool                                                   | tidak    | Pemegang ada tapi tanpa consent → UI tampil "Tersembunyi". Default `false`.                                |
+| `holderName`     | string                                                 | **ya**   | Nama pemegang bila consent ada ATAU pemanggil host. `null` + `isHidden:false` = "Belum dipegang".         |
+| `isHidden`       | bool                                                   | tidak    | Pemegang ada tapi tanpa consent (dan bukan host) → UI tampil "Tersembunyi". **Selalu `false` untuk host.** Default `false`. |
 | `isOpenForRelay` | bool                                                   | tidak    | Porsi terbuka untuk diambil → UI menampilkan tombol "Ambil". Default `false`.                              |
 
 > Papan **selalu urut waktu** (hari → jam).
@@ -334,8 +337,10 @@ Prefix: `/api/v1/khatam/groups`. Semua endpoint butuh Auth (Security Headers + B
 | --------------------------------------- | ------------ | ---------- | ---------------- | --------------------------------------------------------------- |
 | **Terbuka** (bisa diambil)              | `null`       | `false`    | **`true`**       | Kartu di zona **"Bagian terbuka"** + tombol **"Ambil"**.        |
 | **Belum dipegang** (tidak bisa diambil) | `null`       | `false`    | `false`          | Label `holderLabel` = **"Belum dipegang"**, tanpa tombol ambil. |
-| Pemegang tersembunyi                    | `null`       | `true`     | `false`          | Label **"Tersembunyi"**.                                        |
-| Ada pemegang (consent)                  | nama         | `false`    | `false`          | Nama pemegang.                                                  |
+| Pemegang tersembunyi (non-host)         | `null`       | `true`     | `false`          | Label **"Tersembunyi"**.                                        |
+| Ada pemegang (consent **atau** host)    | nama         | `false`    | `false`          | Nama pemegang.                                                  |
+
+> **Untuk host,** baris "Pemegang tersembunyi" tidak pernah muncul: `isHidden` selalu `false` dan `holderName` selalu terisi nama pemegang, meski pemegang belum memberi consent.
 
 #### 6.0.4 `VersePosition` (posisi surah/ayat)
 
@@ -378,7 +383,7 @@ Sumber tunggal halaman **Analitik grup**.
 
 **Field turunan (jangan dikirim backend, dihitung klien):** `latestPercent`, `deltaPercent`, `totalVersesRead`, `surahsTouched`, `daysRemaining`, `visibleProgress`, `holderLabel`, `initials`.
 
-**Aturan consent di analytics:** anggota `hasConsent:false` **wajib** membawa `readings: []` + seluruh angka `0`/`null`. Bacaan milik **pemegang tersembunyi** (`isHidden:true` di papan) **tidak** boleh muncul di `memberDetails` siapa pun.
+**Aturan consent di analytics:** bagi **anggota biasa**, anggota `hasConsent:false` **wajib** membawa `readings: []` + seluruh angka `0`/`null`, dan bacaan milik **pemegang tersembunyi** (`isHidden:true` di papan) **tidak** boleh muncul di `memberDetails`. **Pengecualian host:** host melihat `readings`, `portionsDone`, `portionsTaken`, `versesRead`, dan `progressPercent` **seluruh** anggota apa adanya (tanpa nol paksa); `hasConsent` tetap `false` bila anggota belum consent.
 
 #### 6.0.6 `GroupArchiveSummary` (riwayat)
 

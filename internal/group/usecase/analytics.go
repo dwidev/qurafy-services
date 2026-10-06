@@ -126,6 +126,8 @@ func (s *Service) progressSeries(ctx context.Context, groupID string, from, to t
 // contributions merakit kontribusi & rincian bacaan per anggota. Urut roster,
 // bukan peringkat (BR-GROUP-3). Anggota tanpa consent: kosong + angka 0.
 func (s *Service) contributions(ctx context.Context, groupID, viewerID string, members []repository.MemberRow, all []repository.RelaySlotRecord) ([]grouventity.MemberContribution, []grouventity.MemberDetail, error) {
+	v := viewer{ID: viewerID, IsHost: groupIsHost(members, viewerID)}
+
 	byAssignee := make(map[string][]repository.RelaySlotRecord)
 	for _, rec := range all {
 		if rec.AssigneeID == nil {
@@ -157,9 +159,10 @@ func (s *Service) contributions(ctx context.Context, groupID, viewerID string, m
 
 		// Kontribusi membawa angka apa adanya; privasi ditangani saat merakit
 		// MemberContribution (nama kosong bila tanpa consent sudah di member).
-		memberView := buildMember(member, viewerID, nil)
-		if member.ProgressVisible {
-			memberView = buildMemberWithProgress(member, viewerID, held)
+		// Host melihat semua: angka diisi walau anggota belum consent.
+		memberView := buildMember(member, v, nil)
+		if v.canSeeProgress(member.ProgressVisible) {
+			memberView = buildMemberWithProgress(member, v, held)
 		}
 
 		contributions = append(contributions, grouventity.MemberContribution{
@@ -168,10 +171,22 @@ func (s *Service) contributions(ctx context.Context, groupID, viewerID string, m
 			PortionsTaken: taken,
 		})
 
-		details = append(details, buildMemberDetail(member, viewerID, nil, readings, taken, done, versesRead))
+		details = append(details, buildMemberDetail(member, v, nil, readings, taken, done, versesRead))
 	}
 
 	return contributions, details, nil
+}
+
+// groupIsHost melaporkan apakah pemanggil adalah host grup, diturunkan dari
+// roster anggota (baris ber-role host). Dipakai analytics yang hanya menerima
+// daftar anggota, bukan record grup.
+func groupIsHost(members []repository.MemberRow, userID string) bool {
+	for _, m := range members {
+		if m.UserID == userID {
+			return m.Role == grouventity.MemberRoleHost
+		}
+	}
+	return false
 }
 
 // buildReading merakit satu bacaan dari porsi.

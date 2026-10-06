@@ -126,7 +126,9 @@ func (s *Service) groupViewFor(ctx context.Context, record repository.GroupRecor
 		return grouventity.Group{}, err
 	}
 
-	return buildGroup(record, viewerID, members, percent), nil
+	v := viewer{ID: viewerID, IsHost: record.HostUserID == viewerID}
+
+	return buildGroup(record, v, members, percent), nil
 }
 
 // collectivePercent menghitung progres kolektif = porsi tuntas / total porsi.

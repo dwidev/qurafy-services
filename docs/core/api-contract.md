@@ -1551,10 +1551,12 @@ Model Dart UI mobile **dipetakan 1:1** ke objek di bawah (nama field sama, camel
 | `name`            | string     | tidak    | Nama tampil.                                                                                  |
 | `isHost`          | bool       | tidak    | Host grup.                                                                                    |
 | `isMe`            | bool       | tidak    | Anggota ini pemanggil — dipakai klien untuk "giliranmu".                                       |
-| `hasConsent`      | bool       | tidak    | Consent visibilitas progres. Bawaan `false`.                                                  |
-| `progressPercent` | int (0–100) | **ya**   | **Hanya bermakna bila `hasConsent:true`.** Bila `false`, server kirim `null` — **jangan `0`**. |
+| `hasConsent`      | bool       | tidak    | Consent visibilitas progres. Bawaan `false`. Dilaporkan apa adanya, termasuk ke host.         |
+| `progressPercent` | int (0–100) | **ya**   | **Bermakna bila `hasConsent:true` ATAU pemanggil host.** Bila `false` **dan bukan host**, server kirim `null` — **jangan `0`**. |
 
-> Aturan klien: `visibleProgress = hasConsent ? progressPercent : null`; UI menampilkan **"Tersembunyi"** saat `null`.
+> Aturan klien **non-host**: `visibleProgress = hasConsent ? progressPercent : null`; UI menampilkan **"Tersembunyi"** saat `null`.
+>
+> **Aturan host:** pemanggil host selalu menerima `progressPercent` seluruh anggota (walau `hasConsent:false`). `hasConsent` tetap `false`; host boleh menampilkan angkanya tanpa label "tersembunyi".
 
 #### `RelaySlot` (mode Estafet)
 
@@ -1586,8 +1588,8 @@ Model Dart UI mobile **dipetakan 1:1** ke objek di bawah (nama field sama, camel
 | `end`            | object `VersePosition`                                  | ya       | `null` mengikuti aturan `start`.                                                                            |
 | `verseCount`     | int                                                     | ya       | Jumlah ayat porsi.                                                                                          |
 | `status`         | `"scheduled"` \| `"running"` \| `"done"` \| `"missed"`  | tidak    | `missed` netral (bukan penilaian).                                                                          |
-| `holderName`     | string                                                  | **ya**   | Nama pemegang bila consent ada. `null` + `isHidden:false` = "Belum dipegang".                              |
-| `isHidden`       | bool                                                    | tidak    | Pemegang ada tapi tanpa consent → UI "Tersembunyi". Bawaan `false`.                                        |
+| `holderName`     | string                                                  | **ya**   | Nama pemegang bila consent ada ATAU pemanggil host. `null` + `isHidden:false` = "Belum dipegang". |
+| `isHidden`       | bool                                                    | tidak    | Pemegang ada tapi tanpa consent (dan bukan host) → UI "Tersembunyi". **Selalu `false` untuk host.** Bawaan `false`. |
 | `isOpenForRelay` | bool                                                    | tidak    | Porsi terbuka untuk diambil → UI menampilkan tombol "Ambil". Bawaan `false`.                                |
 
 Papan **selalu urut waktu** (hari → jam).
@@ -1598,8 +1600,10 @@ Papan **selalu urut waktu** (hari → jam).
 | ----------------------------------- | ------------ | ---------- | ---------------- | --------------------------------------------------------------- |
 | **Terbuka** (bisa diambil)          | `null`       | `false`    | **`true`**       | Zona **"Bagian terbuka"** + tombol **"Ambil"**.                 |
 | **Belum dipegang** (tak bisa ambil) | `null`       | `false`    | `false`          | Label **"Belum dipegang"**, tanpa tombol.                       |
-| Pemegang tersembunyi                | `null`       | `true`     | `false`          | Label **"Tersembunyi"**.                                        |
-| Ada pemegang (consent)              | nama         | `false`    | `false`          | Nama pemegang.                                                  |
+| Pemegang tersembunyi (non-host)     | `null`       | `true`     | `false`          | Label **"Tersembunyi"**.                                        |
+| Ada pemegang (consent **atau** host) | nama        | `false`    | `false`          | Nama pemegang.                                                  |
+
+> **Untuk host,** baris "Pemegang tersembunyi" tidak pernah muncul: `isHidden` selalu `false` dan `holderName` selalu terisi, walau pemegang belum consent.
 
 #### `VersePosition` (posisi surah/ayat)
 
@@ -1646,7 +1650,7 @@ Sumber tunggal layar **Analitik grup** (§3.20.14).
 
 **Field turunan (JANGAN dikirim server, dihitung klien):** `latestPercent`, `deltaPercent`, `totalVersesRead`, `surahsTouched`, `daysRemaining`, `visibleProgress`, `holderLabel`, `initials`.
 
-**Aturan consent di analytics:** anggota `hasConsent:false` **wajib** membawa `readings: []` + seluruh angka `0`/`null`. Bacaan milik pemegang tersembunyi (`isHidden:true` di papan) **tidak** muncul di `memberDetails` siapa pun.
+**Aturan consent di analytics:** bagi **anggota biasa**, anggota `hasConsent:false` **wajib** membawa `readings: []` + seluruh angka `0`/`null`, dan bacaan milik pemegang tersembunyi (`isHidden:true` di papan) **tidak** muncul di `memberDetails`. **Pengecualian host:** host melihat `readings`/angka **seluruh** anggota apa adanya (tanpa nol paksa); `hasConsent` tetap `false` bila belum consent.
 
 #### `GroupArchiveSummary` (riwayat)
 
@@ -2019,8 +2023,9 @@ Field opsional — kirim hanya yang berubah. **`mode` TIDAK boleh** ada di sini 
 ```
 
 - Anggota **ber-consent** → `readings` berisi porsi yang benar-benar dipegangnya (minimal 1); UI **tidak** menampilkan kartu kosong.
-- Anggota **tanpa consent** → `readings: []` + angka `0`; UI menampilkan ikon mata + "Progres disembunyikan".
-- **Pemegang tersembunyi** (`isHidden:true` pada papan) → bacaan itu **tidak** muncul di `memberDetails` siapa pun.
+- Anggota **tanpa consent** (dilihat anggota biasa) → `readings: []` + angka `0`; UI menampilkan ikon mata + "Progres disembunyikan".
+- **Pemegang tersembunyi** (`isHidden:true` pada papan) → bacaan itu **tidak** muncul di `memberDetails` anggota biasa.
+- **Host** → melihat `readings`/angka **seluruh** anggota, termasuk yang tanpa consent.
 
 **Error:** `403 GROUP_NOT_MEMBER` · `404 GROUP_NOT_FOUND`.
 

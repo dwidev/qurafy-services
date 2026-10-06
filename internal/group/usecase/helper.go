@@ -27,14 +27,14 @@ const analyticsPointWindow = 30
 // buildGroup merakit entity.Group untuk pemanggil tertentu. Nilai turunan
 // (memberCount, collectiveProgressPercent, previewMembers, isHost) dihitung di
 // sini supaya repository tetap murni persistence.
-func buildGroup(record repository.GroupRecord, viewerID string, members []repository.MemberRow, progressPercent int) grouventity.Group {
+func buildGroup(record repository.GroupRecord, v viewer, members []repository.MemberRow, progressPercent int) grouventity.Group {
 	preview := make([]grouventity.GroupMember, 0, previewMemberCount)
 
 	for _, m := range members {
 		if len(preview) >= previewMemberCount {
 			break
 		}
-		preview = append(preview, buildMember(m, viewerID, nil))
+		preview = append(preview, buildMember(m, v, nil))
 	}
 
 	return grouventity.Group{
@@ -45,25 +45,48 @@ func buildGroup(record repository.GroupRecord, viewerID string, members []reposi
 		MemberCount:               len(members),
 		CollectiveProgressPercent: progressPercent,
 		IsArchived:                record.Status == grouventity.GroupStatusArchived,
-		IsHost:                    record.HostUserID == viewerID,
+		IsHost:                    record.HostUserID == v.ID,
 		IsStarted:                 record.IsStarted,
 		PreviewMembers:            preview,
 	}
 }
 
-// buildMember merakit satu anggota. progressPercent hanya diisi ketika consent
-// ada; tanpa consent nilai tetap nil sehingga wire shape mengirim `null`, bukan
-// `0` (BR-GROUP-1, §6.0.2).
-func buildMember(m repository.MemberRow, viewerID string, progress *int) grouventity.GroupMember {
+// viewer adalah sudut pandang pemanggil saat merakit payload. IsHost membuka
+// seluruh progres anggota: khusus host, tidak ada yang disembunyikan
+// (docs/features/khatam-group.md §3 "Model Hak Akses"). Consent antar-anggota
+// biasa (BR-GROUP-1) tetap berlaku; host dikecualikan.
+type viewer struct {
+	ID     string
+	IsHost bool
+}
+
+// canSeeProgres mengembalikan benar bila pemanggil boleh melihat progres
+// anggota tersebut: anggota sudah consent, ATAU pemanggil adalah host.
+func (v viewer) canSeeProgress(memberConsent bool) bool {
+	return memberConsent || v.IsHost
+}
+
+// hasConsentWire melaporkan nilai `hasConsent` apa adanya untuk member ini.
+// Host tetap menerima nilai asli anggota (bukan dipaksa true), agar klien bisa
+// membedakan siapa yang sudah memberi consent; yang dibuka host adalah angka &
+// namanya, bukan flag consentnya.
+func (v viewer) hasConsentWire(memberConsent bool) bool {
+	return memberConsent
+}
+
+// buildMember merakit satu anggota. progressPercent diisi ketika consent ada
+// ATAU pemanggil host (host melihat semua progres); tanpa itu nilai tetap nil
+// sehingga wire shape mengirim `null`, bukan `0` (BR-GROUP-1, §6.0.2).
+func buildMember(m repository.MemberRow, v viewer, progress *int) grouventity.GroupMember {
 	member := grouventity.GroupMember{
 		ID:         m.UserID,
 		Name:       m.Name,
 		IsHost:     m.Role == grouventity.MemberRoleHost,
-		IsMe:       m.UserID == viewerID,
-		HasConsent: m.ProgressVisible,
+		IsMe:       m.UserID == v.ID,
+		HasConsent: v.hasConsentWire(m.ProgressVisible),
 	}
 
-	if m.ProgressVisible && progress != nil {
+	if v.canSeeProgress(m.ProgressVisible) && progress != nil {
 		p := *progress
 		member.ProgressPercent = &p
 	}
@@ -74,21 +97,21 @@ func buildMember(m repository.MemberRow, viewerID string, progress *int) grouven
 // buildMemberFull merakit anggota dari roster lengkap lengkap dengan progres
 // pribadinya (dipakai Detail & riwayat). Roster untuk layar Detail boleh
 // membawa progres; yang dilarang adalah urutan/peringkat (BR-GROUP-3).
-func buildMemberFull(m repository.MemberRow, viewerID string, progressByUser map[string]int) grouventity.GroupMember {
+func buildMemberFull(m repository.MemberRow, v viewer, progressByUser map[string]int) grouventity.GroupMember {
 	var progress *int
 	if p, ok := progressByUser[m.UserID]; ok {
 		progress = &p
 	}
 
-	return buildMember(m, viewerID, progress)
+	return buildMember(m, v, progress)
 }
 
 // buildMemberWithProgress merakit anggota dengan persentase progres dihitung
-// dari porsi yang dipegangnya sendiri. Hanya bermakna bila consent ada; tanpa
-// consent angka tetap nil (BR-GROUP-1).
-func buildMemberWithProgress(m repository.MemberRow, viewerID string, held []repository.RelaySlotRecord) grouventity.GroupMember {
-	if !m.ProgressVisible {
-		return buildMember(m, viewerID, nil)
+// dari porsi yang dipegangnya sendiri. Diisi bila consent ada ATAU pemanggil
+// host; tanpa itu angka tetap nil (BR-GROUP-1).
+func buildMemberWithProgress(m repository.MemberRow, v viewer, held []repository.RelaySlotRecord) grouventity.GroupMember {
+	if !v.canSeeProgress(m.ProgressVisible) {
+		return buildMember(m, v, nil)
 	}
 
 	done := 0
@@ -104,16 +127,17 @@ func buildMemberWithProgress(m repository.MemberRow, viewerID string, held []rep
 		percent = done * 100 / total
 	}
 
-	return buildMember(m, viewerID, &percent)
+	return buildMember(m, v, &percent)
 }
 
-// buildGroupAnalyticsMembers merakit roster analytics. Anggota tanpa consent
-// memakai readings kosong + angka 0 (§6.0.5).
-func buildMemberDetail(m repository.MemberRow, viewerID string, progressByUser map[string]int, readings []grouventity.MemberReading, portionsTaken, portionsDone, versesRead int) grouventity.MemberDetail {
-	member := buildMemberFull(m, viewerID, progressByUser)
+// buildMemberDetail merakit rincian satu anggota untuk analytics. Anggota tanpa
+// consent memakai readings kosong + angka 0 — kecuali pemanggil host, yang
+// melihat semuanya (§6.0.5).
+func buildMemberDetail(m repository.MemberRow, v viewer, progressByUser map[string]int, readings []grouventity.MemberReading, portionsTaken, portionsDone, versesRead int) grouventity.MemberDetail {
+	member := buildMemberFull(m, v, progressByUser)
 
-	if !m.ProgressVisible {
-		// Tanpa consent: jangan bocorkan bacaan atau angka apa pun.
+	if !v.canSeeProgress(m.ProgressVisible) {
+		// Tanpa consent (dan bukan host): jangan bocorkan bacaan atau angka apa pun.
 		return grouventity.MemberDetail{
 			Member:        member,
 			Readings:      []grouventity.MemberReading{},

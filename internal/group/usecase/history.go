@@ -59,8 +59,9 @@ func (s *Service) HistoryDetail(ctx context.Context, groupID, userID string) (gr
 	}
 
 	members := make([]grouventity.GroupMember, 0, len(membersRows))
+	v := viewer{ID: userID, IsHost: row.Group.HostUserID == userID}
 	for _, m := range membersRows {
-		members = append(members, buildMember(m, userID, nil))
+		members = append(members, buildMember(m, v, nil))
 	}
 
 	return grouventity.GroupHistoryDetail{
@@ -84,7 +85,9 @@ func (s *Service) historySummary(ctx context.Context, row repository.HistoryRow,
 		return grouventity.GroupArchiveSummary{}, err
 	}
 
-	group := buildGroup(record, userID, members, percent)
+	v := viewer{ID: userID, IsHost: record.HostUserID == userID}
+
+	group := buildGroup(record, v, members, percent)
 
 	// Porsi tuntas vs total dari sebaran status (§6.0.6).
 	counts, err := s.relaySlots.CountByStatus(ctx, record.ID)

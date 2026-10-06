@@ -34,9 +34,14 @@ func (s *Service) Detail(ctx context.Context, groupID, userID string) (grouventi
 	consent := consentMap(membersRows)
 	names := nameMap(membersRows)
 
+	v := viewer{ID: userID, IsHost: record.HostUserID == userID}
+	// Host melihat semua pemegang porsi; consent map diangkat agar buildRelaySlot
+	// tidak menandai isHidden untuk porsi milik anggota tanpa consent.
+	holderConsent := effectiveConsent(consent, v.IsHost)
+
 	members := make([]grouventity.GroupMember, 0, len(membersRows))
 	for _, m := range membersRows {
-		members = append(members, buildMember(m, userID, nil))
+		members = append(members, buildMember(m, v, nil))
 	}
 
 	detail := grouventity.GroupDetail{
@@ -63,8 +68,8 @@ func (s *Service) Detail(ctx context.Context, groupID, userID string) (grouventi
 		return grouventity.GroupDetail{}, err
 	}
 
-	detail.RelaySlots = s.upcomingSlots(all, userID, loc, names, consent)
-	detail.OpenRelaySlots = s.openSlotPreview(all, names, consent)
+	detail.RelaySlots = s.upcomingSlots(all, userID, loc, names, holderConsent)
+	detail.OpenRelaySlots = s.openSlotPreview(all, names, holderConsent)
 	detail.OpenRelayCount = len(openSlots(all))
 
 	return detail, nil
@@ -109,9 +114,13 @@ func (s *Service) RelaySlots(ctx context.Context, groupID, userID string, params
 	names := nameMap(membersRows)
 	consent := consentMap(membersRows)
 
+	// Host melihat semua pemegang porsi: naikkan consent map agar nama pemegang
+	// muncul (isHidden:false) untuk seluruh porsi.
+	holderConsent := effectiveConsent(consent, record.HostUserID == userID)
+
 	slots := make([]grouventity.RelaySlot, 0, len(records))
 	for _, rec := range records {
-		slot := s.buildSlotWithHolder(rec, names, consent)
+		slot := s.buildSlotWithHolder(rec, names, holderConsent)
 
 		// Filter "open" hanya meloloskan porsi terbuka.
 		if status == "open" && !slot.IsOpenForRelay {
@@ -251,6 +260,23 @@ func consentMap(rows []repository.MemberRow) map[string]bool {
 	for _, row := range rows {
 		out[row.UserID] = row.ProgressVisible
 	}
+	return out
+}
+
+// effectiveConsent mengembalikan consent map yang dipakai buildRelaySlot. Saat
+// pemanggil adalah host, seluruh anggota dianggap consent supaya nama pemegang
+// porsi tampil (host melihat semua, tidak ada yang disembunyikan). Untuk
+// anggota biasa, map dikembalikan apa adanya (BR-GROUP-1 tetap berlaku).
+func effectiveConsent(consent map[string]bool, viewerIsHost bool) map[string]bool {
+	if !viewerIsHost {
+		return consent
+	}
+
+	out := make(map[string]bool, len(consent))
+	for id := range consent {
+		out[id] = true
+	}
+
 	return out
 }
 

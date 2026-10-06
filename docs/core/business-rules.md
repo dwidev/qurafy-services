@@ -140,7 +140,7 @@ Bagian ini paling sensitif: kesalahan pada teks atau makna ayat yang menyebar lu
 
 > **Spesifikasi teknis** (dua mode: algoritma estafet & khatam bersama, skema DB, wire shape API) ada di `docs/features/khatam-group.md`. Aturan bisnisnya di bawah ini berlaku untuk **kedua mode**.
 
-1. **BR-GROUP-1 — Ibadah bersifat pribadi secara bawaan.** Kemajuan anggota hanya terlihat oleh anggota kelompok yang bersangkutan, dan setiap anggota harus menyetujui sebelum kemajuannya ditampilkan.
+1. **BR-GROUP-1 — Ibadah bersifat pribadi secara bawaan.** Kemajuan anggota hanya terlihat oleh anggota kelompok yang bersangkutan, dan setiap anggota harus menyetujui sebelum kemajuannya ditampilkan. **Pengecualian: host.** Host grup selalu melihat kemajuan seluruh anggotanya (angka, bacaan, dan nama pemegang porsi) tanpa perlu consent anggota — host memerlukan gambaran penuh untuk mengelola kelompok. Consent tetap tampil apa adanya di wire (`hasConsent`), dan pengecualian ini **tidak** berlaku antar-anggota biasa maupun untuk host di grup yang bukan miliknya.
 2. **BR-GROUP-2 — Anggota dapat keluar kapan saja**, tanpa merusak kelompok dan tanpa kehilangan riwayat bacaan pribadinya.
 3. **BR-GROUP-3 — Dilarang menampilkan peringkat yang mempermalukan.** Tidak ada daftar anggota paling lambat, tidak ada perbandingan antar pengguna, dan tidak ada pemberitahuan yang menyoroti anggota yang tertinggal.
 4. **BR-GROUP-4 — Kelompok tidak memiliki kuasa atas rencana pribadi seseorang.** Rencana pribadi tetap utuh dan tidak dapat diubah, dijeda, atau dibatalkan oleh kelompok.

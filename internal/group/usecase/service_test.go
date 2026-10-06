@@ -265,6 +265,9 @@ func TestJoin_UnknownCode(t *testing.T) {
 	}
 }
 
+// TestPrivacy_ConsentGatesProgress memastikan bagi ANGGOTA BIASA, anggota baru
+// tanpa consent tampil hasConsent=false & progressPercent null. Pemanggil adalah
+// anggota biasa (bukan host); host tidak dibatasi consent (lihat test khusus host).
 func TestPrivacy_ConsentGatesProgress(t *testing.T) {
 	svc, store := newTestService(entitlement.TierFree)
 	group, _ := svc.CreateGroup(context.Background(), CreateGroupInput{
@@ -272,11 +275,15 @@ func TestPrivacy_ConsentGatesProgress(t *testing.T) {
 		TargetDate: day(2026, 10, 6), Timezone: "UTC",
 	})
 	store.members[group.ID] = append(store.members[group.ID], repository.MemberRow{
+		UserID: "u-viewer", Role: grouventity.MemberRoleMember, ProgressVisible: true,
+		MembershipStatus: grouventity.MembershipActive, JoinedAt: time.Now(), Name: "u-viewer",
+	})
+	store.members[group.ID] = append(store.members[group.ID], repository.MemberRow{
 		UserID: "u-2", Role: grouventity.MemberRoleMember,
 		MembershipStatus: grouventity.MembershipActive, JoinedAt: time.Now(), Name: "u-2",
 	})
 
-	detail, err := svc.Detail(context.Background(), group.ID, "u-host")
+	detail, err := svc.Detail(context.Background(), group.ID, "u-viewer")
 	if err != nil {
 		t.Fatalf("Detail: %v", err)
 	}
@@ -288,10 +295,6 @@ func TestPrivacy_ConsentGatesProgress(t *testing.T) {
 			if m.ProgressPercent != nil {
 				t.Errorf("progressPercent harus null tanpa consent, dapat %v", *m.ProgressPercent)
 			}
-		}
-		// progressPercent hanya boleh ada bila consent.
-		if m.ProgressPercent != nil && !m.HasConsent {
-			t.Errorf("anggota %s: progressPercent ada tanpa consent", m.ID)
 		}
 	}
 }
