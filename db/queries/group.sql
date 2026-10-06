@@ -1,0 +1,308 @@
+-- Khatam Groups (Khatam Bareng, mode estafet). Wire shape & aturan:
+-- docs/features/khatam-group.md. Semua waktu & tanggal dihitung di TZ host grup.
+
+-- ---------------------------------------------------------------------------
+-- Groups
+-- ---------------------------------------------------------------------------
+
+-- name: CreateKhatamGroup :one
+INSERT INTO khatam_groups (
+    host_user_id, name, mode, host_timezone, start_date, target_date
+) VALUES ($1, $2, $3, $4, $5, $6)
+RETURNING *;
+
+-- name: FindKhatamGroupByID :one
+SELECT * FROM khatam_groups WHERE id = $1;
+
+-- name: FindKhatamGroupByIDForUpdate :one
+SELECT * FROM khatam_groups WHERE id = $1 FOR UPDATE;
+
+-- name: ListKhatamGroupIDsByHost :many
+SELECT g.id FROM khatam_groups g
+WHERE g.host_user_id = $1
+  AND g.status = 'active';
+
+-- name: CountActiveGroupsHostedByUser :one
+SELECT count(*) FROM khatam_groups
+WHERE host_user_id = $1
+  AND status = 'active';
+
+-- name: StartKhatamGroup :one
+UPDATE khatam_groups
+SET is_started = true, updated_at = now()
+WHERE id = $1 AND is_started = false
+RETURNING *;
+
+-- name: UpdateKhatamGroupIdentity :one
+UPDATE khatam_groups
+SET name = COALESCE(sqlc.narg('name'), name),
+    target_date = COALESCE(sqlc.narg('target_date'), target_date),
+    updated_at = now(),
+    last_activity_at = now()
+WHERE id = sqlc.arg('id')
+RETURNING *;
+
+-- name: SetKhatamGroupStatus :exec
+UPDATE khatam_groups
+SET status = $2, updated_at = now()
+WHERE id = $1;
+
+-- name: TouchKhatamGroupActivity :exec
+UPDATE khatam_groups
+SET last_activity_at = now(), updated_at = now()
+WHERE id = $1;
+
+-- name: ListIdleActiveGroups :many
+SELECT * FROM khatam_groups
+WHERE status = 'active'
+  AND last_activity_at < $1
+LIMIT $2;
+
+-- name: CompleteKhatamGroupIfFinished :exec
+UPDATE khatam_groups g
+SET status = 'completed', updated_at = now()
+WHERE g.id = sqlc.arg('id')
+  AND g.status = 'active'
+  AND NOT EXISTS (
+      SELECT 1 FROM group_relay_slots s
+      WHERE s.group_id = g.id AND s.status <> 'done'
+  );
+
+-- ---------------------------------------------------------------------------
+-- Members
+-- ---------------------------------------------------------------------------
+
+-- name: CreateGroupMember :one
+INSERT INTO group_members (group_id, user_id, role, progress_visible)
+VALUES ($1, $2, $3, $4)
+RETURNING *;
+
+-- name: FindActiveMembership :one
+SELECT * FROM group_members
+WHERE user_id = $1 AND membership_status = 'active';
+
+-- name: FindMembership :one
+SELECT * FROM group_members
+WHERE group_id = $1 AND user_id = $2;
+
+-- name: ListActiveMembersByGroup :many
+SELECT * FROM group_members
+WHERE group_id = $1 AND membership_status = 'active'
+ORDER BY joined_at ASC;
+
+-- name: CountActiveMembers :one
+SELECT count(*) FROM group_members
+WHERE group_id = $1 AND membership_status = 'active';
+
+-- name: UpdateMemberVisibility :exec
+UPDATE group_members
+SET progress_visible = $3
+WHERE group_id = $1 AND user_id = $2;
+
+-- name: LeaveGroup :exec
+UPDATE group_members
+SET membership_status = 'left', left_at = now()
+WHERE group_id = $1 AND user_id = $2 AND membership_status = 'active';
+
+-- name: PromoteOldestMemberToHost :exec
+UPDATE group_members gm
+SET role = 'host'
+WHERE gm.group_id = sqlc.arg('group_id') AND gm.user_id = (
+    SELECT sub.user_id FROM group_members sub
+    WHERE sub.group_id = sqlc.arg('group_id') AND sub.membership_status = 'active'
+    ORDER BY sub.joined_at ASC
+    LIMIT 1
+);
+
+-- name: ReassignGroupHost :exec
+UPDATE khatam_groups SET host_user_id = $2, updated_at = now() WHERE id = $1;
+
+-- name: ListUserIDsInGroup :many
+SELECT user_id FROM group_members
+WHERE group_id = $1 AND membership_status = 'active';
+
+-- ---------------------------------------------------------------------------
+-- Member roster with display name (for payloads). Name comes from users.
+-- ---------------------------------------------------------------------------
+
+-- name: ListActiveMemberRows :many
+SELECT m.id, m.user_id, m.role, m.progress_visible, m.membership_status,
+       m.joined_at, m.left_at, u.name AS display_name
+FROM group_members m
+JOIN users u ON u.id = m.user_id
+WHERE m.group_id = $1 AND m.membership_status = 'active'
+ORDER BY m.joined_at ASC;
+
+-- name: FindMemberRow :many
+SELECT m.id, m.user_id, m.role, m.progress_visible, m.membership_status,
+       m.joined_at, m.left_at, u.name AS display_name
+FROM group_members m
+JOIN users u ON u.id = m.user_id
+WHERE m.group_id = $1 AND m.membership_status = 'active'
+ORDER BY m.joined_at ASC
+LIMIT sqlc.arg('limit');
+
+-- ---------------------------------------------------------------------------
+-- Relay slots
+-- ---------------------------------------------------------------------------
+
+-- name: CreateRelaySlots :exec
+INSERT INTO group_relay_slots (
+    group_id, assignee_id, day_number, scheduled_date, slot_start, slot_end,
+    start_surah, start_ayah, end_surah, end_ayah, status, open_for_relay
+)
+SELECT
+    sqlc.arg('group_id'),
+    (a->>'assignee_id')::uuid,
+    (a->>'day_number')::int,
+    (a->>'scheduled_date')::date,
+    NULLIF(a->>'slot_start', '')::time,
+    NULLIF(a->>'slot_end', '')::time,
+    (a->>'start_surah')::int,
+    (a->>'start_ayah')::int,
+    (a->>'end_surah')::int,
+    (a->>'end_ayah')::int,
+    a->>'status',
+    (a->>'open_for_relay')::boolean
+FROM jsonb_array_elements(sqlc.arg('slots')::jsonb) AS a;
+
+-- name: ListRelaySlotsByGroup :many
+SELECT * FROM group_relay_slots
+WHERE group_id = $1
+ORDER BY day_number ASC, slot_start ASC NULLS FIRST, start_surah, start_ayah;
+
+-- name: ListRelaySlotsPaged :many
+SELECT * FROM group_relay_slots
+WHERE group_id = sqlc.arg('group_id')
+  AND (sqlc.narg('status')::text IS NULL OR status = sqlc.narg('status'))
+  AND (sqlc.narg('date')::date IS NULL OR scheduled_date = sqlc.narg('date'))
+ORDER BY day_number ASC, slot_start ASC NULLS FIRST, start_surah, start_ayah
+LIMIT sqlc.arg('limit') OFFSET sqlc.arg('offset');
+
+-- name: CountRelaySlots :one
+SELECT count(*) FROM group_relay_slots
+WHERE group_id = sqlc.arg('group_id')
+  AND (sqlc.narg('status')::text IS NULL OR status = sqlc.narg('status'))
+  AND (sqlc.narg('date')::date IS NULL OR scheduled_date = sqlc.narg('date'));
+
+-- name: FindRelaySlotByID :one
+SELECT * FROM group_relay_slots WHERE id = $1 AND group_id = $2;
+
+-- name: ListOpenRelaySlots :many
+SELECT * FROM group_relay_slots
+WHERE group_id = $1 AND open_for_relay AND assignee_id IS NULL
+ORDER BY day_number ASC, slot_start ASC NULLS FIRST, start_surah, start_ayah
+LIMIT $2;
+
+-- name: CountOpenRelaySlots :one
+SELECT count(*) FROM group_relay_slots
+WHERE group_id = $1 AND open_for_relay AND assignee_id IS NULL;
+
+-- name: TakeRelaySlot :one
+UPDATE group_relay_slots
+SET assignee_id = $3, status = 'running', open_for_relay = false, updated_at = now()
+WHERE id = $1 AND group_id = $2
+  AND open_for_relay = true AND assignee_id IS NULL
+RETURNING *;
+
+-- name: MarkPastRelaySlotsMissed :exec
+UPDATE group_relay_slots
+SET status = 'missed', updated_at = now()
+WHERE group_id = $1 AND status = 'scheduled' AND scheduled_date < $2;
+
+-- name: OpenMissedRelaySlots :exec
+UPDATE group_relay_slots
+SET open_for_relay = true, assignee_id = NULL, updated_at = now()
+WHERE group_id = $1 AND status = 'missed' AND open_for_relay = false
+  AND scheduled_date < $2;
+
+-- name: CountRelaySlotsByStatus :many
+SELECT status, count(*) AS total FROM group_relay_slots
+WHERE group_id = $1
+GROUP BY status;
+
+-- name: ListMemberReadings :many
+SELECT s.id, s.assignee_id, s.day_number, s.scheduled_date, s.slot_start, s.slot_end,
+       s.start_surah, s.start_ayah, s.end_surah, s.end_ayah, s.status,
+       s.completed_at
+FROM group_relay_slots s
+WHERE s.group_id = $1 AND s.assignee_id = ANY($2::uuid[])
+ORDER BY s.scheduled_date ASC, s.slot_start ASC NULLS FIRST;
+
+-- ---------------------------------------------------------------------------
+-- Invites
+-- ---------------------------------------------------------------------------
+
+-- name: CreateGroupInvite :one
+INSERT INTO group_invites (group_id, code, token_hash, expires_at)
+VALUES ($1, $2, $3, $4)
+RETURNING *;
+
+-- name: FindActiveInviteByGroup :one
+SELECT * FROM group_invites
+WHERE group_id = $1
+ORDER BY created_at DESC
+LIMIT 1;
+
+-- name: FindInviteByCode :one
+SELECT * FROM group_invites WHERE code = $1;
+
+-- name: CloseGroupInvite :one
+UPDATE group_invites
+SET is_closed = true, closed_at = now()
+WHERE id = $1 AND is_closed = false
+RETURNING *;
+
+-- name: ReopenGroupInvite :one
+UPDATE group_invites
+SET is_closed = false, closed_at = NULL
+WHERE id = $1 AND is_closed = true
+RETURNING *;
+
+-- ---------------------------------------------------------------------------
+-- User search (invite manual)
+-- ---------------------------------------------------------------------------
+
+-- name: SearchUsersForInvite :many
+SELECT u.id, u.name
+FROM users u
+WHERE u.name ILIKE '%' || sqlc.arg('query') || '%'
+  AND u.id <> ALL(sqlc.arg('exclude_ids')::uuid[])
+ORDER BY u.name ASC
+LIMIT sqlc.arg('limit');
+
+-- ---------------------------------------------------------------------------
+-- Analytics (collective progress points & member contributions)
+-- ---------------------------------------------------------------------------
+
+-- name: ListGroupProgressPoints :many
+SELECT scheduled_date,
+       count(*) FILTER (WHERE status = 'done') AS done
+FROM group_relay_slots
+WHERE group_id = $1 AND scheduled_date >= $2 AND scheduled_date <= $3
+GROUP BY scheduled_date
+ORDER BY scheduled_date ASC;
+
+-- name: CountRelaySlotsTotal :one
+SELECT count(*) FROM group_relay_slots WHERE group_id = $1;
+
+-- name: CountRelaySlotsDone :one
+SELECT count(*) FROM group_relay_slots WHERE group_id = $1 AND status = 'done';
+
+-- ---------------------------------------------------------------------------
+-- History (groups the user participated in, other than the active one)
+-- ---------------------------------------------------------------------------
+
+-- name: ListGroupHistoryForUser :many
+SELECT g.*, m.membership_status, m.role AS member_role
+FROM group_members m
+JOIN khatam_groups g ON g.id = m.group_id
+WHERE m.user_id = $1
+  AND (m.membership_status = 'left' OR g.status IN ('completed', 'archived'))
+ORDER BY g.updated_at DESC;
+
+-- name: FindGroupHistoryForUser :one
+SELECT g.*, m.membership_status, m.role AS member_role
+FROM group_members m
+JOIN khatam_groups g ON g.id = m.group_id
+WHERE m.user_id = $1 AND g.id = $2;

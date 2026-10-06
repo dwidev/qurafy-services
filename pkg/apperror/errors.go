@@ -55,10 +55,36 @@ var (
 	ErrArchiveShareProRequired           = New("ARCHIVE_SHARE_PRO_REQUIRED", "sharing khatam archive summary requires Qurafy Pro", 422)
 	ErrAnalyticsProRequired              = New("ANALYTICS_PRO_REQUIRED", "historical analytics requires Qurafy Pro", 422)
 	ErrWeeklyRecapProRequired            = New("WEEKLY_RECAP_PRO_REQUIRED", "weekly recap requires Qurafy Pro", 422)
-	ErrGroupKhatamHostProRequired        = New("GROUP_KHATAM_HOST_PRO_REQUIRED", "hosting a khatam group requires Qurafy Pro", 422)
-	ErrGroupMemberLimitExceeded          = New("GROUP_MEMBER_LIMIT_EXCEEDED", "group has reached maximum capacity of 50 members", 422)
-	ErrGroupInvitationExpired            = New("GROUP_INVITATION_EXPIRED", "invitation token has expired or been revoked", 410)
-	ErrGroupInvitationInvalid            = New("GROUP_INVITATION_INVALID", "invitation token is invalid", 404)
+
+	// Khatam Groups (Khatam Bareng). Kode diselaraskan dengan mapping error UI
+	// mobile (docs/features/khatam-group.md §7). Sentinel legacy di bawah
+	// (ErrGroupKhatamHostProRequired, ErrGroupMemberLimitExceeded,
+	// ErrGroupInvitationExpired, ErrGroupInvitationInvalid) TIDAK dipakai lagi
+	// dan digantikan kode-kode ini; disimpan demi kompatibilitas.
+	ErrGroupNotFound          = New("GROUP_NOT_FOUND", "group not found", 404)
+	ErrGroupNotMember         = New("GROUP_NOT_MEMBER", "you are not a member of this group", 403)
+	ErrGroupHostOnly          = New("GROUP_HOST_ONLY", "only the host can perform this action", 403)
+	ErrNotGroupParticipant    = New("NOT_GROUP_PARTICIPANT", "this group is not part of your history", 403)
+	ErrGroupAlreadyStarted    = New("GROUP_ALREADY_STARTED", "group has already started", 409)
+	ErrGroupNotArchived       = New("GROUP_NOT_ARCHIVED", "group is not archived", 409)
+	ErrGroupNameRequired      = New("GROUP_NAME_REQUIRED", "group name is required", 422)
+	ErrGroupTargetDateInvalid = New("GROUP_TARGET_DATE_INVALID", "target date must be in the future", 422)
+	ErrGroupModeUnsupported   = New("GROUP_MODE_UNSUPPORTED", "only the estafet mode is supported", 422)
+	ErrGroupEmpty             = New("GROUP_EMPTY", "a group needs at least one member before it can start", 422)
+	ErrGroupHostLimitExceeded = New("GROUP_HOST_LIMIT_EXCEEDED", "your package limits how many groups you can host", 422)
+	ErrGroupFull              = New("GROUP_FULL", "group has reached its member capacity", 409)
+	ErrInviteCodeNotFound     = New("INVITE_CODE_NOT_FOUND", "invitation code is invalid or has expired", 404)
+	ErrInviteClosed           = New("INVITE_CLOSED", "invitations for this group are closed", 409)
+	ErrInviteWindowExpired    = New("INVITE_WINDOW_EXPIRED", "the join window for this group has expired", 409)
+	ErrInviteAlreadyClosed    = New("INVITE_ALREADY_CLOSED", "invitations are already closed", 409)
+	ErrRelaySlotAlreadyTaken  = New("RELAY_SLOT_ALREADY_TAKEN", "this portion has already been taken", 409)
+	ErrRelaySlotNotOpen       = New("RELAY_SLOT_NOT_OPEN", "this portion is not open for relay", 409)
+
+	// Deprecated legacy group sentinels, superseded by the codes above.
+	ErrGroupKhatamHostProRequired = New("GROUP_KHATAM_HOST_PRO_REQUIRED", "hosting a khatam group requires Qurafy Pro", 422)
+	ErrGroupMemberLimitExceeded   = New("GROUP_MEMBER_LIMIT_EXCEEDED", "group has reached maximum capacity of 50 members", 422)
+	ErrGroupInvitationExpired     = New("GROUP_INVITATION_EXPIRED", "invitation token has expired or been revoked", 410)
+	ErrGroupInvitationInvalid     = New("GROUP_INVITATION_INVALID", "invitation token is invalid", 404)
 
 	// Notification centre. There is deliberately no NOTIFICATION_NOT_FOUND:
 	// mark-read answers 204 unconditionally so the endpoint cannot be used to
