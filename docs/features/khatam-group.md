@@ -119,10 +119,12 @@ Khatam Bareng memungkinkan sekelompok pengguna **menuntaskan bacaan bersama-sama
 
 - **Anggota baru bergabung (dalam window 7 hari):** sistem merekalkulasi pembagian **hanya untuk ayat yang belum tersentuh**, dengan aturan:
   1. Porsi yang **sudah selesai tidak pernah diubah** (`BR-CORE-2`, `BR-CORE-3`).
-  2. Rekalkulasi dimulai dari **porsi belum-selesai paling awal** (mis. User 1 hari-1 `done`, User 2 hari-2 `done` → rekalkulasi mulai porsi User 3 hari-3).
-  3. Sisa ayat dibagi rata ke **anggota yang belum mendapat bagian pada rentang itu** + **anggota baru**.
-  4. **Urutan anggota tidak berubah**; anggota baru mendapat **porsi paling akhir**, dijadwalkan di **hari-hari akhir** menuju `targetDate`. Bila `N > D`, slot jam menangani kepadatan (lihat §3.A.2 aturan 4).
-  5. Anggota baru **tidak wajib mengejar** bagian yang sudah lewat; ia bertanggung jawab hanya atas porsi hasil rekalkulasi.
+  2. **Porsi HARI INI dan sebelumnya tidak disentuh.** Rekalkulasi hanya menyentuh porsi **besok dan seterusnya** (TZ host). Ini melindungi anggota yang sedang membaca hari ini: saat orang baru bergabung, giliran hari ini tidak berpindah tangan dan ayatnya tidak berubah.
+  3. Rekalkulasi dimulai dari **ayat pertama porsi belum-selesai paling awal yang jatuh setelah hari ini** (mis. hari ini hari-3 → rekalkulasi mulai ayat awal porsi hari-4).
+  4. Sisa ayat dibagi rata ke **porsi yang tersisa** (besok ke atas) ke **anggota terkini** round-robin.
+  5. **Urutan anggota tidak berubah**; anggota baru mendapat **porsi paling akhir**, dijadwalkan di **hari-hari akhir** menuju `targetDate`. Bila `N > D`, slot jam menangani kepadatan (lihat §3.A.2 aturan 4).
+  6. Anggota baru **tidak wajib mengejar** bagian yang sudah lewat; ia bertanggung jawab hanya atas porsi hasil rekalkulasi.
+  7. Bila **tidak ada porsi setelah hari ini** (semua porsi hari ini ke bawah), rekalkulasi tidak mengubah apa pun (no-op).
 - **Perubahan komposisi diinformasikan** ke seluruh anggota lewat **tampilan di halaman grup** (badge "jadwal diperbarui") — tanpa push khusus (§5.1).
 - **Anggota keluar:** porsi milik anggota keluar yang belum selesai — berstatus `scheduled` **atau** `running` — **dibuka** (`open_for_relay = true`, `assignee_id` dilepas) sehingga tampil sebagai porsi **terbuka untuk relay**, bukan "tersembunyi". Porsi yang sudah `done` **tidak disentuh** dan tetap tercatat sebagai kontribusi historis orang tersebut (riwayat tidak dihapus, `BR-GROUP-12`). Porsi anggota lain tidak tersentuh.
   > **Implementasi:** `Leave` wajib memanggil `OpenSlotsByAssignee`. Tanpa itu, porsi menggantung terikat pemegang yang sudah bukan anggota → wire mengirim `isHidden:true` alih-alih `isOpenForRelay:true` (bug yang pernah terjadi).
@@ -1108,7 +1110,7 @@ CREATE TABLE group_invites (
 2. **Migration** (Up/Down) tanpa mengedit migrasi lama; `goose up` bersih (tabel: `khatam_groups`, `group_members`, `group_relay_slots`, `group_invites`).
 3. **sqlc generate** untuk query di `db/queries/`.
 4. **Unit test** mencakup:
-   - **Mode Estafet:** pembagian rata ayat tepat `6236` & tidak memotong ayat; penempatan slot hari→jam; relay porsi; rekalkulasi anggota baru (`BR-GROUP-10`) — termasuk **porsi selesai tak berubah, urutan anggota tetap, anggota baru dapat porsi terakhir**.
+   - **Mode Estafet:** pembagian rata ayat tepat `6236` & tidak memotong ayat; penempatan slot hari→jam; relay porsi; rekalkulasi anggota baru (`BR-GROUP-10`) — termasuk **porsi selesai tak berubah, porsi hari ini ke bawah tak disentuh, urutan anggota tetap, anggota baru dapat porsi terakhir**.
    - **Satu grup aktif:** `GET /groups/me` mengembalikan satu grup atau `null`; partial unique index menolak grup aktif kedua.
    - **Lobby vs berjalan:** grup `isStarted:false` mengembalikan `relaySlots:[]`, `openRelaySlots:[]`, `openRelayCount:0`; `POST /start` non-host → `GROUP_HOST_ONLY`, grup berjalan → `GROUP_ALREADY_STARTED`.
    - **"Bagian terbuka":** `isOpenForRelay:true` hanya saat porsi belum ada pemegang; ambil → `running` milik pengambil & **atomik** (dua ambil serentak → satu sukses, satu `RELAY_SLOT_ALREADY_TAKEN`).
@@ -1141,7 +1143,7 @@ CREATE TABLE group_invites (
 | 7   | Mode grup               | **Immutable** setelah create (v1). Runtime hanya menerima `estafet`; mode lain → `GROUP_MODE_UNSUPPORTED`                                                                          |
 | 8   | Window join             | **7 hari pertama sejak `start_date`** (TZ host). Setelah itu join ditolak `INVITE_CLOSED`; komposisi terkunci                                                                     |
 | 9   | Accept invitation       | **Langsung masuk** (tanpa approve host), kode **multi-pakai**                                                                                                                      |
-| 10  | Rekalkulasi anggota baru | Porsi selesai tetap; mulai porsi belum-selesai paling awal; urutan anggota tetap; anggota baru dapat **porsi terakhir di hari-hari akhir**; tidak wajib mengejar bagian lampau      |
+| 10  | Rekalkulasi anggota baru | Porsi selesai tetap; **porsi hari ini ke bawah tidak disentuh**; mulai ayat porsi belum-selesai besok; urutan anggota tetap; anggota baru dapat **porsi terakhir di hari-hari akhir**; tidak wajib mengejar bagian lampau |
 | 11  | Perlakuan rencana pribadi | Saat join user **pilih** `keep` (default) atau `pause`; jeda tunduk kuota paket (`BR-PAUSE`)                                                                                       |
 | 12  | Isolasi data            | Sesi `scope` `personal`/`group` terpisah; tidak saling menyilang (`BR-GROUP-12`)                                                                                                   |
 | 13  | Notifikasi kelompok     | Kategori **`kelompok`** (ke-5); satu sakelar kategori `groupEnabled` (menyala bawaan, semua tier); tunduk jam tenang & batas push sistem; rekalkulasi cukup via halaman grup       |

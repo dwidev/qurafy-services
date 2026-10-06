@@ -13,11 +13,18 @@ import (
 // berubah (BR-GROUP-10, §3.A.4, §10 butir 10):
 //
 //   - porsi yang sudah selesai (status done) TIDAK disentuh sama sekali;
-//   - ayat yang belum tersentuh (dari ayat pertama porsi belum-selesai paling
-//     awal sampai ayat terakhir mushaf) dibagi ulang rata ke porsi yang tersisa;
+//   - porsi HARI INI dan sebelumnya juga TIDAK disentuh, supaya anggota yang
+//     sedang membaca hari ini tidak kehilangan giliran atau ayatnya saat ada
+//     anggota baru bergabung;
+//   - ayat yang belum tersentuh, dihitung mulai dari ayat pertama porsi
+//     belum-selesai BESOK (hari setelah hari ini, TZ host), dibagi ulang rata
+//     ke porsi yang tersisa;
 //   - anggota terkini mengisi porsi tersisa round-robin, urutan tetap;
 //   - anggota baru dengan sendirinya mendapat bagian di hari-hari akhir karena
-//     porsi tersisa adalah yang terakhir secara waktu.
+//     porsi tersisa adalah yang paling akhir secara waktu.
+//
+// Bila tidak ada porsi tersisa setelah hari ini (semua porsi hari ini ke bawah),
+// tidak ada yang dibagi ulang.
 func (s *Service) recalculatePortions(ctx context.Context, record repository.GroupRecord) error {
 	existing, err := s.relaySlots.ListByGroup(ctx, record.ID)
 	if err != nil {
@@ -40,12 +47,21 @@ func (s *Service) recalculatePortions(ctx context.Context, record repository.Gro
 	recs := append([]repository.RelaySlotRecord(nil), existing...)
 	sortByTime(recs)
 
-	// Titik mulai: ayat pertama milik porsi belum-selesai paling awal. Bila
-	// semua selesai, tidak ada yang perlu dibagi ulang.
+	// Batas: porsi dengan tanggal SEBELUM ATAU SAMA DENGAN hari ini tidak
+	// disentuh. Rekalkulasi hanya menyentuh porsi besok dan seterusnya.
+	today := s.todayIn(loadTimezone(record.HostTimezone))
+
+	// Titik mulai: ayat pertama milik porsi belum-selesai paling awal yang
+	// jatuh SETELAH hari ini. Porsi hari ini ke bawah dilewati seluruhnya.
 	startGlobal := 0
 	firstOpen := -1
 	for i, rec := range recs {
+		if !rec.ScheduledDate.After(today) {
+			// Hari ini atau sebelumnya: lindungi pemiliknya, jangan disentuh.
+			continue
+		}
 		if rec.Status == grouventity.RelaySlotDone {
+			// Sudah dibaca lebih awal; jangan dialokasikan ulang.
 			continue
 		}
 		firstOpen = i
@@ -59,7 +75,17 @@ func (s *Service) recalculatePortions(ctx context.Context, record repository.Gro
 		return nil
 	}
 
-	remaining := recs[firstOpen:]
+	// Porsi tersisa = semua porsi setelah hari ini yang belum selesai. Porsi
+	// done di antaranya tetap di posisinya (tak ada dalam daftar ini), sehingga
+	// ayat yang dibagi ulang hanya yang benar-benar belum tersentuh.
+	remaining := make([]repository.RelaySlotRecord, 0, len(recs)-firstOpen)
+	for _, rec := range recs[firstOpen:] {
+		if !rec.ScheduledDate.After(today) || rec.Status == grouventity.RelaySlotDone {
+			continue
+		}
+		remaining = append(remaining, rec)
+	}
+
 	updates := allocateRemaining(remaining, startGlobal, ordered)
 	if len(updates) == 0 {
 		return nil

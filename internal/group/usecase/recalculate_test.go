@@ -32,6 +32,8 @@ func slot(groupID string, dayNum int, date time.Time, startS, startA, endS, endA
 
 // TestRecalculatePortions_KeepsDoneAndRedistributesRest mengunci BR-GROUP-10:
 // porsi tuntas tidak disentuh; ayat belum tersentuh dibagi ulang ke porsi sisa.
+// Sejak aturan "mulai dari porsi besok", porsi HARI INI dan sebelumnya juga
+// tidak disentuh — di sini hari ini = 2026-09-12 (lihat newTestService).
 func TestRecalculatePortions_KeepsDoneAndRedistributesRest(t *testing.T) {
 	svc, store := newTestService(entitlement.TierFree)
 	ctx := context.Background()
@@ -40,13 +42,17 @@ func TestRecalculatePortions_KeepsDoneAndRedistributesRest(t *testing.T) {
 	store.members[groupID] = append(store.members[groupID],
 		repository.MemberRow{UserID: "u-new", Role: grouventity.MemberRoleMember, MembershipStatus: grouventity.MembershipActive, JoinedAt: time.Now(), Name: "u-new"})
 
-	// 3 porsi: porsi 1 tuntas (ayat global 1..100), porsi 2 & 3 belum.
-	// Titik mulai rekalkulasi = awal porsi belum-selesai paling awal = 2:101.
-	startGlobal, _ := quranpkg.GlobalVerseIndex(2, 101)
+	// Empat porsi (hari ini = 2026-09-12):
+	//   slot 1: kemarin, tuntas  → tak disentuh
+	//   slot 2: HARI INI, belum  → tak disentuh (lindungi pembaca hari ini)
+	//   slot 3 & 4: BESOK+, belum → dibagi ulang mulai ayat awal slot 3.
+	startGlobal, _ := quranpkg.GlobalVerseIndex(3, 1)
+	todayStart, _ := quranpkg.GlobalVerseIndex(2, 101)
 	store.slots[groupID] = []repository.RelaySlotRecord{
-		slot(groupID, 1, day(2026, 9, 1), 1, 1, 1, 100, grouventity.RelaySlotDone, "u-host"),
-		slot(groupID, 2, day(2026, 9, 2), 2, 101, 5, 50, grouventity.RelaySlotScheduled, "u-host"),
-		slot(groupID, 3, day(2026, 9, 3), 5, 51, 114, 6, grouventity.RelaySlotScheduled, "u-host"),
+		slot(groupID, 1, day(2026, 9, 11), 1, 1, 2, 100, grouventity.RelaySlotDone, "u-host"),
+		slot(groupID, 2, day(2026, 9, 12), 2, 101, 2, 300, grouventity.RelaySlotScheduled, "u-host"),
+		slot(groupID, 3, day(2026, 9, 13), 3, 1, 5, 50, grouventity.RelaySlotScheduled, "u-host"),
+		slot(groupID, 4, day(2026, 9, 14), 5, 51, 114, 6, grouventity.RelaySlotScheduled, "u-host"),
 	}
 
 	record := store.groups[groupID]
@@ -66,8 +72,20 @@ func TestRecalculatePortions_KeepsDoneAndRedistributesRest(t *testing.T) {
 		t.Fatalf("porsi tuntas berubah: %+v", done)
 	}
 
-	// Dua porsi sisa harus menutupi ayat startGlobal..6236 tanpa celah.
-	rest := []repository.RelaySlotRecord{byID[groupID+"-slot-2"], byID[groupID+"-slot-3"]}
+	// Porsi HARI INI tidak berubah: pemegang & ayat tetap.
+	todaySlot := byID[groupID+"-slot-2"]
+	if todaySlot.StartAyah != 101 || todaySlot.EndAyah != 300 {
+		t.Fatalf("porsi hari ini berubah ayatnya: %+v", todaySlot)
+	}
+	if todaySlot.AssigneeID == nil || *todaySlot.AssigneeID != "u-host" {
+		t.Fatalf("porsi hari ini berubah pemegangnya: %+v", todaySlot)
+	}
+	if ts, _ := quranpkg.GlobalVerseIndex(todaySlot.StartSurah, todaySlot.StartAyah); ts != todayStart {
+		t.Fatalf("porsi hari ini mulai di %d, mau %d", ts, todayStart)
+	}
+
+	// Dua porsi besok+ harus menutupi ayat startGlobal..6236 tanpa celah.
+	rest := []repository.RelaySlotRecord{byID[groupID+"-slot-3"], byID[groupID+"-slot-4"]}
 	sortByTime(rest)
 
 	firstStart, _ := quranpkg.GlobalVerseIndex(rest[0].StartSurah, rest[0].StartAyah)

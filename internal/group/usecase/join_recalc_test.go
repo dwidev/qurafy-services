@@ -55,6 +55,65 @@ func TestJoin_NewMemberGetsPortionsAfterRecalc(t *testing.T) {
 	}
 }
 
+// TestJoin_RecalcProtectsTodaySlot mengunci aturan "mulai dari porsi besok":
+// saat anggota baru join di grup yang sudah berjalan, porsi HARI INI tidak
+// boleh berubah pemiliknya maupun ayatnya — supaya anggota yang sedang membaca
+// hari ini tidak kehilangan gilirannya.
+func TestJoin_RecalcProtectsTodaySlot(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID, code := seedJoinable(t, store, "u-host")
+
+	if _, err := svc.Start(ctx, groupID, "u-host"); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+
+	// Cari porsi hari ini (2026-09-12) dan rekam pemegang + ayatnya.
+	before, _ := store.ListByGroup(ctx, groupID)
+	today := day(2026, 9, 12)
+	var todaySlot repository.RelaySlotRecord
+	found := false
+	for _, s := range before {
+		if s.ScheduledDate.Equal(today) {
+			todaySlot = s
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("porsi hari ini tidak ditemukan di antara %d porsi", len(before))
+	}
+	origAssignee := todaySlot.AssigneeID
+	origStart, origEnd := todaySlot.StartSurah, todaySlot.EndAyah
+
+	if _, err := svc.Join(ctx, JoinInput{UserID: "u-new", Code: code}); err != nil {
+		t.Fatalf("Join: %v", err)
+	}
+
+	after, _ := store.ListByGroup(ctx, groupID)
+	var afterSlot repository.RelaySlotRecord
+	for _, s := range after {
+		if s.ID == todaySlot.ID {
+			afterSlot = s
+			break
+		}
+	}
+	if afterSlot.ID == "" {
+		t.Fatalf("porsi hari ini hilang setelah join")
+	}
+	if (origAssignee == nil) != (afterSlot.AssigneeID == nil) ||
+		(origAssignee != nil && *origAssignee != *afterSlot.AssigneeID) {
+		t.Fatalf("pemegang porsi hari ini berubah: %v → %v", origAssignee, afterSlot.AssigneeID)
+	}
+	if afterSlot.StartSurah != origStart || afterSlot.EndAyah != origEnd {
+		t.Fatalf("ayat porsi hari ini berubah: %d:%d → %d:%d",
+			origStart, origEnd, afterSlot.StartSurah, afterSlot.EndAyah)
+	}
+	if afterSlot.Status != grouventity.RelaySlotScheduled {
+		t.Fatalf("status porsi hari ini berubah jadi %q", afterSlot.Status)
+	}
+}
+
 // TestRelaySlots_PaginationMeta memastikan meta paginasi konsisten dengan total.
 func TestRelaySlots_PaginationMeta(t *testing.T) {
 	svc, store := newTestService(entitlement.TierFree)
