@@ -9,6 +9,7 @@ import (
 	analyticshandler "qurafy-services/internal/analytics/handler"
 	authhandler "qurafy-services/internal/auth/handler"
 	appconfig "qurafy-services/internal/config"
+	grouphandler "qurafy-services/internal/group/handler"
 	"qurafy-services/internal/httpserver"
 	khatamhandler "qurafy-services/internal/khatam/handler"
 	appmiddleware "qurafy-services/internal/middleware"
@@ -25,6 +26,7 @@ import (
 type handlers struct {
 	auth         *authhandler.Handler
 	khatam       *khatamhandler.Handler
+	group        *grouphandler.Handler
 	quran        *quranhandler.Handler
 	settings     *settingshandler.Handler
 	savedVerse   *savedversehandler.Handler
@@ -39,6 +41,7 @@ func buildHandlers(svc *services, verifier iap.Verifier, logger *slog.Logger) *h
 	return &handlers{
 		auth:         authhandler.New(svc.auth),
 		khatam:       khatamhandler.New(svc.khatam),
+		group:        grouphandler.New(svc.group),
 		quran:        quranhandler.New(svc.quran),
 		settings:     settingshandler.New(svc.settings),
 		savedVerse:   savedversehandler.New(svc.savedVerse),
@@ -128,6 +131,7 @@ func (c *Container) Router(logger *slog.Logger) http.Handler {
 		RateLimiter:    appmiddleware.RateLimit(c.Redis, 60, time.Minute),
 		BasicAuth:      appmiddleware.BasicAuth(c.cfg.BasicAuthUser, c.cfg.BasicAuthPassword),
 		Khatam:         c.handlers.khatam,
+		Group:          c.handlers.group,
 		Quran:          c.handlers.quran,
 		Settings:       c.handlers.settings,
 		SavedVerse:     c.handlers.savedVerse,

@@ -11,6 +11,8 @@ import (
 	authusecase "qurafy-services/internal/auth/usecase"
 	appconfig "qurafy-services/internal/config"
 	appfirebase "qurafy-services/internal/firebase"
+	grouprepo "qurafy-services/internal/group/repository"
+	groupusecase "qurafy-services/internal/group/usecase"
 	khatamrepo "qurafy-services/internal/khatam/repository"
 	khatamusecase "qurafy-services/internal/khatam/usecase"
 	notificationrepo "qurafy-services/internal/notification/repository"
@@ -32,6 +34,7 @@ import (
 type services struct {
 	auth         *authusecase.Service
 	khatam       *khatamusecase.Service
+	group        *groupusecase.Service
 	quran        *quranusecase.Service
 	settings     *settingsusecase.Service
 	savedVerse   *savedverseusecase.Service
@@ -66,6 +69,19 @@ func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Log
 	subscriptionService.WithStoreClients(buildStoreClients(cfg))
 	tierProvider := adapter.NewSubscriptionTier(subscriptionService)
 	khatamService.WithTierProvider(tierProvider)
+
+	// Khatam Bareng (grup estafet)
+	groupService := groupusecase.New(
+		grouprepo.NewGroupRepository(dbPool),
+		grouprepo.NewMemberRepository(dbPool),
+		grouprepo.NewRelaySlotRepository(dbPool),
+		grouprepo.NewInviteRepository(dbPool),
+		grouprepo.NewUserSearchRepository(dbPool),
+		grouprepo.NewHistoryRepository(dbPool),
+		grouprepo.NewTxManager(txBeginner),
+	).
+		WithTierProvider(tierProvider).
+		WithPersonalPlanManager(adapter.NewGroupPersonalPlan(khatamPlanRepo, khatamService))
 
 	// Quran
 	quranRepo := quranrepo.NewQuranRepository(dbPool)
@@ -134,6 +150,7 @@ func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Log
 	return &services{
 		auth:         authService,
 		khatam:       khatamService,
+		group:        groupService,
 		quran:        quranService,
 		settings:     settingsService,
 		savedVerse:   savedVerseService,
