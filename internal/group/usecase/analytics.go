@@ -189,19 +189,23 @@ func buildReading(rec repository.RelaySlotRecord) grouventity.MemberReading {
 }
 
 // streak menghitung rentetan hari berturut-turut dengan ≥1 porsi tuntas.
+// Satu hari bisa punya beberapa porsi tuntas: tanggal dideduplikasi dulu, kalau
+// tidak, tanggal kembar akan memutus penghitungan rentetan terpanjang.
 func streak(all []repository.RelaySlotRecord, today time.Time) (int, int) {
 	doneByDate := map[string]bool{}
+	seen := map[string]bool{}
+	dates := make([]time.Time, 0, len(all))
 	for _, rec := range all {
-		if rec.Status == grouventity.RelaySlotDone {
-			doneByDate[dateString(rec.ScheduledDate)] = true
+		if rec.Status != grouventity.RelaySlotDone {
+			continue
 		}
-	}
-
-	dates := make([]time.Time, 0, len(doneByDate))
-	for _, rec := range all {
-		if rec.Status == grouventity.RelaySlotDone {
-			dates = append(dates, timeutil.DateOnly(rec.ScheduledDate))
+		key := dateString(rec.ScheduledDate)
+		doneByDate[key] = true
+		if seen[key] {
+			continue
 		}
+		seen[key] = true
+		dates = append(dates, timeutil.DateOnly(rec.ScheduledDate))
 	}
 	sort.Slice(dates, func(i, j int) bool { return dates[i].Before(dates[j]) })
 

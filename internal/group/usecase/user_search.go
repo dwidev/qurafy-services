@@ -24,8 +24,10 @@ func (s *Service) SearchUsers(ctx context.Context, userID, query string, exclude
 		return []grouventity.UserSearchResult{}, nil
 	}
 
-	// Pemanggil sendiri tidak diundang.
-	exclude := dedupeIDs(excludeIDs, userID)
+	// Pemanggil sendiri tidak diundang (§6.13): selalu masuk daftar kecuali,
+	// bersama ID yang dikecualikan klien. dedupeIDs dengan seed hostID membuat
+	// hostID selalu ada di hasil sekaligus membuang duplikat & entri kosong.
+	exclude := dedupeIDsWithSelf(excludeIDs, userID)
 
 	rows, err := s.userSearch.SearchForInvite(ctx, query, exclude, userSearchLimit)
 	if err != nil {

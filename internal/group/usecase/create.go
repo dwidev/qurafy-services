@@ -213,3 +213,22 @@ func dedupeIDs(ids []string, hostID string) []string {
 
 	return out
 }
+
+// dedupeIDsWithSelf mengembalikan daftar ID unik yang SELALU memuat selfID
+// (dipakai untuk mengecualikan pemanggil dari hasil pencarian), sambil membuang
+// duplikat & entri kosong.
+func dedupeIDsWithSelf(ids []string, selfID string) []string {
+	out := make([]string, 0, len(ids)+1)
+	seen := map[string]bool{}
+
+	for _, id := range append([]string{selfID}, ids...) {
+		id = strings.TrimSpace(id)
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		out = append(out, id)
+	}
+
+	return out
+}
