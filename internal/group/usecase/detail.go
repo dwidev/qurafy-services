@@ -39,24 +39,19 @@ func (s *Service) Detail(ctx context.Context, groupID, userID string) (grouventi
 	// tidak menandai isHidden untuk porsi milik anggota tanpa consent.
 	holderConsent := effectiveConsent(consent, v.IsHost)
 
-	members := make([]grouventity.GroupMember, 0, len(membersRows))
-	for _, m := range membersRows {
-		members = append(members, buildMember(m, v, nil))
+	// Roster diambil sekali; dipakai untuk group.members sekaligus agar tak ada
+	// query kedua (groupViewFor akan mengulang ListActive).
+	group, err := s.groupViewWithMembers(ctx, record, userID, membersRows)
+	if err != nil {
+		return grouventity.GroupDetail{}, err
 	}
 
 	detail := grouventity.GroupDetail{
-		Group:          grouventity.Group{},
-		Members:        members,
+		Group:          group,
 		RelaySlots:     []grouventity.RelaySlot{},
 		OpenRelaySlots: []grouventity.RelaySlot{},
 		OpenRelayCount: 0,
 	}
-
-	group, err := s.groupViewFor(ctx, record, userID)
-	if err != nil {
-		return grouventity.GroupDetail{}, err
-	}
-	detail.Group = group
 
 	// Ruang tunggu: belum ada porsi (§6.3 aturan payload).
 	if !record.IsStarted {

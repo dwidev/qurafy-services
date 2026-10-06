@@ -115,6 +115,8 @@ func (s *Service) CreateGroup(ctx context.Context, input CreateGroupInput) (grou
 }
 
 // groupViewFor merakit Group lengkap untuk seorang pemanggil (roster + progres).
+// Group.Members diisi PENUH: layar yang memakai Group dari sini (/me, Detail,
+// History detail) memang butuh roster lengkap.
 func (s *Service) groupViewFor(ctx context.Context, record repository.GroupRecord, viewerID string) (grouventity.Group, error) {
 	members, err := s.members.ListActive(ctx, record.ID)
 	if err != nil {
@@ -128,7 +130,21 @@ func (s *Service) groupViewFor(ctx context.Context, record repository.GroupRecor
 
 	v := viewer{ID: viewerID, IsHost: record.HostUserID == viewerID}
 
-	return buildGroup(record, v, members, percent), nil
+	return buildGroup(record, v, members, percent, 0), nil
+}
+
+// groupViewWithMembers merakit Group memakai daftar anggota yang SUDAH diambil
+// pemanggil — menghindari query roster kedua saat pemanggil butuh barisnya juga
+// (mis. Detail yang perlu consent/name map). Group.Members diisi penuh.
+func (s *Service) groupViewWithMembers(ctx context.Context, record repository.GroupRecord, viewerID string, members []repository.MemberRow) (grouventity.Group, error) {
+	percent, err := s.collectivePercent(ctx, record.ID)
+	if err != nil {
+		return grouventity.Group{}, err
+	}
+
+	v := viewer{ID: viewerID, IsHost: record.HostUserID == viewerID}
+
+	return buildGroup(record, v, members, percent, 0), nil
 }
 
 // collectivePercent menghitung progres kolektif = porsi tuntas / total porsi.

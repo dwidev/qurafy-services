@@ -9,9 +9,10 @@ import (
 	quranpkg "qurafy-services/pkg/quran"
 )
 
-// previewMemberCount adalah berapa anggota yang ditampilkan sebagai cuplikan di
-// kartu grup (docs/features/khatam-group.md §6.0.1).
-const previewMemberCount = 5
+// memberPreviewLimit adalah berapa anggota yang ditampilkan sebagai cuplikan di
+// kartu ringkas grup seperti GroupArchiveSummary — bukan roster penuh
+// (docs/features/khatam-group.md §6.0.1, §6.15).
+const memberPreviewLimit = 5
 
 // detailSlotCount adalah berapa porsi giliran yang dikirim di potongan Detail
 // (§10 butir 16): giliran hari ini/giliranku + beberapa berikutnya.
@@ -25,16 +26,19 @@ const openSlotPreviewCount = 5
 const analyticsPointWindow = 30
 
 // buildGroup merakit entity.Group untuk pemanggil tertentu. Nilai turunan
-// (memberCount, collectiveProgressPercent, previewMembers, isHost) dihitung di
-// sini supaya repository tetap murni persistence.
-func buildGroup(record repository.GroupRecord, v viewer, members []repository.MemberRow, progressPercent int) grouventity.Group {
-	preview := make([]grouventity.GroupMember, 0, previewMemberCount)
-
+// (memberCount, collectiveProgressPercent, members, isHost) dihitung di sini
+// supaya repository tetap murni persistence.
+//
+// memberLimit membatasi panjang Group.Members: 0 = penuh (roster lengkap), >0 =
+// cuplikan maksimal sebanyak itu (kartu ringkas). MemberCount tetap total
+// anggota sebenarnya, terlepas dari pemotongan.
+func buildGroup(record repository.GroupRecord, v viewer, members []repository.MemberRow, progressPercent, memberLimit int) grouventity.Group {
+	membersOut := make([]grouventity.GroupMember, 0, len(members))
 	for _, m := range members {
-		if len(preview) >= previewMemberCount {
+		if memberLimit > 0 && len(membersOut) >= memberLimit {
 			break
 		}
-		preview = append(preview, buildMember(m, v, nil))
+		membersOut = append(membersOut, buildMember(m, v, nil))
 	}
 
 	return grouventity.Group{
@@ -47,7 +51,7 @@ func buildGroup(record repository.GroupRecord, v viewer, members []repository.Me
 		IsArchived:                record.Status == grouventity.GroupStatusArchived,
 		IsHost:                    record.HostUserID == v.ID,
 		IsStarted:                 record.IsStarted,
-		PreviewMembers:            preview,
+		Members:                   membersOut,
 	}
 }
 

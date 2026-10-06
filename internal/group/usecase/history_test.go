@@ -148,10 +148,42 @@ func TestHistoryDetail_ReturnsFullRoster(t *testing.T) {
 	if err != nil {
 		t.Fatalf("HistoryDetail: %v", err)
 	}
-	if len(detail.Members) != 8 {
-		t.Fatalf("roster = %d, mau 8 (lengkap, bukan cuplikan)", len(detail.Members))
+	if len(detail.Group.Members) != 8 {
+		t.Fatalf("roster = %d, mau 8 (lengkap, bukan cuplikan)", len(detail.Group.Members))
 	}
 	if detail.Summary.Group.ID != groupID {
 		t.Fatalf("summary grup salah: %+v", detail.Summary.Group.ID)
+	}
+}
+
+// TestHistoryList_CardStaysPreview memastikan kartu daftar riwayat
+// (GroupArchiveSummary.Group.Members) tetap CUPLIKAN — bukan roster penuh —
+// walau field-nya kini bernama `members` (§6.15).
+func TestHistoryList_CardStaysPreview(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+
+	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
+	for i := 0; i < 7; i++ { // total 8 anggota
+		store.members[groupID] = append(store.members[groupID], repository.MemberRow{
+			UserID: "u-" + itoa(i), Role: grouventity.MemberRoleMember,
+			MembershipStatus: grouventity.MembershipActive, JoinedAt: time.Now(), Name: "u-" + itoa(i),
+		})
+	}
+	store.history["u-host"] = []string{groupID}
+
+	cards, err := svc.History(ctx, "u-host")
+	if err != nil {
+		t.Fatalf("History: %v", err)
+	}
+	if len(cards) != 1 {
+		t.Fatalf("kartu = %d, mau 1", len(cards))
+	}
+	card := cards[0]
+	if len(card.Group.Members) != memberPreviewLimit {
+		t.Fatalf("cuplikan kartu = %d, mau %d", len(card.Group.Members), memberPreviewLimit)
+	}
+	if card.Group.MemberCount != 8 {
+		t.Fatalf("memberCount = %d, mau 8 (total, bukan panjang cuplikan)", card.Group.MemberCount)
 	}
 }

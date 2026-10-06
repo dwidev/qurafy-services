@@ -135,9 +135,9 @@ func TestHostSeesAll_HistoryDetail(t *testing.T) {
 	}
 
 	var shy *grouventity.GroupMember
-	for i := range detail.Members {
-		if detail.Members[i].ID == "u-shy" {
-			shy = &detail.Members[i]
+	for i := range detail.Group.Members {
+		if detail.Group.Members[i].ID == "u-shy" {
+			shy = &detail.Group.Members[i]
 		}
 	}
 	if shy == nil || shy.HasConsent {

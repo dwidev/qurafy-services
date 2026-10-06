@@ -288,7 +288,7 @@ func TestPrivacy_HiddenMemberGatedFromOthers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Detail: %v", err)
 	}
-	for _, m := range detail.Members {
+	for _, m := range detail.Group.Members {
 		if m.ID == "u-shy" {
 			if m.HasConsent {
 				t.Error("anggota yang menyembunyikan progres harus hasConsent=false")
@@ -484,6 +484,38 @@ func TestMe_ReturnsActiveGroup(t *testing.T) {
 	}
 	if view.Group == nil || view.Group.ID != group.ID {
 		t.Fatalf("Me harus mengembalikan grup aktif, dapat %+v", view.Group)
+	}
+}
+
+// TestMe_ReturnsFullRoster memastikan GET /groups/me mengirim roster PENUH di
+// group.members (bukan cuplikan). Free dibatasi 5 anggota, jadi pakai Pro.
+func TestMe_ReturnsFullRoster(t *testing.T) {
+	svc, store := newTestService(entitlement.TierPro)
+	ctx := context.Background()
+
+	group, err := svc.CreateGroup(ctx, CreateGroupInput{
+		HostUserID: "u-host", Name: "G", Mode: "estafet",
+		TargetDate: day(2026, 10, 6), Timezone: "UTC",
+	})
+	if err != nil {
+		t.Fatalf("CreateGroup: %v", err)
+	}
+	for i := 0; i < 9; i++ { // total 10 anggota, jauh di atas cuplikan 5
+		store.members[group.ID] = append(store.members[group.ID], repository.MemberRow{
+			UserID: "u-" + itoa(i), Role: grouventity.MemberRoleMember,
+			MembershipStatus: grouventity.MembershipActive, JoinedAt: time.Now(), Name: "u-" + itoa(i),
+		})
+	}
+
+	view, err := svc.Me(ctx, "u-host")
+	if err != nil {
+		t.Fatalf("Me: %v", err)
+	}
+	if view.Group == nil {
+		t.Fatal("grup nil")
+	}
+	if len(view.Group.Members) != 10 {
+		t.Fatalf("roster /me = %d, mau 10 (penuh)", len(view.Group.Members))
 	}
 }
 

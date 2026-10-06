@@ -1519,9 +1519,9 @@ Model Dart UI mobile **dipetakan 1:1** ke objek di bawah (nama field sama, camel
   "isArchived": false,
   "isHost": true,
   "isStarted": true,
-  "previewMembers": [
+  "members": [
     { "id": "m-1", "name": "Kamu", "isHost": true, "isMe": true, "hasConsent": true, "progressPercent": 46 },
-    { "id": "m-3", "name": "Fajar", "isHost": false, "isMe": false, "hasConsent": false, "progressPercent": null }
+    { "id": "m-3", "name": "Fajar", "isHost": false, "isMe": false, "hasConsent": true, "progressPercent": 30 }
   ]
 }
 ```
@@ -1532,12 +1532,14 @@ Model Dart UI mobile **dipetakan 1:1** ke objek di bawah (nama field sama, camel
 | `name`                      | string                 | tidak              | Muncul di notifikasi & layar kunci.                                                     |
 | `mode`                      | string                 | tidak              | Terkunci setelah dibuat. v1 hanya `"estafet"`.                                          |
 | `targetDate`                | string (`YYYY-MM-DD`)  | tidak              | Sisa hari dihitung klien.                                                               |
-| `memberCount`               | int                    | tidak              | Jumlah anggota (angka, bukan daftar).                                                   |
+| `memberCount`               | int                    | tidak              | Jumlah anggota **total** (angka, bukan panjang array).                                  |
 | `collectiveProgressPercent` | int (0–100)            | tidak              | Progres **kolektif**, bukan angka pribadi.                                              |
 | `isArchived`                | bool                   | tidak              | `true` = arsip otomatis (90 hari tanpa kegiatan).                                       |
 | `isHost`                    | bool                   | tidak              | Pemanggil adalah host grup ini.                                                         |
 | `isStarted`                 | bool                   | tidak              | `false` = masih ruang tunggu (lobby); porsi/progres belum jalan.                        |
-| `previewMembers`            | array `GroupMember`    | tidak (boleh `[]`) | Cuplikan (mis. 5 pertama) untuk tumpukan avatar di kartu.                               |
+| `members`                   | array `GroupMember`    | tidak (boleh `[]`) | Daftar anggota. **Penuh** di `/groups/me`, `/groups/{id}`, `/groups/history/{id}`; **cuplikan (maks 5)** di kartu ringkas `GroupArchiveSummary` (§3.20.15). Pakai `memberCount` untuk total. |
+
+> **`members` vs `memberCount`:** `members` boleh **lebih pendek** dari `memberCount` — pada kartu ringkas (`GroupArchiveSummary`) hanya 5 pertama untuk tumpukan avatar. Jangan simpulkan jumlah anggota dari `len(members)`; pakai `memberCount`. Untuk roster lengkap, ambil dari `/groups/me`, `/groups/{id}`, atau `/groups/history/{id}`.
 
 #### `GroupMember`
 
@@ -1656,7 +1658,7 @@ Sumber tunggal layar **Analitik grup** (§3.20.14).
 
 | Field           | Tipe    | Nullable | Catatan                                                                               |
 | --------------- | ------- | -------- | ------------------------------------------------------------------------------------- |
-| `group`         | `Group` | tidak    | Bentuk sama seperti di atas. `previewMembers` dipakai tumpukan avatar di kartu.        |
+| `group`         | `Group` | tidak    | Bentuk sama seperti di atas. Di kartu ringkas ini, `group.members` hanya **cuplikan (maks 5)** untuk tumpukan avatar — pakai `group.memberCount` untuk total. |
 | `status`        | string  | tidak    | `"active"` \| `"completed"` \| `"left"` \| `"archived"`.                              |
 | `portionsDone`  | int     | tidak    | Porsi tuntas saat grup berakhir.                                                       |
 | `portionsTotal` | int     | tidak    | Total porsi grup. Klien menandai "tuntas penuh" bila `portionsDone >= portionsTotal`. |
@@ -1687,9 +1689,9 @@ Grup aktif yang diikuti pemanggil. Karena satu pengguna = satu grup aktif, ini s
       "isArchived": false,
       "isHost": true,
       "isStarted": true,
-      "previewMembers": [
+      "members": [
         { "id": "m-1", "name": "Kamu", "isHost": true, "isMe": true, "hasConsent": true, "progressPercent": 46 },
-        { "id": "m-3", "name": "Fajar", "isHost": false, "isMe": false, "hasConsent": false, "progressPercent": null }
+        { "id": "m-3", "name": "Fajar", "isHost": false, "isMe": false, "hasConsent": true, "progressPercent": 30 }
       ]
     }
   }
@@ -1726,7 +1728,7 @@ Grup aktif yang diikuti pemanggil. Karena satu pengguna = satu grup aktif, ini s
 | `timezone`      | tidak | IANA. Bila kosong, server memakai `"UTC"`; klien dianjurkan mengirim zona perangkat.             |
 | `inviteUserIds` | tidak | Pengguna yang langsung diundang. Pembuat otomatis jadi host & anggota pertama.                    |
 
-**Response `201 Created`:** `data` = objek `Group` lengkap dengan `isHost:true`, `isStarted:false`, `previewMembers` = pembuat + yang diundang.
+**Response `201 Created`:** `data` = objek `Group` lengkap dengan `isHost:true`, `isStarted:false`, `members` = pembuat + yang diundang.
 
 > Setelah ini UI masuk **ruang tunggu** (lobby): kode/QR undangan + roster anggota, sampai host menekan Start.
 
@@ -1736,17 +1738,19 @@ Grup aktif yang diikuti pemanggil. Karena satu pengguna = satu grup aktif, ini s
 
 ### 3.20.3 `GET /groups/{groupId}` — Detail Grup
 
-Payload digabung supaya satu panggilan cukup untuk layar Detail.
+Payload digabung supaya satu panggilan cukup untuk layar Detail. Roster anggota ada di `group.members`.
 
 ```json
 {
   "code": "200",
   "message": "success",
   "data": {
-    "group": { "id": "grp-estafet-1", "mode": "estafet", "isStarted": true, "...": "..." },
-    "members": [
-      { "id": "m-1", "name": "Kamu", "isHost": true, "isMe": true, "hasConsent": true, "progressPercent": 46 }
-    ],
+    "group": {
+      "id": "grp-estafet-1", "mode": "estafet", "isStarted": true, "memberCount": 5, "...": "...",
+      "members": [
+        { "id": "m-1", "name": "Kamu", "isHost": true, "isMe": true, "hasConsent": true, "progressPercent": 46 }
+      ]
+    },
     "relaySlots": [
       {
         "id": "slot-3", "dayNumber": 2, "date": "2026-09-13", "timeRange": "05:00 – 14:00",
@@ -1783,7 +1787,7 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail.
 | `relaySlots`     | potongan giliran                     | `[]`                                       |
 | `openRelaySlots` | sebagian porsi terbuka               | `[]`                                       |
 | `openRelayCount` | total terbuka (`0` bila tak ada)     | `0`                                        |
-| `members`        | daftar anggota                       | anggota yang sudah bergabung (roster lobby) |
+| `group.members`  | daftar anggota (penuh)               | anggota yang sudah bergabung (roster lobby) |
 
 > Porsi terbuka bisa muncul di **kedua** daftar; klien menyaring porsi terbuka dari "Giliran berikutnya" agar tidak dobel. **Papan giliran penuh** diambil terpisah & berpaginasi (§3.20.4).
 
@@ -2047,7 +2051,7 @@ Dipimpin tab **"Bareng"**: grup yang pernah/sedang diikuti pemanggil **selain** 
         "id": "grp-ramadhan-2025", "name": "Khatam Ramadhan 2025", "mode": "estafet",
         "targetDate": "2025-04-10", "memberCount": 6, "collectiveProgressPercent": 100,
         "isArchived": true, "isHost": true, "isStarted": true,
-        "previewMembers": [ { "id": "m-1", "name": "Kamu", "hasConsent": true, "...": "..." } ]
+        "members": [ { "id": "m-1", "name": "Kamu", "hasConsent": true, "...": "..." } ]
       },
       "status": "completed",
       "portionsDone": 30,
@@ -2066,10 +2070,9 @@ Dipimpin tab **"Bareng"**: grup yang pernah/sedang diikuti pemanggil **selain** 
 
 Layar **Detail riwayat**: nama, label status, progres akhir, aksi "Lihat analitik grup", dan daftar anggota yang ikut. **Read-only.**
 
-**Auth:** Bearer. **Response `200 OK`:** `data` = `{ group, members, summary }`:
+**Auth:** Bearer. **Response `200 OK`:** `data` = `{ group, summary }` — roster ada di `group.members`:
 
-- `group` → `Group`.
-- `members` → array `GroupMember` — daftar **lengkap** anggota yang ikut (bukan `previewMembers`).
+- `group` → `Group`. `group.members` = daftar anggota **lengkap** (termasuk yang sudah keluar), bukan cuplikan.
 - `summary` → `GroupArchiveSummary` untuk grup ini.
 
 ```json
@@ -2077,10 +2080,15 @@ Layar **Detail riwayat**: nama, label status, progres akhir, aksi "Lihat analiti
   "code": "200",
   "message": "success",
   "data": {
-    "group": { "id": "grp-ramadhan-2025", "name": "Khatam Ramadhan 2025", "...": "..." },
-    "members": [
-      { "id": "m-1", "name": "Kamu", "isHost": true, "isMe": true, "hasConsent": true, "progressPercent": 100 }
-    ],
+    "group": {
+      "id": "grp-ramadhan-2025",
+      "name": "Khatam Ramadhan 2025",
+      "memberCount": 6,
+      "...": "...",
+      "members": [
+        { "id": "m-1", "name": "Kamu", "isHost": true, "isMe": true, "hasConsent": true, "progressPercent": 100 }
+      ]
+    },
     "summary": { "status": "completed", "portionsDone": 30, "portionsTotal": 30, "memberCount": 6 }
   }
 }

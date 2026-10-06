@@ -52,21 +52,26 @@ func (s *Service) HistoryDetail(ctx context.Context, groupID, userID string) (gr
 		return grouventity.GroupHistoryDetail{}, err
 	}
 
-	// Daftar anggota lengkap (bukan preview) untuk layar riwayat.
+	// Roster penuh untuk layar riwayat — termasuk anggota yang sudah keluar
+	// (ListHistoryMembers), bukan cuplikan. Dipasang ke group.members.
 	membersRows, err := s.history.ListHistoryMembers(ctx, groupID)
 	if err != nil {
 		return grouventity.GroupHistoryDetail{}, err
 	}
 
-	members := make([]grouventity.GroupMember, 0, len(membersRows))
 	v := viewer{ID: userID, IsHost: row.Group.HostUserID == userID}
+	members := make([]grouventity.GroupMember, 0, len(membersRows))
 	for _, m := range membersRows {
 		members = append(members, buildMember(m, v, nil))
 	}
 
+	// Bangun ulang Group dengan roster penuh; nilai turunan lain (memberCount,
+	// collectiveProgressPercent) sesuai summary, hanya Members yang diisi penuh.
+	group := summary.Group
+	group.Members = members
+
 	return grouventity.GroupHistoryDetail{
-		Group:   summary.Group,
-		Members: members,
+		Group:   group,
 		Summary: summary,
 	}, nil
 }
@@ -87,7 +92,7 @@ func (s *Service) historySummary(ctx context.Context, row repository.HistoryRow,
 
 	v := viewer{ID: userID, IsHost: record.HostUserID == userID}
 
-	group := buildGroup(record, v, members, percent)
+	group := buildGroup(record, v, members, percent, memberPreviewLimit)
 
 	// Porsi tuntas vs total dari sebaran status (§6.0.6).
 	counts, err := s.relaySlots.CountByStatus(ctx, record.ID)

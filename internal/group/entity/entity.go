@@ -79,6 +79,11 @@ type VersePosition struct {
 }
 
 // Group adalah grup khatam seperti tampil di wire shape §6.0.1.
+//
+// Members adalah sumber tunggal daftar anggota. Isinya PENUH di layar yang
+// memang butuh roster (/me, Detail, History detail), dan CUPLIKAN (maks
+// memberPreviewLimit) di kartu ringkas seperti GroupArchiveSummary (§6.15).
+// Tidak ada field previewMembers terpisah lagi — satu field, beda panjang.
 type Group struct {
 	ID                        string        `json:"id"`
 	Name                      string        `json:"name"`
@@ -89,12 +94,12 @@ type Group struct {
 	IsArchived                bool          `json:"isArchived"`
 	IsHost                    bool          `json:"isHost"`
 	IsStarted                 bool          `json:"isStarted"`
-	PreviewMembers            []GroupMember `json:"previewMembers"`
+	Members                   []GroupMember `json:"members"`
 }
 
 // GroupMember adalah satu anggota seperti tampil di wire shape §6.0.2.
-// ProgressPercent nullable: hanya bermakna bila HasConsent true; tanpa consent
-// dikirim null (bukan 0).
+// ProgressPercent nullable: dikirim angka bila pemanggil boleh melihatnya
+// (anggota itu terlihat ATAU pemanggil host); selain itu null (jangan 0).
 type GroupMember struct {
 	ID              string `json:"id"`
 	Name            string `json:"name"`
@@ -121,13 +126,13 @@ type RelaySlot struct {
 }
 
 // GroupDetail adalah payload gabungan untuk layar Detail (§6.0.8 / §6.3):
-// satu panggilan cukup untuk seluruh layar.
+// satu panggilan cukup untuk seluruh layar. Roster anggota ada di Group.Members
+// (penuh) — tidak ada field Members terpisah di level ini.
 type GroupDetail struct {
-	Group          Group         `json:"group"`
-	Members        []GroupMember `json:"members"`
-	RelaySlots     []RelaySlot   `json:"relaySlots"`
-	OpenRelaySlots []RelaySlot   `json:"openRelaySlots"`
-	OpenRelayCount int           `json:"openRelayCount"`
+	Group          Group       `json:"group"`
+	RelaySlots     []RelaySlot `json:"relaySlots"`
+	OpenRelaySlots []RelaySlot `json:"openRelaySlots"`
+	OpenRelayCount int         `json:"openRelayCount"`
 }
 
 // GroupLobby adalah payload ruang tunggu (isStarted:false): hanya roster anggota,
@@ -151,10 +156,10 @@ type GroupArchiveSummary struct {
 	MemberCount   int           `json:"memberCount"`
 }
 
-// GroupHistoryDetail adalah payload layar Detail riwayat (§6.16).
+// GroupHistoryDetail adalah payload layar Detail riwayat (§6.16). Roster penuh
+// ada di Group.Members — tidak ada field Members terpisah di level ini.
 type GroupHistoryDetail struct {
 	Group   Group               `json:"group"`
-	Members []GroupMember       `json:"members"`
 	Summary GroupArchiveSummary `json:"summary"`
 }
 
