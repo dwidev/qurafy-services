@@ -713,7 +713,7 @@ Dokumen ini melengkapi PRD dengan keputusan teknis: bentuk skema, cara memilih d
 
 Pusat pemberitahuan adalah **catatan yang menghadap pengguna**: apa saja yang pernah dikatakan Qurafy kepada seseorang, kapan, dan sudah dibaca atau belum. Ia bukan mesin penjadwalan — penjadwalan tetap milik Pengingat.
 
-Empat kategori (`BR-NOTIF-1`):
+Lima kategori (`BR-NOTIF-1`):
 
 | Kategori | Isi | Pemicu | Aktif bawaan |
 | --- | --- | --- | --- |
@@ -721,8 +721,11 @@ Empat kategori (`BR-NOTIF-1`):
 | `pencapaian` | Rencana pertama, khatam selesai, rentetan hari, ambang juz | Tindakan pengguna | Ya, satu sakelar untuk seluruh kategori |
 | `hikmah` | Satu ayat per tanggal lokal | Penjadwal harian | Ya, satu sakelar sendiri (`BR-NOTIF-10`) |
 | `recap` | Ringkasan bacaan minggu sebelumnya | Penjadwal mingguan (Senin 06:00 lokal) | Pro saja; mengikuti sakelar `pencapaian` |
+| `kelompok` | Kegiatan kelompok khatam (giliran, relay, anggota baru, undangan, kelompok selesai) | Mesin Grup Khatam | Satu sakelar kategori `groupEnabled` (`BR-NOTIF-14`) |
 
 `recap` menjadi kategori sendiri, bukan bagian dari `pencapaian`, karena dua alasan. Pertama, hanya Pro yang menerimanya, dan memisahkannya membuat filter di aplikasi dapat menyembunyikannya untuk pengguna Gratis tanpa menyembunyikan pencapaian. Kedua, pengguna Pro dapat mematikan pencapaian dan tetap ingin recap; keduanya berbagi satu sakelar hari ini, tetapi kategorinya tetap berbeda agar pemisahan itu mungkin tanpa migrasi.
+
+`kelompok` menjadi kategori sendiri karena ia menyangkut kegiatan bersama: pengguna harus dapat mematikannya tanpa mematikan pengingat bacaan pribadinya. Seluruh pemberitahuan kelompok tunduk jam tenang (`BR-NOTIF-9`) dan batas atas push sistem (`BR-NOTIF-8`), serta tidak pernah menyoroti anggota yang tertinggal (`BR-GROUP-3`). Rincian ada di `docs/features/khatam-group.md` §5.1.
 
 ### Tiga tabel, bukan satu
 

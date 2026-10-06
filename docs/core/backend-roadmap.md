@@ -252,23 +252,63 @@ Aturan: `BR-SHARE-1` … `BR-SHARE-10` (`docs/core/business-rules.md` §4.1).
 
 ## 12. Phase 7 — Fase C: Khatam Bareng & Mode Ramadan
 
-### 12.1 Khatam Bareng
+### 12.1 Khatam Bareng — Dua Tahap Rilis
 
-Aturan: `BR-GROUP-1` … `BR-GROUP-11` (`docs/core/business-rules.md` §5.5).
-**Spesifikasi lengkap (model estafet, algoritma, skema DB, wire shape API): `docs/features/khatam-group.md` — dokumen otoritatif fitur ini.** Fase ini hanya ringkasan eksekusi.
+Aturan: `BR-GROUP-1` … `BR-GROUP-14` (`docs/core/business-rules.md` §5.5).
+**Spesifikasi lengkap (mode estafet: algoritma, skema DB, wire shape API): `docs/features/khatam-group.md` — dokumen otoritatif fitur ini, termasuk bentuk wire shape (diselaraskan dengan model Dart UI mobile).** Fase ini hanya ringkasan eksekusi.
 
-- [ ] Migration `0025_khatam_groups.sql`: `khatam_groups`, `group_members`, `group_assignments` (porsi estafet per ayat), `group_invites` (skema lengkap: `khatam-group.md` §8)
-- [ ] Algoritma estafet: bagi rata 6.236 ayat ke semua anggota; giliran **hari → slot jam → porsi**; rekalkulasi bagian tersisa saat komposisi berubah (`BR-GROUP-10`)
-- [ ] Endpoint (wire shape: `khatam-group.md` §6): buat kelompok, undang dan gabung, keluar, papan giliran, relay porsi, consent visibilitas, detail beserta kemajuan bersama
+> **Urutan rilis:** Khatam Bareng dikerjakan dalam **dua tahap berurutan**. **Tahap 1 (12.1.1) mengirim Mode Estafet lengkap** — termasuk seluruh config pendukungnya (notifikasi, perlakuan accept invitation, perlakuan rencana pribadi, dan detail config lain). **Tahap 2 (12.1.2) baru menambah Mode Khatam Bersama** di atas fondasi yang sudah stabil. Mode Khatam Bersama **tidak dimulai** sebelum UI mobile-nya disusun ulang dan Tahap 1 selesai & teruji (`khatam-group.md` §11).
+
+#### 12.1.1 Tahap 1 — Mode Estafet (lengkap + config pendukung)
+
+**Fondasi & algoritma:**
+- [ ] Migration: `khatam_groups` (kolom `mode` disiapkan, default `estafet`; kolom `is_started` untuk lobby; kolom rentang target nullable untuk persiapan Tahap 2), `group_members` (partial unique index **satu grup aktif per pengguna**), `group_relay_slots` (porsi estafet per ayat), `group_invites` (kode + token hash; skema lengkap: `khatam-group.md` §8). Tabel khusus Mode Bersama (`group_daily_goals`, `group_daily_completions`) **belum dibuat** di tahap ini
+- [ ] Algoritma **mode estafet**: bagi rata 6.236 ayat ke semua anggota; giliran **hari → slot jam → porsi**; rekalkulasi bagian tersisa saat komposisi berubah (`BR-GROUP-10`)
+- [ ] Endpoint estafet (wire shape: `khatam-group.md` §6): `GET /groups/me`, buat kelompok (mode estafet), `start` dari lobby, detail (potongan `relaySlots` + `openRelaySlots` + `openRelayCount`), papan giliran berpaginasi `GET /groups/:id/relay-slots`, ambil porsi `POST .../relay-slots/:slotId/take`, kelola undangan (`invite`/`close`/`reopen`), gabung (`POST /groups/join`), ubah identitas (`PATCH`), privasi (`PUT .../privacy`), keluar (`DELETE .../membership`), pulihkan arsip (`POST .../restore`), analitik `GET .../analytics`, riwayat `GET /groups/history` + `GET /groups/history/:id`, cari pengguna `GET /groups/user-search`
 - [ ] Persetujuan keterlihatan per anggota, **bawaan tertutup** (`BR-GROUP-1`)
 - [ ] Tidak ada query yang menghasilkan urutan atau peringkat anggota; larangan dibuktikan dengan test (`BR-GROUP-3`)
-- [ ] Keluar kelompok tidak menyentuh riwayat bacaan pribadi (`BR-GROUP-2`)
-- [ ] Kelompok tidak dapat mengubah rencana pribadi anggota (`BR-GROUP-4`)
 - [ ] Batas jumlah kelompok dan kapasitas anggota per paket (`BR-GROUP-6`, `BR-GROUP-7`)
+- [ ] **Downgrade host (Pro → Free) = grandfather** (`BR-GROUP-14`): grup tetap jalan, tidak ada anggota dikeluarkan; bekukan pertumbuhan (buat grup & join baru); *cap* anggota dikunci di jumlah saat downgrade
 - [ ] Anggota baru mengikuti bagian yang tersisa, bagian yang belum tersentuh dihitung ulang (`BR-GROUP-10`)
 - [ ] Kemajuan porsi hanya dari kemajuan pribadi sah, bukan klaim manual (`BR-GROUP-11`)
 - [ ] Job arsip otomatis setelah 90 hari tanpa kegiatan, dapat dipulihkan, tidak pernah dihapus (`BR-GROUP-9`)
-- [ ] Unit test seluruh `BR-GROUP`
+
+**Config notifikasi (diputuskan: kategori `kelompok`, lihat `khatam-group.md` §5.1 & `BR-NOTIF-14`):**
+- [ ] Config jenis notifikasi grup: **giliran hari ini** (pakai jam kirim pengingat user), **porsi dibuka untuk relay** (broadcast ke semua tanpa sebut nama), **anggota baru bergabung**, **undangan diterima**, **kelompok selesai**
+- [ ] Kategori pemberitahuan **kelompok** (kategori ke-5): tambah ke enum kategori server + Flutter (`reminder`/`pencapaian`/`hikmah`/`recap`/`kelompok`), update `api-contract.md` §5 filter/unread-count
+- [ ] Sakelar preferensi **`groupEnabled`** (satu sakelar kategori, menyala bawaan, semua tier) di `GET`/`PATCH /api/v1/notifications/preferences` — bentuk field final di `khatam-group.md` §5.1
+- [ ] Tunduk **jam tenang** (`BR-NOTIF-9`) & **batas push sistem 1/hari** (`BR-NOTIF-8`); rekalkulasi porsi **tanpa push** (cukup tampil di halaman grup)
+- [ ] Tidak ada notifikasi yang menyoroti anggota tertinggal (`BR-GROUP-3`)
+
+**Config accept invitation (diputuskan, lihat `khatam-group.md` §5.2):**
+- [ ] Join **langsung masuk** (tanpa approve host), kode **multi-pakai**
+- [ ] **Window join = 7 hari pertama sejak `start_date`**; setelah itu undangan ditutup permanen & komposisi terkunci → `409 INVITE_CLOSED`
+- [ ] Host kelola undangan lewat **stop/reopen** (`INVITE_CLOSED`/`INVITE_WINDOW_EXPIRED`/`INVITE_ALREADY_CLOSED`); stop undangan **tidak** mengubah `isStarted`; atomik cap anggota saat join (`GROUP_FULL`)
+
+**Perlakuan rencana pribadi (diputuskan, lihat `khatam-group.md` §5.3 & `BR-GROUP-12`/`BR-GROUP-13`):**
+- [ ] Saat join, user **pilih** `personalPlanAction`: `keep` (default) atau `pause`; jeda tunduk kuota paket (`BR-PAUSE`) + wording info di mobile
+- [ ] **Isolasi data total**: kolom `scope` (`personal`/`group`) + `group_id` pada sesi; `GET /analytics` hanya `scope = personal`
+- [ ] Keluar/dikeluarkan → sesi `scope = group` tetap tersimpan (kontribusi historis), tidak masuk statistik pribadi (`BR-CORE-2`)
+
+**Config detail lain:**
+- [ ] Perlakuan host keluar (alih kepemilikan / grup arsip), ubah `targetDate` (**host saja**, hari ini ke depan), endpoint **`POST /groups/:id/restore`** (`BR-GROUP-9`)
+- [ ] Guard mode (disiapkan untuk Tahap 2): endpoint estafet tetap valid; **`daily-progress`, `targetRange`, dan tabel Mode Bersama belum ada** (`khatam-group.md` §11); server menolak mode selain `estafet` → `422 GROUP_MODE_UNSUPPORTED`
+
+- [ ] Unit test seluruh `BR-GROUP` untuk jalur estafet + config pendukung
+
+> **Config sudah dibekukan** (notifikasi, accept invitation, perlakuan rencana pribadi, detail lain) — keputusan final tercatat di `khatam-group.md` §5.1–§5.3, §10, dan `business-rules.md` §5.5/§7. Tahap 1 siap dikerjakan.
+
+#### 12.1.2 Tahap 2 — Mode Khatam Bersama
+
+> Dikerjakan **setelah** Tahap 1 selesai & stabil. Reuse fondasi: grup, anggota, undangan, consent, kanal notifikasi, perlakuan rencana pribadi.
+
+- [ ] Migration lanjutan: tabel `group_daily_goals` + `group_daily_completions` (**skema belum ditulis** — tambahkan ke `khatam-group.md` §8 saat Tahap 2 dimulai; Tahap 1 sengaja belum memuatnya, §11)
+- [ ] Algoritma **mode khatam bersama**: bagi rentang target host ke `D` hari jadi `daily goal`; semua anggota baca `daily goal` yang sama; progres agregat "M dari N" tanpa identitas (`BR-GROUP-3`)
+- [ ] Endpoint bersama: `POST /groups` dengan `mode: bersama` + `target`; `GET /groups/:groupId/daily-progress`; response `GET /groups/:groupId` bervariasi mode
+- [ ] Guard mode: mode selain `estafet` → `GROUP_MODE_UNSUPPORTED` di Tahap 1; Tahap 2 membuka `bersama` dan menambah `daily-progress`
+- [ ] Notifikasi mode bersama: **target harian** & **grup selesai bersama** (pakai kanal yang sudah ada dari Tahap 1)
+- [ ] Perlakuan anggota baru bergabung di tengah (mulai dari hari bergabung), anggota keluar, ubah `targetDate` di tengah (rekalkulasi sisa rentang)
+- [ ] Unit test mode khatam bersama (rentang tepat `T_target`, tanpa relay, "M dari N" tanpa identitas)
 
 ### 12.2 Mode Ramadan
 
@@ -283,7 +323,11 @@ Aturan: `BR-RMD-1` … `BR-RMD-11` (`docs/core/business-rules.md` §5.1).
 - [ ] Ringkasan Ramadan tetap dapat dibuka setelah Ramadan berakhir (`BR-RMD-11`)
 - [ ] Unit test seluruh `BR-RMD`
 
-**Exit criteria Fase C:** kelompok khatam berjalan tanpa satu pun tampilan yang memeringkat atau membocorkan catatan pribadi; mode Ramadan dapat dipakai dan ditinggalkan tanpa menghapus apa pun.
+**Exit criteria Tahap 1 (Mode Estafet):** kelompok khatam mode estafet berjalan lengkap — porsi terbagi tepat, relay berfungsi, notifikasi & config pendukung (accept invitation, perlakuan rencana pribadi) aktif — tanpa satu pun tampilan yang memeringkat atau membocorkan catatan pribadi.
+
+**Exit criteria Tahap 2 (Mode Khatam Bersama):** mode khatam bersama berjalan di atas fondasi Tahap 1; host dapat menetapkan rentang target, semua anggota menyelesaikan target bersama, progres hanya "M dari N" tanpa identitas.
+
+**Exit criteria Fase C (keseluruhan):** kedua mode Khatam Bareng berjalan tanpa satu pun tampilan yang memeringkat atau membocorkan catatan pribadi; mode Ramadan dapat dipakai dan ditinggalkan tanpa menghapus apa pun.
 
 ---
 
@@ -356,17 +400,29 @@ ErrReminderCustomSendHourProRequired // 422 REMINDER_CUSTOM_SEND_HOUR_PRO_REQUIR
 ErrAnalyticsProRequired              // 422 ANALYTICS_PRO_REQUIRED
 ErrWeeklyRecapProRequired            // 422 WEEKLY_RECAP_PRO_REQUIRED
 ErrGroupHostLimitExceeded            // 422 GROUP_HOST_LIMIT_EXCEEDED (host melebihi kuota grup paketnya; Free 1 grup)
-ErrGroupMemberLimitExceeded          // 422 GROUP_MEMBER_LIMIT_EXCEEDED
-ErrGroupInvitationExpired            // 410 GROUP_INVITATION_EXPIRED
-ErrGroupInvitationInvalid            // 404 GROUP_INVITATION_INVALID
 ErrGroupNotFound                     // 404 GROUP_NOT_FOUND
-ErrGroupMembershipRequired           // 403 GROUP_MEMBERSHIP_REQUIRED
-ErrGroupAssignmentNotFound           // 404 GROUP_ASSIGNMENT_NOT_FOUND
-ErrGroupAssignmentForbidden          // 403 GROUP_ASSIGNMENT_FORBIDDEN
-ErrGroupArchived                     // 409 GROUP_ARCHIVED
+ErrGroupNotMember                    // 403 GROUP_NOT_MEMBER — bukan anggota grup
+ErrGroupHostOnly                     // 403 GROUP_HOST_ONLY — aksi host oleh non-host
+ErrGroupAlreadyStarted               // 409 GROUP_ALREADY_STARTED
+ErrGroupNotArchived                  // 409 GROUP_NOT_ARCHIVED
+ErrGroupNameRequired                 // 422 GROUP_NAME_REQUIRED
+ErrGroupTargetDateInvalid            // 422 GROUP_TARGET_DATE_INVALID
+ErrGroupModeUnsupported              // 422 GROUP_MODE_UNSUPPORTED — mode selain estafet
+ErrGroupEmpty                        // 422 GROUP_EMPTY — start tanpa anggota minimum
+ErrGroupFull                         // 409 GROUP_FULL — kapasitas penuh
+ErrInviteCodeNotFound                // 404 INVITE_CODE_NOT_FOUND
+ErrInviteClosed                      // 409 INVITE_CLOSED
+ErrInviteWindowExpired               // 409 INVITE_WINDOW_EXPIRED
+ErrInviteAlreadyClosed               // 409 INVITE_ALREADY_CLOSED
+ErrRelaySlotAlreadyTaken             // 409 RELAY_SLOT_ALREADY_TAKEN
+ErrRelaySlotNotOpen                  // 409 RELAY_SLOT_NOT_OPEN
+ErrNotGroupParticipant               // 403 NOT_GROUP_PARTICIPANT
+ErrPauseQuotaExceeded                // 422 PAUSE_QUOTA_EXCEEDED
 ```
 
-**DoD Phase 1:** `api-contract.md` dan `apperror/errors.go` selaras tanpa kontradiksi penamaan; `make check` hijau; unit test `pkg/apperror` memverifikasi pemetaan HTTP status & pesan error. — **Selesai.** Sentinels terdaftar di `pkg/apperror/errors.go`; endpoint baru (`/me/entitlements`, `/analytics/yearly`, `/recaps/weekly`) sudah masuk `api-contract.md` §9. 9 endpoint Khatam Groups masih tercatat sebagai target karena fitur belum diimplementasikan (§12.1).
+> **Kode error Khatam Groups diselaraskan dengan UI mobile** (wire shape lengkap: `docs/features/khatam-group.md` §6/§7). Sentinel legacy `GROUP_KHATAM_HOST_PRO_REQUIRED`, `GROUP_MEMBER_LIMIT_EXCEEDED`, `GROUP_INVITATION_EXPIRED`, `GROUP_INVITATION_INVALID` **digantikan** (mis. `GROUP_MEMBER_LIMIT_EXCEEDED` → `GROUP_FULL`).
+
+**DoD Phase 1:** `api-contract.md` dan `apperror/errors.go` selaras tanpa kontradiksi penamaan; `make check` hijau; unit test `pkg/apperror` memverifikasi pemetaan HTTP status & pesan error. — **Selesai sebagian.** Endpoint baru (`/me/entitlements`, `/analytics/yearly`, `/recaps/weekly`) sudah masuk `api-contract.md` §9. Endpoint Khatam Groups masih tercatat sebagai target karena fitur belum diimplementasikan (§12.1); daftar path & kode error di `api-contract.md` §9/§10 sudah diselaraskan dengan kontrak mobile.
 
 ### 15.2 Phase 2 — Domain Subscription & Authoritative Entitlement Engine
 
@@ -441,9 +497,11 @@ CREATE TABLE subscription_events (
 | **Reminder Quiet Hours** | User Free ubah jam tenang 22:00–04:30 | Berhasil tanpa penolakan tier |
 | **Analytics Gate** | User Free panggil `/api/v1/analytics` | Ditolak `422 ANALYTICS_PRO_REQUIRED` |
 | **Active Progress** | User Free panggil `GET /plans/active` | Berhasil menampilkan status jadwal hari ini |
-| **Group Race** | 2 request join bersamaan saat grup Pro berisi 49 anggota | 1 sukses jadi anggota ke-50, 1 ditolak `GROUP_MEMBER_LIMIT_EXCEEDED` |
+| **Group Race** | 2 request join bersamaan saat grup Pro berisi 49 anggota | 1 sukses jadi anggota ke-50, 1 ditolak `409 GROUP_FULL` |
 | **Group Host Free** | User Free membuat grup kedua | Ditolak `422 GROUP_HOST_LIMIT_EXCEEDED` |
-| **Group Porsi Estafet** | Grup 50 anggota, targetDate 30 hari | Mushaf terbagi tepat 6.236 ayat tanpa memotong ayat; hari dipecah slot jam |
+| **Group Porsi Estafet** | Grup 50 anggota, targetDate 30 hari, mode estafet | Mushaf terbagi tepat 6.236 ayat tanpa memotong ayat; hari dipecah slot jam |
+| **Group Mode Bersama (Tahap 2)** | Grup 10 anggota, target Juz 1–5 (±790 ayat), targetDate 30 hari, mode bersama | Setiap hari satu `daily goal` dibaca semua anggota; selesai bila 10/10 tuntas; progres hanya "M dari N" tanpa identitas |
+| **Group Mode Guard** | Buat grup `mode: bersama` (ditunda) | Ditolak `422 GROUP_MODE_UNSUPPORTED` |
 | **Group Consent** | Anggota belum memberi consent | Kemajuannya tersembunyi/anonim bagi anggota lain (`BR-GROUP-1`) |
 | **Weekly Recap** | User Free `GET /recaps/weekly?weekStart=...` | Ditolak `422 WEEKLY_RECAP_PRO_REQUIRED` |
 

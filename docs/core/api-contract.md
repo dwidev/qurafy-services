@@ -1761,7 +1761,7 @@ Dua catatan yang berlaku untuk seluruh area ini:
 | --- | --- | --- | --- |
 | `page` | integer | tidak | Berdefault `1`. |
 | `limit` | integer | tidak | Berdefault `10`, maksimum `50`. |
-| `category` | string | tidak | `reminder`, `pencapaian`, `hikmah`, atau `recap`. Bila kosong, seluruh kategori dikembalikan. |
+| `category` | string | tidak | `reminder`, `pencapaian`, `hikmah`, `recap`, atau `kelompok`. Bila kosong, seluruh kategori dikembalikan. |
 | `unreadOnly` | boolean | tidak | Bila `true`, hanya yang belum dibaca. |
 
 **Response `200 OK`:**
@@ -1832,7 +1832,7 @@ _(Catatan: `payload` memuat peta `data` yang sama dengan yang dibawa push (§5.7
 
 | HTTP | Code | Kapan |
 | --- | --- | --- |
-| `400` | `NOTIFICATION_CATEGORY_INVALID` | `category` di luar nilai yang dikenal (`reminder`, `pencapaian`, `hikmah`, `recap`) |
+| `400` | `NOTIFICATION_CATEGORY_INVALID` | `category` di luar nilai yang dikenal (`reminder`, `pencapaian`, `hikmah`, `recap`, `kelompok`) |
 | `401` | `UNAUTHORIZED` | Header keamanan atau access token tidak sah |
 
 ### 5.2 Update Notification
@@ -1890,7 +1890,7 @@ _(Catatan: `updatedCount` adalah jumlah baris yang benar-benar berubah, sehingga
 
 | HTTP | Code | Kapan |
 | --- | --- | --- |
-| `400` | `NOTIFICATION_CATEGORY_INVALID` | `category` di luar nilai yang dikenal (`reminder`, `pencapaian`, `hikmah`, `recap`) |
+| `400` | `NOTIFICATION_CATEGORY_INVALID` | `category` di luar nilai yang dikenal (`reminder`, `pencapaian`, `hikmah`, `recap`, `kelompok`) |
 
 ### 5.4 Unread Count
 
@@ -2806,16 +2806,30 @@ GET    /api/v1/recaps/weekly?weekStart=:weekStart
 # (422 ANALYTICS_PRO_REQUIRED / 422 WEEKLY_RECAP_PRO_REQUIRED).
 
 # Khatam Groups (target)
-# Wire shape lengkap (request/response) ada di docs/features/khatam-group.md §6.
-POST   /api/v1/tracker/khatam/groups
-GET    /api/v1/tracker/khatam/groups
-GET    /api/v1/tracker/khatam/groups/:groupId
-POST   /api/v1/tracker/khatam/groups/:groupId/invitations
-POST   /api/v1/tracker/khatam/groups/join
-POST   /api/v1/tracker/khatam/groups/:groupId/leave
-GET    /api/v1/tracker/khatam/groups/:groupId/assignments
-POST   /api/v1/tracker/khatam/groups/:groupId/assignments/:assignmentId/relay
-POST   /api/v1/tracker/khatam/groups/:groupId/visibility
+# Wire shape lengkap (request/response) ada di docs/features/khatam-group.md §6 — dokumen otoritatif.
+# Bentuk field diselaraskan dengan model Dart UI mobile (wire shape = model Dart 1:1).
+# Satu pengguna = satu grup aktif -> "grup milikku" (`/me`), bukan daftar.
+# Mode hanya `estafet` di v1; mode `bersama` ditunda (422 GROUP_MODE_UNSUPPORTED).
+# Join via kode hanya terbuka 7 hari pertama sejak grup mulai; setelah itu -> 409 INVITE_CLOSED.
+# Path literal (`me`, `history`, `join`, `user-search`) didaftarkan sebelum `/{groupId}`.
+GET    /api/v1/khatam/groups/me
+POST   /api/v1/khatam/groups
+GET    /api/v1/khatam/groups/history
+GET    /api/v1/khatam/groups/history/:groupId
+GET    /api/v1/khatam/groups/user-search?q=:q&excludeIds=:excludeIds
+POST   /api/v1/khatam/groups/join
+GET    /api/v1/khatam/groups/:groupId
+PATCH  /api/v1/khatam/groups/:groupId
+POST   /api/v1/khatam/groups/:groupId/start
+GET    /api/v1/khatam/groups/:groupId/relay-slots?page=:page&limit=:limit&status=:status&date=:date
+POST   /api/v1/khatam/groups/:groupId/relay-slots/:slotId/take
+GET    /api/v1/khatam/groups/:groupId/invite
+POST   /api/v1/khatam/groups/:groupId/invite/close
+POST   /api/v1/khatam/groups/:groupId/invite/reopen
+PUT    /api/v1/khatam/groups/:groupId/privacy
+DELETE /api/v1/khatam/groups/:groupId/membership
+POST   /api/v1/khatam/groups/:groupId/restore
+GET    /api/v1/khatam/groups/:groupId/analytics
 ```
 
 ### 9.1 Subscription Endpoints (detail)
@@ -3111,7 +3125,7 @@ Respons error dapat memuat field `data` (opsional) untuk konteks mesin yang dibu
 | `400`       | `REMINDER_TIMEZONE_INVALID`  | Zona waktu pengingat bukan nama IANA yang sah              |
 | `400`       | `REMINDER_QUIET_HOURS_INVALID` | Jam tenang pengingat tidak sah                           |
 | `400`       | `REMINDER_KIND_INVALID`      | Jenis pengingat tidak dikenal                              |
-| `400`       | `NOTIFICATION_CATEGORY_INVALID` | Kategori pemberitahuan di luar `reminder`, `pencapaian`, `hikmah`, `recap` |
+| `400`       | `NOTIFICATION_CATEGORY_INVALID` | Kategori pemberitahuan di luar `reminder`, `pencapaian`, `hikmah`, `recap`, `kelompok` |
 | `400`       | `NOTIFICATION_SEND_HOUR_INVALID` | Jam kirim mutiara ayat di luar 0–23                     |
 | `401`       | `UNAUTHORIZED`               | Missing/invalid API security headers atau JWT access token |
 | `401`       | `SIGNATURE_INVALID`          | Tanda tangan/OIDC webhook langganan tidak valid (ditolak sebelum menyentuh entitlement) |
@@ -3137,16 +3151,25 @@ Respons error dapat memuat field `data` (opsional) untuk konteks mesin yang dibu
 | `422`       | `ARCHIVE_SHARE_PRO_REQUIRED` | Ringkasan khatam untuk dibagikan memerlukan Qurafy Pro      |
 | `422`       | `ANALYTICS_PRO_REQUIRED`    | Historical analytics (weekly/monthly/yearly) memerlukan Qurafy Pro |
 | `422`       | `WEEKLY_RECAP_PRO_REQUIRED` | Weekly recap memerlukan Qurafy Pro                         |
-| `422`       | `GROUP_KHATAM_HOST_PRO_REQUIRED` | Membuat grup khatam memerlukan Qurafy Pro (Free tidak boleh host) |
-| `422`       | `GROUP_HOST_LIMIT_EXCEEDED` | Host melebihi kuota grup paketnya (Free dibatasi 1 grup) — naik Pro untuk beberapa grup |
-| `422`       | `GROUP_MEMBER_LIMIT_EXCEEDED` | Group sudah penuh (kapasitas sesuai paket host: Free 5 / Pro 50) |
 | `404`       | `GROUP_NOT_FOUND`           | Group khatam tidak ditemukan                               |
-| `403`       | `GROUP_MEMBERSHIP_REQUIRED` | Pemanggil bukan anggota group                              |
-| `404`       | `GROUP_ASSIGNMENT_NOT_FOUND` | Porsi estafet (assignment) tidak ditemukan                |
-| `403`       | `GROUP_ASSIGNMENT_FORBIDDEN` | Mengambil porsi yang belum dibuka untuk relay              |
-| `409`       | `GROUP_ARCHIVED`            | Group terarsip (idle 90 hari) — pulihkan dulu              |
-| `410`       | `GROUP_INVITATION_EXPIRED`  | Token undangan group kedaluwarsa atau dicabut              |
-| `404`       | `GROUP_INVITATION_INVALID`  | Token undangan group tidak valid                           |
+| `403`       | `GROUP_NOT_MEMBER`          | Pemanggil bukan anggota group                              |
+| `403`       | `GROUP_HOST_ONLY`           | Aksi host dijalankan oleh non-host                         |
+| `409`       | `GROUP_ALREADY_STARTED`     | `POST /groups/:id/start` pada grup yang sudah berjalan     |
+| `409`       | `GROUP_NOT_ARCHIVED`        | `POST /groups/:id/restore` pada grup yang tidak berstatus arsip |
+| `422`       | `GROUP_NAME_REQUIRED`       | Nama grup kosong                                           |
+| `422`       | `GROUP_TARGET_DATE_INVALID` | `targetDate` invalid / sudah lewat                         |
+| `422`       | `GROUP_MODE_UNSUPPORTED`    | `mode` selain `estafet` (mode `bersama` belum didukung)    |
+| `422`       | `GROUP_EMPTY`               | `POST /groups/:id/start` tanpa anggota minimum             |
+| `422`       | `GROUP_HOST_LIMIT_EXCEEDED` | Host melebihi kuota grup paketnya (Free dibatasi 1 grup) — naik Pro untuk beberapa grup |
+| `409`       | `GROUP_FULL`                | Group sudah penuh (kapasitas sesuai paket host: Free 5 / Pro 50) |
+| `404`       | `INVITE_CODE_NOT_FOUND`     | Kode undangan group tidak dikenal                          |
+| `409`       | `INVITE_CLOSED`             | Undangan ditutup host / window join (7 hari pertama) lewat |
+| `409`       | `INVITE_WINDOW_EXPIRED`     | Undangan lewat masa berlaku                                |
+| `409`       | `INVITE_ALREADY_CLOSED`     | Stop ulang undangan yang sudah ditutup                     |
+| `409`       | `RELAY_SLOT_ALREADY_TAKEN`  | Porsi relay sudah dipegang anggota lain                    |
+| `409`       | `RELAY_SLOT_NOT_OPEN`       | Porsi tidak terbuka untuk relay                            |
+| `403`       | `NOT_GROUP_PARTICIPANT`     | Grup yang diminta bukan bagian dari riwayat pemanggil      |
+| `422`       | `PAUSE_QUOTA_EXCEEDED`      | Gabung dengan `pause` melebihi kuota jeda paket            |
 | `422`       | `REMINDER_DAILY_LIMIT_EXCEEDED` | Jumlah jenis pengingat melampaui batas paket            |
 | `422`       | `REMINDER_DEVICE_LIMIT_EXCEEDED` | Jumlah perangkat terdaftar melampaui batas            |
 | `422`       | `NOTIFICATION_SEND_HOUR_CONFLICTS_QUIET_HOURS` | Jam kirim mutiara ayat jatuh di jam tenang tanpa waktu layak dalam 120 menit |

@@ -138,7 +138,7 @@ Bagian ini paling sensitif: kesalahan pada teks atau makna ayat yang menyebar lu
 
 ### 5.5 Khatam Bareng (`BR-GROUP`)
 
-> **Spesifikasi teknis** (algoritma estafet, skema DB, wire shape API) ada di `docs/features/khatam-group.md`. Aturan bisnisnya di bawah ini.
+> **Spesifikasi teknis** (dua mode: algoritma estafet & khatam bersama, skema DB, wire shape API) ada di `docs/features/khatam-group.md`. Aturan bisnisnya di bawah ini berlaku untuk **kedua mode**.
 
 1. **BR-GROUP-1 — Ibadah bersifat pribadi secara bawaan.** Kemajuan anggota hanya terlihat oleh anggota kelompok yang bersangkutan, dan setiap anggota harus menyetujui sebelum kemajuannya ditampilkan.
 2. **BR-GROUP-2 — Anggota dapat keluar kapan saja**, tanpa merusak kelompok dan tanpa kehilangan riwayat bacaan pribadinya.
@@ -149,8 +149,11 @@ Bagian ini paling sensitif: kesalahan pada teks atau makna ayat yang menyebar lu
 7. **BR-GROUP-7 — Batas kapasitas kelompok.** Gratis: satu kelompok yang dikelola, sampai 5 anggota. Pro: sampai 50 anggota dan boleh mengelola beberapa kelompok sekaligus.
 8. **BR-GROUP-8 — Mengikuti kelompok tidak mewajibkan mengikuti rencana kelompok.** Anggota yang sudah punya rencana pribadi tetap dapat bergabung tanpa mengubah rencananya.
 9. **BR-GROUP-9 — Kelompok tidak aktif diarsipkan otomatis setelah 90 hari tanpa kegiatan**, dapat dipulihkan, dan tidak pernah dihapus. Riwayat kemajuan anggota tetap tersimpan.
-10. **BR-GROUP-10 — Anggota baru yang bergabung di tengah perjalanan mengikuti bagian yang tersisa**, bukan bagian yang sudah selesai. Bagian yang belum tersentuh dihitung ulang agar tidak ada yang terlewat.
+10. **BR-GROUP-10 — Anggota baru yang bergabung di tengah perjalanan mengikuti bagian yang tersisa**, bukan bagian yang sudah selesai. Bagian yang belum tersentuh dihitung ulang agar tidak ada yang terlewat. Porsi yang sudah selesai tidak pernah diubah; rekalkulasi dimulai dari porsi belum-selesai paling awal, dibagi rata ke anggota yang belum mendapat bagian ditambah anggota baru, tanpa mengubah urutan anggota. Bergabung hanya terbuka pada **7 hari pertama sejak kelompok mulai**; setelah itu undangan ditutup permanen dan komposisi kelompok terkunci sampai khatam selesai.
 11. **BR-GROUP-11 — Kemajuan kelompok dihitung dari kemajuan pribadi yang sah**, bukan dari klaim anggota. Aturan validasi penyelesaian tetap berlaku penuh.
+12. **BR-GROUP-12 — Data kemajuan kelompok dan data pribadi terisolasi total.** Sesi baca boleh dicatat sekali dengan penanda tujuan yang terpisah, tetapi kemajuan kelompok tidak pernah masuk ke statistik pribadi dan sebaliknya. Riwayat sesi bertujuan kelompok tetap tersimpan sebagai kontribusi historis kelompok meski anggota tersebut keluar, dan tidak ikut dihitung pada kemajuan pribadinya.
+13. **BR-GROUP-13 — Kelompok tidak memaksa, tetapi boleh menawarkan pilihan atas rencana pribadi.** Saat bergabung, anggota yang punya rencana pribadi aktif boleh memilih untuk menjeda rencananya atau membiarkannya berjalan; keputusan itu milik anggota, bukan kelompok (menegaskan `BR-GROUP-4`). Jeda yang dipilih dengan cara ini dihitung sebagai jeda biasa dan tunduk pada kuota paketnya, sehingga tidak menjadi celah jeda tanpa batas.
+14. **BR-GROUP-14 — Turun paket host tidak pernah memangkas yang sudah ada.** Saat host turun dari Pro ke Gratis dengan lebih dari satu kelompok atau kelompok beranggota lebih dari batas Gratis, seluruh kelompok **tetap berjalan** dan **tidak ada anggota yang dikeluarkan atau diarsipkan otomatis**. Yang dibekukan hanya **pertumbuhan**: host tidak dapat membuat kelompok baru selama jumlah kelompok yang dikelolanya melebihi batas Gratis, dan kelompok yang anggotanya sudah melebihi batas Gratis **dikunci kapasitasnya pada jumlah anggota saat turun paket** (*high-water mark*) sehingga tidak menerima anggota baru sampai jumlahnya turun di bawah kunci itu. Batas hanya ditegakkan pada **aksi penambahan**, bukan secara retroaktif (menegaskan `MR-11`, `MR-12`).
 
 ---
 
@@ -195,7 +198,7 @@ Bagian ini paling sensitif: kesalahan pada teks atau makna ayat yang menyebar lu
 
 ## 7. Aturan Fitur Fase E — Pusat Pemberitahuan (`BR-NOTIF`)
 
-1. **BR-NOTIF-1 — Empat kategori.** Pusat pemberitahuan memuat pengingat, pencapaian, mutiara ayat, dan recap mingguan. Tidak ada kategori kelima tanpa perubahan pada dokumen ini lebih dulu. Recap menjadi kategori sendiri meski hari ini berbagi sakelar dengan pencapaian, karena hanya Pro yang menerimanya; memisahkan kategorinya membuat filter aplikasi dapat menyembunyikannya untuk pengguna Gratis tanpa menyembunyikan pencapaian.
+1. **BR-NOTIF-1 — Lima kategori.** Pusat pemberitahuan memuat pengingat, pencapaian, mutiara ayat, recap mingguan, dan **kelompok**. Tidak ada kategori keenam tanpa perubahan pada dokumen ini lebih dulu. Recap menjadi kategori sendiri meski hari ini berbagi sakelar dengan pencapaian, karena hanya Pro yang menerimanya; memisahkan kategorinya membuat filter aplikasi dapat menyembunyikannya untuk pengguna Gratis tanpa menyembunyikan pencapaian. Kategori **kelompok** juga berdiri sendiri karena ia menyangkut kegiatan bersama — pengguna harus dapat mematikannya tanpa mematikan pengingat bacaan pribadinya.
 2. **BR-NOTIF-2 — Riwayat hanya memuat yang benar-benar terkirim, dan daftar bersifat pasif.** Tidak ada satu pun baris yang dibuat tanpa pengiriman sungguhan. Halaman kosong adalah keadaan yang sah dan harus tampil sebagai halaman kosong, bukan diisi contoh. Sebaliknya, pemberitahuan yang push-nya tertunda, tertahan, atau tidak mungkin dikirim **tetap tercatat pada daftar**: daftar tidak pernah membangunkan siapa pun, sehingga mencatatnya tidak merugikan, sedangkan menghilangkannya membuat pengguna kehilangan hal yang sebenarnya sudah menjadi miliknya.
 3. **BR-NOTIF-3 — Bahasa pemberitahuan bersifat mengundang.** Larangan `BR-REM-5` berlaku penuh di sini. Pusat pemberitahuan tidak pernah menyebut jumlah pengingat yang terlewat, tidak pernah menghitung hari kegagalan, dan tidak pernah membandingkan pengguna dengan pengguna lain. Kejujuran adalah bagian dari aturan ini: teks khatam selesai hanya mengklaim "halaman pertama sampai halaman terakhir Al-Qur'an" bila rencananya memang dimulai di Al-Fatihah 1:1, dan menyebut surah mulainya bila tidak — kalimat yang benar tentang apa yang dicapai, bukan pujian yang melebih-lebihkan.
 4. **BR-NOTIF-4 — Pemberitahuan tidak memuat data sensitif.** Larangan `BR-REM-7` berlaku penuh. Judul, badan, dan rujukan sumbernya tidak pernah memuat isi catatan tadabbur, refleksi pribadi, atau alasan jeda. Nama rencana khatam dikecualikan meskipun milik pengguna sendiri, karena ia teks bebas yang akan tampil di layar kunci.
@@ -209,6 +212,7 @@ Bagian ini paling sensitif: kesalahan pada teks atau makna ayat yang menyebar lu
 11. **BR-NOTIF-11 — Tidak ada tawaran dan tidak ada perbandingan di dalam pemberitahuan sistem.** Pencapaian dan mutiara ayat tidak pernah memuat ajakan berlangganan, tidak pernah menyebut pengguna lain, dan tidak pernah menampilkan angka yang memeringkat. Momen pencapaian adalah momen perhatian tinggi, dan justru karena itu ia dilarang dipakai untuk berjualan.
 12. **BR-NOTIF-12 — Status dibaca milik masing-masing pengguna, dan catatannya berumur terbatas.** Menandai satu pesan terbaca tidak pernah mengubah apa pun bagi pengguna lain, termasuk pada mutiara ayat yang isinya sama untuk semua orang. Baris pemberitahuan disimpan untuk jangka waktu terbatas lalu dibuang; pembuangan itu tidak pernah menyentuh riwayat bacaan, catatan, refleksi, maupun catatan kegunaan pengingat `BR-REM-11`, yang seluruhnya di luar jangkauannya.
 13. **BR-NOTIF-13 — Recap mingguan hanya untuk Pro, dan pekan yang kosong tidak diumumkan.** Recap dikirim pada Senin pukul 06:00 waktu lokal dan hanya kepada pengguna Pro; pengguna Gratis tidak menerimanya sama sekali. Isinya hanya ringkasan angka pekan sebelumnya — hari aktif, halaman, dan menit — dan **tidak pernah** menyebut hari yang tidak dibaca. Bila pekan sebelumnya tidak memiliki satu hari membaca pun, tidak ada baris dan tidak ada push: recap melaporkan apa yang terjadi, dan bila tidak ada yang terjadi memang tidak ada laporan. Satu pekan dikirim tepat sekali, dijaga kunci dedup bertanggal Senin pekan itu.
+14. **BR-NOTIF-14 — Pemberitahuan kelompok punya kategori sendiri dan satu sakelar kategori.** Kegiatan kelompok (giliran hari ini, porsi dibuka untuk relay, anggota baru bergabung, undangan diterima, kelompok selesai) memakai kategori **kelompok** dengan satu sakelar kategori (**`groupEnabled`**, menyala bawaan, tersedia untuk semua paket). Seluruhnya tunduk pada jam tenang (`BR-NOTIF-9`) dan batas atas push sistem (`BR-NOTIF-8`); yang tertahan tetap tercatat pada daftar. Pemberitahuan kelompok **tidak pernah** menyoroti anggota yang tertinggal, tidak menyebut siapa yang belum membaca, dan tidak menampilkan perbandingan antar anggota (`BR-GROUP-3`).
 
 ---
 
@@ -221,9 +225,9 @@ Bagian ini paling sensitif: kesalahan pada teks atau makna ayat yang menyebar lu
 | Mode Jeda | BR-PAUSE-1 … BR-PAUSE-12 | 12 | §3.2 | `prd-next-phase.md` §6 |
 | Arsip Khatam | BR-ARCH-1 … BR-ARCH-8 | 8 | §3.3 | `prd-next-phase.md` §8 |
 | Kartu Ayat | BR-SHARE-1 … BR-SHARE-10 | 10 | §4.1 | `prd-next-phase.md` §9 |
-| Khatam Bareng | BR-GROUP-1 … BR-GROUP-11 | 11 | §5.5 | `prd-next-phase.md` §10 · `features/khatam-group.md` |
+| Khatam Bareng | BR-GROUP-1 … BR-GROUP-14 | 14 | §5.5 | `prd-next-phase.md` §10 · `features/khatam-group.md` |
 | Mode Ramadan | BR-RMD-1 … BR-RMD-11 | 11 | §5.1 | `prd-next-phase.md` §11 |
-| Pusat Pemberitahuan | BR-NOTIF-1 … BR-NOTIF-13 | 13 | §7 | `prd-next-phase.md` §12 |
+| Pusat Pemberitahuan | BR-NOTIF-1 … BR-NOTIF-14 | 14 | §7 | `prd-next-phase.md` §12 |
 | Garis merah langganan | MR-1 … MR-21 | 21 | §6 | `subscription-feature-spec.md` |
 
 **Skenario wajib lulus tingkat sistem** (lintas fitur) ada di `docs/core/prd-next-phase.md` §19; **daftar bersama + tambahan per fitur** ada di §21 dokumen yang sama.
