@@ -470,6 +470,21 @@ func (m *memStore) OpenMissed(ctx context.Context, groupID string, before time.T
 	return nil
 }
 
+func (m *memStore) OpenSlotsByAssignee(ctx context.Context, groupID, assigneeID string) error {
+	slots := m.slots[groupID]
+	for i := range slots {
+		if slots[i].AssigneeID == nil || *slots[i].AssigneeID != assigneeID {
+			continue
+		}
+		if slots[i].Status == grouventity.RelaySlotScheduled || slots[i].Status == grouventity.RelaySlotRunning {
+			slots[i].OpenForRelay = true
+			slots[i].AssigneeID = nil
+		}
+	}
+	m.slots[groupID] = slots
+	return nil
+}
+
 func (m *memStore) ReassignRemaining(ctx context.Context, groupID string, updates []repository.RelaySlotUpdate) error {
 	byID := map[string]repository.RelaySlotUpdate{}
 	for _, u := range updates {

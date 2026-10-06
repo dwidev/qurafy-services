@@ -124,7 +124,8 @@ Khatam Bareng memungkinkan sekelompok pengguna **menuntaskan bacaan bersama-sama
   4. **Urutan anggota tidak berubah**; anggota baru mendapat **porsi paling akhir**, dijadwalkan di **hari-hari akhir** menuju `targetDate`. Bila `N > D`, slot jam menangani kepadatan (lihat §3.A.2 aturan 4).
   5. Anggota baru **tidak wajib mengejar** bagian yang sudah lewat; ia bertanggung jawab hanya atas porsi hasil rekalkulasi.
 - **Perubahan komposisi diinformasikan** ke seluruh anggota lewat **tampilan di halaman grup** (badge "jadwal diperbarui") — tanpa push khusus (§5.1).
-- **Anggota keluar:** porsi milik anggota keluar yang belum selesai **dibuka** (`open_for_relay = true`) dan bila perlu dibagi ulang ke sisa anggota. Porsi yang sudah selesai tetap tercatat sebagai kontribusi historis orang tersebut (riwayat tidak dihapus, `BR-GROUP-12`).
+- **Anggota keluar:** porsi milik anggota keluar yang belum selesai — berstatus `scheduled` **atau** `running` — **dibuka** (`open_for_relay = true`, `assignee_id` dilepas) sehingga tampil sebagai porsi **terbuka untuk relay**, bukan "tersembunyi". Porsi yang sudah `done` **tidak disentuh** dan tetap tercatat sebagai kontribusi historis orang tersebut (riwayat tidak dihapus, `BR-GROUP-12`). Porsi anggota lain tidak tersentuh.
+  > **Implementasi:** `Leave` wajib memanggil `OpenSlotsByAssignee`. Tanpa itu, porsi menggantung terikat pemegang yang sudah bukan anggota → wire mengirim `isHidden:true` alih-alih `isOpenForRelay:true` (bug yang pernah terjadi).
 - **Window join tertutup:** dihitung sejak `startDate` sampai `startDate + 7 hari` (TZ host). Setelah itu undangan ditutup permanen dan **komposisi terkunci** sampai khatam selesai — tidak ada rekalkulasi lagi (§5.2).
 - **Perubahan `targetDate`:** hanya menyentuh hari ini ke depan (semangat `BR-CORE-3`); jadwal lampau tidak diubah. Hanya **host** yang berwenang mengubah `targetDate`.
 

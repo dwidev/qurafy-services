@@ -1430,6 +1430,25 @@ func (q *Queries) OpenMissedRelaySlots(ctx context.Context, arg OpenMissedRelayS
 	return err
 }
 
+const openSlotsByAssignee = `-- name: OpenSlotsByAssignee :exec
+UPDATE group_relay_slots
+SET open_for_relay = true, assignee_id = NULL, updated_at = now()
+WHERE group_id = $1 AND assignee_id = $2
+  AND status IN ('scheduled', 'running')
+`
+
+type OpenSlotsByAssigneeParams struct {
+	GroupID    pgtype.UUID
+	AssigneeID pgtype.UUID
+}
+
+// Membuka porsi yang belum selesai milik satu anggota (mis. anggota keluar,
+// §3.A.4). Porsi 'done' tidak disentuh: kontribusi historis tetap tercatat.
+func (q *Queries) OpenSlotsByAssignee(ctx context.Context, arg OpenSlotsByAssigneeParams) error {
+	_, err := q.db.Exec(ctx, openSlotsByAssignee, arg.GroupID, arg.AssigneeID)
+	return err
+}
+
 const promoteOldestMemberToHost = `-- name: PromoteOldestMemberToHost :exec
 UPDATE group_members gm
 SET role = 'host'

@@ -286,6 +286,14 @@ SET open_for_relay = true, assignee_id = NULL, updated_at = now()
 WHERE group_id = $1 AND status = 'missed' AND open_for_relay = false
   AND scheduled_date < $2;
 
+-- name: OpenSlotsByAssignee :exec
+-- Membuka porsi yang belum selesai milik satu anggota (mis. anggota keluar,
+-- §3.A.4). Porsi 'done' tidak disentuh: kontribusi historis tetap tercatat.
+UPDATE group_relay_slots
+SET open_for_relay = true, assignee_id = NULL, updated_at = now()
+WHERE group_id = $1 AND assignee_id = $2
+  AND status IN ('scheduled', 'running');
+
 -- name: CountRelaySlotsByStatus :many
 SELECT status, count(*) AS total FROM group_relay_slots
 WHERE group_id = $1

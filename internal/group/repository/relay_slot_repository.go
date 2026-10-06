@@ -203,6 +203,22 @@ func (r *relaySlotRepository) OpenMissed(ctx context.Context, groupID string, be
 	})
 }
 
+func (r *relaySlotRepository) OpenSlotsByAssignee(ctx context.Context, groupID, assigneeID string) error {
+	parsedGroup, err := parseUUID(groupID)
+	if err != nil {
+		return err
+	}
+	parsedAssignee, err := parseUUID(assigneeID)
+	if err != nil {
+		return err
+	}
+
+	return generated.New(r.pool).OpenSlotsByAssignee(ctx, generated.OpenSlotsByAssigneeParams{
+		GroupID:    parsedGroup,
+		AssigneeID: parsedAssignee,
+	})
+}
+
 func (r *relaySlotRepository) CountByStatus(ctx context.Context, groupID string) (map[grouventity.RelaySlotStatus]int, error) {
 	parsed, err := parseUUID(groupID)
 	if err != nil {

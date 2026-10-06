@@ -84,6 +84,14 @@ func (s *Service) Leave(ctx context.Context, groupID, userID string) error {
 		return err
 	}
 
+	// Porsi anggota keluar yang belum selesai dibuka agar bisa diambil anggota
+	// lain (§3.A.4). Tanpa ini, porsi tetap terikat pemegang yang sudah bukan
+	// anggota dan muncul sebagai "tersembunyi", bukan "terbuka untuk relay".
+	// Porsi 'done' tidak disentuh: kontribusi historis tetap tercatat (§3.A.4).
+	if err := s.relaySlots.OpenSlotsByAssignee(ctx, groupID, userID); err != nil {
+		return err
+	}
+
 	// Hitung sisa anggota aktif setelah keluar.
 	remaining, err := s.members.CountActive(ctx, groupID)
 	if err != nil {

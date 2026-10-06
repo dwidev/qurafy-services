@@ -86,6 +86,9 @@ type RelaySlotRepository interface {
 	CountOpen(ctx context.Context, groupID string) (int, error)
 	MarkPastMissed(ctx context.Context, groupID string, before time.Time) error
 	OpenMissed(ctx context.Context, groupID string, before time.Time) error
+	// OpenSlotsByAssignee melepas & membuka porsi yang belum selesai milik satu
+	// anggota (mis. anggota keluar, §3.A.4). Porsi 'done' tak disentuh.
+	OpenSlotsByAssignee(ctx context.Context, groupID, assigneeID string) error
 	// ReassignRemaining menulis ulang porsi yang belum selesai setelah komposisi
 	// grup berubah (BR-GROUP-10). Atomik: seluruh update dalam satu transaksi
 	// supaya papan tidak pernah memperlihatkan pembagian separuh jalan.
