@@ -1,0 +1,214 @@
+package entity
+
+// Group khatam (Khatam Bareng). Bentuk field memetakan 1:1 ke wire shape di
+// docs/features/khatam-group.md §6.0. Mode "bersama" ditunda (§11), jadi hanya
+// mode estafet yang dipakai runtime.
+
+// GroupMode adalah mode sebuah grup. Terkunci setelah grup dibuat.
+type GroupMode string
+
+const (
+	GroupModeEstafet GroupMode = "estafet"
+	// GroupModeBersama belum didukung runtime (422 GROUP_MODE_UNSUPPORTED).
+	GroupModeBersama GroupMode = "bersama"
+)
+
+// GroupStatus adalah status siklus hidup grup.
+type GroupStatus string
+
+const (
+	GroupStatusActive    GroupStatus = "active"
+	GroupStatusCompleted GroupStatus = "completed"
+	GroupStatusArchived  GroupStatus = "archived"
+)
+
+// MembershipStatus adalah status keanggotaan seorang anggota.
+type MembershipStatus string
+
+const (
+	MembershipActive MembershipStatus = "active"
+	MembershipLeft   MembershipStatus = "left"
+)
+
+// MemberRole adalah peran anggota dalam grup.
+type MemberRole string
+
+const (
+	MemberRoleHost   MemberRole = "host"
+	MemberRoleMember MemberRole = "member"
+)
+
+// RelaySlotStatus adalah status satu porsi estafet.
+type RelaySlotStatus string
+
+const (
+	RelaySlotScheduled RelaySlotStatus = "scheduled"
+	RelaySlotRunning   RelaySlotStatus = "running"
+	RelaySlotDone      RelaySlotStatus = "done"
+	RelaySlotMissed    RelaySlotStatus = "missed"
+)
+
+// ArchiveStatus adalah label turunan untuk kartu riwayat (GroupArchiveSummary.status).
+// Nilainya tidak disimpan sebagai kolom tunggal; lihat docs/features/khatam-group.md §8.
+type ArchiveStatus string
+
+const (
+	ArchiveStatusActive    ArchiveStatus = "active"
+	ArchiveStatusCompleted ArchiveStatus = "completed"
+	ArchiveStatusLeft      ArchiveStatus = "left"
+	ArchiveStatusArchived  ArchiveStatus = "archived"
+)
+
+// VersePosition adalah objek posisi surah/ayat yang dipakai RelaySlot.start/end
+// dan MemberReading.start/end. Membawa nama surah Latin & Arab, juz, dan halaman
+// agar kartu tampil tanpa parsing label teks.
+type VersePosition struct {
+	Surah           int    `json:"surah"`
+	Verse           int    `json:"verse"`
+	SurahNameID     string `json:"surahNameId"`
+	SurahNameArabic string `json:"surahNameArabic"`
+	Juz             *int   `json:"juz"`
+	Page            *int   `json:"page"`
+}
+
+// Group adalah grup khatam seperti tampil di wire shape §6.0.1.
+type Group struct {
+	ID                        string        `json:"id"`
+	Name                      string        `json:"name"`
+	Mode                      GroupMode     `json:"mode"`
+	TargetDate                string        `json:"targetDate"`
+	MemberCount               int           `json:"memberCount"`
+	CollectiveProgressPercent int           `json:"collectiveProgressPercent"`
+	IsArchived                bool          `json:"isArchived"`
+	IsHost                    bool          `json:"isHost"`
+	IsStarted                 bool          `json:"isStarted"`
+	PreviewMembers            []GroupMember `json:"previewMembers"`
+}
+
+// GroupMember adalah satu anggota seperti tampil di wire shape §6.0.2.
+// ProgressPercent nullable: hanya bermakna bila HasConsent true; tanpa consent
+// dikirim null (bukan 0).
+type GroupMember struct {
+	ID              string `json:"id"`
+	Name            string `json:"name"`
+	IsHost          bool   `json:"isHost"`
+	IsMe            bool   `json:"isMe"`
+	HasConsent      bool   `json:"hasConsent"`
+	ProgressPercent *int   `json:"progressPercent"`
+}
+
+// RelaySlot adalah satu porsi estafet seperti tampil di wire shape §6.0.3.
+type RelaySlot struct {
+	ID             string          `json:"id"`
+	DayNumber      int             `json:"dayNumber"`
+	Date           string          `json:"date"`
+	TimeRange      string          `json:"timeRange"`
+	VerseRange     string          `json:"verseRange"`
+	Start          *VersePosition  `json:"start"`
+	End            *VersePosition  `json:"end"`
+	VerseCount     *int            `json:"verseCount"`
+	Status         RelaySlotStatus `json:"status"`
+	HolderName     *string         `json:"holderName"`
+	IsHidden       bool            `json:"isHidden"`
+	IsOpenForRelay bool            `json:"isOpenForRelay"`
+}
+
+// GroupDetail adalah payload gabungan untuk layar Detail (§6.0.8 / §6.3):
+// satu panggilan cukup untuk seluruh layar.
+type GroupDetail struct {
+	Group          Group         `json:"group"`
+	Members        []GroupMember `json:"members"`
+	RelaySlots     []RelaySlot   `json:"relaySlots"`
+	OpenRelaySlots []RelaySlot   `json:"openRelaySlots"`
+	OpenRelayCount int           `json:"openRelayCount"`
+}
+
+// GroupLobby adalah payload ruang tunggu (isStarted:false): hanya roster anggota,
+// tanpa porsi. Bentuknya = GroupDetail dengan relaySlots/openRelaySlots kosong.
+
+// GroupInvite adalah info undangan (§6.7).
+type GroupInvite struct {
+	Code       string  `json:"code"`
+	InviteLink string  `json:"inviteLink"`
+	IsClosed   bool    `json:"isClosed"`
+	ClosedAt   *string `json:"closedAt"`
+	ValidUntil string  `json:"validUntil"`
+}
+
+// GroupArchiveSummary adalah kartu riwayat (§6.15).
+type GroupArchiveSummary struct {
+	Group         Group         `json:"group"`
+	Status        ArchiveStatus `json:"status"`
+	PortionsDone  int           `json:"portionsDone"`
+	PortionsTotal int           `json:"portionsTotal"`
+	MemberCount   int           `json:"memberCount"`
+}
+
+// GroupHistoryDetail adalah payload layar Detail riwayat (§6.16).
+type GroupHistoryDetail struct {
+	Group   Group               `json:"group"`
+	Members []GroupMember       `json:"members"`
+	Summary GroupArchiveSummary `json:"summary"`
+}
+
+// SlotBreakdown adalah sebaran status porsi pada analitik (§6.0.4.1).
+type SlotBreakdown struct {
+	Done      int `json:"done"`
+	Running   int `json:"running"`
+	Scheduled int `json:"scheduled"`
+	Missed    int `json:"missed"`
+	Open      int `json:"open"`
+}
+
+// ProgressPoint adalah satu titik seri progres kolektif (§6.0.4.2).
+type ProgressPoint struct {
+	Date    string `json:"date"`
+	Percent int    `json:"percent"`
+}
+
+// MemberContribution adalah kontribusi satu anggota — tanpa urutan berarti.
+type MemberContribution struct {
+	Member        GroupMember `json:"member"`
+	PortionsDone  int         `json:"portionsDone"`
+	PortionsTaken int         `json:"portionsTaken"`
+}
+
+// MemberReading adalah satu bacaan "siapa membaca apa" (§6.0.4.3).
+type MemberReading struct {
+	ID         string          `json:"id"`
+	VerseRange string          `json:"verseRange"`
+	Start      *VersePosition  `json:"start"`
+	End        *VersePosition  `json:"end"`
+	VerseCount *int            `json:"verseCount"`
+	Status     RelaySlotStatus `json:"status"`
+	Date       string          `json:"date"`
+	TimeRange  string          `json:"timeRange"`
+}
+
+// MemberDetail adalah kontribusi + daftar bacaan satu anggota (§6.0.4.3).
+type MemberDetail struct {
+	Member        GroupMember     `json:"member"`
+	Readings      []MemberReading `json:"readings"`
+	PortionsDone  int             `json:"portionsDone"`
+	PortionsTaken int             `json:"portionsTaken"`
+	VersesRead    int             `json:"versesRead"`
+}
+
+// GroupAnalytics adalah payload layar Analitik grup (§6.0.4).
+type GroupAnalytics struct {
+	Progress              []ProgressPoint      `json:"progress"`
+	Slots                 SlotBreakdown        `json:"slots"`
+	Contributions         []MemberContribution `json:"contributions"`
+	MemberDetails         []MemberDetail       `json:"memberDetails"`
+	CurrentStreak         int                  `json:"currentStreak"`
+	LongestStreak         int                  `json:"longestStreak"`
+	AveragePortionsPerDay float64              `json:"averagePortionsPerDay"`
+	RangeStart            string               `json:"rangeStart"`
+	RangeEnd              string               `json:"rangeEnd"`
+}
+
+// UserSearchResult adalah satu hasil pencarian pengguna untuk undang manual (§6.13).
+type UserSearchResult struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
