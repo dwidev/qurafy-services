@@ -1,0 +1,248 @@
+package usecase
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	grouventity "qurafy-services/internal/group/entity"
+	"qurafy-services/internal/group/repository"
+	"qurafy-services/pkg/entitlement"
+)
+
+// slotDone membuat porsi tuntas pada tanggal tertentu.
+func slotDone(groupID string, d time.Time, assignee string) repository.RelaySlotRecord {
+	rec := repository.RelaySlotRecord{
+		GroupID:       groupID,
+		DayNumber:     d.Day(),
+		ScheduledDate: d,
+		StartSurah:    1,
+		StartAyah:     1,
+		EndSurah:      1,
+		EndAyah:       1,
+		Status:        grouventity.RelaySlotDone,
+	}
+	if assignee != "" {
+		id := assignee
+		rec.AssigneeID = &id
+	}
+
+	return rec
+}
+
+// TestStreak_CountsConsecutiveDaysWithDuplicateDates mengunci cacat: sebuah hari
+// boleh punya banyak porsi tuntas; tanggal kembar tidak boleh memutus rentetan.
+func TestStreak_CountsConsecutiveDaysWithDuplicateDates(t *testing.T) {
+	base := day(2026, 9, 1)
+	all := []repository.RelaySlotRecord{
+		slotDone("g", base, "a"),
+		slotDone("g", base.AddDate(0, 0, 1), "b"),
+		slotDone("g", base.AddDate(0, 0, 1), "b"), // dua porsi di hari yang sama
+		slotDone("g", base.AddDate(0, 0, 2), "c"),
+	}
+
+	_, longest := streak(all, base.AddDate(0, 0, 2))
+	if longest != 3 {
+		t.Fatalf("longest streak = %d, mau 3 (tanggal kembar memutus rentetan?)", longest)
+	}
+}
+
+// TestStreak_CurrentRunFromTodayOrYesterday menguji rentetan berjalan: hari ini
+// bersambung ke belakang; bila hari ini kosong, dihitung dari kemarin.
+func TestStreak_CurrentRunFromTodayOrYesterday(t *testing.T) {
+	base := day(2026, 9, 1)
+
+	t.Run("berakhir hari ini", func(t *testing.T) {
+		all := []repository.RelaySlotRecord{
+			slotDone("g", base, "a"),
+			slotDone("g", base.AddDate(0, 0, 1), "a"),
+			slotDone("g", base.AddDate(0, 0, 2), "a"),
+		}
+		current, longest := streak(all, base.AddDate(0, 0, 2))
+		if current != 3 || longest != 3 {
+			t.Fatalf("current=%d longest=%d, mau 3/3", current, longest)
+		}
+	})
+
+	t.Run("hari ini kosong, dihitung dari kemarin", func(t *testing.T) {
+		all := []repository.RelaySlotRecord{
+			slotDone("g", base, "a"),
+			slotDone("g", base.AddDate(0, 0, 1), "a"),
+		}
+		current, _ := streak(all, base.AddDate(0, 0, 2)) // hari ini belum ada
+		if current != 2 {
+			t.Fatalf("current=%d, mau 2 (toleransi kemarin)", current)
+		}
+	})
+
+	t.Run("putus dua hari lalu tidak dihitung berjalan", func(t *testing.T) {
+		all := []repository.RelaySlotRecord{slotDone("g", base, "a")}
+		current, longest := streak(all, base.AddDate(0, 0, 5))
+		if current != 0 {
+			t.Fatalf("current=%d, mau 0 (sudah putus)", current)
+		}
+		if longest != 1 {
+			t.Fatalf("longest=%d, mau 1", longest)
+		}
+	})
+
+	t.Run("tanpa porsi tuntas", func(t *testing.T) {
+		current, longest := streak(nil, base)
+		if current != 0 || longest != 0 {
+			t.Fatalf("current=%d longest=%d, mau 0/0", current, longest)
+		}
+	})
+}
+
+// TestAveragePerDay menghitung rata-rata porsi tuntas per hari berjalan, dibulatkan
+// satu desimal, dari hari tuntas paling awal sampai hari ini.
+func TestAveragePerDay(t *testing.T) {
+	base := day(2026, 9, 1)
+
+	t.Run("tiga porsi dalam tiga hari = 1.0", func(t *testing.T) {
+		all := []repository.RelaySlotRecord{
+			slotDone("g", base, "a"),
+			slotDone("g", base.AddDate(0, 0, 1), "a"),
+			slotDone("g", base.AddDate(0, 0, 2), "a"),
+		}
+		got := averagePerDay(all, base.AddDate(0, 0, 2))
+		if got != 1.0 {
+			t.Fatalf("avg = %v, mau 1.0", got)
+		}
+	})
+
+	t.Run("dua porsi dalam tiga hari = 0.7", func(t *testing.T) {
+		all := []repository.RelaySlotRecord{
+			slotDone("g", base, "a"),
+			slotDone("g", base.AddDate(0, 0, 2), "a"),
+		}
+		got := averagePerDay(all, base.AddDate(0, 0, 2)) // 2/3 = 0.666 → 0.7
+		if got != 0.7 {
+			t.Fatalf("avg = %v, mau 0.7", got)
+		}
+	})
+
+	t.Run("tanpa porsi tuntas = 0", func(t *testing.T) {
+		if got := averagePerDay(nil, base); got != 0 {
+			t.Fatalf("avg = %v, mau 0", got)
+		}
+	})
+}
+
+// TestSlotBreakdown_CountsOpenSeparately memastikan "open" dihitung dari flag
+// (porsi terbuka & tanpa pemegang), terpisah dari sebaran status kolom.
+func TestSlotBreakdown_CountsOpenSeparately(t *testing.T) {
+	assignee := "u-1"
+	all := []repository.RelaySlotRecord{
+		{Status: grouventity.RelaySlotDone},
+		{Status: grouventity.RelaySlotScheduled, OpenForRelay: true},                     // open
+		{Status: grouventity.RelaySlotMissed, OpenForRelay: true, AssigneeID: &assignee}, // bukan open (ada pemegang)
+	}
+	counts := map[grouventity.RelaySlotStatus]int{
+		grouventity.RelaySlotDone:      1,
+		grouventity.RelaySlotScheduled: 1,
+		grouventity.RelaySlotMissed:    1,
+	}
+
+	got := slotBreakdown(all, counts)
+	if got.Open != 1 {
+		t.Fatalf("open = %d, mau 1 (hanya yang OpenForRelay && tanpa pemegang)", got.Open)
+	}
+	if got.Done != 1 || got.Scheduled != 1 || got.Missed != 1 {
+		t.Fatalf("sebaran status salah: %+v", got)
+	}
+}
+
+// TestAnalytics_ConsentGatesMemberReadings membuktikan anggota tanpa consent
+// tampil dengan readings kosong + angka 0; pemegang dengan consent membawa data.
+func TestAnalytics_ConsentGatesMemberReadings(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+
+	group, err := svc.CreateGroup(ctx, CreateGroupInput{
+		HostUserID: "u-host", Name: "G", Mode: "estafet",
+		TargetDate: day(2026, 10, 6), Timezone: "UTC",
+	})
+	if err != nil {
+		t.Fatalf("CreateGroup: %v", err)
+	}
+
+	// u-host: consent ON, punya 1 porsi tuntas.
+	if err := svc.UpdatePrivacy(ctx, group.ID, "u-host", true); err != nil {
+		t.Fatalf("UpdatePrivacy: %v", err)
+	}
+	// u-shy: consent OFF, punya 1 porsi tuntas.
+	store.members[group.ID] = append(store.members[group.ID], repository.MemberRow{
+		UserID: "u-shy", Role: grouventity.MemberRoleMember,
+		MembershipStatus: grouventity.MembershipActive, JoinedAt: time.Now(), Name: "u-shy",
+	})
+	store.slots[group.ID] = []repository.RelaySlotRecord{
+		slotDone(group.ID, day(2026, 9, 5), "u-host"),
+		slotDone(group.ID, day(2026, 9, 5), "u-shy"),
+	}
+
+	analytic, err := svc.Analytics(ctx, group.ID, "u-host")
+	if err != nil {
+		t.Fatalf("Analytics: %v", err)
+	}
+
+	byID := map[string]grouventity.MemberDetail{}
+	for _, d := range analytic.MemberDetails {
+		byID[d.Member.ID] = d
+	}
+
+	hostDetail := byID["u-host"]
+	if len(hostDetail.Readings) != 1 || hostDetail.PortionsDone != 1 || hostDetail.VersesRead != 1 {
+		t.Fatalf("host dengan consent harus punya bacaan: %+v", hostDetail)
+	}
+
+	shyDetail := byID["u-shy"]
+	if len(shyDetail.Readings) != 0 || shyDetail.PortionsDone != 0 || shyDetail.VersesRead != 0 || shyDetail.PortionsTaken != 0 {
+		t.Fatalf("anggota tanpa consent harus kosong: %+v", shyDetail)
+	}
+
+	// Kontribusi juga menahan progress untuk yang tanpa consent.
+	for _, c := range analytic.Contributions {
+		if c.Member.ID == "u-shy" && c.Member.ProgressPercent != nil {
+			t.Fatalf("progressPercent tanpa consent harus nil, dapat %v", *c.Member.ProgressPercent)
+		}
+	}
+}
+
+// TestAnalytics_ProgressSeriesIsMonotonicCumulative memastikan seri progres
+// kumulatif tidak pernah menurun dan berakhir ≤ 100.
+func TestAnalytics_ProgressSeriesIsMonotonicCumulative(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+
+	group, _ := svc.CreateGroup(ctx, CreateGroupInput{
+		HostUserID: "u-host", Name: "G", Mode: "estafet",
+		TargetDate: day(2026, 10, 6), Timezone: "UTC",
+	})
+	// 4 porsi: 1 tuntas tgl 6, 1 tuntas tgl 7, 2 belum.
+	store.slots[group.ID] = []repository.RelaySlotRecord{
+		slotDone(group.ID, day(2026, 9, 6), "u-host"),
+		slotDone(group.ID, day(2026, 9, 7), "u-host"),
+		{GroupID: group.ID, ScheduledDate: day(2026, 9, 8), Status: grouventity.RelaySlotScheduled, StartSurah: 1, StartAyah: 1, EndSurah: 1, EndAyah: 1},
+		{GroupID: group.ID, ScheduledDate: day(2026, 9, 9), Status: grouventity.RelaySlotScheduled, StartSurah: 1, StartAyah: 1, EndSurah: 1, EndAyah: 1},
+	}
+
+	analytic, err := svc.Analytics(ctx, group.ID, "u-host")
+	if err != nil {
+		t.Fatalf("Analytics: %v", err)
+	}
+
+	prev := -1
+	for _, p := range analytic.Progress {
+		if p.Percent < prev {
+			t.Fatalf("progres menurun: %d setelah %d", p.Percent, prev)
+		}
+		if p.Percent > 100 {
+			t.Fatalf("progres > 100: %d", p.Percent)
+		}
+		prev = p.Percent
+	}
+	if analytic.Slots.Done != 2 || analytic.Slots.Scheduled != 2 {
+		t.Fatalf("slots salah: %+v", analytic.Slots)
+	}
+}

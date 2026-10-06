@@ -1,0 +1,183 @@
+package handler
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"qurafy-services/pkg/apperror"
+	"qurafy-services/pkg/httpresponse"
+	"qurafy-services/pkg/pagination"
+	"qurafy-services/pkg/timeutil"
+)
+
+// Me — GET /groups/me. Grup tunggal yang diikuti, atau null (§6.1).
+func (h *Handler) Me(w http.ResponseWriter, r *http.Request) {
+	userID, ok := h.userID(w, r)
+	if !ok {
+		return
+	}
+
+	view, err := h.groups.Me(r.Context(), userID)
+	if err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	httpresponse.Success(w, http.StatusOK, view)
+}
+
+// Detail — GET /groups/{groupId}. Payload gabungan satu layar (§6.3).
+func (h *Handler) Detail(w http.ResponseWriter, r *http.Request) {
+	userID, ok := h.userID(w, r)
+	if !ok {
+		return
+	}
+
+	detail, err := h.groups.Detail(r.Context(), chi.URLParam(r, "groupId"), userID)
+	if err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	httpresponse.Success(w, http.StatusOK, detail)
+}
+
+// RelaySlots — GET /groups/{groupId}/relay-slots. Papan penuh berpaginasi (§6.4).
+func (h *Handler) RelaySlots(w http.ResponseWriter, r *http.Request) {
+	userID, ok := h.userID(w, r)
+	if !ok {
+		return
+	}
+
+	query := r.URL.Query()
+	params := relaySlotsParams(r)
+	status := strings.TrimSpace(query.Get("status"))
+
+	var onDate *time.Time
+	if raw := strings.TrimSpace(query.Get("date")); raw != "" {
+		parsed, err := timeutil.ParseDate(raw)
+		if err != nil {
+			httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "date must be YYYY-MM-DD"))
+			return
+		}
+		onDate = &parsed
+	}
+
+	slots, meta, err := h.groups.RelaySlots(r.Context(), chi.URLParam(r, "groupId"), userID, params, status, onDate)
+	if err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	httpresponse.Paginated(w, http.StatusOK, slots, meta)
+}
+
+// Analytics — GET /groups/{groupId}/analytics. Read-only (§6.14).
+func (h *Handler) Analytics(w http.ResponseWriter, r *http.Request) {
+	userID, ok := h.userID(w, r)
+	if !ok {
+		return
+	}
+
+	analytics, err := h.groups.Analytics(r.Context(), chi.URLParam(r, "groupId"), userID)
+	if err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	httpresponse.Success(w, http.StatusOK, analytics)
+}
+
+// History — GET /groups/history. Daftar riwayat grup (§6.15).
+func (h *Handler) History(w http.ResponseWriter, r *http.Request) {
+	userID, ok := h.userID(w, r)
+	if !ok {
+		return
+	}
+
+	summaries, err := h.groups.History(r.Context(), userID)
+	if err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	httpresponse.Success(w, http.StatusOK, summaries)
+}
+
+// HistoryDetail — GET /groups/history/{groupId}. Detail riwayat (§6.16).
+func (h *Handler) HistoryDetail(w http.ResponseWriter, r *http.Request) {
+	userID, ok := h.userID(w, r)
+	if !ok {
+		return
+	}
+
+	detail, err := h.groups.HistoryDetail(r.Context(), chi.URLParam(r, "groupId"), userID)
+	if err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	httpresponse.Success(w, http.StatusOK, detail)
+}
+
+// UserSearch — GET /groups/user-search?q=&excludeIds= (§6.13).
+func (h *Handler) UserSearch(w http.ResponseWriter, r *http.Request) {
+	userID, ok := h.userID(w, r)
+	if !ok {
+		return
+	}
+
+	query := r.URL.Query()
+	excludeIDs := parseCSV(query.Get("excludeIds"))
+
+	results, err := h.groups.SearchUsers(r.Context(), userID, query.Get("q"), excludeIDs)
+	if err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	httpresponse.Success(w, http.StatusOK, results)
+}
+
+// parseCSV memecah daftar yang dipisah koma, membuang entri kosong.
+func parseCSV(raw string) []string {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if trimmed := strings.TrimSpace(part); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+
+	return out
+}
+
+// decodeBody membaca JSON body ke target, membalas 400 bila bentuknya salah.
+func decodeBody(w http.ResponseWriter, r *http.Request, target any) bool {
+	if err := json.NewDecoder(r.Body).Decode(target); err != nil {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid JSON body"))
+		return false
+	}
+
+	return true
+}
+
+// relaySlotsParams membaca paginasi papan giliran. Endpoint ini memakai 20 per
+// halaman (§3.20.4), bukan DefaultLimit paket pagination (10), kecuali klien
+// mengirim `limit` sendiri.
+func relaySlotsParams(r *http.Request) pagination.Params {
+	params := pagination.FromRequest(r)
+	if strings.TrimSpace(r.URL.Query().Get("limit")) == "" {
+		params.Limit = relaySlotsDefaultLimit
+	}
+
+	return params
+}

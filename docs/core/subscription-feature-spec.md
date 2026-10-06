@@ -52,7 +52,7 @@ Tabel ini menetapkan hak akses, batas angka, dan status penegakan (*enforcement*
 | **Pengingat: Jam Tenang (Quiet Hours)** | Bebas diatur | Bebas diatur | Validasi rentang jam | Terbuka untuk seluruh tier |
 | **Pengingat: Kontekstual Weekend & Behind**| Tidak tersedia | Tersedia (opsional dinyalakan) | Ya, filter jenis & cron | Free tolak jenis Pro (`422 REMINDER_TIER_REQUIRED`) |
 | **Group Khatam: Host (Buat & Kelola)** | Boleh **1 grup**, maks **5 anggota** | Boleh **beberapa grup**, maks **50 anggota** | Ya, cek kuota host per paket (`BR-GROUP-7`) | `POST /groups` Free melebihi kuota → `422 GROUP_HOST_LIMIT_EXCEEDED` |
-| **Group Khatam: Member (Bergabung)** | Gratis & tanpa batas grup | Gratis & tanpa batas grup | Ya, atomik cap anggota | Terbuka untuk Free & Pro via `POST /groups/join`. Penuh → `422 GROUP_MEMBER_LIMIT_EXCEEDED` |
+| **Group Khatam: Member (Bergabung)** | Gratis & tanpa batas grup | Gratis & tanpa batas grup | Ya, atomik cap anggota | Terbuka untuk Free & Pro via `POST /groups/join`. Penuh → `409 GROUP_FULL` |
 | **Weekly Recap (Senin Pagi)** | Tidak ada | Banner in-app setiap Senin pagi | Ya, read-model on-demand | `GET /api/v1/recaps/weekly` gated Pro (`422 WEEKLY_RECAP_PRO_REQUIRED`) |
 | **Murottal Background & Lockscreen** | Player hanya saat app aktif | Kontrol audio saat layar mati | Client/native check | Didukung via flag feature key `background_audio` |
 | **Share-Card Styles (Ayat/Schedule)** | Template dasar (standar) | Seluruh variasi template premium | Client rendering check | Didukung via flag feature key `share_card_styles` |
@@ -181,17 +181,18 @@ Tabel ini menetapkan hak akses, batas angka, dan status penegakan (*enforcement*
   - Mengembalikan *explicit empty state* jika tidak terdapat rekaman bacaan pada pekan terkait.
   - Gated Pro: Mengembalikan `422 WEEKLY_RECAP_PRO_REQUIRED`.
 
-### 4.4 Khatam Bareng (Group Khatam) — Model Estafet
+### 4.4 Khatam Bareng (Group Khatam) — Dua Mode: Estafet & Khatam Bersama
 
 > **Detail lengkap ada di dokumen otoritatif: `docs/features/khatam-group.md`.** Ringkasan berikut hanya menyangkut aspek paket Free vs Pro.
 
-- **Tujuan:** Menuntaskan satu mushaf bersama-sama lebih cepat dengan membagi seluruh Al-Qur'an rata ke semua anggota, dibaca bergiliran menurut jadwal **hari → slot waktu → porsi ayat** yang di-generate otomatis. Tanpa rasa diawasi: kerahasiaan sebagai bawaan, tanpa peringkat.
+- **Tujuan:** Menuntaskan bacaan bersama-sama dengan salah satu dari dua mode — **estafet** (bagian dipecah rata lalu dibaca bergiliran menurut jadwal **hari → slot waktu → porsi ayat**) atau **khatam bersama** (host menetapkan satu rentang target, semua anggota membaca rentang yang sama serentak). Tanpa rasa diawasi: kerahasiaan sebagai bawaan, tanpa peringkat. Batas paket **sama untuk kedua mode**.
 - **Model Hak Akses (`BR-GROUP-7`):**
   - **Host:** Free boleh mengelola **1 grup dengan maks 5 anggota**; Qurafy Pro boleh mengelola **beberapa grup dengan maks 50 anggota**. Melebihi kuota → `422 GROUP_HOST_LIMIT_EXCEEDED`.
   - **Anggota:** Pengguna Free maupun Pro dapat bergabung secara **gratis dan tanpa batas** menggunakan token undangan yang valid (`BR-GROUP-6`).
 - **Batas Kapasitas Atomik:**
   - Batas anggota mengikuti paket host (Free 5 / Pro 50).
-  - Pengecekan kuota anggota dan penambahan member baru wajib dijalankan dalam satu transaksi serializable dengan kunci baris database (`FOR UPDATE`) untuk mencegah *race condition* (anggota ke-(cap+1) ditolak `422 GROUP_MEMBER_LIMIT_EXCEEDED`).
+  - Pengecekan kuota anggota dan penambahan member baru wajib dijalankan dalam satu transaksi serializable dengan kunci baris database (`FOR UPDATE`) untuk mencegah *race condition* (anggota ke-(cap+1) ditolak `409 GROUP_FULL`).
+- **Turun Paket (Pro → Free) = Grandfather (`MR-11`, `MR-12`):** semua grup yang sudah ada **tetap jalan** dan **tidak ada anggota yang dikeluarkan**. Yang dibekukan hanya **pertumbuhan**: host dengan >1 grup tidak bisa membuat grup baru (`422 GROUP_HOST_LIMIT_EXCEEDED`), dan grup yang anggotanya sudah melebihi batas Free dikunci kapasitasnya di jumlah saat downgrade (*high-water mark*) — join baru ditolak `409 GROUP_FULL` sampai jumlahnya turun di bawah *cap*. Tidak ada data yang dihapus/diarsipkan otomatis. Detail: `docs/features/khatam-group.md` §4.1.
 - **Sumber Kemajuan (`BR-GROUP-11`):** Porsi ditandai selesai **hanya** dari kemajuan pribadi yang sah (sesi baca app tervalidasi), bukan klaim tombol manual. Baca Quran fisik tetap dicatat sebagai sesi di app.
 - **Privasi & Zero-Ranking (`BR-GROUP-1`, `BR-GROUP-3`, `BR-GROUP-5`):**
   - Kemajuan anggota hanya terlihat setelah anggota tersebut **memberi consent** (bawaan tersembunyi).
@@ -257,14 +258,15 @@ Seluruh endpoint protected mengembalikan format error standar dengan HTTP status
 | `ANALYTICS_PRO_REQUIRED` | 422 | `historical analytics requires Qurafy Pro` | User Free memanggil endpoint analitik mingguan/bulanan/tahunan |
 | `WEEKLY_RECAP_PRO_REQUIRED` | 422 | `weekly recap requires Qurafy Pro` | User Free memanggil endpoint weekly recap |
 | `GROUP_HOST_LIMIT_EXCEEDED` | 422 | `host group quota exceeded for current plan` | Host melebihi kuota grup paketnya (Free dibatasi 1 grup) |
-| `GROUP_MEMBER_LIMIT_EXCEEDED` | 422 | `group has reached maximum capacity` | Permintaan join saat grup penuh (Free 5 / Pro 50) |
+| `GROUP_FULL` | 409 | `group has reached maximum capacity` | Permintaan join saat grup penuh (Free 5 / Pro 50) |
+| `GROUP_MODE_UNSUPPORTED` | 422 | `group mode is not supported` | `mode` saat buat grup selain `estafet` (mode `bersama` ditunda) |
 | `GROUP_NOT_FOUND` | 404 | `khatam group not found` | Grup tidak ditemukan |
-| `GROUP_MEMBERSHIP_REQUIRED` | 403 | `caller is not a member of this group` | Pemanggil bukan anggota grup |
-| `GROUP_ASSIGNMENT_NOT_FOUND` | 404 | `group assignment not found` | Porsi estafet tidak ditemukan |
-| `GROUP_ASSIGNMENT_FORBIDDEN` | 403 | `assignment is not open for relay` | Mengambil porsi yang belum dibuka |
-| `GROUP_ARCHIVED` | 409 | `group is archived` | Grup terarsip (idle 90 hari) |
-| `GROUP_INVITATION_EXPIRED` | 410 | `invitation token has expired or been revoked` | Token undangan kedaluwarsa atau dicabut host |
-| `GROUP_INVITATION_INVALID` | 404 | `invitation token is invalid` | Token undangan tidak ditemukan di sistem |
+| `GROUP_NOT_MEMBER` | 403 | `caller is not a member of this group` | Pemanggil bukan anggota grup |
+| `RELAY_SLOT_ALREADY_TAKEN` | 409 | `relay slot already taken` | Porsi relay sudah dipegang anggota lain |
+| `RELAY_SLOT_NOT_OPEN` | 409 | `relay slot is not open` | Mengambil porsi yang belum dibuka |
+| `INVITE_CODE_NOT_FOUND` | 404 | `invitation code is invalid` | Kode undangan tidak dikenal |
+| `INVITE_CLOSED` | 409 | `invitation is closed` | Undangan ditutup host / window join lewat |
+| `INVITE_WINDOW_EXPIRED` | 409 | `invitation window has expired` | Undangan lewat masa berlaku |
 | `PURCHASE_RECEIPT_INVALID` | 422 | `purchase receipt could not be verified` | Toko menolak bukti pembelian pada `POST /subscriptions/verify` |
 | `PURCHASE_PRODUCT_UNKNOWN` | 422 | `purchase product is not recognised` | `productId` bukan bagian katalog, atau produk hasil verifikasi tidak cocok |
 | `PURCHASE_PROVIDER_UNAVAILABLE` | 503 | `purchase provider is not available` | Kredensial provider IAP belum dikonfigurasi atau toko tidak dapat dihubungi |

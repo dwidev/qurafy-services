@@ -9,6 +9,7 @@ import (
 
 	analyticshandler "qurafy-services/internal/analytics/handler"
 	authhandler "qurafy-services/internal/auth/handler"
+	grouphandler "qurafy-services/internal/group/handler"
 	khatamhandler "qurafy-services/internal/khatam/handler"
 	appmiddleware "qurafy-services/internal/middleware"
 	notificationhandler "qurafy-services/internal/notification/handler"
@@ -34,6 +35,7 @@ type Dependencies struct {
 	Auth           *authhandler.Handler
 	AuthMiddleware func(http.Handler) http.Handler
 	Khatam         *khatamhandler.Handler
+	Group          *grouphandler.Handler
 	Quran          *quranhandler.Handler
 	Settings       *settingshandler.Handler
 	SavedVerse     *savedversehandler.Handler
@@ -129,6 +131,34 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 			khatam.Post("/plans/{id}/cancel", dependencies.Khatam.Cancel)
 			khatam.With(dependencies.RateLimiter).Post("/plans/{id}/pause", dependencies.Khatam.Pause)
 			khatam.With(dependencies.RateLimiter).Post("/plans/{id}/resume", dependencies.Khatam.Resume)
+		})
+
+		// Khatam Bareng — kelompok khatam estafet. Prefix dari
+		// docs/features/khatam-group.md §6. Literal "me", "history", "join",
+		// "user-search" didaftarkan sebelum "/{groupId}" agar chi tidak
+		// salah mencocokkannya sebagai id grup.
+		api.Route("/khatam/groups", func(groups chi.Router) {
+			groups.Use(dependencies.AuthMiddleware)
+
+			groups.Get("/me", dependencies.Group.Me)
+			groups.Get("/history", dependencies.Group.History)
+			groups.Get("/history/{groupId}", dependencies.Group.HistoryDetail)
+			groups.Get("/user-search", dependencies.Group.UserSearch)
+			groups.Post("/join", dependencies.Group.Join)
+
+			groups.Post("/", dependencies.Group.Create)
+			groups.Get("/{groupId}", dependencies.Group.Detail)
+			groups.Get("/{groupId}/relay-slots", dependencies.Group.RelaySlots)
+			groups.Post("/{groupId}/start", dependencies.Group.Start)
+			groups.Post("/{groupId}/relay-slots/{slotId}/take", dependencies.Group.TakeSlot)
+			groups.Get("/{groupId}/invite", dependencies.Group.InviteInfo)
+			groups.Post("/{groupId}/invite/close", dependencies.Group.CloseInvite)
+			groups.Post("/{groupId}/invite/reopen", dependencies.Group.ReopenInvite)
+			groups.Patch("/{groupId}", dependencies.Group.UpdateSettings)
+			groups.Put("/{groupId}/privacy", dependencies.Group.UpdatePrivacy)
+			groups.Delete("/{groupId}/membership", dependencies.Group.Leave)
+			groups.Post("/{groupId}/restore", dependencies.Group.Restore)
+			groups.Get("/{groupId}/analytics", dependencies.Group.Analytics)
 		})
 
 		api.Route("/quran", func(quran chi.Router) {

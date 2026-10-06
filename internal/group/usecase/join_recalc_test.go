@@ -1,0 +1,184 @@
+package usecase
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	grouventity "qurafy-services/internal/group/entity"
+	"qurafy-services/internal/group/repository"
+	"qurafy-services/pkg/entitlement"
+	quranpkg "qurafy-services/pkg/quran"
+)
+
+// TestJoin_NewMemberGetsPortionsAfterRecalc membuktikan anggota baru pada grup
+// berjalan menerima bagian setelah rekalkulasi, dan seluruh mushaf tetap tercakup
+// tepat sekali (BR-GROUP-10).
+func TestJoin_NewMemberGetsPortionsAfterRecalc(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID, code := seedJoinable(t, store, "u-host")
+
+	if _, err := svc.Start(ctx, groupID, "u-host"); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+
+	res, err := svc.Join(ctx, JoinInput{UserID: "u-new", Code: code})
+	if err != nil {
+		t.Fatalf("Join: %v", err)
+	}
+	if !res.PortionsRecalculated {
+		t.Fatalf("recalc harus true")
+	}
+
+	slots, _ := store.ListByGroup(ctx, groupID)
+	gotNew := false
+	total := 0
+	prevEnd := 0
+	for _, s := range slots {
+		if s.AssigneeID != nil && *s.AssigneeID == "u-new" {
+			gotNew = true
+		}
+		st, _ := quranpkg.GlobalVerseIndex(s.StartSurah, s.StartAyah)
+		en, _ := quranpkg.GlobalVerseIndex(s.EndSurah, s.EndAyah)
+		if st != prevEnd+1 {
+			t.Fatalf("porsi tidak kontigu: mulai %d setelah %d", st, prevEnd)
+		}
+		prevEnd = en
+		total += en - st + 1
+	}
+	if !gotNew {
+		t.Fatalf("anggota baru harus mendapat porsi")
+	}
+	if total != quranpkg.TotalVerses {
+		t.Fatalf("total ayat = %d, mau %d", total, quranpkg.TotalVerses)
+	}
+}
+
+// TestRelaySlots_PaginationMeta memastikan meta paginasi konsisten dengan total.
+func TestRelaySlots_PaginationMeta(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
+
+	slots := make([]repository.RelaySlotRecord, 0, 25)
+	for i := 1; i <= 25; i++ {
+		slots = append(slots, slot(groupID, i, day(2026, 9, 12).AddDate(0, 0, i), 1, i, 1, i+1, grouventity.RelaySlotScheduled, "u-host"))
+	}
+	store.slots[groupID] = slots
+	g := store.groups[groupID]
+	g.IsStarted = true
+	store.groups[groupID] = g
+
+	page1, meta, err := svc.RelaySlots(ctx, groupID, "u-host", pagParams(10, 1), "all", nil)
+	if err != nil {
+		t.Fatalf("RelaySlots: %v", err)
+	}
+	if len(page1) != 10 {
+		t.Fatalf("halaman 1 = %d, mau 10", len(page1))
+	}
+	if meta.TotalItems != 25 {
+		t.Fatalf("totalItems = %d, mau 25", meta.TotalItems)
+	}
+
+	page3, _, err := svc.RelaySlots(ctx, groupID, "u-host", pagParams(10, 3), "all", nil)
+	if err != nil {
+		t.Fatalf("RelaySlots hal 3: %v", err)
+	}
+	if len(page3) != 5 {
+		t.Fatalf("halaman 3 = %d, mau 5 (sisa)", len(page3))
+	}
+}
+
+// TestMe_ReturnsArchivedGroupForActiveMember memastikan anggota aktif tetap bisa
+// melihat grupnya walau grup berstatus arsip (perlu untuk layar riwayat/restore).
+func TestMe_ReturnsArchivedGroupForActiveMember(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
+	g := store.groups[groupID]
+	g.Status = grouventity.GroupStatusArchived
+	store.groups[groupID] = g
+
+	view, err := svc.Me(context.Background(), "u-host")
+	if err != nil {
+		t.Fatalf("Me: %v", err)
+	}
+	if view.Group == nil || !view.Group.IsArchived {
+		t.Fatalf("anggota aktif harus melihat grup arsip dengan isArchived=true: %+v", view.Group)
+	}
+}
+
+// failingRecalcStore menyuntik kegagalan pada ReassignRemaining untuk menguji
+// perilaku saat rekalkulasi pasca-join gagal. Ia dipasang sebagai port relay.
+type failingRecalcStore struct {
+	*memStore
+	fail bool
+}
+
+func (f failingRecalcStore) ReassignRemaining(ctx context.Context, groupID string, updates []repository.RelaySlotUpdate) error {
+	if f.fail {
+		return context.DeadlineExceeded
+	}
+
+	return f.memStore.ReassignRemaining(ctx, groupID, updates)
+}
+
+// FindByID meneruskan ke store (RelaySlotRepository butuh method ini).
+func (f failingRecalcStore) FindByID(ctx context.Context, groupID, slotID string) (repository.RelaySlotRecord, bool, error) {
+	return f.memStore.findRelaySlot(ctx, groupID, slotID)
+}
+
+// TestJoin_RecalcFailureKeepsJoinButFlagsFalse mengunci perilaku: bila
+// rekalkulasi gagal, join tetap sah (anggota ditambahkan) tetapi
+// portionsRecalculated=false dan tidak ada error. Ini keputusan sadar
+// (best-effort): papan grup diturunkan ulang pada pembacaan berikutnya. Bila
+// kelak rekalkulasi dijadikan fatal, tes ini harus diperbarui.
+func TestJoin_RecalcFailureKeepsJoinButFlagsFalse(t *testing.T) {
+	store := newMemStore()
+	fs := failingRecalcStore{memStore: store, fail: true}
+	svc := New(
+		memGroupRepo{store}, store, fs, memInviteRepo{store},
+		store, store, store,
+	).WithTierProvider(tierFor{tier: entitlement.TierFree})
+	svc.clock = func() time.Time { return time.Date(2026, 9, 12, 8, 0, 0, 0, time.UTC) }
+
+	ctx := context.Background()
+	groupID, code := seedJoinable(t, store, "u-host")
+	if _, err := svc.Start(ctx, groupID, "u-host"); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+
+	res, err := svc.Join(ctx, JoinInput{UserID: "u-new", Code: code})
+	if err != nil {
+		t.Fatalf("join tidak boleh gagal karena recalc best-effort: %v", err)
+	}
+	if res.PortionsRecalculated {
+		t.Fatalf("recalc gagal harus melaporkan false")
+	}
+	if count, _ := store.CountActive(ctx, groupID); count != 2 {
+		t.Fatalf("anggota harus tetap bertambah meski recalc gagal: %d", count)
+	}
+}
+
+func TestJoin_CapacityBoundaryAtCap(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID, code := seedJoinable(t, store, "u-host")
+
+	// Tambah 3 anggota lain → total 4 (host + 3).
+	for i := 0; i < 3; i++ {
+		store.members[groupID] = append(store.members[groupID], repository.MemberRow{
+			UserID: "u-" + itoa(i), Role: grouventity.MemberRoleMember,
+			MembershipStatus: grouventity.MembershipActive, JoinedAt: time.Now(), Name: "u-" + itoa(i),
+		})
+	}
+
+	// Join ke-5 → tepat kapasitas, boleh.
+	if _, err := svc.Join(ctx, JoinInput{UserID: "u-fifth", Code: code}); err != nil {
+		t.Fatalf("join ke-5 harus boleh: %v", err)
+	}
+	// Join ke-6 → penuh.
+	if _, err := svc.Join(ctx, JoinInput{UserID: "u-sixth", Code: code}); err == nil {
+		t.Fatalf("join ke-6 harus ditolak (penuh)")
+	}
+}

@@ -62,6 +62,47 @@ type DailyVerse struct {
 	CreatedAt     pgtype.Timestamptz
 }
 
+type GroupInvite struct {
+	ID        pgtype.UUID
+	GroupID   pgtype.UUID
+	Code      string
+	TokenHash string
+	ExpiresAt pgtype.Timestamptz
+	IsClosed  bool
+	ClosedAt  pgtype.Timestamptz
+	CreatedAt pgtype.Timestamptz
+}
+
+type GroupMember struct {
+	ID               pgtype.UUID
+	GroupID          pgtype.UUID
+	UserID           pgtype.UUID
+	Role             string
+	ProgressVisible  bool
+	MembershipStatus string
+	JoinedAt         pgtype.Timestamptz
+	LeftAt           pgtype.Timestamptz
+}
+
+type GroupRelaySlot struct {
+	ID            pgtype.UUID
+	GroupID       pgtype.UUID
+	AssigneeID    pgtype.UUID
+	DayNumber     int32
+	ScheduledDate pgtype.Date
+	SlotStart     pgtype.Time
+	SlotEnd       pgtype.Time
+	StartSurah    int32
+	StartAyah     int32
+	EndSurah      int32
+	EndAyah       int32
+	Status        string
+	OpenForRelay  bool
+	CompletedAt   pgtype.Timestamptz
+	CreatedAt     pgtype.Timestamptz
+	UpdatedAt     pgtype.Timestamptz
+}
+
 type IapVerification struct {
 	ID            pgtype.UUID
 	UserID        pgtype.UUID
@@ -80,6 +121,25 @@ type IdempotencyKey struct {
 	Endpoint     string
 	ResponseBody []byte
 	CreatedAt    pgtype.Timestamptz
+}
+
+type KhatamGroup struct {
+	ID               pgtype.UUID
+	HostUserID       pgtype.UUID
+	Name             string
+	Mode             string
+	HostTimezone     string
+	StartDate        pgtype.Date
+	TargetDate       pgtype.Date
+	IsStarted        bool
+	TargetStartSurah pgtype.Int4
+	TargetStartAyah  pgtype.Int4
+	TargetEndSurah   pgtype.Int4
+	TargetEndAyah    pgtype.Int4
+	Status           string
+	CreatedAt        pgtype.Timestamptz
+	UpdatedAt        pgtype.Timestamptz
+	LastActivityAt   pgtype.Timestamptz
 }
 
 type KhatamPlan struct {

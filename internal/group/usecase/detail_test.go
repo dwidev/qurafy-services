@@ -1,0 +1,193 @@
+package usecase
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	grouventity "qurafy-services/internal/group/entity"
+	"qurafy-services/internal/group/repository"
+	"qurafy-services/pkg/entitlement"
+	"qurafy-services/pkg/pagination"
+)
+
+// pagParams membuat parameter paginasi untuk pengujian.
+func pagParams(limit, page int) pagination.Params {
+	return pagination.Params{Limit: limit, Page: page}
+}
+
+// TestDetail_LobbyHasNoSlots memastikan ruang tunggu (belum start) tidak punya
+// porsi.
+func TestDetail_LobbyHasNoSlots(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
+
+	detail, err := svc.Detail(ctx, groupID, "u-host")
+	if err != nil {
+		t.Fatalf("Detail: %v", err)
+	}
+	if len(detail.RelaySlots) != 0 || len(detail.OpenRelaySlots) != 0 || detail.OpenRelayCount != 0 {
+		t.Fatalf("lobby harus tanpa porsi: %+v", detail)
+	}
+	if detail.Group.IsStarted {
+		t.Fatalf("lobby isStarted harus false")
+	}
+}
+
+// TestDetail_HeroShowsCallersUpcomingSlot memastikan porsi pemanggil pada/ setelah
+// hari ini tampil lebih dulu di potongan relaySlots.
+func TestDetail_HeroShowsCallersUpcomingSlot(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
+
+	// Porsi: hari ini milik u-host, besok milik u-other.
+	store.slots[groupID] = []repository.RelaySlotRecord{
+		slot(groupID, 1, day(2026, 9, 12), 1, 1, 1, 100, grouventity.RelaySlotRunning, "u-host"),
+		slot(groupID, 2, day(2026, 9, 13), 1, 101, 1, 200, grouventity.RelaySlotScheduled, "u-other"),
+	}
+	g := store.groups[groupID]
+	g.IsStarted = true
+	store.groups[groupID] = g
+
+	detail, err := svc.Detail(ctx, groupID, "u-host")
+	if err != nil {
+		t.Fatalf("Detail: %v", err)
+	}
+	if len(detail.RelaySlots) == 0 {
+		t.Fatal("potongan relaySlots harus terisi")
+	}
+	if detail.RelaySlots[0].DayNumber != 1 {
+		t.Fatalf("giliran pemanggil hari ini harus tampil dulu, dapat hari %d", detail.RelaySlots[0].DayNumber)
+	}
+}
+
+// TestDetail_OpenSlotCountAndPreviewCap memastikan openRelayCount benar dan
+// cuplikan terbuka dibatasi 5.
+func TestDetail_OpenSlotCountAndPreviewCap(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
+
+	slots := make([]repository.RelaySlotRecord, 0, 8)
+	for i := 1; i <= 8; i++ {
+		s := slot(groupID, i, day(2026, 9, 12).AddDate(0, 0, i), 1, i, 1, i+10, grouventity.RelaySlotMissed, "")
+		s.OpenForRelay = true
+		slots = append(slots, s)
+	}
+	store.slots[groupID] = slots
+	g := store.groups[groupID]
+	g.IsStarted = true
+	store.groups[groupID] = g
+
+	detail, err := svc.Detail(ctx, groupID, "u-host")
+	if err != nil {
+		t.Fatalf("Detail: %v", err)
+	}
+	if detail.OpenRelayCount != 8 {
+		t.Fatalf("openRelayCount = %d, mau 8", detail.OpenRelayCount)
+	}
+	if len(detail.OpenRelaySlots) != openSlotPreviewCount {
+		t.Fatalf("cuplikan terbuka = %d, mau %d", len(detail.OpenRelaySlots), openSlotPreviewCount)
+	}
+}
+
+// TestDetail_HidesHolderNameWithoutConsent memastikan pemegang tanpa consent
+// tampil tersembunyi (isHidden), tanpa nama.
+func TestDetail_HidesHolderNameWithoutConsent(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
+	store.members[groupID] = append(store.members[groupID], repository.MemberRow{
+		UserID: "u-shy", Role: grouventity.MemberRoleMember, ProgressVisible: false,
+		MembershipStatus: grouventity.MembershipActive, JoinedAt: time.Now(), Name: "u-shy",
+	})
+	store.slots[groupID] = []repository.RelaySlotRecord{
+		slot(groupID, 1, day(2026, 9, 12), 1, 1, 1, 100, grouventity.RelaySlotRunning, "u-shy"),
+	}
+	g := store.groups[groupID]
+	g.IsStarted = true
+	store.groups[groupID] = g
+
+	detail, err := svc.Detail(ctx, groupID, "u-host")
+	if err != nil {
+		t.Fatalf("Detail: %v", err)
+	}
+	if len(detail.RelaySlots) == 0 {
+		t.Fatal("harus ada porsi")
+	}
+	s := detail.RelaySlots[0]
+	if s.HolderName != nil {
+		t.Fatalf("nama pemegang tanpa consent tidak boleh bocor: %v", *s.HolderName)
+	}
+	if !s.IsHidden {
+		t.Fatalf("pemegang tanpa consent harus isHidden=true")
+	}
+}
+
+// TestRelaySlots_FilterOpenOnly memastikan filter status=open hanya meloloskan
+// porsi terbuka.
+func TestRelaySlots_FilterOpenOnly(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
+
+	open := slot(groupID, 1, day(2026, 9, 12), 1, 1, 1, 100, grouventity.RelaySlotMissed, "")
+	open.OpenForRelay = true
+	notOpen := slot(groupID, 2, day(2026, 9, 13), 1, 101, 1, 200, grouventity.RelaySlotScheduled, "u-host")
+	store.slots[groupID] = []repository.RelaySlotRecord{open, notOpen}
+	g := store.groups[groupID]
+	g.IsStarted = true
+	store.groups[groupID] = g
+
+	slots, meta, err := svc.RelaySlots(ctx, groupID, "u-host", pagParams(20, 1), "open", nil)
+	if err != nil {
+		t.Fatalf("RelaySlots: %v", err)
+	}
+	if len(slots) != 1 || !slots[0].IsOpenForRelay {
+		t.Fatalf("filter open = %+v, mau hanya porsi terbuka", slots)
+	}
+	_ = meta
+}
+
+// TestRelaySlots_RejectsInvalidStatus memastikan status tak dikenal ditolak.
+func TestRelaySlots_RejectsInvalidStatus(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
+
+	_, _, err := svc.RelaySlots(context.Background(), groupID, "u-host", pagParams(20, 1), "bogus", nil)
+	if err == nil {
+		t.Fatal("status tak dikenal harus ditolak")
+	}
+}
+
+// TestTakeSlot_SettlesDeadlinesBeforeClaim memastikan porsi lewat hari giliran
+// dibuka saat Take dipanggil, lalu bisa diklaim pada panggilan yang sama.
+func TestTakeSlot_SettlesDeadlinesBeforeClaim(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
+
+	// Porsi kemarin yang belum diambil & belum terbuka (scheduled, tanpa pemegang).
+	past := slot(groupID, 1, day(2026, 9, 10), 1, 1, 1, 100, grouventity.RelaySlotScheduled, "")
+	store.slots[groupID] = []repository.RelaySlotRecord{past}
+	g := store.groups[groupID]
+	g.IsStarted = true
+	store.groups[groupID] = g
+
+	if _, err := svc.TakeSlot(ctx, groupID, past.ID, "u-host"); err != nil {
+		t.Fatalf("TakeSlot harus membuka tenggat lalu mengklaim: %v", err)
+	}
+}
+
+// TestTakeSlot_UnknownSlot memastikan porsi tak ada → GROUP_NOT_FOUND.
+func TestTakeSlot_UnknownSlot(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
+
+	_, err := svc.TakeSlot(context.Background(), groupID, "slot-tidak-ada", "u-host")
+	if err == nil {
+		t.Fatal("porsi tak ada harus error")
+	}
+}

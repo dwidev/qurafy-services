@@ -1,0 +1,179 @@
+package handler
+
+import (
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"qurafy-services/internal/group/usecase"
+	"qurafy-services/pkg/apperror"
+	"qurafy-services/pkg/httpresponse"
+	"qurafy-services/pkg/timeutil"
+)
+
+type createGroupRequest struct {
+	Name          string   `json:"name"`
+	Mode          string   `json:"mode"`
+	TargetDate    string   `json:"targetDate"`
+	Timezone      string   `json:"timezone"`
+	InviteUserIDs []string `json:"inviteUserIds"`
+}
+
+// Create — POST /groups. Pembuat otomatis host & anggota pertama (§6.2).
+func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
+	userID, ok := h.userID(w, r)
+	if !ok {
+		return
+	}
+
+	var request createGroupRequest
+	if !decodeBody(w, r, &request) {
+		return
+	}
+
+	targetDate, err := timeutil.ParseDate(strings.TrimSpace(request.TargetDate))
+	if err != nil {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "targetDate must be YYYY-MM-DD"))
+		return
+	}
+
+	group, err := h.groups.CreateGroup(r.Context(), usecase.CreateGroupInput{
+		HostUserID:    userID,
+		Name:          request.Name,
+		Mode:          request.Mode,
+		TargetDate:    targetDate,
+		Timezone:      request.Timezone,
+		InviteUserIDs: request.InviteUserIDs,
+	})
+	if err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	httpresponse.Success(w, http.StatusCreated, group)
+}
+
+// Start — POST /groups/{groupId}/start. Host saja (§6.5).
+func (h *Handler) Start(w http.ResponseWriter, r *http.Request) {
+	userID, ok := h.userID(w, r)
+	if !ok {
+		return
+	}
+
+	group, err := h.groups.Start(r.Context(), chi.URLParam(r, "groupId"), userID)
+	if err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	httpresponse.Success(w, http.StatusOK, group)
+}
+
+// TakeSlot — POST /groups/{groupId}/relay-slots/{slotId}/take (§6.6).
+func (h *Handler) TakeSlot(w http.ResponseWriter, r *http.Request) {
+	userID, ok := h.userID(w, r)
+	if !ok {
+		return
+	}
+
+	slot, err := h.groups.TakeSlot(r.Context(), chi.URLParam(r, "groupId"), chi.URLParam(r, "slotId"), userID)
+	if err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	httpresponse.Success(w, http.StatusOK, slot)
+}
+
+type updateGroupRequest struct {
+	Name       *string `json:"name"`
+	TargetDate *string `json:"targetDate"`
+}
+
+// UpdateSettings — PATCH /groups/{groupId}. Host saja; mode terkunci (§6.9).
+func (h *Handler) UpdateSettings(w http.ResponseWriter, r *http.Request) {
+	userID, ok := h.userID(w, r)
+	if !ok {
+		return
+	}
+
+	var request updateGroupRequest
+	if !decodeBody(w, r, &request) {
+		return
+	}
+
+	var targetDate *time.Time
+	if request.TargetDate != nil {
+		parsed, err := timeutil.ParseDate(strings.TrimSpace(*request.TargetDate))
+		if err != nil {
+			httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "targetDate must be YYYY-MM-DD"))
+			return
+		}
+		targetDate = &parsed
+	}
+
+	group, err := h.groups.UpdateSettings(r.Context(), chi.URLParam(r, "groupId"), userID, request.Name, targetDate)
+	if err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	httpresponse.Success(w, http.StatusOK, group)
+}
+
+type privacyRequest struct {
+	VisibilityOn bool `json:"visibilityOn"`
+}
+
+// UpdatePrivacy — PUT /groups/{groupId}/privacy. Consent diri sendiri (§6.10).
+func (h *Handler) UpdatePrivacy(w http.ResponseWriter, r *http.Request) {
+	userID, ok := h.userID(w, r)
+	if !ok {
+		return
+	}
+
+	var request privacyRequest
+	if !decodeBody(w, r, &request) {
+		return
+	}
+
+	if err := h.groups.UpdatePrivacy(r.Context(), chi.URLParam(r, "groupId"), userID, request.VisibilityOn); err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	httpresponse.Success(w, http.StatusOK, map[string]bool{"visibilityOn": request.VisibilityOn})
+}
+
+// Leave — DELETE /groups/{groupId}/membership. Keluar grup (§6.11).
+func (h *Handler) Leave(w http.ResponseWriter, r *http.Request) {
+	userID, ok := h.userID(w, r)
+	if !ok {
+		return
+	}
+
+	if err := h.groups.Leave(r.Context(), chi.URLParam(r, "groupId"), userID); err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	httpresponse.NoContent(w)
+}
+
+// Restore — POST /groups/{groupId}/restore. Pulihkan grup arsip (§6.12).
+func (h *Handler) Restore(w http.ResponseWriter, r *http.Request) {
+	userID, ok := h.userID(w, r)
+	if !ok {
+		return
+	}
+
+	group, err := h.groups.Restore(r.Context(), chi.URLParam(r, "groupId"), userID)
+	if err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	httpresponse.Success(w, http.StatusOK, group)
+}

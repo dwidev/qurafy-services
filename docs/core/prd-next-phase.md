@@ -362,15 +362,16 @@ Menambah lapisan alasan sosial untuk bertahan, dan membuka pertumbuhan melalui u
 
 ### 10.3 Nilai yang diterima pengguna
 
-Pengguna membuat kelompok khatam, membagi bagian bacaan di antara anggota, lalu melihat kemajuan bersama. Satu kelompok dapat menyelesaikan khatam lebih cepat daripada satu orang, dan setiap anggota melihat kontribusinya sendiri — tanpa merasa diawasi.
+Pengguna membuat kelompok khatam dengan salah satu dari dua cara: **estafet** (bagian bacaan dibagi rata antar anggota lalu dibaca bergiliran) atau **khatam bersama** (host menetapkan satu rentang target yang dibaca semua anggota serentak, menuju selesai bersama). Setiap anggota melihat kemajuan bersama — tanpa merasa diawasi.
 
 ### 10.4 Aturan bisnis
 
-> **Teks lengkap 11 aturan ada di `docs/core/business-rules.md` §5.5 (`BR-GROUP-1` … `BR-GROUP-11`).** Ringkasannya: ibadah pribadi secara bawaan (consent dulu), boleh keluar kapan saja, dilarang peringkat yang mempermalukan, kelompok tak berkuasa atas rencana pribadi, konten pribadi tidak dibagikan, bergabung gratis tanpa batas, batas kapasitas per paket (Gratis 1 grup/5, Pro 50/multi), tak mewajibkan ikut rencana kelompok, arsip otomatis 90 hari, anggota baru ikut bagian tersisa, kemajuan dari kemajuan pribadi sah. Teks mengikat tinggal di register.
+> **Teks lengkap 14 aturan ada di `docs/core/business-rules.md` §5.5 (`BR-GROUP-1` … `BR-GROUP-14`).** Ringkasannya: ibadah pribadi secara bawaan (consent dulu), boleh keluar kapan saja, dilarang peringkat yang mempermalukan, kelompok tak berkuasa atas rencana pribadi, konten pribadi tidak dibagikan, bergabung gratis tanpa batas, batas kapasitas per paket (Gratis 1 grup/5, Pro 50/multi), tak mewajibkan ikut rencana kelompok, arsip otomatis 90 hari (dapat dipulihkan), anggota baru ikut bagian tersisa dengan rekalkulasi bagian tak tersentuh (window join 7 hari lalu terkunci), kemajuan dari kemajuan pribadi sah, **data grup & pribadi terisolasi total**, **pilihan jeda rencana pribadi milik anggota** yang tetap tunduk kuota paket, dan **turun paket host tidak memangkas yang sudah ada** (grandfather: grup tetap jalan, hanya pertumbuhan yang dibekukan). Teks mengikat tinggal di register.
 
 ### 10.5 Kriteria penerimaan
 
-- ✓ Pengguna dapat membuat kelompok, mengundang anggota, dan membagi bagian bacaan.
+- ✓ Pengguna dapat membuat kelompok, mengundang anggota, dan memilih salah satu dari dua mode pembagian bacaan (**estafet** atau **khatam bersama**).
+- ✓ Host dapat menetapkan rentang target (boleh bukan khatam penuh) dan semua anggota menyelesaikan target yang sama secara bersama pada mode khatam bersama.
 - ✓ Kemajuan anggota tidak terlihat oleh anggota lain sebelum anggota itu menyetujuinya.
 - ✓ Tidak ada tampilan mana pun yang memeringkat anggota berdasarkan kecepatan atau menyoroti yang tertinggal.
 - ✓ Anggota dapat keluar kapan saja, dan riwayat bacaan pribadinya tetap utuh.
@@ -382,7 +383,7 @@ Pengguna membuat kelompok khatam, membagi bagian bacaan di antara anggota, lalu 
 
 Bergabung selalu gratis. Membuat kelompok gratis sampai 5 anggota; Pro sampai 50 anggota, boleh beberapa kelompok, dengan rincian per anggota dan laporan periode. Rincian di `docs/core/subscription-feature-spec.md` §6.5.
 
-> **Model teknis** (pembagian estafet per ayat, giliran hari → slot jam → porsi, relay, consent, wire shape API) ada di `docs/features/khatam-group.md`.
+> **Model teknis** (dua mode: estafet dengan pembagian ayat + giliran hari → slot jam → porsi + relay, dan khatam bersama dengan rentang target host + progres agregat "M dari N"; consent; wire shape API) ada di `docs/features/khatam-group.md`.
 
 ### 10.7 Risiko dan metrik
 
@@ -610,9 +611,9 @@ Dokumen ini berhenti pada batas bisnis. Segala rincian pelaksanaan — bentuk da
 | Mode Jeda | BR-PAUSE-1 … BR-PAUSE-12 | 12 | `business-rules.md` §3.2 |
 | Arsip Khatam | BR-ARCH-1 … BR-ARCH-8 | 8 | `business-rules.md` §3.3 |
 | Kartu Ayat | BR-SHARE-1 … BR-SHARE-10 | 10 | `business-rules.md` §4.1 |
-| Khatam Bareng | BR-GROUP-1 … BR-GROUP-11 | 11 | `business-rules.md` §5.5 |
+| Khatam Bareng | BR-GROUP-1 … BR-GROUP-14 | 14 | `business-rules.md` §5.5 |
 | Mode Ramadan | BR-RMD-1 … BR-RMD-11 | 11 | `business-rules.md` §5.1 |
-| Pusat Pemberitahuan | BR-NOTIF-1 … BR-NOTIF-12 | 12 | `business-rules.md` §7 |
+| Pusat Pemberitahuan | BR-NOTIF-1 … BR-NOTIF-14 | 14 | `business-rules.md` §7 |
 | Garis merah langganan | MR-1 … MR-21 | 21 | `business-rules.md` §6 |
 
 > **Aturan hanya ditulis satu kali**, yaitu di `docs/core/business-rules.md`. Perubahan sebuah aturan belum selesai sebelum register tunggal itu diperbarui pada perubahan yang sama.
