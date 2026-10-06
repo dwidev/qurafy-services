@@ -16,6 +16,11 @@ type Handler struct {
 	groups *usecase.Service
 }
 
+// relaySlotsDefaultLimit adalah jumlah porsi per halaman bawaan untuk papan
+// giliran penuh (§3.20.4). Berbeda dari DefaultLimit paket pagination (10)
+// karena papan lebih nyaman dibaca dalam satuan lebih besar.
+const relaySlotsDefaultLimit = 20
+
 // New builds the group handler.
 func New(groups *usecase.Service) *Handler {
 	return &Handler{groups: groups}

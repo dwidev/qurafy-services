@@ -95,11 +95,8 @@ func (s *Service) RelaySlots(ctx context.Context, groupID, userID string, params
 		return nil, pagination.Meta{}, apperror.WithMessage(apperror.ErrInvalidRequest, "status must be one of: all, scheduled, running, done, missed, open")
 	}
 
+	// Limit & offset datang dari handler (bawaan 20/halaman, §3.20.4).
 	limit := params.Limit
-	if limit <= 0 {
-		limit = 20
-	}
-
 	records, total, err := s.relaySlots.ListPaged(ctx, groupID, statusFilter, onDate, limit, params.Offset())
 	if err != nil {
 		return nil, pagination.Meta{}, err

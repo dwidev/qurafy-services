@@ -54,7 +54,7 @@ func (h *Handler) RelaySlots(w http.ResponseWriter, r *http.Request) {
 	}
 
 	query := r.URL.Query()
-	params := pagination.FromRequest(r)
+	params := relaySlotsParams(r)
 	status := strings.TrimSpace(query.Get("status"))
 
 	var onDate *time.Time
@@ -168,4 +168,16 @@ func decodeBody(w http.ResponseWriter, r *http.Request, target any) bool {
 	}
 
 	return true
+}
+
+// relaySlotsParams membaca paginasi papan giliran. Endpoint ini memakai 20 per
+// halaman (§3.20.4), bukan DefaultLimit paket pagination (10), kecuali klien
+// mengirim `limit` sendiri.
+func relaySlotsParams(r *http.Request) pagination.Params {
+	params := pagination.FromRequest(r)
+	if strings.TrimSpace(r.URL.Query().Get("limit")) == "" {
+		params.Limit = relaySlotsDefaultLimit
+	}
+
+	return params
 }

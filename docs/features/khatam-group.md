@@ -454,13 +454,13 @@ Grup yang diikuti pemanggil saat ini. Karena satu pengguna = satu grup, ini satu
 }
 ```
 
-| Field           | Wajib | Catatan                                                                                    |
-| --------------- | ----- | ------------------------------------------------------------------------------------------ |
-| `name`          | ya    | Tak boleh kosong/kosong-spasi.                                                             |
-| `mode`          | ya    | **Sementara hanya `"estafet"`** (mode `bersama` menyusul — §11).                            |
-| `targetDate`    | ya    | Harus > hari ini.                                                                           |
-| `timezone`      | ya    | IANA, default dari perangkat (fallback `X-Timezone`).                                       |
-| `inviteUserIds` | tidak | Pengguna yang langsung diundang saat buat. Pembuat otomatis jadi host & anggota pertama.    |
+| Field           | Wajib | Catatan                                                                                                   |
+| --------------- | ----- | --------------------------------------------------------------------------------------------------------- |
+| `name`          | ya    | Tak boleh kosong/kosong-spasi.                                                                            |
+| `mode`          | tidak | Bila kosong, server memakai `"estafet"`. Nilai selain `"estafet"` ditolak `GROUP_MODE_UNSUPPORTED` (§11).   |
+| `targetDate`    | ya    | Harus > hari ini.                                                                                         |
+| `timezone`      | tidak | IANA. Bila kosong, server memakai `"UTC"`; klien dianjurkan mengirim zona perangkat (fallback `X-Timezone`). |
+| `inviteUserIds` | tidak | Pengguna yang langsung diundang saat buat. Pembuat otomatis jadi host & anggota pertama.                   |
 
 **Response `201`:** `data` = objek `Group` lengkap, dengan `isHost:true`, `isStarted:false`, `previewMembers` = pembuat + yang diundang.
 
@@ -552,7 +552,7 @@ Sumber **papan penuh** — detail grup hanya kirim potongan (§6.3).
 | Param    | Default | Catatan                                                                                             |
 | -------- | ------- | --------------------------------------------------------------------------------------------------- |
 | `page`   | `1`     | Halaman (1-based).                                                                                  |
-| `limit`  | `20`    | Jumlah per halaman. Maks ditentukan backend (mis. 100).                                             |
+| `limit`  | `20`    | Jumlah per halaman; maksimum 50 (dijepit bila lebih).                                                |
 | `status` | `all`   | Filter opsional: `scheduled` \| `running` \| `done` \| `missed` \| `open` (porsi terbuka) \| `all`. |
 | `date`   | —       | Opsional, `YYYY-MM-DD`, untuk lompat ke satu hari tertentu.                                         |
 
@@ -567,7 +567,7 @@ Sumber **papan penuh** — detail grup hanya kirim potongan (§6.3).
 }
 ```
 
-**Error:** `403 GROUP_NOT_MEMBER`.
+**Error:** `400 INVALID_REQUEST` (`date`/`status` tak sah) · `403 GROUP_NOT_MEMBER`.
 
 ---
 
@@ -591,7 +591,7 @@ Sumber **papan penuh** — detail grup hanya kirim potongan (§6.3).
 
 > Klien memuat ulang data Detail (atau papan) setelah sukses + snackbar netral _"Giliran diambil. Sekarang milikmu."_
 
-**Error:** `409 RELAY_SLOT_ALREADY_TAKEN` · `409 RELAY_SLOT_NOT_OPEN` · `403 GROUP_NOT_MEMBER`.
+**Error:** `409 RELAY_SLOT_ALREADY_TAKEN` · `409 RELAY_SLOT_NOT_OPEN` · `403 GROUP_NOT_MEMBER` · `404 GROUP_NOT_FOUND`.
 
 ---
 

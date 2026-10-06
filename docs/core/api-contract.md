@@ -1713,13 +1713,13 @@ Grup aktif yang diikuti pemanggil. Karena satu pengguna = satu grup aktif, ini s
 }
 ```
 
-| Field           | Wajib | Catatan                                                                                  |
-| --------------- | ----- | ---------------------------------------------------------------------------------------- |
-| `name`          | ya    | Tak boleh kosong/spasi.                                                                  |
-| `mode`          | ya    | v1 hanya `"estafet"` (mode `bersama` menyusul).                                           |
-| `targetDate`    | ya    | Harus > hari ini.                                                                        |
-| `timezone`      | ya    | IANA; default dari perangkat (fallback `X-Timezone`).                                     |
-| `inviteUserIds` | tidak | Pengguna yang langsung diundang. Pembuat otomatis jadi host & anggota pertama.            |
+| Field           | Wajib | Catatan                                                                                          |
+| --------------- | ----- | ------------------------------------------------------------------------------------------------ |
+| `name`          | ya    | Tak boleh kosong/spasi → `422 GROUP_NAME_REQUIRED`.                                              |
+| `mode`          | tidak | Bila kosong, server memakai `"estafet"`. Nilai selain `"estafet"` → `422 GROUP_MODE_UNSUPPORTED`. |
+| `targetDate`    | ya    | Harus > hari ini → `422 GROUP_TARGET_DATE_INVALID`.                                              |
+| `timezone`      | tidak | IANA. Bila kosong, server memakai `"UTC"`; klien dianjurkan mengirim zona perangkat.             |
+| `inviteUserIds` | tidak | Pengguna yang langsung diundang. Pembuat otomatis jadi host & anggota pertama.                    |
 
 **Response `201 Created`:** `data` = objek `Group` lengkap dengan `isHost:true`, `isStarted:false`, `previewMembers` = pembuat + yang diundang.
 
@@ -1793,7 +1793,7 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail.
 | Param    | Default | Catatan                                                                                               |
 | -------- | ------- | ----------------------------------------------------------------------------------------------------- |
 | `page`   | `1`     | Halaman (1-based).                                                                                    |
-| `limit`  | `20`    | Jumlah per halaman; maksimum 50 (`pkg/pagination`).                                                    |
+| `limit`  | `20`    | Jumlah per halaman; maksimum 50. Dijepit ke 50 bila lebih.                                             |
 | `status` | `all`   | Filter opsional: `scheduled` \| `running` \| `done` \| `missed` \| `open` \| `all`.                    |
 | `date`   | —       | Opsional, `YYYY-MM-DD`, lompat ke satu hari tertentu.                                                  |
 
@@ -1808,7 +1808,7 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail.
 }
 ```
 
-**Error:** `422` (`date` bukan `YYYY-MM-DD`) · `403 GROUP_NOT_MEMBER`.
+**Error:** `400 INVALID_REQUEST` (`date` bukan `YYYY-MM-DD`, atau `status` di luar daftar) · `403 GROUP_NOT_MEMBER`.
 
 ---
 
@@ -1832,7 +1832,7 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail.
 
 > Klien memuat ulang Detail/papan setelah sukses + snackbar netral _"Giliran diambil. Sekarang milikmu."_
 
-**Error:** `409 RELAY_SLOT_ALREADY_TAKEN` · `409 RELAY_SLOT_NOT_OPEN` · `403 GROUP_NOT_MEMBER`.
+**Error:** `409 RELAY_SLOT_ALREADY_TAKEN` · `409 RELAY_SLOT_NOT_OPEN` · `403 GROUP_NOT_MEMBER` · `404 GROUP_NOT_FOUND`.
 
 ---
 

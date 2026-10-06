@@ -106,3 +106,30 @@ func TestUserSearchEmptyQueryReturnsEmpty(t *testing.T) {
 		t.Fatalf("kueri kosong: body = %s, mau data []", response.Body.String())
 	}
 }
+
+// TestRelaySlotsDefaultLimit memastikan papan giliran memakai 20/halaman saat
+// klien tidak mengirim `limit`, dan menghormati `limit` klien bila dikirim
+// (§3.20.4).
+func TestRelaySlotsDefaultLimit(t *testing.T) {
+	tests := []struct {
+		name string
+		url  string
+		want int
+	}{
+		{name: "default", url: "/", want: relaySlotsDefaultLimit},
+		{name: "explicit", url: "/?limit=7", want: 7},
+		{name: "explicit-max", url: "/?limit=5", want: 5},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			request := httptest.NewRequest(http.MethodGet, test.url, nil)
+
+			params := relaySlotsParams(request)
+
+			if params.Limit != test.want {
+				t.Fatalf("limit = %d, mau %d", params.Limit, test.want)
+			}
+		})
+	}
+}
