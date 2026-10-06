@@ -625,8 +625,8 @@ Sumber **papan penuh** — detail grup hanya kirim potongan (§6.3).
   "code": "200",
   "message": "success",
   "data": {
-    "code": "GRP-8FA2-31KD",
-    "inviteLink": "https://qurafy.app/join/GRP-8FA2-31KD",
+    "code": "A2B3C4",
+    "inviteLink": "https://qurafy.app/join/A2B3C4",
     "isClosed": false,
     "closedAt": null,
     "validUntil": "2026-09-20T14:00:00Z"
@@ -636,7 +636,7 @@ Sumber **papan penuh** — detail grup hanya kirim potongan (§6.3).
 
 | Field        | Catatan                                                                                              |
 | ------------ | ---------------------------------------------------------------------------------------------------- |
-| `code`       | Kode unik undangan, format `GRP-XXXX-XXXX`.                                                          |
+| `code`       | Kode unik undangan, **6 karakter** base32 tanpa prefix (mis. `A2B3C4`). Alfabet tanpa `I/O/0/1`.     |
 | `inviteLink` | Tautan yang di-QR-kan & dibagikan.                                                                   |
 | `isClosed`   | `true` = host sudah menekan "Stop undangan". **Grup tetap jalan**; hanya penerimaan anggota ditutup. |
 | `validUntil` | Batas undangan (lihat §10 butir 1).                                                                  |
@@ -654,7 +654,7 @@ Sumber **papan penuh** — detail grup hanya kirim potongan (§6.3).
 **Request:**
 
 ```json
-{ "code": "GRP-8FA2-31KD", "personalPlanAction": "keep" }
+{ "code": "A2B3C4", "personalPlanAction": "keep" }
 ```
 
 | Field                | Catatan                                                                                                                                                                    |
@@ -1078,7 +1078,7 @@ CREATE INDEX idx_group_relay_slots_open ON group_relay_slots(group_id) WHERE ope
 CREATE TABLE group_invites (
     id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     group_id       UUID NOT NULL REFERENCES khatam_groups(id) ON DELETE CASCADE,
-    code           TEXT NOT NULL UNIQUE,   -- kode tampil, format GRP-XXXX-XXXX
+    code           TEXT NOT NULL UNIQUE,   -- kode tampil, 6 karakter base32 tanpa prefix
     token_hash     TEXT NOT NULL UNIQUE,   -- hash dari token 32 byte URL-safe (multi-pakai)
     expires_at     TIMESTAMPTZ NOT NULL,   -- start_date grup + 7 hari (23:59:59 TZ host)
     is_closed      BOOLEAN NOT NULL DEFAULT false,  -- "Stop undangan" (grup tetap jalan)
@@ -1091,7 +1091,7 @@ CREATE TABLE group_invites (
 
 > **`VersePosition`:** kolom `start_surah`/`start_ayah`/`end_surah`/`end_ayah` dikonversi ke objek `start`/`end` saat serialisasi, dengan `surahNameId`/`surahNameArabic`/`juz`/`page` di-*lookup* dari `pkg/quran`.
 
-> **Token undangan:** 32 byte acak URL-safe (43 karakter base64url), **multi-pakai**, masa berlaku mengikuti `start_date` grup + 7 hari; hanya hash (`token_hash`) yang disimpan (§10 butir 4). Field `code` adalah kode tampil (`GRP-XXXX-XXXX`) yang dipakai di QR/tautan dan join.
+> **Token undangan:** 32 byte acak URL-safe (43 karakter base64url), **multi-pakai**, masa berlaku mengikuti `start_date` grup + 7 hari; hanya hash (`token_hash`) yang disimpan (§10 butir 4). Field `code` adalah kode tampil (**6 karakter base32 tanpa prefix**) yang dipakai di QR/tautan dan join.
 
 > **Window join 7 hari:** keanggotaan baru hanya diterima antara `start_date` dan `start_date + 7 hari` (TZ host). Setelah itu join ditolak `409 INVITE_CLOSED`; komposisi terkunci sampai khatam selesai.
 
@@ -1135,7 +1135,7 @@ CREATE TABLE group_invites (
 | 1   | Error kuota host        | **Satu kode**: `GROUP_HOST_LIMIT_EXCEEDED` (422). `GROUP_KHATAM_HOST_PRO_REQUIRED` dipensiunkan/tidak dipakai untuk kasus ini                                                    |
 | 2   | Jendela slot jam        | **05:00–23:00** (18 jam), dibagi rata ke jumlah porsi hari itu (TZ host). Di luar jendela tidak ada giliran                                                                      |
 | 3   | Tenggat relay           | **Tepat akhir hari giliran** (23:59:59 TZ host). Langsung `open_for_relay = true`, tanpa kelonggaran                                                                              |
-| 4   | Kode & token undangan   | Kode tampil `GRP-XXXX-XXXX`; token **32 byte acak URL-safe** (43 karakter base64url), **multi-pakai**, masa berlaku = **`start_date` grup + 7 hari**, disimpan sebagai hash (`token_hash`) |
+| 4   | Kode & token undangan   | Kode tampil **6 karakter base32 tanpa prefix** (32⁶ ≈ 30 bit; `/join` diberi rate limiter ketat); token **32 byte acak URL-safe** (43 karakter base64url), **multi-pakai**, masa berlaku = **`start_date` grup + 7 hari**, disimpan sebagai hash (`token_hash`) |
 | 5   | Cache kuota host        | Pakai **cache entitlement existing** `entitlement:user:<id>` (TTL 5–15 menit). Tanpa cache baru                                                                                    |
 | 6   | Job arsip grup idle     | **Worker tersendiri** (pola `reminderjob`/`notificationjob`): ticker **harian**, di-start dari `cmd/api/main.go`. Murni housekeeping DB — tanpa push/notifikasi                     |
 | 7   | Mode grup               | **Immutable** setelah create (v1). Runtime hanya menerima `estafet`; mode lain → `GROUP_MODE_UNSUPPORTED`                                                                          |

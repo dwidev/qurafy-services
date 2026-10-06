@@ -213,17 +213,17 @@ func TestVersePosition_NilForInvalid(t *testing.T) {
 func TestInviteView_ClosedAtRendered(t *testing.T) {
 	closedAt := time.Date(2026, 9, 12, 10, 0, 0, 0, time.UTC)
 	closed := inviteView(repository.InviteRecord{
-		Code: "GRP-AAAA-BBBB", IsClosed: true, ClosedAt: &closedAt,
+		Code: "A2B3C4", IsClosed: true, ClosedAt: &closedAt,
 		ExpiresAt: closedAt.AddDate(0, 0, 7),
 	})
 	if closed.ClosedAt == nil || *closed.ClosedAt != closedAt.Format(time.RFC3339) {
 		t.Fatalf("closedAt salah: %v", closed.ClosedAt)
 	}
-	if closed.InviteLink != inviteLinkBase+"GRP-AAAA-BBBB" {
+	if closed.InviteLink != inviteLinkBase+"A2B3C4" {
 		t.Fatalf("inviteLink salah: %q", closed.InviteLink)
 	}
 
-	open := inviteView(repository.InviteRecord{Code: "GRP-CCCC-DDDD"})
+	open := inviteView(repository.InviteRecord{Code: "D5E6F7"})
 	if open.ClosedAt != nil {
 		t.Fatalf("undangan terbuka closedAt harus nil")
 	}

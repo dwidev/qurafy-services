@@ -1884,8 +1884,8 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail. Roster anggota 
   "code": "200",
   "message": "success",
   "data": {
-    "code": "GRP-8FA2-31KD",
-    "inviteLink": "https://qurafy.app/join/GRP-8FA2-31KD",
+    "code": "A2B3C4",
+    "inviteLink": "https://qurafy.app/join/A2B3C4",
     "isClosed": false,
     "closedAt": null,
     "validUntil": "2026-09-20T14:00:00Z"
@@ -1895,7 +1895,7 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail. Roster anggota 
 
 | Field        | Catatan                                                                                              |
 | ------------ | ---------------------------------------------------------------------------------------------------- |
-| `code`       | Kode undangan, format `GRP-XXXX-XXXX`.                                                               |
+| `code`       | Kode undangan, **6 karakter** base32 tanpa prefix (mis. `A2B3C4`). Alfabet tanpa `I/O/0/1` agar mudah diketik. |
 | `inviteLink` | Tautan yang di-QR-kan & dibagikan.                                                                    |
 | `isClosed`   | `true` = host menekan "Stop undangan". **Grup tetap jalan**; hanya penerimaan anggota ditutup.        |
 | `closedAt`   | Timestamp `RFC3339` saat ditutup, atau `null`.                                                       |
@@ -1914,7 +1914,7 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail. Roster anggota 
 **Request:**
 
 ```json
-{ "code": "GRP-8FA2-31KD", "personalPlanAction": "keep" }
+{ "code": "A2B3C4", "personalPlanAction": "keep" }
 ```
 
 | Field                | Catatan                                                                                                                                                                                                    |

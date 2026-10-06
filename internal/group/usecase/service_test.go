@@ -259,9 +259,37 @@ func TestJoin_FreeCapacity(t *testing.T) {
 func TestJoin_UnknownCode(t *testing.T) {
 	svc, _ := newTestService(entitlement.TierFree)
 
-	_, err := svc.Join(context.Background(), JoinInput{UserID: "u-x", Code: "GRP-XXXX-YYYY"})
+	_, err := svc.Join(context.Background(), JoinInput{UserID: "u-x", Code: "ZZZZ99"})
 	if err != apperror.ErrInviteCodeNotFound {
 		t.Fatalf("err = %v, mau INVITE_CODE_NOT_FOUND", err)
+	}
+}
+
+// TestGenerateInviteCode_Format mengunci bentuk kode undangan: 6 karakter,
+// tanpa prefix, dan hanya memakai alfabet base32 yang bebas huruf/angka rancu.
+func TestGenerateInviteCode_Format(t *testing.T) {
+	const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+	allowed := map[rune]bool{}
+	for _, r := range alphabet {
+		allowed[r] = true
+	}
+
+	for i := 0; i < 200; i++ {
+		code, token, err := generateInviteCode()
+		if err != nil {
+			t.Fatalf("generateInviteCode: %v", err)
+		}
+		if len(code) != 6 {
+			t.Fatalf("panjang kode = %d (%q), mau 6", len(code), code)
+		}
+		for _, r := range code {
+			if !allowed[r] {
+				t.Fatalf("kode %q memuat karakter di luar alfabet: %q", code, r)
+			}
+		}
+		if token == "" {
+			t.Fatal("token tidak boleh kosong")
+		}
 	}
 }
 

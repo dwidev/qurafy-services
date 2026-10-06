@@ -115,8 +115,13 @@ func loadTimezone(name string) *time.Location {
 	return loc
 }
 
-// generateInviteCode mints a display code (GRP-XXXX-XXXX) and the matching
-// 32-byte URL-safe token whose stored hash is returned (BR-GROUP-6, §10 butir 4).
+// generateInviteCode mints a short display code (6 karakter base32, tanpa
+// prefix) and the matching 32-byte URL-safe token whose stored hash is returned
+// (BR-GROUP-6, §10 butir 4).
+//
+// Kode 6 karakter memberi 32^6 ≈ 1,07 miliar ruang (30 bit) — cukup untuk
+// diketik manual HANYA karena endpoint /join dilindungi rate limiter ketat.
+// Tanpa batas percobaan, ruang ini bisa disapu; jangan longgarkan rate limitnya.
 func generateInviteCode() (string, string, error) {
 	raw := make([]byte, 32)
 	if _, err := crand.Read(raw); err != nil {
@@ -125,18 +130,29 @@ func generateInviteCode() (string, string, error) {
 
 	token := base64.RawURLEncoding.EncodeToString(raw)
 
-	codeBytes := make([]byte, 8)
-	if _, err := crand.Read(codeBytes); err != nil {
-		return "", "", err
+	const (
+		alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789" // tanpa I/O/0/1 yang mudah tertukar
+		codeLen  = 6
+	)
+
+	code := make([]byte, 0, codeLen)
+	buf := make([]byte, 32)
+	for len(code) < codeLen {
+		if _, err := crand.Read(buf); err != nil {
+			return "", "", err
+		}
+		for _, b := range buf {
+			// 256 habis dibagi 32, jadi modulo ini seragam. Penjagaan tetap
+			// ditulis agar bias tak muncul bila alfabet kelak diubah.
+			if int(b) >= 256-(256%len(alphabet)) {
+				continue
+			}
+			code = append(code, alphabet[int(b)%len(alphabet)])
+			if len(code) == codeLen {
+				break
+			}
+		}
 	}
 
-	const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789" // tanpa I/O/0/1 yang mudah tertukar
-	code := make([]byte, 8)
-	for i := range code {
-		code[i] = alphabet[int(codeBytes[i])%len(alphabet)]
-	}
-
-	display := "GRP-" + string(code[0:4]) + "-" + string(code[4:8])
-
-	return display, token, nil
+	return string(code), token, nil
 }

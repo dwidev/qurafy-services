@@ -26,7 +26,7 @@ func TestDeleteGroup_HardDeletesAllActivity(t *testing.T) {
 	store.slots[groupID] = []repository.RelaySlotRecord{
 		slot(groupID, 1, day(2026, 9, 12), 1, 1, 1, 100, grouventity.RelaySlotRunning, "u-host"),
 	}
-	store.invites["inv-x"] = repository.InviteRecord{ID: "inv-x", GroupID: groupID, Code: "GRP-XXXX"}
+	store.invites["inv-x"] = repository.InviteRecord{ID: "inv-x", GroupID: groupID, Code: "X9Y8Z7"}
 
 	if err := svc.DeleteGroup(ctx, groupID, "u-host", true); err != nil {
 		t.Fatalf("DeleteGroup: %v", err)

@@ -39,7 +39,7 @@ func seedJoinable(t *testing.T, store *memStore, hostID string) (groupID, code s
 		UserID: hostID, Role: grouventity.MemberRoleHost,
 		MembershipStatus: grouventity.MembershipActive, JoinedAt: time.Now(), Name: hostID,
 	}}
-	code = "GRP-JOIN-0001"
+	code = "JN2K3M"
 	store.invites["inv-join"] = repository.InviteRecord{
 		ID: "inv-join", GroupID: groupID, Code: code,
 		ExpiresAt: start.AddDate(0, 0, 7),

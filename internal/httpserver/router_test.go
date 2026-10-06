@@ -23,12 +23,13 @@ func (okPinger) Ping(context.Context) error { return nil }
 // tanpa menyalakan service.
 func TestGroupRoutesAreRegistered(t *testing.T) {
 	router := NewRouter(slog.Default(), Dependencies{
-		DB:             okPinger{},
-		Redis:          okPinger{},
-		Group:          grouphandler.New(nil),
-		AuthMiddleware: rejectAuth,
-		RateLimiter:    passthrough,
-		BasicAuth:      passthrough,
+		DB:              okPinger{},
+		Redis:           okPinger{},
+		Group:           grouphandler.New(nil),
+		AuthMiddleware:  rejectAuth,
+		RateLimiter:     passthrough,
+		JoinRateLimiter: passthrough,
+		BasicAuth:       passthrough,
 	})
 
 	// Path literal harus dipetakan ke handler-nya sendiri, bukan tertukar

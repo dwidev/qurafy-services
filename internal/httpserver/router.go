@@ -45,7 +45,11 @@ type Dependencies struct {
 	Notifications  *notificationhandler.Handler
 	Subscriptions  *subscriptionhandler.Handler
 	RateLimiter    func(http.Handler) http.Handler
-	BasicAuth      func(http.Handler) http.Handler
+	// JoinRateLimiter is a stricter limiter on POST /khatam/groups/join. The
+	// display code is short (6 chars, 30 bits), so brute-forcing it must be
+	// throttled far below the general limit.
+	JoinRateLimiter func(http.Handler) http.Handler
+	BasicAuth       func(http.Handler) http.Handler
 }
 
 func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
@@ -139,13 +143,16 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 		// tidak salah mencocokkannya sebagai id grup.
 		api.Route("/khatam/groups", func(groups chi.Router) {
 			groups.Use(dependencies.AuthMiddleware)
+			groups.Use(dependencies.RateLimiter)
 
 			groups.Get("/me", dependencies.Group.Me)
 			groups.Get("/history", dependencies.Group.History)
 			groups.Get("/history/{groupId}", dependencies.Group.HistoryDetail)
 			groups.Get("/user-search", dependencies.Group.UserSearch)
 			groups.Get("/invitations", dependencies.Group.Invitations)
-			groups.Post("/join", dependencies.Group.Join)
+			// /join menerima kode 6 karakter (30 bit): diberi limiter lebih
+			// ketat agar tidak bisa disapu brute-force.
+			groups.With(dependencies.JoinRateLimiter).Post("/join", dependencies.Group.Join)
 
 			groups.Post("/", dependencies.Group.Create)
 			groups.Get("/{groupId}", dependencies.Group.Detail)
