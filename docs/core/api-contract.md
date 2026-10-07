@@ -1912,15 +1912,25 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail. Roster anggota 
         "verseCount": 20, "status": "running", "holderName": "Kamu", "isMe": true, "isHidden": false, "isOpenForRelay": false
       }
     ],
-    "openRelayCount": 7
+    "openRelayCount": 7,
+    "mySlot": {
+      "id": "slot-3", "dayNumber": 2, "date": "2026-09-13", "timeRange": "05:00 – 14:00",
+      "verseRange": "Al-Baqarah 41 – 60",
+      "start": { "surah": 2, "verse": 41, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة", "juz": 1, "page": 5 },
+      "end": { "surah": 2, "verse": 60, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة", "juz": 1, "page": 7 },
+      "verseCount": 20, "status": "running", "holderName": "Kamu", "isMe": true, "isHidden": false, "isOpenForRelay": false
+    }
   }
 }
 ```
 
 | Field            | Isi                                                                                     | Dipakai layar Detail untuk                                                       |
 | ---------------- | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `relaySlots`     | **Potongan** giliran, urut kronologis: satu giliran pemanggil (hero "giliranku") + giliran berikutnya **milik siapa pun** (total ~5). Porsi pemanggil lain tidak menghabiskan kuota. | Hero ("giliranku hari ini") + daftar **"Giliran berikutnya" (giliran grup)**. |
+| `relaySlots`     | **Potongan** giliran, urut kronologis: satu giliran pemanggil (hero "giliranku") + giliran berikutnya **milik siapa pun** (total ~5). Porsi pemanggil lain tidak menghabiskan kuota. | Daftar **"Giliran berikutnya" (giliran grup)**. |
+| `mySlot`         | **Object `RelaySlot` tunggal** — giliran pemanggil paling awal pada/setelah hari ini. `null` bila pemanggil tak punya giliran mendatang (termasuk saat lobby). | **Kartu utama "Giliranku"** — baca langsung, tak perlu menyaring `relaySlots`. |
 | `openRelayCount` | Angka **total** porsi terbuka.                                                           | Badge jumlah di label "Bagian terbuka".                                           |
+
+> **`mySlot` selalu hadir.** Field ini tidak pernah hilang dari JSON — berisi objek saat pemanggil punya giliran, `"mySlot": null` bila tidak. Objeknya **entri yang sama** dengan yang muncul di `relaySlots` (satu sumber, bukan hitungan kedua), jadi aman dipakai sebagai hero tanpa duplikasi logika penyaringan di klien.
 
 > **Bagian terbuka tidak dikirim di Detail.** Detail **tidak** punya field `openRelaySlots` — hanya `openRelayCount` (angka badge). Daftar bagian terbuka dirender **100% dari §6.4** `GET /groups/{groupId}/relay-slots?status=open&page=1&limit=20`, lanjut `page=2, 3, …` (`page` **1-based**). Filter `open` dikerjakan di query (`open_for_relay AND assignee_id IS NULL`), jadi satu halaman berisi porsi terbuka saja dan `pagination.totalItems` akurat.
 

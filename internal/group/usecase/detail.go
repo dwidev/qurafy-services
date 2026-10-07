@@ -68,7 +68,9 @@ func (s *Service) Detail(ctx context.Context, groupID, userID string) (grouventi
 		return grouventity.GroupDetail{}, err
 	}
 
-	detail.RelaySlots = s.upcomingSlots(all, userID, loc, names, holderConsent)
+	slots, hero := s.upcomingSlots(all, userID, loc, names, holderConsent)
+	detail.RelaySlots = slots
+	detail.MySlot = hero
 	detail.OpenRelayCount = len(openSlots(all))
 
 	return detail, nil
@@ -151,7 +153,12 @@ func (s *Service) settleRelayDeadlines(ctx context.Context, record repository.Gr
 // dengan giliran padat akan menghabiskan seluruh kuota dan giliran anggota lain
 // tak pernah tampil. Bila pemanggil tak punya giliran mendatang, potongan tetap
 // diisi giliran grup (hero absen).
-func (s *Service) upcomingSlots(all []repository.RelaySlotRecord, userID string, loc *time.Location, names map[string]string, consent map[string]bool) []grouventity.RelaySlot {
+//
+// Mengembalikan potongan ([]RelaySlot) sekaligus hero (giliran pemanggil
+// terdekat) sebagai objek terpisah untuk kartu utama — nil bila pemanggil tak
+// punya giliran mendatang. Hero DIHITUNG SEKALI di sini agar GroupDetail.MySlot
+// dan relaySlots konsisten (satu sumber).
+func (s *Service) upcomingSlots(all []repository.RelaySlotRecord, userID string, loc *time.Location, names map[string]string, consent map[string]bool) ([]grouventity.RelaySlot, *grouventity.RelaySlot) {
 	today := s.todayIn(loc)
 
 	mine := make([]repository.RelaySlotRecord, 0)
@@ -171,11 +178,14 @@ func (s *Service) upcomingSlots(all []repository.RelaySlotRecord, userID string,
 	out := make([]grouventity.RelaySlot, 0, detailSlotCount+1)
 
 	// (1) Hero: giliran pemanggil paling awal pada/setelah hari ini.
-	var hero *repository.RelaySlotRecord
+	var hero *grouventity.RelaySlot
+	var heroRecID string
 	for i := range mine {
 		if !mine[i].ScheduledDate.Before(today) {
-			hero = &mine[i]
-			out = append(out, s.buildSlotWithHolder(mine[i], userID, names, consent))
+			slot := s.buildSlotWithHolder(mine[i], userID, names, consent)
+			hero = &slot
+			heroRecID = mine[i].ID
+			out = append(out, slot)
 			break
 		}
 	}
@@ -200,7 +210,7 @@ func (s *Service) upcomingSlots(all []repository.RelaySlotRecord, userID string,
 			if len(out) >= detailSlotCount+1 {
 				break
 			}
-			if hero != nil && rec.ID == hero.ID {
+			if rec.ID == heroRecID {
 				continue
 			}
 			if rec.ScheduledDate.Before(today) {
@@ -220,7 +230,7 @@ func (s *Service) upcomingSlots(all []repository.RelaySlotRecord, userID string,
 		return out[i].DayNumber < out[j].DayNumber
 	})
 
-	return out
+	return out, hero
 }
 
 // buildSlotWithHolder merakit porsi dengan nama & consent pemegangnya.

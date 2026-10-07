@@ -184,6 +184,76 @@ func TestDetail_TanpaGiliranTetapIsiGrup(t *testing.T) {
 			t.Fatalf("pemanggil tak punya giliran, tak boleh ada isMe:true: %+v", s)
 		}
 	}
+	// MySlot harus null — tak ada giliran pemanggil untuk kartu hero.
+	if detail.MySlot != nil {
+		t.Fatalf("mySlot harus null bila pemanggil tak punya giliran, dapat %+v", detail.MySlot)
+	}
+}
+
+// TestDetail_MySlotGiliranPemanggil mengunci kontrak kartu hero: GroupDetail.mySlot
+// berisi SATU objek giliran pemanggil terdekat (hari ini bila ada), siap dipakai
+// mobile tanpa menyaring relaySlots.
+func TestDetail_MySlotGiliranPemanggil(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
+
+	// Giliran pemanggil hari ini + besok; plus giliran orang lain lebih dekat.
+	store.slots[groupID] = []repository.RelaySlotRecord{
+		slot(groupID, 1, day(2026, 9, 12), 1, 1, 1, 100, grouventity.RelaySlotRunning, "u-host"),
+		slot(groupID, 2, day(2026, 9, 13), 1, 101, 1, 200, grouventity.RelaySlotScheduled, "u-host"),
+		slot(groupID, 3, day(2026, 9, 12), 2, 201, 2, 300, grouventity.RelaySlotScheduled, "u-other"),
+	}
+	g := store.groups[groupID]
+	g.IsStarted = true
+	store.groups[groupID] = g
+
+	detail, err := svc.Detail(ctx, groupID, "u-host")
+	if err != nil {
+		t.Fatalf("Detail: %v", err)
+	}
+	if detail.MySlot == nil {
+		t.Fatal("mySlot harus terisi (pemanggil punya giliran hari ini)")
+	}
+	// Hero = giliran pemanggil PALING AWAL (hari ini), bukan giliran orang lain.
+	if detail.MySlot.DayNumber != 1 {
+		t.Fatalf("mySlot harus giliran pemanggil terdekat (hari 1), dapat hari %d", detail.MySlot.DayNumber)
+	}
+	if !detail.MySlot.IsMe {
+		t.Fatal("mySlot wajib isMe:true")
+	}
+	if detail.MySlot.Status != grouventity.RelaySlotRunning {
+		t.Fatalf("mySlot harus porsi hari ini, dapat status %s", detail.MySlot.Status)
+	}
+	// Idempoten: mySlot harus objek yang sama dengan porsi pemanggil di array
+	// (bukan hitungan kedua yang bisa berbeda).
+	found := false
+	for _, s := range detail.RelaySlots {
+		if s.ID == detail.MySlot.ID {
+			found = true
+			if s.HolderName == nil || detail.MySlot.HolderName == nil || *s.HolderName != *detail.MySlot.HolderName {
+				t.Fatal("mySlot harus konsisten dengan entri di relaySlots")
+			}
+		}
+	}
+	if !found {
+		t.Fatal("mySlot harus juga tampil di relaySlots (satu sumber)")
+	}
+}
+
+// TestDetail_MySlotNullDiLobby memastikan mySlot null saat grup belum berjalan.
+func TestDetail_MySlotNullDiLobby(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
+
+	detail, err := svc.Detail(ctx, groupID, "u-host")
+	if err != nil {
+		t.Fatalf("Detail: %v", err)
+	}
+	if detail.MySlot != nil {
+		t.Fatalf("mySlot harus null di lobby, dapat %+v", detail.MySlot)
+	}
 }
 
 // TestDetail_TodayScheduledSlotMarkedIsMe mengunci bug: porsi HARI INI milik
