@@ -337,6 +337,46 @@ SELECT status, count(*) AS total FROM group_relay_slots
 WHERE group_id = $1
 GROUP BY status;
 
+-- name: FindRelaySlotByIDForUpdate :one
+-- Baca porsi dengan row lock, dipakai saat menutup porsi (sesi baca grup)
+-- agar dua sesi yang menutup bersamaan terserialisasi.
+SELECT * FROM group_relay_slots WHERE id = $1 AND group_id = $2 FOR UPDATE;
+
+-- name: MarkRelaySlotDone :one
+-- Penulis status 'done' satu-satunya (BR-GROUP-11): porsi baru tuntas bila
+-- sesi baca tervalidasi menutup SELURUH ayat porsi. Atomik & idempoten —
+-- porsi yang sudah 'done'/'missed' tak disentuh, jadi pemanggilan ulang aman.
+UPDATE group_relay_slots
+SET status = 'done', completed_at = now(), updated_at = now()
+WHERE id = $1 AND group_id = $2 AND status IN ('scheduled', 'running')
+RETURNING *;
+
+-- name: InsertGroupReadingSession :one
+-- Sesi baca anggota grup. scope='group', terikat group_id + relay_slot_id,
+-- tanpa schedule_id (porsi relay bukan plan_schedules). BR-GROUP-12.
+INSERT INTO reading_sessions (
+    id, scope, group_id, relay_slot_id, schedule_id, start_position, end_position,
+    started_at, ended_at, duration_seconds, request_id, created_at
+) VALUES (
+    $1, 'group', $2, $3, NULL, $4, $5, $6, $7, $8, $9, now()
+)
+RETURNING *;
+
+-- name: FindGroupReadingSessionsByGroup :many
+-- Riwayat sesi baca grup, seluruh anggota (consent disaring di usecase).
+SELECT *
+FROM reading_sessions
+WHERE group_id = $1
+ORDER BY started_at ASC, created_at ASC;
+
+-- name: FindGroupReadingSessionsBySlot :many
+-- Sesi satu porsi relay, urut waktu. Dipakai validasi kelanjutan posisi:
+-- startPosition sesi baru harus ≥ akhir sesi sebelumnya untuk porsi ini.
+SELECT *
+FROM reading_sessions
+WHERE group_id = $1 AND relay_slot_id = $2
+ORDER BY started_at ASC, created_at ASC;
+
 -- name: ListMemberReadings :many
 SELECT s.id, s.assignee_id, s.day_number, s.scheduled_date, s.slot_start, s.slot_end,
        s.start_surah, s.start_ayah, s.end_surah, s.end_ayah, s.status,

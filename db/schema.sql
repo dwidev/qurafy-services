@@ -81,19 +81,29 @@ CREATE INDEX idx_plan_schedules_plan_date ON plan_schedules(plan_id, scheduled_d
 
 CREATE TABLE reading_sessions (
     id UUID PRIMARY KEY,
-    schedule_id UUID NOT NULL REFERENCES plan_schedules(id) ON DELETE CASCADE,
+    schedule_id UUID NULL REFERENCES plan_schedules(id) ON DELETE CASCADE,
+    scope TEXT NOT NULL DEFAULT 'personal' CHECK (scope IN ('personal', 'group')),
+    group_id UUID NULL REFERENCES khatam_groups(id) ON DELETE CASCADE,
+    relay_slot_id UUID NULL REFERENCES group_relay_slots(id) ON DELETE CASCADE,
     start_position JSONB NOT NULL,
     end_position JSONB,
     started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     ended_at TIMESTAMPTZ,
     duration_seconds INTEGER,
     request_id UUID UNIQUE,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT chk_reading_sessions_scope_target CHECK (
+        (scope = 'personal' AND schedule_id IS NOT NULL AND group_id IS NULL AND relay_slot_id IS NULL)
+        OR
+        (scope = 'group'    AND group_id    IS NOT NULL AND relay_slot_id IS NOT NULL AND schedule_id IS NULL)
+    )
 );
 
 CREATE INDEX idx_reading_sessions_schedule_id ON reading_sessions(schedule_id);
 CREATE INDEX idx_reading_sessions_created_at ON reading_sessions(created_at ASC);
 CREATE INDEX idx_reading_sessions_request_id ON reading_sessions(request_id);
+CREATE INDEX idx_reading_sessions_group_id ON reading_sessions(group_id) WHERE group_id IS NOT NULL;
+CREATE INDEX idx_reading_sessions_relay_slot_id ON reading_sessions(relay_slot_id) WHERE relay_slot_id IS NOT NULL;
 
 CREATE TABLE idempotency_keys (
     request_id UUID PRIMARY KEY,
@@ -219,6 +229,7 @@ CREATE TABLE user_daily_reading_stats (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     activity_date DATE NOT NULL,
+    scope TEXT NOT NULL DEFAULT 'personal' CHECK (scope IN ('personal', 'group')),
     total_duration_seconds INT NOT NULL DEFAULT 0,
     total_pages_read INT NOT NULL DEFAULT 0,
     total_verses_read INT NOT NULL DEFAULT 0,
@@ -228,7 +239,7 @@ CREATE TABLE user_daily_reading_stats (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 
-    CONSTRAINT uq_user_activity_date UNIQUE (user_id, activity_date)
+    CONSTRAINT uq_user_activity_date_scope UNIQUE (user_id, activity_date, scope)
 );
 
 CREATE INDEX idx_user_daily_stats_lookup ON user_daily_reading_stats(user_id, activity_date DESC);

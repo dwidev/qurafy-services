@@ -550,6 +550,94 @@ func (q *Queries) FindGroupHistoryForUser(ctx context.Context, arg FindGroupHist
 	return i, err
 }
 
+const findGroupReadingSessionsByGroup = `-- name: FindGroupReadingSessionsByGroup :many
+SELECT id, schedule_id, scope, group_id, relay_slot_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at
+FROM reading_sessions
+WHERE group_id = $1
+ORDER BY started_at ASC, created_at ASC
+`
+
+// Riwayat sesi baca grup, seluruh anggota (consent disaring di usecase).
+func (q *Queries) FindGroupReadingSessionsByGroup(ctx context.Context, groupID pgtype.UUID) ([]ReadingSession, error) {
+	rows, err := q.db.Query(ctx, findGroupReadingSessionsByGroup, groupID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ReadingSession
+	for rows.Next() {
+		var i ReadingSession
+		if err := rows.Scan(
+			&i.ID,
+			&i.ScheduleID,
+			&i.Scope,
+			&i.GroupID,
+			&i.RelaySlotID,
+			&i.StartPosition,
+			&i.EndPosition,
+			&i.StartedAt,
+			&i.EndedAt,
+			&i.DurationSeconds,
+			&i.RequestID,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const findGroupReadingSessionsBySlot = `-- name: FindGroupReadingSessionsBySlot :many
+SELECT id, schedule_id, scope, group_id, relay_slot_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at
+FROM reading_sessions
+WHERE group_id = $1 AND relay_slot_id = $2
+ORDER BY started_at ASC, created_at ASC
+`
+
+type FindGroupReadingSessionsBySlotParams struct {
+	GroupID     pgtype.UUID
+	RelaySlotID pgtype.UUID
+}
+
+// Sesi satu porsi relay, urut waktu. Dipakai validasi kelanjutan posisi:
+// startPosition sesi baru harus ≥ akhir sesi sebelumnya untuk porsi ini.
+func (q *Queries) FindGroupReadingSessionsBySlot(ctx context.Context, arg FindGroupReadingSessionsBySlotParams) ([]ReadingSession, error) {
+	rows, err := q.db.Query(ctx, findGroupReadingSessionsBySlot, arg.GroupID, arg.RelaySlotID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ReadingSession
+	for rows.Next() {
+		var i ReadingSession
+		if err := rows.Scan(
+			&i.ID,
+			&i.ScheduleID,
+			&i.Scope,
+			&i.GroupID,
+			&i.RelaySlotID,
+			&i.StartPosition,
+			&i.EndPosition,
+			&i.StartedAt,
+			&i.EndedAt,
+			&i.DurationSeconds,
+			&i.RequestID,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const findInviteByCode = `-- name: FindInviteByCode :one
 SELECT id, group_id, code, token_hash, expires_at, is_closed, closed_at, created_at FROM group_invites WHERE code = $1
 `
@@ -768,6 +856,95 @@ func (q *Queries) FindRelaySlotByID(ctx context.Context, arg FindRelaySlotByIDPa
 		&i.CompletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const findRelaySlotByIDForUpdate = `-- name: FindRelaySlotByIDForUpdate :one
+SELECT id, group_id, assignee_id, day_number, scheduled_date, slot_start, slot_end, start_surah, start_ayah, end_surah, end_ayah, status, open_for_relay, completed_at, created_at, updated_at FROM group_relay_slots WHERE id = $1 AND group_id = $2 FOR UPDATE
+`
+
+type FindRelaySlotByIDForUpdateParams struct {
+	ID      pgtype.UUID
+	GroupID pgtype.UUID
+}
+
+// Baca porsi dengan row lock, dipakai saat menutup porsi (sesi baca grup)
+// agar dua sesi yang menutup bersamaan terserialisasi.
+func (q *Queries) FindRelaySlotByIDForUpdate(ctx context.Context, arg FindRelaySlotByIDForUpdateParams) (GroupRelaySlot, error) {
+	row := q.db.QueryRow(ctx, findRelaySlotByIDForUpdate, arg.ID, arg.GroupID)
+	var i GroupRelaySlot
+	err := row.Scan(
+		&i.ID,
+		&i.GroupID,
+		&i.AssigneeID,
+		&i.DayNumber,
+		&i.ScheduledDate,
+		&i.SlotStart,
+		&i.SlotEnd,
+		&i.StartSurah,
+		&i.StartAyah,
+		&i.EndSurah,
+		&i.EndAyah,
+		&i.Status,
+		&i.OpenForRelay,
+		&i.CompletedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const insertGroupReadingSession = `-- name: InsertGroupReadingSession :one
+INSERT INTO reading_sessions (
+    id, scope, group_id, relay_slot_id, schedule_id, start_position, end_position,
+    started_at, ended_at, duration_seconds, request_id, created_at
+) VALUES (
+    $1, 'group', $2, $3, NULL, $4, $5, $6, $7, $8, $9, now()
+)
+RETURNING id, schedule_id, scope, group_id, relay_slot_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at
+`
+
+type InsertGroupReadingSessionParams struct {
+	ID              pgtype.UUID
+	GroupID         pgtype.UUID
+	RelaySlotID     pgtype.UUID
+	StartPosition   []byte
+	EndPosition     []byte
+	StartedAt       pgtype.Timestamptz
+	EndedAt         pgtype.Timestamptz
+	DurationSeconds pgtype.Int4
+	RequestID       pgtype.UUID
+}
+
+// Sesi baca anggota grup. scope='group', terikat group_id + relay_slot_id,
+// tanpa schedule_id (porsi relay bukan plan_schedules). BR-GROUP-12.
+func (q *Queries) InsertGroupReadingSession(ctx context.Context, arg InsertGroupReadingSessionParams) (ReadingSession, error) {
+	row := q.db.QueryRow(ctx, insertGroupReadingSession,
+		arg.ID,
+		arg.GroupID,
+		arg.RelaySlotID,
+		arg.StartPosition,
+		arg.EndPosition,
+		arg.StartedAt,
+		arg.EndedAt,
+		arg.DurationSeconds,
+		arg.RequestID,
+	)
+	var i ReadingSession
+	err := row.Scan(
+		&i.ID,
+		&i.ScheduleID,
+		&i.Scope,
+		&i.GroupID,
+		&i.RelaySlotID,
+		&i.StartPosition,
+		&i.EndPosition,
+		&i.StartedAt,
+		&i.EndedAt,
+		&i.DurationSeconds,
+		&i.RequestID,
+		&i.CreatedAt,
 	)
 	return i, err
 }
@@ -1525,6 +1702,45 @@ type MarkPastRelaySlotsMissedParams struct {
 func (q *Queries) MarkPastRelaySlotsMissed(ctx context.Context, arg MarkPastRelaySlotsMissedParams) error {
 	_, err := q.db.Exec(ctx, markPastRelaySlotsMissed, arg.GroupID, arg.ScheduledDate)
 	return err
+}
+
+const markRelaySlotDone = `-- name: MarkRelaySlotDone :one
+UPDATE group_relay_slots
+SET status = 'done', completed_at = now(), updated_at = now()
+WHERE id = $1 AND group_id = $2 AND status IN ('scheduled', 'running')
+RETURNING id, group_id, assignee_id, day_number, scheduled_date, slot_start, slot_end, start_surah, start_ayah, end_surah, end_ayah, status, open_for_relay, completed_at, created_at, updated_at
+`
+
+type MarkRelaySlotDoneParams struct {
+	ID      pgtype.UUID
+	GroupID pgtype.UUID
+}
+
+// Penulis status 'done' satu-satunya (BR-GROUP-11): porsi baru tuntas bila
+// sesi baca tervalidasi menutup SELURUH ayat porsi. Atomik & idempoten —
+// porsi yang sudah 'done'/'missed' tak disentuh, jadi pemanggilan ulang aman.
+func (q *Queries) MarkRelaySlotDone(ctx context.Context, arg MarkRelaySlotDoneParams) (GroupRelaySlot, error) {
+	row := q.db.QueryRow(ctx, markRelaySlotDone, arg.ID, arg.GroupID)
+	var i GroupRelaySlot
+	err := row.Scan(
+		&i.ID,
+		&i.GroupID,
+		&i.AssigneeID,
+		&i.DayNumber,
+		&i.ScheduledDate,
+		&i.SlotStart,
+		&i.SlotEnd,
+		&i.StartSurah,
+		&i.StartAyah,
+		&i.EndSurah,
+		&i.EndAyah,
+		&i.Status,
+		&i.OpenForRelay,
+		&i.CompletedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const openMissedRelaySlots = `-- name: OpenMissedRelaySlots :exec

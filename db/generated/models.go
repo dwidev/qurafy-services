@@ -225,6 +225,9 @@ type PlanSchedule struct {
 type ReadingSession struct {
 	ID              pgtype.UUID
 	ScheduleID      pgtype.UUID
+	Scope           string
+	GroupID         pgtype.UUID
+	RelaySlotID     pgtype.UUID
 	StartPosition   []byte
 	EndPosition     []byte
 	StartedAt       pgtype.Timestamptz
@@ -351,6 +354,7 @@ type UserDailyReadingStat struct {
 	ID                   pgtype.UUID
 	UserID               pgtype.UUID
 	ActivityDate         pgtype.Date
+	Scope                string
 	TotalDurationSeconds int32
 	TotalPagesRead       int32
 	TotalVersesRead      int32
