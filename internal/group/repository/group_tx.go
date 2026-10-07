@@ -50,7 +50,7 @@ func newGroupTx(conn pgx.Tx) GroupTx {
 	return &groupTx{q: generated.New(conn)}
 }
 
-func (t *groupTx) CreateGroup(ctx context.Context, hostUserID, name string, mode grouventity.GroupMode, timezone string, startDate, targetDate time.Time) (GroupRecord, error) {
+func (t *groupTx) CreateGroup(ctx context.Context, hostUserID, name string, mode grouventity.GroupMode, timezone string, startDate, targetDate time.Time, isScheduled bool) (GroupRecord, error) {
 	host, err := parseUUID(hostUserID)
 	if err != nil {
 		return GroupRecord{}, err
@@ -63,6 +63,7 @@ func (t *groupTx) CreateGroup(ctx context.Context, hostUserID, name string, mode
 		HostTimezone: timezone,
 		StartDate:    date(startDate),
 		TargetDate:   date(targetDate),
+		IsScheduled:  isScheduled,
 	})
 	if err != nil {
 		return GroupRecord{}, err

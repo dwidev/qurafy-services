@@ -1642,10 +1642,14 @@ Model Dart UI mobile **dipetakan 1:1** ke objek di bawah (nama field sama, camel
 | `isArchived`                | bool                   | tidak              | `true` = arsip otomatis (90 hari tanpa kegiatan).                                       |
 | `isHost`                    | bool                   | tidak              | Pemanggil adalah host grup ini.                                                         |
 | `isStarted`                 | bool                   | tidak              | `false` = masih ruang tunggu (lobby); porsi/progres belum jalan.                        |
-| `isStartLocked`             | bool                   | tidak              | `true` = grup berjadwal mulai otomatis pada `startDate` yang masih di depan; host **tidak boleh** memulai manual (§3.20.5). Bawaan `false`. |
+| `isStartLocked`             | bool                   | tidak              | `true` = grup **dijadwalkan** (`startDate` di masa depan sejak dibuat) dan belum berjalan. Host **tidak boleh** memulai manual kecuali mengirim `startNow:true` (§3.20.5). Bawaan `false`. |
 | `members`                   | array `GroupMember`    | tidak (boleh `[]`) | Daftar anggota **+ undangan pending**. **Penuh** di `/groups/me`, `/groups/{id}`, `/groups/history/{id}`; **cuplikan (maks 5)** di kartu ringkas `GroupArchiveSummary` (§3.20.15). Pakai `memberCount` untuk total. |
 
-> **`startDate` vs `isStarted`:** `startDate` adalah **jadwal** mulai yang dipilih host saat membuat grup. Bila `startDate` masih di depan (`isStartLocked:true`, `isStarted:false`), grup menunggu dan **mulai otomatis** saat tanggalnya tiba (dicek malas saat grup dibaca lewat `/groups/me` atau `/groups/{id}`). Bila `startDate` = hari ini (atau tak dipilih), host bebas menekan Start kapan saja seperti biasa.
+> **`startDate` vs `isStarted`:** `startDate` adalah **jadwal** mulai yang dipilih host saat membuat grup.
+>
+> - **Berjadwal** (`startDate` di masa depan sejak dibuat → `isStartLocked:true`, `isStarted:false`): grup menunggu dan **mulai otomatis** saat tanggalnya tiba (dicek malas lewat `/groups/me` atau `/groups/{id}`). Host boleh membatalkan jadwal lebih awal lewat `startNow:true` (§3.20.5).
+> - **Mulai hari ini** (`startDate` = hari ini atau tak dipilih → `isStartLocked:false`): grup **tidak pernah** mulai otomatis; host menekan Start kapan saja.
+> - Grup berjadwal **yang tanggalnya sudah tiba tapi masih ada anggota pending** tetap `isStartLocked:true` & tidak jalan — host harus memutuskan (tunggu ACC, atau `force:true`).
 
 > **`members` vs `memberCount`:** `members` boleh **lebih pendek** dari `memberCount` — pada kartu ringkas (`GroupArchiveSummary`) hanya 5 pertama untuk tumpukan avatar. Jangan simpulkan jumlah anggota dari `len(members)`; pakai `memberCount`. Untuk roster lengkap, ambil dari `/groups/me`, `/groups/{id}`, atau `/groups/history/{id}`.
 >
@@ -1991,7 +1995,9 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail. Roster anggota 
 
 > **`startNow` menggeser `start_date` ke hari ini.** Porsi dihitung dari hari berjalan, dan **window join 7 hari ikut bergeser** (§3.20.7) — konsisten, karena grup memang mulai hari ini.
 
-> **Start otomatis (berjadwal).** Bila `startDate` di masa depan dan host tidak memakai `startNow`, grup mulai sendiri saat tanggalnya tiba. Pemicunya **malas** — terjadi saat ada permintaan baca yang menyentuh grup (`GET /groups/me` atau `GET /groups/{id}`). Setelah itu `isStarted:true` dan porsi terbagi seperti start biasa. Auto-start **tidak menjatuhkan** anggota `pending` (mereka dibiarkan tanpa porsi) — hanya host yang boleh force-drop manual.
+> **Start otomatis — HANYA grup berjadwal.** Grup mulai sendiri saat tanggalnya tiba **hanya bila** dia **dijadwalkan** (`startDate` di masa depan saat dibuat). Grup "mulai hari ini" **tidak pernah** mulai otomatis — host selalu menekan Start. Pemicunya **malas**: terjadi saat ada permintaan baca yang menyentuh grup (`GET /groups/me` atau `GET /groups/{id}`).
+>
+> **Pending menahan auto-start.** Meski grup berjadwal & tanggalnya tiba, auto-start **berhenti** bila masih ada anggota `pending` — grup tetap `isStarted:false` (dan `isStartLocked:true`). Host harus memutuskan: menunggu mereka ACC, atau memulai manual dengan `force:true`. Auto-start tak pernah menjatuhkan siapa pun.
 
 **Error `409 GROUP_MEMBERS_PENDING`:**
 

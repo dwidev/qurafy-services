@@ -22,7 +22,7 @@ func NewGroupRepository(pool *pgxpool.Pool) GroupRepository {
 	return &groupRepository{pool: pool}
 }
 
-func (r *groupRepository) Create(ctx context.Context, hostUserID, name string, mode grouventity.GroupMode, timezone string, startDate, targetDate time.Time) (GroupRecord, error) {
+func (r *groupRepository) Create(ctx context.Context, hostUserID, name string, mode grouventity.GroupMode, timezone string, startDate, targetDate time.Time, isScheduled bool) (GroupRecord, error) {
 	host, err := parseUUID(hostUserID)
 	if err != nil {
 		return GroupRecord{}, err
@@ -35,6 +35,7 @@ func (r *groupRepository) Create(ctx context.Context, hostUserID, name string, m
 		HostTimezone: timezone,
 		StartDate:    date(startDate),
 		TargetDate:   date(targetDate),
+		IsScheduled:  isScheduled,
 	})
 	if err != nil {
 		return GroupRecord{}, err

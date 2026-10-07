@@ -146,17 +146,37 @@ func (s *Service) Start(ctx context.Context, groupID, userID string, opts StartO
 	return s.startGroup(ctx, record, userID, policy)
 }
 
-// autoStartIfDue memulai grup yang jadwalnya sudah tiba namun belum berjalan,
-// dipanggil MALAS dari jalur baca (pola lazy yang sama seperti kedaluwarsa
-// undangan). Tidak ada yang dijatuhkan: pending dibiarkan (tetap tanpa porsi).
+// autoStartIfDue memulai grup yang DIJADWALKAN ketika tanggalnya tiba, dipanggil
+// MALAS dari jalur baca (pola lazy yang sama seperti kedaluwarsa undangan).
+//
+// Auto-start hanya jalan bila KETIGANYA benar (§6.5):
+//  1. grup memang dijadwalkan ke depan (IsScheduled) — grup "mulai hari ini"
+//     selalu menunggu host menekan Start;
+//  2. tanggalnya sudah tiba;
+//  3. tidak ada anggota pending — kalau ada, start ditahan agar host memutuskan
+//     (tunggu ACC atau force-drop). Start tanpa manusia tak boleh mengambil
+//     keputusan itu, juga tak boleh menjatuhkan siapa pun.
+//
 // Mengembalikan record terbaru (berjalan bila baru saja mulai, atau apa adanya
-// bila belum waktunya / gagal karena sebab non-fatal).
+// bila belum waktunya / tak memenuhi syarat / gagal karena sebab non-fatal).
 func (s *Service) autoStartIfDue(ctx context.Context, record repository.GroupRecord) repository.GroupRecord {
 	if record.IsStarted {
 		return record
 	}
+
+	// (1) Hanya grup berjadwal. Grup "hari ini" tak pernah auto-start.
+	if !record.IsScheduled {
+		return record
+	}
+
+	// (2) Belum tanggalnya.
 	if record.StartDate.After(s.todayIn(loadTimezone(record.HostTimezone))) {
-		return record // belum tanggalnya.
+		return record
+	}
+
+	// (3) Ada pending → tahan. Host memutuskan lewat start manual (force).
+	if pending, pErr := s.members.ListPending(ctx, record.ID); pErr == nil && len(pending) > 0 {
+		return record
 	}
 
 	started, err := s.startGroup(ctx, record, record.HostUserID, pendingIgnore)
@@ -175,6 +195,7 @@ func (s *Service) autoStartIfDue(ctx context.Context, record repository.GroupRec
 		StartDate:    record.StartDate,
 		TargetDate:   record.TargetDate,
 		IsStarted:    true,
+		IsScheduled:  record.IsScheduled,
 		Status:       record.Status,
 	}
 }

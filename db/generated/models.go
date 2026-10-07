@@ -133,6 +133,7 @@ type KhatamGroup struct {
 	StartDate        pgtype.Date
 	TargetDate       pgtype.Date
 	IsStarted        bool
+	IsScheduled      bool
 	TargetStartSurah pgtype.Int4
 	TargetStartAyah  pgtype.Int4
 	TargetEndSurah   pgtype.Int4

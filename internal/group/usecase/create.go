@@ -137,11 +137,16 @@ func (s *Service) CreateGroup(ctx context.Context, input CreateGroupInput) (grou
 		}
 	}
 
+	// Dijadwalkan = startDate benar-benar di depan relatif hari ini (zona host).
+	// Penanda NIAT ini disimpan agar auto-start tak keliru menjalankan grup
+	// "mulai hari ini" setelah tanggalnya tiba (keduanya jadi start_date hari ini).
+	isScheduled := startDate.After(s.todayIn(loadTimezone(timezone)))
+
 	// Awal grup = startDate terpilih (hari ini bila tak dipilih). Porsi dihitung
 	// relatif ke titik ini saat Start — baik start manual maupun otomatis.
 	var created repository.GroupRecord
 	err = s.tx.RunInTx(ctx, func(tx repository.GroupTx) error {
-		group, cErr := tx.CreateGroup(ctx, input.HostUserID, name, grouventity.GroupMode(input.Mode), timezone, startDate, targetDate)
+		group, cErr := tx.CreateGroup(ctx, input.HostUserID, name, grouventity.GroupMode(input.Mode), timezone, startDate, targetDate, isScheduled)
 		if cErr != nil {
 			return cErr
 		}
@@ -255,7 +260,7 @@ func (s *Service) groupViewFor(ctx context.Context, record repository.GroupRecor
 
 	v := viewer{ID: viewerID, IsHost: record.HostUserID == viewerID}
 
-	return buildGroup(record, v, members, percent, 0, s.todayIn(loadTimezone(record.HostTimezone))), nil
+	return buildGroup(record, v, members, percent, 0), nil
 }
 
 // groupViewWithMembers merakit Group memakai daftar anggota yang SUDAH diambil
@@ -269,7 +274,7 @@ func (s *Service) groupViewWithMembers(ctx context.Context, record repository.Gr
 
 	v := viewer{ID: viewerID, IsHost: record.HostUserID == viewerID}
 
-	return buildGroup(record, v, members, percent, 0, s.todayIn(loadTimezone(record.HostTimezone))), nil
+	return buildGroup(record, v, members, percent, 0), nil
 }
 
 // collectivePercent menghitung progres kolektif = porsi tuntas / total porsi.

@@ -87,6 +87,10 @@ type groupRecord struct {
 	StartDate    time.Time
 	TargetDate   time.Time
 	IsStarted    bool
+	// IsScheduled: niat host saat create — grup dijadwalkan mulai otomatis
+	// (startDate di masa depan) vs "mulai hari ini" (manual). Dipakai auto-start
+	// untuk membedakan keduanya setelah tanggalnya tiba.
+	IsScheduled  bool
 	Status       grouventity.GroupStatus
 	LastActivity time.Time
 }
@@ -101,6 +105,7 @@ func mapGroupRecord(row generated.KhatamGroup) groupRecord {
 		StartDate:    row.StartDate.Time,
 		TargetDate:   row.TargetDate.Time,
 		IsStarted:    row.IsStarted,
+		IsScheduled:  row.IsScheduled,
 		Status:       grouventity.GroupStatus(row.Status),
 		LastActivity: row.LastActivityAt.Time,
 	}

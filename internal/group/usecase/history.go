@@ -92,7 +92,7 @@ func (s *Service) historySummary(ctx context.Context, row repository.HistoryRow,
 
 	v := viewer{ID: userID, IsHost: record.HostUserID == userID}
 
-	group := buildGroup(record, v, members, percent, memberPreviewLimit, s.todayIn(loadTimezone(record.HostTimezone)))
+	group := buildGroup(record, v, members, percent, memberPreviewLimit)
 
 	// Porsi tuntas vs total dari sebaran status (§6.0.6).
 	counts, err := s.relaySlots.CountByStatus(ctx, record.ID)

@@ -249,6 +249,7 @@ func TestStart_AutoWhenScheduleArrives(t *testing.T) {
 
 	rec := store.groups[groupID]
 	rec.StartDate = day(2026, 9, 10) // sudah lewat clock 09-12 → due
+	rec.IsScheduled = true
 	store.groups[groupID] = rec
 
 	view, err := svc.Me(ctx, "u-host")
@@ -269,23 +270,40 @@ func TestStart_AutoWhenScheduleArrives(t *testing.T) {
 	}
 }
 
-// TestStart_AutoDoesNotDropPending memastikan auto-start TIDAK menjatuhkan
-// anggota pending — mereka tetap ada (tanpa porsi). Hanya host yang boleh
-// force-drop manual.
-func TestStart_AutoDoesNotDropPending(t *testing.T) {
+// TestAutoStart_BlockedByPending memastikan auto-start TERTAHAN bila masih ada
+// anggota pending: grup berjadwal yang tanggalnya tiba TIDAK jalan sendiri.
+// Host harus memutuskan (tunggu ACC, atau start manual dengan force).
+//
+// Perilaku ini sengaja BERUBAH dari sebelumnya (dulu auto-start tetap jalan dan
+// mengabaikan pending). Start tanpa manusia tak boleh mengambil keputusan itu.
+func TestAutoStart_BlockedByPending(t *testing.T) {
 	svc, store := newTestService(entitlement.TierFree)
 	ctx := context.Background()
 	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
 
 	rec := store.groups[groupID]
 	rec.StartDate = day(2026, 9, 10) // due
+	rec.IsScheduled = true
 	store.groups[groupID] = rec
 	addPending(t, store, groupID, "u-b", "Budi")
 
-	if _, err := svc.Me(ctx, "u-host"); err != nil {
+	view, err := svc.Me(ctx, "u-host")
+	if err != nil {
 		t.Fatalf("Me: %v", err)
 	}
 
+	if view.Group.IsStarted {
+		t.Fatal("auto-start harus TERTAHAN saat masih ada pending")
+	}
+	if len(store.slots[groupID]) != 0 {
+		t.Fatal("belum boleh ada porsi selagi tertahan pending")
+	}
+	// Grup berjadwal yang tertahan tetap terkunci sampai host membereskan.
+	if !view.Group.IsStartLocked {
+		t.Fatal("grup berjadwal yang tertahan harus tetap terkunci")
+	}
+
+	// Pending tetap utuh — tak ada yang dijatuhkan diam-diam.
 	found := false
 	for _, row := range store.members[groupID] {
 		if row.UserID == "u-b" && row.MembershipStatus == grouventity.MembershipPending {
@@ -293,13 +311,15 @@ func TestStart_AutoDoesNotDropPending(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Fatal("anggota pending harus TETAP ada setelah auto-start")
+		t.Fatal("anggota pending harus tetap ada (tak dijatuhkan)")
 	}
-	// Dan tak dapat porsi.
-	for _, s := range store.slots[groupID] {
-		if s.AssigneeID != nil && *s.AssigneeID == "u-b" {
-			t.Fatalf("pending u-b tidak boleh dapat porsi %s", s.ID)
-		}
+
+	// Host bisa membereskan lewat start manual + force.
+	if _, err := svc.Start(ctx, groupID, "u-host", StartOptions{Force: true}); err != nil {
+		t.Fatalf("start manual force: %v", err)
+	}
+	if !store.groups[groupID].IsStarted {
+		t.Fatal("grup harus jalan setelah host force-start")
 	}
 }
 
@@ -311,6 +331,7 @@ func TestStart_AutoNotBeforeSchedule(t *testing.T) {
 
 	rec := store.groups[groupID]
 	rec.StartDate = day(2026, 9, 20) // masih di depan
+	rec.IsScheduled = true
 	store.groups[groupID] = rec
 
 	view, err := svc.Me(ctx, "u-host")
@@ -334,6 +355,7 @@ func TestStart_AutoThenManualIsIdempotent(t *testing.T) {
 
 	rec := store.groups[groupID]
 	rec.StartDate = day(2026, 9, 10) // due
+	rec.IsScheduled = true
 	store.groups[groupID] = rec
 
 	if _, err := svc.Me(ctx, "u-host"); err != nil {
@@ -347,5 +369,111 @@ func TestStart_AutoThenManualIsIdempotent(t *testing.T) {
 	}
 	if len(store.slots[groupID]) != slotCount {
 		t.Fatal("porsi tidak boleh dibuat ulang")
+	}
+}
+
+// TestAutoStart_TodayStartNeverAutoStarts memastikan grup "mulai hari ini"
+// (IsScheduled=false, startDate = hari ini) TIDAK PERNAH auto-start — host harus
+// menekan Start. Regresi untuk bug: grup hari-ini dulu jalan sendiri tanpa host.
+func TestAutoStart_TodayStartNeverAutoStarts(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
+
+	// seedGroupWithHost: StartDate = hari ini (clock 09-12), IsScheduled = false.
+	view, err := svc.Me(ctx, "u-host")
+	if err != nil {
+		t.Fatalf("Me: %v", err)
+	}
+	if view.Group.IsStarted {
+		t.Fatal("grup 'mulai hari ini' tak boleh auto-start tanpa host")
+	}
+	if view.Group.IsStartLocked {
+		t.Fatal("grup 'mulai hari ini' tidak terkunci")
+	}
+
+	// Host tetap bisa memulai manual.
+	if _, err := svc.Start(ctx, groupID, "u-host", StartOptions{}); err != nil {
+		t.Fatalf("start manual: %v", err)
+	}
+	if !store.groups[groupID].IsStarted {
+		t.Fatal("host harus bisa memulai manual")
+	}
+}
+
+// TestAutoStart_NotScheduledFutureDateDoesNotStart memastikan pertahanan
+// berlapis: tanggal depan TAPI IsScheduled=false tetap tak auto-start.
+// (IsScheduled adalah penentu utama, bukan perbandingan tanggal.)
+func TestAutoStart_NotScheduledFutureDateDoesNotStart(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
+
+	rec := store.groups[groupID]
+	rec.StartDate = day(2026, 9, 10) // sudah lewat, tapi...
+	rec.IsScheduled = false          // ...tak pernah dijadwalkan
+	store.groups[groupID] = rec
+
+	view, err := svc.Me(ctx, "u-host")
+	if err != nil {
+		t.Fatalf("Me: %v", err)
+	}
+	if view.Group.IsStarted {
+		t.Fatal("grup tak-terjadwal tak boleh auto-start meski tanggal lewat")
+	}
+}
+
+// TestAutoStart_ScheduledNoPendingStarts memastikan jalur bahagia tetap utuh:
+// grup berjadwal yang tanggalnya tiba & tanpa pending mulai otomatis.
+func TestAutoStart_ScheduledNoPendingStarts(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
+
+	rec := store.groups[groupID]
+	rec.StartDate = day(2026, 9, 10) // due
+	rec.IsScheduled = true
+	store.groups[groupID] = rec
+
+	if _, err := svc.Me(ctx, "u-host"); err != nil {
+		t.Fatalf("Me: %v", err)
+	}
+	if !store.groups[groupID].IsStarted {
+		t.Fatal("grup berjadwal tanpa pending harus mulai otomatis")
+	}
+	if len(store.slots[groupID]) == 0 {
+		t.Fatal("auto-start harus membagi porsi")
+	}
+}
+
+// TestCreateGroup_SetsIsScheduledFromStartDate memastikan create menandai
+// IsScheduled dari niat host: startDate depan → true; hari ini → false.
+func TestCreateGroup_SetsIsScheduledFromStartDate(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+
+	// Berjadwal (startDate depan).
+	scheduled, err := svc.CreateGroup(ctx, CreateGroupInput{
+		HostUserID: "u-a", Name: "G", Mode: "estafet",
+		StartDate: day(2026, 9, 20), TargetDate: day(2026, 10, 6),
+		Timezone: "UTC",
+	})
+	if err != nil {
+		t.Fatalf("CreateGroup(berjadwal): %v", err)
+	}
+	if !store.groups[scheduled.ID].IsScheduled {
+		t.Fatal("startDate depan harus menandai IsScheduled=true")
+	}
+
+	// Mulai hari ini (startDate kosong = hari ini).
+	today, err := svc.CreateGroup(ctx, CreateGroupInput{
+		HostUserID: "u-b", Name: "G", Mode: "estafet",
+		TargetDate: day(2026, 10, 6), Timezone: "UTC",
+	})
+	if err != nil {
+		t.Fatalf("CreateGroup(hari ini): %v", err)
+	}
+	if store.groups[today.ID].IsScheduled {
+		t.Fatal("startDate hari ini harus menandai IsScheduled=false")
 	}
 }

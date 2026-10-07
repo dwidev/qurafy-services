@@ -29,7 +29,7 @@ const analyticsPointWindow = 30
 // cuplikan maksimal sebanyak itu (kartu ringkas). MemberCount tetap jumlah
 // anggota AKTIF sebenarnya (undangan pending tidak dihitung), terlepas dari
 // pemotongan roster.
-func buildGroup(record repository.GroupRecord, v viewer, members []repository.MemberRow, progressPercent, memberLimit int, today time.Time) grouventity.Group {
+func buildGroup(record repository.GroupRecord, v viewer, members []repository.MemberRow, progressPercent, memberLimit int) grouventity.Group {
 	membersOut := make([]grouventity.GroupMember, 0, len(members))
 	for _, m := range members {
 		if memberLimit > 0 && len(membersOut) >= memberLimit {
@@ -49,7 +49,7 @@ func buildGroup(record repository.GroupRecord, v viewer, members []repository.Me
 		IsArchived:                record.Status == grouventity.GroupStatusArchived,
 		IsHost:                    record.HostUserID == v.ID,
 		IsStarted:                 record.IsStarted,
-		IsStartLocked:             !record.IsStarted && record.StartDate.After(today),
+		IsStartLocked:             record.IsScheduled && !record.IsStarted,
 		Members:                   membersOut,
 	}
 }

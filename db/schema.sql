@@ -510,6 +510,7 @@ CREATE TABLE IF NOT EXISTS khatam_groups (
     start_date         DATE NOT NULL,
     target_date        DATE NOT NULL,
     is_started         BOOLEAN NOT NULL DEFAULT false,
+    is_scheduled       BOOLEAN NOT NULL DEFAULT false,
     target_start_surah INT,
     target_start_ayah  INT,
     target_end_surah   INT,

@@ -26,6 +26,7 @@ func TestDetail_LobbyHasNoSlots(t *testing.T) {
 	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
 	lobby := store.groups[groupID]
 	lobby.StartDate = day(2026, 9, 20) // masih di depan (clock 09-12)
+	lobby.IsScheduled = true
 	store.groups[groupID] = lobby
 
 	detail, err := svc.Detail(ctx, groupID, "u-host")
@@ -186,6 +187,7 @@ func TestDetail_JSONCarriesLobbyStartFlags(t *testing.T) {
 	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
 	lobby := store.groups[groupID]
 	lobby.StartDate = day(2026, 9, 20) // di depan clock 09-12
+	lobby.IsScheduled = true
 	store.groups[groupID] = lobby
 
 	detail, err := svc.Detail(ctx, groupID, "u-host")
@@ -233,6 +235,7 @@ func TestMe_JSONCarriesStartFlags(t *testing.T) {
 	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
 	lobby := store.groups[groupID]
 	lobby.StartDate = day(2026, 9, 20) // di depan clock 09-12
+	lobby.IsScheduled = true
 	store.groups[groupID] = lobby
 
 	view, err := svc.Me(ctx, "u-host")

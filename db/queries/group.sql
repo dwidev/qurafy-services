@@ -7,8 +7,8 @@
 
 -- name: CreateKhatamGroup :one
 INSERT INTO khatam_groups (
-    host_user_id, name, mode, host_timezone, start_date, target_date
-) VALUES ($1, $2, $3, $4, $5, $6)
+    host_user_id, name, mode, host_timezone, start_date, target_date, is_scheduled
+) VALUES ($1, $2, $3, $4, $5, $6, $7)
 RETURNING *;
 
 -- name: FindKhatamGroupByID :one
