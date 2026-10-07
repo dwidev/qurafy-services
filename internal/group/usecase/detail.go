@@ -141,12 +141,19 @@ func (s *Service) settleRelayDeadlines(ctx context.Context, record repository.Gr
 	_ = s.relaySlots.OpenMissed(ctx, record.ID, yesterday)
 }
 
-// upcomingSlots mengambil potongan giliran Detail: porsi pemanggil hari ini +
-// beberapa giliran terdekat setelahnya (§10 butir 16).
+// upcomingSlots mengambil potongan giliran Detail (§10 butir 16):
+//
+//   - Satu giliran pemanggil pada/setelah hari ini sebagai hero ("giliranku").
+//   - Lalu giliran-giliran berikutnya MILIK SIAPA PUN, urut waktu global —
+//     supaya layar menampilkan papan giliran GRUP, bukan hanya porsi pemanggil.
+//
+// Porsi pemanggil yang lain TIDAK ikut memenuhi kuota: kalau ikut, pemanggil
+// dengan giliran padat akan menghabiskan seluruh kuota dan giliran anggota lain
+// tak pernah tampil. Bila pemanggil tak punya giliran mendatang, potongan tetap
+// diisi giliran grup (hero absen).
 func (s *Service) upcomingSlots(all []repository.RelaySlotRecord, userID string, loc *time.Location, names map[string]string, consent map[string]bool) []grouventity.RelaySlot {
 	today := s.todayIn(loc)
 
-	// Porsi milik pemanggil, urut waktu.
 	mine := make([]repository.RelaySlotRecord, 0)
 	rest := make([]repository.RelaySlotRecord, 0)
 
@@ -163,30 +170,55 @@ func (s *Service) upcomingSlots(all []repository.RelaySlotRecord, userID string,
 
 	out := make([]grouventity.RelaySlot, 0, detailSlotCount+1)
 
-	// Giliran pemanggil pada/ setelah hari ini lebih dulu (hero "giliranku").
-	for _, rec := range mine {
-		if !rec.ScheduledDate.Before(today) {
-			out = append(out, s.buildSlotWithHolder(rec, userID, names, consent))
-		}
-		if len(out) >= 1 {
+	// (1) Hero: giliran pemanggil paling awal pada/setelah hari ini.
+	var hero *repository.RelaySlotRecord
+	for i := range mine {
+		if !mine[i].ScheduledDate.Before(today) {
+			hero = &mine[i]
+			out = append(out, s.buildSlotWithHolder(mine[i], userID, names, consent))
 			break
 		}
 	}
 
-	// Beberapa giliran berikutnya (siapa pun pemegangnya).
-	for _, rec := range append(mine, rest...) {
+	// (2) Isi sisa kuota dari giliran berikutnya siapa pun, urut waktu global.
+	// Porsi pemanggil yang lain dilewati (kecuali yang sudah jadi hero) agar
+	// giliran anggota lain kebagian tempat.
+	for _, rec := range rest {
 		if len(out) >= detailSlotCount+1 {
 			break
-		}
-		// Lewati duplikat yang sudah dimasukkan sebagai giliran pemanggil.
-		if containsSlot(out, rec.ID) {
-			continue
 		}
 		if rec.ScheduledDate.Before(today) {
 			continue
 		}
 		out = append(out, s.buildSlotWithHolder(rec, userID, names, consent))
 	}
+
+	// (3) Bila giliran grup masih kurang (mis. grup kecil & mayoritas porsi milik
+	// pemanggil), lengkapi dari porsi pemanggil lain yang belum dipakai.
+	if len(out) < detailSlotCount+1 {
+		for _, rec := range mine {
+			if len(out) >= detailSlotCount+1 {
+				break
+			}
+			if hero != nil && rec.ID == hero.ID {
+				continue
+			}
+			if rec.ScheduledDate.Before(today) {
+				continue
+			}
+			out = append(out, s.buildSlotWithHolder(rec, userID, names, consent))
+		}
+	}
+
+	// Urutkan ulang berdasarkan waktu agar papan terbaca kronologis: hero tidak
+	// selalu paling awal bila ada giliran grup yang lebih dekat. Pemanggil tetap
+	// dapat melihat gilirannya sendiri lewat isMe.
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Date != out[j].Date {
+			return out[i].Date < out[j].Date
+		}
+		return out[i].DayNumber < out[j].DayNumber
+	})
 
 	return out
 }
@@ -256,15 +288,6 @@ func effectiveConsent(consent map[string]bool, viewerIsHost bool) map[string]boo
 	}
 
 	return out
-}
-
-func containsSlot(slots []grouventity.RelaySlot, id string) bool {
-	for _, slot := range slots {
-		if slot.ID == id {
-			return true
-		}
-	}
-	return false
 }
 
 func sameDay(a, b time.Time) bool {

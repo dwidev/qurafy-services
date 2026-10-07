@@ -45,7 +45,8 @@ func TestDetail_LobbyHasNoSlots(t *testing.T) {
 }
 
 // TestDetail_HeroShowsCallersUpcomingSlot memastikan porsi pemanggil pada/ setelah
-// hari ini tampil lebih dulu di potongan relaySlots.
+// hari ini ikut tampil di potongan relaySlots (hero "giliranku"), dan potongan
+// urut kronologis.
 func TestDetail_HeroShowsCallersUpcomingSlot(t *testing.T) {
 	svc, store := newTestService(entitlement.TierFree)
 	ctx := context.Background()
@@ -59,6 +60,11 @@ func TestDetail_HeroShowsCallersUpcomingSlot(t *testing.T) {
 	g := store.groups[groupID]
 	g.IsStarted = true
 	store.groups[groupID] = g
+	store.members[groupID] = append(store.members[groupID], repository.MemberRow{
+		UserID: "u-other", Role: grouventity.MemberRoleMember,
+		MembershipStatus: grouventity.MembershipActive, Name: "u-other",
+		ProgressVisible: true,
+	})
 
 	detail, err := svc.Detail(ctx, groupID, "u-host")
 	if err != nil {
@@ -67,8 +73,116 @@ func TestDetail_HeroShowsCallersUpcomingSlot(t *testing.T) {
 	if len(detail.RelaySlots) == 0 {
 		t.Fatal("potongan relaySlots harus terisi")
 	}
+	// Hari ini (giliran pemanggil) paling awal, jadi tampil pertama.
 	if detail.RelaySlots[0].DayNumber != 1 {
-		t.Fatalf("giliran pemanggil hari ini harus tampil dulu, dapat hari %d", detail.RelaySlots[0].DayNumber)
+		t.Fatalf("giliran hari ini harus tampil dulu, dapat hari %d", detail.RelaySlots[0].DayNumber)
+	}
+	if !detail.RelaySlots[0].IsMe {
+		t.Fatal("porsi hari ini milik pemanggil harus isMe:true")
+	}
+}
+
+// TestDetail_PotonganMenampilkanGiliranGrup mengunci perbaikan bug: porsi
+// pemanggil yang PADAT tidak boleh menghabiskan kuota potongan sampai giliran
+// anggota lain tak pernah tampil. Potongan harus memuat giliran grup.
+func TestDetail_PotonganMenampilkanGiliranGrup(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
+
+	// Pemanggil punya giliran padat: 8 hari berturut-turut milik u-host.
+	// Plus satu giliran milik u-other di hari ke-9.
+	var slots []repository.RelaySlotRecord
+	for i := 1; i <= 8; i++ {
+		slots = append(slots, slot(groupID, i, day(2026, 9, 11+i), 1, i, 1, i+10,
+			grouventity.RelaySlotScheduled, "u-host"))
+	}
+	other := slot(groupID, 9, day(2026, 9, 20), 1, 900, 1, 950,
+		grouventity.RelaySlotScheduled, "u-other")
+	slots = append(slots, other)
+	store.slots[groupID] = slots
+
+	g := store.groups[groupID]
+	g.IsStarted = true
+	store.groups[groupID] = g
+	// u-other harus terdaftar sebagai anggota agar nama pemegangnya terpetakan.
+	store.members[groupID] = append(store.members[groupID], repository.MemberRow{
+		UserID: "u-other", Role: grouventity.MemberRoleMember,
+		MembershipStatus: grouventity.MembershipActive, Name: "u-other",
+		ProgressVisible: true,
+	})
+
+	detail, err := svc.Detail(ctx, groupID, "u-host")
+	if err != nil {
+		t.Fatalf("Detail: %v", err)
+	}
+
+	if len(detail.RelaySlots) == 0 {
+		t.Fatal("potongan relaySlots harus terisi")
+	}
+
+	// INTI PERBAIKAN: giliran u-other harus muncul, bukan tenggelam oleh porsi
+	// pemanggil yang lain.
+	seenOther := false
+	for _, s := range detail.RelaySlots {
+		if s.HolderName != nil && *s.HolderName == "u-other" {
+			seenOther = true
+		}
+	}
+	if !seenOther {
+		t.Fatalf("giliran anggota lain harus tampil di potongan grup, dapat %d porsi: %+v",
+			len(detail.RelaySlots), detail.RelaySlots)
+	}
+
+	// Potongan harus kronologis (hari menaik).
+	for i := 1; i < len(detail.RelaySlots); i++ {
+		if detail.RelaySlots[i-1].DayNumber > detail.RelaySlots[i].DayNumber {
+			t.Fatalf("potongan harus urut hari menaik: %d lalu %d",
+				detail.RelaySlots[i-1].DayNumber, detail.RelaySlots[i].DayNumber)
+		}
+	}
+
+	// Kuota tetap dihormati.
+	if len(detail.RelaySlots) > detailSlotCount+1 {
+		t.Fatalf("potongan maksimal %d, dapat %d", detailSlotCount+1, len(detail.RelaySlots))
+	}
+}
+
+// TestDetail_TanpaGiliranTetapIsiGrup memastikan pemanggil TANPA giliran
+// mendatang tetap menerima potongan giliran grup (layar tak kosong).
+func TestDetail_TanpaGiliranTetapIsiGrup(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
+
+	// Semua porsi milik u-other; pemanggil u-host tak punya giliran.
+	var slots []repository.RelaySlotRecord
+	for i := 1; i <= 5; i++ {
+		slots = append(slots, slot(groupID, i, day(2026, 9, 11+i), 1, i, 1, i+10,
+			grouventity.RelaySlotScheduled, "u-other"))
+	}
+	store.slots[groupID] = slots
+
+	g := store.groups[groupID]
+	g.IsStarted = true
+	store.groups[groupID] = g
+	// u-other bukan anggota seed; tambahkan agar nama terpetakan.
+	store.members[groupID] = append(store.members[groupID], repository.MemberRow{
+		UserID: "u-other", Role: grouventity.MemberRoleMember,
+		MembershipStatus: grouventity.MembershipActive, Name: "u-other",
+	})
+
+	detail, err := svc.Detail(ctx, groupID, "u-host")
+	if err != nil {
+		t.Fatalf("Detail: %v", err)
+	}
+	if len(detail.RelaySlots) == 0 {
+		t.Fatal("potongan harus berisi giliran grup meski pemanggil tak punya giliran")
+	}
+	for _, s := range detail.RelaySlots {
+		if s.IsMe {
+			t.Fatalf("pemanggil tak punya giliran, tak boleh ada isMe:true: %+v", s)
+		}
 	}
 }
 

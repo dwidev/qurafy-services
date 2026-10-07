@@ -549,7 +549,7 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail.
 
 | Field            | Isi                                                                                       | Dipakai layar Detail untuk                                                       |
 | ---------------- | ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `relaySlots`     | **Potongan** giliran: porsi "hari ini / giliranku" + beberapa giliran terdekat (mis. ~4). | Hero ("giliranku hari ini", "Giliran sisa") + daftar **"Giliran berikutnya"**.   |
+| `relaySlots`     | **Potongan** giliran, urut kronologis: satu giliran pemanggil (hero "giliranku") + giliran berikutnya **milik siapa pun** (mis. total ~5). Porsi pemanggil yang lain tidak menghabiskan kuota. | Hero ("giliranku hari ini") + daftar **"Giliran berikutnya" (giliran grup)**. |
 | `openRelayCount` | Angka **total** porsi terbuka (mis. `7`).                                                  | Badge jumlah di label "Bagian terbuka".                                          |
 
 > **Bagian terbuka TIDAK dikirim di Detail.** Tidak ada lagi field `openRelaySlots`. Klien memuat daftarnya **langsung dari §6.4** `GET /groups/{groupId}/relay-slots?status=open&page=1&limit=20` (paginasi 1-based). Detail hanya memberi `openRelayCount` untuk badge, supaya klien tahu ada berapa tanpa panggilan tambahan.
@@ -1207,7 +1207,7 @@ CREATE TABLE group_invites (
 | 13  | Notifikasi kelompok     | Kategori **`kelompok`** (ke-5); satu sakelar kategori `groupEnabled` (menyala bawaan, semua tier); tunduk jam tenang & batas push sistem; rekalkulasi cukup via halaman grup       |
 | 14  | Ubah `targetDate`       | **Host saja** (`PATCH /groups/{id}`); hanya hari ini ke depan (`BR-CORE-3`)                                                                                                        |
 | 15  | Restore grup            | Endpoint `POST /groups/{id}/restore` (`isArchived:true` → `false`)                                                                                                                 |
-| 16  | Potongan Detail         | `relaySlots` = giliran "hari ini/giliranku" + **~4 berikutnya**; `openRelayCount` = angka badge. **Bagian terbuka tidak dikirim di Detail** — daftarnya dari §6.4 (`?status=open`)          |
+| 16  | Potongan Detail         | `relaySlots` = satu giliran pemanggil (hero) + giliran berikutnya **milik siapa pun**, urut kronologis (total ~5); `openRelayCount` = angka badge. Porsi pemanggil yang lain **tidak** menghabiskan kuota — kalau ikut, giliran anggota lain tak pernah tampil. Pemanggil tanpa giliran tetap menerima giliran grup. **Bagian terbuka tidak dikirim di Detail** — daftarnya dari §6.4 (`?status=open`) |
 | 17  | "Terdekat" porsi terbuka | Urut **waktu menaik** (paling awal tiba)                                                                                                                                          |
 | 18  | Jendela analitik        | **30 titik `progress` terakhir**, `rangeStart`–`rangeEnd` konsisten                                                                                                                |
 | 19  | Satu grup aktif         | "Satu" = **keanggotaan yang diikuti** (`GET /groups/me`), bukan hosting. Host Pro boleh kelola beberapa grup; hanya satu yang ia ikuti aktif (§4)                                    |
