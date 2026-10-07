@@ -576,7 +576,7 @@ Sumber **papan penuh** — detail grup hanya kirim potongan (§6.3).
 | -------- | ------- | --------------------------------------------------------------------------------------------------- |
 | `page`   | `1`     | Halaman (1-based).                                                                                  |
 | `limit`  | `20`    | Jumlah per halaman; maksimum 50 (dijepit bila lebih).                                                |
-| `status` | `all`   | Filter opsional: `scheduled` \| `running` \| `done` \| `missed` \| `open` (porsi terbuka) \| `all`. |
+| `status` | `all`   | Filter opsional: `scheduled` \| `running` \| `done` \| `missed` \| `open` (porsi terbuka) \| `all`. `open` difilter **di query** (`open_for_relay AND assignee_id IS NULL`), bukan setelah fetch — agar satu halaman berisi porsi terbuka saja dan `totalItems` akurat. |
 | `date`   | —       | Opsional, `YYYY-MM-DD`, untuk lompat ke satu hari tertentu.                                         |
 
 **Response `200`** — envelope paginasi `api-contract.md` §0: `data` = **array** `RelaySlot` (urut waktu), plus key sibling `pagination`:

@@ -60,7 +60,7 @@ func (r *relaySlotRepository) ListByGroup(ctx context.Context, groupID string) (
 	return mapRelaySlots(rows), nil
 }
 
-func (r *relaySlotRepository) ListPaged(ctx context.Context, groupID string, status *string, onDate *time.Time, limit, offset int) ([]RelaySlotRecord, int, error) {
+func (r *relaySlotRepository) ListPaged(ctx context.Context, groupID string, status *string, onDate *time.Time, openOnly bool, limit, offset int) ([]RelaySlotRecord, int, error) {
 	parsed, err := parseUUID(groupID)
 	if err != nil {
 		return nil, 0, err
@@ -72,20 +72,22 @@ func (r *relaySlotRepository) ListPaged(ctx context.Context, groupID string, sta
 	}
 
 	rows, err := generated.New(r.pool).ListRelaySlotsPaged(ctx, generated.ListRelaySlotsPagedParams{
-		GroupID: parsed,
-		Status:  text(status),
-		Date:    dateParam,
-		Limit:   int32(limit),
-		Offset:  int32(offset),
+		GroupID:  parsed,
+		Status:   text(status),
+		Date:     dateParam,
+		OpenOnly: openOnly,
+		Limit:    int32(limit),
+		Offset:   int32(offset),
 	})
 	if err != nil {
 		return nil, 0, err
 	}
 
 	total, err := generated.New(r.pool).CountRelaySlots(ctx, generated.CountRelaySlotsParams{
-		GroupID: parsed,
-		Status:  text(status),
-		Date:    dateParam,
+		GroupID:  parsed,
+		Status:   text(status),
+		Date:     dateParam,
+		OpenOnly: openOnly,
 	})
 	if err != nil {
 		return nil, 0, err

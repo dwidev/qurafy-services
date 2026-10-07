@@ -1831,7 +1831,7 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail. Roster anggota 
 | -------- | ------- | ----------------------------------------------------------------------------------------------------- |
 | `page`   | `1`     | Halaman (1-based).                                                                                    |
 | `limit`  | `20`    | Jumlah per halaman; maksimum 50. Dijepit ke 50 bila lebih.                                             |
-| `status` | `all`   | Filter opsional: `scheduled` \| `running` \| `done` \| `missed` \| `open` \| `all`.                    |
+| `status` | `all`   | Filter opsional: `scheduled` \| `running` \| `done` \| `missed` \| `open` \| `all`. `open` = porsi terbuka untuk relay (`openForRelay:true` & tanpa pemegang); difilter **di query** sehingga satu halaman berisi porsi terbuka saja dan `pagination.totalItems` hanya menghitung porsi terbuka. |
 | `date`   | —       | Opsional, `YYYY-MM-DD`, lompat ke satu hari tertentu.                                                  |
 
 **Response `200 OK`** — envelope paginasi (§0): `data` = **array** `RelaySlot` (urut waktu), plus key sibling `pagination`:

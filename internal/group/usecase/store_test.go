@@ -381,7 +381,7 @@ func (m *memStore) ListByGroup(ctx context.Context, groupID string) ([]repositor
 	return out, nil
 }
 
-func (m *memStore) ListPaged(ctx context.Context, groupID string, status *string, onDate *time.Time, limit, offset int) ([]repository.RelaySlotRecord, int, error) {
+func (m *memStore) ListPaged(ctx context.Context, groupID string, status *string, onDate *time.Time, openOnly bool, limit, offset int) ([]repository.RelaySlotRecord, int, error) {
 	all, _ := m.ListByGroup(ctx, groupID)
 	filtered := make([]repository.RelaySlotRecord, 0, len(all))
 	for _, rec := range all {
@@ -389,6 +389,9 @@ func (m *memStore) ListPaged(ctx context.Context, groupID string, status *string
 			continue
 		}
 		if onDate != nil && !sameDate(rec.ScheduledDate, *onDate) {
+			continue
+		}
+		if openOnly && !(rec.OpenForRelay && rec.AssigneeID == nil) {
 			continue
 		}
 		filtered = append(filtered, rec)

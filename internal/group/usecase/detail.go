@@ -83,11 +83,14 @@ func (s *Service) RelaySlots(ctx context.Context, groupID, userID string, params
 	// Filter status: "open" dipetakan ke porsi terbuka; sisanya diteruskan apa
 	// adanya ke query kolom status.
 	var statusFilter *string
+	openOnly := false
 	switch status {
 	case "", "all":
 	case "open":
-		// Porsi terbuka adalah flag turunan, bukan kolom status: query kolom
-		// status di-skip lalu disaring setelah fetch.
+		// Porsi terbuka adalah flag turunan, bukan kolom status. Filter ini
+		// dikerjakan DI QUERY (openOnly), bukan setelah fetch, supaya satu
+		// halaman benar-benar berisi porsi terbuka dan `total` akurat.
+		openOnly = true
 	case "scheduled", "running", "done", "missed":
 		value := status
 		statusFilter = &value
@@ -97,7 +100,7 @@ func (s *Service) RelaySlots(ctx context.Context, groupID, userID string, params
 
 	// Limit & offset datang dari handler (bawaan 20/halaman, §3.20.4).
 	limit := params.Limit
-	records, total, err := s.relaySlots.ListPaged(ctx, groupID, statusFilter, onDate, limit, params.Offset())
+	records, total, err := s.relaySlots.ListPaged(ctx, groupID, statusFilter, onDate, openOnly, limit, params.Offset())
 	if err != nil {
 		return nil, pagination.Meta{}, err
 	}
@@ -115,13 +118,7 @@ func (s *Service) RelaySlots(ctx context.Context, groupID, userID string, params
 
 	slots := make([]grouventity.RelaySlot, 0, len(records))
 	for _, rec := range records {
-		slot := s.buildSlotWithHolder(rec, userID, names, holderConsent)
-
-		// Filter "open" hanya meloloskan porsi terbuka.
-		if status == "open" && !slot.IsOpenForRelay {
-			continue
-		}
-		slots = append(slots, slot)
+		slots = append(slots, s.buildSlotWithHolder(rec, userID, names, holderConsent))
 	}
 
 	return slots, pagination.NewMeta(params, total), nil

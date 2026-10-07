@@ -121,16 +121,23 @@ SELECT count(*) FROM group_relay_slots
 WHERE group_id = $1
   AND ($2::text IS NULL OR status = $2)
   AND ($3::date IS NULL OR scheduled_date = $3)
+  AND (NOT $4::boolean OR (open_for_relay AND assignee_id IS NULL))
 `
 
 type CountRelaySlotsParams struct {
-	GroupID pgtype.UUID
-	Status  pgtype.Text
-	Date    pgtype.Date
+	GroupID  pgtype.UUID
+	Status   pgtype.Text
+	Date     pgtype.Date
+	OpenOnly bool
 }
 
 func (q *Queries) CountRelaySlots(ctx context.Context, arg CountRelaySlotsParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countRelaySlots, arg.GroupID, arg.Status, arg.Date)
+	row := q.db.QueryRow(ctx, countRelaySlots,
+		arg.GroupID,
+		arg.Status,
+		arg.Date,
+		arg.OpenOnly,
+	)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -1317,16 +1324,18 @@ SELECT id, group_id, assignee_id, day_number, scheduled_date, slot_start, slot_e
 WHERE group_id = $1
   AND ($2::text IS NULL OR status = $2)
   AND ($3::date IS NULL OR scheduled_date = $3)
+  AND (NOT $4::boolean OR (open_for_relay AND assignee_id IS NULL))
 ORDER BY day_number ASC, slot_start ASC NULLS FIRST, start_surah, start_ayah
-LIMIT $5 OFFSET $4
+LIMIT $6 OFFSET $5
 `
 
 type ListRelaySlotsPagedParams struct {
-	GroupID pgtype.UUID
-	Status  pgtype.Text
-	Date    pgtype.Date
-	Offset  int32
-	Limit   int32
+	GroupID  pgtype.UUID
+	Status   pgtype.Text
+	Date     pgtype.Date
+	OpenOnly bool
+	Offset   int32
+	Limit    int32
 }
 
 func (q *Queries) ListRelaySlotsPaged(ctx context.Context, arg ListRelaySlotsPagedParams) ([]GroupRelaySlot, error) {
@@ -1334,6 +1343,7 @@ func (q *Queries) ListRelaySlotsPaged(ctx context.Context, arg ListRelaySlotsPag
 		arg.GroupID,
 		arg.Status,
 		arg.Date,
+		arg.OpenOnly,
 		arg.Offset,
 		arg.Limit,
 	)

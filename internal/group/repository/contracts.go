@@ -78,7 +78,10 @@ type MemberRepository interface {
 type RelaySlotRepository interface {
 	CreateMany(ctx context.Context, groupID string, slots []RelaySlotRecord) error
 	ListByGroup(ctx context.Context, groupID string) ([]RelaySlotRecord, error)
-	ListPaged(ctx context.Context, groupID string, status *string, onDate *time.Time, limit, offset int) ([]RelaySlotRecord, int, error)
+	// ListPaged mengembalikan porsi satu halaman. Bila openOnly true, hanya
+	// porsi terbuka (open_for_relay AND assignee_id IS NULL) yang disertakan —
+	// filter dilakukan di query, bukan setelah fetch, agar paginasi & total benar.
+	ListPaged(ctx context.Context, groupID string, status *string, onDate *time.Time, openOnly bool, limit, offset int) ([]RelaySlotRecord, int, error)
 	FindByID(ctx context.Context, groupID, slotID string) (RelaySlotRecord, bool, error)
 	// Take mengklaim porsi secara atomik. bool false = sudah diambil orang lain.
 	Take(ctx context.Context, groupID, slotID, userID string) (RelaySlotRecord, bool, error)

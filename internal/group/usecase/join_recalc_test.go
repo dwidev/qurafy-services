@@ -149,6 +149,53 @@ func TestRelaySlots_PaginationMeta(t *testing.T) {
 	}
 }
 
+// TestRelaySlots_FilterOpenPaginatesInQuery mengunci bug: filter status=open
+// dulu diterapkan SETELAH fetch, sehingga porsi terbuka yang berada di luar
+// halaman pertama hasil query "semua" tak pernah tampil — halaman kosong
+// meski porsi terbuka ada. Filter harus dikerjakan di query, dan total harus
+// menghitung hanya porsi terbuka.
+func TestRelaySlots_FilterOpenPaginatesInQuery(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
+
+	// 25 porsi terjadwal; hanya 2 yang terbuka, dan keduanya jauh (index 20 & 24
+	// dalam urutan waktu) — di luar halaman pertama berukuran 10.
+	slots := make([]repository.RelaySlotRecord, 0, 25)
+	for i := 1; i <= 25; i++ {
+		rec := slot(groupID, i, day(2026, 9, 12).AddDate(0, 0, i), 1, i, 1, i+1, grouventity.RelaySlotScheduled, "u-host")
+		if i == 20 || i == 24 {
+			rec.Status = grouventity.RelaySlotMissed
+			rec.OpenForRelay = true
+			rec.AssigneeID = nil
+		}
+		slots = append(slots, rec)
+	}
+	store.slots[groupID] = slots
+	g := store.groups[groupID]
+	g.IsStarted = true
+	store.groups[groupID] = g
+
+	page1, meta, err := svc.RelaySlots(ctx, groupID, "u-host", pagParams(10, 1), "open", nil)
+	if err != nil {
+		t.Fatalf("RelaySlots open: %v", err)
+	}
+	if len(page1) != 2 {
+		t.Fatalf("halaman open = %d, mau 2 porsi terbuka", len(page1))
+	}
+	if meta.TotalItems != 2 {
+		t.Fatalf("totalItems open = %d, mau 2 (bukan 25)", meta.TotalItems)
+	}
+	for _, s := range page1 {
+		if !s.IsOpenForRelay {
+			t.Fatalf("porsi %s tidak terbuka tapi ikut terkirim", s.ID)
+		}
+		if s.HolderName != nil {
+			t.Fatalf("porsi terbuka %s tidak boleh punya pemegang", s.ID)
+		}
+	}
+}
+
 // TestMe_ReturnsArchivedGroupForActiveMember memastikan anggota aktif tetap bisa
 // melihat grupnya walau grup berstatus arsip (perlu untuk layar riwayat/restore).
 func TestMe_ReturnsArchivedGroupForActiveMember(t *testing.T) {
