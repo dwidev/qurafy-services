@@ -66,6 +66,8 @@ Business rule di balik tiap endpoint (kenapa suatu validasi ada, bagaimana cara 
   - [3.20.17 `DELETE /groups/{groupId}` — Hapus grup permanen](#32017-delete-groupsgroupid--hapus-grup-permanen-hard-delete)
   - [3.20.18 Error register (Khatam Bareng)](#32018-error-register-khatam-bareng)
   - [3.20.19 Undangan pending (diundang → Terima/Tolak)](#32019-undangan-pending-diundang--terimatolak)
+  - [3.20.20 `POST /groups/{groupId}/sessions` — Catat sesi baca grup](#3220-post-groupsgroupidsessions--catat-sesi-baca-grup)
+  - [3.20.21 `GET /groups/{groupId}/sessions` — Riwayat sesi baca grup](#3221-get-groupsgroupidsessions--riwayat-sesi-baca-grup)
 - [4. Reminders (`/api/v1/reminders`)](#4-reminders-apiv1reminders)
   - [4.1 Get Reminders](#41-get-reminders)
   - [4.2 Update Reminders](#42-update-reminders)
@@ -2379,6 +2381,89 @@ Saat host membuat grup dengan `inviteUserIds` (§3.20.2), pengguna yang dipilih 
 
 ---
 
+### 3.20.20 `POST /groups/{groupId}/sessions` — Catat sesi baca grup
+
+- **Endpoint:** `POST /api/v1/khatam/groups/{groupId}/sessions`
+- **Auth:** Bearer Token + `X-Timezone`.
+- **Aturan:** `BR-GROUP-11` / `BR-GROUP-12` (`docs/features/khatam-group.md` §8).
+
+Anggota mencatat bacaan pada **porsi estafet miliknya**. Sesi yang menutup
+**seluruh** ayat porsi otomatis menandai porsi `done` — inilah satu-satunya
+penulis status `done`, dan yang membuat `collectiveProgressPercent` bergerak.
+
+**Body:**
+
+```json
+{
+  "slotId": "uuid-porsi",
+  "start": { "surah": 2, "verse": 1 },
+  "end": { "surah": 2, "verse": 20 },
+  "startedAt": "2026-09-12T08:00:00Z",
+  "endedAt": "2026-09-12T08:10:00Z",
+  "durationSeconds": 600,
+  "requestId": "uuid-opsional"
+}
+```
+
+- `slotId` **wajib**. Porsi harus milik pemanggil (`403 NOT_YOUR_SLOT` bila bukan).
+- `start` wajib; `end` opsional (tanpa `end`, sesi dihitung sejauh satu ayat).
+- Posisi harus **di dalam** rentang ayat porsi, dan `start` **tidak boleh mundur**
+  dari akhir sesi sebelumnya pada porsi itu (`422 INVALID_REQUEST`).
+- `startedAt`/`endedAt` RFC3339. `requestId` opsional untuk idempotensi.
+
+**Response `201 Created`:**
+
+```json
+{
+  "code": "201",
+  "message": "success",
+  "data": {
+    "session": {
+      "id": "uuid-sesi",
+      "groupId": "uuid-grup",
+      "slotId": "uuid-porsi",
+      "userId": "uuid-user",
+      "start": { "surah": 2, "verse": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة", "juz": 1, "page": 2 },
+      "end":   { "surah": 2, "verse": 20, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة", "juz": 1, "page": 3 },
+      "startedAt": "2026-09-12T08:00:00Z",
+      "endedAt": "2026-09-12T08:10:00Z",
+      "durationSeconds": 600,
+      "createdAt": "2026-09-12T08:10:01Z"
+    },
+    "slot": { "...": "RelaySlot terkini (§3.20.4) — status menjadi done bila tertutup penuh" },
+    "collectiveProgressPercent": 42
+  }
+}
+```
+
+`slot` & `collectiveProgressPercent` dikirim agar klien tak perlu memuat ulang papan.
+
+**Efek analytics:** sesi ditulis ke rollup harian dengan `scope="group"`. Bar
+mingguan/bulanan menampilkan segmen **personal** dan **grup** terpisah (bertumpuk)
+pada hari yang sama; **streak pribadi tidak tersentuh** (`BR-GROUP-12`).
+
+### 3.20.21 `GET /groups/{groupId}/sessions` — Riwayat sesi baca grup
+
+- **Endpoint:** `GET /api/v1/khatam/groups/{groupId}/sessions`
+- **Auth:** Bearer Token.
+
+**Response `200 OK`:**
+
+```json
+{
+  "code": "200",
+  "message": "success",
+  "data": {
+    "sessions": [
+      { "id": "uuid-sesi", "groupId": "uuid-grup", "slotId": "uuid-porsi", "userId": "uuid-user", "start": { "...": "" }, "end": { "...": "" }, "startedAt": "2026-09-12T08:00:00Z", "endedAt": "2026-09-12T08:10:00Z", "durationSeconds": 600, "createdAt": "2026-09-12T08:10:01Z" }
+    ]
+  }
+}
+```
+
+**Privasi (`BR-GROUP-1`):** sesi anggota tanpa `progressVisible` **disembunyikan**
+dari anggota lain; host melihat semua; setiap anggota selalu melihat sesinya sendiri.
+
 ### 3.20.18 Error register (Khatam Bareng)
 
 Error mengikuti envelop §0 (`{"code","message"}`). Kode-kode ini **dipetakan ke layar** di klien.
@@ -2408,6 +2493,11 @@ Error mengikuti envelop §0 (`{"code","message"}`). Kode-kode ini **dipetakan ke
 | `ALREADY_IN_ACTIVE_GROUP`   | 409  | Terima undangan saat sudah aktif di grup lain.         |
 | `RELAY_SLOT_ALREADY_TAKEN`  | 409  | Porsi sudah dipegang.                                  |
 | `RELAY_SLOT_NOT_OPEN`       | 409  | Porsi tidak terbuka untuk relay.                       |
+| `RELAY_SLOT_NOT_FOUND`      | 404  | Porsi (`slotId`) tak ada di grup ini.                  |
+| `NOT_YOUR_SLOT`             | 403  | Catat sesi pada porsi milik anggota lain (§3.20.20).   |
+| `RELAY_SLOT_ALREADY_DONE`   | 409  | Catat sesi pada porsi yang sudah tuntas.               |
+| `GROUP_NOT_STARTED`         | 409  | Catat sesi saat grup masih di ruang tunggu.            |
+| `GROUP_MAX_SESSIONS_EXCEEDED` | 422 | Sesi per porsi melebihi batas (30).                    |
 | `NOT_GROUP_PARTICIPANT`     | 403  | Grup bukan bagian dari riwayat pemanggil.              |
 | `PAUSE_QUOTA_EXCEEDED`      | 422  | Gabung dengan `pause` melebihi kuota jeda.             |
 | `INVALID_REQUEST`           | 400  | Hapus grup (§3.20.17) tanpa `confirm=true`, `status` filter tak dikenal, `targetDate` bukan `YYYY-MM-DD`. |
@@ -3270,6 +3360,15 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
 > - **Klien Mobile WAJIB menggunakan `durationMinutes`** yang disediakan Backend untuk menampilkan angka menit di seluruh komponen Analytics (Weekly Bar, Recent History, Calendar, Summary) agar angka selalu sinkron.
 > - Field `durationSeconds` tetap disediakan sebagai raw data jika klien ingin menampilkan format detail seperti `"Xm Ys"`.
 > - Status `paused` pada `monthlyOverview.calendar` (dan `consistency[].status` di §3.5) menandai hari yang berada di dalam rentang jeda rencana khatam: bukan hari gagal, bukan pula hari baca. `summary.currentStreak` tidak berkurang karena jeda, dan hari jeda tidak pernah berstatus `missed`. Rentang jeda tersedia pada `plan.pauses[]` (§3.13).
+>
+> **Catatan Segmen Personal vs Khatam Bareng (bar bertumpuk):**
+>
+> - Bacaan dari **Khatam Bareng** (sesi grup, §3.20.20) tercatat pada segmen terpisah, bukan dicampur ke angka personal.
+> - `durationMinutes` & `pagesRead` = segmen **personal**; `groupDurationMinutes` & `groupPagesRead` = segmen **Khatam Bareng**. Klien menumpuk (stack) keduanya agar satu hari menampilkan dua warna.
+> - `weeklyOverview` menambahkan `totalGroupDurationSeconds` & `totalGroupPagesRead` sebagai total segmen grup; `totalDurationSeconds` & `totalPagesRead` tetap total personal.
+> - Pada `monthlyOverview.calendar` & `weeksBreakdown` berlaku pasangan yang sama (`durationMinutes`/`groupMinutes`, `pagesRead`/`groupPagesRead`). `sumDurations` tetap personal.
+> - **`isTargetMet` dihitung dari segmen personal saja.** Bacaan grup tidak menandai target harian tercapai (target adalah disiplin pribadi), dan **streak pribadi tidak tersentuh** oleh bacaan grup (`BR-GROUP-12`).
+> - Field-field ini **aditif**: klien lama tetap jalan tanpa perubahan.
 
 **Response `200 OK`:**
 
@@ -3292,14 +3391,18 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
     "weeklyOverview": {
       "weekRange": "15 - 21 Sep 2026",
       "totalDurationSeconds": 15480,
+      "totalGroupDurationSeconds": 3600,
       "totalPagesRead": 70,
+      "totalGroupPagesRead": 16,
       "dailyTargetMinutes": 20,
       "bars": [
         {
           "day": "Sen",
           "date": "2026-09-15",
           "durationMinutes": 25,
+          "groupDurationMinutes": 10,
           "pagesRead": 10,
+          "groupPagesRead": 4,
           "isTargetMet": true,
           "isToday": false
         },
@@ -3307,7 +3410,9 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
           "day": "Sel",
           "date": "2026-09-16",
           "durationMinutes": 20,
+          "groupDurationMinutes": 0,
           "pagesRead": 8,
+          "groupPagesRead": 0,
           "isTargetMet": true,
           "isToday": false
         },
@@ -3315,7 +3420,9 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
           "day": "Rab",
           "date": "2026-09-17",
           "durationMinutes": 0,
+          "groupDurationMinutes": 0,
           "pagesRead": 0,
+          "groupPagesRead": 0,
           "isTargetMet": false,
           "isToday": false
         },
@@ -3323,7 +3430,9 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
           "day": "Kam",
           "date": "2026-09-18",
           "durationMinutes": 45,
+          "groupDurationMinutes": 0,
           "pagesRead": 18,
+          "groupPagesRead": 0,
           "isTargetMet": true,
           "isToday": false
         },
@@ -3331,7 +3440,9 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
           "day": "Jum",
           "date": "2026-09-19",
           "durationMinutes": 30,
+          "groupDurationMinutes": 0,
           "pagesRead": 12,
+          "groupPagesRead": 0,
           "isTargetMet": true,
           "isToday": false
         },
@@ -3339,7 +3450,9 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
           "day": "Sab",
           "date": "2026-09-20",
           "durationMinutes": 15,
+          "groupDurationMinutes": 0,
           "pagesRead": 6,
+          "groupPagesRead": 0,
           "isTargetMet": false,
           "isToday": false
         },
@@ -3347,7 +3460,9 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
           "day": "Min",
           "date": "2026-09-21",
           "durationMinutes": 20,
+          "groupDurationMinutes": 0,
           "pagesRead": 8,
+          "groupPagesRead": 0,
           "isTargetMet": true,
           "isToday": true
         }
@@ -3367,28 +3482,36 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
           "weekNumber": 1,
           "label": "1 - 7 Sep",
           "pagesRead": 60,
+          "groupPagesRead": 6,
           "durationMinutes": 180,
+          "groupMinutes": 30,
           "activeDays": 7
         },
         {
           "weekNumber": 2,
           "label": "8 - 14 Sep",
           "pagesRead": 55,
+          "groupPagesRead": 10,
           "durationMinutes": 165,
+          "groupMinutes": 45,
           "activeDays": 6
         },
         {
           "weekNumber": 3,
           "label": "15 - 21 Sep",
           "pagesRead": 70,
+          "groupPagesRead": 0,
           "durationMinutes": 210,
+          "groupMinutes": 0,
           "activeDays": 6
         },
         {
           "weekNumber": 4,
           "label": "22 - 30 Sep",
           "pagesRead": 70,
+          "groupPagesRead": 0,
           "durationMinutes": 210,
+          "groupMinutes": 0,
           "activeDays": 5
         }
       ],
@@ -3398,28 +3521,36 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
           "dayNumber": 1,
           "status": "completed",
           "durationMinutes": 25,
-          "pagesRead": 8
+          "groupMinutes": 5,
+          "pagesRead": 8,
+          "groupPagesRead": 2
         },
         {
           "date": "2026-09-02",
           "dayNumber": 2,
           "status": "missed",
           "durationMinutes": 0,
-          "pagesRead": 0
+          "groupMinutes": 0,
+          "pagesRead": 0,
+          "groupPagesRead": 0
         },
         {
           "date": "2026-09-21",
           "dayNumber": 21,
           "status": "today",
           "durationMinutes": 20,
-          "pagesRead": 8
+          "groupMinutes": 0,
+          "pagesRead": 8,
+          "groupPagesRead": 0
         },
         {
           "date": "2026-09-22",
           "dayNumber": 22,
           "status": "upcoming",
           "durationMinutes": 0,
-          "pagesRead": 0
+          "groupMinutes": 0,
+          "pagesRead": 0,
+          "groupPagesRead": 0
         },
         {
           "date": "2026-09-23",

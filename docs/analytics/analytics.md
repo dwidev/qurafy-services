@@ -47,6 +47,7 @@ CREATE TABLE user_daily_reading_stats (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     activity_date DATE NOT NULL,
+    scope TEXT NOT NULL DEFAULT 'personal' CHECK (scope IN ('personal', 'group')),
     total_duration_seconds INT NOT NULL DEFAULT 0,
     total_pages_read INT NOT NULL DEFAULT 0,
     total_verses_read INT NOT NULL DEFAULT 0,
@@ -56,12 +57,14 @@ CREATE TABLE user_daily_reading_stats (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 
-    CONSTRAINT uq_user_activity_date UNIQUE (user_id, activity_date)
+    CONSTRAINT uq_user_activity_date_scope UNIQUE (user_id, activity_date, scope)
 );
 
 CREATE INDEX idx_user_daily_stats_lookup ON user_daily_reading_stats(user_id, activity_date DESC);
 CREATE INDEX idx_user_daily_stats_range ON user_daily_reading_stats(user_id, activity_date);
 ```
+
+> **Segmen scope (`personal` vs `group`).** Satu hari kini bisa punya **dua baris** rollup: `scope='personal'` (khatam pribadi) dan `scope='group'` (Khatam Bareng, `BR-GROUP-12`). `UNIQUE (user_id, activity_date, scope)` menjaga keduanya berdampingan. Bar analitik (`weeklyOverview`, `monthlyOverview.calendar`/`weeksBreakdown`) memisahkan kedua segmen: `durationMinutes`/`pagesRead` = personal, `groupDurationMinutes`/`groupPagesRead` (kalender: `groupMinutes`) = grup, dan klien menumpuknya. `isTargetMet` hanya dari segmen personal; **`user_reading_streaks` tidak dipengaruhi bacaan grup** (streak adalah disiplin pribadi). Sesi grup ditulis lewat `POST /khatam/groups/{groupId}/sessions` (api-contract §3.20.20). Migrasi: `0031_group_reading_sessions.sql`, `0032_reading_stats_scope.sql`.
 
 ---
 
