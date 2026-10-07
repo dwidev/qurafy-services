@@ -30,7 +30,7 @@ Khatam Bareng memungkinkan sekelompok pengguna **menuntaskan bacaan bersama-sama
 
 1. **Satu pengguna = satu grup aktif.** UI tab "Bareng" menampilkan **grup tunggal** atau keadaan kosong. Karena itu endpoint utama berbentuk **"grup milikku"** — `GET /groups/me` (bukan daftar grup). Di bawah grup aktif, tab yang sama juga menampilkan **riwayat** grup yang sudah berakhir (read-only) lewat `GET /groups/history`.
 2. **Ruang tunggu (lobby).** Setelah grup dibuat, anggota masuk **lobby** sampai host menekan Start (`isStarted: false` → `true`). Porsi/progres belum berjalan selama lobby.
-3. **Detail ringan, papan penuh terpisah.** `GET /groups/{id}` hanya mengirim **potongan** (`relaySlots` terdekat + `openRelaySlots` + `openRelayCount`); papan penuh lewat endpoint **berpaginasi** (§6.4).
+3. **Detail ringan, papan penuh terpisah.** `GET /groups/{id}` hanya mengirim **potongan** (`relaySlots` terdekat + `openRelayCount`); papan penuh **dan bagian terbuka** lewat endpoint **berpaginasi** (§6.4).
 
 **Aturan yang mengikat wire shape:**
 
@@ -264,7 +264,7 @@ Prefix: `/api/v1/khatam/groups`. Semua endpoint butuh Auth (Security Headers + B
 | -------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
 | `GET`    | `/groups/me`                                  | Grup tunggal yang diikuti pemanggil, atau `null`                                                  | Bearer                                          |
 | `POST`   | `/groups`                                     | Buat grup (pembuat otomatis host & anggota ke-1). Mode `estafet` saja di v1                        | Free ≤1 grup & ≤5 anggota; Pro ≤50 & multi-grup |
-| `GET`    | `/groups/{groupId}`                           | Detail: `group` (dengan `members` penuh) + potongan `relaySlots` + `openRelaySlots` + `openRelayCount` | Hanya anggota grup                              |
+| `GET`    | `/groups/{groupId}`                           | Detail: `group` (dengan `members` penuh) + potongan `relaySlots` + `openRelayCount` | Hanya anggota grup                              |
 | `GET`    | `/groups/{groupId}/relay-slots`               | Papan giliran penuh, **berpaginasi**                                                              | Anggota; tanpa identitas tanpa consent          |
 | `POST`   | `/groups/{groupId}/start`                     | Mulai grup dari ruang tunggu (`isStarted:true`). Host saja                                        | Host                                            |
 | `POST`   | `/groups/{groupId}/relay-slots/{slotId}/take` | Ambil porsi terbuka → langsung milik pemanggil. **Atomik**                                        | Anggota; porsi harus `isOpenForRelay`           |
@@ -521,48 +521,31 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail.
         "isOpenForRelay": false
       }
     ],
-    "openRelaySlots": [
-      {
-        "id": "slot-6",
-        "dayNumber": 4,
-        "date": "2026-09-15",
-        "timeRange": "14:00 – 20:00",
-        "verseRange": "Ali Imran 1 – 30",
-        "start": { "surah": 3, "verse": 1, "surahNameId": "Ali 'Imran", "surahNameArabic": "آل عمران", "juz": 3, "page": 9 },
-        "end": { "surah": 3, "verse": 30, "surahNameId": "Ali 'Imran", "surahNameArabic": "آل عمران", "juz": 3, "page": 11 },
-        "verseCount": 30,
-        "status": "scheduled",
-        "holderName": null,
-        "isMe": false,
-        "isHidden": false,
-        "isOpenForRelay": true
-      }
-    ],
     "openRelayCount": 7
   }
 }
 ```
 
-**Tiga sumber porsi:**
+**Dua sumber porsi di Detail:**
 
 | Field            | Isi                                                                                       | Dipakai layar Detail untuk                                                       |
 | ---------------- | ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
 | `relaySlots`     | **Potongan** giliran: porsi "hari ini / giliranku" + beberapa giliran terdekat (mis. ~4). | Hero ("giliranku hari ini", "Giliran sisa") + daftar **"Giliran berikutnya"**.   |
-| `openRelaySlots` | **Cuplikan** porsi terbuka — maksimum **5 terdekat**. Bukan daftar penuh.                | Teaser "Bagian terbuka"; **bukan** daftar berpaginasi.                           |
 | `openRelayCount` | Angka **total** porsi terbuka (mis. `7`).                                                  | Badge jumlah di label "Bagian terbuka".                                          |
+
+> **Bagian terbuka TIDAK dikirim di Detail.** Tidak ada lagi field `openRelaySlots`. Klien memuat daftarnya **langsung dari §6.4** `GET /groups/{groupId}/relay-slots?status=open&page=1&limit=20` (paginasi 1-based). Detail hanya memberi `openRelayCount` untuk badge, supaya klien tahu ada berapa tanpa panggilan tambahan.
 
 **Aturan payload:**
 
 | Field            | Grup berjalan (`isStarted:true`) | Ruang tunggu (`isStarted:false`)            |
 | ---------------- | -------------------------------- | ------------------------------------------- |
 | `relaySlots`     | potongan giliran                 | `[]`                                        |
-| `openRelaySlots` | sebagian porsi terbuka           | `[]`                                        |
 | `openRelayCount` | total terbuka (`0` bila tak ada) | `0`                                         |
 | `group.members`  | daftar anggota (penuh)           | anggota yang sudah bergabung (roster lobby) |
 
-> **Catatan klien:** porsi terbuka bisa muncul di **kedua** daftar; klien menyaring porsi terbuka dari "Giliran berikutnya" agar tidak dobel. Backend cukup kirim kedua field sesuai isinya. **Papan giliran penuh** diambil terpisah & berpaginasi (§6.4).
+> **Catatan klien:** porsi terbuka bisa muncul di "Giliran berikutnya"; klien menyaringnya agar tidak dobel. **Papan giliran penuh & bagian terbuka** diambil terpisah & berpaginasi (§6.4).
 >
-> **Paging "Bagian terbuka" — jangan mulai dari `openRelaySlots`.** Detail hanya memberi cuplikan **5** terdekat, dan **urutannya tidak dijamin sama** dengan §6.4 (Detail urut **(tanggal, jam)**; §6.4 urut `day_number, slot_start, start_surah, start_ayah`). Jadi **jangan** tampilkan 5 cuplikan itu lalu lanjut `page=2` — item bisa **terlewat atau dobel**. Daftar berpaginasi dirender 100% dari §6.4: `GET /groups/{groupId}/relay-slots?status=open&page=1&limit=20`, lanjut `page=2, 3, …` (`page` **1-based**). `openRelaySlots` cukup untuk teaser/badge, `openRelayCount` untuk angka total.
+> **Paging "Bagian terbuka".** Daftar dirender 100% dari §6.4: `GET /groups/{groupId}/relay-slots?status=open&page=1&limit=20`, lanjut `page=2, 3, …` (`page` **1-based**). Detail **tidak** mengirim daftarnya — hanya `openRelayCount` untuk badge. Filter `open` dikerjakan di query (`open_for_relay AND assignee_id IS NULL`), jadi satu halaman berisi porsi terbuka saja dan `pagination.totalItems` akurat.
 
 **Error:** `404 GROUP_NOT_FOUND` · `403 GROUP_NOT_MEMBER`.
 
@@ -1114,9 +1097,9 @@ CREATE TABLE group_invites (
 4. **Unit test** mencakup:
    - **Mode Estafet:** pembagian rata ayat tepat `6236` & tidak memotong ayat; penempatan slot hari→jam; relay porsi; rekalkulasi anggota baru (`BR-GROUP-10`) — termasuk **porsi selesai tak berubah, porsi hari ini ke bawah tak disentuh, urutan anggota tetap, anggota baru dapat porsi terakhir**.
    - **Satu grup aktif:** `GET /groups/me` mengembalikan satu grup atau `null`; partial unique index menolak grup aktif kedua.
-   - **Lobby vs berjalan:** grup `isStarted:false` mengembalikan `relaySlots:[]`, `openRelaySlots:[]`, `openRelayCount:0`; `POST /start` non-host → `GROUP_HOST_ONLY`, grup berjalan → `GROUP_ALREADY_STARTED`.
+   - **Lobby vs berjalan:** grup `isStarted:false` mengembalikan `relaySlots:[]`, `openRelayCount:0`; `POST /start` non-host → `GROUP_HOST_ONLY`, grup berjalan → `GROUP_ALREADY_STARTED`.
    - **"Bagian terbuka":** `isOpenForRelay:true` hanya saat porsi belum ada pemegang; ambil → `running` milik pengambil & **atomik** (dua ambil serentak → satu sukses, satu `RELAY_SLOT_ALREADY_TAKEN`).
-   - **Detail ringan:** `GET /groups/{id}` mengirim potongan `relaySlots` + `openRelaySlots` + `openRelayCount`; papan penuh hanya lewat §6.4 berpaginasi.
+   - **Detail ringan:** `GET /groups/{id}` mengirim potongan `relaySlots` + `openRelayCount`; papan penuh **dan bagian terbuka** hanya lewat §6.4 berpaginasi (Detail tidak mengirim `openRelaySlots`).
    - **Consent & privasi:** anggota tanpa consent → `progressPercent:null` (bukan `0`); bacaan pemegang tersembunyi tak muncul di `memberDetails`; analitik & riwayat tak mengembalikan field peringkat (`BR-GROUP-3`); tak ada catatan/refleksi di payload grup (`BR-GROUP-5`).
    - **Analitik:** `progress` urut menaik; `slots` jumlahkan benar; `rangeStart`/`rangeEnd` konsisten; anggota tanpa consent → `readings:[]` + angka `0`.
    - **Riwayat:** `GET /groups/history` urut terbaru dulu, boleh `[]`; `GET /groups/history/{id}` mengirim `{group, members, summary}` dengan `members` **lengkap**.
@@ -1151,7 +1134,7 @@ CREATE TABLE group_invites (
 | 13  | Notifikasi kelompok     | Kategori **`kelompok`** (ke-5); satu sakelar kategori `groupEnabled` (menyala bawaan, semua tier); tunduk jam tenang & batas push sistem; rekalkulasi cukup via halaman grup       |
 | 14  | Ubah `targetDate`       | **Host saja** (`PATCH /groups/{id}`); hanya hari ini ke depan (`BR-CORE-3`)                                                                                                        |
 | 15  | Restore grup            | Endpoint `POST /groups/{id}/restore` (`isArchived:true` → `false`)                                                                                                                 |
-| 16  | Potongan Detail         | `openRelaySlots` = **5 terdekat**; `relaySlots` = giliran "hari ini/giliranku" + **~4 berikutnya**. Konstanta sama untuk semua klien                                              |
+| 16  | Potongan Detail         | `relaySlots` = giliran "hari ini/giliranku" + **~4 berikutnya**; `openRelayCount` = angka badge. **Bagian terbuka tidak dikirim di Detail** — daftarnya dari §6.4 (`?status=open`)          |
 | 17  | "Terdekat" porsi terbuka | Urut **waktu menaik** (paling awal tiba)                                                                                                                                          |
 | 18  | Jendela analitik        | **30 titik `progress` terakhir**, `rangeStart`–`rangeEnd` konsisten                                                                                                                |
 | 19  | Satu grup aktif         | "Satu" = **keanggotaan yang diikuti** (`GET /groups/me`), bukan hosting. Host Pro boleh kelola beberapa grup; hanya satu yang ia ikuti aktif (§4)                                    |

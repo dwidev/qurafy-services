@@ -147,15 +147,19 @@ type RelaySlot struct {
 // GroupDetail adalah payload gabungan untuk layar Detail (§6.0.8 / §6.3):
 // satu panggilan cukup untuk seluruh layar. Roster anggota ada di Group.Members
 // (penuh) — tidak ada field Members terpisah di level ini.
+//
+// Bagian terbuka sengaja TIDAK diikutkan sebagai daftar: klien memuatnya
+// langsung dari endpoint relay-slots berpaginasi (?status=open). Yang tersisa di
+// sini hanya OpenRelayCount sebagai angka badge, supaya klien tahu ada berapa
+// porsi terbuka tanpa panggilan tambahan.
 type GroupDetail struct {
 	Group          Group       `json:"group"`
 	RelaySlots     []RelaySlot `json:"relaySlots"`
-	OpenRelaySlots []RelaySlot `json:"openRelaySlots"`
 	OpenRelayCount int         `json:"openRelayCount"`
 }
 
 // GroupLobby adalah payload ruang tunggu (isStarted:false): hanya roster anggota,
-// tanpa porsi. Bentuknya = GroupDetail dengan relaySlots/openRelaySlots kosong.
+// tanpa porsi. Bentuknya = GroupDetail dengan relaySlots kosong.
 
 // GroupInvite adalah info undangan (§6.7).
 type GroupInvite struct {

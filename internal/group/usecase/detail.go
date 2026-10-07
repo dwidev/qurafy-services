@@ -13,7 +13,9 @@ import (
 )
 
 // Detail mengembalikan seluruh data layar Detail dalam satu payload (§6.3):
-// group + members + potongan relaySlots + openRelaySlots + openRelayCount.
+// group + members + potongan relaySlots + openRelayCount. Daftar bagian terbuka
+// TIDAK diikutkan di sini — klien memuatnya dari endpoint relay-slots
+// berpaginasi (?status=open); hanya jumlahnya yang dikirim sebagai badge.
 func (s *Service) Detail(ctx context.Context, groupID, userID string) (grouventity.GroupDetail, error) {
 	record, err := s.memberGroup(ctx, groupID, userID)
 	if err != nil {
@@ -49,7 +51,6 @@ func (s *Service) Detail(ctx context.Context, groupID, userID string) (grouventi
 	detail := grouventity.GroupDetail{
 		Group:          group,
 		RelaySlots:     []grouventity.RelaySlot{},
-		OpenRelaySlots: []grouventity.RelaySlot{},
 		OpenRelayCount: 0,
 	}
 
@@ -64,7 +65,6 @@ func (s *Service) Detail(ctx context.Context, groupID, userID string) (grouventi
 	}
 
 	detail.RelaySlots = s.upcomingSlots(all, userID, loc, names, holderConsent)
-	detail.OpenRelaySlots = s.openSlotPreview(all, userID, names, holderConsent)
 	detail.OpenRelayCount = len(openSlots(all))
 
 	return detail, nil
@@ -182,24 +182,6 @@ func (s *Service) upcomingSlots(all []repository.RelaySlotRecord, userID string,
 			continue
 		}
 		out = append(out, s.buildSlotWithHolder(rec, userID, names, consent))
-	}
-
-	return out
-}
-
-// openSlotPreview mengambil 5 porsi terbuka terdekat (§10 butir 16–17).
-func (s *Service) openSlotPreview(all []repository.RelaySlotRecord, viewerUserID string, names map[string]string, consent map[string]bool) []grouventity.RelaySlot {
-	open := openSlots(all)
-	sortByTime(open)
-
-	limit := openSlotPreviewCount
-	if len(open) < limit {
-		limit = len(open)
-	}
-
-	out := make([]grouventity.RelaySlot, 0, limit)
-	for _, rec := range open[:limit] {
-		out = append(out, s.buildSlotWithHolder(rec, viewerUserID, names, consent))
 	}
 
 	return out

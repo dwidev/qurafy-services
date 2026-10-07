@@ -1788,15 +1788,6 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail. Roster anggota 
         "verseCount": 20, "status": "running", "holderName": "Kamu", "isMe": true, "isHidden": false, "isOpenForRelay": false
       }
     ],
-    "openRelaySlots": [
-      {
-        "id": "slot-6", "dayNumber": 4, "date": "2026-09-15", "timeRange": "14:00 – 20:00",
-        "verseRange": "Ali Imran 1 – 30",
-        "start": { "surah": 3, "verse": 1, "surahNameId": "Ali 'Imran", "surahNameArabic": "آل عمران", "juz": 3, "page": 9 },
-        "end": { "surah": 3, "verse": 30, "surahNameId": "Ali 'Imran", "surahNameArabic": "آل عمران", "juz": 3, "page": 11 },
-        "verseCount": 30, "status": "scheduled", "holderName": null, "isMe": false, "isHidden": false, "isOpenForRelay": true
-      }
-    ],
     "openRelayCount": 7
   }
 }
@@ -1805,23 +1796,19 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail. Roster anggota 
 | Field            | Isi                                                                                     | Dipakai layar Detail untuk                                                       |
 | ---------------- | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
 | `relaySlots`     | **Potongan** giliran: "hari ini / giliranku" + beberapa giliran terdekat (mis. ~4).       | Hero ("giliranku hari ini") + daftar **"Giliran berikutnya"**.                    |
-| `openRelaySlots` | **Cuplikan** porsi terbuka — maksimum **5 terdekat**. Bukan daftar penuh.                | Teaser/badge "Bagian terbuka"; **bukan** daftar berpaginasi (lihat catatan).      |
 | `openRelayCount` | Angka **total** porsi terbuka.                                                           | Badge jumlah di label "Bagian terbuka".                                           |
 
-> **`openRelaySlots` vs paging — jangan dicampur.** `openRelaySlots` hanya cuplikan **5** terdekat, dan **urutannya tidak dijamin identik** dengan urutan endpoint berpaginasi §6.4 (`RelaySlots`): Detail mengurutkan berdasarkan **(tanggal, jam)** sedangkan §6.4 mengurutkan `day_number, slot_start, start_surah, start_ayah`. Karena itu klien **tidak boleh** memakai 5 cuplikan ini sebagai "halaman 1" lalu lanjut ke §6.4 `page=2` — risiko item **terlewat atau dobel**.
->
-> **Pola yang benar:** daftar **"Bagian terbuka"** yang berpaginasi dirender **100% dari §6.4** `GET /groups/{groupId}/relay-slots?status=open&page=1&limit=20`, lalu `page=2`, `page=3`, … (`page` **1-based**). `Detail.openRelaySlots` dipakai **hanya** sebagai teaser/badge; `openRelayCount` untuk angka total.
+> **Bagian terbuka tidak dikirim di Detail.** Detail **tidak** punya field `openRelaySlots` — hanya `openRelayCount` (angka badge). Daftar bagian terbuka dirender **100% dari §6.4** `GET /groups/{groupId}/relay-slots?status=open&page=1&limit=20`, lanjut `page=2, 3, …` (`page` **1-based**). Filter `open` dikerjakan di query (`open_for_relay AND assignee_id IS NULL`), jadi satu halaman berisi porsi terbuka saja dan `pagination.totalItems` akurat.
 
 **Aturan payload per keadaan grup:**
 
 | Field            | Berjalan (`isStarted:true`)          | Ruang tunggu (`isStarted:false`)           |
 | ---------------- | ------------------------------------ | ------------------------------------------ |
 | `relaySlots`     | potongan giliran                     | `[]`                                       |
-| `openRelaySlots` | sebagian porsi terbuka               | `[]`                                       |
 | `openRelayCount` | total terbuka (`0` bila tak ada)     | `0`                                        |
 | `group.members`  | daftar anggota (penuh)               | anggota yang sudah bergabung (roster lobby) |
 
-> Porsi terbuka bisa muncul di **kedua** daftar; klien menyaring porsi terbuka dari "Giliran berikutnya" agar tidak dobel. **Papan giliran penuh** diambil terpisah & berpaginasi (§3.20.4).
+> Porsi terbuka bisa muncul di "Giliran berikutnya"; klien menyaringnya agar tidak dobel. **Papan giliran penuh & bagian terbuka** diambil terpisah & berpaginasi (§3.20.4).
 
 **Error:** `404 GROUP_NOT_FOUND` · `403 GROUP_NOT_MEMBER`.
 

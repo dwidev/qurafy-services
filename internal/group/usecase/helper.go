@@ -18,10 +18,6 @@ const memberPreviewLimit = 5
 // (§10 butir 16): giliran hari ini/giliranku + beberapa berikutnya.
 const detailSlotCount = 4
 
-// openSlotPreviewCount adalah berapa porsi terbuka terdekat di potongan Detail
-// (§10 butir 16).
-const openSlotPreviewCount = 5
-
 // analyticsPointWindow adalah berapa titik progres harian terakhir (§10 butir 18).
 const analyticsPointWindow = 30
 

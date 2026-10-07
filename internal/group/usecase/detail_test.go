@@ -2,6 +2,8 @@ package usecase
 
 import (
 	"context"
+	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -27,7 +29,7 @@ func TestDetail_LobbyHasNoSlots(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Detail: %v", err)
 	}
-	if len(detail.RelaySlots) != 0 || len(detail.OpenRelaySlots) != 0 || detail.OpenRelayCount != 0 {
+	if len(detail.RelaySlots) != 0 || detail.OpenRelayCount != 0 {
 		t.Fatalf("lobby harus tanpa porsi: %+v", detail)
 	}
 	if detail.Group.IsStarted {
@@ -107,9 +109,10 @@ func TestDetail_TodayScheduledSlotMarkedIsMe(t *testing.T) {
 	}
 }
 
-// TestDetail_OpenSlotCountAndPreviewCap memastikan openRelayCount benar dan
-// cuplikan terbuka dibatasi 5.
-func TestDetail_OpenSlotCountAndPreviewCap(t *testing.T) {
+// TestDetail_OpenSlotCountOnly memastikan Detail hanya mengirim openRelayCount
+// (angka badge) dan TIDAK lagi mengirim daftar bagian terbuka — klien memuat
+// daftarnya dari endpoint relay-slots berpaginasi (?status=open).
+func TestDetail_OpenSlotCountOnly(t *testing.T) {
 	svc, store := newTestService(entitlement.TierFree)
 	ctx := context.Background()
 	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
@@ -132,8 +135,38 @@ func TestDetail_OpenSlotCountAndPreviewCap(t *testing.T) {
 	if detail.OpenRelayCount != 8 {
 		t.Fatalf("openRelayCount = %d, mau 8", detail.OpenRelayCount)
 	}
-	if len(detail.OpenRelaySlots) != openSlotPreviewCount {
-		t.Fatalf("cuplikan terbuka = %d, mau %d", len(detail.OpenRelaySlots), openSlotPreviewCount)
+}
+
+// TestDetail_JSONHasNoOpenRelaySlots mengunci kontrak: response Detail TIDAK
+// memuat field `openRelaySlots` (daftar bagian terbuka pindah ke endpoint
+// relay-slots berpaginasi). Mobile memuat daftarnya dari sana.
+func TestDetail_JSONHasNoOpenRelaySlots(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
+
+	s := slot(groupID, 1, day(2026, 9, 13), 1, 1, 1, 100, grouventity.RelaySlotMissed, "")
+	s.OpenForRelay = true
+	store.slots[groupID] = []repository.RelaySlotRecord{s}
+	g := store.groups[groupID]
+	g.IsStarted = true
+	store.groups[groupID] = g
+
+	detail, err := svc.Detail(ctx, groupID, "u-host")
+	if err != nil {
+		t.Fatalf("Detail: %v", err)
+	}
+
+	raw, err := json.Marshal(detail)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	body := string(raw)
+	if strings.Contains(body, "openRelaySlots") {
+		t.Fatalf("Detail JSON tidak boleh memuat openRelaySlots: %s", body)
+	}
+	if !strings.Contains(body, "openRelayCount") {
+		t.Fatalf("Detail JSON harus memuat openRelayCount: %s", body)
 	}
 }
 
