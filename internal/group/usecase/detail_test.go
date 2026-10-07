@@ -176,6 +176,86 @@ func TestDetail_JSONHasNoOpenRelaySlots(t *testing.T) {
 	}
 }
 
+// TestDetail_JSONCarriesLobbyStartFlags mengunci kontrak untuk mobile: saat grup
+// belum berjalan dan berjadwal, JSON Detail memuat `startDate` + `isStartLocked`
+// sehingga klien bisa membedakan lobby biasa dari lobby terkunci tanpa panggilan
+// tambahan.
+func TestDetail_JSONCarriesLobbyStartFlags(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
+	lobby := store.groups[groupID]
+	lobby.StartDate = day(2026, 9, 20) // di depan clock 09-12
+	store.groups[groupID] = lobby
+
+	detail, err := svc.Detail(ctx, groupID, "u-host")
+	if err != nil {
+		t.Fatalf("Detail: %v", err)
+	}
+
+	raw, err := json.Marshal(detail)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	body := string(raw)
+
+	// Flag lobby ada di payload & bernilai benar.
+	if !strings.Contains(body, `"startDate":"2026-09-20"`) {
+		t.Fatalf("Detail JSON harus memuat startDate: %s", body)
+	}
+	if !strings.Contains(body, `"isStartLocked":true`) {
+		t.Fatalf("Detail JSON harus memuat isStartLocked:true: %s", body)
+	}
+	if !strings.Contains(body, `"isStarted":false`) {
+		t.Fatalf("Detail JSON harus memuat isStarted:false: %s", body)
+	}
+
+	// Grup yang sudah jalan tidak boleh terkunci.
+	running := store.groups[groupID]
+	running.IsStarted = true
+	store.groups[groupID] = running
+
+	detail2, err := svc.Detail(ctx, groupID, "u-host")
+	if err != nil {
+		t.Fatalf("Detail(2): %v", err)
+	}
+	raw2, _ := json.Marshal(detail2)
+	if strings.Contains(string(raw2), `"isStartLocked":true`) {
+		t.Fatalf("grup berjalan tidak boleh isStartLocked:true: %s", string(raw2))
+	}
+}
+
+// TestMe_JSONCarriesStartFlags memastikan /groups/me ikut membawa startDate &
+// isStartLocked (pemanggil bisa memuat state lobby dari kartu /me).
+func TestMe_JSONCarriesStartFlags(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
+	lobby := store.groups[groupID]
+	lobby.StartDate = day(2026, 9, 20) // di depan clock 09-12
+	store.groups[groupID] = lobby
+
+	view, err := svc.Me(ctx, "u-host")
+	if err != nil {
+		t.Fatalf("Me: %v", err)
+	}
+	if view.Group == nil {
+		t.Fatal("Me harus mengembalikan grup")
+	}
+
+	raw, err := json.Marshal(view)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	body := string(raw)
+	if !strings.Contains(body, `"startDate":"2026-09-20"`) {
+		t.Fatalf("Me JSON harus memuat startDate: %s", body)
+	}
+	if !strings.Contains(body, `"isStartLocked":true`) {
+		t.Fatalf("Me JSON harus memuat isStartLocked:true: %s", body)
+	}
+}
+
 // TestDetail_HidesHolderNameWithoutConsent memastikan bagi ANGGOTA BIASA,
 // pemegang tanpa consent tampil tersembunyi (isHidden), tanpa nama. Host
 // dikecualikan — lihat TestDetail_HostSeesEveryHolder.
