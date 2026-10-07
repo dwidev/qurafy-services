@@ -1805,8 +1805,12 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail. Roster anggota 
 | Field            | Isi                                                                                     | Dipakai layar Detail untuk                                                       |
 | ---------------- | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
 | `relaySlots`     | **Potongan** giliran: "hari ini / giliranku" + beberapa giliran terdekat (mis. ~4).       | Hero ("giliranku hari ini") + daftar **"Giliran berikutnya"**.                    |
-| `openRelaySlots` | **Sebagian** porsi terbuka (mis. **5 terdekat**).                                        | Bilah geser **"Bagian terbuka"** + tombol "Ambil".                                |
+| `openRelaySlots` | **Cuplikan** porsi terbuka — maksimum **5 terdekat**. Bukan daftar penuh.                | Teaser/badge "Bagian terbuka"; **bukan** daftar berpaginasi (lihat catatan).      |
 | `openRelayCount` | Angka **total** porsi terbuka.                                                           | Badge jumlah di label "Bagian terbuka".                                           |
+
+> **`openRelaySlots` vs paging — jangan dicampur.** `openRelaySlots` hanya cuplikan **5** terdekat, dan **urutannya tidak dijamin identik** dengan urutan endpoint berpaginasi §6.4 (`RelaySlots`): Detail mengurutkan berdasarkan **(tanggal, jam)** sedangkan §6.4 mengurutkan `day_number, slot_start, start_surah, start_ayah`. Karena itu klien **tidak boleh** memakai 5 cuplikan ini sebagai "halaman 1" lalu lanjut ke §6.4 `page=2` — risiko item **terlewat atau dobel**.
+>
+> **Pola yang benar:** daftar **"Bagian terbuka"** yang berpaginasi dirender **100% dari §6.4** `GET /groups/{groupId}/relay-slots?status=open&page=1&limit=20`, lalu `page=2`, `page=3`, … (`page` **1-based**). `Detail.openRelaySlots` dipakai **hanya** sebagai teaser/badge; `openRelayCount` untuk angka total.
 
 **Aturan payload per keadaan grup:**
 

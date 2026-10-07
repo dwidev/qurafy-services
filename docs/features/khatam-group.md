@@ -548,7 +548,7 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail.
 | Field            | Isi                                                                                       | Dipakai layar Detail untuk                                                       |
 | ---------------- | ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
 | `relaySlots`     | **Potongan** giliran: porsi "hari ini / giliranku" + beberapa giliran terdekat (mis. ~4). | Hero ("giliranku hari ini", "Giliran sisa") + daftar **"Giliran berikutnya"**.   |
-| `openRelaySlots` | **Sebagian** porsi terbuka (mis. **5 terdekat**).                                          | Bilah geser **"Bagian terbuka"** + tombol "Ambil".                                |
+| `openRelaySlots` | **Cuplikan** porsi terbuka — maksimum **5 terdekat**. Bukan daftar penuh.                | Teaser "Bagian terbuka"; **bukan** daftar berpaginasi.                           |
 | `openRelayCount` | Angka **total** porsi terbuka (mis. `7`).                                                  | Badge jumlah di label "Bagian terbuka".                                          |
 
 **Aturan payload:**
@@ -561,6 +561,8 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail.
 | `group.members`  | daftar anggota (penuh)           | anggota yang sudah bergabung (roster lobby) |
 
 > **Catatan klien:** porsi terbuka bisa muncul di **kedua** daftar; klien menyaring porsi terbuka dari "Giliran berikutnya" agar tidak dobel. Backend cukup kirim kedua field sesuai isinya. **Papan giliran penuh** diambil terpisah & berpaginasi (§6.4).
+>
+> **Paging "Bagian terbuka" — jangan mulai dari `openRelaySlots`.** Detail hanya memberi cuplikan **5** terdekat, dan **urutannya tidak dijamin sama** dengan §6.4 (Detail urut **(tanggal, jam)**; §6.4 urut `day_number, slot_start, start_surah, start_ayah`). Jadi **jangan** tampilkan 5 cuplikan itu lalu lanjut `page=2` — item bisa **terlewat atau dobel**. Daftar berpaginasi dirender 100% dari §6.4: `GET /groups/{groupId}/relay-slots?status=open&page=1&limit=20`, lanjut `page=2, 3, …` (`page` **1-based**). `openRelaySlots` cukup untuk teaser/badge, `openRelayCount` untuk angka total.
 
 **Error:** `404 GROUP_NOT_FOUND` · `403 GROUP_NOT_MEMBER`.
 
