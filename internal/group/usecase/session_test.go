@@ -1,0 +1,321 @@
+package usecase
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	grouventity "qurafy-services/internal/group/entity"
+	"qurafy-services/internal/group/repository"
+	"qurafy-services/pkg/apperror"
+	"qurafy-services/pkg/entitlement"
+)
+
+// seedStartedGroup menyiapkan grup yang sudah berjalan dengan satu porsi milik
+// `holder`. Porsi memakai rentang ayat nyata: Al-Baqarah 1..20.
+func seedStartedGroup(t *testing.T, holder string) (svc *Service, store *memStore, groupID, slotID string) {
+	t.Helper()
+	svc, store = newTestService(entitlement.TierFree)
+	groupID, _ = seedJoinable(t, store, "u-host")
+
+	if holder != "u-host" {
+		store.members[groupID] = append(store.members[groupID], repository.MemberRow{
+			UserID: holder, Role: grouventity.MemberRoleMember,
+			MembershipStatus: grouventity.MembershipActive, JoinedAt: time.Now(), Name: holder,
+		})
+	}
+
+	g := store.groups[groupID]
+	g.IsStarted = true
+	store.groups[groupID] = g
+
+	rec := slot(groupID, 1, day(2026, 9, 12), 2, 1, 2, 20, grouventity.RelaySlotRunning, holder)
+	store.slots[groupID] = []repository.RelaySlotRecord{rec}
+
+	return svc, store, groupID, rec.ID
+}
+
+// verse membangun VersePosition minimal untuk input sesi.
+func verse(surah, ayah int) grouventity.VersePosition {
+	return grouventity.VersePosition{Surah: surah, Verse: ayah}
+}
+
+func startedAtFixed() time.Time {
+	return time.Date(2026, 9, 12, 8, 0, 0, 0, time.UTC)
+}
+
+// BR-GROUP-11: sesi yang menutup SELURUH ayat porsi menandai porsi 'done'.
+func TestCreateGroupSession_ClosingSlotMarksDone(t *testing.T) {
+	svc, store, groupID, slotID := seedStartedGroup(t, "u-host")
+	ctx := context.Background()
+
+	res, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
+		GroupID: groupID, UserID: "u-host", SlotID: slotID,
+		Start: verse(2, 1), End: ptrVerse(verse(2, 20)),
+		StartedAt: startedAtFixed(), DurationSeconds: ptrInt(600),
+	})
+	if err != nil {
+		t.Fatalf("CreateGroupSession: %v", err)
+	}
+
+	if res.Slot.Status != grouventity.RelaySlotDone {
+		t.Fatalf("porsi = %q, mau done", res.Slot.Status)
+	}
+
+	// Status tersimpan di store juga harus done.
+	rec, ok, _ := store.findRelaySlot(ctx, groupID, slotID)
+	if !ok || rec.Status != grouventity.RelaySlotDone {
+		t.Fatalf("porsi di store = %q (ok=%v), mau done", rec.Status, ok)
+	}
+
+	if res.CollectiveProgress != 100 {
+		t.Fatalf("progres kolektif = %d, mau 100", res.CollectiveProgress)
+	}
+}
+
+// Sesi yang berhenti sebelum ayat terakhir porsi TIDAK menuntaskan porsi.
+func TestCreateGroupSession_PartialKeepsRunning(t *testing.T) {
+	svc, _, groupID, slotID := seedStartedGroup(t, "u-host")
+	ctx := context.Background()
+
+	res, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
+		GroupID: groupID, UserID: "u-host", SlotID: slotID,
+		Start: verse(2, 1), End: ptrVerse(verse(2, 10)),
+		StartedAt: startedAtFixed(), DurationSeconds: ptrInt(300),
+	})
+	if err != nil {
+		t.Fatalf("CreateGroupSession: %v", err)
+	}
+
+	if res.Slot.Status != grouventity.RelaySlotRunning {
+		t.Fatalf("porsi = %q, mau running", res.Slot.Status)
+	}
+	if res.CollectiveProgress != 0 {
+		t.Fatalf("progres kolektif = %d, mau 0", res.CollectiveProgress)
+	}
+}
+
+// Menandai porsi milik anggota lain ditolak 403 NOT_YOUR_SLOT.
+func TestCreateGroupSession_NotYourSlot(t *testing.T) {
+	svc, store, groupID, slotID := seedStartedGroup(t, "u-host")
+	ctx := context.Background()
+
+	store.members[groupID] = append(store.members[groupID], repository.MemberRow{
+		UserID: "u-other", Role: grouventity.MemberRoleMember,
+		MembershipStatus: grouventity.MembershipActive, JoinedAt: time.Now(), Name: "u-other",
+	})
+
+	_, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
+		GroupID: groupID, UserID: "u-other", SlotID: slotID,
+		Start: verse(2, 1), End: ptrVerse(verse(2, 20)), StartedAt: startedAtFixed(),
+	})
+	if !errors.Is(err, apperror.ErrNotYourSlot) {
+		t.Fatalf("err = %v, mau NOT_YOUR_SLOT", err)
+	}
+}
+
+// Posisi akhir di luar boundary ayat porsi ditolak 422.
+func TestCreateGroupSession_OutOfBounds(t *testing.T) {
+	svc, _, groupID, slotID := seedStartedGroup(t, "u-host")
+	ctx := context.Background()
+
+	_, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
+		GroupID: groupID, UserID: "u-host", SlotID: slotID,
+		Start: verse(2, 1), End: ptrVerse(verse(2, 21)), StartedAt: startedAtFixed(),
+	})
+	if !hasCode(err, apperror.ErrInvalidRequest) {
+		t.Fatalf("err = %v, mau INVALID_REQUEST", err)
+	}
+}
+
+// Porsi yang sudah 'done' tak bisa ditulis lagi.
+func TestCreateGroupSession_AlreadyDone(t *testing.T) {
+	svc, store, groupID, slotID := seedStartedGroup(t, "u-host")
+	ctx := context.Background()
+
+	if _, ok, err := store.MarkDone(ctx, groupID, slotID); err != nil || !ok {
+		t.Fatalf("MarkDone: ok=%v err=%v", ok, err)
+	}
+
+	_, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
+		GroupID: groupID, UserID: "u-host", SlotID: slotID,
+		Start: verse(2, 1), End: ptrVerse(verse(2, 20)), StartedAt: startedAtFixed(),
+	})
+	if !errors.Is(err, apperror.ErrRelaySlotAlreadyDone) {
+		t.Fatalf("err = %v, mau RELAY_SLOT_ALREADY_DONE", err)
+	}
+}
+
+// Grup lobby (belum start) ditolak 409 GROUP_NOT_STARTED.
+func TestCreateGroupSession_GroupNotStarted(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID, _ := seedJoinable(t, store, "u-host")
+
+	rec := slot(groupID, 1, day(2026, 9, 12), 2, 1, 2, 20, grouventity.RelaySlotScheduled, "u-host")
+	store.slots[groupID] = []repository.RelaySlotRecord{rec}
+
+	_, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
+		GroupID: groupID, UserID: "u-host", SlotID: rec.ID,
+		Start: verse(2, 1), End: ptrVerse(verse(2, 20)), StartedAt: startedAtFixed(),
+	})
+	if !errors.Is(err, apperror.ErrGroupNotStarted) {
+		t.Fatalf("err = %v, mau GROUP_NOT_STARTED", err)
+	}
+}
+
+// Start sesi baru harus lanjut setelah akhir sesi sebelumnya pada porsi sama.
+func TestCreateGroupSession_ContinuationEnforced(t *testing.T) {
+	svc, _, groupID, slotID := seedStartedGroup(t, "u-host")
+	ctx := context.Background()
+
+	// Sesi pertama 2:1..2:10.
+	if _, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
+		GroupID: groupID, UserID: "u-host", SlotID: slotID,
+		Start: verse(2, 1), End: ptrVerse(verse(2, 10)), StartedAt: startedAtFixed(),
+	}); err != nil {
+		t.Fatalf("sesi pertama: %v", err)
+	}
+
+	// Mundur ke 2:5 → ditolak.
+	_, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
+		GroupID: groupID, UserID: "u-host", SlotID: slotID,
+		Start: verse(2, 5), End: ptrVerse(verse(2, 12)), StartedAt: startedAtFixed(),
+	})
+	if !hasCode(err, apperror.ErrInvalidRequest) {
+		t.Fatalf("err = %v, mau INVALID_REQUEST (mundur)", err)
+	}
+
+	// Lanjut di 2:11 → diterima.
+	if _, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
+		GroupID: groupID, UserID: "u-host", SlotID: slotID,
+		Start: verse(2, 11), End: ptrVerse(verse(2, 20)), StartedAt: startedAtFixed(),
+	}); err != nil {
+		t.Fatalf("sesi lanjutan: %v", err)
+	}
+}
+
+// Sesi grup menulis rollup scope='group' (segmen bar analitik).
+func TestCreateGroupSession_RecordsScopeGroupRollup(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID, _ := seedJoinable(t, store, "u-host")
+
+	rollup := &recordingRollup{}
+	svc.WithSessionRollup(rollup)
+
+	g := store.groups[groupID]
+	g.IsStarted = true
+	store.groups[groupID] = g
+	rec := slot(groupID, 1, day(2026, 9, 12), 2, 1, 2, 20, grouventity.RelaySlotRunning, "u-host")
+	store.slots[groupID] = []repository.RelaySlotRecord{rec}
+
+	if _, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
+		GroupID: groupID, UserID: "u-host", SlotID: rec.ID,
+		Start: verse(2, 1), End: ptrVerse(verse(2, 20)),
+		StartedAt: startedAtFixed(), DurationSeconds: ptrInt(600),
+	}); err != nil {
+		t.Fatalf("CreateGroupSession: %v", err)
+	}
+
+	if rollup.calls != 1 {
+		t.Fatalf("rollup dipanggil %d kali, mau 1", rollup.calls)
+	}
+	if rollup.lastUserID != "u-host" || rollup.lastDuration != 600 {
+		t.Fatalf("rollup = %+v", rollup)
+	}
+}
+
+// Riwayat sesi menghormati consent: sesi anggota tanpa progress_visible
+// disembunyikan dari anggota lain, tetapi host tetap melihatnya.
+func TestGroupSessionHistory_RespectsConsent(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID, _ := seedJoinable(t, store, "u-host")
+
+	store.members[groupID] = append(store.members[groupID],
+		repository.MemberRow{UserID: "u-shy", Role: grouventity.MemberRoleMember,
+			ProgressVisible: false, MembershipStatus: grouventity.MembershipActive,
+			JoinedAt: time.Now(), Name: "u-shy"},
+		repository.MemberRow{UserID: "u-viewer", Role: grouventity.MemberRoleMember,
+			ProgressVisible: true, MembershipStatus: grouventity.MembershipActive,
+			JoinedAt: time.Now(), Name: "u-viewer"},
+	)
+
+	g := store.groups[groupID]
+	g.IsStarted = true
+	store.groups[groupID] = g
+
+	hostSlot := slot(groupID, 1, day(2026, 9, 12), 2, 1, 2, 10, grouventity.RelaySlotRunning, "u-host")
+	shySlot := slot(groupID, 2, day(2026, 9, 12), 1, 1, 1, 7, grouventity.RelaySlotRunning, "u-shy")
+	store.slots[groupID] = []repository.RelaySlotRecord{hostSlot, shySlot}
+
+	if _, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
+		GroupID: groupID, UserID: "u-host", SlotID: hostSlot.ID,
+		Start: verse(2, 1), End: ptrVerse(verse(2, 5)), StartedAt: startedAtFixed(),
+	}); err != nil {
+		t.Fatalf("sesi host: %v", err)
+	}
+	if _, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
+		GroupID: groupID, UserID: "u-shy", SlotID: shySlot.ID,
+		Start: verse(1, 1), End: ptrVerse(verse(1, 3)), StartedAt: startedAtFixed(),
+	}); err != nil {
+		t.Fatalf("sesi shy: %v", err)
+	}
+
+	viewerHistory, err := svc.GroupSessionHistory(ctx, groupID, "u-viewer")
+	if err != nil {
+		t.Fatalf("history viewer: %v", err)
+	}
+	for _, s := range viewerHistory {
+		if s.UserID == "u-shy" {
+			t.Fatalf("viewer tak boleh melihat sesi anggota tanpa consent")
+		}
+	}
+
+	hostHistory, err := svc.GroupSessionHistory(ctx, groupID, "u-host")
+	if err != nil {
+		t.Fatalf("history host: %v", err)
+	}
+	if len(hostHistory) != 2 {
+		t.Fatalf("host melihat %d sesi, mau 2", len(hostHistory))
+	}
+
+	shyHistory, err := svc.GroupSessionHistory(ctx, groupID, "u-shy")
+	if err != nil {
+		t.Fatalf("history shy: %v", err)
+	}
+	if len(shyHistory) != 1 || shyHistory[0].UserID != "u-shy" {
+		t.Fatalf("shy history = %+v", shyHistory)
+	}
+}
+
+// --- helpers ---
+
+func ptrVerse(v grouventity.VersePosition) *grouventity.VersePosition { return &v }
+func ptrInt(v int) *int                                               { return &v }
+
+// hasCode membandingkan kode error apperror (WithMessage menyalin kode, jadi
+// errors.Is tak berlaku untuk sentinel yang dibungkus pesan kustom).
+func hasCode(err error, target *apperror.Error) bool {
+	return apperror.As(err).Code == target.Code
+}
+
+// recordingRollup merekam pemanggilan rollup untuk verifikasi.
+type recordingRollup struct {
+	calls        int
+	lastUserID   string
+	lastDuration int
+	lastPages    int
+	lastVerses   int
+}
+
+func (r *recordingRollup) RecordGroupSessionRollup(ctx context.Context, userID string, activityDate time.Time, durationSeconds, pagesRead, versesRead int, windowKey string) error {
+	r.calls++
+	r.lastUserID = userID
+	r.lastDuration = durationSeconds
+	r.lastPages = pagesRead
+	r.lastVerses = versesRead
+	return nil
+}

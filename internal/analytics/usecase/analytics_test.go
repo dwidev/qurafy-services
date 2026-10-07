@@ -337,3 +337,142 @@ func (m *mockAnalyticsRepo) ListMilestoneCandidates(
 ) ([]entity.MilestoneCandidate, error) {
 	return nil, m.err
 }
+
+// findBar mengembalikan bar untuk tanggal tertentu (format YYYY-MM-DD).
+func findBar(bars []entity.WeeklyBar, date string) (entity.WeeklyBar, bool) {
+	for _, bar := range bars {
+		if bar.Date == date {
+			return bar, true
+		}
+	}
+	return entity.WeeklyBar{}, false
+}
+
+// TestGetAnalytics_WeeklyBarStacksPersonalAndGroup memastikan satu hari dengan
+// bacaan personal DAN grup menghasilkan dua segmen terpisah pada bar yang sama,
+// plus total gabungan yang benar. Inilah inti "bar bertumpuk".
+func TestGetAnalytics_WeeklyBarStacksPersonalAndGroup(t *testing.T) {
+	weekStart, _ := timeutil.ThisWeekRange(timeutil.Today())
+	day1 := weekStart.Format(timeutil.DateFormat)
+
+	repo := &mockAnalyticsRepo{
+		dailyStats: []entity.DailyStat{
+			{Date: day1, Scope: "personal", DurationSeconds: 600, PagesRead: 4, VersesRead: 10},
+			{Date: day1, Scope: "group", DurationSeconds: 300, PagesRead: 2, VersesRead: 5},
+		},
+	}
+	svc := usecase.New(repo, newMockRedis()).WithTierProvider(mockTierProvider{tier: entitlement.TierPro})
+
+	res, err := svc.GetAnalytics(context.Background(), "user-stack", usecase.AnalyticsParams{})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	bar, ok := findBar(res.WeeklyOverview.Bars, day1)
+	if !ok {
+		t.Fatalf("bar untuk %s tak ditemukan", day1)
+	}
+	if bar.DurationMinutes != 10 {
+		t.Errorf("segmen personal = %d menit, mau 10", bar.DurationMinutes)
+	}
+	if bar.GroupDurationMinutes != 5 {
+		t.Errorf("segmen grup = %d menit, mau 5", bar.GroupDurationMinutes)
+	}
+	if bar.PagesRead != 4 || bar.GroupPagesRead != 2 {
+		t.Errorf("halaman personal/grup = %d/%d, mau 4/2", bar.PagesRead, bar.GroupPagesRead)
+	}
+
+	if res.WeeklyOverview.TotalDurationSeconds != 600 {
+		t.Errorf("total personal = %d detik, mau 600", res.WeeklyOverview.TotalDurationSeconds)
+	}
+	if res.WeeklyOverview.TotalGroupDurationSeconds != 300 {
+		t.Errorf("total grup = %d detik, mau 300", res.WeeklyOverview.TotalGroupDurationSeconds)
+	}
+}
+
+// TestGetAnalytics_WeeklyBarPersonalOnly memastikan hari tanpa bacaan grup
+// meninggalkan segmen grup nol (bukan ikut terisi).
+func TestGetAnalytics_WeeklyBarPersonalOnly(t *testing.T) {
+	weekStart, _ := timeutil.ThisWeekRange(timeutil.Today())
+	day1 := weekStart.Format(timeutil.DateFormat)
+
+	repo := &mockAnalyticsRepo{
+		dailyStats: []entity.DailyStat{
+			{Date: day1, Scope: "personal", DurationSeconds: 600, PagesRead: 4},
+		},
+	}
+	svc := usecase.New(repo, newMockRedis()).WithTierProvider(mockTierProvider{tier: entitlement.TierPro})
+
+	res, _ := svc.GetAnalytics(context.Background(), "user-p", usecase.AnalyticsParams{})
+	bar, _ := findBar(res.WeeklyOverview.Bars, day1)
+	if bar.DurationMinutes != 10 {
+		t.Errorf("personal = %d menit, mau 10", bar.DurationMinutes)
+	}
+	if bar.GroupDurationMinutes != 0 || bar.GroupPagesRead != 0 {
+		t.Errorf("segmen grup harus nol, dapat %d menit / %d halaman", bar.GroupDurationMinutes, bar.GroupPagesRead)
+	}
+}
+
+// TestGetAnalytics_WeeklyBarGroupOnly memastikan hari yang hanya berisi bacaan
+// grup tak mengisi segmen personal — DAN tak menandai target harian tercapai,
+// karena target adalah disiplin pribadi.
+func TestGetAnalytics_WeeklyBarGroupOnly(t *testing.T) {
+	weekStart, _ := timeutil.ThisWeekRange(timeutil.Today())
+	day1 := weekStart.Format(timeutil.DateFormat)
+
+	repo := &mockAnalyticsRepo{
+		dailyStats: []entity.DailyStat{
+			{Date: day1, Scope: "group", DurationSeconds: 900, PagesRead: 6, IsTargetMet: true},
+		},
+	}
+	svc := usecase.New(repo, newMockRedis()).WithTierProvider(mockTierProvider{tier: entitlement.TierPro})
+
+	res, _ := svc.GetAnalytics(context.Background(), "user-g", usecase.AnalyticsParams{})
+	bar, _ := findBar(res.WeeklyOverview.Bars, day1)
+	if bar.DurationMinutes != 0 || bar.PagesRead != 0 {
+		t.Errorf("segmen personal harus nol, dapat %d menit / %d halaman", bar.DurationMinutes, bar.PagesRead)
+	}
+	if bar.GroupDurationMinutes != 15 {
+		t.Errorf("segmen grup = %d menit, mau 15", bar.GroupDurationMinutes)
+	}
+	if bar.IsTargetMet {
+		t.Errorf("target harian tak boleh tercapai dari bacaan grup saja")
+	}
+}
+
+// TestGetAnalytics_MonthlyCalendarSeparatesScope memastikan kalender bulanan
+// memisahkan menit personal & grup pada hari yang sama.
+func TestGetAnalytics_MonthlyCalendarSeparatesScope(t *testing.T) {
+	today := timeutil.Today()
+	dateStr := today.Format(timeutil.DateFormat)
+
+	repo := &mockAnalyticsRepo{
+		dailyStats: []entity.DailyStat{
+			{Date: dateStr, Scope: "personal", DurationSeconds: 600, PagesRead: 4},
+			{Date: dateStr, Scope: "group", DurationSeconds: 300, PagesRead: 2},
+		},
+	}
+	svc := usecase.New(repo, newMockRedis()).WithTierProvider(mockTierProvider{tier: entitlement.TierPro})
+
+	res, _ := svc.GetAnalytics(context.Background(), "user-m", usecase.AnalyticsParams{})
+
+	var found *entity.MonthlyCalendarDay
+	for i := range res.MonthlyOverview.Calendar {
+		if res.MonthlyOverview.Calendar[i].Date == dateStr {
+			found = &res.MonthlyOverview.Calendar[i]
+			break
+		}
+	}
+	if found == nil {
+		t.Fatalf("hari %s tak ada di kalender", dateStr)
+	}
+	if found.DurationMinutes != 10 || found.GroupMinutes != 5 {
+		t.Errorf("kalender personal/grup = %d/%d menit, mau 10/5", found.DurationMinutes, found.GroupMinutes)
+	}
+	if found.PagesRead != 4 || found.GroupPagesRead != 2 {
+		t.Errorf("kalender halaman personal/grup = %d/%d, mau 4/2", found.PagesRead, found.GroupPagesRead)
+	}
+	if found.Status != "completed" {
+		t.Errorf("status hari = %q, mau completed", found.Status)
+	}
+}
