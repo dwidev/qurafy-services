@@ -27,18 +27,29 @@ type PersonalPlanManager interface {
 	PauseActivePlan(ctx context.Context, userID string) error
 }
 
+// SessionRollupRecorder is the seam onto the analytics rollup for group reading
+// sessions. Group sessions are recorded under scope='group' so weekly/monthly
+// bars can stack personal and group segments side by side. Personal streaks are
+// deliberately NOT touched (BR-GROUP-12). Optional: without it, a group session
+// is still saved; only the analytics segment is skipped.
+type SessionRollupRecorder interface {
+	RecordGroupSessionRollup(ctx context.Context, userID string, activityDate time.Time, durationSeconds, pagesRead, versesRead int, windowKey string) error
+}
+
 // Service implements the Khatam Bareng use cases. All rules live here; the
 // handler only parses, validates shape, and formats.
 type Service struct {
 	groups        repository.GroupRepository
 	members       repository.MemberRepository
 	relaySlots    repository.RelaySlotRepository
+	sessions      repository.SessionRepository
 	invites       repository.InviteRepository
 	userSearch    repository.UserSearchRepository
 	history       repository.HistoryRepository
 	tx            repository.TxManager
 	tiers         entitlement.Resolver
 	personal      PersonalPlanManager
+	rollup        SessionRollupRecorder
 	clock         func() time.Time
 	newInviteCode func() (code string, tokenHash string, err error)
 }
@@ -49,6 +60,7 @@ func New(
 	groups repository.GroupRepository,
 	members repository.MemberRepository,
 	relaySlots repository.RelaySlotRepository,
+	sessions repository.SessionRepository,
 	invites repository.InviteRepository,
 	userSearch repository.UserSearchRepository,
 	history repository.HistoryRepository,
@@ -58,6 +70,7 @@ func New(
 		groups:        groups,
 		members:       members,
 		relaySlots:    relaySlots,
+		sessions:      sessions,
 		invites:       invites,
 		userSearch:    userSearch,
 		history:       history,
@@ -80,6 +93,15 @@ func (s *Service) WithTierProvider(provider TierProvider) *Service {
 // manager, joining never pauses a personal plan.
 func (s *Service) WithPersonalPlanManager(manager PersonalPlanManager) *Service {
 	s.personal = manager
+
+	return s
+}
+
+// WithSessionRollup wires the analytics rollup for group reading sessions.
+// Optional: with no recorder, group sessions are still saved, only the
+// scope='group' analytics segment is skipped.
+func (s *Service) WithSessionRollup(recorder SessionRollupRecorder) *Service {
+	s.rollup = recorder
 
 	return s
 }

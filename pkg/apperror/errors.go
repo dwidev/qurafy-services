@@ -95,6 +95,18 @@ var (
 	ErrInviteAlreadyClosed   = New("INVITE_ALREADY_CLOSED", "invitations are already closed", 409)
 	ErrRelaySlotAlreadyTaken = New("RELAY_SLOT_ALREADY_TAKEN", "this portion has already been taken", 409)
 	ErrRelaySlotNotOpen      = New("RELAY_SLOT_NOT_OPEN", "this portion is not open for relay", 409)
+	ErrRelaySlotNotFound     = New("RELAY_SLOT_NOT_FOUND", "portion not found", 404)
+	// ErrNotYourSlot: pemanggil mencoba mencatat sesi pada porsi milik anggota
+	// lain. Sesi baca grup hanya boleh ditulis pemegang porsinya.
+	ErrNotYourSlot = New("NOT_YOUR_SLOT", "this portion belongs to another member", 403)
+	// ErrRelaySlotAlreadyDone: porsi sudah tuntas; tak ada ayat tersisa untuk
+	// dicatat. Klien sebaiknya memuat ulang papan.
+	ErrRelaySlotAlreadyDone = New("RELAY_SLOT_ALREADY_DONE", "this portion is already complete", 409)
+	// ErrGroupNotStarted: grup masih di ruang tunggu (isStarted:false), belum ada
+	// porsi untuk dibaca.
+	ErrGroupNotStarted = New("GROUP_NOT_STARTED", "group has not started yet", 409)
+	// ErrMaxSessionsExceeded: terlalu banyak sesi pada satu porsi.
+	ErrMaxSessionsExceeded = New("GROUP_MAX_SESSIONS_EXCEEDED", "maximum reading sessions reached for this portion", 422)
 	// ErrGroupMembersPending: masih ada anggota yang diundang tapi belum menekan
 	// Terima (ACC) saat host memulai grup. Data memuat daftar `pendingMembers`.
 	// Host dapat mengulang dengan force=true untuk menjatuhkan (hapus permanen)

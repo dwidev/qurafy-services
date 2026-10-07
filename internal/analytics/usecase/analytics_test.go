@@ -79,6 +79,10 @@ func (m *mockAnalyticsRepo) RecordSessionRollup(ctx context.Context, userID stri
 	return m.err
 }
 
+func (m *mockAnalyticsRepo) RecordGroupSessionRollup(ctx context.Context, userID string, activityDate time.Time, durationSeconds, pagesRead, versesRead int, windowKey string) error {
+	return m.err
+}
+
 func (m *mockAnalyticsRepo) RecordTargetMet(ctx context.Context, userID string, activityDate time.Time) error {
 	return m.err
 }

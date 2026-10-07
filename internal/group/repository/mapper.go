@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"encoding/json"
 	"time"
 
 	"github.com/google/uuid"
@@ -55,6 +56,47 @@ func text(value *string) pgtype.Text {
 
 func timestamptz(value time.Time) pgtype.Timestamptz {
 	return pgtype.Timestamptz{Time: value, Valid: true}
+}
+
+func timestamptzPtr(value *time.Time) pgtype.Timestamptz {
+	if value == nil {
+		return pgtype.Timestamptz{}
+	}
+	return pgtype.Timestamptz{Time: *value, Valid: true}
+}
+
+func int4(value *int) pgtype.Int4 {
+	if value == nil {
+		return pgtype.Int4{}
+	}
+	return pgtype.Int4{Int32: int32(*value), Valid: true}
+}
+
+func int4Value(value pgtype.Int4) int {
+	if !value.Valid {
+		return 0
+	}
+	return int(value.Int32)
+}
+
+// marshalPosition menyandikan VersePosition menjadi JSONB untuk reading_sessions.
+func marshalPosition(value *grouventity.VersePosition) []byte {
+	if value == nil {
+		return nil
+	}
+	raw, _ := json.Marshal(value)
+	return raw
+}
+
+func unmarshalPosition(raw []byte) *grouventity.VersePosition {
+	if len(raw) == 0 {
+		return nil
+	}
+	var position grouventity.VersePosition
+	if err := json.Unmarshal(raw, &position); err != nil {
+		return nil
+	}
+	return &position
 }
 
 func timePtr(value pgtype.Timestamptz) *time.Time {

@@ -14,6 +14,11 @@ type AnalyticsRepository interface {
 	FindRecentSessions(ctx context.Context, userID string, limit int) ([]entity.RecentSession, error)
 	FindCompletedPlans(ctx context.Context, userID string) ([]entity.CompletedPlan, error)
 	RecordSessionRollup(ctx context.Context, userID string, activityDate time.Time, durationSeconds, pagesRead, versesRead int, windowKey string, pauseRanges entity.PauseRanges) error
+	// RecordGroupSessionRollup mencatat sesi baca grup ke rollup harian
+	// scope='group' (bar analitik stacked). SENGAJA tidak menyentuh
+	// user_reading_streaks: streak adalah disiplin pribadi (BR-GROUP-12, ruang
+	// lingkup isolasi), jadi bacaan grup tak menambah/memutus streak pribadi.
+	RecordGroupSessionRollup(ctx context.Context, userID string, activityDate time.Time, durationSeconds, pagesRead, versesRead int, windowKey string) error
 	RecordTargetMet(ctx context.Context, userID string, activityDate time.Time) error
 	RecordPlanCompleted(ctx context.Context, userID string, planID string, completedAt time.Time, totalReadingSeconds, totalDays int) error
 

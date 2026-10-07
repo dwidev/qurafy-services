@@ -23,6 +23,7 @@ func newTestService(tier entitlement.Tier) (*Service, *memStore) {
 		memGroupRepo{store},
 		store,
 		memRelayRepo{store},
+		memSessionRepo{store},
 		memInviteRepo{store},
 		store,
 		store,

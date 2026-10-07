@@ -1,0 +1,312 @@
+package usecase
+
+import (
+	"context"
+	"time"
+
+	grouventity "qurafy-services/internal/group/entity"
+	"qurafy-services/internal/group/repository"
+	"qurafy-services/pkg/apperror"
+	quranpkg "qurafy-services/pkg/quran"
+	"qurafy-services/pkg/timeutil"
+
+	"github.com/google/uuid"
+)
+
+// MaxSessionsPerSlot membatasi jumlah sesi per porsi, sama dengan batas
+// personal per jadwal (MaxSessionsPerSchedule). Mencegah porsi satu hari
+// ditulis ulang tanpa henti.
+const MaxSessionsPerSlot = 30
+
+// CreateGroupSessionInput adalah input POST /groups/{id}/sessions.
+type CreateGroupSessionInput struct {
+	GroupID         string
+	UserID          string
+	SlotID          string
+	Start           grouventity.VersePosition
+	End             *grouventity.VersePosition
+	StartedAt       time.Time
+	EndedAt         *time.Time
+	DurationSeconds *int
+	RequestID       *string
+}
+
+// CreateGroupSession mencatat satu sesi baca anggota grup (BR-GROUP-11/12).
+//
+// Aturan:
+//   - pemanggil wajib anggota aktif; grup wajib sudah mulai;
+//   - porsi (slotId) wajib MILIK pemanggil (assignee_id = pemanggil);
+//   - posisi start/end wajib di dalam boundary ayat porsi, dan start ≥ akhir
+//     sesi sebelumnya untuk porsi yang sama (tak boleh mundur);
+//   - bila sesi menutup SELURUH ayat porsi, porsi ditandai 'done' (atomik) —
+//     inilah satu-satunya penulis status 'done';
+//   - skala progres kolektif grup bergerak karenanya.
+func (s *Service) CreateGroupSession(ctx context.Context, input CreateGroupSessionInput) (grouventity.CreateGroupSessionResult, error) {
+	if input.GroupID == "" || input.SlotID == "" {
+		return grouventity.CreateGroupSessionResult{}, apperror.ErrInvalidRequest
+	}
+
+	record, err := s.memberGroup(ctx, input.GroupID, input.UserID)
+	if err != nil {
+		return grouventity.CreateGroupSessionResult{}, err
+	}
+
+	// Grup harus sudah berjalan: porsi baru ada setelah start (§6.5).
+	if !record.IsStarted {
+		return grouventity.CreateGroupSessionResult{}, apperror.ErrGroupNotStarted
+	}
+
+	loc := loadTimezone(record.HostTimezone)
+
+	slot, found, err := s.relaySlots.FindByID(ctx, input.GroupID, input.SlotID)
+	if err != nil {
+		return grouventity.CreateGroupSessionResult{}, err
+	}
+	if !found {
+		return grouventity.CreateGroupSessionResult{}, apperror.ErrRelaySlotNotFound
+	}
+
+	// Porsi yang lewat hari giliran sudah dilepas/dibuka; jangan biarkan sesi
+	// menutupnya lewat jalur ini.
+	if slot.AssigneeID == nil || *slot.AssigneeID != input.UserID {
+		return grouventity.CreateGroupSessionResult{}, apperror.ErrNotYourSlot
+	}
+
+	if slot.Status == grouventity.RelaySlotDone {
+		// Porsi sudah tuntas: sesi tambahan tak bermakna (dan tak boleh
+		// menambah `done` kedua). Klien sebaiknya memuat ulang papan.
+		return grouventity.CreateGroupSessionResult{}, apperror.ErrRelaySlotAlreadyDone
+	}
+
+	if input.Start.Surah <= 0 || input.Start.Verse <= 0 {
+		return grouventity.CreateGroupSessionResult{}, apperror.WithMessage(apperror.ErrInvalidRequest, "start.surah and start.verse are required")
+	}
+
+	startIdx, err := quranpkg.GlobalVerseIndex(input.Start.Surah, input.Start.Verse)
+	if err != nil {
+		return grouventity.CreateGroupSessionResult{}, apperror.WithMessage(apperror.ErrInvalidRequest, "start is not a valid verse")
+	}
+
+	slotStartIdx, _ := quranpkg.GlobalVerseIndex(slot.StartSurah, slot.StartAyah)
+	slotEndIdx, _ := quranpkg.GlobalVerseIndex(slot.EndSurah, slot.EndAyah)
+
+	if startIdx < slotStartIdx || startIdx > slotEndIdx {
+		return grouventity.CreateGroupSessionResult{}, apperror.WithMessage(apperror.ErrInvalidRequest, "start is outside the slot's verse range")
+	}
+
+	var endIdx int
+	if input.End != nil {
+		if input.End.Surah <= 0 || input.End.Verse <= 0 {
+			return grouventity.CreateGroupSessionResult{}, apperror.WithMessage(apperror.ErrInvalidRequest, "end.surah and end.verse are required")
+		}
+		endIdx, err = quranpkg.GlobalVerseIndex(input.End.Surah, input.End.Verse)
+		if err != nil {
+			return grouventity.CreateGroupSessionResult{}, apperror.WithMessage(apperror.ErrInvalidRequest, "end is not a valid verse")
+		}
+		if endIdx < startIdx {
+			return grouventity.CreateGroupSessionResult{}, apperror.WithMessage(apperror.ErrInvalidRequest, "end must not precede start")
+		}
+		if endIdx > slotEndIdx {
+			return grouventity.CreateGroupSessionResult{}, apperror.WithMessage(apperror.ErrInvalidRequest, "end is outside the slot's verse range")
+		}
+	} else {
+		// Tanpa end, sesi dianggap kebaca sejauh satu ayat dari start.
+		endIdx = startIdx
+	}
+
+	// Kelanjutan posisi: start sesi baru harus setelah akhir sesi sebelumnya
+	// untuk porsi ini (tak boleh mundur ke ayat yang sudah dibaca).
+	previous, err := s.sessions.FindBySlot(ctx, input.GroupID, input.SlotID)
+	if err != nil {
+		return grouventity.CreateGroupSessionResult{}, err
+	}
+
+	if len(previous) >= MaxSessionsPerSlot {
+		return grouventity.CreateGroupSessionResult{}, apperror.ErrMaxSessionsExceeded
+	}
+
+	if len(previous) > 0 {
+		maxPrevEnd := slotStartIdx
+		for _, sess := range previous {
+			if sess.End == nil {
+				continue
+			}
+			idx, idxErr := quranpkg.GlobalVerseIndex(sess.End.Surah, sess.End.Verse)
+			if idxErr == nil && idx > maxPrevEnd {
+				maxPrevEnd = idx
+			}
+		}
+		if startIdx <= maxPrevEnd {
+			return grouventity.CreateGroupSessionResult{}, apperror.WithMessage(
+				apperror.ErrInvalidRequest,
+				"start must continue after the previous session's end for this slot",
+			)
+		}
+	}
+
+	duration := 0
+	if input.DurationSeconds != nil && *input.DurationSeconds >= 0 {
+		duration = *input.DurationSeconds
+	} else if input.EndedAt != nil && !input.StartedAt.IsZero() {
+		if diff := int(input.EndedAt.Sub(input.StartedAt).Seconds()); diff > 0 {
+			duration = diff
+		}
+	}
+
+	startPos := versePosition(input.Start.Surah, input.Start.Verse)
+	var endPos *grouventity.VersePosition
+	if input.End != nil {
+		endPos = versePosition(input.End.Surah, input.End.Verse)
+	}
+
+	reqID := resolveRequestID(input.RequestID)
+
+	session := repository.SessionRecord{
+		ID:              uuid.NewString(),
+		GroupID:         input.GroupID,
+		SlotID:          input.SlotID,
+		Start:           startPos,
+		End:             endPos,
+		StartedAt:       input.StartedAt,
+		EndedAt:         input.EndedAt,
+		DurationSeconds: duration,
+		RequestID:       &reqID,
+	}
+
+	created, err := s.sessions.Create(ctx, session)
+	if err != nil {
+		return grouventity.CreateGroupSessionResult{}, err
+	}
+
+	// Rollup analytics grup (bar stacked). Best-effort: kegagalan mencatat
+	// segmen analitik tak boleh menggagalkan sesi yang sudah tersimpan.
+	if s.rollup != nil {
+		versesRead := endIdx - startIdx + 1
+		pagesRead := quranpkg.PageForGlobalIndex(endIdx) - quranpkg.PageForGlobalIndex(startIdx) + 1
+		if pagesRead < 1 {
+			pagesRead = 1
+		}
+		windowKey := timeutil.PrayerWindowKey(input.StartedAt, loc)
+		activityDate := timeutil.DateOnly(input.StartedAt, ctx)
+		_ = s.rollup.RecordGroupSessionRollup(ctx, input.UserID, activityDate, duration, pagesRead, versesRead, windowKey)
+	}
+
+	// Bila sesi menutup seluruh ayat porsi, tandai porsi tuntas (atomik). Ini
+	// satu-satunya penulis status 'done' (BR-GROUP-11).
+	finalSlot := slot
+	if endIdx >= slotEndIdx {
+		done, ok, doneErr := s.relaySlots.MarkDone(ctx, input.GroupID, input.SlotID)
+		if doneErr != nil {
+			return grouventity.CreateGroupSessionResult{}, doneErr
+		}
+		if ok {
+			finalSlot = done
+		}
+	}
+
+	_ = s.groups.TouchActivity(ctx, input.GroupID)
+
+	percent, err := s.collectivePercent(ctx, input.GroupID)
+	if err != nil {
+		return grouventity.CreateGroupSessionResult{}, err
+	}
+
+	return grouventity.CreateGroupSessionResult{
+		Session:            s.toGroupSessionView(created, input.UserID, session.Start),
+		Slot:               buildRelaySlot(finalSlot, input.UserID, "", true),
+		CollectiveProgress: percent,
+	}, nil
+}
+
+// GroupSessionHistory mengembalikan riwayat sesi baca grup. Hormati consent
+// (BR-GROUP-1): sesi anggota tanpa progress_visible disembunyikan dari anggota
+// lain; host melihat semua; pemanggil selalu melihat sesinya sendiri.
+func (s *Service) GroupSessionHistory(ctx context.Context, groupID, userID string) ([]grouventity.GroupSession, error) {
+	record, err := s.memberGroup(ctx, groupID, userID)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := s.sessions.FindByGroup(ctx, groupID)
+	if err != nil {
+		return nil, err
+	}
+
+	members, err := s.members.ListActive(ctx, groupID)
+	if err != nil {
+		return nil, err
+	}
+
+	isHost := record.HostUserID == userID
+	consent := consentMap(members)
+
+	// Map slotID→pemegang, agar tiap sesi bisa diatribusikan ke anggotanya
+	// (sesi hanya menyimpan group_id + relay_slot_id).
+	slots, err := s.relaySlots.ListByGroup(ctx, groupID)
+	if err != nil {
+		return nil, err
+	}
+	holderBySlot := make(map[string]string, len(slots))
+	for _, slot := range slots {
+		if slot.AssigneeID != nil {
+			holderBySlot[slot.ID] = *slot.AssigneeID
+		}
+	}
+
+	out := make([]grouventity.GroupSession, 0, len(rows))
+	for _, row := range rows {
+		owner := holderBySlot[row.SlotID]
+
+		// Privasi: anggota lain hanya melihat sesi yang consent-nya terbuka.
+		if owner != "" && owner != userID && !isHost && !consent[owner] {
+			continue
+		}
+
+		out = append(out, s.toGroupSessionView(row, owner, row.Start))
+	}
+
+	return out, nil
+}
+
+// toGroupSessionView merakit payload satu sesi grup.
+func (s *Service) toGroupSessionView(rec repository.SessionRecord, ownerID string, fallbackStart *grouventity.VersePosition) grouventity.GroupSession {
+	start := rec.Start
+	if start == nil {
+		start = fallbackStart
+	}
+
+	view := grouventity.GroupSession{
+		ID:              rec.ID,
+		GroupID:         rec.GroupID,
+		SlotID:          rec.SlotID,
+		UserID:          ownerID,
+		Start:           start,
+		End:             rec.End,
+		StartedAt:       formatTimestamp(rec.StartedAt),
+		DurationSeconds: rec.DurationSeconds,
+		CreatedAt:       formatTimestamp(rec.CreatedAt),
+	}
+	if rec.EndedAt != nil {
+		ended := formatTimestamp(*rec.EndedAt)
+		view.EndedAt = &ended
+	}
+	return view
+}
+
+// formatTimestamp menyandikan waktu sebagai RFC3339 UTC.
+func formatTimestamp(value time.Time) string {
+	if value.IsZero() {
+		return ""
+	}
+	return value.UTC().Format(time.RFC3339)
+}
+
+// resolveRequestID mengembalikan id idempoten (di-generate bila kosong).
+func resolveRequestID(raw *string) string {
+	if raw != nil {
+		if trimmed := *raw; trimmed != "" {
+			return trimmed
+		}
+	}
+	return uuid.NewString()
+}

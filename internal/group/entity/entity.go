@@ -256,3 +256,26 @@ type UserSearchResult struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 }
+
+// GroupSession adalah satu sesi baca anggota grup (BR-GROUP-11/12). Ditulis
+// lewat POST /groups/{id}/sessions; menutup seluruh ayat porsi → porsi 'done'.
+type GroupSession struct {
+	ID              string         `json:"id"`
+	GroupID         string         `json:"groupId"`
+	SlotID          string         `json:"slotId"`
+	UserID          string         `json:"userId"`
+	Start           *VersePosition `json:"start"`
+	End             *VersePosition `json:"end"`
+	StartedAt       string         `json:"startedAt"`
+	EndedAt         *string        `json:"endedAt"`
+	DurationSeconds int            `json:"durationSeconds"`
+	CreatedAt       string         `json:"createdAt"`
+}
+
+// CreateGroupSessionResult adalah hasil POST sesi baca grup: sesi yang dibuat
+// + keadaan porsi setelahnya, supaya klien tak perlu memuat ulang papan.
+type CreateGroupSessionResult struct {
+	Session            GroupSession `json:"session"`
+	Slot               RelaySlot    `json:"slot"`
+	CollectiveProgress int          `json:"collectiveProgressPercent"`
+}

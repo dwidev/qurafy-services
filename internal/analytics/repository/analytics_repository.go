@@ -80,6 +80,7 @@ func (r *analyticsRepository) FindDailyStatsRange(ctx context.Context, userID st
 	for _, row := range rows {
 		stat := entity.DailyStat{
 			Date:            row.ActivityDate.Time.Format("2006-01-02"),
+			Scope:           row.Scope,
 			DurationSeconds: int(row.TotalDurationSeconds),
 			PagesRead:       int(row.TotalPagesRead),
 			VersesRead:      int(row.TotalVersesRead),
@@ -408,6 +409,61 @@ func (r *analyticsRepository) RecordSessionRollup(
 	return err
 }
 
+func (r *analyticsRepository) RecordGroupSessionRollup(
+	ctx context.Context,
+	userID string,
+	activityDate time.Time,
+	durationSeconds, pagesRead, versesRead int,
+	windowKey string,
+) error {
+	parsedUUID, err := parseUUID(userID)
+	if err != nil {
+		return err
+	}
+
+	actDate := timeutil.DateOnly(activityDate)
+	queries := generated.New(r.db)
+
+	distMap := map[string]int{
+		"subuh": 0, "dhuha": 0, "dzuhur": 0,
+		"ashar": 0, "maghrib": 0, "isya": 0, "night": 0,
+	}
+
+	existing, err := queries.FindUserDailyReadingStatsByDateAndScope(ctx, generated.FindUserDailyReadingStatsByDateAndScopeParams{
+		UserID:       parsedUUID,
+		ActivityDate: pgtype.Date{Time: actDate, Valid: true},
+		Scope:        "group",
+	})
+	if err == nil && len(existing.TimeDistribution) > 0 {
+		_ = json.Unmarshal(existing.TimeDistribution, &distMap)
+	}
+
+	if _, ok := distMap[windowKey]; ok {
+		distMap[windowKey] += durationSeconds
+	} else {
+		distMap["subuh"] += durationSeconds
+	}
+
+	distJSON, _ := json.Marshal(distMap)
+
+	// Scope grup: hanya menulis baris rollup scope='group'. Streak pribadi
+	// sengaja TIDAK disentuh — bacaan grup bukan disiplin pribadi (BR-GROUP-12).
+	_, err = queries.UpsertUserDailyReadingStats(ctx, generated.UpsertUserDailyReadingStatsParams{
+		UserID:               parsedUUID,
+		ActivityDate:         pgtype.Date{Time: actDate, Valid: true},
+		Scope:                "group",
+		TotalDurationSeconds: int32(durationSeconds),
+		TotalPagesRead:       int32(pagesRead),
+		TotalVersesRead:      int32(versesRead),
+		SessionCount:         1,
+		IsTargetMet:          false,
+		TimeDistribution:     distJSON,
+		TimeDistribution_2:   distJSON,
+	})
+
+	return err
+}
+
 func (r *analyticsRepository) RecordTargetMet(ctx context.Context, userID string, activityDate time.Time) error {
 	parsedUUID, err := parseUUID(userID)
 	if err != nil {
@@ -420,6 +476,7 @@ func (r *analyticsRepository) RecordTargetMet(ctx context.Context, userID string
 	return queries.SetDailyTargetMet(ctx, generated.SetDailyTargetMetParams{
 		UserID:       parsedUUID,
 		ActivityDate: pgtype.Date{Time: actDate, Valid: true},
+		Scope:        "personal",
 	})
 }
 

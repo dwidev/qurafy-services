@@ -234,6 +234,14 @@ func (f failingRecalcStore) FindByID(ctx context.Context, groupID, slotID string
 	return f.memStore.findRelaySlot(ctx, groupID, slotID)
 }
 
+func (f failingRecalcStore) FindByIDForUpdate(ctx context.Context, groupID, slotID string) (repository.RelaySlotRecord, bool, error) {
+	return f.memStore.findRelaySlot(ctx, groupID, slotID)
+}
+
+func (f failingRecalcStore) MarkDone(ctx context.Context, groupID, slotID string) (repository.RelaySlotRecord, bool, error) {
+	return f.memStore.MarkDone(ctx, groupID, slotID)
+}
+
 // TestJoin_RecalcFailureKeepsJoinButFlagsFalse mengunci perilaku: bila
 // rekalkulasi gagal, join tetap sah (anggota ditambahkan) tetapi
 // portionsRecalculated=false dan tidak ada error. Ini keputusan sadar
@@ -243,7 +251,7 @@ func TestJoin_RecalcFailureKeepsJoinButFlagsFalse(t *testing.T) {
 	store := newMemStore()
 	fs := failingRecalcStore{memStore: store, fail: true}
 	svc := New(
-		memGroupRepo{store}, store, fs, memInviteRepo{store},
+		memGroupRepo{store}, store, fs, memSessionRepo{store}, memInviteRepo{store},
 		store, store, store,
 	).WithTierProvider(tierFor{tier: entitlement.TierFree})
 	svc.clock = func() time.Time { return time.Date(2026, 9, 12, 8, 0, 0, 0, time.UTC) }

@@ -120,6 +120,55 @@ func (r *relaySlotRepository) FindByID(ctx context.Context, groupID, slotID stri
 	return mapRelaySlotRecord(row), true, nil
 }
 
+func (r *relaySlotRepository) FindByIDForUpdate(ctx context.Context, groupID, slotID string) (RelaySlotRecord, bool, error) {
+	group, err := parseUUID(groupID)
+	if err != nil {
+		return RelaySlotRecord{}, false, err
+	}
+	slot, err := parseUUID(slotID)
+	if err != nil {
+		return RelaySlotRecord{}, false, err
+	}
+
+	row, err := generated.New(r.pool).FindRelaySlotByIDForUpdate(ctx, generated.FindRelaySlotByIDForUpdateParams{
+		ID:      slot,
+		GroupID: group,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return RelaySlotRecord{}, false, nil
+		}
+		return RelaySlotRecord{}, false, err
+	}
+
+	return mapRelaySlotRecord(row), true, nil
+}
+
+func (r *relaySlotRepository) MarkDone(ctx context.Context, groupID, slotID string) (RelaySlotRecord, bool, error) {
+	group, err := parseUUID(groupID)
+	if err != nil {
+		return RelaySlotRecord{}, false, err
+	}
+	slot, err := parseUUID(slotID)
+	if err != nil {
+		return RelaySlotRecord{}, false, err
+	}
+
+	row, err := generated.New(r.pool).MarkRelaySlotDone(ctx, generated.MarkRelaySlotDoneParams{
+		ID:      slot,
+		GroupID: group,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			// Tak berstatus scheduled|running: sudah done/missed atau tak ada.
+			return RelaySlotRecord{}, false, nil
+		}
+		return RelaySlotRecord{}, false, err
+	}
+
+	return mapRelaySlotRecord(row), true, nil
+}
+
 func (r *relaySlotRepository) Take(ctx context.Context, groupID, slotID, userID string) (RelaySlotRecord, bool, error) {
 	group, err := parseUUID(groupID)
 	if err != nil {

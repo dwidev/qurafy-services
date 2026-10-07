@@ -14,25 +14,27 @@ import (
 // tes usecase untuk menguji aturan end-to-end tanpa database: atomisitas join,
 // privasi consent, rekalkulasi porsi, dan turunan status riwayat.
 type memStore struct {
-	mu      sync.Mutex
-	groups  map[string]repository.GroupRecord
-	members map[string][]repository.MemberRow // groupID → members
-	users   map[string]string                 // userID → display name
-	slots   map[string][]repository.RelaySlotRecord
-	invites map[string]repository.InviteRecord
-	history map[string][]string // userID → groupIDs (riwayat)
+	mu       sync.Mutex
+	groups   map[string]repository.GroupRecord
+	members  map[string][]repository.MemberRow // groupID → members
+	users    map[string]string                 // userID → display name
+	slots    map[string][]repository.RelaySlotRecord
+	sessions map[string][]repository.SessionRecord // groupID → sessions
+	invites  map[string]repository.InviteRecord
+	history  map[string][]string // userID → groupIDs (riwayat)
 
 	seq int
 }
 
 func newMemStore() *memStore {
 	return &memStore{
-		groups:  map[string]repository.GroupRecord{},
-		members: map[string][]repository.MemberRow{},
-		users:   map[string]string{},
-		slots:   map[string][]repository.RelaySlotRecord{},
-		invites: map[string]repository.InviteRecord{},
-		history: map[string][]string{},
+		groups:   map[string]repository.GroupRecord{},
+		members:  map[string][]repository.MemberRow{},
+		users:    map[string]string{},
+		slots:    map[string][]repository.RelaySlotRecord{},
+		sessions: map[string][]repository.SessionRecord{},
+		invites:  map[string]repository.InviteRecord{},
+		history:  map[string][]string{},
 	}
 }
 
@@ -886,4 +888,49 @@ type memRelayRepo struct{ *memStore }
 
 func (r memRelayRepo) FindByID(ctx context.Context, groupID, slotID string) (repository.RelaySlotRecord, bool, error) {
 	return r.findRelaySlot(ctx, groupID, slotID)
+}
+
+func (r memRelayRepo) FindByIDForUpdate(ctx context.Context, groupID, slotID string) (repository.RelaySlotRecord, bool, error) {
+	return r.findRelaySlot(ctx, groupID, slotID)
+}
+
+// MarkDone meniru MarkRelaySlotDone: hanya scheduled|running → done.
+func (m *memStore) MarkDone(ctx context.Context, groupID, slotID string) (repository.RelaySlotRecord, bool, error) {
+	slots := m.slots[groupID]
+	for i := range slots {
+		if slots[i].ID != slotID {
+			continue
+		}
+		if slots[i].Status != grouventity.RelaySlotScheduled && slots[i].Status != grouventity.RelaySlotRunning {
+			return repository.RelaySlotRecord{}, false, nil
+		}
+		slots[i].Status = grouventity.RelaySlotDone
+		now := time.Now()
+		slots[i].CompletedAt = &now
+		m.slots[groupID] = slots
+		return slots[i], true, nil
+	}
+	return repository.RelaySlotRecord{}, false, nil
+}
+
+// memSessionRepo memetakan SessionRepository.
+type memSessionRepo struct{ *memStore }
+
+func (r memSessionRepo) Create(ctx context.Context, session repository.SessionRecord) (repository.SessionRecord, error) {
+	r.sessions[session.GroupID] = append(r.sessions[session.GroupID], session)
+	return session, nil
+}
+
+func (r memSessionRepo) FindByGroup(ctx context.Context, groupID string) ([]repository.SessionRecord, error) {
+	return r.sessions[groupID], nil
+}
+
+func (r memSessionRepo) FindBySlot(ctx context.Context, groupID, slotID string) ([]repository.SessionRecord, error) {
+	out := make([]repository.SessionRecord, 0)
+	for _, rec := range r.sessions[groupID] {
+		if rec.SlotID == slotID {
+			out = append(out, rec)
+		}
+	}
+	return out, nil
 }

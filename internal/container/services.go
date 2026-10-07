@@ -71,19 +71,6 @@ func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Log
 	tierProvider := adapter.NewSubscriptionTier(subscriptionService)
 	khatamService.WithTierProvider(tierProvider)
 
-	// Khatam Bareng (grup estafet)
-	groupService := groupusecase.New(
-		grouprepo.NewGroupRepository(dbPool),
-		grouprepo.NewMemberRepository(dbPool),
-		grouprepo.NewRelaySlotRepository(dbPool),
-		grouprepo.NewInviteRepository(dbPool),
-		grouprepo.NewUserSearchRepository(dbPool),
-		grouprepo.NewHistoryRepository(dbPool),
-		grouprepo.NewTxManager(txBeginner),
-	).
-		WithTierProvider(tierProvider).
-		WithPersonalPlanManager(adapter.NewGroupPersonalPlan(khatamPlanRepo, khatamService, entitlement.NewResolver(tierProvider)))
-
 	// Quran
 	quranRepo := quranrepo.NewQuranRepository(dbPool)
 	quranService := quranusecase.New(quranRepo, redis, adapter.NewQuranSchedule(khatamScheduleRepo))
@@ -112,6 +99,21 @@ func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Log
 	analyticsService := analyticsusecase.New(analyticsRepo, redis).
 		WithPauseRangeReader(adapter.NewAnalyticsPauseRange(khatamPlanRepo)).
 		WithTierProvider(tierProvider)
+
+	// Khatam Bareng (grup estafet)
+	groupService := groupusecase.New(
+		grouprepo.NewGroupRepository(dbPool),
+		grouprepo.NewMemberRepository(dbPool),
+		grouprepo.NewRelaySlotRepository(dbPool),
+		grouprepo.NewSessionRepository(dbPool),
+		grouprepo.NewInviteRepository(dbPool),
+		grouprepo.NewUserSearchRepository(dbPool),
+		grouprepo.NewHistoryRepository(dbPool),
+		grouprepo.NewTxManager(txBeginner),
+	).
+		WithTierProvider(tierProvider).
+		WithPersonalPlanManager(adapter.NewGroupPersonalPlan(khatamPlanRepo, khatamService, entitlement.NewResolver(tierProvider))).
+		WithSessionRollup(analyticsRepo)
 
 	// Recap
 	recapService := recapusecase.New(adapter.NewRecapDailyStats(analyticsRepo)).

@@ -110,6 +110,33 @@ type RelaySlotRepository interface {
 	CountByStatus(ctx context.Context, groupID string) (map[grouventity.RelaySlotStatus]int, error)
 	ListReadingsByAssignees(ctx context.Context, groupID string, assignees []string) ([]RelaySlotRecord, error)
 	ListProgressPoints(ctx context.Context, groupID string, from, to time.Time) ([]ProgressPointRecord, error)
+	// MarkDone menandai porsi tuntas (BR-GROUP-11). Atomik & idempoten: hanya
+	// porsi berstatus scheduled|running yang diubah; bool false bila porsi tak
+	// ada atau sudah tuntas/terlewat (pemanggilan ulang aman).
+	MarkDone(ctx context.Context, groupID, slotID string) (RelaySlotRecord, bool, error)
+	// FindByIDForUpdate membaca porsi dengan row lock, dipakai saat menutup.
+	FindByIDForUpdate(ctx context.Context, groupID, slotID string) (RelaySlotRecord, bool, error)
+}
+
+// SessionRecord adalah view persistence satu sesi baca grup.
+type SessionRecord struct {
+	ID              string
+	GroupID         string
+	SlotID          string
+	Start           *grouventity.VersePosition
+	End             *grouventity.VersePosition
+	StartedAt       time.Time
+	EndedAt         *time.Time
+	DurationSeconds int
+	RequestID       *string
+	CreatedAt       time.Time
+}
+
+// SessionRepository adalah akses storage sesi baca grup (scope='group').
+type SessionRepository interface {
+	Create(ctx context.Context, session SessionRecord) (SessionRecord, error)
+	FindByGroup(ctx context.Context, groupID string) ([]SessionRecord, error)
+	FindBySlot(ctx context.Context, groupID, slotID string) ([]SessionRecord, error)
 }
 
 // ProgressPointRecord adalah satu titik progres kolektif harian.
