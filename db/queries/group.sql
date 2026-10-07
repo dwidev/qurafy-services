@@ -205,6 +205,25 @@ WHERE m.group_id = $1 AND m.membership_status IN ('active', 'pending')
 ORDER BY m.joined_at ASC
 LIMIT sqlc.arg('limit');
 
+-- name: ListPendingMemberRows :many
+-- Anggota yang diundang tapi BELUM menekan Terima (ACC). Dipakai saat host
+-- memulai grup: kalau masih ada yang pending, start ditolak dan daftar ini
+-- dikirim ke klien agar host bisa memutuskan force start (drop mereka) atau
+-- menunggu.
+SELECT m.id, m.user_id, m.membership_status, m.invited_at,
+       u.name AS display_name, u.image AS display_image
+FROM group_members m
+JOIN users u ON u.id = m.user_id
+WHERE m.group_id = $1 AND m.membership_status = 'pending'
+ORDER BY m.invited_at ASC NULLS FIRST;
+
+-- name: DeletePendingMembers :execrows
+-- Force start: hapus PERMANEN baris anggota yang masih pending. Mereka tidak
+-- pernah jadi anggota aktif sehingga tidak punya porsi; tidak ada data porsi
+-- yang perlu dibersihkan. Boleh join lagi via kode selama window terbuka.
+DELETE FROM group_members
+WHERE group_id = $1 AND membership_status = 'pending';
+
 -- ---------------------------------------------------------------------------
 -- Relay slots
 -- ---------------------------------------------------------------------------

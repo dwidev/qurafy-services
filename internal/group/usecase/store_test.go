@@ -307,6 +307,36 @@ func (m *memStore) RejectPending(ctx context.Context, groupID, userID string) er
 	return nil
 }
 
+// ListPending mengembalikan anggota berstatus pending (belum ACC) sebuah grup.
+func (m *memStore) ListPending(ctx context.Context, groupID string) ([]repository.PendingMemberRow, error) {
+	out := []repository.PendingMemberRow{}
+	for _, row := range m.members[groupID] {
+		if row.MembershipStatus != grouventity.MembershipPending {
+			continue
+		}
+		out = append(out, repository.PendingMemberRow{
+			UserID: row.UserID, Name: row.Name, InvitedAt: row.InvitedAt,
+		})
+	}
+	return out, nil
+}
+
+// DeletePendingTx menghapus permanen baris pending sebuah grup.
+func (m *memStore) DeletePendingTx(ctx context.Context, groupID string) (int, error) {
+	members := m.members[groupID]
+	kept := members[:0]
+	removed := 0
+	for _, row := range members {
+		if row.MembershipStatus == grouventity.MembershipPending {
+			removed++
+			continue
+		}
+		kept = append(kept, row)
+	}
+	m.members[groupID] = kept
+	return removed, nil
+}
+
 func (m *memStore) ExpirePending(ctx context.Context, before time.Time) error {
 	for gid, members := range m.members {
 		for i := range members {
@@ -732,6 +762,10 @@ func (t *memTx) AcceptPendingTx(ctx context.Context, groupID, userID string) (re
 
 func (t *memTx) ReactivateLeftTx(ctx context.Context, groupID, userID string) (repository.MemberRecord, bool, error) {
 	return t.store.ReactivateLeft(ctx, groupID, userID)
+}
+
+func (t *memTx) DeletePendingTx(ctx context.Context, groupID string) (int, error) {
+	return t.store.DeletePendingTx(ctx, groupID)
 }
 
 func (m *memStore) RunInTx(ctx context.Context, fn func(repository.GroupTx) error) error {

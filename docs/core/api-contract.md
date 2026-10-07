@@ -1846,9 +1846,29 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail. Roster anggota 
 
 **Auth:** Bearer + host. Memindahkan grup dari ruang tunggu ke berjalan: porsi/progres mulai dihitung.
 
+**Request (opsional):** `{ "force": false }`. Body opsional — tanpa body = start biasa.
+
+| Kondisi saat start | Hasil |
+| --- | --- |
+| Ada anggota `pending` (belum ACC), `force:false` | **`409 GROUP_MEMBERS_PENDING`** + `data.pendingMembers` (daftar yang belum ACC). Grup tidak start. |
+| Ada anggota `pending`, `force:true` | Anggota `pending` **dihapus permanen**, lalu grup start (mereka tidak dapat porsi). |
+| Tidak ada `pending` | Start normal; `force` diabaikan. |
+
+**Error `409 GROUP_MEMBERS_PENDING`:**
+
+```json
+{
+  "code": "GROUP_MEMBERS_PENDING",
+  "message": "some invited members have not accepted yet",
+  "data": { "pendingMembers": [ { "userId": "b3c...", "name": "Budi", "image": "https://..." } ] }
+}
+```
+
+> Anggota `pending` tidak dihitung sebagai anggota aktif dan tidak pernah dapat porsi. Setelah di-drop (force), mereka boleh join lagi via kode selama window terbuka.
+
 **Response `200 OK`:** `data` = `Group` dengan `isStarted:true`.
 
-**Error:** `403 GROUP_HOST_ONLY` · `409 GROUP_ALREADY_STARTED` · `422 GROUP_EMPTY`.
+**Error:** `403 GROUP_HOST_ONLY` · `409 GROUP_ALREADY_STARTED` · `409 GROUP_MEMBERS_PENDING` · `422 GROUP_EMPTY`.
 
 ---
 
@@ -2212,6 +2232,7 @@ Error mengikuti envelop §0 (`{"code","message"}`). Kode-kode ini **dipetakan ke
 | `GROUP_NOT_MEMBER`          | 403  | Pemanggil bukan anggota.                               |
 | `GROUP_HOST_ONLY`           | 403  | Aksi host dijalankan non-host.                         |
 | `GROUP_ALREADY_STARTED`     | 409  | Start grup yang sudah jalan.                           |
+| `GROUP_MEMBERS_PENDING`     | 409  | Start saat masih ada anggota belum ACC (`data.pendingMembers`). Ulangi dengan `force:true` untuk menjatuhkan mereka. |
 | `GROUP_NOT_ARCHIVED`        | 409  | Restore grup yang tidak arsip.                         |
 | `GROUP_NAME_REQUIRED`       | 422  | Nama kosong.                                           |
 | `GROUP_TARGET_DATE_INVALID` | 422  | Tanggal target invalid/lewat.                          |
@@ -3930,6 +3951,7 @@ Respons error dapat memuat field `data` (opsional) untuk konteks mesin yang dibu
 | `403`       | `GROUP_NOT_MEMBER`          | Pemanggil bukan anggota group                              |
 | `403`       | `GROUP_HOST_ONLY`           | Aksi host dijalankan oleh non-host                         |
 | `409`       | `GROUP_ALREADY_STARTED`     | `POST /groups/:id/start` pada grup yang sudah berjalan     |
+| `409`       | `GROUP_MEMBERS_PENDING`     | `POST /groups/:id/start` saat ada anggota belum ACC (ulangi dengan `force:true`) |
 | `409`       | `GROUP_NOT_ARCHIVED`        | `POST /groups/:id/restore` pada grup yang tidak berstatus arsip |
 | `422`       | `GROUP_NAME_REQUIRED`       | Nama grup kosong                                           |
 | `422`       | `GROUP_TARGET_DATE_INVALID` | `targetDate` invalid / sudah lewat                         |

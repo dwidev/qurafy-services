@@ -93,6 +93,51 @@ func TestCreateRejectsBadTargetDate(t *testing.T) {
 	}
 }
 
+// TestStartAcceptsEmptyAndForceBody memastikan POST /start menerima body kosong
+// (start biasa) maupun {"force":true} TANPA menolaknya sebagai JSON rusak (400).
+// Body kosong dulu bisa memicu 400 karena io.EOF dari decoder.
+func TestStartAcceptsEmptyAndForceBody(t *testing.T) {
+	cases := []struct {
+		name string
+		body string
+	}{
+		{"body kosong", ""},
+		{"body force", `{"force":true}`},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			handler := New(nil) // service nil → jalur decode tetap harus lolos
+			request := withUser(httptest.NewRequest(http.MethodPost, "/", strings.NewReader(tc.body)), "u-1")
+			response := httptest.NewRecorder()
+
+			// Panic karena service nil membuktikan decode LOLOS (bukan 400).
+			func() {
+				defer func() { _ = recover() }()
+				handler.Start(response, request)
+			}()
+
+			if response.Code == http.StatusBadRequest {
+				t.Fatalf("%s: tidak boleh 400 (JSON valid/EOF), dapat %d", tc.name, response.Code)
+			}
+		})
+	}
+}
+
+// TestStartRejectsMalformedJSON memastikan body rusak tetap ditolak 400.
+func TestStartRejectsMalformedJSON(t *testing.T) {
+	handler := New(nil)
+
+	request := withUser(httptest.NewRequest(http.MethodPost, "/", strings.NewReader("{not json")), "u-1")
+	response := httptest.NewRecorder()
+
+	handler.Start(response, request)
+
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("body rusak: code = %d, mau 400", response.Code)
+	}
+}
+
 // TestUserSearchEmptyQueryReturnsEmpty memastikan kueri kosong mengembalikan []
 // tanpa menyentuh repository (§6.13).
 func TestUserSearchEmptyQueryReturnsEmpty(t *testing.T) {

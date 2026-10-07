@@ -412,6 +412,22 @@ func (q *Queries) DeleteKhatamGroup(ctx context.Context, id pgtype.UUID) (int64,
 	return result.RowsAffected(), nil
 }
 
+const deletePendingMembers = `-- name: DeletePendingMembers :execrows
+DELETE FROM group_members
+WHERE group_id = $1 AND membership_status = 'pending'
+`
+
+// Force start: hapus PERMANEN baris anggota yang masih pending. Mereka tidak
+// pernah jadi anggota aktif sehingga tidak punya porsi; tidak ada data porsi
+// yang perlu dibersihkan. Boleh join lagi via kode selama window terbuka.
+func (q *Queries) DeletePendingMembers(ctx context.Context, groupID pgtype.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deletePendingMembers, groupID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const expirePendingInvitations = `-- name: ExpirePendingInvitations :exec
 UPDATE group_members
 SET membership_status = 'left', left_at = now()
@@ -1265,6 +1281,55 @@ func (q *Queries) ListPendingInvitationsForUser(ctx context.Context, arg ListPen
 			&i.TargetDate,
 			&i.HostUserID,
 			&i.HostName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPendingMemberRows = `-- name: ListPendingMemberRows :many
+SELECT m.id, m.user_id, m.membership_status, m.invited_at,
+       u.name AS display_name, u.image AS display_image
+FROM group_members m
+JOIN users u ON u.id = m.user_id
+WHERE m.group_id = $1 AND m.membership_status = 'pending'
+ORDER BY m.invited_at ASC NULLS FIRST
+`
+
+type ListPendingMemberRowsRow struct {
+	ID               pgtype.UUID
+	UserID           pgtype.UUID
+	MembershipStatus string
+	InvitedAt        pgtype.Timestamptz
+	DisplayName      string
+	DisplayImage     pgtype.Text
+}
+
+// Anggota yang diundang tapi BELUM menekan Terima (ACC). Dipakai saat host
+// memulai grup: kalau masih ada yang pending, start ditolak dan daftar ini
+// dikirim ke klien agar host bisa memutuskan force start (drop mereka) atau
+// menunggu.
+func (q *Queries) ListPendingMemberRows(ctx context.Context, groupID pgtype.UUID) ([]ListPendingMemberRowsRow, error) {
+	rows, err := q.db.Query(ctx, listPendingMemberRows, groupID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPendingMemberRowsRow
+	for rows.Next() {
+		var i ListPendingMemberRowsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.MembershipStatus,
+			&i.InvitedAt,
+			&i.DisplayName,
+			&i.DisplayImage,
 		); err != nil {
 			return nil, err
 		}

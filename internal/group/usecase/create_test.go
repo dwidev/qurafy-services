@@ -195,7 +195,7 @@ func TestStart_LobbyStartDateClampedToTarget(t *testing.T) {
 		MembershipStatus: grouventity.MembershipActive, JoinedAt: time.Now(), Name: "u-host",
 	}}
 
-	started, err := svc.Start(ctx, groupID, "u-host")
+	started, err := svc.Start(ctx, groupID, "u-host", false)
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -223,7 +223,7 @@ func TestStart_RejectsWhenHostNotActive(t *testing.T) {
 		MembershipStatus: grouventity.MembershipLeft, JoinedAt: time.Now(), Name: "u-host",
 	}}
 
-	if _, err := svc.Start(context.Background(), groupID, "u-host"); err == nil {
+	if _, err := svc.Start(context.Background(), groupID, "u-host", false); err == nil {
 		t.Fatal("host tanpa keanggotaan aktif harus ditolak")
 	}
 }

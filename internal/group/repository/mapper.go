@@ -155,6 +155,28 @@ type pendingInviteRow struct {
 	InvitedAt  time.Time
 }
 
+// pendingMemberRow adalah anggota pending (belum ACC) + nama/gambar tampil,
+// dipakai saat start grup memberi tahu host siapa yang belum menyatakan terima.
+type pendingMemberRow struct {
+	UserID    string
+	Name      string
+	Image     string
+	InvitedAt *time.Time
+}
+
+func mapPendingMemberRow(row generated.ListPendingMemberRowsRow) pendingMemberRow {
+	var image string
+	if row.DisplayImage.Valid {
+		image = row.DisplayImage.String
+	}
+	return pendingMemberRow{
+		UserID:    formatUUID(row.UserID),
+		Name:      row.DisplayName,
+		Image:     image,
+		InvitedAt: timePtr(row.InvitedAt),
+	}
+}
+
 func mapPendingInviteRow(row generated.ListPendingInvitationsForUserRow) pendingInviteRow {
 	return pendingInviteRow{
 		GroupID:    formatUUID(row.GroupID),

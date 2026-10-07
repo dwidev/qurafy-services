@@ -84,6 +84,11 @@ var (
 	ErrInviteAlreadyClosed   = New("INVITE_ALREADY_CLOSED", "invitations are already closed", 409)
 	ErrRelaySlotAlreadyTaken = New("RELAY_SLOT_ALREADY_TAKEN", "this portion has already been taken", 409)
 	ErrRelaySlotNotOpen      = New("RELAY_SLOT_NOT_OPEN", "this portion is not open for relay", 409)
+	// ErrGroupMembersPending: masih ada anggota yang diundang tapi belum menekan
+	// Terima (ACC) saat host memulai grup. Data memuat daftar `pendingMembers`.
+	// Host dapat mengulang dengan force=true untuk menjatuhkan (hapus permanen)
+	// mereka lalu tetap memulai.
+	ErrGroupMembersPending = New("GROUP_MEMBERS_PENDING", "some invited members have not accepted yet", 409)
 
 	// Deprecated legacy group sentinels, superseded by the codes above.
 	ErrGroupKhatamHostProRequired = New("GROUP_KHATAM_HOST_PRO_REQUIRED", "hosting a khatam group requires Qurafy Pro", 422)

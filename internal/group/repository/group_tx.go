@@ -241,6 +241,21 @@ func (t *groupTx) ReactivateLeftTx(ctx context.Context, groupID, userID string) 
 	return mapMemberRecord(row), true, nil
 }
 
+// DeletePendingTx menghapus permanen baris pending (belum ACC) sebuah grup di
+// dalam transaksi. Dipakai force start: mereka yang tak menyatakan terima.
+func (t *groupTx) DeletePendingTx(ctx context.Context, groupID string) (int, error) {
+	group, err := parseUUID(groupID)
+	if err != nil {
+		return 0, err
+	}
+
+	affected, err := t.q.DeletePendingMembers(ctx, group)
+	if err != nil {
+		return 0, err
+	}
+	return int(affected), nil
+}
+
 // slotJSON adalah bentuk JSON per porsi yang dibaca CreateRelaySlots.
 type slotJSON struct {
 	AssigneeID    string `json:"assignee_id"`

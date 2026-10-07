@@ -178,7 +178,7 @@ func TestStart_DistributesAllVerses(t *testing.T) {
 		})
 	}
 
-	started, err := svc.Start(context.Background(), group.ID, "u-host")
+	started, err := svc.Start(context.Background(), group.ID, "u-host", false)
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -211,7 +211,7 @@ func TestStart_RejectsNonHost(t *testing.T) {
 		MembershipStatus: grouventity.MembershipActive, JoinedAt: time.Now(), Name: "u-2",
 	})
 
-	_, err := svc.Start(context.Background(), group.ID, "u-2")
+	_, err := svc.Start(context.Background(), group.ID, "u-2", false)
 	if err != apperror.ErrGroupHostOnly {
 		t.Fatalf("err = %v, mau GROUP_HOST_ONLY", err)
 	}
@@ -223,11 +223,11 @@ func TestStart_RejectsAlreadyStarted(t *testing.T) {
 		HostUserID: "u-host", Name: "G", Mode: "estafet",
 		TargetDate: day(2026, 10, 6), Timezone: "UTC",
 	})
-	if _, err := svc.Start(context.Background(), group.ID, "u-host"); err != nil {
+	if _, err := svc.Start(context.Background(), group.ID, "u-host", false); err != nil {
 		t.Fatalf("Start pertama: %v", err)
 	}
 
-	_, err := svc.Start(context.Background(), group.ID, "u-host")
+	_, err := svc.Start(context.Background(), group.ID, "u-host", false)
 	if err != apperror.ErrGroupAlreadyStarted {
 		t.Fatalf("err = %v, mau GROUP_ALREADY_STARTED", err)
 	}

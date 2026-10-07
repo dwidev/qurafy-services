@@ -1,6 +1,9 @@
 package handler
 
 import (
+	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -55,14 +58,33 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	httpresponse.Success(w, http.StatusCreated, group)
 }
 
+// startGroupRequest adalah body POST /groups/{groupId}/start. `force` diisi
+// klien setelah menerima 409 GROUP_MEMBERS_PENDING: berarti host memilih memulai
+// sekarang dan menjatuhkan (hapus permanen) anggota yang belum menekan Terima.
+type startGroupRequest struct {
+	Force bool `json:"force"`
+}
+
 // Start — POST /groups/{groupId}/start. Host saja (§6.5).
+//
+// Body OPSIONAL: klien boleh memanggil tanpa body (start biasa) atau dengan
+// `{"force":true}` setelah menerima 409 GROUP_MEMBERS_PENDING. Body kosong
+// diperlakukan sebagai force=false, bukan sebagai JSON rusak.
 func (h *Handler) Start(w http.ResponseWriter, r *http.Request) {
 	userID, ok := h.userID(w, r)
 	if !ok {
 		return
 	}
 
-	group, err := h.groups.Start(r.Context(), chi.URLParam(r, "groupId"), userID)
+	var request startGroupRequest
+	if r.Body != nil {
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil && !errors.Is(err, io.EOF) {
+			httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid JSON body"))
+			return
+		}
+	}
+
+	group, err := h.groups.Start(r.Context(), chi.URLParam(r, "groupId"), userID, request.Force)
 	if err != nil {
 		httpresponse.AppError(w, err)
 		return

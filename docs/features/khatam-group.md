@@ -274,7 +274,7 @@ Prefix: `/api/v1/khatam/groups`. Semua endpoint butuh Auth (Security Headers + B
 | `POST`   | `/groups`                                     | Buat grup (pembuat otomatis host & anggota ke-1). Mode `estafet` saja di v1                        | Free ≤1 grup & ≤5 anggota; Pro ≤50 & multi-grup |
 | `GET`    | `/groups/{groupId}`                           | Detail: `group` (dengan `members` penuh) + potongan `relaySlots` + `openRelayCount` | Hanya anggota grup                              |
 | `GET`    | `/groups/{groupId}/relay-slots`               | Papan giliran penuh, **berpaginasi**                                                              | Anggota; tanpa identitas tanpa consent          |
-| `POST`   | `/groups/{groupId}/start`                     | Mulai grup dari ruang tunggu (`isStarted:true`). Host saja                                        | Host                                            |
+| `POST`   | `/groups/{groupId}/start`                     | Mulai grup dari ruang tunggu (`isStarted:true`). Host saja. Body opsional `{force}`: bila ada anggota belum ACC → `409 GROUP_MEMBERS_PENDING`; `force:true` menjatuhkan (hapus permanen) yang pending lalu start | Host                                            |
 | `POST`   | `/groups/{groupId}/relay-slots/{slotId}/take` | Ambil porsi terbuka → langsung milik pemanggil. **Atomik**                                        | Anggota; porsi harus `isOpenForRelay`           |
 | `GET`    | `/groups/{groupId}/invite`                    | Info undangan (kode + tautan + status)                                                            | Host                                            |
 | `POST`   | `/groups/{groupId}/invite/close`              | Stop undangan (grup tetap jalan)                                                                  | Host                                            |
@@ -591,9 +591,45 @@ Sumber **papan penuh** — detail grup hanya kirim potongan (§6.3).
 
 **Auth:** Bearer + host. Memindahkan grup dari ruang tunggu ke berjalan: porsi/progres mulai dihitung.
 
+**Request (opsional):**
+
+```json
+{ "force": false }
+```
+
+- Body **opsional**. Tanpa body / body kosong = `force:false` (start biasa).
+- `force:true` dipakai setelah menerima `409 GROUP_MEMBERS_PENDING`: host memilih memulai sekarang dan **menjatuhkan** anggota yang belum ACC (lihat di bawah).
+
+**Aturan pending (belum ACC):** anggota yang diundang masuk sebagai `pending` sampai ia menekan Terima (§6.17). Saat host memanggil `start`, bila masih ada `pending`:
+
+| Kondisi | Hasil |
+| --- | --- |
+| Ada `pending`, `force:false` | **`409 GROUP_MEMBERS_PENDING`** + `data.pendingMembers` berisi daftar yang belum ACC. Grup **tidak** start. |
+| Ada `pending`, `force:true` | Anggota `pending` **dihapus PERMANEN** dari grup (hard delete), lalu grup start. Mereka tidak dapat porsi. |
+| Tidak ada `pending` | Start normal; `force` diabaikan. |
+
+> **Kenapa tidak start otomatis saja?** Sebelumnya start diam-diam mengabaikan yang pending — grup jalan tanpa mereka, tanpa host sadar. Sekarang host diberi tahu lebih dulu dan memutuskan sadar. Anggota `pending` **tidak dihitung sebagai anggota aktif** dan **tidak pernah dapat porsi** (baik sebelum maupun sesudah force).
+
+> **Setelah di-drop:** anggota yang dijatuhkan **boleh bergabung lagi** via kode undangan selama window join masih terbuka (baris keanggotaannya memang sudah hilang, jadi join memperlakukannya sebagai anggota baru).
+
 **Response `200`:** `data` = `Group` dengan `isStarted:true`.
 
-**Error:** `403 GROUP_HOST_ONLY` · `409 GROUP_ALREADY_STARTED` · `422 GROUP_EMPTY` (syarat minimal anggota belum terpenuhi).
+**Error `409 GROUP_MEMBERS_PENDING` — payload:**
+
+```json
+{
+  "code": "GROUP_MEMBERS_PENDING",
+  "message": "some invited members have not accepted yet",
+  "data": {
+    "pendingMembers": [
+      { "userId": "b3c...", "name": "Budi", "image": "https://..." },
+      { "userId": "c4d...", "name": "Citra", "image": "" }
+    ]
+  }
+}
+```
+
+**Error lain:** `403 GROUP_HOST_ONLY` · `409 GROUP_ALREADY_STARTED` · `422 GROUP_EMPTY` (syarat minimal anggota belum terpenuhi).
 
 ---
 
@@ -934,6 +970,7 @@ Kode error **diselaraskan dengan mapping error UI** (kode Flutter sudah memakai 
 | `GROUP_NOT_MEMBER`          | 403  | Pemanggil bukan anggota.                               |
 | `GROUP_HOST_ONLY`           | 403  | Aksi host dijalankan non-host.                         |
 | `GROUP_ALREADY_STARTED`     | 409  | Start grup yang sudah jalan.                           |
+| `GROUP_MEMBERS_PENDING`     | 409  | Start saat masih ada anggota belum ACC; `data.pendingMembers` memuat daftarnya. Ulangi dengan `force:true` untuk menjatuhkan mereka. |
 | `GROUP_NOT_ARCHIVED`        | 409  | Restore grup yang tidak arsip.                         |
 | `GROUP_NAME_REQUIRED`       | 422  | Nama kosong.                                           |
 | `GROUP_TARGET_DATE_INVALID` | 422  | Tanggal target invalid/lewat.                          |
@@ -1106,6 +1143,7 @@ CREATE TABLE group_invites (
    - **Mode Estafet:** pembagian rata ayat tepat `6236` & tidak memotong ayat; penempatan slot hari→jam; relay porsi; rekalkulasi anggota baru (`BR-GROUP-10`) — termasuk **porsi selesai tak berubah, porsi hari ini ke bawah tak disentuh, urutan anggota tetap, anggota baru dapat porsi terakhir**.
    - **Satu grup aktif:** `GET /groups/me` mengembalikan satu grup atau `null`; partial unique index menolak grup aktif kedua.
    - **Lobby vs berjalan:** grup `isStarted:false` mengembalikan `relaySlots:[]`, `openRelayCount:0`; `POST /start` non-host → `GROUP_HOST_ONLY`, grup berjalan → `GROUP_ALREADY_STARTED`.
+   - **Start & anggota pending (§6.5):** start saat ada anggota belum ACC → `GROUP_MEMBERS_PENDING` + `data.pendingMembers` (userId, name, image); grup tidak start. `force:true` menghapus PERMANEN baris pending lalu grup start; mereka tidak dapat porsi & boleh join lagi via kode. `force:true` tanpa pending = start biasa. Anggota pending tidak pernah dihitung aktif / dapat porsi.
    - **"Bagian terbuka":** `isOpenForRelay:true` hanya saat porsi belum ada pemegang; ambil → `running` milik pengambil & **atomik** (dua ambil serentak → satu sukses, satu `RELAY_SLOT_ALREADY_TAKEN`).
    - **Detail ringan:** `GET /groups/{id}` mengirim potongan `relaySlots` + `openRelayCount`; papan penuh **dan bagian terbuka** hanya lewat §6.4 berpaginasi (Detail tidak mengirim `openRelaySlots`).
    - **Consent & privasi:** anggota tanpa consent → `progressPercent:null` (bukan `0`); bacaan pemegang tersembunyi tak muncul di `memberDetails`; analitik & riwayat tak mengembalikan field peringkat (`BR-GROUP-3`); tak ada catatan/refleksi di payload grup (`BR-GROUP-5`).

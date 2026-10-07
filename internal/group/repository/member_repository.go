@@ -284,3 +284,21 @@ func (r *memberRepository) RejectPending(ctx context.Context, groupID, userID st
 func (r *memberRepository) ExpirePending(ctx context.Context, before time.Time) error {
 	return generated.New(r.pool).ExpirePendingInvitations(ctx, pgtype.Timestamptz{Time: before, Valid: true})
 }
+
+func (r *memberRepository) ListPending(ctx context.Context, groupID string) ([]PendingMemberRow, error) {
+	parsed, err := parseUUID(groupID)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := generated.New(r.pool).ListPendingMemberRows(ctx, parsed)
+	if err != nil {
+		return nil, err
+	}
+
+	out := make([]PendingMemberRow, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, mapPendingMemberRow(row))
+	}
+	return out, nil
+}

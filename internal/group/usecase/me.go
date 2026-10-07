@@ -89,7 +89,7 @@ func (s *Service) hostGroup(ctx context.Context, groupID, userID string) (reposi
 
 // Start memindahkan grup dari ruang tunggu ke berjalan dan membagi porsi.
 // Host saja. Setelah start, porsi/progres mulai dihitung (§6.5).
-func (s *Service) Start(ctx context.Context, groupID, userID string) (grouventity.Group, error) {
+func (s *Service) Start(ctx context.Context, groupID, userID string, force bool) (grouventity.Group, error) {
 	record, err := s.hostGroup(ctx, groupID, userID)
 	if err != nil {
 		return grouventity.Group{}, err
@@ -97,6 +97,19 @@ func (s *Service) Start(ctx context.Context, groupID, userID string) (grouventit
 
 	if record.IsStarted {
 		return grouventity.Group{}, apperror.ErrGroupAlreadyStarted
+	}
+
+	// Anggota yang diundang tapi belum menekan Terima (ACC). Mereka BUKAN anggota
+	// aktif dan tidak kebagian porsi. Start normal (non-force) ditolak agar host
+	// sadar masih ada yang menggantung, dan diberi daftarnya untuk memutuskan.
+	pending, err := s.members.ListPending(ctx, record.ID)
+	if err != nil {
+		return grouventity.Group{}, err
+	}
+	if len(pending) > 0 && !force {
+		return grouventity.Group{}, apperror.WithData(apperror.ErrGroupMembersPending, map[string]any{
+			"pendingMembers": pendingMembersPayload(pending),
+		})
 	}
 
 	memberIDs, err := s.members.ListActiveUserIDs(ctx, record.ID)
@@ -142,6 +155,16 @@ func (s *Service) Start(ctx context.Context, groupID, userID string) (grouventit
 			return apperror.ErrGroupAlreadyStarted
 		}
 
+		// Force start: buang PERMANEN anggota yang masih pending. Dilakukan di
+		// dalam transaksi yang sama dengan pembuatan porsi & penandaan mulai,
+		// agar tidak ada keadaan setengah jalan. Pending tak pernah jadi anggota
+		// aktif sehingga tak punya porsi — tak ada yang perlu dibersihkan.
+		if force {
+			if _, dErr := tx.DeletePendingTx(ctx, record.ID); dErr != nil {
+				return dErr
+			}
+		}
+
 		// Buat porsi dan tandai grup mulai dalam satu transaksi: tidak boleh ada
 		// keadaan di mana porsi sudah ada tapi is_started masih false.
 		if cErr := tx.CreateRelaySlots(ctx, record.ID, slots); cErr != nil {
@@ -166,6 +189,23 @@ func (s *Service) Start(ctx context.Context, groupID, userID string) (grouventit
 	_ = s.groups.TouchActivity(ctx, record.ID)
 
 	return s.groupViewFor(ctx, started, userID)
+}
+
+// pendingMemberView adalah bentuk wire satu anggota yang belum ACC, dipakai di
+// payload error GROUP_MEMBERS_PENDING saat start ditolak.
+type pendingMemberView struct {
+	UserID string `json:"userId"`
+	Name   string `json:"name"`
+	Image  string `json:"image"`
+}
+
+// pendingMembersPayload memetakan baris pending ke bentuk wire untuk Data error.
+func pendingMembersPayload(rows []repository.PendingMemberRow) []pendingMemberView {
+	out := make([]pendingMemberView, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, pendingMemberView{UserID: r.UserID, Name: r.Name, Image: r.Image})
+	}
+	return out
 }
 
 // orderedMemberIDs mengembalikan ID anggota aktif urut joined_at menaik.

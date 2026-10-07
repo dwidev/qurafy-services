@@ -29,6 +29,10 @@ type MemberRow = memberRow
 // PendingInviteRow adalah satu undangan pending + konteks grup/host (§6.17).
 type PendingInviteRow = pendingInviteRow
 
+// PendingMemberRow adalah anggota yang diundang tapi belum menekan Terima (ACC).
+// Dipakai saat start grup untuk memberi tahu host siapa yang masih pending.
+type PendingMemberRow = pendingMemberRow
+
 // GroupRepository adalah akses storage untuk grup khatam.
 type GroupRepository interface {
 	Create(ctx context.Context, hostUserID, name string, mode grouventity.GroupMode, timezone string, startDate, targetDate time.Time) (GroupRecord, error)
@@ -72,6 +76,9 @@ type MemberRepository interface {
 	RejectPending(ctx context.Context, groupID, userID string) error
 	// ExpirePending menandai semua undangan pending yang lewat tenggat → left.
 	ExpirePending(ctx context.Context, before time.Time) error
+	// ListPending mengembalikan anggota pending (belum ACC) sebuah grup + nama &
+	// gambar tampil. Dipakai start grup untuk memberi tahu host siapa yang belum.
+	ListPending(ctx context.Context, groupID string) ([]PendingMemberRow, error)
 }
 
 // RelaySlotRepository adalah akses storage untuk porsi estafet.
@@ -164,6 +171,9 @@ type GroupTx interface {
 	// yang sama di dalam transaksi (dipakai join via kode saat pengguna pernah
 	// keluar agar tidak menabrak UNIQUE(group_id, user_id)).
 	ReactivateLeftTx(ctx context.Context, groupID, userID string) (MemberRecord, bool, error)
+	// DeletePendingTx menghapus PERMANEN baris anggota pending (belum ACC) sebuah
+	// grup di dalam transaksi (force start). Mengembalikan jumlah baris terhapus.
+	DeletePendingTx(ctx context.Context, groupID string) (int, error)
 }
 
 // TxManager membuka transaksi untuk operasi lintas tabel.

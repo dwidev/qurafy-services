@@ -149,7 +149,7 @@ func TestJoin_RecalculatesWhenGroupStarted(t *testing.T) {
 	groupID, code := seedJoinable(t, store, "u-host")
 
 	// Mulai grup: porsi dibagi untuk host saja.
-	if _, err := svc.Start(ctx, groupID, "u-host"); err != nil {
+	if _, err := svc.Start(ctx, groupID, "u-host", false); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
 
