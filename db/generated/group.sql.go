@@ -1472,6 +1472,35 @@ func (q *Queries) ListUserIDsInGroup(ctx context.Context, groupID pgtype.UUID) (
 	return items, nil
 }
 
+const listUserIDsWithActiveMembership = `-- name: ListUserIDsWithActiveMembership :many
+SELECT user_id FROM group_members
+WHERE user_id = ANY($1::uuid[])
+  AND membership_status = 'active'
+`
+
+// Dari sekumpulan userID kandidat, kembalikan yang SEDANG aktif di grup mana pun.
+// Dipakai saat autoJoin: kandidat yang sudah punya grup aktif dilewati (satu grup
+// aktif per pengguna, §1) alih-alih melanggar partial unique index.
+func (q *Queries) ListUserIDsWithActiveMembership(ctx context.Context, userIds []pgtype.UUID) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, listUserIDsWithActiveMembership, userIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var user_id pgtype.UUID
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const markPastRelaySlotsMissed = `-- name: MarkPastRelaySlotsMissed :exec
 UPDATE group_relay_slots
 SET status = 'missed', updated_at = now()
@@ -1658,6 +1687,10 @@ SELECT u.id, u.name
 FROM users u
 WHERE u.name ILIKE '%' || $1 || '%'
   AND u.id <> ALL($2::uuid[])
+  AND NOT EXISTS (
+      SELECT 1 FROM group_members m
+      WHERE m.user_id = u.id AND m.membership_status = 'active'
+  )
 ORDER BY u.name ASC
 LIMIT $3
 `
@@ -1676,6 +1709,9 @@ type SearchUsersForInviteRow struct {
 // ---------------------------------------------------------------------------
 // User search (invite manual)
 // ---------------------------------------------------------------------------
+// Kandidat undang manual. Dikecualikan: pemanggil + ID yang diminta klien, DAN
+// pengguna yang sedang aktif di grup mana pun (satu grup aktif per pengguna, §1)
+// — mereka tak akan bisa bergabung, jadi jangan ditawarkan.
 func (q *Queries) SearchUsersForInvite(ctx context.Context, arg SearchUsersForInviteParams) ([]SearchUsersForInviteRow, error) {
 	rows, err := q.db.Query(ctx, searchUsersForInvite, arg.Query, arg.ExcludeIds, arg.Limit)
 	if err != nil {

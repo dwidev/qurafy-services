@@ -1847,7 +1847,8 @@ Grup aktif yang diikuti pemanggil. Karena satu pengguna = satu grup aktif, ini s
   "startDate": "2026-09-20",
   "targetDate": "2026-10-06",
   "timezone": "Asia/Jakarta",
-  "inviteUserIds": ["u-aisyah", "u-fajar"]
+  "inviteUserIds": ["u-aisyah", "u-fajar"],
+  "autoJoin": false
 }
 ```
 
@@ -1858,15 +1859,28 @@ Grup aktif yang diikuti pemanggil. Karena satu pengguna = satu grup aktif, ini s
 | `startDate`     | tidak | Jadwal mulai. **Kosong = hari ini** (host bebas menekan Start kapan saja). Tanggal **ke depan** = grup **terkunci** sampai tanggal itu lalu **mulai otomatis** (§3.20.5). Harus ≥ hari ini → `422 GROUP_START_DATE_INVALID`, dan < `targetDate` → `422 GROUP_TARGET_DATE_INVALID`. |
 | `targetDate`    | ya    | Harus > hari ini → `422 GROUP_TARGET_DATE_INVALID`.                                              |
 | `timezone`      | tidak | IANA. Bila kosong, server memakai `"UTC"`; klien dianjurkan mengirim zona perangkat.             |
-| `inviteUserIds` | tidak | Pengguna yang diundang. Masuk sebagai **undangan pending** (`membershipStatus:"pending"`) — menunggu mereka menekan Terima (§3.20.19), **bukan** langsung anggota aktif. Pembuat otomatis jadi host & anggota pertama. |
+| `inviteUserIds` | tidak | Pengguna yang diundang. Nasibnya ditentukan `autoJoin` (lihat di bawah). Pembuat otomatis jadi host & anggota pertama. |
+| `autoJoin`      | tidak | `true` = yang diundang **langsung jadi anggota aktif** (tanpa menekan Terima). `false` (bawaan) = masuk sebagai **undangan pending** (`membershipStatus:"pending"`) sampai mereka ACC (§3.20.19). Lihat aturan di bawah. |
 
-**Response `201 Created`:** `data` = objek `Group` lengkap dengan `isHost:true`, `isStarted:false`, `members` = pembuat (aktif) + yang diundang (pending).
+**Aturan `autoJoin` (ringkas):**
 
-> Setelah ini UI masuk **ruang tunggu** (lobby): kode/QR undangan + roster anggota, sampai host menekan Start. Bila `startDate` di masa depan, tampilkan `isStartLocked:true` — host menunggu, grup mulai otomatis saat tanggal tiba. Sebaliknya, bila `startDate` = hari ini, host memulai kapan saja seperti biasa.
+| `autoJoin` | Undangan | Konsekuensi |
+| --- | --- | --- |
+| `false` (bawaan) | Semua `inviteUserIds` → **pending** | Tidak dihitung `memberCount`, belum dapat porsi, tak memakai slot kapasitas |
+| `true` | `inviteUserIds` → **aktif** (langsung masuk) | Dihitung `memberCount`, dapat porsi. Pemakai slot kapasitas → tunduk pada aturan di bawah |
+
+> **`autoJoin:true` — dua penjagaan:**
 >
-> **Yang diundang belum jadi anggota** sampai mereka menerima undangan (§3.20.19). Mereka tampil di roster host dengan `membershipStatus:"pending"` dan tidak dihitung `memberCount`.
+> 1. **Kandidat yang sudah aktif di grup lain dilewati total** (tak aktif, tak pending). Satu grup aktif per pengguna; memaksa masuk melanggar aturan. Status ini di luar kendali host, jadi **tidak** menggagalkan create — undangan lain tetap diproses. (`/users/search` juga sudah tak menawarkan mereka, §3.20.13.)
+> 2. **Melebihi kapasitas paket → SELURUH create ditolak `422 GROUP_FULL`.** Kapasitas = host + yang di-auto-join (Free 5 / Pro 50). Ini kesalahan host yang bisa dicegah, jadi tegas: tak ada undangan yang dipotong diam-diam. Grup **tidak** dibuat.
 
-**Error:** `422 GROUP_NAME_REQUIRED` · `422 GROUP_MODE_UNSUPPORTED` · `422 GROUP_START_DATE_INVALID` · `422 GROUP_TARGET_DATE_INVALID` · `422 GROUP_HOST_LIMIT_EXCEEDED`.
+**Response `201 Created`:** `data` = objek `Group` lengkap dengan `isHost:true`, `isStarted:false`, `members` = pembuat (aktif) + yang di-auto-join (aktif) + yang diundang (pending).
+
+> Setelah ini UI masuk **ruang tunggu** (lobby): kode/QR undangan + roster anggota, sampai host menekan Start (§3.20.3) — atau, bila berjadwal, sampai tanggalnya tiba (mulai otomatis, §3.20.5). Bila `startDate` di masa depan, tampilkan `isStartLocked:true`.
+>
+> **Yang diundang pending belum jadi anggota** sampai mereka menerima undangan (§3.20.19). Mereka tampil di roster host dengan `membershipStatus:"pending"` dan tidak dihitung `memberCount`.
+
+**Error:** `422 GROUP_NAME_REQUIRED` · `422 GROUP_MODE_UNSUPPORTED` · `422 GROUP_START_DATE_INVALID` · `422 GROUP_TARGET_DATE_INVALID` · `422 GROUP_FULL` (saat `autoJoin:true` melebihi kapasitas) · `422 GROUP_HOST_LIMIT_EXCEEDED`.
 
 ---
 
@@ -2127,6 +2141,8 @@ Field opsional — kirim hanya yang berubah. **`mode` TIDAK boleh** ada di sini 
 ```
 
 > Hasil **tanpa** progres/consent (kandidat belum menjadi anggota). Setelah bergabung, anggota tampil **terlihat secara bawaan** dan dapat menyembunyikan progresnya sendiri lewat Setelan Privasi (§3.20.10).
+>
+> **Pengguna yang sedang aktif di grup lain tidak ditawarkan** — satu grup aktif per pengguna, jadi mereka memang tak bisa bergabung. Ini menegakkan hal yang sama dengan aturan `autoJoin` (§3.20.2): kandidat yang tak akan bisa masuk tidak ditampilkan.
 
 ---
 

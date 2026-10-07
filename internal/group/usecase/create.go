@@ -20,6 +20,10 @@ type CreateGroupInput struct {
 	TargetDate    time.Time
 	Timezone      string
 	InviteUserIDs []string
+	// AutoJoin: bila true, pengguna di InviteUserIDs langsung jadi anggota AKTIF
+	// (tanpa menekan Terima). Bila false (bawaan), mereka masuk sebagai undangan
+	// pending sampai mereka ACC (§6.17).
+	AutoJoin bool
 }
 
 // CreateGroup membuat grup mode estafet. Pembuat otomatis host & anggota ke-1.
@@ -95,6 +99,44 @@ func (s *Service) CreateGroup(ctx context.Context, input CreateGroupInput) (grou
 		return grouventity.Group{}, apperror.WithMessage(apperror.ErrGroupHostLimitExceeded, "you are already an active member of a group")
 	}
 
+	invitees := dedupeIDs(input.InviteUserIDs, input.HostUserID)
+
+	// autoJoin: pengguna yang diundang langsung jadi anggota AKTIF. Peserta aktif
+	// memesan slot, jadi dua penjagaan berlaku yang tidak berlaku untuk pending:
+	//
+	//  1. Kandidat yang SEDANG aktif di grup lain dilewati TOTAL — tak aktif, tak
+	//     pending. Satu grup aktif per pengguna (§1); memaksa mereka masuk akan
+	//     melanggar partial unique index. Status ini di luar kendali host, jadi
+	//     bukan alasan menggagalkan create.
+	//  2. Kalau sisa kandidat melebihi kapasitas paket (host + autoJoin), SELURUH
+	//     create ditolak GROUP_FULL. Ini kesalahan host yang bisa dicegah, jadi
+	//     lebih baik tegas daripada diam-diam memotong undangan.
+	var autoJoinIDs []string
+	var skippedIDs []string
+	if input.AutoJoin && len(invitees) > 0 {
+		alreadyActive, aErr := s.members.ListActiveUserIDsAmong(ctx, invitees)
+		if aErr != nil {
+			return grouventity.Group{}, aErr
+		}
+
+		taken := make(map[string]bool, len(alreadyActive))
+		for _, id := range alreadyActive {
+			taken[id] = true
+			skippedIDs = append(skippedIDs, id)
+		}
+
+		for _, id := range invitees {
+			if !taken[id] {
+				autoJoinIDs = append(autoJoinIDs, id)
+			}
+		}
+
+		// +1 untuk host, yang selalu anggota aktif pertama.
+		if limits.GroupMaxMembers > 0 && 1+len(autoJoinIDs) > limits.GroupMaxMembers {
+			return grouventity.Group{}, apperror.ErrGroupFull
+		}
+	}
+
 	// Awal grup = startDate terpilih (hari ini bila tak dipilih). Porsi dihitung
 	// relatif ke titik ini saat Start — baik start manual maupun otomatis.
 	var created repository.GroupRecord
@@ -106,6 +148,14 @@ func (s *Service) CreateGroup(ctx context.Context, input CreateGroupInput) (grou
 
 		if _, mErr := tx.CreateMember(ctx, group.ID, input.HostUserID, grouventity.MemberRoleHost, grouventity.DefaultProgressVisible); mErr != nil {
 			return mErr
+		}
+
+		// autoJoin: jadikan anggota aktif di dalam transaksi yang sama, agar grup
+		// tak pernah tampil dengan anggota yang setengah masuk.
+		for _, id := range autoJoinIDs {
+			if aErr := activateMemberTx(ctx, tx, group.ID, id); aErr != nil {
+				return aErr
+			}
 		}
 
 		created = group
@@ -120,15 +170,73 @@ func (s *Service) CreateGroup(ctx context.Context, input CreateGroupInput) (grou
 		return grouventity.Group{}, iErr
 	}
 
-	// Undang pengguna awal (opsional) sebagai anggota PENDING — bukan aktif.
-	// Host menunggu tiap orang menekan Terima; anggota baru dihitung/dapat porsi
-	// hanya setelah ACC (§6.17). Kegagalan satu undangan tidak menggagalkan
-	// pembuatan grup: grup sudah ada, undangan menyusul.
-	for _, userID := range dedupeIDs(input.InviteUserIDs, input.HostUserID) {
+	// Undang pengguna awal. Bila autoJoin true:
+	//  - yang berhasil di-auto-join SUDAH jadi anggota aktif — jangan diundang lagi;
+	//  - yang DILEWATI (sudah bergrup aktif) tidak diproses sama sekali.
+	// Sisanya (autoJoin false, atau kandidat yang lolos) masuk sebagai anggota
+	// PENDING: host menunggu tiap orang menekan Terima (§6.17). Kegagalan satu
+	// undangan tidak menggagalkan pembuatan grup: grup sudah ada, undangan menyusul.
+	pendingTargets := invitees
+	if len(autoJoinIDs) > 0 || len(skippedIDs) > 0 {
+		drop := make(map[string]bool, len(autoJoinIDs)+len(skippedIDs))
+		for _, id := range autoJoinIDs {
+			drop[id] = true
+		}
+		for _, id := range skippedIDs {
+			drop[id] = true
+		}
+		pendingTargets = make([]string, 0, len(invitees))
+		for _, id := range invitees {
+			if !drop[id] {
+				pendingTargets = append(pendingTargets, id)
+			}
+		}
+	}
+	for _, userID := range pendingTargets {
 		_ = s.inviteMember(ctx, created, userID)
 	}
 
 	return s.groupViewFor(ctx, created, input.HostUserID)
+}
+
+// activateMemberTx menjadikan userID anggota AKTIF di grup dalam transaksi yang
+// sudah terbuka (dipakai autoJoin create). Tiga bentuk baris keanggotaan mungkin
+// ada karena UNIQUE(group_id, user_id) menyimpan baris lama (pola sama seperti
+// Join, §6.8):
+//
+//   - belum ada        → sisipkan anggota baru
+//   - 'left'           → reaktivasi baris yang sama
+//   - 'active'         → idempoten, tak ada yang perlu diubah
+//   - 'pending'        → angkat jadi aktif (tak seharusnya muncul di jalur create,
+//     tapi ditangani agar aman)
+func activateMemberTx(ctx context.Context, tx repository.GroupTx, groupID, userID string) error {
+	existing, found, err := tx.FindMembershipTx(ctx, groupID, userID)
+	if err != nil {
+		return err
+	}
+
+	switch {
+	case !found:
+		if _, cErr := tx.CreateMember(ctx, groupID, userID, grouventity.MemberRoleMember, grouventity.DefaultProgressVisible); cErr != nil {
+			return cErr
+		}
+	case existing.MembershipStatus == grouventity.MembershipPending:
+		if _, ok, aErr := tx.AcceptPendingTx(ctx, groupID, userID); aErr != nil {
+			return aErr
+		} else if !ok {
+			return apperror.ErrInviteCodeNotFound
+		}
+	case existing.MembershipStatus == grouventity.MembershipLeft:
+		if _, ok, rErr := tx.ReactivateLeftTx(ctx, groupID, userID); rErr != nil {
+			return rErr
+		} else if !ok {
+			return apperror.ErrInviteCodeNotFound
+		}
+	default:
+		// Sudah aktif — idempoten.
+	}
+
+	return nil
 }
 
 // groupViewFor merakit Group lengkap untuk seorang pemanggil (roster + progres).

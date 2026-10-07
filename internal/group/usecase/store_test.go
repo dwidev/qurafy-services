@@ -409,6 +409,26 @@ func (m *memStore) ListActiveUserIDs(ctx context.Context, groupID string) ([]str
 	return out, nil
 }
 
+// ListActiveUserIDsAmong meniru "aktif di grup mana pun" (partial unique index
+// global pada group_members.user_id).
+func (m *memStore) ListActiveUserIDsAmong(ctx context.Context, userIDs []string) ([]string, error) {
+	want := make(map[string]bool, len(userIDs))
+	for _, id := range userIDs {
+		want[id] = true
+	}
+	seen := map[string]bool{}
+	out := []string{}
+	for _, rows := range m.members {
+		for _, row := range rows {
+			if row.MembershipStatus == grouventity.MembershipActive && want[row.UserID] && !seen[row.UserID] {
+				seen[row.UserID] = true
+				out = append(out, row.UserID)
+			}
+		}
+	}
+	return out, nil
+}
+
 // --- RelaySlotRepository ---
 
 func (m *memStore) CreateMany(ctx context.Context, groupID string, slots []repository.RelaySlotRecord) error {
@@ -658,6 +678,12 @@ func (m *memStore) SearchForInvite(ctx context.Context, query string, excludeIDs
 	for _, id := range excludeIDs {
 		excluded[id] = true
 	}
+	// Tiru SQL: pengguna yang sedang aktif di grup mana pun tak ditawarkan.
+	activeSomewhere, _ := m.ListActiveUserIDsAmong(ctx, keys(m.users))
+	for _, id := range activeSomewhere {
+		excluded[id] = true
+	}
+
 	out := make([]repository.UserSearchRecord, 0)
 	for id, name := range m.users {
 		if excluded[id] {
@@ -666,6 +692,15 @@ func (m *memStore) SearchForInvite(ctx context.Context, query string, excludeIDs
 		out = append(out, repository.UserSearchRecord{ID: id, Name: name})
 	}
 	return out, nil
+}
+
+// keys mengembalikan semua kunci sebuah map string→string.
+func keys(m map[string]string) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	return out
 }
 
 // --- HistoryRepository ---

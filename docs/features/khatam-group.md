@@ -476,7 +476,8 @@ Grup yang diikuti pemanggil saat ini. Karena satu pengguna = satu grup, ini satu
   "startDate": "2026-09-20",
   "targetDate": "2026-10-06",
   "timezone": "Asia/Jakarta",
-  "inviteUserIds": ["u-aisyah", "u-fajar"]
+  "inviteUserIds": ["u-aisyah", "u-fajar"],
+  "autoJoin": false
 }
 ```
 
@@ -487,15 +488,23 @@ Grup yang diikuti pemanggil saat ini. Karena satu pengguna = satu grup, ini satu
 | `startDate`     | tidak | Jadwal mulai. **Kosong = hari ini** (host memulai kapan saja). Tanggal **ke depan** = grup **terkunci** (§6.5) lalu **mulai otomatis** saat tanggal tiba. Harus ≥ hari ini (`GROUP_START_DATE_INVALID`) & < `targetDate`. |
 | `targetDate`    | ya    | Harus > hari ini.                                                                                         |
 | `timezone`      | tidak | IANA. Bila kosong, server memakai `"UTC"`; klien dianjurkan mengirim zona perangkat (fallback `X-Timezone`). |
-| `inviteUserIds` | tidak | Pengguna yang diundang saat buat. Masuk sebagai **undangan pending** (§6.17) — menunggu mereka Terima, bukan langsung anggota aktif. Pembuat otomatis jadi host & anggota pertama. |
+| `inviteUserIds` | tidak | Pengguna yang diundang saat buat. Nasibnya ditentukan `autoJoin`. Pembuat otomatis jadi host & anggota pertama. |
+| `autoJoin`      | tidak | `true` = yang diundang **langsung jadi anggota aktif** (tanpa Terima). `false` (bawaan) = **undangan pending** (§6.17) sampai mereka Terima. Lihat aturan di bawah. |
 
-**Response `201`:** `data` = objek `Group` lengkap, dengan `isHost:true`, `isStarted:false`, `members` = pembuat (aktif) + yang diundang (pending). Bila `startDate` di masa depan, `isStartLocked:true`.
+**Aturan `autoJoin`:**
+
+- **`false` (bawaan):** semua `inviteUserIds` → **pending**. Tidak dihitung `memberCount`, belum dapat porsi, tak memakai slot kapasitas.
+- **`true`:** `inviteUserIds` → **aktif** (langsung masuk). Dihitung `memberCount`, dapat porsi, dan memakai slot kapasitas. Dua penjagaan berlaku:
+  1. **Kandidat yang sudah aktif di grup lain dilewati total** (tak aktif, tak pending) — satu grup aktif per pengguna (§1). Status di luar kendali host, jadi tidak menggagalkan create; undangan lain tetap diproses. Pencarian pengguna (§6.13) juga sudah tak menawarkan mereka.
+  2. **Melebihi kapasitas paket → SELURUH create ditolak `GROUP_FULL`.** Kapasitas = host + yang di-auto-join (Free 5 / Pro 50). Grup **tidak** dibuat — tak ada undangan dipotong diam-diam.
+
+**Response `201`:** `data` = objek `Group` lengkap, dengan `isHost:true`, `isStarted:false`, `members` = pembuat (aktif) + yang di-auto-join (aktif) + yang diundang (pending). Bila `startDate` di masa depan, `isStartLocked:true`.
 
 > Setelah ini UI langsung masuk **ruang tunggu** (lobby): QR/kode undangan + daftar anggota, sampai host menekan Start (§6.3) — atau, bila berjadwal, sampai tanggalnya tiba (mulai otomatis, §6.5).
 >
-> **Yang diundang belum jadi anggota** sampai mereka menerima undangan (§6.17). Mereka tampil di roster host dengan `membershipStatus:"pending"`, tidak dihitung `memberCount`, dan belum dapat porsi.
+> **Yang diundang pending belum jadi anggota** sampai mereka menerima undangan (§6.17). Mereka tampil di roster host dengan `membershipStatus:"pending"`, tidak dihitung `memberCount`, dan belum dapat porsi.
 
-**Error:** `422 GROUP_NAME_REQUIRED` · `422 GROUP_MODE_UNSUPPORTED` (mode selain `estafet`) · `422 GROUP_START_DATE_INVALID` · `422 GROUP_TARGET_DATE_INVALID` · `422 GROUP_HOST_LIMIT_EXCEEDED` (host Free sudah punya 1 grup).
+**Error:** `422 GROUP_NAME_REQUIRED` · `422 GROUP_MODE_UNSUPPORTED` (mode selain `estafet`) · `422 GROUP_START_DATE_INVALID` · `422 GROUP_TARGET_DATE_INVALID` · `422 GROUP_FULL` (saat `autoJoin:true` melebihi kapasitas) · `422 GROUP_HOST_LIMIT_EXCEEDED` (host Free sudah punya 1 grup).
 
 ---
 
@@ -786,6 +795,8 @@ Field opsional — kirim hanya yang berubah. **`mode` TIDAK boleh** ada di sini 
 **Response `200`:** `data` = array `{ id, name }` (tanpa progres/consent — kandidat belum menjadi anggota). Anggota baru yang bergabung tampil terlihat secara bawaan dan dapat menyembunyikan progresnya sendiri lewat Setelan Privasi.
 
 > Kueri kosong → klien menampilkan ajakan mengetik. Backend boleh mengembalikan `[]`.
+>
+> **Pengguna yang sedang aktif di grup lain tidak ditawarkan** (satu grup aktif per pengguna, §1) — sama dengan aturan `autoJoin` (§6.2): kandidat yang tak bisa bergabung tidak ditampilkan.
 
 ---
 
@@ -1152,6 +1163,7 @@ CREATE TABLE group_invites (
    - **Lobby vs berjalan:** grup `isStarted:false` mengembalikan `relaySlots:[]`, `openRelayCount:0`; `POST /start` non-host → `GROUP_HOST_ONLY`, grup berjalan → `GROUP_ALREADY_STARTED`.
    - **Start & anggota pending (§6.5):** start saat ada anggota belum ACC → `GROUP_MEMBERS_PENDING` + `data.pendingMembers` (userId, name, image); grup tidak start. `force:true` menghapus PERMANEN baris pending lalu grup start; mereka tidak dapat porsi & boleh join lagi via kode. `force:true` tanpa pending = start biasa. Anggota pending tidak pernah dihitung aktif / dapat porsi.
    - **Jadwal mulai & auto-start (§6.2/§6.5):** `startDate` ke depan → grup `isStartLocked:true`, start manual ditolak `GROUP_START_LOCKED`; grup `isStarted:false` & tanpa porsi sampai tanggalnya. Saat tanggal tiba → grup mulai **otomatis** saat dibaca (`/groups/me`/`/groups/{id}`), porsi terbagi, `isStartLocked:false`; auto-start **tidak** menghapus anggota pending. `startDate` lampau → `GROUP_START_DATE_INVALID`; `startDate` ≥ `targetDate` → `GROUP_TARGET_DATE_INVALID`; `startDate` kosong = hari ini (perilaku lama, tak terkunci).
+   - **`autoJoin` create (§6.2):** `autoJoin:false` (bawaan) → `inviteUserIds` pending; `autoJoin:true` → langsung aktif (masuk `memberCount`, dapat porsi). Kandidat yang sudah aktif di grup lain **dilewati total** (grup tetap dibuat). Melebihi kapasitas paket saat `autoJoin:true` → SELURUH create ditolak `GROUP_FULL` (grup tidak dibuat). Pencarian pengguna (§6.13) tidak menawarkan pengguna yang sudah aktif di grup lain.
    - **"Bagian terbuka":** `isOpenForRelay:true` hanya saat porsi belum ada pemegang; ambil → `running` milik pengambil & **atomik** (dua ambil serentak → satu sukses, satu `RELAY_SLOT_ALREADY_TAKEN`).
    - **Detail ringan:** `GET /groups/{id}` mengirim potongan `relaySlots` + `openRelayCount`; papan penuh **dan bagian terbuka** hanya lewat §6.4 berpaginasi (Detail tidak mengirim `openRelaySlots`).
    - **Consent & privasi:** anggota tanpa consent → `progressPercent:null` (bukan `0`); bacaan pemegang tersembunyi tak muncul di `memberDetails`; analitik & riwayat tak mengembalikan field peringkat (`BR-GROUP-3`); tak ada catatan/refleksi di payload grup (`BR-GROUP-5`).
@@ -1194,6 +1206,7 @@ CREATE TABLE group_invites (
 | 19  | Satu grup aktif         | "Satu" = **keanggotaan yang diikuti** (`GET /groups/me`), bukan hosting. Host Pro boleh kelola beberapa grup; hanya satu yang ia ikuti aktif (§4)                                    |
 | 20  | Downgrade Pro → Free    | **Grandfather**: grup tetap jalan, tidak ada anggota dikeluarkan; hanya pertumbuhan dibekukan (buat grup & join baru). *Cap* anggota dikunci di jumlah saat downgrade (§4.1)         |
 | 21  | Jadwal mulai (`startDate`) | Dipilih saat create; **kosong = hari ini**. Tanggal ke depan → grup terkunci (`isStartLocked`), start manual ditolak `GROUP_START_LOCKED`. Saat tanggal tiba → mulai **otomatis (lazy)** ketika grup dibaca, **tanpa** menjatuhkan anggota pending. Tidak ada endpoint ubah `startDate`; tak ada scheduler tersendiri |
+| 22  | Auto-join saat create (`autoJoin`) | `true` = undangan langsung **aktif** (tanpa Terima); `false` (bawaan) = pending. Kandidat yang sudah aktif di grup lain **dilewati total** (di luar kendali host). Melebihi kapasitas paket → SELURUH create ditolak `GROUP_FULL` (tegas, bukan potong senyap). Pencarian pengguna ikut mengecualikan yang sudah bergrup aktif |
 
 ### 10.1 Catatan konsekuensi keputusan
 

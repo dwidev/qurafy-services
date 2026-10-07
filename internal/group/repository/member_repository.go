@@ -196,6 +196,31 @@ func (r *memberRepository) ListActiveUserIDs(ctx context.Context, groupID string
 	return ids, nil
 }
 
+// ListActiveUserIDsAmong mengembalikan, dari sekumpulan kandidat, userID yang
+// sedang aktif di grup mana pun. Kandidat kosong → hasil kosong tanpa query.
+func (r *memberRepository) ListActiveUserIDsAmong(ctx context.Context, userIDs []string) ([]string, error) {
+	if len(userIDs) == 0 {
+		return []string{}, nil
+	}
+
+	parsed, err := parseUUIDs(userIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := generated.New(r.pool).ListUserIDsWithActiveMembership(ctx, parsed)
+	if err != nil {
+		return nil, err
+	}
+
+	ids := make([]string, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, formatUUID(row))
+	}
+
+	return ids, nil
+}
+
 func (r *memberRepository) CreatePending(ctx context.Context, groupID, userID string, progressVisible bool, invitedAt time.Time) (MemberRecord, error) {
 	group, err := parseUUID(groupID)
 	if err != nil {

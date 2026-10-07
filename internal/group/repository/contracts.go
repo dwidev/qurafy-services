@@ -66,6 +66,10 @@ type MemberRepository interface {
 	PromoteOldestToHost(ctx context.Context, groupID string) error
 	ReassignHost(ctx context.Context, groupID, newHostUserID string) error
 	ListActiveUserIDs(ctx context.Context, groupID string) ([]string, error)
+	// ListActiveUserIDsAmong, dari sekumpulan kandidat, mengembalikan yang SEDANG
+	// aktif di grup mana pun. Dipakai autoJoin create: kandidat yang sudah punya
+	// grup aktif dilewati (satu grup aktif per pengguna, §1).
+	ListActiveUserIDsAmong(ctx context.Context, userIDs []string) ([]string, error)
 	// ListPendingInvitations mengembalikan undangan pending pemanggil yang belum
 	// kedaluwarsa (invited_at > before).
 	ListPendingInvitations(ctx context.Context, userID string, before time.Time) ([]PendingInviteRow, error)

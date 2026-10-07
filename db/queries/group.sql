@@ -101,6 +101,14 @@ RETURNING *;
 SELECT * FROM group_members
 WHERE user_id = $1 AND membership_status = 'active';
 
+-- name: ListUserIDsWithActiveMembership :many
+-- Dari sekumpulan userID kandidat, kembalikan yang SEDANG aktif di grup mana pun.
+-- Dipakai saat autoJoin: kandidat yang sudah punya grup aktif dilewati (satu grup
+-- aktif per pengguna, §1) alih-alih melanggar partial unique index.
+SELECT user_id FROM group_members
+WHERE user_id = ANY(sqlc.arg('user_ids')::uuid[])
+  AND membership_status = 'active';
+
 -- name: FindMembership :one
 SELECT * FROM group_members
 WHERE group_id = $1 AND user_id = $2;
@@ -372,10 +380,17 @@ RETURNING *;
 -- ---------------------------------------------------------------------------
 
 -- name: SearchUsersForInvite :many
+-- Kandidat undang manual. Dikecualikan: pemanggil + ID yang diminta klien, DAN
+-- pengguna yang sedang aktif di grup mana pun (satu grup aktif per pengguna, §1)
+-- — mereka tak akan bisa bergabung, jadi jangan ditawarkan.
 SELECT u.id, u.name
 FROM users u
 WHERE u.name ILIKE '%' || sqlc.arg('query') || '%'
   AND u.id <> ALL(sqlc.arg('exclude_ids')::uuid[])
+  AND NOT EXISTS (
+      SELECT 1 FROM group_members m
+      WHERE m.user_id = u.id AND m.membership_status = 'active'
+  )
 ORDER BY u.name ASC
 LIMIT sqlc.arg('limit');
 

@@ -23,6 +23,7 @@ type createGroupRequest struct {
 	TargetDate    string   `json:"targetDate"`
 	Timezone      string   `json:"timezone"`
 	InviteUserIDs []string `json:"inviteUserIds"`
+	AutoJoin      bool     `json:"autoJoin"`
 }
 
 // Create — POST /groups. Pembuat otomatis host & anggota pertama (§6.2).
@@ -62,6 +63,7 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		TargetDate:    targetDate,
 		Timezone:      request.Timezone,
 		InviteUserIDs: request.InviteUserIDs,
+		AutoJoin:      request.AutoJoin,
 	})
 	if err != nil {
 		httpresponse.AppError(w, err)
