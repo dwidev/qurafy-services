@@ -19,6 +19,7 @@ import (
 type createGroupRequest struct {
 	Name          string   `json:"name"`
 	Mode          string   `json:"mode"`
+	StartDate     string   `json:"startDate"`
 	TargetDate    string   `json:"targetDate"`
 	Timezone      string   `json:"timezone"`
 	InviteUserIDs []string `json:"inviteUserIds"`
@@ -42,10 +43,22 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// startDate opsional: kosong = mulai hari ini (host bisa start kapan saja);
+	// tanggal ke depan = grup terkunci sampai tanggal itu lalu mulai otomatis.
+	var startDate time.Time
+	if s := strings.TrimSpace(request.StartDate); s != "" {
+		startDate, err = timeutil.ParseDate(s)
+		if err != nil {
+			httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "startDate must be YYYY-MM-DD"))
+			return
+		}
+	}
+
 	group, err := h.groups.CreateGroup(r.Context(), usecase.CreateGroupInput{
 		HostUserID:    userID,
 		Name:          request.Name,
 		Mode:          request.Mode,
+		StartDate:     startDate,
 		TargetDate:    targetDate,
 		Timezone:      request.Timezone,
 		InviteUserIDs: request.InviteUserIDs,

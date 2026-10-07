@@ -473,6 +473,7 @@ Grup yang diikuti pemanggil saat ini. Karena satu pengguna = satu grup, ini satu
 {
   "name": "Khatam Keluarga",
   "mode": "estafet",
+  "startDate": "2026-09-20",
   "targetDate": "2026-10-06",
   "timezone": "Asia/Jakarta",
   "inviteUserIds": ["u-aisyah", "u-fajar"]
@@ -483,17 +484,18 @@ Grup yang diikuti pemanggil saat ini. Karena satu pengguna = satu grup, ini satu
 | --------------- | ----- | --------------------------------------------------------------------------------------------------------- |
 | `name`          | ya    | Tak boleh kosong/kosong-spasi.                                                                            |
 | `mode`          | tidak | Bila kosong, server memakai `"estafet"`. Nilai selain `"estafet"` ditolak `GROUP_MODE_UNSUPPORTED` (§11).   |
+| `startDate`     | tidak | Jadwal mulai. **Kosong = hari ini** (host memulai kapan saja). Tanggal **ke depan** = grup **terkunci** (§6.5) lalu **mulai otomatis** saat tanggal tiba. Harus ≥ hari ini (`GROUP_START_DATE_INVALID`) & < `targetDate`. |
 | `targetDate`    | ya    | Harus > hari ini.                                                                                         |
 | `timezone`      | tidak | IANA. Bila kosong, server memakai `"UTC"`; klien dianjurkan mengirim zona perangkat (fallback `X-Timezone`). |
 | `inviteUserIds` | tidak | Pengguna yang diundang saat buat. Masuk sebagai **undangan pending** (§6.17) — menunggu mereka Terima, bukan langsung anggota aktif. Pembuat otomatis jadi host & anggota pertama. |
 
-**Response `201`:** `data` = objek `Group` lengkap, dengan `isHost:true`, `isStarted:false`, `members` = pembuat (aktif) + yang diundang (pending).
+**Response `201`:** `data` = objek `Group` lengkap, dengan `isHost:true`, `isStarted:false`, `members` = pembuat (aktif) + yang diundang (pending). Bila `startDate` di masa depan, `isStartLocked:true`.
 
-> Setelah ini UI langsung masuk **ruang tunggu** (lobby): QR/kode undangan + daftar anggota, sampai host menekan Start (§6.3).
+> Setelah ini UI langsung masuk **ruang tunggu** (lobby): QR/kode undangan + daftar anggota, sampai host menekan Start (§6.3) — atau, bila berjadwal, sampai tanggalnya tiba (mulai otomatis, §6.5).
 >
 > **Yang diundang belum jadi anggota** sampai mereka menerima undangan (§6.17). Mereka tampil di roster host dengan `membershipStatus:"pending"`, tidak dihitung `memberCount`, dan belum dapat porsi.
 
-**Error:** `422 GROUP_NAME_REQUIRED` · `422 GROUP_MODE_UNSUPPORTED` (mode selain `estafet`) · `422 GROUP_TARGET_DATE_INVALID` · `422 GROUP_HOST_LIMIT_EXCEEDED` (host Free sudah punya 1 grup).
+**Error:** `422 GROUP_NAME_REQUIRED` · `422 GROUP_MODE_UNSUPPORTED` (mode selain `estafet`) · `422 GROUP_START_DATE_INVALID` · `422 GROUP_TARGET_DATE_INVALID` · `422 GROUP_HOST_LIMIT_EXCEEDED` (host Free sudah punya 1 grup).
 
 ---
 
@@ -604,11 +606,14 @@ Sumber **papan penuh** — detail grup hanya kirim potongan (§6.3).
 
 | Kondisi | Hasil |
 | --- | --- |
+| `startDate` masih di depan (berjadwal) | **`409 GROUP_START_LOCKED`** — host tak boleh memulai lebih awal. |
 | Ada `pending`, `force:false` | **`409 GROUP_MEMBERS_PENDING`** + `data.pendingMembers` berisi daftar yang belum ACC. Grup **tidak** start. |
 | Ada `pending`, `force:true` | Anggota `pending` **dihapus PERMANEN** dari grup (hard delete), lalu grup start. Mereka tidak dapat porsi. |
 | Tidak ada `pending` | Start normal; `force` diabaikan. |
 
-> **Kenapa tidak start otomatis saja?** Sebelumnya start diam-diam mengabaikan yang pending — grup jalan tanpa mereka, tanpa host sadar. Sekarang host diberi tahu lebih dulu dan memutuskan sadar. Anggota `pending` **tidak dihitung sebagai anggota aktif** dan **tidak pernah dapat porsi** (baik sebelum maupun sesudah force).
+> **Start otomatis (berjadwal, §6.5).** Bila `startDate` di masa depan, grup mulai **sendiri** saat tanggalnya tiba — tanpa perlu dipanggil. Pemicunya **malas**: terjadi ketika grup dibaca (`GET /groups/me` atau `GET /groups/{id}`). Setelah itu `isStarted:true` dan porsi terbagi seperti start biasa. Auto-start **tidak menjatuhkan** anggota `pending` (dibiarkan tanpa porsi); hanya force manual host yang boleh menghapus mereka.
+
+> **Kenapa pending tak diabaikan diam-diam?** Sebelumnya start manual langsung mengabaikan yang pending — grup jalan tanpa mereka, tanpa host sadar. Sekarang host diberi tahu lebih dulu dan memutuskan sadar (tunggu atau force). Anggota `pending` **tidak dihitung sebagai anggota aktif** dan **tidak pernah dapat porsi** (baik sebelum maupun sesudah force). Berbeda dari start **otomatis** berjadwal, yang berjalan tanpa manusia sehingga **tidak boleh** menjatuhkan siapa pun.
 
 > **Setelah di-drop:** anggota yang dijatuhkan **boleh bergabung lagi** via kode undangan selama window join masih terbuka (baris keanggotaannya memang sudah hilang, jadi join memperlakukannya sebagai anggota baru).
 
@@ -970,9 +975,11 @@ Kode error **diselaraskan dengan mapping error UI** (kode Flutter sudah memakai 
 | `GROUP_NOT_MEMBER`          | 403  | Pemanggil bukan anggota.                               |
 | `GROUP_HOST_ONLY`           | 403  | Aksi host dijalankan non-host.                         |
 | `GROUP_ALREADY_STARTED`     | 409  | Start grup yang sudah jalan.                           |
+| `GROUP_START_LOCKED`        | 409  | Start manual saat `startDate` masih di depan (grup berjadwal mulai otomatis). |
 | `GROUP_MEMBERS_PENDING`     | 409  | Start saat masih ada anggota belum ACC; `data.pendingMembers` memuat daftarnya. Ulangi dengan `force:true` untuk menjatuhkan mereka. |
 | `GROUP_NOT_ARCHIVED`        | 409  | Restore grup yang tidak arsip.                         |
 | `GROUP_NAME_REQUIRED`       | 422  | Nama kosong.                                           |
+| `GROUP_START_DATE_INVALID`  | 422  | `startDate` lampau, atau tidak lebih awal dari `targetDate`. |
 | `GROUP_TARGET_DATE_INVALID` | 422  | Tanggal target invalid/lewat.                          |
 | `GROUP_MODE_UNSUPPORTED`    | 422  | Mode selain `estafet` (mode `bersama` belum didukung). |
 | `GROUP_EMPTY`               | 422  | Start grup tanpa anggota minimum.                      |
@@ -1144,6 +1151,7 @@ CREATE TABLE group_invites (
    - **Satu grup aktif:** `GET /groups/me` mengembalikan satu grup atau `null`; partial unique index menolak grup aktif kedua.
    - **Lobby vs berjalan:** grup `isStarted:false` mengembalikan `relaySlots:[]`, `openRelayCount:0`; `POST /start` non-host → `GROUP_HOST_ONLY`, grup berjalan → `GROUP_ALREADY_STARTED`.
    - **Start & anggota pending (§6.5):** start saat ada anggota belum ACC → `GROUP_MEMBERS_PENDING` + `data.pendingMembers` (userId, name, image); grup tidak start. `force:true` menghapus PERMANEN baris pending lalu grup start; mereka tidak dapat porsi & boleh join lagi via kode. `force:true` tanpa pending = start biasa. Anggota pending tidak pernah dihitung aktif / dapat porsi.
+   - **Jadwal mulai & auto-start (§6.2/§6.5):** `startDate` ke depan → grup `isStartLocked:true`, start manual ditolak `GROUP_START_LOCKED`; grup `isStarted:false` & tanpa porsi sampai tanggalnya. Saat tanggal tiba → grup mulai **otomatis** saat dibaca (`/groups/me`/`/groups/{id}`), porsi terbagi, `isStartLocked:false`; auto-start **tidak** menghapus anggota pending. `startDate` lampau → `GROUP_START_DATE_INVALID`; `startDate` ≥ `targetDate` → `GROUP_TARGET_DATE_INVALID`; `startDate` kosong = hari ini (perilaku lama, tak terkunci).
    - **"Bagian terbuka":** `isOpenForRelay:true` hanya saat porsi belum ada pemegang; ambil → `running` milik pengambil & **atomik** (dua ambil serentak → satu sukses, satu `RELAY_SLOT_ALREADY_TAKEN`).
    - **Detail ringan:** `GET /groups/{id}` mengirim potongan `relaySlots` + `openRelayCount`; papan penuh **dan bagian terbuka** hanya lewat §6.4 berpaginasi (Detail tidak mengirim `openRelaySlots`).
    - **Consent & privasi:** anggota tanpa consent → `progressPercent:null` (bukan `0`); bacaan pemegang tersembunyi tak muncul di `memberDetails`; analitik & riwayat tak mengembalikan field peringkat (`BR-GROUP-3`); tak ada catatan/refleksi di payload grup (`BR-GROUP-5`).
@@ -1185,6 +1193,7 @@ CREATE TABLE group_invites (
 | 18  | Jendela analitik        | **30 titik `progress` terakhir**, `rangeStart`–`rangeEnd` konsisten                                                                                                                |
 | 19  | Satu grup aktif         | "Satu" = **keanggotaan yang diikuti** (`GET /groups/me`), bukan hosting. Host Pro boleh kelola beberapa grup; hanya satu yang ia ikuti aktif (§4)                                    |
 | 20  | Downgrade Pro → Free    | **Grandfather**: grup tetap jalan, tidak ada anggota dikeluarkan; hanya pertumbuhan dibekukan (buat grup & join baru). *Cap* anggota dikunci di jumlah saat downgrade (§4.1)         |
+| 21  | Jadwal mulai (`startDate`) | Dipilih saat create; **kosong = hari ini**. Tanggal ke depan → grup terkunci (`isStartLocked`), start manual ditolak `GROUP_START_LOCKED`. Saat tanggal tiba → mulai **otomatis (lazy)** ketika grup dibaca, **tanpa** menjatuhkan anggota pending. Tidak ada endpoint ubah `startDate`; tak ada scheduler tersendiri |
 
 ### 10.1 Catatan konsekuensi keputusan
 

@@ -16,6 +16,7 @@ type CreateGroupInput struct {
 	HostUserID    string
 	Name          string
 	Mode          string
+	StartDate     time.Time
 	TargetDate    time.Time
 	Timezone      string
 	InviteUserIDs []string
@@ -54,6 +55,21 @@ func (s *Service) CreateGroup(ctx context.Context, input CreateGroupInput) (grou
 		return grouventity.Group{}, apperror.ErrGroupTargetDateInvalid
 	}
 
+	// Jadwal mulai: kosong = hari ini (perilaku lama, host bisa start kapan
+	// saja). Tanggal ke depan = grup TERKUNCI sampai tanggal itu (mulai
+	// otomatis, lazy saat dibaca). Tanggal lampau tidak masuk akal → tolak.
+	startDate := today
+	if !input.StartDate.IsZero() {
+		startDate = timeutil.DateOnly(input.StartDate)
+		if timeutil.BeforeDate(startDate, today) {
+			return grouventity.Group{}, apperror.ErrGroupStartDateInvalid
+		}
+	}
+	// Mulai harus sebelum target, kalau tidak tak ada hari untuk dijadwalkan.
+	if !timeutil.BeforeDate(startDate, targetDate) {
+		return grouventity.Group{}, apperror.ErrGroupTargetDateInvalid
+	}
+
 	// Kuota host: Free 1 grup, Pro bebas (BR-GROUP-7). Hosted-by count, bukan
 	// keanggotaan; host Pro boleh mengelola beberapa grup (§4).
 	limits, err := s.limitsFor(ctx, input.HostUserID)
@@ -79,9 +95,8 @@ func (s *Service) CreateGroup(ctx context.Context, input CreateGroupInput) (grou
 		return grouventity.Group{}, apperror.WithMessage(apperror.ErrGroupHostLimitExceeded, "you are already an active member of a group")
 	}
 
-	// Awal grup = hari ini (TZ host). Porsi dihitung relatif ke titik ini saat Start.
-	startDate := today
-
+	// Awal grup = startDate terpilih (hari ini bila tak dipilih). Porsi dihitung
+	// relatif ke titik ini saat Start — baik start manual maupun otomatis.
 	var created repository.GroupRecord
 	err = s.tx.RunInTx(ctx, func(tx repository.GroupTx) error {
 		group, cErr := tx.CreateGroup(ctx, input.HostUserID, name, grouventity.GroupMode(input.Mode), timezone, startDate, targetDate)
@@ -132,7 +147,7 @@ func (s *Service) groupViewFor(ctx context.Context, record repository.GroupRecor
 
 	v := viewer{ID: viewerID, IsHost: record.HostUserID == viewerID}
 
-	return buildGroup(record, v, members, percent, 0), nil
+	return buildGroup(record, v, members, percent, 0, s.todayIn(loadTimezone(record.HostTimezone))), nil
 }
 
 // groupViewWithMembers merakit Group memakai daftar anggota yang SUDAH diambil
@@ -146,7 +161,7 @@ func (s *Service) groupViewWithMembers(ctx context.Context, record repository.Gr
 
 	v := viewer{ID: viewerID, IsHost: record.HostUserID == viewerID}
 
-	return buildGroup(record, v, members, percent, 0), nil
+	return buildGroup(record, v, members, percent, 0, s.todayIn(loadTimezone(record.HostTimezone))), nil
 }
 
 // collectivePercent menghitung progres kolektif = porsi tuntas / total porsi.

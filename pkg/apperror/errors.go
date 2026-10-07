@@ -69,6 +69,12 @@ var (
 	ErrGroupNotArchived       = New("GROUP_NOT_ARCHIVED", "group is not archived", 409)
 	ErrGroupNameRequired      = New("GROUP_NAME_REQUIRED", "group name is required", 422)
 	ErrGroupTargetDateInvalid = New("GROUP_TARGET_DATE_INVALID", "target date must be in the future", 422)
+	// ErrGroupStartDateInvalid: startDate yang dipilih di masa lampau, atau tidak
+	// lebih awal dari targetDate.
+	ErrGroupStartDateInvalid = New("GROUP_START_DATE_INVALID", "start date must be today or later and before the target date", 422)
+	// ErrGroupStartLocked: grup dijadwalkan mulai otomatis pada startDate yang
+	// masih di depan, jadi host tidak boleh memulai manual lebih awal (§6.5).
+	ErrGroupStartLocked       = New("GROUP_START_LOCKED", "group is scheduled to start automatically at start date", 409)
 	ErrGroupModeUnsupported   = New("GROUP_MODE_UNSUPPORTED", "only the estafet mode is supported", 422)
 	ErrGroupEmpty             = New("GROUP_EMPTY", "a group needs at least one member before it can start", 422)
 	ErrGroupHostLimitExceeded = New("GROUP_HOST_LIMIT_EXCEEDED", "your package limits how many groups you can host", 422)

@@ -22,6 +22,10 @@ func (s *Service) Detail(ctx context.Context, groupID, userID string) (grouventi
 		return grouventity.GroupDetail{}, err
 	}
 
+	// Lazy auto-start: bila jadwal mulai sudah tiba, grup mulai di sini juga
+	// (sebelum tenggat relay & roster dihitung, agar payload cermin berjalan).
+	record = s.autoStartIfDue(ctx, record)
+
 	loc := loadTimezone(record.HostTimezone)
 
 	// Menerapkan tenggat relay: porsi yang lewat hari giliran langsung terbuka

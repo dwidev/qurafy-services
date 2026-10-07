@@ -1614,12 +1614,14 @@ Model Dart UI mobile **dipetakan 1:1** ke objek di bawah (nama field sama, camel
   "id": "grp-estafet-1",
   "name": "Khatam Keluarga",
   "mode": "estafet",
+  "startDate": "2026-09-12",
   "targetDate": "2026-10-06",
   "memberCount": 5,
   "collectiveProgressPercent": 42,
   "isArchived": false,
   "isHost": true,
   "isStarted": true,
+  "isStartLocked": false,
   "members": [
     { "id": "m-1", "name": "Kamu", "isHost": true, "isMe": true, "membershipStatus": "active", "hasConsent": true, "progressPercent": 46 },
     { "id": "m-3", "name": "Fajar", "isHost": false, "isMe": false, "membershipStatus": "active", "hasConsent": true, "progressPercent": 30 },
@@ -1633,13 +1635,17 @@ Model Dart UI mobile **dipetakan 1:1** ke objek di bawah (nama field sama, camel
 | `id`                        | string                 | tidak              | ID grup.                                                                                |
 | `name`                      | string                 | tidak              | Muncul di notifikasi & layar kunci.                                                     |
 | `mode`                      | string                 | tidak              | Terkunci setelah dibuat. v1 hanya `"estafet"`.                                          |
+| `startDate`                 | string (`YYYY-MM-DD`)  | tidak              | Hari grup dijadwalkan mulai (TZ host). Bila masih di depan → grup belum berjalan & terkunci. |
 | `targetDate`                | string (`YYYY-MM-DD`)  | tidak              | Sisa hari dihitung klien.                                                               |
 | `memberCount`               | int                    | tidak              | Jumlah anggota **AKTIF** (angka, bukan panjang array). **Undangan `pending` tidak dihitung.** |
 | `collectiveProgressPercent` | int (0–100)            | tidak              | Progres **kolektif**, bukan angka pribadi.                                              |
 | `isArchived`                | bool                   | tidak              | `true` = arsip otomatis (90 hari tanpa kegiatan).                                       |
 | `isHost`                    | bool                   | tidak              | Pemanggil adalah host grup ini.                                                         |
 | `isStarted`                 | bool                   | tidak              | `false` = masih ruang tunggu (lobby); porsi/progres belum jalan.                        |
+| `isStartLocked`             | bool                   | tidak              | `true` = grup berjadwal mulai otomatis pada `startDate` yang masih di depan; host **tidak boleh** memulai manual (§3.20.5). Bawaan `false`. |
 | `members`                   | array `GroupMember`    | tidak (boleh `[]`) | Daftar anggota **+ undangan pending**. **Penuh** di `/groups/me`, `/groups/{id}`, `/groups/history/{id}`; **cuplikan (maks 5)** di kartu ringkas `GroupArchiveSummary` (§3.20.15). Pakai `memberCount` untuk total. |
+
+> **`startDate` vs `isStarted`:** `startDate` adalah **jadwal** mulai yang dipilih host saat membuat grup. Bila `startDate` masih di depan (`isStartLocked:true`, `isStarted:false`), grup menunggu dan **mulai otomatis** saat tanggalnya tiba (dicek malas saat grup dibaca lewat `/groups/me` atau `/groups/{id}`). Bila `startDate` = hari ini (atau tak dipilih), host bebas menekan Start kapan saja seperti biasa.
 
 > **`members` vs `memberCount`:** `members` boleh **lebih pendek** dari `memberCount` — pada kartu ringkas (`GroupArchiveSummary`) hanya 5 pertama untuk tumpukan avatar. Jangan simpulkan jumlah anggota dari `len(members)`; pakai `memberCount`. Untuk roster lengkap, ambil dari `/groups/me`, `/groups/{id}`, atau `/groups/history/{id}`.
 >
@@ -1838,6 +1844,7 @@ Grup aktif yang diikuti pemanggil. Karena satu pengguna = satu grup aktif, ini s
 {
   "name": "Khatam Keluarga",
   "mode": "estafet",
+  "startDate": "2026-09-20",
   "targetDate": "2026-10-06",
   "timezone": "Asia/Jakarta",
   "inviteUserIds": ["u-aisyah", "u-fajar"]
@@ -1848,17 +1855,18 @@ Grup aktif yang diikuti pemanggil. Karena satu pengguna = satu grup aktif, ini s
 | --------------- | ----- | ------------------------------------------------------------------------------------------------ |
 | `name`          | ya    | Tak boleh kosong/spasi → `422 GROUP_NAME_REQUIRED`.                                              |
 | `mode`          | tidak | Bila kosong, server memakai `"estafet"`. Nilai selain `"estafet"` → `422 GROUP_MODE_UNSUPPORTED`. |
+| `startDate`     | tidak | Jadwal mulai. **Kosong = hari ini** (host bebas menekan Start kapan saja). Tanggal **ke depan** = grup **terkunci** sampai tanggal itu lalu **mulai otomatis** (§3.20.5). Harus ≥ hari ini → `422 GROUP_START_DATE_INVALID`, dan < `targetDate` → `422 GROUP_TARGET_DATE_INVALID`. |
 | `targetDate`    | ya    | Harus > hari ini → `422 GROUP_TARGET_DATE_INVALID`.                                              |
 | `timezone`      | tidak | IANA. Bila kosong, server memakai `"UTC"`; klien dianjurkan mengirim zona perangkat.             |
 | `inviteUserIds` | tidak | Pengguna yang diundang. Masuk sebagai **undangan pending** (`membershipStatus:"pending"`) — menunggu mereka menekan Terima (§3.20.19), **bukan** langsung anggota aktif. Pembuat otomatis jadi host & anggota pertama. |
 
 **Response `201 Created`:** `data` = objek `Group` lengkap dengan `isHost:true`, `isStarted:false`, `members` = pembuat (aktif) + yang diundang (pending).
 
-> Setelah ini UI masuk **ruang tunggu** (lobby): kode/QR undangan + roster anggota, sampai host menekan Start.
+> Setelah ini UI masuk **ruang tunggu** (lobby): kode/QR undangan + roster anggota, sampai host menekan Start. Bila `startDate` di masa depan, tampilkan `isStartLocked:true` — host menunggu, grup mulai otomatis saat tanggal tiba. Sebaliknya, bila `startDate` = hari ini, host memulai kapan saja seperti biasa.
 >
 > **Yang diundang belum jadi anggota** sampai mereka menerima undangan (§3.20.19). Mereka tampil di roster host dengan `membershipStatus:"pending"` dan tidak dihitung `memberCount`.
 
-**Error:** `422 GROUP_NAME_REQUIRED` · `422 GROUP_MODE_UNSUPPORTED` · `422 GROUP_TARGET_DATE_INVALID` · `422 GROUP_HOST_LIMIT_EXCEEDED`.
+**Error:** `422 GROUP_NAME_REQUIRED` · `422 GROUP_MODE_UNSUPPORTED` · `422 GROUP_START_DATE_INVALID` · `422 GROUP_TARGET_DATE_INVALID` · `422 GROUP_HOST_LIMIT_EXCEEDED`.
 
 ---
 
@@ -1948,9 +1956,12 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail. Roster anggota 
 
 | Kondisi saat start | Hasil |
 | --- | --- |
+| `startDate` masih di depan (grup berjadwal) | **`409 GROUP_START_LOCKED`** — host tidak boleh memulai lebih awal. Grup mulai **otomatis** saat tanggal tiba (dicek malas saat grup dibaca). |
 | Ada anggota `pending` (belum ACC), `force:false` | **`409 GROUP_MEMBERS_PENDING`** + `data.pendingMembers` (daftar yang belum ACC). Grup tidak start. |
 | Ada anggota `pending`, `force:true` | Anggota `pending` **dihapus permanen**, lalu grup start (mereka tidak dapat porsi). |
 | Tidak ada `pending` | Start normal; `force` diabaikan. |
+
+> **Start otomatis (berjadwal).** Bila `startDate` di masa depan, grup **tidak perlu** dipanggil start: saat `startDate` tiba, grup mulai sendiri. Pemicunya **malas** — terjadi saat ada permintaan baca yang menyentuh grup (`GET /groups/me` atau `GET /groups/{id}`). Setelah itu `isStarted:true` dan porsi terbagi seperti start biasa. Auto-start **tidak menjatuhkan** anggota `pending` (mereka dibiarkan tanpa porsi) — hanya host yang boleh force-drop manual.
 
 **Error `409 GROUP_MEMBERS_PENDING`:**
 
@@ -1966,7 +1977,7 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail. Roster anggota 
 
 **Response `200 OK`:** `data` = `Group` dengan `isStarted:true`.
 
-**Error:** `403 GROUP_HOST_ONLY` · `409 GROUP_ALREADY_STARTED` · `409 GROUP_MEMBERS_PENDING` · `422 GROUP_EMPTY`.
+**Error:** `403 GROUP_HOST_ONLY` · `409 GROUP_ALREADY_STARTED` · `409 GROUP_START_LOCKED` · `409 GROUP_MEMBERS_PENDING` · `422 GROUP_EMPTY`.
 
 ---
 
@@ -2330,9 +2341,11 @@ Error mengikuti envelop §0 (`{"code","message"}`). Kode-kode ini **dipetakan ke
 | `GROUP_NOT_MEMBER`          | 403  | Pemanggil bukan anggota.                               |
 | `GROUP_HOST_ONLY`           | 403  | Aksi host dijalankan non-host.                         |
 | `GROUP_ALREADY_STARTED`     | 409  | Start grup yang sudah jalan.                           |
+| `GROUP_START_LOCKED`        | 409  | Start manual saat `startDate` masih di depan (grup berjadwal mulai otomatis). |
 | `GROUP_MEMBERS_PENDING`     | 409  | Start saat masih ada anggota belum ACC (`data.pendingMembers`). Ulangi dengan `force:true` untuk menjatuhkan mereka. |
 | `GROUP_NOT_ARCHIVED`        | 409  | Restore grup yang tidak arsip.                         |
 | `GROUP_NAME_REQUIRED`       | 422  | Nama kosong.                                           |
+| `GROUP_START_DATE_INVALID`  | 422  | `startDate` lampau, atau tidak lebih awal dari `targetDate`. |
 | `GROUP_TARGET_DATE_INVALID` | 422  | Tanggal target invalid/lewat.                          |
 | `GROUP_MODE_UNSUPPORTED`    | 422  | Mode selain `estafet`.                                 |
 | `GROUP_EMPTY`               | 422  | Start grup tanpa anggota minimum.                      |
@@ -4049,9 +4062,11 @@ Respons error dapat memuat field `data` (opsional) untuk konteks mesin yang dibu
 | `403`       | `GROUP_NOT_MEMBER`          | Pemanggil bukan anggota group                              |
 | `403`       | `GROUP_HOST_ONLY`           | Aksi host dijalankan oleh non-host                         |
 | `409`       | `GROUP_ALREADY_STARTED`     | `POST /groups/:id/start` pada grup yang sudah berjalan     |
+| `409`       | `GROUP_START_LOCKED`        | `POST /groups/:id/start` saat `startDate` masih di depan (grup berjadwal mulai otomatis) |
 | `409`       | `GROUP_MEMBERS_PENDING`     | `POST /groups/:id/start` saat ada anggota belum ACC (ulangi dengan `force:true`) |
 | `409`       | `GROUP_NOT_ARCHIVED`        | `POST /groups/:id/restore` pada grup yang tidak berstatus arsip |
 | `422`       | `GROUP_NAME_REQUIRED`       | Nama grup kosong                                           |
+| `422`       | `GROUP_START_DATE_INVALID`  | `startDate` lampau atau tidak lebih awal dari `targetDate` |
 | `422`       | `GROUP_TARGET_DATE_INVALID` | `targetDate` invalid / sudah lewat                         |
 | `422`       | `GROUP_MODE_UNSUPPORTED`    | `mode` selain `estafet` (mode `bersama` belum didukung)    |
 | `422`       | `GROUP_EMPTY`               | `POST /groups/:id/start` tanpa anggota minimum             |

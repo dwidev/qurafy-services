@@ -39,6 +39,9 @@ func (s *Service) Me(ctx context.Context, userID string) (MeView, error) {
 		return MeView{Group: nil}, nil
 	}
 
+	// Lazy auto-start: bila jadwal mulai sudah tiba, grup mulai di sini juga.
+	record = s.autoStartIfDue(ctx, record)
+
 	group, err := s.groupViewFor(ctx, record, userID)
 	if err != nil {
 		return MeView{}, err
@@ -87,8 +90,25 @@ func (s *Service) hostGroup(ctx context.Context, groupID, userID string) (reposi
 	return record, nil
 }
 
+// pendingPolicy menentukan sikap saat masih ada anggota pending (belum ACC)
+// ketika grup hendak dimulai.
+type pendingPolicy int
+
+const (
+	// pendingReject: tolak start dengan GROUP_MEMBERS_PENDING (start manual biasa).
+	pendingReject pendingPolicy = iota
+	// pendingDrop: hapus permanen anggota pending lalu mulai (force manual host).
+	pendingDrop
+	// pendingIgnore: mulai tanpa menyentuh pending (start otomatis tanpa manusia —
+	// tidak ada yang boleh dijatuhkan tanpa persetujuan host).
+	pendingIgnore
+)
+
 // Start memindahkan grup dari ruang tunggu ke berjalan dan membagi porsi.
 // Host saja. Setelah start, porsi/progres mulai dihitung (§6.5).
+//
+// Bila grup dijadwalkan mulai otomatis pada startDate yang masih di depan, host
+// TIDAK boleh memulai manual lebih awal: ditolak GROUP_START_LOCKED (§6.5).
 func (s *Service) Start(ctx context.Context, groupID, userID string, force bool) (grouventity.Group, error) {
 	record, err := s.hostGroup(ctx, groupID, userID)
 	if err != nil {
@@ -99,17 +119,75 @@ func (s *Service) Start(ctx context.Context, groupID, userID string, force bool)
 		return grouventity.Group{}, apperror.ErrGroupAlreadyStarted
 	}
 
-	// Anggota yang diundang tapi belum menekan Terima (ACC). Mereka BUKAN anggota
-	// aktif dan tidak kebagian porsi. Start normal (non-force) ditolak agar host
-	// sadar masih ada yang menggantung, dan diberi daftarnya untuk memutuskan.
-	pending, err := s.members.ListPending(ctx, record.ID)
-	if err != nil {
-		return grouventity.Group{}, err
+	// Terkunci: jadwal mulai masih di depan. Host menunggu tanggalnya (grup
+	// mulai otomatis) — tidak ada jalan pintas start manual.
+	if record.StartDate.After(s.todayIn(loadTimezone(record.HostTimezone))) {
+		return grouventity.Group{}, apperror.ErrGroupStartLocked
 	}
-	if len(pending) > 0 && !force {
-		return grouventity.Group{}, apperror.WithData(apperror.ErrGroupMembersPending, map[string]any{
-			"pendingMembers": pendingMembersPayload(pending),
-		})
+
+	policy := pendingReject
+	if force {
+		policy = pendingDrop
+	}
+
+	return s.startGroup(ctx, record, userID, policy)
+}
+
+// autoStartIfDue memulai grup yang jadwalnya sudah tiba namun belum berjalan,
+// dipanggil MALAS dari jalur baca (pola lazy yang sama seperti kedaluwarsa
+// undangan). Tidak ada yang dijatuhkan: pending dibiarkan (tetap tanpa porsi).
+// Mengembalikan record terbaru (berjalan bila baru saja mulai, atau apa adanya
+// bila belum waktunya / gagal karena sebab non-fatal).
+func (s *Service) autoStartIfDue(ctx context.Context, record repository.GroupRecord) repository.GroupRecord {
+	if record.IsStarted {
+		return record
+	}
+	if record.StartDate.After(s.todayIn(loadTimezone(record.HostTimezone))) {
+		return record // belum tanggalnya.
+	}
+
+	started, err := s.startGroup(ctx, record, record.HostUserID, pendingIgnore)
+	if err != nil {
+		// Gagal non-fatal (mis. grup kosong, atau balapan dengan start lain yang
+		// sudah menang): panggilan baca tetap dilayani apa adanya.
+		return record
+	}
+
+	return repository.GroupRecord{
+		ID:           started.ID,
+		HostUserID:   record.HostUserID,
+		Name:         started.Name,
+		Mode:         record.Mode,
+		HostTimezone: record.HostTimezone,
+		StartDate:    record.StartDate,
+		TargetDate:   record.TargetDate,
+		IsStarted:    true,
+		Status:       record.Status,
+	}
+}
+
+// startGroup adalah inti memulai grup yang dipakai baik oleh start manual (Start)
+// maupun start otomatis (lazy saat tanggal tiba). Pemanggil menjamin `record`
+// belum berjalan; sisa penjagaan (lock, porsi, penandaan) diulang di dalam
+// transaksi agar aman dari balapan.
+func (s *Service) startGroup(ctx context.Context, record repository.GroupRecord, userID string, policy pendingPolicy) (grouventity.Group, error) {
+	if record.IsStarted {
+		return grouventity.Group{}, apperror.ErrGroupAlreadyStarted
+	}
+
+	// Anggota yang diundang tapi belum menekan Terima (ACC). Mereka BUKAN anggota
+	// aktif dan tidak kebagian porsi. Start manual biasa ditolak agar host sadar
+	// masih ada yang menggantung, dan diberi daftarnya untuk memutuskan.
+	if policy != pendingIgnore {
+		pending, err := s.members.ListPending(ctx, record.ID)
+		if err != nil {
+			return grouventity.Group{}, err
+		}
+		if len(pending) > 0 && policy == pendingReject {
+			return grouventity.Group{}, apperror.WithData(apperror.ErrGroupMembersPending, map[string]any{
+				"pendingMembers": pendingMembersPayload(pending),
+			})
+		}
 	}
 
 	memberIDs, err := s.members.ListActiveUserIDs(ctx, record.ID)
@@ -159,7 +237,7 @@ func (s *Service) Start(ctx context.Context, groupID, userID string, force bool)
 		// dalam transaksi yang sama dengan pembuatan porsi & penandaan mulai,
 		// agar tidak ada keadaan setengah jalan. Pending tak pernah jadi anggota
 		// aktif sehingga tak punya porsi — tak ada yang perlu dibersihkan.
-		if force {
+		if policy == pendingDrop {
 			if _, dErr := tx.DeletePendingTx(ctx, record.ID); dErr != nil {
 				return dErr
 			}

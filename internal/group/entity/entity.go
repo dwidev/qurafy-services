@@ -86,16 +86,21 @@ type VersePosition struct {
 // memberPreviewLimit) di kartu ringkas seperti GroupArchiveSummary (§6.15).
 // Tidak ada field previewMembers terpisah lagi — satu field, beda panjang.
 type Group struct {
-	ID                        string        `json:"id"`
-	Name                      string        `json:"name"`
-	Mode                      GroupMode     `json:"mode"`
-	TargetDate                string        `json:"targetDate"`
-	MemberCount               int           `json:"memberCount"`
-	CollectiveProgressPercent int           `json:"collectiveProgressPercent"`
-	IsArchived                bool          `json:"isArchived"`
-	IsHost                    bool          `json:"isHost"`
-	IsStarted                 bool          `json:"isStarted"`
-	Members                   []GroupMember `json:"members"`
+	ID                        string    `json:"id"`
+	Name                      string    `json:"name"`
+	Mode                      GroupMode `json:"mode"`
+	StartDate                 string    `json:"startDate"`
+	TargetDate                string    `json:"targetDate"`
+	MemberCount               int       `json:"memberCount"`
+	CollectiveProgressPercent int       `json:"collectiveProgressPercent"`
+	IsArchived                bool      `json:"isArchived"`
+	IsHost                    bool      `json:"isHost"`
+	IsStarted                 bool      `json:"isStarted"`
+	// IsStartLocked: true bila grup dijadwalkan mulai otomatis pada startDate
+	// (di masa depan) sehingga host TIDAK boleh memulai manual lebih awal. Saat
+	// startDate tiba, grup mulai sendiri (lazy) dan flag ini kembali false.
+	IsStartLocked bool          `json:"isStartLocked"`
+	Members       []GroupMember `json:"members"`
 }
 
 // GroupMember adalah satu anggota seperti tampil di wire shape §6.0.2.

@@ -19,11 +19,14 @@ func pagParams(limit, page int) pagination.Params {
 }
 
 // TestDetail_LobbyHasNoSlots memastikan ruang tunggu (belum start) tidak punya
-// porsi.
+// porsi. Grup dijadwalkan mulai di masa depan → terkunci, bukan auto-start.
 func TestDetail_LobbyHasNoSlots(t *testing.T) {
 	svc, store := newTestService(entitlement.TierFree)
 	ctx := context.Background()
 	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
+	lobby := store.groups[groupID]
+	lobby.StartDate = day(2026, 9, 20) // masih di depan (clock 09-12)
+	store.groups[groupID] = lobby
 
 	detail, err := svc.Detail(ctx, groupID, "u-host")
 	if err != nil {
@@ -34,6 +37,9 @@ func TestDetail_LobbyHasNoSlots(t *testing.T) {
 	}
 	if detail.Group.IsStarted {
 		t.Fatalf("lobby isStarted harus false")
+	}
+	if !detail.Group.IsStartLocked {
+		t.Fatalf("grup berjadwal depan harus terkunci")
 	}
 }
 

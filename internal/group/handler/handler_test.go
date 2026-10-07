@@ -93,6 +93,22 @@ func TestCreateRejectsBadTargetDate(t *testing.T) {
 	}
 }
 
+// TestCreateRejectsBadStartDate memastikan startDate yang bukan YYYY-MM-DD
+// ditolak 400 sebelum service disentuh.
+func TestCreateRejectsBadStartDate(t *testing.T) {
+	handler := New(nil)
+
+	body := `{"name":"Grup","targetDate":"2026-10-06","startDate":"20-09-2026"}`
+	request := withUser(httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body)), "u-1")
+	response := httptest.NewRecorder()
+
+	handler.Create(response, request)
+
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("startDate salah: code = %d, mau 400", response.Code)
+	}
+}
+
 // TestStartAcceptsEmptyAndForceBody memastikan POST /start menerima body kosong
 // (start biasa) maupun {"force":true} TANPA menolaknya sebagai JSON rusak (400).
 // Body kosong dulu bisa memicu 400 karena io.EOF dari decoder.
