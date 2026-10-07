@@ -1966,16 +1966,32 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail. Roster anggota 
 
 **Auth:** Bearer + host. Memindahkan grup dari ruang tunggu ke berjalan: porsi/progres mulai dihitung.
 
-**Request (opsional):** `{ "force": false }`. Body opsional — tanpa body = start biasa.
+**Request (opsional):** body opsional — tanpa body = start biasa.
 
-| Kondisi saat start | Hasil |
-| --- | --- |
-| `startDate` masih di depan (grup berjadwal) | **`409 GROUP_START_LOCKED`** — host tidak boleh memulai lebih awal. Grup mulai **otomatis** saat tanggal tiba (dicek malas saat grup dibaca). |
-| Ada anggota `pending` (belum ACC), `force:false` | **`409 GROUP_MEMBERS_PENDING`** + `data.pendingMembers` (daftar yang belum ACC). Grup tidak start. |
-| Ada anggota `pending`, `force:true` | Anggota `pending` **dihapus permanen**, lalu grup start (mereka tidak dapat porsi). |
-| Tidak ada `pending` | Start normal; `force` diabaikan. |
+| Field | Default | Arti |
+| --- | --- | --- |
+| `force` | `false` | Hapus permanen anggota `pending` (belum ACC), lalu mulai. Diisi setelah menerima `409 GROUP_MEMBERS_PENDING`. |
+| `startNow` | `false` | Buka kunci grup **berjadwal** (mulai lebih awal dari `startDate`) & mulai sekarang. Diisi setelah menerima `409 GROUP_START_LOCKED`. Bila grup **tidak** terkunci, diabaikan (setara start biasa). |
 
-> **Start otomatis (berjadwal).** Bila `startDate` di masa depan, grup **tidak perlu** dipanggil start: saat `startDate` tiba, grup mulai sendiri. Pemicunya **malas** — terjadi saat ada permintaan baca yang menyentuh grup (`GET /groups/me` atau `GET /groups/{id}`). Setelah itu `isStarted:true` dan porsi terbagi seperti start biasa. Auto-start **tidak menjatuhkan** anggota `pending` (mereka dibiarkan tanpa porsi) — hanya host yang boleh force-drop manual.
+```json
+{ "force": false, "startNow": false }
+```
+
+**Matriks keadaan:**
+
+| Keadaan grup | `{}` | `{"startNow":true}` | `{"force":true}` |
+| --- | --- | --- | --- |
+| Berjadwal depan, tanpa pending | `409 GROUP_START_LOCKED` | **mulai** | `409 GROUP_START_LOCKED` |
+| Berjadwal depan, ada pending | `409 GROUP_START_LOCKED` | `409 GROUP_MEMBERS_PENDING` | `409 GROUP_START_LOCKED` |
+| Tak terkunci, tanpa pending | mulai | mulai (diabaikan) | mulai |
+| Tak terkunci, ada pending | `409 GROUP_MEMBERS_PENDING` | `409 GROUP_MEMBERS_PENDING` | mulai (drop) |
+| Sudah berjalan | `409 GROUP_ALREADY_STARTED` | idem | idem |
+
+> **`force` dan `startNow` saling bebas** — kirim keduanya (`{"startNow":true,"force":true}`) untuk membatalkan jadwal **dan** menjatuhkan pending sekaligus.
+
+> **`startNow` menggeser `start_date` ke hari ini.** Porsi dihitung dari hari berjalan, dan **window join 7 hari ikut bergeser** (§3.20.7) — konsisten, karena grup memang mulai hari ini.
+
+> **Start otomatis (berjadwal).** Bila `startDate` di masa depan dan host tidak memakai `startNow`, grup mulai sendiri saat tanggalnya tiba. Pemicunya **malas** — terjadi saat ada permintaan baca yang menyentuh grup (`GET /groups/me` atau `GET /groups/{id}`). Setelah itu `isStarted:true` dan porsi terbagi seperti start biasa. Auto-start **tidak menjatuhkan** anggota `pending` (mereka dibiarkan tanpa porsi) — hanya host yang boleh force-drop manual.
 
 **Error `409 GROUP_MEMBERS_PENDING`:**
 
@@ -2357,7 +2373,7 @@ Error mengikuti envelop §0 (`{"code","message"}`). Kode-kode ini **dipetakan ke
 | `GROUP_NOT_MEMBER`          | 403  | Pemanggil bukan anggota.                               |
 | `GROUP_HOST_ONLY`           | 403  | Aksi host dijalankan non-host.                         |
 | `GROUP_ALREADY_STARTED`     | 409  | Start grup yang sudah jalan.                           |
-| `GROUP_START_LOCKED`        | 409  | Start manual saat `startDate` masih di depan (grup berjadwal mulai otomatis). |
+| `GROUP_START_LOCKED`        | 409  | Start manual saat `startDate` masih di depan, **tanpa** `startNow:true`. Kirim `{"startNow":true}` untuk membatalkan jadwal & mulai sekarang. |
 | `GROUP_MEMBERS_PENDING`     | 409  | Start saat masih ada anggota belum ACC (`data.pendingMembers`). Ulangi dengan `force:true` untuk menjatuhkan mereka. |
 | `GROUP_NOT_ARCHIVED`        | 409  | Restore grup yang tidak arsip.                         |
 | `GROUP_NAME_REQUIRED`       | 422  | Nama kosong.                                           |
@@ -4078,7 +4094,7 @@ Respons error dapat memuat field `data` (opsional) untuk konteks mesin yang dibu
 | `403`       | `GROUP_NOT_MEMBER`          | Pemanggil bukan anggota group                              |
 | `403`       | `GROUP_HOST_ONLY`           | Aksi host dijalankan oleh non-host                         |
 | `409`       | `GROUP_ALREADY_STARTED`     | `POST /groups/:id/start` pada grup yang sudah berjalan     |
-| `409`       | `GROUP_START_LOCKED`        | `POST /groups/:id/start` saat `startDate` masih di depan (grup berjadwal mulai otomatis) |
+| `409`       | `GROUP_START_LOCKED`        | `POST /groups/:id/start` saat `startDate` masih di depan tanpa `startNow:true` |
 | `409`       | `GROUP_MEMBERS_PENDING`     | `POST /groups/:id/start` saat ada anggota belum ACC (ulangi dengan `force:true`) |
 | `409`       | `GROUP_NOT_ARCHIVED`        | `POST /groups/:id/restore` pada grup yang tidak berstatus arsip |
 | `422`       | `GROUP_NAME_REQUIRED`       | Nama grup kosong                                           |

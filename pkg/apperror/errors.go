@@ -73,8 +73,9 @@ var (
 	// lebih awal dari targetDate.
 	ErrGroupStartDateInvalid = New("GROUP_START_DATE_INVALID", "start date must be today or later and before the target date", 422)
 	// ErrGroupStartLocked: grup dijadwalkan mulai otomatis pada startDate yang
-	// masih di depan, jadi host tidak boleh memulai manual lebih awal (§6.5).
-	ErrGroupStartLocked       = New("GROUP_START_LOCKED", "group is scheduled to start automatically at start date", 409)
+	// masih di depan, jadi host tak boleh memulai manual — kecuali mengirim
+	// `startNow:true` untuk membatalkan jadwal itu (§6.5).
+	ErrGroupStartLocked       = New("GROUP_START_LOCKED", "group is scheduled to start at a future date; send startNow:true to start it now", 409)
 	ErrGroupModeUnsupported   = New("GROUP_MODE_UNSUPPORTED", "only the estafet mode is supported", 422)
 	ErrGroupEmpty             = New("GROUP_EMPTY", "a group needs at least one member before it can start", 422)
 	ErrGroupHostLimitExceeded = New("GROUP_HOST_LIMIT_EXCEEDED", "your package limits how many groups you can host", 422)

@@ -73,18 +73,23 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	httpresponse.Success(w, http.StatusCreated, group)
 }
 
-// startGroupRequest adalah body POST /groups/{groupId}/start. `force` diisi
-// klien setelah menerima 409 GROUP_MEMBERS_PENDING: berarti host memilih memulai
-// sekarang dan menjatuhkan (hapus permanen) anggota yang belum menekan Terima.
+// startGroupRequest adalah body POST /groups/{groupId}/start.
+//   - `force`: drop anggota pending (setelah 409 GROUP_MEMBERS_PENDING).
+//   - `startNow`: buka kunci grup berjadwal & mulai sekarang (setelah 409
+//     GROUP_START_LOCKED).
+//
+// Keduanya opsional; body kosong = start biasa.
 type startGroupRequest struct {
-	Force bool `json:"force"`
+	Force    bool `json:"force"`
+	StartNow bool `json:"startNow"`
 }
 
 // Start — POST /groups/{groupId}/start. Host saja (§6.5).
 //
 // Body OPSIONAL: klien boleh memanggil tanpa body (start biasa) atau dengan
-// `{"force":true}` setelah menerima 409 GROUP_MEMBERS_PENDING. Body kosong
-// diperlakukan sebagai force=false, bukan sebagai JSON rusak.
+// `{"force":true}` setelah menerima 409 GROUP_MEMBERS_PENDING, dan/atau
+// `{"startNow":true}` setelah 409 GROUP_START_LOCKED. Body kosong diperlakukan
+// sebagai semua flag false, bukan sebagai JSON rusak.
 func (h *Handler) Start(w http.ResponseWriter, r *http.Request) {
 	userID, ok := h.userID(w, r)
 	if !ok {
@@ -99,7 +104,10 @@ func (h *Handler) Start(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	group, err := h.groups.Start(r.Context(), chi.URLParam(r, "groupId"), userID, request.Force)
+	group, err := h.groups.Start(r.Context(), chi.URLParam(r, "groupId"), userID, usecase.StartOptions{
+		Force:    request.Force,
+		StartNow: request.StartNow,
+	})
 	if err != nil {
 		httpresponse.AppError(w, err)
 		return

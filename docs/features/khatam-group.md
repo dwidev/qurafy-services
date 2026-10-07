@@ -605,22 +605,27 @@ Sumber **papan penuh** — detail grup hanya kirim potongan (§6.3).
 **Request (opsional):**
 
 ```json
-{ "force": false }
+{ "force": false, "startNow": false }
 ```
 
-- Body **opsional**. Tanpa body / body kosong = `force:false` (start biasa).
+- Body **opsional**. Tanpa body / body kosong = semua flag `false` (start biasa).
 - `force:true` dipakai setelah menerima `409 GROUP_MEMBERS_PENDING`: host memilih memulai sekarang dan **menjatuhkan** anggota yang belum ACC (lihat di bawah).
+- `startNow:true` dipakai setelah menerima `409 GROUP_START_LOCKED`: host memilih **membatalkan jadwal** dan mulai sekarang meski `startDate` masih di depan. Bila grup tidak terkunci, `startNow` **diabaikan** (setara start biasa, bukan error).
+- Keduanya bebas dikombinasikan (`{"startNow":true,"force":true}`).
 
-**Aturan pending (belum ACC):** anggota yang diundang masuk sebagai `pending` sampai ia menekan Terima (§6.17). Saat host memanggil `start`, bila masih ada `pending`:
+**Aturan start (pending & jadwal):**
 
-| Kondisi | Hasil |
-| --- | --- |
-| `startDate` masih di depan (berjadwal) | **`409 GROUP_START_LOCKED`** — host tak boleh memulai lebih awal. |
-| Ada `pending`, `force:false` | **`409 GROUP_MEMBERS_PENDING`** + `data.pendingMembers` berisi daftar yang belum ACC. Grup **tidak** start. |
-| Ada `pending`, `force:true` | Anggota `pending` **dihapus PERMANEN** dari grup (hard delete), lalu grup start. Mereka tidak dapat porsi. |
-| Tidak ada `pending` | Start normal; `force` diabaikan. |
+| Keadaan | `{}` | `{"startNow":true}` | `{"force":true}` |
+| --- | --- | --- | --- |
+| `startDate` depan, tanpa pending | `409 GROUP_START_LOCKED` | **mulai** | `409 GROUP_START_LOCKED` |
+| `startDate` depan, ada pending | `409 GROUP_START_LOCKED` | `409 GROUP_MEMBERS_PENDING` | `409 GROUP_START_LOCKED` |
+| Tak terkunci, tanpa pending | mulai | mulai (diabaikan) | mulai |
+| Tak terkunci, ada pending | `409 GROUP_MEMBERS_PENDING` | `409 GROUP_MEMBERS_PENDING` | mulai (drop pending) |
+| Sudah berjalan | `409 GROUP_ALREADY_STARTED` | idem | idem |
 
-> **Start otomatis (berjadwal, §6.5).** Bila `startDate` di masa depan, grup mulai **sendiri** saat tanggalnya tiba — tanpa perlu dipanggil. Pemicunya **malas**: terjadi ketika grup dibaca (`GET /groups/me` atau `GET /groups/{id}`). Setelah itu `isStarted:true` dan porsi terbagi seperti start biasa. Auto-start **tidak menjatuhkan** anggota `pending` (dibiarkan tanpa porsi); hanya force manual host yang boleh menghapus mereka.
+> **`startNow` menggeser `start_date` ke hari ini.** Porsi dibagi dari hari berjalan (bukan tanggal jadwal yang dibatalkan), dan **window join 7 hari ikut bergeser** (§6.7) — konsisten, sebab grup benar-benar mulai hari ini. `startNow` sengaja **tidak** mengabaikan pending: host tetap harus memutuskan sadar lewat `force`.
+
+> **Start otomatis (berjadwal, §6.5).** Bila `startDate` di masa depan dan host **tidak** memakai `startNow`, grup mulai **sendiri** saat tanggalnya tiba — tanpa perlu dipanggil. Pemicunya **malas**: terjadi ketika grup dibaca (`GET /groups/me` atau `GET /groups/{id}`). Setelah itu `isStarted:true` dan porsi terbagi seperti start biasa. Auto-start **tidak menjatuhkan** anggota `pending` (dibiarkan tanpa porsi); hanya force manual host yang boleh menghapus mereka.
 
 > **Kenapa pending tak diabaikan diam-diam?** Sebelumnya start manual langsung mengabaikan yang pending — grup jalan tanpa mereka, tanpa host sadar. Sekarang host diberi tahu lebih dulu dan memutuskan sadar (tunggu atau force). Anggota `pending` **tidak dihitung sebagai anggota aktif** dan **tidak pernah dapat porsi** (baik sebelum maupun sesudah force). Berbeda dari start **otomatis** berjadwal, yang berjalan tanpa manusia sehingga **tidak boleh** menjatuhkan siapa pun.
 
@@ -1205,7 +1210,7 @@ CREATE TABLE group_invites (
 | 18  | Jendela analitik        | **30 titik `progress` terakhir**, `rangeStart`–`rangeEnd` konsisten                                                                                                                |
 | 19  | Satu grup aktif         | "Satu" = **keanggotaan yang diikuti** (`GET /groups/me`), bukan hosting. Host Pro boleh kelola beberapa grup; hanya satu yang ia ikuti aktif (§4)                                    |
 | 20  | Downgrade Pro → Free    | **Grandfather**: grup tetap jalan, tidak ada anggota dikeluarkan; hanya pertumbuhan dibekukan (buat grup & join baru). *Cap* anggota dikunci di jumlah saat downgrade (§4.1)         |
-| 21  | Jadwal mulai (`startDate`) | Dipilih saat create; **kosong = hari ini**. Tanggal ke depan → grup terkunci (`isStartLocked`), start manual ditolak `GROUP_START_LOCKED`. Saat tanggal tiba → mulai **otomatis (lazy)** ketika grup dibaca, **tanpa** menjatuhkan anggota pending. Tidak ada endpoint ubah `startDate`; tak ada scheduler tersendiri |
+| 21  | Jadwal mulai (`startDate`) | Dipilih saat create; **kosong = hari ini**. Tanggal ke depan → grup terkunci (`isStartLocked`), start manual ditolak `GROUP_START_LOCKED`. Saat tanggal tiba → mulai **otomatis (lazy)** ketika grup dibaca, **tanpa** menjatuhkan anggota pending. Host boleh **membatalkan jadwal** lebih awal lewat `startNow:true` (§6.5); `start_date` lalu bergeser ke hari ini (window join ikut bergeser). Tidak ada endpoint ubah `startDate`; tak ada scheduler tersendiri |
 | 22  | Auto-join saat create (`autoJoin`) | `true` = undangan langsung **aktif** (tanpa Terima); `false` (bawaan) = pending. Kandidat yang sudah aktif di grup lain **dilewati total** (di luar kendali host). Melebihi kapasitas paket → SELURUH create ditolak `GROUP_FULL` (tegas, bukan potong senyap). Pencarian pengguna ikut mengecualikan yang sudah bergrup aktif |
 
 ### 10.1 Catatan konsekuensi keputusan

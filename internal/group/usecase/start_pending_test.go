@@ -36,7 +36,7 @@ func TestStart_RejectsWhenMembersPending(t *testing.T) {
 	addPending(t, store, groupID, "u-b", "Budi")
 	addPending(t, store, groupID, "u-c", "Citra")
 
-	_, err := svc.Start(ctx, groupID, "u-host", false)
+	_, err := svc.Start(ctx, groupID, "u-host", StartOptions{})
 	appErr := apperror.As(err)
 	if appErr == nil || appErr.Code != "GROUP_MEMBERS_PENDING" {
 		t.Fatalf("err = %v, mau GROUP_MEMBERS_PENDING", err)
@@ -82,7 +82,7 @@ func TestStart_ForceDropsPendingPermanently(t *testing.T) {
 	addPending(t, store, groupID, "u-b", "Budi")
 	addPending(t, store, groupID, "u-c", "Citra")
 
-	if _, err := svc.Start(ctx, groupID, "u-host", true); err != nil {
+	if _, err := svc.Start(ctx, groupID, "u-host", StartOptions{Force: true}); err != nil {
 		t.Fatalf("force start: %v", err)
 	}
 
@@ -120,7 +120,7 @@ func TestStart_ForceWithoutPendingIsNormalStart(t *testing.T) {
 	ctx := context.Background()
 	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
 
-	if _, err := svc.Start(ctx, groupID, "u-host", true); err != nil {
+	if _, err := svc.Start(ctx, groupID, "u-host", StartOptions{Force: true}); err != nil {
 		t.Fatalf("force start tanpa pending harus sukses: %v", err)
 	}
 	if rec := store.groups[groupID]; !rec.IsStarted {
@@ -135,7 +135,7 @@ func TestStart_NoPendingNoForceSucceeds(t *testing.T) {
 	ctx := context.Background()
 	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
 
-	if _, err := svc.Start(ctx, groupID, "u-host", false); err != nil {
+	if _, err := svc.Start(ctx, groupID, "u-host", StartOptions{}); err != nil {
 		t.Fatalf("start tanpa pending: %v", err)
 	}
 	if rec := store.groups[groupID]; !rec.IsStarted {
@@ -152,7 +152,7 @@ func TestStart_ForceThenDroppedMemberCanRejoin(t *testing.T) {
 
 	addPending(t, store, groupID, "u-b", "Budi")
 
-	if _, err := svc.Start(ctx, groupID, "u-host", true); err != nil {
+	if _, err := svc.Start(ctx, groupID, "u-host", StartOptions{Force: true}); err != nil {
 		t.Fatalf("force start: %v", err)
 	}
 
@@ -182,7 +182,7 @@ func TestStart_PendingMemberNotCountedInPortions(t *testing.T) {
 	addPending(t, store, groupID, "u-b", "Budi")
 
 	// Force start (drop pending), lalu pastikan tak ada porsi untuk u-b.
-	if _, err := svc.Start(ctx, groupID, "u-host", true); err != nil {
+	if _, err := svc.Start(ctx, groupID, "u-host", StartOptions{Force: true}); err != nil {
 		t.Fatalf("force start: %v", err)
 	}
 	for _, rec := range store.slots[groupID] {

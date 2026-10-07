@@ -104,12 +104,25 @@ const (
 	pendingIgnore
 )
 
+// StartOptions adalah pilihan saat memulai grup manual (host). Dua flag yang
+// saling bebas: Force menjatuhkan anggota pending, StartNow membatalkan jadwal
+// mulai di masa depan.
+type StartOptions struct {
+	// Force: hapus PERMANEN anggota yang belum ACC (pending), lalu mulai.
+	Force bool
+	// StartNow: grup berjadwal (startDate di masa depan) boleh dimulai sekarang
+	// meski terkunci; start_date digeser ke hari ini. Diabaikan bila grup tidak
+	// terkunci (setara start biasa).
+	StartNow bool
+}
+
 // Start memindahkan grup dari ruang tunggu ke berjalan dan membagi porsi.
 // Host saja. Setelah start, porsi/progres mulai dihitung (§6.5).
 //
 // Bila grup dijadwalkan mulai otomatis pada startDate yang masih di depan, host
-// TIDAK boleh memulai manual lebih awal: ditolak GROUP_START_LOCKED (§6.5).
-func (s *Service) Start(ctx context.Context, groupID, userID string, force bool) (grouventity.Group, error) {
+// tak boleh memulai manual kecuali meminta `StartNow` — jalan keluar eksplisit
+// agar salah pilih tanggal tak mengunci grup selamanya.
+func (s *Service) Start(ctx context.Context, groupID, userID string, opts StartOptions) (grouventity.Group, error) {
 	record, err := s.hostGroup(ctx, groupID, userID)
 	if err != nil {
 		return grouventity.Group{}, err
@@ -120,13 +133,13 @@ func (s *Service) Start(ctx context.Context, groupID, userID string, force bool)
 	}
 
 	// Terkunci: jadwal mulai masih di depan. Host menunggu tanggalnya (grup
-	// mulai otomatis) — tidak ada jalan pintas start manual.
-	if record.StartDate.After(s.todayIn(loadTimezone(record.HostTimezone))) {
+	// mulai otomatis), kecuali meminta StartNow untuk membatalkan jadwal itu.
+	if !opts.StartNow && record.StartDate.After(s.todayIn(loadTimezone(record.HostTimezone))) {
 		return grouventity.Group{}, apperror.ErrGroupStartLocked
 	}
 
 	policy := pendingReject
-	if force {
+	if opts.Force {
 		policy = pendingDrop
 	}
 

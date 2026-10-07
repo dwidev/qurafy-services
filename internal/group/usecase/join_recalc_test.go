@@ -19,7 +19,7 @@ func TestJoin_NewMemberGetsPortionsAfterRecalc(t *testing.T) {
 	ctx := context.Background()
 	groupID, code := seedJoinable(t, store, "u-host")
 
-	if _, err := svc.Start(ctx, groupID, "u-host", false); err != nil {
+	if _, err := svc.Start(ctx, groupID, "u-host", StartOptions{}); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
 
@@ -64,7 +64,7 @@ func TestJoin_RecalcProtectsTodaySlot(t *testing.T) {
 	ctx := context.Background()
 	groupID, code := seedJoinable(t, store, "u-host")
 
-	if _, err := svc.Start(ctx, groupID, "u-host", false); err != nil {
+	if _, err := svc.Start(ctx, groupID, "u-host", StartOptions{}); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
 
@@ -250,7 +250,7 @@ func TestJoin_RecalcFailureKeepsJoinButFlagsFalse(t *testing.T) {
 
 	ctx := context.Background()
 	groupID, code := seedJoinable(t, store, "u-host")
-	if _, err := svc.Start(ctx, groupID, "u-host", false); err != nil {
+	if _, err := svc.Start(ctx, groupID, "u-host", StartOptions{}); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
 

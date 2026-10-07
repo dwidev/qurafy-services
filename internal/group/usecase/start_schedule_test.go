@@ -111,12 +111,132 @@ func TestStart_ManualBeforeScheduleLocked(t *testing.T) {
 	rec.StartDate = day(2026, 9, 20) // di depan clock 09-12
 	store.groups[groupID] = rec
 
-	_, err := svc.Start(ctx, groupID, "u-host", false)
+	_, err := svc.Start(ctx, groupID, "u-host", StartOptions{})
 	if code := apperror.As(err).Code; code != "GROUP_START_LOCKED" {
 		t.Fatalf("err = %v (code %s), mau GROUP_START_LOCKED", err, code)
 	}
 	if store.groups[groupID].IsStarted {
 		t.Fatal("grup terkunci tidak boleh berjalan")
+	}
+}
+
+// TestStart_StartNowUnlocksScheduled memastikan host boleh membatalkan jadwal
+// lewat StartNow: grup mulai sekarang, porsi dibuat, start_date digeser ke hari
+// ini, dan kunci dilepas.
+func TestStart_StartNowUnlocksScheduled(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
+
+	rec := store.groups[groupID]
+	rec.StartDate = day(2026, 9, 20) // di depan clock 09-12
+	store.groups[groupID] = rec
+
+	group, err := svc.Start(ctx, groupID, "u-host", StartOptions{StartNow: true})
+	if err != nil {
+		t.Fatalf("Start(startNow): %v", err)
+	}
+	if !group.IsStarted {
+		t.Fatal("grup harus berjalan setelah startNow")
+	}
+	if group.IsStartLocked {
+		t.Fatal("kunci harus lepas setelah startNow")
+	}
+	if len(store.slots[groupID]) == 0 {
+		t.Fatal("startNow harus membagi porsi")
+	}
+	// start_date digeser ke hari ini (clock 2026-09-12), bukan tetap 09-20.
+	if got := store.groups[groupID].StartDate; !got.Equal(day(2026, 9, 12)) {
+		t.Fatalf("start_date = %v, mau hari ini 2026-09-12", got)
+	}
+}
+
+// TestStart_StartNowStillRejectsPending memastikan startNow TIDAK sekaligus
+// mengabaikan pending: host tetap harus memutuskan lewat force.
+func TestStart_StartNowStillRejectsPending(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
+
+	rec := store.groups[groupID]
+	rec.StartDate = day(2026, 9, 20) // terkunci
+	store.groups[groupID] = rec
+	addPending(t, store, groupID, "u-b", "Budi")
+
+	_, err := svc.Start(ctx, groupID, "u-host", StartOptions{StartNow: true})
+	if code := apperror.As(err).Code; code != "GROUP_MEMBERS_PENDING" {
+		t.Fatalf("err = %v (code %s), mau GROUP_MEMBERS_PENDING", err, code)
+	}
+	if store.groups[groupID].IsStarted {
+		t.Fatal("grup tidak boleh jalan saat masih ada pending")
+	}
+}
+
+// TestStart_StartNowForceUnlocksAndDrops memastikan StartNow + Force membuka
+// kunci DAN menjatuhkan pending dalam satu panggilan.
+func TestStart_StartNowForceUnlocksAndDrops(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
+
+	rec := store.groups[groupID]
+	rec.StartDate = day(2026, 9, 20) // terkunci
+	store.groups[groupID] = rec
+	addPending(t, store, groupID, "u-b", "Budi")
+
+	group, err := svc.Start(ctx, groupID, "u-host", StartOptions{StartNow: true, Force: true})
+	if err != nil {
+		t.Fatalf("Start(startNow+force): %v", err)
+	}
+	if !group.IsStarted {
+		t.Fatal("grup harus berjalan")
+	}
+	for _, row := range store.members[groupID] {
+		if row.UserID == "u-b" {
+			t.Fatalf("pending u-b harus dihapus, masih ada: %+v", row)
+		}
+	}
+}
+
+// TestStart_StartNowWithoutLockIsNormalStart memastikan startNow pada grup TIDAK
+// terkunci setara start biasa (diabaikan, bukan error).
+func TestStart_StartNowWithoutLockIsNormalStart(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
+
+	// StartDate = hari ini (clock 09-12) → tidak terkunci.
+	group, err := svc.Start(ctx, groupID, "u-host", StartOptions{StartNow: true})
+	if err != nil {
+		t.Fatalf("Start(startNow) tanpa kunci: %v", err)
+	}
+	if !group.IsStarted {
+		t.Fatal("grup harus berjalan seperti start biasa")
+	}
+}
+
+// TestStart_StartNowAfterScheduleIsIdempotent memastikan startNow pada grup yang
+// sudah berjalan ditolak sebagai sudah mulai (bukan membuat porsi ganda).
+func TestStart_StartNowAfterScheduleIsIdempotent(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
+
+	rec := store.groups[groupID]
+	rec.StartDate = day(2026, 9, 20) // terkunci
+	store.groups[groupID] = rec
+
+	if _, err := svc.Start(ctx, groupID, "u-host", StartOptions{StartNow: true}); err != nil {
+		t.Fatalf("Start pertama: %v", err)
+	}
+	slotCount := len(store.slots[groupID])
+
+	_, err := svc.Start(ctx, groupID, "u-host", StartOptions{StartNow: true})
+	if code := apperror.As(err).Code; code != "GROUP_ALREADY_STARTED" {
+		t.Fatalf("err = %v (code %s), mau GROUP_ALREADY_STARTED", err, code)
+	}
+	if len(store.slots[groupID]) != slotCount {
+		t.Fatal("porsi tidak boleh dibuat ulang")
 	}
 }
 
@@ -221,7 +341,7 @@ func TestStart_AutoThenManualIsIdempotent(t *testing.T) {
 	}
 	slotCount := len(store.slots[groupID])
 
-	_, err := svc.Start(ctx, groupID, "u-host", false)
+	_, err := svc.Start(ctx, groupID, "u-host", StartOptions{})
 	if code := apperror.As(err).Code; code != "GROUP_ALREADY_STARTED" {
 		t.Fatalf("err = %v (code %s), mau GROUP_ALREADY_STARTED", err, code)
 	}

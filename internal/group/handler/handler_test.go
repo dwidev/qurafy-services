@@ -119,6 +119,8 @@ func TestStartAcceptsEmptyAndForceBody(t *testing.T) {
 	}{
 		{"body kosong", ""},
 		{"body force", `{"force":true}`},
+		{"body startNow", `{"startNow":true}`},
+		{"body startNow+force", `{"startNow":true,"force":true}`},
 	}
 
 	for _, tc := range cases {
