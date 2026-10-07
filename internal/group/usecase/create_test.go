@@ -12,7 +12,7 @@ import (
 )
 
 // TestCreateGroup_DefaultsModeAndTimezone memastikan mode kosong → estafet dan
-// timezone kosong → UTC.
+// timezone kosong → Asia/Jakarta (default lokasi app, timeutil.DefaultLocation).
 func TestCreateGroup_DefaultsModeAndTimezone(t *testing.T) {
 	svc, store := newTestService(entitlement.TierFree)
 
@@ -26,8 +26,51 @@ func TestCreateGroup_DefaultsModeAndTimezone(t *testing.T) {
 		t.Fatalf("mode = %q, mau estafet", group.Mode)
 	}
 	record := store.groups[group.ID]
-	if record.HostTimezone != "UTC" {
-		t.Fatalf("timezone = %q, mau UTC", record.HostTimezone)
+	if record.HostTimezone != "Asia/Jakarta" {
+		t.Fatalf("timezone = %q, mau Asia/Jakarta", record.HostTimezone)
+	}
+}
+
+// TestCreateGroup_RejectsNonIANATimezone memastikan singkatan/offset yang bukan
+// nama IANA ditolak, bukannya diam-diam jatuh ke UTC. Kasus nyata: mobile
+// mengirim "WIB" — dulu diterima sebagai UTC sehingga jadwal grup bergeser 7 jam.
+func TestCreateGroup_RejectsNonIANATimezone(t *testing.T) {
+	for _, bad := range []string{"WIB", "WIT", "WITA", "GMT+7", "Jakarta"} {
+		t.Run(bad, func(t *testing.T) {
+			svc, store := newTestService(entitlement.TierFree)
+
+			_, err := svc.CreateGroup(context.Background(), CreateGroupInput{
+				HostUserID: "u-host", Name: "G", TargetDate: day(2026, 10, 6), Timezone: bad,
+			})
+			if err == nil {
+				t.Fatalf("timezone %q diterima; mau ditolak", bad)
+			}
+			if got := apperror.As(err).Code; got != "GROUP_TIMEZONE_INVALID" {
+				t.Fatalf("code = %q, mau GROUP_TIMEZONE_INVALID", got)
+			}
+			if len(store.groups) != 0 {
+				t.Fatalf("grup terbuat meski timezone tak valid: %d", len(store.groups))
+			}
+		})
+	}
+}
+
+// TestCreateGroup_AcceptsIANATimezone memastikan nama IANA sah tersimpan apa adanya.
+func TestCreateGroup_AcceptsIANATimezone(t *testing.T) {
+	for _, good := range []string{"Asia/Jakarta", "Asia/Makassar", "Asia/Jayapura", "UTC"} {
+		t.Run(good, func(t *testing.T) {
+			svc, store := newTestService(entitlement.TierFree)
+
+			group, err := svc.CreateGroup(context.Background(), CreateGroupInput{
+				HostUserID: "u-host", Name: "G", TargetDate: day(2026, 10, 6), Timezone: good,
+			})
+			if err != nil {
+				t.Fatalf("CreateGroup(%q): %v", good, err)
+			}
+			if got := store.groups[group.ID].HostTimezone; got != good {
+				t.Fatalf("HostTimezone = %q, mau %q", got, good)
+			}
+		})
 	}
 }
 

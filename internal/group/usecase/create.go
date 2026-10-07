@@ -47,9 +47,19 @@ func (s *Service) CreateGroup(ctx context.Context, input CreateGroupInput) (grou
 		return grouventity.Group{}, apperror.ErrGroupModeUnsupported
 	}
 
+	// Zona host menentukan seluruh jadwal grup (jendela giliran 05:00–23:00 TZ
+	// host) dan tersimpan PERMANEN — tak ada endpoint untuk mengubahnya. Karena
+	// itu nilai tak valid ditolak di pintu masuk, bukan dibiarkan jatuh ke UTC
+	// diam-diam: "WIB" yang lolos akan menggeser jadwal 7 jam tanpa peringatan.
 	timezone := strings.TrimSpace(input.Timezone)
 	if timezone == "" {
-		timezone = "UTC"
+		timezone = timeutil.DefaultLocation().String()
+	}
+	if _, tzErr := time.LoadLocation(timezone); tzErr != nil {
+		return grouventity.Group{}, apperror.WithMessage(
+			apperror.ErrGroupTimezoneInvalid,
+			"timezone must be an IANA name (e.g. Asia/Jakarta); got "+timezone,
+		)
 	}
 
 	loc := loadTimezone(timezone)

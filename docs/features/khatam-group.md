@@ -64,7 +64,7 @@ Khatam Bareng memungkinkan sekelompok pengguna **menuntaskan bacaan bersama-sama
 | --- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | 1   | Pilihan mode                 | Dipilih host saat `POST /groups` (`mode`). **Immutable** setelah grup dibuat di v1. Untuk saat ini hanya `estafet` yang diterima                                           |
 | 2   | Durasi grup                  | `targetDate` ditentukan host; jumlah hari = selisih hari hari-ini → `targetDate`                                                                                   |
-| 3   | Zona waktu                   | **TZ host** menjadi acuan seluruh grup (hari & slot jam). `POST /groups` menerima `timezone` IANA; bila kosong ambil dari `X-Timezone`/default perangkat             |
+| 3   | Zona waktu                   | **TZ host** menjadi acuan seluruh grup (hari & slot jam) dan **disimpan permanen** (`host_timezone`). `POST /groups` menerima `timezone` **IANA**; bila kosong server memakai `Asia/Jakarta`. Nilai bukan-IANA (mis. `"WIB"`, `"GMT+7"`) ditolak `422 GROUP_TIMEZONE_INVALID` — bukan diam-diam jatuh ke UTC. Tak ada endpoint untuk mengubahnya nanti, jadi host harus mengirim zona **rumah**-nya, bukan zona perangkat saat itu |
 | 4   | Sumber "selesai"             | **Hanya dari sesi baca app yang tervalidasi** (kemajuan pribadi sah), sesuai `BR-GROUP-11` & `BR-CORE-5`. Klaim manual tidak dihitung sebagai kemajuan sah         |
 | 5   | Baca Quran fisik             | Diakomodasi dengan cara **mencatat sesi di app** setelah selesai (pola sama seperti KhatamPlan pribadi via `POST /schedules/:id/complete`); jadi tetap tervalidasi |
 | 6   | Host                         | **Free**: kelola 1 grup, maks **5 anggota**. **Pro**: maks **50 anggota**, boleh kelola beberapa grup (`BR-GROUP-7`)                                                  |
@@ -487,7 +487,7 @@ Grup yang diikuti pemanggil saat ini. Karena satu pengguna = satu grup, ini satu
 | `mode`          | tidak | Bila kosong, server memakai `"estafet"`. Nilai selain `"estafet"` ditolak `GROUP_MODE_UNSUPPORTED` (§11).   |
 | `startDate`     | tidak | Jadwal mulai. **Kosong = hari ini** (host memulai kapan saja — grup **tak pernah** auto-start). Tanggal **ke depan** = grup **terkunci** (§6.5) lalu **mulai otomatis** saat tanggal tiba. Harus ≥ hari ini (`GROUP_START_DATE_INVALID`) & < `targetDate`. |
 | `targetDate`    | ya    | Harus > hari ini.                                                                                         |
-| `timezone`      | tidak | IANA. Bila kosong, server memakai `"UTC"`; klien dianjurkan mengirim zona perangkat (fallback `X-Timezone`). |
+| `timezone`      | tidak | **IANA name**, mis. `Asia/Jakarta`. Bila kosong, server memakai `Asia/Jakarta`. Bukan-IANA (mis. `"WIB"`, `"GMT+7"`) → `422 GROUP_TIMEZONE_INVALID`. Disimpan permanen sebagai zona grup — kirim zona **rumah** pengguna. |
 | `inviteUserIds` | tidak | Pengguna yang diundang saat buat. Nasibnya ditentukan `autoJoin`. Pembuat otomatis jadi host & anggota pertama. |
 | `autoJoin`      | tidak | `true` = yang diundang **langsung jadi anggota aktif** (tanpa Terima). `false` (bawaan) = **undangan pending** (§6.17) sampai mereka Terima. Lihat aturan di bawah. |
 
