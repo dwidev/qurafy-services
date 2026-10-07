@@ -1475,6 +1475,38 @@ func (q *Queries) PromoteOldestMemberToHost(ctx context.Context, groupID pgtype.
 	return err
 }
 
+const reactivateMembership = `-- name: ReactivateMembership :one
+UPDATE group_members
+SET membership_status = 'active', joined_at = now(), left_at = NULL, invited_at = NULL
+WHERE group_id = $1 AND user_id = $2 AND membership_status = 'left'
+RETURNING id, group_id, user_id, role, progress_visible, membership_status, joined_at, invited_at, left_at
+`
+
+type ReactivateMembershipParams struct {
+	GroupID pgtype.UUID
+	UserID  pgtype.UUID
+}
+
+// Anggota yang pernah keluar (membership_status='left') bergabung lagi lewat
+// kode: baris keanggotaan yang SAMA diangkat kembali jadi aktif. Wajib UPDATE
+// (bukan INSERT) karena UNIQUE(group_id, user_id) tetap menyimpan baris 'left'.
+func (q *Queries) ReactivateMembership(ctx context.Context, arg ReactivateMembershipParams) (GroupMember, error) {
+	row := q.db.QueryRow(ctx, reactivateMembership, arg.GroupID, arg.UserID)
+	var i GroupMember
+	err := row.Scan(
+		&i.ID,
+		&i.GroupID,
+		&i.UserID,
+		&i.Role,
+		&i.ProgressVisible,
+		&i.MembershipStatus,
+		&i.JoinedAt,
+		&i.InvitedAt,
+		&i.LeftAt,
+	)
+	return i, err
+}
+
 const reassignGroupHost = `-- name: ReassignGroupHost :exec
 UPDATE khatam_groups SET host_user_id = $2, updated_at = now() WHERE id = $1
 `

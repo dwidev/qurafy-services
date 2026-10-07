@@ -281,6 +281,21 @@ func (m *memStore) AcceptPending(ctx context.Context, groupID, userID string) (r
 	return repository.MemberRecord{}, false, nil
 }
 
+// ReactivateLeft mengangkat keanggotaan 'left' kembali aktif memakai baris
+// yang sama — cerminan query ReactivateMembership.
+func (m *memStore) ReactivateLeft(ctx context.Context, groupID, userID string) (repository.MemberRecord, bool, error) {
+	members := m.members[groupID]
+	for i := range members {
+		if members[i].UserID == userID && members[i].MembershipStatus == grouventity.MembershipLeft {
+			members[i].MembershipStatus = grouventity.MembershipActive
+			members[i].JoinedAt = time.Now()
+			m.members[groupID] = members
+			return repository.MemberRecord{UserID: userID, GroupID: groupID, MembershipStatus: grouventity.MembershipActive}, true, nil
+		}
+	}
+	return repository.MemberRecord{}, false, nil
+}
+
 func (m *memStore) RejectPending(ctx context.Context, groupID, userID string) error {
 	members := m.members[groupID]
 	for i := range members {
@@ -713,6 +728,10 @@ func (t *memTx) FindMembershipTx(ctx context.Context, groupID, userID string) (r
 
 func (t *memTx) AcceptPendingTx(ctx context.Context, groupID, userID string) (repository.MemberRecord, bool, error) {
 	return t.store.AcceptPending(ctx, groupID, userID)
+}
+
+func (t *memTx) ReactivateLeftTx(ctx context.Context, groupID, userID string) (repository.MemberRecord, bool, error) {
+	return t.store.ReactivateLeft(ctx, groupID, userID)
 }
 
 func (m *memStore) RunInTx(ctx context.Context, fn func(repository.GroupTx) error) error {

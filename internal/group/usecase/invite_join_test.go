@@ -278,3 +278,100 @@ func lower(s string) string {
 	}
 	return string(out)
 }
+
+// TestJoin_LeftMemberRejoinsWithoutDuplicate mengunci perbaikan bug 500:
+// pengguna yang pernah keluar (membership_status='left') bergabung lagi lewat
+// kode harus menghidupkan ulang baris yang SAMA, bukan INSERT baris kedua yang
+// melanggar UNIQUE(group_id, user_id). Regresi: dulu error 23505 → 500.
+func TestJoin_LeftMemberRejoinsWithoutDuplicate(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID, code := seedJoinable(t, store, "u-host")
+
+	// u-old pernah anggota, lalu keluar; baris 'left' tetap ada di tabel.
+	store.members[groupID] = append(store.members[groupID], repository.MemberRow{
+		UserID: "u-old", Role: grouventity.MemberRoleMember,
+		MembershipStatus: grouventity.MembershipLeft, JoinedAt: time.Now(), Name: "u-old",
+	})
+
+	res, err := svc.Join(ctx, JoinInput{UserID: "u-old", Code: code})
+	if err != nil {
+		t.Fatalf("rejoin anggota yang keluar harus sukses, dapat: %v", err)
+	}
+	if res.Group.ID != groupID {
+		t.Fatalf("grup = %q, mau %q", res.Group.ID, groupID)
+	}
+
+	// Harus tepat SATU baris untuk u-old, dan statusnya aktif lagi.
+	var rows int
+	for _, m := range store.members[groupID] {
+		if m.UserID == "u-old" {
+			rows++
+			if m.MembershipStatus != grouventity.MembershipActive {
+				t.Fatalf("status u-old = %q, mau active", m.MembershipStatus)
+			}
+		}
+	}
+	if rows != 1 {
+		t.Fatalf("baris keanggotaan u-old = %d, mau tepat 1 (tanpa duplikat)", rows)
+	}
+
+	count, _ := store.CountActive(ctx, groupID)
+	if count != 2 { // host + u-old
+		t.Fatalf("anggota aktif = %d, mau 2", count)
+	}
+}
+
+// TestJoin_AlreadyActiveRejectedNoDuplicate memastikan anggota yang sudah aktif
+// join lagi ditolak dengan error yang jelas (bukan 500) dan tidak menggandakan
+// baris keanggotaan. Aturan "satu grup aktif" (§1) menanganinya di pre-check.
+func TestJoin_AlreadyActiveRejectedNoDuplicate(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID, code := seedJoinable(t, store, "u-host")
+
+	store.members[groupID] = append(store.members[groupID], repository.MemberRow{
+		UserID: "u-here", Role: grouventity.MemberRoleMember,
+		MembershipStatus: grouventity.MembershipActive, JoinedAt: time.Now(), Name: "u-here",
+	})
+
+	if _, err := svc.Join(ctx, JoinInput{UserID: "u-here", Code: code}); err == nil {
+		t.Fatal("join ulang anggota aktif harus ditolak, bukan sukses diam-diam")
+	}
+
+	var rows int
+	for _, m := range store.members[groupID] {
+		if m.UserID == "u-here" {
+			rows++
+		}
+	}
+	if rows != 1 {
+		t.Fatalf("baris keanggotaan u-here = %d, mau tepat 1", rows)
+	}
+}
+
+// TestJoin_LeftRejoinRunningGroupTriggersRecalc memastikan reaktivasi anggota
+// pada grup yang sudah berjalan memicu rekalkulasi porsi, sama seperti anggota
+// baru — supaya pembagian ayat ikut mencakup dia.
+func TestJoin_LeftRejoinRunningGroupTriggersRecalc(t *testing.T) {
+	svc, store := newTestService(entitlement.TierPro)
+	ctx := context.Background()
+	groupID, code := seedJoinable(t, store, "u-host")
+
+	g := store.groups[groupID]
+	g.IsStarted = true
+	store.groups[groupID] = g
+
+	store.members[groupID] = append(store.members[groupID], repository.MemberRow{
+		UserID: "u-old", Role: grouventity.MemberRoleMember,
+		MembershipStatus: grouventity.MembershipLeft, JoinedAt: time.Now(), Name: "u-old",
+	})
+
+	res, err := svc.Join(ctx, JoinInput{UserID: "u-old", Code: code})
+	if err != nil {
+		t.Fatalf("rejoin: %v", err)
+	}
+	if !res.PortionsRecalculated {
+		t.Fatal("rejoin pada grup berjalan harus memicu rekalkulasi porsi")
+	}
+}

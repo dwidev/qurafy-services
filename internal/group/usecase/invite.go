@@ -160,6 +160,7 @@ func (s *Service) Join(ctx context.Context, input JoinInput) (JoinResult, error)
 	}
 
 	var recalculated bool
+	var joinedNew bool
 	err = s.tx.RunInTx(ctx, func(tx repository.GroupTx) error {
 		locked, lOk, lErr := tx.LockGroup(ctx, record.ID)
 		if lErr != nil {
@@ -179,27 +180,46 @@ func (s *Service) Join(ctx context.Context, input JoinInput) (JoinResult, error)
 			return apperror.ErrGroupFull
 		}
 
-		// Bila pengguna punya undangan pending untuk grup ini, join via kode
-		// mengangkatnya jadi anggota aktif (bukan menyisipkan baris kedua yang
-		// melanggar UNIQUE(group_id, user_id)).
+		// Baris keanggotaan (group_id, user_id) bersifat UNIK dan tetap ada
+		// meski pengguna sudah keluar. Jadi join tidak boleh buta-INSERT:
+		//  - pending → angkat jadi aktif (AcceptPendingTx)
+		//  - left    → reaktivasi baris yang sama (ReactivateLeftTx)
+		//  - active  → sudah anggota; tidak ada yang perlu disisipkan
+		//  - tidak ada baris → anggota baru (CreateMember)
+		// Buta-INSERT pada kasus pending/left/active melanggar
+		// UNIQUE(group_id, user_id) → 500.
 		existing, found, fErr := tx.FindMembershipTx(ctx, locked.ID, input.UserID)
 		if fErr != nil {
 			return fErr
 		}
-		if found && existing.MembershipStatus == grouventity.MembershipPending {
+		switch {
+		case found && existing.MembershipStatus == grouventity.MembershipPending:
 			if _, ok, aErr := tx.AcceptPendingTx(ctx, locked.ID, input.UserID); aErr != nil {
 				return aErr
 			} else if !ok {
 				return apperror.ErrInviteCodeNotFound
 			}
-		} else {
+			joinedNew = true
+		case found && existing.MembershipStatus == grouventity.MembershipLeft:
+			if _, ok, rErr := tx.ReactivateLeftTx(ctx, locked.ID, input.UserID); rErr != nil {
+				return rErr
+			} else if !ok {
+				return apperror.ErrInviteCodeNotFound
+			}
+			joinedNew = true
+		case found:
+			// Sudah aktif (atau status lain yang tetap berarti anggota): idempoten.
+			// Jangan sisipkan baris kedua.
+		default:
 			if _, mErr := tx.CreateMember(ctx, locked.ID, input.UserID, grouventity.MemberRoleMember, grouventity.DefaultProgressVisible); mErr != nil {
 				return mErr
 			}
+			joinedNew = true
 		}
 
-		// Anggota baru saat grup berjalan memicu rekalkulasi porsi (§10 butir 10).
-		if locked.IsStarted {
+		// Anggota benar-benar bergabung saat grup berjalan memicu rekalkulasi
+		// porsi (§10 butir 10). Join idempoten (sudah aktif) tidak memicu.
+		if joinedNew && locked.IsStarted {
 			recalculated = true
 		}
 

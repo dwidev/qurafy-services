@@ -214,6 +214,33 @@ func (t *groupTx) AcceptPendingTx(ctx context.Context, groupID, userID string) (
 	return mapMemberRecord(row), true, nil
 }
 
+// ReactivateLeftTx mengangkat keanggotaan 'left' kembali jadi 'active' memakai
+// baris yang sama. Dipakai join via kode saat pengguna pernah keluar, agar
+// tidak menabrak UNIQUE(group_id, user_id).
+func (t *groupTx) ReactivateLeftTx(ctx context.Context, groupID, userID string) (MemberRecord, bool, error) {
+	group, err := parseUUID(groupID)
+	if err != nil {
+		return MemberRecord{}, false, err
+	}
+	user, err := parseUUID(userID)
+	if err != nil {
+		return MemberRecord{}, false, err
+	}
+
+	row, err := t.q.ReactivateMembership(ctx, generated.ReactivateMembershipParams{
+		GroupID: group,
+		UserID:  user,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return MemberRecord{}, false, nil
+		}
+		return MemberRecord{}, false, err
+	}
+
+	return mapMemberRecord(row), true, nil
+}
+
 // slotJSON adalah bentuk JSON per porsi yang dibaca CreateRelaySlots.
 type slotJSON struct {
 	AssigneeID    string `json:"assignee_id"`

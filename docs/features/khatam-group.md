@@ -125,9 +125,17 @@ Khatam Bareng memungkinkan sekelompok pengguna **menuntaskan bacaan bersama-sama
   5. **Urutan anggota tidak berubah**; anggota baru mendapat **porsi paling akhir**, dijadwalkan di **hari-hari akhir** menuju `targetDate`. Bila `N > D`, slot jam menangani kepadatan (lihat §3.A.2 aturan 4).
   6. Anggota baru **tidak wajib mengejar** bagian yang sudah lewat; ia bertanggung jawab hanya atas porsi hasil rekalkulasi.
   7. Bila **tidak ada porsi setelah hari ini** (semua porsi hari ini ke bawah), rekalkulasi tidak mengubah apa pun (no-op).
+  8. **Porsi terbuka (`open_for_relay`) yang jatuh besok ke atas ikut diklaim & ditutup** oleh rekalkulasi: porsi itu kembali punya pemegang hasil pembagian rata ke anggota aktif. Ini keputusan produk — porsi terbuka masa depan dianggap "belum dibagi", bukan hak yang menunggu pengambil. (Porsi terbuka **hari ini/lampau** tetap terbuka; ia termasuk porsi yang tidak disentuh oleh butir 2.)
+- **Beban anggota lama saat rekalkulasi.** Ketika anggota keluar lalu anggota baru bergabung, rekalkulasi **membagi ulang sisa porsi besok+ kepada SELURUH anggota aktif** (termasuk anggota lama). Jadi anggota lama **tidak** mewarisi jatah penuh anggota yang keluar; bebannya turun kembali mendekati **`6236 / jumlah anggota aktif`** untuk porsi besok ke atas. Anggota lama **tidak pernah** mendapat lebih banyak dari porsi adil tersebut, dan porsi hari ini/lampau/`done` miliknya tidak tersentuh. Diuji lewat `TestLeaveThenJoin_BalancesLoadForRemainingMember`.
 - **Perubahan komposisi diinformasikan** ke seluruh anggota lewat **tampilan di halaman grup** (badge "jadwal diperbarui") — tanpa push khusus (§5.1).
 - **Anggota keluar:** porsi milik anggota keluar yang belum selesai — berstatus `scheduled` **atau** `running` — **dibuka** (`open_for_relay = true`, `assignee_id` dilepas) sehingga tampil sebagai porsi **terbuka untuk relay**, bukan "tersembunyi". Porsi yang sudah `done` **tidak disentuh** dan tetap tercatat sebagai kontribusi historis orang tersebut (riwayat tidak dihapus, `BR-GROUP-12`). Porsi anggota lain tidak tersentuh.
   > **Implementasi:** `Leave` wajib memanggil `OpenSlotsByAssignee`. Tanpa itu, porsi menggantung terikat pemegang yang sudah bukan anggota → wire mengirim `isHidden:true` alih-alih `isOpenForRelay:true` (bug yang pernah terjadi).
+- **Anggota keluar bergabung kembali (rejoin via kode).** Baris keanggotaan `(group_id, user_id)` bersifat **UNIK** dan **tetap ada** meski `membership_status='left'`. Karena itu join **wajib** memakai `switch` status, bukan INSERT buta:
+  1. `pending` → `AcceptPendingTx` (angkat undangan jadi aktif);
+  2. `left` → `ReactivateLeftTx` (**reaktivasi baris yang sama**, `left_at` dikosongkan);
+  3. `active` → idempoten, tidak menyisipkan baris kedua (dan tertangkap lebih dulu oleh pre-check "satu grup aktif");
+  4. tidak ada baris → `CreateMember` (anggota baru).
+  > **Bug yang pernah terjadi:** join buta-INSERT untuk pengguna `left` → melanggar `UNIQUE(group_id, user_id)` (SQLSTATE 23505) → **500**. Diuji lewat `TestJoin_LeftMemberRejoinsWithoutDuplicate`. Reaktivasi pada grup berjalan **memicu rekalkulasi** (butir 1–8 di atas).
 - **Window join tertutup:** dihitung sejak `startDate` sampai `startDate + 7 hari` (TZ host). Setelah itu undangan ditutup permanen dan **komposisi terkunci** sampai khatam selesai — tidak ada rekalkulasi lagi (§5.2).
 - **Perubahan `targetDate`:** hanya menyentuh hari ini ke depan (semangat `BR-CORE-3`); jadwal lampau tidak diubah. Hanya **host** yang berwenang mengubah `targetDate`.
 

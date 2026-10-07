@@ -136,6 +136,15 @@ SET membership_status = 'active', joined_at = now(), invited_at = NULL
 WHERE group_id = $1 AND user_id = $2 AND membership_status = 'pending'
 RETURNING *;
 
+-- name: ReactivateMembership :one
+-- Anggota yang pernah keluar (membership_status='left') bergabung lagi lewat
+-- kode: baris keanggotaan yang SAMA diangkat kembali jadi aktif. Wajib UPDATE
+-- (bukan INSERT) karena UNIQUE(group_id, user_id) tetap menyimpan baris 'left'.
+UPDATE group_members
+SET membership_status = 'active', joined_at = now(), left_at = NULL, invited_at = NULL
+WHERE group_id = $1 AND user_id = $2 AND membership_status = 'left'
+RETURNING *;
+
 -- name: RejectMembership :exec
 UPDATE group_members
 SET membership_status = 'left', left_at = now()

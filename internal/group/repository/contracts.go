@@ -160,6 +160,10 @@ type GroupTx interface {
 	// AcceptPendingTx mengubah undangan pending → aktif di dalam transaksi
 	// (dipakai join via kode agar tidak menabrak baris pending yang sudah ada).
 	AcceptPendingTx(ctx context.Context, groupID, userID string) (MemberRecord, bool, error)
+	// ReactivateLeftTx mengangkat keanggotaan 'left' → 'active' memakai baris
+	// yang sama di dalam transaksi (dipakai join via kode saat pengguna pernah
+	// keluar agar tidak menabrak UNIQUE(group_id, user_id)).
+	ReactivateLeftTx(ctx context.Context, groupID, userID string) (MemberRecord, bool, error)
 }
 
 // TxManager membuka transaksi untuk operasi lintas tabel.
