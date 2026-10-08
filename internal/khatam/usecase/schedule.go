@@ -210,11 +210,26 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 		return entity.CompleteScheduleResult{}, apperror.WithMessage(apperror.ErrInvalidRequest, "durationSeconds cannot be negative")
 	}
 
+	// Same ceiling as CreateSession: a closing session that claims to run for
+	// more than a day carries the wrong unit or clock, and would both record a
+	// bogus reading_sessions row and inflate the daily analytics rollup.
+	const maxClosingSessionDurationSeconds = 24 * 60 * 60
+	if input.DurationSeconds > maxClosingSessionDurationSeconds {
+		return entity.CompleteScheduleResult{}, apperror.WithMessage(apperror.ErrInvalidRequest, "durationSeconds exceeds the maximum of 24 hours")
+	}
+
 	endPos := EnrichPosition(input.EndPosition)
 
 	closingStartPos := schedule.StartPosition
 	if s.sessions != nil {
-		sessions, _ := s.sessions.FindByScheduleID(ctx, input.ScheduleID)
+		// The closing session continues from the farthest recorded end. If this
+		// read fails we must not silently fall back to the schedule start: that
+		// would record a session spanning already-read verses. Fail the whole
+		// completion instead, so the reader can retry with no partial write.
+		sessions, sErr := s.sessions.FindByScheduleID(ctx, input.ScheduleID)
+		if sErr != nil {
+			return entity.CompleteScheduleResult{}, fmt.Errorf("find sessions for schedule %s: %w", input.ScheduleID, sErr)
+		}
 		var maxEndPos *entity.ReadingPosition
 		for _, sess := range sessions {
 			if sess.EndPosition != nil {

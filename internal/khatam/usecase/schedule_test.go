@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -782,5 +783,95 @@ func TestCompleteSchedule_ActivityDateTimezoneAware(t *testing.T) {
 	}
 	if !recordedTargetMetDate.Equal(expectedDate) {
 		t.Errorf("expected targetMet date %v (WIB next day), got %v", expectedDate, recordedTargetMetDate)
+	}
+}
+
+// A failure to read the existing sessions must abort the completion. Falling
+// back to the schedule start would record a closing session spanning verses the
+// reader already finished (overlapping an existing session).
+func TestCompleteSchedule_SessionLookupErrorFailsFast(t *testing.T) {
+	schedule := entity.PlanSchedule{
+		ID:            "sch-1",
+		PlanID:        "plan-1",
+		DayNumber:     1,
+		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
+		EndPosition:   entity.ReadingPosition{Surah: 2, Verse: 56},
+	}
+
+	scheduleRepo := &mockScheduleRepo{
+		findByIDFn: func(ctx context.Context, id string) (entity.PlanSchedule, bool, error) {
+			return schedule, true, nil
+		},
+	}
+	sessionRepo := &mockSessionRepo{
+		findByScheduleIDFn: func(ctx context.Context, scheduleID string) ([]entity.ReadingSession, error) {
+			return nil, errors.New("db unavailable")
+		},
+	}
+
+	var createdSession bool
+	mockKtx := &mockKhatamTx{
+		createSessionFn: func(ctx context.Context, session entity.ReadingSession) (entity.ReadingSession, error) {
+			createdSession = true
+			return session, nil
+		},
+		updateStatusFn: func(ctx context.Context, id string, status entity.ScheduleStatus) error {
+			return nil
+		},
+	}
+
+	svc := New(nil, scheduleRepo, sessionRepo, &mockTxBeginner{
+		beginTxFn: func(ctx context.Context) (database.Tx, error) {
+			return &mockTx{}, nil
+		},
+	}, nil)
+	svc.newTx = func(tx database.Tx) repository.KhatamTx {
+		return mockKtx
+	}
+
+	_, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
+		ScheduleID:      "sch-1",
+		UserID:          "user-1",
+		EndPosition:     entity.ReadingPosition{Surah: 2, Verse: 56},
+		EndedAt:         time.Now(),
+		DurationSeconds: 400,
+	})
+	if err == nil {
+		t.Fatal("expected completion to fail when session lookup fails, got nil")
+	}
+
+	if createdSession {
+		t.Error("expected no closing session to be written when session lookup fails")
+	}
+}
+
+// A closing duration past a day means the client sent the wrong unit or clock.
+// Reject it rather than writing a bogus row and inflating the daily rollup.
+func TestCompleteSchedule_RejectsUnreasonableDuration(t *testing.T) {
+	schedule := entity.PlanSchedule{
+		ID:            "sch-1",
+		PlanID:        "plan-1",
+		DayNumber:     1,
+		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
+		EndPosition:   entity.ReadingPosition{Surah: 2, Verse: 56},
+	}
+
+	scheduleRepo := &mockScheduleRepo{
+		findByIDFn: func(ctx context.Context, id string) (entity.PlanSchedule, bool, error) {
+			return schedule, true, nil
+		},
+	}
+
+	svc := New(nil, scheduleRepo, nil, nil, nil)
+
+	_, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
+		ScheduleID:      "sch-1",
+		UserID:          "user-1",
+		EndPosition:     entity.ReadingPosition{Surah: 2, Verse: 56},
+		EndedAt:         time.Now(),
+		DurationSeconds: 25 * 60 * 60, // 25 hours
+	})
+	if err == nil {
+		t.Fatal("expected error when durationSeconds exceeds 24 hours, got nil")
 	}
 }

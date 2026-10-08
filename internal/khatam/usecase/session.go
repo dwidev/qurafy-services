@@ -120,6 +120,14 @@ func (s *Service) CreateSession(ctx context.Context, input CreateSessionInput) (
 		}
 	}
 
+	// A negative or reversed interval is never a real reading window; storing it
+	// (or silently collapsing it to 0) writes a bogus duration into both
+	// reading_sessions and the analytics rollup. Reject it instead so the client
+	// fixes its clock/session pairing.
+	if input.EndedAt != nil && !input.StartedAt.IsZero() && input.EndedAt.Before(input.StartedAt) {
+		return entity.CreateSessionResult{}, apperror.WithMessage(apperror.ErrInvalidRequest, "endedAt must not be before startedAt")
+	}
+
 	duration := 0
 	if input.DurationSeconds != nil && *input.DurationSeconds >= 0 {
 		duration = *input.DurationSeconds
@@ -128,6 +136,14 @@ func (s *Service) CreateSession(ctx context.Context, input CreateSessionInput) (
 		if diff > 0 {
 			duration = diff
 		}
+	}
+
+	// No single reading session can plausibly last a day. A duration past this
+	// ceiling means the payload carried the wrong unit (minutes, millis) or the
+	// wrong clock, and would poison the daily rollup with a huge value.
+	const maxSessionDurationSeconds = 24 * 60 * 60
+	if duration > maxSessionDurationSeconds {
+		return entity.CreateSessionResult{}, apperror.WithMessage(apperror.ErrInvalidRequest, "durationSeconds exceeds the maximum of 24 hours")
 	}
 
 	sessionNumber := len(existingSessions) + 1

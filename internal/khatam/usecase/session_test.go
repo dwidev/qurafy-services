@@ -402,3 +402,81 @@ func TestCreateSession_ActivityDateTimezoneAware(t *testing.T) {
 		t.Errorf("expected rollup date %v (WIB next day), got %v", expectedDate, recordedRollupDate)
 	}
 }
+
+// A reversed interval (endedAt before startedAt) is a client clock/pairing bug.
+// It must be rejected rather than silently collapsed to a zero-second session.
+func TestCreateSession_RejectsEndedAtBeforeStartedAt(t *testing.T) {
+	schedule := entity.PlanSchedule{
+		ID:            "sch-1",
+		PlanID:        "plan-1",
+		DayNumber:     1,
+		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
+		EndPosition:   entity.ReadingPosition{Surah: 2, Verse: 50},
+	}
+
+	scheduleRepo := &mockScheduleRepo{
+		findByIDFn: func(ctx context.Context, id string) (entity.PlanSchedule, bool, error) {
+			return schedule, true, nil
+		},
+	}
+	sessionRepo := &mockSessionRepo{
+		findByScheduleIDFn: func(ctx context.Context, scheduleID string) ([]entity.ReadingSession, error) {
+			return nil, nil
+		},
+	}
+	svc := New(nil, scheduleRepo, sessionRepo, nil, nil)
+
+	startedAt := time.Now()
+	endedAt := startedAt.Add(-30 * time.Second)
+
+	_, err := svc.CreateSession(context.Background(), CreateSessionInput{
+		ScheduleID:    "sch-1",
+		UserID:        "user-1",
+		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
+		EndPosition:   &entity.ReadingPosition{Surah: 1, Verse: 7},
+		StartedAt:     startedAt,
+		EndedAt:       &endedAt,
+	})
+	if err == nil {
+		t.Fatal("expected error when endedAt is before startedAt, got nil")
+	}
+}
+
+// A duration beyond a day cannot be a real reading session — it means the
+// payload carried the wrong unit or clock. Reject it instead of inflating the
+// daily analytics rollup.
+func TestCreateSession_RejectsUnreasonableDuration(t *testing.T) {
+	schedule := entity.PlanSchedule{
+		ID:            "sch-1",
+		PlanID:        "plan-1",
+		DayNumber:     1,
+		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
+		EndPosition:   entity.ReadingPosition{Surah: 2, Verse: 50},
+	}
+
+	scheduleRepo := &mockScheduleRepo{
+		findByIDFn: func(ctx context.Context, id string) (entity.PlanSchedule, bool, error) {
+			return schedule, true, nil
+		},
+	}
+	sessionRepo := &mockSessionRepo{
+		findByScheduleIDFn: func(ctx context.Context, scheduleID string) ([]entity.ReadingSession, error) {
+			return nil, nil
+		},
+	}
+	svc := New(nil, scheduleRepo, sessionRepo, nil, nil)
+
+	duration := 25 * 60 * 60 // 25 hours
+
+	_, err := svc.CreateSession(context.Background(), CreateSessionInput{
+		ScheduleID:      "sch-1",
+		UserID:          "user-1",
+		StartPosition:   entity.ReadingPosition{Surah: 1, Verse: 1},
+		EndPosition:     &entity.ReadingPosition{Surah: 1, Verse: 7},
+		StartedAt:       time.Now().Add(-25 * time.Hour),
+		DurationSeconds: &duration,
+	})
+	if err == nil {
+		t.Fatal("expected error when durationSeconds exceeds 24 hours, got nil")
+	}
+}
