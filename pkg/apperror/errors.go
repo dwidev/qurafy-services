@@ -112,6 +112,11 @@ var (
 	// Host dapat mengulang dengan force=true untuk menjatuhkan (hapus permanen)
 	// mereka lalu tetap memulai.
 	ErrGroupMembersPending = New("GROUP_MEMBERS_PENDING", "some invited members have not accepted yet", 409)
+	// ErrRelaySlotRangeUnavailable: porsi ada dan boleh dibaca pemanggil, tapi
+	// rentang ayatnya belum terisi (grup belum mulai / porsi belum dibagi), jadi
+	// tak ada ayat yang bisa disajikan. Dibedakan dari 404 supaya klien bisa
+	// menampilkan "belum waktunya" alih-alih "tidak ditemukan".
+	ErrRelaySlotRangeUnavailable = New("RELAY_SLOT_RANGE_UNAVAILABLE", "this portion has no verse range yet", 409)
 
 	// Deprecated legacy group sentinels, superseded by the codes above.
 	ErrGroupKhatamHostProRequired = New("GROUP_KHATAM_HOST_PRO_REQUIRED", "hosting a khatam group requires Qurafy Pro", 422)

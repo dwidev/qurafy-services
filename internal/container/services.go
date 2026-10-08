@@ -73,7 +73,12 @@ func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Log
 
 	// Quran
 	quranRepo := quranrepo.NewQuranRepository(dbPool)
-	quranService := quranusecase.New(quranRepo, redis, adapter.NewQuranSchedule(khatamScheduleRepo))
+	// Repo grup dibangun di sini karena dipakai juga oleh jalur ayat grup di
+	// bawah; variabelnya dipakai ulang saat merakit groupService.
+	groupMemberRepo := grouprepo.NewMemberRepository(dbPool)
+	groupRelaySlotRepo := grouprepo.NewRelaySlotRepository(dbPool)
+	quranService := quranusecase.New(quranRepo, redis, adapter.NewQuranSchedule(khatamScheduleRepo)).
+		WithRelaySlotReader(adapter.NewQuranRelaySlot(groupRelaySlotRepo, groupMemberRepo))
 
 	// Auth
 	userRepo := authrepo.NewUserRepository(dbPool)
@@ -103,8 +108,8 @@ func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Log
 	// Khatam Bareng (grup estafet)
 	groupService := groupusecase.New(
 		grouprepo.NewGroupRepository(dbPool),
-		grouprepo.NewMemberRepository(dbPool),
-		grouprepo.NewRelaySlotRepository(dbPool),
+		groupMemberRepo,
+		groupRelaySlotRepo,
 		grouprepo.NewSessionRepository(dbPool),
 		grouprepo.NewInviteRepository(dbPool),
 		grouprepo.NewUserSearchRepository(dbPool),

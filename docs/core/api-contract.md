@@ -26,6 +26,7 @@ Business rule di balik tiap endpoint (kenapa suatu validasi ada, bagaimana cara 
   - [2.6 List Recitations (Qari Murottal)](#26-list-recitations-qari-murottal)
   - [2.7 Chapter Recitation Audio](#27-chapter-recitation-audio)
   - [2.8 Ayah Recitation Audio](#28-ayah-recitation-audio)
+  - [2.9 Verses by Relay Slot (Khatam Bareng / Reader Grup)](#29-verses-by-relay-slot-khatam-bareng--reader-grup)
 - [3. Khatam Tracker (`/api/v1/tracker/khatam`)](#3-khatam-tracker-apiv1trackerkhatam)
   - [3.1 `ReadingPosition` Value Object](#31-readingposition-value-object)
   - [3.2 Create Khatam Plan](#32-create-khatam-plan)
@@ -215,6 +216,7 @@ Semua endpoint di bawah ini: **Auth:** API Security Headers. Proxy read-only ke 
 | `GET /api/v1/quran/chapters/:chapter/verses` | Ayat per surah                                              |
 | `GET /api/v1/quran/juz/:juz/verses`          | Ayat per juz                                                |
 | `GET /api/v1/quran/schedules/:id/verses`     | List ayat sesuai rentang schedule (Focus/Reader mode)       |
+| `GET /api/v1/quran/groups/:groupId/relay-slots/:slotId/verses` | List ayat sesuai rentang porsi grup (Khatam Bareng) |
 
 ### 2.1 Quran Metadata (Master Data)
 
@@ -452,6 +454,7 @@ Semua endpoint di bawah ini: **Auth:** API Security Headers. Proxy read-only ke 
   - `per_page` (optional int, default `20`, max `50`)
   - `audio` (optional int, default: 7 - recitation ID)
 - **Description:** Mengembalikan ayat-ayat yang masuk ke dalam rentang `startPosition` s/d `endPosition` dari sebuah `PlanSchedule`. Digunakan oleh screen Focus / Reader saat user membaca tilawah harian. Setiap ayat membawa `surahName` dan `surahNameArabic` miliknya sendiri, karena satu rentang dapat melintasi lebih dari dua surah — `startPosition`/`endPosition` hanya menunjukkan ujung rentang, bukan seluruh surah yang tercakup.
+- **Catatan:** jalur grup memakai endpoint terpisah §2.9 dengan bentuk `data` yang sama; `scheduleId` hanya dikirim di jalur ini.
 
 **Response `200 OK`:**
 
@@ -601,6 +604,58 @@ Semua endpoint di bawah ini: **Auth:** API Security Headers. Proxy read-only ke 
   ]
 }
 ```
+
+---
+
+### 2.9 Verses by Relay Slot (Khatam Bareng / Reader Grup)
+
+- **Endpoint:** `GET /api/v1/quran/groups/:groupId/relay-slots/:slotId/verses`
+- **Auth:** API Security Headers + Bearer Token
+- **Query Params:**
+  - `audio` (optional int, default: 7 - recitation ID)
+- **Description:** Versi grup dari §2.5. Mengembalikan ayat-ayat yang masuk ke dalam rentang `startPosition` s/d `endPosition` sebuah porsi estafet (`group_relay_slots`). Bentuk `data` **identik** dengan §2.5 — hanya identitasnya yang berbeda: `groupId` + `slotId` menggantikan `scheduleId`. Klien dapat memakai satu parser untuk kedua jalur.
+- **Otorisasi:** porsi hanya terbaca bila pemanggil **anggota aktif** grup itu. Bukan anggota — atau porsi milik grup lain — dijawab `404 RELAY_SLOT_NOT_FOUND`, jadi keberadaan grup tidak bocor lewat status code.
+
+**Response `200 OK`:**
+
+```json
+{
+  "code": "200",
+  "message": "success",
+  "data": {
+    "groupId": "grp-1a2b3c4d-...",
+    "slotId": "slot-3e4f5a6b-...",
+    "startPosition": {
+      "page": 604,
+      "surah": 112,
+      "verse": 1,
+      "juz": 30,
+      "surahName": "Al-Ikhlas"
+    },
+    "endPosition": {
+      "page": 604,
+      "surah": 114,
+      "verse": 6,
+      "juz": 30,
+      "surahName": "An-Nas"
+    },
+    "totalVerses": 15,
+    "verses": [ ... ],
+    "nextVerse": { ... }
+  }
+}
+```
+
+> `scheduleId` **tidak muncul** pada jalur grup (dan `groupId`/`slotId` tidak muncul pada jalur personal) — masing-masing dikirim hanya saat relevan. `verses` dan `nextVerse` berbentuk sama persis dengan §2.5.
+
+**Error:**
+
+| HTTP | Code | Kapan |
+|---|---|---|
+| 400 | `INVALID_REQUEST` | `groupId` atau `slotId` kosong |
+| 401 | `UNAUTHORIZED` | Tak ada Bearer token |
+| 404 | `RELAY_SLOT_NOT_FOUND` | Pemanggil bukan anggota aktif, atau porsi tidak ada / bukan milik grup itu |
+| 409 | `RELAY_SLOT_RANGE_UNAVAILABLE` | Porsi ada & boleh dibaca, tapi rentang ayatnya belum terisi (mis. grup belum mulai) |
 
 ---
 

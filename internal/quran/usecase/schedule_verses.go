@@ -20,13 +20,36 @@ type ScheduleReadingPosition struct {
 	SurahName string `json:"surahName"`
 }
 
+// ScheduleVersesResponse adalah bentuk ayat satu rentang seperti tampil di wire
+// shape. Bentuk ini dipakai bersama oleh jalur personal (lewat schedule) dan
+// jalur grup (lewat porsi estafet), jadi field identitasnya bersifat opsional:
+// scheduleId terisi untuk personal, groupId+slotId terisi untuk grup.
 type ScheduleVersesResponse struct {
-	ScheduleID    string                  `json:"scheduleId"`
+	ScheduleID    string                  `json:"scheduleId,omitempty"`
+	GroupID       string                  `json:"groupId,omitempty"`
+	SlotID        string                  `json:"slotId,omitempty"`
 	StartPosition ScheduleReadingPosition `json:"startPosition"`
 	EndPosition   ScheduleReadingPosition `json:"endPosition"`
 	NextVerse     *json.RawMessage        `json:"nextVerse,omitempty"`
 	TotalVerses   int                     `json:"totalVerses"`
 	Verses        []json.RawMessage       `json:"verses"`
+}
+
+// VerseRangeRef menandai asal sebuah rentang ayat, supaya penyaji rentang yang
+// sama bisa melayani personal (scheduleId) maupun grup (groupId + slotId).
+// Hanya satu konteks yang terisi pada satu waktu.
+type VerseRangeRef struct {
+	ScheduleID string
+	GroupID    string
+	SlotID     string
+}
+
+// rangePosition adalah boundary rentang ayat yang sudah dinormalisasi, lepas
+// dari asalnya (schedule personal atau porsi grup).
+type rangePosition struct {
+	Page  int
+	Surah int
+	Verse int
 }
 
 // withSurahNames decorates a raw verse with the names of the surah it belongs
@@ -48,6 +71,9 @@ func withSurahNames(verse json.RawMessage, surah int) json.RawMessage {
 	return merged
 }
 
+// VersesBySchedule menyajikan ayat satu jadwal khatam personal. Ia hanya
+// bertugas menerjemahkan schedule menjadi boundary rentang, lalu menyerahkan
+// penyajiannya ke versesForRange — inti yang juga dipakai jalur grup.
 func (s *Service) VersesBySchedule(ctx context.Context, scheduleID, userID string, audioRecitationID int) (ScheduleVersesResponse, error) {
 	if strings.TrimSpace(scheduleID) == "" {
 		return ScheduleVersesResponse{}, apperror.WithMessage(apperror.ErrInvalidRequest, "schedule id is required")
@@ -68,29 +94,47 @@ func (s *Service) VersesBySchedule(ctx context.Context, scheduleID, userID strin
 		return ScheduleVersesResponse{}, apperror.New("SCHEDULE_NOT_FOUND", "schedule not found", 404)
 	}
 
-	startVerse, err := quran.GlobalVerseIndex(schedule.StartSurah, schedule.StartVerse)
+	return s.versesForRange(
+		ctx,
+		VerseRangeRef{ScheduleID: scheduleID},
+		rangePosition{Page: schedule.StartPage, Surah: schedule.StartSurah, Verse: schedule.StartVerse},
+		rangePosition{Page: schedule.EndPage, Surah: schedule.EndSurah, Verse: schedule.EndVerse},
+		audioRecitationID,
+	)
+}
+
+// versesForRange adalah inti penyajian ayat: mengubah boundary rentang menjadi
+// daftar ayat (plus satu ayat sambungan) lewat VersesByRange yang ter-cache.
+// Ia sengaja tidak tahu apa-apa soal schedule maupun grup — hanya soal rentang.
+func (s *Service) versesForRange(
+	ctx context.Context,
+	ref VerseRangeRef,
+	startPos, endPos rangePosition,
+	audioRecitationID int,
+) (ScheduleVersesResponse, error) {
+	startVerse, err := quran.GlobalVerseIndex(startPos.Surah, startPos.Verse)
 	if err != nil {
 		return ScheduleVersesResponse{}, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid start position in schedule")
 	}
 
-	endVerse, err := quran.GlobalVerseIndex(schedule.EndSurah, schedule.EndVerse)
+	endVerse, err := quran.GlobalVerseIndex(endPos.Surah, endPos.Verse)
 	if err != nil {
 		return ScheduleVersesResponse{}, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid end position in schedule")
 	}
 
-	startPage := schedule.StartPage
+	startPage := startPos.Page
 	if startPage <= 0 {
 		startPage = quran.PageForGlobalIndex(startVerse)
 	}
 
-	endPage := schedule.EndPage
+	endPage := endPos.Page
 	if endPage <= 0 {
 		endPage = quran.PageForGlobalIndex(endVerse)
 	}
 
-	fromKey := fmt.Sprintf("%d:%d", schedule.StartSurah, schedule.StartVerse)
+	fromKey := fmt.Sprintf("%d:%d", startPos.Surah, startPos.Verse)
 	nextVerseIdx := endVerse + 1
-	fetchEndSurah, fetchEndAyah := schedule.EndSurah, schedule.EndVerse
+	fetchEndSurah, fetchEndAyah := endPos.Surah, endPos.Verse
 	includesNextVerse := false
 	if nextVerseIdx <= quran.TotalVerses {
 		ns, na, nErr := quran.VerseFromGlobalIndex(nextVerseIdx)
@@ -109,8 +153,8 @@ func (s *Service) VersesBySchedule(ctx context.Context, scheduleID, userID strin
 
 	allVersesRaw := unwrapVerses(raw)
 
-	startSurahMeta := quran.SurahByNumber(schedule.StartSurah)
-	endSurahMeta := quran.SurahByNumber(schedule.EndSurah)
+	startSurahMeta := quran.SurahByNumber(startPos.Surah)
+	endSurahMeta := quran.SurahByNumber(endPos.Surah)
 
 	var scheduleVerses []json.RawMessage
 	var nextVerseRaw *json.RawMessage
@@ -138,18 +182,20 @@ func (s *Service) VersesBySchedule(ctx context.Context, scheduleID, userID strin
 	}
 
 	return ScheduleVersesResponse{
-		ScheduleID: scheduleID,
+		ScheduleID: ref.ScheduleID,
+		GroupID:    ref.GroupID,
+		SlotID:     ref.SlotID,
 		StartPosition: ScheduleReadingPosition{
 			Page:      startPage,
-			Surah:     schedule.StartSurah,
-			Verse:     schedule.StartVerse,
+			Surah:     startPos.Surah,
+			Verse:     startPos.Verse,
 			Juz:       quran.JuzForGlobalIndex(startVerse),
 			SurahName: startSurahMeta.NameEn,
 		},
 		EndPosition: ScheduleReadingPosition{
 			Page:      endPage,
-			Surah:     schedule.EndSurah,
-			Verse:     schedule.EndVerse,
+			Surah:     endPos.Surah,
+			Verse:     endPos.Verse,
 			Juz:       quran.JuzForGlobalIndex(endVerse),
 			SurahName: endSurahMeta.NameEn,
 		},
