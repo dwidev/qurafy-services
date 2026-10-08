@@ -350,6 +350,7 @@ SELECT
     COALESCE(SUM(session_count), 0)::bigint AS session_count
 FROM user_daily_reading_stats
 WHERE user_id = $1 AND activity_date >= $2 AND activity_date <= $3
+  AND scope = 'personal'
 `
 
 type GetDailyStatsComparisonAggregatesParams struct {

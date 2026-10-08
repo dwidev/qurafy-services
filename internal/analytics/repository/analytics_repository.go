@@ -319,9 +319,12 @@ func (r *analyticsRepository) RecordSessionRollup(
 		"ashar": 0, "maghrib": 0, "isya": 0, "night": 0,
 	}
 
-	existingDaily, err := queries.FindUserDailyReadingStatsByDate(ctx, generated.FindUserDailyReadingStatsByDateParams{
+	// Baca baris rollup PERSONAL hari ini (bukan grup). Tanpa scope, query bisa
+	// mengambil baris scope='group' dan mencemari timeDistribution personal.
+	existingDaily, err := queries.FindUserDailyReadingStatsByDateAndScope(ctx, generated.FindUserDailyReadingStatsByDateAndScopeParams{
 		UserID:       parsedUUID,
 		ActivityDate: pgtype.Date{Time: actDate, Valid: true},
+		Scope:        "personal",
 	})
 	if err == nil && len(existingDaily.TimeDistribution) > 0 {
 		_ = json.Unmarshal(existingDaily.TimeDistribution, &distMap)
@@ -338,6 +341,7 @@ func (r *analyticsRepository) RecordSessionRollup(
 	_, err = queries.UpsertUserDailyReadingStats(ctx, generated.UpsertUserDailyReadingStatsParams{
 		UserID:               parsedUUID,
 		ActivityDate:         pgtype.Date{Time: actDate, Valid: true},
+		Scope:                "personal",
 		TotalDurationSeconds: int32(durationSeconds),
 		TotalPagesRead:       int32(pagesRead),
 		TotalVersesRead:      int32(versesRead),

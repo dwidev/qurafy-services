@@ -148,7 +148,8 @@ SELECT
     COALESCE(SUM(total_pages_read), 0)::bigint AS pages_read,
     COALESCE(SUM(session_count), 0)::bigint AS session_count
 FROM user_daily_reading_stats
-WHERE user_id = $1 AND activity_date >= $2 AND activity_date <= $3;
+WHERE user_id = $1 AND activity_date >= $2 AND activity_date <= $3
+  AND scope = 'personal';
 
 -- name: FindRecentReadingSessionsByUserID :many
 SELECT
