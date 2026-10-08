@@ -286,6 +286,47 @@ func verseCount(rec repository.RelaySlotRecord) *int {
 	return &count
 }
 
+// resumeFromFor menghitung posisi lanjut sebuah porsi dari sesi-sesinya: ujung
+// sesi TERJAUH + 1 ayat. Memakai nilai maksimum (bukan sesi terakhir) supaya
+// definisi "sudah sampai mana" sama persis dengan aturan validasi kelanjutan di
+// CreateGroupSession — satu definisi untuk seluruh sistem.
+//
+// Mengembalikan nil bila porsi sudah tuntas/terlewat, bila belum ada sesi
+// berakhir, atau bila lanjutannya melewati ayat terakhir Al-Qur'an.
+func resumeFromFor(status grouventity.RelaySlotStatus, sessions []repository.SessionRecord) *grouventity.VersePosition {
+	if status == grouventity.RelaySlotDone || status == grouventity.RelaySlotMissed {
+		return nil
+	}
+
+	maxEndIdx := 0
+	for _, sess := range sessions {
+		if sess.End == nil {
+			continue
+		}
+		idx, err := quranpkg.GlobalVerseIndex(sess.End.Surah, sess.End.Verse)
+		if err == nil && idx > maxEndIdx {
+			maxEndIdx = idx
+		}
+	}
+
+	if maxEndIdx == 0 {
+		return nil
+	}
+
+	next := maxEndIdx + 1
+	if next > quranpkg.TotalVerses {
+		// Sudah ayat terakhir Al-Qur'an: tak ada lanjutan.
+		return nil
+	}
+
+	surah, ayah, err := quranpkg.VerseFromGlobalIndex(next)
+	if err != nil {
+		return nil
+	}
+
+	return versePosition(surah, ayah)
+}
+
 // formatTimeRange merender "05:00 – 14:00", atau string kosong bila jam tidak ada.
 func formatTimeRange(start, end *time.Time) string {
 	if start == nil || end == nil {

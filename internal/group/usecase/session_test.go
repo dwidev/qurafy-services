@@ -94,6 +94,100 @@ func TestCreateGroupSession_PartialKeepsRunning(t *testing.T) {
 	if res.CollectiveProgress != 0 {
 		t.Fatalf("progres kolektif = %d, mau 0", res.CollectiveProgress)
 	}
+
+	// Sesi berhenti di Al-Baqarah 10 → lanjutannya Al-Baqarah 11.
+	rf := res.Slot.ResumeFrom
+	if rf == nil || rf.Surah != 2 || rf.Verse != 11 {
+		t.Fatalf("resumeFrom = %+v, mau Al-Baqarah 11", rf)
+	}
+	if rf.SurahNameID == "" {
+		t.Fatalf("resumeFrom tanpa surahNameId: %+v", rf)
+	}
+	if rf.Juz == nil || rf.Page == nil {
+		t.Fatalf("resumeFrom tanpa juz/page: %+v", rf)
+	}
+}
+
+// Memulai sesi pertama kali (belum ada riwayat) → resumeFrom null: belum ada
+// yang bisa dilanjutkan.
+func TestCreateGroupSession_FirstSessionHasNoResume(t *testing.T) {
+	t.Parallel()
+
+	// Tak ada sesi sama sekali.
+	if got := resumeFromFor(grouventity.RelaySlotRunning, nil); got != nil {
+		t.Fatalf("resumeFrom tanpa sesi = %+v, mau nil", got)
+	}
+
+	// Sesi masih berjalan (End nil) → belum ada ujung, belum ada lanjutan.
+	open := []repository.SessionRecord{{Start: ptrVerse(verse(2, 1))}}
+	if got := resumeFromFor(grouventity.RelaySlotRunning, open); got != nil {
+		t.Fatalf("resumeFrom sesi belum berakhir = %+v, mau nil", got)
+	}
+}
+
+// resumeFromFor memakai ujung TERJAUH, bukan sesi terakhir — supaya definisinya
+// identik dengan aturan kelanjutan di CreateGroupSession.
+func TestResumeFromFor_UsesFarthestEnd(t *testing.T) {
+	t.Parallel()
+
+	// Sesi KEDUA ujungnya lebih pendek: kalau kode keliru memakai sesi terakhir,
+	// hasilnya 16, bukan 19.
+	sessions := []repository.SessionRecord{
+		{Start: ptrVerse(verse(2, 1)), End: ptrVerse(verse(2, 18))},  // terjauh
+		{Start: ptrVerse(verse(2, 10)), End: ptrVerse(verse(2, 15))}, // terakhir, ujung lebih pendek
+	}
+
+	got := resumeFromFor(grouventity.RelaySlotRunning, sessions)
+	if got == nil || got.Surah != 2 || got.Verse != 19 {
+		t.Fatalf("resumeFrom = %+v, mau Al-Baqarah 19 (ujung terjauh + 1)", got)
+	}
+}
+
+// Porsi tuntas/terlewat tak punya lanjutan.
+func TestResumeFromFor_TerminalStatusesAreNil(t *testing.T) {
+	t.Parallel()
+
+	sessions := []repository.SessionRecord{{Start: ptrVerse(verse(2, 1)), End: ptrVerse(verse(2, 10))}}
+
+	for _, status := range []grouventity.RelaySlotStatus{grouventity.RelaySlotDone, grouventity.RelaySlotMissed} {
+		if got := resumeFromFor(status, sessions); got != nil {
+			t.Fatalf("resumeFrom status %q = %+v, mau nil", status, got)
+		}
+	}
+}
+
+// Lanjutan melewati ayat terakhir Al-Qur'an → null, bukan posisi ngawur.
+func TestResumeFromFor_EndOfQuranIsNil(t *testing.T) {
+	t.Parallel()
+
+	// An-Nas 6 (ayat terakhir, indeks global 6236).
+	sessions := []repository.SessionRecord{{Start: ptrVerse(verse(114, 1)), End: ptrVerse(verse(114, 6))}}
+
+	if got := resumeFromFor(grouventity.RelaySlotRunning, sessions); got != nil {
+		t.Fatalf("resumeFrom di akhir Al-Qur'an = %+v, mau nil", got)
+	}
+}
+
+// Porsi yang baru dituntaskan tak punya lanjutan, walau ada sesi.
+func TestCreateGroupSession_DoneHasNoResume(t *testing.T) {
+	svc, _, groupID, slotID := seedStartedGroup(t, "u-host")
+	ctx := context.Background()
+
+	res, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
+		GroupID: groupID, UserID: "u-host", SlotID: slotID,
+		Start: verse(2, 1), End: ptrVerse(verse(2, 20)),
+		StartedAt: startedAtFixed(), DurationSeconds: ptrInt(600),
+	})
+	if err != nil {
+		t.Fatalf("CreateGroupSession: %v", err)
+	}
+
+	if res.Slot.Status != grouventity.RelaySlotDone {
+		t.Fatalf("porsi = %q, mau done", res.Slot.Status)
+	}
+	if res.Slot.ResumeFrom != nil {
+		t.Fatalf("resumeFrom = %+v, mau nil untuk porsi done", res.Slot.ResumeFrom)
+	}
 }
 
 // Menandai porsi milik anggota lain ditolak 403 NOT_YOUR_SLOT.

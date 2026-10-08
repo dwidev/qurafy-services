@@ -147,6 +147,12 @@ type RelaySlot struct {
 	IsMe           bool            `json:"isMe"`
 	IsHidden       bool            `json:"isHidden"`
 	IsOpenForRelay bool            `json:"isOpenForRelay"`
+	// ResumeFrom: posisi ayat berikutnya yang harus dibaca pemanggil untuk porsi
+	// ini (ujung sesi terjauh + 1). Hanya diisi bila porsi MILIK pemanggil
+	// (isMe:true) dan masih berjalan; null untuk porsi orang lain, porsi yang
+	// belum pernah dibaca, dan porsi yang sudah done/missed. Tanpa field ini
+	// klien tak punya cara tahu harus melanjutkan dari ayat berapa.
+	ResumeFrom *VersePosition `json:"resumeFrom"`
 }
 
 // GroupDetail adalah payload gabungan untuk layar Detail (§6.0.8 / §6.3):

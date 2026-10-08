@@ -130,10 +130,15 @@ func (m *memStore) Delete(ctx context.Context, id string) (bool, error) {
 	if _, ok := m.groups[id]; !ok {
 		return false, nil
 	}
-	// Cascade: anggota, porsi, dan undangan ikut terhapus.
+	// Cascade: anggota, porsi, undangan, dan SESI BACA GRUP ikut terhapus.
+	// Sesi ikut hilang karena reading_sessions punya FK ON DELETE CASCADE ke
+	// khatam_groups(id) & group_relay_slots(id) (migrasi 0031). Statistik pribadi
+	// (user_daily_reading_stats/user_reading_streaks) TIDAK disentuh di sini —
+	// tabelnya terikat ke users(id), bukan grup.
 	delete(m.groups, id)
 	delete(m.members, id)
 	delete(m.slots, id)
+	delete(m.sessions, id)
 	for inviteID, inv := range m.invites {
 		if inv.GroupID == id {
 			delete(m.invites, inviteID)

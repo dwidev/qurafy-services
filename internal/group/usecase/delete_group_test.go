@@ -161,3 +161,58 @@ func TestDeleteGroup_DoesNotTouchPersonalPlanSeam(t *testing.T) {
 		t.Fatalf("hard delete tidak boleh menyentuh rencana pribadi, dipanggil %d kali", pm.calls)
 	}
 }
+
+// TestDeleteGroup_DoesNotTouchPersonalAnalytics mengunci pembagian perilaku yang
+// disengaja saat host menghapus grup (docs/features/khatam-group.md §10):
+//
+//   - Sesi baca grup (reading_sessions scope='group') IKUT terhapus — grup sudah
+//     mati, jadi riwayat porsi per-ayat tak punya induk lagi (cascade FK ke
+//     khatam_groups/group_relay_slots di DB, migrasi 0031).
+//   - Statistik pribadi anggota TIDAK ikut terhapus. Rollup harian
+//     (user_daily_reading_stats) & rangkuman (user_reading_streaks) hanya terikat
+//     ke users(id) — tak punya kolom group_id — sehingga hapus grup tak mungkin
+//     menyentuhnya. Bacaan grup tetap terhitung sebagai kontribusi historis
+//     anggota; inilah amanat BR-GROUP-12.
+//
+// Yang diuji di sini adalah sisi group: hapus grup hanya menyentuh agregat milik
+// GRUP (groups/members/slots/invites/sessions), dan sesi grup memang ikut hilang.
+// Sisi "rollup pribadi tetap memuat baris scope='group'" diuji di paket analytics
+// (TestGetAnalytics_WeeklyBarStacksPersonalAndGroup), karena tabelnya di sana.
+func TestDeleteGroup_DoesNotTouchPersonalAnalytics(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
+
+	// Anggota A sudah menuntaskan satu porsi di grup ini, punya sesi baca grup.
+	store.members[groupID] = append(store.members[groupID], repository.MemberRow{
+		UserID: "u-a", Role: grouventity.MemberRoleMember,
+		MembershipStatus: grouventity.MembershipActive, JoinedAt: time.Now(), Name: "u-a",
+	})
+	rec := slotDone(groupID, day(2026, 9, 12), "u-a")
+	store.slots[groupID] = []repository.RelaySlotRecord{rec}
+	store.sessions[groupID] = []repository.SessionRecord{
+		{ID: "sess-a", GroupID: groupID, SlotID: rec.ID, Start: ptrVerse(verse(1, 1)), End: ptrVerse(verse(1, 7))},
+	}
+
+	if err := svc.DeleteGroup(ctx, groupID, "u-host", true); err != nil {
+		t.Fatalf("DeleteGroup: %v", err)
+	}
+
+	// Agregat grup hilang — termasuk sesi baca grupnya.
+	if _, ok := store.groups[groupID]; ok {
+		t.Fatal("grup harus terhapus")
+	}
+	if len(store.slots[groupID]) != 0 {
+		t.Fatalf("porsi harus ikut terhapus, sisa %d", len(store.slots[groupID]))
+	}
+	if len(store.sessions[groupID]) != 0 {
+		t.Fatalf("sesi baca grup harus ikut terhapus, sisa %d", len(store.sessions[groupID]))
+	}
+
+	// Yang tak boleh terjadi: hapus grup ikut menjeda/mereset rencana pribadi A.
+	// (Rencana pribadi dijeda lewat seam; seam-nya sudah dikunci di test lain —
+	// di sini cukup pastikan tak ada panggilan tak terduga.)
+	if len(store.members[groupID]) != 0 {
+		t.Fatalf("anggota harus ikut terhapus, sisa %d", len(store.members[groupID]))
+	}
+}

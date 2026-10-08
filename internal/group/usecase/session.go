@@ -211,9 +211,21 @@ func (s *Service) CreateGroupSession(ctx context.Context, input CreateGroupSessi
 		return grouventity.CreateGroupSessionResult{}, err
 	}
 
+	slotView := buildRelaySlot(finalSlot, input.UserID, "", true)
+	// Petunjuk lanjut: ujung sesi TERJAUH dari porsi ini + 1. `endIdx` sudah
+	// dihitung di atas, jadi tak perlu query ulang. Porsi yang baru saja tuntas
+	// tak punya lanjutan — jaga konsisten dengan resumeFromFor.
+	if finalSlot.Status != grouventity.RelaySlotDone {
+		if next := endIdx + 1; next <= quranpkg.TotalVerses {
+			if surah, ayah, vErr := quranpkg.VerseFromGlobalIndex(next); vErr == nil {
+				slotView.ResumeFrom = versePosition(surah, ayah)
+			}
+		}
+	}
+
 	return grouventity.CreateGroupSessionResult{
 		Session:            s.toGroupSessionView(created, input.UserID, session.Start),
-		Slot:               buildRelaySlot(finalSlot, input.UserID, "", true),
+		Slot:               slotView,
 		CollectiveProgress: percent,
 	}, nil
 }

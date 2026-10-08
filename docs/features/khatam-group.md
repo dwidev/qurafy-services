@@ -1176,9 +1176,31 @@ CREATE TABLE group_invites (
 > **Rollup analytics ber-scope:** `user_daily_reading_stats` bertambah kolom `scope` dengan `UNIQUE (user_id, activity_date, scope)` (migrasi `0032_reading_stats_scope.sql`). Bar analitik (`weeklyOverview`, `monthlyOverview`) menampilkan segmen **personal** dan **grup** bertumpuk; **streak pribadi tidak tersentuh** oleh bacaan grup.
 >
 > **Satu-satunya penulis status `done` (`BR-GROUP-11`) — TERIMPLEMENTASI:** `POST /khatam/groups/{groupId}/sessions` (api-contract §3.20.20). Sesi baca tervalidasi yang menutup **seluruh** ayat porsi memanggil `MarkRelaySlotDone` (atomik, idempoten), sehingga `collectiveProgressPercent` grup bergerak. Sebelum ini tak ada query yang menulis `done`, sehingga progres grup selalu 0%.
+>
+> **`resumeFrom` pada `RelaySlot` — TERIMPLEMENTASI:** porsi bisa dibaca bertahap (banyak sesi), dan aturan kelanjutan sudah ditegakkan server (`start` tak boleh mundur dari akhir sesi sebelumnya → `422`). Namun klien tak punya cara **membaca** sampai ayat berapa sudah dibaca, sehingga layar baca harus menebak atau menunggu error. Field `resumeFrom` menutup celah itu: berisi **ujung sesi terjauh + 1 ayat** (bentuk `VersePosition`, sama seperti `start`/`end`), siap dikirim balik sebagai `start` sesi berikutnya.
+> - **Hanya diisi untuk porsi MILIK pemanggil (`isMe:true`)**, dan hanya saat `status` `scheduled`/`running`. Nilai `null` untuk porsi orang lain, porsi yang belum pernah dibaca, dan porsi `done`/`missed` — supaya progres anggota tanpa consent tak bocor melewati `isHidden`.
+> - **Definisi "sudah sampai mana" dipakai bersama:** ujung **terjauh** (bukan sesi terakhir), persis pola validasi kelanjutan di `CreateGroupSession`; jadi `resumeFrom` yang dipakai sebagai `start` **selalu diterima** server.
+> - Muncul di semua respons yang memuat `RelaySlot`: §3.20.3 Detail, §3.20.4 papan, §3.20.6 take (`null` — porsi baru, belum ada sesi), §3.20.20 catat sesi.
+> - **Tanpa migrasi DB:** dihitung dari `reading_sessions` yang sudah ada (`FindBySlot`), hanya di-query untuk porsi pemanggil sehingga tak ada N+1 di papan berpaginasi.
 
 - **Nomor migration:** `0021`–`0026` sudah terpakai. Grup memakai **nomor berikutnya yang bebas** saat eksekusi (mis. `0027_khatam_groups.sql`).
 - Group membership cap dicek & di-insert dalam **satu transaksi** dengan `SELECT ... FOR UPDATE` pada baris `khatam_groups` untuk mencegah race (anggota ke-(cap+1) ditolak `GROUP_FULL`).
+
+> **Hapus grup: apa yang ikut hilang & apa yang tetap (`DELETE /groups/{id}`, host saja) — TERIMPLEMENTASI.** Host bisa menghapus grup pada status apa pun (lobby/berjalan/arsip/selesai). Ini **hard delete**, jadi tidak semua data setara perlakuannya — perbedaan ini disengaja, bukan cacat:
+>
+> | Data | Saat grup dihapus | Sebab |
+> | --- | --- | --- |
+> | `group_members`, `group_relay_slots`, `group_invites` | **Hilang** | FK `ON DELETE CASCADE` ke `khatam_groups(id)` |
+> | `reading_sessions` `scope='group'` (sesi baca grup) | **Hilang** | FK `ON DELETE CASCADE` ke `khatam_groups(id)` **dan** `group_relay_slots(id)` (migrasi `0031`) |
+> | `user_daily_reading_stats` (baris `scope='group'` **maupun** `'personal'`) | **Tetap** | Tabel hanya FK ke `users(id)` — **tak punya** `group_id`/`relay_slot_id` |
+> | `user_reading_streaks` (streak & total user) | **Tetap** | idem: terikat ke `users(id)` |
+> | Rencana khatam pribadi anggota | **Tetap** | Hard delete tidak memanggil seam jeda rencana pribadi |
+>
+> **Konsekuensinya (contoh alur yang benar):** A bergabung ke Grup A, menyelesaikan bacaannya, lalu Host A menghapus grup.
+> - **Statistik A tetap ada.** Bacaan itu sudah ter-rollup ke `user_daily_reading_stats` A sebagai baris `scope='group'`, dan baris itu **tidak terikat** ke grup — jadi poin/kontribusi A untuk Grup A **tidak ikut terhapus**. Bar mingguan/bulanan A tetap menampilkan segmen grupnya, dan streak boleh tetap tersambung. Ini amanat `BR-GROUP-12`: bacaan grup adalah kontribusi historis user, bukan milik grup.
+> - **Sesi bacaan (detailnya) hilang.** `reading_sessions` ikut ter-cascade karena induknya (grup/porsi) sudah mati. Jadi agregat harian tetap ada, tetapi riwayat per-sesi (porsi mana, ayat berapa) tak bisa lagi ditelusuri.
+>
+> Ringkasnya: **angkanya tetap, jejaknya hilang.** Ini catatan perilaku yang disengaja; kalau kelak butuh audit trail grup yang dibubarkan, itu perubahan terpisah (soft-delete grup atau arsip sesi sebelum cascade). Dikunci unit test: `TestDeleteGroup_DoesNotTouchPersonalAnalytics` (group) + `TestGetAnalytics_WeeklyBarStacksPersonalAndGroup` (analytics).
 
 ---
 

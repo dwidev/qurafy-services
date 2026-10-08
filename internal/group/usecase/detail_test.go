@@ -82,6 +82,57 @@ func TestDetail_HeroShowsCallersUpcomingSlot(t *testing.T) {
 	}
 }
 
+// resumeFrom hanya terisi untuk porsi MILIK pemanggil. Ini yang membuat mobile
+// bisa melanjutkan sesi; porsi anggota lain tetap null supaya progres mereka
+// (yang consent-nya bisa tertutup) tidak bocor lewat isHidden.
+func TestDetail_ResumeFromOnlyForOwnSlot(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
+
+	store.slots[groupID] = []repository.RelaySlotRecord{
+		slot(groupID, 1, day(2026, 9, 12), 2, 1, 2, 20, grouventity.RelaySlotRunning, "u-host"),
+		slot(groupID, 2, day(2026, 9, 13), 2, 21, 2, 40, grouventity.RelaySlotRunning, "u-other"),
+	}
+	g := store.groups[groupID]
+	g.IsStarted = true
+	store.groups[groupID] = g
+	store.members[groupID] = append(store.members[groupID], repository.MemberRow{
+		UserID: "u-other", Role: grouventity.MemberRoleMember,
+		MembershipStatus: grouventity.MembershipActive, Name: "u-other",
+		ProgressVisible: true,
+	})
+
+	// Kedua porsi punya riwayat; hanya porsi pemanggil yang boleh memakainya.
+	ownSlotID := store.slots[groupID][0].ID
+	otherSlotID := store.slots[groupID][1].ID
+	store.sessions[groupID] = []repository.SessionRecord{
+		{ID: "sess-own", GroupID: groupID, SlotID: ownSlotID, Start: ptrVerse(verse(2, 1)), End: ptrVerse(verse(2, 10))},
+		{ID: "sess-other", GroupID: groupID, SlotID: otherSlotID, Start: ptrVerse(verse(2, 21)), End: ptrVerse(verse(2, 30))},
+	}
+
+	detail, err := svc.Detail(ctx, groupID, "u-host")
+	if err != nil {
+		t.Fatalf("Detail: %v", err)
+	}
+
+	if detail.MySlot == nil {
+		t.Fatal("MySlot harus terisi: pemanggil punya giliran")
+	}
+	if detail.MySlot.ResumeFrom == nil || detail.MySlot.ResumeFrom.Verse != 11 {
+		t.Fatalf("mySlot.resumeFrom = %+v, mau Al-Baqarah 11", detail.MySlot.ResumeFrom)
+	}
+
+	for _, s := range detail.RelaySlots {
+		if s.IsMe {
+			continue
+		}
+		if s.ResumeFrom != nil {
+			t.Fatalf("porsi orang lain (id=%s) punya resumeFrom = %+v, mau null", s.ID, s.ResumeFrom)
+		}
+	}
+}
+
 // TestDetail_PotonganMenampilkanGiliranGrup mengunci perbaikan bug: porsi
 // pemanggil yang PADAT tidak boleh menghabiskan kuota potongan sampai giliran
 // anggota lain tak pernah tampil. Potongan harus memuat giliran grup.

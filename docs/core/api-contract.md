@@ -1748,9 +1748,13 @@ Model Dart UI mobile **dipetakan 1:1** ke objek di bawah (nama field sama, camel
   "holderName": "Kamu",
   "isMe": true,
   "isHidden": false,
-  "isOpenForRelay": false
+  "isOpenForRelay": false,
+  "resumeFrom": { "surah": 2, "verse": 41, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة", "juz": 1, "page": 7 }
 }
 ```
+
+> Di contoh ini porsi milik pemanggil (`isMe:true`) dan ia baru membaca s.d. ayat 40, jadi
+> `resumeFrom` menunjuk ayat 41. Porsi orang lain akan bernilai `null`.
 
 | Field            | Tipe                                                    | Nullable | Catatan                                                                                                     |
 | ---------------- | ------------------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------- |
@@ -1767,6 +1771,7 @@ Model Dart UI mobile **dipetakan 1:1** ke objek di bawah (nama field sama, camel
 | `isMe`           | bool                                                    | tidak    | **`true` bila porsi ini milik pemanggil.** **Klien WAJIB memakai `isMe` untuk "giliranmu"** — jangan menyimpulkan dari `status`. Bawaan `false`. |
 | `isHidden`       | bool                                                    | tidak    | Pemegang ada tapi tanpa consent (dan bukan host) → UI "Tersembunyi". **Selalu `false` bila `isMe:true` atau host.** Bawaan `false`. |
 | `isOpenForRelay` | bool                                                    | tidak    | Porsi terbuka untuk diambil → UI menampilkan tombol "Ambil". Bawaan `false`.                                |
+| `resumeFrom`     | object `VersePosition`                                  | **ya**   | **Ayat berikutnya yang harus dibaca** (ujung sesi terjauh + 1) — pakai ini untuk melanjutkan sesi. **Hanya terisi bila `isMe:true`** dan porsi masih `scheduled`/`running`; `null` untuk porsi orang lain, porsi yang belum pernah dibaca, dan porsi `done`/`missed`. |
 
 > ### ⚠️ Semantik `status` — jangan pakai untuk "giliranmu"
 >
@@ -1780,6 +1785,32 @@ Model Dart UI mobile **dipetakan 1:1** ke objek di bawah (nama field sama, camel
 > **Kesalahan umum:** menganggap `running` = "giliranku sekarang" lalu menyembunyikan `scheduled`. Akibatnya **porsi hari ini tidak muncul** padahal itu justru bagian pemanggil yang harus dibaca. **Gunakan `isMe`**, bukan `status`, untuk menentukan "giliranmu". Porsi `scheduled` hari ini **wajib ditampilkan** dengan tombol "Mulai baca".
 
 Papan **selalu urut waktu** (hari → jam).
+
+> ### 🔖 `resumeFrom` — melanjutkan sesi yang belum tuntas
+>
+> Porsi bisa dibaca **bertahap** (beberapa sesi; lihat §3.20.20). `resumeFrom` memberi tahu
+> klien **ayat berikutnya yang belum dibaca**, supaya layar baca bisa langsung membuka
+> di posisi yang benar tanpa memaksa pengguna menebak.
+>
+> | Keadaan | `resumeFrom` |
+> | --- | --- |
+> | Porsi milik pemanggil (`isMe:true`), sudah ada sesi, masih `scheduled`/`running` | `{ "surah":…, "verse":…, … }` — ujung sesi **terjauh** + 1 |
+> | Porsi milik pemanggil, **belum pernah** dibaca | `null` |
+> | Porsi milik pemanggil, sudah `done`/`missed` | `null` |
+> | **Porsi orang lain** (`isMe:false`) | `null` — selalu, walau mereka sudah membaca |
+>
+> **Mengapa hanya porsi sendiri:** `resumeFrom` mengungkap *seberapa jauh* seseorang sudah
+> membaca. Membagikannya ke anggota lain akan membocorkan progres melewati `isHidden`.
+>
+> **`resumeFrom` = ujung sesi TERJAUH + 1**, bukan sesi terakhir + 1 — definisi ini sama
+> persis dengan aturan kelanjutan yang ditegakkan `POST …/sessions`. Jadi bila klien
+> mengirim sesi baru mulai dari `resumeFrom`, server **pasti menerimanya**.
+>
+> **Tanpa clamp:** bila sesi terakhir melewati `end` porsi, `resumeFrom` tetap dihitung apa
+> adanya. Yang menentukan "porsi selesai" tetap `status`, bukan `resumeFrom`.
+>
+> ⚠️ **Jangan pakai `resumeFrom` untuk "giliranmu"** — gunakan `isMe`. `resumeFrom:null`
+> tidak berarti porsi bukan milikmu; bisa saja kamu belum mulai membaca.
 
 > **`timeRange` adalah PERKIRAAN, bukan jadwal mengikat.** Server membagi jendela 05:00–23:00 secara rata ke porsi hari itu hanya untuk memberi *urutan tampilan* di papan giliran. Pemegang porsi **boleh membaca kapan saja** sepanjang `date`-nya.
 >
@@ -1966,7 +1997,7 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail. Roster anggota 
         "verseRange": "Al-Baqarah 41 – 60",
         "start": { "surah": 2, "verse": 41, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة", "juz": 1, "page": 5 },
         "end": { "surah": 2, "verse": 60, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة", "juz": 1, "page": 7 },
-        "verseCount": 20, "status": "running", "holderName": "Kamu", "isMe": true, "isHidden": false, "isOpenForRelay": false
+        "verseCount": 20, "status": "running", "holderName": "Kamu", "isMe": true, "isHidden": false, "isOpenForRelay": false, "resumeFrom": { "surah": 2, "verse": 41, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة", "juz": 1, "page": 7 }
       }
     ],
     "openRelayCount": 7,
@@ -1975,7 +2006,7 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail. Roster anggota 
       "verseRange": "Al-Baqarah 41 – 60",
       "start": { "surah": 2, "verse": 41, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة", "juz": 1, "page": 5 },
       "end": { "surah": 2, "verse": 60, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة", "juz": 1, "page": 7 },
-      "verseCount": 20, "status": "running", "holderName": "Kamu", "isMe": true, "isHidden": false, "isOpenForRelay": false
+      "verseCount": 20, "status": "running", "holderName": "Kamu", "isMe": true, "isHidden": false, "isOpenForRelay": false, "resumeFrom": { "surah": 2, "verse": 41, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة", "juz": 1, "page": 7 }
     }
   }
 }
@@ -2090,7 +2121,7 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail. Roster anggota 
 
 **Semantik:** porsi **langsung menjadi milik pemanggil** — tak ada konfirmasi kedua. **Atomik**: bila dua anggota menekan "Ambil" bersamaan, tepat satu berhasil, lainnya menerima `409 RELAY_SLOT_ALREADY_TAKEN`.
 
-**Response `200 OK`:** `data` = `RelaySlot` setelah diambil (`status:"running"`, `holderName`=pemanggil, `isOpenForRelay:false`).
+**Response `200 OK`:** `data` = `RelaySlot` setelah diambil (`status:"running"`, `holderName`=pemanggil, `isOpenForRelay:false`). Karena porsi baru diambil dan belum ada sesi baca, `resumeFrom` **selalu `null`** di respons ini — muncul di `GET` berikutnya setelah pemanggil mencatat sesi (§3.20.20).
 
 > Klien memuat ulang Detail/papan setelah sukses + snackbar netral _"Giliran diambil. Sekarang milikmu."_
 
@@ -2492,6 +2523,11 @@ penulis status `done`, dan yang membuat `collectiveProgressPercent` bergerak.
 ```
 
 `slot` & `collectiveProgressPercent` dikirim agar klien tak perlu memuat ulang papan.
+
+> **`slot.resumeFrom`** (§3.20.4) berisi ayat berikutnya setelah sesi ini disimpan — kirim
+> balik nilai itu sebagai `start` pada sesi berikutnya untuk melanjutkan. Bila sesi ini
+> **menuntaskan** porsi (`slot.status:"done"`), `resumeFrom` bernilai `null`: tak ada lagi
+> yang perlu dibaca.
 
 **Efek analytics:** sesi ditulis ke rollup harian dengan `scope="group"`. Bar
 mingguan/bulanan menampilkan segmen **personal** dan **grup** terpisah (bertumpuk)
