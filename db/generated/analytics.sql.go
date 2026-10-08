@@ -86,6 +86,7 @@ func (q *Queries) FindCompletedKhatamPlansByUserID(ctx context.Context, userID p
 
 const findRecentReadingSessionsByUserID = `-- name: FindRecentReadingSessionsByUserID :many
 SELECT
+    rs.scope,
     rs.id AS session_id,
     kp.id AS plan_id,
     ps.id AS schedule_id,
@@ -100,9 +101,30 @@ SELECT
 FROM reading_sessions rs
 JOIN plan_schedules ps ON rs.schedule_id = ps.id
 JOIN khatam_plans kp ON ps.plan_id = kp.id
-WHERE kp.user_id = $1
-  AND rs.scope = 'personal'
-ORDER BY rs.started_at DESC, rs.created_at DESC
+WHERE rs.scope = 'personal'
+  AND kp.user_id = $1
+
+UNION ALL
+
+SELECT
+    rs.scope,
+    rs.id AS session_id,
+    NULL::uuid AS plan_id,
+    NULL::uuid AS schedule_id,
+    NULL::text AS title,
+    0 AS day_number,
+    rs.started_at,
+    rs.ended_at,
+    rs.duration_seconds,
+    rs.start_position,
+    rs.end_position,
+    COALESCE(gsl.status = 'done', false)::bool AS is_completed
+FROM reading_sessions rs
+JOIN group_relay_slots gsl ON gsl.id = rs.relay_slot_id
+WHERE rs.scope = 'group'
+  AND gsl.assignee_id = $1
+
+ORDER BY started_at DESC, session_id DESC
 LIMIT $2
 `
 
@@ -112,6 +134,7 @@ type FindRecentReadingSessionsByUserIDParams struct {
 }
 
 type FindRecentReadingSessionsByUserIDRow struct {
+	Scope           string
 	SessionID       pgtype.UUID
 	PlanID          pgtype.UUID
 	ScheduleID      pgtype.UUID
@@ -125,6 +148,9 @@ type FindRecentReadingSessionsByUserIDRow struct {
 	IsCompleted     bool
 }
 
+// Menggabungkan sesi PRIBADI (lewat plan_schedules) dan sesi GRUP (lewat
+// group_relay_slots.assignee_id). Sesi grup TIDAK punya schedule_id, jadi
+// plan/schedule/title/day_number NULL dan diisi placeholder di lapisan repo.
 func (q *Queries) FindRecentReadingSessionsByUserID(ctx context.Context, arg FindRecentReadingSessionsByUserIDParams) ([]FindRecentReadingSessionsByUserIDRow, error) {
 	rows, err := q.db.Query(ctx, findRecentReadingSessionsByUserID, arg.UserID, arg.Limit)
 	if err != nil {
@@ -135,6 +161,7 @@ func (q *Queries) FindRecentReadingSessionsByUserID(ctx context.Context, arg Fin
 	for rows.Next() {
 		var i FindRecentReadingSessionsByUserIDRow
 		if err := rows.Scan(
+			&i.Scope,
 			&i.SessionID,
 			&i.PlanID,
 			&i.ScheduleID,

@@ -69,6 +69,45 @@ func TestPersonalRollupReadsScopedRow(t *testing.T) {
 	}
 }
 
+// TestRecentSessionsIncludeGroupScope mengunci bahwa reading history analytics
+// memuat sesi grup, bukan hanya personal. Sesi grup tidak terhubung lewat
+// schedule_id (kolom itu NULL untuk scope='group'), jadi harus diambil lewat
+// group_relay_slots.assignee_id — kalau jalur ini hilang, history grup diam-diam
+// kosong tanpa error.
+func TestRecentSessionsIncludeGroupScope(t *testing.T) {
+	t.Parallel()
+
+	path := "../../../db/queries/analytics.sql"
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("gagal membaca %s: %v", path, err)
+	}
+	source := string(data)
+
+	idx := strings.Index(source, "FindRecentReadingSessionsByUserID")
+	if idx < 0 {
+		t.Fatal("query FindRecentReadingSessionsByUserID tidak ditemukan — apakah berganti nama?")
+	}
+	// Ambil sampai query berikutnya (baris "-- name:").
+	rest := source[idx:]
+	if next := strings.Index(rest, "-- name:"); next >= 0 {
+		rest = rest[:next]
+	}
+
+	if !strings.Contains(rest, "'personal'") {
+		t.Error("query recent sessions tidak lagi memuat scope 'personal'")
+	}
+	if !strings.Contains(rest, "'group'") {
+		t.Error("query recent sessions tidak memuat scope 'group' — history grup akan kosong")
+	}
+	if !strings.Contains(rest, "group_relay_slots") {
+		t.Error("query recent sessions tidak join group_relay_slots — sesi grup tak bisa diatribusikan")
+	}
+	if !strings.Contains(rest, "UNION") {
+		t.Error("query recent sessions tidak menggabungkan personal + grup (UNION)")
+	}
+}
+
 // readRepositorySource memuat berkas analitik_repository.go.
 func readRepositorySource(t *testing.T) string {
 	t.Helper()

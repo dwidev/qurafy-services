@@ -66,6 +66,7 @@ type DailyStat struct {
 
 type RecentSession struct {
 	ID              string           `json:"id"`
+	Scope           string           `json:"scope"`
 	PlanID          string           `json:"planId"`
 	ScheduleID      string           `json:"scheduleId"`
 	Title           string           `json:"title"`

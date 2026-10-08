@@ -240,9 +240,13 @@ func (r *analyticsRepository) FindRecentSessions(ctx context.Context, userID str
 		if row.Title.Valid && row.Title.String != "" {
 			titleStr = row.Title.String
 		}
+		if row.Scope == "group" {
+			titleStr = "Khatam Bareng"
+		}
 
 		sessions = append(sessions, entity.RecentSession{
 			ID:              formatUUID(row.SessionID),
+			Scope:           row.Scope,
 			PlanID:          formatUUID(row.PlanID),
 			ScheduleID:      formatUUID(row.ScheduleID),
 			Title:           titleStr,

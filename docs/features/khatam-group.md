@@ -260,7 +260,8 @@ Kegiatan kelompok memakai **kategori pemberitahuan `kelompok`** (kategori ke-5, 
   - Satu sesi baca boleh dicatat **sekali** dengan **penanda tujuan terpisah** (grup vs pribadi) — lihat catatan penanda tujuan sesi di §8.
   - Kemajuan bertujuan grup **tidak pernah** masuk ke statistik pribadi, dan sebaliknya.
   - **Keluar/dikeluarkan dari kelompok:** riwayat sesi bertujuan kelompok **tetap tersimpan** sebagai kontribusi historis kelompok (nama tetap tercatat), tetapi **tidak** ikut dihitung pada kemajuan pribadi pengguna tersebut (`BR-CORE-2`, `BR-GROUP-9`).
-  - `GET /analytics` pribadi **mengecualikan** sesi bertag tujuan grup.
+  - `GET /analytics` pribadi **mengecualikan** sesi bertag tujuan grup dari **seluruh statistik/agregat** (summary, weekly/monthly bars, streak, comparison).
+  - **Pengecualian terbatas — daftar `recentSessions`.** Sejak revisi ini, array `recentSessions` di `GET /analytics` **memuat juga** sesi grup (ditandai `scope: "group"`) agar pengguna bisa melihat riwayat bacaan bareng di tempat yang sama. Sesi grup di sini bersifat **read-only history**: ia **tidak** menambah durasi/halaman/ayat, **tidak** mengubah streak, dan **tidak** masuk `summary`/`weeklyOverview`/`monthlyOverview`/`comparison`. Isolasi angka tetap utuh; yang dibuka hanya tampilan riwayat. Sesi grup punya `planId`/`scheduleId`/`dayNumber` NULL (placeholder `title: "Khatam Bareng"`), karena tidak terikat ke `plan_schedules`.
 
 ---
 

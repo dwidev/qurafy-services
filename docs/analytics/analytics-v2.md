@@ -222,6 +222,7 @@ Saat ini respons `GET /api/v1/analytics` hanya menyediakan array mentah `dailySt
     "recentSessions": [
       {
         "id": "c1f729b8-18e9-4e5a-9092-75d3154be201",
+        "scope": "personal",
         "planId": "e44d3209-4081-424b-b27b-fb3eefcf2301",
         "scheduleId": "s1234567-1234-5678-90ab-cdef12345678",
         "title": "Target Khatam Ramadhan #1",

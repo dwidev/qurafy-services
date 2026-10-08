@@ -3493,6 +3493,7 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
 > - `weeklyOverview` menambahkan `totalGroupDurationSeconds` & `totalGroupPagesRead` sebagai total segmen grup; `totalDurationSeconds` & `totalPagesRead` tetap total personal.
 > - Pada `monthlyOverview.calendar` & `weeksBreakdown` berlaku pasangan yang sama (`durationMinutes`/`groupMinutes`, `pagesRead`/`groupPagesRead`). `sumDurations` tetap personal.
 > - **`isTargetMet` dihitung dari segmen personal saja.** Bacaan grup tidak menandai target harian tercapai (target adalah disiplin pribadi), dan **streak pribadi tidak tersentuh** oleh bacaan grup (`BR-GROUP-12`).
+> - **`recentSessions` memuat juga sesi grup.** Setiap item punya field `scope` (`"personal"` | `"group"`). Untuk item grup: `planId`, `scheduleId`, dan `dayNumber` bernilai `null`/`0` (sesi grup tidak terikat `plan_schedules`) dan `title` diisi `"Khatam Bareng"`. Ini murni **tampilan riwayat** — tidak menambah angka di `summary`/`weeklyOverview`/`monthlyOverview`/`comparison`.
 > - Field-field ini **aditif**: klien lama tetap jalan tanpa perubahan.
 
 **Response `200 OK`:**
@@ -3724,6 +3725,7 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
     "recentSessions": [
       {
         "id": "c1f729b8-18e9-4e5a-9092-75d3154be201",
+        "scope": "personal",
         "planId": "e44d3209-4081-424b-b27b-fb3eefcf2301",
         "scheduleId": "s1234567-1234-5678-90ab-cdef12345678",
         "title": "Target Khatam Ramadhan #1",
@@ -3750,6 +3752,37 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
         },
         "pagesRead": 10,
         "versesRead": 55,
+        "isCompleted": true
+      },
+      {
+        "id": "d2a830c9-29f0-4f6b-a103-86e4265cf312",
+        "scope": "group",
+        "planId": null,
+        "scheduleId": null,
+        "title": "Khatam Bareng",
+        "dayNumber": 0,
+        "startedAt": "2026-09-17T20:05:00+07:00",
+        "endedAt": "2026-09-17T20:35:00+07:00",
+        "durationSeconds": 1800,
+        "durationMinutes": 30,
+        "startPosition": {
+          "page": 210,
+          "surah": 9,
+          "verse": 1,
+          "juz": 10,
+          "surahNameId": "At-Taubah",
+          "surahNameArabic": "التوبة"
+        },
+        "endPosition": {
+          "page": 215,
+          "surah": 9,
+          "verse": 46,
+          "juz": 10,
+          "surahNameId": "At-Taubah",
+          "surahNameArabic": "التوبة"
+        },
+        "pagesRead": 6,
+        "versesRead": 46,
         "isCompleted": true
       }
     ],
