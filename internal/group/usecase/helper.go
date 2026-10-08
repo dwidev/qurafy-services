@@ -200,16 +200,13 @@ func versePosition(surah, ayah int) *grouventity.VersePosition {
 		return nil
 	}
 
-	juz := quranpkg.JuzForGlobalIndex(idx)
-	page := quranpkg.PageForGlobalIndex(idx)
-
 	return &grouventity.VersePosition{
 		Surah:           surah,
 		Verse:           ayah,
 		SurahNameID:     meta.NameEn,
 		SurahNameArabic: meta.NameAr,
-		Juz:             &juz,
-		Page:            &page,
+		Juz:             quranpkg.JuzForGlobalIndex(idx),
+		Page:            quranpkg.PageForGlobalIndex(idx),
 	}
 }
 
@@ -325,6 +322,36 @@ func resumeFromFor(status grouventity.RelaySlotStatus, sessions []repository.Ses
 	}
 
 	return versePosition(surah, ayah)
+}
+
+// sessionSummaryFor merangkum sesi sebuah PORSI: jumlah sesi, total durasi, dan
+// posisi terakhir yang dibaca. nil bila porsi belum punya sesi.
+//
+// Mencerminkan ComputeSessionSummary khatam individu (khatam/usecase/helper.go)
+// supaya bentuknya seragam:
+//   - durasi dijumlahkan; sesi tanpa durasi (0) tak merusak total.
+//   - posisi diambil dari End sesi TERAKHIR yang punya End — bukan Start, bukan
+//     yang terjauh. Sesi tanpa End (masih berjalan) tak menggeser posisi.
+func sessionSummaryFor(sessions []repository.SessionRecord) *grouventity.RelaySlotSessionSummary {
+	if len(sessions) == 0 {
+		return nil
+	}
+
+	totalDuration := 0
+	var lastRead *grouventity.VersePosition
+
+	for _, sess := range sessions {
+		totalDuration += sess.DurationSeconds
+		if sess.End != nil {
+			lastRead = sess.End
+		}
+	}
+
+	return &grouventity.RelaySlotSessionSummary{
+		SessionCount:         len(sessions),
+		TotalDurationSeconds: totalDuration,
+		LastReadPosition:     lastRead,
+	}
 }
 
 // formatTimeRange merender "05:00 – 14:00", atau string kosong bila jam tidak ada.

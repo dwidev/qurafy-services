@@ -249,14 +249,16 @@ GET /api/v1/analytics?month=3&year=2025&weekOffset=1&days=60
           "surah": 5,
           "verse": 82,
           "juz": 7,
-          "surahName": "Al-Ma'idah"
+          "surahNameId": "Al-Ma'idah",
+          "surahNameArabic": "المائدة"
         },
         "endPosition": {
           "page": 130,
           "surah": 6,
           "verse": 35,
           "juz": 7,
-          "surahName": "Al-An'am"
+          "surahNameId": "Al-An'am",
+          "surahNameArabic": "الأنعام"
         },
         "pagesRead": 10,
         "versesRead": 55,
@@ -276,14 +278,16 @@ GET /api/v1/analytics?month=3&year=2025&weekOffset=1&days=60
           "surah": 5,
           "verse": 20,
           "juz": 6,
-          "surahName": "Al-Ma'idah"
+          "surahNameId": "Al-Ma'idah",
+          "surahNameArabic": "المائدة"
         },
         "endPosition": {
           "page": 120,
           "surah": 5,
           "verse": 81,
           "juz": 7,
-          "surahName": "Al-Ma'idah"
+          "surahNameId": "Al-Ma'idah",
+          "surahNameArabic": "المائدة"
         },
         "pagesRead": 10,
         "versesRead": 61,

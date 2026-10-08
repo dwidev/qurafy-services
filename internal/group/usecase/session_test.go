@@ -103,7 +103,7 @@ func TestCreateGroupSession_PartialKeepsRunning(t *testing.T) {
 	if rf.SurahNameID == "" {
 		t.Fatalf("resumeFrom tanpa surahNameId: %+v", rf)
 	}
-	if rf.Juz == nil || rf.Page == nil {
+	if rf.Juz == 0 || rf.Page == 0 {
 		t.Fatalf("resumeFrom tanpa juz/page: %+v", rf)
 	}
 }
@@ -412,4 +412,56 @@ func (r *recordingRollup) RecordGroupSessionRollup(ctx context.Context, userID s
 	r.lastPages = pagesRead
 	r.lastVerses = versesRead
 	return nil
+}
+
+// POST sesi membawa ringkasan porsi yang mencerminkan sesi yang baru disimpan.
+func TestCreateGroupSession_IncludesSlotSummary(t *testing.T) {
+	svc, _, groupID, slotID := seedStartedGroup(t, "u-host")
+	ctx := context.Background()
+
+	res, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
+		GroupID: groupID, UserID: "u-host", SlotID: slotID,
+		Start: verse(2, 1), End: ptrVerse(verse(2, 10)),
+		StartedAt: startedAtFixed(), DurationSeconds: ptrInt(300),
+	})
+	if err != nil {
+		t.Fatalf("CreateGroupSession: %v", err)
+	}
+
+	sum := res.Slot.SessionSummary
+	if sum == nil {
+		t.Fatal("sessionSummary harus terisi setelah sesi disimpan")
+	}
+	if sum.SessionCount != 1 || sum.TotalDurationSeconds != 300 {
+		t.Fatalf("ringkasan = %+v, mau 1 sesi / 300 detik", sum)
+	}
+	if sum.LastReadPosition == nil || sum.LastReadPosition.Verse != 10 {
+		t.Fatalf("posisi terakhir = %+v, mau Al-Baqarah 10", sum.LastReadPosition)
+	}
+}
+
+// Ringkasan tetap terisi walau sesi ini menuntaskan porsi: riwayatnya nyata.
+// Yang menjadi null pada porsi tuntas hanyalah resumeFrom.
+func TestCreateGroupSession_DoneKeepsSummary(t *testing.T) {
+	svc, _, groupID, slotID := seedStartedGroup(t, "u-host")
+	ctx := context.Background()
+
+	res, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
+		GroupID: groupID, UserID: "u-host", SlotID: slotID,
+		Start: verse(2, 1), End: ptrVerse(verse(2, 20)),
+		StartedAt: startedAtFixed(), DurationSeconds: ptrInt(600),
+	})
+	if err != nil {
+		t.Fatalf("CreateGroupSession: %v", err)
+	}
+
+	if res.Slot.Status != grouventity.RelaySlotDone {
+		t.Fatalf("porsi = %q, mau done", res.Slot.Status)
+	}
+	if res.Slot.SessionSummary == nil || res.Slot.SessionSummary.SessionCount != 1 {
+		t.Fatalf("ringkasan porsi tuntas harus tetap terisi: %+v", res.Slot.SessionSummary)
+	}
+	if res.Slot.ResumeFrom != nil {
+		t.Fatalf("resumeFrom porsi tuntas harus null: %+v", res.Slot.ResumeFrom)
+	}
 }

@@ -64,9 +64,10 @@ func (s *Service) ownedSchedule(ctx context.Context, scheduleID, userID string) 
 	return schedule, nil
 }
 
-// EnrichPosition mengisi field derived (Juz, Page, SurahName) dari sumber
-// kebenaran Surah+Verse — BUKAN dari Page lagi (docs/core/backend-requirements.md §2.7-§2.8).
-// Juz presisi 100%. Page approximate (lihat pkg/quran.PageForGlobalIndex).
+// EnrichPosition mengisi field derived (Juz, Page, SurahNameID, SurahNameArabic)
+// dari sumber kebenaran Surah+Verse — BUKAN dari Page lagi
+// (docs/core/backend-requirements.md §2.7-§2.8). Juz presisi 100%; Page
+// approximate (lihat pkg/quran.PageForGlobalIndex).
 func EnrichPosition(pos entity.ReadingPosition) entity.ReadingPosition {
 	if pos.Surah < 1 || pos.Verse < 1 {
 		return pos
@@ -79,7 +80,10 @@ func EnrichPosition(pos entity.ReadingPosition) entity.ReadingPosition {
 
 	pos.Juz = quranpkg.JuzForGlobalIndex(idx)
 	pos.Page = quranpkg.PageForGlobalIndex(idx)
-	pos.SurahName = quranpkg.SurahByNumber(pos.Surah).NameEn
+
+	meta := quranpkg.SurahByNumber(pos.Surah)
+	pos.SurahNameID = meta.NameEn
+	pos.SurahNameArabic = meta.NameAr
 
 	return pos
 }

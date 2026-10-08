@@ -28,7 +28,7 @@ Saat membuat rencana khatam (`POST /api/v1/tracker/khatam/plans`), user di aplik
    Validasi ini memaksa klien harus selalu mengisi `page`, sehingga user yang memilih memulai dari Juz (misal `{ "juz": 30 }`) atau Surah/Ayat (misal `{ "surah": 2, "verse": 142 }`) akan di-reject dengan error `startPosition.page is required`.
 
 3. **Ambigu Casing & Kontrak Data:**
-   Struktur `ReadingPosition` adalah objek serbaguna yang menampung `page`, `surah`, `verse`, `juz`, dan `surahName`. Klien tidak memiliki panduan validasi yang jelas mana field yang wajib diisi untuk masing-masing skenario input.
+   Struktur `ReadingPosition` adalah objek serbaguna yang menampung `page`, `surah`, `verse`, `juz`, `surahNameId`, dan `surahNameArabic`. Klien tidak memiliki panduan validasi yang jelas mana field yang wajib diisi untuk masing-masing skenario input.
 
 ---
 
@@ -165,7 +165,8 @@ Apapun mode input yang dipilih pengguna saat Create Plan, backend selalu mengemb
         "surah": 2,
         "verse": 62,
         "juz": 1,
-        "surahName": "Al-Baqarah"
+        "surahNameId": "Al-Baqarah",
+        "surahNameArabic": "البقرة"
       },
       "startSource": "manual",
       "startDate": "2026-09-10T00:00:00Z",

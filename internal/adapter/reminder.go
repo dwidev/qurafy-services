@@ -103,8 +103,8 @@ func (a *ReminderPlan) DayReading(ctx context.Context, userID string, localDate 
 // metadata when the stored name is empty. The fallback keeps a message
 // well-formed even for a position written before names were denormalised.
 func surahNameOr(position khatamentity.ReadingPosition) string {
-	if position.SurahName != "" {
-		return position.SurahName
+	if position.SurahNameID != "" {
+		return position.SurahNameID
 	}
 
 	return quranpkg.SurahByNumber(position.Surah).NameEn

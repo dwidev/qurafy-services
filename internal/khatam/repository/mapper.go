@@ -28,9 +28,31 @@ func marshalPosition(value entity.ReadingPosition) []byte {
 	return raw
 }
 
+// legacyPosition menampung bentuk posisi LAMA yang tersimpan di JSONB sebelum
+// rename: `{"surahName":"Al-Baqarah"}`. Dipakai sebagai fallback baca agar data
+// historis (termasuk khatam UAT) tetap menampilkan nama surah meski belum
+// di-backfill migrasi 0033.
+type legacyPosition struct {
+	SurahName string `json:"surahName"`
+}
+
 func unmarshalPosition(raw []byte) entity.ReadingPosition {
 	var position entity.ReadingPosition
 	_ = json.Unmarshal(raw, &position)
+
+	// Fallback: posisi lama menyimpan nama di `surahName`, bukan `surahNameId`.
+	if position.SurahNameID == "" {
+		var legacy legacyPosition
+		if err := json.Unmarshal(raw, &legacy); err == nil && legacy.SurahName != "" {
+			position.SurahNameID = legacy.SurahName
+		}
+	}
+
+	// Nama Arab tak ada di data lama → hitung ulang dari metadata (idempoten).
+	if position.SurahNameArabic == "" && position.Surah > 0 {
+		position = position.WithSurahNames()
+	}
+
 	return position
 }
 

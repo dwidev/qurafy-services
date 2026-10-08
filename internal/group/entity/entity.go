@@ -1,5 +1,7 @@
 package entity
 
+import quranpkg "qurafy-services/pkg/quran"
+
 // Group khatam (Khatam Bareng). Bentuk field memetakan 1:1 ke wire shape di
 // docs/features/khatam-group.md §6.0. Mode "bersama" ditunda (§11), jadi hanya
 // mode estafet yang dipakai runtime.
@@ -67,17 +69,12 @@ const (
 	ArchiveStatusArchived  ArchiveStatus = "archived"
 )
 
-// VersePosition adalah objek posisi surah/ayat yang dipakai RelaySlot.start/end
-// dan MemberReading.start/end. Membawa nama surah Latin & Arab, juz, dan halaman
-// agar kartu tampil tanpa parsing label teks.
-type VersePosition struct {
-	Surah           int    `json:"surah"`
-	Verse           int    `json:"verse"`
-	SurahNameID     string `json:"surahNameId"`
-	SurahNameArabic string `json:"surahNameArabic"`
-	Juz             *int   `json:"juz"`
-	Page            *int   `json:"page"`
-}
+// VersePosition adalah alias dari tipe posisi bersama (quran.Position).
+// Dipakai RelaySlot.start/end dan MemberReading.start/end.
+//
+// BREAKING (belum rilis): juz/page kini wajib (int, bukan pointer), supaya
+// seragam dengan khatam personal, analytics, dan recap.
+type VersePosition = quranpkg.Position
 
 // Group adalah grup khatam seperti tampil di wire shape §6.0.1.
 //
@@ -153,6 +150,29 @@ type RelaySlot struct {
 	// belum pernah dibaca, dan porsi yang sudah done/missed. Tanpa field ini
 	// klien tak punya cara tahu harus melanjutkan dari ayat berapa.
 	ResumeFrom *VersePosition `json:"resumeFrom"`
+	// SessionSummary: ringkasan sesi baca PORSI ini (jumlah sesi, total durasi,
+	// posisi terakhir). null bila belum ada sesi.
+	//
+	// BERBEDA dari ResumeFrom: ini diisi untuk SEMUA porsi, termasuk milik orang
+	// lain — sebab ia menggambarkan porsi (unit bacaan bersama dalam estafet),
+	// bukan aktivitas pribadi pemanggil. Sesi hanya bisa ditulis pemegang porsi
+	// saat itu, jadi isinya tak pernah memuat pihak ketiga; dan tak ada identitas
+	// siapa pun di dalamnya, hanya angka agregat.
+	SessionSummary *RelaySlotSessionSummary `json:"sessionSummary"`
+}
+
+// RelaySlotSessionSummary adalah ringkasan sesi baca sebuah PORSI (bukan orang),
+// meniru sessionSummary khatam individu (internal/khatam/entity) agar klien bisa
+// memakai tipe & parser yang sama.
+//
+// Dihitung dari SELURUH sesi porsi itu — termasuk sesi pemegang sebelumnya bila
+// porsi sudah di-relay ke orang lain. Inilah yang benar untuk estafet: porsi
+// adalah satu unit bacaan yang diselesaikan bersama, bukan milik satu orang
+// selamanya.
+type RelaySlotSessionSummary struct {
+	SessionCount         int            `json:"sessionCount"`
+	TotalDurationSeconds int            `json:"totalDurationSeconds"`
+	LastReadPosition     *VersePosition `json:"lastReadPosition"`
 }
 
 // GroupDetail adalah payload gabungan untuk layar Detail (§6.0.8 / §6.3):

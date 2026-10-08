@@ -123,9 +123,9 @@ func (s *Service) RelaySlots(ctx context.Context, groupID, userID string, params
 	holderConsent := effectiveConsent(consent, record.HostUserID == userID)
 
 	slots := make([]grouventity.RelaySlot, 0, len(records))
-	resume := s.newResumeReader(ctx, groupID, userID)
+	sessions := s.newSessionReader(ctx, groupID, userID)
 	for _, rec := range records {
-		slots = append(slots, s.buildSlotWithHolder(rec, userID, names, holderConsent, resume.forSlot(rec)))
+		slots = append(slots, s.buildSlotWithHolder(rec, userID, names, holderConsent, sessions.resumeFor(rec), sessions.summaryFor(rec)))
 	}
 
 	return slots, pagination.NewMeta(params, total), nil
@@ -161,7 +161,7 @@ func (s *Service) settleRelayDeadlines(ctx context.Context, record repository.Gr
 // dan relaySlots konsisten (satu sumber).
 func (s *Service) upcomingSlots(ctx context.Context, groupID string, all []repository.RelaySlotRecord, userID string, loc *time.Location, names map[string]string, consent map[string]bool) ([]grouventity.RelaySlot, *grouventity.RelaySlot) {
 	today := s.todayIn(loc)
-	resume := s.newResumeReader(ctx, groupID, userID)
+	sessions := s.newSessionReader(ctx, groupID, userID)
 
 	mine := make([]repository.RelaySlotRecord, 0)
 	rest := make([]repository.RelaySlotRecord, 0)
@@ -184,7 +184,7 @@ func (s *Service) upcomingSlots(ctx context.Context, groupID string, all []repos
 	var heroRecID string
 	for i := range mine {
 		if !mine[i].ScheduledDate.Before(today) {
-			slot := s.buildSlotWithHolder(mine[i], userID, names, consent, resume.forSlot(mine[i]))
+			slot := s.buildSlotWithHolder(mine[i], userID, names, consent, sessions.resumeFor(mine[i]), sessions.summaryFor(mine[i]))
 			hero = &slot
 			heroRecID = mine[i].ID
 			out = append(out, slot)
@@ -202,7 +202,7 @@ func (s *Service) upcomingSlots(ctx context.Context, groupID string, all []repos
 		if rec.ScheduledDate.Before(today) {
 			continue
 		}
-		out = append(out, s.buildSlotWithHolder(rec, userID, names, consent, resume.forSlot(rec)))
+		out = append(out, s.buildSlotWithHolder(rec, userID, names, consent, sessions.resumeFor(rec), sessions.summaryFor(rec)))
 	}
 
 	// (3) Bila giliran grup masih kurang (mis. grup kecil & mayoritas porsi milik
@@ -218,7 +218,7 @@ func (s *Service) upcomingSlots(ctx context.Context, groupID string, all []repos
 			if rec.ScheduledDate.Before(today) {
 				continue
 			}
-			out = append(out, s.buildSlotWithHolder(rec, userID, names, consent, resume.forSlot(rec)))
+			out = append(out, s.buildSlotWithHolder(rec, userID, names, consent, sessions.resumeFor(rec), sessions.summaryFor(rec)))
 		}
 	}
 
@@ -237,10 +237,9 @@ func (s *Service) upcomingSlots(ctx context.Context, groupID string, all []repos
 
 // buildSlotWithHolder merakit porsi dengan nama & consent pemegangnya.
 //
-// resume adalah posisi lanjut porsi ini (bila pemanggil pemegangnya); ia di-set
-// di sini karena buildRelaySlot tak melakukan I/O dan karenanya tak bisa
-// mencarinya sendiri. Lihat resumeReader.
-func (s *Service) buildSlotWithHolder(rec repository.RelaySlotRecord, viewerUserID string, names map[string]string, consent map[string]bool, resume *grouventity.VersePosition) grouventity.RelaySlot {
+// resume & summary di-set di sini karena buildRelaySlot tak melakukan I/O dan
+// karenanya tak bisa mencarinya sendiri. Lihat sessionReader.
+func (s *Service) buildSlotWithHolder(rec repository.RelaySlotRecord, viewerUserID string, names map[string]string, consent map[string]bool, resume *grouventity.VersePosition, summary *grouventity.RelaySlotSessionSummary) grouventity.RelaySlot {
 	var holderName string
 	var holderConsent bool
 	if rec.AssigneeID != nil {
@@ -250,56 +249,74 @@ func (s *Service) buildSlotWithHolder(rec repository.RelaySlotRecord, viewerUser
 
 	slot := buildRelaySlot(rec, viewerUserID, holderName, holderConsent)
 	slot.ResumeFrom = resume
+	slot.SessionSummary = summary
 	return slot
 }
 
-// resumeReader menghitung posisi lanjut porsi pemanggil, dengan cache per
-// permintaan supaya porsi yang sama tak di-query dua kali (mis. entri hero yang
-// muncul lagi sebagai pengisi kuota di upcomingSlots).
+// sessionReader menyediakan turunan sesi untuk porsi-porsi dalam satu permintaan
+// papan: posisi lanjut (resumeFrom) & ringkasan sesi (sessionSummary).
 //
-// Porsi milik anggota lain tak pernah di-query dan selalu nil: layar baca hanya
-// butuh miliknya sendiri, dan ini sekaligus mencegah progres anggota tanpa
-// consent bocor lewat isHidden.
+// Seluruh sesi grup dimuat SEKALI (satu query) lalu dibagi per porsi di memori.
+// Ini menghindari N+1 — papan bisa memuat 20 porsi per halaman, sementara
+// per-porsi query berarti 20 kali bolak-balik DB.
 //
-// Best-effort: kegagalan membaca sesi hanya menghilangkan petunjuk lanjutan,
+// Best-effort: kegagalan membaca sesi hanya menghilangkan resumeFrom/ringkasan,
 // bukan menggagalkan tampilan papan (sejalan dengan settleRelayDeadlines).
-type resumeReader struct {
-	svc      *Service
-	ctx      context.Context
-	groupID  string
-	userID   string
-	cache    map[string]*grouventity.VersePosition
-	loadedAt map[string]bool
+type sessionReader struct {
+	svc     *Service
+	ctx     context.Context
+	groupID string
+	userID  string
+
+	loaded bool
+	bySlot map[string][]repository.SessionRecord
 }
 
-func (s *Service) newResumeReader(ctx context.Context, groupID, userID string) *resumeReader {
-	return &resumeReader{
-		svc:      s,
-		ctx:      ctx,
-		groupID:  groupID,
-		userID:   userID,
-		cache:    make(map[string]*grouventity.VersePosition),
-		loadedAt: make(map[string]bool),
+func (s *Service) newSessionReader(ctx context.Context, groupID, userID string) *sessionReader {
+	return &sessionReader{
+		svc:     s,
+		ctx:     ctx,
+		groupID: groupID,
+		userID:  userID,
+		bySlot:  map[string][]repository.SessionRecord{},
 	}
 }
 
-func (r *resumeReader) forSlot(rec repository.RelaySlotRecord) *grouventity.VersePosition {
+// load memuat seluruh sesi grup sekali lalu mengelompokkannya per porsi.
+func (r *sessionReader) load() {
+	if r.loaded {
+		return
+	}
+	r.loaded = true
+
+	rows, err := r.svc.sessions.FindByGroup(r.ctx, r.groupID)
+	if err != nil {
+		// Biarkan bySlot kosong: turunan sesi hilang, papan tetap tampil.
+		return
+	}
+
+	for _, row := range rows {
+		r.bySlot[row.SlotID] = append(r.bySlot[row.SlotID], row)
+	}
+}
+
+// resumeFor mengembalikan posisi lanjut porsi ini — HANYA bila porsi milik
+// pemanggil. Porsi orang lain tak pernah memakai datanya: layar baca hanya butuh
+// miliknya sendiri, dan ini mencegah progres anggota tanpa consent bocor.
+func (r *sessionReader) resumeFor(rec repository.RelaySlotRecord) *grouventity.VersePosition {
 	if rec.AssigneeID == nil || *rec.AssigneeID != r.userID {
 		return nil
 	}
-	if r.loadedAt[rec.ID] {
-		return r.cache[rec.ID]
-	}
-	r.loadedAt[rec.ID] = true
+	r.load()
+	return resumeFromFor(rec.Status, r.bySlot[rec.ID])
+}
 
-	sessions, err := r.svc.sessions.FindBySlot(r.ctx, r.groupID, rec.ID)
-	if err != nil {
-		// Biarkan cache bernilai nil: petunjuk lanjutan hilang, papan tetap tampil.
-		return nil
-	}
-
-	r.cache[rec.ID] = resumeFromFor(rec.Status, sessions)
-	return r.cache[rec.ID]
+// summaryFor merangkum sesi porsi ini — untuk SEMUA porsi, termasuk milik orang
+// lain, karena ringkasan menggambarkan porsi (unit bacaan bersama), bukan
+// aktivitas pribadi pemanggil.
+func (r *sessionReader) summaryFor(rec repository.RelaySlotRecord) *grouventity.RelaySlotSessionSummary {
+	r.load()
+	return sessionSummaryFor(r.bySlot[rec.ID])
 }
 
 // openSlots menyaring porsi yang terbuka untuk relay.

@@ -234,14 +234,16 @@ Saat ini respons `GET /api/v1/analytics` hanya menyediakan array mentah `dailySt
           "surah": 5,
           "verse": 82,
           "juz": 7,
-          "surahName": "Al-Ma'idah"
+          "surahNameId": "Al-Ma'idah",
+          "surahNameArabic": "المائدة"
         },
         "endPosition": {
           "page": 130,
           "surah": 6,
           "verse": 35,
           "juz": 7,
-          "surahName": "Al-An'am"
+          "surahNameId": "Al-An'am",
+          "surahNameArabic": "الأنعام"
         },
         "isCompleted": true
       }

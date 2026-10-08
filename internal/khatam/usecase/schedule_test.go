@@ -266,7 +266,7 @@ func TestCompleteSchedule_PassesStartPositionToTheRecorder(t *testing.T) {
 		StartPosition: entity.ReadingPosition{Surah: 114, Verse: 1},
 		EndPosition:   entity.ReadingPosition{Surah: 114, Verse: 6},
 	}
-	start := entity.ReadingPosition{Surah: 114, Verse: 1, SurahName: "An-Nas"}
+	start := entity.ReadingPosition{Surah: 114, Verse: 1, SurahNameID: "An-Nas"}
 	plan := entity.KhatamPlan{ID: "plan-1", UserID: "user-1", Status: entity.PlanStatusActive, StartPosition: start}
 
 	recorder := &fakeAchievementRecorder{}

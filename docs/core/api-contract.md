@@ -469,14 +469,16 @@ Semua endpoint di bawah ini: **Auth:** API Security Headers. Proxy read-only ke 
       "surah": 1,
       "verse": 1,
       "juz": 1,
-      "surahName": "Al-Fatihah"
+      "surahNameId": "Al-Fatihah",
+      "surahNameArabic": "الفاتحة"
     },
     "endPosition": {
       "page": 21,
       "surah": 2,
       "verse": 141,
       "juz": 1,
-      "surahName": "Al-Baqarah"
+      "surahNameId": "Al-Baqarah",
+      "surahNameArabic": "البقرة"
     },
     "totalVerses": 148,
     "verses": [
@@ -630,14 +632,16 @@ Semua endpoint di bawah ini: **Auth:** API Security Headers. Proxy read-only ke 
       "surah": 112,
       "verse": 1,
       "juz": 30,
-      "surahName": "Al-Ikhlas"
+      "surahNameId": "Al-Ikhlas",
+      "surahNameArabic": "الإخلاص"
     },
     "endPosition": {
       "page": 604,
       "surah": 114,
       "verse": 6,
       "juz": 30,
-      "surahName": "An-Nas"
+      "surahNameId": "An-Nas",
+      "surahNameArabic": "الناس"
     },
     "totalVerses": 15,
     "verses": [ ... ],
@@ -675,7 +679,8 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
   "surah": 1,
   "verse": 1,
   "juz": 1,
-  "surahName": "Al-Fatihah"
+  "surahNameId": "Al-Fatihah",
+  "surahNameArabic": "الفاتحة"
 }
 ```
 
@@ -719,7 +724,8 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
         "surah": 1,
         "verse": 1,
         "juz": 1,
-        "surahName": "Al-Fatihah"
+        "surahNameId": "Al-Fatihah",
+        "surahNameArabic": "الفاتحة"
       },
       "startSource": "manual",
       "startDate": "2026-09-06T00:00:00Z",
@@ -740,14 +746,16 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
           "surah": 1,
           "verse": 1,
           "juz": 1,
-          "surahName": "Al-Fatihah"
+          "surahNameId": "Al-Fatihah",
+          "surahNameArabic": "الفاتحة"
         },
         "endPosition": {
           "page": 21,
           "surah": 2,
           "verse": 141,
           "juz": 1,
-          "surahName": "Al-Baqarah"
+          "surahNameId": "Al-Baqarah",
+          "surahNameArabic": "البقرة"
         },
         "verseCount": 148,
         "estimatedReading": "37m",
@@ -788,7 +796,8 @@ _(Catatan: `notification` hanya terisi ketika ini adalah **plan pertama** penggu
         "surah": 1,
         "verse": 1,
         "juz": 1,
-        "surahName": "Al-Fatihah"
+        "surahNameId": "Al-Fatihah",
+        "surahNameArabic": "الفاتحة"
       },
       "startSource": "manual",
       "startDate": "2026-09-06T00:00:00Z",
@@ -807,14 +816,16 @@ _(Catatan: `notification` hanya terisi ketika ini adalah **plan pertama** penggu
         "surah": 1,
         "verse": 1,
         "juz": 1,
-        "surahName": "Al-Fatihah"
+        "surahNameId": "Al-Fatihah",
+        "surahNameArabic": "الفاتحة"
       },
       "endPosition": {
         "page": 21,
         "surah": 2,
         "verse": 1,
         "juz": 2,
-        "surahName": "Al-Baqarah"
+        "surahNameId": "Al-Baqarah",
+        "surahNameArabic": "البقرة"
       },
       "verseCount": 208,
       "estimatedReading": "52m",
@@ -830,7 +841,8 @@ _(Catatan: `notification` hanya terisi ketika ini adalah **plan pertama** penggu
           "surah": 2,
           "verse": 25,
           "juz": 1,
-          "surahName": "Al-Baqarah"
+          "surahNameId": "Al-Baqarah",
+          "surahNameArabic": "البقرة"
         }
       }
     },
@@ -899,14 +911,16 @@ _(Catatan: `notification` hanya terisi ketika ini adalah **plan pertama** penggu
         "surah": 1,
         "verse": 1,
         "juz": 1,
-        "surahName": "Al-Fatihah"
+        "surahNameId": "Al-Fatihah",
+        "surahNameArabic": "الفاتحة"
       },
       "endPosition": {
         "page": 21,
         "surah": 2,
         "verse": 1,
         "juz": 2,
-        "surahName": "Al-Baqarah"
+        "surahNameId": "Al-Baqarah",
+        "surahNameArabic": "البقرة"
       },
       "estimatedReading": "52m",
       "status": "pending",
@@ -920,7 +934,8 @@ _(Catatan: `notification` hanya terisi ketika ini adalah **plan pertama** penggu
           "surah": 2,
           "verse": 25,
           "juz": 1,
-          "surahName": "Al-Baqarah"
+          "surahNameId": "Al-Baqarah",
+          "surahNameArabic": "البقرة"
         }
       }
     },
@@ -934,14 +949,16 @@ _(Catatan: `notification` hanya terisi ketika ini adalah **plan pertama** penggu
           "surah": 1,
           "verse": 1,
           "juz": 1,
-          "surahName": "Al-Fatihah"
+          "surahNameId": "Al-Fatihah",
+          "surahNameArabic": "الفاتحة"
         },
         "endPosition": {
           "page": 21,
           "surah": 2,
           "verse": 1,
           "juz": 2,
-          "surahName": "Al-Baqarah"
+          "surahNameId": "Al-Baqarah",
+          "surahNameArabic": "البقرة"
         },
         "verseCount": 208,
         "estimatedReading": "52m",
@@ -963,7 +980,8 @@ _(Catatan: `notification` hanya terisi ketika ini adalah **plan pertama** penggu
             "surah": 2,
             "verse": 1,
             "juz": 2,
-            "surahName": "Al-Baqarah"
+            "surahNameId": "Al-Baqarah",
+            "surahNameArabic": "البقرة"
           }
         }
       }
@@ -1036,14 +1054,16 @@ _(Catatan: `notification` hanya terisi ketika ini adalah **plan pertama** penggu
       "surah": 1,
       "verse": 1,
       "juz": 1,
-      "surahName": "Al-Fatihah"
+      "surahNameId": "Al-Fatihah",
+      "surahNameArabic": "الفاتحة"
     },
     "endPosition": {
       "page": 21,
       "surah": 2,
       "verse": 1,
       "juz": 2,
-      "surahName": "Al-Baqarah"
+      "surahNameId": "Al-Baqarah",
+      "surahNameArabic": "البقرة"
     },
     "verseCount": 8,
     "estimatedReading": "2m",
@@ -1058,7 +1078,8 @@ _(Catatan: `notification` hanya terisi ketika ini adalah **plan pertama** penggu
         "surah": 2,
         "verse": 25,
         "juz": 1,
-        "surahName": "Al-Baqarah"
+        "surahNameId": "Al-Baqarah",
+        "surahNameArabic": "البقرة"
       }
     }
   }
@@ -1090,14 +1111,16 @@ _(Catatan: `notification` hanya terisi ketika ini adalah **plan pertama** penggu
         "surah": 1,
         "verse": 1,
         "juz": 1,
-        "surahName": "Al-Fatihah"
+        "surahNameId": "Al-Fatihah",
+        "surahNameArabic": "الفاتحة"
       },
       "endPosition": {
         "page": 21,
         "surah": 2,
         "verse": 1,
         "juz": 2,
-        "surahName": "Al-Baqarah"
+        "surahNameId": "Al-Baqarah",
+        "surahNameArabic": "البقرة"
       },
       "verseCount": 8,
       "estimatedReading": "2m",
@@ -1128,14 +1151,16 @@ _(Catatan: `notification` hanya terisi ketika ini adalah **plan pertama** penggu
     "surah": 1,
     "verse": 1,
     "juz": 1,
-    "surahName": "Al-Fatihah"
+    "surahNameId": "Al-Fatihah",
+    "surahNameArabic": "الفاتحة"
   },
   "endPosition": {
     "page": 4,
     "surah": 2,
     "verse": 25,
     "juz": 1,
-    "surahName": "Al-Baqarah"
+    "surahNameId": "Al-Baqarah",
+    "surahNameArabic": "البقرة"
   },
   "startedAt": "2026-09-06T08:30:00Z",
   "endedAt": "2026-09-06T08:40:00Z",
@@ -1159,14 +1184,16 @@ _(Catatan: `notification` hanya terisi ketika ini adalah **plan pertama** penggu
       "surah": 1,
       "verse": 1,
       "juz": 1,
-      "surahName": "Al-Fatihah"
+      "surahNameId": "Al-Fatihah",
+      "surahNameArabic": "الفاتحة"
     },
     "endPosition": {
       "page": 4,
       "surah": 2,
       "verse": 25,
       "juz": 1,
-      "surahName": "Al-Baqarah"
+      "surahNameId": "Al-Baqarah",
+      "surahNameArabic": "البقرة"
     },
     "durationSeconds": 600,
     "createdAt": "2026-09-06T08:40:05Z"
@@ -1198,14 +1225,16 @@ _(Catatan: `notification` hanya terisi ketika ini adalah **plan pertama** penggu
           "surah": 1,
           "verse": 1,
           "juz": 1,
-          "surahName": "Al-Fatihah"
+          "surahNameId": "Al-Fatihah",
+          "surahNameArabic": "الفاتحة"
         },
         "endPosition": {
           "page": 2,
           "surah": 2,
           "verse": 10,
           "juz": 1,
-          "surahName": "Al-Baqarah"
+          "surahNameId": "Al-Baqarah",
+          "surahNameArabic": "البقرة"
         },
         "startedAt": "2026-09-06T08:30:00Z",
         "endedAt": "2026-09-06T08:40:00Z",
@@ -1219,14 +1248,16 @@ _(Catatan: `notification` hanya terisi ketika ini adalah **plan pertama** penggu
           "surah": 2,
           "verse": 11,
           "juz": 1,
-          "surahName": "Al-Baqarah"
+          "surahNameId": "Al-Baqarah",
+          "surahNameArabic": "البقرة"
         },
         "endPosition": {
           "page": 4,
           "surah": 2,
           "verse": 25,
           "juz": 1,
-          "surahName": "Al-Baqarah"
+          "surahNameId": "Al-Baqarah",
+          "surahNameArabic": "البقرة"
         },
         "startedAt": "2026-09-06T12:15:00Z",
         "endedAt": "2026-09-06T12:23:00Z",
@@ -1427,7 +1458,8 @@ _(Catatan: Field `reflection` bersifat opsional)_
         "surah": 2,
         "verse": 255,
         "juz": 3,
-        "surahName": "Al-Baqarah"
+        "surahNameId": "Al-Baqarah",
+        "surahNameArabic": "البقرة"
       }
     },
     "schedules": []
@@ -1467,7 +1499,8 @@ _(Catatan: `schedules` berisi deretan jadwal baru dari hari resume sampai `targe
         "surah": 1,
         "verse": 1,
         "juz": 1,
-        "surahName": "Al-Fatihah"
+        "surahNameId": "Al-Fatihah",
+        "surahNameArabic": "الفاتحة"
       },
       "startSource": "manual",
       "startDate": "2026-09-06",
@@ -1517,7 +1550,8 @@ _(Catatan: `schedules` berisi deretan jadwal baru dari hari resume sampai `targe
         "surah": 1,
         "verse": 1,
         "juz": 1,
-        "surahName": "Al-Fatihah"
+        "surahNameId": "Al-Fatihah",
+        "surahNameArabic": "الفاتحة"
       },
       "startSource": "manual",
       "startDate": "2026-09-06",
@@ -1534,15 +1568,15 @@ _(Catatan: `schedules` berisi deretan jadwal baru dari hari resume sampai `targe
           "scheduleId": "s1234567-1234-5678-90ab-cdef12345678",
           "dayNumber": 1,
           "scheduledDate": "2026-09-06",
-          "startPosition": { "page": 1, "surah": 1, "verse": 1, "juz": 1, "surahName": "Al-Fatihah" },
-          "endPosition": { "page": 21, "surah": 2, "verse": 141, "juz": 1, "surahName": "Al-Baqarah" },
+          "startPosition": { "page": 1, "surah": 1, "verse": 1, "juz": 1, "surahNameId": "Al-Fatihah", "surahNameArabic": "الفاتحة" },
+          "endPosition": { "page": 21, "surah": 2, "verse": 141, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
           "status": "completed",
           "sessions": [
             {
               "sessionId": "ses-1234567-1234-5678-90ab-cdef12345678",
               "sessionNumber": 1,
-              "startPosition": { "page": 1, "surah": 1, "verse": 1, "juz": 1, "surahName": "Al-Fatihah" },
-              "endPosition": { "page": 4, "surah": 2, "verse": 25, "juz": 1, "surahName": "Al-Baqarah" },
+              "startPosition": { "page": 1, "surah": 1, "verse": 1, "juz": 1, "surahNameId": "Al-Fatihah", "surahNameArabic": "الفاتحة" },
+              "endPosition": { "page": 4, "surah": 2, "verse": 25, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
               "startedAt": "2026-09-06T08:30:00Z",
               "endedAt": "2026-09-06T08:40:00Z",
               "durationSeconds": 600
@@ -1553,8 +1587,8 @@ _(Catatan: `schedules` berisi deretan jadwal baru dari hari resume sampai `targe
           "scheduleId": "s2234567-1234-5678-90ab-cdef12345678",
           "dayNumber": 2,
           "scheduledDate": "2026-09-07",
-          "startPosition": { "page": 22, "surah": 2, "verse": 142, "juz": 2, "surahName": "Al-Baqarah" },
-          "endPosition": { "page": 42, "surah": 3, "verse": 91, "juz": 3, "surahName": "Ali 'Imran" },
+          "startPosition": { "page": 22, "surah": 2, "verse": 142, "juz": 2, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
+          "endPosition": { "page": 42, "surah": 3, "verse": 91, "juz": 3, "surahNameId": "Ali 'Imran", "surahNameArabic": "آل عمران" },
           "status": null,
           "sessions": []
         }
@@ -1741,15 +1775,15 @@ Model Dart UI mobile **dipetakan 1:1** ke objek di bawah (nama field sama, camel
   "date": "2026-09-13",
   "timeRange": "05:00 – 14:00",
   "verseRange": "Al-Baqarah 41 – 60",
-  "start": { "surah": 2, "verse": 41, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة", "juz": 1, "page": 5 },
-  "end": { "surah": 2, "verse": 60, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة", "juz": 1, "page": 7 },
+  "start": { "page": 5, "surah": 2, "verse": 41, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
+  "end": { "page": 7, "surah": 2, "verse": 60, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
   "verseCount": 20,
   "status": "running",
   "holderName": "Kamu",
   "isMe": true,
   "isHidden": false,
   "isOpenForRelay": false,
-  "resumeFrom": { "surah": 2, "verse": 41, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة", "juz": 1, "page": 7 }
+  "resumeFrom": { "page": 7, "surah": 2, "verse": 41, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" }
 }
 ```
 
@@ -1834,7 +1868,7 @@ Papan **selalu urut waktu** (hari → jam).
 Dipakai `RelaySlot.start`/`.end` **dan** `MemberReading.start`/`.end` — supaya kartu bisa menampilkan nama surah Latin + Arab, halaman, juz, jumlah ayat **tanpa parsing** `verseRange`.
 
 ```json
-{ "surah": 2, "verse": 41, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة", "juz": 1, "page": 5 }
+{ "page": 5, "surah": 2, "verse": 41, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" }
 ```
 
 | Field             | Tipe   | Nullable | Catatan                                                                |
@@ -1995,18 +2029,18 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail. Roster anggota 
       {
         "id": "slot-3", "dayNumber": 2, "date": "2026-09-13", "timeRange": "05:00 – 14:00",
         "verseRange": "Al-Baqarah 41 – 60",
-        "start": { "surah": 2, "verse": 41, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة", "juz": 1, "page": 5 },
-        "end": { "surah": 2, "verse": 60, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة", "juz": 1, "page": 7 },
-        "verseCount": 20, "status": "running", "holderName": "Kamu", "isMe": true, "isHidden": false, "isOpenForRelay": false, "resumeFrom": { "surah": 2, "verse": 41, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة", "juz": 1, "page": 7 }
+        "start": { "page": 5, "surah": 2, "verse": 41, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
+        "end": { "page": 7, "surah": 2, "verse": 60, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
+        "verseCount": 20, "status": "running", "holderName": "Kamu", "isMe": true, "isHidden": false, "isOpenForRelay": false, "resumeFrom": { "page": 7, "surah": 2, "verse": 41, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" }
       }
     ],
     "openRelayCount": 7,
     "mySlot": {
       "id": "slot-3", "dayNumber": 2, "date": "2026-09-13", "timeRange": "05:00 – 14:00",
       "verseRange": "Al-Baqarah 41 – 60",
-      "start": { "surah": 2, "verse": 41, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة", "juz": 1, "page": 5 },
-      "end": { "surah": 2, "verse": 60, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة", "juz": 1, "page": 7 },
-      "verseCount": 20, "status": "running", "holderName": "Kamu", "isMe": true, "isHidden": false, "isOpenForRelay": false, "resumeFrom": { "surah": 2, "verse": 41, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة", "juz": 1, "page": 7 }
+      "start": { "page": 5, "surah": 2, "verse": 41, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
+      "end": { "page": 7, "surah": 2, "verse": 60, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
+      "verseCount": 20, "status": "running", "holderName": "Kamu", "isMe": true, "isHidden": false, "isOpenForRelay": false, "resumeFrom": { "page": 7, "surah": 2, "verse": 41, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" }
     }
   }
 }
@@ -2292,8 +2326,8 @@ Field opsional — kirim hanya yang berubah. **`mode` TIDAK boleh** ada di sini 
         "readings": [
           {
             "id": "slot-3", "verseRange": "Al-Baqarah 41 – 60",
-            "start": { "surah": 2, "verse": 41, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة", "juz": 1, "page": 5 },
-            "end": { "surah": 2, "verse": 60, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة", "juz": 1, "page": 7 },
+            "start": { "page": 5, "surah": 2, "verse": 41, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
+            "end": { "page": 7, "surah": 2, "verse": 60, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
             "verseCount": 20, "status": "running", "date": "2026-10-06", "timeRange": "05:00 – 14:00"
           }
         ]
@@ -2509,8 +2543,8 @@ penulis status `done`, dan yang membuat `collectiveProgressPercent` bergerak.
       "groupId": "uuid-grup",
       "slotId": "uuid-porsi",
       "userId": "uuid-user",
-      "start": { "surah": 2, "verse": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة", "juz": 1, "page": 2 },
-      "end":   { "surah": 2, "verse": 20, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة", "juz": 1, "page": 3 },
+      "start": { "page": 2, "surah": 2, "verse": 1, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
+      "end":   { "page": 3, "surah": 2, "verse": 20, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
       "startedAt": "2026-09-12T08:00:00Z",
       "endedAt": "2026-09-12T08:10:00Z",
       "durationSeconds": 600,
@@ -3703,14 +3737,16 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
           "surah": 5,
           "verse": 82,
           "juz": 7,
-          "surahName": "Al-Ma'idah"
+          "surahNameId": "Al-Ma'idah",
+          "surahNameArabic": "المائدة"
         },
         "endPosition": {
           "page": 130,
           "surah": 6,
           "verse": 35,
           "juz": 7,
-          "surahName": "Al-An'am"
+          "surahNameId": "Al-An'am",
+          "surahNameArabic": "الأنعام"
         },
         "pagesRead": 10,
         "versesRead": 55,
@@ -3829,28 +3865,28 @@ Read-model rekap mingguan untuk ditampilkan Senin pagi. Dibatasi ke Pro.
           "surah": 5,
           "verse": 1,
           "juz": 6,
-          "surahName": "Al-Ma'idah",
-          "surahNameAr": "المائدة"
+          "surahNameId": "Al-Ma'idah",
+          "surahNameArabic": "المائدة"
         },
         "endPosition": {
           "page": 112,
           "surah": 5,
           "verse": 40,
           "juz": 6,
-          "surahName": "Al-Ma'idah",
-          "surahNameAr": "المائدة"
+          "surahNameId": "Al-Ma'idah",
+          "surahNameArabic": "المائدة"
         },
         "sessions": [
           {
-            "startPosition": { "page": 106, "surah": 5, "verse": 1, "juz": 6, "surahName": "Al-Ma'idah", "surahNameAr": "المائدة" },
-            "endPosition": { "page": 109, "surah": 5, "verse": 20, "juz": 6, "surahName": "Al-Ma'idah", "surahNameAr": "المائدة" },
+            "startPosition": { "page": 106, "surah": 5, "verse": 1, "juz": 6, "surahNameId": "Al-Ma'idah", "surahNameArabic": "المائدة" },
+            "endPosition": { "page": 109, "surah": 5, "verse": 20, "juz": 6, "surahNameId": "Al-Ma'idah", "surahNameArabic": "المائدة" },
             "durationSeconds": 600,
             "startedAt": "2026-09-28T05:10:00+07:00",
             "endedAt": "2026-09-28T05:20:00+07:00"
           },
           {
-            "startPosition": { "page": 109, "surah": 5, "verse": 20, "juz": 6, "surahName": "Al-Ma'idah", "surahNameAr": "المائدة" },
-            "endPosition": { "page": 112, "surah": 5, "verse": 40, "juz": 6, "surahName": "Al-Ma'idah", "surahNameAr": "المائدة" },
+            "startPosition": { "page": 109, "surah": 5, "verse": 20, "juz": 6, "surahNameId": "Al-Ma'idah", "surahNameArabic": "المائدة" },
+            "endPosition": { "page": 112, "surah": 5, "verse": 40, "juz": 6, "surahNameId": "Al-Ma'idah", "surahNameArabic": "المائدة" },
             "durationSeconds": 900,
             "startedAt": "2026-09-28T20:05:00+07:00",
             "endedAt": "2026-09-28T20:20:00+07:00"
@@ -3880,7 +3916,9 @@ _(Catatan: `dailyBreakdown` berisi tepat 7 item dari `weekStart` sampai `weekSta
 
 _Field `planName`, `surahNameId`, `surahNameArabic` bersifat opsional dan hanya muncul saat hari itu punya jadwal khatam; hari tanpa jadwal menghilangkannya (`omitempty`). Saat satu tanggal punya lebih dari satu jadwal, jadwal dengan `dayNumber` terkecil yang dipakai. `surahNameId` adalah nama surah versi Indonesia dan `surahNameArabic` versi Arab._
 
-_`startPosition` dan `endPosition` adalah rentang **sesi baca aktual** hari itu (bukan yang dijadwalkan): `startPosition` = sesi paling awal, `endPosition` = sesi paling akhir. Keduanya hanya muncul kalau ada sesi baca. Setiap posisi berisi `page`, `surah`, `verse`, `juz` (nullable — field hilang bila tidak diketahui) plus `surahName` (Indonesia) dan `surahNameAr` (Arab)._
+_`startPosition` dan `endPosition` adalah rentang **sesi baca aktual** hari itu (bukan yang dijadwalkan): `startPosition` = sesi paling awal, `endPosition` = sesi paling akhir. Keduanya hanya muncul kalau ada sesi baca. Setiap posisi berisi `page`, `surah`, `verse`, `juz` (nullable — field hilang bila tidak diketahui) plus `surahNameId` (Indonesia) dan `surahNameArabic` (Arab)._
+
+> **Perubahan kontrak (posisi terpadu):** seluruh objek posisi (`startPosition`, `endPosition`, `resumeFrom`, `lastReadPosition`, `start`, `end` pada `RelaySlot`/`MemberReading`, `resumedFrom`, `mySlot`) memakai **satu bentuk yang sama**: `page`, `surah`, `verse`, `juz`, `surahNameId`, `surahNameArabic` — keenam field selalu hadir (tanpa `omitempty`). Bentuk lama yang memakai `surahName` (dan `surahNameAr` pada recap) sudah tidak dipakai lagi.
 
 _`sessions` berisi seluruh sesi baca hari itu (muncul saat user membaca satu sesi atau lebih), masing-masing `startPosition`, `endPosition`, `durationSeconds`, `startedAt`, dan `endedAt`. Bila hari itu tanpa sesi, `startPosition`/`endPosition`/`sessions` tidak disertakan._
 

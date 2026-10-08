@@ -228,3 +228,71 @@ func TestInviteView_ClosedAtRendered(t *testing.T) {
 		t.Fatalf("undangan terbuka closedAt harus nil")
 	}
 }
+
+// TestSessionSummaryFor merangkum sesi sebuah porsi: jumlah, total durasi, dan
+// posisi terakhir. Ini yang membedakannya dari resumeFrom — ringkasan
+// menggambarkan PORYI (unit bacaan bersama), bukan aktivitas pribadi pemanggil.
+func TestSessionSummaryFor(t *testing.T) {
+	t.Parallel()
+
+	t.Run("tanpa sesi -> nil", func(t *testing.T) {
+		if got := sessionSummaryFor(nil); got != nil {
+			t.Fatalf("tanpa sesi harus nil, dapat %+v", got)
+		}
+	})
+
+	t.Run("satu sesi", func(t *testing.T) {
+		got := sessionSummaryFor([]repository.SessionRecord{
+			{Start: ptrVerse(verse(2, 1)), End: ptrVerse(verse(2, 10)), DurationSeconds: 300},
+		})
+		if got == nil || got.SessionCount != 1 || got.TotalDurationSeconds != 300 {
+			t.Fatalf("ringkasan salah: %+v", got)
+		}
+		if got.LastReadPosition == nil || got.LastReadPosition.Verse != 10 {
+			t.Fatalf("posisi terakhir = %+v, mau Al-Baqarah 10", got.LastReadPosition)
+		}
+	})
+
+	t.Run("durasi dijumlahkan lintas sesi", func(t *testing.T) {
+		got := sessionSummaryFor([]repository.SessionRecord{
+			{Start: ptrVerse(verse(2, 1)), End: ptrVerse(verse(2, 5)), DurationSeconds: 120},
+			{Start: ptrVerse(verse(2, 6)), End: ptrVerse(verse(2, 1)), DurationSeconds: 0}, // durasi kosong
+			{Start: ptrVerse(verse(2, 7)), End: ptrVerse(verse(2, 9)), DurationSeconds: 480},
+		})
+		if got.SessionCount != 3 || got.TotalDurationSeconds != 600 {
+			t.Fatalf("ringkasan = %+v, mau 3 sesi / 600 detik", got)
+		}
+	})
+
+	// Posisi = End sesi TERAKHIR yang punya End, bukan yang terjauh. Mengunci
+	// perbedaan penting dari resumeFrom (yang memakai ujung TERJAUH).
+	t.Run("posisi terakhir dari sesi terakhir, bukan terjauh", func(t *testing.T) {
+		got := sessionSummaryFor([]repository.SessionRecord{
+			{End: ptrVerse(verse(2, 20)), DurationSeconds: 10}, // terjauh
+			{End: ptrVerse(verse(2, 8)), DurationSeconds: 10},  // terakhir, lebih pendek
+		})
+		if got.LastReadPosition == nil || got.LastReadPosition.Verse != 8 {
+			t.Fatalf("posisi = %+v, mau Al-Baqarah 8 (sesi terakhir, bukan terjauh)", got.LastReadPosition)
+		}
+	})
+
+	t.Run("sesi tanpa End tak menggeser posisi", func(t *testing.T) {
+		got := sessionSummaryFor([]repository.SessionRecord{
+			{End: ptrVerse(verse(2, 12)), DurationSeconds: 60},
+			{Start: ptrVerse(verse(2, 13))}, // belum ditutup
+		})
+		if got.LastReadPosition == nil || got.LastReadPosition.Verse != 12 {
+			t.Fatalf("posisi = %+v, mau Al-Baqarah 12 (sesi terbuka dilewati)", got.LastReadPosition)
+		}
+		if got.SessionCount != 2 {
+			t.Fatalf("sesi terbuka tetap dihitung: %+v", got)
+		}
+	})
+
+	t.Run("semua sesi tanpa End -> posisi nil", func(t *testing.T) {
+		got := sessionSummaryFor([]repository.SessionRecord{{Start: ptrVerse(verse(2, 1))}})
+		if got == nil || got.LastReadPosition != nil {
+			t.Fatalf("posisi harus nil bila tak ada End: %+v", got)
+		}
+	})
+}

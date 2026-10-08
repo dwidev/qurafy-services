@@ -212,6 +212,10 @@ func (s *Service) CreateGroupSession(ctx context.Context, input CreateGroupSessi
 	}
 
 	slotView := buildRelaySlot(finalSlot, input.UserID, "", true)
+	// Ringkasan sesi porsi: gabungkan riwayat yang sudah dimuat di awal dengan
+	// sesi yang baru dibuat — `previous` sudah ada di memori, jadi nol query
+	// tambahan. Ringkasan tetap terisi walau porsi kini tuntas (riwayatnya nyata).
+	slotView.SessionSummary = sessionSummaryFor(append(previous, created))
 	// Petunjuk lanjut: ujung sesi TERJAUH dari porsi ini + 1. `endIdx` sudah
 	// dihitung di atas, jadi tak perlu query ulang. Porsi yang baru saja tuntas
 	// tak punya lanjutan — jaga konsisten dengan resumeFromFor.

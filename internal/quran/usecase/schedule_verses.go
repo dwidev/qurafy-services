@@ -12,27 +12,19 @@ import (
 	"qurafy-services/pkg/quran"
 )
 
-type ScheduleReadingPosition struct {
-	Page      int    `json:"page"`
-	Surah     int    `json:"surah"`
-	Verse     int    `json:"verse"`
-	Juz       int    `json:"juz"`
-	SurahName string `json:"surahName"`
-}
-
 // ScheduleVersesResponse adalah bentuk ayat satu rentang seperti tampil di wire
 // shape. Bentuk ini dipakai bersama oleh jalur personal (lewat schedule) dan
 // jalur grup (lewat porsi estafet), jadi field identitasnya bersifat opsional:
 // scheduleId terisi untuk personal, groupId+slotId terisi untuk grup.
 type ScheduleVersesResponse struct {
-	ScheduleID    string                  `json:"scheduleId,omitempty"`
-	GroupID       string                  `json:"groupId,omitempty"`
-	SlotID        string                  `json:"slotId,omitempty"`
-	StartPosition ScheduleReadingPosition `json:"startPosition"`
-	EndPosition   ScheduleReadingPosition `json:"endPosition"`
-	NextVerse     *json.RawMessage        `json:"nextVerse,omitempty"`
-	TotalVerses   int                     `json:"totalVerses"`
-	Verses        []json.RawMessage       `json:"verses"`
+	ScheduleID    string            `json:"scheduleId,omitempty"`
+	GroupID       string            `json:"groupId,omitempty"`
+	SlotID        string            `json:"slotId,omitempty"`
+	StartPosition quran.Position    `json:"startPosition"`
+	EndPosition   quran.Position    `json:"endPosition"`
+	NextVerse     *json.RawMessage  `json:"nextVerse,omitempty"`
+	TotalVerses   int               `json:"totalVerses"`
+	Verses        []json.RawMessage `json:"verses"`
 }
 
 // VerseRangeRef menandai asal sebuah rentang ayat, supaya penyaji rentang yang
@@ -185,19 +177,21 @@ func (s *Service) versesForRange(
 		ScheduleID: ref.ScheduleID,
 		GroupID:    ref.GroupID,
 		SlotID:     ref.SlotID,
-		StartPosition: ScheduleReadingPosition{
-			Page:      startPage,
-			Surah:     startPos.Surah,
-			Verse:     startPos.Verse,
-			Juz:       quran.JuzForGlobalIndex(startVerse),
-			SurahName: startSurahMeta.NameEn,
+		StartPosition: quran.Position{
+			Page:            startPage,
+			Surah:           startPos.Surah,
+			Verse:           startPos.Verse,
+			Juz:             quran.JuzForGlobalIndex(startVerse),
+			SurahNameID:     startSurahMeta.NameEn,
+			SurahNameArabic: startSurahMeta.NameAr,
 		},
-		EndPosition: ScheduleReadingPosition{
-			Page:      endPage,
-			Surah:     endPos.Surah,
-			Verse:     endPos.Verse,
-			Juz:       quran.JuzForGlobalIndex(endVerse),
-			SurahName: endSurahMeta.NameEn,
+		EndPosition: quran.Position{
+			Page:            endPage,
+			Surah:           endPos.Surah,
+			Verse:           endPos.Verse,
+			Juz:             quran.JuzForGlobalIndex(endVerse),
+			SurahNameID:     endSurahMeta.NameEn,
+			SurahNameArabic: endSurahMeta.NameAr,
 		},
 		NextVerse:   nextVerseRaw,
 		TotalVerses: len(scheduleVerses),

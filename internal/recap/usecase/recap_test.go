@@ -326,23 +326,23 @@ func TestGetWeeklyRecap_IncludesPositionsAndSessions(t *testing.T) {
 			SurahNameID:     "Al-Fatihah",
 			SurahNameArabic: "الفاتحة",
 			StartPosition: &entity.RecapPosition{
-				Page: intPtr(1), Surah: intPtr(1), Verse: intPtr(1), Juz: intPtr(1),
-				SurahName: "Al-Fatihah", SurahNameAr: "الفاتحة",
+				Page: 1, Surah: 1, Verse: 1, Juz: 1,
+				SurahNameID: "Al-Fatihah", SurahNameArabic: "الفاتحة",
 			},
 			EndPosition: &entity.RecapPosition{
-				Page: intPtr(2), Surah: intPtr(2), Verse: intPtr(5), Juz: intPtr(1),
-				SurahName: "Al-Baqarah", SurahNameAr: "البقرة",
+				Page: 2, Surah: 2, Verse: 5, Juz: 1,
+				SurahNameID: "Al-Baqarah", SurahNameArabic: "البقرة",
 			},
 			Sessions: []entity.RecapSession{
 				{
-					StartPosition:   &entity.RecapPosition{Page: intPtr(1), Surah: intPtr(1)},
-					EndPosition:     &entity.RecapPosition{Page: intPtr(1), Surah: intPtr(1)},
+					StartPosition:   &entity.RecapPosition{Page: 1, Surah: 1},
+					EndPosition:     &entity.RecapPosition{Page: 1, Surah: 1},
 					DurationSeconds: intPtr(300),
 					StartedAt:       &startedAt,
 				},
 				{
-					StartPosition:   &entity.RecapPosition{Page: intPtr(2), Surah: intPtr(2)},
-					EndPosition:     &entity.RecapPosition{Page: intPtr(2), Surah: intPtr(2)},
+					StartPosition:   &entity.RecapPosition{Page: 2, Surah: 2},
+					EndPosition:     &entity.RecapPosition{Page: 2, Surah: 2},
 					DurationSeconds: intPtr(600),
 					StartedAt:       &startedAt,
 				},
@@ -360,14 +360,14 @@ func TestGetWeeklyRecap_IncludesPositionsAndSessions(t *testing.T) {
 	}
 
 	monday := res.DailyBreakdown[0]
-	if monday.StartPosition == nil || monday.StartPosition.SurahName != "Al-Fatihah" {
-		t.Fatalf("expected startPosition with surahName, got %+v", monday.StartPosition)
+	if monday.StartPosition == nil || monday.StartPosition.SurahNameID != "Al-Fatihah" {
+		t.Fatalf("expected startPosition with surahNameId, got %+v", monday.StartPosition)
 	}
-	if monday.StartPosition.SurahNameAr != "الفاتحة" {
-		t.Errorf("expected startPosition surahNameAr, got %q", monday.StartPosition.SurahNameAr)
+	if monday.StartPosition.SurahNameArabic != "الفاتحة" {
+		t.Errorf("expected startPosition surahNameArabic, got %q", monday.StartPosition.SurahNameArabic)
 	}
-	if monday.EndPosition == nil || monday.EndPosition.SurahName != "Al-Baqarah" {
-		t.Fatalf("expected endPosition with surahName, got %+v", monday.EndPosition)
+	if monday.EndPosition == nil || monday.EndPosition.SurahNameID != "Al-Baqarah" {
+		t.Fatalf("expected endPosition with surahNameId, got %+v", monday.EndPosition)
 	}
 	if len(monday.Sessions) != 2 {
 		t.Fatalf("expected 2 sessions, got %d", len(monday.Sessions))

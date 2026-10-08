@@ -1,14 +1,17 @@
 package entity
 
-import "time"
+import (
+	"time"
 
-type ReadingPosition struct {
-	Page      int    `json:"page"`
-	Surah     int    `json:"surah"`
-	Verse     int    `json:"verse"`
-	Juz       int    `json:"juz"`
-	SurahName string `json:"surahName"`
-}
+	quranpkg "qurafy-services/pkg/quran"
+)
+
+// ReadingPosition adalah alias dari tipe posisi bersama (quran.Position).
+// Dipertahankan sebagai nama domain; wire shape-nya kini seragam dengan
+// khatam personal, grup, dan recap.
+//
+// BREAKING (belum rilis): `surahName` → `surahNameId` + `surahNameArabic`.
+type ReadingPosition = quranpkg.Position
 
 type Summary struct {
 	TotalReadingSeconds  int     `json:"totalReadingSeconds"`

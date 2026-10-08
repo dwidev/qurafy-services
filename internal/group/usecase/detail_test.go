@@ -631,3 +631,115 @@ func TestTakeSlot_UnknownSlot(t *testing.T) {
 		t.Fatal("porsi tak ada harus error")
 	}
 }
+
+// sessionSummary mengisi SEMUA porsi (termasuk milik orang lain), berbeda dari
+// resumeFrom yang hanya porsi pemanggil. Ringkasan menggambarkan porsi sebagai
+// unit bacaan bersama, bukan aktivitas pribadi pemanggil.
+func TestDetail_SessionSummaryForAllSlots(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
+
+	store.slots[groupID] = []repository.RelaySlotRecord{
+		slot(groupID, 1, day(2026, 9, 12), 2, 1, 2, 20, grouventity.RelaySlotRunning, "u-host"),
+		slot(groupID, 2, day(2026, 9, 13), 2, 21, 2, 40, grouventity.RelaySlotRunning, "u-other"),
+		slot(groupID, 3, day(2026, 9, 14), 2, 41, 2, 60, grouventity.RelaySlotScheduled, "u-host"),
+	}
+	g := store.groups[groupID]
+	g.IsStarted = true
+	store.groups[groupID] = g
+	store.members[groupID] = append(store.members[groupID], repository.MemberRow{
+		UserID: "u-other", Role: grouventity.MemberRoleMember,
+		MembershipStatus: grouventity.MembershipActive, Name: "u-other",
+		ProgressVisible: true,
+	})
+
+	ownID := store.slots[groupID][0].ID
+	otherID := store.slots[groupID][1].ID
+	store.sessions[groupID] = []repository.SessionRecord{
+		{ID: "s-own", GroupID: groupID, SlotID: ownID, Start: ptrVerse(verse(2, 1)), End: ptrVerse(verse(2, 10)), DurationSeconds: 300},
+		// Porsi orang lain PUNYA riwayat → ringkasannya harus terisi.
+		{ID: "s-other", GroupID: groupID, SlotID: otherID, Start: ptrVerse(verse(2, 21)), End: ptrVerse(verse(2, 30)), DurationSeconds: 200},
+	}
+
+	detail, err := svc.Detail(ctx, groupID, "u-host")
+	if err != nil {
+		t.Fatalf("Detail: %v", err)
+	}
+
+	byID := map[string]grouventity.RelaySlot{}
+	for _, s := range detail.RelaySlots {
+		byID[s.ID] = s
+	}
+
+	// Porsi sendiri: ringkasan terisi.
+	own := byID[ownID]
+	if own.SessionSummary == nil || own.SessionSummary.SessionCount != 1 || own.SessionSummary.TotalDurationSeconds != 300 {
+		t.Fatalf("ringkasan porsi sendiri salah: %+v", own.SessionSummary)
+	}
+
+	// Porsi ORANG LAIN: ringkasan harus tetap terisi (inilah bedanya dari resumeFrom).
+	other := byID[otherID]
+	if other.SessionSummary == nil || other.SessionSummary.SessionCount != 1 {
+		t.Fatalf("ringkasan porsi orang lain harus terisi: %+v", other.SessionSummary)
+	}
+	if other.ResumeFrom != nil {
+		t.Fatalf("resumeFrom porsi orang lain harus tetap null: %+v", other.ResumeFrom)
+	}
+
+	// Porsi tanpa sesi: ringkasan null.
+	if sched := byID[store.slots[groupID][2].ID]; sched.SessionSummary != nil {
+		t.Fatalf("porsi tanpa sesi harus null, dapat %+v", sched.SessionSummary)
+	}
+}
+
+// Porsi yang sudah di-relay: ringkasan menjumlahkan sesi SELURUH pemegang
+// (A lalu B), sesuai sifat estafet — porsi = satu unit bacaan bersama.
+func TestDetail_SessionSummaryAggregatesAcrossHolders(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
+
+	// Porsi kini dipegang B (u-other), tapi dulu dibaca A (u-host).
+	rec := slot(groupID, 1, day(2026, 9, 12), 2, 1, 2, 20, grouventity.RelaySlotRunning, "u-other")
+	store.slots[groupID] = []repository.RelaySlotRecord{rec}
+	g := store.groups[groupID]
+	g.IsStarted = true
+	store.groups[groupID] = g
+	store.members[groupID] = append(store.members[groupID], repository.MemberRow{
+		UserID: "u-other", Role: grouventity.MemberRoleMember,
+		MembershipStatus: grouventity.MembershipActive, Name: "u-other",
+		ProgressVisible: true,
+	})
+
+	// Dua sesi milik A, satu sesi milik B — semuanya pada porsi yang sama.
+	store.sessions[groupID] = []repository.SessionRecord{
+		{ID: "a-1", GroupID: groupID, SlotID: rec.ID, Start: ptrVerse(verse(2, 1)), End: ptrVerse(verse(2, 5)), DurationSeconds: 100},
+		{ID: "a-2", GroupID: groupID, SlotID: rec.ID, Start: ptrVerse(verse(2, 6)), End: ptrVerse(verse(2, 10)), DurationSeconds: 150},
+		{ID: "b-1", GroupID: groupID, SlotID: rec.ID, Start: ptrVerse(verse(2, 11)), End: ptrVerse(verse(2, 15)), DurationSeconds: 250},
+	}
+
+	detail, err := svc.Detail(ctx, groupID, "u-host")
+	if err != nil {
+		t.Fatalf("Detail: %v", err)
+	}
+
+	var target *grouventity.RelaySlot
+	for i := range detail.RelaySlots {
+		if detail.RelaySlots[i].ID == rec.ID {
+			target = &detail.RelaySlots[i]
+		}
+	}
+	if target == nil {
+		t.Fatal("porsi tak ditemukan di payload")
+	}
+	if target.SessionSummary == nil {
+		t.Fatal("ringkasan harus terisi")
+	}
+	if target.SessionSummary.SessionCount != 3 || target.SessionSummary.TotalDurationSeconds != 500 {
+		t.Fatalf("ringkasan = %+v, mau 3 sesi / 500 detik (A2 + B1)", target.SessionSummary)
+	}
+	if target.SessionSummary.LastReadPosition == nil || target.SessionSummary.LastReadPosition.Verse != 15 {
+		t.Fatalf("posisi terakhir = %+v, mau Al-Baqarah 15", target.SessionSummary.LastReadPosition)
+	}
+}

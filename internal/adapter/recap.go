@@ -193,33 +193,19 @@ func (a *RecapScheduleSource) sessionsByDate(ctx context.Context, userID string,
 }
 
 // buildPosition maps a stored reading position into the recap shape, resolving
-// the surah's Indonesian and Arabic names.
+// the surah's Latin and Arabic names. Tipe recap kini sama dengan tipe posisi
+// bersama (quran.Position), jadi field-nya wajib dan tak perlu pointer.
 func (a *RecapScheduleSource) buildPosition(ctx context.Context, pos khatamentity.ReadingPosition) *recapentity.RecapPosition {
 	_, surahNameID, surahNameArabic := a.resolveSurah(ctx, pos.Surah)
 
-	position := &recapentity.RecapPosition{
-		SurahName:   surahNameID,
-		SurahNameAr: surahNameArabic,
+	return &recapentity.RecapPosition{
+		Page:            pos.Page,
+		Surah:           pos.Surah,
+		Verse:           pos.Verse,
+		Juz:             pos.Juz,
+		SurahNameID:     surahNameID,
+		SurahNameArabic: surahNameArabic,
 	}
-
-	if pos.Page > 0 {
-		page := pos.Page
-		position.Page = &page
-	}
-	if pos.Surah > 0 {
-		surah := pos.Surah
-		position.Surah = &surah
-	}
-	if pos.Verse > 0 {
-		verse := pos.Verse
-		position.Verse = &verse
-	}
-	if pos.Juz > 0 {
-		juz := pos.Juz
-		position.Juz = &juz
-	}
-
-	return position
 }
 
 // resolveSurah returns the surah id, Indonesian name, and Arabic name. Names are

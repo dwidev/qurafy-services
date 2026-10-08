@@ -1,6 +1,10 @@
 package entity
 
-import "time"
+import (
+	"time"
+
+	quranpkg "qurafy-services/pkg/quran"
+)
 
 // DailyStat captures the per-date aggregate stats needed to build a weekly recap.
 // Deliberately contains only numbers and flags — no reflection, note, or pauseReason
@@ -52,18 +56,13 @@ type DailyRecap struct {
 	Reflection      *ReflectionPayload `json:"reflection,omitempty"`
 }
 
-// RecapPosition is a reading position as the recap exposes it. SurahName is the
-// Indonesian name and SurahNameAr the Arabic one; both may be empty when the
-// surah is unknown. All fields are pointers so a missing value stays absent
-// rather than collapsing to zero.
-type RecapPosition struct {
-	Page        *int   `json:"page,omitempty"`
-	Surah       *int   `json:"surah,omitempty"`
-	Verse       *int   `json:"verse,omitempty"`
-	Juz         *int   `json:"juz,omitempty"`
-	SurahName   string `json:"surahName,omitempty"`
-	SurahNameAr string `json:"surahNameAr,omitempty"`
-}
+// RecapPosition adalah alias dari tipe posisi bersama (quran.Position).
+// Sebelumnya punya `surahName` + `surahNameAr` dan juz/page pointer; kini
+// seragam: `surahNameId` + `surahNameArabic`, juz/page wajib.
+//
+// BREAKING (belum rilis): `surahNameAr` → `surahNameArabic`, `surahName` →
+// `surahNameId`.
+type RecapPosition = quranpkg.Position
 
 // RecapSession is one reading session on a recap day. Reported only when the
 // reader ran one or more sessions that day.

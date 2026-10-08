@@ -64,12 +64,15 @@ func TestCreateSession_Success(t *testing.T) {
 		t.Errorf("expected durationSeconds 600, got %d", result.DurationSeconds)
 	}
 
-	if result.StartPosition.SurahName != "Al-Fatihah" {
-		t.Errorf("expected startPosition surahName Al-Fatihah, got %s", result.StartPosition.SurahName)
+	if result.StartPosition.SurahNameID != "Al-Fatihah" {
+		t.Errorf("expected startPosition surahNameId Al-Fatihah, got %s", result.StartPosition.SurahNameID)
+	}
+	if result.StartPosition.SurahNameArabic != "الفاتحة" {
+		t.Errorf("expected startPosition surahNameArabic الفاتحة, got %s", result.StartPosition.SurahNameArabic)
 	}
 
-	if result.EndPosition == nil || result.EndPosition.SurahName != "Al-Baqarah" {
-		t.Errorf("expected endPosition surahName Al-Baqarah, got %+v", result.EndPosition)
+	if result.EndPosition == nil || result.EndPosition.SurahNameID != "Al-Baqarah" {
+		t.Errorf("expected endPosition surahNameId Al-Baqarah, got %+v", result.EndPosition)
 	}
 }
 
