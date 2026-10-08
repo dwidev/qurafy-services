@@ -208,6 +208,25 @@ func TestVersePosition_NilForInvalid(t *testing.T) {
 	}
 }
 
+// TestVersePosition_AlwaysUsesMetadataNames memastikan nama surah selalu diambil
+// dari metadata (surah, ayah) — bukan dari input klien. Sesi grup hanya membaca
+// Surah & Verse dari payload; nama tak pernah dipercaya mentah-mentah.
+func TestVersePosition_AlwaysUsesMetadataNames(t *testing.T) {
+	got := versePosition(2, 255)
+	if got == nil {
+		t.Fatal("versePosition(2,255) nil")
+	}
+	if got.SurahNameID != "Al-Baqarah" {
+		t.Errorf("surahNameId = %q, mau Al-Baqarah", got.SurahNameID)
+	}
+	if got.SurahNameArabic != "البقرة" {
+		t.Errorf("surahNameArabic = %q, mau البقرة", got.SurahNameArabic)
+	}
+	if got.Juz == 0 || got.Page == 0 {
+		t.Errorf("juz/page tidak terisi: %+v", got)
+	}
+}
+
 // TestInviteView_ClosedAtRendered memastikan closedAt muncul sebagai RFC3339 saat
 // undangan tertutup, dan nil saat terbuka.
 func TestInviteView_ClosedAtRendered(t *testing.T) {

@@ -170,6 +170,45 @@ func TestResolveStartPosition(t *testing.T) {
 	}
 }
 
+func TestEnrichPosition_OverwritesClientSuppliedNames(t *testing.T) {
+	// Klien boleh mengirim nama kosong atau salah: server selalu menimpanya
+	// dari metadata surah, jadi apa pun yang masuk ke DB selalu terisi.
+	cases := []struct {
+		name string
+		pos  entity.ReadingPosition
+	}{
+		{"kosong", entity.ReadingPosition{Surah: 2, Verse: 255}},
+		{"nama latin salah", entity.ReadingPosition{Surah: 2, Verse: 255, SurahNameID: "Salah"}},
+		{"nama arab salah", entity.ReadingPosition{Surah: 2, Verse: 255, SurahNameArabic: "خطأ"}},
+		{"keduanya nama lama", entity.ReadingPosition{Surah: 2, Verse: 255, SurahNameID: "Old", SurahNameArabic: "Old"}},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := EnrichPosition(tc.pos)
+			if got.SurahNameID != "Al-Baqarah" {
+				t.Errorf("surahNameId = %q, mau Al-Baqarah", got.SurahNameID)
+			}
+			if got.SurahNameArabic != "البقرة" {
+				t.Errorf("surahNameArabic = %q, mau البقرة", got.SurahNameArabic)
+			}
+			if got.Juz == 0 || got.Page == 0 {
+				t.Errorf("juz/page tidak terisi: %+v", got)
+			}
+		})
+	}
+}
+
+// Posisi dengan surah/ayat di luar rentang valid tak bisa diperkaya: guard
+// mengembalikannya apa adanya, tanpa panic. Jalur tulis tetap menolak posisi
+// seperti ini sebelum sampai ke DB (lihat validasi surah/verse > 0).
+func TestEnrichPosition_InvalidVerseLeftUntouched(t *testing.T) {
+	got := EnrichPosition(entity.ReadingPosition{Surah: 0, Verse: 1, SurahNameID: ""})
+	if got.SurahNameID != "" || got.SurahNameArabic != "" {
+		t.Errorf("posisi invalid tak boleh diisi nama: %+v", got)
+	}
+}
+
 func TestNextPosition(t *testing.T) {
 	pos := entity.ReadingPosition{Surah: 1, Verse: 7}
 	next := nextPosition(pos)

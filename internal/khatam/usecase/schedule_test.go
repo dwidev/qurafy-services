@@ -875,3 +875,69 @@ func TestCompleteSchedule_RejectsUnreasonableDuration(t *testing.T) {
 		t.Fatal("expected error when durationSeconds exceeds 24 hours, got nil")
 	}
 }
+
+// Klien boleh mengirim endPosition dengan surahNameId/surahNameArabic kosong —
+// BE mengisinya dari metadata. Sesi penutup yang tersimpan harus punya nama
+// surah yang benar di start maupun end, bukan string kosong.
+func TestCompleteSchedule_EnrichesClientPositionNames(t *testing.T) {
+	schedule := entity.PlanSchedule{
+		ID:            "sch-1",
+		PlanID:        "plan-1",
+		DayNumber:     1,
+		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
+		EndPosition:   entity.ReadingPosition{Surah: 2, Verse: 56},
+	}
+
+	scheduleRepo := &mockScheduleRepo{
+		findByIDFn: func(ctx context.Context, id string) (entity.PlanSchedule, bool, error) {
+			return schedule, true, nil
+		},
+	}
+	sessionRepo := &mockSessionRepo{
+		findByScheduleIDFn: func(ctx context.Context, scheduleID string) ([]entity.ReadingSession, error) {
+			return nil, nil
+		},
+	}
+
+	var createdSession entity.ReadingSession
+	mockKtx := &mockKhatamTx{
+		createSessionFn: func(ctx context.Context, session entity.ReadingSession) (entity.ReadingSession, error) {
+			createdSession = session
+			return session, nil
+		},
+		updateStatusFn: func(ctx context.Context, id string, status entity.ScheduleStatus) error {
+			return nil
+		},
+	}
+
+	svc := New(nil, scheduleRepo, sessionRepo, &mockTxBeginner{
+		beginTxFn: func(ctx context.Context) (database.Tx, error) {
+			return &mockTx{}, nil
+		},
+	}, nil)
+	svc.newTx = func(tx database.Tx) repository.KhatamTx {
+		return mockKtx
+	}
+
+	_, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
+		ScheduleID: "sch-1",
+		UserID:     "user-1",
+		// Nama sengaja dikosongkan, meniru klien yang tak mengirimkannya.
+		EndPosition:     entity.ReadingPosition{Surah: 2, Verse: 56},
+		EndedAt:         time.Now(),
+		DurationSeconds: 400,
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if createdSession.StartPosition.SurahNameID != "Al-Fatihah" {
+		t.Errorf("start surahNameId = %q, mau Al-Fatihah", createdSession.StartPosition.SurahNameID)
+	}
+	if createdSession.EndPosition == nil || createdSession.EndPosition.SurahNameID != "Al-Baqarah" {
+		t.Errorf("end surahNameId = %+v, mau Al-Baqarah", createdSession.EndPosition)
+	}
+	if createdSession.EndPosition == nil || createdSession.EndPosition.SurahNameArabic != "البقرة" {
+		t.Errorf("end surahNameArabic = %+v, mau البقرة", createdSession.EndPosition)
+	}
+}

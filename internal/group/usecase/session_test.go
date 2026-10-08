@@ -465,3 +465,46 @@ func TestCreateGroupSession_DoneKeepsSummary(t *testing.T) {
 		t.Fatalf("resumeFrom porsi tuntas harus null: %+v", res.Slot.ResumeFrom)
 	}
 }
+
+// Sesi grup hanya membaca Surah & Verse dari payload; nama surah yang dikirim
+// klien (termasuk kosong) diabaikan dan diisi dari metadata. Record yang
+// tersimpan harus punya nama lengkap di start maupun end.
+func TestCreateGroupSession_EnrichesClientPositionNames(t *testing.T) {
+	svc, store, groupID, slotID := seedStartedGroup(t, "u-host")
+	ctx := context.Background()
+
+	// Nama sengaja dikosongkan, meniru klien yang tak mengirimkannya.
+	start := grouventity.VersePosition{Surah: 2, Verse: 1}
+	end := grouventity.VersePosition{Surah: 2, Verse: 10}
+
+	if _, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
+		GroupID: groupID, UserID: "u-host", SlotID: slotID,
+		Start: start, End: &end,
+		StartedAt: startedAtFixed(), DurationSeconds: ptrInt(300),
+	}); err != nil {
+		t.Fatalf("CreateGroupSession: %v", err)
+	}
+
+	records := store.sessions[groupID]
+	if len(records) != 1 {
+		t.Fatalf("sesi tersimpan = %d, mau 1", len(records))
+	}
+	rec := records[0]
+
+	if rec.Start == nil || rec.Start.SurahNameID != "Al-Baqarah" {
+		t.Errorf("start surahNameId = %+v, mau Al-Baqarah", rec.Start)
+	}
+	if rec.Start == nil || rec.Start.SurahNameArabic != "البقرة" {
+		t.Errorf("start surahNameArabic = %+v, mau البقرة", rec.Start)
+	}
+	if rec.End == nil || rec.End.SurahNameID != "Al-Baqarah" {
+		t.Errorf("end surahNameId = %+v, mau Al-Baqarah", rec.End)
+	}
+	if rec.End == nil || rec.End.SurahNameArabic != "البقرة" {
+		t.Errorf("end surahNameArabic = %+v, mau البقرة", rec.End)
+	}
+	// juz/page juga diisi dari metadata, bukan dari klien (yang mengirim 0).
+	if rec.Start == nil || rec.Start.Juz == 0 || rec.Start.Page == 0 {
+		t.Errorf("start juz/page tidak terisi: %+v", rec.Start)
+	}
+}

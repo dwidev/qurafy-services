@@ -480,3 +480,60 @@ func TestCreateSession_RejectsUnreasonableDuration(t *testing.T) {
 		t.Fatal("expected error when durationSeconds exceeds 24 hours, got nil")
 	}
 }
+
+// Klien boleh mengirim startPosition/endPosition dengan surahNameId dan
+// surahNameArabic kosong — BE mengisinya dari metadata sebelum menyimpan. Yang
+// tersimpan harus nama surah yang benar, bukan string kosong.
+func TestCreateSession_EnrichesClientPositionNames(t *testing.T) {
+	schedule := entity.PlanSchedule{
+		ID:            "sch-1",
+		PlanID:        "plan-1",
+		DayNumber:     1,
+		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
+		EndPosition:   entity.ReadingPosition{Surah: 2, Verse: 50},
+	}
+
+	var savedSession entity.ReadingSession
+	sessionRepo := &mockSessionRepo{
+		findByScheduleIDFn: func(ctx context.Context, scheduleID string) ([]entity.ReadingSession, error) {
+			return nil, nil
+		},
+		createFn: func(ctx context.Context, session entity.ReadingSession) (entity.ReadingSession, error) {
+			savedSession = session
+			savedSession.CreatedAt = time.Now()
+			return savedSession, nil
+		},
+	}
+	scheduleRepo := &mockScheduleRepo{
+		findByIDFn: func(ctx context.Context, id string) (entity.PlanSchedule, bool, error) {
+			return schedule, true, nil
+		},
+	}
+
+	svc := New(nil, scheduleRepo, sessionRepo, nil, nil)
+
+	// Nama sengaja dikosongkan, meniru klien yang tak mengirimkannya.
+	_, err := svc.CreateSession(context.Background(), CreateSessionInput{
+		ScheduleID:    "sch-1",
+		UserID:        "user-1",
+		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
+		EndPosition:   &entity.ReadingPosition{Surah: 2, Verse: 20},
+		StartedAt:     time.Now(),
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if savedSession.StartPosition.SurahNameID != "Al-Fatihah" {
+		t.Errorf("start surahNameId = %q, mau Al-Fatihah", savedSession.StartPosition.SurahNameID)
+	}
+	if savedSession.StartPosition.SurahNameArabic != "الفاتحة" {
+		t.Errorf("start surahNameArabic = %q, mau الفاتحة", savedSession.StartPosition.SurahNameArabic)
+	}
+	if savedSession.EndPosition == nil || savedSession.EndPosition.SurahNameID != "Al-Baqarah" {
+		t.Errorf("end surahNameId = %+v, mau Al-Baqarah", savedSession.EndPosition)
+	}
+	if savedSession.EndPosition == nil || savedSession.EndPosition.SurahNameArabic != "البقرة" {
+		t.Errorf("end surahNameArabic = %+v, mau البقرة", savedSession.EndPosition)
+	}
+}

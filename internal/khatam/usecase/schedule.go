@@ -249,6 +249,12 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 		}
 	}
 
+	// nextPosition already carries metadata, but the schedule-start fallback is
+	// whatever the row holds. Enrich unconditionally so the closing session is
+	// never written with empty surahNameId/surahNameArabic, no matter which
+	// branch produced the start.
+	closingStartPos = EnrichPosition(closingStartPos)
+
 	var pauseRanges analyticsentity.PauseRanges
 	if planFound {
 		pauseRanges, err = s.analyticsPauseRanges(ctx, plan.ID)
