@@ -322,9 +322,10 @@ func TestDetail_MySlotsMemuatPorsiLewatTenggat(t *testing.T) {
 	}
 }
 
-// TestDetail_MySlotsMengecualikanDone memastikan porsi yang sudah tuntas tidak
-// masuk mySlots.
-func TestDetail_MySlotsMengecualikanDone(t *testing.T) {
+// TestDetail_MySlotsMenyertakanDoneHariIni memastikan porsi pemanggil yang
+// sudah 'done' HARI INI tetap tampil di mySlots agar "giliranku hari ini"
+// lengkap (klien menandainya selesai).
+func TestDetail_MySlotsMenyertakanDoneHariIni(t *testing.T) {
 	svc, store := newTestService(entitlement.TierFree)
 	ctx := context.Background()
 	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
@@ -341,11 +342,46 @@ func TestDetail_MySlotsMengecualikanDone(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Detail: %v", err)
 	}
-	if len(detail.MySlots) != 1 {
-		t.Fatalf("mySlots harus mengecualikan 'done', dapat %d: %+v", len(detail.MySlots), detail.MySlots)
+	if len(detail.MySlots) != 2 {
+		t.Fatalf("mySlots harus memuat porsi 'done' hari ini juga, dapat %d: %+v", len(detail.MySlots), detail.MySlots)
 	}
-	if detail.MySlots[0].Status == grouventity.RelaySlotDone {
-		t.Fatal("porsi 'done' tidak boleh ada di mySlots")
+	seenDone := false
+	for _, s := range detail.MySlots {
+		if s.Status == grouventity.RelaySlotDone {
+			seenDone = true
+		}
+	}
+	if !seenDone {
+		t.Fatal("porsi 'done' hari ini harus tetap ada di mySlots")
+	}
+}
+
+// TestDetail_MySlotsMengecualikanDoneLampau memastikan porsi pemanggil yang
+// 'done' dari hari-hari sebelumnya TIDAK ikut mySlots (tak menumpuk riwayat).
+func TestDetail_MySlotsMengecualikanDoneLampau(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
+
+	store.slots[groupID] = []repository.RelaySlotRecord{
+		// Done kemarin (lampau) → tidak ikut.
+		slot(groupID, 1, day(2026, 9, 10), 1, 1, 1, 40, grouventity.RelaySlotDone, "u-host"),
+		// Belum tuntas kemarin (lewat tenggat, diselamatkan) → ikut.
+		slot(groupID, 2, day(2026, 9, 11), 1, 41, 1, 80, grouventity.RelaySlotRunning, "u-host"),
+	}
+	g := store.groups[groupID]
+	g.IsStarted = true
+	store.groups[groupID] = g
+
+	detail, err := svc.Detail(ctx, groupID, "u-host")
+	if err != nil {
+		t.Fatalf("Detail: %v", err)
+	}
+	if len(detail.MySlots) != 1 {
+		t.Fatalf("mySlots harus mengecualikan 'done' lampau, dapat %d: %+v", len(detail.MySlots), detail.MySlots)
+	}
+	if detail.MySlots[0].Date != "2026-09-11" {
+		t.Fatalf("mySlots[0] harus porsi lewat tenggat 2026-09-11, dapat %s", detail.MySlots[0].Date)
 	}
 }
 

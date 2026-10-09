@@ -178,16 +178,20 @@ func (s *Service) upcomingSlots(ctx context.Context, groupID string, all []repos
 
 	out := make([]grouventity.RelaySlot, 0, detailSlotCount+1)
 
-	// (1) MySlots: semua porsi pemanggil yang belum tuntas dengan tanggal
-	// <= hari ini (porsi lewat tenggat yang diselamatkan ikut, tanggal menaik
-	// sehingga yang paling terlambat muncul dulu). Porsi yang sudah 'done'
-	// dikecualikan — sudah tuntas, tak perlu dibaca lagi.
+	// (1) MySlots: giliran pemanggil, urut tanggal menaik (paling terlambat
+	// dulu). Aturan:
+	//   - date <= hari ini yang BELUM tuntas (termasuk porsi lewat tenggat yang
+	//     diselamatkan) → ikut.
+	//   - date == hari ini yang sudah 'done' → tetap ikut, agar "giliranku hari
+	//     ini" tampil lengkap (klien menandainya selesai).
+	//   - date < hari ini yang sudah 'done' → TIDAK ikut (tak perlu dibaca lagi,
+	//     dan mencegah menumpuknya riwayat lampau).
 	mySlots := make([]grouventity.RelaySlot, 0, len(mine))
 	for _, rec := range mine {
 		if rec.ScheduledDate.After(today) {
 			continue
 		}
-		if rec.Status == grouventity.RelaySlotDone {
+		if rec.Status == grouventity.RelaySlotDone && rec.ScheduledDate.Before(today) {
 			continue
 		}
 		mySlots = append(mySlots, s.buildSlotWithHolder(rec, userID, names, consent, sessions.resumeFor(rec), sessions.summaryFor(rec)))

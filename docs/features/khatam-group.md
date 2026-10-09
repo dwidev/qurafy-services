@@ -583,10 +583,12 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail.
 | Field            | Isi                                                                                       | Dipakai layar Detail untuk                                                       |
 | ---------------- | ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
 | `relaySlots`     | **Potongan** giliran **orang lain** hari ini + giliran (siapa pun, termasuk pemanggil) di hari berikutnya, urut kronologis (mis. total ~5). Porsi pemanggil hari ini & yang lewat tenggat **tidak** di sini — itu `mySlots`. | Daftar **"Giliran berikutnya" (giliran grup)**. |
-| `mySlots`        | **Array `RelaySlot`** — SELURUH giliran pemanggil yang belum tuntas dengan `date <= hari ini` (termasuk porsi pinjaman yang lewat tenggat), **urut tanggal menaik** (paling terlambat lebih dulu). `[]` bila tak ada (termasuk saat lobby). | **Kartu "Giliranku"** — render satu kartu per entri; entri pertama = paling mendesak. |
+| `mySlots`        | **Array `RelaySlot`** — giliran pemanggil dengan `date <= hari ini`: yang **belum tuntas** (termasuk porsi pinjaman lewat tenggat) + porsi **`done` hari ini**. Urut tanggal menaik (paling terlambat lebih dulu). `[]` bila tak ada (termasuk saat lobby). | **Kartu "Giliranku"** — render satu kartu per entri; entri pertama = paling mendesak; porsi `done` ditandai selesai. |
 | `openRelayCount` | Angka **total** porsi terbuka (mis. `7`).                                                  | Badge jumlah di label "Bagian terbuka".                                          |
 
-> **`mySlots` selalu hadir sebagai array** (tak pernah `null`; `[]` bila kosong). Porsi **mendatang** (`date > hari ini`) **tidak** ikut di sini — porsi pemanggil yang akan datang tetap muncul di `relaySlots`. Porsi berstatus `done` dikecualikan (sudah tuntas).
+> **`mySlots` selalu hadir sebagai array** (tak pernah `null`; `[]` bila kosong). Porsi **mendatang** (`date > hari ini`) **tidak** ikut di sini — porsi pemanggil yang akan datang tetap muncul di `relaySlots`.
+>
+> **Aturan status `done`:** porsi pemanggil yang **selesai hari ini** tetap tampil (agar "giliranku hari ini" lengkap, klien menandainya selesai); porsi **`done` dari hari-hari sebelumnya tidak** ikut (tak perlu dibaca lagi, mencegah menumpuknya riwayat lampau).
 >
 > **Porsi sendiri tidak pernah dobel.** Giliran pemanggil yang `date <= hari ini` **hanya** ada di `mySlots`; ia tidak ikut `relaySlots`, jadi kuota potongan (giliran grup) tetap utuh dan tak ada kartu kembar.
 >
@@ -599,7 +601,7 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail.
 | Field            | Grup berjalan (`isStarted:true`) | Ruang tunggu (`isStarted:false`)            |
 | ---------------- | -------------------------------- | ------------------------------------------- |
 | `relaySlots`     | potongan giliran                 | `[]`                                        |
-| `mySlots`        | giliran pemanggil belum tuntas `date <= hari ini`, urut menaik (terlambat dulu); `[]` bila tak ada | `[]`                            |
+| `mySlots`        | giliran pemanggil belum tuntas (termasuk lewat tenggat) + `done` hari ini, urut menaik; `[]` bila tak ada | `[]`                            |
 | `openRelayCount` | total terbuka (`0` bila tak ada) | `0`                                         |
 | `group.members`  | daftar anggota (penuh)           | anggota yang sudah bergabung (roster lobby) |
 
@@ -1275,7 +1277,7 @@ CREATE TABLE group_invites (
 | 13  | Notifikasi kelompok     | Kategori **`kelompok`** (ke-5); satu sakelar kategori `groupEnabled` (menyala bawaan, semua tier); tunduk jam tenang & batas push sistem; rekalkulasi cukup via halaman grup       |
 | 14  | Ubah `targetDate`       | **Host saja** (`PATCH /groups/{id}`); hanya hari ini ke depan (`BR-CORE-3`)                                                                                                        |
 | 15  | Restore grup            | Endpoint `POST /groups/{id}/restore` (`isArchived:true` → `false`)                                                                                                                 |
-| 16  | Potongan Detail         | `relaySlots` = giliran **orang lain** hari ini + giliran (siapa pun, termasuk pemanggil) di hari berikutnya, urut kronologis (total ~5). Porsi pemanggil **hari ini & lewat tenggat** TIDAK ikut `relaySlots` — disajikan di `mySlots`. `mySlots` = array SELURUH giliran pemanggil belum tuntas dengan `date <= hari ini` (termasuk porsi lewat tenggat yang diselamatkan), urut tanggal menaik. `openRelayCount` = angka badge. **Bagian terbuka tidak dikirim di Detail** — daftarnya dari §6.4 (`?status=open`) |
+| 16  | Potongan Detail         | `relaySlots` = giliran **orang lain** hari ini + giliran (siapa pun, termasuk pemanggil) di hari berikutnya, urut kronologis (total ~5). Porsi pemanggil **hari ini & lewat tenggat** TIDAK ikut `relaySlots` — disajikan di `mySlots`. `mySlots` = array giliran pemanggil `date <= hari ini` yang belum tuntas (termasuk porsi lewat tenggat yang diselamatkan) + porsi `done` HARI INI (done lampau dikecualikan), urut tanggal menaik. `openRelayCount` = angka badge. **Bagian terbuka tidak dikirim di Detail** — daftarnya dari §6.4 (`?status=open`) |
 | 17  | "Terdekat" porsi terbuka | Urut **waktu menaik** (paling awal tiba)                                                                                                                                          |
 | 18  | Jendela analitik        | **30 titik `progress` terakhir**, `rangeStart`–`rangeEnd` konsisten                                                                                                                |
 | 19  | Satu grup aktif         | "Satu" = **keanggotaan yang diikuti** (`GET /groups/me`), bukan hosting. Host Pro boleh kelola beberapa grup; hanya satu yang ia ikuti aktif (§4)                                    |
