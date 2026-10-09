@@ -414,6 +414,113 @@ func (r *recordingRollup) RecordGroupSessionRollup(ctx context.Context, userID s
 	return nil
 }
 
+// recordingInvalidator merekam invalidasi cache analytics untuk verifikasi.
+type recordingInvalidator struct {
+	calls      int
+	lastUserID string
+	err        error
+}
+
+func (r *recordingInvalidator) InvalidateAnalytics(_ context.Context, userID string) error {
+	r.calls++
+	r.lastUserID = userID
+	return r.err
+}
+
+// Sesi grup menginvalidasi cache analytics pribadi, agar `GET /analytics`
+// tidak menyajikan response basi yang menyembunyikan kontribusi grup.
+func TestCreateGroupSession_InvalidatesAnalyticsCache(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID, _ := seedJoinable(t, store, "u-host")
+
+	rollup := &recordingRollup{}
+	invalidator := &recordingInvalidator{}
+	svc.WithSessionRollup(rollup).WithAnalyticsCache(invalidator)
+
+	g := store.groups[groupID]
+	g.IsStarted = true
+	store.groups[groupID] = g
+	rec := slot(groupID, 1, day(2026, 9, 12), 2, 1, 2, 20, grouventity.RelaySlotRunning, "u-host")
+	store.slots[groupID] = []repository.RelaySlotRecord{rec}
+
+	if _, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
+		GroupID: groupID, UserID: "u-host", SlotID: rec.ID,
+		Start: verse(2, 1), End: ptrVerse(verse(2, 20)),
+		StartedAt: startedAtFixed(), DurationSeconds: ptrInt(600),
+	}); err != nil {
+		t.Fatalf("CreateGroupSession: %v", err)
+	}
+
+	if rollup.calls != 1 {
+		t.Fatalf("rollup dipanggil %d kali, mau 1", rollup.calls)
+	}
+	if invalidator.calls != 1 {
+		t.Fatalf("invalidasi cache dipanggil %d kali, mau 1", invalidator.calls)
+	}
+	if invalidator.lastUserID != "u-host" {
+		t.Fatalf("invalidasi untuk %q, mau u-host", invalidator.lastUserID)
+	}
+}
+
+// Tanpa rollup (tak ada yang menulis ke sumber analytics), cache TIDAK dibuang:
+// tak ada data baru, jadi membuang cache hanya memperbanyak query DB.
+func TestCreateGroupSession_SkipsInvalidationWithoutRollup(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID, _ := seedJoinable(t, store, "u-host")
+
+	invalidator := &recordingInvalidator{}
+	svc.WithAnalyticsCache(invalidator) // tanpa WithSessionRollup
+
+	g := store.groups[groupID]
+	g.IsStarted = true
+	store.groups[groupID] = g
+	rec := slot(groupID, 1, day(2026, 9, 12), 2, 1, 2, 20, grouventity.RelaySlotRunning, "u-host")
+	store.slots[groupID] = []repository.RelaySlotRecord{rec}
+
+	if _, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
+		GroupID: groupID, UserID: "u-host", SlotID: rec.ID,
+		Start: verse(2, 1), End: ptrVerse(verse(2, 20)),
+		StartedAt: startedAtFixed(), DurationSeconds: ptrInt(600),
+	}); err != nil {
+		t.Fatalf("CreateGroupSession: %v", err)
+	}
+
+	if invalidator.calls != 0 {
+		t.Fatalf("invalidasi tak boleh jalan tanpa rollup, dipanggil %d kali", invalidator.calls)
+	}
+}
+
+// Kegagalan invalidasi cache TIDAK menggagalkan sesi yang sudah tersimpan.
+func TestCreateGroupSession_InvalidationFailureIsNotFatal(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID, _ := seedJoinable(t, store, "u-host")
+
+	rollup := &recordingRollup{}
+	invalidator := &recordingInvalidator{err: errors.New("redis down")}
+	svc.WithSessionRollup(rollup).WithAnalyticsCache(invalidator)
+
+	g := store.groups[groupID]
+	g.IsStarted = true
+	store.groups[groupID] = g
+	rec := slot(groupID, 1, day(2026, 9, 12), 2, 1, 2, 20, grouventity.RelaySlotRunning, "u-host")
+	store.slots[groupID] = []repository.RelaySlotRecord{rec}
+
+	res, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
+		GroupID: groupID, UserID: "u-host", SlotID: rec.ID,
+		Start: verse(2, 1), End: ptrVerse(verse(2, 20)),
+		StartedAt: startedAtFixed(), DurationSeconds: ptrInt(600),
+	})
+	if err != nil {
+		t.Fatalf("sesi harus tetap sukses meski invalidasi gagal, dapat %v", err)
+	}
+	if res.Session.ID == "" {
+		t.Fatal("sesi harus tersimpan")
+	}
+}
+
 // POST sesi membawa ringkasan porsi yang mencerminkan sesi yang baru disimpan.
 func TestCreateGroupSession_IncludesSlotSummary(t *testing.T) {
 	svc, _, groupID, slotID := seedStartedGroup(t, "u-host")

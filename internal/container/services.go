@@ -118,7 +118,8 @@ func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Log
 	).
 		WithTierProvider(tierProvider).
 		WithPersonalPlanManager(adapter.NewGroupPersonalPlan(khatamPlanRepo, khatamService, entitlement.NewResolver(tierProvider))).
-		WithSessionRollup(analyticsRepo)
+		WithSessionRollup(analyticsRepo).
+		WithAnalyticsCache(adapter.NewAnalyticsCacheInvalidator(redis))
 
 	// Recap
 	recapService := recapusecase.New(adapter.NewRecapDailyStats(analyticsRepo)).

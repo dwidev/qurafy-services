@@ -36,22 +36,33 @@ type SessionRollupRecorder interface {
 	RecordGroupSessionRollup(ctx context.Context, userID string, activityDate time.Time, durationSeconds, pagesRead, versesRead int, windowKey string) error
 }
 
+// AnalyticsCacheInvalidator is the seam onto the analytics read-model cache. A
+// group session feeds the same rollup the personal analytics endpoint reads, so
+// after writing it the caller's cached `GET /analytics` response is stale and
+// must be dropped — exactly like the khatam domain does after a pause/resume.
+// Optional: without it, the rollup is still written, only the cache is left to
+// expire on its own TTL.
+type AnalyticsCacheInvalidator interface {
+	InvalidateAnalytics(ctx context.Context, userID string) error
+}
+
 // Service implements the Khatam Bareng use cases. All rules live here; the
 // handler only parses, validates shape, and formats.
 type Service struct {
-	groups        repository.GroupRepository
-	members       repository.MemberRepository
-	relaySlots    repository.RelaySlotRepository
-	sessions      repository.SessionRepository
-	invites       repository.InviteRepository
-	userSearch    repository.UserSearchRepository
-	history       repository.HistoryRepository
-	tx            repository.TxManager
-	tiers         entitlement.Resolver
-	personal      PersonalPlanManager
-	rollup        SessionRollupRecorder
-	clock         func() time.Time
-	newInviteCode func() (code string, tokenHash string, err error)
+	groups         repository.GroupRepository
+	members        repository.MemberRepository
+	relaySlots     repository.RelaySlotRepository
+	sessions       repository.SessionRepository
+	invites        repository.InviteRepository
+	userSearch     repository.UserSearchRepository
+	history        repository.HistoryRepository
+	tx             repository.TxManager
+	tiers          entitlement.Resolver
+	personal       PersonalPlanManager
+	rollup         SessionRollupRecorder
+	analyticsCache AnalyticsCacheInvalidator
+	clock          func() time.Time
+	newInviteCode  func() (code string, tokenHash string, err error)
 }
 
 // New builds the group service. Only the storage ports are required; the
@@ -102,6 +113,16 @@ func (s *Service) WithPersonalPlanManager(manager PersonalPlanManager) *Service 
 // scope='group' analytics segment is skipped.
 func (s *Service) WithSessionRollup(recorder SessionRollupRecorder) *Service {
 	s.rollup = recorder
+
+	return s
+}
+
+// WithAnalyticsCache wires the analytics cache invalidation run after a group
+// session writes the rollup, so a member's cached `GET /analytics` cannot hide
+// the group contribution they just earned. Optional: with no invalidator, the
+// cache is left to expire on its own TTL.
+func (s *Service) WithAnalyticsCache(invalidator AnalyticsCacheInvalidator) *Service {
+	s.analyticsCache = invalidator
 
 	return s
 }

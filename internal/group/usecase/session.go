@@ -190,6 +190,15 @@ func (s *Service) CreateGroupSession(ctx context.Context, input CreateGroupSessi
 		windowKey := timeutil.PrayerWindowKey(input.StartedAt, loc)
 		activityDate := timeutil.DateOnly(input.StartedAt, ctx)
 		_ = s.rollup.RecordGroupSessionRollup(ctx, input.UserID, activityDate, duration, pagesRead, versesRead, windowKey)
+
+		// Rollup ini sumber yang sama dengan yang dibaca `GET /analytics`
+		// pemanggil, jadi response ter-cache-nya kini basi. Buang agar kontribusi
+		// grup langsung terlihat — pola yang sama dengan khatam pribadi setelah
+		// pause/resume. Best-effort: gagal invalidasi tak fatal, cache akan
+		// kedaluwarsa sendiri lewat TTL.
+		if s.analyticsCache != nil {
+			_ = s.analyticsCache.InvalidateAnalytics(ctx, input.UserID)
+		}
 	}
 
 	// Bila sesi menutup seluruh ayat porsi, tandai porsi tuntas (atomik). Ini
