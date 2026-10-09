@@ -131,7 +131,7 @@ func (s *Service) RelaySlots(ctx context.Context, groupID, userID string, params
 	slots := make([]grouventity.RelaySlot, 0, len(records))
 	sessions := s.newSessionReader(ctx, groupID, userID)
 	for _, rec := range records {
-		slots = append(slots, s.buildSlotWithHolder(rec, userID, names, holderConsent, sessions.resumeFor(rec), sessions.summaryFor(rec)))
+		slots = append(slots, s.buildSlotWithHolder(rec, userID, names, holderConsent, sessions.resumeFor(rec), sessions.summaryFor(rec), loc))
 	}
 
 	return slots, pagination.NewMeta(params, total), nil
@@ -199,7 +199,7 @@ func (s *Service) upcomingSlots(ctx context.Context, groupID string, all []repos
 		if rec.Status == grouventity.RelaySlotDone && rec.ScheduledDate.Before(today) {
 			continue
 		}
-		mySlots = append(mySlots, s.buildSlotWithHolder(rec, userID, names, consent, sessions.resumeFor(rec), sessions.summaryFor(rec)))
+		mySlots = append(mySlots, s.buildSlotWithHolder(rec, userID, names, consent, sessions.resumeFor(rec), sessions.summaryFor(rec), loc))
 	}
 
 	// (2) Potongan relaySlots: giliran HARI INI milik siapa pun (kecuali porsi
@@ -213,7 +213,7 @@ func (s *Service) upcomingSlots(ctx context.Context, groupID string, all []repos
 		if rec.ScheduledDate.Before(today) {
 			continue
 		}
-		out = append(out, s.buildSlotWithHolder(rec, userID, names, consent, sessions.resumeFor(rec), sessions.summaryFor(rec)))
+		out = append(out, s.buildSlotWithHolder(rec, userID, names, consent, sessions.resumeFor(rec), sessions.summaryFor(rec), loc))
 	}
 
 	// (3) Bila giliran grup masih kurang, lengkapi dari porsi pemanggil
@@ -228,7 +228,7 @@ func (s *Service) upcomingSlots(ctx context.Context, groupID string, all []repos
 			if !rec.ScheduledDate.After(today) {
 				continue
 			}
-			out = append(out, s.buildSlotWithHolder(rec, userID, names, consent, sessions.resumeFor(rec), sessions.summaryFor(rec)))
+			out = append(out, s.buildSlotWithHolder(rec, userID, names, consent, sessions.resumeFor(rec), sessions.summaryFor(rec), loc))
 		}
 	}
 
@@ -248,7 +248,7 @@ func (s *Service) upcomingSlots(ctx context.Context, groupID string, all []repos
 //
 // resume & summary di-set di sini karena buildRelaySlot tak melakukan I/O dan
 // karenanya tak bisa mencarinya sendiri. Lihat sessionReader.
-func (s *Service) buildSlotWithHolder(rec repository.RelaySlotRecord, viewerUserID string, names map[string]string, consent map[string]bool, resume *grouventity.VersePosition, summary *grouventity.RelaySlotSessionSummary) grouventity.RelaySlot {
+func (s *Service) buildSlotWithHolder(rec repository.RelaySlotRecord, viewerUserID string, names map[string]string, consent map[string]bool, resume *grouventity.VersePosition, summary *grouventity.RelaySlotSessionSummary, loc *time.Location) grouventity.RelaySlot {
 	var holderName string
 	var holderConsent bool
 	if rec.AssigneeID != nil {
@@ -256,7 +256,7 @@ func (s *Service) buildSlotWithHolder(rec repository.RelaySlotRecord, viewerUser
 		holderConsent = consent[*rec.AssigneeID]
 	}
 
-	slot := buildRelaySlot(rec, viewerUserID, holderName, holderConsent)
+	slot := s.buildRelaySlot(rec, viewerUserID, holderName, holderConsent, loc)
 	slot.ResumeFrom = resume
 	slot.SessionSummary = summary
 	return slot
@@ -328,11 +328,13 @@ func (r *sessionReader) summaryFor(rec repository.RelaySlotRecord) *grouventity.
 	return sessionSummaryFor(r.bySlot[rec.ID])
 }
 
-// openSlots menyaring porsi yang terbuka untuk relay.
+// openSlots menyaring porsi yang terbuka untuk relay. "Terbuka" = OpenForRelay,
+// terlepas dari assignee: porsi lewat tenggat tetap memegang pemilik aslinya
+// namun boleh diambil siapa saja (sejalan dengan ListOpenRelaySlots).
 func openSlots(all []repository.RelaySlotRecord) []repository.RelaySlotRecord {
 	out := make([]repository.RelaySlotRecord, 0)
 	for _, rec := range all {
-		if rec.OpenForRelay && rec.AssigneeID == nil {
+		if rec.OpenForRelay {
 			out = append(out, rec)
 		}
 	}

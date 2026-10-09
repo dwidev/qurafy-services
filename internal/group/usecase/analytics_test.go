@@ -130,13 +130,14 @@ func TestAveragePerDay(t *testing.T) {
 }
 
 // TestSlotBreakdown_CountsOpenSeparately memastikan "open" dihitung dari flag
-// (porsi terbuka & tanpa pemegang), terpisah dari sebaran status kolom.
+// OpenForRelay saja, terpisah dari sebaran status kolom. Porsi lewat tenggat
+// yang MASIH memegang pemilik aslinya tetap terhitung open (boleh diambil).
 func TestSlotBreakdown_CountsOpenSeparately(t *testing.T) {
 	assignee := "u-1"
 	all := []repository.RelaySlotRecord{
 		{Status: grouventity.RelaySlotDone},
-		{Status: grouventity.RelaySlotScheduled, OpenForRelay: true},                     // open
-		{Status: grouventity.RelaySlotMissed, OpenForRelay: true, AssigneeID: &assignee}, // bukan open (ada pemegang)
+		{Status: grouventity.RelaySlotScheduled, OpenForRelay: true},                     // open (tanpa pemegang)
+		{Status: grouventity.RelaySlotMissed, OpenForRelay: true, AssigneeID: &assignee}, // open juga (lewat tenggat, ada pemegang)
 	}
 	counts := map[grouventity.RelaySlotStatus]int{
 		grouventity.RelaySlotDone:      1,
@@ -145,8 +146,8 @@ func TestSlotBreakdown_CountsOpenSeparately(t *testing.T) {
 	}
 
 	got := slotBreakdown(all, counts)
-	if got.Open != 1 {
-		t.Fatalf("open = %d, mau 1 (hanya yang OpenForRelay && tanpa pemegang)", got.Open)
+	if got.Open != 2 {
+		t.Fatalf("open = %d, mau 2 (semua OpenForRelay, terlepas assignee)", got.Open)
 	}
 	if got.Done != 1 || got.Scheduled != 1 || got.Missed != 1 {
 		t.Fatalf("sebaran status salah: %+v", got)

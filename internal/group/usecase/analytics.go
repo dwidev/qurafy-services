@@ -74,7 +74,9 @@ func (s *Service) Analytics(ctx context.Context, groupID, userID string) (grouve
 }
 
 // slotBreakdown menghitung sebaran status porsi. "open" = porsi terbuka untuk
-// relay, terpisah dari status kolom (scheduled/running/done/missed) (§6.0.5).
+// relay (OpenForRelay, terlepas dari assignee — porsi lewat tenggat tetap
+// memegang pemilik aslinya namun boleh diambil), terpisah dari status kolom
+// (scheduled/running/done/missed) (§6.0.5).
 func slotBreakdown(all []repository.RelaySlotRecord, counts map[grouventity.RelaySlotStatus]int) grouventity.SlotBreakdown {
 	breakdown := grouventity.SlotBreakdown{
 		Done:      counts[grouventity.RelaySlotDone],
@@ -84,7 +86,7 @@ func slotBreakdown(all []repository.RelaySlotRecord, counts map[grouventity.Rela
 	}
 
 	for _, rec := range all {
-		if rec.OpenForRelay && rec.AssigneeID == nil {
+		if rec.OpenForRelay {
 			breakdown.Open++
 		}
 	}

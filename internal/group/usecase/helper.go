@@ -266,7 +266,12 @@ func verseRangeLabel(startSurah, startAyah, endSurah, endAyah int) string {
 //
 // viewerUserID adalah pemanggil: bila ia pemegang porsi ini, IsMe=true dan nama
 // pemegang selalu terisi (tak mungkin "tersembunyi" dari dirinya sendiri).
-func buildRelaySlot(rec repository.RelaySlotRecord, viewerUserID, holderName string, holderHasConsent bool) grouventity.RelaySlot {
+//
+// today adalah tanggal hari ini dalam zona host (hasil s.todayIn(loc)) — dipakai
+// menandai IsOverdue. loc menentukan zona saat menghitungnya.
+func (s *Service) buildRelaySlot(rec repository.RelaySlotRecord, viewerUserID, holderName string, holderHasConsent bool, loc *time.Location) grouventity.RelaySlot {
+	today := s.todayIn(loc)
+
 	slot := grouventity.RelaySlot{
 		ID:             rec.ID,
 		DayNumber:      rec.DayNumber,
@@ -278,6 +283,7 @@ func buildRelaySlot(rec repository.RelaySlotRecord, viewerUserID, holderName str
 		VerseCount:     verseCount(rec),
 		Status:         rec.Status,
 		IsOpenForRelay: rec.OpenForRelay,
+		IsOverdue:      isOverdue(rec, today),
 	}
 
 	if rec.AssigneeID != nil {
@@ -301,6 +307,16 @@ func buildRelaySlot(rec repository.RelaySlotRecord, viewerUserID, holderName str
 	}
 
 	return slot
+}
+
+// isOverdue melaporkan porsi yang sudah lewat hari gilirannya (scheduled_date <
+// today) dan belum tuntas. Porsi tuntas tak pernah overdue — sudah selesai, tak
+// ada tenggat yang dilewati.
+func isOverdue(rec repository.RelaySlotRecord, today time.Time) bool {
+	if rec.Status == grouventity.RelaySlotDone {
+		return false
+	}
+	return rec.ScheduledDate.Before(today)
 }
 
 // verseCount menghitung jumlah ayat porsi dari indeks global.

@@ -1785,6 +1785,7 @@ Model Dart UI mobile **dipetakan 1:1** ke objek di bawah (nama field sama, camel
   "isMe": true,
   "isHidden": false,
   "isOpenForRelay": false,
+  "isOverdue": false,
   "resumeFrom": { "page": 7, "surah": 2, "verse": 41, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" }
 }
 ```
@@ -1807,6 +1808,7 @@ Model Dart UI mobile **dipetakan 1:1** ke objek di bawah (nama field sama, camel
 | `isMe`           | bool                                                    | tidak    | **`true` bila porsi ini milik pemanggil.** **Klien WAJIB memakai `isMe` untuk "giliranmu"** — jangan menyimpulkan dari `status`. Bawaan `false`. |
 | `isHidden`       | bool                                                    | tidak    | Pemegang ada tapi tanpa consent (dan bukan host) → UI "Tersembunyi". **Selalu `false` bila `isMe:true` atau host.** Bawaan `false`. |
 | `isOpenForRelay` | bool                                                    | tidak    | Porsi terbuka untuk diambil → UI menampilkan tombol "Ambil". Bawaan `false`.                                |
+| `isOverdue`      | bool                                                    | tidak    | Porsi sudah **lewat hari gilirannya** (`date < hari ini`, TZ host) dan belum tuntas. Porsi seperti ini **tetap milik pemegangnya** (`isMe` bisa `true`) **sekaligus** terbuka (`isOpenForRelay:true`) sampai ada yang mengambil. UI menandai "Lewat tenggat". Bawaan `false`. |
 | `resumeFrom`     | object `VersePosition`                                  | **ya**   | **Ayat berikutnya yang harus dibaca** (ujung sesi terjauh + 1) — pakai ini untuk melanjutkan sesi. **Hanya terisi bila `isMe:true`** dan porsi masih `scheduled`/`running`; `null` untuk porsi orang lain, porsi yang belum pernah dibaca, dan porsi `done`/`missed`. |
 
 > ### ⚠️ Semantik `status` — jangan pakai untuk "giliranmu"
@@ -2071,7 +2073,7 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail. Roster anggota 
 >
 > **Kenapa porsi lewat tenggat ikut muncul:** `POST /groups/{groupId}/relay-slots/{slotId}/take` **tidak mengubah** `scheduled_date` porsi. Jadi porsi orang lain yang lewat tenggat (tanggalnya kemarin) yang kamu ambil untuk diselamatkan tetap bertanggal kemarin. Ia sengaja ditampilkan **paling awal** di `mySlots` supaya kamu menuntaskannya sebelum kian terlambat.
 
-> **Bagian terbuka tidak dikirim di Detail.** Detail **tidak** punya field `openRelaySlots` — hanya `openRelayCount` (angka badge). Daftar bagian terbuka dirender **100% dari §6.4** `GET /groups/{groupId}/relay-slots?status=open&page=1&limit=20`, lanjut `page=2, 3, …` (`page` **1-based**). Filter `open` dikerjakan di query (`open_for_relay AND assignee_id IS NULL`), jadi satu halaman berisi porsi terbuka saja dan `pagination.totalItems` akurat.
+> **Bagian terbuka tidak dikirim di Detail.** Detail **tidak** punya field `openRelaySlots` — hanya `openRelayCount` (angka badge). Daftar bagian terbuka dirender **100% dari §6.4** `GET /groups/{groupId}/relay-slots?status=open&page=1&limit=20`, lanjut `page=2, 3, …` (`page` **1-based**). Filter `open` dikerjakan di query (`open_for_relay`), jadi satu halaman berisi porsi terbuka saja dan `pagination.totalItems` akurat.
 
 **Aturan payload per keadaan grup:**
 

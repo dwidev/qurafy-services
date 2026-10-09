@@ -282,7 +282,7 @@ SELECT * FROM group_relay_slots
 WHERE group_id = sqlc.arg('group_id')
   AND (sqlc.narg('status')::text IS NULL OR status = sqlc.narg('status'))
   AND (sqlc.narg('date')::date IS NULL OR scheduled_date = sqlc.narg('date'))
-  AND (NOT sqlc.arg('open_only')::boolean OR (open_for_relay AND assignee_id IS NULL))
+  AND (NOT sqlc.arg('open_only')::boolean OR open_for_relay)
 ORDER BY day_number ASC, slot_start ASC NULLS FIRST, start_surah, start_ayah
 LIMIT sqlc.arg('limit') OFFSET sqlc.arg('offset');
 
@@ -291,26 +291,31 @@ SELECT count(*) FROM group_relay_slots
 WHERE group_id = sqlc.arg('group_id')
   AND (sqlc.narg('status')::text IS NULL OR status = sqlc.narg('status'))
   AND (sqlc.narg('date')::date IS NULL OR scheduled_date = sqlc.narg('date'))
-  AND (NOT sqlc.arg('open_only')::boolean OR (open_for_relay AND assignee_id IS NULL));
+  AND (NOT sqlc.arg('open_only')::boolean OR open_for_relay);
 
 -- name: FindRelaySlotByID :one
 SELECT * FROM group_relay_slots WHERE id = $1 AND group_id = $2;
 
 -- name: ListOpenRelaySlots :many
+-- "Terbuka" = open_for_relay, terlepas dari assignee: porsi lewat tenggat tetap
+-- memegang pemilik aslinya namun boleh diambil siapa saja sampai ada yang take.
 SELECT * FROM group_relay_slots
-WHERE group_id = $1 AND open_for_relay AND assignee_id IS NULL
+WHERE group_id = $1 AND open_for_relay
 ORDER BY day_number ASC, slot_start ASC NULLS FIRST, start_surah, start_ayah
 LIMIT $2;
 
 -- name: CountOpenRelaySlots :one
 SELECT count(*) FROM group_relay_slots
-WHERE group_id = $1 AND open_for_relay AND assignee_id IS NULL;
+WHERE group_id = $1 AND open_for_relay;
 
 -- name: TakeRelaySlot :one
+-- Ambil porsi terbuka. `open_for_relay` menandai boleh-diambil siapa saja; porsi
+-- lewat tenggat tetap memegang assignee aslinya, jadi predikatnya TIDAK menuntut
+-- assignee NULL — cukup open, dan bukan porsi yang sudah dipegang pengambil ini.
 UPDATE group_relay_slots
 SET assignee_id = $3, status = 'running', open_for_relay = false, updated_at = now()
 WHERE id = $1 AND group_id = $2
-  AND open_for_relay = true AND assignee_id IS NULL
+  AND open_for_relay = true AND assignee_id IS DISTINCT FROM $3
 RETURNING *;
 
 -- name: MarkPastRelaySlotsMissed :exec
@@ -319,8 +324,10 @@ SET status = 'missed', updated_at = now()
 WHERE group_id = $1 AND status = 'scheduled' AND scheduled_date < $2;
 
 -- name: OpenMissedRelaySlots :exec
+-- Porsi lewat tenggat dibuka untuk relay TANPA melepas pemilik aslinya
+-- (BR-GROUP-9): pemilik tetap melihatnya di mySlots sampai ada yang men-take.
 UPDATE group_relay_slots
-SET open_for_relay = true, assignee_id = NULL, updated_at = now()
+SET open_for_relay = true, updated_at = now()
 WHERE group_id = $1 AND status = 'missed' AND open_for_relay = false
   AND scheduled_date < $2;
 

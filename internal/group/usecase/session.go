@@ -66,8 +66,9 @@ func (s *Service) CreateGroupSession(ctx context.Context, input CreateGroupSessi
 		return grouventity.CreateGroupSessionResult{}, apperror.ErrRelaySlotNotFound
 	}
 
-	// Porsi yang lewat hari giliran sudah dilepas/dibuka; jangan biarkan sesi
-	// menutupnya lewat jalur ini.
+	// Hanya pemegang porsi saat ini yang boleh mencatat sesi. Porsi lewat tenggat
+	// tetap memegang pemilik aslinya (terbuka untuk diambil orang lain), jadi
+	// pemilik asli tetap bisa menuntaskannya lewat jalur ini sampai ada yang take.
 	if slot.AssigneeID == nil || *slot.AssigneeID != input.UserID {
 		return grouventity.CreateGroupSessionResult{}, apperror.ErrNotYourSlot
 	}
@@ -211,7 +212,7 @@ func (s *Service) CreateGroupSession(ctx context.Context, input CreateGroupSessi
 		return grouventity.CreateGroupSessionResult{}, err
 	}
 
-	slotView := buildRelaySlot(finalSlot, input.UserID, "", true)
+	slotView := s.buildRelaySlot(finalSlot, input.UserID, "", true, loc)
 	// Ringkasan sesi porsi: gabungkan riwayat yang sudah dimuat di awal dengan
 	// sesi yang baru dibuat — `previous` sudah ada di memori, jadi nol query
 	// tambahan. Ringkasan tetap terisi walau porsi kini tuntas (riwayatnya nyata).

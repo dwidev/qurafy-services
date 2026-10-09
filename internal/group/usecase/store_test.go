@@ -463,7 +463,9 @@ func (m *memStore) ListPaged(ctx context.Context, groupID string, status *string
 		if onDate != nil && !sameDate(rec.ScheduledDate, *onDate) {
 			continue
 		}
-		if openOnly && !(rec.OpenForRelay && rec.AssigneeID == nil) {
+		// Terbuka = OpenForRelay (termasuk porsi lewat tenggat yang masih
+		// memegang pemilik aslinya), sejalan dengan ListRelaySlotsPaged.
+		if openOnly && !rec.OpenForRelay {
 			continue
 		}
 		filtered = append(filtered, rec)
@@ -494,7 +496,13 @@ func (m *memStore) Take(ctx context.Context, groupID, slotID, userID string) (re
 		if slots[i].ID != slotID {
 			continue
 		}
-		if slots[i].AssigneeID != nil || !slots[i].OpenForRelay {
+		// Terbuka = open_for_relay. Assignee boleh sudah ada (porsi lewat tenggat
+		// tetap memegang pemiliknya) — asal bukan porsi yang sudah dipegang
+		// pengambil ini (open_for_relay IS DISTINCT FROM pengambil).
+		if !slots[i].OpenForRelay {
+			return repository.RelaySlotRecord{}, false, nil
+		}
+		if slots[i].AssigneeID != nil && *slots[i].AssigneeID == userID {
 			return repository.RelaySlotRecord{}, false, nil
 		}
 		uid := userID
@@ -510,7 +518,9 @@ func (m *memStore) Take(ctx context.Context, groupID, slotID, userID string) (re
 func (m *memStore) ListOpen(ctx context.Context, groupID string, limit int) ([]repository.RelaySlotRecord, error) {
 	out := make([]repository.RelaySlotRecord, 0)
 	for _, rec := range m.slots[groupID] {
-		if rec.OpenForRelay && rec.AssigneeID == nil {
+		// Terbuka = open_for_relay (termasuk porsi lewat tenggat yang masih
+		// memegang pemilik aslinya), sejalan dengan ListOpenRelaySlots.
+		if rec.OpenForRelay {
 			out = append(out, rec)
 		}
 	}
@@ -537,8 +547,9 @@ func (m *memStore) OpenMissed(ctx context.Context, groupID string, before time.T
 	slots := m.slots[groupID]
 	for i := range slots {
 		if slots[i].ScheduledDate.Before(startOfDay(before)) && slots[i].Status == grouventity.RelaySlotMissed {
+			// Pemilik asli TIDAK dilepas: porsi lewat tenggat tetap miliknya
+			// sampai ada yang men-take (lihat db/queries OpenMissedRelaySlots).
 			slots[i].OpenForRelay = true
-			slots[i].AssigneeID = nil
 		}
 	}
 	m.slots[groupID] = slots

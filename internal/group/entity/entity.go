@@ -144,6 +144,12 @@ type RelaySlot struct {
 	IsMe           bool            `json:"isMe"`
 	IsHidden       bool            `json:"isHidden"`
 	IsOpenForRelay bool            `json:"isOpenForRelay"`
+	// IsOverdue: porsi sudah lewat hari gilirannya (scheduled_date < hari ini)
+	// dan belum tuntas. Porsi seperti ini tetap memegang pemilik aslinya DAN
+	// terbuka untuk diambil anggota lain — jadi ia bisa sekaligus isMe:true
+	// (milik pemanggil) dan isOverdue:true. Klien memakainya untuk menandai
+	// "Lewat tenggat", bukan menganggapnya giliran normal.
+	IsOverdue bool `json:"isOverdue"`
 	// ResumeFrom: posisi ayat berikutnya yang harus dibaca pemanggil untuk porsi
 	// ini (ujung sesi terjauh + 1). Hanya diisi bila porsi MILIK pemanggil
 	// (isMe:true) dan masih berjalan; null untuk porsi orang lain, porsi yang
