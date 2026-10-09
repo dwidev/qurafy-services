@@ -2035,24 +2035,37 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail. Roster anggota 
       }
     ],
     "openRelayCount": 7,
-    "mySlot": {
-      "id": "slot-3", "dayNumber": 2, "date": "2026-09-13", "timeRange": "05:00 – 14:00",
-      "verseRange": "Al-Baqarah 41 – 60",
-      "start": { "page": 5, "surah": 2, "verse": 41, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
-      "end": { "page": 7, "surah": 2, "verse": 60, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
-      "verseCount": 20, "status": "running", "holderName": "Kamu", "isMe": true, "isHidden": false, "isOpenForRelay": false, "resumeFrom": { "page": 7, "surah": 2, "verse": 41, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" }
-    }
+    "mySlots": [
+      {
+        "id": "slot-1", "dayNumber": 1, "date": "2026-09-10", "timeRange": "05:00 – 14:00",
+        "verseRange": "Al-Baqarah 1 – 40",
+        "start": { "page": 3, "surah": 2, "verse": 1, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
+        "end": { "page": 5, "surah": 2, "verse": 40, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
+        "verseCount": 40, "status": "running", "holderName": "Kamu", "isMe": true, "isHidden": false, "isOpenForRelay": false, "resumeFrom": { "page": 3, "surah": 2, "verse": 21, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" }
+      },
+      {
+        "id": "slot-3", "dayNumber": 2, "date": "2026-09-13", "timeRange": "05:00 – 14:00",
+        "verseRange": "Al-Baqarah 41 – 60",
+        "start": { "page": 5, "surah": 2, "verse": 41, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
+        "end": { "page": 7, "surah": 2, "verse": 60, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
+        "verseCount": 20, "status": "running", "holderName": "Kamu", "isMe": true, "isHidden": false, "isOpenForRelay": false, "resumeFrom": { "page": 7, "surah": 2, "verse": 41, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" }
+      }
+    ]
   }
 }
 ```
 
 | Field            | Isi                                                                                     | Dipakai layar Detail untuk                                                       |
 | ---------------- | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `relaySlots`     | **Potongan** giliran, urut kronologis: satu giliran pemanggil (hero "giliranku") + giliran berikutnya **milik siapa pun** (total ~5). Porsi pemanggil lain tidak menghabiskan kuota. | Daftar **"Giliran berikutnya" (giliran grup)**. |
-| `mySlot`         | **Object `RelaySlot` tunggal** — giliran pemanggil paling awal pada/setelah hari ini. `null` bila pemanggil tak punya giliran mendatang (termasuk saat lobby). | **Kartu utama "Giliranku"** — baca langsung, tak perlu menyaring `relaySlots`. |
+| `relaySlots`     | **Potongan** giliran **orang lain** hari ini + giliran (siapa pun, termasuk pemanggil) di hari berikutnya, urut kronologis (~5). Porsi pemanggil hari ini & yang lewat tenggat **tidak** di sini — itu `mySlots`. | Daftar **"Giliran berikutnya" (giliran grup)**. |
+| `mySlots`        | **Array `RelaySlot`** — SELURUH giliran pemanggil yang belum tuntas dengan `date <= hari ini` (termasuk porsi pinjaman yang lewat tenggat), **urut tanggal menaik** (paling terlambat lebih dulu). `[]` bila tak ada. | **Kartu "Giliranku"** — render satu kartu per entri; entri pertama = yang paling mendesak. |
 | `openRelayCount` | Angka **total** porsi terbuka.                                                           | Badge jumlah di label "Bagian terbuka".                                           |
 
-> **`mySlot` selalu hadir.** Field ini tidak pernah hilang dari JSON — berisi objek saat pemanggil punya giliran, `"mySlot": null` bila tidak. Objeknya **entri yang sama** dengan yang muncul di `relaySlots` (satu sumber, bukan hitungan kedua), jadi aman dipakai sebagai hero tanpa duplikasi logika penyaringan di klien.
+> **`mySlots` selalu hadir sebagai array** (tak pernah `null`; `[]` bila kosong). Porsi **mendatang** (`date > hari ini`) **tidak** ikut di sini — porsi pemanggil yang akan datang tetap muncul di `relaySlots`. Porsi berstatus `done` dikecualikan (sudah tuntas).
+>
+> **Porsi sendiri tidak pernah dobel.** Giliran pemanggil yang `date <= hari ini` **hanya** ada di `mySlots`; ia **tidak** ikut potongan `relaySlots` — jadi kuota potongan utuh untuk giliran grup, dan tak ada kartu kembar.
+>
+> **Kenapa porsi lewat tenggat ikut muncul:** `POST /groups/{groupId}/relay-slots/{slotId}/take` **tidak mengubah** `scheduled_date` porsi. Jadi porsi orang lain yang lewat tenggat (tanggalnya kemarin) yang kamu ambil untuk diselamatkan tetap bertanggal kemarin. Ia sengaja ditampilkan **paling awal** di `mySlots` supaya kamu menuntaskannya sebelum kian terlambat.
 
 > **Bagian terbuka tidak dikirim di Detail.** Detail **tidak** punya field `openRelaySlots` — hanya `openRelayCount` (angka badge). Daftar bagian terbuka dirender **100% dari §6.4** `GET /groups/{groupId}/relay-slots?status=open&page=1&limit=20`, lanjut `page=2, 3, …` (`page` **1-based**). Filter `open` dikerjakan di query (`open_for_relay AND assignee_id IS NULL`), jadi satu halaman berisi porsi terbuka saja dan `pagination.totalItems` akurat.
 
@@ -2061,6 +2074,7 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail. Roster anggota 
 | Field            | Berjalan (`isStarted:true`)          | Ruang tunggu (`isStarted:false`)           |
 | ---------------- | ------------------------------------ | ------------------------------------------ |
 | `relaySlots`     | potongan giliran                     | `[]`                                       |
+| `mySlots`        | giliran pemanggil belum tuntas `date <= hari ini`, urut menaik (terlambat dulu); `[]` bila tak ada | `[]`                    |
 | `openRelayCount` | total terbuka (`0` bila tak ada)     | `0`                                        |
 | `group.members`  | daftar anggota (penuh)               | anggota yang sudah bergabung (roster lobby) |
 
@@ -3951,7 +3965,7 @@ _Field `planName`, `surahNameId`, `surahNameArabic` bersifat opsional dan hanya 
 
 _`startPosition` dan `endPosition` adalah rentang **sesi baca aktual** hari itu (bukan yang dijadwalkan): `startPosition` = sesi paling awal, `endPosition` = sesi paling akhir. Keduanya hanya muncul kalau ada sesi baca. Setiap posisi berisi `page`, `surah`, `verse`, `juz` (nullable — field hilang bila tidak diketahui) plus `surahNameId` (Indonesia) dan `surahNameArabic` (Arab)._
 
-> **Perubahan kontrak (posisi terpadu):** seluruh objek posisi (`startPosition`, `endPosition`, `resumeFrom`, `lastReadPosition`, `start`, `end` pada `RelaySlot`/`MemberReading`, `resumedFrom`, `mySlot`) memakai **satu bentuk yang sama**: `page`, `surah`, `verse`, `juz`, `surahNameId`, `surahNameArabic` — keenam field selalu hadir (tanpa `omitempty`). Bentuk lama yang memakai `surahName` (dan `surahNameAr` pada recap) sudah tidak dipakai lagi.
+> **Perubahan kontrak (posisi terpadu):** seluruh objek posisi (`startPosition`, `endPosition`, `resumeFrom`, `lastReadPosition`, `start`, `end` pada `RelaySlot`/`MemberReading`, `resumedFrom`, `mySlots`) memakai **satu bentuk yang sama**: `page`, `surah`, `verse`, `juz`, `surahNameId`, `surahNameArabic` — keenam field selalu hadir (tanpa `omitempty`). Bentuk lama yang memakai `surahName` (dan `surahNameAr` pada recap) sudah tidak dipakai lagi.
 
 _`sessions` berisi seluruh sesi baca hari itu (muncul saat user membaca satu sesi atau lebih), masing-masing `startPosition`, `endPosition`, `durationSeconds`, `startedAt`, dan `endedAt`. Bila hari itu tanpa sesi, `startPosition`/`endPosition`/`sessions` tidak disertakan._
 

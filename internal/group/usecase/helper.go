@@ -15,7 +15,8 @@ import (
 const memberPreviewLimit = 5
 
 // detailSlotCount adalah berapa porsi giliran yang dikirim di potongan Detail
-// (§10 butir 16): giliran hari ini/giliranku + beberapa berikutnya.
+// (§10 butir 16): potongan giliran grup (milik siapa pun), urut kronologis.
+// Terpisah dari GroupDetail.MySlots (array giliran pemanggil, tanpa kuota ini).
 const detailSlotCount = 4
 
 // analyticsPointWindow adalah berapa titik progres harian terakhir (§10 butir 18).

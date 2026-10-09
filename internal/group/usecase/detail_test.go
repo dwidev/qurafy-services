@@ -44,10 +44,10 @@ func TestDetail_LobbyHasNoSlots(t *testing.T) {
 	}
 }
 
-// TestDetail_HeroShowsCallersUpcomingSlot memastikan porsi pemanggil pada/ setelah
-// hari ini ikut tampil di potongan relaySlots (hero "giliranku"), dan potongan
-// urut kronologis.
-func TestDetail_HeroShowsCallersUpcomingSlot(t *testing.T) {
+// TestDetail_RelaySlotsTanpaPorsiSendiri memastikan porsi pemanggil hari ini
+// TIDAK ikut di potongan relaySlots — hanya giliran orang lain yang muncul di
+// sana. Porsi sendiri disajikan lewat mySlots.
+func TestDetail_RelaySlotsTanpaPorsiSendiri(t *testing.T) {
 	svc, store := newTestService(entitlement.TierFree)
 	ctx := context.Background()
 	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
@@ -70,15 +70,16 @@ func TestDetail_HeroShowsCallersUpcomingSlot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Detail: %v", err)
 	}
-	if len(detail.RelaySlots) == 0 {
-		t.Fatal("potongan relaySlots harus terisi")
+	// Potongan berisi giliran u-other (besok), bukan porsi pemanggil hari ini.
+	if len(detail.RelaySlots) != 1 {
+		t.Fatalf("relaySlots harus berisi 1 giliran orang lain, dapat %d: %+v", len(detail.RelaySlots), detail.RelaySlots)
 	}
-	// Hari ini (giliran pemanggil) paling awal, jadi tampil pertama.
-	if detail.RelaySlots[0].DayNumber != 1 {
-		t.Fatalf("giliran hari ini harus tampil dulu, dapat hari %d", detail.RelaySlots[0].DayNumber)
+	if detail.RelaySlots[0].IsMe {
+		t.Fatal("relaySlots tak boleh memuat porsi pemanggil, itu di mySlots")
 	}
-	if !detail.RelaySlots[0].IsMe {
-		t.Fatal("porsi hari ini milik pemanggil harus isMe:true")
+	// Porsi pemanggil hari ini tetap ada di mySlots.
+	if len(detail.MySlots) != 1 || detail.MySlots[0].DayNumber != 1 {
+		t.Fatalf("mySlots harus memuat porsi pemanggil hari ini, dapat %+v", detail.MySlots)
 	}
 }
 
@@ -116,11 +117,11 @@ func TestDetail_ResumeFromOnlyForOwnSlot(t *testing.T) {
 		t.Fatalf("Detail: %v", err)
 	}
 
-	if detail.MySlot == nil {
-		t.Fatal("MySlot harus terisi: pemanggil punya giliran")
+	if len(detail.MySlots) == 0 {
+		t.Fatal("MySlots harus terisi: pemanggil punya giliran")
 	}
-	if detail.MySlot.ResumeFrom == nil || detail.MySlot.ResumeFrom.Verse != 11 {
-		t.Fatalf("mySlot.resumeFrom = %+v, mau Al-Baqarah 11", detail.MySlot.ResumeFrom)
+	if detail.MySlots[0].ResumeFrom == nil || detail.MySlots[0].ResumeFrom.Verse != 11 {
+		t.Fatalf("mySlots[0].resumeFrom = %+v, mau Al-Baqarah 11", detail.MySlots[0].ResumeFrom)
 	}
 
 	for _, s := range detail.RelaySlots {
@@ -235,21 +236,22 @@ func TestDetail_TanpaGiliranTetapIsiGrup(t *testing.T) {
 			t.Fatalf("pemanggil tak punya giliran, tak boleh ada isMe:true: %+v", s)
 		}
 	}
-	// MySlot harus null — tak ada giliran pemanggil untuk kartu hero.
-	if detail.MySlot != nil {
-		t.Fatalf("mySlot harus null bila pemanggil tak punya giliran, dapat %+v", detail.MySlot)
+	// MySlots harus kosong — tak ada giliran pemanggil untuk kartu "Giliranku".
+	if len(detail.MySlots) != 0 {
+		t.Fatalf("mySlots harus kosong bila pemanggil tak punya giliran, dapat %+v", detail.MySlots)
 	}
 }
 
-// TestDetail_MySlotGiliranPemanggil mengunci kontrak kartu hero: GroupDetail.mySlot
-// berisi SATU objek giliran pemanggil terdekat (hari ini bila ada), siap dipakai
-// mobile tanpa menyaring relaySlots.
-func TestDetail_MySlotGiliranPemanggil(t *testing.T) {
+// TestDetail_MySlotsGiliranPemanggil mengunci kontrak kartu "Giliranku":
+// GroupDetail.mySlots berisi SEMUA giliran pemanggil belum tuntas dengan tanggal
+// <= hari ini, urut tanggal menaik, siap dipakai mobile tanpa menyaring relaySlots.
+func TestDetail_MySlotsGiliranPemanggil(t *testing.T) {
 	svc, store := newTestService(entitlement.TierFree)
 	ctx := context.Background()
 	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
 
-	// Giliran pemanggil hari ini + besok; plus giliran orang lain lebih dekat.
+	// Giliran pemanggil hari ini + besok (besok TIDAK masuk mySlots); plus
+	// giliran orang lain lebih dekat.
 	store.slots[groupID] = []repository.RelaySlotRecord{
 		slot(groupID, 1, day(2026, 9, 12), 1, 1, 1, 100, grouventity.RelaySlotRunning, "u-host"),
 		slot(groupID, 2, day(2026, 9, 13), 1, 101, 1, 200, grouventity.RelaySlotScheduled, "u-host"),
@@ -263,37 +265,93 @@ func TestDetail_MySlotGiliranPemanggil(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Detail: %v", err)
 	}
-	if detail.MySlot == nil {
-		t.Fatal("mySlot harus terisi (pemanggil punya giliran hari ini)")
+	// Hanya porsi HARI INI yang masuk; porsi besok tidak.
+	if len(detail.MySlots) != 1 {
+		t.Fatalf("mySlots harus berisi 1 giliran (hari ini saja), dapat %d: %+v", len(detail.MySlots), detail.MySlots)
 	}
-	// Hero = giliran pemanggil PALING AWAL (hari ini), bukan giliran orang lain.
-	if detail.MySlot.DayNumber != 1 {
-		t.Fatalf("mySlot harus giliran pemanggil terdekat (hari 1), dapat hari %d", detail.MySlot.DayNumber)
+	slot0 := detail.MySlots[0]
+	if slot0.DayNumber != 1 {
+		t.Fatalf("mySlots[0] harus giliran hari ini (hari 1), dapat hari %d", slot0.DayNumber)
 	}
-	if !detail.MySlot.IsMe {
-		t.Fatal("mySlot wajib isMe:true")
+	if !slot0.IsMe {
+		t.Fatal("mySlots[0] wajib isMe:true")
 	}
-	if detail.MySlot.Status != grouventity.RelaySlotRunning {
-		t.Fatalf("mySlot harus porsi hari ini, dapat status %s", detail.MySlot.Status)
+	if slot0.Status != grouventity.RelaySlotRunning {
+		t.Fatalf("mySlots[0] harus porsi hari ini, dapat status %s", slot0.Status)
 	}
-	// Idempoten: mySlot harus objek yang sama dengan porsi pemanggil di array
-	// (bukan hitungan kedua yang bisa berbeda).
-	found := false
+	// Porsi milik pemanggil hari ini TIDAK ikut relaySlots (itu urusan mySlots);
+	// relaySlots hanya memuat giliran orang lain + giliran pemanggil mendatang.
 	for _, s := range detail.RelaySlots {
-		if s.ID == detail.MySlot.ID {
-			found = true
-			if s.HolderName == nil || detail.MySlot.HolderName == nil || *s.HolderName != *detail.MySlot.HolderName {
-				t.Fatal("mySlot harus konsisten dengan entri di relaySlots")
-			}
+		if s.ID == slot0.ID {
+			t.Fatal("porsi pemanggil hari ini tak boleh muncul di relaySlots")
 		}
-	}
-	if !found {
-		t.Fatal("mySlot harus juga tampil di relaySlots (satu sumber)")
 	}
 }
 
-// TestDetail_MySlotNullDiLobby memastikan mySlot null saat grup belum berjalan.
-func TestDetail_MySlotNullDiLobby(t *testing.T) {
+// TestDetail_MySlotsMemuatPorsiLewatTenggat mengunci kebutuhan user: porsi
+// pinjaman yang lewat tenggat (scheduled_date < hari ini, diambil via relay)
+// harus muncul di mySlots, DIURUTKAN LEBIH DULU dari porsi hari ini, supaya
+// pemanggil menyelamatkannya sebelum lewat.
+func TestDetail_MySlotsMemuatPorsiLewatTenggat(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
+
+	// Porsi "hari ini" (9-12) milik pemanggil, plus porsi lewat tenggat
+	// (9-10, kemarin) yang ia ambil untuk diselamatkan. Kemarin lebih dulu.
+	overdue := slot(groupID, 1, day(2026, 9, 10), 1, 1, 1, 50, grouventity.RelaySlotRunning, "u-host")
+	today := slot(groupID, 2, day(2026, 9, 12), 1, 51, 1, 100, grouventity.RelaySlotRunning, "u-host")
+	store.slots[groupID] = []repository.RelaySlotRecord{today, overdue}
+	g := store.groups[groupID]
+	g.IsStarted = true
+	store.groups[groupID] = g
+
+	detail, err := svc.Detail(ctx, groupID, "u-host")
+	if err != nil {
+		t.Fatalf("Detail: %v", err)
+	}
+	if len(detail.MySlots) != 2 {
+		t.Fatalf("mySlots harus berisi 2 porsi (overdue + hari ini), dapat %d", len(detail.MySlots))
+	}
+	// Urut tanggal menaik: porsi lewat tenggat (9-10) lebih dulu.
+	if detail.MySlots[0].Date != "2026-09-10" {
+		t.Fatalf("mySlots[0] harus porsi lewat tenggat (2026-09-10), dapat %s", detail.MySlots[0].Date)
+	}
+	if detail.MySlots[1].Date != "2026-09-12" {
+		t.Fatalf("mySlots[1] harus porsi hari ini (2026-09-12), dapat %s", detail.MySlots[1].Date)
+	}
+}
+
+// TestDetail_MySlotsMengecualikanDone memastikan porsi yang sudah tuntas tidak
+// masuk mySlots.
+func TestDetail_MySlotsMengecualikanDone(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
+
+	store.slots[groupID] = []repository.RelaySlotRecord{
+		slot(groupID, 1, day(2026, 9, 12), 1, 1, 1, 50, grouventity.RelaySlotDone, "u-host"),
+		slot(groupID, 2, day(2026, 9, 12), 2, 51, 2, 100, grouventity.RelaySlotRunning, "u-host"),
+	}
+	g := store.groups[groupID]
+	g.IsStarted = true
+	store.groups[groupID] = g
+
+	detail, err := svc.Detail(ctx, groupID, "u-host")
+	if err != nil {
+		t.Fatalf("Detail: %v", err)
+	}
+	if len(detail.MySlots) != 1 {
+		t.Fatalf("mySlots harus mengecualikan 'done', dapat %d: %+v", len(detail.MySlots), detail.MySlots)
+	}
+	if detail.MySlots[0].Status == grouventity.RelaySlotDone {
+		t.Fatal("porsi 'done' tidak boleh ada di mySlots")
+	}
+}
+
+// TestDetail_MySlotsKosongDiLobby memastikan mySlots array kosong saat grup
+// belum berjalan (bukan nil).
+func TestDetail_MySlotsKosongDiLobby(t *testing.T) {
 	svc, store := newTestService(entitlement.TierFree)
 	ctx := context.Background()
 	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
@@ -302,15 +360,19 @@ func TestDetail_MySlotNullDiLobby(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Detail: %v", err)
 	}
-	if detail.MySlot != nil {
-		t.Fatalf("mySlot harus null di lobby, dapat %+v", detail.MySlot)
+	if detail.MySlots == nil {
+		t.Fatal("mySlots harus array kosong di lobby, bukan nil")
+	}
+	if len(detail.MySlots) != 0 {
+		t.Fatalf("mySlots harus kosong di lobby, dapat %+v", detail.MySlots)
 	}
 }
 
 // TestDetail_TodayScheduledSlotMarkedIsMe mengunci bug: porsi HARI INI milik
 // pemanggil statusnya masih "scheduled" (belum diambil), dan mobile dulu salah
 // menganggap hanya "running" = giliranku sehingga porsi ini tak tampil.
-// Kontrak: isMe=true harus dikirim untuk porsi hari ini, terlepas dari status.
+// Kontrak: isMe=true harus dikirim untuk porsi hari ini, terlepas dari status —
+// dan kini disajikan lewat mySlots (bukan relaySlots).
 func TestDetail_TodayScheduledSlotMarkedIsMe(t *testing.T) {
 	svc, store := newTestService(entitlement.TierFree)
 	ctx := context.Background()
@@ -332,11 +394,11 @@ func TestDetail_TodayScheduledSlotMarkedIsMe(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Detail: %v", err)
 	}
-	if len(detail.RelaySlots) == 0 {
-		t.Fatal("porsi hari ini (scheduled) harus tampil, bukan hilang")
+	if len(detail.MySlots) == 0 {
+		t.Fatal("porsi hari ini (scheduled) harus tampil di mySlots, bukan hilang")
 	}
 
-	first := detail.RelaySlots[0]
+	first := detail.MySlots[0]
 	if !first.IsMe {
 		t.Fatalf("porsi hari ini milik pemanggil harus isMe:true, dapat %+v", first)
 	}
@@ -671,8 +733,11 @@ func TestDetail_SessionSummaryForAllSlots(t *testing.T) {
 	for _, s := range detail.RelaySlots {
 		byID[s.ID] = s
 	}
+	for _, s := range detail.MySlots {
+		byID[s.ID] = s
+	}
 
-	// Porsi sendiri: ringkasan terisi.
+	// Porsi sendiri (hari ini) ada di mySlots: ringkasan terisi.
 	own := byID[ownID]
 	if own.SessionSummary == nil || own.SessionSummary.SessionCount != 1 || own.SessionSummary.TotalDurationSeconds != 300 {
 		t.Fatalf("ringkasan porsi sendiri salah: %+v", own.SessionSummary)

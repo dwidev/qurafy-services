@@ -542,21 +542,38 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail.
       }
     ],
     "openRelayCount": 7,
-    "mySlot": {
-      "id": "slot-3",
-      "dayNumber": 2,
-      "date": "2026-09-13",
-      "timeRange": "05:00 – 14:00",
-      "verseRange": "Al-Baqarah 41 – 60",
-      "start": { "page": 5, "surah": 2, "verse": 41, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
-      "end": { "page": 7, "surah": 2, "verse": 60, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
-      "verseCount": 20,
-      "status": "running",
-      "holderName": "Kamu",
-      "isMe": true,
-      "isHidden": false,
-      "isOpenForRelay": false
-    }
+    "mySlots": [
+      {
+        "id": "slot-1",
+        "dayNumber": 1,
+        "date": "2026-09-10",
+        "timeRange": "05:00 – 14:00",
+        "verseRange": "Al-Baqarah 1 – 40",
+        "start": { "page": 3, "surah": 2, "verse": 1, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
+        "end": { "page": 5, "surah": 2, "verse": 40, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
+        "verseCount": 40,
+        "status": "running",
+        "holderName": "Kamu",
+        "isMe": true,
+        "isHidden": false,
+        "isOpenForRelay": false
+      },
+      {
+        "id": "slot-3",
+        "dayNumber": 2,
+        "date": "2026-09-13",
+        "timeRange": "05:00 – 14:00",
+        "verseRange": "Al-Baqarah 41 – 60",
+        "start": { "page": 5, "surah": 2, "verse": 41, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
+        "end": { "page": 7, "surah": 2, "verse": 60, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
+        "verseCount": 20,
+        "status": "running",
+        "holderName": "Kamu",
+        "isMe": true,
+        "isHidden": false,
+        "isOpenForRelay": false
+      }
+    ]
   }
 }
 ```
@@ -565,11 +582,15 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail.
 
 | Field            | Isi                                                                                       | Dipakai layar Detail untuk                                                       |
 | ---------------- | ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `relaySlots`     | **Potongan** giliran, urut kronologis: satu giliran pemanggil (hero "giliranku") + giliran berikutnya **milik siapa pun** (mis. total ~5). Porsi pemanggil yang lain tidak menghabiskan kuota. | Daftar **"Giliran berikutnya" (giliran grup)**. |
-| `mySlot`         | **Object `RelaySlot` tunggal** — giliran pemanggil paling awal pada/setelah hari ini; `null` bila tak ada (termasuk saat lobby). | **Kartu utama "Giliranku"** — dibaca langsung tanpa menyaring `relaySlots`. |
+| `relaySlots`     | **Potongan** giliran **orang lain** hari ini + giliran (siapa pun, termasuk pemanggil) di hari berikutnya, urut kronologis (mis. total ~5). Porsi pemanggil hari ini & yang lewat tenggat **tidak** di sini — itu `mySlots`. | Daftar **"Giliran berikutnya" (giliran grup)**. |
+| `mySlots`        | **Array `RelaySlot`** — SELURUH giliran pemanggil yang belum tuntas dengan `date <= hari ini` (termasuk porsi pinjaman yang lewat tenggat), **urut tanggal menaik** (paling terlambat lebih dulu). `[]` bila tak ada (termasuk saat lobby). | **Kartu "Giliranku"** — render satu kartu per entri; entri pertama = paling mendesak. |
 | `openRelayCount` | Angka **total** porsi terbuka (mis. `7`).                                                  | Badge jumlah di label "Bagian terbuka".                                          |
 
-> **`mySlot` selalu hadir** (objek atau `null`, tak pernah hilang). Objeknya = **entri yang sama** di `relaySlots` (dihitung sekali), jadi hero tak perlu logika penyaringan terpisah di klien.
+> **`mySlots` selalu hadir sebagai array** (tak pernah `null`; `[]` bila kosong). Porsi **mendatang** (`date > hari ini`) **tidak** ikut di sini — porsi pemanggil yang akan datang tetap muncul di `relaySlots`. Porsi berstatus `done` dikecualikan (sudah tuntas).
+>
+> **Porsi sendiri tidak pernah dobel.** Giliran pemanggil yang `date <= hari ini` **hanya** ada di `mySlots`; ia tidak ikut `relaySlots`, jadi kuota potongan (giliran grup) tetap utuh dan tak ada kartu kembar.
+>
+> **Kenapa porsi lewat tenggat ikut muncul (dan tampil paling awal):** `POST /groups/{groupId}/relay-slots/{slotId}/take` **tidak mengubah** `scheduled_date` porsi. Porsi orang lain yang lewat tenggat (tanggalnya kemarin) yang kamu ambil untuk diselamatkan tetap bertanggal kemarin. Ia sengaja diurutkan **paling awal** di `mySlots` supaya kamu menuntaskannya sebelum kian terlambat — inilah alasan pemanggil "menyelamatkan" porsi yang mau lewat.
 
 > **Bagian terbuka TIDAK dikirim di Detail.** Tidak ada lagi field `openRelaySlots`. Klien memuat daftarnya **langsung dari §6.4** `GET /groups/{groupId}/relay-slots?status=open&page=1&limit=20` (paginasi 1-based). Detail hanya memberi `openRelayCount` untuk badge, supaya klien tahu ada berapa tanpa panggilan tambahan.
 
@@ -578,7 +599,7 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail.
 | Field            | Grup berjalan (`isStarted:true`) | Ruang tunggu (`isStarted:false`)            |
 | ---------------- | -------------------------------- | ------------------------------------------- |
 | `relaySlots`     | potongan giliran                 | `[]`                                        |
-| `mySlot`         | giliran pemanggil terdekat, atau `null` bila tak ada | `null`                            |
+| `mySlots`        | giliran pemanggil belum tuntas `date <= hari ini`, urut menaik (terlambat dulu); `[]` bila tak ada | `[]`                            |
 | `openRelayCount` | total terbuka (`0` bila tak ada) | `0`                                         |
 | `group.members`  | daftar anggota (penuh)           | anggota yang sudah bergabung (roster lobby) |
 
@@ -1254,7 +1275,7 @@ CREATE TABLE group_invites (
 | 13  | Notifikasi kelompok     | Kategori **`kelompok`** (ke-5); satu sakelar kategori `groupEnabled` (menyala bawaan, semua tier); tunduk jam tenang & batas push sistem; rekalkulasi cukup via halaman grup       |
 | 14  | Ubah `targetDate`       | **Host saja** (`PATCH /groups/{id}`); hanya hari ini ke depan (`BR-CORE-3`)                                                                                                        |
 | 15  | Restore grup            | Endpoint `POST /groups/{id}/restore` (`isArchived:true` → `false`)                                                                                                                 |
-| 16  | Potongan Detail         | `relaySlots` = satu giliran pemanggil (hero) + giliran berikutnya **milik siapa pun**, urut kronologis (total ~5); `openRelayCount` = angka badge. Porsi pemanggil yang lain **tidak** menghabiskan kuota — kalau ikut, giliran anggota lain tak pernah tampil. Pemanggil tanpa giliran tetap menerima giliran grup. **Bagian terbuka tidak dikirim di Detail** — daftarnya dari §6.4 (`?status=open`) |
+| 16  | Potongan Detail         | `relaySlots` = giliran **orang lain** hari ini + giliran (siapa pun, termasuk pemanggil) di hari berikutnya, urut kronologis (total ~5). Porsi pemanggil **hari ini & lewat tenggat** TIDAK ikut `relaySlots` — disajikan di `mySlots`. `mySlots` = array SELURUH giliran pemanggil belum tuntas dengan `date <= hari ini` (termasuk porsi lewat tenggat yang diselamatkan), urut tanggal menaik. `openRelayCount` = angka badge. **Bagian terbuka tidak dikirim di Detail** — daftarnya dari §6.4 (`?status=open`) |
 | 17  | "Terdekat" porsi terbuka | Urut **waktu menaik** (paling awal tiba)                                                                                                                                          |
 | 18  | Jendela analitik        | **30 titik `progress` terakhir**, `rangeStart`–`rangeEnd` konsisten                                                                                                                |
 | 19  | Satu grup aktif         | "Satu" = **keanggotaan yang diikuti** (`GET /groups/me`), bukan hosting. Host Pro boleh kelola beberapa grup; hanya satu yang ia ikuti aktif (§4)                                    |

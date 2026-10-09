@@ -187,10 +187,14 @@ type GroupDetail struct {
 	Group          Group       `json:"group"`
 	RelaySlots     []RelaySlot `json:"relaySlots"`
 	OpenRelayCount int         `json:"openRelayCount"`
-	// MySlot: giliran pemanggil berikutnya (hari ini atau terdekat) sebagai satu
-	// objek siap-pakai untuk kartu hero. null bila pemanggil tak punya giliran
-	// mendatang — mobile tak perlu menyaring relaySlots sendiri.
-	MySlot *RelaySlot `json:"mySlot"`
+	// MySlots: giliran pemanggil yang BELUM tuntas dengan tanggal <= hari ini
+	// (termasuk porsi pinjaman yang lewat tenggat), urut tanggal menaik — porsi
+	// paling terlambat lebih dulu, supaya pemanggil menyelamatkannya. Selalu
+	// array; `[]` bila pemanggil tak punya porsi semacam itu (termasuk saat lobby).
+	//
+	// Porsi MENDATANG (tanggal > hari ini) TIDAK ikut di sini — papan giliran
+	// berikutnya ada di relaySlots.
+	MySlots []RelaySlot `json:"mySlots"`
 }
 
 // GroupLobby adalah payload ruang tunggu (isStarted:false): hanya roster anggota,
