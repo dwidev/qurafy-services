@@ -844,3 +844,52 @@ func TestDetail_SessionSummaryAggregatesAcrossHolders(t *testing.T) {
 		t.Fatalf("posisi terakhir = %+v, mau Al-Baqarah 15", target.SessionSummary.LastReadPosition)
 	}
 }
+
+// TestDetail_RosterProgressFromHeldPortions mengunci cacat: progressPercent di
+// roster Detail & /groups/me dulu SELALU null karena buildGroup memanggil
+// buildMember(m, v, nil). Sekarang dihitung dari porsi yang dipegang anggota
+// (done ÷ total), sama seperti analytics.
+func TestDetail_RosterProgressFromHeldPortions(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
+
+	// u-host: 1 porsi tuntas → 100%. u-other: 4 porsi, 1 tuntas → 25%.
+	store.slots[groupID] = []repository.RelaySlotRecord{
+		slot(groupID, 1, day(2026, 9, 12), 1, 1, 1, 20, grouventity.RelaySlotDone, "u-host"),
+		slot(groupID, 2, day(2026, 9, 12), 1, 21, 1, 40, grouventity.RelaySlotDone, "u-other"),
+		slot(groupID, 3, day(2026, 9, 13), 1, 41, 1, 60, grouventity.RelaySlotRunning, "u-other"),
+		slot(groupID, 4, day(2026, 9, 14), 1, 61, 1, 80, grouventity.RelaySlotScheduled, "u-other"),
+		slot(groupID, 5, day(2026, 9, 15), 1, 81, 1, 100, grouventity.RelaySlotScheduled, "u-other"),
+	}
+	g := store.groups[groupID]
+	g.IsStarted = true
+	store.groups[groupID] = g
+	store.users["u-other"] = "u-other"
+	// Kedua anggota memberi consent agar angka terlihat antar-anggota biasa.
+	hostRow := store.members[groupID][0]
+	hostRow.ProgressVisible = true
+	store.members[groupID][0] = hostRow
+	store.members[groupID] = append(store.members[groupID], repository.MemberRow{
+		UserID: "u-other", Role: grouventity.MemberRoleMember,
+		MembershipStatus: grouventity.MembershipActive, Name: "u-other",
+		ProgressVisible: true,
+	})
+
+	detail, err := svc.Detail(ctx, groupID, "u-other")
+	if err != nil {
+		t.Fatalf("Detail: %v", err)
+	}
+	assertMemberProgress(t, detail.Group.Members, "u-host", 100)
+	assertMemberProgress(t, detail.Group.Members, "u-other", 25)
+
+	// /groups/me memakai jalur groupViewFor — harus membawa progres yang sama.
+	me, err := svc.Me(ctx, "u-other")
+	if err != nil {
+		t.Fatalf("Me: %v", err)
+	}
+	if me.Group == nil {
+		t.Fatal("Me harus mengembalikan grup")
+	}
+	assertMemberProgress(t, me.Group.Members, "u-other", 25)
+}

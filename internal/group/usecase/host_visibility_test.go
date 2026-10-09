@@ -90,6 +90,17 @@ func TestHostSeesAll_DetailMembers(t *testing.T) {
 	if visible == nil {
 		t.Fatalf("host: porsi u-shy harus terlihat dengan nama, dapat %+v", hostView.RelaySlots)
 	}
+
+	// Progres per-anggota di roster: host melihat angka SELURUH anggota (walau
+	// tanpa consent); anggota biasa tetap terikat consent sehingga yang
+	// disembunyikan tetap null. Masing-masing memegang 1 porsi tuntas → 100%.
+	assertMemberProgress(t, hostView.Group.Members, "u-host", 100)
+	assertMemberProgress(t, hostView.Group.Members, "u-shy", 100)
+	assertMemberProgress(t, hostView.Group.Members, "u-shy2", 100)
+	// Sudut pandang anggota biasa (u-shy): dirinya & u-shy2 sama-sama tanpa
+	// consent → keduanya null.
+	assertMemberProgressNil(t, memberView.Group.Members, "u-shy")
+	assertMemberProgressNil(t, memberView.Group.Members, "u-shy2")
 }
 
 // TestHostSeesAll_RelaySlotsBoard: papan penuh juga membuka nama pemegang untuk host.
@@ -195,6 +206,41 @@ func visibleSlotFor(slots []grouventity.RelaySlot, holderName string) *grouventi
 		}
 	}
 	return nil
+}
+
+// assertMemberProgress memastikan anggota userID ada di roster dengan
+// progressPercent sama dengan want.
+func assertMemberProgress(t *testing.T, members []grouventity.GroupMember, userID string, want int) {
+	t.Helper()
+	for i := range members {
+		if members[i].ID != userID {
+			continue
+		}
+		if members[i].ProgressPercent == nil {
+			t.Fatalf("progressPercent %s harus terisi, dapat null", userID)
+		}
+		if *members[i].ProgressPercent != want {
+			t.Fatalf("progressPercent %s = %d, mau %d", userID, *members[i].ProgressPercent, want)
+		}
+		return
+	}
+	t.Fatalf("anggota %s tak ditemukan di roster", userID)
+}
+
+// assertMemberProgressNil memastikan anggota userID ada di roster dengan
+// progressPercent null (tersembunyi / tanpa consent bagi non-host).
+func assertMemberProgressNil(t *testing.T, members []grouventity.GroupMember, userID string) {
+	t.Helper()
+	for i := range members {
+		if members[i].ID != userID {
+			continue
+		}
+		if members[i].ProgressPercent != nil {
+			t.Fatalf("progressPercent %s harus null, dapat %d", userID, *members[i].ProgressPercent)
+		}
+		return
+	}
+	t.Fatalf("anggota %s tak ditemukan di roster", userID)
 }
 
 // hasHiddenSlot melaporkan ada tidaknya porsi bertanda isHidden.

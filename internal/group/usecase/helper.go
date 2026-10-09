@@ -26,17 +26,22 @@ const analyticsPointWindow = 30
 // (memberCount, collectiveProgressPercent, members, isHost) dihitung di sini
 // supaya repository tetap murni persistence.
 //
+// progressMap membawa persentase progres per anggota (kunci = userID). Bila
+// nil/kosong, anggota tidak menerima angka (progressPercent null) — lihat
+// progressByUser() untuk cara menghitungnya. Aturan visibilitas (consent /
+// host) tetap ditegakkan buildMemberFull.
+//
 // memberLimit membatasi panjang Group.Members: 0 = penuh (roster lengkap), >0 =
 // cuplikan maksimal sebanyak itu (kartu ringkas). MemberCount tetap jumlah
 // anggota AKTIF sebenarnya (undangan pending tidak dihitung), terlepas dari
 // pemotongan roster.
-func buildGroup(record repository.GroupRecord, v viewer, members []repository.MemberRow, progressPercent, memberLimit int) grouventity.Group {
+func buildGroup(record repository.GroupRecord, v viewer, members []repository.MemberRow, progressPercent int, progressMap map[string]int, memberLimit int) grouventity.Group {
 	membersOut := make([]grouventity.GroupMember, 0, len(members))
 	for _, m := range members {
 		if memberLimit > 0 && len(membersOut) >= memberLimit {
 			break
 		}
-		membersOut = append(membersOut, buildMember(m, v, nil))
+		membersOut = append(membersOut, buildMemberFull(m, v, progressMap))
 	}
 
 	return grouventity.Group{
@@ -160,6 +165,38 @@ func buildMemberWithProgress(m repository.MemberRow, v viewer, held []repository
 	}
 
 	return buildMember(m, v, &percent)
+}
+
+// progressByUser menghitung persentase progres tiap pemegang porsi: porsi
+// `done` dibagi total porsi yang dipegangnya (sama dengan rumus
+// buildMemberWithProgress, sehingga roster konsisten dengan analytics).
+//
+// Anggota hanya masuk peta bila ia pernah memegang porsi; anggota tanpa porsi
+// sengaja tidak ada di peta agar buildMemberFull mengirim null, bukan 0 — angka
+// 0 hanya bermakna bila suatu saat ia punya porsi dan belum menuntaskan satu pun.
+//
+// Peta ini menghitung angka APA ADANYA; penyaringan consent/host dilakukan
+// buildMemberFull saat merakit member, bukan di sini.
+func progressByUser(all []repository.RelaySlotRecord) map[string]int {
+	done := make(map[string]int)
+	total := make(map[string]int)
+	for _, rec := range all {
+		if rec.AssigneeID == nil {
+			continue
+		}
+		total[*rec.AssigneeID]++
+		if rec.Status == grouventity.RelaySlotDone {
+			done[*rec.AssigneeID]++
+		}
+	}
+
+	out := make(map[string]int, len(total))
+	for userID, n := range total {
+		if n > 0 {
+			out[userID] = done[userID] * 100 / n
+		}
+	}
+	return out
 }
 
 // buildMemberDetail merakit rincian satu anggota untuk analytics. Anggota tanpa

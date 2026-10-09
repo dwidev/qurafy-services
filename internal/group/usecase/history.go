@@ -60,9 +60,18 @@ func (s *Service) HistoryDetail(ctx context.Context, groupID, userID string) (gr
 	}
 
 	v := viewer{ID: userID, IsHost: row.Group.HostUserID == userID}
+
+	// Roster penuh untuk riwayat membawa progres per-anggota juga (sumber sama
+	// dengan summary: porsi yang pernah dipegang).
+	all, err := s.relaySlots.ListByGroup(ctx, groupID)
+	if err != nil {
+		return grouventity.GroupHistoryDetail{}, err
+	}
+	progress := progressByUser(all)
+
 	members := make([]grouventity.GroupMember, 0, len(membersRows))
 	for _, m := range membersRows {
-		members = append(members, buildMember(m, v, nil))
+		members = append(members, buildMemberFull(m, v, progress))
 	}
 
 	// Bangun ulang Group dengan roster penuh; nilai turunan lain (memberCount,
@@ -92,7 +101,14 @@ func (s *Service) historySummary(ctx context.Context, row repository.HistoryRow,
 
 	v := viewer{ID: userID, IsHost: record.HostUserID == userID}
 
-	group := buildGroup(record, v, members, percent, memberPreviewLimit)
+	// Progres per-anggota dari porsi yang mereka pegang (§6.0.6 memakai sumber
+	// yang sama dengan papan giliran).
+	all, err := s.relaySlots.ListByGroup(ctx, record.ID)
+	if err != nil {
+		return grouventity.GroupArchiveSummary{}, err
+	}
+
+	group := buildGroup(record, v, members, percent, progressByUser(all), memberPreviewLimit)
 
 	// Porsi tuntas vs total dari sebaran status (§6.0.6).
 	counts, err := s.relaySlots.CountByStatus(ctx, record.ID)

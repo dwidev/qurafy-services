@@ -268,23 +268,46 @@ func (s *Service) groupViewFor(ctx context.Context, record repository.GroupRecor
 		return grouventity.Group{}, err
 	}
 
+	// Progres per-anggota berasal dari porsi yang mereka pegang. Grup yang belum
+	// berjalan belum punya porsi, jadi cukup dilewati (peta nil → semua null).
+	var progress map[string]int
+	if record.IsStarted {
+		all, err := s.relaySlots.ListByGroup(ctx, record.ID)
+		if err != nil {
+			return grouventity.Group{}, err
+		}
+		progress = progressByUser(all)
+	}
+
 	v := viewer{ID: viewerID, IsHost: record.HostUserID == viewerID}
 
-	return buildGroup(record, v, members, percent, 0), nil
+	return buildGroup(record, v, members, percent, progress, 0), nil
 }
 
 // groupViewWithMembers merakit Group memakai daftar anggota yang SUDAH diambil
 // pemanggil — menghindari query roster kedua saat pemanggil butuh barisnya juga
 // (mis. Detail yang perlu consent/name map). Group.Members diisi penuh.
-func (s *Service) groupViewWithMembers(ctx context.Context, record repository.GroupRecord, viewerID string, members []repository.MemberRow) (grouventity.Group, error) {
+//
+// progressMap membawa persentase progres per anggota; pemanggil yang sudah punya
+// daftar porsi dapat meneruskannya agar tak ada query kedua. Bila nil, dihitung
+// di sini (dari ListByGroup saat grup berjalan).
+func (s *Service) groupViewWithMembers(ctx context.Context, record repository.GroupRecord, viewerID string, members []repository.MemberRow, progressMap map[string]int) (grouventity.Group, error) {
 	percent, err := s.collectivePercent(ctx, record.ID)
 	if err != nil {
 		return grouventity.Group{}, err
 	}
 
+	if progressMap == nil && record.IsStarted {
+		all, err := s.relaySlots.ListByGroup(ctx, record.ID)
+		if err != nil {
+			return grouventity.Group{}, err
+		}
+		progressMap = progressByUser(all)
+	}
+
 	v := viewer{ID: viewerID, IsHost: record.HostUserID == viewerID}
 
-	return buildGroup(record, v, members, percent, 0), nil
+	return buildGroup(record, v, members, percent, progressMap, 0), nil
 }
 
 // collectivePercent menghitung progres kolektif = porsi tuntas / total porsi.

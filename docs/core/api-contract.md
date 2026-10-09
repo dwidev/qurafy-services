@@ -1765,6 +1765,8 @@ Model Dart UI mobile **dipetakan 1:1** ke objek di bawah (nama field sama, camel
 > Aturan klien **non-host**: `visibleProgress = hasConsent ? progressPercent : null`; UI menampilkan **"Tersembunyi"** saat `null`.
 >
 > **Aturan host:** pemanggil host selalu menerima `progressPercent` seluruh anggota (walau `hasConsent:false`). `hasConsent` tetap `false`; host boleh menampilkan angkanya tanpa label "tersembunyi".
+>
+> **Definisi `progressPercent`:** porsi yang sudah `done` ÷ total porsi yang **sedang/pernah dipegang** anggota itu (dibulatkan ke bawah), sama persis dengan `portionsDone`/`portionsTaken` di `GET /groups/{groupId}/analytics`. Anggota yang **belum pernah memegang porsi** → `null` (bukan `0`); `0` hanya muncul bila ia punya porsi tetapi belum menuntaskan satu pun.
 
 #### `RelaySlot` (mode Estafet)
 

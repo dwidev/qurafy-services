@@ -45,9 +45,19 @@ func (s *Service) Detail(ctx context.Context, groupID, userID string) (grouventi
 	// tidak menandai isHidden untuk porsi milik anggota tanpa consent.
 	holderConsent := effectiveConsent(consent, v.IsHost)
 
+	// Semua porsi grup diambil sekali di sini; dipakai untuk papan giliran
+	// sekaligus progres per-anggota pada roster (agar tak ada query kedua).
+	var all []repository.RelaySlotRecord
+	if record.IsStarted {
+		all, err = s.relaySlots.ListByGroup(ctx, groupID)
+		if err != nil {
+			return grouventity.GroupDetail{}, err
+		}
+	}
+
 	// Roster diambil sekali; dipakai untuk group.members sekaligus agar tak ada
 	// query kedua (groupViewFor akan mengulang ListActive).
-	group, err := s.groupViewWithMembers(ctx, record, userID, membersRows)
+	group, err := s.groupViewWithMembers(ctx, record, userID, membersRows, progressByUser(all))
 	if err != nil {
 		return grouventity.GroupDetail{}, err
 	}
@@ -62,11 +72,6 @@ func (s *Service) Detail(ctx context.Context, groupID, userID string) (grouventi
 	// Ruang tunggu: belum ada porsi (§6.3 aturan payload).
 	if !record.IsStarted {
 		return detail, nil
-	}
-
-	all, err := s.relaySlots.ListByGroup(ctx, groupID)
-	if err != nil {
-		return grouventity.GroupDetail{}, err
 	}
 
 	slots, mySlots := s.upcomingSlots(ctx, groupID, all, userID, loc, names, holderConsent)
