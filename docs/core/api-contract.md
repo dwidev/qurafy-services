@@ -2062,14 +2062,14 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail. Roster anggota 
 | Field            | Isi                                                                                     | Dipakai layar Detail untuk                                                       |
 | ---------------- | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
 | `relaySlots`     | **Potongan** giliran **orang lain** hari ini + giliran (siapa pun, termasuk pemanggil) di hari berikutnya, urut kronologis (~5). Porsi pemanggil hari ini & yang lewat tenggat **tidak** di sini — itu `mySlots`. | Daftar **"Giliran berikutnya" (giliran grup)**. |
-| `mySlots`        | **Array `RelaySlot`** — giliran pemanggil dengan `date <= hari ini`: yang **belum tuntas** (termasuk porsi pinjaman lewat tenggat) + porsi **`done` hari ini**. Urut tanggal menaik (paling terlambat lebih dulu). `[]` bila tak ada. | **Kartu "Giliranku"** — render satu kartu per entri; entri pertama = yang paling mendesak; porsi `done` ditandai selesai. |
+| `mySlots`        | **Array `RelaySlot`** — giliran pemanggil dengan `date <= hari ini` yang **belum tuntas** (termasuk porsi pinjaman lewat tenggat). Porsi `done` **tidak** ikut. Urut tanggal menaik (paling terlambat lebih dulu). `[]` bila tak ada. | **Kartu "Giliranku"** — render satu kartu per entri; entri pertama = yang paling mendesak. |
 | `openRelayCount` | Angka **total** porsi terbuka.                                                           | Badge jumlah di label "Bagian terbuka".                                           |
 
 > **`mySlots` selalu hadir sebagai array** (tak pernah `null`; `[]` bila kosong). Porsi **mendatang** (`date > hari ini`) **tidak** ikut di sini — porsi pemanggil yang akan datang tetap muncul di `relaySlots`.
 >
-> **Aturan status `done`:** porsi pemanggil yang **selesai hari ini** tetap tampil (agar "giliranku hari ini" lengkap, klien menandainya selesai); porsi **`done` dari hari-hari sebelumnya tidak** ikut (tak perlu dibaca lagi, mencegah menumpuknya riwayat lampau).
+> **Aturan status `done`:** `mySlots` **tidak pernah** memuat porsi `done` — baik `done` hari ini maupun lampau. `mySlots` adalah "yang masih harus kubaca", bukan riwayat. Porsi yang baru dituntaskan **hilang** dari daftar (disengaja). Riwayat porsi tuntas tersedia lewat papan §6.4 (`?status=done`) / analitik (§6.0.5).
 >
-> **Porsi sendiri tidak pernah dobel.** Giliran pemanggil yang `date <= hari ini` **hanya** ada di `mySlots`; ia **tidak** ikut potongan `relaySlots` — jadi kuota potongan utuh untuk giliran grup, dan tak ada kartu kembar.
+> **Porsi sendiri tidak pernah dobel.** Giliran pemanggil yang **belum tuntas** dan `date <= hari ini` **hanya** ada di `mySlots`; ia **tidak** ikut potongan `relaySlots` — jadi kuota potongan utuh untuk giliran grup, dan tak ada kartu kembar. Porsi pemanggil yang `done` tak muncul di keduanya (sudah selesai).
 >
 > **Kenapa porsi lewat tenggat ikut muncul:** `POST /groups/{groupId}/relay-slots/{slotId}/take` **tidak mengubah** `scheduled_date` porsi. Jadi porsi orang lain yang lewat tenggat (tanggalnya kemarin) yang kamu ambil untuk diselamatkan tetap bertanggal kemarin. Ia sengaja ditampilkan **paling awal** di `mySlots` supaya kamu menuntaskannya sebelum kian terlambat.
 
@@ -2080,7 +2080,7 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail. Roster anggota 
 | Field            | Berjalan (`isStarted:true`)          | Ruang tunggu (`isStarted:false`)           |
 | ---------------- | ------------------------------------ | ------------------------------------------ |
 | `relaySlots`     | potongan giliran                     | `[]`                                       |
-| `mySlots`        | giliran pemanggil belum tuntas (termasuk lewat tenggat) + `done` hari ini, urut menaik; `[]` bila tak ada | `[]`                    |
+| `mySlots`        | giliran pemanggil belum tuntas (termasuk lewat tenggat), urut menaik (`done` tak pernah ikut); `[]` bila tak ada | `[]`                    |
 | `openRelayCount` | total terbuka (`0` bila tak ada)     | `0`                                        |
 | `group.members`  | daftar anggota (penuh)               | anggota yang sudah bergabung (roster lobby) |
 

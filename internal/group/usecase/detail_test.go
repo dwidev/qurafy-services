@@ -322,10 +322,10 @@ func TestDetail_MySlotsMemuatPorsiLewatTenggat(t *testing.T) {
 	}
 }
 
-// TestDetail_MySlotsMenyertakanDoneHariIni memastikan porsi pemanggil yang
-// sudah 'done' HARI INI tetap tampil di mySlots agar "giliranku hari ini"
-// lengkap (klien menandainya selesai).
-func TestDetail_MySlotsMenyertakanDoneHariIni(t *testing.T) {
+// TestDetail_MySlotsMengecualikanDoneHariIni memastikan porsi pemanggil yang
+// sudah 'done' HARI INI TIDAK ikut mySlots — mySlots hanya berisi yang masih
+// harus dibaca, bukan riwayat.
+func TestDetail_MySlotsMengecualikanDoneHariIni(t *testing.T) {
 	svc, store := newTestService(entitlement.TierFree)
 	ctx := context.Background()
 	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
@@ -342,17 +342,13 @@ func TestDetail_MySlotsMenyertakanDoneHariIni(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Detail: %v", err)
 	}
-	if len(detail.MySlots) != 2 {
-		t.Fatalf("mySlots harus memuat porsi 'done' hari ini juga, dapat %d: %+v", len(detail.MySlots), detail.MySlots)
+	if len(detail.MySlots) != 1 {
+		t.Fatalf("mySlots hanya boleh memuat porsi belum tuntas, dapat %d: %+v", len(detail.MySlots), detail.MySlots)
 	}
-	seenDone := false
 	for _, s := range detail.MySlots {
 		if s.Status == grouventity.RelaySlotDone {
-			seenDone = true
+			t.Fatal("porsi 'done' tak boleh ada di mySlots")
 		}
-	}
-	if !seenDone {
-		t.Fatal("porsi 'done' hari ini harus tetap ada di mySlots")
 	}
 }
 
@@ -382,6 +378,33 @@ func TestDetail_MySlotsMengecualikanDoneLampau(t *testing.T) {
 	}
 	if detail.MySlots[0].Date != "2026-09-11" {
 		t.Fatalf("mySlots[0] harus porsi lewat tenggat 2026-09-11, dapat %s", detail.MySlots[0].Date)
+	}
+}
+
+// TestDetail_MySlotsHilangSetelahDiselamatkan mengunci skenario nyata: pemanggil
+// MEN-TAKE porsi lewat tenggat milik orang lain, lalu MENUNTASKANNYA hari ini.
+// Karena porsi itu kini 'done', ia hilang dari mySlots — mySlots hanya "yang
+// masih harus kubaca", bukan riwayat. (Tanggal porsi tetap kemarin; take tidak
+// mengubah scheduled_date.)
+func TestDetail_MySlotsHilangSetelahDiselamatkan(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
+
+	// Porsi lewat tenggat (kemarin, 9-11) kini dipegang pemanggil & sudah tuntas.
+	store.slots[groupID] = []repository.RelaySlotRecord{
+		slot(groupID, 1, day(2026, 9, 11), 1, 1, 1, 50, grouventity.RelaySlotDone, "u-host"),
+	}
+	g := store.groups[groupID]
+	g.IsStarted = true
+	store.groups[groupID] = g
+
+	detail, err := svc.Detail(ctx, groupID, "u-host")
+	if err != nil {
+		t.Fatalf("Detail: %v", err)
+	}
+	if len(detail.MySlots) != 0 {
+		t.Fatalf("porsi 'done' (sekali pun baru diselamatkan) tak boleh ada di mySlots, dapat %d: %+v", len(detail.MySlots), detail.MySlots)
 	}
 }
 
