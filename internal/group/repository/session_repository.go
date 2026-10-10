@@ -7,6 +7,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"qurafy-services/db/generated"
+	"qurafy-services/pkg/requestid"
 )
 
 // sessionRepository adalah akses storage sesi baca grup (reading_sessions
@@ -35,9 +36,14 @@ func (r *sessionRepository) Create(ctx context.Context, session SessionRecord) (
 	}
 
 	var requestID pgtype.UUID
-	if session.RequestID != nil && *session.RequestID != "" {
-		if parsed, err := parseUUID(*session.RequestID); err == nil {
-			requestID = parsed
+	if session.RequestID != nil {
+		// Sebelumnya nilai non-UUID dibuang diam-diam (kolom jadi NULL), yang
+		// membuat retry klien kehilangan idempotensinya tanpa error. Sekarang
+		// di-hash menjadi UUID deterministik, sama seperti domain khatam.
+		if canonical, ok := requestid.Canonical(*session.RequestID); ok {
+			if parsed, err := parseUUID(canonical); err == nil {
+				requestID = parsed
+			}
 		}
 	}
 

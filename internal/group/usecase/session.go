@@ -8,6 +8,7 @@ import (
 	"qurafy-services/internal/group/repository"
 	"qurafy-services/pkg/apperror"
 	quranpkg "qurafy-services/pkg/quran"
+	"qurafy-services/pkg/requestid"
 	"qurafy-services/pkg/timeutil"
 
 	"github.com/google/uuid"
@@ -328,11 +329,11 @@ func formatTimestamp(value time.Time) string {
 }
 
 // resolveRequestID mengembalikan id idempoten (di-generate bila kosong).
+//
+// Klien mobile mengirim apa pun yang dihasilkan lapisan retry-nya, sering bukan
+// UUID (timestamp epoch milidetik, misalnya). Nilai seperti itu di-hash menjadi
+// UUID yang deterministik alih-alih diteruskan mentah -- diteruskan mentah akan
+// dibuang diam-diam oleh penyimpanan, dan idempotensi hilang tanpa jejak.
 func resolveRequestID(raw *string) string {
-	if raw != nil {
-		if trimmed := *raw; trimmed != "" {
-			return trimmed
-		}
-	}
-	return uuid.NewString()
+	return requestid.Resolve(raw)
 }

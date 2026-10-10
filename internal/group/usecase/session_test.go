@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	grouventity "qurafy-services/internal/group/entity"
 	"qurafy-services/internal/group/repository"
 	"qurafy-services/pkg/apperror"
@@ -382,6 +384,48 @@ func TestGroupSessionHistory_RespectsConsent(t *testing.T) {
 	}
 	if len(shyHistory) != 1 || shyHistory[0].UserID != "u-shy" {
 		t.Fatalf("shy history = %+v", shyHistory)
+	}
+}
+
+// TestResolveRequestID_HashesNonUUID menutup kontrak idempotensi grup: kunci
+// non-UUID dari klien (mis. timestamp epoch milidetik) harus dipetakan ke UUID
+// valid yang deterministik. Sebelumnya nilai seperti itu diteruskan mentah lalu
+// dibuang diam-diam oleh penyimpanan, sehingga retry kehilangan idempotensinya
+// tanpa error apa pun.
+func TestResolveRequestID_HashesNonUUID(t *testing.T) {
+	raw := "1789119030579" // 13-digit Unix millisecond, seperti yang dikirim mobile
+
+	first := resolveRequestID(&raw)
+	second := resolveRequestID(&raw)
+
+	if first != second {
+		t.Fatalf("kunci non-UUID harus deterministik: %s != %s", first, second)
+	}
+	if _, err := uuid.Parse(first); err != nil {
+		t.Fatalf("hasil harus UUID valid, dapat %s: %v", first, err)
+	}
+}
+
+// TestResolveRequestID_KeepsValidUUID: kunci yang sudah UUID diteruskan apa
+// adanya, sehingga id pilihan klien adalah id yang tersimpan.
+func TestResolveRequestID_KeepsValidUUID(t *testing.T) {
+	original := uuid.NewString()
+
+	if got := resolveRequestID(&original); got != original {
+		t.Fatalf("UUID valid harus dipertahankan: mau %s, dapat %s", original, got)
+	}
+}
+
+// TestResolveRequestID_BlankYieldsFreshUUID: tanpa kunci, tiap panggilan
+// menghasilkan id baru (klien tidak meminta idempotensi).
+func TestResolveRequestID_BlankYieldsFreshUUID(t *testing.T) {
+	blank := ""
+
+	if resolveRequestID(&blank) == resolveRequestID(&blank) {
+		t.Fatal("nilai kosong harus menghasilkan id baru tiap panggilan")
+	}
+	if resolveRequestID(nil) == resolveRequestID(nil) {
+		t.Fatal("nil harus menghasilkan id baru tiap panggilan")
 	}
 }
 

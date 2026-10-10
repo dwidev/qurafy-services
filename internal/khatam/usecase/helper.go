@@ -6,11 +6,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
-
 	"qurafy-services/internal/khatam/entity"
 	"qurafy-services/pkg/apperror"
 	quranpkg "qurafy-services/pkg/quran"
+	"qurafy-services/pkg/requestid"
 	"qurafy-services/pkg/timeutil"
 )
 
@@ -350,12 +349,5 @@ func isFinalKhatamVerse(pos entity.ReadingPosition) bool {
 }
 
 func resolveRequestID(raw *string) string {
-	if raw != nil && strings.TrimSpace(*raw) != "" {
-		val := strings.TrimSpace(*raw)
-		if _, err := uuid.Parse(val); err == nil {
-			return val
-		}
-		return uuid.NewSHA1(uuid.NameSpaceOID, []byte(val)).String()
-	}
-	return uuid.NewString()
+	return requestid.Resolve(raw)
 }
