@@ -87,15 +87,6 @@ func EnrichPosition(pos entity.ReadingPosition) entity.ReadingPosition {
 	return pos
 }
 
-func enrichPositionPtr(pos *entity.ReadingPosition) *entity.ReadingPosition {
-	if pos == nil {
-		return nil
-	}
-
-	enriched := EnrichPosition(*pos)
-	return &enriched
-}
-
 // resolveStartPosition menerjemahkan input starting position klien (§5.2 PRD:
 // Surah+Ayat, Juz, atau Page) ke (surah, ayah) kanonik dengan validasi ketat
 // terhadap konflik dan inkonsistensi data antar field.
