@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"log/slog"
 	"net/http"
 	"strings"
 
@@ -14,6 +15,7 @@ import (
 // Tidak ada aturan bisnis di sini: hanya parsing, validasi bentuk, dan format.
 type Handler struct {
 	groups *usecase.Service
+	logger *slog.Logger
 }
 
 // relaySlotsDefaultLimit adalah jumlah porsi per halaman bawaan untuk papan
@@ -23,7 +25,17 @@ const relaySlotsDefaultLimit = 20
 
 // New builds the group handler.
 func New(groups *usecase.Service) *Handler {
-	return &Handler{groups: groups}
+	return &Handler{groups: groups, logger: slog.Default()}
+}
+
+// WithLogger swaps the logger. The default is the process logger so a missed
+// client timestamp is observable without any extra wiring.
+func (h *Handler) WithLogger(logger *slog.Logger) *Handler {
+	if logger != nil {
+		h.logger = logger
+	}
+
+	return h
 }
 
 // userID mengambil pemanggil dari konteks, atau menulis 401 dan mengembalikan

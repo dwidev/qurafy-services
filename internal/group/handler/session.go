@@ -44,9 +44,9 @@ func (h *Handler) CreateSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	startedAt, err := parseOptionalRFC3339(request.StartedAt)
+	startedAt, err := h.resolveStartedAt(r, request.StartedAt)
 	if err != nil {
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "startedAt must be an RFC3339 timestamp"))
+		httpresponse.AppError(w, err)
 		return
 	}
 
@@ -100,11 +100,32 @@ func (h *Handler) SessionHistory(w http.ResponseWriter, r *http.Request) {
 	httpresponse.Success(w, http.StatusOK, map[string]any{"sessions": sessions})
 }
 
-// parseOptionalRFC3339 mengurai timestamp RFC3339; kosong → waktu sekarang.
-func parseOptionalRFC3339(raw string) (time.Time, error) {
+// resolveStartedAt mengurai startedAt sesi grup.
+//
+// startedAt menentukan activityDate sesi (hari untuk streak dan bar analytics),
+// jadi ia bukan sekadar metadata. Domain khatam sudah mewajibkannya dan menolak
+// 400 bila kosong; domain grup belum, dan endpoint ini masih menerima klien yang
+// tidak mengirimnya. Untuk sekarang nilai kosong jatuh ke waktu sekarang agar
+// perilaku klien tidak berubah, TETAPI dicatat dengan level Warn: ia bukti bahwa
+// seorang klien belum mengirim timestamp, sekaligus sinyal untuk memperketatnya
+// menjadi 400 setelah klien dipastikan mengirim. Tanpa catatan ini, sesi bisa
+// tercatat di hari yang salah tanpa jejak apa pun.
+func (h *Handler) resolveStartedAt(r *http.Request, raw string) (time.Time, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
-		return time.Now().UTC(), nil
+		fallback := time.Now().UTC()
+		h.logger.WarnContext(r.Context(), "group session missing startedAt, defaulting to now",
+			"group_id", chi.URLParam(r, "groupId"),
+			"defaulted_to", fallback.Format(time.RFC3339),
+		)
+
+		return fallback, nil
 	}
-	return time.Parse(time.RFC3339, trimmed)
+
+	parsed, err := time.Parse(time.RFC3339, trimmed)
+	if err != nil {
+		return time.Time{}, apperror.WithMessage(apperror.ErrInvalidRequest, "startedAt must be an RFC3339 timestamp")
+	}
+
+	return parsed, nil
 }

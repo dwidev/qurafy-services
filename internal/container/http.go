@@ -41,7 +41,7 @@ func buildHandlers(svc *services, verifier iap.Verifier, logger *slog.Logger) *h
 	return &handlers{
 		auth:         authhandler.New(svc.auth),
 		khatam:       khatamhandler.New(svc.khatam),
-		group:        grouphandler.New(svc.group),
+		group:        grouphandler.New(svc.group).WithLogger(logger),
 		quran:        quranhandler.New(svc.quran),
 		settings:     settingshandler.New(svc.settings),
 		savedVerse:   savedversehandler.New(svc.savedVerse),

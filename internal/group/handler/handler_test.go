@@ -1,10 +1,13 @@
 package handler
 
 import (
+	"bytes"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	appmiddleware "qurafy-services/internal/middleware"
 )
@@ -174,7 +177,63 @@ func TestUserSearchEmptyQueryReturnsEmpty(t *testing.T) {
 	}
 }
 
-// TestRelaySlotsDefaultLimit memastikan papan giliran memakai 20/halaman saat
+// TestResolveStartedAt_BlankDefaultsToNowAndLogs menutup kontrak transisi:
+// startedAt kosong masih diterima (perilaku klien tidak berubah -> bukan 400),
+// tetapi dicatat Warn sebagai bukti klien belum mengirim timestamp. startedAt
+// menentukan activityDate sesi, jadi tanpa catatan ini sesi bisa tercatat di
+// hari yang salah tanpa jejak.
+func TestResolveStartedAt_BlankDefaultsToNowAndLogs(t *testing.T) {
+	var logBuf bytes.Buffer
+	handler := New(nil).WithLogger(slog.New(slog.NewTextHandler(&logBuf, nil)))
+
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/khatam/groups/grp-1/sessions", nil)
+
+	got, err := handler.resolveStartedAt(request, "")
+	if err != nil {
+		t.Fatalf("kosong harus diterima (bukan error), dapat: %v", err)
+	}
+	if got.IsZero() {
+		t.Fatal("kosong harus jatuh ke waktu sekarang, dapat zero time")
+	}
+
+	if logged := logBuf.String(); !strings.Contains(logged, "missing startedAt") {
+		t.Errorf("kekosongan startedAt harus tercatat, log = %q", logged)
+	}
+}
+
+// TestResolveStartedAt_ValueIsUsedWithoutLogging: bila klien mengirim timestamp,
+// nilai itu yang dipakai dan tidak ada peringatan.
+func TestResolveStartedAt_ValueIsUsedWithoutLogging(t *testing.T) {
+	var logBuf bytes.Buffer
+	handler := New(nil).WithLogger(slog.New(slog.NewTextHandler(&logBuf, nil)))
+
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/khatam/groups/grp-1/sessions", nil)
+
+	got, err := handler.resolveStartedAt(request, "2026-09-12T08:00:00Z")
+	if err != nil {
+		t.Fatalf("timestamp valid tidak boleh error: %v", err)
+	}
+	if got.UTC().Format(time.RFC3339) != "2026-09-12T08:00:00Z" {
+		t.Fatalf("nilai klien harus dipakai apa adanya, dapat %s", got.UTC().Format(time.RFC3339))
+	}
+
+	if logged := logBuf.String(); logged != "" {
+		t.Errorf("timestamp valid tidak boleh memicu log, log = %q", logged)
+	}
+}
+
+// TestResolveStartedAt_MalformedRejected: nilai yang ADA tapi bentuknya salah
+// tetap 400 INVALID_REQUEST, sama seperti khatam.
+func TestResolveStartedAt_MalformedRejected(t *testing.T) {
+	handler := New(nil)
+
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/khatam/groups/grp-1/sessions", nil)
+
+	if _, err := handler.resolveStartedAt(request, "20-09-2026"); err == nil {
+		t.Fatal("timestamp salah bentuk harus ditolak")
+	}
+}
+
 // klien tidak mengirim `limit`, dan menghormati `limit` klien bila dikirim
 // (§3.20.4).
 func TestRelaySlotsDefaultLimit(t *testing.T) {

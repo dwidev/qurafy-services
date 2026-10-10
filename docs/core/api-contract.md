@@ -2550,6 +2550,13 @@ penulis status `done`, dan yang membuat `collectiveProgressPercent` bergerak.
 - Posisi harus **di dalam** rentang ayat porsi, dan `start` **tidak boleh mundur**
   dari akhir sesi sebelumnya pada porsi itu (`422 INVALID_REQUEST`).
 - `startedAt`/`endedAt` RFC3339. `requestId` opsional untuk idempotensi.
+- `startedAt` **sebaiknya selalu dikirim**: ia menentukan `activityDate` sesi —
+  hari yang dipakai untuk streak dan bar analytics. Saat ini `startedAt` kosong
+  masih diterima dan jatuh ke waktu sekarang, tetapi dicatat `Warn` di server:
+  sesi seperti itu bisa tercatat di hari yang salah. Endpoint khatam personal
+  (`POST /tracker/khatam/schedules/{id}/sessions`) sudah menolak `startedAt`
+  kosong dengan `400 INVALID_REQUEST`; endpoint grup direncanakan ikut
+  memperketat setelah klien dipastikan mengirim.
 
 **Response `201 Created`:**
 
