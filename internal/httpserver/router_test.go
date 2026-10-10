@@ -9,6 +9,11 @@ import (
 	"testing"
 
 	grouphandler "qurafy-services/internal/group/handler"
+	khatamhandler "qurafy-services/internal/khatam/handler"
+	recaphandler "qurafy-services/internal/recap/handler"
+	reminderhandler "qurafy-services/internal/reminder/handler"
+	savedversehandler "qurafy-services/internal/savedverse/handler"
+	settingshandler "qurafy-services/internal/settings/handler"
 	"qurafy-services/pkg/database"
 	"qurafy-services/pkg/redis"
 )
@@ -141,6 +146,59 @@ func TestPublicRoutesAreRateLimited(t *testing.T) {
 				AuthMiddleware:  rejectAuth,
 				RateLimiter:     limiter.middleware,
 				JoinRateLimiter: joinLimiter.middleware,
+				BasicAuth:       passthrough,
+			})
+
+			request := httptest.NewRequest(tc.method, tc.path, nil)
+			router.ServeHTTP(httptest.NewRecorder(), request)
+
+			if limiter.applied == 0 {
+				t.Errorf("%s %s did not pass through the rate limiter", tc.method, tc.path)
+			}
+		})
+	}
+}
+
+// TestWriteRoutesAreRateLimited guards that the authenticated routes that write
+// or compute are throttled, not just the public ones. A write path that is only
+// behind auth is still reachable by any signed-in account, so it must not be a
+// free way to hammer the database. Auth is passed through here so the limiter
+// itself is what the request reaches.
+func TestWriteRoutesAreRateLimited(t *testing.T) {
+	cases := []struct {
+		name   string
+		method string
+		path   string
+	}{
+		{"create plan", http.MethodPost, "/api/v1/tracker/khatam/plans"},
+		{"regenerate plan", http.MethodPost, "/api/v1/tracker/khatam/plans/plan-1/regenerate"},
+		{"cancel plan", http.MethodPost, "/api/v1/tracker/khatam/plans/plan-1/cancel"},
+		{"record session", http.MethodPost, "/api/v1/tracker/khatam/schedules/sch-1/sessions"},
+		{"weekly recap", http.MethodGet, "/api/v1/recaps/weekly"},
+		{"toggle favorite", http.MethodPost, "/api/v1/saved-verses/favorite"},
+		{"create bookmark", http.MethodPost, "/api/v1/saved-verses/bookmark"},
+		{"update bookmark note", http.MethodPatch, "/api/v1/saved-verses/bookmark/bm-1"},
+		{"update reminders", http.MethodPatch, "/api/v1/reminders"},
+		{"record reminder open", http.MethodPost, "/api/v1/reminders/rem-1/opened"},
+		{"unregister device", http.MethodDelete, "/api/v1/reminders/devices"},
+		{"update settings", http.MethodPatch, "/api/v1/settings"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			limiter := &countingLimiter{}
+
+			router := NewRouter(slog.Default(), Dependencies{
+				DB:              okPinger{},
+				Redis:           okPinger{},
+				Khatam:          khatamhandler.New(nil),
+				SavedVerse:      savedversehandler.New(nil),
+				Recaps:          recaphandler.New(nil),
+				Reminders:       reminderhandler.New(nil),
+				Settings:        settingshandler.New(nil),
+				AuthMiddleware:  passthrough,
+				RateLimiter:     limiter.middleware,
+				JoinRateLimiter: passthrough,
 				BasicAuth:       passthrough,
 			})
 

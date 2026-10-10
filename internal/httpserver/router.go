@@ -124,7 +124,11 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 		api.Route("/tracker/khatam", func(khatam chi.Router) {
 			khatam.Use(dependencies.AuthMiddleware)
 
-			khatam.Post("/plans", dependencies.Khatam.CreatePlan)
+			// Rute tulis dan rute mahal diberi limiter: membuat plan men-generate
+			// seluruh jadwal, regenerate membangunnya ulang, dan mencatat sesi
+			// menulis rollup analytics. Limiter mengenali pemanggil lewat sesi,
+			// jadi batasnya per pengguna, bukan per alamat.
+			khatam.With(dependencies.RateLimiter).Post("/plans", dependencies.Khatam.CreatePlan)
 			khatam.Get("/plans/active", dependencies.Khatam.ActivePlan)
 			khatam.Get("/plans/archive/export", dependencies.Khatam.ExportArchives)
 			khatam.Get("/plans", dependencies.Khatam.ListArchives)
@@ -135,10 +139,10 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 			khatam.Get("/plans/{id}/overview", dependencies.Khatam.Overview)
 			khatam.Get("/today", dependencies.Khatam.Today)
 			khatam.Get("/schedules/{id}/sessions", dependencies.Khatam.Sessions)
-			khatam.Post("/schedules/{id}/sessions", dependencies.Khatam.CreateSession)
+			khatam.With(dependencies.RateLimiter).Post("/schedules/{id}/sessions", dependencies.Khatam.CreateSession)
 			khatam.With(dependencies.RateLimiter).Post("/schedules/{id}/complete", dependencies.Khatam.Complete)
-			khatam.Post("/plans/{id}/regenerate", dependencies.Khatam.Regenerate)
-			khatam.Post("/plans/{id}/cancel", dependencies.Khatam.Cancel)
+			khatam.With(dependencies.RateLimiter).Post("/plans/{id}/regenerate", dependencies.Khatam.Regenerate)
+			khatam.With(dependencies.RateLimiter).Post("/plans/{id}/cancel", dependencies.Khatam.Cancel)
 			khatam.With(dependencies.RateLimiter).Post("/plans/{id}/pause", dependencies.Khatam.Pause)
 			khatam.With(dependencies.RateLimiter).Post("/plans/{id}/resume", dependencies.Khatam.Resume)
 		})
@@ -201,18 +205,20 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 			settings.Use(dependencies.AuthMiddleware)
 
 			settings.Get("/", dependencies.Settings.Get)
-			settings.Patch("/", dependencies.Settings.Update)
+			settings.With(dependencies.RateLimiter).Patch("/", dependencies.Settings.Update)
 		})
 
 		api.Route("/saved-verses", func(savedVerses chi.Router) {
 			savedVerses.Use(dependencies.AuthMiddleware)
 
+			// Baca tidak dibatasi; yang menulis diberi limiter supaya jalur tulis
+			// tidak bisa dibanjiri.
 			savedVerses.Get("/", dependencies.SavedVerse.List)
-			savedVerses.Delete("/", dependencies.SavedVerse.Delete)
-			savedVerses.Post("/favorite", dependencies.SavedVerse.ToggleFavorite)
-			savedVerses.Post("/bookmark", dependencies.SavedVerse.CreateBookmark)
-			savedVerses.Patch("/bookmark/{id}", dependencies.SavedVerse.UpdateBookmarkNote)
-			savedVerses.Delete("/{id}", dependencies.SavedVerse.Delete)
+			savedVerses.With(dependencies.RateLimiter).Delete("/", dependencies.SavedVerse.Delete)
+			savedVerses.With(dependencies.RateLimiter).Post("/favorite", dependencies.SavedVerse.ToggleFavorite)
+			savedVerses.With(dependencies.RateLimiter).Post("/bookmark", dependencies.SavedVerse.CreateBookmark)
+			savedVerses.With(dependencies.RateLimiter).Patch("/bookmark/{id}", dependencies.SavedVerse.UpdateBookmarkNote)
+			savedVerses.With(dependencies.RateLimiter).Delete("/{id}", dependencies.SavedVerse.Delete)
 			savedVerses.Get("/status", dependencies.SavedVerse.Status)
 		})
 
@@ -226,18 +232,22 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 		api.Route("/recaps", func(recaps chi.Router) {
 			recaps.Use(dependencies.AuthMiddleware)
 
-			recaps.Get("/weekly", dependencies.Recaps.GetWeeklyRecap)
+			// Recap mingguan mengagregasi data; limiter menjaga perhitungan ini
+			// tidak dipanggil berulang dalam waktu singkat.
+			recaps.With(dependencies.RateLimiter).Get("/weekly", dependencies.Recaps.GetWeeklyRecap)
 		})
 
 		api.Route("/reminders", func(reminders chi.Router) {
 			reminders.Use(dependencies.AuthMiddleware)
 
 			reminders.Get("/", dependencies.Reminders.Get)
-			reminders.Patch("/", dependencies.Reminders.Update)
+			reminders.With(dependencies.RateLimiter).Patch("/", dependencies.Reminders.Update)
 			reminders.With(dependencies.RateLimiter).Post("/disable", dependencies.Reminders.Disable)
 			reminders.With(dependencies.RateLimiter).Post("/devices", dependencies.Reminders.RegisterDevice)
-			reminders.Delete("/devices", dependencies.Reminders.UnregisterDevice)
-			reminders.Post("/{id}/opened", dependencies.Reminders.RecordOpen)
+			reminders.With(dependencies.RateLimiter).Delete("/devices", dependencies.Reminders.UnregisterDevice)
+			// "opened" ditulis setiap kali pengguna membuka notifikasi, jadi ia
+			// paling mudah terpanggil beruntun; limiter menahannya.
+			reminders.With(dependencies.RateLimiter).Post("/{id}/opened", dependencies.Reminders.RecordOpen)
 		})
 
 		api.Route("/notifications", func(notifications chi.Router) {
