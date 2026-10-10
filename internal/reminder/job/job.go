@@ -219,6 +219,18 @@ func (j *Job) deliverAll(ctx context.Context, dispatches []usecase.Dispatch) {
 			defer waitGroup.Done()
 			defer func() { <-slots }()
 
+			// A panic while sending or recording one reminder must not reach the
+			// process. This goroutine is detached from safeTick's recover, so it
+			// needs its own: the job shares a process with the HTTP server.
+			defer func() {
+				if recovered := recover(); recovered != nil {
+					j.logger.Error("reminder delivery panicked",
+						"log_id", dispatch.LogID,
+						"panic", recovered,
+					)
+				}
+			}()
+
 			j.deliver(ctx, dispatch)
 		}(dispatch)
 	}

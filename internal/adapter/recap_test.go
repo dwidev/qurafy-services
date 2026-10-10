@@ -2,6 +2,7 @@ package adapter
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -89,6 +90,47 @@ func TestResolveSurahNonPositive(t *testing.T) {
 	if _, name, arabic := source.resolveSurah(context.Background(), 0); name != "" || arabic != "" {
 		t.Errorf("surah 0 must resolve empty, got %q / %q", name, arabic)
 	}
+}
+
+// TestResolveSurahIsConcurrencySafe guards the memo map, which is a field on a
+// singleton adapter and therefore read and written by every recap request at
+// once. A bare Go map read racing a write aborts the process with an
+// unrecoverable fatal error, so this must fail under -race before the lock was
+// added. Many goroutines hit cold surahs so the first access writes while
+// others read.
+func TestResolveSurahIsConcurrencySafe(t *testing.T) {
+	source := NewRecapScheduleSource(nil, fakeSurahLookup{surah: alBaqarah()})
+	ctx := context.Background()
+
+	const (
+		goroutines = 64
+		iterations = 64
+	)
+
+	var waitGroup sync.WaitGroup
+	start := make(chan struct{})
+
+	for g := 0; g < goroutines; g++ {
+		waitGroup.Add(1)
+
+		go func(seed int) {
+			defer waitGroup.Done()
+			<-start // release every goroutine at once to maximise overlap
+
+			for i := 0; i < iterations; i++ {
+				// Vary the surah so the map keeps growing while others read.
+				surah := (seed + i) % 8
+				if surah == 0 {
+					surah = 1
+				}
+
+				source.resolveSurah(ctx, surah)
+			}
+		}(g)
+	}
+
+	close(start)
+	waitGroup.Wait()
 }
 
 // TestFindSchedulesForRecapCarriesFeelingMood guards that the plaintext mood

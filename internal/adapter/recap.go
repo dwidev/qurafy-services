@@ -2,6 +2,7 @@ package adapter
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	analyticsrepo "qurafy-services/internal/analytics/repository"
@@ -95,7 +96,14 @@ type surahNameLookup interface {
 type RecapScheduleSource struct {
 	schedules khatamrepo.ScheduleRepository
 	surahs    surahNameLookup
-	cache     map[int]recapentity.RecapSchedule
+
+	// cache memoises surah names. It is read and written from every request that
+	// builds a recap, and this adapter is a singleton, so the map must be guarded:
+	// a concurrent read and write on a Go map aborts the process outright, and a
+	// panic cannot be recovered from. mu only ever guards cache, never the
+	// repository calls, so locking it does not serialise requests behind I/O.
+	mu    sync.RWMutex
+	cache map[int]recapentity.RecapSchedule
 }
 
 // NewRecapScheduleSource builds a RecapScheduleSource adapter.
@@ -219,7 +227,11 @@ func (a *RecapScheduleSource) resolveSurah(ctx context.Context, surah int) (int,
 		return surah, "", ""
 	}
 
-	if cached, ok := a.cache[surah]; ok {
+	a.mu.RLock()
+	cached, ok := a.cache[surah]
+	a.mu.RUnlock()
+
+	if ok {
 		return surah, cached.SurahNameID, cached.SurahNameArabic
 	}
 
@@ -232,7 +244,14 @@ func (a *RecapScheduleSource) resolveSurah(ctx context.Context, surah int) (int,
 
 	nameArabic := quranpkg.SurahByNumber(surah).NameAr
 
-	a.cache[surah] = recapentity.RecapSchedule{SurahNameID: nameID, SurahNameArabic: nameArabic}
+	// Store without the I/O above held under the lock, then re-check so two
+	// requests racing on a cold surah resolve the same value rather than one
+	// overwriting the other's entry.
+	a.mu.Lock()
+	if _, exists := a.cache[surah]; !exists {
+		a.cache[surah] = recapentity.RecapSchedule{SurahNameID: nameID, SurahNameArabic: nameArabic}
+	}
+	a.mu.Unlock()
 
 	return surah, nameID, nameArabic
 }
