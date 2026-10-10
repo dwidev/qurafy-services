@@ -151,7 +151,9 @@ func TestRecalculatePortions_EmptyGroupIsNoop(t *testing.T) {
 }
 
 // TestAllocateRemaining_RoundRobinAndOrder memastikan pembagian round-robin atas
-// urutan anggota tetap dan tiap porsi mendapat pemegang.
+// urutan anggota tetap dan tiap porsi mendapat pemegang. UpdatedAt ikut diuji:
+// fungsi ini murni, jadi waktunya harus persis nilai yang diteruskan pemanggil,
+// bukan jam saat test berjalan.
 func TestAllocateRemaining_RoundRobinAndOrder(t *testing.T) {
 	remaining := []repository.RelaySlotRecord{
 		{ID: "s1", ScheduledDate: day(2026, 9, 1)},
@@ -159,8 +161,9 @@ func TestAllocateRemaining_RoundRobinAndOrder(t *testing.T) {
 		{ID: "s3", ScheduledDate: day(2026, 9, 3)},
 	}
 	members := []string{"a", "b"}
+	fixedNow := time.Date(2026, 9, 12, 8, 0, 0, 0, time.UTC)
 
-	updates := allocateRemaining(remaining, 1, members)
+	updates := allocateRemaining(remaining, 1, members, fixedNow)
 	if len(updates) != 3 {
 		t.Fatalf("updates = %d, mau 3", len(updates))
 	}
@@ -169,15 +172,21 @@ func TestAllocateRemaining_RoundRobinAndOrder(t *testing.T) {
 		if u.AssigneeID == nil || *u.AssigneeID != want[i] {
 			t.Fatalf("update %d pemegang = %v, mau %q", i, u.AssigneeID, want[i])
 		}
+		if !u.UpdatedAt.Equal(fixedNow) {
+			t.Fatalf("update %d UpdatedAt = %s, mau %s (nilai dari pemanggil)",
+				i, u.UpdatedAt, fixedNow)
+		}
 	}
 }
 
 // TestAllocateRemaining_EmptyInputsReturnNil memastikan input kosong aman.
 func TestAllocateRemaining_EmptyInputsReturnNil(t *testing.T) {
-	if got := allocateRemaining(nil, 1, []string{"a"}); got != nil {
+	now := time.Date(2026, 9, 12, 8, 0, 0, 0, time.UTC)
+
+	if got := allocateRemaining(nil, 1, []string{"a"}, now); got != nil {
 		t.Fatalf("remaining kosong harus nil, dapat %d", len(got))
 	}
-	if got := allocateRemaining([]repository.RelaySlotRecord{{ID: "s"}}, 1, nil); got != nil {
+	if got := allocateRemaining([]repository.RelaySlotRecord{{ID: "s"}}, 1, nil, now); got != nil {
 		t.Fatalf("member kosong harus nil, dapat %d", len(got))
 	}
 }

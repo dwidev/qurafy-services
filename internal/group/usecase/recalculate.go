@@ -86,7 +86,7 @@ func (s *Service) recalculatePortions(ctx context.Context, record repository.Gro
 		remaining = append(remaining, rec)
 	}
 
-	updates := allocateRemaining(remaining, startGlobal, ordered)
+	updates := allocateRemaining(remaining, startGlobal, ordered, s.clock())
 	if len(updates) == 0 {
 		return nil
 	}
@@ -95,9 +95,10 @@ func (s *Service) recalculatePortions(ctx context.Context, record repository.Gro
 }
 
 // allocateRemaining membagi ayat dari startGlobal..6236 ke porsi tersisa secara
-// round-robin, mengembalikan update siap simpan. Murni: tidak menyentuh storage,
-// sehingga dapat diuji langsung (BR-GROUP-10).
-func allocateRemaining(remaining []repository.RelaySlotRecord, startGlobal int, memberIDs []string) []repository.RelaySlotUpdate {
+// round-robin, mengembalikan update siap simpan. Murni: tidak menyentuh storage
+// maupun jam, sehingga dapat diuji langsung dan hasilnya deterministik
+// (BR-GROUP-10). Waktu UpdatedAt datang dari pemanggil sebagai updatedAt.
+func allocateRemaining(remaining []repository.RelaySlotRecord, startGlobal int, memberIDs []string, updatedAt time.Time) []repository.RelaySlotUpdate {
 	if len(remaining) == 0 || len(memberIDs) == 0 {
 		return nil
 	}
@@ -140,7 +141,7 @@ func allocateRemaining(remaining []repository.RelaySlotRecord, startGlobal int, 
 			EndAyah:      endAyah,
 			OpenForRelay: false,
 			Status:       grouventity.RelaySlotScheduled,
-			UpdatedAt:    time.Now().UTC(),
+			UpdatedAt:    updatedAt,
 		})
 
 		pos = endIdx + 1
