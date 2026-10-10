@@ -376,6 +376,16 @@ func (q *Queries) DeleteFutureKhatamSchedules(ctx context.Context, arg DeleteFut
 	return err
 }
 
+const deletePlanPause = `-- name: DeletePlanPause :exec
+DELETE FROM plan_pauses
+WHERE id = $1
+`
+
+func (q *Queries) DeletePlanPause(ctx context.Context, id pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, deletePlanPause, id)
+	return err
+}
+
 const deleteUntouchedSchedulesInPauseRanges = `-- name: DeleteUntouchedSchedulesInPauseRanges :exec
 DELETE FROM plan_schedules ps
 WHERE ps.plan_id = $1

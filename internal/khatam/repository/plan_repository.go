@@ -433,6 +433,15 @@ func (r *planRepository) UpdatePause(ctx context.Context, pauseID string, endDat
 	})
 }
 
+func (r *planRepository) DeletePause(ctx context.Context, pauseID string) error {
+	parsed, err := parseUUID(pauseID)
+	if err != nil {
+		return err
+	}
+
+	return generated.New(r.pool).DeletePlanPause(ctx, parsed)
+}
+
 func (r *planRepository) FindPauseRangesByUserID(ctx context.Context, userID string) ([]entity.PauseRange, error) {
 	parsed, err := parseUUID(userID)
 	if err != nil {

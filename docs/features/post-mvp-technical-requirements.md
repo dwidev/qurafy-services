@@ -76,10 +76,12 @@ Catatan desain:
 
 1. **Mulai.** Bila jadwal hari ini **belum** `completed`, `start_date` = hari ini. Bila hari ini sudah `completed`, `start_date` = besok — pengguna tidak menerima pergeseran target untuk hari yang sudah ia baca. Perilaku ini sama dengan regenerate yang sudah ada (`internal/khatam/usecase/regenerate.go`, yang memulai dari besok bila hari ini selesai).
 2. **Selesai.** `end_date` wajib diisi (`BR-PAUSE-4`) dan harus `>= start_date`. Jeda tanpa tanggal selesai ditolak.
-3. **Perpanjangan.** `POST pause` saat rencana sedang dijeda (`paused_until IS NOT NULL`) membuat baris baru dengan `sequence + 1` dan `start_date = end_date baris sebelumnya + 1 hari`, sehingga gabungan rentangnya bersambung tanpa celah dan tanpa tumpang tindih. Dihitung sebagai jeda baru terhadap batas `BR-PAUSE-5` (`BR-PAUSE-6`). Pause yang dinyatakan setelah jeda sebelumnya berakhir adalah jeda baru yang mulai hari ini, bukan perpanjangan.
+3. **Perpanjangan.** `POST pause` saat rencana sedang dijeda (`paused_until IS NOT NULL`) membuat baris baru dengan `sequence + 1` dan `start_date = end_date baris sebelumnya + 1 hari`, sehingga gabungan rentangnya bersambung tanpa celah dan tanpa tumpang tindih. Dihitung sebagai jeda baru terhadap batas `BR-PAUSE-5` (`BR-PAUSE-6`). Pause yang dinyatakan setelah jeda sebelumnya berakhir adalah jeda baru yang mulai hari ini, bukan perpanjangan. Perpanjangan **hanya** berlaku bila baris terakhir benar-benar sedang berjalan: `shift_days = 0` (belum di-resume) dan `start_date <= hari ini`. Baris yang sudah di-resume adalah riwayat, dan baris yang mulai di masa depan belum berjalan; menyambung ke salah satunya akan melahirkan jeda yang mulai di masa depan, yang tidak dapat di-resume tanpa melanggar `ck_plan_pauses_range`.
 4. **Resume lebih awal.** Bila resume dipanggil sebelum `end_date`, baris jeda **dipotong**: `end_date` diisi tanggal resume dan `shift_days` diisi lama aktual. Tanpa pemotongan, hari setelah resume tetap dianggap beku — pengguna kehilangan rentetan dan kalender menandai hari yang seharusnya ia baca sebagai `paused`. Ini metadata jeda, bukan data pengguna, jadi tidak menyentuh §2.3 PRD.
-5. **Akhir jeda tanpa resume.** Bila `paused_until` sudah lewat dan pengguna belum memanggil resume, resume dijalankan **malas** pada request berikutnya (lihat §1.7). Tidak ada scheduler.
-6. **Batas paket** dibaca lewat `pkg/entitlement` (`Resolver`, bawaan Gratis). Gratis: 3 hari per jeda, 2 kali per rencana (total pergeseran maksimal 6 hari). Pro: 30 hari per jeda, 6 kali per rencana, total pergeseran maksimal 90 hari. Pembekuan rentetan berlaku untuk semua paket.
+5. **Resume pada hari jeda mulai.** Bila resume dipanggil pada hari yang sama dengan `start_date`, **tidak ada hari yang terlewat**, sehingga jeda **dibatalkan**, bukan dicatat sebagai jeda berdurasi nol: baris `plan_pauses` dihapus, `paused_until` dikosongkan, `target_date` tidak bergeser, kuota jeda dan kuota total pergeseran tidak terpakai, rentetan tidak dibekukan, dan jadwal tidak disusun ulang. Mencatatnya sebagai jeda satu hari akan membebani pengguna untuk hari yang tidak pernah hilang, dan ini cerminan aturan §1.3 butir 1 ("pengguna tidak menerima pergeseran target untuk hari yang sudah ia baca").
+6. **Resume sebelum jeda mulai.** `resume_date < start_date` tidak pernah sah pada rencana yang sehat, karena `start_date` selalu hari ini atau besok dan tidak boleh berada di masa depan. Bila keadaan tersimpan tidak konsisten sampai kondisi ini terjadi, resume ditolak `PAUSE_NOT_STARTED` (409) dan tidak menulis apa pun — memotongnya akan menulis `end_date < start_date` dan melanggar `ck_plan_pauses_range`. Resume malas (§1.7) memperlakukan keadaan ini sebagai no-op agar jalur baca tidak gagal.
+7. **Akhir jeda tanpa resume.** Bila `paused_until` sudah lewat dan pengguna belum memanggil resume, resume dijalankan **malas** pada request berikutnya (lihat §1.7). Tidak ada scheduler.
+8. **Batas paket** dibaca lewat `pkg/entitlement` (`Resolver`, bawaan Gratis). Gratis: 3 hari per jeda, 2 kali per rencana (total pergeseran maksimal 6 hari). Pro: 30 hari per jeda, 6 kali per rencana, total pergeseran maksimal 90 hari. Pembekuan rentetan berlaku untuk semua paket.
 
 ### 1.3.1 Alasan Jeda
 
@@ -159,10 +161,12 @@ Batas total pergeseran diperiksa saat pause memakai **proyeksi** (`SUM(shift_day
 | `400` | `PAUSE_END_DATE_REQUIRED` | `endDate` kosong atau bukan format `YYYY-MM-DD`. |
 | `400` | `PAUSE_REASON_INVALID` | `reasonCode` tidak dikenal, atau `reasonNote` diisi tanpa `reasonCode`. |
 | `400` | `PAUSE_REASON_NOTE_TOO_LONG` | `reasonNote` melampaui 280 karakter. |
-| `400` | `INVALID_REQUEST` | `endDate` sebelum tanggal mulai jeda, atau payload tidak valid. |
+| `400` | `PAUSE_RANGE_INVALID` | `endDate` sebelum tanggal mulai jeda. |
+| `400` | `INVALID_REQUEST` | Payload tidak valid. |
 | `404` | `KHATAM_PLAN_NOT_FOUND` | Rencana tidak ada atau bukan milik pengguna. |
 | `409` | `KHATAM_PLAN_NOT_ACTIVE` | Rencana sudah `completed`/`cancelled`; jeda dan resume tidak berlaku. |
 | `409` | `PLAN_NOT_PAUSED` | Resume diminta pada rencana yang tidak sedang dijeda. |
+| `409` | `PAUSE_NOT_STARTED` | Resume diminta sebelum tanggal mulai jeda; keadaan tidak konsisten, tidak ada yang ditulis. |
 | `422` | `PAUSE_DURATION_EXCEEDED` | Panjang jeda melampaui batas paket. |
 | `422` | `PAUSE_COUNT_EXCEEDED` | Jumlah jeda per rencana melampaui batas paket. |
 | `422` | `PAUSE_TOTAL_SHIFT_EXCEEDED` | Total pergeseran target melampaui batas paket. |
@@ -182,6 +186,9 @@ Semua pesan penolakan menyebut batas yang dilampaui beserta angkanya, tanpa baha
 - [ ] Baris dalam rentang jeda yang `completed`, punya sesi, atau punya refleksi tidak ikut dibersihkan saat resume; regenerasi tidak menghapus baris yang punya sesi/refleksi.
 - [ ] Resume melanjutkan dari posisi bacaan terakhir yang terekam, bukan dari posisi menurut jadwal (`BR-PAUSE-3`).
 - [ ] Resume lebih awal memotong baris jeda sehingga rentetan tidak beku pada hari yang seharusnya dibaca.
+- [ ] Resume pada hari jeda mulai membatalkan jeda: baris dihapus, target tidak bergeser, kuota tidak terpakai, jadwal tidak disusun ulang.
+- [ ] Resume sebelum tanggal mulai jeda ditolak `PAUSE_NOT_STARTED` (409) tanpa menulis apa pun; resume malas melewatinya tanpa menggagalkan jalur baca.
+- [ ] Perpanjangan jeda tidak menyambung ke baris yang sudah di-resume atau yang mulai di masa depan.
 - [ ] Resume di dekat akhir rencana tidak gagal: target dijepit ke tanggal yang masih layak.
 - [ ] Bacaan selama jeda tetap tercatat, menggeser posisi lanjutan, dan tetap `completed` (`BR-PAUSE-8`).
 - [ ] Rentetan hari tidak berkurang karena jeda, pada keempat permukaan.

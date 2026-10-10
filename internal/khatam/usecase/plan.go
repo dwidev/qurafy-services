@@ -268,6 +268,13 @@ func (s *Service) Cancel(ctx context.Context, planID, userID string) error {
 			endDate = timeutil.DateOnly(latest.EndDate)
 		}
 
+		// A stored pause that starts in the future would make the truncation write
+		// end_date < start_date and break ck_plan_pauses_range, so the end date is
+		// never allowed to fall before the start date.
+		if timeutil.BeforeDate(endDate, latest.StartDate) {
+			endDate = timeutil.DateOnly(latest.StartDate)
+		}
+
 		shiftDays := 0
 		if !timeutil.BeforeDate(endDate, latest.StartDate) {
 			shiftDays = timeutil.DaysInclusive(latest.StartDate, endDate)

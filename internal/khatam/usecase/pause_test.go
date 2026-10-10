@@ -63,17 +63,18 @@ func newPauseFixture(t *testing.T, plan entity.KhatamPlan, setup func(*pauseFixt
 	// response reflects the pause that was just stored.
 	if fixture.planRepo.pausesFn == nil {
 		fixture.planRepo.pausesFn = func(context.Context, string) ([]entity.PlanPause, error) {
-			return fixture.ktx.createdPauses, nil
+			return fixture.livePauses(), nil
 		}
 	}
 
 	if fixture.planRepo.latestPauseFn == nil {
 		fixture.planRepo.latestPauseFn = func(context.Context, string) (entity.PlanPause, bool, error) {
-			if len(fixture.ktx.createdPauses) == 0 {
+			live := fixture.livePauses()
+			if len(live) == 0 {
 				return entity.PlanPause{}, false, nil
 			}
 
-			return fixture.ktx.createdPauses[len(fixture.ktx.createdPauses)-1], true, nil
+			return live[len(live)-1], true, nil
 		}
 	}
 
@@ -96,7 +97,44 @@ func newPauseFixture(t *testing.T, plan entity.KhatamPlan, setup func(*pauseFixt
 	fixture.svc = New(fixture.planRepo, scheduleRepo, nil, &mockTxBeginner{}, fixture.cache)
 	fixture.svc.newTx = func(database.Tx) repository.KhatamTx { return fixture.ktx }
 
+	// Mirror deletes the way the database would, so a pause dropped by a resume
+	// no longer shows up as the latest row on a retry.
+	if fixture.ktx.deletePauseFn == nil {
+		fixture.ktx.deletePauseFn = func(_ context.Context, pauseID string) error {
+			fixture.ktx.deletedPauses = append(fixture.ktx.deletedPauses, pauseID)
+			return nil
+		}
+	}
+
 	return fixture
+}
+
+// livePauses is the pause history as the database would see it: created rows minus
+// the ones a resume cancelled. Updates are mirrored too, so a truncated pause
+// reports the end date that was actually written.
+func (f *pauseFixture) livePauses() []entity.PlanPause {
+	deleted := make(map[string]bool, len(f.ktx.deletedPauses))
+	for _, id := range f.ktx.deletedPauses {
+		deleted[id] = true
+	}
+
+	live := make([]entity.PlanPause, 0, len(f.ktx.createdPauses))
+	for _, pause := range f.ktx.createdPauses {
+		if deleted[pause.ID] {
+			continue
+		}
+
+		for _, updated := range f.ktx.updatedPauses {
+			if updated.PauseID == pause.ID {
+				pause.EndDate = updated.EndDate
+				pause.ShiftDays = updated.ShiftDays
+			}
+		}
+
+		live = append(live, pause)
+	}
+
+	return live
 }
 
 func activePlan() entity.KhatamPlan {
@@ -329,8 +367,8 @@ func TestPause_ProTierStillRejectsPastEndDate(t *testing.T) {
 		EndDate: timeutil.Today().AddDate(0, 0, -1),
 	})
 
-	if code := appErrCode(t, err); code != "INVALID_REQUEST" {
-		t.Errorf("expected INVALID_REQUEST for past end date, got %s", code)
+	if code := appErrCode(t, err); code != "PAUSE_RANGE_INVALID" {
+		t.Errorf("expected PAUSE_RANGE_INVALID for past end date, got %s", code)
 	}
 }
 
@@ -953,5 +991,329 @@ func TestResume_DerivedKeyDedupesRetryWithoutRequestID(t *testing.T) {
 
 	if rebuilds != 1 {
 		t.Errorf("expected exactly 1 rebuild after a retry, got %d", rebuilds)
+	}
+}
+
+// Resuming on the day a pause starts means no day was skipped, so the pause is
+// cancelled outright: the row is dropped, the target does not move, and the pause
+// quota is not spent. Recording it as a one-day pause would charge the reader for
+// a day they never lost.
+func TestResume_OnPauseStartDateCancelsThePause(t *testing.T) {
+	today := timeutil.Today()
+	oldTarget := today.AddDate(0, 0, 25)
+
+	plan := activePlan()
+	plan.TargetDate = oldTarget
+	plan.IsPaused = true
+	pausedUntil := today.AddDate(0, 0, 1)
+	plan.PausedUntil = &pausedUntil
+
+	fixture := newPauseFixture(t, plan, func(f *pauseFixture) {
+		f.planRepo.latestPauseFn = func(context.Context, string) (entity.PlanPause, bool, error) {
+			return entity.PlanPause{ID: "pause-1", PlanID: "plan-1", Sequence: 1, StartDate: today, EndDate: pausedUntil}, true, nil
+		}
+	})
+
+	result, err := fixture.svc.Resume(context.Background(), "plan-1", "user-1", "")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if len(fixture.ktx.deletedPauses) != 1 || fixture.ktx.deletedPauses[0] != "pause-1" {
+		t.Errorf("expected pause-1 to be deleted, got %v", fixture.ktx.deletedPauses)
+	}
+
+	if len(fixture.ktx.updatedPauses) != 0 {
+		t.Errorf("expected no pause row to be truncated, got %v", fixture.ktx.updatedPauses)
+	}
+
+	if result.Shift.ShiftDays != 0 {
+		t.Errorf("expected no shift, got %d", result.Shift.ShiftDays)
+	}
+
+	if !result.Shift.OldTargetDate.Equal(timeutil.DateOnly(oldTarget)) || !result.Shift.NewTargetDate.Equal(timeutil.DateOnly(oldTarget)) {
+		t.Errorf("expected the target to stay at %v, got %v -> %v",
+			timeutil.DateOnly(oldTarget), result.Shift.OldTargetDate, result.Shift.NewTargetDate)
+	}
+
+	if fixture.ktx.targetDate.Equal(timeutil.DateOnly(oldTarget)) == false && !fixture.ktx.targetDate.IsZero() {
+		t.Errorf("expected no target-date write, got %v", fixture.ktx.targetDate)
+	}
+
+	if len(fixture.ktx.createdSchedules) != 0 {
+		t.Errorf("expected the schedule to be left alone, got %d rebuilt rows", len(fixture.ktx.createdSchedules))
+	}
+
+	if fixture.ktx.pausedUntilCalls[len(fixture.ktx.pausedUntilCalls)-1] != nil {
+		t.Error("expected the plan to be unpaused")
+	}
+}
+
+// A pause that starts in the future cannot be resumed: truncating it would write
+// end_date < start_date and break ck_plan_pauses_range. This is the shape that
+// produced a 500 in production, so it must be a clear 409 and touch nothing.
+func TestResume_BeforePauseStartIsRejected(t *testing.T) {
+	today := timeutil.Today()
+	futureStart := today.AddDate(0, 0, 5)
+
+	plan := activePlan()
+	plan.IsPaused = true
+	pausedUntil := futureStart.AddDate(0, 0, 16)
+	plan.PausedUntil = &pausedUntil
+
+	fixture := newPauseFixture(t, plan, func(f *pauseFixture) {
+		f.planRepo.latestPauseFn = func(context.Context, string) (entity.PlanPause, bool, error) {
+			return entity.PlanPause{ID: "pause-4", PlanID: "plan-1", Sequence: 4, StartDate: futureStart, EndDate: pausedUntil}, true, nil
+		}
+	})
+
+	_, err := fixture.svc.Resume(context.Background(), "plan-1", "user-1", "")
+
+	if code := appErrCode(t, err); code != "PAUSE_NOT_STARTED" {
+		t.Fatalf("expected PAUSE_NOT_STARTED, got %s", code)
+	}
+
+	if len(fixture.ktx.deletedPauses) != 0 || len(fixture.ktx.updatedPauses) != 0 {
+		t.Errorf("expected no pause write, got deletes=%v updates=%v", fixture.ktx.deletedPauses, fixture.ktx.updatedPauses)
+	}
+
+	if len(fixture.ktx.pausedUntilCalls) != 0 {
+		t.Error("expected the plan to stay paused")
+	}
+
+	if fixture.ktx.locked {
+		t.Error("expected no write transaction to be opened")
+	}
+}
+
+// Resuming after the pause start is still a normal resume: the row is truncated
+// and the target moves by the days actually paused.
+func TestResume_AfterPauseStartStillShifts(t *testing.T) {
+	today := timeutil.Today()
+	pauseStart := today.AddDate(0, 0, -3)
+	pausedUntil := today.AddDate(0, 0, 7)
+	oldTarget := today.AddDate(0, 0, 25)
+
+	plan := activePlan()
+	plan.TargetDate = oldTarget
+	plan.IsPaused = true
+	plan.PausedUntil = &pausedUntil
+
+	fixture := newPauseFixture(t, plan, func(f *pauseFixture) {
+		f.planRepo.latestPauseFn = func(context.Context, string) (entity.PlanPause, bool, error) {
+			return entity.PlanPause{ID: "pause-1", PlanID: "plan-1", Sequence: 1, StartDate: pauseStart, EndDate: pausedUntil}, true, nil
+		}
+	})
+
+	result, err := fixture.svc.Resume(context.Background(), "plan-1", "user-1", "")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	// Paused today and the three days before it: 4 days inclusive.
+	if result.Shift.ShiftDays != 4 {
+		t.Errorf("expected a 4-day shift, got %d", result.Shift.ShiftDays)
+	}
+
+	if len(fixture.ktx.updatedPauses) != 1 {
+		t.Fatalf("expected the pause row to be truncated, got %v", fixture.ktx.updatedPauses)
+	}
+
+	if !timeutil.EqualDate(fixture.ktx.updatedPauses[0].EndDate, today) {
+		t.Errorf("expected the pause to be truncated to %v, got %v", today, fixture.ktx.updatedPauses[0].EndDate)
+	}
+
+	if len(fixture.ktx.deletedPauses) != 0 {
+		t.Errorf("expected no pause to be deleted, got %v", fixture.ktx.deletedPauses)
+	}
+}
+
+// Extending a pause must chain only onto a pause that is genuinely running. A
+// pause that was already resumed is history, and chaining onto it would create a
+// pause starting on a date that is already behind the reader.
+func TestPause_DoesNotExtendAResumedPause(t *testing.T) {
+	today := timeutil.Today()
+
+	plan := activePlan()
+	plan.IsPaused = true
+	pausedUntil := today.AddDate(0, 0, 3)
+	plan.PausedUntil = &pausedUntil
+
+	// The last pause was already resumed (shift_days > 0) and covers today, so it
+	// must not be chained onto: today's pause starts today, not the day after it.
+	fixture := newPauseFixture(t, plan, func(f *pauseFixture) {
+		f.planRepo.latestPauseFn = func(context.Context, string) (entity.PlanPause, bool, error) {
+			return entity.PlanPause{ID: "pause-old", PlanID: "plan-1", Sequence: 1, StartDate: today, EndDate: today, ShiftDays: 1}, true, nil
+		}
+	})
+
+	result, err := fixture.svc.Pause(context.Background(), PauseInput{
+		PlanID:  "plan-1",
+		UserID:  "user-1",
+		EndDate: today.AddDate(0, 0, 2),
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	// The extension must start today, not the day after the resumed pause ended.
+	// The paused snapshot carries both the running pause and the resumed history,
+	// so the new row is the one without a recorded shift yet.
+	var newStart *time.Time
+	for _, pause := range result.Plan.Pauses {
+		if pause.ShiftDays == 0 {
+			start := timeutil.DateOnly(pause.StartDate)
+			newStart = &start
+		}
+	}
+
+	if newStart == nil {
+		t.Fatal("expected a new pause row to be recorded")
+	}
+
+	if !newStart.Equal(timeutil.DateOnly(today)) {
+		t.Errorf("expected the extension to start today (%v), got %v", timeutil.DateOnly(today), *newStart)
+	}
+
+	if !timeutil.EqualDate(result.Projection.ProjectedTargetDate, timeutil.DateOnly(result.Plan.TargetDate).AddDate(0, 0, result.Projection.ShiftDays)) {
+		t.Errorf("expected the projection to move the target by %d days from %v, got %v",
+			result.Projection.ShiftDays, result.Plan.TargetDate, result.Projection.ProjectedTargetDate)
+	}
+}
+
+// Extending towards an end date before the pause start is rejected with a clear
+// 400, never a 500 from the range check constraint.
+func TestPause_RejectsEndBeforeStart(t *testing.T) {
+	today := timeutil.Today()
+
+	plan := activePlan()
+	plan.IsPaused = true
+	pausedUntil := today.AddDate(0, 0, 10)
+	plan.PausedUntil = &pausedUntil
+
+	// The running pause ends in 10 days, so an extension starts 11 days out.
+	// Asking for an earlier end date must be refused, not written.
+	fixture := newPauseFixture(t, plan, func(f *pauseFixture) {
+		f.planRepo.latestPauseFn = func(context.Context, string) (entity.PlanPause, bool, error) {
+			return entity.PlanPause{ID: "pause-1", PlanID: "plan-1", Sequence: 1, StartDate: today, EndDate: pausedUntil}, true, nil
+		}
+	})
+
+	_, err := fixture.svc.Pause(context.Background(), PauseInput{
+		PlanID:  "plan-1",
+		UserID:  "user-1",
+		EndDate: today.AddDate(0, 0, 5),
+	})
+
+	if code := appErrCode(t, err); code != "PAUSE_RANGE_INVALID" {
+		t.Errorf("expected PAUSE_RANGE_INVALID, got %s", code)
+	}
+
+	if len(fixture.ktx.createdPauses) != 0 {
+		t.Errorf("expected no pause row to be written, got %v", fixture.ktx.createdPauses)
+	}
+}
+
+// A retry after a cancelled pause must still answer with the snapshot, not a
+// spurious "not paused": the pause row is gone, so the key cannot be rebuilt from
+// it and the per-plan marker carries the retry instead.
+func TestResume_RetryAfterCancelIsIdempotent(t *testing.T) {
+	today := timeutil.Today()
+
+	plan := activePlan()
+	plan.IsPaused = true
+	pausedUntil := today.AddDate(0, 0, 1)
+	plan.PausedUntil = &pausedUntil
+
+	fixture := newPauseFixture(t, plan, func(f *pauseFixture) {
+		f.planRepo.latestPauseFn = func(context.Context, string) (entity.PlanPause, bool, error) {
+			return entity.PlanPause{ID: "pause-1", PlanID: "plan-1", Sequence: 1, StartDate: today, EndDate: pausedUntil}, true, nil
+		}
+	})
+
+	if _, err := fixture.svc.Resume(context.Background(), "plan-1", "user-1", ""); err != nil {
+		t.Fatalf("unexpected error on first resume: %v", err)
+	}
+
+	// The second call is a retry of the same action: the pause is already gone and
+	// the plan is no longer paused.
+	if _, err := fixture.svc.Resume(context.Background(), "plan-1", "user-1", ""); err != nil {
+		t.Fatalf("expected the retry to return the snapshot, got %v", err)
+	}
+
+	if len(fixture.ktx.deletedPauses) != 1 {
+		t.Errorf("expected exactly 1 pause delete after a retry, got %v", fixture.ktx.deletedPauses)
+	}
+}
+
+// A lazy resume is a self-heal on a read path: an inconsistent pause that has not
+// started must not turn a page into an error, it is simply left alone.
+func TestResumeIfExpired_SkipsPauseThatHasNotStarted(t *testing.T) {
+	today := timeutil.Today()
+	futureStart := today.AddDate(0, 0, 2)
+	expired := today.AddDate(0, 0, -1)
+
+	plan := activePlan()
+	plan.IsPaused = true
+	plan.PausedUntil = &expired
+
+	fixture := newPauseFixture(t, plan, func(f *pauseFixture) {
+		f.planRepo.latestPauseFn = func(context.Context, string) (entity.PlanPause, bool, error) {
+			return entity.PlanPause{ID: "pause-4", PlanID: "plan-1", Sequence: 4, StartDate: futureStart, EndDate: futureStart.AddDate(0, 0, 10)}, true, nil
+		}
+	})
+
+	_, resumed, err := fixture.svc.ResumeIfExpired(context.Background(), plan)
+	if err != nil {
+		t.Fatalf("expected the read path to survive an inconsistent pause, got %v", err)
+	}
+
+	if resumed {
+		t.Error("expected the plan to be served as it is")
+	}
+
+	if len(fixture.ktx.deletedPauses) != 0 || len(fixture.ktx.updatedPauses) != 0 {
+		t.Errorf("expected no pause write, got deletes=%v updates=%v", fixture.ktx.deletedPauses, fixture.ktx.updatedPauses)
+	}
+}
+
+// Cancelling a plan clamps the pause truncation so a stored pause that starts in
+// the future can never produce end_date < start_date.
+func TestCancel_ClampsPauseEndDateToStart(t *testing.T) {
+	today := timeutil.Today()
+	futureStart := today.AddDate(0, 0, 5)
+
+	plan := activePlan()
+	plan.IsPaused = true
+	pausedUntil := futureStart.AddDate(0, 0, 3)
+	plan.PausedUntil = &pausedUntil
+
+	var writtenEnd time.Time
+	var writtenShift int
+
+	fixture := newPauseFixture(t, plan, func(f *pauseFixture) {
+		f.planRepo.latestPauseFn = func(context.Context, string) (entity.PlanPause, bool, error) {
+			return entity.PlanPause{ID: "pause-4", PlanID: "plan-1", Sequence: 4, StartDate: futureStart, EndDate: pausedUntil}, true, nil
+		}
+		f.planRepo.updatePauseFn = func(_ context.Context, _ string, endDate time.Time, shiftDays int) error {
+			writtenEnd = endDate
+			writtenShift = shiftDays
+			return nil
+		}
+	})
+
+	if err := fixture.svc.Cancel(context.Background(), "plan-1", "user-1"); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if timeutil.BeforeDate(writtenEnd, futureStart) {
+		t.Errorf("expected the end date to be clamped to the start %v, got %v", futureStart, writtenEnd)
+	}
+
+	// A clamped pause covers exactly its start day, so the shift is one day and
+	// only one — the invariant that matters is that no end date ever precedes a
+	// start date.
+	if writtenShift != 1 {
+		t.Errorf("expected the clamped pause to cover 1 day, got %d", writtenShift)
 	}
 }

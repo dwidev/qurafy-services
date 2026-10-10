@@ -171,6 +171,15 @@ func (h *khatamTx) UpdatePause(ctx context.Context, pauseID string, endDate time
 	})
 }
 
+func (h *khatamTx) DeletePause(ctx context.Context, pauseID string) error {
+	parsed, err := parseUUID(pauseID)
+	if err != nil {
+		return err
+	}
+
+	return generated.New(h.tx).DeletePlanPause(ctx, parsed)
+}
+
 func (h *khatamTx) SetPausedUntil(ctx context.Context, planID string, pausedUntil *time.Time) error {
 	parsed, err := parseUUID(planID)
 	if err != nil {

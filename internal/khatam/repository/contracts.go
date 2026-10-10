@@ -26,6 +26,11 @@ type PlanRepository interface {
 	CountPausesByPlanID(context.Context, string) (int, error)
 	SumPauseShiftDaysByPlanID(context.Context, string) (int, error)
 	UpdatePause(ctx context.Context, pauseID string, endDate time.Time, shiftDays int) error
+	// DeletePause removes a pause that never took effect. Resuming on the day a
+	// pause starts means no day was actually skipped, so the row is dropped
+	// instead of being kept as a zero-length pause: it must not spend the pause
+	// quota, freeze the streak, or shift the target.
+	DeletePause(ctx context.Context, pauseID string) error
 	FindPauseRangesByUserID(context.Context, string) ([]entity.PauseRange, error)
 	// HasAnyPlan reports whether the user has ever created a plan, including
 	// ones since completed. Reminders use it to hold back their offer until the
@@ -95,6 +100,7 @@ type KhatamTx interface {
 	LockPlan(context.Context, string) error
 	CreatePause(context.Context, entity.PlanPause) (entity.PlanPause, error)
 	UpdatePause(context.Context, string, time.Time, int) error
+	DeletePause(context.Context, string) error
 	SetPausedUntil(ctx context.Context, planID string, pausedUntil *time.Time) error
 	UpdateTargetDate(context.Context, string, time.Time) error
 	IncrementAdjustmentCount(context.Context, string) error

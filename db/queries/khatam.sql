@@ -289,6 +289,10 @@ UPDATE plan_pauses
 SET end_date = $2, shift_days = $3, updated_at = now()
 WHERE id = $1;
 
+-- name: DeletePlanPause :exec
+DELETE FROM plan_pauses
+WHERE id = $1;
+
 -- name: FindPauseRangesByPlanID :many
 SELECT start_date, end_date
 FROM plan_pauses
