@@ -93,6 +93,10 @@ func New(
 		logger = slog.Default()
 	}
 
+	// Tag every line this job writes with its component, so an operator can pull
+	// one job's trace out of the shared api stream without reading message text.
+	logger = logger.With("component", "reminder_job")
+
 	return &Job{
 		reminders: reminders,
 		sender:    sender,

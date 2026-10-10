@@ -122,6 +122,13 @@ func buildIAPVerifier(cfg appconfig.Config) iap.Verifier {
 }
 
 func (c *Container) Router(logger *slog.Logger) http.Handler {
+	// Tag everything the HTTP surface logs with its component, mirroring the job
+	// loggers. One field then separates request traffic from background work in
+	// the shared stream.
+	if logger != nil {
+		logger = logger.With("component", "http")
+	}
+
 	return httpserver.NewRouter(logger, httpserver.Dependencies{
 		DB:             c.DB,
 		AuthReady:      c.authReady,
