@@ -234,7 +234,15 @@ func (s *Service) CreateSession(ctx context.Context, input CreateSessionInput) (
 		}
 
 		if planFound && plan.UserID != "" {
-			_ = ktx.RecordSessionRollup(ctx, plan.UserID, activityDate, duration, pagesRead, versesRead, windowKey, pauseRanges)
+			// Best-effort: the rollup feeds analytics, not the session itself, so
+			// a failure must not roll the transaction back. Logged, not returned.
+			if rollErr := ktx.RecordSessionRollup(ctx, plan.UserID, activityDate, duration, pagesRead, versesRead, windowKey, pauseRanges); rollErr != nil {
+				s.logger.ErrorContext(ctx, "record session rollup failed",
+					"user_id", plan.UserID,
+					"schedule_id", input.ScheduleID,
+					"error", rollErr,
+				)
+			}
 		}
 
 		if err := txn.Commit(ctx); err != nil {

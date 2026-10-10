@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"log/slog"
 
 	"qurafy-services/internal/khatam/entity"
 	"qurafy-services/internal/khatam/repository"
@@ -49,6 +50,7 @@ type Service struct {
 	tiers          entitlement.Resolver
 	analyticsCache AnalyticsCacheInvalidator
 	achievements   AchievementRecorder
+	logger         *slog.Logger
 }
 
 func New(
@@ -69,8 +71,9 @@ func New(
 			}
 			return repository.NewKhatamTx(txn.PgxTx())
 		},
-		cache: cache,
-		tiers: entitlement.NewResolver(nil),
+		cache:  cache,
+		tiers:  entitlement.NewResolver(nil),
+		logger: slog.Default(),
 	}
 }
 
@@ -97,6 +100,17 @@ func (s *Service) WithAchievementRecorder(recorder AchievementRecorder) *Service
 	return s
 }
 
+// WithLogger swaps the logger used for side effects whose failure is
+// deliberately not fatal. The default is the process logger, so a swallowed
+// achievement or analytics write is not silent.
+func (s *Service) WithLogger(logger *slog.Logger) *Service {
+	if logger != nil {
+		s.logger = logger
+	}
+
+	return s
+}
+
 // recordKhatamCompleted emits the celebration, swallowing failure.
 //
 // Swallowing is deliberate and matches the error discipline already used for
@@ -107,7 +121,13 @@ func (s *Service) recordKhatamCompleted(ctx context.Context, userID string, plan
 		return
 	}
 
-	_ = s.achievements.RecordKhatamCompleted(ctx, userID, planID, start)
+	if err := s.achievements.RecordKhatamCompleted(ctx, userID, planID, start); err != nil {
+		s.logger.ErrorContext(ctx, "record khatam completion failed",
+			"user_id", userID,
+			"plan_id", planID,
+			"error", err,
+		)
+	}
 }
 
 // recordFirstPlan emits the welcome celebration for a reader's first plan,
@@ -120,6 +140,10 @@ func (s *Service) recordFirstPlan(ctx context.Context, userID string) *entity.No
 
 	celebration, err := s.achievements.RecordFirstPlan(ctx, userID)
 	if err != nil {
+		s.logger.ErrorContext(ctx, "record first plan celebration failed",
+			"user_id", userID,
+			"error", err,
+		)
 		return nil
 	}
 

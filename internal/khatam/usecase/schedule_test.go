@@ -1,8 +1,11 @@
 package usecase
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -97,6 +100,103 @@ func TestCompleteSchedule_Success(t *testing.T) {
 
 	if updatedScheduleID != "sch-1" || updatedScheduleStatus != entity.ScheduleStatusCompleted {
 		t.Errorf("expected schedule status update to completed, got %s -> %s", updatedScheduleID, updatedScheduleStatus)
+	}
+}
+
+// TestCompleteSchedule_AnalyticsFailureIsLoggedAndNonFatal menutup kontrak
+// best-effort: bila rollup analytics gagal di dalam transaksi, penyelesaian
+// jadwal tetap sukses (perilaku lama tidak berubah), tetapi kegagalannya tidak
+// lagi hilang tanpa jejak -- ia harus muncul di log.
+func TestCompleteSchedule_AnalyticsFailureIsLoggedAndNonFatal(t *testing.T) {
+	schedule := entity.PlanSchedule{
+		ID:            "sch-1",
+		PlanID:        "plan-1",
+		DayNumber:     1,
+		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
+		EndPosition:   entity.ReadingPosition{Surah: 2, Verse: 25},
+	}
+
+	completedStatus := entity.ScheduleStatusCompleted
+	scheduleRepo := &mockScheduleRepo{
+		findByIDFn: func(ctx context.Context, id string) (entity.PlanSchedule, bool, error) {
+			return schedule, true, nil
+		},
+		getProgressStatsFn: func(ctx context.Context, planID string) (int, int, error) {
+			return 30, 1, nil
+		},
+		findConsistencyFn: func(ctx context.Context, planID string) ([]entity.ScheduleConsistency, error) {
+			return []entity.ScheduleConsistency{
+				{DayNumber: 1, ScheduledDate: time.Now(), Status: &completedStatus},
+			}, nil
+		},
+	}
+
+	// Plan terisi supaya jalur rollup analytics benar-benar dieksekusi.
+	planRepo := &mockPlanRepo{
+		findByIDFn: func(ctx context.Context, id string) (entity.KhatamPlan, bool, error) {
+			return entity.KhatamPlan{ID: "plan-1", UserID: "user-1"}, true, nil
+		},
+	}
+
+	rollupErr := errors.New("analytics rollup down")
+	mockKtx := &mockKhatamTx{
+		createSessionFn: func(ctx context.Context, session entity.ReadingSession) (entity.ReadingSession, error) {
+			return session, nil
+		},
+		updateStatusFn: func(ctx context.Context, id string, status entity.ScheduleStatus) error {
+			return nil
+		},
+		recordRollupFn: func(ctx context.Context, userID string, activityDate time.Time, durationSeconds, pagesRead, versesRead int, windowKey string) error {
+			return rollupErr
+		},
+		recordTargetMetFn: func(ctx context.Context, userID string, activityDate time.Time) error {
+			return rollupErr
+		},
+	}
+
+	mockTx := &mockTx{}
+	txBeginner := &mockTxBeginner{
+		beginTxFn: func(ctx context.Context) (database.Tx, error) {
+			return mockTx, nil
+		},
+	}
+
+	var logBuf bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logBuf, nil))
+
+	svc := New(planRepo, scheduleRepo, nil, txBeginner, nil).WithLogger(logger)
+	svc.newTx = func(tx database.Tx) repository.KhatamTx {
+		return mockKtx
+	}
+
+	reqID := "req-123"
+	result, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
+		ScheduleID:      "sch-1",
+		UserID:          "user-1",
+		EndPosition:     entity.ReadingPosition{Surah: 2, Verse: 20},
+		EndedAt:         time.Now(),
+		DurationSeconds: 600,
+		RequestID:       &reqID,
+	})
+
+	// Kontrak lama tetap: kegagalan analytics tidak menggagalkan penyelesaian.
+	if err != nil {
+		t.Fatalf("analytics failure must not fail completion, got: %v", err)
+	}
+	if result.Status != string(entity.ScheduleStatusCompleted) {
+		t.Errorf("expected status completed, got %s", result.Status)
+	}
+	if !mockTx.committed {
+		t.Error("expected transaction to be committed despite analytics failure")
+	}
+
+	// Kontrak baru: kegagalan itu tercatat, bukan ditelan diam-diam.
+	logged := logBuf.String()
+	if !strings.Contains(logged, "record session rollup failed") {
+		t.Errorf("expected rollup failure to be logged, log was: %q", logged)
+	}
+	if !strings.Contains(logged, "record target met failed") {
+		t.Errorf("expected target-met failure to be logged, log was: %q", logged)
 	}
 }
 

@@ -1,11 +1,15 @@
 package usecase
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
 	grouventity "qurafy-services/internal/group/entity"
+	"qurafy-services/internal/group/repository"
 	"qurafy-services/pkg/apperror"
 	"qurafy-services/pkg/entitlement"
 )
@@ -90,6 +94,52 @@ func TestInvitations_AcceptBecomesMember(t *testing.T) {
 	invites, _ := svc.ListInvitations(context.Background(), "u-a")
 	if len(invites) != 0 {
 		t.Fatalf("undangan harus kosong setelah ACC, dapat %d", len(invites))
+	}
+}
+
+// TestInvitations_AcceptRecalcFailureIsLoggedAndNonFatal menutup kontrak
+// best-effort: bila rekalkulasi porsi gagal setelah anggota baru diterima,
+// penerimaan tetap sukses (perilaku lama tidak berubah), tetapi kegagalan itu
+// tidak lagi hilang tanpa jejak -- seorang anggota bisa duduk tanpa porsi, dan
+// tanpa log tak seorang pun tahu.
+func TestInvitations_AcceptRecalcFailureIsLoggedAndNonFatal(t *testing.T) {
+	svc, store, groupID := createWithInvites(t, "u-a")
+
+	// Bawa grup ke status berjalan tanpa lewat Start (yang menolak bila masih ada
+	// undangan pending): tandai IsStarted dan beri satu porsi besok supaya
+	// rekalkulasi benar-benar berjalan, bukan keluar lebih awal.
+	g := store.groups[groupID]
+	g.IsStarted = true
+	store.groups[groupID] = g
+	store.slots[groupID] = []repository.RelaySlotRecord{
+		slot(groupID, 1, day(2026, 9, 13), 1, 1, 114, 6, grouventity.RelaySlotScheduled, "u-host"),
+	}
+
+	var logBuf bytes.Buffer
+	svc.WithLogger(slog.New(slog.NewTextHandler(&logBuf, nil)))
+
+	// Paksa rekalkulasi gagal: panggilan ListByGroup PERTAMA sesudah ini berasal
+	// dari recalculatePortions, sementara penyusunan tampilan grup di akhir alur
+	// memanggil lagi dan harus tetap berhasil.
+	store.mu.Lock()
+	store.failSlotsOnce = true
+	store.mu.Unlock()
+
+	group, err := svc.AcceptInvitation(context.Background(), groupID, "u-a")
+	if err != nil {
+		t.Fatalf("recalc failure must not fail acceptance, got: %v", err)
+	}
+	if group.MemberCount != 2 {
+		t.Fatalf("memberCount = %d, mau 2 (host + a)", group.MemberCount)
+	}
+
+	// Anggota benar-benar aktif meski rekalkulasi gagal.
+	if count, _ := store.CountActive(context.Background(), groupID); count != 2 {
+		t.Fatalf("anggota aktif = %d, mau 2", count)
+	}
+
+	if logged := logBuf.String(); !strings.Contains(logged, "recalculate portions after accept failed") {
+		t.Errorf("expected recalc failure to be logged, log was: %q", logged)
 	}
 }
 

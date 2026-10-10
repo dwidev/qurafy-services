@@ -4,6 +4,7 @@ import (
 	"context"
 	crand "crypto/rand"
 	"encoding/base64"
+	"log/slog"
 	"time"
 
 	"qurafy-services/internal/group/repository"
@@ -63,6 +64,7 @@ type Service struct {
 	analyticsCache AnalyticsCacheInvalidator
 	clock          func() time.Time
 	newInviteCode  func() (code string, tokenHash string, err error)
+	logger         *slog.Logger
 }
 
 // New builds the group service. Only the storage ports are required; the
@@ -89,6 +91,7 @@ func New(
 		tiers:         entitlement.NewResolver(nil),
 		clock:         func() time.Time { return time.Now().UTC() },
 		newInviteCode: generateInviteCode,
+		logger:        slog.Default(),
 	}
 }
 
@@ -123,6 +126,17 @@ func (s *Service) WithSessionRollup(recorder SessionRollupRecorder) *Service {
 // cache is left to expire on its own TTL.
 func (s *Service) WithAnalyticsCache(invalidator AnalyticsCacheInvalidator) *Service {
 	s.analyticsCache = invalidator
+
+	return s
+}
+
+// WithLogger swaps the logger used for best-effort side effects whose failure is
+// deliberately not fatal -- a portion recalculation, an activity touch. The
+// default is the process logger, so one of those failures is not silent.
+func (s *Service) WithLogger(logger *slog.Logger) *Service {
+	if logger != nil {
+		s.logger = logger
+	}
 
 	return s
 }

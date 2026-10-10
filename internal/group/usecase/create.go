@@ -208,7 +208,15 @@ func (s *Service) CreateGroup(ctx context.Context, input CreateGroupInput) (grou
 		}
 	}
 	for _, userID := range pendingTargets {
-		_ = s.inviteMember(ctx, created, userID)
+		if inviteErr := s.inviteMember(ctx, created, userID); inviteErr != nil {
+			// Grup sudah dibuat; satu undangan yang gagal tidak membatalkannya,
+			// tetapi host harus bisa melihat siapa yang tidak terundang.
+			s.logger.ErrorContext(ctx, "invite initial member failed",
+				"group_id", created.ID,
+				"invitee_id", userID,
+				"error", inviteErr,
+			)
+		}
 	}
 
 	return s.groupViewFor(ctx, created, input.HostUserID)

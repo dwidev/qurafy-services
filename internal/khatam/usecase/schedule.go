@@ -316,7 +316,16 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 			if !startedAt.IsZero() {
 				activityDate = timeutil.DateOnly(startedAt, ctx)
 			}
-			_ = ktx.RecordSessionRollup(ctx, plan.UserID, activityDate, input.DurationSeconds, pagesRead, versesRead, windowKey, pauseRanges)
+			// Best-effort: the rollup feeds analytics, not the completion itself,
+			// so a failure must not roll the transaction back. It is logged, not
+			// returned, because a lost streak is invisible otherwise.
+			if rollErr := ktx.RecordSessionRollup(ctx, plan.UserID, activityDate, input.DurationSeconds, pagesRead, versesRead, windowKey, pauseRanges); rollErr != nil {
+				s.logger.ErrorContext(ctx, "record session rollup failed",
+					"user_id", plan.UserID,
+					"schedule_id", input.ScheduleID,
+					"error", rollErr,
+				)
+			}
 		}
 	}
 
@@ -347,7 +356,15 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 		if !input.EndedAt.IsZero() {
 			activityDate = timeutil.DateOnly(input.EndedAt, ctx)
 		}
-		_ = ktx.RecordTargetMet(ctx, plan.UserID, activityDate)
+		// Best-effort, same as the rollup above: the target met flag is analytics,
+		// not part of the completion, so it is logged rather than returned.
+		if targetErr := ktx.RecordTargetMet(ctx, plan.UserID, activityDate); targetErr != nil {
+			s.logger.ErrorContext(ctx, "record target met failed",
+				"user_id", plan.UserID,
+				"schedule_id", input.ScheduleID,
+				"error", targetErr,
+			)
+		}
 	}
 
 	isPlanCompleted := isFinalKhatamVerse(endPos)

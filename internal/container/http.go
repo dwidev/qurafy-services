@@ -48,7 +48,7 @@ func buildHandlers(svc *services, verifier iap.Verifier, logger *slog.Logger) *h
 		analytics:    analyticshandler.New(svc.analytics),
 		recap:        recaphandler.New(svc.recap),
 		reminder:     reminderhandler.New(svc.reminder),
-		notification: notificationhandler.New(svc.notification),
+		notification: notificationhandler.New(svc.notification).WithLogger(logger),
 		subscription: subscriptionhandler.New(svc.subscription, verifier, logger),
 	}
 }

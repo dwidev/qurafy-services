@@ -75,7 +75,13 @@ func (s *Service) AcceptInvitation(ctx context.Context, groupID, userID string) 
 		return grouventity.Group{}, apperror.ErrInvitationNotFound
 	}
 	if expired(membership.InvitedAt, s.clock()) {
-		_ = s.members.RejectPending(ctx, groupID, userID)
+		if rejectErr := s.members.RejectPending(ctx, groupID, userID); rejectErr != nil {
+			s.logger.WarnContext(ctx, "reject expired invitation failed",
+				"group_id", groupID,
+				"user_id", userID,
+				"error", rejectErr,
+			)
+		}
 		return grouventity.Group{}, apperror.ErrInvitationNotFound
 	}
 
@@ -128,9 +134,23 @@ func (s *Service) AcceptInvitation(ctx context.Context, groupID, userID string) 
 	}
 
 	// Anggota baru saat grup berjalan memicu rekalkulasi porsi (§10 butir 10).
-	_ = s.groups.TouchActivity(ctx, groupID)
+	// Keduanya best-effort: undangan sudah diterima, jadi kegagalan di sini tidak
+	// membatalkannya, tetapi tanpa catatan seorang anggota bisa duduk tanpa porsi
+	// tanpa jejak apa pun.
+	if touchErr := s.groups.TouchActivity(ctx, groupID); touchErr != nil {
+		s.logger.WarnContext(ctx, "touch group activity failed",
+			"group_id", groupID,
+			"error", touchErr,
+		)
+	}
 	if record.IsStarted {
-		_ = s.recalculatePortions(ctx, record)
+		if recalcErr := s.recalculatePortions(ctx, record); recalcErr != nil {
+			s.logger.ErrorContext(ctx, "recalculate portions after accept failed",
+				"group_id", groupID,
+				"user_id", userID,
+				"error", recalcErr,
+			)
+		}
 	}
 
 	updated, _, err := s.groups.FindByID(ctx, groupID)

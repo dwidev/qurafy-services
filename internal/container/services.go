@@ -62,7 +62,8 @@ func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Log
 	khatamScheduleRepo := khatamrepo.NewScheduleRepository(dbPool)
 	khatamSessionRepo := khatamrepo.NewSessionRepository(dbPool)
 	khatamService := khatamusecase.New(khatamPlanRepo, khatamScheduleRepo, khatamSessionRepo, txBeginner, redis).
-		WithAnalyticsCache(adapter.NewAnalyticsCacheInvalidator(redis))
+		WithAnalyticsCache(adapter.NewAnalyticsCacheInvalidator(redis)).
+		WithLogger(logger)
 
 	// Subscription (tier provider wired into khatam, analytics, recap, reminder)
 	subscriptionRepo := subscriptionrepo.New(dbPool)
@@ -119,7 +120,8 @@ func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Log
 		WithTierProvider(tierProvider).
 		WithPersonalPlanManager(adapter.NewGroupPersonalPlan(khatamPlanRepo, khatamService, entitlement.NewResolver(tierProvider))).
 		WithSessionRollup(analyticsRepo).
-		WithAnalyticsCache(adapter.NewAnalyticsCacheInvalidator(redis))
+		WithAnalyticsCache(adapter.NewAnalyticsCacheInvalidator(redis)).
+		WithLogger(logger)
 
 	// Recap
 	recapService := recapusecase.New(adapter.NewRecapDailyStats(analyticsRepo)).

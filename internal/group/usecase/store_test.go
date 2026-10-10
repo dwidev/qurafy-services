@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"errors"
 	"sort"
 	"sync"
 	"time"
@@ -22,6 +23,17 @@ type memStore struct {
 	sessions map[string][]repository.SessionRecord // groupID → sessions
 	invites  map[string]repository.InviteRecord
 	history  map[string][]string // userID → groupIDs (riwayat)
+
+	// listSlotsErr, bila diisi, membuat ListByGroup gagal. Dipakai untuk menguji
+	// jalur best-effort: rekalkulasi porsi yang gagal tidak boleh menggagalkan
+	// aksi pemanggil, tetapi harus tercatat.
+	listSlotsErr error
+
+	// failSlotsOnce, bila true, membuat ListByGroup gagal TEPAT SEKALI lalu
+	// kembali normal. Berguna ketika hanya satu pemanggil spesifik (misalnya
+	// rekalkulasi porsi) yang harus gagal, sementara pemanggil lain di alur yang
+	// sama (misalnya penyusunan tampilan grup) tetap berjalan.
+	failSlotsOnce bool
 
 	seq int
 }
@@ -448,6 +460,13 @@ func (m *memStore) CreateMany(ctx context.Context, groupID string, slots []repos
 }
 
 func (m *memStore) ListByGroup(ctx context.Context, groupID string) ([]repository.RelaySlotRecord, error) {
+	if m.listSlotsErr != nil {
+		return nil, m.listSlotsErr
+	}
+	if m.failSlotsOnce {
+		m.failSlotsOnce = false
+		return nil, errors.New("relay slots unavailable")
+	}
 	out := append([]repository.RelaySlotRecord(nil), m.slots[groupID]...)
 	sortSlots(out)
 	return out, nil
