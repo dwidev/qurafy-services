@@ -101,6 +101,59 @@ func rejectAuth(next http.Handler) http.Handler {
 	})
 }
 
+// countingLimiter records how many times it was applied, then short-circuits
+// with 200 so the handler is never reached. The route under test may need a
+// fully wired service, which this test does not build; the limiter hit is what
+// the test asserts on.
+type countingLimiter struct{ applied int }
+
+func (c *countingLimiter) middleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		c.applied++
+		w.WriteHeader(http.StatusOK)
+	})
+}
+
+// TestPublicRoutesAreRateLimited guards that the unauthenticated, potentially
+// expensive routes carry the general limiter. The webhook runs a certificate
+// chain and an ECDSA check per request; the Quran content routes are open. Both
+// must be throttled so neither is a free denial-of-service surface.
+func TestPublicRoutesAreRateLimited(t *testing.T) {
+	cases := []struct {
+		name   string
+		method string
+		path   string
+	}{
+		{"webhook", http.MethodPost, "/api/v1/subscriptions/webhook/app_store"},
+		{"quran metadata", http.MethodGet, "/api/v1/quran/metadata"},
+		{"quran chapters", http.MethodGet, "/api/v1/quran/chapters"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			limiter := &countingLimiter{}
+			joinLimiter := &countingLimiter{}
+
+			router := NewRouter(slog.Default(), Dependencies{
+				DB:              okPinger{},
+				Redis:           okPinger{},
+				Group:           grouphandler.New(nil),
+				AuthMiddleware:  rejectAuth,
+				RateLimiter:     limiter.middleware,
+				JoinRateLimiter: joinLimiter.middleware,
+				BasicAuth:       passthrough,
+			})
+
+			request := httptest.NewRequest(tc.method, tc.path, nil)
+			router.ServeHTTP(httptest.NewRecorder(), request)
+
+			if limiter.applied == 0 {
+				t.Errorf("%s %s did not pass through the rate limiter", tc.method, tc.path)
+			}
+		})
+	}
+}
+
 // passthrough meniru BasicAuth yang lolos.
 func passthrough(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

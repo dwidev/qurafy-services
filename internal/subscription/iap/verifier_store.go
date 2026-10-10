@@ -56,22 +56,30 @@ func (m *MultiVerifier) Verify(provider string, r *http.Request, body []byte) er
 // checked against the expected audience before the message is trusted.
 type PlayOIDCVerifier struct {
 	audience string
+	// packageName is the Play app this deployment serves. The OIDC token proves
+	// Google signed the push; it does not prove the RTDN is for our package, so
+	// the developer notification's packageName is bound here. Empty disables the
+	// check, which only the tests do.
+	packageName string
 	// validate is the seam to Google's token verifier, swapped in tests.
 	validate func(ctx context.Context, token, audience string) error
 }
 
 // NewPlayOIDCVerifier builds a verifier for the given Pub/Sub audience (the
-// fully qualified endpoint URL Pub/Sub was configured with).
-func NewPlayOIDCVerifier(audience string) *PlayOIDCVerifier {
+// fully qualified endpoint URL Pub/Sub was configured with). packageName is the
+// app's Play package; a non-empty value makes the verifier reject an RTDN for
+// another package.
+func NewPlayOIDCVerifier(audience, packageName string) *PlayOIDCVerifier {
 	return &PlayOIDCVerifier{
-		audience: strings.TrimSpace(audience),
-		validate: defaultOIDCValidate,
+		audience:    strings.TrimSpace(audience),
+		packageName: strings.TrimSpace(packageName),
+		validate:    defaultOIDCValidate,
 	}
 }
 
 // Verify checks the bearer token on the request against the configured
 // audience. An empty audience is a configuration error and refuses everything.
-func (v *PlayOIDCVerifier) Verify(_ string, r *http.Request, _ []byte) error {
+func (v *PlayOIDCVerifier) Verify(_ string, r *http.Request, body []byte) error {
 	if v.audience == "" {
 		return ErrUnconfigured
 	}
@@ -89,6 +97,31 @@ func (v *PlayOIDCVerifier) Verify(_ string, r *http.Request, _ []byte) error {
 
 	if err := v.validate(r.Context(), token, v.audience); err != nil {
 		return fmt.Errorf("%w: %v", ErrUnsigned, err)
+	}
+
+	if err := v.verifyPackage(body); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+// verifyPackage rejects an RTDN whose developer notification names a different
+// Play package. The token is trusted at this point: validate has already run.
+func (v *PlayOIDCVerifier) verifyPackage(body []byte) error {
+	if v.packageName == "" {
+		return nil
+	}
+
+	got, err := playPackageName(body)
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrUnsigned, err)
+	}
+	if got == "" {
+		return fmt.Errorf("%w: developer notification carries no packageName", ErrUnsigned)
+	}
+	if got != v.packageName {
+		return fmt.Errorf("%w: notification packageName %q does not match %q", ErrUnsigned, got, v.packageName)
 	}
 
 	return nil
@@ -110,6 +143,10 @@ type AppleNotificationVerifier struct {
 	// the chain cannot be anchored, so verification is refused rather than
 	// skipped.
 	roots []*x509.Certificate
+	// bundleID is the app this deployment serves. A notification whose signed
+	// payload names a different bundle is validly signed but is not ours, so it
+	// is refused. Empty disables the check, which only the tests do.
+	bundleID string
 	// verifyChain and verifySignature are seams for tests.
 	verifyChain     func(leaf *x509.Certificate, intermediates []*x509.Certificate) error
 	verifySignature func(leaf *x509.Certificate, signingInput, signature []byte) error
@@ -117,14 +154,15 @@ type AppleNotificationVerifier struct {
 
 // NewAppleNotificationVerifier builds a verifier anchored on the given Apple
 // root CA certificates in PEM form. Without at least one root, every
-// notification is refused.
-func NewAppleNotificationVerifier(rootPEM []byte) (*AppleNotificationVerifier, error) {
+// notification is refused. bundleID is the app's bundle identifier; a non-empty
+// value makes the verifier reject a signed notification for another app.
+func NewAppleNotificationVerifier(rootPEM []byte, bundleID string) (*AppleNotificationVerifier, error) {
 	roots, err := parseCertificates(rootPEM)
 	if err != nil {
 		return nil, err
 	}
 
-	verifier := &AppleNotificationVerifier{roots: roots}
+	verifier := &AppleNotificationVerifier{roots: roots, bundleID: strings.TrimSpace(bundleID)}
 	verifier.verifyChain = verifier.defaultVerifyChain
 	verifier.verifySignature = defaultVerifySignature
 
@@ -149,6 +187,46 @@ func (v *AppleNotificationVerifier) Verify(_ string, _ *http.Request, body []byt
 
 	if err := v.verifyJWS(envelope.SignedPayload); err != nil {
 		return err
+	}
+
+	// The signature proves Apple authored the payload; it does not prove the
+	// payload is for this app. Any validly signed notification from any app
+	// carries a chain to the same roots, so the bundle must be bound here or a
+	// notification meant for another app would be accepted.
+	if err := v.verifyBundle(envelope.SignedPayload); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+// verifyBundle rejects a signed notification whose data.bundleId names a
+// different app. The payload is trusted at this point: verifyJWS has already run.
+func (v *AppleNotificationVerifier) verifyBundle(signed string) error {
+	if v.bundleID == "" {
+		return nil
+	}
+
+	claims, err := decodeJWSPayload(signed)
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrUnsigned, err)
+	}
+
+	var payload struct {
+		Data struct {
+			BundleID string `json:"bundleId"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(claims, &payload); err != nil {
+		return fmt.Errorf("%w: decode notification payload: %v", ErrUnsigned, err)
+	}
+
+	got := strings.TrimSpace(payload.Data.BundleID)
+	if got == "" {
+		return fmt.Errorf("%w: notification carries no bundleId", ErrUnsigned)
+	}
+	if got != v.bundleID {
+		return fmt.Errorf("%w: notification bundleId %q does not match %q", ErrUnsigned, got, v.bundleID)
 	}
 
 	return nil

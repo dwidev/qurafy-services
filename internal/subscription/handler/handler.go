@@ -190,10 +190,7 @@ func (h *Handler) Webhook(w http.ResponseWriter, r *http.Request) {
 	}
 
 	logger.InfoContext(r.Context(), "subscription webhook processed")
-	httpresponse.JSON(w, http.StatusOK, httpresponse.Response{
-		Code:    "200",
-		Message: "success",
-	})
+	httpresponse.Success(w, http.StatusOK, nil)
 }
 
 // normalizeWebhook folds a store's raw body into the provider-neutral envelope

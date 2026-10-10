@@ -382,11 +382,7 @@ func (h *Handler) Complete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httpresponse.JSON(w, http.StatusOK, httpresponse.Response{
-		Code:    "200",
-		Message: "Success complete reading schedule",
-		Data:    result,
-	})
+	httpresponse.Respond(w, http.StatusOK, result, nil)
 }
 
 func (h *Handler) Regenerate(w http.ResponseWriter, r *http.Request) {
@@ -471,11 +467,7 @@ func (h *Handler) Pause(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httpresponse.JSON(w, http.StatusOK, httpresponse.Response{
-		Code:    "200",
-		Message: "Success pause the plan",
-		Data:    result,
-	})
+	httpresponse.Respond(w, http.StatusOK, result, nil)
 }
 
 // Resume ends the pause, shifts the target date by the days actually paused, and
@@ -505,11 +497,7 @@ func (h *Handler) Resume(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httpresponse.JSON(w, http.StatusOK, httpresponse.Response{
-		Code:    "200",
-		Message: "Success resume the plan",
-		Data:    result,
-	})
+	httpresponse.Respond(w, http.StatusOK, result, nil)
 }
 
 func resolveOptional(value *string) string {

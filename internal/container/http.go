@@ -96,11 +96,11 @@ func buildIAPVerifier(cfg appconfig.Config) iap.Verifier {
 	verifiers := make(map[string]iap.Verifier)
 
 	if cfg.PlayPubSubAudience != "" {
-		verifiers[iap.ProviderPlayStore] = iap.NewPlayOIDCVerifier(cfg.PlayPubSubAudience)
+		verifiers[iap.ProviderPlayStore] = iap.NewPlayOIDCVerifier(cfg.PlayPubSubAudience, cfg.PlayPackageName)
 	}
 
 	if cfg.AppleRootCAsPEM != "" {
-		if appleVerifier, err := iap.NewAppleNotificationVerifier([]byte(cfg.AppleRootCAsPEM)); err == nil {
+		if appleVerifier, err := iap.NewAppleNotificationVerifier([]byte(cfg.AppleRootCAsPEM), cfg.AppleBundleID); err == nil {
 			verifiers[iap.ProviderAppStore] = appleVerifier
 		}
 	}

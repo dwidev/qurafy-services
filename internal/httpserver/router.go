@@ -58,6 +58,10 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 	router.Use(appmiddleware.Timezone)
 	router.Use(appmiddleware.RequestLogger(logger))
 	router.Use(appmiddleware.Recoverer(logger))
+	// Cap every request body once, globally, rather than at each decode site: a
+	// new handler cannot then forget the limit. The one handler that already had
+	// a limit keeps its own, which is tighter and does not depend on this.
+	router.Use(appmiddleware.LimitBody)
 
 	router.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		httpresponse.JSON(w, http.StatusOK, map[string]string{"status": "ok"})
@@ -101,8 +105,10 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 			// The webhook is public by design: the store calls it without a
 			// session, and the verifier authenticates the request instead. Play's
 			// arrives as a Pub/Sub push (OIDC bearer), Apple's as a signedPayload
-			// JWS.
-			subs.Post("/webhook/{provider}", dependencies.Subscriptions.Webhook)
+			// JWS. It is still rate limited: verification runs a certificate chain
+			// and an ECDSA check per request, so an unauthenticated flood is a CPU
+			// cost even though no request can be trusted.
+			subs.With(dependencies.RateLimiter).Post("/webhook/{provider}", dependencies.Subscriptions.Webhook)
 
 			// The catalogue is safe to read once signed in; prices come from the
 			// store SDK on the client.
@@ -175,6 +181,11 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 		})
 
 		api.Route("/quran", func(quran chi.Router) {
+			// The content routes are public and read-only, so they carry no
+			// session check; the general limiter still applies so a public read
+			// path cannot be used to hammer the database for free.
+			quran.Use(dependencies.RateLimiter)
+
 			quran.Get("/metadata", dependencies.Quran.Metadata)
 			quran.Get("/chapters", dependencies.Quran.Chapters)
 			quran.Get("/chapters/{chapter}/verses", dependencies.Quran.VersesByChapter)

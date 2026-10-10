@@ -96,6 +96,39 @@ func NormalizePlayRTDN(body []byte) (NormalizedNotification, error) {
 	}, nil
 }
 
+// playPackageName reads the packageName out of a Pub/Sub push envelope. The
+// verifier binds the notification to this deployment's package, so it needs the
+// value before the envelope is normalised into a service payload. A body that
+// cannot be decoded yields an error rather than an empty match.
+func playPackageName(body []byte) (string, error) {
+	var envelope struct {
+		Message struct {
+			Data string `json:"data"`
+		} `json:"message"`
+	}
+	if err := json.Unmarshal(body, &envelope); err != nil {
+		return "", fmt.Errorf("decode pubsub envelope: %w", err)
+	}
+
+	if strings.TrimSpace(envelope.Message.Data) == "" {
+		return "", fmt.Errorf("pubsub message has no data")
+	}
+
+	raw, err := base64.StdEncoding.DecodeString(envelope.Message.Data)
+	if err != nil {
+		return "", fmt.Errorf("decode pubsub data: %w", err)
+	}
+
+	var notification struct {
+		PackageName string `json:"packageName"`
+	}
+	if err := json.Unmarshal(raw, &notification); err != nil {
+		return "", fmt.Errorf("decode developer notification: %w", err)
+	}
+
+	return strings.TrimSpace(notification.PackageName), nil
+}
+
 // playNotificationEventType maps the Play RTDN notification type codes onto the
 // service's event vocabulary. Codes come from the Play Developer docs.
 func playNotificationEventType(code int) string {
