@@ -229,6 +229,16 @@ func (f failingRecalcStore) ReassignRemaining(ctx context.Context, groupID strin
 	return f.memStore.ReassignRemaining(ctx, groupID, updates)
 }
 
+// ReplaceFutureSlots ikut gagal saat fail=true: fase rebuild grid juga harus
+// best-effort, sama seperti reassign.
+func (f failingRecalcStore) ReplaceFutureSlots(ctx context.Context, groupID string, afterDate time.Time, newSlots []repository.RelaySlotRecord) error {
+	if f.fail {
+		return context.DeadlineExceeded
+	}
+
+	return f.memStore.ReplaceFutureSlots(ctx, groupID, afterDate, newSlots)
+}
+
 // FindByID meneruskan ke store (RelaySlotRepository butuh method ini).
 func (f failingRecalcStore) FindByID(ctx context.Context, groupID, slotID string) (repository.RelaySlotRecord, bool, error) {
 	return f.memStore.findRelaySlot(ctx, groupID, slotID)

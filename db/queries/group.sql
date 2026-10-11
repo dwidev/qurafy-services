@@ -275,6 +275,16 @@ WHERE s.id = (a->>'id')::uuid
   AND s.group_id = sqlc.arg('group_id')
   AND s.status <> 'done';
 
+-- name: DeleteFutureRelaySlots :execrows
+-- Menghapus porsi BELUM SELESAI yang jatuh SETELAH tanggal tertentu, dipakai
+-- saat grid porsi dibangun ulang ketika komposisi anggota berubah (BR-GROUP-10).
+-- Porsi 'done' (kontribusi historis) dan porsi 'running' (sedang dibaca) TIDAK
+-- pernah dihapus: keduanya sudah "tersentuh" dan tak boleh dirampas.
+DELETE FROM group_relay_slots
+WHERE group_id = sqlc.arg('group_id')
+  AND scheduled_date > sqlc.arg('after_date')::date
+  AND status = 'scheduled';
+
 -- name: ListRelaySlotsByGroup :many
 SELECT * FROM group_relay_slots
 WHERE group_id = $1

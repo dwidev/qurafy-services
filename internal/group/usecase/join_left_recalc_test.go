@@ -153,6 +153,9 @@ func TestLeaveThenJoin_ProtectsTodayAndPastSlots(t *testing.T) {
 // oleh recalc saat N join — jadi tidak "terbuka" lagi, melainkan langsung
 // berpemilik baru lewat pembagian rata ke anggota aktif.
 //
+// Sejak grid dibangun ulang mengikuti komposisi anggota (mis. anggota berubah),
+// slot lama diganti slot baru — jadi porsi diperiksa per-tanggal, bukan per-ID.
+//
 // Porsi terbuka HARI INI/lampau tetap terbuka (tidak disentuh) — lihat tes
 // proteksi hari ini di atas.
 func TestLeaveThenJoin_RecalcReclaimsFutureOpenSlots(t *testing.T) {
@@ -175,11 +178,18 @@ func TestLeaveThenJoin_RecalcReclaimsFutureOpenSlots(t *testing.T) {
 		t.Fatalf("Join N: %v", err)
 	}
 
-	after := slotOf(t, store, groupID, groupID+"-slot-1")
-	if after.OpenForRelay {
-		t.Fatal("porsi terbuka besok harus diklaim & ditutup oleh recalc (keputusan produk)")
+	// Seluruh porsi masa depan (>= besok) yang ada harus sudah punya pemegang dan
+	// tidak lagi terbuka.
+	future := rangesByTime(t, store, groupID, day(2026, 9, 13), true)
+	if len(future) == 0 {
+		t.Fatal("harus ada porsi masa depan setelah recalc")
 	}
-	if after.AssigneeID == nil {
-		t.Fatal("porsi yang di-recalc harus punya pemegang")
+	for _, r := range future {
+		if r.OpenForRelay {
+			t.Fatalf("porsi masa depan %s masih terbuka setelah recalc", r.ID)
+		}
+		if r.AssigneeID == nil {
+			t.Fatalf("porsi masa depan %s tanpa pemegang setelah recalc", r.ID)
+		}
 	}
 }

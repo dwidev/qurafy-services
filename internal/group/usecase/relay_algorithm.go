@@ -116,11 +116,17 @@ func buildRelayPortions(memberIDs []string, startDate, targetDate time.Time, tim
 	return out
 }
 
-// portionsPerDay menentukan berapa porsi per hari. Untuk khatam yang lebih
-// singkat dari jumlah anggota, tiap hari idealnya cukup satu porsi per anggota;
-// sebaliknya, saat hari lebih sedikit dari anggota, beberapa anggota berbagi.
-// Aturan: minimal 1 porsi/hari; bila jumlah hari < jumlah anggota, satu porsi
-// per hari (sebagian anggota tidak kebagian hari itu — rotasi antar hari).
+// portionsPerDay menentukan berapa porsi per hari dari komposisi anggota dan
+// jumlah hari. Aturan: idealnya satu porsi per anggota per hari, tetapi supaya
+// jumlah slot tidak meledak saat hari sangat sedikit, dibatasi `totalDays*2`.
+// Jadi:
+//
+//   - `memberCount <= totalDays*2` → `memberCount` porsi/hari; setiap anggota
+//     kebagian porsi MASING-MASING tiap hari.
+//   - `memberCount > totalDays*2`  → `totalDays*2` porsi/hari; sebagian anggota
+//     tidak kebagian hari itu dan berotasi antar hari.
+//
+// Minimal 1 porsi/hari.
 func portionsPerDay(memberCount, totalDays int) int {
 	if totalDays <= 0 {
 		return 1

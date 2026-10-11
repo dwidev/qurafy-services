@@ -117,6 +117,12 @@ type RelaySlotRepository interface {
 	// grup berubah (BR-GROUP-10). Atomik: seluruh update dalam satu transaksi
 	// supaya papan tidak pernah memperlihatkan pembagian separuh jalan.
 	ReassignRemaining(ctx context.Context, groupID string, updates []RelaySlotUpdate) error
+	// ReplaceFutureSlots membangun ulang grid porsi untuk SELURUH tanggal setelah
+	// afterDate: menghapus porsi belum-selesai di rentang itu lalu menyisipkan
+	// newSlots, semuanya dalam satu transaksi. Porsi 'done' dan porsi pada/sebelum
+	// afterDate tidak disentuh. Dipakai saat jumlah anggota berubah sehingga
+	// jumlah porsi per hari harus mengikuti komposisi terkini (BR-GROUP-10).
+	ReplaceFutureSlots(ctx context.Context, groupID string, afterDate time.Time, newSlots []RelaySlotRecord) error
 	CountByStatus(ctx context.Context, groupID string) (map[grouventity.RelaySlotStatus]int, error)
 	ListReadingsByAssignees(ctx context.Context, groupID string, assignees []string) ([]RelaySlotRecord, error)
 	ListProgressPoints(ctx context.Context, groupID string, from, to time.Time) ([]ProgressPointRecord, error)

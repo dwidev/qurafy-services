@@ -428,6 +428,54 @@ func (r *relaySlotRepository) ReassignRemaining(ctx context.Context, groupID str
 	})
 }
 
+// ReplaceFutureSlots membangun ulang grid porsi setelah afterDate: menghapus
+// porsi belum-selesai di rentang itu, lalu menyisipkan newSlots. Dijalankan
+// dalam SATU transaksi agar papan tidak pernah memperlihatkan grid kosong
+// separuh jalan (bila INSERT gagal, DELETE ikut di-rollback).
+//
+// Porsi 'done' dan porsi pada/sebelum afterDate tidak disentuh — DELETE-nya
+// sudah membatasi scheduled_date > after_date AND status <> 'done'.
+//
+// newSlots kosong berarti hanya menghapus (grid masa depan dikosongkan).
+func (r *relaySlotRepository) ReplaceFutureSlots(ctx context.Context, groupID string, afterDate time.Time, newSlots []RelaySlotRecord) error {
+	parsed, err := parseUUID(groupID)
+	if err != nil {
+		return err
+	}
+
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		_ = tx.Rollback(ctx)
+	}()
+
+	q := generated.New(tx)
+
+	if _, err := q.DeleteFutureRelaySlots(ctx, generated.DeleteFutureRelaySlotsParams{
+		GroupID:   parsed,
+		AfterDate: date(afterDate),
+	}); err != nil {
+		return err
+	}
+
+	if len(newSlots) > 0 {
+		payload, err := marshalSlots(newSlots)
+		if err != nil {
+			return err
+		}
+		if err := q.CreateRelaySlots(ctx, generated.CreateRelaySlotsParams{
+			GroupID: parsed,
+			Slots:   payload,
+		}); err != nil {
+			return err
+		}
+	}
+
+	return tx.Commit(ctx)
+}
+
 // slotUpdateJSON adalah bentuk JSON per porsi yang dibaca ReassignRelaySlots.
 type slotUpdateJSON struct {
 	ID           string `json:"id"`

@@ -435,6 +435,30 @@ func (q *Queries) CreateRelaySlots(ctx context.Context, arg CreateRelaySlotsPara
 	return err
 }
 
+const deleteFutureRelaySlots = `-- name: DeleteFutureRelaySlots :execrows
+DELETE FROM group_relay_slots
+WHERE group_id = $1
+  AND scheduled_date > $2::date
+  AND status = 'scheduled'
+`
+
+type DeleteFutureRelaySlotsParams struct {
+	GroupID   pgtype.UUID
+	AfterDate pgtype.Date
+}
+
+// Menghapus porsi BELUM SELESAI yang jatuh SETELAH tanggal tertentu, dipakai
+// saat grid porsi dibangun ulang ketika komposisi anggota berubah (BR-GROUP-10).
+// Porsi 'done' (kontribusi historis) dan porsi 'running' (sedang dibaca) TIDAK
+// pernah dihapus: keduanya sudah "tersentuh" dan tak boleh dirampas.
+func (q *Queries) DeleteFutureRelaySlots(ctx context.Context, arg DeleteFutureRelaySlotsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteFutureRelaySlots, arg.GroupID, arg.AfterDate)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteKhatamGroup = `-- name: DeleteKhatamGroup :execrows
 DELETE FROM khatam_groups WHERE id = $1
 `

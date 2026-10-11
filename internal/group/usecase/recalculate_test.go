@@ -84,22 +84,24 @@ func TestRecalculatePortions_KeepsDoneAndRedistributesRest(t *testing.T) {
 		t.Fatalf("porsi hari ini mulai di %d, mau %d", ts, todayStart)
 	}
 
-	// Dua porsi besok+ harus menutupi ayat startGlobal..6236 tanpa celah.
-	rest := []repository.RelaySlotRecord{byID[groupID+"-slot-3"], byID[groupID+"-slot-4"]}
-	sortByTime(rest)
+	// Porsi besok+ harus menutupi ayat startGlobal..6236 tanpa celah. Grid dibangun
+	// ulang mengikuti komposisi anggota (host + u-new), jadi ID slot lama diganti;
+	// periksa per-tanggal lewat rangesByTime.
+	rest := rangesByTime(t, store, groupID, day(2026, 9, 13), false)
+	if len(rest) == 0 {
+		t.Fatal("harus ada porsi besok+ setelah recalc")
+	}
 
-	firstStart, _ := quranpkg.GlobalVerseIndex(rest[0].StartSurah, rest[0].StartAyah)
+	firstStart := rest[0].Start
 	if firstStart != startGlobal {
 		t.Fatalf("porsi sisa mulai di %d, mau %d", firstStart, startGlobal)
 	}
 	prevEnd := startGlobal - 1
 	for i, s := range rest {
-		st, _ := quranpkg.GlobalVerseIndex(s.StartSurah, s.StartAyah)
-		en, _ := quranpkg.GlobalVerseIndex(s.EndSurah, s.EndAyah)
-		if st != prevEnd+1 {
-			t.Fatalf("porsi sisa %d mulai %d, mau %d (celah/tumpang)", i, st, prevEnd+1)
+		if s.Start != prevEnd+1 {
+			t.Fatalf("porsi sisa %d mulai %d, mau %d (celah/tumpang)", i, s.Start, prevEnd+1)
 		}
-		prevEnd = en
+		prevEnd = s.End
 	}
 	if prevEnd != quranpkg.TotalVerses {
 		t.Fatalf("porsi sisa berakhir %d, mau %d", prevEnd, quranpkg.TotalVerses)

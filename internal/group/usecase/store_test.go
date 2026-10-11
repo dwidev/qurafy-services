@@ -703,6 +703,30 @@ func (m *memStore) ReassignRemaining(ctx context.Context, groupID string, update
 	return nil
 }
 
+// ReplaceFutureSlots meniru DeleteFutureRelaySlots + CreateRelaySlots dalam satu
+// transaksi: buang porsi 'scheduled' SETELAH afterDate, lalu sisipkan baru.
+// Porsi 'done' (historis) & 'running' (sedang dibaca) dipertahankan.
+func (m *memStore) ReplaceFutureSlots(ctx context.Context, groupID string, afterDate time.Time, newSlots []repository.RelaySlotRecord) error {
+	after := startOfDay(afterDate)
+
+	kept := make([]repository.RelaySlotRecord, 0, len(m.slots[groupID]))
+	for _, rec := range m.slots[groupID] {
+		remove := rec.ScheduledDate.After(after) && rec.Status == grouventity.RelaySlotScheduled
+		if !remove {
+			kept = append(kept, rec)
+		}
+	}
+	m.slots[groupID] = kept
+
+	for i := range newSlots {
+		newSlots[i].ID = m.nextID("slot")
+		newSlots[i].GroupID = groupID
+	}
+	m.slots[groupID] = append(m.slots[groupID], newSlots...)
+
+	return nil
+}
+
 func (m *memStore) CountByStatus(ctx context.Context, groupID string) (map[grouventity.RelaySlotStatus]int, error) {
 	m.recordCall("CountByStatus")
 	out := map[grouventity.RelaySlotStatus]int{}
