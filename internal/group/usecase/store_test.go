@@ -19,6 +19,7 @@ type memStore struct {
 	groups   map[string]repository.GroupRecord
 	members  map[string][]repository.MemberRow // groupID → members
 	users    map[string]string                 // userID → display name
+	images   map[string]string                 // userID → URL foto profil (boleh absen)
 	slots    map[string][]repository.RelaySlotRecord
 	sessions map[string][]repository.SessionRecord // groupID → sessions
 	invites  map[string]repository.InviteRecord
@@ -43,6 +44,7 @@ func newMemStore() *memStore {
 		groups:   map[string]repository.GroupRecord{},
 		members:  map[string][]repository.MemberRow{},
 		users:    map[string]string{},
+		images:   map[string]string{},
 		slots:    map[string][]repository.RelaySlotRecord{},
 		sessions: map[string][]repository.SessionRecord{},
 		invites:  map[string]repository.InviteRecord{},
@@ -169,6 +171,16 @@ func (m *memStore) Delete(ctx context.Context, id string) (bool, error) {
 	return true, nil
 }
 
+// imageOf mengembalikan foto profil userID sebagai *string, nil bila tak ada —
+// meniru kolom users.image yang nullable.
+func (m *memStore) imageOf(userID string) *string {
+	url, ok := m.images[userID]
+	if !ok {
+		return nil
+	}
+	return &url
+}
+
 // --- MemberRepository ---
 
 func (m *memStore) Create(ctx context.Context, groupID, userID string, role grouventity.MemberRole, progressVisible bool) (repository.MemberRecord, error) {
@@ -184,6 +196,7 @@ func (m *memStore) Create(ctx context.Context, groupID, userID string, role grou
 		MembershipStatus: grouventity.MembershipActive,
 		JoinedAt:         time.Now(),
 		Name:             name,
+		Image:            m.imageOf(userID),
 	})
 	return repository.MemberRecord{UserID: userID, GroupID: groupID, Role: role}, nil
 }
@@ -253,6 +266,7 @@ func (m *memStore) CreatePending(ctx context.Context, groupID, userID string, pr
 		JoinedAt:         invitedAt,
 		InvitedAt:        &invited,
 		Name:             name,
+		Image:            m.imageOf(userID),
 	})
 	return repository.MemberRecord{UserID: userID, GroupID: groupID, MembershipStatus: grouventity.MembershipPending, InvitedAt: &invited}, nil
 }
@@ -726,7 +740,7 @@ func (m *memStore) SearchForInvite(ctx context.Context, query string, excludeIDs
 		if excluded[id] {
 			continue
 		}
-		out = append(out, repository.UserSearchRecord{ID: id, Name: name})
+		out = append(out, repository.UserSearchRecord{ID: id, Name: name, Image: m.imageOf(id)})
 	}
 	return out, nil
 }

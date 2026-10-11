@@ -319,6 +319,7 @@ Prefix: `/api/v1/khatam/groups`. Semua endpoint butuh Auth (Security Headers + B
 | ----------------- | ----------- | -------- | ---------------------------------------------------------------------------------------------------------------------- |
 | `id`              | string      | tidak    | ID pengguna.                                                                                                           |
 | `name`            | string      | tidak    | Nama tampil.                                                                                                           |
+| `image`           | string      | **ya**   | URL foto profil (mis. foto akun Google). `null` bila pengguna belum punya foto → klien menampilkan avatar inisial. Dipakai klien untuk avatar di roster. |
 | `isHost`          | bool        | tidak    | Host grup.                                                                                                             |
 | `isMe`            | bool        | tidak    | Anggota ini adalah pemanggil. Klien memakai ini untuk mengenali "giliranmu".                                           |
 | `membershipStatus`| string      | tidak    | `"active"` (anggota penuh) \| `"pending"` (diundang, belum Terima, §6.17). Pending tampil di roster host, tanpa progres, tidak dihitung `memberCount`. |
@@ -456,8 +457,8 @@ Grup yang diikuti pemanggil saat ini. Karena satu pengguna = satu grup, ini satu
       "isHost": true,
       "isStarted": true,
       "members": [
-        { "id": "m-1", "name": "Kamu", "isHost": true, "isMe": true, "hasConsent": true, "progressPercent": 46 },
-        { "id": "m-3", "name": "Fajar", "isHost": false, "isMe": false, "hasConsent": true, "progressPercent": 30 }
+        { "id": "m-1", "name": "Kamu", "image": "https://lh3.googleusercontent.com/a/abc", "isHost": true, "isMe": true, "hasConsent": true, "progressPercent": 46 },
+        { "id": "m-3", "name": "Fajar", "image": null, "isHost": false, "isMe": false, "hasConsent": true, "progressPercent": 30 }
       ]
     }
   }
@@ -859,7 +860,7 @@ Field opsional — kirim hanya yang berubah. **`mode` TIDAK boleh** ada di sini 
 
 `GET /api/v1/khatam/groups/user-search?q=ais&excludeIds=u-fajar`
 
-**Response `200`:** `data` = array `{ id, name }` (tanpa progres/consent — kandidat belum menjadi anggota). Anggota baru yang bergabung tampil terlihat secara bawaan dan dapat menyembunyikan progresnya sendiri lewat Setelan Privasi.
+**Response `200`:** `data` = array `{ id, name, image }` (tanpa progres/consent — kandidat belum menjadi anggota). `image` = URL foto profil kandidat, `null` bila belum punya foto → klien menampilkan avatar inisial. Anggota baru yang bergabung tampil terlihat secara bawaan dan dapat menyembunyikan progresnya sendiri lewat Setelan Privasi.
 
 > Kueri kosong → klien menampilkan ajakan mengetik. Backend boleh mengembalikan `[]`.
 >

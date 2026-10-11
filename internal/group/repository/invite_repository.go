@@ -129,7 +129,7 @@ func (r *userSearchRepository) SearchForInvite(ctx context.Context, query string
 
 	out := make([]UserSearchRecord, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, UserSearchRecord{ID: formatUUID(row.ID), Name: row.Name})
+		out = append(out, UserSearchRecord{ID: formatUUID(row.ID), Name: row.Name, Image: textPtr(row.Image)})
 	}
 
 	return out, nil

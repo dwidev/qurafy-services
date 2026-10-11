@@ -178,6 +178,9 @@ type HistoryRow struct {
 type UserSearchRecord struct {
 	ID   string
 	Name string
+	// Image adalah URL foto profil kandidat, nil bila tak ada. Klien memakainya
+	// untuk avatar di daftar undang manual.
+	Image *string
 }
 
 // GroupTx adalah operasi grup yang harus berjalan dalam satu transaksi (mis.

@@ -38,7 +38,7 @@ func (s *Service) SearchUsers(ctx context.Context, userID, query string, exclude
 
 	out := make([]grouventity.UserSearchResult, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, grouventity.UserSearchResult{ID: row.ID, Name: row.Name})
+		out = append(out, grouventity.UserSearchResult{ID: row.ID, Name: row.Name, Image: row.Image})
 	}
 
 	return out, nil

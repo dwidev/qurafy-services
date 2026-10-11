@@ -1714,9 +1714,9 @@ Model Dart UI mobile **dipetakan 1:1** ke objek di bawah (nama field sama, camel
   "isStarted": true,
   "isStartLocked": false,
   "members": [
-    { "id": "m-1", "name": "Kamu", "isHost": true, "isMe": true, "membershipStatus": "active", "hasConsent": true, "progressPercent": 46 },
-    { "id": "m-3", "name": "Fajar", "isHost": false, "isMe": false, "membershipStatus": "active", "hasConsent": true, "progressPercent": 30 },
-    { "id": "m-7", "name": "Salma", "isHost": false, "isMe": false, "membershipStatus": "pending", "hasConsent": true, "progressPercent": null }
+    { "id": "m-1", "name": "Kamu", "image": "https://lh3.googleusercontent.com/a/abc", "isHost": true, "isMe": true, "membershipStatus": "active", "hasConsent": true, "progressPercent": 46 },
+    { "id": "m-3", "name": "Fajar", "image": null, "isHost": false, "isMe": false, "membershipStatus": "active", "hasConsent": true, "progressPercent": 30 },
+    { "id": "m-7", "name": "Salma", "image": "https://lh3.googleusercontent.com/a/xyz", "isHost": false, "isMe": false, "membershipStatus": "pending", "hasConsent": true, "progressPercent": null }
   ]
 }
 ```
@@ -1749,13 +1749,14 @@ Model Dart UI mobile **dipetakan 1:1** ke objek di bawah (nama field sama, camel
 #### `GroupMember`
 
 ```json
-{ "id": "m-1", "name": "Kamu", "isHost": true, "isMe": true, "membershipStatus": "active", "hasConsent": true, "progressPercent": 46 }
+{ "id": "m-1", "name": "Kamu", "image": "https://lh3.googleusercontent.com/a/abc", "isHost": true, "isMe": true, "membershipStatus": "active", "hasConsent": true, "progressPercent": 46 }
 ```
 
 | Field              | Tipe       | Nullable | Catatan                                                                                       |
 | ------------------ | ---------- | -------- | --------------------------------------------------------------------------------------------- |
 | `id`              | string     | tidak    | ID pengguna.                                                                                  |
 | `name`            | string     | tidak    | Nama tampil.                                                                                  |
+| `image`           | string     | **ya**   | URL foto profil (mis. foto akun Google). `null` bila pengguna belum punya foto — klien menampilkan avatar inisial. Bukan URL yang di-host layanan ini; langsung pakai di widget gambar. |
 | `isHost`          | bool       | tidak    | Host grup.                                                                                    |
 | `isMe`            | bool       | tidak    | Anggota ini pemanggil — dipakai klien untuk "giliranmu".                                       |
 | `membershipStatus` | string    | tidak    | `"active"` (anggota penuh) atau `"pending"` (diundang, belum Terima). Tampil di roster host; `pending` tanpa progres. |
@@ -2308,13 +2309,13 @@ Field opsional — kirim hanya yang berubah. **`mode` TIDAK boleh** ada di sini 
 
 **Query:** `q` (kata kunci) · `excludeIds` (opsional, daftar ID yang dipisah koma untuk dibuang dari hasil).
 
-**Response `200 OK`:** `data` = array `{ "id": "...", "name": "..." }`. Kueri kosong → `data: []` (klien menampilkan ajakan mengetik).
+**Response `200 OK`:** `data` = array `{ "id": "...", "name": "...", "image": "..." | null }`. Kueri kosong → `data: []` (klien menampilkan ajakan mengetik).
 
 ```json
-{ "code": "200", "message": "success", "data": [ { "id": "u-aisyah", "name": "Aisyah" } ] }
+{ "code": "200", "message": "success", "data": [ { "id": "u-aisyah", "name": "Aisyah", "image": "https://lh3.googleusercontent.com/a/abc" } ] }
 ```
 
-> Hasil **tanpa** progres/consent (kandidat belum menjadi anggota). Setelah bergabung, anggota tampil **terlihat secara bawaan** dan dapat menyembunyikan progresnya sendiri lewat Setelan Privasi (§3.20.10).
+> `image` = URL foto profil kandidat, `null` bila belum punya foto (klien menampilkan avatar inisial). Hasil **tanpa** progres/consent (kandidat belum menjadi anggota). Setelah bergabung, anggota tampil **terlihat secara bawaan** dan dapat menyembunyikan progresnya sendiri lewat Setelan Privasi (§3.20.10).
 >
 > **Pengguna yang sedang aktif di grup lain tidak ditawarkan** — satu grup aktif per pengguna, jadi mereka memang tak bisa bergabung. Ini menegakkan hal yang sama dengan aturan `autoJoin` (§3.20.2): kandidat yang tak akan bisa masuk tidak ditampilkan.
 

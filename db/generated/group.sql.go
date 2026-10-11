@@ -968,7 +968,8 @@ func (q *Queries) LeaveGroup(ctx context.Context, arg LeaveGroupParams) error {
 const listActiveMemberRows = `-- name: ListActiveMemberRows :many
 
 SELECT m.id, m.user_id, m.role, m.progress_visible, m.membership_status,
-       m.joined_at, m.invited_at, m.left_at, u.name AS display_name
+       m.joined_at, m.invited_at, m.left_at, u.name AS display_name,
+       u.image AS display_image
 FROM group_members m
 JOIN users u ON u.id = m.user_id
 WHERE m.group_id = $1 AND m.membership_status IN ('active', 'pending')
@@ -985,11 +986,14 @@ type ListActiveMemberRowsRow struct {
 	InvitedAt        pgtype.Timestamptz
 	LeftAt           pgtype.Timestamptz
 	DisplayName      string
+	DisplayImage     pgtype.Text
 }
 
 // ---------------------------------------------------------------------------
 // Member roster with display name (for payloads). Name comes from users.
 // ---------------------------------------------------------------------------
+// Foto profil ikut dibawa: roster grup menampilkan avatar tiap anggota, dan
+// kolomnya nullable (pengguna Google tanpa foto), jadi klien menerima NULL.
 func (q *Queries) ListActiveMemberRows(ctx context.Context, groupID pgtype.UUID) ([]ListActiveMemberRowsRow, error) {
 	rows, err := q.db.Query(ctx, listActiveMemberRows, groupID)
 	if err != nil {
@@ -1009,6 +1013,7 @@ func (q *Queries) ListActiveMemberRows(ctx context.Context, groupID pgtype.UUID)
 			&i.InvitedAt,
 			&i.LeftAt,
 			&i.DisplayName,
+			&i.DisplayImage,
 		); err != nil {
 			return nil, err
 		}
@@ -1913,7 +1918,7 @@ func (q *Queries) ReopenGroupInvite(ctx context.Context, id pgtype.UUID) (GroupI
 
 const searchUsersForInvite = `-- name: SearchUsersForInvite :many
 
-SELECT u.id, u.name
+SELECT u.id, u.name, u.image
 FROM users u
 WHERE u.name ILIKE '%' || $1 || '%'
   AND u.id <> ALL($2::uuid[])
@@ -1932,8 +1937,9 @@ type SearchUsersForInviteParams struct {
 }
 
 type SearchUsersForInviteRow struct {
-	ID   pgtype.UUID
-	Name string
+	ID    pgtype.UUID
+	Name  string
+	Image pgtype.Text
 }
 
 // ---------------------------------------------------------------------------
@@ -1951,7 +1957,7 @@ func (q *Queries) SearchUsersForInvite(ctx context.Context, arg SearchUsersForIn
 	var items []SearchUsersForInviteRow
 	for rows.Next() {
 		var i SearchUsersForInviteRow
-		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+		if err := rows.Scan(&i.ID, &i.Name, &i.Image); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

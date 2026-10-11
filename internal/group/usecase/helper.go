@@ -119,6 +119,7 @@ func buildMember(m repository.MemberRow, v viewer, progress *int) grouventity.Gr
 		Name:             m.Name,
 		IsHost:           m.Role == grouventity.MemberRoleHost,
 		IsMe:             m.UserID == v.ID,
+		Image:            m.Image,
 		MembershipStatus: status,
 		HasConsent:       v.hasConsentWire(m.ProgressVisible),
 	}

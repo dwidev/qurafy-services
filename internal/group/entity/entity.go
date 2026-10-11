@@ -107,10 +107,13 @@ type Group struct {
 // MembershipStatus: "active" (anggota penuh) atau "pending" (diundang, belum
 // menekan Terima — tampil di roster host tapi belum dapat porsi).
 type GroupMember struct {
-	ID               string           `json:"id"`
-	Name             string           `json:"name"`
-	IsHost           bool             `json:"isHost"`
-	IsMe             bool             `json:"isMe"`
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	IsHost bool   `json:"isHost"`
+	IsMe   bool   `json:"isMe"`
+	// Image adalah URL foto profil anggota; null bila pengguna belum punya foto
+	// (mis. akun Google tanpa gambar). Klien menampilkan avatar inisial saat null.
+	Image            *string          `json:"image"`
 	MembershipStatus MembershipStatus `json:"membershipStatus"`
 	HasConsent       bool             `json:"hasConsent"`
 	ProgressPercent  *int             `json:"progressPercent"`
@@ -291,6 +294,9 @@ type GroupAnalytics struct {
 type UserSearchResult struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+	// Image adalah URL foto profil kandidat; null bila tak ada, sehingga klien
+	// menampilkan avatar inisial.
+	Image *string `json:"image"`
 }
 
 // GroupSession adalah satu sesi baca anggota grup (BR-GROUP-11/12). Ditulis

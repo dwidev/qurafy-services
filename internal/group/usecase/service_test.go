@@ -150,6 +150,7 @@ func seedGroupWithHost(t *testing.T, store *memStore, hostID string, target time
 		MembershipStatus: grouventity.MembershipActive,
 		JoinedAt:         time.Now(),
 		Name:             hostID,
+		Image:            store.imageOf(hostID),
 	}}
 	return groupID
 }

@@ -197,8 +197,11 @@ WHERE group_id = $1 AND membership_status = 'active';
 -- ---------------------------------------------------------------------------
 
 -- name: ListActiveMemberRows :many
+-- Foto profil ikut dibawa: roster grup menampilkan avatar tiap anggota, dan
+-- kolomnya nullable (pengguna Google tanpa foto), jadi klien menerima NULL.
 SELECT m.id, m.user_id, m.role, m.progress_visible, m.membership_status,
-       m.joined_at, m.invited_at, m.left_at, u.name AS display_name
+       m.joined_at, m.invited_at, m.left_at, u.name AS display_name,
+       u.image AS display_image
 FROM group_members m
 JOIN users u ON u.id = m.user_id
 WHERE m.group_id = $1 AND m.membership_status IN ('active', 'pending')
@@ -430,7 +433,7 @@ RETURNING *;
 -- Kandidat undang manual. Dikecualikan: pemanggil + ID yang diminta klien, DAN
 -- pengguna yang sedang aktif di grup mana pun (satu grup aktif per pengguna, §1)
 -- — mereka tak akan bisa bergabung, jadi jangan ditawarkan.
-SELECT u.id, u.name
+SELECT u.id, u.name, u.image
 FROM users u
 WHERE u.name ILIKE '%' || sqlc.arg('query') || '%'
   AND u.id <> ALL(sqlc.arg('exclude_ids')::uuid[])

@@ -107,6 +107,17 @@ func timePtr(value pgtype.Timestamptz) *time.Time {
 	return &result
 }
 
+// textPtr mengubah kolom TEXT nullable menjadi *string. Dipakai untuk foto
+// profil pengguna, yang memang boleh kosong: klien membedakan "tak punya foto"
+// (nil) dari URL kosong.
+func textPtr(value pgtype.Text) *string {
+	if !value.Valid {
+		return nil
+	}
+	result := value.String
+	return &result
+}
+
 // timeOfDayPtr mengubah pgtype.Time (mikrodetik sejak tengah malam) menjadi
 // *time.Time pada tanggal acuan yang diberikan.
 func timeOfDayPtr(value pgtype.Time, onDate time.Time) *time.Time {
@@ -189,6 +200,10 @@ type memberRow struct {
 	JoinedAt         time.Time
 	InvitedAt        *time.Time
 	Name             string
+	// Image adalah URL foto profil pengguna, nil bila tak ada (mis. akun Google
+	// tanpa foto). Roster grup memakainya untuk avatar; klien menampilkan
+	// inisial sebagai gantinya saat nil.
+	Image *string
 }
 
 // pendingInviteRow adalah satu undangan pending + konteks grup/host-nya (§6.17).
@@ -245,6 +260,7 @@ func mapMemberRow(row generated.ListActiveMemberRowsRow) memberRow {
 		JoinedAt:         row.JoinedAt.Time,
 		InvitedAt:        timePtr(row.InvitedAt),
 		Name:             row.DisplayName,
+		Image:            textPtr(row.DisplayImage),
 	}
 }
 
