@@ -2643,7 +2643,7 @@ Error mengikuti envelop §0 (`{"code","message"}`). Kode-kode ini **dipetakan ke
 | `GROUP_HOST_LIMIT_EXCEEDED` | 422  | Host melebihi kuota grup paketnya (Free: 1 grup).      |
 | `GROUP_FULL`                | 409  | Melebihi kapasitas (Free 5 / Pro 50).                  |
 | `INVITE_CODE_NOT_FOUND`     | 404  | Kode undangan tak dikenal.                             |
-| `INVITE_CLOSED`             | 409  | Undangan ditutup host / window join lewat.             |
+| `INVITE_CLOSED`             | 409  | Undangan ditutup host / window join lewat / grup sudah selesai (completed/archived). |
 | `INVITE_WINDOW_EXPIRED`     | 409  | Lewat masa berlaku.                                    |
 | `INVITE_ALREADY_CLOSED`     | 409  | Stop ulang undangan yang sudah tutup.                  |
 | `INVITATION_NOT_FOUND`      | 404  | Tak ada undangan pending (belum diundang / sudah diterima / ditolak / kedaluwarsa). |
@@ -4448,7 +4448,7 @@ Respons error dapat memuat field `data` (opsional) untuk konteks mesin yang dibu
 | `422`       | `GROUP_HOST_LIMIT_EXCEEDED` | Host melebihi kuota grup paketnya (Free dibatasi 1 grup) — naik Pro untuk beberapa grup |
 | `409`       | `GROUP_FULL`                | Group sudah penuh (kapasitas sesuai paket host: Free 5 / Pro 50) |
 | `404`       | `INVITE_CODE_NOT_FOUND`     | Kode undangan group tidak dikenal                          |
-| `409`       | `INVITE_CLOSED`             | Undangan ditutup host / window join (7 hari pertama) lewat |
+| `409`       | `INVITE_CLOSED`             | Undangan ditutup host / window join (7 hari pertama) lewat / grup sudah selesai (completed/archived) |
 | `409`       | `INVITE_WINDOW_EXPIRED`     | Undangan lewat masa berlaku                                |
 | `409`       | `INVITE_ALREADY_CLOSED`     | Stop ulang undangan yang sudah ditutup                     |
 | `409`       | `RELAY_SLOT_ALREADY_TAKEN`  | Porsi relay sudah dipegang anggota lain                    |

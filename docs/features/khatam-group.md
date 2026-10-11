@@ -139,6 +139,7 @@ Khatam Bareng memungkinkan sekelompok pengguna **menuntaskan bacaan bersama-sama
   4. tidak ada baris → `CreateMember` (anggota baru).
   > **Bug yang pernah terjadi:** join buta-INSERT untuk pengguna `left` → melanggar `UNIQUE(group_id, user_id)` (SQLSTATE 23505) → **500**. Diuji lewat `TestJoin_LeftMemberRejoinsWithoutDuplicate`. Reaktivasi pada grup berjalan **memicu rekalkulasi** (butir 1–8 di atas).
 - **Window join tertutup:** dihitung sejak `startDate` sampai `startDate + 7 hari` (TZ host). Setelah itu undangan ditutup permanen dan **komposisi terkunci** sampai khatam selesai — tidak ada rekalkulasi lagi (§5.2).
+- **Grup selesai/arsip tidak menerima anggota baru:** join (lewat kode undangan) dan terima undangan pending pada grup berstatus `completed` atau `archived` ditolak dengan `INVITE_CLOSED`. Kelompoknya sudah menuntaskan bacaannya, jadi anggota baru tak punya porsi untuk dikerjakan. Karena undangan biasanya sudah kedaluwarsa (7 hari) sebelum grup selesai, efek praktisnya kecil — tetapi tanpa penjagaan ini undangan yang belum kedaluwarsa masih bisa menyusupkan anggota ke grup yang sudah tuntas. Diuji lewat `TestJoin_RejectsCompletedGroup` dan `TestAcceptInvitation_RejectsCompletedGroup`.
 - **Perubahan `targetDate`:** hanya menyentuh hari ini ke depan (semangat `BR-CORE-3`); jadwal lampau tidak diubah. Hanya **host** yang berwenang mengubah `targetDate`.
 
 ### 3.A.5 Contoh (sesuai ilustrasi pengguna)

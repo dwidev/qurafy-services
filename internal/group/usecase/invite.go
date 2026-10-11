@@ -137,6 +137,13 @@ func (s *Service) Join(ctx context.Context, input JoinInput) (JoinResult, error)
 		return JoinResult{}, apperror.ErrInviteCodeNotFound
 	}
 
+	// Grup yang sudah tuntas/arsip tidak menerima anggota baru (§6.11). Dicek
+	// sebelum IsClosed/window supaya alasannya yang paling tepat: undangannya
+	// sendiri sah, yang sudah tutup adalah kelompoknya.
+	if !acceptsNewMembers(record.Status) {
+		return JoinResult{}, apperror.ErrInviteClosed
+	}
+
 	if invite.IsClosed {
 		return JoinResult{}, apperror.ErrInviteClosed
 	}
@@ -255,6 +262,15 @@ func (s *Service) pausePersonalPlan(ctx context.Context, userID string) error {
 	}
 
 	return s.personal.PauseActivePlan(ctx, userID)
+}
+
+// acceptsNewMembers melaporkan apakah grup masih boleh menerima anggota baru.
+// Hanya grup 'active' yang menerima: grup 'completed' (khatam tuntas) dan
+// 'archived' (arsip otomatis) sudah tutup. Undangan yang belum kedaluwarsa pada
+// grup selesai tetap harus ditolak — kelompoknya sudah menuntaskan bacaannya,
+// anggota baru tak punya porsi untuk dikerjakan.
+func acceptsNewMembers(status grouventity.GroupStatus) bool {
+	return status == grouventity.GroupStatusActive
 }
 
 // joinWindowExpired mengembalikan true bila window join 7 hari sudah lewat.

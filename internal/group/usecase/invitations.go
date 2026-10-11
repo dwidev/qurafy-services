@@ -65,6 +65,12 @@ func (s *Service) AcceptInvitation(ctx context.Context, groupID, userID string) 
 		return grouventity.Group{}, apperror.ErrGroupNotFound
 	}
 
+	// Grup yang sudah tuntas/arsip tidak menerima anggota baru (§6.11). Undangan
+	// pending pada grup selesai ditolak dengan alasan yang sama seperti Join.
+	if !acceptsNewMembers(record.Status) {
+		return grouventity.Group{}, apperror.ErrInviteClosed
+	}
+
 	membership, ok, err := s.members.Find(ctx, groupID, userID)
 	if err != nil {
 		return grouventity.Group{}, err
