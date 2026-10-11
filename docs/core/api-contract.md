@@ -775,10 +775,14 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
 
 _(Catatan: `notification` hanya terisi ketika ini adalah **plan pertama** pengguna, dan `null` untuk plan berikutnya. Teksnya disusun server (kategori `pencapaian`, jenis `first_plan`) dan aplikasi menampilkannya sebagai **notifikasi lokal**, bukan push — karena pembaca sedang di dalam aplikasi saat membuat plan. Aplikasi tidak boleh menyusun ulang kalimatnya (`BR-NOTIF-3`); `notification` adalah satu-satunya sumber teksnya. `notificationId` dipakai untuk menautkan momen itu ke baris di daftar pemberitahuan.)_
 
+_(Catatan: `plan.status` pada response create mengikuti aturan status turunan yang sama dengan endpoint plan lainnya — lihat **Catatan status plan** di bawah. Saat `startDate` lebih besar dari hari ini, `plan.status` bernilai `"upcoming"`, bukan `"active"`.)_
+
+**Catatan status plan:** `upcoming` adalah status **turunan** — tidak pernah disimpan di `khatam_plans.status`. Plan dengan `startDate` lebih besar dari hari ini dilaporkan sebagai `upcoming`; setelah tanggalnya tiba, status otomatis terbaca `active` tanpa job transisi. Nilai persisted tetap `active | completed | cancelled`. Status turunan ini berlaku di **semua** response yang membawa objek plan: create (§3.2), active (§3.3), detail (§3.4), overview (§3.5), serta pause/resume (§3.13–§3.14). Filter `GET /plans/active` tetap memperlakukan plan `upcoming` sebagai plan yang menempati slot aktif, sehingga pengguna tetap tidak bisa membuat plan baru saat plan lamanya belum dimulai (`409 KHATAM_PLAN_ALREADY_ACTIVE`). Karena plan `upcoming` belum berjalan, aksi yang mensyaratkan plan aktif — seperti **pause** (§3.13) — ditolak.
+
 ### 3.3 Get Active Khatam Plan (Home Dashboard)
 
 - **Endpoint:** `GET /api/v1/tracker/khatam/plans/active`
-- **Description:** Endpoint utama dashboard home. Mengembalikan data plan aktif, target bacaan saat ini (`currentSchedule`), dan metrik progres (`progress`). `currentSchedule.sessionSummary` berisi ringkasan sesi bacaan hari ini.
+- **Description:** Endpoint utama dashboard home. Mengembalikan data plan aktif, target bacaan saat ini (`currentSchedule`), dan metrik progres (`progress`). `currentSchedule.sessionSummary` berisi ringkasan sesi bacaan hari ini. `plan.status` mengikuti aturan status turunan: `upcoming` saat `startDate` masih di masa depan (lihat **Catatan status plan** di §3.2).
 
 **Response `200 OK`:**
 
@@ -863,12 +867,12 @@ _(Catatan: `notification` hanya terisi ketika ini adalah **plan pertama** penggu
 ### 3.4 Get Plan by ID
 
 - **Endpoint:** `GET /api/v1/tracker/khatam/plans/:id`
-- **Response shape:** sama seperti §3.3, untuk plan tertentu (bukan hanya yang aktif — termasuk plan `completed`/`cancelled` untuk histori).
+- **Response shape:** sama seperti §3.3, untuk plan tertentu (bukan hanya yang aktif — termasuk plan `completed`/`cancelled` untuk histori). `plan.status` mengikuti aturan status turunan: `upcoming` saat `startDate` masih di masa depan (lihat **Catatan status plan** di §3.2).
 
 ### 3.5 Get Plan Overview (Detail Screen)
 
 - **Endpoint:** `GET /api/v1/tracker/khatam/plans/:id/overview`
-- **Description:** Aggregate read model khusus untuk screen Plan Detail Flutter (progress card, today card, full journey list, consistency calendar). Mencakup `sessionSummary` pada objek `today` dan elemen `schedules[]`.
+- **Description:** Aggregate read model khusus untuk screen Plan Detail Flutter (progress card, today card, full journey list, consistency calendar). Mencakup `sessionSummary` pada objek `today` dan elemen `schedules[]`. `plan.status` pada response ini mengikuti aturan status turunan yang sama dengan §3.3–§3.4: `upcoming` saat `startDate` masih di masa depan (lihat **Catatan status plan** di §3.2).
 
 **Response `200 OK`:**
 
@@ -1331,7 +1335,7 @@ _(Catatan: Field `reflection` bersifat opsional)_
 ### 3.13 Pause Plan (Mode Jeda)
 
 - **Endpoint:** `POST /api/v1/tracker/khatam/plans/:id/pause`
-- **Description:** Menjeda rencana sampai tanggal tertentu. Jeda **bukan status baru**: status rencana tetap `active`, sehingga aturan satu rencana aktif tidak berubah dan pengguna tidak dapat membuat rencana kedua. Riwayat bacaan, jadwal lampau, catatan, dan refleksi tidak tersentuh. Target tanggal belum bergeser pada langkah ini — pergeseran diterapkan saat resume (§3.14), dan response ini memuat proyeksinya agar pengguna tahu di muka.
+- **Description:** Menjeda rencana sampai tanggal tertentu. Jeda **bukan status baru**: status rencana tetap `active`, sehingga aturan satu rencana aktif tidak berubah dan pengguna tidak dapat membuat rencana kedua. Riwayat bacaan, jadwal lampau, catatan, dan refleksi tidak tersentuh. Target tanggal belum bergeser pada langkah ini — pergeseran diterapkan saat resume (§3.14), dan response ini memuat proyeksinya agar pengguna tahu di muka. Plan yang belum dimulai (`plan.status == "upcoming"`, lihat **Catatan status plan** di §3.2) **tidak dapat dijeda** — jeda mensyaratkan plan yang sudah berjalan (`active`).
 
 **Request Body:**
 

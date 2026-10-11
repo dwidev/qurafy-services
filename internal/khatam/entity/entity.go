@@ -18,6 +18,7 @@ type PlanStatus string
 
 const (
 	PlanStatusActive    PlanStatus = "active"
+	PlanStatusUpcoming  PlanStatus = "upcoming"
 	PlanStatusCompleted PlanStatus = "completed"
 	PlanStatusCancelled PlanStatus = "cancelled"
 )
