@@ -249,6 +249,108 @@ func TestGridRebuild_NoUsersNoRebuild(t *testing.T) {
 	}
 }
 
+// TestGridRebuild_ShrinksAndRegrowsWithMembers mengunci arah TURUN: saat anggota
+// berkurang, porsi harian harus menyusut kembali mengikuti komposisi terkini —
+// bukan hanya bisa tumbuh. Lalu saat bertambah lagi, ia naik lagi. Ini menutup
+// celah yang tak dicakup tes "dua join berturut-turut" (yang keduanya naik).
+func TestGridRebuild_ShrinksAndRegrowsWithMembers(t *testing.T) {
+	svc, store := newTestService(entitlement.TierPro)
+	ctx := context.Background()
+
+	groupID, code := seedJoinable(t, store, "u-host")
+	activeAdd(store, groupID, "u-2", "u-3", "u-4")
+
+	// Start dengan 4 anggota → 4 porsi/hari.
+	if _, err := svc.Start(ctx, groupID, "u-host", StartOptions{}); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+
+	tomorrow := day(2026, 9, 13)
+	if got := slotCountOnDate(store, groupID, tomorrow); got != 4 {
+		t.Fatalf("awal: porsi besok = %d, mau 4", got)
+	}
+
+	// Dua anggota keluar → 2 anggota tersisa → grid harus menyusut ke 2/hari.
+	if err := svc.Leave(ctx, groupID, "u-3"); err != nil {
+		t.Fatalf("Leave u-3: %v", err)
+	}
+	if err := svc.Leave(ctx, groupID, "u-4"); err != nil {
+		t.Fatalf("Leave u-4: %v", err)
+	}
+	if err := svc.recalculatePortions(ctx, store.groups[groupID]); err != nil {
+		t.Fatalf("recalc setelah keluar: %v", err)
+	}
+	if got := slotCountOnDate(store, groupID, tomorrow); got != 2 {
+		t.Fatalf("setelah 2 keluar: porsi besok = %d, mau 2 (menyusut)", got)
+	}
+
+	// Dua anggota masuk lagi → naik kembali ke 4/hari.
+	for _, id := range []string{"u-5", "u-6"} {
+		if _, err := svc.Join(ctx, JoinInput{UserID: id, Code: code}); err != nil {
+			t.Fatalf("Join %s: %v", id, err)
+		}
+	}
+	if got := slotCountOnDate(store, groupID, tomorrow); got != 4 {
+		t.Fatalf("setelah 2 masuk: porsi besok = %d, mau 4 (naik lagi)", got)
+	}
+
+	// Mushaf tetap utuh di setiap keadaan.
+	all := rangesByTime(t, store, groupID, day(2026, 1, 1), true)
+	assertContiguousFrom(t, "grid-shrink-regrow", all, 1, quranpkg.TotalVerses)
+}
+
+// TestGridRebuild_CapsPortionsWhenMembersExceedDays mengunci gerbang
+// portionsPerDay saat anggota > 2×hari: jumlah porsi per hari DIBATASI ke
+// `2×hari`, bukan `jumlah anggota`. Konsekuensinya sebagian anggota tidak
+// kebagian porsi pada hari itu dan berotasi antar hari — keputusan produk yang
+// sengaja (lihat khatam-group.md §3.A.2). Tes ini mengunci agar tak ada yang
+// diam-diam mengubahnya menjadi "satu porsi per anggota".
+func TestGridRebuild_CapsPortionsWhenMembersExceedDays(t *testing.T) {
+	svc, store := newTestService(entitlement.TierPro)
+	ctx := context.Background()
+
+	groupID := "grp-crowded"
+	// TargetDate hanya 3 hari (12,13,14 Sep) → D=3, batas = 2×3 = 6 porsi/hari.
+	store.groups[groupID] = repository.GroupRecord{
+		ID: groupID, HostUserID: "u-host", Status: grouventity.GroupStatusActive,
+		StartDate: day(2026, 9, 12), TargetDate: day(2026, 9, 14),
+		IsStarted: true, HostTimezone: "UTC",
+	}
+	// 10 anggota aktif — jauh melebihi batas 6/hari.
+	ids := []string{"u-host"}
+	for i := 1; i <= 9; i++ {
+		ids = append(ids, "u-"+itoa(i))
+	}
+	activeAdd(store, groupID, ids[1:]...)
+
+	// Grid awal meniru Start: 6 porsi/hari (batas), bukan 10.
+	if got := portionsPerDay(len(ids), 3); got != 6 {
+		t.Fatalf("prasyarat: portionsPerDay(10,3) = %d, mau 6", got)
+	}
+
+	// Beri porsi awal 1/hari agar meniru grid yang perlu tumbuh, lalu recalc.
+	store.slots[groupID] = []repository.RelaySlotRecord{
+		slot(groupID, 1, day(2026, 9, 13), 1, 1, 2, 100, grouventity.RelaySlotScheduled, "u-host"),
+		slot(groupID, 2, day(2026, 9, 14), 2, 101, 114, 6, grouventity.RelaySlotScheduled, "u-1"),
+	}
+
+	if err := svc.recalculatePortions(ctx, store.groups[groupID]); err != nil {
+		t.Fatalf("recalculatePortions: %v", err)
+	}
+
+	// Porsi per hari dibatasi 6, bukan 10.
+	if got := slotCountOnDate(store, groupID, day(2026, 9, 13)); got != 6 {
+		t.Fatalf("porsi 13 Sep = %d, mau 6 (batas 2×D, bukan 10 anggota)", got)
+	}
+	if got := slotCountOnDate(store, groupID, day(2026, 9, 14)); got != 6 {
+		t.Fatalf("porsi 14 Sep = %d, mau 6", got)
+	}
+
+	// Mushaf tetap utuh: 6 (13 Sep) + 6 (14 Sep) porsi menutupi 6236 tanpa celah.
+	all := rangesByTime(t, store, groupID, day(2026, 1, 1), true)
+	assertContiguousFrom(t, "grid-crowded", all, 1, quranpkg.TotalVerses)
+}
+
 // sameAssignee membandingkan dua pemegang porsi (nullable).
 func sameAssignee(a, b *string) bool {
 	if a == nil || b == nil {

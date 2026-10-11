@@ -205,6 +205,7 @@ func (s *Service) CreateGroupSession(ctx context.Context, input CreateGroupSessi
 	// Bila sesi menutup seluruh ayat porsi, tandai porsi tuntas (atomik). Ini
 	// satu-satunya penulis status 'done' (BR-GROUP-11).
 	finalSlot := slot
+	justCompleted := false
 	if endIdx >= slotEndIdx {
 		done, ok, doneErr := s.relaySlots.MarkDone(ctx, input.GroupID, input.SlotID)
 		if doneErr != nil {
@@ -212,7 +213,34 @@ func (s *Service) CreateGroupSession(ctx context.Context, input CreateGroupSessi
 		}
 		if ok {
 			finalSlot = done
+
+			// E0 (khatam-group.md §10.4): transisi grup active → completed saat
+			// porsi terakhir tuntas. Hanya dicoba bila porsi ini BARU SAJA selesai
+			// (ok == true) — tanpa penjaga itu, tiap sesi berikutnya pada grup yang
+			// sudah selesai akan mencoba memicunya lagi. CompleteIfFinished sendiri
+			// sekali jalan (WHERE status = 'active' AND tak ada porsi <> 'done'),
+			// jadi dua sesi bersamaan pun hanya menghasilkan satu transisi; nilai
+			// bool-nya menandai apakah transisi itu benar-benar terjadi di sini.
+			// Kegagalan di sini tidak menggagalkan sesi yang sudah tersimpan —
+			// status hanya turunan; sesi baca anggota tetap sah.
+			completed, cErr := s.groups.CompleteIfFinished(ctx, input.GroupID)
+			justCompleted = cErr == nil && completed
+			if cErr != nil {
+				// Best-effort: porsi sudah tuntas, hanya penandaan status yang gagal.
+				// Dicatat agar tak senyap; panggilan berikutnya pada grup ini akan
+				// mencoba lagi (transisi tetap terjadi paling banyak sekali).
+				s.logger.WarnContext(ctx, "group completion marking failed",
+					"groupID", input.GroupID, "error", cErr)
+			}
 		}
+	}
+	if justCompleted {
+		// Transisi active → completed baru saja terjadi pada sesi ini. Log ini
+		// adalah satu-satunya jejaknya saat ini; trigger notifikasi `group_completed`
+		// (khatam-group.md §10.4) akan menempel di sini ketika domain notifikasi
+		// disambungkan. Sengaja best-effort & tidak mengubah response.
+		s.logger.InfoContext(ctx, "khatam group completed",
+			"groupID", input.GroupID, "userID", input.UserID)
 	}
 
 	_ = s.groups.TouchActivity(ctx, input.GroupID)

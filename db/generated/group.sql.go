@@ -63,20 +63,34 @@ func (q *Queries) CloseGroupInvite(ctx context.Context, id pgtype.UUID) (GroupIn
 	return i, err
 }
 
-const completeKhatamGroupIfFinished = `-- name: CompleteKhatamGroupIfFinished :exec
+const completeKhatamGroupIfFinished = `-- name: CompleteKhatamGroupIfFinished :execrows
 UPDATE khatam_groups g
 SET status = 'completed', updated_at = now()
 WHERE g.id = $1
   AND g.status = 'active'
+  AND EXISTS (
+      SELECT 1 FROM group_relay_slots s
+      WHERE s.group_id = g.id
+  )
   AND NOT EXISTS (
       SELECT 1 FROM group_relay_slots s
       WHERE s.group_id = g.id AND s.status <> 'done'
   )
 `
 
-func (q *Queries) CompleteKhatamGroupIfFinished(ctx context.Context, id pgtype.UUID) error {
-	_, err := q.db.Exec(ctx, completeKhatamGroupIfFinished, id)
-	return err
+// Transisi sekali jalan menuju 'completed' (E0, khatam-group.md §10.4).
+// Hanya menulis bila grup masih 'active', PUNYA minimal satu porsi, dan tak ada
+// porsi yang belum 'done' — sehingga tick berulang atau dua sesi bersamaan
+// tidak menghasilkan dua transisi. Syarat "ada minimal satu porsi" penting:
+// tanpa itu, grup yang belum pernah di-start (nol porsi) akan ikut ditandai
+// selesai karena NOT EXISTS-nya kosong. Baris terpengaruh (0 atau 1) dipakai
+// pemanggil sebagai penanda "baru saja selesai".
+func (q *Queries) CompleteKhatamGroupIfFinished(ctx context.Context, id pgtype.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, completeKhatamGroupIfFinished, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const countActiveGroupsHostedByUser = `-- name: CountActiveGroupsHostedByUser :one

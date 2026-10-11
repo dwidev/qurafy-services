@@ -170,13 +170,20 @@ func (r *groupRepository) ListIdleActive(ctx context.Context, before time.Time, 
 	return out, nil
 }
 
-func (r *groupRepository) CompleteIfFinished(ctx context.Context, id string) error {
+func (r *groupRepository) CompleteIfFinished(ctx context.Context, id string) (bool, error) {
 	parsed, err := parseUUID(id)
 	if err != nil {
-		return err
+		return false, err
 	}
 
-	return generated.New(r.pool).CompleteKhatamGroupIfFinished(ctx, parsed)
+	rows, err := generated.New(r.pool).CompleteKhatamGroupIfFinished(ctx, parsed)
+	if err != nil {
+		return false, err
+	}
+
+	// rows == 1 berarti transisi active → completed benar-benar terjadi sekarang;
+	// 0 berarti grup bukan 'active' lagi atau masih ada porsi belum 'done'.
+	return rows > 0, nil
 }
 
 func (r *groupRepository) Delete(ctx context.Context, id string) (bool, error) {

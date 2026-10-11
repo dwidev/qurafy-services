@@ -171,8 +171,28 @@ func (m *memStore) ListIdleActive(ctx context.Context, before time.Time, limit i
 	return out, nil
 }
 
-func (m *memStore) CompleteIfFinished(ctx context.Context, id string) error {
-	return nil
+// CompleteIfFinished meniru query CompleteKhatamGroupIfFinished: menandai grup
+// 'completed' hanya bila ia masih 'active', PUNYA minimal satu porsi, dan tak
+// ada porsi berstatus selain 'done'. Mengembalikan true hanya pada transisi
+// yang benar-benar terjadi — sama seperti rows > 0 pada implementasi Postgres.
+func (m *memStore) CompleteIfFinished(ctx context.Context, id string) (bool, error) {
+	rec, ok := m.groups[id]
+	if !ok || rec.Status != grouventity.GroupStatusActive {
+		return false, nil
+	}
+	slots := m.slots[id]
+	if len(slots) == 0 {
+		// Belum pernah di-start: bukan "selesai".
+		return false, nil
+	}
+	for _, s := range slots {
+		if s.Status != grouventity.RelaySlotDone {
+			return false, nil
+		}
+	}
+	rec.Status = grouventity.GroupStatusCompleted
+	m.groups[id] = rec
+	return true, nil
 }
 
 func (m *memStore) Delete(ctx context.Context, id string) (bool, error) {

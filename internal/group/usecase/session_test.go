@@ -421,10 +421,16 @@ func TestResolveRequestID_KeepsValidUUID(t *testing.T) {
 func TestResolveRequestID_BlankYieldsFreshUUID(t *testing.T) {
 	blank := ""
 
-	if resolveRequestID(&blank) == resolveRequestID(&blank) {
+	// Simpan tiap hasil lebih dulu: resolveRequestID TIDAK murni (tiap panggilan
+	// membuat UUID baru), jadi dua pemanggilan memang harus berbeda. Ditulis
+	// begini agar maksudnya jelas — bukan sebagai ungkapan statis.
+	first, second := resolveRequestID(&blank), resolveRequestID(&blank)
+	if first == second {
 		t.Fatal("nilai kosong harus menghasilkan id baru tiap panggilan")
 	}
-	if resolveRequestID(nil) == resolveRequestID(nil) {
+
+	nilFirst, nilSecond := resolveRequestID(nil), resolveRequestID(nil)
+	if nilFirst == nilSecond {
 		t.Fatal("nil harus menghasilkan id baru tiap panggilan")
 	}
 }
@@ -657,5 +663,125 @@ func TestCreateGroupSession_EnrichesClientPositionNames(t *testing.T) {
 	// juz/page juga diisi dari metadata, bukan dari klien (yang mengirim 0).
 	if rec.Start == nil || rec.Start.Juz == 0 || rec.Start.Page == 0 {
 		t.Errorf("start juz/page tidak terisi: %+v", rec.Start)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// E0 (khatam-group.md §10.4): transisi grup active → completed.
+// ---------------------------------------------------------------------------
+
+// Porsi TERAKHIR yang tuntas menandai grup 'completed'. Inilah titik "selesai"
+// yang sebelumnya tak pernah ada — status grup dulu membeku di 'active' walau
+// 100% porsi sudah tuntas, sehingga riwayat tak menampilkan "selesai".
+func TestCreateGroupSession_LastPortionCompletesGroup(t *testing.T) {
+	svc, store, groupID, slotID := seedStartedGroup(t, "u-host")
+	ctx := context.Background()
+
+	// Prasyarat: grup masih active sebelum porsi terakhir tuntas.
+	if got := store.groups[groupID].Status; got != grouventity.GroupStatusActive {
+		t.Fatalf("status awal = %q, mau active", got)
+	}
+
+	if _, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
+		GroupID: groupID, UserID: "u-host", SlotID: slotID,
+		Start: verse(2, 1), End: ptrVerse(verse(2, 20)),
+		StartedAt: startedAtFixed(), DurationSeconds: ptrInt(600),
+	}); err != nil {
+		t.Fatalf("CreateGroupSession: %v", err)
+	}
+
+	if got := store.groups[groupID].Status; got != grouventity.GroupStatusCompleted {
+		t.Fatalf("status setelah porsi terakhir tuntas = %q, mau completed", got)
+	}
+}
+
+// Selama MASIH ada porsi lain yang belum 'done', grup TIDAK ditandai selesai —
+// memastikan status baru berubah di porsi terakhir, bukan porsi pertama.
+func TestCreateGroupSession_GroupStaysActiveWhileSlotsRemain(t *testing.T) {
+	svc, store, groupID, slotID := seedStartedGroup(t, "u-host")
+	ctx := context.Background()
+
+	// Tambah satu porsi lagi yang masih 'scheduled' — grup belum selesai.
+	extra := slot(groupID, 2, day(2026, 9, 13), 1, 21, 40, 20, grouventity.RelaySlotScheduled, "u-host")
+	store.slots[groupID] = append(store.slots[groupID], extra)
+
+	if _, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
+		GroupID: groupID, UserID: "u-host", SlotID: slotID,
+		Start: verse(2, 1), End: ptrVerse(verse(2, 20)),
+		StartedAt: startedAtFixed(), DurationSeconds: ptrInt(600),
+	}); err != nil {
+		t.Fatalf("CreateGroupSession: %v", err)
+	}
+
+	if got := store.groups[groupID].Status; got != grouventity.GroupStatusActive {
+		t.Fatalf("status dengan porsi sisa = %q, mau active", got)
+	}
+}
+
+// Sesi ulang pada grup yang SUDAH selesai tidak memicu transisi kedua: status
+// tetap 'completed' dan CompleteIfFinished mengembalikan false (bukan transisi).
+// Ini lapis pertama "sekali jalan" (dedup notifikasi adalah lapis kedua).
+func TestCreateGroupSession_CompletionIsOnceOff(t *testing.T) {
+	_, store, groupID, _ := seedStartedGroup(t, "u-host")
+	ctx := context.Background()
+
+	// Semua porsi sudah 'done' dan grup sudah 'completed'.
+	store.slots[groupID][0].Status = grouventity.RelaySlotDone
+	g := store.groups[groupID]
+	g.Status = grouventity.GroupStatusCompleted
+	store.groups[groupID] = g
+
+	// Panggilan langsung ke seam: bukan transisi karena status bukan 'active'.
+	transitioned, err := store.CompleteIfFinished(ctx, groupID)
+	if err != nil {
+		t.Fatalf("CompleteIfFinished: %v", err)
+	}
+	if transitioned {
+		t.Fatalf("CompleteIfFinished pada grup yang sudah completed = true, mau false")
+	}
+	if got := store.groups[groupID].Status; got != grouventity.GroupStatusCompleted {
+		t.Fatalf("status = %q, mau tetap completed", got)
+	}
+
+	// Grup tanpa porsi sama sekali juga bukan transisi (tak ada yang tuntas).
+	empty := "grp-empty-slots"
+	store.groups[empty] = repository.GroupRecord{ID: empty, HostUserID: "u-host", Status: grouventity.GroupStatusActive}
+	if transitioned, _ := store.CompleteIfFinished(ctx, empty); transitioned {
+		t.Fatalf("grup tanpa porsi = true, mau false (belum ada yang tuntas)")
+	}
+}
+
+// Rantai penuh E0 → riwayat: menutup porsi terakhir menandai grup 'completed',
+// sehingga kartu riwayat anggota berubah dari "Aktif" menjadi "Tuntas". Dulu ini
+// mustahil karena status grup tak pernah ditulis (selalu 'active').
+func TestCreateGroupSession_CompletionShowsInHistory(t *testing.T) {
+	svc, store, groupID, slotID := seedStartedGroup(t, "u-host")
+	ctx := context.Background()
+
+	// Daftarkan grup ke riwayat host supaya muncul di History.
+	store.history["u-host"] = []string{groupID}
+
+	before, err := svc.History(ctx, "u-host")
+	if err != nil {
+		t.Fatalf("History sebelum: %v", err)
+	}
+	if before[0].Status != grouventity.ArchiveStatusActive {
+		t.Fatalf("status riwayat sebelum = %q, mau active", before[0].Status)
+	}
+
+	if _, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
+		GroupID: groupID, UserID: "u-host", SlotID: slotID,
+		Start: verse(2, 1), End: ptrVerse(verse(2, 20)),
+		StartedAt: startedAtFixed(), DurationSeconds: ptrInt(600),
+	}); err != nil {
+		t.Fatalf("CreateGroupSession: %v", err)
+	}
+
+	after, err := svc.History(ctx, "u-host")
+	if err != nil {
+		t.Fatalf("History sesudah: %v", err)
+	}
+	if after[0].Status != grouventity.ArchiveStatusCompleted {
+		t.Fatalf("status riwayat sesudah = %q, mau completed (tuntas)", after[0].Status)
 	}
 }

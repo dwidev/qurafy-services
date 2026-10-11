@@ -46,7 +46,11 @@ type GroupRepository interface {
 	SetStatus(ctx context.Context, id string, status grouventity.GroupStatus) error
 	TouchActivity(ctx context.Context, id string) error
 	ListIdleActive(ctx context.Context, before time.Time, limit int) ([]GroupRecord, error)
-	CompleteIfFinished(ctx context.Context, id string) error
+	// CompleteIfFinished menandai grup 'completed' bila seluruh porsinya sudah
+	// 'done' dan grup masih 'active'. Transisi sekali jalan: nilai kedua true
+	// hanya pada pemanggilan yang benar-benar mengubah status (E0,
+	// khatam-group.md §10.4) — dipakai sebagai penanda "baru saja selesai".
+	CompleteIfFinished(ctx context.Context, id string) (bool, error)
 	// Delete menghapus grup secara permanen. Anggota, porsi relay, dan undangan
 	// ikut terhapus lewat ON DELETE CASCADE. bool false = grup tidak ada.
 	Delete(ctx context.Context, id string) (bool, error)
