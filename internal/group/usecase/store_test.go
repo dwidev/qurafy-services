@@ -36,7 +36,42 @@ type memStore struct {
 	// sama (misalnya penyusunan tampilan grup) tetap berjalan.
 	failSlotsOnce bool
 
+	// readCalls menghitung berapa kali tiap method BACA dipanggil. Dipakai tes
+	// regresi N+1: jumlah panggilan tidak boleh tumbuh mengikuti jumlah grup.
+	// Hanya method baca yang dicatat, supaya hitungannya mencerminkan round-trip
+	// query pada jalur riwayat.
+	readCalls map[string]int
+
 	seq int
+}
+
+// recordCall menambah hitungan satu method baca. Aman dipanggil berkali-kali.
+func (m *memStore) recordCall(method string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.readCalls == nil {
+		m.readCalls = map[string]int{}
+	}
+	m.readCalls[method]++
+}
+
+// totalReadCalls menjumlahkan seluruh panggilan method baca yang tercatat.
+func (m *memStore) totalReadCalls() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	total := 0
+	for _, n := range m.readCalls {
+		total += n
+	}
+	return total
+}
+
+// resetReadCalls mengosongkan hitungan, dipakai untuk memisahkan pengukuran
+// antar-skenario dalam satu tes.
+func (m *memStore) resetReadCalls() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.readCalls = map[string]int{}
 }
 
 func newMemStore() *memStore {
@@ -230,11 +265,32 @@ func (m *memStore) Find(ctx context.Context, groupID, userID string) (repository
 // ListActive mencerminkan query roster nyata: mengembalikan anggota AKTIF dan
 // undangan PENDING (host melihat keduanya di roster).
 func (m *memStore) ListActive(ctx context.Context, groupID string) ([]repository.MemberRow, error) {
+	m.recordCall("ListActive")
 	out := make([]repository.MemberRow, 0)
 	for _, row := range m.members[groupID] {
 		if row.MembershipStatus == grouventity.MembershipActive || row.MembershipStatus == grouventity.MembershipPending {
 			out = append(out, row)
 		}
+	}
+	return out, nil
+}
+
+// ListActiveByGroupIDs mencerminkan query batch nyata: satu panggilan untuk
+// banyak grup, dibagi per group_id. Karena itu ia mencatat SATU panggilan
+// berapa pun jumlah grupnya — itulah properti yang dijaga tes N+1. Isinya
+// disusun langsung dari map (tanpa lewat ListActive) supaya tidak ikut
+// tertambah sebagai panggilan per grup.
+func (m *memStore) ListActiveByGroupIDs(ctx context.Context, groupIDs []string) (map[string][]repository.MemberRow, error) {
+	m.recordCall("ListActiveByGroupIDs")
+	out := make(map[string][]repository.MemberRow, len(groupIDs))
+	for _, groupID := range groupIDs {
+		rows := make([]repository.MemberRow, 0)
+		for _, row := range m.members[groupID] {
+			if row.MembershipStatus == grouventity.MembershipActive || row.MembershipStatus == grouventity.MembershipPending {
+				rows = append(rows, row)
+			}
+		}
+		out[groupID] = rows
 	}
 	return out, nil
 }
@@ -474,6 +530,7 @@ func (m *memStore) CreateMany(ctx context.Context, groupID string, slots []repos
 }
 
 func (m *memStore) ListByGroup(ctx context.Context, groupID string) ([]repository.RelaySlotRecord, error) {
+	m.recordCall("ListByGroup")
 	if m.listSlotsErr != nil {
 		return nil, m.listSlotsErr
 	}
@@ -483,6 +540,22 @@ func (m *memStore) ListByGroup(ctx context.Context, groupID string) ([]repositor
 	}
 	out := append([]repository.RelaySlotRecord(nil), m.slots[groupID]...)
 	sortSlots(out)
+	return out, nil
+}
+
+// ListByGroupIDs mencerminkan query batch porsi: satu panggilan untuk banyak
+// grup, dibagi per group_id (satu hitungan, bukan satu per grup).
+func (m *memStore) ListByGroupIDs(ctx context.Context, groupIDs []string) (map[string][]repository.RelaySlotRecord, error) {
+	m.recordCall("ListByGroupIDs")
+	if m.listSlotsErr != nil {
+		return nil, m.listSlotsErr
+	}
+	out := make(map[string][]repository.RelaySlotRecord, len(groupIDs))
+	for _, groupID := range groupIDs {
+		rows := append([]repository.RelaySlotRecord(nil), m.slots[groupID]...)
+		sortSlots(rows)
+		out[groupID] = rows
+	}
 	return out, nil
 }
 
@@ -631,9 +704,25 @@ func (m *memStore) ReassignRemaining(ctx context.Context, groupID string, update
 }
 
 func (m *memStore) CountByStatus(ctx context.Context, groupID string) (map[grouventity.RelaySlotStatus]int, error) {
+	m.recordCall("CountByStatus")
 	out := map[grouventity.RelaySlotStatus]int{}
 	for _, rec := range m.slots[groupID] {
 		out[rec.Status]++
+	}
+	return out, nil
+}
+
+// CountsByStatusForGroupIDs mencerminkan query batch sebaran status: satu
+// panggilan untuk banyak grup, dikelompokkan per group_id.
+func (m *memStore) CountsByStatusForGroupIDs(ctx context.Context, groupIDs []string) (map[string]map[grouventity.RelaySlotStatus]int, error) {
+	m.recordCall("CountsByStatusForGroupIDs")
+	out := make(map[string]map[grouventity.RelaySlotStatus]int, len(groupIDs))
+	for _, groupID := range groupIDs {
+		counts := map[grouventity.RelaySlotStatus]int{}
+		for _, rec := range m.slots[groupID] {
+			counts[rec.Status]++
+		}
+		out[groupID] = counts
 	}
 	return out, nil
 }
@@ -757,6 +846,7 @@ func keys(m map[string]string) []string {
 // --- HistoryRepository ---
 
 func (m *memStore) ListHistoryForUser(ctx context.Context, userID string) ([]repository.HistoryRow, error) {
+	m.recordCall("ListHistoryForUser")
 	out := make([]repository.HistoryRow, 0)
 	for _, gid := range m.history[userID] {
 		rec, ok := m.groups[gid]
@@ -785,7 +875,19 @@ func (m *memStore) FindHistoryForUser(ctx context.Context, groupID, userID strin
 }
 
 func (m *memStore) ListHistoryMembers(ctx context.Context, groupID string) ([]repository.MemberRow, error) {
+	m.recordCall("ListHistoryMembers")
 	out := append([]repository.MemberRow(nil), m.members[groupID]...)
+	return out, nil
+}
+
+// ListHistoryMembersByGroupIDs mencerminkan query batch anggota riwayat: satu
+// panggilan untuk banyak grup, dikelompokkan per group_id.
+func (m *memStore) ListHistoryMembersByGroupIDs(ctx context.Context, groupIDs []string) (map[string][]repository.MemberRow, error) {
+	m.recordCall("ListHistoryMembersByGroupIDs")
+	out := make(map[string][]repository.MemberRow, len(groupIDs))
+	for _, groupID := range groupIDs {
+		out[groupID] = append([]repository.MemberRow(nil), m.members[groupID]...)
+	}
 	return out, nil
 }
 

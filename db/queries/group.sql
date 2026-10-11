@@ -489,3 +489,47 @@ FROM group_members m
 JOIN users u ON u.id = m.user_id
 WHERE m.group_id = $1 AND m.membership_status <> 'pending'
 ORDER BY m.joined_at ASC;
+
+-- ---------------------------------------------------------------------------
+-- Batch varian untuk tab riwayat (hindari N+1: satu query untuk banyak grup).
+-- Semuanya membawa group_id + ORDER BY group_id ... agar hasilnya bisa
+-- dikelompokkan di memori tanpa mengubah urutan di dalam tiap grup.
+-- ---------------------------------------------------------------------------
+
+-- name: ListActiveMemberRowsByGroupIDs :many
+-- Roster aktif + pending untuk BANYAK grup sekaligus. Bentuk kolom mengikuti
+-- ListActiveMemberRows supaya mapping-nya sama.
+SELECT m.group_id, m.id, m.user_id, m.role, m.progress_visible, m.membership_status,
+       m.joined_at, m.invited_at, m.left_at, u.name AS display_name,
+       u.image AS display_image
+FROM group_members m
+JOIN users u ON u.id = m.user_id
+WHERE m.group_id = ANY(sqlc.arg('group_ids')::uuid[])
+  AND m.membership_status IN ('active', 'pending')
+ORDER BY m.group_id, m.joined_at ASC;
+
+-- name: ListGroupMembersAllByGroupIDs :many
+-- Semua anggota yang pernah ikut (aktif + keluar) untuk BANYAK grup, untuk kartu
+-- riwayat. Bentuk kolom mengikuti ListGroupMembersAll.
+SELECT m.group_id, m.user_id, u.name, m.role, m.progress_visible,
+       m.membership_status, m.joined_at
+FROM group_members m
+JOIN users u ON u.id = m.user_id
+WHERE m.group_id = ANY(sqlc.arg('group_ids')::uuid[])
+  AND m.membership_status <> 'pending'
+ORDER BY m.group_id, m.joined_at ASC;
+
+-- name: ListRelaySlotsByGroupIDs :many
+-- Seluruh porsi untuk BANYAK grup sekaligus (dipakai progres per-anggota pada
+-- kartu riwayat).
+SELECT * FROM group_relay_slots
+WHERE group_id = ANY(sqlc.arg('group_ids')::uuid[])
+ORDER BY group_id, day_number ASC, slot_start ASC NULLS FIRST, start_surah, start_ayah;
+
+-- name: CountRelaySlotsByStatusForGroupIDs :many
+-- Jumlah porsi per status untuk BANYAK grup, satu query. Melayani sekaligus
+-- total porsi dan porsi tuntas pada kartu riwayat.
+SELECT group_id, status, count(*) AS total
+FROM group_relay_slots
+WHERE group_id = ANY(sqlc.arg('group_ids')::uuid[])
+GROUP BY group_id, status;

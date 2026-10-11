@@ -105,6 +105,28 @@ func (r *memberRepository) ListActive(ctx context.Context, groupID string) ([]Me
 	return out, nil
 }
 
+// ListActiveByGroupIDs mengambil roster banyak grup dalam satu query lalu
+// mengelompokkannya per group_id. Tab riwayat memakainya supaya jumlah query
+// tetap konstan, tidak tumbuh 5× jumlah grup (N+1).
+func (r *memberRepository) ListActiveByGroupIDs(ctx context.Context, groupIDs []string) (map[string][]MemberRow, error) {
+	out := make(map[string][]MemberRow, len(groupIDs))
+	if len(groupIDs) == 0 {
+		return out, nil
+	}
+
+	parsed, err := parseUUIDs(groupIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := generated.New(r.pool).ListActiveMemberRowsByGroupIDs(ctx, parsed)
+	if err != nil {
+		return nil, err
+	}
+
+	return groupActiveMemberRows(rows), nil
+}
+
 func (r *memberRepository) CountActive(ctx context.Context, groupID string) (int, error) {
 	parsed, err := parseUUID(groupID)
 	if err != nil {

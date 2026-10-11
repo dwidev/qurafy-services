@@ -60,6 +60,50 @@ func (r *relaySlotRepository) ListByGroup(ctx context.Context, groupID string) (
 	return mapRelaySlots(rows), nil
 }
 
+// ListByGroupIDs mengambil porsi BANYAK grup dalam satu query lalu
+// mengelompokkannya per group_id. Tab riwayat memakainya untuk menghitung
+// progres per-anggota tanpa satu query per grup (N+1).
+func (r *relaySlotRepository) ListByGroupIDs(ctx context.Context, groupIDs []string) (map[string][]RelaySlotRecord, error) {
+	out := make(map[string][]RelaySlotRecord, len(groupIDs))
+	if len(groupIDs) == 0 {
+		return out, nil
+	}
+
+	parsed, err := parseUUIDs(groupIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := generated.New(r.pool).ListRelaySlotsByGroupIDs(ctx, parsed)
+	if err != nil {
+		return nil, err
+	}
+
+	return groupRelaySlots(rows), nil
+}
+
+// CountsByStatusForGroupIDs menghitung sebaran status porsi untuk BANYAK grup
+// dalam satu query, dikelompokkan per group_id. Melayani sekaligus total porsi
+// dan porsi tuntas pada kartu riwayat.
+func (r *relaySlotRepository) CountsByStatusForGroupIDs(ctx context.Context, groupIDs []string) (map[string]map[grouventity.RelaySlotStatus]int, error) {
+	out := make(map[string]map[grouventity.RelaySlotStatus]int, len(groupIDs))
+	if len(groupIDs) == 0 {
+		return out, nil
+	}
+
+	parsed, err := parseUUIDs(groupIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := generated.New(r.pool).CountRelaySlotsByStatusForGroupIDs(ctx, parsed)
+	if err != nil {
+		return nil, err
+	}
+
+	return groupRelaySlotCounts(rows), nil
+}
+
 func (r *relaySlotRepository) ListPaged(ctx context.Context, groupID string, status *string, onDate *time.Time, openOnly bool, limit, offset int) ([]RelaySlotRecord, int, error) {
 	parsed, err := parseUUID(groupID)
 	if err != nil {

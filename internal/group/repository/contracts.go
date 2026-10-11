@@ -60,6 +60,11 @@ type MemberRepository interface {
 	FindActiveByUser(ctx context.Context, userID string) (MemberRecord, bool, error)
 	Find(ctx context.Context, groupID, userID string) (MemberRecord, bool, error)
 	ListActive(ctx context.Context, groupID string) ([]MemberRow, error)
+	// ListActiveByGroupIDs mengambil roster BANYAK grup dalam satu query, lalu
+	// mengelompokkannya per group_id. Tab riwayat memakainya agar jumlah query
+	// tidak tumbuh mengikuti jumlah grup (N+1). Daftar kosong = map kosong,
+	// tanpa menyentuh database.
+	ListActiveByGroupIDs(ctx context.Context, groupIDs []string) (map[string][]MemberRow, error)
 	CountActive(ctx context.Context, groupID string) (int, error)
 	SetVisibility(ctx context.Context, groupID, userID string, visible bool) error
 	Leave(ctx context.Context, groupID, userID string) error
@@ -89,6 +94,11 @@ type MemberRepository interface {
 type RelaySlotRepository interface {
 	CreateMany(ctx context.Context, groupID string, slots []RelaySlotRecord) error
 	ListByGroup(ctx context.Context, groupID string) ([]RelaySlotRecord, error)
+	// ListByGroupIDs & CountsByStatusForGroupIDs adalah varian batch untuk tab
+	// riwayat: satu query untuk banyak grup, dikelompokkan per group_id. Daftar
+	// kosong = map kosong, tanpa menyentuh database.
+	ListByGroupIDs(ctx context.Context, groupIDs []string) (map[string][]RelaySlotRecord, error)
+	CountsByStatusForGroupIDs(ctx context.Context, groupIDs []string) (map[string]map[grouventity.RelaySlotStatus]int, error)
 	// ListPaged mengembalikan porsi satu halaman. Bila openOnly true, hanya
 	// porsi terbuka (open_for_relay, terlepas dari assignee) yang disertakan —
 	// filter dilakukan di query, bukan setelah fetch, agar paginasi & total benar.
@@ -164,6 +174,11 @@ type HistoryRepository interface {
 	ListHistoryForUser(ctx context.Context, userID string) ([]HistoryRow, error)
 	FindHistoryForUser(ctx context.Context, groupID, userID string) (HistoryRow, bool, error)
 	ListHistoryMembers(ctx context.Context, groupID string) ([]MemberRow, error)
+	// ListHistoryMembersByGroupIDs mengembalikan semua anggota (aktif + keluar)
+	// untuk BANYAK grup, dikelompokkan per group_id. Kartu riwayat memakainya
+	// untuk menghitung memberCount tanpa satu query per grup (N+1). Daftar
+	// kosong = map kosong, tanpa menyentuh database.
+	ListHistoryMembersByGroupIDs(ctx context.Context, groupIDs []string) (map[string][]MemberRow, error)
 }
 
 // HistoryRow adalah satu grup riwayat + status keanggotaan pemanggil.

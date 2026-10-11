@@ -174,6 +174,41 @@ func (q *Queries) CountRelaySlotsByStatus(ctx context.Context, groupID pgtype.UU
 	return items, nil
 }
 
+const countRelaySlotsByStatusForGroupIDs = `-- name: CountRelaySlotsByStatusForGroupIDs :many
+SELECT group_id, status, count(*) AS total
+FROM group_relay_slots
+WHERE group_id = ANY($1::uuid[])
+GROUP BY group_id, status
+`
+
+type CountRelaySlotsByStatusForGroupIDsRow struct {
+	GroupID pgtype.UUID
+	Status  string
+	Total   int64
+}
+
+// Jumlah porsi per status untuk BANYAK grup, satu query. Melayani sekaligus
+// total porsi dan porsi tuntas pada kartu riwayat.
+func (q *Queries) CountRelaySlotsByStatusForGroupIDs(ctx context.Context, groupIds []pgtype.UUID) ([]CountRelaySlotsByStatusForGroupIDsRow, error) {
+	rows, err := q.db.Query(ctx, countRelaySlotsByStatusForGroupIDs, groupIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CountRelaySlotsByStatusForGroupIDsRow
+	for rows.Next() {
+		var i CountRelaySlotsByStatusForGroupIDsRow
+		if err := rows.Scan(&i.GroupID, &i.Status, &i.Total); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const countRelaySlotsDone = `-- name: CountRelaySlotsDone :one
 SELECT count(*) FROM group_relay_slots WHERE group_id = $1 AND status = 'done'
 `
@@ -1025,6 +1060,71 @@ func (q *Queries) ListActiveMemberRows(ctx context.Context, groupID pgtype.UUID)
 	return items, nil
 }
 
+const listActiveMemberRowsByGroupIDs = `-- name: ListActiveMemberRowsByGroupIDs :many
+
+SELECT m.group_id, m.id, m.user_id, m.role, m.progress_visible, m.membership_status,
+       m.joined_at, m.invited_at, m.left_at, u.name AS display_name,
+       u.image AS display_image
+FROM group_members m
+JOIN users u ON u.id = m.user_id
+WHERE m.group_id = ANY($1::uuid[])
+  AND m.membership_status IN ('active', 'pending')
+ORDER BY m.group_id, m.joined_at ASC
+`
+
+type ListActiveMemberRowsByGroupIDsRow struct {
+	GroupID          pgtype.UUID
+	ID               pgtype.UUID
+	UserID           pgtype.UUID
+	Role             string
+	ProgressVisible  bool
+	MembershipStatus string
+	JoinedAt         pgtype.Timestamptz
+	InvitedAt        pgtype.Timestamptz
+	LeftAt           pgtype.Timestamptz
+	DisplayName      string
+	DisplayImage     pgtype.Text
+}
+
+// ---------------------------------------------------------------------------
+// Batch varian untuk tab riwayat (hindari N+1: satu query untuk banyak grup).
+// Semuanya membawa group_id + ORDER BY group_id ... agar hasilnya bisa
+// dikelompokkan di memori tanpa mengubah urutan di dalam tiap grup.
+// ---------------------------------------------------------------------------
+// Roster aktif + pending untuk BANYAK grup sekaligus. Bentuk kolom mengikuti
+// ListActiveMemberRows supaya mapping-nya sama.
+func (q *Queries) ListActiveMemberRowsByGroupIDs(ctx context.Context, groupIds []pgtype.UUID) ([]ListActiveMemberRowsByGroupIDsRow, error) {
+	rows, err := q.db.Query(ctx, listActiveMemberRowsByGroupIDs, groupIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListActiveMemberRowsByGroupIDsRow
+	for rows.Next() {
+		var i ListActiveMemberRowsByGroupIDsRow
+		if err := rows.Scan(
+			&i.GroupID,
+			&i.ID,
+			&i.UserID,
+			&i.Role,
+			&i.ProgressVisible,
+			&i.MembershipStatus,
+			&i.JoinedAt,
+			&i.InvitedAt,
+			&i.LeftAt,
+			&i.DisplayName,
+			&i.DisplayImage,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listActiveMembersByGroup = `-- name: ListActiveMembersByGroup :many
 SELECT id, group_id, user_id, role, progress_visible, membership_status, joined_at, invited_at, left_at FROM group_members
 WHERE group_id = $1 AND membership_status = 'active'
@@ -1166,6 +1266,56 @@ func (q *Queries) ListGroupMembersAll(ctx context.Context, groupID pgtype.UUID) 
 	for rows.Next() {
 		var i ListGroupMembersAllRow
 		if err := rows.Scan(
+			&i.UserID,
+			&i.Name,
+			&i.Role,
+			&i.ProgressVisible,
+			&i.MembershipStatus,
+			&i.JoinedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listGroupMembersAllByGroupIDs = `-- name: ListGroupMembersAllByGroupIDs :many
+SELECT m.group_id, m.user_id, u.name, m.role, m.progress_visible,
+       m.membership_status, m.joined_at
+FROM group_members m
+JOIN users u ON u.id = m.user_id
+WHERE m.group_id = ANY($1::uuid[])
+  AND m.membership_status <> 'pending'
+ORDER BY m.group_id, m.joined_at ASC
+`
+
+type ListGroupMembersAllByGroupIDsRow struct {
+	GroupID          pgtype.UUID
+	UserID           pgtype.UUID
+	Name             string
+	Role             string
+	ProgressVisible  bool
+	MembershipStatus string
+	JoinedAt         pgtype.Timestamptz
+}
+
+// Semua anggota yang pernah ikut (aktif + keluar) untuk BANYAK grup, untuk kartu
+// riwayat. Bentuk kolom mengikuti ListGroupMembersAll.
+func (q *Queries) ListGroupMembersAllByGroupIDs(ctx context.Context, groupIds []pgtype.UUID) ([]ListGroupMembersAllByGroupIDsRow, error) {
+	rows, err := q.db.Query(ctx, listGroupMembersAllByGroupIDs, groupIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListGroupMembersAllByGroupIDsRow
+	for rows.Next() {
+		var i ListGroupMembersAllByGroupIDsRow
+		if err := rows.Scan(
+			&i.GroupID,
 			&i.UserID,
 			&i.Name,
 			&i.Role,
@@ -1543,6 +1693,51 @@ ORDER BY day_number ASC, slot_start ASC NULLS FIRST, start_surah, start_ayah
 
 func (q *Queries) ListRelaySlotsByGroup(ctx context.Context, groupID pgtype.UUID) ([]GroupRelaySlot, error) {
 	rows, err := q.db.Query(ctx, listRelaySlotsByGroup, groupID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GroupRelaySlot
+	for rows.Next() {
+		var i GroupRelaySlot
+		if err := rows.Scan(
+			&i.ID,
+			&i.GroupID,
+			&i.AssigneeID,
+			&i.DayNumber,
+			&i.ScheduledDate,
+			&i.SlotStart,
+			&i.SlotEnd,
+			&i.StartSurah,
+			&i.StartAyah,
+			&i.EndSurah,
+			&i.EndAyah,
+			&i.Status,
+			&i.OpenForRelay,
+			&i.CompletedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRelaySlotsByGroupIDs = `-- name: ListRelaySlotsByGroupIDs :many
+SELECT id, group_id, assignee_id, day_number, scheduled_date, slot_start, slot_end, start_surah, start_ayah, end_surah, end_ayah, status, open_for_relay, completed_at, created_at, updated_at FROM group_relay_slots
+WHERE group_id = ANY($1::uuid[])
+ORDER BY group_id, day_number ASC, slot_start ASC NULLS FIRST, start_surah, start_ayah
+`
+
+// Seluruh porsi untuk BANYAK grup sekaligus (dipakai progres per-anggota pada
+// kartu riwayat).
+func (q *Queries) ListRelaySlotsByGroupIDs(ctx context.Context, groupIds []pgtype.UUID) ([]GroupRelaySlot, error) {
+	rows, err := q.db.Query(ctx, listRelaySlotsByGroupIDs, groupIds)
 	if err != nil {
 		return nil, err
 	}

@@ -264,6 +264,92 @@ func mapMemberRow(row generated.ListActiveMemberRowsRow) memberRow {
 	}
 }
 
+// mapActiveMemberRowBatch memetakan baris roster dari query batch
+// (ListActiveMemberRowsByGroupIDs). Terpisah dari mapMemberRow karena sqlc
+// menghasilkan tipe baris berbeda per query; isinya sengaja identik agar jalur
+// batch dan jalur satu-grup menghasilkan record yang sama.
+func mapActiveMemberRowBatch(row generated.ListActiveMemberRowsByGroupIDsRow) memberRow {
+	return memberRow{
+		UserID:           formatUUID(row.UserID),
+		Role:             grouventity.MemberRole(row.Role),
+		ProgressVisible:  row.ProgressVisible,
+		MembershipStatus: grouventity.MembershipStatus(row.MembershipStatus),
+		JoinedAt:         row.JoinedAt.Time,
+		InvitedAt:        timePtr(row.InvitedAt),
+		Name:             row.DisplayName,
+		Image:            textPtr(row.DisplayImage),
+	}
+}
+
+// mapHistoryMemberRowBatch memetakan baris roster riwayat dari query batch
+// (ListGroupMembersAllByGroupIDs) — semua anggota yang pernah ikut, aktif
+// maupun keluar.
+func mapHistoryMemberRowBatch(row generated.ListGroupMembersAllByGroupIDsRow) memberRow {
+	return memberRow{
+		UserID:           formatUUID(row.UserID),
+		Role:             grouventity.MemberRole(row.Role),
+		ProgressVisible:  row.ProgressVisible,
+		MembershipStatus: grouventity.MembershipStatus(row.MembershipStatus),
+		JoinedAt:         row.JoinedAt.Time,
+		Name:             row.Name,
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Pengelompokan hasil query batch.
+//
+// Query batch mengembalikan baris BANYAK grup dalam satu hasil; bagian ini
+// memecahnya kembali per group_id. Sengaja dipisah sebagai fungsi murni atas
+// baris mentah: pengelompokan adalah tempat paling rawan salah (baris grup B
+// nyasar ke grup A, dan kartu riwayat menampilkan angka grup lain) tetapi tidak
+// butuh database untuk diuji.
+// ---------------------------------------------------------------------------
+
+// groupActiveMemberRows memecah baris roster aktif/pending per group_id. Urutan
+// dalam tiap grup dipertahankan apa adanya (query sudah mengurutkan
+// group_id, joined_at).
+func groupActiveMemberRows(rows []generated.ListActiveMemberRowsByGroupIDsRow) map[string][]memberRow {
+	out := make(map[string][]memberRow)
+	for _, row := range rows {
+		groupID := formatUUID(row.GroupID)
+		out[groupID] = append(out[groupID], mapActiveMemberRowBatch(row))
+	}
+	return out
+}
+
+// groupHistoryMemberRows memecah baris roster riwayat (aktif + keluar) per
+// group_id.
+func groupHistoryMemberRows(rows []generated.ListGroupMembersAllByGroupIDsRow) map[string][]memberRow {
+	out := make(map[string][]memberRow)
+	for _, row := range rows {
+		groupID := formatUUID(row.GroupID)
+		out[groupID] = append(out[groupID], mapHistoryMemberRowBatch(row))
+	}
+	return out
+}
+
+// groupRelaySlots memecah porsi per group_id, memakai mapper porsi yang sudah ada.
+func groupRelaySlots(rows []generated.GroupRelaySlot) map[string][]RelaySlotRecord {
+	out := make(map[string][]RelaySlotRecord)
+	for _, rec := range mapRelaySlots(rows) {
+		out[rec.GroupID] = append(out[rec.GroupID], rec)
+	}
+	return out
+}
+
+// groupRelaySlotCounts memecah sebaran status porsi per group_id.
+func groupRelaySlotCounts(rows []generated.CountRelaySlotsByStatusForGroupIDsRow) map[string]map[grouventity.RelaySlotStatus]int {
+	out := make(map[string]map[grouventity.RelaySlotStatus]int)
+	for _, row := range rows {
+		groupID := formatUUID(row.GroupID)
+		if out[groupID] == nil {
+			out[groupID] = make(map[grouventity.RelaySlotStatus]int)
+		}
+		out[groupID][grouventity.RelaySlotStatus(row.Status)] = int(row.Total)
+	}
+	return out
+}
+
 // relaySlotRecord adalah view persistence dari group_relay_slots.
 type relaySlotRecord struct {
 	ID            string

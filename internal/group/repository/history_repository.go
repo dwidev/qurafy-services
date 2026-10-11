@@ -101,3 +101,25 @@ func (r *historyRepository) ListHistoryMembers(ctx context.Context, groupID stri
 
 	return out, nil
 }
+
+// ListHistoryMembersByGroupIDs mengembalikan semua anggota (aktif + keluar) untuk
+// BANYAK grup sekaligus, dikelompokkan per group_id. Kartu riwayat membutuhkannya
+// untuk memberCount, dan versi per-grupnya membuat satu query per baris (N+1).
+func (r *historyRepository) ListHistoryMembersByGroupIDs(ctx context.Context, groupIDs []string) (map[string][]MemberRow, error) {
+	out := make(map[string][]MemberRow, len(groupIDs))
+	if len(groupIDs) == 0 {
+		return out, nil
+	}
+
+	parsed, err := parseUUIDs(groupIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := generated.New(r.pool).ListGroupMembersAllByGroupIDs(ctx, parsed)
+	if err != nil {
+		return nil, err
+	}
+
+	return groupHistoryMemberRows(rows), nil
+}
