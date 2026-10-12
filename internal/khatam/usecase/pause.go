@@ -362,6 +362,10 @@ func (s *Service) resumePlan(ctx context.Context, plan entity.KhatamPlan, today 
 	startDate := timeutil.DateOnly(latest.StartDate)
 
 	if timeutil.BeforeDate(resumeDate, startDate) {
+		if timeutil.EqualDate(startDate, resumeDate.AddDate(0, 0, 1)) {
+			return s.cancelPause(ctx, plan, latest)
+		}
+
 		return entity.ResumeResult{}, apperror.WithMessage(
 			errPauseNotStarted,
 			fmt.Sprintf("this pause starts on %s and cannot be resumed before that date",

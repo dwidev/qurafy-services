@@ -1049,9 +1049,57 @@ func TestResume_OnPauseStartDateCancelsThePause(t *testing.T) {
 	}
 }
 
-// A pause that starts in the future cannot be resumed: truncating it would write
-// end_date < start_date and break ck_plan_pauses_range. This is the shape that
-// produced a 500 in production, so it must be a clear 409 and touch nothing.
+// A pause pushed to tomorrow (today was already completed) has not begun. Resuming
+// on the same day means "I changed my mind", so it is cancelled outright: the row
+// is dropped, the target does not move, and the pause quota is not spent — the same
+// as resuming on the day a normal pause starts.
+func TestResume_SameDayWhenPauseStartsTomorrowCancels(t *testing.T) {
+	today := timeutil.Today()
+	oldTarget := today.AddDate(0, 0, 25)
+
+	plan := activePlan()
+	plan.TargetDate = oldTarget
+	plan.IsPaused = true
+	pausedUntil := today.AddDate(0, 0, 3)
+	plan.PausedUntil = &pausedUntil
+
+	fixture := newPauseFixture(t, plan, func(f *pauseFixture) {
+		f.planRepo.latestPauseFn = func(context.Context, string) (entity.PlanPause, bool, error) {
+			return entity.PlanPause{ID: "pause-1", PlanID: "plan-1", Sequence: 1, StartDate: today.AddDate(0, 0, 1), EndDate: pausedUntil}, true, nil
+		}
+	})
+
+	result, err := fixture.svc.Resume(context.Background(), "plan-1", "user-1", "")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if len(fixture.ktx.deletedPauses) != 1 || fixture.ktx.deletedPauses[0] != "pause-1" {
+		t.Errorf("expected pause-1 to be deleted, got %v", fixture.ktx.deletedPauses)
+	}
+
+	if len(fixture.ktx.updatedPauses) != 0 {
+		t.Errorf("expected no pause row to be truncated, got %v", fixture.ktx.updatedPauses)
+	}
+
+	if result.Shift.ShiftDays != 0 {
+		t.Errorf("expected no shift, got %d", result.Shift.ShiftDays)
+	}
+
+	if !result.Shift.OldTargetDate.Equal(timeutil.DateOnly(oldTarget)) || !result.Shift.NewTargetDate.Equal(timeutil.DateOnly(oldTarget)) {
+		t.Errorf("expected the target to stay at %v, got %v -> %v",
+			timeutil.DateOnly(oldTarget), result.Shift.OldTargetDate, result.Shift.NewTargetDate)
+	}
+
+	if fixture.ktx.pausedUntilCalls[len(fixture.ktx.pausedUntilCalls)-1] != nil {
+		t.Error("expected the plan to be unpaused")
+	}
+}
+
+// A pause that starts further in the future is inconsistent state, not a "changed
+// my mind" case: truncating it would write end_date < start_date and break
+// ck_plan_pauses_range. This is the shape that produced a 500 in production, so it
+// must be a clear 409 and touch nothing.
 func TestResume_BeforePauseStartIsRejected(t *testing.T) {
 	today := timeutil.Today()
 	futureStart := today.AddDate(0, 0, 5)
