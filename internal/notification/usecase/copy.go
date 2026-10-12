@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"strconv"
+	"strings"
 
 	"qurafy-services/internal/notification/entity"
 )
@@ -74,6 +75,23 @@ const (
 	// reader in for the detail. It never names a day missed and never compares the
 	// week with a target, so it stays inside BR-NOTIF-3.
 	recapTitle = "Rekap mingguanmu siap"
+
+	// Group copy (Khatam Bareng). {groupName} is the free-text group name, which
+	// is allowed on the lock screen (BR-NOTIF-4 exception, same as a khatam plan
+	// name). No member is ever named, no one is singled out for falling behind,
+	// and there is no ranking or comparison between members (BR-GROUP-3,
+	// BR-NOTIF-14).
+	groupTurnTitle = "Giliranmu di {groupName}"
+	groupTurnBody  = "Hari ini porsi estafetmu. Baca kapan saja hari ini — yang penting selesai sebelum hari berganti."
+
+	groupRelayOpenedTitle = "Porsi terbuka di {groupName}"
+	groupRelayOpenedBody  = "Ada porsi estafet yang siap diambil alih. Bila kamu sempat, ambilah — bantu kelompokmu melangkah."
+
+	groupMemberJoinedTitle = "Anggota baru di {groupName}"
+	groupMemberJoinedBody  = "Seseorang telah bergabung. Porsi bacaan kelompokmu sudah diperbarui — cek porsi terbarumu, ya."
+
+	groupCompletedTitle = "Khatam Bareng tuntas!"
+	groupCompletedBody  = "Kelompokmu menuntaskan bacaan bersama. Terima kasih sudah menempuh perjalanan ini selangkah demi selangkah."
 )
 
 // Icons mark the category before the title is read. A collapsed push on the lock
@@ -96,6 +114,13 @@ const (
 	iconParty        = "🎉"
 	iconMoon         = "🌙"
 	iconCalendarRise = "📈"
+	// Group icons are collective, not personal: a people symbol for the shared
+	// turn, a handoff for the relay, a door for a new member, and the existing
+	// confetti reused for a group completion (the moment is collective, but the
+	// celebration is the same shape as a personal khatam).
+	iconPeople  = "👥"
+	iconHandoff = "🤝"
+	iconDoor    = "🚪"
 )
 
 var achievementIcons = map[entity.Kind]string{
@@ -107,6 +132,16 @@ var achievementIcons = map[entity.Kind]string{
 	entity.KindJuz10:           iconBook,
 	entity.KindJuz15:           iconMedal,
 	entity.KindKhatamCompleted: iconParty,
+}
+
+// groupIcons mirrors achievementIcons for the group kinds. The completed kind
+// reuses the confetti already reserved for a khatam: the celebration reads the
+// same even though the journey was shared.
+var groupIcons = map[entity.Kind]string{
+	entity.KindGroupTurnToday:    iconPeople,
+	entity.KindGroupRelayOpened:  iconHandoff,
+	entity.KindGroupMemberJoined: iconDoor,
+	entity.KindGroupCompleted:    iconParty,
 }
 
 // RenderHikmah composes the daily verse message. It is rendered once per date,
@@ -248,6 +283,56 @@ func AchievementKinds() []entity.Kind {
 	}
 }
 
+// GroupKinds is every group kind the catalogue can render, for the wording lint
+// and the group copy tests.
+func GroupKinds() []entity.Kind {
+	return []entity.Kind{
+		entity.KindGroupTurnToday,
+		entity.KindGroupRelayOpened,
+		entity.KindGroupMemberJoined,
+		entity.KindGroupCompleted,
+	}
+}
+
+// RenderGroup composes a group notification. groupName is the free-text group
+// name, substituted for {groupName}. It must never name a member, single out
+// anyone who fell behind, or rank members against one another (BR-GROUP-3).
+func RenderGroup(kind entity.Kind, groupName string) Message {
+	message := groupCopy(kind, groupName)
+
+	if icon := groupIcons[kind]; icon != "" {
+		message.Title = icon + " " + message.Title
+	}
+
+	return message
+}
+
+// groupCopy holds the wording without its icon, mirroring achievementCopy so the
+// voice and the icon ladder stay reviewable apart.
+func groupCopy(kind entity.Kind, groupName string) Message {
+	title := func(template string) string {
+		return strings.ReplaceAll(template, "{groupName}", groupName)
+	}
+
+	switch kind {
+	case entity.KindGroupTurnToday:
+		return Message{Title: title(groupTurnTitle), Body: groupTurnBody}
+
+	case entity.KindGroupRelayOpened:
+		return Message{Title: title(groupRelayOpenedTitle), Body: groupRelayOpenedBody}
+
+	case entity.KindGroupMemberJoined:
+		return Message{Title: title(groupMemberJoinedTitle), Body: groupMemberJoinedBody}
+
+	case entity.KindGroupCompleted:
+		return Message{Title: groupCompletedTitle, Body: groupCompletedBody}
+
+	default:
+		// Unreachable: the storage constraint rejects an unknown kind at insert.
+		return Message{Title: groupTurnTitle, Body: groupTurnBody}
+	}
+}
+
 // AllCopy returns every string in the catalogue, for the wording lint.
 func AllCopy() []string {
 	copy := []string{
@@ -286,6 +371,14 @@ func AllCopy() []string {
 		TotalDurationMinutes: 90,
 	})
 	copy = append(copy, sample.Title, sample.Body)
+
+	// The group bodies are assembled at run time with the group name substituted,
+	// so a sample with a dummy name is rendered here and linted alongside the
+	// constants: a banned word slipped into a renderer would otherwise be missed.
+	for _, kind := range GroupKinds() {
+		message := RenderGroup(kind, "Grup Khatam Ramadhan")
+		copy = append(copy, message.Title, message.Body)
+	}
 
 	return copy
 }

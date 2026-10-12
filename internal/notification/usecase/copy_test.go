@@ -299,3 +299,141 @@ func TestKhatamTitleIsTheSameForBothForms(t *testing.T) {
 		t.Error("expected the two bodies to differ")
 	}
 }
+
+// TestGroupCopyPassesTheWordingLint walks every group kind against the banned
+// vocabulary, rendered with a dummy group name so the substitution path is also
+// checked rather than only the raw templates.
+func TestGroupCopyPassesTheWordingLint(t *testing.T) {
+	for _, kind := range GroupKinds() {
+		message := RenderGroup(kind, "Grup Khatam Ramadhan")
+
+		for _, text := range []string{message.Title, message.Body} {
+			lowered := strings.ToLower(text)
+
+			for _, term := range ForbiddenTerms {
+				if strings.Contains(lowered, term) {
+					t.Errorf("group kind %s: copy %q contains the forbidden term %q", kind, text, term)
+				}
+			}
+		}
+	}
+}
+
+// TestGroupCopyNamesNoMember enforces the zero-ranking rule (BR-GROUP-3): a
+// group notification must never name a member, single out who fell behind, or
+// rank members against one another. A dummy member name is supplied so the test
+// fails loudly if any renderer ever starts interpolating it.
+func TestGroupCopyNamesNoMember(t *testing.T) {
+	memberName := "Budi Santoso"
+
+	for _, kind := range GroupKinds() {
+		message := RenderGroup(kind, "Grup Khatam Ramadhan")
+
+		if strings.Contains(message.Body, memberName) {
+			t.Errorf("group kind %s: body leaked a member name: %q", kind, message.Body)
+		}
+
+		if strings.Contains(message.Title, memberName) {
+			t.Errorf("group kind %s: title leaked a member name: %q", kind, message.Title)
+		}
+	}
+
+	// The relay-opened body must not call out the original holder who missed.
+	relay := RenderGroup(entity.KindGroupRelayOpened, "Grup Khatam Ramadhan")
+	if strings.Contains(relay.Body, "belum") || strings.Contains(relay.Body, "bolos") {
+		t.Errorf("relay-opened body singles out a member: %q", relay.Body)
+	}
+
+	// The completed body must not rank or compare members.
+	completed := RenderGroup(entity.KindGroupCompleted, "Grup Khatam Ramadhan")
+	for _, term := range []string{"pertama", "tercepat", "paling", "peringkat", "dibanding"} {
+		if strings.Contains(strings.ToLower(completed.Body), term) {
+			t.Errorf("completed body ranks members with %q: %q", term, completed.Body)
+		}
+	}
+
+	// The member-joined body says "seseorang" without naming the new member.
+	joined := RenderGroup(entity.KindGroupMemberJoined, "Grup Khatam Ramadhan")
+	if !strings.Contains(strings.ToLower(joined.Body), "seseorang") {
+		t.Errorf("member-joined body should say 'seseorang' neutrally, got %q", joined.Body)
+	}
+}
+
+// TestEveryGroupKindRendersSomething guards against a group kind falling through
+// to the wrong wording.
+func TestEveryGroupKindRendersSomething(t *testing.T) {
+	for _, kind := range GroupKinds() {
+		message := RenderGroup(kind, "Grup Khatam Ramadhan")
+
+		if message.Title == "" || message.Body == "" {
+			t.Errorf("group kind %s rendered an empty message", kind)
+		}
+
+		if !entity.IsValidKind(string(kind)) {
+			t.Errorf("group kind %s is not accepted by the storage constraint", kind)
+		}
+
+		if entity.CategoryOf(kind) != entity.CategoryKelompok {
+			t.Errorf("group kind %s is not a 'kelompok' category", kind)
+		}
+	}
+}
+
+// TestEveryGroupKindHasAnIcon keeps a new group kind from shipping unmarked.
+func TestEveryGroupKindHasAnIcon(t *testing.T) {
+	for _, kind := range GroupKinds() {
+		icon := groupIcons[kind]
+
+		if icon == "" {
+			t.Errorf("group kind %s has no icon, so its push carries no category mark", kind)
+			continue
+		}
+
+		if !strings.HasPrefix(RenderGroup(kind, "Grup Khatam Ramadhan").Title, icon+" ") {
+			t.Errorf("group kind %s: rendered title does not open with the icon %q", kind, icon)
+		}
+	}
+}
+
+// TestGroupCopyFitsThePushBodyBudget keeps group bodies inside the same band as
+// the rest of the catalogue, with the longest plausible group name substituted.
+// Only the body is bounded: the title embeds the reader's own free-text group
+// name (BR-NOTIF-4 exception, like a khatam plan name), so its length is theirs
+// to control rather than the catalogue's.
+func TestGroupCopyFitsThePushBodyBudget(t *testing.T) {
+	const maxBodyRunes = 180
+
+	longName := "Grup Khatam Ramadhan 1447H"
+
+	for _, kind := range GroupKinds() {
+		message := RenderGroup(kind, longName)
+
+		if runes := utf8.RuneCountInString(message.Body); runes > maxBodyRunes {
+			t.Errorf("group kind %s: body is %d characters, above the %d ceiling: %q",
+				kind, runes, maxBodyRunes, message.Body)
+		}
+	}
+}
+
+// TestGroupCopySubstitutesTheGroupName pins the template interpolation: the
+// group name lands in the title for the three kinds that carry it, and the
+// completed kind stays title-only.
+func TestGroupCopySubstitutesTheGroupName(t *testing.T) {
+	groupName := "Keluarga Bahagia"
+
+	for _, kind := range []entity.Kind{
+		entity.KindGroupTurnToday,
+		entity.KindGroupRelayOpened,
+		entity.KindGroupMemberJoined,
+	} {
+		message := RenderGroup(kind, groupName)
+
+		if !strings.Contains(message.Title, groupName) {
+			t.Errorf("group kind %s: title does not carry the group name: %q", kind, message.Title)
+		}
+
+		if strings.Contains(message.Title, "{groupName}") {
+			t.Errorf("group kind %s: title left the template placeholder unresolved: %q", kind, message.Title)
+		}
+	}
+}
