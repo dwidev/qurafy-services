@@ -42,6 +42,12 @@ type Config struct {
 	NotificationReconcileInterval time.Duration
 	NotificationConcurrency       int
 
+	// GroupJobEnabled membuka group notification job (group-notifications.md
+	// §11.4). Bawaan false (opsional): deployment yang belum mengaktifkan
+	// notifikasi grup tetap berjalan tanpa env baru.
+	GroupJobEnabled       bool
+	GroupJobFlushInterval time.Duration
+
 	// In-app-purchase webhook secrets, one per store. They are optional while
 	// the store integrations are not live: an unset secret leaves that provider
 	// unconfigured, and the webhook for it is rejected rather than trusted. They
@@ -140,6 +146,9 @@ func Load() (Config, error) {
 	notificationConcurrency, err := requirePositiveInt("NOTIFICATION_DELIVERY_CONCURRENCY")
 	problems = collect(problems, err)
 
+	groupJobEnabled := optionalBool("GROUP_NOTIFICATION_ENABLED")
+	groupJobFlush := optionalSecondsDefault("GROUP_NOTIFICATION_FLUSH_SECONDS", 5*time.Minute)
+
 	playStoreWebhookSecret := optionalEnv("PLAY_STORE_WEBHOOK_SECRET")
 	appStoreWebhookSecret := optionalEnv("APP_STORE_WEBHOOK_SECRET")
 	iapRequiredProviders := optionalList("IAP_REQUIRED_PROVIDERS")
@@ -212,6 +221,9 @@ func Load() (Config, error) {
 		NotificationFlushInterval:     notificationFlush,
 		NotificationReconcileInterval: notificationReconcile,
 		NotificationConcurrency:       notificationConcurrency,
+
+		GroupJobEnabled:       groupJobEnabled,
+		GroupJobFlushInterval: groupJobFlush,
 
 		PlayStoreWebhookSecret: playStoreWebhookSecret,
 		AppStoreWebhookSecret:  appStoreWebhookSecret,
@@ -342,6 +354,7 @@ func requireSeconds(key string) (time.Duration, error) {
 	return time.Duration(seconds) * time.Second, nil
 }
 
+// requirePositiveInt reads a whole number that must be positive.
 func requirePositiveInt(key string) (int, error) {
 	raw, err := requireEnv(key)
 	if err != nil {
@@ -389,6 +402,23 @@ func optionalBool(key string) bool {
 	}
 
 	return value
+}
+
+// optionalSecondsDefault reads a whole number of seconds, returning fallback when
+// unset, blank, or unparseable. Used for optional job intervals whose cadence is
+// a sensible default rather than a startup requirement.
+func optionalSecondsDefault(key string, fallback time.Duration) time.Duration {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return fallback
+	}
+
+	seconds, err := strconv.Atoi(raw)
+	if err != nil || seconds <= 0 {
+		return fallback
+	}
+
+	return time.Duration(seconds) * time.Second
 }
 
 // iapCredentials is the set of secrets a provider needs to verify a purchase

@@ -108,5 +108,9 @@ func launchJobs(ctx context.Context, app *container.Container) *jobGroup {
 		group.start(ctx, app.NotificationJob().Run)
 	}
 
+	if app.GroupJobEnabled {
+		group.start(ctx, app.GroupJob().Run)
+	}
+
 	return group
 }

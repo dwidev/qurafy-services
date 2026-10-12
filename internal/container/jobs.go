@@ -5,6 +5,7 @@ import (
 
 	"qurafy-services/internal/adapter"
 	appconfig "qurafy-services/internal/config"
+	groupjob "qurafy-services/internal/group/job"
 	notificationjob "qurafy-services/internal/notification/job"
 	reminderjob "qurafy-services/internal/reminder/job"
 	"qurafy-services/pkg/push"
@@ -14,6 +15,7 @@ import (
 type jobs struct {
 	reminderFn     func(sender push.Sender) *reminderjob.Job
 	notificationFn func(sender push.Sender) *notificationjob.Job
+	groupFn        func() *groupjob.Job
 }
 
 func buildJobs(
@@ -36,6 +38,17 @@ func buildJobs(
 				ReconcileInterval: cfg.NotificationReconcileInterval,
 				Concurrency:       cfg.NotificationConcurrency,
 			})
+		},
+		groupFn: func() *groupjob.Job {
+			return groupjob.New(
+				adapter.NewNotificationGroup(svc.notification),
+				svc.groupRepo,
+				svc.groupMemberRepo,
+				svc.groupRelaySlotRepo,
+				redis,
+				logger,
+				groupjob.Options{FlushInterval: cfg.GroupJobFlushInterval},
+			)
 		},
 	}
 }

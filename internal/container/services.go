@@ -44,6 +44,12 @@ type services struct {
 	reminder     *reminderusecase.Service
 	notification *notificationusecase.Service
 	subscription *subscriptionusecase.Service
+
+	// Repositori grup dibawa di sini agar group job bisa membaca tabel grup
+	// langsung tanpa harus lewat usecase (group-notifications.md §11.4).
+	groupRepo          grouprepo.GroupRepository
+	groupMemberRepo    grouprepo.MemberRepository
+	groupRelaySlotRepo grouprepo.RelaySlotRepository
 }
 
 func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Logger) (*services, error) {
@@ -75,7 +81,8 @@ func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Log
 	// Quran
 	quranRepo := quranrepo.NewQuranRepository(dbPool)
 	// Repo grup dibangun di sini karena dipakai juga oleh jalur ayat grup di
-	// bawah; variabelnya dipakai ulang saat merakit groupService.
+	// bawah; variabelnya dipakai ulang saat merakit groupService dan group job.
+	groupRepo := grouprepo.NewGroupRepository(dbPool)
 	groupMemberRepo := grouprepo.NewMemberRepository(dbPool)
 	groupRelaySlotRepo := grouprepo.NewRelaySlotRepository(dbPool)
 	quranService := quranusecase.New(quranRepo, redis, adapter.NewQuranSchedule(khatamScheduleRepo)).
@@ -108,7 +115,7 @@ func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Log
 
 	// Khatam Bareng (grup estafet)
 	groupService := groupusecase.New(
-		grouprepo.NewGroupRepository(dbPool),
+		groupRepo,
 		groupMemberRepo,
 		groupRelaySlotRepo,
 		grouprepo.NewSessionRepository(dbPool),
@@ -158,6 +165,11 @@ func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Log
 	// Cross-domain seam: khatam completions → notification achievements.
 	khatamService.WithAchievementRecorder(adapter.NewNotificationAchievement(notificationService))
 
+	// Cross-domain seam: group events → notification kelompok. Trigger inline
+	// (join/completion) dan group job memakai seam yang sama (group-notifications.md
+	// §12).
+	groupService.WithGroupNotifier(adapter.NewNotificationGroup(notificationService))
+
 	return &services{
 		auth:         authService,
 		khatam:       khatamService,
@@ -170,5 +182,9 @@ func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Log
 		reminder:     reminderService,
 		notification: notificationService,
 		subscription: subscriptionService,
+
+		groupRepo:          groupRepo,
+		groupMemberRepo:    groupMemberRepo,
+		groupRelaySlotRepo: groupRelaySlotRepo,
 	}, nil
 }

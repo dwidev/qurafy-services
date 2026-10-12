@@ -7,6 +7,7 @@ import (
 	"time"
 
 	appconfig "qurafy-services/internal/config"
+	groupjob "qurafy-services/internal/group/job"
 	notificationjob "qurafy-services/internal/notification/job"
 	reminderjob "qurafy-services/internal/reminder/job"
 	"qurafy-services/pkg/push"
@@ -29,6 +30,7 @@ type Container struct {
 	// in this process. They are read by main to decide what to launch.
 	ReminderEnabled     bool
 	NotificationEnabled bool
+	GroupJobEnabled     bool
 
 	cfg           appconfig.Config
 	svc           *services
@@ -81,6 +83,7 @@ func New(ctx context.Context, cfg appconfig.Config, logger *slog.Logger) (app *C
 		},
 		ReminderEnabled:     cfg.ReminderEnabled,
 		NotificationEnabled: cfg.NotificationEnabled,
+		GroupJobEnabled:     cfg.GroupJobEnabled,
 		cfg:                 cfg,
 		svc:                 svc,
 		handlers:            buildHandlers(svc, buildIAPVerifier(cfg), logger),
@@ -114,6 +117,12 @@ func (c *Container) ReminderJob() *reminderjob.Job {
 // NotificationJob returns the assembled notification job using the shared FCM sender.
 func (c *Container) NotificationJob() *notificationjob.Job {
 	return c.jobs.notificationFn(c.sender)
+}
+
+// GroupJob returns the assembled group notification job. It has no FCM sender of
+// its own: it only records facts, and the notification job flushes the push.
+func (c *Container) GroupJob() *groupjob.Job {
+	return c.jobs.groupFn()
 }
 
 // authReady reports whether Firebase Auth was built. New only returns a
