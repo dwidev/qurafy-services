@@ -21,6 +21,7 @@ import (
 	settingshandler "qurafy-services/internal/settings/handler"
 	subscriptionhandler "qurafy-services/internal/subscription/handler"
 	"qurafy-services/internal/subscription/iap"
+	userhandler "qurafy-services/internal/user/handler"
 )
 
 type handlers struct {
@@ -35,6 +36,7 @@ type handlers struct {
 	reminder     *reminderhandler.Handler
 	notification *notificationhandler.Handler
 	subscription *subscriptionhandler.Handler
+	user         *userhandler.Handler
 }
 
 func buildHandlers(svc *services, verifier iap.Verifier, logger *slog.Logger) *handlers {
@@ -50,6 +52,7 @@ func buildHandlers(svc *services, verifier iap.Verifier, logger *slog.Logger) *h
 		reminder:     reminderhandler.New(svc.reminder),
 		notification: notificationhandler.New(svc.notification).WithLogger(logger),
 		subscription: subscriptionhandler.New(svc.subscription, verifier, logger),
+		user:         userhandler.New(svc.user),
 	}
 }
 
@@ -150,5 +153,6 @@ func (c *Container) Router(logger *slog.Logger) http.Handler {
 		Reminders:       c.handlers.reminder,
 		Notifications:   c.handlers.notification,
 		Subscriptions:   c.handlers.subscription,
+		User:            c.handlers.user,
 	})
 }

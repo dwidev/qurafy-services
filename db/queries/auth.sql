@@ -1,15 +1,15 @@
 -- name: FindUserByFirebaseUID :one
-SELECT id, firebase_uid, name, email, image, created_at, updated_at
+SELECT id, firebase_uid, name, email, image, timezone, created_at, updated_at
 FROM users WHERE firebase_uid = $1 LIMIT 1;
 
 -- name: FindUserByID :one
-SELECT id, firebase_uid, name, email, image, created_at, updated_at
+SELECT id, firebase_uid, name, email, image, timezone, created_at, updated_at
 FROM users WHERE id = $1 LIMIT 1;
 
 -- name: CreateUser :one
 INSERT INTO users (id, firebase_uid, name, email, image, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $5, now(), now())
-RETURNING id, firebase_uid, name, email, image, created_at, updated_at;
+RETURNING id, firebase_uid, name, email, image, timezone, created_at, updated_at;
 
 -- name: CreateRefreshToken :exec
 INSERT INTO refresh_tokens (id, user_id, token_hash, expires_at)

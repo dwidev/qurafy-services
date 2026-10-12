@@ -347,6 +347,7 @@ type User struct {
 	Name        string
 	Email       string
 	Image       pgtype.Text
+	Timezone    string
 	CreatedAt   pgtype.Timestamptz
 	UpdatedAt   pgtype.Timestamptz
 }

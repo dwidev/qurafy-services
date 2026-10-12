@@ -19,6 +19,7 @@ import (
 	savedversehandler "qurafy-services/internal/savedverse/handler"
 	settingshandler "qurafy-services/internal/settings/handler"
 	subscriptionhandler "qurafy-services/internal/subscription/handler"
+	userhandler "qurafy-services/internal/user/handler"
 	"qurafy-services/pkg/apperror"
 	"qurafy-services/pkg/database"
 	"qurafy-services/pkg/httpresponse"
@@ -44,6 +45,7 @@ type Dependencies struct {
 	Reminders      *reminderhandler.Handler
 	Notifications  *notificationhandler.Handler
 	Subscriptions  *subscriptionhandler.Handler
+	User           *userhandler.Handler
 	RateLimiter    func(http.Handler) http.Handler
 	// JoinRateLimiter is a stricter limiter on POST /khatam/groups/join. The
 	// display code is short (6 chars, 30 bits), so brute-forcing it must be
@@ -99,6 +101,8 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 		api.Route("/me", func(me chi.Router) {
 			me.Use(dependencies.AuthMiddleware)
 			me.Get("/entitlements", dependencies.Subscriptions.Entitlements)
+			me.Get("/timezone", dependencies.User.GetTimezone)
+			me.With(dependencies.RateLimiter).Put("/timezone", dependencies.User.UpdateTimezone)
 		})
 
 		api.Route("/subscriptions", func(subs chi.Router) {

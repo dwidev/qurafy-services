@@ -88,6 +88,7 @@ Business rule di balik tiap endpoint (kenapa suatu validasi ada, bagaimana cara 
 - [6. User Settings (`/api/v1/settings`)](#6-user-settings-apiv1settings)
   - [6.1 Get User Settings](#61-get-user-settings)
   - [6.2 Update User Settings](#62-update-user-settings)
+  - [6.3 User Timezone (`/api/v1/me/timezone`)](#63-user-timezone-apiv1metimezone)
 - [7. Saved Verses & Bookmarks (`/api/v1/saved-verses`)](#7-saved-verses--bookmarks-apiv1saved-verses)
   - [7.1 List Saved Verses (Favorites & Bookmarks)](#71-list-saved-verses-favorites--bookmarks)
   - [7.2 Toggle Favorite Verse (Quick Love)](#72-toggle-favorite-verse-quick-love)
@@ -3259,6 +3260,52 @@ _(Catatan Android: server memposting lewat channel notifikasi `qurafy_reminders`
   "message": "Success update user settings"
 }
 ```
+
+### 6.3 User Timezone (`/api/v1/me/timezone`)
+
+**Auth:** API Security Headers + Bearer Token.
+
+Timezone pengguna disimpan di level user (tabel `users`), terpisah dari preferensi tampilan di `/settings`. Mobile memanggil endpoint ini saat pengguna mengizinkan akses lokasi.
+
+#### `GET /api/v1/me/timezone`
+
+**Response `200 OK`:**
+
+```json
+{
+  "code": "200",
+  "message": "success",
+  "data": {
+    "userId": "a3b8c9d0-1234-5678-90ab-cdef12345678",
+    "timezone": "Asia/Jakarta"
+  }
+}
+```
+
+#### `PUT /api/v1/me/timezone`
+
+**Request:**
+
+```json
+{
+  "timezone": "Asia/Makassar"
+}
+```
+
+**Response `200 OK`:**
+
+```json
+{
+  "code": "200",
+  "message": "success",
+  "data": {
+    "userId": "a3b8c9d0-1234-5678-90ab-cdef12345678",
+    "timezone": "Asia/Makassar"
+  }
+}
+```
+
+> `timezone` adalah nama zona waktu IANA (misal `Asia/Jakarta`, `Asia/Makassar`, `Asia/Jayapura`). Nilai kosong atau tidak valid ditolak (`400`). Default bila belum pernah diset adalah `Asia/Jakarta`.
 
 ---
 

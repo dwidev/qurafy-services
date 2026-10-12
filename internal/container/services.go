@@ -28,6 +28,8 @@ import (
 	settingsusecase "qurafy-services/internal/settings/usecase"
 	subscriptionrepo "qurafy-services/internal/subscription/repository"
 	subscriptionusecase "qurafy-services/internal/subscription/usecase"
+	userrepo "qurafy-services/internal/user/repository"
+	userusecase "qurafy-services/internal/user/usecase"
 	"qurafy-services/pkg/database"
 	"qurafy-services/pkg/entitlement"
 )
@@ -44,6 +46,7 @@ type services struct {
 	reminder     *reminderusecase.Service
 	notification *notificationusecase.Service
 	subscription *subscriptionusecase.Service
+	user         *userusecase.Service
 
 	// Repositori grup dibawa di sini agar group job bisa membaca tabel grup
 	// langsung tanpa harus lewat usecase (group-notifications.md §11.4).
@@ -103,6 +106,9 @@ func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Log
 
 	// Settings
 	settingsService := settingsusecase.New(settingsrepo.NewSettingsRepository(dbPool))
+
+	// User (timezone endpoint dedicated; kolom timezone ada di tabel users)
+	userService := userusecase.New(userrepo.NewTimezoneRepository(dbPool))
 
 	// Saved verses
 	savedVerseService := savedverseusecase.New(savedverserepo.NewSavedVerseRepository(dbPool), redis)
@@ -182,6 +188,7 @@ func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Log
 		reminder:     reminderService,
 		notification: notificationService,
 		subscription: subscriptionService,
+		user:         userService,
 
 		groupRepo:          groupRepo,
 		groupMemberRepo:    groupMemberRepo,
