@@ -69,7 +69,14 @@ func (s *Service) resolveRebuildAnchor(ctx context.Context, plan entity.KhatamPl
 		resumePos = nextPosition(*highestPos)
 	}
 
+	// The schedule may start no earlier than today, but a plan whose start date
+	// is still in the future (status "upcoming") must not begin early: its first
+	// row lands on the plan start date, not today.
 	startDate := today
+	if timeutil.AfterDate(plan.StartDate, today) {
+		startDate = timeutil.DateOnly(plan.StartDate)
+	}
+
 	todaySchedule, hasToday, todayErr := s.schedules.FindTodayByPlanID(ctx, plan.ID, today)
 	if todayErr != nil {
 		return rebuildAnchor{}, todayErr
