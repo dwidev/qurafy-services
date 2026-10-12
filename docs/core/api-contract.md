@@ -2688,7 +2688,7 @@ Dua catatan yang berlaku untuk seluruh area ini:
 
 - **Jam pengingat `behind`.** `behindSendHour` adalah jam terpisah khusus pengingat `behind` (jaring pengaman yang terpicu saat bacaan hari ini belum dibaca setelah jam kirim harian lewat). Ia bersifat Pro (karena `behind` sendiri Pro) dan wajib **lebih besar** dari `sendHour` agar selalu muncul setelah nudge harian. Bila tidak diset, server memakai default `sendHour + 2` jam (di-clamp ke `23`).
 
-  - `behindSendHour` — jam behind yang benar-benar berlaku. Bernilai `null` bila default `sendHour + 2` yang berlaku (pengguna belum pernah memilih, atau pengguna Free).
+  - `behindSendHour` — jam behind yang benar-benar berlaku, **selalu berisi angka** (tidak pernah `null`). Bila pengguna tidak memilih, bernilai `sendHour + 2` (di-clamp ke `23`).
   - `behindSendHourIsCustom` — `true` bila `behindSendHour` adalah pilihan pengguna (bukan fallback default).
 
   Pengingat `behind` dijadwalkan dan dikirim memakai jam behind yang berlaku, bukan nilai tersimpan.
@@ -2710,11 +2710,11 @@ Dua catatan yang berlaku untuk seluruh area ini:
     "tier": "free",
     "maxPerDay": 1,
     "timezone": "Asia/Jakarta",
-    "sendHour": 20,
+    "sendHour": 18,
     "sendHourIsCustom": false,
-    "behindSendHour": null,
+    "behindSendHour": 20,
     "behindSendHourIsCustom": false,
-    "effectiveSendTime": "20:00",
+    "effectiveSendTime": "18:00",
     "shifted": false,
     "quietHours": {
       "enabled": true,
@@ -2750,7 +2750,7 @@ Dua catatan yang berlaku untuk seluruh area ini:
 }
 ```
 
-_(Catatan: `offerAvailable` bernilai `false` selama pengguna belum pernah membuat rencana khatam — itu cara `BR-REM-1` menahan penawaran sampai rencana pertama ada. `shifted` bernilai `true` bila `effectiveSendTime` berbeda dari `sendHour` karena jam tenang. `nextSendAt` bernilai `null` bila jenis itu tidak punya jadwal berikutnya, misalnya karena tidak ada rencana aktif. Untuk `weekend`, `nextSendAt` menunjuk **Jumat berikutnya** pada jam kirim (bukan "besok"), karena pengingat akhir pekan hanya terpicu pada hari Jumat; `daily` memakai slot jam kirim berikutnya, sedangkan `behind` memakai jam behind yang berlaku (`behindSendHour`, atau default `sendHour + 2` bila `null`). Contoh di atas menggambarkan pengguna Free: jam kirim yang berlaku adalah default 20, dan jam behind default (`behindSendHour: null`).)_
+_(Catatan: `offerAvailable` bernilai `false` selama pengguna belum pernah membuat rencana khatam — itu cara `BR-REM-1` menahan penawaran sampai rencana pertama ada. `shifted` bernilai `true` bila `effectiveSendTime` berbeda dari `sendHour` karena jam tenang. `nextSendAt` bernilai `null` bila jenis itu tidak punya jadwal berikutnya, misalnya karena tidak ada rencana aktif. Untuk `weekend`, `nextSendAt` menunjuk **Jumat berikutnya** pada jam kirim (bukan "besok"), karena pengingat akhir pekan hanya terpicu pada hari Jumat; `daily` memakai slot jam kirim berikutnya, sedangkan `behind` memakai `behindSendHour`. Contoh di atas menggambarkan pengguna Free: jam kirim default 18, dan jam behind default 20 (18+2).)_
 
 **Error:**
 
@@ -2767,8 +2767,8 @@ _(Catatan: `offerAvailable` bernilai `false` selama pengguna belum pernah membua
 
 ```json
 {
-  "sendHour": 20,
-  "behindSendHour": 22,
+  "sendHour": 18,
+  "behindSendHour": 20,
   "timezone": "Asia/Jakarta",
   "quietHours": {
     "enabled": true,

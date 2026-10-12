@@ -497,7 +497,7 @@ func validateNoHMACInProduction(allowHMAC bool, appVersion string) error {
 func optionalSendHour(key string) (int, error) {
 	raw := strings.TrimSpace(os.Getenv(key))
 	if raw == "" {
-		return 20, nil // default 20 per spec
+		return 18, nil // default 18 per spec
 	}
 
 	hour, err := strconv.Atoi(raw)

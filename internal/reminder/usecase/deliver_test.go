@@ -272,12 +272,12 @@ func TestProcessDue_DowngradedUserIsNotSentAtTheOldProHour(t *testing.T) {
 		t.Errorf("expected 0 dispatched, got %d", summary.Dispatched)
 	}
 
-	// The row's schedule must be moved to the default hour so it fires at 20:00.
+	// The row's schedule must be moved to the default hour.
 	if len(reminders.nextSendAtCalls) != 1 {
 		t.Fatalf("expected the row to be rescheduled once, got %d writes", len(reminders.nextSendAtCalls))
 	}
 
-	want := time.Date(2026, 9, 30, 20, 0, 0, 0, loc)
+	want := time.Date(2026, 9, 30, entity.DefaultSendHour, 0, 0, 0, loc)
 	got := reminders.nextSendAtCalls[0].value
 	if got == nil || !got.Equal(want) {
 		t.Errorf("expected reschedule to the default hour %s, got %v", want, got)

@@ -50,7 +50,7 @@ type remindersResponse struct {
 	Timezone               string                 `json:"timezone"`
 	SendHour               int                    `json:"sendHour"`
 	SendHourIsCustom       bool                   `json:"sendHourIsCustom"`
-	BehindSendHour         *int                   `json:"behindSendHour"`
+	BehindSendHour         int                    `json:"behindSendHour"`
 	BehindSendHourIsCustom bool                   `json:"behindSendHourIsCustom"`
 	EffectiveSendTime      string                 `json:"effectiveSendTime"`
 	Shifted                bool                   `json:"shifted"`

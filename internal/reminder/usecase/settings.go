@@ -34,7 +34,7 @@ type RemindersView struct {
 	Timezone               string
 	SendHour               int
 	SendHourIsCustom       bool
-	BehindSendHour         *int
+	BehindSendHour         int
 	BehindSendHourIsCustom bool
 	EffectiveSendTime      string
 	Shifted                bool
@@ -599,7 +599,7 @@ func (s *Service) buildView(
 		Timezone:               shared.Timezone,
 		SendHour:               shared.SendHour,
 		SendHourIsCustom:       s.isCustomSendHour(shared.SendHour),
-		BehindSendHour:         shared.BehindSendHour,
+		BehindSendHour:         effectiveBehindSendHour(shared),
 		BehindSendHourIsCustom: shared.BehindSendHour != nil,
 		EffectiveSendTime:      effective,
 		Shifted:                shifted,

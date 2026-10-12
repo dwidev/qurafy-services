@@ -168,14 +168,14 @@ func TestUpdateReminders_SendHourChangeReschedulesActiveKinds(t *testing.T) {
 func TestUpdateReminders_UnchangedScheduleLeavesKindsAlone(t *testing.T) {
 	loc := jakartaLocation(t)
 	now := time.Date(2026, 9, 30, 15, 0, 0, 0, loc)
-	slot := time.Date(2026, 9, 30, 20, 0, 0, 0, loc)
+	slot := time.Date(2026, 9, 30, entity.DefaultSendHour, 0, 0, 0, loc)
 
 	repo := &fakeReminderRepo{
 		hasSettings: true,
 		settings: entity.ReminderSharedSettings{
 			UserID:   "user-1",
 			Timezone: "Asia/Jakarta",
-			SendHour: 20,
+			SendHour: entity.DefaultSendHour,
 			QuietHours: quiethours.QuietHours{
 				Enabled:      true,
 				StartMinutes: 22 * 60,
@@ -189,7 +189,7 @@ func TestUpdateReminders_UnchangedScheduleLeavesKindsAlone(t *testing.T) {
 
 	service := New(repo, nil, nil, nil, nil, nil).WithClock(func() time.Time { return now })
 
-	sendHour := 20
+	sendHour := entity.DefaultSendHour
 
 	if _, err := service.UpdateReminders(context.Background(), UpdateRemindersInput{
 		UserID:   "user-1",
@@ -215,14 +215,14 @@ func TestGetReminders_TimezoneChangeReschedulesActiveKinds(t *testing.T) {
 	}
 
 	now := time.Date(2026, 9, 30, 15, 0, 0, 0, jakarta) // 09:00 London
-	staleSlot := time.Date(2026, 9, 30, 20, 0, 0, 0, jakarta)
+	staleSlot := time.Date(2026, 9, 30, entity.DefaultSendHour, 0, 0, 0, jakarta)
 
 	repo := &fakeReminderRepo{
 		hasSettings: true,
 		settings: entity.ReminderSharedSettings{
 			UserID:   "user-1",
 			Timezone: "Asia/Jakarta",
-			SendHour: 20,
+			SendHour: entity.DefaultSendHour,
 		},
 		kinds: []entity.UserReminder{
 			{UserID: "user-1", Kind: entity.ReminderKindDaily, IsActive: true, NextSendAt: &staleSlot},
@@ -239,7 +239,7 @@ func TestGetReminders_TimezoneChangeReschedulesActiveKinds(t *testing.T) {
 		t.Fatalf("expected the active kind to be re-anchored, got %d writes", len(repo.upsertedKinds))
 	}
 
-	want := time.Date(2026, 9, 30, 20, 0, 0, 0, london)
+	want := time.Date(2026, 9, 30, entity.DefaultSendHour, 0, 0, 0, london)
 	got := repo.upsertedKinds[0].NextSendAt
 	if got == nil || !got.Equal(want) {
 		t.Errorf("expected next send at %s, got %v", want, got)
@@ -250,7 +250,7 @@ func TestUpdateReminders_FreeTierRejectsCustomSendHour(t *testing.T) {
 	repo := &fakeReminderRepo{}
 	service := New(repo, nil, nil, nil, nil, nil)
 
-	sendHour := 18
+	sendHour := 19
 
 	if _, err := service.UpdateReminders(context.Background(), UpdateRemindersInput{
 		UserID:   "user-1",
@@ -370,8 +370,8 @@ func TestGetReminders_BehindHourEffectiveAndCustomFlag(t *testing.T) {
 			t.Fatalf("get reminders: %v", err)
 		}
 
-		if view.BehindSendHour == nil || *view.BehindSendHour != 22 {
-			t.Errorf("expected effective behind hour 22, got %v", view.BehindSendHour)
+		if view.BehindSendHour != 22 {
+			t.Errorf("expected effective behind hour 22, got %d", view.BehindSendHour)
 		}
 
 		if !view.BehindSendHourIsCustom {
@@ -398,9 +398,11 @@ func TestGetReminders_BehindHourEffectiveAndCustomFlag(t *testing.T) {
 			t.Fatalf("get reminders: %v", err)
 		}
 
-		// Effective behind hour is nil: the default (sendHour+2) is in force.
-		if view.BehindSendHour != nil {
-			t.Errorf("expected effective behind hour nil for Free, got %v", *view.BehindSendHour)
+		// Effective behind hour is the default (sendHour+2), never null. For a
+		// Free user the effective send hour is the server default.
+		want := entity.DefaultSendHour + entity.DefaultBehindSendHourOffset
+		if view.BehindSendHour != want {
+			t.Errorf("expected effective behind hour %d (default), got %d", want, view.BehindSendHour)
 		}
 
 		if view.BehindSendHourIsCustom {
@@ -447,7 +449,7 @@ func TestUpdateReminders_DowngradedUserSchedulesAtDefaultHour(t *testing.T) {
 		t.Fatalf("expected the active daily kind to be written once, got %d", len(repo.upsertedKinds))
 	}
 
-	want := time.Date(2026, 9, 30, 20, 0, 0, 0, loc)
+	want := time.Date(2026, 9, 30, entity.DefaultSendHour, 0, 0, 0, loc)
 	got := repo.upsertedKinds[0].NextSendAt
 	if got == nil || !got.Equal(want) {
 		t.Errorf("expected next send at the default hour %s, got %v", want, got)
@@ -737,8 +739,12 @@ func TestUpdateReminders_BehindHourPersisted(t *testing.T) {
 		t.Fatalf("update reminders: %v", err)
 	}
 
-	if view.BehindSendHour == nil || *view.BehindSendHour != 21 {
-		t.Fatalf("expected behind hour 21 in view, got %v", view.BehindSendHour)
+	if view.BehindSendHour != 21 {
+		t.Fatalf("expected behind hour 21 in view, got %d", view.BehindSendHour)
+	}
+
+	if !view.BehindSendHourIsCustom {
+		t.Fatalf("expected BehindSendHourIsCustom=true, got false")
 	}
 
 	if len(repo.upsertedSettings) != 1 || repo.upsertedSettings[0].BehindSendHour == nil || *repo.upsertedSettings[0].BehindSendHour != 21 {

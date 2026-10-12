@@ -127,7 +127,7 @@ const (
 // ReminderDefaults are applied when a user has no settings row yet.
 const (
 	DefaultTimezone          = "Asia/Jakarta"
-	DefaultSendHour          = 20
+	DefaultSendHour          = 18
 	DefaultQuietHoursEnabled = true
 	DefaultQuietStartMinutes = 22 * 60
 	DefaultQuietEndMinutes   = 4*60 + 30
