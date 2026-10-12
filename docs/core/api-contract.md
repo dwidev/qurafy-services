@@ -3907,6 +3907,7 @@ Read-model rekap mingguan untuk ditampilkan Senin pagi. Dibatasi ke Pro.
     "weekStart": "2026-09-28",
     "weekEnd": "2026-10-04",
     "weekLabel": "28 Sep - 4 Okt 2026",
+    "planName": "Khatam Ramadhan #1",
     "isEmpty": false,
     "totalDurationMinutes": 135,
     "totalPagesRead": 30,
@@ -3923,6 +3924,8 @@ Read-model rekap mingguan untuk ditampilkan Senin pagi. Dibatasi ke Pro.
         "pagesRead": 6,
         "isTargetMet": true,
         "planName": "Khatam Ramadhan #1",
+        "dayNumber": 1,
+        "totalDays": 30,
         "surahNameId": "Al-Ma'idah",
         "surahNameArabic": "المائدة",
         "startPosition": {
@@ -3979,7 +3982,11 @@ Read-model rekap mingguan untuk ditampilkan Senin pagi. Dibatasi ke Pro.
 
 _(Catatan: `dailyBreakdown` berisi tepat 7 item dari `weekStart` sampai `weekStart+6`. `status` bernilai salah satu dari `completed`, `paused`, `missed`, `today`, `upcoming`. Read-model ini dideduplikasi per `user + pekan lokal`. `isEmpty` bernilai `true` saat pekan itu tidak punya aktivitas sama sekali._
 
-_Field `planName`, `surahNameId`, `surahNameArabic` bersifat opsional dan hanya muncul saat hari itu punya jadwal khatam; hari tanpa jadwal menghilangkannya (`omitempty`). Saat satu tanggal punya lebih dari satu jadwal, jadwal dengan `dayNumber` terkecil yang dipakai. `surahNameId` adalah nama surah versi Indonesia dan `surahNameArabic` versi Arab._
+_Field `planName`, `dayNumber`, `totalDays`, `surahNameId`, `surahNameArabic` bersifat opsional dan hanya muncul saat hari itu punya jadwal khatam; hari tanpa jadwal menghilangkannya (`omitempty`). Saat satu tanggal punya lebih dari satu jadwal, jadwal dengan `dayNumber` terkecil yang dipakai. `surahNameId` adalah nama surah versi Indonesia dan `surahNameArabic` versi Arab._
+
+_`planName` di level atas (`data.planName`) adalah nama plan yang menandai pekan itu — plan dengan jumlah hari terbanyak di pekan tersebut, dan plan yang lebih tua yang menang bila jumlahnya sama. Field ini memudahkan app memberi judul rekap (mis. "Rekap pekan ini: Khatam Ramadhan #1"). Nilainya kosong (`omitempty`) bila tidak ada jadwal sama sekali di pekan itu. Bila pekan menyeberangi dua plan (satu khatam tutup Kamis, plan berikutnya mulai Jumat), `planName` per hari tetap menyebut plan yang berlaku pada hari itu, sedangkan `planName` level atas menyebut plan yang dominan._
+
+_`dayNumber` dan `totalDays` adalah nomor hari jadwal tersebut di dalam plan-nya dan total hari plan itu — dipakai app untuk menampilkan progres hari (mis. "Hari 1 dari 30"). Keduanya ikut `omitempty` seperti `planName`, jadi tidak muncul pada hari tanpa jadwal._
 
 _`startPosition` dan `endPosition` adalah rentang **sesi baca aktual** hari itu (bukan yang dijadwalkan): `startPosition` = sesi paling awal, `endPosition` = sesi paling akhir. Keduanya hanya muncul kalau ada sesi baca. Setiap posisi berisi `page`, `surah`, `verse`, `juz` (nullable — field hilang bila tidak diketahui) plus `surahNameId` (Indonesia) dan `surahNameArabic` (Arab)._
 

@@ -529,6 +529,8 @@ SELECT
     ps.id AS schedule_id,
     ps.plan_id,
     kp.name AS plan_name,
+    kp.total_days AS plan_total_days,
+    kp.start_date AS plan_start_date,
     ps.day_number,
     ps.scheduled_date,
     ps.start_position,

@@ -487,6 +487,129 @@ func TestGetWeeklyRecap_LowestDayNumberWinsOnDateCollision(t *testing.T) {
 	}
 }
 
+func TestGetWeeklyRecap_PicksDominantPlanForTheWeek(t *testing.T) {
+	// Mon-Thu belong to "Khatam Ramadhan", Fri belongs to "Khatam Syawal": the
+	// week is titled by the plan that covered the most days.
+	schedules := []entity.RecapSchedule{
+		{Date: parseDate("2020-01-06"), DayNumber: 1, TotalDays: 30, PlanName: "Khatam Ramadhan", PlanOrder: 100},
+		{Date: parseDate("2020-01-07"), DayNumber: 2, TotalDays: 30, PlanName: "Khatam Ramadhan", PlanOrder: 100},
+		{Date: parseDate("2020-01-08"), DayNumber: 3, TotalDays: 30, PlanName: "Khatam Ramadhan", PlanOrder: 100},
+		{Date: parseDate("2020-01-09"), DayNumber: 4, TotalDays: 30, PlanName: "Khatam Ramadhan", PlanOrder: 100},
+		{Date: parseDate("2020-01-10"), DayNumber: 1, TotalDays: 30, PlanName: "Khatam Syawal", PlanOrder: 200},
+	}
+
+	svc := usecase.New(&mockStatsReader{}).
+		WithTierProvider(mockTierProvider{tier: entitlement.TierPro}).
+		WithScheduleReader(&mockScheduleReader{schedules: schedules})
+
+	res, err := svc.GetWeeklyRecap(context.Background(), "user-1", "2020-01-06")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if res.PlanName != "Khatam Ramadhan" {
+		t.Errorf("expected week planName 'Khatam Ramadhan', got %q", res.PlanName)
+	}
+
+	// Per-day plan name, day number, and total days still describe that day.
+	monday := res.DailyBreakdown[0]
+	if monday.PlanName != "Khatam Ramadhan" || monday.DayNumber != 1 || monday.TotalDays != 30 {
+		t.Errorf("unexpected Monday plan fields: %+v", monday)
+	}
+
+	friday := res.DailyBreakdown[4]
+	if friday.PlanName != "Khatam Syawal" || friday.DayNumber != 1 || friday.TotalDays != 30 {
+		t.Errorf("unexpected Friday plan fields: %+v", friday)
+	}
+
+	// A day with no schedule carries no plan fields.
+	wednesday := res.DailyBreakdown[2]
+	if wednesday.PlanName == "" || wednesday.DayNumber == 0 {
+		t.Errorf("expected Wednesday plan fields, got %+v", wednesday)
+	}
+}
+
+func TestGetWeeklyRecap_DominantPlanTieGoesToOlderPlan(t *testing.T) {
+	// Each plan covers one day, so the older plan (lower plan order) names the week.
+	schedules := []entity.RecapSchedule{
+		{Date: parseDate("2020-01-06"), DayNumber: 10, PlanName: "Newer Plan", PlanOrder: 500},
+		{Date: parseDate("2020-01-07"), DayNumber: 99, PlanName: "Older Plan", PlanOrder: 100},
+	}
+
+	svc := usecase.New(&mockStatsReader{}).
+		WithTierProvider(mockTierProvider{tier: entitlement.TierPro}).
+		WithScheduleReader(&mockScheduleReader{schedules: schedules})
+
+	res, err := svc.GetWeeklyRecap(context.Background(), "user-1", "2020-01-06")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if res.PlanName != "Older Plan" {
+		t.Errorf("expected the older plan to win the tie, got %q", res.PlanName)
+	}
+}
+
+func TestGetWeeklyRecap_WeekPlanNameOmittedWithoutSchedules(t *testing.T) {
+	svc := usecase.New(&mockStatsReader{}).WithTierProvider(mockTierProvider{tier: entitlement.TierPro})
+
+	res, err := svc.GetWeeklyRecap(context.Background(), "user-1", "2020-01-06")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if res.PlanName != "" {
+		t.Errorf("expected empty week planName, got %q", res.PlanName)
+	}
+
+	marshaled, err := json.Marshal(res)
+	if err != nil {
+		t.Fatalf("marshal error: %v", err)
+	}
+
+	var payload map[string]any
+	if err := json.Unmarshal(marshaled, &payload); err != nil {
+		t.Fatalf("unmarshal error: %v", err)
+	}
+
+	if _, present := payload["planName"]; present {
+		t.Errorf("expected week-level planName omitted when no plan covers the week, got %v", payload["planName"])
+	}
+}
+
+func TestGetWeeklyRecap_PlanFieldsOmittedOnBareDay(t *testing.T) {
+	schedules := []entity.RecapSchedule{
+		{Date: parseDate("2020-01-06"), DayNumber: 1, TotalDays: 30, PlanName: "Khatam Ramadhan", PlanOrder: 100},
+	}
+
+	svc := usecase.New(&mockStatsReader{}).
+		WithTierProvider(mockTierProvider{tier: entitlement.TierPro}).
+		WithScheduleReader(&mockScheduleReader{schedules: schedules})
+
+	res, err := svc.GetWeeklyRecap(context.Background(), "user-1", "2020-01-06")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	marshaled, err := json.Marshal(res)
+	if err != nil {
+		t.Fatalf("marshal error: %v", err)
+	}
+
+	var payload map[string]any
+	if err := json.Unmarshal(marshaled, &payload); err != nil {
+		t.Fatalf("unmarshal error: %v", err)
+	}
+
+	days := payload["dailyBreakdown"].([]any)
+	tuesday := days[1].(map[string]any)
+	for _, key := range []string{"planName", "dayNumber", "totalDays"} {
+		if _, present := tuesday[key]; present {
+			t.Errorf("expected %q omitted for a schedule-less day, got %v", key, tuesday[key])
+		}
+	}
+}
+
 func TestGetWeeklyRecap_ScheduleReaderErrorDegradesGracefully(t *testing.T) {
 	stats := []entity.DailyStat{
 		{Date: parseDate("2020-01-06"), DurationSeconds: 600, PagesRead: 5, IsTargetMet: true},

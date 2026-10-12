@@ -187,6 +187,75 @@ func TestFindSchedulesForRecapCarriesFeelingMood(t *testing.T) {
 	}
 }
 
+// TestFindSchedulesForRecapCarriesPlanFields guards the plan identity the recap
+// needs to name the week: the plan name, its total days, and an order key derived
+// from the plan's start date (lower = older). A plan row that lost its start date
+// must still map — a zero key sorts first rather than panicking.
+func TestFindSchedulesForRecapCarriesPlanFields(t *testing.T) {
+	older := time.Date(2026, time.September, 1, 0, 0, 0, 0, time.UTC)
+
+	source := NewRecapScheduleSource(
+		fakeScheduleRepo{schedules: []khatamentity.RecapScheduleRow{
+			{
+				PlanName:      "Khatam Syawal",
+				PlanTotalDays: 30,
+				PlanStartDate: older.AddDate(0, 1, 0),
+				DayNumber:     1,
+				ScheduledDate: time.Date(2026, time.October, 1, 0, 0, 0, 0, time.UTC),
+				StartPosition: khatamentity.ReadingPosition{Page: 1, Surah: 1, Verse: 1, Juz: 1},
+			},
+			{
+				PlanName:      "Khatam Ramadhan",
+				PlanTotalDays: 30,
+				PlanStartDate: older,
+				DayNumber:     5,
+				ScheduledDate: time.Date(2026, time.September, 21, 0, 0, 0, 0, time.UTC),
+				StartPosition: khatamentity.ReadingPosition{Page: 106, Surah: 5, Verse: 1, Juz: 6},
+			},
+			{
+				PlanName:      "Plan Tanpa Tanggal",
+				PlanTotalDays: 7,
+				DayNumber:     1,
+				ScheduledDate: time.Date(2026, time.September, 22, 0, 0, 0, 0, time.UTC),
+				StartPosition: khatamentity.ReadingPosition{Page: 1, Surah: 1, Verse: 1, Juz: 1},
+			},
+		}},
+		fakeSurahLookup{surah: quranentity.Surah{ID: 5, NameSimple: "Al-Ma'idah"}},
+	)
+
+	rows, err := source.FindSchedulesForRecap(
+		context.Background(), "user-1",
+		time.Date(2026, time.September, 21, 0, 0, 0, 0, time.UTC),
+		time.Date(2026, time.October, 4, 0, 0, 0, 0, time.UTC),
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(rows) != 3 {
+		t.Fatalf("expected 3 schedules, got %d", len(rows))
+	}
+
+	ramadhan := rows[1]
+	if ramadhan.PlanName != "Khatam Ramadhan" {
+		t.Errorf("expected plan name passthrough, got %q", ramadhan.PlanName)
+	}
+	if ramadhan.TotalDays != 30 {
+		t.Errorf("expected totalDays 30, got %d", ramadhan.TotalDays)
+	}
+	if ramadhan.DayNumber != 5 {
+		t.Errorf("expected dayNumber 5, got %d", ramadhan.DayNumber)
+	}
+
+	syawal := rows[0]
+	if syawal.PlanOrder <= ramadhan.PlanOrder {
+		t.Errorf("expected the later plan to sort after the older one: %d vs %d", syawal.PlanOrder, ramadhan.PlanOrder)
+	}
+
+	if rows[2].PlanOrder != 0 {
+		t.Errorf("expected a zero order key for a plan without a start date, got %d", rows[2].PlanOrder)
+	}
+}
+
 // TestFindSchedulesForRecapOmitsMoodWhenAbsent guards the LEFT JOIN case: a day
 // with no reflection must not gain an empty mood object.
 func TestFindSchedulesForRecapOmitsMoodWhenAbsent(t *testing.T) {

@@ -875,6 +875,8 @@ SELECT
     ps.id AS schedule_id,
     ps.plan_id,
     kp.name AS plan_name,
+    kp.total_days AS plan_total_days,
+    kp.start_date AS plan_start_date,
     ps.day_number,
     ps.scheduled_date,
     ps.start_position,
@@ -900,6 +902,8 @@ type FindKhatamSchedulesForRecapRow struct {
 	ScheduleID       pgtype.UUID
 	PlanID           pgtype.UUID
 	PlanName         pgtype.Text
+	PlanTotalDays    int32
+	PlanStartDate    pgtype.Date
 	DayNumber        int32
 	ScheduledDate    pgtype.Date
 	StartPosition    []byte
@@ -922,6 +926,8 @@ func (q *Queries) FindKhatamSchedulesForRecap(ctx context.Context, arg FindKhata
 			&i.ScheduleID,
 			&i.PlanID,
 			&i.PlanName,
+			&i.PlanTotalDays,
+			&i.PlanStartDate,
 			&i.DayNumber,
 			&i.ScheduledDate,
 			&i.StartPosition,

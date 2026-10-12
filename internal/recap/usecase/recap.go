@@ -86,6 +86,8 @@ func (s *Service) GetWeeklyRecap(ctx context.Context, userID string, weekStartRa
 	totalDurationSeconds := 0
 	totalPagesRead := 0
 
+	var dominantPlan dominantPlanPicker
+
 	for i := range 7 {
 		day := weekStart.AddDate(0, 0, i)
 		dateStr := day.Format(timeutil.DateFormat)
@@ -113,12 +115,16 @@ func (s *Service) GetWeeklyRecap(ctx context.Context, userID string, weekStartRa
 
 		if sched, ok := scheduleByDate[dateStr]; ok {
 			recap.PlanName = sched.PlanName
+			recap.DayNumber = sched.DayNumber
+			recap.TotalDays = sched.TotalDays
 			recap.SurahNameID = sched.SurahNameID
 			recap.SurahNameArabic = sched.SurahNameArabic
 			recap.StartPosition = sched.StartPosition
 			recap.EndPosition = sched.EndPosition
 			recap.Sessions = sched.Sessions
 			recap.Reflection = sched.Reflection
+
+			dominantPlan.Observe(sched)
 		}
 
 		result.DailyBreakdown[i] = recap
@@ -142,8 +148,51 @@ func (s *Service) GetWeeklyRecap(ctx context.Context, userID string, weekStartRa
 	result.TotalDurationMinutes = timeutil.SecondsToMinutes(totalDurationSeconds)
 	result.TotalPagesRead = totalPagesRead
 	result.IsEmpty = result.ActiveDays == 0
+	result.PlanName = dominantPlan.Name()
 
 	return result, nil
+}
+
+// dominantPlanPicker chooses the plan that names the week. A week can straddle
+// two plans — one khatam ends Thursday, the next starts Friday — so the winner is
+// the plan covering the most days, with the older plan taking a tie. Empty plan
+// names are skipped: a nameless plan must not blank out the week's label.
+type dominantPlanPicker struct {
+	name  string
+	days  int
+	order int
+	set   bool
+}
+
+func (p *dominantPlanPicker) Observe(sched entity.RecapSchedule) {
+	if strings.TrimSpace(sched.PlanName) == "" {
+		return
+	}
+
+	if p.set && sched.PlanName == p.name {
+		p.days++
+
+		return
+	}
+
+	// A plan the picker has not seen yet: it wins when it covers more days than
+	// the incumbent, or the same days while being the older plan.
+	if p.set && p.days > 1 {
+		return
+	}
+
+	if p.set && sched.PlanOrder >= p.order {
+		return
+	}
+
+	p.name = sched.PlanName
+	p.days = 1
+	p.order = sched.PlanOrder
+	p.set = true
+}
+
+func (p *dominantPlanPicker) Name() string {
+	return p.name
 }
 
 func resolveDailyStatus(

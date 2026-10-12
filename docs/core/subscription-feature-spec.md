@@ -178,6 +178,7 @@ Tabel ini menetapkan hak akses, batas angka, dan status penegakan (*enforcement*
   - Bersifat *on-demand in-app banner* yang dipanggil aplikasi Flutter saat dibuka pada hari Senin (tanpa pengiriman push notification FCM pada v1).
   - Parameter `weekStart` wajib merupakan tanggal hari Senin waktu lokal pengguna.
   - Mengagregasikan data tilawah 7 hari pada pekan sebelumnya (Senin s/d Minggu): total durasi menit, jumlah halaman, konsistensi hari aktif, dan pemenuhan target harian.
+  - Menyertakan nama plan yang menandai pekan itu: `planName` di level pekan (plan dengan hari terbanyak di pekan tersebut) plus `planName`/`dayNumber`/`totalDays` per hari yang punya jadwal — sehingga banner bisa memberi judul "Rekap pekan ini: Khatam Ramadhan #1".
   - Mengembalikan *explicit empty state* jika tidak terdapat rekaman bacaan pada pekan terkait.
   - Gated Pro: Mengembalikan `422 WEEKLY_RECAP_PRO_REQUIRED`.
 

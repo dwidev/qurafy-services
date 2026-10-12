@@ -491,6 +491,8 @@ func (r *scheduleRepository) FindSchedulesForRecap(ctx context.Context, userID s
 			ScheduleID:    uuid.UUID(row.ScheduleID.Bytes).String(),
 			PlanID:        uuid.UUID(row.PlanID.Bytes).String(),
 			PlanName:      row.PlanName.String,
+			PlanTotalDays: int(row.PlanTotalDays),
+			PlanStartDate: row.PlanStartDate.Time,
 			DayNumber:     int(row.DayNumber),
 			ScheduledDate: row.ScheduledDate.Time,
 			StartPosition: unmarshalPosition(row.StartPosition),

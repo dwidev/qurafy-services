@@ -48,6 +48,8 @@ type DailyRecap struct {
 	PagesRead       int                `json:"pagesRead"`
 	IsTargetMet     bool               `json:"isTargetMet"`
 	PlanName        string             `json:"planName,omitempty"`
+	DayNumber       int                `json:"dayNumber,omitempty"`
+	TotalDays       int                `json:"totalDays,omitempty"`
 	SurahNameID     string             `json:"surahNameId,omitempty"`
 	SurahNameArabic string             `json:"surahNameArabic,omitempty"`
 	StartPosition   *RecapPosition     `json:"startPosition,omitempty"`
@@ -88,13 +90,16 @@ type ReflectionPayload struct {
 }
 
 // RecapSchedule is the per-date slice of a plan schedule the recap needs: which
-// plan the day belonged to, the surah it covered, the reflection when one exists
-// (plaintext mood plus ciphertext body), and the day's actual reading positions
-// and sessions. Deliberately narrow — no ids, no status.
+// plan the day belonged to (name plus the plan's 0-based age, used only to pick
+// the week's dominant plan), the surah it covered, the reflection when one
+// exists (plaintext mood plus ciphertext body), and the day's actual reading
+// positions and sessions. Deliberately narrow — no ids, no status.
 type RecapSchedule struct {
 	Date            time.Time
 	DayNumber       int
+	TotalDays       int
 	PlanName        string
+	PlanOrder       int
 	SurahNameID     string
 	SurahNameArabic string
 	StartPosition   *RecapPosition
@@ -107,10 +112,16 @@ type RecapSchedule struct {
 // allowable data, explicitly marking empty state when there was no reading
 // activity (MR-21, BR-RECAP). Reflections are included only as client-encrypted
 // ciphertext; the backend does not hold the plaintext.
+//
+// PlanName is the name of the khatam plan that covered the week — the plan with
+// the most days inside the week, oldest plan winning a tie — so the app can
+// title the recap ("Rekap pekan ini: Khatam Ramadhan"). It is empty when the
+// week has no schedule at all.
 type WeeklyRecap struct {
 	WeekStart            string       `json:"weekStart"`
 	WeekEnd              string       `json:"weekEnd"`
 	WeekLabel            string       `json:"weekLabel"`
+	PlanName             string       `json:"planName,omitempty"`
 	IsEmpty              bool         `json:"isEmpty"`
 	TotalDurationMinutes int          `json:"totalDurationMinutes"`
 	TotalPagesRead       int          `json:"totalPagesRead"`

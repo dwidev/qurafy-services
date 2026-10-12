@@ -381,15 +381,19 @@ type PlanSchedulesSummary struct {
 }
 
 // RecapScheduleRow is the narrow slice of a schedule the weekly recap needs:
-// which plan the day belonged to, the surah it covered, and — when present —
-// the reflection's plaintext mood plus its ciphertext. The mood (feeling_emoji,
-// feeling_label) is deliberately plaintext, per docs/khatam/schedule-reflections.md
-// §1: the app visualises and filters by it, so it is not part of the encrypted
-// payload. Only the reflection body stays ciphertext, never decrypted here.
+// which plan the day belonged to (name, total days, and the plan's start date —
+// the last one only so the recap can tell which overlapping plan is older), the
+// surah it covered, and — when present — the reflection's plaintext mood plus its
+// ciphertext. The mood (feeling_emoji, feeling_label) is deliberately plaintext,
+// per docs/khatam/schedule-reflections.md §1: the app visualises and filters by
+// it, so it is not part of the encrypted payload. Only the reflection body stays
+// ciphertext, never decrypted here.
 type RecapScheduleRow struct {
 	ScheduleID       string
 	PlanID           string
 	PlanName         string
+	PlanTotalDays    int
+	PlanStartDate    time.Time
 	DayNumber        int
 	ScheduledDate    time.Time
 	StartPosition    ReadingPosition

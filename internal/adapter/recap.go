@@ -129,7 +129,9 @@ func (a *RecapScheduleSource) FindSchedulesForRecap(ctx context.Context, userID 
 		item := recapentity.RecapSchedule{
 			Date:            timeutil.DateOnly(row.ScheduledDate),
 			DayNumber:       row.DayNumber,
+			TotalDays:       row.PlanTotalDays,
 			PlanName:        row.PlanName,
+			PlanOrder:       planOrderKey(row.PlanStartDate),
 			SurahNameID:     surahNameID,
 			SurahNameArabic: surahNameArabic,
 		}
@@ -167,6 +169,18 @@ func (a *RecapScheduleSource) FindSchedulesForRecap(ctx context.Context, userID 
 	}
 
 	return converted, nil
+}
+
+// planOrderKey turns a plan's start date into a monotonic key so the recap can
+// tell which of two plans sharing a week is older: the lower key wins. It is a
+// plain day count, not a business value, and a zero date (an unreadable row)
+// sorts first without panicking.
+func planOrderKey(startDate time.Time) int {
+	if startDate.IsZero() {
+		return 0
+	}
+
+	return int(timeutil.DateOnly(startDate).Unix() / 86400)
 }
 
 // sessionsByDate loads the week's sessions once and groups them by local
