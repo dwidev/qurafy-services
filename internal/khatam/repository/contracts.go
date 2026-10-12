@@ -93,6 +93,9 @@ type KhatamTx interface {
 	CreatePause(context.Context, entity.PlanPause) (entity.PlanPause, error)
 	UpdatePause(context.Context, string, time.Time, int) error
 	DeletePause(context.Context, string) error
+	// DeleteRunningPauses removes every unclosed pause (shift_days = 0) of the
+	// plan, including all segments a running pause accumulated by extension.
+	DeleteRunningPauses(context.Context, string) error
 	SetPausedUntil(ctx context.Context, planID string, pausedUntil *time.Time) error
 	UpdateTargetDate(context.Context, string, time.Time) error
 	IncrementAdjustmentCount(context.Context, string) error

@@ -434,6 +434,7 @@ type mockKhatamTx struct {
 	createPauseFn         func(ctx context.Context, pause entity.PlanPause) (entity.PlanPause, error)
 	updatePauseFn         func(ctx context.Context, pauseID string, endDate time.Time, shiftDays int) error
 	deletePauseFn         func(ctx context.Context, pauseID string) error
+	deleteRunningPausesFn func(ctx context.Context, planID string) error
 	setPausedUntilFn      func(ctx context.Context, planID string, pausedUntil *time.Time) error
 	updateTargetDateFn    func(ctx context.Context, planID string, targetDate time.Time) error
 	incrementAdjustmentFn func(ctx context.Context, planID string) error
@@ -447,6 +448,7 @@ type mockKhatamTx struct {
 	createdPlans     []entity.KhatamPlan
 	createdPauses    []entity.PlanPause
 	deletedPauses    []string
+	runningPauses    bool
 	updatedPauses    []pauseUpdateCall
 	pausedUntilCalls []*time.Time
 	targetDate       time.Time
@@ -566,6 +568,14 @@ func (m *mockKhatamTx) DeletePause(ctx context.Context, pauseID string) error {
 		return m.deletePauseFn(ctx, pauseID)
 	}
 	m.deletedPauses = append(m.deletedPauses, pauseID)
+	return nil
+}
+
+func (m *mockKhatamTx) DeleteRunningPauses(ctx context.Context, planID string) error {
+	if m.deleteRunningPausesFn != nil {
+		return m.deleteRunningPausesFn(ctx, planID)
+	}
+	m.runningPauses = true
 	return nil
 }
 

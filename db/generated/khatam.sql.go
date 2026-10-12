@@ -386,6 +386,22 @@ func (q *Queries) DeletePlanPause(ctx context.Context, id pgtype.UUID) error {
 	return err
 }
 
+const deleteRunningPausesByPlanID = `-- name: DeleteRunningPausesByPlanID :exec
+DELETE FROM plan_pauses
+WHERE plan_id = $1
+  AND shift_days = 0
+`
+
+// Removes every pause of a plan that has not been closed yet (shift_days = 0).
+// A finished pause always carries shift_days > 0: resume truncation and plan
+// cancellation both record the days actually paused, so zero-shift rows are
+// exactly the ones a same-day resume must discard — including every segment
+// created by extending a running pause.
+func (q *Queries) DeleteRunningPausesByPlanID(ctx context.Context, planID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, deleteRunningPausesByPlanID, planID)
+	return err
+}
+
 const deleteUntouchedSchedulesInPauseRanges = `-- name: DeleteUntouchedSchedulesInPauseRanges :exec
 DELETE FROM plan_schedules ps
 WHERE ps.plan_id = $1

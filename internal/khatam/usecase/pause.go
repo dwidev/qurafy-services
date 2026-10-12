@@ -363,6 +363,27 @@ func (s *Service) resumePlan(ctx context.Context, plan entity.KhatamPlan, today 
 	resumeDate := timeutil.DateOnly(today)
 	startDate := timeutil.DateOnly(latest.StartDate)
 
+	// Extending a running pause chains several zero-shift rows, so the latest row
+	// is only the tail of the break. The chain start decides whether the pause has
+	// begun: comparing against the tail would reject a same-day resume of an
+	// extended pause whose last segment starts in the future.
+	if latest.ShiftDays == 0 {
+		pauses, pausesErr := s.plans.FindPausesByPlanID(ctx, plan.ID)
+		if pausesErr != nil {
+			return entity.ResumeResult{}, pausesErr
+		}
+
+		for _, pause := range pauses {
+			if pause.ShiftDays != 0 {
+				continue
+			}
+
+			if chainStart := timeutil.DateOnly(pause.StartDate); timeutil.BeforeDate(chainStart, startDate) {
+				startDate = chainStart
+			}
+		}
+	}
+
 	if timeutil.BeforeDate(resumeDate, startDate) {
 		if timeutil.EqualDate(startDate, resumeDate.AddDate(0, 0, 1)) {
 			return s.cancelPause(ctx, plan, latest)
@@ -396,8 +417,8 @@ func (s *Service) resumePlan(ctx context.Context, plan entity.KhatamPlan, today 
 	}
 
 	shiftDays := 0
-	if !timeutil.BeforeDate(actualEnd, latest.StartDate) {
-		shiftDays = timeutil.DaysInclusive(latest.StartDate, actualEnd)
+	if !timeutil.BeforeDate(actualEnd, startDate) {
+		shiftDays = timeutil.DaysInclusive(startDate, actualEnd)
 	}
 
 	anchor, err := s.resolveRebuildAnchor(ctx, plan, today)
@@ -419,6 +440,15 @@ func (s *Service) resumePlan(ctx context.Context, plan entity.KhatamPlan, today 
 
 	if err := ktx.UpdatePause(ctx, latest.ID, actualEnd, shiftDays); err != nil {
 		return entity.ResumeResult{}, err
+	}
+
+	// The truncated tail row carries the whole break's history; the other zero-shift
+	// segments the extensions chained on are absorbed by it and must not survive,
+	// or their covered days keep rendering "paused" after the resume.
+	if latest.ShiftDays == 0 && startDate != timeutil.DateOnly(latest.StartDate) {
+		if err := ktx.DeleteRunningPauses(ctx, plan.ID); err != nil {
+			return entity.ResumeResult{}, err
+		}
 	}
 
 	if err := ktx.SetPausedUntil(ctx, plan.ID, nil); err != nil {
@@ -460,9 +490,11 @@ func (s *Service) resumePlan(ctx context.Context, plan entity.KhatamPlan, today 
 }
 
 // cancelPause drops a pause that never took effect because the reader resumed on
-// the day it started. No day was skipped, so the row is deleted rather than kept
+// the day it started. No day was skipped, so the rows are deleted rather than kept
 // as a zero-length pause: the pause quota (which counts rows), the total-shift
-// quota, the frozen streak, and the target date all stay untouched. The plan is
+// quota, the frozen streak, and the target date all stay untouched. Every
+// unclosed segment is removed, because extending a running pause chains several
+// zero-shift rows that all belong to the same never-taken break. The plan is
 // simply unpaused and the schedule is left exactly as it is, because no scheduled
 // day inside the pause was ever out of reach.
 func (s *Service) cancelPause(ctx context.Context, plan entity.KhatamPlan, latest entity.PlanPause) (entity.ResumeResult, error) {
@@ -475,7 +507,7 @@ func (s *Service) cancelPause(ctx context.Context, plan entity.KhatamPlan, lates
 		_ = txn.Rollback(ctx)
 	}()
 
-	if err := ktx.DeletePause(ctx, latest.ID); err != nil {
+	if err := ktx.DeleteRunningPauses(ctx, plan.ID); err != nil {
 		return entity.ResumeResult{}, err
 	}
 

@@ -293,6 +293,16 @@ WHERE id = $1;
 DELETE FROM plan_pauses
 WHERE id = $1;
 
+-- name: DeleteRunningPausesByPlanID :exec
+-- Removes every pause of a plan that has not been closed yet (shift_days = 0).
+-- A finished pause always carries shift_days > 0: resume truncation and plan
+-- cancellation both record the days actually paused, so zero-shift rows are
+-- exactly the ones a same-day resume must discard — including every segment
+-- created by extending a running pause.
+DELETE FROM plan_pauses
+WHERE plan_id = $1
+  AND shift_days = 0;
+
 -- name: FindPauseRangesByPlanID :many
 SELECT start_date, end_date
 FROM plan_pauses

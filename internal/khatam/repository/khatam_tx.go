@@ -180,6 +180,15 @@ func (h *khatamTx) DeletePause(ctx context.Context, pauseID string) error {
 	return generated.New(h.tx).DeletePlanPause(ctx, parsed)
 }
 
+func (h *khatamTx) DeleteRunningPauses(ctx context.Context, planID string) error {
+	parsed, err := parseUUID(planID)
+	if err != nil {
+		return err
+	}
+
+	return generated.New(h.tx).DeleteRunningPausesByPlanID(ctx, parsed)
+}
+
 func (h *khatamTx) SetPausedUntil(ctx context.Context, planID string, pausedUntil *time.Time) error {
 	parsed, err := parseUUID(planID)
 	if err != nil {

@@ -106,6 +106,15 @@ func newPauseFixture(t *testing.T, plan entity.KhatamPlan, setup func(*pauseFixt
 		}
 	}
 
+	// Mirror the bulk cancel the way the database would: every unclosed
+	// (zero-shift) pause the fixture created is removed.
+	if fixture.ktx.deleteRunningPausesFn == nil {
+		fixture.ktx.deleteRunningPausesFn = func(_ context.Context, _ string) error {
+			fixture.ktx.runningPauses = true
+			return nil
+		}
+	}
+
 	return fixture
 }
 
@@ -129,6 +138,12 @@ func (f *pauseFixture) livePauses() []entity.PlanPause {
 				pause.EndDate = updated.EndDate
 				pause.ShiftDays = updated.ShiftDays
 			}
+		}
+
+		// A truncated tail row now carries shift_days > 0, so it survives the
+		// bulk running-pause delete the way the database would.
+		if f.ktx.runningPauses && pause.ShiftDays == 0 {
+			continue
 		}
 
 		live = append(live, pause)
@@ -996,9 +1011,9 @@ func TestResume_DerivedKeyDedupesRetryWithoutRequestID(t *testing.T) {
 }
 
 // Resuming on the day a pause starts means no day was skipped, so the pause is
-// cancelled outright: the row is dropped, the target does not move, and the pause
-// quota is not spent. Recording it as a one-day pause would charge the reader for
-// a day they never lost.
+// cancelled outright: every unclosed pause row is dropped, the target does not
+// move, and the pause quota is not spent. Recording it as a one-day pause would
+// charge the reader for a day they never lost.
 func TestResume_OnPauseStartDateCancelsThePause(t *testing.T) {
 	today := timeutil.Today()
 	oldTarget := today.AddDate(0, 0, 25)
@@ -1020,8 +1035,8 @@ func TestResume_OnPauseStartDateCancelsThePause(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if len(fixture.ktx.deletedPauses) != 1 || fixture.ktx.deletedPauses[0] != "pause-1" {
-		t.Errorf("expected pause-1 to be deleted, got %v", fixture.ktx.deletedPauses)
+	if !fixture.ktx.runningPauses {
+		t.Error("expected every running pause row to be deleted")
 	}
 
 	if len(fixture.ktx.updatedPauses) != 0 {
@@ -1075,8 +1090,72 @@ func TestResume_SameDayWhenPauseStartsTomorrowCancels(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if len(fixture.ktx.deletedPauses) != 1 || fixture.ktx.deletedPauses[0] != "pause-1" {
-		t.Errorf("expected pause-1 to be deleted, got %v", fixture.ktx.deletedPauses)
+	if !fixture.ktx.runningPauses {
+		t.Error("expected every running pause row to be deleted")
+	}
+
+	if len(fixture.ktx.updatedPauses) != 0 {
+		t.Errorf("expected no pause row to be truncated, got %v", fixture.ktx.updatedPauses)
+	}
+
+	if result.Shift.ShiftDays != 0 {
+		t.Errorf("expected no shift, got %d", result.Shift.ShiftDays)
+	}
+
+	if !result.Shift.OldTargetDate.Equal(timeutil.DateOnly(oldTarget)) || !result.Shift.NewTargetDate.Equal(timeutil.DateOnly(oldTarget)) {
+		t.Errorf("expected the target to stay at %v, got %v -> %v",
+			timeutil.DateOnly(oldTarget), result.Shift.OldTargetDate, result.Shift.NewTargetDate)
+	}
+
+	if fixture.ktx.pausedUntilCalls[len(fixture.ktx.pausedUntilCalls)-1] != nil {
+		t.Error("expected the plan to be unpaused")
+	}
+}
+
+// The production report: pause, extend the pause, then resume on the same day.
+// Extension chains several zero-shift rows, and cancelling only the latest one
+// left the earlier segments alive — every schedule day they covered kept
+// rendering "Dijeda" after the plan was already resumed. The cancel must sweep
+// all unclosed segments in one transaction.
+func TestResume_SameDayCancelsEveryExtendedSegment(t *testing.T) {
+	today := timeutil.Today()
+	oldTarget := today.AddDate(0, 0, 25)
+
+	plan := activePlan()
+	plan.TargetDate = oldTarget
+	plan.IsPaused = true
+	pausedUntil := today.AddDate(0, 0, 4)
+	plan.PausedUntil = &pausedUntil
+
+	// Two chained segments from extending: [today, today+1] and [today+2, today+4].
+	// The latest one (pause-2) is what FindLatestPauseByPlanID returns.
+	chain := []entity.PlanPause{
+		{ID: "pause-1", PlanID: "plan-1", Sequence: 1, StartDate: today, EndDate: today.AddDate(0, 0, 1)},
+		{ID: "pause-2", PlanID: "plan-1", Sequence: 2, StartDate: today.AddDate(0, 0, 2), EndDate: pausedUntil},
+	}
+
+	fixture := newPauseFixture(t, plan, func(f *pauseFixture) {
+		f.ktx.createdPauses = chain
+		f.planRepo.latestPauseFn = func(context.Context, string) (entity.PlanPause, bool, error) {
+			return chain[len(chain)-1], true, nil
+		}
+		f.planRepo.pausesFn = func(context.Context, string) ([]entity.PlanPause, error) {
+			return f.livePauses(), nil
+		}
+	})
+
+	result, err := fixture.svc.Resume(context.Background(), "plan-1", "user-1", "")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if !fixture.ktx.runningPauses {
+		t.Fatal("expected the bulk running-pause delete to run")
+	}
+
+	// No pause history survives a same-day resume of a never-taken break.
+	if live := fixture.livePauses(); len(live) != 0 {
+		t.Errorf("expected no pause rows to remain, got %v", live)
 	}
 
 	if len(fixture.ktx.updatedPauses) != 0 {
@@ -1334,8 +1413,8 @@ func TestResume_RetryAfterCancelIsIdempotent(t *testing.T) {
 		t.Fatalf("expected the retry to return the snapshot, got %v", err)
 	}
 
-	if len(fixture.ktx.deletedPauses) != 1 {
-		t.Errorf("expected exactly 1 pause delete after a retry, got %v", fixture.ktx.deletedPauses)
+	if !fixture.ktx.runningPauses {
+		t.Errorf("expected the running-pause sweep to run once after a retry, got %v", fixture.ktx.deletedPauses)
 	}
 }
 
