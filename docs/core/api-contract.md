@@ -3132,6 +3132,7 @@ _(Catatan: `byCategory` disertakan karena aplikasi menampilkan tiga tab dan memb
     "hikmahEnabled": true,
     "hikmahEffectiveSendTime": "05:00",
     "pencapaianEnabled": true,
+    "groupEnabled": true,
     "quietHours": {
       "enabled": true,
       "startMinutes": 1320,
@@ -3143,19 +3144,20 @@ _(Catatan: `byCategory` disertakan karena aplikasi menampilkan tiga tab dan memb
 }
 ```
 
-_(Catatan: `hikmahEnabled` berdefault `true` — mutiara ayat menyala sendiri sejak pemasangan, berbeda dari pengingat (`BR-NOTIF-10`). Jam kirimnya **tetap** untuk semua pengguna: pukul **05:00 waktu lokal** pembaca, sehingga tidak ada lagi pilihan jam per pengguna. `hikmahEffectiveSendTime` adalah jam yang benar-benar akan dipakai hari ini setelah pergeseran jam tenang, dengan bentuk yang sama seperti `effectiveSendTime` pada §4.1. `quietHours` adalah jendela milik pengaturan pengingat yang sama; ia tidak pernah disimpan ulang di sini, sehingga kedua endpoint selalu menampilkan angka yang identik.)_
+_(Catatan: `hikmahEnabled` berdefault `true` — mutiara ayat menyala sendiri sejak pemasangan, berbeda dari pengingat (`BR-NOTIF-10`). Jam kirimnya **tetap** untuk semua pengguna: pukul **05:00 waktu lokal** pembaca, sehingga tidak ada lagi pilihan jam per pengguna. `hikmahEffectiveSendTime` adalah jam yang benar-benar akan dipakai hari ini setelah pergeseran jam tenang, dengan bentuk yang sama seperti `effectiveSendTime` pada §4.1. `groupEnabled` berdefault `true` untuk **semua tier** dan menyala/mematikan seluruh kategori `kelompok` sekaligus — bukan per jenis event (`BR-NOTIF-14`); mematikannya tidak memengaruhi pengingat bacaan pribadi. `quietHours` adalah jendela milik pengaturan pengingat yang sama; ia tidak pernah disimpan ulang di sini, sehingga kedua endpoint selalu menampilkan angka yang identik.)_
 
 ### 5.6 Update Notification Preferences
 
 - **Endpoint:** `PATCH /api/v1/notifications/preferences`
-- **Description:** Mengubah sakelar mutiara ayat dan pencapaian. Semua field **opsional**: field yang tidak dikirim tidak diubah. Endpoint ini juga yang dipanggil aksi "matikan" dari dalam pemberitahuan mutiara ayat, sehingga pembisuan berjalan satu langkah (`BR-NOTIF-10`).
+- **Description:** Mengubah sakelar mutiara ayat, pencapaian, dan kelompok. Semua field **opsional**: field yang tidak dikirim tidak diubah. Endpoint ini juga yang dipanggil aksi "matikan" dari dalam pemberitahuan mutiara ayat, sehingga pembisuan berjalan satu langkah (`BR-NOTIF-10`).
 
 **Request Body:**
 
 ```json
 {
   "hikmahEnabled": false,
-  "pencapaianEnabled": true
+  "pencapaianEnabled": true,
+  "groupEnabled": false
 }
 ```
 

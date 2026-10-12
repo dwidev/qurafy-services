@@ -85,3 +85,57 @@ func TestUpdatePreferencesNeverRejectsAnUnrelatedToggle(t *testing.T) {
 		t.Error("expected shifted to be true")
 	}
 }
+
+// TestGroupEnabledDefaultsOn pins BR-NOTIF-14: a brand-new reader has the whole
+// 'kelompok' category on, without touching it, for every tier.
+func TestGroupEnabledDefaultsOn(t *testing.T) {
+	service := preferencesService(entity.Schedule{
+		Timezone: "Asia/Jakarta",
+		QuietHours: quiethours.QuietHours{
+			Enabled: true,
+		},
+	})
+
+	view, err := service.GetPreferences(context.Background(), "user-1")
+	if err != nil {
+		t.Fatalf("get preferences: %v", err)
+	}
+
+	if !view.GroupEnabled {
+		t.Error("expected the group category to be on by default (BR-NOTIF-14)")
+	}
+}
+
+// TestUpdatePreferencesPatchesGroupEnabledWithoutDisturbingOthers proves the
+// switch is a true patch: turning group off leaves the verse and achievement
+// switches alone.
+func TestUpdatePreferencesPatchesGroupEnabledWithoutDisturbingOthers(t *testing.T) {
+	service := preferencesService(entity.Schedule{
+		Timezone: "Asia/Jakarta",
+		QuietHours: quiethours.QuietHours{
+			Enabled: true,
+		},
+	})
+
+	off := false
+
+	view, err := service.UpdatePreferences(context.Background(), UpdatePreferencesInput{
+		UserID:       "user-1",
+		GroupEnabled: &off,
+	})
+	if err != nil {
+		t.Fatalf("expected the group toggle to be accepted, got %v", err)
+	}
+
+	if view.GroupEnabled {
+		t.Error("expected the group switch to be off")
+	}
+
+	if !view.HikmahEnabled {
+		t.Error("expected the verse switch to stay on")
+	}
+
+	if !view.PencapaianEnabled {
+		t.Error("expected the achievement switch to stay on")
+	}
+}

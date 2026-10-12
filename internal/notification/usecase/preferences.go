@@ -19,6 +19,7 @@ type PreferencesView struct {
 	EffectiveSendTime string
 	Shifted           bool
 	PencapaianEnabled bool
+	GroupEnabled      bool
 	QuietHours        quiethours.QuietHours
 }
 
@@ -30,6 +31,7 @@ type UpdatePreferencesInput struct {
 	UserID            string
 	HikmahEnabled     *bool
 	PencapaianEnabled *bool
+	GroupEnabled      *bool
 }
 
 // GetPreferences returns the reader's switches, creating nothing. A reader who
@@ -73,6 +75,10 @@ func (s *Service) UpdatePreferences(ctx context.Context, input UpdatePreferences
 		preferences.PencapaianEnabled = *input.PencapaianEnabled
 	}
 
+	if input.GroupEnabled != nil {
+		preferences.GroupEnabled = *input.GroupEnabled
+	}
+
 	schedule, err := s.scheduleFor(ctx, input.UserID)
 	if err != nil {
 		return PreferencesView{}, err
@@ -114,6 +120,7 @@ func buildPreferencesView(preferences entity.Preferences, schedule entity.Schedu
 	view := PreferencesView{
 		HikmahEnabled:     preferences.HikmahEnabled,
 		PencapaianEnabled: preferences.PencapaianEnabled,
+		GroupEnabled:      preferences.GroupEnabled,
 		QuietHours:        schedule.QuietHours,
 	}
 
