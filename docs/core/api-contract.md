@@ -2745,7 +2745,7 @@ Dua catatan yang berlaku untuk seluruh area ini:
 }
 ```
 
-_(Catatan: `offerAvailable` bernilai `false` selama pengguna belum pernah membuat rencana khatam — itu cara `BR-REM-1` menahan penawaran sampai rencana pertama ada. `shifted` bernilai `true` bila `effectiveSendTime` berbeda dari `sendHour` karena jam tenang. `nextSendAt` bernilai `null` bila jenis itu tidak punya jadwal berikutnya, misalnya karena tidak ada rencana aktif. Contoh di atas menggambarkan pengguna Free yang pernah Pro dan memilih jam 23: jam yang berlaku adalah default 20, sementara jam tersimpannya tetap 23.)_
+_(Catatan: `offerAvailable` bernilai `false` selama pengguna belum pernah membuat rencana khatam — itu cara `BR-REM-1` menahan penawaran sampai rencana pertama ada. `shifted` bernilai `true` bila `effectiveSendTime` berbeda dari `sendHour` karena jam tenang. `nextSendAt` bernilai `null` bila jenis itu tidak punya jadwal berikutnya, misalnya karena tidak ada rencana aktif. Untuk `weekend`, `nextSendAt` menunjuk **Jumat berikutnya** pada jam kirim (bukan "besok"), karena pengingat akhir pekan hanya terpicu pada hari Jumat; `daily` dan `behind` tetap memakai slot jam kirim berikutnya. Contoh di atas menggambarkan pengguna Free yang pernah Pro dan memilih jam 23: jam yang berlaku adalah default 20, sementara jam tersimpannya tetap 23.)_
 
 **Error:**
 

@@ -97,8 +97,7 @@ func (s *Service) ProcessDue(ctx context.Context, now time.Time, limit int, catc
 const stalePendingAge = 10 * time.Minute
 
 // processUserGroup handles every due reminder of one reader at once, because the
-// one-per-day rule and the daily ceiling are properties of the group, not of a
-// single row.
+// daily ceiling is a property of the group, not of a single row.
 func (s *Service) processUserGroup(
 	ctx context.Context,
 	group []entity.ScheduledReminder,
@@ -133,44 +132,41 @@ func (s *Service) processUserGroup(
 		decisions = append(decisions, decision)
 	}
 
-	winner := -1
+	// The contextual kinds (weekend, behind) are no longer cancelled by the daily
+	// reminder: every kind that fits the package ceiling is delivered. Priority
+	// only orders who spends the ceiling first, so the more informative kinds are
+	// favoured when the day's allowance is tight — it never silences a kind that
+	// still has room.
+	sort.SliceStable(decisions, func(i, j int) bool {
+		return entity.Priority(decisions[i].Kind) > entity.Priority(decisions[j].Kind)
+	})
+
+	dispatches := make([]Dispatch, 0, len(decisions))
+
+	// approved counts the non-resume reminders this pass is about to send, so two
+	// due kinds in the same batch cannot both pass the ceiling on stale stored
+	// counts. A resume is exempt: it is a one-shot state-change message, not a
+	// reminder in the package-quota sense, and BR-PAUSE-11 promises it exactly
+	// once per pause. A reader who resumes the same day after the daily already
+	// went out still gets the comeback message.
+	approved := 0
 
 	for index := range decisions {
-		if decisions[index].Send {
-			if winner < 0 || beats(decisions[index], decisions[winner]) {
-				winner = index
+		decision := decisions[index]
+
+		if decision.Send && decision.Kind != entity.ReminderKindResume {
+			if sentToday+approved >= limits.ReminderMaxPerDay {
+				reason := entity.SkipTierLimit
+				decision.Send = false
+				decision.Log = true
+				decision.Status = entity.ReminderStatusSkipped
+				decision.SkipReason = &reason
+			} else {
+				approved++
 			}
 		}
-	}
 
-	// The package ceiling caps how many reminders go out in a local day. A resume
-	// is exempt: it is a one-shot state-change message, not a reminder in the
-	// package-quota sense, and BR-PAUSE-11 promises it exactly once per pause. A
-	// reader who resumes the same day after the daily already went out still gets
-	// the comeback message.
-	if winner >= 0 && decisions[winner].Kind != entity.ReminderKindResume && sentToday >= limits.ReminderMaxPerDay {
-		reason := entity.SkipTierLimit
-		decisions[winner].Send = false
-		decisions[winner].Log = true
-		decisions[winner].Status = entity.ReminderStatusSkipped
-		decisions[winner].SkipReason = &reason
-		winner = -1
-	}
-
-	dispatches := make([]Dispatch, 0, 1)
-
-	for index, decision := range decisions {
-		if index != winner && decision.Send {
-			// A higher-priority kind went out today, so this one is recorded as
-			// skipped rather than sent later at a different hour.
-			reason := entity.SkipHigherPrioritySent
-			decision.Send = false
-			decision.Log = true
-			decision.Status = entity.ReminderStatusSkipped
-			decision.SkipReason = &reason
-		}
-
-		outcome, err := s.recordDecision(ctx, decision, index == winner)
+		outcome, err := s.recordDecision(ctx, decision, decision.Send)
 		if err != nil {
 			return nil, summary, err
 		}
@@ -381,7 +377,7 @@ func (s *Service) ReconcileDormant(ctx context.Context, now time.Time, limit int
 		// the slot a revived reminder wakes at.
 		scheduled := s.effectiveSharedSettings(row.Shared, tier)
 
-		if err := s.reminders.UpdateNextSendAt(ctx, row.Reminder.ID, nextSlotAfter(now, scheduled, loc)); err != nil {
+		if err := s.reminders.UpdateNextSendAt(ctx, row.Reminder.ID, slotForKind(row.Reminder.Kind, now, scheduled, loc)); err != nil {
 			return revived, err
 		}
 
@@ -415,20 +411,6 @@ func applyCatchUp(decision Decision, row entity.ScheduledReminder, now time.Time
 	decision.SkipReason = &reason
 
 	return decision
-}
-
-// beats reports whether the left decision should win the day over the right one.
-// Priority decides; the kind name breaks ties so the outcome does not depend on
-// map iteration order.
-func beats(left Decision, right Decision) bool {
-	leftPriority := entity.Priority(left.Kind)
-	rightPriority := entity.Priority(right.Kind)
-
-	if leftPriority != rightPriority {
-		return leftPriority > rightPriority
-	}
-
-	return left.Kind < right.Kind
 }
 
 func groupByUser(rows []entity.ScheduledReminder) [][]entity.ScheduledReminder {

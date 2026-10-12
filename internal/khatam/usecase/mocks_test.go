@@ -188,7 +188,6 @@ type mockScheduleRepo struct {
 	pauseRangesFn         func(ctx context.Context, planID string) ([]entity.PauseRange, error)
 	maxDayNumberFn        func(ctx context.Context, planID string) (int, error)
 	lastKeptFn            func(ctx context.Context, planID string) (time.Time, bool, error)
-	isBehindFn            func(ctx context.Context, planID string, before time.Time) (bool, error)
 }
 
 func (m *mockScheduleRepo) CreateMany(ctx context.Context, schedules []entity.PlanSchedule) error {
@@ -663,11 +662,4 @@ func (m *mockScheduleRepo) FindSessionsForRecap(ctx context.Context, userID stri
 
 func (m *mockKhatamTx) CreateReflection(ctx context.Context, ref entity.ScheduleReflection) (entity.ScheduleReflection, error) {
 	return ref, nil
-}
-
-func (m *mockScheduleRepo) IsBehind(ctx context.Context, planID string, before time.Time) (bool, error) {
-	if m.isBehindFn != nil {
-		return m.isBehindFn(ctx, planID, before)
-	}
-	return false, nil
 }

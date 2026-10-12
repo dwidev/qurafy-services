@@ -327,7 +327,7 @@ Catatan desain:
 - **Empat tabel, bukan tiga.** `docs/core/backend-roadmap.md` §10.1 menyebut `user_reminders` memuat "jam kirim, zona waktu, jam tenang, jenis pengingat, aktif". Kolom tingkat-pengguna dipisah ke `user_reminder_settings` karena menaruhnya di tiap baris jenis berarti satu nilai yang sama hidup di sampai tiga baris, dan penulisan yang hanya menyasar satu baris akan membuatnya melenceng tanpa error. Pemisahan ini juga memberi setiap field tepat satu rumah. Baris roadmap itu ikut diperbarui.
 - `kind` pada `user_reminders` sengaja tidak memuat `resume`. Pesan saat jeda berakhir bersifat sistem: ia tidak pernah punya baris pengaturan, sehingga tidak dapat dimatikan dan tidak dapat dinyalakan keliru (§2.9).
 - `send_hour` bertipe menit-dari-tengah-malam pada jam tenang, tetapi jam bulat pada jam kirim. Jam kirim sengaja hanya jam bulat: pengguna memilih "jam 8 malam", dan menit tidak menambah kemampuan apa pun yang diminta PRD.
-- `next_send_at` adalah **waktu kirim berikutnya yang sudah memperhitungkan jam tenang** (§2.4) dan **penanda dorman** ketika `NULL` (§2.6).
+- `next_send_at` adalah **waktu kirim berikutnya yang sudah memperhitungkan jam tenang** (§2.4) dan **penanda dorman** ketika `NULL` (§2.6). Untuk `weekend`, nilainya menunjuk **Jumat berikutnya** pada jam kirim (bukan slot berikutnya), karena pengingat akhir pekan hanya terpicu pada hari Jumat; `daily` dan `behind` memakai slot jam kirim berikutnya.
 - `last_reconciled_at` adalah kursor bergilir untuk menghidupkan kembali baris dorman. Ia tidak memakai `updated_at` karena kolom itu harus tetap berarti "pengguna mengubah ini".
 - `reminder_logs.plan_id` nullable dengan `ON DELETE SET NULL`. `BR-REM-8` menuntut pengingat terikat pada rencana yang berjalan **saat kirim**, tetapi catatan pengukuran harus bertahan kalau rencana dihapus. Ikatan ditegakkan saat kirim, bukan lewat `NOT NULL`.
 - `reminder_logs.pause_ended_on` hanya terisi pada baris `resume`, dijaga constraint `ck_reminder_logs_resume`. Indeks unik parsial `uq_reminder_logs_resume_pause` menjamin satu pesan kembali per jeda (`BR-PAUSE-11`). Dua rentang jeda tidak mungkin berbagi `end_date` karena `plan_pauses.sequence` unik dan perpanjangan wajib mulai sehari setelah `end_date` sebelumnya (`plan_pauses` §1.3).
@@ -340,7 +340,7 @@ Catatan desain:
 | Batas | Di mana | Mekanisme |
 | --- | --- | --- |
 | Satu pengingat per (pengguna, tanggal lokal, jenis) | **DB** | `uq_reminder_logs_slot`. Jalur kirim mengklaim slot dengan `INSERT … ON CONFLICT (user_id, local_date, kind) DO NOTHING RETURNING id`. Tidak ada baris yang kembali berarti slot sudah diambil. Aman dari balapan. |
-| Satu pengingat per pengguna per hari lokal | **Service** | Prioritas `resume` > `behind` > `weekend` > `daily` (§2.3); yang kalah dicatat `skipped` dengan `skip_reason = 'higher_priority_sent'`. |
+| Satu pengingat per pengguna per hari lokal | **Service** | Langit-langit paket (`BR-REM-2`) dihitung kumulatif dari `reminder_logs` berstatus sent ditambah yang disetujui pass berjalan; jenis kontekstual (`weekend`/`behind`) tidak lagi saling meniadakan lewat prioritas (§2.3). |
 | Satu pesan kembali per jeda | **DB** | `uq_reminder_logs_resume_pause` (parsial). |
 | Satu baris pengaturan per (pengguna, jenis) | **DB** | `uq_user_reminders_user_kind`. |
 | Langit-langit frekuensi paket (`BR-REM-2`) | **Service** | `entitlement.Limits.ReminderMaxPerDay`. Indeks unik tidak dapat menyatakan angka yang berbeda per paket. Dihitung dari `reminder_logs` dengan `status IN ('sent', 'pending')` — baris `failed`/`skipped`/`cancelled` tidak sampai ke pengguna, jadi tidak memakan jatah. |
@@ -355,16 +355,16 @@ Empat jenis, tiga di antaranya dapat dimatikan pengguna:
 | --- | --- | --- | --- |
 | `daily` | Gratis (`MR-7`) | Ada | Jatuh tempo setiap hari lokal, kecuali pengguna sudah membaca hari itu (`BR-REM-10`). |
 | `weekend` | Pro | Ada | Jatuh tempo pada hari **Jumat** lokal, yaitu sehari sebelum akhir pekan (Sabtu–Minggu). |
-| `behind` | Pro | Ada | Jatuh tempo bila ada minimal **satu** hari lampau yang belum dibaca. |
+| `behind` | Pro | Ada | Jatuh tempo setelah jam kirim harian lewat, bila hari ini ada jadwal dan belum dibaca — pengingat "jaring pengaman". |
 | `resume` | Semua | **Tidak ada** | Rencana yang dijeda selesai masa jedanya, dalam jendela 72 jam (`BR-PAUSE-11`). |
 
-**Satu kiriman per pengguna per hari lokal.** Bila lebih dari satu jenis jatuh tempo pada hari yang sama, hanya satu yang dikirim, dipilih menurut prioritas `resume` > `behind` > `weekend` > `daily`. Jenis yang kalah dicatat `skipped` dengan `skip_reason = 'higher_priority_sent'`.
+**Jenis kontekstual tidak saling meniadakan.** `daily`, `weekend`, dan `behind` yang jatuh tempo pada hari yang sama **semuanya dikirim** selama masih muat di langit-langit paket (`BR-REM-2`: Free 1, Pro 3). Prioritas `resume` > `behind` > `weekend` > `daily` hanya menentukan **urutan siapa yang memakai jatah lebih dulu** ketika jatah hari itu ketat; ia tidak pernah membungkam jenis yang masih punya sisa jatah. Jenis yang melewati langit-langit dicatat `skipped` dengan `skip_reason = 'tier_limit'`.
 
-Alasannya kutipan PRD §5.4 sendiri: *"Yang dibeli Pro adalah pengingat yang tepat sasaran, **bukan pengingat yang lebih banyak**."* Tanpa aturan ini, hari Jumat di mana pengguna juga tertinggal akan memicu tiga notifikasi pada jam yang sama — persis risiko yang PRD §5.7 sebut sebagai risiko utama. Batas tiga per hari (`BR-REM-2`, `subscription-feature-spec.md` §2) tetap dijaga sebagai **langit-langit**, bukan target; membatasi diri pada satu per hari tidak pernah melanggar langit-langit.
+Ini menggantikan aturan lama "satu kiriman per hari" yang memakai `higher_priority_sent`. Alasan perubahan: membiarkan `weekend` kalah dari `behind` di hari Jumat berarti pengguna Pro membayar pengingat kontekstual yang bisa diam-diam tidak pernah terkirim — persis kebalikan dari janji "pengingat tepat sasaran". Dedah ini tetap tunduk langit-langit, jadi risiko notifikasi berlebihan yang dulu dikhawatirkan tetap dijaga oleh `BR-REM-2`, bukan oleh prioritas yang saling meniadakan.
 
-**Ambang `behind` adalah satu hari lampau.** Angka ini tidak ada di PRD dan ditetapkan di sini. Perhitungannya **diturunkan dari jadwal, bukan dibaca dari kolom `status`**: baris dihitung tertinggal bila `scheduled_date < hari ini` dan `status IS NULL OR status = 'missed'`. Sebabnya `MarkPastSchedulesAsMissed` hanya berjalan di jalur baca aplikasi (`internal/khatam/usecase/schedule.go`, `overview.go`, `plan.go`), sehingga pengguna yang belum membuka aplikasi akan selamanya terlihat tidak tertinggal kalau kita membaca kolom `status` saja.
+**Ambang `behind` adalah "hari ini belum dibaca".** Pemicunya bukan "hari lampau yang tertinggal", melainkan: hari ini punya jadwal (`hasSchedule`) dan jadwal itu belum selesai dibaca (`!HasRead`) setelah jam kirim lewat. Ini menjadikannya pengingat jaring pengaman, bukan pengingat ketertinggalan historis. Perhitungannya memakai `DayReading` yang sama dengan `daily` (`BR-REM-10`), bukan kolom `status` yang dibaca terpisah.
 
-**Konsekuensi yang perlu diketahui:** karena `behind` berprioritas di atas `daily`, pengguna yang melewatkan satu hari akan menerima pesan `behind`, bukan `daily`. Itu memang tujuannya — `behind` lebih informatif daripada `daily` — tetapi berarti isi `daily` tidak selalu tiba setiap hari.
+**Konsekuensi yang perlu diketahui:** karena `behind` dan `daily` kini dapat tiba di hari yang sama (dalam batas langit-langit), pengguna yang melewatkan satu hari dapat menerima keduanya. Prioritas hanya memengaruhi urutan pengiriman saat jatah ketat, bukan membatalkan salah satunya.
 
 ## 2.4 Jam Tenang dan Waktu Kirim Terdekat (`BR-REM-4`)
 

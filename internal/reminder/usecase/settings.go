@@ -202,7 +202,7 @@ func (s *Service) UpdateReminders(ctx context.Context, input UpdateRemindersInpu
 	}
 
 	loc := locationFor(effective.Timezone)
-	slot, slotOK := quiethours.NextSendSlot(s.now(), effective.SendHour, effective.QuietHours, loc)
+	_, slotOK := quiethours.NextSendSlot(s.now(), effective.SendHour, effective.QuietHours, loc)
 
 	// An unresolvable send time is refused when the user is choosing one, and
 	// when some kind will be left waiting on it. A patch that touches neither,
@@ -232,7 +232,7 @@ func (s *Service) UpdateReminders(ctx context.Context, input UpdateRemindersInpu
 	effective = s.effectiveSharedSettings(shared, tier)
 
 	for kind, active := range kindsToWrite(requested, existing, scheduleMoved) {
-		nextSendAt := nextSendAtFor(active, slot, slotOK)
+		nextSendAt := s.nextSendAtForKind(kind, active, effective, loc)
 
 		if _, err := s.reminders.UpsertKind(ctx, entity.UserReminder{
 			UserID:     input.UserID,
@@ -379,13 +379,15 @@ func anyExistingActive(existing []entity.UserReminder) bool {
 	return false
 }
 
-func nextSendAtFor(active bool, slot time.Time, slotOK bool) *time.Time {
-	if !active || !slotOK {
+// nextSendAtForKind resolves the next send instant for one kind, or nil when the
+// kind is switched off. The weekend reminder is anchored to the next Friday
+// (slotForKind), while daily and behind follow the ordinary next slot.
+func (s *Service) nextSendAtForKind(kind entity.ReminderKind, active bool, scheduled entity.ReminderSharedSettings, loc *time.Location) *time.Time {
+	if !active {
 		return nil
 	}
 
-	value := slot
-	return &value
+	return slotForKind(kind, s.now(), scheduled, loc)
 }
 
 // kindsToWrite returns the kinds a patch must persist. It is normally only the
@@ -439,11 +441,6 @@ func (s *Service) rescheduleActiveKinds(
 ) ([]entity.UserReminder, error) {
 	loc := locationFor(scheduled.Timezone)
 
-	slot, slotOK := quiethours.NextSendSlot(s.now(), scheduled.SendHour, scheduled.QuietHours, loc)
-	if !slotOK {
-		return existing, nil
-	}
-
 	updated := make([]entity.UserReminder, 0, len(existing))
 
 	for _, reminder := range existing {
@@ -452,13 +449,11 @@ func (s *Service) rescheduleActiveKinds(
 			continue
 		}
 
-		value := slot
-
 		saved, err := s.reminders.UpsertKind(ctx, entity.UserReminder{
 			UserID:     userID,
 			Kind:       reminder.Kind,
 			IsActive:   true,
-			NextSendAt: &value,
+			NextSendAt: slotForKind(reminder.Kind, s.now(), scheduled, loc),
 		})
 		if err != nil {
 			return nil, err

@@ -47,13 +47,6 @@ type ReadingStateReader interface {
 	// false when the plan has no schedule on that date, which is not the same
 	// as having read nothing: there was nothing to read.
 	DayReading(ctx context.Context, userID string, localDate time.Time) (DayReading, bool, error)
-
-	// IsBehind reports whether the reader is currently behind: the most recent
-	// schedule day before the given date has not been completed. Only the latest
-	// past day matters, so a reader who missed days and then resumed is no longer
-	// behind — the contextual reminder means "you are behind now", not "you were
-	// once behind". A plan with no past schedule day is not behind.
-	IsBehind(ctx context.Context, userID string, beforeDate time.Time) (bool, error)
 }
 
 // DayReading is the closed set of reading facts a reminder may use. It carries

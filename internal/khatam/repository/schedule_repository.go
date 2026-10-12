@@ -564,20 +564,3 @@ func (r *scheduleRepository) FindSessionsForRecap(ctx context.Context, userID st
 
 	return items, nil
 }
-
-func (r *scheduleRepository) IsBehind(ctx context.Context, planID string, before time.Time) (bool, error) {
-	parsed, err := parseUUID(planID)
-	if err != nil {
-		return false, err
-	}
-
-	behind, err := generated.New(r.pool).LastPastScheduleIsUnread(ctx, generated.LastPastScheduleIsUnreadParams{
-		PlanID:        parsed,
-		ScheduledDate: date(before),
-	})
-	if err != nil {
-		return false, err
-	}
-
-	return behind, nil
-}

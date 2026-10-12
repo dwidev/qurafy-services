@@ -444,3 +444,90 @@ func TestUpdateReminders_ScheduleMoveIsJudgedOnTheEffectiveHour(t *testing.T) {
 		t.Errorf("expected only the named daily kind to be written, got %+v", repo.upsertedKinds)
 	}
 }
+
+// TestNextWeekendSlot_AnchorsToFriday pins Task 2: the weekend reminder's
+// next_send_at must land on the coming Friday, not on "tomorrow", so the UI
+// shows the correct day and the row is not evaluated as due every day.
+func TestNextWeekendSlot_AnchorsToFriday(t *testing.T) {
+	loc := jakartaLocation(t)
+	scheduled := entity.ReminderSharedSettings{
+		Timezone: "Asia/Jakarta",
+		SendHour: 20,
+		QuietHours: quiethours.QuietHours{
+			Enabled:      true,
+			StartMinutes: 22 * 60,
+			EndMinutes:   4*60 + 30,
+		},
+	}
+
+	// Wednesday 2026-09-30, 15:00 → the coming Friday is 2026-10-02 at 20:00.
+	now := time.Date(2026, 9, 30, 15, 0, 0, 0, loc)
+	slot := nextWeekendSlot(now, scheduled, loc)
+
+	if slot == nil {
+		t.Fatal("expected a weekend slot")
+	}
+
+	want := time.Date(2026, 10, 2, 20, 0, 0, 0, loc)
+	if !slot.Equal(want) {
+		t.Errorf("expected weekend slot on Friday %s, got %s", want, slot)
+	}
+}
+
+// TestNextWeekendSlot_AdvancesPastThisFriday pins the rollover: when today is
+// already Friday and its send hour has passed, the weekend reminder must wait for
+// the following Friday, never scheduling in the past.
+func TestNextWeekendSlot_AdvancesPastThisFriday(t *testing.T) {
+	loc := jakartaLocation(t)
+	scheduled := entity.ReminderSharedSettings{
+		Timezone: "Asia/Jakarta",
+		SendHour: 20,
+		QuietHours: quiethours.QuietHours{
+			Enabled:      true,
+			StartMinutes: 22 * 60,
+			EndMinutes:   4*60 + 30,
+		},
+	}
+
+	// Friday 2026-10-02, 21:00 — the 20:00 slot has already passed, so the next
+	// Friday is 2026-10-09 at 20:00.
+	now := time.Date(2026, 10, 2, 21, 0, 0, 0, loc)
+	slot := nextWeekendSlot(now, scheduled, loc)
+
+	if slot == nil {
+		t.Fatal("expected a weekend slot")
+	}
+
+	want := time.Date(2026, 10, 9, 20, 0, 0, 0, loc)
+	if !slot.Equal(want) {
+		t.Errorf("expected weekend slot on the following Friday %s, got %s", want, slot)
+	}
+}
+
+// TestSlotForKind_WeekendUsesFridayWhileDailyUsesNextSlot pins that only the
+// weekend kind is Friday-anchored; daily keeps the ordinary next slot.
+func TestSlotForKind_WeekendUsesFridayWhileDailyUsesNextSlot(t *testing.T) {
+	loc := jakartaLocation(t)
+	scheduled := entity.ReminderSharedSettings{
+		Timezone: "Asia/Jakarta",
+		SendHour: 20,
+		QuietHours: quiethours.QuietHours{
+			Enabled:      true,
+			StartMinutes: 22 * 60,
+			EndMinutes:   4*60 + 30,
+		},
+	}
+
+	// Wednesday 2026-09-30, 15:00.
+	now := time.Date(2026, 9, 30, 15, 0, 0, 0, loc)
+
+	daily := slotForKind(entity.ReminderKindDaily, now, scheduled, loc)
+	if daily == nil || !daily.Equal(time.Date(2026, 9, 30, 20, 0, 0, 0, loc)) {
+		t.Errorf("expected daily slot today 20:00, got %v", daily)
+	}
+
+	weekend := slotForKind(entity.ReminderKindWeekend, now, scheduled, loc)
+	if weekend == nil || !weekend.Equal(time.Date(2026, 10, 2, 20, 0, 0, 0, loc)) {
+		t.Errorf("expected weekend slot Friday 2026-10-02 20:00, got %v", weekend)
+	}
+}

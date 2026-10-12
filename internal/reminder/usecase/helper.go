@@ -159,3 +159,40 @@ func localDateOf(value time.Time, loc *time.Location) time.Time {
 	local := value.In(loc)
 	return time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, time.UTC)
 }
+
+// slotForKind returns the next send instant for one kind, or nil when no usable
+// slot exists. The daily and behind reminders share the ordinary next-slot
+// schedule; the weekend reminder is anchored to the next Friday, so its
+// next_send_at shows the coming Friday rather than "tomorrow" — which is both
+// what the UI should display and what keeps the row from being evaluated as due
+// every single day.
+func slotForKind(kind entity.ReminderKind, now time.Time, scheduled entity.ReminderSharedSettings, loc *time.Location) *time.Time {
+	if kind == entity.ReminderKindWeekend {
+		return nextWeekendSlot(now, scheduled, loc)
+	}
+
+	return nextSlotAfter(now, scheduled, loc)
+}
+
+// nextWeekendSlot returns the send instant on the coming Friday (the day before
+// the weekend), or nil when no usable slot exists. If today is Friday but its
+// slot has already passed, it advances to the following week, so the weekend
+// reminder is never scheduled in the past.
+func nextWeekendSlot(now time.Time, scheduled entity.ReminderSharedSettings, loc *time.Location) *time.Time {
+	day := localDateOf(now, loc)
+
+	for day.Weekday() != entity.WeekendEveWeekday {
+		day = day.AddDate(0, 0, 1)
+	}
+
+	if slot, ok := quiethours.ResolveSendSlot(day, scheduled.SendHour, scheduled.QuietHours, loc); ok && slot.After(now) {
+		return &slot
+	}
+
+	slot, ok := quiethours.ResolveSendSlot(day.AddDate(0, 0, 7), scheduled.SendHour, scheduled.QuietHours, loc)
+	if !ok {
+		return nil
+	}
+
+	return &slot
+}
