@@ -47,6 +47,33 @@ type AnalyticsCacheInvalidator interface {
 	InvalidateAnalytics(ctx context.Context, userID string) error
 }
 
+// GroupNotifier is the seam onto the notification domain. The group domain never
+// writes notification_items directly: it hands over the fact, and the
+// notification domain decides whether to record, push, or suppress. When a
+// reader's groupEnabled is false, emission is skipped entirely (no row, no push).
+//
+// Optional: without it, group events happen silently, which is the correct state
+// for a deployment that has not enabled group notifications.
+type GroupNotifier interface {
+	// RecordGroupTurn records "giliran hari ini" for one member. Called by the
+	// group job, once per member per day. localDate is resolved in the member's
+	// own timezone by the notification domain, not here.
+	RecordGroupTurn(ctx context.Context, userID, groupID, groupName string, dayNumber int) error
+
+	// RecordRelayOpened records the "porsi dibuka untuk relay" broadcast to every
+	// member. Called once per opened slot; fans out to all members.
+	RecordRelayOpened(ctx context.Context, groupID, groupName, slotID string, memberIDs []string) (int, error)
+
+	// RecordMemberJoined records "anggota baru bergabung" to the host and the
+	// other members. The host does not get a separate invite-accepted
+	// notification (joining is one event).
+	RecordMemberJoined(ctx context.Context, groupID, groupName, newMemberID string, notifyUserIDs []string) (int, error)
+
+	// RecordGroupCompleted records "kelompok selesai" to all members. Called once
+	// on the active→completed transition.
+	RecordGroupCompleted(ctx context.Context, groupID, groupName string, memberIDs []string) (int, error)
+}
+
 // Service implements the Khatam Bareng use cases. All rules live here; the
 // handler only parses, validates shape, and formats.
 type Service struct {
@@ -62,6 +89,7 @@ type Service struct {
 	personal       PersonalPlanManager
 	rollup         SessionRollupRecorder
 	analyticsCache AnalyticsCacheInvalidator
+	notifier       GroupNotifier
 	clock          func() time.Time
 	newInviteCode  func() (code string, tokenHash string, err error)
 	logger         *slog.Logger
@@ -126,6 +154,16 @@ func (s *Service) WithSessionRollup(recorder SessionRollupRecorder) *Service {
 // cache is left to expire on its own TTL.
 func (s *Service) WithAnalyticsCache(invalidator AnalyticsCacheInvalidator) *Service {
 	s.analyticsCache = invalidator
+
+	return s
+}
+
+// WithGroupNotifier wires the group notification seam. Optional: with no
+// notifier, group events happen silently and no notification row is written.
+func (s *Service) WithGroupNotifier(notifier GroupNotifier) *Service {
+	if notifier != nil {
+		s.notifier = notifier
+	}
 
 	return s
 }
