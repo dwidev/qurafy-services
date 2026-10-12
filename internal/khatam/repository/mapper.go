@@ -111,11 +111,13 @@ func mapPlan(id, userID pgtype.UUID, name pgtype.Text, startPosition []byte, sta
 		lastSmartRecoveryAt = &lastSmartRecoveryAtValue.Time
 	}
 
+	startPositionValue := unmarshalPosition(startPosition)
+
 	return entity.KhatamPlan{
 		ID:                  uuid.UUID(id.Bytes).String(),
 		UserID:              uuid.UUID(userID.Bytes).String(),
 		Name:                planName,
-		StartPosition:       unmarshalPosition(startPosition),
+		StartPosition:       startPositionValue,
 		StartSource:         entity.StartSource(startSource),
 		StartDate:           startDate.Time,
 		TargetDate:          targetDate.Time,
@@ -125,7 +127,15 @@ func mapPlan(id, userID pgtype.UUID, name pgtype.Text, startPosition []byte, sta
 		PausedUntil:         pausedUntil,
 		SmartRecoveryCount:  int(smartRecoveryCount),
 		LastSmartRecoveryAt: lastSmartRecoveryAt,
+		IsFullKhatam:        IsFullKhatamPosition(startPositionValue),
 	}
+}
+
+// IsFullKhatamPosition melaporkan apakah sebuah posisi menandai khatam penuh:
+// dimulai dari Al-Fatihah (surah 1) ayat 1. Posisi selain itu berarti rencana
+// melanjutkan dari surah/ayat tertentu.
+func IsFullKhatamPosition(pos entity.ReadingPosition) bool {
+	return pos.Surah == 1 && pos.Verse == 1
 }
 
 // withinPauseRange reports whether a schedule date falls inside one of the plan's

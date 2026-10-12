@@ -684,6 +684,8 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
 }
 ```
 
+> **`isFullKhatam` (boolean):** Setiap objek plan (create §3.2, active §3.3, detail §3.4, overview §3.5) membawa flag `isFullKhatam`. Bernilai `true` bila plan dimulai dari **Al-Fatihah ayat 1** (`startPosition.surah == 1 && verse == 1`) — artinya khatam penuh 30 juz. Bernilai `false` bila plan **lanjut dari surah/ayat tertentu** (mis. `{"surah": 2, "verse": 142}`). Flag ini diturunkan server dari `startPosition`, bukan input/kolom tersendiri, sehingga klien cukup membacanya tanpa menghitung sendiri.
+
 ### 3.2 Create Khatam Plan
 
 - **Endpoint:** `POST /api/v1/tracker/khatam/plans`
@@ -733,7 +735,8 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
       "status": "active",
       "isPaused": false,
       "pausedUntil": null,
-      "pauses": []
+      "pauses": [],
+      "isFullKhatam": true
     },
     "schedules": [
       {
@@ -809,7 +812,8 @@ _(Catatan: `plan.status` pada response create mengikuti aturan status turunan ya
       "status": "active",
       "isPaused": false,
       "pausedUntil": null,
-      "pauses": []
+      "pauses": [],
+      "isFullKhatam": true
     },
     "currentSchedule": {
       "id": "s1234567-1234-5678-90ab-cdef12345678",
@@ -889,7 +893,8 @@ _(Catatan: `plan.status` pada response create mengikuti aturan status turunan ya
       "status": "active",
       "isPaused": false,
       "pausedUntil": null,
-      "pauses": []
+      "pauses": [],
+      "isFullKhatam": true
     },
     "progress": {
       "dayNumber": 1,

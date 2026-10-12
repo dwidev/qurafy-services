@@ -133,6 +133,7 @@ type KhatamPlan struct {
 	SmartRecoveryCount  int             `json:"smartRecoveryCount"`
 	LastSmartRecoveryAt *time.Time      `json:"lastSmartRecoveryAt,omitempty"`
 	Pauses              []PlanPause     `json:"pauses"`
+	IsFullKhatam        bool            `json:"isFullKhatam"`
 }
 
 // Notification is the server-authored text of a moment the reader is told about
@@ -305,6 +306,9 @@ type PlanSummary struct {
 	IsPaused    bool        `json:"isPaused"`
 	PausedUntil *time.Time  `json:"pausedUntil"`
 	Pauses      []PlanPause `json:"pauses"`
+	// IsFullKhatam menandakan khatam penuh (mulai dari Al-Fatihah ayat 1);
+	// selain itu berarti lanjut dari surah/ayat tertentu.
+	IsFullKhatam bool `json:"isFullKhatam"`
 }
 
 type CompleteScheduleResult struct {
