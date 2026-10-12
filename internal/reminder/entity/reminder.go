@@ -138,6 +138,11 @@ const (
 // that enforces them is shared with the notification scheduler.
 const MaxSendHour = 23
 
+// DefaultBehindSendHourOffset is how many hours after the daily send hour the
+// behind reminder fires when the user has not chosen a separate behind hour.
+// The offset keeps the safety-net nudge a comfortable while after the daily one.
+const DefaultBehindSendHourOffset = 2
+
 // WeekendEveWeekday is the local weekday the weekend reminder fires on, being
 // the day before the weekend the product document describes (Saturday and
 // Sunday).
@@ -158,10 +163,11 @@ type UserReminder struct {
 // It lives apart from UserReminder so a single value never has to be kept in
 // step across several rows.
 type ReminderSharedSettings struct {
-	UserID     string
-	Timezone   string
-	SendHour   int
-	QuietHours quiethours.QuietHours
+	UserID         string
+	Timezone       string
+	SendHour       int
+	BehindSendHour *int
+	QuietHours     quiethours.QuietHours
 }
 
 // ReminderSettings pairs the shared settings with the per-kind switches, which

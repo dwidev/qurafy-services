@@ -531,3 +531,164 @@ func TestSlotForKind_WeekendUsesFridayWhileDailyUsesNextSlot(t *testing.T) {
 		t.Errorf("expected weekend slot Friday 2026-10-02 20:00, got %v", weekend)
 	}
 }
+
+// TestSlotForKind_BehindUsesSeparateHour pins Task 4: the behind reminder fires
+// at the behind hour, not the daily send hour.
+func TestSlotForKind_BehindUsesSeparateHour(t *testing.T) {
+	loc := jakartaLocation(t)
+	behind := 22
+	scheduled := entity.ReminderSharedSettings{
+		Timezone:       "Asia/Jakarta",
+		SendHour:       20,
+		BehindSendHour: &behind,
+		QuietHours: quiethours.QuietHours{
+			Enabled:      true,
+			StartMinutes: 23 * 60,
+			EndMinutes:   4*60 + 30,
+		},
+	}
+
+	// Wednesday 2026-09-30, 15:00.
+	now := time.Date(2026, 9, 30, 15, 0, 0, 0, loc)
+
+	got := slotForKind(entity.ReminderKindBehind, now, scheduled, loc)
+	if got == nil || !got.Equal(time.Date(2026, 9, 30, 22, 0, 0, 0, loc)) {
+		t.Errorf("expected behind slot today 22:00, got %v", got)
+	}
+}
+
+// TestNextBehindSlot_DefaultsToSendHourPlusOffset pins the default behind hour
+// when no explicit behind hour was stored.
+func TestNextBehindSlot_DefaultsToSendHourPlusOffset(t *testing.T) {
+	loc := jakartaLocation(t)
+	scheduled := entity.ReminderSharedSettings{
+		Timezone: "Asia/Jakarta",
+		SendHour: 17,
+		QuietHours: quiethours.QuietHours{
+			Enabled:      true,
+			StartMinutes: 22 * 60,
+			EndMinutes:   4*60 + 30,
+		},
+	}
+
+	// Monday 2026-09-28, 10:00.
+	now := time.Date(2026, 9, 28, 10, 0, 0, 0, loc)
+
+	got := nextBehindSlot(now, scheduled, loc)
+	if got == nil || !got.Equal(time.Date(2026, 9, 28, 19, 0, 0, 0, loc)) {
+		t.Errorf("expected behind slot today 19:00 (17+2), got %v", got)
+	}
+}
+
+// TestEffectiveBehindSendHour pins Task 4: the behind hour defaults to the daily
+// send hour plus the offset, and honours an explicit behind hour.
+func TestEffectiveBehindSendHour(t *testing.T) {
+	cases := []struct {
+		name     string
+		sendHour int
+		behind   *int
+		want     int
+	}{
+		{"default adds offset", 17, nil, 19},
+		{"explicit wins", 17, intPtr(21), 21},
+		{"clamps at max", 22, nil, 23},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := effectiveBehindSendHour(entity.ReminderSharedSettings{
+				SendHour:       tc.sendHour,
+				BehindSendHour: tc.behind,
+			})
+			if got != tc.want {
+				t.Errorf("expected behind hour %d, got %d", tc.want, got)
+			}
+		})
+	}
+}
+
+func intPtr(v int) *int { return &v }
+
+// TestUpdateReminders_BehindHourMustFollowSendHour pins the validation: a behind
+// hour equal to or before the send hour is refused.
+func TestUpdateReminders_BehindHourMustFollowSendHour(t *testing.T) {
+	repo := &fakeReminderRepo{}
+	service := New(repo, nil, nil, nil, nil, nil).
+		WithTierProvider(testTierProvider{tier: entitlement.TierPro})
+
+	behind := 17
+	sendHour := 17
+
+	_, err := service.UpdateReminders(context.Background(), UpdateRemindersInput{
+		UserID:         "user-1",
+		SendHour:       &sendHour,
+		BehindSendHour: &behind,
+	})
+	if got := apperror.As(err); got.Code != apperror.ErrReminderBehindHourInvalid.Code {
+		t.Fatalf("expected ErrReminderBehindHourInvalid, got %v", err)
+	}
+
+	if len(repo.upsertedSettings) != 0 {
+		t.Fatalf("expected no write for a rejected patch, got %+v", repo.upsertedSettings)
+	}
+}
+
+// TestUpdateReminders_BehindHourOutOfRange pins the 0–23 bound.
+func TestUpdateReminders_BehindHourOutOfRange(t *testing.T) {
+	repo := &fakeReminderRepo{}
+	service := New(repo, nil, nil, nil, nil, nil).
+		WithTierProvider(testTierProvider{tier: entitlement.TierPro})
+
+	behind := 24
+
+	_, err := service.UpdateReminders(context.Background(), UpdateRemindersInput{
+		UserID:         "user-1",
+		BehindSendHour: &behind,
+	})
+	if got := apperror.As(err); got.Code != apperror.ErrReminderBehindHourInvalid.Code {
+		t.Fatalf("expected ErrReminderBehindHourInvalid, got %v", err)
+	}
+}
+
+// TestUpdateReminders_BehindHourRequiresPro pins the tier gate.
+func TestUpdateReminders_BehindHourRequiresPro(t *testing.T) {
+	repo := &fakeReminderRepo{}
+	service := New(repo, nil, nil, nil, nil, nil).
+		WithTierProvider(testTierProvider{tier: entitlement.TierFree})
+
+	behind := 21
+
+	_, err := service.UpdateReminders(context.Background(), UpdateRemindersInput{
+		UserID:         "user-1",
+		BehindSendHour: &behind,
+	})
+	if !errors.Is(err, apperror.ErrReminderCustomSendHourProRequired) {
+		t.Fatalf("expected ErrReminderCustomSendHourProRequired, got %v", err)
+	}
+}
+
+// TestUpdateReminders_BehindHourPersisted pins the happy path: a Pro user sets a
+// behind hour later than the send hour and it is stored.
+func TestUpdateReminders_BehindHourPersisted(t *testing.T) {
+	repo := &fakeReminderRepo{}
+	service := New(repo, nil, nil, nil, &fakePlanReader{state: PlanState{PlanID: "plan-1"}, ok: true}, nil).
+		WithTierProvider(testTierProvider{tier: entitlement.TierPro})
+
+	behind := 21
+
+	view, err := service.UpdateReminders(context.Background(), UpdateRemindersInput{
+		UserID:         "user-1",
+		BehindSendHour: &behind,
+	})
+	if err != nil {
+		t.Fatalf("update reminders: %v", err)
+	}
+
+	if view.BehindSendHour == nil || *view.BehindSendHour != 21 {
+		t.Fatalf("expected behind hour 21 in view, got %v", view.BehindSendHour)
+	}
+
+	if len(repo.upsertedSettings) != 1 || repo.upsertedSettings[0].BehindSendHour == nil || *repo.upsertedSettings[0].BehindSendHour != 21 {
+		t.Fatalf("expected behind hour 21 persisted, got %+v", repo.upsertedSettings)
+	}
+}

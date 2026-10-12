@@ -161,17 +161,49 @@ func localDateOf(value time.Time, loc *time.Location) time.Time {
 }
 
 // slotForKind returns the next send instant for one kind, or nil when no usable
-// slot exists. The daily and behind reminders share the ordinary next-slot
-// schedule; the weekend reminder is anchored to the next Friday, so its
-// next_send_at shows the coming Friday rather than "tomorrow" — which is both
-// what the UI should display and what keeps the row from being evaluated as due
-// every single day.
+// slot exists. The daily reminder uses the ordinary send hour; the weekend
+// reminder is anchored to the next Friday; the behind reminder fires at the
+// user's behind hour (defaulting to the send hour plus an offset), so it lands
+// after the daily nudge as a safety net.
 func slotForKind(kind entity.ReminderKind, now time.Time, scheduled entity.ReminderSharedSettings, loc *time.Location) *time.Time {
-	if kind == entity.ReminderKindWeekend {
+	switch kind {
+	case entity.ReminderKindWeekend:
 		return nextWeekendSlot(now, scheduled, loc)
+
+	case entity.ReminderKindBehind:
+		return nextBehindSlot(now, scheduled, loc)
+
+	default:
+		return nextSlotAfter(now, scheduled, loc)
+	}
+}
+
+// effectiveBehindSendHour returns the hour the behind reminder fires at: the
+// user's chosen behind_send_hour, or the daily send hour plus the default offset
+// (clamped to MaxSendHour) when none was set.
+func effectiveBehindSendHour(shared entity.ReminderSharedSettings) int {
+	if shared.BehindSendHour != nil {
+		return *shared.BehindSendHour
 	}
 
-	return nextSlotAfter(now, scheduled, loc)
+	return min(shared.SendHour+entity.DefaultBehindSendHourOffset, entity.MaxSendHour)
+}
+
+// behindHourChanged reports whether the effective behind hour moved between two
+// settings states, so a change to the behind hour reschedules the behind kind.
+func behindHourChanged(previous, next entity.ReminderSharedSettings) bool {
+	return effectiveBehindSendHour(previous) != effectiveBehindSendHour(next)
+}
+
+// nextBehindSlot returns the next send instant for the behind reminder, at the
+// user's behind hour rather than the daily send hour.
+func nextBehindSlot(now time.Time, scheduled entity.ReminderSharedSettings, loc *time.Location) *time.Time {
+	hour := effectiveBehindSendHour(scheduled)
+
+	return nextSlotAfter(now, entity.ReminderSharedSettings{
+		SendHour:   hour,
+		QuietHours: scheduled.QuietHours,
+	}, loc)
 }
 
 // nextWeekendSlot returns the send instant on the coming Friday (the day before

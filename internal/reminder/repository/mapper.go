@@ -99,11 +99,29 @@ func optionalReason(value pgtype.Text) *entity.SkipReason {
 	return &reason
 }
 
+func int2Ptr(value pgtype.Int2) *int {
+	if !value.Valid {
+		return nil
+	}
+
+	result := int(value.Int16)
+	return &result
+}
+
+func optionalInt2(value *int) pgtype.Int2 {
+	if value == nil {
+		return pgtype.Int2{}
+	}
+
+	return pgtype.Int2{Int16: int16(*value), Valid: true}
+}
+
 func mapSharedSettings(row generated.UserReminderSetting) entity.ReminderSharedSettings {
 	return entity.ReminderSharedSettings{
-		UserID:   formatUUID(row.UserID),
-		Timezone: row.Timezone,
-		SendHour: int(row.SendHour),
+		UserID:         formatUUID(row.UserID),
+		Timezone:       row.Timezone,
+		SendHour:       int(row.SendHour),
+		BehindSendHour: int2Ptr(row.BehindSendHour),
 		QuietHours: quiethours.QuietHours{
 			Enabled:      row.QuietHoursEnabled,
 			StartMinutes: int(row.QuietHoursStartMinutes),
@@ -134,9 +152,10 @@ func mapDueReminder(row generated.ListDueUserRemindersRow) entity.ScheduledRemin
 			LastReconciledAt: timePtr(row.LastReconciledAt),
 		},
 		Shared: entity.ReminderSharedSettings{
-			UserID:   formatUUID(row.UserID),
-			Timezone: row.Timezone,
-			SendHour: int(row.SendHour),
+			UserID:         formatUUID(row.UserID),
+			Timezone:       row.Timezone,
+			SendHour:       int(row.SendHour),
+			BehindSendHour: int2Ptr(row.BehindSendHour),
 			QuietHours: quiethours.QuietHours{
 				Enabled:      row.QuietHoursEnabled,
 				StartMinutes: int(row.QuietHoursStartMinutes),
@@ -157,9 +176,10 @@ func mapDormantReminder(row generated.ListDormantUserRemindersRow) entity.Schedu
 			LastReconciledAt: timePtr(row.LastReconciledAt),
 		},
 		Shared: entity.ReminderSharedSettings{
-			UserID:   formatUUID(row.UserID),
-			Timezone: row.Timezone,
-			SendHour: int(row.SendHour),
+			UserID:         formatUUID(row.UserID),
+			Timezone:       row.Timezone,
+			SendHour:       int(row.SendHour),
+			BehindSendHour: int2Ptr(row.BehindSendHour),
 			QuietHours: quiethours.QuietHours{
 				Enabled:      row.QuietHoursEnabled,
 				StartMinutes: int(row.QuietHoursStartMinutes),

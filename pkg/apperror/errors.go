@@ -42,6 +42,7 @@ var (
 
 	ErrReminderKindInvalid               = New("REMINDER_KIND_INVALID", "reminder kind is not recognised", 400)
 	ErrReminderSendHourInvalid           = New("REMINDER_SEND_HOUR_INVALID", "sendHour must be a whole hour between 0 and 23", 400)
+	ErrReminderBehindHourInvalid         = New("REMINDER_BEHIND_HOUR_INVALID", "behindSendHour must be a whole hour between 0 and 23 and later than sendHour", 400)
 	ErrReminderTimezoneInvalid           = New("REMINDER_TIMEZONE_INVALID", "timezone must be a valid IANA name", 400)
 	ErrReminderQuietHoursInvalid         = New("REMINDER_QUIET_HOURS_INVALID", "quiet hours are invalid", 400)
 	ErrReminderQuietHoursTooLong         = New("REMINDER_QUIET_HOURS_TOO_LONG", "quiet hours must leave at least 4 hours free each day", 422)

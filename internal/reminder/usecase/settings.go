@@ -36,6 +36,7 @@ type RemindersView struct {
 	SendHourIsCustom  bool
 	StoredSendHour    int
 	StoredIsCustom    bool
+	BehindSendHour    *int
 	EffectiveSendTime string
 	Shifted           bool
 	QuietHours        quiethours.QuietHours
@@ -56,6 +57,7 @@ type UpdateRemindersInput struct {
 	UserID         string
 	TimezoneHeader string
 	SendHour       *int
+	BehindSendHour *int
 	Timezone       *string
 	QuietHours     *QuietHoursInput
 	Kinds          map[string]bool
@@ -175,6 +177,13 @@ func (s *Service) UpdateReminders(ctx context.Context, input UpdateRemindersInpu
 		return RemindersView{}, apperror.ErrReminderCustomSendHourProRequired
 	}
 
+	// The behind reminder (and therefore its separate hour) is a Pro feature, so
+	// an explicit behind hour is refused on Free. The daily send hour is the only
+	// hour a Free user may choose.
+	if input.BehindSendHour != nil && tier != entitlement.TierPro {
+		return RemindersView{}, apperror.ErrReminderCustomSendHourProRequired
+	}
+
 	// The stored row keeps whatever the user chose, but the schedule is built
 	// from the hour that is actually in effect. Without this a Free user whose
 	// Pro period left a custom hour behind would keep being scheduled at it,
@@ -189,6 +198,7 @@ func (s *Service) UpdateReminders(ctx context.Context, input UpdateRemindersInpu
 	// comparison is on the effective hour, so editing an inert stored hour on
 	// Free does not churn every kind's schedule.
 	scheduleMoved := effective.SendHour != previousEffective.SendHour ||
+		behindHourChanged(previousEffective, effective) ||
 		effective.Timezone != previousEffective.Timezone ||
 		effective.QuietHours != previousEffective.QuietHours
 
@@ -282,6 +292,25 @@ func applySharedPatch(shared *entity.ReminderSharedSettings, input UpdateReminde
 		}
 
 		shared.SendHour = *input.SendHour
+	}
+
+	if input.BehindSendHour != nil {
+		if *input.BehindSendHour < 0 || *input.BehindSendHour > entity.MaxSendHour {
+			return apperror.WithMessage(
+				apperror.ErrReminderBehindHourInvalid,
+				"behindSendHour must be a whole hour between 0 and 23",
+			)
+		}
+
+		if *input.BehindSendHour <= shared.SendHour {
+			return apperror.WithMessage(
+				apperror.ErrReminderBehindHourInvalid,
+				"behindSendHour must be later than sendHour",
+			)
+		}
+
+		value := *input.BehindSendHour
+		shared.BehindSendHour = &value
 	}
 
 	if input.QuietHours != nil {
@@ -574,6 +603,7 @@ func (s *Service) buildView(
 		SendHourIsCustom:  s.isCustomSendHour(shared.SendHour),
 		StoredSendHour:    storedSendHour,
 		StoredIsCustom:    s.isCustomSendHour(storedSendHour),
+		BehindSendHour:    shared.BehindSendHour,
 		EffectiveSendTime: effective,
 		Shifted:           shifted,
 		QuietHours:        shared.QuietHours,

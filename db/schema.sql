@@ -266,12 +266,15 @@ CREATE TABLE IF NOT EXISTS user_reminder_settings (
     user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     timezone TEXT NOT NULL DEFAULT 'Asia/Jakarta',
     send_hour SMALLINT NOT NULL DEFAULT 20,
+    behind_send_hour SMALLINT NULL,
     quiet_hours_enabled BOOLEAN NOT NULL DEFAULT TRUE,
     quiet_hours_start_minutes SMALLINT NOT NULL DEFAULT 1320,
     quiet_hours_end_minutes SMALLINT NOT NULL DEFAULT 270,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT ck_urs_send_hour CHECK (send_hour BETWEEN 0 AND 23),
+    CONSTRAINT ck_urs_behind_send_hour
+        CHECK (behind_send_hour IS NULL OR (behind_send_hour BETWEEN 0 AND 23)),
     CONSTRAINT ck_urs_quiet_start CHECK (quiet_hours_start_minutes BETWEEN 0 AND 1439),
     CONSTRAINT ck_urs_quiet_end CHECK (quiet_hours_end_minutes BETWEEN 0 AND 1439),
     CONSTRAINT ck_urs_quiet_nonempty

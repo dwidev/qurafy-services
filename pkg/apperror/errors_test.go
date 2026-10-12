@@ -15,6 +15,7 @@ func TestAppError_SentinelMapping(t *testing.T) {
 		{apperror.ErrArchiveExportProRequired, "ARCHIVE_EXPORT_PRO_REQUIRED", 422},
 		{apperror.ErrArchiveShareProRequired, "ARCHIVE_SHARE_PRO_REQUIRED", 422},
 		{apperror.ErrReminderCustomSendHourProRequired, "REMINDER_CUSTOM_SEND_HOUR_PRO_REQUIRED", 422},
+		{apperror.ErrReminderBehindHourInvalid, "REMINDER_BEHIND_HOUR_INVALID", 400},
 		{apperror.ErrReminderTierRequired, "REMINDER_TIER_REQUIRED", 422},
 		{apperror.ErrAnalyticsProRequired, "ANALYTICS_PRO_REQUIRED", 422},
 		{apperror.ErrWeeklyRecapProRequired, "WEEKLY_RECAP_PRO_REQUIRED", 422},

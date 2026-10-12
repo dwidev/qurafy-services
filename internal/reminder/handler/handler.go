@@ -52,6 +52,7 @@ type remindersResponse struct {
 	SendHourIsCustom  bool                   `json:"sendHourIsCustom"`
 	StoredSendHour    int                    `json:"storedSendHour"`
 	StoredIsCustom    bool                   `json:"storedSendHourIsCustom"`
+	BehindSendHour    *int                   `json:"behindSendHour"`
 	EffectiveSendTime string                 `json:"effectiveSendTime"`
 	Shifted           bool                   `json:"shifted"`
 	QuietHours        quietHoursResponse     `json:"quietHours"`
@@ -65,10 +66,11 @@ type quietHoursRequest struct {
 }
 
 type updateRemindersRequest struct {
-	SendHour   *int               `json:"sendHour"`
-	Timezone   *string            `json:"timezone"`
-	QuietHours *quietHoursRequest `json:"quietHours"`
-	Kinds      map[string]bool    `json:"kinds"`
+	SendHour       *int               `json:"sendHour"`
+	BehindSendHour *int               `json:"behindSendHour"`
+	Timezone       *string            `json:"timezone"`
+	QuietHours     *quietHoursRequest `json:"quietHours"`
+	Kinds          map[string]bool    `json:"kinds"`
 }
 
 type disableRequest struct {
@@ -116,6 +118,7 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		UserID:         userID,
 		TimezoneHeader: r.Header.Get("X-Timezone"),
 		SendHour:       request.SendHour,
+		BehindSendHour: request.BehindSendHour,
 		Timezone:       request.Timezone,
 		QuietHours:     toQuietHoursInput(request.QuietHours),
 		Kinds:          request.Kinds,
@@ -318,6 +321,7 @@ func toResponse(view usecase.RemindersView) remindersResponse {
 		SendHourIsCustom:  view.SendHourIsCustom,
 		StoredSendHour:    view.StoredSendHour,
 		StoredIsCustom:    view.StoredIsCustom,
+		BehindSendHour:    view.BehindSendHour,
 		EffectiveSendTime: view.EffectiveSendTime,
 		Shifted:           view.Shifted,
 		QuietHours: quietHoursResponse{

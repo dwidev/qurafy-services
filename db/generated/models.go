@@ -409,6 +409,7 @@ type UserReminderSetting struct {
 	UserID                 pgtype.UUID
 	Timezone               string
 	SendHour               int16
+	BehindSendHour         pgtype.Int2
 	QuietHoursEnabled      bool
 	QuietHoursStartMinutes int16
 	QuietHoursEndMinutes   int16
