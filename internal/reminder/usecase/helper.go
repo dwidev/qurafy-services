@@ -141,6 +141,14 @@ func (s *Service) effectiveSendHour(shared entity.ReminderSharedSettings, tier e
 func (s *Service) effectiveSharedSettings(shared entity.ReminderSharedSettings, tier entitlement.Tier) entity.ReminderSharedSettings {
 	shared.SendHour = s.effectiveSendHour(shared, tier)
 
+	// A separate behind hour is a Pro choice, exactly like a custom send hour. A
+	// Free user (including one who chose a behind hour while Pro and then
+	// downgraded) falls back to the default behind hour, so the stored custom
+	// value must not leak into the effective settings or any delivery slot.
+	if tier != entitlement.TierPro {
+		shared.BehindSendHour = nil
+	}
+
 	return shared
 }
 

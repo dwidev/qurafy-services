@@ -309,12 +309,6 @@ func TestGetReminders_DowngradedUserSeesDefaultHour(t *testing.T) {
 		t.Errorf("expected SendHourIsCustom=false for a downgraded user, got true")
 	}
 
-	// The stored choice is still reported, so the app can explain that the custom
-	// hour returns on upgrade, while the effective hour stays the default.
-	if view.StoredSendHour != 9 || !view.StoredIsCustom {
-		t.Errorf("expected stored hour 9 custom=true, got %d custom=%v", view.StoredSendHour, view.StoredIsCustom)
-	}
-
 	// The stored row itself must not be rewritten: MR-12 keeps the choice so an
 	// upgrade restores it.
 	if len(repo.upsertedSettings) != 0 {
@@ -350,10 +344,69 @@ func TestGetReminders_ProUserKeepsCustomHour(t *testing.T) {
 	if view.SendHour != 9 || !view.SendHourIsCustom {
 		t.Fatalf("expected Pro custom hour 9 with SendHourIsCustom=true, got %d custom=%v", view.SendHour, view.SendHourIsCustom)
 	}
+}
 
-	if view.StoredSendHour != 9 || !view.StoredIsCustom {
-		t.Errorf("expected stored hour 9 custom=true, got %d custom=%v", view.StoredSendHour, view.StoredIsCustom)
-	}
+// TestGetReminders_BehindHourEffectiveAndCustomFlag pins that the behind hour is
+// reported as one effective value plus its custom flag, computed from the tier.
+func TestGetReminders_BehindHourEffectiveAndCustomFlag(t *testing.T) {
+	behind := 22
+
+	t.Run("Pro custom hour is reported and flagged", func(t *testing.T) {
+		repo := &fakeReminderRepo{
+			hasSettings: true,
+			settings: entity.ReminderSharedSettings{
+				UserID:         "user-1",
+				Timezone:       "Asia/Jakarta",
+				SendHour:       20,
+				BehindSendHour: &behind,
+			},
+		}
+
+		service := New(repo, nil, nil, nil, nil, nil).
+			WithTierProvider(testTierProvider{tier: entitlement.TierPro})
+
+		view, err := service.GetReminders(context.Background(), "user-1", "")
+		if err != nil {
+			t.Fatalf("get reminders: %v", err)
+		}
+
+		if view.BehindSendHour == nil || *view.BehindSendHour != 22 {
+			t.Errorf("expected effective behind hour 22, got %v", view.BehindSendHour)
+		}
+
+		if !view.BehindSendHourIsCustom {
+			t.Errorf("expected BehindSendHourIsCustom=true, got false")
+		}
+	})
+
+	t.Run("Free falls back to default and is not flagged custom", func(t *testing.T) {
+		repo := &fakeReminderRepo{
+			hasSettings: true,
+			settings: entity.ReminderSharedSettings{
+				UserID:         "user-1",
+				Timezone:       "Asia/Jakarta",
+				SendHour:       20,
+				BehindSendHour: &behind,
+			},
+		}
+
+		service := New(repo, nil, nil, nil, nil, nil).
+			WithTierProvider(testTierProvider{tier: entitlement.TierFree})
+
+		view, err := service.GetReminders(context.Background(), "user-1", "")
+		if err != nil {
+			t.Fatalf("get reminders: %v", err)
+		}
+
+		// Effective behind hour is nil: the default (sendHour+2) is in force.
+		if view.BehindSendHour != nil {
+			t.Errorf("expected effective behind hour nil for Free, got %v", *view.BehindSendHour)
+		}
+
+		if view.BehindSendHourIsCustom {
+			t.Errorf("expected BehindSendHourIsCustom=false for Free, got true")
+		}
+	})
 }
 
 // TestUpdateReminders_DowngradedUserSchedulesAtDefaultHour guards the write path:
