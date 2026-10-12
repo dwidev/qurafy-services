@@ -246,6 +246,12 @@ func (s *Service) Join(ctx context.Context, input JoinInput) (JoinResult, error)
 
 	_ = s.groups.TouchActivity(ctx, record.ID)
 
+	// Anggota baru (bukan idempoten re-join) memicu notifikasi `group_member_joined`
+	// ke host + anggota lain (group-notifications.md §10.3). Best-effort.
+	if joinedNew {
+		s.notifyMemberJoined(ctx, record, input.UserID)
+	}
+
 	group, err := s.groupViewFor(ctx, record, input.UserID)
 	if err != nil {
 		return JoinResult{}, err

@@ -235,12 +235,14 @@ func (s *Service) CreateGroupSession(ctx context.Context, input CreateGroupSessi
 		}
 	}
 	if justCompleted {
-		// Transisi active → completed baru saja terjadi pada sesi ini. Log ini
-		// adalah satu-satunya jejaknya saat ini; trigger notifikasi `group_completed`
-		// (khatam-group.md §10.4) akan menempel di sini ketika domain notifikasi
-		// disambungkan. Sengaja best-effort & tidak mengubah response.
+		// Transisi active → completed baru saja terjadi pada sesi ini. Trigger
+		// notifikasi `group_completed` (group-notifications.md §10.4) menempel di
+		// sini: hanya dipanggil pada transisi, bukan setiap kali persen = 100.
+		// Best-effort & tidak mengubah response — sama seperti achievement recorder.
 		s.logger.InfoContext(ctx, "khatam group completed",
 			"groupID", input.GroupID, "userID", input.UserID)
+
+		s.notifyGroupCompleted(ctx, record)
 	}
 
 	_ = s.groups.TouchActivity(ctx, input.GroupID)

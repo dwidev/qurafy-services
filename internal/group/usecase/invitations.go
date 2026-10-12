@@ -159,6 +159,10 @@ func (s *Service) AcceptInvitation(ctx context.Context, groupID, userID string) 
 		}
 	}
 
+	// Anggota baru memicu notifikasi `group_member_joined` ke host + anggota lain
+	// (group-notifications.md §10.3). Best-effort.
+	s.notifyMemberJoined(ctx, record, userID)
+
 	updated, _, err := s.groups.FindByID(ctx, groupID)
 	if err != nil {
 		return grouventity.Group{}, err
