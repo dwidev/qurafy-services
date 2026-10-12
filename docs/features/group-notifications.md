@@ -16,7 +16,7 @@
 - UI mobile untuk Khatam Bareng sudah siap.
 
 **Catatan hasil verifikasi dokumen (diperiksa terhadap kode pada revisi ini):**
-- Flusher notification job memang generik: `PreparePushBatch` (`internal/notification/usecase/deliver.go:91`) hanya memberi perlakuan khusus untuk `hikmah` dan `recap`; `kelompok` otomatis melewati jalur umum sehingga tunduk quiet hours (`:116`) dan batas atas push sistem (`:123`) tanpa perubahan kode. Klaim §4 "Job flusher tidak diubah" **terbukti benar**.
+- Flusher notification job kini membedakan dua kelas frekuensi di `PreparePushBatch` (`internal/notification/usecase/deliver.go`): `kelompok` memakai kuota tersendiri (`MaxGroupPushesPerDay = 5`), sedangkan pencapaian/hikmah/recap tetap `MaxSystemPushesPerDay = 1`. Klaim lama §4 "Job flusher tidak diubah" **tidak lagi benar** — flusher diubah untuk memisahkan kuota kelompok dari sistem (lihat §3.2).
 - `preferencesOrDefaults`, `localDateFor`, `locationFor`, dan `localDateOf` sudah ada sebagai seam yang dipakai §9.3.
 - `defaultPreferences` (`internal/notification/usecase/service.go:179`) hanya menyetel `HikmahEnabled` dan `PencapaianEnabled`; `GroupEnabled` wajib ditambahkan di sana, bukan hanya di struct.
 - `internal/group/job/` belum ada; §10.1 dan §10.2 keduanya bergantung padanya.
@@ -53,7 +53,7 @@ Perubahan porsi (rekalkulasi) — spec eksplisit "Tidak" push. Cukup badge/tampi
 | # | Aspek | Keputusan | Alasan |
 |---|-------|-----------|--------|
 | 1 | Redundansi E3+E4 | **Gabung jadi 1** — host + anggota lain sama-sama dapat `group_member_joined`. Kind `group_invite_accepted` dihapus. | Spec §5.1 menempatkan sebagai baris terpisah, tapi host akan terima keduanya saat anggota join — redundan. |
-| 2 | Scheduler pattern | **Pattern hikmah** — group job tulis row dengan `localDate` anggota, flusher notification job yang sudah ada mengirimkan. | Tidak butuh scheduler per-user. Flusher yang sudah ada handle quiet-hours & system push cap. |
+| 2 | Scheduler pattern | **Pattern hikmah** — group job tulis row dengan `localDate` anggota, flusher notification job yang sudah ada mengirimkan. | Tidak butuh scheduler per-user. Flusher yang sudah ada handle quiet-hours & kuota kelompok (5/hari). |
 | 3 | `groupEnabled=false` | **Skip total** — tidak ada row, tidak ada push. | Sama seperti `pencapaianEnabled=false`. Spec: "mematikan seluruh kategori". |
 | 4 | `local_date` broadcast TZ | **TZ member** — setiap anggota dapat `local_date` di TZ mereka sendiri. | Push cap & quiet hours konsisten per-member. Sama seperti hikmah. |
 | 5 | Job location | **Job terpisah** — `internal/group/job/` baru, lock Redis sendiri. | Separation of concerns. Group event tidak real-time critical. |
@@ -65,7 +65,7 @@ Perubahan porsi (rekalkulasi) — spec eksplisit "Tidak" push. Cukup badge/tampi
 Spec §5.1 mengatakan notifikasi giliran hari ini "Pakai jam kirim pengingat pengguna (bukan jam baru)". Interpretasi yang diterapkan:
 
 - **Bukan:** row ditahan sampai jam pengingat user, lalu dikirim tepat di jam itu (seperti hikmah yang punya `send_hour`).
-- **Melainkan:** row ditulis di awal hari TZ member. Flusher notification job yang sudah ada mengirimkan mengikuti quiet-hours (`BR-NOTIF-9`) dan system push cap (`BR-NOTIF-8`). Jika push tertahan quiet hours, dikirim setelah quiet hours berakhir — di jam yang sama dengan pengingat bacaan user.
+- **Melainkan:** row ditulis di awal hari TZ member. Flusher notification job yang sudah ada mengirimkan mengikuti quiet-hours (`BR-NOTIF-9`) dan kuota kelompok (`BR-NOTIF-14`, max 5/hari). Jika push tertahan quiet hours, dikirim setelah quiet hours berakhir — di jam yang sama dengan pengingat bacaan user.
 
 Tidak perlu `send_hour` khusus untuk group. Flusher yang sudah ada cukup.
 
@@ -81,10 +81,10 @@ Tidak perlu `send_hour` khusus untuk group. Flusher yang sudah ada cukup.
 - Broadcast `relay-opened`: teks netral, **tidak menyebut nama pemegang asli** yang bolos.
 - `group_member_joined`: tidak menyebut nama anggota baru, cukup "seseorang telah bergabung".
 
-### 3.2 Batasan push (`BR-NOTIF-8`, `BR-NOTIF-9`)
+### 3.2 Batasan push (`BR-NOTIF-9`, `BR-NOTIF-14`)
 
 - Semua push group tunduk **jam tenang** pengguna.
-- Semua push group tunduk **batas atas push sistem** (max 1/hari lokal di luar pengingat).
+- Semua push group tunduk **kuota kelompok tersendiri** (max 5/hari lokal), terpisah dari batas push sistem `BR-NOTIF-8`.
 - Yang tertahan tetap **tercatat di daftar** (list row tetap dibuat, hanya push yang ditahan).
 
 ### 3.3 Data sensitif (`BR-NOTIF-4`, `BR-GROUP-5`)
@@ -407,7 +407,7 @@ Logika (di group job, pattern hikmah — keputusan #2):
 3. Untuk setiap slot, cari `holder_user_id` (member yang memegang porsi).
 4. Panggil `notifier.RecordGroupTurn(ctx, userID, groupID, groupName, dayNumber)`.
 5. Row ditulis dengan `localDate` = hari ini di **TZ member** (bukan TZ host).
-6. Flusher notification job yang sudah ada akan mengirimkan mengikuti quiet-hours & system push cap.
+6. Flusher notification job yang sudah ada akan mengirimkan mengikuti quiet-hours & kuota kelompok (5/hari).
 
 **Dua zona waktu dalam satu pass — jangan tertukar.** Langkah 2 memilih porsi **berdasarkan tanggal host**: porsi terjadwal "hari ini" menurut grup. Langkah 5 menstempel barisnya **berdasarkan tanggal member**, karena dedup key, batas atas push, dan quiet hours semuanya per-member (keputusan #4). Keduanya berbeda dan sengaja: mengubah langkah 2 ke TZ member akan membuat anggota yang tanggalnya bergeser melihat slot hari yang berbeda, sedangkan mengubah langkah 5 ke TZ host akan membuat dua anggota di zona berbeda berbagi satu tanggal dan saling menekan batas push. Group job memuat TZ host dari record grup; TZ member diselesaikan di dalam domain notifikasi lewat `localDateFor`.
 

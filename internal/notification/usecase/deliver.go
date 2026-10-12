@@ -71,7 +71,14 @@ func (s *Service) PreparePushBatch(ctx context.Context, now time.Time, limit int
 
 	// Every zone's "today" is within a day of UTC today, so a one-day lookback
 	// covers the whole batch.
-	counts, err := s.items.CountSystemPushesByUserAndDate(ctx, userIDs, localDateOf(now, time.UTC).AddDate(0, 0, -1))
+	fromDate := localDateOf(now, time.UTC).AddDate(0, 0, -1)
+
+	systemCounts, err := s.items.CountSystemPushesByUserAndDate(ctx, userIDs, fromDate)
+	if err != nil {
+		return nil, summary, err
+	}
+
+	groupCounts, err := s.items.CountGroupPushesByUserAndDate(ctx, userIDs, fromDate)
 	if err != nil {
 		return nil, summary, err
 	}
@@ -81,7 +88,8 @@ func (s *Service) PreparePushBatch(ctx context.Context, now time.Time, limit int
 		return nil, summary, err
 	}
 
-	approved := make(map[string]int, len(pending))
+	approvedSystem := make(map[string]int, len(pending))
+	approvedGroup := make(map[string]int, len(pending))
 
 	for _, item := range pending {
 		schedule := schedules[item.UserID]
@@ -120,7 +128,21 @@ func (s *Service) PreparePushBatch(ctx context.Context, now time.Time, limit int
 		// Count the pushes this pass has already approved for the reader. They
 		// are still pending in the database, so the stored count alone would let
 		// two items of the same batch both pass the ceiling.
-		if counts[item.UserID][localDate.Format("2006-01-02")]+approved[item.UserID] >= entity.MaxSystemPushesPerDay {
+		var dayKey string
+		var stored, approved, ceiling int
+		if item.Category == entity.CategoryKelompok {
+			dayKey = localDate.Format("2006-01-02")
+			stored = groupCounts[item.UserID][dayKey]
+			approved = approvedGroup[item.UserID]
+			ceiling = entity.MaxGroupPushesPerDay
+		} else {
+			dayKey = localDate.Format("2006-01-02")
+			stored = systemCounts[item.UserID][dayKey]
+			approved = approvedSystem[item.UserID]
+			ceiling = entity.MaxSystemPushesPerDay
+		}
+
+		if stored+approved >= ceiling {
 			if err := s.suppress(ctx, item.ID); err != nil {
 				summary.Failed++
 				continue
@@ -146,7 +168,11 @@ func (s *Service) PreparePushBatch(ctx context.Context, now time.Time, limit int
 			continue
 		}
 
-		approved[item.UserID]++
+		if item.Category == entity.CategoryKelompok {
+			approvedGroup[item.UserID]++
+		} else {
+			approvedSystem[item.UserID]++
+		}
 
 		dispatches = append(dispatches, Dispatch{
 			ItemID:   item.ID,

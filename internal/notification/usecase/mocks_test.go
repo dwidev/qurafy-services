@@ -269,6 +269,18 @@ func (f *fakeItemRepo) ListPendingPush(_ context.Context, limit int) ([]entity.I
 }
 
 func (f *fakeItemRepo) CountSystemPushesByUserAndDate(_ context.Context, userIDs []string, from time.Time) (map[string]map[string]int, error) {
+	return f.countPushesByCategory(userIDs, from, func(c entity.Category) bool {
+		return c != entity.CategoryKelompok
+	})
+}
+
+func (f *fakeItemRepo) CountGroupPushesByUserAndDate(_ context.Context, userIDs []string, from time.Time) (map[string]map[string]int, error) {
+	return f.countPushesByCategory(userIDs, from, func(c entity.Category) bool {
+		return c == entity.CategoryKelompok
+	})
+}
+
+func (f *fakeItemRepo) countPushesByCategory(userIDs []string, from time.Time, match func(entity.Category) bool) (map[string]map[string]int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -288,6 +300,10 @@ func (f *fakeItemRepo) CountSystemPushesByUserAndDate(_ context.Context, userIDs
 		}
 
 		if item.PushStatus != entity.PushSent || item.LocalDate.Before(from) {
+			continue
+		}
+
+		if !match(item.Category) {
 			continue
 		}
 

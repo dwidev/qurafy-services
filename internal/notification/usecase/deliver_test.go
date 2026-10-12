@@ -271,6 +271,95 @@ func TestSystemCeilingHoldsAtOnePushPerDay(t *testing.T) {
 	}
 }
 
+// TestGroupPushDoesNotConsumeSystemCeiling proves the kelompok category has its
+// own allowance: a group push is still dispatched even when the system class has
+// already spent its single slot for the day (BR-NOTIF-14).
+func TestGroupPushDoesNotConsumeSystemCeiling(t *testing.T) {
+	items := &fakeItemRepo{}
+	service := newTestService(
+		items, newFakeDailyVerseRepo(), newFakePreferencesRepo(), poolOf(3),
+		&fakeDevices{tokens: map[string][]string{"user-1": {"token-a"}}},
+		&fakeProgress{},
+		&fakeSchedule{schedule: defaultScheduleFor()},
+	)
+
+	today := time.Date(2026, 9, 29, 0, 0, 0, 0, time.UTC)
+
+	// The system class already sent its one push today.
+	items.items = append(items.items, entity.Item{
+		ID: "sent-system", UserID: "user-1", Category: entity.CategoryHikmah,
+		Kind: entity.KindDailyVerse, LocalDate: today,
+		DedupKey: "hikmah:2026-09-29", PushStatus: entity.PushSent,
+	})
+
+	seedPending(items, entity.Item{
+		ID: "group-1", UserID: "user-1", Category: entity.CategoryKelompok,
+		Kind: entity.KindGroupTurnToday, LocalDate: today,
+		DedupKey: "group_turn:g1:user-1:2026-09-29", PushStatus: entity.PushPending,
+	})
+
+	dispatches, summary, err := service.PreparePushBatch(
+		context.Background(),
+		time.Date(2026, 9, 29, 12, 0, 0, 0, time.UTC),
+		10,
+	)
+	if err != nil {
+		t.Fatalf("prepare: %v", err)
+	}
+
+	if summary.Dispatched != 1 {
+		t.Errorf("expected the group push to dispatch despite the spent system slot, got dispatched=%d suppressed=%d", summary.Dispatched, summary.Suppressed)
+	}
+
+	if len(dispatches) != 1 || dispatches[0].Category != entity.CategoryKelompok {
+		t.Fatalf("expected one kelompok dispatch, got %+v", dispatches)
+	}
+}
+
+// TestGroupCeilingHoldsAtFivePerDay is BR-NOTIF-14: the kelompok class has a
+// five-push ceiling independent of the system class.
+func TestGroupCeilingHoldsAtFivePerDay(t *testing.T) {
+	items := &fakeItemRepo{}
+	service := newTestService(
+		items, newFakeDailyVerseRepo(), newFakePreferencesRepo(), poolOf(3),
+		&fakeDevices{tokens: map[string][]string{"user-1": {"token-a"}}},
+		&fakeProgress{},
+		&fakeSchedule{schedule: defaultScheduleFor()},
+	)
+
+	today := time.Date(2026, 9, 29, 0, 0, 0, 0, time.UTC)
+
+	// Five group pushes already went out today.
+	for i := 1; i <= 5; i++ {
+		items.items = append(items.items, entity.Item{
+			ID: "sent-group-" + string(rune('0'+i)), UserID: "user-1",
+			Category: entity.CategoryKelompok, Kind: entity.KindGroupTurnToday,
+			LocalDate: today,
+			DedupKey:  "group_turn:g" + string(rune('0'+i)) + ":user-1:2026-09-29",
+			PushStatus: entity.PushSent,
+		})
+	}
+
+	seedPending(items, entity.Item{
+		ID: "group-6", UserID: "user-1", Category: entity.CategoryKelompok,
+		Kind: entity.KindGroupRelayOpened, LocalDate: today,
+		DedupKey: "group_relay:g1:slot-1:user-1:2026-09-29", PushStatus: entity.PushPending,
+	})
+
+	_, summary, err := service.PreparePushBatch(
+		context.Background(),
+		time.Date(2026, 9, 29, 12, 0, 0, 0, time.UTC),
+		10,
+	)
+	if err != nil {
+		t.Fatalf("prepare: %v", err)
+	}
+
+	if summary.Suppressed != 1 {
+		t.Errorf("expected the sixth group push to be suppressed, got suppressed=%d dispatched=%d", summary.Suppressed, summary.Dispatched)
+	}
+}
+
 // TestReminderRowsAreNotCountedAgainstTheCeiling pins the structural separation:
 // reminder projections carry no push status of their own, so they never consume
 // the system allowance.
@@ -557,8 +646,8 @@ func TestPreparePushBatchBatchesItsSupportReads(t *testing.T) {
 		t.Errorf("expected one batched token read, got %d", devices.tokensCalls)
 	}
 
-	if items.countCalls != 1 {
-		t.Errorf("expected one batched ceiling read, got %d", items.countCalls)
+	if items.countCalls != 2 {
+		t.Errorf("expected two batched ceiling reads (system + group), got %d", items.countCalls)
 	}
 }
 

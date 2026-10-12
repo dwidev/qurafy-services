@@ -101,6 +101,16 @@ LIMIT $1;
 SELECT user_id, local_date, count(*) AS sent
 FROM notification_items
 WHERE push_status = 'sent'
+  AND category <> 'kelompok'
+  AND user_id = ANY($1::uuid[])
+  AND local_date >= $2
+GROUP BY user_id, local_date;
+
+-- name: CountGroupPushesByUserAndDate :many
+SELECT user_id, local_date, count(*) AS sent
+FROM notification_items
+WHERE push_status = 'sent'
+  AND category = 'kelompok'
   AND user_id = ANY($1::uuid[])
   AND local_date >= $2
 GROUP BY user_id, local_date;

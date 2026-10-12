@@ -66,6 +66,47 @@ func (q *Queries) ClaimDailyVerse(ctx context.Context, arg ClaimDailyVerseParams
 	return i, err
 }
 
+const countGroupPushesByUserAndDate = `-- name: CountGroupPushesByUserAndDate :many
+SELECT user_id, local_date, count(*) AS sent
+FROM notification_items
+WHERE push_status = 'sent'
+  AND category = 'kelompok'
+  AND user_id = ANY($1::uuid[])
+  AND local_date >= $2
+GROUP BY user_id, local_date
+`
+
+type CountGroupPushesByUserAndDateParams struct {
+	Column1   []pgtype.UUID
+	LocalDate pgtype.Date
+}
+
+type CountGroupPushesByUserAndDateRow struct {
+	UserID    pgtype.UUID
+	LocalDate pgtype.Date
+	Sent      int64
+}
+
+func (q *Queries) CountGroupPushesByUserAndDate(ctx context.Context, arg CountGroupPushesByUserAndDateParams) ([]CountGroupPushesByUserAndDateRow, error) {
+	rows, err := q.db.Query(ctx, countGroupPushesByUserAndDate, arg.Column1, arg.LocalDate)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CountGroupPushesByUserAndDateRow
+	for rows.Next() {
+		var i CountGroupPushesByUserAndDateRow
+		if err := rows.Scan(&i.UserID, &i.LocalDate, &i.Sent); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const countNotificationItems = `-- name: CountNotificationItems :one
 SELECT count(*)
 FROM notification_items
@@ -91,6 +132,7 @@ const countSystemPushesByUserAndDate = `-- name: CountSystemPushesByUserAndDate 
 SELECT user_id, local_date, count(*) AS sent
 FROM notification_items
 WHERE push_status = 'sent'
+  AND category <> 'kelompok'
   AND user_id = ANY($1::uuid[])
   AND local_date >= $2
 GROUP BY user_id, local_date

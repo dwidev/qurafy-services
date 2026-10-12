@@ -177,13 +177,6 @@ func Priority(kind Kind) int {
 	}
 }
 
-// MaxSystemPushesPerDay is the ceiling on pushes outside the reminder class, on
-// one local day (BR-NOTIF-8). It exists because exempting system notifications
-// from the reminder quota without a ceiling of their own would let a day hold
-// three reminders plus a verse plus an achievement burst — exactly the
-// over-notification problem the reminder quota was built to prevent.
-const MaxSystemPushesPerDay = 1
-
 func streakKind(threshold int) Kind {
 	switch threshold {
 	case 7:

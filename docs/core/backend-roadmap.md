@@ -301,7 +301,7 @@ Aturan: `BR-GROUP-1` … `BR-GROUP-14` (`docs/core/business-rules.md` §5.5).
 - [ ] Kategori pemberitahuan **`kelompok`** (kategori ke-5): tambah ke enum kategori server + Flutter (`reminder`/`pencapaian`/`hikmah`/`recap`/`kelompok`), update `api-contract.md` §5 filter/unread-count
 - [ ] Config jenis notifikasi grup (`khatam-group.md` §5.1): **giliran hari ini** (pakai jam kirim pengingat user), **porsi dibuka untuk relay** (broadcast ke semua tanpa sebut nama), **anggota baru bergabung**, **undangan diterima**, **kelompok selesai**
 - [ ] Sakelar preferensi **`groupEnabled`** (satu sakelar kategori, menyala bawaan, semua tier) di `GET`/`PATCH /api/v1/notifications/preferences` — bentuk field final di `khatam-group.md` §5.1
-- [ ] Tunduk **jam tenang** (`BR-NOTIF-9`) & **batas push sistem 1/hari** (`BR-NOTIF-8`); rekalkulasi porsi **tanpa push** (cukup tampil di halaman grup)
+- [ ] Tunduk **jam tenang** (`BR-NOTIF-9`) & **kuota kelompok 5/hari** (`BR-NOTIF-14`); rekalkulasi porsi **tanpa push** (cukup tampil di halaman grup)
 - [ ] Tidak ada notifikasi yang menyoroti anggota tertinggal (`BR-GROUP-3`)
 - [ ] Unit test kanal notifikasi grup
 
@@ -371,6 +371,7 @@ Aturan: `BR-NOTIF-1` … `BR-NOTIF-12` (`docs/core/business-rules.md` §7). **Ke
 - [x] Pencapaian: emisi inline setelah commit untuk khatam selesai dan rencana pertama, lewat adapter di `cmd/api` (`BR-NOTIF-7`)
 - [x] Pencapaian: pass rekonsiliasi untuk ambang rentetan hari dan juz, dibaca dari keadaan yang sudah commit (`BR-NOTIF-7`)
 - [x] Batas atas push sistem satu per hari lokal, dengan pencapaian yang melewatinya tetap tercatat di daftar (`BR-NOTIF-8`)
+- [x] Kuota push kelompok terpisah lima per hari lokal, tidak bersaing dengan kelas sistem (`BR-NOTIF-14`)
 - [x] Jam tenang berlaku untuk seluruh push; mutiara ayat dijadwalkan ulang, pencapaian ditahan lalu dikirim (`BR-NOTIF-9`)
 - [x] Job pengirim sendiri dengan dua irama dan dua kunci, diluncurkan setelah `shutdownCtx` ada (`BR-NOTIF-8`, `BR-NOTIF-9`) — `internal/notification/job/job.go`
 - [x] Sakelar mutiara ayat aktif bawaan, dapat dimatikan satu langkah dari dalam pemberitahuannya sendiri (`BR-NOTIF-10`)

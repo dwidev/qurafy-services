@@ -232,7 +232,7 @@ Kegiatan kelompok memakai **kategori pemberitahuan `kelompok`** (kategori ke-5, 
 
 **Aturan mengikat:**
 
-- Semua push tunduk **jam tenang** (`BR-NOTIF-9`) dan **batas atas push sistem** (`BR-NOTIF-8`); yang tertahan tetap tercatat di daftar.
+- Semua push tunduk **jam tenang** (`BR-NOTIF-9`) dan **kuota kelompok tersendiri** (max 5/hari, `BR-NOTIF-14`); yang tertahan tetap tercatat di daftar.
 - **Dapat diatur lewat satu sakelar kategori `groupEnabled`** (menyala bawaan; tersedia untuk **semua tier**, konsisten `BR-GROUP-6`). Sakelar ini mematikan/menyalakan seluruh kategori `kelompok` sekaligus — bukan per jenis event (menyusul bila metrik menuntut).
 - **Tidak pernah** menyoroti anggota tertinggal, menyebut siapa yang belum membaca, atau menampilkan peringkat (`BR-GROUP-3`).
 - Nama grup adalah teks bebas milik pengguna; notifikasi yang dikirim ke anggota lain **tidak** boleh memuat data pribadi selain yang sudah disepakati (`BR-NOTIF-4`, `BR-GROUP-5`).
@@ -1299,7 +1299,7 @@ CREATE TABLE group_invites (
 | 10  | Rekalkulasi anggota baru | Porsi selesai tetap; **porsi hari ini ke bawah tidak disentuh**; mulai ayat porsi belum-selesai besok; urutan anggota tetap; anggota baru dapat **porsi terakhir di hari-hari akhir**; tidak wajib mengejar bagian lampau |
 | 11  | Perlakuan rencana pribadi | Saat join user **pilih** `keep` (default) atau `pause`; jeda tunduk kuota paket (`BR-PAUSE`)                                                                                       |
 | 12  | Isolasi data            | Sesi `scope` `personal`/`group` terpisah; tidak saling menyilang (`BR-GROUP-12`)                                                                                                   |
-| 13  | Notifikasi kelompok     | Kategori **`kelompok`** (ke-5); satu sakelar kategori `groupEnabled` (menyala bawaan, semua tier); tunduk jam tenang & batas push sistem; rekalkulasi cukup via halaman grup       |
+| 13  | Notifikasi kelompok     | Kategori **`kelompok`** (ke-5); satu sakelar kategori `groupEnabled` (menyala bawaan, semua tier); tunduk jam tenang & kuota kelompok 5/hari; rekalkulasi cukup via halaman grup       |
 | 14  | Ubah `targetDate`       | **Host saja** (`PATCH /groups/{id}`); hanya hari ini ke depan (`BR-CORE-3`)                                                                                                        |
 | 15  | Restore grup            | Endpoint `POST /groups/{id}/restore` (`isArchived:true` → `false`)                                                                                                                 |
 | 16  | Potongan Detail         | `relaySlots` = giliran **orang lain** hari ini + giliran (siapa pun, termasuk pemanggil) di hari berikutnya, urut kronologis (total ~5). Porsi pemanggil **hari ini & lewat tenggat** TIDAK ikut `relaySlots` — disajikan di `mySlots`. `mySlots` = array giliran pemanggil `date <= hari ini` yang **belum tuntas** (termasuk porsi lewat tenggat yang diselamatkan), urut tanggal menaik. Porsi `done` **tidak pernah** ikut (baik hari ini maupun lampau) — `mySlots` = "yang masih harus kubaca", bukan riwayat. `openRelayCount` = angka badge. **Bagian terbuka tidak dikirim di Detail** — daftarnya dari §6.4 (`?status=open`) |

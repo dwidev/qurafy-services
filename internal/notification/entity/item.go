@@ -121,9 +121,9 @@ const (
 	PushFailed PushStatus = "failed"
 	// PushSkipped means there was no device to deliver to.
 	PushSkipped PushStatus = "skipped"
-	// PushSuppressed means quiet hours or the system daily cap stopped it. It is
-	// never retried: a push landing at a random later hour is exactly what the
-	// quiet hours rule exists to prevent.
+	// PushSuppressed means quiet hours or a daily ceiling (the system cap or the
+	// group cap) stopped it. It is never retried: a push landing at a random
+	// later hour is exactly what the quiet hours rule exists to prevent.
 	PushSuppressed PushStatus = "suppressed"
 )
 
@@ -159,6 +159,28 @@ func (i Item) IsRead() bool {
 // MaxListLimit bounds how many items one page may carry, matching the shared
 // pagination ceiling.
 const MaxListLimit = 50
+
+// MaxSystemPushesPerDay is the ceiling on pushes outside the reminder class, on
+// one local day (BR-NOTIF-8). It exists because exempting system notifications
+// from the reminder quota without a ceiling of their own would let a day hold
+// three reminders plus a verse plus an achievement burst — exactly the
+// over-notification problem the reminder quota was built to prevent.
+//
+// It covers the "system" class only: pencapaian, hikmah, and recap. The
+// kelompok category is a separate frequency class with its own ceiling
+// (MaxGroupPushesPerDay), so a group turn is never starved by an achievement
+// or verse that landed first (BR-NOTIF-14).
+const MaxSystemPushesPerDay = 1
+
+// MaxGroupPushesPerDay is the ceiling on kelompok pushes on one local day,
+// separate from the system class (BR-NOTIF-14). Group events — a turn today,
+// a relay opened, members joining, a group completing — can legitimately stack
+// in one day, so they are given their own allowance instead of competing with
+// achievements and the daily verse for the single system slot. The ceiling is
+// deliberately higher than the system class because several distinct events may
+// fire for one reader on the same day; the per-event dedup keys still prevent
+// the same event from being announced twice.
+const MaxGroupPushesPerDay = 5
 
 // RetentionDays is how long a notification row is kept before pruning. It never
 // touches reminder_logs, reading history, or reflections (BR-NOTIF-12).

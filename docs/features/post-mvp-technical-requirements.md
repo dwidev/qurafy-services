@@ -732,7 +732,7 @@ Lima kategori (`BR-NOTIF-1`):
 
 `recap` menjadi kategori sendiri, bukan bagian dari `pencapaian`, karena dua alasan. Pertama, hanya Pro yang menerimanya, dan memisahkannya membuat filter di aplikasi dapat menyembunyikannya untuk pengguna Gratis tanpa menyembunyikan pencapaian. Kedua, pengguna Pro dapat mematikan pencapaian dan tetap ingin recap; keduanya berbagi satu sakelar hari ini, tetapi kategorinya tetap berbeda agar pemisahan itu mungkin tanpa migrasi.
 
-`kelompok` menjadi kategori sendiri karena ia menyangkut kegiatan bersama: pengguna harus dapat mematikannya tanpa mematikan pengingat bacaan pribadinya. Seluruh pemberitahuan kelompok tunduk jam tenang (`BR-NOTIF-9`) dan batas atas push sistem (`BR-NOTIF-8`), serta tidak pernah menyoroti anggota yang tertinggal (`BR-GROUP-3`). Rincian ada di `docs/features/khatam-group.md` §5.1.
+`kelompok` menjadi kategori sendiri karena ia menyangkut kegiatan bersama: pengguna harus dapat mematikannya tanpa mematikan pengingat bacaan pribadinya. Seluruh pemberitahuan kelompok tunduk jam tenang (`BR-NOTIF-9`) dan kuota kelompok tersendiri (`BR-NOTIF-14`, max 5/hari), serta tidak pernah menyoroti anggota yang tertinggal (`BR-GROUP-3`). Rincian ada di `docs/features/khatam-group.md` §5.1.
 
 ### Tiga tabel, bukan satu
 
@@ -860,9 +860,9 @@ Catatan desain:
 
 - **`dedup_key` adalah otoritas idempotensi**, dan sengaja dapat dibaca manusia. `UNIQUE (user_id, dedup_key)` membuat primitifnya menjadi `INSERT … ON CONFLICT (user_id, dedup_key) DO NOTHING RETURNING *` — bentuk yang sama persis dengan `ClaimReminderLogSlot`. Baris yang kembali berarti emisinya baru dan push-nya boleh diantrekan; tidak ada baris berarti emisinya sudah pernah terjadi dan push-nya tidak boleh diulang.
 - **`source_id` adalah rujukan lunak tanpa foreign key.** Ia polimorfik (hari ini `reminder_logs.id`, kelak mungkin `khatam_plans.id`), dan foreign key polimorfik menuntut trigger atau check constraint per kategori yang tidak dapat dimodelkan sqlc. Jaminan integritas yang benar-benar penting — tidak ada emisi ganda — dibawa `dedup_key`, bukan foreign key.
-- **`local_date`** adalah tanggal lokal pengguna saat baris dibuat, mencerminkan `reminder_logs.local_date`. Ia ada untuk batas atas push sistem (`BR-NOTIF-8`); tanpa itu query batas harus memakai rentang `created_at` dan kehilangan indeks kesetaraan.
+- **`local_date`** adalah tanggal lokal pengguna saat baris dibuat, mencerminkan `reminder_logs.local_date`. Ia ada untuk batas atas push sistem (`BR-NOTIF-8`) dan kuota kelompok (`BR-NOTIF-14`); tanpa itu query batas harus memakai rentang `created_at` dan kehilangan indeks kesetaraan.
 - **`payload`** memuat peta `data` yang sama dengan yang dibawa FCM, sehingga aplikasi memiliki satu kontrak tautan dalam untuk daftar dan push sekaligus. Isinya hanya pengenal (`BR-NOTIF-4`).
-- **`push_status = 'not_applicable'`** untuk kategori `reminder` membuat indeks `idx_notification_items_pushed_cap` murni indeks push sistem, sehingga query batas tidak memerlukan predikat kategori.
+- **`push_status = 'not_applicable'`** untuk kategori `reminder` membuat indeks `idx_notification_items_pushed_cap` bebas dari pengingat; query batas kini memakai predikat kategori (`<> 'kelompok'` untuk sistem, `= 'kelompok'` untuk kelompok) untuk memisahkan dua kelas frekuensi.
 - **Jam kirim mutiara ayat tetap pukul 05:00 waktu lokal untuk semua pengguna.** Ia **bukan** pengaturan per pengguna, jadi `hikmah_send_hour` sudah dihapus (migrasi `0019`). Jam tenang **dibaca dari `user_reminder_settings`, tidak pernah diduplikasi** — jendela tenang yang disalin dijamin akan melenceng — dan tetap dapat menggeser kiriman keluar jendela.
 
 ### Garis merah pada `ck_reminder_logs_kind`
@@ -878,7 +878,8 @@ Konsekuensi yang perlu diketahui: `ck_notification_items_kind` menduplikasi daft
 | Satu emisi per (pengguna, kunci) | **DB** | `uq_notification_items_dedup`. Jalur emisi memakai `ON CONFLICT DO NOTHING RETURNING *`; tidak ada baris yang kembali berarti sudah pernah terjadi. |
 | Satu ayat per tanggal | **DB** | `daily_verses.verse_date` sebagai primary key. |
 | Satu baris preferensi per pengguna | **DB** | `notification_preferences.user_id` sebagai primary key. |
-| Batas atas push sistem (`BR-NOTIF-8`) | **Service** | Dihitung dari `notification_items` dengan `push_status = 'sent'`. Angka ini tidak dapat dinyatakan indeks unik. |
+| Batas atas push sistem (`BR-NOTIF-8`) | **Service** | Dihitung dari `notification_items` dengan `push_status = 'sent'` dan `category <> 'kelompok'`. Angka ini tidak dapat dinyatakan indeks unik. |
+| Kuota push kelompok (`BR-NOTIF-14`) | **Service** | Dihitung dari `notification_items` dengan `push_status = 'sent'` dan `category = 'kelompok'`. |
 | Jam tenang (`BR-NOTIF-9`) | **Service** | `ResolveSendSlot`/`NextSendSlot` untuk hikmah; penahanan untuk pencapaian. |
 | Larangan tawaran dan perbandingan (`BR-NOTIF-11`) | **Service** | Katalog teks tertutup ditambah lint bahasa (lihat §4.11). |
 
@@ -1038,7 +1039,7 @@ Kegagalan menempatkan slot hikmah tidak boleh meninggalkan barisnya `pending` se
 
 Itu risiko produk yang nyata, dan risiko yang sama persis dengan yang `BR-REM-2` ada untuk mencegah. Dibiarkan tanpa batas, `pencapaian` diam-diam menghadirkan kembali masalah notifikasi berlebihan yang sudah dipecahkan.
 
-Karena itu `BR-NOTIF-8` memberi kelas ini batasnya sendiri: **paling banyak satu push sistem per hari lokal**, di luar pengingat. Artinya paling banyak satu mutiara ayat ditambah satu pencapaian dalam sehari.
+Karena itu `BR-NOTIF-8` memberi kelas ini batasnya sendiri: **paling banyak satu push sistem per hari lokal**, di luar pengingat. Artinya paling banyak satu mutiara ayat ditambah satu pencapaian dalam sehari. Kategori **kelompok** tidak ikut batas ini — ia punya kuota tersendiri (`BR-NOTIF-14`, max 5/hari lokal), karena beberapa kejadian kelompok yang berbeda (giliran, porsi dibuka, anggota bergabung) dapat sah mendarat di hari yang sama tanpa bersaing dengan pencapaian/mutiara ayat.
 
 Pencapaian yang melewati batas **tetap membuat baris daftarnya**, dicatat dengan `push_status = 'suppressed'`, dan tidak pernah di-push. Daftar bersifat pasif dan tidak berbiaya; push-lah yang mengganggu.
 
@@ -1046,16 +1047,21 @@ Urutan prioritas ketika beberapa pencapaian jatuh pada hari yang sama, meniru `e
 
     khatam_completed 4  >  streak_100 3  >  streak_30 3  >  streak_7 2  >  juz_* 2  >  first_plan 1
 
-Query batasnya kini satu query batch untuk seluruh pembaca dalam satu tick, bukan satu query per pembaca, dan tetap memakai `idx_notification_items_pushed_cap`:
+Query batasnya kini dua query batch untuk seluruh pembaca dalam satu tick — satu untuk kelas sistem, satu untuk kelas kelompok — bukan satu query per pembaca, dan tetap memakai `idx_notification_items_pushed_cap`:
 
 ```sql
 -- name: CountSystemPushesByUserAndDate :many
 SELECT user_id, local_date, count(*) FROM notification_items
-WHERE push_status = 'sent' AND user_id = ANY($1::uuid[]) AND local_date >= $2
+WHERE push_status = 'sent' AND category <> 'kelompok' AND user_id = ANY($1::uuid[]) AND local_date >= $2
+GROUP BY user_id, local_date;
+
+-- name: CountGroupPushesByUserAndDate :many
+SELECT user_id, local_date, count(*) FROM notification_items
+WHERE push_status = 'sent' AND category = 'kelompok' AND user_id = ANY($1::uuid[]) AND local_date >= $2
 GROUP BY user_id, local_date;
 ```
 
-Karena baris pengingat berstatus `not_applicable`, tidak diperlukan predikat kategori.
+Baris pengingat berstatus `not_applicable` sehingga tidak masuk hitungan mana pun; predikat kategori kini diperlukan untuk memisahkan kelas sistem dari kelas kelompok.
 
 ## 4.7 Penjadwalan: Job Sendiri, Dua Irama, Dua Kunci
 
