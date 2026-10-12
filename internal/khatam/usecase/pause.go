@@ -76,11 +76,11 @@ func (s *Service) Pause(ctx context.Context, input PauseInput) (entity.PauseResu
 		// Extending a running pause counts as a new pause (BR-PAUSE-6): the range
 		// continues from the previous end so coverage stays contiguous. Only a
 		// pause that is genuinely running may be extended: one already resumed
-		// (shift_days > 0) is history, and one whose start date is in the future
-		// has not begun. Chaining onto either produces a pause that starts in the
-		// future, which the reader can then never resume without breaking the
-		// range check.
-		if latest.ShiftDays == 0 && !timeutil.BeforeDate(today, latest.StartDate) {
+		// (shift_days > 0) is history, and chaining onto it would create a pause
+		// starting behind the reader. A running pause may start today or tomorrow
+		// (today's reading already done); either way the extension simply appends
+		// after its end date, so it never begins before the reader is.
+		if latest.ShiftDays == 0 {
 			startDate = timeutil.DateOnly(latest.EndDate).AddDate(0, 0, 1)
 		}
 	}

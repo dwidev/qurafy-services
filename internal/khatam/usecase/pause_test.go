@@ -297,6 +297,138 @@ func TestPause_StartsTomorrowWhenTodayIsCompleted(t *testing.T) {
 	}
 }
 
+// extendCase describes one extension scenario: a running pause exists, and the
+// reader extends it. todayCompleted controls whether today's schedule is already
+// done (which would push a fresh pause to tomorrow, but must not affect an
+// extension, which always appends after the previous end date).
+type extendCase struct {
+	name           string
+	todayCompleted bool
+	runningStart   time.Time // start of the running pause
+	runningEnd     time.Time // end of the running pause
+	extendTo       time.Time // the new end date
+	wantExtStart   time.Time // expected extension start (runningEnd + 1)
+	wantExtDays    int       // expected inclusive span of the extension
+}
+
+// TestPause_ExtendsAcrossConditions covers extension regardless of whether today's
+// reading is done and whether the extension happens on the same day or a later day.
+func TestPause_ExtendsAcrossConditions(t *testing.T) {
+	today := timeutil.Today()
+
+	cases := []extendCase{
+		{
+			name:           "already read today, pause starts tomorrow, extend same day",
+			todayCompleted: true,
+			runningStart:   today.AddDate(0, 0, 1),
+			runningEnd:     today.AddDate(0, 0, 3),
+			extendTo:       today.AddDate(0, 0, 7),
+			wantExtStart:   today.AddDate(0, 0, 4),
+			wantExtDays:    4,
+		},
+		{
+			name:           "not read today, pause starts today, extend same day",
+			todayCompleted: false,
+			runningStart:   today,
+			runningEnd:     today.AddDate(0, 0, 3),
+			extendTo:       today.AddDate(0, 0, 7),
+			wantExtStart:   today.AddDate(0, 0, 4),
+			wantExtDays:    4,
+		},
+		{
+			name:           "pause already running, extend the next day",
+			todayCompleted: false,
+			runningStart:   today.AddDate(0, 0, -2),
+			runningEnd:     today.AddDate(0, 0, 3),
+			extendTo:       today.AddDate(0, 0, 7),
+			wantExtStart:   today.AddDate(0, 0, 4),
+			wantExtDays:    4,
+		},
+		{
+			name:           "already read next day, extend a running pause",
+			todayCompleted: true,
+			runningStart:   today.AddDate(0, 0, -2),
+			runningEnd:     today.AddDate(0, 0, 3),
+			extendTo:       today.AddDate(0, 0, 7),
+			wantExtStart:   today.AddDate(0, 0, 4),
+			wantExtDays:    4,
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			plan := activePlan()
+			plan.IsPaused = true
+			pausedUntil := c.runningEnd
+			plan.PausedUntil = &pausedUntil
+
+			latest := entity.PlanPause{
+				ID:        "pause-1",
+				PlanID:    "plan-1",
+				Sequence:  1,
+				StartDate: c.runningStart,
+				EndDate:   c.runningEnd,
+				ShiftDays: 0,
+			}
+
+			fixture := newPauseFixture(t, plan, func(f *pauseFixture) {
+				f.ktx.createdPauses = []entity.PlanPause{latest}
+				f.planRepo.latestPauseFn = func(context.Context, string) (entity.PlanPause, bool, error) {
+					return latest, true, nil
+				}
+				f.planRepo.pausesFn = func(context.Context, string) ([]entity.PlanPause, error) {
+					return f.livePauses(), nil
+				}
+			})
+
+			// If today is completed, a fresh pause would start tomorrow; the
+			// extension must ignore that and still append after the running end.
+			if c.todayCompleted {
+				completed := entity.ScheduleStatusCompleted
+				fixture.svc.schedules = &mockScheduleRepo{
+					findTodayFn: func(context.Context, string, time.Time) (entity.PlanSchedule, bool, error) {
+						return entity.PlanSchedule{ID: "sch-today", Status: &completed}, true, nil
+					},
+					findByPlanIDFn: func(context.Context, string) ([]entity.PlanSchedule, error) { return nil, nil },
+				}
+			}
+
+			result, err := fixture.svc.Pause(context.Background(), PauseInput{
+				PlanID:  "plan-1",
+				UserID:  "user-1",
+				EndDate: c.extendTo,
+			})
+			if err != nil {
+				t.Fatalf("extension must succeed, got %v", err)
+			}
+
+			// Find the extension row (the one that is not the running pause).
+			var extended *entity.PlanPause
+			for i := range fixture.ktx.createdPauses {
+				if fixture.ktx.createdPauses[i].ID != "pause-1" {
+					extended = &fixture.ktx.createdPauses[i]
+				}
+			}
+			if extended == nil {
+				t.Fatal("expected an extension row to be created")
+			}
+			if !extended.StartDate.Equal(c.wantExtStart) {
+				t.Errorf("extension start: got %v, want %v", extended.StartDate, c.wantExtStart)
+			}
+			if !extended.EndDate.Equal(c.extendTo) {
+				t.Errorf("extension end: got %v, want %v", extended.EndDate, c.extendTo)
+			}
+			if got := timeutil.DaysInclusive(extended.StartDate, extended.EndDate); got != c.wantExtDays {
+				t.Errorf("extension span: got %d days, want %d", got, c.wantExtDays)
+			}
+
+			if result.Projection.ShiftDays == 0 {
+				t.Error("expected a projected shift for the combined pause")
+			}
+		})
+	}
+}
+
 func TestPause_RejectsDurationBeyondFreeTier(t *testing.T) {
 	fixture := newPauseFixture(t, activePlan(), nil)
 	today := timeutil.Today()
