@@ -190,6 +190,7 @@ type NotificationPreference struct {
 	UserID            pgtype.UUID
 	HikmahEnabled     bool
 	PencapaianEnabled bool
+	GroupEnabled      bool
 	HikmahNextSendAt  pgtype.Timestamptz
 	RecapNextSendAt   pgtype.Timestamptz
 	LastReconciledAt  pgtype.Timestamptz

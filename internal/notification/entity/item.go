@@ -19,18 +19,22 @@ const (
 	// silence achievements and still want the recap, and the filter needs to tell
 	// the two apart.
 	CategoryRecap Category = "recap"
+	// CategoryKelompok is a Khatam Bareng group event. It is a category of its
+	// own so a reader can silence the whole group without silencing personal
+	// reading reminders (BR-NOTIF-14).
+	CategoryKelompok Category = "kelompok"
 )
 
 // FilterableCategories lists the categories the app offers as filters, in the
 // order it presents them.
 func FilterableCategories() []Category {
-	return []Category{CategoryReminder, CategoryPencapaian, CategoryHikmah, CategoryRecap}
+	return []Category{CategoryReminder, CategoryPencapaian, CategoryHikmah, CategoryRecap, CategoryKelompok}
 }
 
 // IsValidCategory reports whether the value is one of the known categories.
 func IsValidCategory(value string) bool {
 	switch Category(value) {
-	case CategoryReminder, CategoryPencapaian, CategoryHikmah, CategoryRecap:
+	case CategoryReminder, CategoryPencapaian, CategoryHikmah, CategoryRecap, CategoryKelompok:
 		return true
 	default:
 		return false
@@ -43,20 +47,24 @@ func IsValidCategory(value string) bool {
 type Kind string
 
 const (
-	KindDaily           Kind = "daily"
-	KindWeekend         Kind = "weekend"
-	KindBehind          Kind = "behind"
-	KindResume          Kind = "resume"
-	KindFirstPlan       Kind = "first_plan"
-	KindKhatamCompleted Kind = "khatam_completed"
-	KindStreak7         Kind = "streak_7"
-	KindStreak30        Kind = "streak_30"
-	KindStreak100       Kind = "streak_100"
-	KindJuz5            Kind = "juz_5"
-	KindJuz10           Kind = "juz_10"
-	KindJuz15           Kind = "juz_15"
-	KindDailyVerse      Kind = "daily_verse"
-	KindWeeklyRecap     Kind = "weekly_recap"
+	KindDaily             Kind = "daily"
+	KindWeekend           Kind = "weekend"
+	KindBehind            Kind = "behind"
+	KindResume            Kind = "resume"
+	KindFirstPlan         Kind = "first_plan"
+	KindKhatamCompleted   Kind = "khatam_completed"
+	KindStreak7           Kind = "streak_7"
+	KindStreak30          Kind = "streak_30"
+	KindStreak100         Kind = "streak_100"
+	KindJuz5              Kind = "juz_5"
+	KindJuz10             Kind = "juz_10"
+	KindJuz15             Kind = "juz_15"
+	KindDailyVerse        Kind = "daily_verse"
+	KindWeeklyRecap       Kind = "weekly_recap"
+	KindGroupTurnToday    Kind = "group_turn_today"
+	KindGroupRelayOpened  Kind = "group_relay_opened"
+	KindGroupMemberJoined Kind = "group_member_joined"
+	KindGroupCompleted    Kind = "group_completed"
 )
 
 // CategoryOf reports the category a kind belongs to. An unknown kind falls to
@@ -70,6 +78,8 @@ func CategoryOf(kind Kind) Category {
 		return CategoryHikmah
 	case KindWeeklyRecap:
 		return CategoryRecap
+	case KindGroupTurnToday, KindGroupRelayOpened, KindGroupMemberJoined, KindGroupCompleted:
+		return CategoryKelompok
 	default:
 		return CategoryPencapaian
 	}
@@ -84,7 +94,8 @@ func IsValidKind(value string) bool {
 		KindStreak7, KindStreak30, KindStreak100,
 		KindJuz5, KindJuz10, KindJuz15,
 		KindDailyVerse,
-		KindWeeklyRecap:
+		KindWeeklyRecap,
+		KindGroupTurnToday, KindGroupRelayOpened, KindGroupMemberJoined, KindGroupCompleted:
 		return true
 	default:
 		return false

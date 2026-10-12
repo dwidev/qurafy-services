@@ -377,20 +377,22 @@ CREATE TABLE IF NOT EXISTS notification_items (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT uq_notification_items_dedup UNIQUE (user_id, dedup_key),
     CONSTRAINT ck_notification_items_category
-        CHECK (category IN ('reminder', 'pencapaian', 'hikmah', 'recap')),
+        CHECK (category IN ('reminder', 'pencapaian', 'hikmah', 'recap', 'kelompok')),
     CONSTRAINT ck_notification_items_kind CHECK (kind IN (
         'daily', 'weekend', 'behind', 'resume',
         'first_plan', 'khatam_completed',
         'streak_7', 'streak_30', 'streak_100',
         'juz_5', 'juz_10', 'juz_15',
         'daily_verse',
-        'weekly_recap'
+        'weekly_recap',
+        'group_turn_today', 'group_relay_opened',
+        'group_member_joined', 'group_completed'
     )),
     CONSTRAINT ck_notification_items_push_status CHECK (push_status IN (
         'not_applicable', 'pending', 'sent', 'failed', 'skipped', 'suppressed'
     )),
     CONSTRAINT ck_notification_items_source
-        CHECK ((category = 'reminder') = (source_id IS NOT NULL))
+        CHECK ((category IN ('reminder', 'kelompok')) = (source_id IS NOT NULL))
 );
 
 CREATE INDEX IF NOT EXISTS idx_notification_items_feed
@@ -430,6 +432,7 @@ CREATE TABLE IF NOT EXISTS notification_preferences (
     user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     hikmah_enabled BOOLEAN NOT NULL DEFAULT TRUE,
     pencapaian_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    group_enabled BOOLEAN NOT NULL DEFAULT TRUE,
     hikmah_next_send_at TIMESTAMPTZ NULL,
     recap_next_send_at TIMESTAMPTZ NULL,
     last_reconciled_at TIMESTAMPTZ NULL,

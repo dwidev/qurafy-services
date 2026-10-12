@@ -16,6 +16,9 @@ import (
 const (
 	DefaultHikmahEnabled     = true
 	DefaultPencapaianEnabled = true
+	// DefaultGroupEnabled is on by default for every tier (BR-NOTIF-14). The
+	// whole 'kelompok' category turns off together, never per event.
+	DefaultGroupEnabled = true
 	// HikmahSendHour is the one hour the daily verse goes out at, read in each
 	// reader's local timezone. It is not a per-reader setting: the verse is the
 	// same for everyone, so there is nothing to personalise. Quiet hours may
@@ -31,6 +34,7 @@ type Preferences struct {
 	UserID            string
 	HikmahEnabled     bool
 	PencapaianEnabled bool
+	GroupEnabled      bool
 	HikmahNextSendAt  *time.Time
 	RecapNextSendAt   *time.Time
 	LastReconciledAt  *time.Time

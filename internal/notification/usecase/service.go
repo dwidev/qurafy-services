@@ -181,5 +181,6 @@ func defaultPreferences(userID string) entity.Preferences {
 		UserID:            userID,
 		HikmahEnabled:     entity.DefaultHikmahEnabled,
 		PencapaianEnabled: entity.DefaultPencapaianEnabled,
+		GroupEnabled:      entity.DefaultGroupEnabled,
 	}
 }

@@ -152,11 +152,13 @@ SELECT * FROM notification_preferences WHERE user_id = $1;
 INSERT INTO notification_preferences (
     user_id,
     hikmah_enabled,
-    pencapaian_enabled
-) VALUES ($1, $2, $3)
+    pencapaian_enabled,
+    group_enabled
+) VALUES ($1, $2, $3, $4)
 ON CONFLICT (user_id) DO UPDATE SET
     hikmah_enabled = EXCLUDED.hikmah_enabled,
     pencapaian_enabled = EXCLUDED.pencapaian_enabled,
+    group_enabled = EXCLUDED.group_enabled,
     updated_at = NOW()
 RETURNING *;
 

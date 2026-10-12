@@ -162,6 +162,7 @@ func mapPreferences(row generated.NotificationPreference) entity.Preferences {
 		UserID:            formatUUID(row.UserID),
 		HikmahEnabled:     row.HikmahEnabled,
 		PencapaianEnabled: row.PencapaianEnabled,
+		GroupEnabled:      row.GroupEnabled,
 		HikmahNextSendAt:  timePtr(row.HikmahNextSendAt),
 		RecapNextSendAt:   timePtr(row.RecapNextSendAt),
 		LastReconciledAt:  timePtr(row.LastReconciledAt),
