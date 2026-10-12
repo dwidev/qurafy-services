@@ -347,7 +347,9 @@ func (s *Service) ResumeIfExpired(ctx context.Context, plan entity.KhatamPlan) (
 //     end_date < start_date and violate ck_plan_pauses_range, so it is refused
 //     instead of silently repaired.
 //   - resume after the pause starts: the normal case. The pause row is truncated
-//     to the resume date and the target moves by the days actually paused.
+//     to the day BEFORE the resume date, because the resume day is a reading day,
+//     not a paused one: it must render "today"/"upcoming" again, and the target
+//     only moves by the days the reader actually lost.
 func (s *Service) resumePlan(ctx context.Context, plan entity.KhatamPlan, today time.Time) (entity.ResumeResult, error) {
 	latest, found, err := s.plans.FindLatestPauseByPlanID(ctx, plan.ID)
 	if err != nil {
@@ -377,8 +379,12 @@ func (s *Service) resumePlan(ctx context.Context, plan entity.KhatamPlan, today 
 		return s.cancelPause(ctx, plan, latest)
 	}
 
-	actualEnd := resumeDate
-	if timeutil.BeforeDate(timeutil.DateOnly(latest.EndDate), resumeDate) {
+	// The resume day is a reading day, so the pause ends the day before it. The
+	// truncated end_date never includes the resume day, which keeps that day out
+	// of the derived "paused" range and shifts the target only by the days the
+	// reader actually lost.
+	actualEnd := resumeDate.AddDate(0, 0, -1)
+	if timeutil.BeforeDate(timeutil.DateOnly(latest.EndDate), actualEnd) {
 		actualEnd = timeutil.DateOnly(latest.EndDate)
 	}
 

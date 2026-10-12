@@ -530,7 +530,8 @@ func TestResume_ShiftsTargetByActualPausedDays(t *testing.T) {
 		EndPosition:   entity.ReadingPosition{Surah: 2, Verse: 50},
 	}
 
-	// Paused 4 days ago, so 4 days of the pause have actually elapsed.
+	// Paused 4 days ago, so 4 days of the pause have actually elapsed before the
+	// resume day (today is a reading day, not a paused one).
 	pauseStart := today.AddDate(0, 0, -4)
 
 	fixture := newPauseFixture(t, plan, func(f *pauseFixture) {
@@ -559,11 +560,11 @@ func TestResume_ShiftsTargetByActualPausedDays(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if result.Shift.ShiftDays != 5 {
-		t.Errorf("expected 5 paused days (inclusive), got %d", result.Shift.ShiftDays)
+	if result.Shift.ShiftDays != 4 {
+		t.Errorf("expected 4 paused days (resume day excluded), got %d", result.Shift.ShiftDays)
 	}
 
-	expectedTarget := timeutil.DateOnly(oldTarget).AddDate(0, 0, 5)
+	expectedTarget := timeutil.DateOnly(oldTarget).AddDate(0, 0, 4)
 	if !result.Shift.NewTargetDate.Equal(expectedTarget) {
 		t.Errorf("expected new target %v, got %v", expectedTarget, result.Shift.NewTargetDate)
 	}
@@ -1158,21 +1159,65 @@ func TestResume_AfterPauseStartStillShifts(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	// Paused today and the three days before it: 4 days inclusive.
-	if result.Shift.ShiftDays != 4 {
-		t.Errorf("expected a 4-day shift, got %d", result.Shift.ShiftDays)
+	// Paused the three days before the resume day: today is a reading day, so the
+	// pause ends yesterday and the shift is 3 days, not 4.
+	if result.Shift.ShiftDays != 3 {
+		t.Errorf("expected a 3-day shift, got %d", result.Shift.ShiftDays)
 	}
 
 	if len(fixture.ktx.updatedPauses) != 1 {
 		t.Fatalf("expected the pause row to be truncated, got %v", fixture.ktx.updatedPauses)
 	}
 
-	if !timeutil.EqualDate(fixture.ktx.updatedPauses[0].EndDate, today) {
-		t.Errorf("expected the pause to be truncated to %v, got %v", today, fixture.ktx.updatedPauses[0].EndDate)
+	if !timeutil.EqualDate(fixture.ktx.updatedPauses[0].EndDate, today.AddDate(0, 0, -1)) {
+		t.Errorf("expected the pause to be truncated to %v, got %v", today.AddDate(0, 0, -1), fixture.ktx.updatedPauses[0].EndDate)
 	}
 
 	if len(fixture.ktx.deletedPauses) != 0 {
 		t.Errorf("expected no pause to be deleted, got %v", fixture.ktx.deletedPauses)
+	}
+}
+
+// Resuming the day after a one-day pause shifts the target by exactly one day: the
+// resume day is a reading day, so it is not counted, and the schedule on that day
+// falls outside the truncated pause range and renders as "today"/"upcoming" again
+// instead of "paused". resumePlan is called directly so the resume date can be set
+// to "tomorrow" without depending on the wall clock.
+func TestResume_NextDayShiftsByOneDayOnly(t *testing.T) {
+	today := timeutil.Today()
+	tomorrow := today.AddDate(0, 0, 1)
+	pauseStart := today
+	pausedUntil := today.AddDate(0, 0, 5)
+	oldTarget := today.AddDate(0, 0, 25)
+
+	plan := activePlan()
+	plan.TargetDate = oldTarget
+	plan.IsPaused = true
+	plan.PausedUntil = &pausedUntil
+
+	fixture := newPauseFixture(t, plan, func(f *pauseFixture) {
+		f.planRepo.latestPauseFn = func(context.Context, string) (entity.PlanPause, bool, error) {
+			return entity.PlanPause{ID: "pause-1", PlanID: "plan-1", Sequence: 1, StartDate: pauseStart, EndDate: pausedUntil}, true, nil
+		}
+	})
+
+	// Resume happens "tomorrow" (resumeDate > startDate → normal truncate).
+	result, err := fixture.svc.resumePlan(context.Background(), plan, tomorrow)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if result.Shift.ShiftDays != 1 {
+		t.Errorf("expected a 1-day shift, got %d", result.Shift.ShiftDays)
+	}
+
+	if len(fixture.ktx.updatedPauses) != 1 {
+		t.Fatalf("expected the pause row to be truncated, got %v", fixture.ktx.updatedPauses)
+	}
+
+	// end_date is truncated to today (the day before the resume day).
+	if !timeutil.EqualDate(fixture.ktx.updatedPauses[0].EndDate, today) {
+		t.Errorf("expected the pause to be truncated to %v, got %v", today, fixture.ktx.updatedPauses[0].EndDate)
 	}
 }
 
