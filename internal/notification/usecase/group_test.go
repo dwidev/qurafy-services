@@ -2,9 +2,12 @@ package usecase
 
 import (
 	"context"
+	"strings"
 	"testing"
+	"time"
 
 	"qurafy-services/internal/notification/entity"
+	"qurafy-services/pkg/quiethours"
 )
 
 // groupService builds a service over an in-memory item repo with a Jakarta
@@ -20,6 +23,32 @@ func groupService(items *fakeItemRepo, preferences *fakePreferencesRepo) *Servic
 		&fakeProgress{},
 		&fakeSchedule{schedule: defaultScheduleFor()},
 	)
+}
+
+// perUserSchedule resolves a distinct timezone per reader, so a test can prove
+// the local date is stamped in the MEMBER's zone, not the host's. Any reader
+// without an explicit entry falls back to UTC.
+type perUserSchedule struct {
+	byUser map[string]string // userID -> IANA timezone
+}
+
+func (f *perUserSchedule) Schedule(_ context.Context, userID string) (entity.Schedule, error) {
+	tz := f.byUser[userID]
+	if tz == "" {
+		tz = "UTC"
+	}
+
+	return entity.Schedule{Timezone: tz, QuietHours: quiethours.QuietHours{}}, nil
+}
+
+func (f *perUserSchedule) Schedules(_ context.Context, userIDs []string) (map[string]entity.Schedule, error) {
+	out := make(map[string]entity.Schedule, len(userIDs))
+	for _, userID := range userIDs {
+		schedule, _ := f.Schedule(context.Background(), userID)
+		out[userID] = schedule
+	}
+
+	return out, nil
 }
 
 // disableGroup marks one reader's group category off, so a broadcast skips them.
@@ -280,5 +309,329 @@ func TestGroupPayloadCarriesTheDeepLink(t *testing.T) {
 
 	if payload["groupName"] != "Grup Keluarga" {
 		t.Errorf("expected payload groupName 'Grup Keluarga', got %q", payload["groupName"])
+	}
+}
+
+// groupServiceWithSchedule builds a service with a caller-supplied schedule
+// reader and pinned clock, so a test can exercise per-member timezones and
+// different "now" instants.
+func groupServiceWithSchedule(
+	items *fakeItemRepo,
+	preferences *fakePreferencesRepo,
+	schedule ScheduleReader,
+	now time.Time,
+) *Service {
+	return newTestService(
+		items,
+		newFakeDailyVerseRepo(),
+		preferences,
+		poolOf(3),
+		&fakeDevices{},
+		&fakeProgress{},
+		schedule,
+	).WithClock(func() time.Time { return now })
+}
+
+// ---------------------------------------------------------------------------
+// Dua zona waktu (host vs member)
+// ---------------------------------------------------------------------------
+
+// TestRecordGroupTurnStampsMemberLocalDateNotHostDate proves the row's
+// LocalDate is the MEMBER's calendar date, not the host's. At 2026-09-29 17:30
+// UTC the host in Jakarta already sees 30 Sep, while a member in New York still
+// sees 29 Sep. The turn row for that member must carry 29 Sep.
+func TestRecordGroupTurnStampsMemberLocalDateNotHostDate(t *testing.T) {
+	items := &fakeItemRepo{}
+	preferences := newFakePreferencesRepo()
+
+	// 17:30 UTC = 00:30 (+1 day) Jakarta, 13:30 (same day) New York.
+	now := time.Date(2026, 9, 29, 17, 30, 0, 0, time.UTC)
+
+	schedule := &perUserSchedule{byUser: map[string]string{
+		"user-1": "America/New_York",
+	}}
+
+	err := groupServiceWithSchedule(items, preferences, schedule, now).
+		RecordGroupTurn(context.Background(), "user-1", "group-1", "Grup Keluarga", 3)
+	if err != nil {
+		t.Fatalf("record group turn: %v", err)
+	}
+
+	if len(items.items) != 1 {
+		t.Fatalf("expected 1 row, got %d", len(items.items))
+	}
+
+	got := items.items[0].LocalDate.Format("2006-01-02")
+	if got != "2026-09-29" {
+		t.Errorf("expected member local date 2026-09-29 (New York), got %s", got)
+	}
+}
+
+// TestRecordGroupTurnTurnDedupIsDayScopedPerMemberLocalDate proves the turn dedup
+// key is day-scoped in the member's zone: the same holder on a later member-date
+// writes a second row (a new day's turn), while the same member-date does not.
+func TestRecordGroupTurnTurnDedupIsDayScopedPerMemberLocalDate(t *testing.T) {
+	items := &fakeItemRepo{}
+	preferences := newFakePreferencesRepo()
+
+	// 17:30 UTC = same calendar date for a UTC member.
+	day1 := time.Date(2026, 9, 29, 12, 0, 0, 0, time.UTC)
+	day2 := time.Date(2026, 9, 30, 12, 0, 0, 0, time.UTC)
+
+	schedule := &perUserSchedule{byUser: map[string]string{"user-1": "UTC"}}
+	service := groupServiceWithSchedule(items, preferences, schedule, day1)
+
+	if err := service.RecordGroupTurn(context.Background(), "user-1", "group-1", "G", 3); err != nil {
+		t.Fatalf("day 1: %v", err)
+	}
+
+	// Same day again: deduped.
+	if err := service.RecordGroupTurn(context.Background(), "user-1", "group-1", "G", 3); err != nil {
+		t.Fatalf("day 1 repeat: %v", err)
+	}
+
+	if len(items.items) != 1 {
+		t.Fatalf("expected 1 row on day 1, got %d", len(items.items))
+	}
+
+	// Advance to the next member-date: a new turn.
+	service = groupServiceWithSchedule(items, preferences, schedule, day2)
+	if err := service.RecordGroupTurn(context.Background(), "user-1", "group-1", "G", 4); err != nil {
+		t.Fatalf("day 2: %v", err)
+	}
+
+	if len(items.items) != 2 {
+		t.Fatalf("expected 2 rows across two member-dates, got %d", len(items.items))
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Relay-opened day-scoped dedup
+// ---------------------------------------------------------------------------
+
+// TestRecordRelayOpenedDayScopedDedupAllowsNextDay proves the relay-opened dedup
+// key carries the member's local date, so the same still-overdue slot on the next
+// day is announced again (a fresh "still open" nudge) rather than silently
+// dropped.
+func TestRecordRelayOpenedDayScopedDedupAllowsNextDay(t *testing.T) {
+	items := &fakeItemRepo{}
+	preferences := newFakePreferencesRepo()
+
+	day1 := time.Date(2026, 9, 29, 12, 0, 0, 0, time.UTC)
+	day2 := time.Date(2026, 9, 30, 12, 0, 0, 0, time.UTC)
+
+	schedule := &perUserSchedule{byUser: map[string]string{"user-1": "UTC"}}
+	service := groupServiceWithSchedule(items, preferences, schedule, day1)
+
+	if _, err := service.RecordRelayOpened(context.Background(), "group-1", "G", "slot-1", []string{"user-1"}); err != nil {
+		t.Fatalf("day 1: %v", err)
+	}
+
+	service = groupServiceWithSchedule(items, preferences, schedule, day2)
+	if _, err := service.RecordRelayOpened(context.Background(), "group-1", "G", "slot-1", []string{"user-1"}); err != nil {
+		t.Fatalf("day 2: %v", err)
+	}
+
+	if len(items.items) != 2 {
+		t.Fatalf("expected 2 rows (one per member-date), got %d", len(items.items))
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Duplicate recipients
+// ---------------------------------------------------------------------------
+
+// TestRecordRelayOpenedDedupesDuplicateRecipients proves a duplicate userID in the
+// member list does not write a second row (the dedup key is per user, not per
+// list entry).
+func TestRecordRelayOpenedDedupesDuplicateRecipients(t *testing.T) {
+	items := &fakeItemRepo{}
+	preferences := newFakePreferencesRepo()
+
+	created, err := groupService(items, preferences).RecordRelayOpened(
+		context.Background(),
+		"group-1",
+		"G",
+		"slot-1",
+		[]string{"user-1", "user-1", "user-1"},
+	)
+	if err != nil {
+		t.Fatalf("record relay opened: %v", err)
+	}
+
+	if created != 1 {
+		t.Errorf("expected 1 row for a duplicated recipient, got %d", created)
+	}
+
+	if len(items.items) != 1 {
+		t.Fatalf("expected 1 row, got %d", len(items.items))
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Partial failure during fan-out
+// ---------------------------------------------------------------------------
+
+// TestRecordRelayOpenedPartialFailureStopsAtFailingMember proves that when one
+// member's create fails, members processed before it keep their row, the failing
+// member is skipped, and members after it are not written (the loop returns on
+// the first error). This documents the best-effort, retryable behaviour.
+func TestRecordRelayOpenedPartialFailureStopsAtFailingMember(t *testing.T) {
+	items := &fakeItemRepo{}
+	preferences := newFakePreferencesRepo()
+
+	// user-2's create fails.
+	items.errFor = map[string]error{"user-2": context.DeadlineExceeded}
+
+	created, err := groupService(items, preferences).RecordRelayOpened(
+		context.Background(),
+		"group-1",
+		"G",
+		"slot-1",
+		[]string{"user-1", "user-2", "user-3"},
+	)
+	if err == nil {
+		t.Fatalf("expected error from user-2, got nil")
+	}
+
+	// user-1 was written before the failure; user-3 was never reached.
+	if created != 1 {
+		t.Errorf("expected 1 row written before the failure, got %d", created)
+	}
+
+	if len(items.items) != 1 {
+		t.Fatalf("expected 1 row (user-1 only), got %d", len(items.items))
+	}
+
+	if items.items[0].UserID != "user-1" {
+		t.Errorf("expected user-1 to be the written row, got %s", items.items[0].UserID)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Member-joined event-scoped dedup (re-join)
+// ---------------------------------------------------------------------------
+
+// TestRecordMemberJoinedIsEventScopedForRejoin proves the member-joined dedup key
+// is event-scoped (no timestamp, no local date): the same member joining the same
+// group is announced to a recipient exactly once, so a leave→rejoin does not spam
+// the same recipient. This is deliberate and is documented as such.
+func TestRecordMemberJoinedIsEventScopedForRejoin(t *testing.T) {
+	items := &fakeItemRepo{}
+	preferences := newFakePreferencesRepo()
+
+	service := groupService(items, preferences)
+
+	if _, err := service.RecordMemberJoined(context.Background(), "group-1", "G", "user-new", []string{"user-1"}); err != nil {
+		t.Fatalf("first join: %v", err)
+	}
+
+	// The same new member "joins" again (leave + rejoin) on a later date.
+	service = groupServiceWithSchedule(items, preferences,
+		&perUserSchedule{byUser: map[string]string{"user-1": "UTC"}},
+		time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC),
+	)
+
+	if _, err := service.RecordMemberJoined(context.Background(), "group-1", "G", "user-new", []string{"user-1"}); err != nil {
+		t.Fatalf("rejoin: %v", err)
+	}
+
+	if len(items.items) != 1 {
+		t.Fatalf("expected 1 row total (event-scoped dedup), got %d", len(items.items))
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Long group name (title budget)
+// ---------------------------------------------------------------------------
+
+// TestRecordGroupTurnTruncatesLongGroupNameInTitle proves a long group name does
+// not crash the renderer and is truncated only in the push title, while the full
+// name stays in the payload for the deep link. The body never carries the name,
+// so it is unaffected.
+func TestRecordGroupTurnTruncatesLongGroupNameInTitle(t *testing.T) {
+	items := &fakeItemRepo{}
+	preferences := newFakePreferencesRepo()
+
+	longName := strings.Repeat("Grup Keluarga Sangat Panjang ", 20)
+
+	err := groupService(items, preferences).RecordGroupTurn(context.Background(), "user-1", "group-1", longName, 3)
+	if err != nil {
+		t.Fatalf("record group turn: %v", err)
+	}
+
+	if len(items.items) != 1 {
+		t.Fatalf("expected 1 row, got %d", len(items.items))
+	}
+
+	title := items.items[0].Title
+
+	// The title must be bounded for the lock screen.
+	if len([]rune(title)) > maxGroupNameLen+len("👥 Giliranmu di ") {
+		t.Errorf("title too long for lock screen (%d runes): %q", len([]rune(title)), title)
+	}
+
+	// The title still carries a truncated form of the name with an ellipsis.
+	if !strings.Contains(title, "…") {
+		t.Errorf("expected an ellipsis in the truncated title, got %q", title)
+	}
+
+	// The payload keeps the full name for the deep link.
+	if items.items[0].Payload["groupName"] != longName {
+		t.Errorf("expected payload to keep the full group name, got %q", items.items[0].Payload["groupName"])
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Push targets the right tokens
+// ---------------------------------------------------------------------------
+
+// TestGroupNotificationDispatchTargetsTheRightUserTokens proves the flusher sends
+// a group row to the tokens of the row's owner, never another reader's tokens.
+func TestGroupNotificationDispatchTargetsTheRightUserTokens(t *testing.T) {
+	items := &fakeItemRepo{}
+	preferences := newFakePreferencesRepo()
+
+	devices := &fakeDevices{tokens: map[string][]string{
+		"user-1": {"token-a"},
+		"user-2": {"token-b"},
+	}}
+
+	// Two members get a relay-opened row, then the flusher must route each to its
+	// own tokens.
+	service := newTestService(
+		items,
+		newFakeDailyVerseRepo(),
+		preferences,
+		poolOf(3),
+		devices,
+		&fakeProgress{},
+		&fakeSchedule{schedule: defaultScheduleFor()},
+	)
+
+	if _, err := service.RecordRelayOpened(context.Background(), "group-1", "G", "slot-1", []string{"user-1", "user-2"}); err != nil {
+		t.Fatalf("record relay opened: %v", err)
+	}
+
+	dispatches, _, err := service.PreparePushBatch(context.Background(), time.Date(2026, 9, 29, 12, 0, 0, 0, time.UTC), 10)
+	if err != nil {
+		t.Fatalf("prepare push batch: %v", err)
+	}
+
+	if len(dispatches) != 2 {
+		t.Fatalf("expected 2 dispatches, got %d", len(dispatches))
+	}
+
+	tokensByUser := map[string][]string{}
+	for _, dispatch := range dispatches {
+		tokensByUser[dispatch.UserID] = dispatch.Tokens
+	}
+
+	if got := tokensByUser["user-1"]; len(got) != 1 || got[0] != "token-a" {
+		t.Errorf("user-1 tokens = %v, want [token-a]", got)
+	}
+
+	if got := tokensByUser["user-2"]; len(got) != 1 || got[0] != "token-b" {
+		t.Errorf("user-2 tokens = %v, want [token-b]", got)
 	}
 }

@@ -311,7 +311,7 @@ func RenderGroup(kind entity.Kind, groupName string) Message {
 // voice and the icon ladder stay reviewable apart.
 func groupCopy(kind entity.Kind, groupName string) Message {
 	title := func(template string) string {
-		return strings.ReplaceAll(template, "{groupName}", groupName)
+		return strings.ReplaceAll(template, "{groupName}", truncateGroupName(groupName))
 	}
 
 	switch kind {
@@ -331,6 +331,25 @@ func groupCopy(kind entity.Kind, groupName string) Message {
 		// Unreachable: the storage constraint rejects an unknown kind at insert.
 		return Message{Title: groupTurnTitle, Body: groupTurnBody}
 	}
+}
+
+// maxGroupNameLen is the ceiling on the free-text group name when it appears in a
+// push title. The full name is never truncated anywhere else — the payload and the
+// body carry it verbatim — but the title competes with the icon and the prefix for
+// the lock screen's short line, and a name with no bound would push the title past
+// the point where iOS and Android ellipsize it mid-word.
+const maxGroupNameLen = 40
+
+// truncateGroupName bounds a group name for the push title. A name at or under the
+// ceiling is returned unchanged; a longer one is cut at a rune boundary and marked
+// with an ellipsis so the truncation is visible rather than a silent hard cut.
+func truncateGroupName(name string) string {
+	runes := []rune(name)
+	if len(runes) <= maxGroupNameLen {
+		return name
+	}
+
+	return string(runes[:maxGroupNameLen]) + "…"
 }
 
 // AllCopy returns every string in the catalogue, for the wording lint.

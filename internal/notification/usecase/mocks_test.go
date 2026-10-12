@@ -687,7 +687,7 @@ func newTestService(
 	pool *fakeVersePool,
 	devices *fakeDevices,
 	progress *fakeProgress,
-	schedule *fakeSchedule,
+	schedule ScheduleReader,
 ) *Service {
 	return New(items, verses, preferences, pool, devices, progress, schedule).
 		WithClock(func() time.Time {
