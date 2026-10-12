@@ -1176,6 +1176,66 @@ func TestResume_SameDayCancelsEveryExtendedSegment(t *testing.T) {
 	}
 }
 
+// Extending a pause then resuming the next day truncates the EARLIEST segment (the
+// one spanning the days actually lost) and removes the tail segments. Truncating
+// the tail would write end_date < start_date and break ck_plan_pauses_range, and
+// leaving the tail alive would keep its covered days rendering "paused".
+func TestResume_NextDayTruncatesEarliestExtendedSegment(t *testing.T) {
+	today := timeutil.Today()
+	tomorrow := today.AddDate(0, 0, 1)
+	oldTarget := today.AddDate(0, 0, 25)
+
+	plan := activePlan()
+	plan.TargetDate = oldTarget
+	plan.IsPaused = true
+	pausedUntil := today.AddDate(0, 0, 4)
+	plan.PausedUntil = &pausedUntil
+
+	// Pause [today, today+1], extended to [today+2, today+4].
+	chain := []entity.PlanPause{
+		{ID: "pause-1", PlanID: "plan-1", Sequence: 1, StartDate: today, EndDate: today.AddDate(0, 0, 1)},
+		{ID: "pause-2", PlanID: "plan-1", Sequence: 2, StartDate: today.AddDate(0, 0, 2), EndDate: pausedUntil},
+	}
+
+	fixture := newPauseFixture(t, plan, func(f *pauseFixture) {
+		f.ktx.createdPauses = chain
+		f.planRepo.latestPauseFn = func(context.Context, string) (entity.PlanPause, bool, error) {
+			return chain[len(chain)-1], true, nil
+		}
+		f.planRepo.pausesFn = func(context.Context, string) ([]entity.PlanPause, error) {
+			return f.livePauses(), nil
+		}
+	})
+
+	// Resume happens "tomorrow" (resumeDate > chain start → truncate).
+	result, err := fixture.svc.resumePlan(context.Background(), plan, tomorrow)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	// Only the earliest segment is truncated; the tail is swept away.
+	if len(fixture.ktx.updatedPauses) != 1 {
+		t.Fatalf("expected exactly one truncation, got %v", fixture.ktx.updatedPauses)
+	}
+	if fixture.ktx.updatedPauses[0].PauseID != "pause-1" {
+		t.Errorf("expected pause-1 (the chain start) to be truncated, got %s", fixture.ktx.updatedPauses[0].PauseID)
+	}
+	if !timeutil.EqualDate(fixture.ktx.updatedPauses[0].EndDate, today) {
+		t.Errorf("expected the truncated end to be %v, got %v", today, fixture.ktx.updatedPauses[0].EndDate)
+	}
+
+	// One day was actually paused: today only. Tomorrow is a reading day.
+	if result.Shift.ShiftDays != 1 {
+		t.Errorf("expected a 1-day shift, got %d", result.Shift.ShiftDays)
+	}
+
+	// The tail segment (pause-2) must not survive.
+	live := fixture.livePauses()
+	if len(live) != 1 || live[0].ID != "pause-1" {
+		t.Errorf("expected only the truncated pause-1 to remain, got %v", live)
+	}
+}
+
 // A pause that starts further in the future is inconsistent state, not a "changed
 // my mind" case: truncating it would write end_date < start_date and break
 // ck_plan_pauses_range. This is the shape that produced a 500 in production, so it
