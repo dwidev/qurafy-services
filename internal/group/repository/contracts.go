@@ -46,6 +46,9 @@ type GroupRepository interface {
 	SetStatus(ctx context.Context, id string, status grouventity.GroupStatus) error
 	TouchActivity(ctx context.Context, id string) error
 	ListIdleActive(ctx context.Context, before time.Time, limit int) ([]GroupRecord, error)
+	// ListActiveStartedGroups mengembalikan grup yang sedang berjalan (active +
+	// is_started), sumber scan group job notifikasi (group-notifications.md §11.2).
+	ListActiveStartedGroups(ctx context.Context, limit int) ([]GroupRecord, error)
 	// CompleteIfFinished menandai grup 'completed' bila seluruh porsinya sudah
 	// 'done' dan grup masih 'active'. Transisi sekali jalan: nilai kedua true
 	// hanya pada pemanggilan yang benar-benar mengubah status (E0,
@@ -111,6 +114,14 @@ type RelaySlotRepository interface {
 	// Take mengklaim porsi secara atomik. bool false = sudah diambil orang lain.
 	Take(ctx context.Context, groupID, slotID, userID string) (RelaySlotRecord, bool, error)
 	ListOpen(ctx context.Context, groupID string, limit int) ([]RelaySlotRecord, error)
+	// ListSlotsScheduledOnDate mengembalikan porsi satu grup yang terjadwal pada
+	// tanggal tertentu dan belum tuntas, dengan pemegang (assignee) — sumber scan
+	// "giliran hari ini" (group-notifications.md §10.1).
+	ListSlotsScheduledOnDate(ctx context.Context, groupID string, onDate time.Time) ([]RelaySlotRecord, error)
+	// ListOverdueSlotsBefore mengembalikan porsi satu grup yang sudah lewat
+	// tanggalnya dan belum tuntas — sumber scan "porsi dibuka untuk relay"
+	// (group-notifications.md §10.2).
+	ListOverdueSlotsBefore(ctx context.Context, groupID string, before time.Time) ([]RelaySlotRecord, error)
 	CountOpen(ctx context.Context, groupID string) (int, error)
 	MarkPastMissed(ctx context.Context, groupID string, before time.Time) error
 	OpenMissed(ctx context.Context, groupID string, before time.Time) error

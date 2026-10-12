@@ -171,6 +171,19 @@ func (m *memStore) ListIdleActive(ctx context.Context, before time.Time, limit i
 	return out, nil
 }
 
+func (m *memStore) ListActiveStartedGroups(ctx context.Context, limit int) ([]repository.GroupRecord, error) {
+	out := make([]repository.GroupRecord, 0)
+	for _, g := range m.groups {
+		if g.Status == grouventity.GroupStatusActive && g.IsStarted {
+			out = append(out, g)
+			if limit > 0 && len(out) >= limit {
+				break
+			}
+		}
+	}
+	return out, nil
+}
+
 // CompleteIfFinished meniru query CompleteKhatamGroupIfFinished: menandai grup
 // 'completed' hanya bila ia masih 'active', PUNYA minimal satu porsi, dan tak
 // ada porsi berstatus selain 'done'. Mengembalikan true hanya pada transisi
@@ -647,6 +660,30 @@ func (m *memStore) ListOpen(ctx context.Context, groupID string, limit int) ([]r
 		// Terbuka = open_for_relay (termasuk porsi lewat tenggat yang masih
 		// memegang pemilik aslinya), sejalan dengan ListOpenRelaySlots.
 		if rec.OpenForRelay {
+			out = append(out, rec)
+		}
+	}
+	return out, nil
+}
+
+func (m *memStore) ListSlotsScheduledOnDate(ctx context.Context, groupID string, onDate time.Time) ([]repository.RelaySlotRecord, error) {
+	out := make([]repository.RelaySlotRecord, 0)
+	day := startOfDay(onDate)
+	for _, rec := range m.slots[groupID] {
+		if startOfDay(rec.ScheduledDate).Equal(day) &&
+			(rec.Status == grouventity.RelaySlotScheduled || rec.Status == grouventity.RelaySlotRunning) &&
+			rec.AssigneeID != nil {
+			out = append(out, rec)
+		}
+	}
+	return out, nil
+}
+
+func (m *memStore) ListOverdueSlotsBefore(ctx context.Context, groupID string, before time.Time) ([]repository.RelaySlotRecord, error) {
+	out := make([]repository.RelaySlotRecord, 0)
+	day := startOfDay(before)
+	for _, rec := range m.slots[groupID] {
+		if startOfDay(rec.ScheduledDate).Before(day) && rec.Status != grouventity.RelaySlotDone {
 			out = append(out, rec)
 		}
 	}

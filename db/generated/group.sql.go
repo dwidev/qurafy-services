@@ -1199,6 +1199,55 @@ func (q *Queries) ListActiveMembersByGroup(ctx context.Context, groupID pgtype.U
 	return items, nil
 }
 
+const listActiveStartedGroups = `-- name: ListActiveStartedGroups :many
+SELECT id, host_user_id, name, mode, host_timezone, start_date, target_date, is_started, is_scheduled, target_start_surah, target_start_ayah, target_end_surah, target_end_ayah, status, created_at, updated_at, last_activity_at FROM khatam_groups
+WHERE status = 'active'
+  AND is_started = true
+ORDER BY id
+LIMIT $1
+`
+
+// Sumber scan group job notifikasi (group-notifications.md §11.2): semua grup
+// yang sedang berjalan. `is_started` memastikan grup di ruang tunggu (belum
+// dibagikan porsi) tidak ikut discan — belum ada giliran yang bisa diumumkan.
+func (q *Queries) ListActiveStartedGroups(ctx context.Context, limit int32) ([]KhatamGroup, error) {
+	rows, err := q.db.Query(ctx, listActiveStartedGroups, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []KhatamGroup
+	for rows.Next() {
+		var i KhatamGroup
+		if err := rows.Scan(
+			&i.ID,
+			&i.HostUserID,
+			&i.Name,
+			&i.Mode,
+			&i.HostTimezone,
+			&i.StartDate,
+			&i.TargetDate,
+			&i.IsStarted,
+			&i.IsScheduled,
+			&i.TargetStartSurah,
+			&i.TargetStartAyah,
+			&i.TargetEndSurah,
+			&i.TargetEndAyah,
+			&i.Status,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.LastActivityAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listGroupHistoryForUser = `-- name: ListGroupHistoryForUser :many
 
 SELECT g.id, g.host_user_id, g.name, g.mode, g.host_timezone, g.start_date, g.target_date, g.is_started, g.is_scheduled, g.target_start_surah, g.target_start_ayah, g.target_end_surah, g.target_end_ayah, g.status, g.created_at, g.updated_at, g.last_activity_at, m.membership_status, m.role AS member_role
@@ -1604,6 +1653,59 @@ func (q *Queries) ListOpenRelaySlots(ctx context.Context, arg ListOpenRelaySlots
 	return items, nil
 }
 
+const listOverdueSlotsBefore = `-- name: ListOverdueSlotsBefore :many
+SELECT id, group_id, assignee_id, day_number, scheduled_date, slot_start, slot_end, start_surah, start_ayah, end_surah, end_ayah, status, open_for_relay, completed_at, created_at, updated_at FROM group_relay_slots
+WHERE group_id = $1
+  AND scheduled_date < $2::date
+  AND status <> 'done'
+ORDER BY day_number ASC, slot_start ASC NULLS FIRST
+`
+
+type ListOverdueSlotsBeforeParams struct {
+	GroupID pgtype.UUID
+	Column2 pgtype.Date
+}
+
+// Scan "porsi dibuka untuk relay" (group-notifications.md §10.2): porsi satu
+// grup yang sudah lewat tanggalnya dan belum tuntas. Dedup key di lapisan
+// notifikasi mencegah dobel-notif untuk slot yang sama lintas tick.
+func (q *Queries) ListOverdueSlotsBefore(ctx context.Context, arg ListOverdueSlotsBeforeParams) ([]GroupRelaySlot, error) {
+	rows, err := q.db.Query(ctx, listOverdueSlotsBefore, arg.GroupID, arg.Column2)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GroupRelaySlot
+	for rows.Next() {
+		var i GroupRelaySlot
+		if err := rows.Scan(
+			&i.ID,
+			&i.GroupID,
+			&i.AssigneeID,
+			&i.DayNumber,
+			&i.ScheduledDate,
+			&i.SlotStart,
+			&i.SlotEnd,
+			&i.StartSurah,
+			&i.StartAyah,
+			&i.EndSurah,
+			&i.EndAyah,
+			&i.Status,
+			&i.OpenForRelay,
+			&i.CompletedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPendingInvitationsForUser = `-- name: ListPendingInvitationsForUser :many
 SELECT m.id, m.group_id, m.user_id, m.role, m.progress_visible, m.membership_status,
        m.joined_at, m.invited_at, m.left_at, g.name AS group_name, g.mode AS group_mode,
@@ -1839,6 +1941,61 @@ func (q *Queries) ListRelaySlotsPaged(ctx context.Context, arg ListRelaySlotsPag
 		arg.Offset,
 		arg.Limit,
 	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GroupRelaySlot
+	for rows.Next() {
+		var i GroupRelaySlot
+		if err := rows.Scan(
+			&i.ID,
+			&i.GroupID,
+			&i.AssigneeID,
+			&i.DayNumber,
+			&i.ScheduledDate,
+			&i.SlotStart,
+			&i.SlotEnd,
+			&i.StartSurah,
+			&i.StartAyah,
+			&i.EndSurah,
+			&i.EndAyah,
+			&i.Status,
+			&i.OpenForRelay,
+			&i.CompletedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSlotsScheduledOnDate = `-- name: ListSlotsScheduledOnDate :many
+SELECT id, group_id, assignee_id, day_number, scheduled_date, slot_start, slot_end, start_surah, start_ayah, end_surah, end_ayah, status, open_for_relay, completed_at, created_at, updated_at FROM group_relay_slots
+WHERE group_id = $1
+  AND scheduled_date = $2::date
+  AND status IN ('scheduled', 'running')
+  AND assignee_id IS NOT NULL
+ORDER BY day_number ASC, slot_start ASC NULLS FIRST
+`
+
+type ListSlotsScheduledOnDateParams struct {
+	GroupID pgtype.UUID
+	Column2 pgtype.Date
+}
+
+// Scan "giliran hari ini" (group-notifications.md §10.1): porsi satu grup yang
+// terjadwal pada tanggal tertentu dan belum tuntas. `assignee_id IS NOT NULL`
+// memastikan hanya porsi yang punya pemegang yang diumumkan — porsi tanpa
+// pemegang (belum diambil) tidak punya "giliran" untuk diberitahukan.
+func (q *Queries) ListSlotsScheduledOnDate(ctx context.Context, arg ListSlotsScheduledOnDateParams) ([]GroupRelaySlot, error) {
+	rows, err := q.db.Query(ctx, listSlotsScheduledOnDate, arg.GroupID, arg.Column2)
 	if err != nil {
 		return nil, err
 	}

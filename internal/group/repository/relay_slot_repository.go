@@ -260,6 +260,40 @@ func (r *relaySlotRepository) ListOpen(ctx context.Context, groupID string, limi
 	return mapRelaySlots(rows), nil
 }
 
+func (r *relaySlotRepository) ListSlotsScheduledOnDate(ctx context.Context, groupID string, onDate time.Time) ([]RelaySlotRecord, error) {
+	parsed, err := parseUUID(groupID)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := generated.New(r.pool).ListSlotsScheduledOnDate(ctx, generated.ListSlotsScheduledOnDateParams{
+		GroupID: parsed,
+		Column2: date(onDate),
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return mapRelaySlots(rows), nil
+}
+
+func (r *relaySlotRepository) ListOverdueSlotsBefore(ctx context.Context, groupID string, before time.Time) ([]RelaySlotRecord, error) {
+	parsed, err := parseUUID(groupID)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := generated.New(r.pool).ListOverdueSlotsBefore(ctx, generated.ListOverdueSlotsBeforeParams{
+		GroupID: parsed,
+		Column2: date(before),
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return mapRelaySlots(rows), nil
+}
+
 func (r *relaySlotRepository) CountOpen(ctx context.Context, groupID string) (int, error) {
 	parsed, err := parseUUID(groupID)
 	if err != nil {

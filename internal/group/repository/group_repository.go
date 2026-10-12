@@ -170,6 +170,20 @@ func (r *groupRepository) ListIdleActive(ctx context.Context, before time.Time, 
 	return out, nil
 }
 
+func (r *groupRepository) ListActiveStartedGroups(ctx context.Context, limit int) ([]GroupRecord, error) {
+	rows, err := generated.New(r.pool).ListActiveStartedGroups(ctx, int32(limit))
+	if err != nil {
+		return nil, err
+	}
+
+	out := make([]GroupRecord, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, mapGroupRecord(row))
+	}
+
+	return out, nil
+}
+
 func (r *groupRepository) CompleteIfFinished(ctx context.Context, id string) (bool, error) {
 	parsed, err := parseUUID(id)
 	if err != nil {

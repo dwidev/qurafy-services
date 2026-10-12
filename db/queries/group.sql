@@ -67,6 +67,16 @@ WHERE status = 'active'
   AND last_activity_at < $1
 LIMIT $2;
 
+-- name: ListActiveStartedGroups :many
+-- Sumber scan group job notifikasi (group-notifications.md §11.2): semua grup
+-- yang sedang berjalan. `is_started` memastikan grup di ruang tunggu (belum
+-- dibagikan porsi) tidak ikut discan — belum ada giliran yang bisa diumumkan.
+SELECT * FROM khatam_groups
+WHERE status = 'active'
+  AND is_started = true
+ORDER BY id
+LIMIT $1;
+
 -- name: CompleteKhatamGroupIfFinished :execrows
 -- Transisi sekali jalan menuju 'completed' (E0, khatam-group.md §10.4).
 -- Hanya menulis bila grup masih 'active', PUNYA minimal satu porsi, dan tak ada
@@ -327,6 +337,28 @@ SELECT * FROM group_relay_slots
 WHERE group_id = $1 AND open_for_relay
 ORDER BY day_number ASC, slot_start ASC NULLS FIRST, start_surah, start_ayah
 LIMIT $2;
+
+-- name: ListSlotsScheduledOnDate :many
+-- Scan "giliran hari ini" (group-notifications.md §10.1): porsi satu grup yang
+-- terjadwal pada tanggal tertentu dan belum tuntas. `assignee_id IS NOT NULL`
+-- memastikan hanya porsi yang punya pemegang yang diumumkan — porsi tanpa
+-- pemegang (belum diambil) tidak punya "giliran" untuk diberitahukan.
+SELECT * FROM group_relay_slots
+WHERE group_id = $1
+  AND scheduled_date = $2::date
+  AND status IN ('scheduled', 'running')
+  AND assignee_id IS NOT NULL
+ORDER BY day_number ASC, slot_start ASC NULLS FIRST;
+
+-- name: ListOverdueSlotsBefore :many
+-- Scan "porsi dibuka untuk relay" (group-notifications.md §10.2): porsi satu
+-- grup yang sudah lewat tanggalnya dan belum tuntas. Dedup key di lapisan
+-- notifikasi mencegah dobel-notif untuk slot yang sama lintas tick.
+SELECT * FROM group_relay_slots
+WHERE group_id = $1
+  AND scheduled_date < $2::date
+  AND status <> 'done'
+ORDER BY day_number ASC, slot_start ASC NULLS FIRST;
 
 -- name: CountOpenRelaySlots :one
 SELECT count(*) FROM group_relay_slots
