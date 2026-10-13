@@ -415,6 +415,84 @@ SELECT
 FROM group_relay_slots
 WHERE group_id = $1 AND assignee_id = $2;
 
+-- name: CountRelaySlotsByAssignee :many
+-- Progres SELURUH anggota satu grup, satu baris per pemegang porsi (bukan satu
+-- baris per porsi). Dipakai roster/progres per-anggota (Detail, /groups/me,
+-- HistoryDetail): jumlah barisnya sebanyak anggota, bukan sebanyak porsi, jadi
+-- biayanya tetap kecil walau papan panjang.
+--
+-- Anggota yang belum pernah memegang porsi sengaja TIDAK muncul di sini —
+-- pemanggil menerjemahkan "tidak ada baris" menjadi progressPercent null, bukan
+-- 0 (BR-GROUP-1, §6.0.2). Agregat ini menghitung angka APA ADANYA; penyaringan
+-- consent/host tetap dilakukan usecase saat merakit roster.
+SELECT
+    assignee_id,
+    count(*)::bigint AS total,
+    count(*) FILTER (WHERE status = 'done')::bigint AS done
+FROM group_relay_slots
+WHERE group_id = $1 AND assignee_id IS NOT NULL
+GROUP BY assignee_id;
+
+-- name: CountRelaySlotsByAssigneeForGroupIDs :many
+-- Varian batch dari CountRelaySlotsByAssignee untuk BANYAK grup: satu query
+-- mengembalikan progres per-anggota untuk seluruh grup riwayat. Satu baris per
+-- (grup, anggota), sehingga tab riwayat tidak perlu menarik seluruh papan tiap
+-- grup dan jumlah query tidak tumbuh mengikuti jumlah grup.
+SELECT
+    group_id,
+    assignee_id,
+    count(*)::bigint AS total,
+    count(*) FILTER (WHERE status = 'done')::bigint AS done
+FROM group_relay_slots
+WHERE group_id = ANY(sqlc.arg('group_ids')::uuid[]) AND assignee_id IS NOT NULL
+GROUP BY group_id, assignee_id;
+
+-- name: ListMyPendingRelaySlots :many
+-- Porsi MILIK satu anggota yang belum tuntas dan tanggalnya <= hari ini, urut
+-- paling terlambat dulu. Sumber MySlots di layar Detail. Filter assignee
+-- dikerjakan DI QUERY (bukan setelah fetch), sehingga server hanya mengambil
+-- giliran satu orang — bukan papan seluruh grup.
+SELECT * FROM group_relay_slots
+WHERE group_id = $1
+  AND assignee_id = $2
+  AND status <> 'done'
+  AND scheduled_date <= $3
+ORDER BY scheduled_date ASC, day_number ASC, slot_start ASC NULLS FIRST;
+
+-- name: ListBoardRelaySlotsOnOrAfter :many
+-- Potongan papan giliran Detail: porsi MILIK ORANG LAIN yang tanggalnya >= hari
+-- ini (termasuk hari ini), urut kronologis, dibatasi LIMIT.
+--
+-- SEMUA status ikut, termasuk 'done' — papan Detail menampilkan giliran apa
+-- adanya (yang tuntas hari ini tetap tampil sebagai konteks), berbeda dari
+-- MySlots yang hanya "yang masih harus kubaca".
+--
+-- Porsi pemanggil dikecualikan DI QUERY ($2), bukan setelah fetch. Kalau tidak,
+-- pemanggil dengan giliran padat akan memenuhi kuota LIMIT dengan porsinya
+-- sendiri dan giliran anggota lain tak pernah terambil. Porsi pemanggil yang
+-- lampau/hari ini disajikan sebagai MySlots; yang mendatang lewat query
+-- ListMyUpcomingRelaySlots.
+SELECT * FROM group_relay_slots
+WHERE group_id = $1
+  AND (assignee_id IS NULL OR assignee_id <> $2)
+  AND scheduled_date >= $3
+ORDER BY scheduled_date ASC, day_number ASC, slot_start ASC NULLS FIRST
+LIMIT $4;
+
+-- name: ListMyUpcomingRelaySlots :many
+-- Porsi MILIK satu anggota yang bertanggal > hari ini, urut kronologis,
+-- dibatasi LIMIT. Pelengkap potongan papan Detail saat giliran grup masih
+-- kurang: porsi pemanggil yang akan datang adalah bagian papan giliran.
+--
+-- SEMUA status ikut (termasuk 'done'): aturan versi lama memang hanya soal
+-- tanggal untuk pelengkap ini. Filter assignee dikerjakan DI QUERY.
+SELECT * FROM group_relay_slots
+WHERE group_id = $1
+  AND assignee_id = $2
+  AND scheduled_date > $3
+ORDER BY scheduled_date ASC, day_number ASC, slot_start ASC NULLS FIRST
+LIMIT $4;
+
 -- name: FindRelaySlotByIDForUpdate :one
 -- Baca porsi dengan row lock, dipakai saat menutup porsi (sesi baca grup)
 -- agar dua sesi yang menutup bersamaan terserialisasi.

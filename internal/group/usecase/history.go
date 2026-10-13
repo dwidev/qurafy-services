@@ -47,7 +47,7 @@ func (s *Service) History(ctx context.Context, userID string) ([]grouventity.Gro
 		return nil, err
 	}
 
-	slotsByGroup, err := s.relaySlots.ListByGroupIDs(ctx, groupIDs)
+	progressByGroup, err := s.relaySlots.ProgressByAssigneeForGroupIDs(ctx, groupIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -64,7 +64,7 @@ func (s *Service) History(ctx context.Context, userID string) ([]grouventity.Gro
 			userID,
 			activeByGroup[row.GroupID],
 			historyMembersByGroup[row.GroupID],
-			slotsByGroup[row.GroupID],
+			progressByGroup[row.GroupID],
 			countsByGroup[row.GroupID],
 		))
 	}
@@ -87,7 +87,7 @@ func (s *Service) HistoryDetail(ctx context.Context, groupID, userID string) (gr
 		return grouventity.GroupHistoryDetail{}, apperror.ErrNotGroupParticipant
 	}
 
-	summary, err := s.historySummary(ctx, row, userID)
+	summary, progress, err := s.historySummary(ctx, row, userID)
 	if err != nil {
 		return grouventity.GroupHistoryDetail{}, err
 	}
@@ -101,14 +101,10 @@ func (s *Service) HistoryDetail(ctx context.Context, groupID, userID string) (gr
 
 	v := viewer{ID: userID, IsHost: row.Group.HostUserID == userID}
 
-	// Roster penuh untuk riwayat membawa progres per-anggota juga (sumber sama
-	// dengan summary: porsi yang pernah dipegang).
-	all, err := s.relaySlots.ListByGroup(ctx, groupID)
-	if err != nil {
-		return grouventity.GroupHistoryDetail{}, err
-	}
-	progress := progressByUser(all)
-
+	// Roster penuh untuk riwayat membawa progres per-anggota juga. Peta progres
+	// dipakai ULANG dari historySummary — bukan query kedua — karena keduanya
+	// memandang grup yang sama. Dihitung lewat agregat, bukan menarik seluruh
+	// papan grup ini.
 	members := make([]grouventity.GroupMember, 0, len(membersRows))
 	for _, m := range membersRows {
 		members = append(members, buildMemberFull(m, v, progress))
@@ -128,30 +124,36 @@ func (s *Service) HistoryDetail(ctx context.Context, groupID, userID string) (gr
 // historySummary merakit satu kartu riwayat dari baris history. Dipakai
 // HistoryDetail, yang memang hanya menyentuh satu grup sehingga tidak punya
 // masalah N+1. History (banyak grup) memakai jalur batch + buildArchiveSummary.
-func (s *Service) historySummary(ctx context.Context, row repository.HistoryRow, userID string) (grouventity.GroupArchiveSummary, error) {
+//
+// Mengembalikan peta progres per-anggota sebagai nilai kedua agar pemanggil
+// (HistoryDetail) dapat merakit ulang roster penuh tanpa query agregat kedua —
+// keduanya memandang grup yang sama.
+func (s *Service) historySummary(ctx context.Context, row repository.HistoryRow, userID string) (grouventity.GroupArchiveSummary, map[string]int, error) {
 	record := row.Group
 
 	members, err := s.members.ListActive(ctx, record.ID)
 	if err != nil {
-		return grouventity.GroupArchiveSummary{}, err
+		return grouventity.GroupArchiveSummary{}, nil, err
 	}
 
-	all, err := s.relaySlots.ListByGroup(ctx, record.ID)
+	// Progres per-anggota lewat agregat (satu baris per pemegang porsi), bukan
+	// dengan menarik seluruh papan grup ini.
+	progress, err := s.relaySlots.ProgressByAssignee(ctx, record.ID)
 	if err != nil {
-		return grouventity.GroupArchiveSummary{}, err
+		return grouventity.GroupArchiveSummary{}, nil, err
 	}
 
 	counts, err := s.relaySlots.CountByStatus(ctx, record.ID)
 	if err != nil {
-		return grouventity.GroupArchiveSummary{}, err
+		return grouventity.GroupArchiveSummary{}, nil, err
 	}
 
 	allMembers, err := s.history.ListHistoryMembers(ctx, record.ID)
 	if err != nil {
-		return grouventity.GroupArchiveSummary{}, err
+		return grouventity.GroupArchiveSummary{}, nil, err
 	}
 
-	return buildArchiveSummary(row, userID, members, allMembers, all, counts), nil
+	return buildArchiveSummary(row, userID, members, allMembers, progress, counts), progress, nil
 }
 
 // buildArchiveSummary adalah inti murni perakitan satu kartu riwayat: tidak
@@ -162,14 +164,14 @@ func (s *Service) historySummary(ctx context.Context, row repository.HistoryRow,
 //
 //   - activeMembers: roster aktif (untuk group.members)
 //   - allMembers: semua yang pernah ikut, aktif + keluar (untuk memberCount)
-//   - allSlots: seluruh porsi grup (untuk progres per-anggota)
+//   - progress: progres per-anggota (userID → persen), dari agregat porsi
 //   - counts: sebaran status porsi (untuk porsi tuntas vs total)
 func buildArchiveSummary(
 	row repository.HistoryRow,
 	userID string,
 	activeMembers []repository.MemberRow,
 	allMembers []repository.MemberRow,
-	allSlots []repository.RelaySlotRecord,
+	progress map[string]int,
 	counts map[grouventity.RelaySlotStatus]int,
 ) grouventity.GroupArchiveSummary {
 	record := row.Group
@@ -182,7 +184,7 @@ func buildArchiveSummary(
 		percent = done * 100 / total
 	}
 
-	group := buildGroup(record, v, activeMembers, percent, progressByUser(allSlots), memberPreviewLimit)
+	group := buildGroup(record, v, activeMembers, percent, progress, memberPreviewLimit)
 
 	// Status kartu adalah turunan (§8): 'left' menang bila pemanggil keluar;
 	// lalu status grup (archived/completed); selain itu 'active'.

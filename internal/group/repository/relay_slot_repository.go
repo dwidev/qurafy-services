@@ -308,6 +308,127 @@ func (r *relaySlotRepository) CountOpen(ctx context.Context, groupID string) (in
 	return int(count), nil
 }
 
+func (r *relaySlotRepository) ProgressByAssignee(ctx context.Context, groupID string) (map[string]int, error) {
+	parsed, err := parseUUID(groupID)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := generated.New(r.pool).CountRelaySlotsByAssignee(ctx, parsed)
+	if err != nil {
+		return nil, err
+	}
+
+	out := make(map[string]int, len(rows))
+	for _, row := range rows {
+		if !row.AssigneeID.Valid || row.Total <= 0 {
+			continue
+		}
+		out[formatUUID(row.AssigneeID)] = int(row.Done) * 100 / int(row.Total)
+	}
+
+	return out, nil
+}
+
+func (r *relaySlotRepository) ProgressByAssigneeForGroupIDs(ctx context.Context, groupIDs []string) (map[string]map[string]int, error) {
+	out := make(map[string]map[string]int, len(groupIDs))
+	if len(groupIDs) == 0 {
+		return out, nil
+	}
+
+	parsedGroupIDs, err := parseUUIDs(groupIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := generated.New(r.pool).CountRelaySlotsByAssigneeForGroupIDs(ctx, parsedGroupIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, row := range rows {
+		if !row.GroupID.Valid || !row.AssigneeID.Valid || row.Total <= 0 {
+			continue
+		}
+		groupID := formatUUID(row.GroupID)
+		userID := formatUUID(row.AssigneeID)
+		if out[groupID] == nil {
+			out[groupID] = map[string]int{}
+		}
+		out[groupID][userID] = int(row.Done) * 100 / int(row.Total)
+	}
+
+	return out, nil
+}
+
+func (r *relaySlotRepository) ListMyPendingOnOrBefore(ctx context.Context, groupID, assigneeID string, before time.Time) ([]RelaySlotRecord, error) {
+	parsedGroup, err := parseUUID(groupID)
+	if err != nil {
+		return nil, err
+	}
+	parsedAssignee, err := parseUUID(assigneeID)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := generated.New(r.pool).ListMyPendingRelaySlots(ctx, generated.ListMyPendingRelaySlotsParams{
+		GroupID:       parsedGroup,
+		AssigneeID:    parsedAssignee,
+		ScheduledDate: date(before),
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return mapRelaySlots(rows), nil
+}
+
+func (r *relaySlotRepository) ListBoardOnOrAfter(ctx context.Context, groupID, viewerID string, onOrAfter time.Time, limit int) ([]RelaySlotRecord, error) {
+	parsedGroup, err := parseUUID(groupID)
+	if err != nil {
+		return nil, err
+	}
+	parsedViewer, err := parseUUID(viewerID)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := generated.New(r.pool).ListBoardRelaySlotsOnOrAfter(ctx, generated.ListBoardRelaySlotsOnOrAfterParams{
+		GroupID:       parsedGroup,
+		AssigneeID:    parsedViewer,
+		ScheduledDate: date(onOrAfter),
+		Limit:         int32(limit),
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return mapRelaySlots(rows), nil
+}
+
+func (r *relaySlotRepository) ListMyUpcomingAfter(ctx context.Context, groupID, assigneeID string, after time.Time, limit int) ([]RelaySlotRecord, error) {
+	parsedGroup, err := parseUUID(groupID)
+	if err != nil {
+		return nil, err
+	}
+	parsedAssignee, err := parseUUID(assigneeID)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := generated.New(r.pool).ListMyUpcomingRelaySlots(ctx, generated.ListMyUpcomingRelaySlotsParams{
+		GroupID:       parsedGroup,
+		AssigneeID:    parsedAssignee,
+		ScheduledDate: date(after),
+		Limit:         int32(limit),
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return mapRelaySlots(rows), nil
+}
+
 func (r *relaySlotRepository) MarkPastMissed(ctx context.Context, groupID string, before time.Time) error {
 	parsed, err := parseUUID(groupID)
 	if err != nil {

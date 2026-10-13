@@ -276,15 +276,9 @@ func (s *Service) groupViewFor(ctx context.Context, record repository.GroupRecor
 		return grouventity.Group{}, err
 	}
 
-	// Progres per-anggota berasal dari porsi yang mereka pegang. Grup yang belum
-	// berjalan belum punya porsi, jadi cukup dilewati (peta nil → semua null).
-	var progress map[string]int
-	if record.IsStarted {
-		all, err := s.relaySlots.ListByGroup(ctx, record.ID)
-		if err != nil {
-			return grouventity.Group{}, err
-		}
-		progress = progressByUser(all)
+	progress, err := s.rosterProgress(ctx, record)
+	if err != nil {
+		return grouventity.Group{}, err
 	}
 
 	v := viewer{ID: viewerID, IsHost: record.HostUserID == viewerID}
@@ -292,25 +286,40 @@ func (s *Service) groupViewFor(ctx context.Context, record repository.GroupRecor
 	return buildGroup(record, v, members, percent, progress, 0), nil
 }
 
+// rosterProgress menghasilkan peta progres per-anggota (kunci = userID) untuk
+// sebuah grup, dari AGREGAT di database — satu baris per pemegang porsi, bukan
+// satu baris per porsi. Jalur ini dipakai layar yang hanya butuh angkanya
+// (/groups/me, Detail, HistoryDetail), sehingga tidak perlu menarik seluruh
+// papan: grup dengan ratusan porsi tetap terlayani oleh segelintir baris.
+//
+// Grup yang belum berjalan belum punya porsi → peta nil (semua progres null),
+// tanpa menyentuh database.
+func (s *Service) rosterProgress(ctx context.Context, record repository.GroupRecord) (map[string]int, error) {
+	if !record.IsStarted {
+		return nil, nil
+	}
+
+	return s.relaySlots.ProgressByAssignee(ctx, record.ID)
+}
+
 // groupViewWithMembers merakit Group memakai daftar anggota yang SUDAH diambil
 // pemanggil — menghindari query roster kedua saat pemanggil butuh barisnya juga
 // (mis. Detail yang perlu consent/name map). Group.Members diisi penuh.
 //
-// progressMap membawa persentase progres per anggota; pemanggil yang sudah punya
-// daftar porsi dapat meneruskannya agar tak ada query kedua. Bila nil, dihitung
-// di sini (dari ListByGroup saat grup berjalan).
+// progressMap membawa persentase progres per anggota; pemanggil yang sudah
+// menghitungnya boleh meneruskannya agar tak ada query kedua. Bila nil, progres
+// dihitung lewat agregat ProgressByAssignee (bukan seluruh papan).
 func (s *Service) groupViewWithMembers(ctx context.Context, record repository.GroupRecord, viewerID string, members []repository.MemberRow, progressMap map[string]int) (grouventity.Group, error) {
 	percent, err := s.collectivePercent(ctx, record.ID)
 	if err != nil {
 		return grouventity.Group{}, err
 	}
 
-	if progressMap == nil && record.IsStarted {
-		all, err := s.relaySlots.ListByGroup(ctx, record.ID)
+	if progressMap == nil {
+		progressMap, err = s.rosterProgress(ctx, record)
 		if err != nil {
 			return grouventity.Group{}, err
 		}
-		progressMap = progressByUser(all)
 	}
 
 	v := viewer{ID: viewerID, IsHost: record.HostUserID == viewerID}

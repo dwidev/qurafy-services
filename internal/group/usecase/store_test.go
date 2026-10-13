@@ -40,6 +40,10 @@ type memStore struct {
 	// pribadi) gagal. Dipakai menguji jalur best-effort myProgressPercent.
 	countHeldErr error
 
+	// progressErr, bila diisi, membuat ProgressByAssignee (agregat progres
+	// per-anggota untuk roster) gagal. Dipakai menguji jalur error roster.
+	progressErr error
+
 	// readCalls menghitung berapa kali tiap method BACA dipanggil. Dipakai tes
 	// regresi N+1: jumlah panggilan tidak boleh tumbuh mengikuti jumlah grup.
 	// Hanya method baca yang dicatat, supaya hitungannya mencerminkan round-trip
@@ -694,9 +698,18 @@ func (m *memStore) ListOverdueSlotsBefore(ctx context.Context, groupID string, b
 	return out, nil
 }
 
+// CountOpen mencerminkan agregat COUNT(*) porsi terbuka. Mencatat CountOpen
+// (bukan ListOpen) supaya tes bisa membedakan "menghitung di database" dari
+// "menarik barisnya lalu menghitung di memori".
 func (m *memStore) CountOpen(ctx context.Context, groupID string) (int, error) {
-	rows, _ := m.ListOpen(ctx, groupID, 0)
-	return len(rows), nil
+	m.recordCall("CountOpen")
+	count := 0
+	for _, rec := range m.slots[groupID] {
+		if rec.OpenForRelay {
+			count++
+		}
+	}
+	return count, nil
 }
 
 func (m *memStore) MarkPastMissed(ctx context.Context, groupID string, before time.Time) error {
@@ -786,6 +799,102 @@ func (m *memStore) ReplaceFutureSlots(ctx context.Context, groupID string, after
 	m.slots[groupID] = append(m.slots[groupID], newSlots...)
 
 	return nil
+}
+
+// ProgressByAssignee mencerminkan agregat CountRelaySlotsByAssignee: progres
+// per-anggota (kunci = userID) dihitung tanpa mengembalikan daftar porsinya.
+// Anggota tanpa porsi sengaja tidak ada di peta (pemanggil mengirim null).
+func (m *memStore) ProgressByAssignee(ctx context.Context, groupID string) (map[string]int, error) {
+	m.recordCall("ProgressByAssignee")
+	if m.progressErr != nil {
+		return nil, m.progressErr
+	}
+	return progressByUser(m.slots[groupID]), nil
+}
+
+// ProgressByAssigneeForGroupIDs mencerminkan varian batch-nya: satu panggilan
+// untuk banyak grup, dikelompokkan per group_id.
+func (m *memStore) ProgressByAssigneeForGroupIDs(ctx context.Context, groupIDs []string) (map[string]map[string]int, error) {
+	m.recordCall("ProgressByAssigneeForGroupIDs")
+	if m.progressErr != nil {
+		return nil, m.progressErr
+	}
+	out := make(map[string]map[string]int, len(groupIDs))
+	for _, groupID := range groupIDs {
+		out[groupID] = progressByUser(m.slots[groupID])
+	}
+	return out, nil
+}
+
+// ListMyPendingOnOrBefore mencerminkan query MySlots: hanya porsi milik satu
+// assignee, belum tuntas, <= tanggal.
+func (m *memStore) ListMyPendingOnOrBefore(ctx context.Context, groupID, assigneeID string, before time.Time) ([]repository.RelaySlotRecord, error) {
+	m.recordCall("ListMyPendingOnOrBefore")
+	return m.pendingOnOrBefore(groupID, before, assigneeID), nil
+}
+
+// ListBoardOnOrAfter mencerminkan potongan papan giliran: porsi MILIK ORANG
+// LAIN (bukan viewerID), bertanggal >= hari ini, SEMUA status (termasuk done),
+// urut kronologis, dibatasi limit.
+func (m *memStore) ListBoardOnOrAfter(ctx context.Context, groupID, viewerID string, onOrAfter time.Time, limit int) ([]repository.RelaySlotRecord, error) {
+	m.recordCall("ListBoardOnOrAfter")
+	out := make([]repository.RelaySlotRecord, 0)
+	for _, rec := range m.slots[groupID] {
+		if rec.ScheduledDate.Before(onOrAfter) {
+			continue
+		}
+		if rec.AssigneeID != nil && *rec.AssigneeID == viewerID {
+			continue
+		}
+		out = append(out, rec)
+	}
+	sortByTime(out)
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+// ListMyUpcomingAfter mencerminkan pelengkap papan: porsi MILIK satu assignee,
+// bertanggal > after, SEMUA status, dibatasi limit.
+func (m *memStore) ListMyUpcomingAfter(ctx context.Context, groupID, assigneeID string, after time.Time, limit int) ([]repository.RelaySlotRecord, error) {
+	m.recordCall("ListMyUpcomingAfter")
+	out := make([]repository.RelaySlotRecord, 0)
+	for _, rec := range m.slots[groupID] {
+		if !rec.ScheduledDate.After(after) {
+			continue
+		}
+		if rec.AssigneeID == nil || *rec.AssigneeID != assigneeID {
+			continue
+		}
+		out = append(out, rec)
+	}
+	sortByTime(out)
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+// pendingOnOrBefore adalah inti bersama query MySlots: porsi belum 'done'
+// dengan tanggal <= before, urut paling terlambat dulu (tanggal, hari, jam).
+// assigneeID kosong = semua pemegang.
+func (m *memStore) pendingOnOrBefore(groupID string, before time.Time, assigneeID string) []repository.RelaySlotRecord {
+	out := make([]repository.RelaySlotRecord, 0)
+	for _, rec := range m.slots[groupID] {
+		if rec.Status == grouventity.RelaySlotDone {
+			continue
+		}
+		if rec.ScheduledDate.After(before) {
+			continue
+		}
+		if assigneeID != "" && (rec.AssigneeID == nil || *rec.AssigneeID != assigneeID) {
+			continue
+		}
+		out = append(out, rec)
+	}
+	sortByTime(out)
+	return out
 }
 
 func (m *memStore) CountByStatus(ctx context.Context, groupID string) (map[grouventity.RelaySlotStatus]int, error) {

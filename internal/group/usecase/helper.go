@@ -19,6 +19,14 @@ const memberPreviewLimit = 5
 // Terpisah dari GroupDetail.MySlots (array giliran pemanggil, tanpa kuota ini).
 const detailSlotCount = 4
 
+// detailSlotQueryLimit adalah batas baris yang diambil dari database untuk
+// potongan papan giliran Detail. Diambil lebih banyak dari yang dikirim
+// (detailSlotCount+1) karena sebagian baris bisa tersaring keluar — porsi
+// pemanggil hari ini disajikan di MySlots, bukan di papan — sehingga kuota
+// papan tetap terisi porsi anggota lain. Tetap sebuah angka KECIL: inilah yang
+// membuat Detail tidak menarik seluruh papan.
+const detailSlotQueryLimit = 40
+
 // analyticsPointWindow adalah berapa titik progres harian terakhir (§10 butir 18).
 const analyticsPointWindow = 30
 
@@ -168,9 +176,15 @@ func buildMemberWithProgress(m repository.MemberRow, v viewer, held []repository
 	return buildMember(m, v, &percent)
 }
 
-// progressByUser menghitung persentase progres tiap pemegang porsi: porsi
-// `done` dibagi total porsi yang dipegangnya (sama dengan rumus
-// buildMemberWithProgress, sehingga roster konsisten dengan analytics).
+// progressByUser menghitung persentase progres tiap pemegang porsi dari daftar
+// porsi MENTAH: porsi `done` dibagi total porsi yang dipegangnya.
+//
+// Sejak progres roster dipindah ke agregat database (ProgressByAssignee /
+// ProgressByAssigneeForGroupIDs), fungsi ini TIDAK dipakai jalur produksi mana
+// pun. Ia tinggal sebagai ORACLE di tes: memStore memakai fungsi ini untuk
+// meniru jawaban agregat, sehingga tes membuktikan agregat DB memberi angka yang
+// sama persis dengan perhitungan papan penuh yang lama. Bila kelak keduanya
+// harus berbeda, rumus di sini adalah sumber kebenaran yang mendokumentasikannya.
 //
 // Anggota hanya masuk peta bila ia pernah memegang porsi; anggota tanpa porsi
 // sengaja tidak ada di peta agar buildMemberFull mengirim null, bukan 0 — angka

@@ -531,6 +531,7 @@ func TestHistoryDetail_SingleGroupQueriesOnlyThatGroup(t *testing.T) {
 		"ListHistoryMembersByGroupIDs",
 		"ListByGroupIDs",
 		"CountsByStatusForGroupIDs",
+		"ProgressByAssigneeForGroupIDs",
 	} {
 		if n := store.readCalls[batch]; n != 0 {
 			t.Errorf("HistoryDetail memanggil %s %d kali; jalur satu grup harus pakai method non-batch", batch, n)

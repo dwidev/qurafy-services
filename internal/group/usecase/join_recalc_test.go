@@ -221,7 +221,7 @@ type failingRecalcStore struct {
 	fail bool
 }
 
-func (f failingRecalcStore) ReassignRemaining(ctx context.Context, groupID string, updates []repository.RelaySlotUpdate) error {
+func (f *failingRecalcStore) ReassignRemaining(ctx context.Context, groupID string, updates []repository.RelaySlotUpdate) error {
 	if f.fail {
 		return context.DeadlineExceeded
 	}
@@ -231,7 +231,7 @@ func (f failingRecalcStore) ReassignRemaining(ctx context.Context, groupID strin
 
 // ReplaceFutureSlots ikut gagal saat fail=true: fase rebuild grid juga harus
 // best-effort, sama seperti reassign.
-func (f failingRecalcStore) ReplaceFutureSlots(ctx context.Context, groupID string, afterDate time.Time, newSlots []repository.RelaySlotRecord) error {
+func (f *failingRecalcStore) ReplaceFutureSlots(ctx context.Context, groupID string, afterDate time.Time, newSlots []repository.RelaySlotRecord) error {
 	if f.fail {
 		return context.DeadlineExceeded
 	}
@@ -240,15 +240,15 @@ func (f failingRecalcStore) ReplaceFutureSlots(ctx context.Context, groupID stri
 }
 
 // FindByID meneruskan ke store (RelaySlotRepository butuh method ini).
-func (f failingRecalcStore) FindByID(ctx context.Context, groupID, slotID string) (repository.RelaySlotRecord, bool, error) {
+func (f *failingRecalcStore) FindByID(ctx context.Context, groupID, slotID string) (repository.RelaySlotRecord, bool, error) {
 	return f.memStore.findRelaySlot(ctx, groupID, slotID)
 }
 
-func (f failingRecalcStore) FindByIDForUpdate(ctx context.Context, groupID, slotID string) (repository.RelaySlotRecord, bool, error) {
+func (f *failingRecalcStore) FindByIDForUpdate(ctx context.Context, groupID, slotID string) (repository.RelaySlotRecord, bool, error) {
 	return f.memStore.findRelaySlot(ctx, groupID, slotID)
 }
 
-func (f failingRecalcStore) MarkDone(ctx context.Context, groupID, slotID string) (repository.RelaySlotRecord, bool, error) {
+func (f *failingRecalcStore) MarkDone(ctx context.Context, groupID, slotID string) (repository.RelaySlotRecord, bool, error) {
 	return f.memStore.MarkDone(ctx, groupID, slotID)
 }
 
@@ -259,7 +259,7 @@ func (f failingRecalcStore) MarkDone(ctx context.Context, groupID, slotID string
 // kelak rekalkulasi dijadikan fatal, tes ini harus diperbarui.
 func TestJoin_RecalcFailureKeepsJoinButFlagsFalse(t *testing.T) {
 	store := newMemStore()
-	fs := failingRecalcStore{memStore: store, fail: true}
+	fs := &failingRecalcStore{memStore: store, fail: true}
 	svc := New(
 		memGroupRepo{store}, store, fs, memSessionRepo{store}, memInviteRepo{store},
 		store, store, store,

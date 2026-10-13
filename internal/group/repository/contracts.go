@@ -104,6 +104,10 @@ type RelaySlotRepository interface {
 	// ListByGroupIDs & CountsByStatusForGroupIDs adalah varian batch untuk tab
 	// riwayat: satu query untuk banyak grup, dikelompokkan per group_id. Daftar
 	// kosong = map kosong, tanpa menyentuh database.
+	//
+	// Catatan: progres per-anggota TIDAK lagi lewat ListByGroupIDs — tab riwayat
+	// memakai ProgressByAssigneeForGroupIDs (agregat per pemegang porsi). Varian
+	// ini tetap ada untuk kebutuhan lain yang benar-benar butuh barisnya.
 	ListByGroupIDs(ctx context.Context, groupIDs []string) (map[string][]RelaySlotRecord, error)
 	CountsByStatusForGroupIDs(ctx context.Context, groupIDs []string) (map[string]map[grouventity.RelaySlotStatus]int, error)
 	// ListPaged mengembalikan porsi satu halaman. Bila openOnly true, hanya
@@ -114,6 +118,19 @@ type RelaySlotRepository interface {
 	// Take mengklaim porsi secara atomik. bool false = sudah diambil orang lain.
 	Take(ctx context.Context, groupID, slotID, userID string) (RelaySlotRecord, bool, error)
 	ListOpen(ctx context.Context, groupID string, limit int) ([]RelaySlotRecord, error)
+	// ListMyPendingOnOrBefore mengembalikan porsi MILIK satu anggota yang belum
+	// 'done' dan tanggalnya <= before (hari ini), urut paling terlambat dulu.
+	// Sumber MySlots; filter assignee dikerjakan di query.
+	ListMyPendingOnOrBefore(ctx context.Context, groupID, assigneeID string, before time.Time) ([]RelaySlotRecord, error)
+	// ListBoardOnOrAfter mengembalikan porsi MILIK ORANG LAIN (bukan viewerID)
+	// yang belum 'done' bertanggal >= onOrAfter (hari ini), urut kronologis,
+	// dibatasi limit. Sumber potongan papan giliran Detail; porsi pemanggil
+	// dikecualikan di query agar kuota tidak dipenuhi gilirannya sendiri.
+	ListBoardOnOrAfter(ctx context.Context, groupID, viewerID string, onOrAfter time.Time, limit int) ([]RelaySlotRecord, error)
+	// ListMyUpcomingAfter mengembalikan porsi MILIK satu anggota, belum 'done',
+	// bertanggal > after, urut kronologis, dibatasi limit. Pelengkap papan saat
+	// giliran grup kurang; filter assignee dikerjakan di query.
+	ListMyUpcomingAfter(ctx context.Context, groupID, assigneeID string, after time.Time, limit int) ([]RelaySlotRecord, error)
 	// ListSlotsScheduledOnDate mengembalikan porsi satu grup yang terjadwal pada
 	// tanggal tertentu dan belum tuntas, dengan pemegang (assignee) — sumber scan
 	// "giliran hari ini" (group-notifications.md §10.1).
@@ -147,6 +164,16 @@ type RelaySlotRepository interface {
 	// total = 0 berarti anggota belum pernah memegang porsi (pemanggil
 	// menerjemahkannya menjadi null, bukan 0).
 	CountHeldByStatus(ctx context.Context, groupID, assigneeID string) (total, done int, err error)
+	// ProgressByAssignee menghitung progres SELURUH anggota satu grup dalam satu
+	// agregat: satu baris per pemegang porsi (kunci = userID), berisi persentase
+	// porsi tuntas. Anggota yang belum pernah memegang porsi TIDAK ada di peta,
+	// sehingga pemanggil mengirim null (bukan 0) untuknya — sama dengan
+	// progressByUser, tapi tanpa menarik seluruh papan.
+	ProgressByAssignee(ctx context.Context, groupID string) (map[string]int, error)
+	// ProgressByAssigneeForGroupIDs adalah varian batch ProgressByAssignee untuk
+	// BANYAK grup, dikelompokkan per group_id. Daftar kosong = map kosong, tanpa
+	// menyentuh database.
+	ProgressByAssigneeForGroupIDs(ctx context.Context, groupIDs []string) (map[string]map[string]int, error)
 	ListReadingsByAssignees(ctx context.Context, groupID string, assignees []string) ([]RelaySlotRecord, error)
 	ListProgressPoints(ctx context.Context, groupID string, from, to time.Time) ([]ProgressPointRecord, error)
 	// MarkDone menandai porsi tuntas (BR-GROUP-11). Atomik & idempoten: hanya

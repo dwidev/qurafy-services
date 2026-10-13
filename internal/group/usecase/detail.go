@@ -45,19 +45,14 @@ func (s *Service) Detail(ctx context.Context, groupID, userID string) (grouventi
 	// tidak menandai isHidden untuk porsi milik anggota tanpa consent.
 	holderConsent := effectiveConsent(consent, v.IsHost)
 
-	// Semua porsi grup diambil sekali di sini; dipakai untuk papan giliran
-	// sekaligus progres per-anggota pada roster (agar tak ada query kedua).
-	var all []repository.RelaySlotRecord
-	if record.IsStarted {
-		all, err = s.relaySlots.ListByGroup(ctx, groupID)
-		if err != nil {
-			return grouventity.GroupDetail{}, err
-		}
+	// Roster diambil sekali; progres per-anggota dihitung di sini lewat agregat
+	// (satu baris per anggota), jadi tak perlu menarik seluruh papan.
+	progress, err := s.rosterProgress(ctx, record)
+	if err != nil {
+		return grouventity.GroupDetail{}, err
 	}
 
-	// Roster diambil sekali; dipakai untuk group.members sekaligus agar tak ada
-	// query kedua (groupViewFor akan mengulang ListActive).
-	group, err := s.groupViewWithMembers(ctx, record, userID, membersRows, progressByUser(all))
+	group, err := s.groupViewWithMembers(ctx, record, userID, membersRows, progress)
 	if err != nil {
 		return grouventity.GroupDetail{}, err
 	}
@@ -74,10 +69,20 @@ func (s *Service) Detail(ctx context.Context, groupID, userID string) (grouventi
 		return detail, nil
 	}
 
-	slots, mySlots := s.upcomingSlots(ctx, groupID, all, userID, loc, names, holderConsent)
+	// Papan giliran & MySlots diambil lewat query BER-LIMIT, bukan dengan
+	// menarik seluruh porsi grup. Potongan yang dikirim memang sedikit
+	// (detailSlotCount+1 di relaySlots; MySlots hanya milik pemanggil), jadi
+	// membatasi di query menghindari mematerialisasi papan panjang.
+	slots, mySlots := s.upcomingSlots(ctx, groupID, userID, loc, names, holderConsent)
 	detail.RelaySlots = slots
 	detail.MySlots = mySlots
-	detail.OpenRelayCount = len(openSlots(all))
+
+	// Angka badge dihitung di database; dulu len(openSlots(all)).
+	openCount, err := s.relaySlots.CountOpen(ctx, groupID)
+	if err != nil {
+		return grouventity.GroupDetail{}, err
+	}
+	detail.OpenRelayCount = openCount
 
 	return detail, nil
 }
@@ -163,71 +168,79 @@ func (s *Service) settleRelayDeadlines(ctx context.Context, record repository.Gr
 // Mengembalikan potongan ([]RelaySlot) sekaligus mySlots ([]RelaySlot). MySlots
 // dihitung terpisah dari kuota potongan, jadi tidak memakan tempat giliran grup.
 // Porsi mendatang (tanggal > hari ini) TIDAK masuk MySlots — ada di relaySlots.
-func (s *Service) upcomingSlots(ctx context.Context, groupID string, all []repository.RelaySlotRecord, userID string, loc *time.Location, names map[string]string, consent map[string]bool) ([]grouventity.RelaySlot, []grouventity.RelaySlot) {
+//
+// Berbeda dari versi lama, kedua daftar diambil lewat query BER-LIMIT dan
+// BER-FILTER (bukan menarik seluruh papan lalu memotong di memori):
+//
+//   - MySlots: porsi milik pemanggil sendiri yang belum tuntas & belum lewat
+//     hari ini — difilter `assignee_id` di query, tanpa batas atas karena
+//     jumlahnya memang kecil (giliran satu orang).
+//   - relaySlots: potongan porsi yang belum tuntas pada/atau setelah hari ini
+//     (kecuali porsi pemanggil yang lampau disajikan di MySlots), dibatasi
+//     detailSlotCount+1 di query.
+func (s *Service) upcomingSlots(ctx context.Context, groupID, userID string, loc *time.Location, names map[string]string, consent map[string]bool) ([]grouventity.RelaySlot, []grouventity.RelaySlot) {
 	today := s.todayIn(loc)
 	sessions := s.newSessionReader(ctx, groupID, userID)
 
-	mine := make([]repository.RelaySlotRecord, 0)
-	rest := make([]repository.RelaySlotRecord, 0)
-
-	for _, rec := range all {
-		if rec.AssigneeID != nil && *rec.AssigneeID == userID {
-			mine = append(mine, rec)
-		} else {
-			rest = append(rest, rec)
-		}
-	}
-
-	sortByTime(mine)
-	sortByTime(rest)
-
-	out := make([]grouventity.RelaySlot, 0, detailSlotCount+1)
-
-	// (1) MySlots: giliran pemanggil yang BELUM TUNTAS, urut tanggal menaik
-	// (paling terlambat dulu). Aturan:
-	//   - date <= hari ini yang BELUM tuntas (termasuk porsi lewat tenggat yang
-	//     diselamatkan) → ikut.
-	//   - porsi 'done' (hari ini maupun lampau) → TIDAK ikut. mySlots adalah
-	//     "yang masih harus kubaca", bukan riwayat. Porsi yang baru dituntaskan
-	//     hilang dari daftar — itu disengaja.
+	// (1) MySlots: giliran pemanggil yang BELUM TUNTAS, date <= hari ini, urut
+	// tanggal menaik (paling terlambat dulu).
+	//
+	//   - porsi 'done' (hari ini maupun lampau) → TIDAK ikut: mySlots adalah
+	//     "yang masih harus kubaca", bukan riwayat.
 	//   - date > hari ini (mendatang) → tidak ikut; porsi pemanggil mendatang
 	//     disajikan di relaySlots.
-	mySlots := make([]grouventity.RelaySlot, 0, len(mine))
-	for _, rec := range mine {
-		if rec.ScheduledDate.After(today) {
-			continue
-		}
-		if rec.Status == grouventity.RelaySlotDone {
-			continue
-		}
+	//
+	// Filter `assignee_id` dikerjakan di query, jadi yang diambil hanya giliran
+	// satu orang — bukan papan seluruh grup.
+	mineOrders, err := s.relaySlots.ListMyPendingOnOrBefore(ctx, groupID, userID, today)
+	if err != nil {
+		s.logger.WarnContext(ctx, "list my pending slots for detail failed",
+			"groupID", groupID, "userID", userID, "error", err)
+		mineOrders = nil
+	}
+
+	mySlots := make([]grouventity.RelaySlot, 0, len(mineOrders))
+	for _, rec := range mineOrders {
 		mySlots = append(mySlots, s.buildSlotWithHolder(rec, userID, names, consent, sessions.resumeFor(rec), sessions.summaryFor(rec), loc))
 	}
 
-	// (2) Potongan relaySlots: giliran HARI INI milik siapa pun (kecuali porsi
-	// pemanggil — itu di mySlots) + giliran orang lain di hari berikutnya, urut
-	// waktu global. Porsi pemanggil yang lain tidak menghabiskan kuota agar
-	// giliran anggota lain kebagian tempat.
-	for _, rec := range rest {
+	// (2) Potongan relaySlots: giliran HARI INI milik siapa pun + giliran orang
+	// lain di hari berikutnya, urut waktu global. Porsi pemanggil yang lain tidak
+	// menghabiskan kuota agar giliran anggota lain kebagian tempat.
+	//
+	// Semua kebutuhan potongan berasal dari query ber-LIMIT: porsi belum tuntas
+	// pada/atau setelah hari ini (dibatasi) + porsi pemanggil mendatang sebagai
+	// pelengkap. Keduanya berbentuk []RelaySlotRecord dengan batas baris, jadi
+	// tak ada papan panjang yang dibawa ke memori.
+	out := make([]grouventity.RelaySlot, 0, detailSlotCount+1)
+
+	board, err := s.relaySlots.ListBoardOnOrAfter(ctx, groupID, userID, today, detailSlotQueryLimit)
+	if err != nil {
+		s.logger.WarnContext(ctx, "list board slots for detail failed",
+			"groupID", groupID, "error", err)
+		board = nil
+	}
+
+	for _, rec := range board {
 		if len(out) >= detailSlotCount+1 {
 			break
-		}
-		if rec.ScheduledDate.Before(today) {
-			continue
 		}
 		out = append(out, s.buildSlotWithHolder(rec, userID, names, consent, sessions.resumeFor(rec), sessions.summaryFor(rec), loc))
 	}
 
-	// (3) Bila giliran grup masih kurang, lengkapi dari porsi pemanggil
-	// MENDATANG (date > hari ini) saja. Porsi pemanggil hari ini & lewat tenggat
-	// TIDAK pernah masuk relaySlots — semuanya disajikan di mySlots, jadi tak
-	// ada porsi sendiri yang dobel atau memakan kuota giliran grup.
+	// (3) Bila giliran grup masih kurang, lengkapi dari porsi MENDATANG milik
+	// pemanggil (date > hari ini) — di sini ia memang bagian papan giliran grup.
 	if len(out) < detailSlotCount+1 {
-		for _, rec := range mine {
+		mineUpcoming, err := s.relaySlots.ListMyUpcomingAfter(ctx, groupID, userID, today, detailSlotQueryLimit)
+		if err != nil {
+			s.logger.WarnContext(ctx, "list my upcoming slots for detail failed",
+				"groupID", groupID, "userID", userID, "error", err)
+			mineUpcoming = nil
+		}
+
+		for _, rec := range mineUpcoming {
 			if len(out) >= detailSlotCount+1 {
 				break
-			}
-			if !rec.ScheduledDate.After(today) {
-				continue
 			}
 			out = append(out, s.buildSlotWithHolder(rec, userID, names, consent, sessions.resumeFor(rec), sessions.summaryFor(rec), loc))
 		}
@@ -327,19 +340,6 @@ func (r *sessionReader) resumeFor(rec repository.RelaySlotRecord) *grouventity.V
 func (r *sessionReader) summaryFor(rec repository.RelaySlotRecord) *grouventity.RelaySlotSessionSummary {
 	r.load()
 	return sessionSummaryFor(r.bySlot[rec.ID])
-}
-
-// openSlots menyaring porsi yang terbuka untuk relay. "Terbuka" = OpenForRelay,
-// terlepas dari assignee: porsi lewat tenggat tetap memegang pemilik aslinya
-// namun boleh diambil siapa saja (sejalan dengan ListOpenRelaySlots).
-func openSlots(all []repository.RelaySlotRecord) []repository.RelaySlotRecord {
-	out := make([]repository.RelaySlotRecord, 0)
-	for _, rec := range all {
-		if rec.OpenForRelay {
-			out = append(out, rec)
-		}
-	}
-	return out
 }
 
 // sortByTime mengurutkan porsi menurut hari lalu jam (papan selalu urut waktu).

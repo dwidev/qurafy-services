@@ -190,6 +190,98 @@ func (q *Queries) CountRelaySlots(ctx context.Context, arg CountRelaySlotsParams
 	return count, err
 }
 
+const countRelaySlotsByAssignee = `-- name: CountRelaySlotsByAssignee :many
+SELECT
+    assignee_id,
+    count(*)::bigint AS total,
+    count(*) FILTER (WHERE status = 'done')::bigint AS done
+FROM group_relay_slots
+WHERE group_id = $1 AND assignee_id IS NOT NULL
+GROUP BY assignee_id
+`
+
+type CountRelaySlotsByAssigneeRow struct {
+	AssigneeID pgtype.UUID
+	Total      int64
+	Done       int64
+}
+
+// Progres SELURUH anggota satu grup, satu baris per pemegang porsi (bukan satu
+// baris per porsi). Dipakai roster/progres per-anggota (Detail, /groups/me,
+// HistoryDetail): jumlah barisnya sebanyak anggota, bukan sebanyak porsi, jadi
+// biayanya tetap kecil walau papan panjang.
+//
+// Anggota yang belum pernah memegang porsi sengaja TIDAK muncul di sini —
+// pemanggil menerjemahkan "tidak ada baris" menjadi progressPercent null, bukan
+// 0 (BR-GROUP-1, §6.0.2). Agregat ini menghitung angka APA ADANYA; penyaringan
+// consent/host tetap dilakukan usecase saat merakit roster.
+func (q *Queries) CountRelaySlotsByAssignee(ctx context.Context, groupID pgtype.UUID) ([]CountRelaySlotsByAssigneeRow, error) {
+	rows, err := q.db.Query(ctx, countRelaySlotsByAssignee, groupID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CountRelaySlotsByAssigneeRow
+	for rows.Next() {
+		var i CountRelaySlotsByAssigneeRow
+		if err := rows.Scan(&i.AssigneeID, &i.Total, &i.Done); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const countRelaySlotsByAssigneeForGroupIDs = `-- name: CountRelaySlotsByAssigneeForGroupIDs :many
+SELECT
+    group_id,
+    assignee_id,
+    count(*)::bigint AS total,
+    count(*) FILTER (WHERE status = 'done')::bigint AS done
+FROM group_relay_slots
+WHERE group_id = ANY($1::uuid[]) AND assignee_id IS NOT NULL
+GROUP BY group_id, assignee_id
+`
+
+type CountRelaySlotsByAssigneeForGroupIDsRow struct {
+	GroupID    pgtype.UUID
+	AssigneeID pgtype.UUID
+	Total      int64
+	Done       int64
+}
+
+// Varian batch dari CountRelaySlotsByAssignee untuk BANYAK grup: satu query
+// mengembalikan progres per-anggota untuk seluruh grup riwayat. Satu baris per
+// (grup, anggota), sehingga tab riwayat tidak perlu menarik seluruh papan tiap
+// grup dan jumlah query tidak tumbuh mengikuti jumlah grup.
+func (q *Queries) CountRelaySlotsByAssigneeForGroupIDs(ctx context.Context, groupIds []pgtype.UUID) ([]CountRelaySlotsByAssigneeForGroupIDsRow, error) {
+	rows, err := q.db.Query(ctx, countRelaySlotsByAssigneeForGroupIDs, groupIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CountRelaySlotsByAssigneeForGroupIDsRow
+	for rows.Next() {
+		var i CountRelaySlotsByAssigneeForGroupIDsRow
+		if err := rows.Scan(
+			&i.GroupID,
+			&i.AssigneeID,
+			&i.Total,
+			&i.Done,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const countRelaySlotsByStatus = `-- name: CountRelaySlotsByStatus :many
 SELECT status, count(*) AS total FROM group_relay_slots
 WHERE group_id = $1
@@ -1281,6 +1373,76 @@ func (q *Queries) ListActiveStartedGroups(ctx context.Context, limit int32) ([]K
 	return items, nil
 }
 
+const listBoardRelaySlotsOnOrAfter = `-- name: ListBoardRelaySlotsOnOrAfter :many
+SELECT id, group_id, assignee_id, day_number, scheduled_date, slot_start, slot_end, start_surah, start_ayah, end_surah, end_ayah, status, open_for_relay, completed_at, created_at, updated_at FROM group_relay_slots
+WHERE group_id = $1
+  AND (assignee_id IS NULL OR assignee_id <> $2)
+  AND scheduled_date >= $3
+ORDER BY scheduled_date ASC, day_number ASC, slot_start ASC NULLS FIRST
+LIMIT $4
+`
+
+type ListBoardRelaySlotsOnOrAfterParams struct {
+	GroupID       pgtype.UUID
+	AssigneeID    pgtype.UUID
+	ScheduledDate pgtype.Date
+	Limit         int32
+}
+
+// Potongan papan giliran Detail: porsi MILIK ORANG LAIN yang tanggalnya >= hari
+// ini (termasuk hari ini), urut kronologis, dibatasi LIMIT.
+//
+// SEMUA status ikut, termasuk 'done' — papan Detail menampilkan giliran apa
+// adanya (yang tuntas hari ini tetap tampil sebagai konteks), berbeda dari
+// MySlots yang hanya "yang masih harus kubaca".
+//
+// Porsi pemanggil dikecualikan DI QUERY ($2), bukan setelah fetch. Kalau tidak,
+// pemanggil dengan giliran padat akan memenuhi kuota LIMIT dengan porsinya
+// sendiri dan giliran anggota lain tak pernah terambil. Porsi pemanggil yang
+// lampau/hari ini disajikan sebagai MySlots; yang mendatang lewat query
+// ListMyUpcomingRelaySlots.
+func (q *Queries) ListBoardRelaySlotsOnOrAfter(ctx context.Context, arg ListBoardRelaySlotsOnOrAfterParams) ([]GroupRelaySlot, error) {
+	rows, err := q.db.Query(ctx, listBoardRelaySlotsOnOrAfter,
+		arg.GroupID,
+		arg.AssigneeID,
+		arg.ScheduledDate,
+		arg.Limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GroupRelaySlot
+	for rows.Next() {
+		var i GroupRelaySlot
+		if err := rows.Scan(
+			&i.ID,
+			&i.GroupID,
+			&i.AssigneeID,
+			&i.DayNumber,
+			&i.ScheduledDate,
+			&i.SlotStart,
+			&i.SlotEnd,
+			&i.StartSurah,
+			&i.StartAyah,
+			&i.EndSurah,
+			&i.EndAyah,
+			&i.Status,
+			&i.OpenForRelay,
+			&i.CompletedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listGroupHistoryForUser = `-- name: ListGroupHistoryForUser :many
 
 SELECT g.id, g.host_user_id, g.name, g.mode, g.host_timezone, g.start_date, g.target_date, g.is_started, g.is_scheduled, g.target_start_surah, g.target_start_ayah, g.target_end_surah, g.target_end_ayah, g.status, g.created_at, g.updated_at, g.last_activity_at, m.membership_status, m.role AS member_role
@@ -1624,6 +1786,126 @@ func (q *Queries) ListMemberReadings(ctx context.Context, arg ListMemberReadings
 			&i.EndAyah,
 			&i.Status,
 			&i.CompletedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMyPendingRelaySlots = `-- name: ListMyPendingRelaySlots :many
+SELECT id, group_id, assignee_id, day_number, scheduled_date, slot_start, slot_end, start_surah, start_ayah, end_surah, end_ayah, status, open_for_relay, completed_at, created_at, updated_at FROM group_relay_slots
+WHERE group_id = $1
+  AND assignee_id = $2
+  AND status <> 'done'
+  AND scheduled_date <= $3
+ORDER BY scheduled_date ASC, day_number ASC, slot_start ASC NULLS FIRST
+`
+
+type ListMyPendingRelaySlotsParams struct {
+	GroupID       pgtype.UUID
+	AssigneeID    pgtype.UUID
+	ScheduledDate pgtype.Date
+}
+
+// Porsi MILIK satu anggota yang belum tuntas dan tanggalnya <= hari ini, urut
+// paling terlambat dulu. Sumber MySlots di layar Detail. Filter assignee
+// dikerjakan DI QUERY (bukan setelah fetch), sehingga server hanya mengambil
+// giliran satu orang — bukan papan seluruh grup.
+func (q *Queries) ListMyPendingRelaySlots(ctx context.Context, arg ListMyPendingRelaySlotsParams) ([]GroupRelaySlot, error) {
+	rows, err := q.db.Query(ctx, listMyPendingRelaySlots, arg.GroupID, arg.AssigneeID, arg.ScheduledDate)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GroupRelaySlot
+	for rows.Next() {
+		var i GroupRelaySlot
+		if err := rows.Scan(
+			&i.ID,
+			&i.GroupID,
+			&i.AssigneeID,
+			&i.DayNumber,
+			&i.ScheduledDate,
+			&i.SlotStart,
+			&i.SlotEnd,
+			&i.StartSurah,
+			&i.StartAyah,
+			&i.EndSurah,
+			&i.EndAyah,
+			&i.Status,
+			&i.OpenForRelay,
+			&i.CompletedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMyUpcomingRelaySlots = `-- name: ListMyUpcomingRelaySlots :many
+SELECT id, group_id, assignee_id, day_number, scheduled_date, slot_start, slot_end, start_surah, start_ayah, end_surah, end_ayah, status, open_for_relay, completed_at, created_at, updated_at FROM group_relay_slots
+WHERE group_id = $1
+  AND assignee_id = $2
+  AND scheduled_date > $3
+ORDER BY scheduled_date ASC, day_number ASC, slot_start ASC NULLS FIRST
+LIMIT $4
+`
+
+type ListMyUpcomingRelaySlotsParams struct {
+	GroupID       pgtype.UUID
+	AssigneeID    pgtype.UUID
+	ScheduledDate pgtype.Date
+	Limit         int32
+}
+
+// Porsi MILIK satu anggota yang bertanggal > hari ini, urut kronologis,
+// dibatasi LIMIT. Pelengkap potongan papan Detail saat giliran grup masih
+// kurang: porsi pemanggil yang akan datang adalah bagian papan giliran.
+//
+// SEMUA status ikut (termasuk 'done'): aturan versi lama memang hanya soal
+// tanggal untuk pelengkap ini. Filter assignee dikerjakan DI QUERY.
+func (q *Queries) ListMyUpcomingRelaySlots(ctx context.Context, arg ListMyUpcomingRelaySlotsParams) ([]GroupRelaySlot, error) {
+	rows, err := q.db.Query(ctx, listMyUpcomingRelaySlots,
+		arg.GroupID,
+		arg.AssigneeID,
+		arg.ScheduledDate,
+		arg.Limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GroupRelaySlot
+	for rows.Next() {
+		var i GroupRelaySlot
+		if err := rows.Scan(
+			&i.ID,
+			&i.GroupID,
+			&i.AssigneeID,
+			&i.DayNumber,
+			&i.ScheduledDate,
+			&i.SlotStart,
+			&i.SlotEnd,
+			&i.StartSurah,
+			&i.StartAyah,
+			&i.EndSurah,
+			&i.EndAyah,
+			&i.Status,
+			&i.OpenForRelay,
+			&i.CompletedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}
