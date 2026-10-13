@@ -1374,11 +1374,17 @@ func (q *Queries) ListActiveStartedGroups(ctx context.Context, limit int32) ([]K
 }
 
 const listBoardRelaySlotsOnOrAfter = `-- name: ListBoardRelaySlotsOnOrAfter :many
-SELECT id, group_id, assignee_id, day_number, scheduled_date, slot_start, slot_end, start_surah, start_ayah, end_surah, end_ayah, status, open_for_relay, completed_at, created_at, updated_at FROM group_relay_slots
-WHERE group_id = $1
-  AND (assignee_id IS NULL OR assignee_id <> $2)
-  AND scheduled_date >= $3
-ORDER BY scheduled_date ASC, day_number ASC, slot_start ASC NULLS FIRST
+SELECT s.id, s.group_id, s.assignee_id, s.day_number, s.scheduled_date,
+       s.slot_start, s.slot_end, s.start_surah, s.start_ayah, s.end_surah,
+       s.end_ayah, s.status, s.open_for_relay, s.completed_at, s.created_at,
+       s.updated_at,
+       u.name AS assignee_name, u.image AS assignee_image
+FROM group_relay_slots s
+LEFT JOIN users u ON u.id = s.assignee_id
+WHERE s.group_id = $1
+  AND (s.assignee_id IS NULL OR s.assignee_id <> $2)
+  AND s.scheduled_date >= $3
+ORDER BY s.scheduled_date ASC, s.day_number ASC, s.slot_start ASC NULLS FIRST
 LIMIT $4
 `
 
@@ -1387,6 +1393,27 @@ type ListBoardRelaySlotsOnOrAfterParams struct {
 	AssigneeID    pgtype.UUID
 	ScheduledDate pgtype.Date
 	Limit         int32
+}
+
+type ListBoardRelaySlotsOnOrAfterRow struct {
+	ID            pgtype.UUID
+	GroupID       pgtype.UUID
+	AssigneeID    pgtype.UUID
+	DayNumber     int32
+	ScheduledDate pgtype.Date
+	SlotStart     pgtype.Time
+	SlotEnd       pgtype.Time
+	StartSurah    int32
+	StartAyah     int32
+	EndSurah      int32
+	EndAyah       int32
+	Status        string
+	OpenForRelay  bool
+	CompletedAt   pgtype.Timestamptz
+	CreatedAt     pgtype.Timestamptz
+	UpdatedAt     pgtype.Timestamptz
+	AssigneeName  pgtype.Text
+	AssigneeImage pgtype.Text
 }
 
 // Potongan papan giliran Detail: porsi MILIK ORANG LAIN yang tanggalnya >= hari
@@ -1401,7 +1428,11 @@ type ListBoardRelaySlotsOnOrAfterParams struct {
 // sendiri dan giliran anggota lain tak pernah terambil. Porsi pemanggil yang
 // lampau/hari ini disajikan sebagai MySlots; yang mendatang lewat query
 // ListMyUpcomingRelaySlots.
-func (q *Queries) ListBoardRelaySlotsOnOrAfter(ctx context.Context, arg ListBoardRelaySlotsOnOrAfterParams) ([]GroupRelaySlot, error) {
+//
+// LEFT JOIN users: identitas pemegang (nama & foto) menempel di baris, agar
+// porsi 'done' milik pemegang yang SUDAH KELUAR tetap bisa menampilkan namanya
+// (roster aktif tak lagi memuatnya). Sama seperti ListRelaySlotsPaged.
+func (q *Queries) ListBoardRelaySlotsOnOrAfter(ctx context.Context, arg ListBoardRelaySlotsOnOrAfterParams) ([]ListBoardRelaySlotsOnOrAfterRow, error) {
 	rows, err := q.db.Query(ctx, listBoardRelaySlotsOnOrAfter,
 		arg.GroupID,
 		arg.AssigneeID,
@@ -1412,9 +1443,9 @@ func (q *Queries) ListBoardRelaySlotsOnOrAfter(ctx context.Context, arg ListBoar
 		return nil, err
 	}
 	defer rows.Close()
-	var items []GroupRelaySlot
+	var items []ListBoardRelaySlotsOnOrAfterRow
 	for rows.Next() {
-		var i GroupRelaySlot
+		var i ListBoardRelaySlotsOnOrAfterRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.GroupID,
@@ -1432,6 +1463,8 @@ func (q *Queries) ListBoardRelaySlotsOnOrAfter(ctx context.Context, arg ListBoar
 			&i.CompletedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.AssigneeName,
+			&i.AssigneeImage,
 		); err != nil {
 			return nil, err
 		}
@@ -1854,11 +1887,17 @@ func (q *Queries) ListMyPendingRelaySlots(ctx context.Context, arg ListMyPending
 }
 
 const listMyUpcomingRelaySlots = `-- name: ListMyUpcomingRelaySlots :many
-SELECT id, group_id, assignee_id, day_number, scheduled_date, slot_start, slot_end, start_surah, start_ayah, end_surah, end_ayah, status, open_for_relay, completed_at, created_at, updated_at FROM group_relay_slots
-WHERE group_id = $1
-  AND assignee_id = $2
-  AND scheduled_date > $3
-ORDER BY scheduled_date ASC, day_number ASC, slot_start ASC NULLS FIRST
+SELECT s.id, s.group_id, s.assignee_id, s.day_number, s.scheduled_date,
+       s.slot_start, s.slot_end, s.start_surah, s.start_ayah, s.end_surah,
+       s.end_ayah, s.status, s.open_for_relay, s.completed_at, s.created_at,
+       s.updated_at,
+       u.name AS assignee_name, u.image AS assignee_image
+FROM group_relay_slots s
+LEFT JOIN users u ON u.id = s.assignee_id
+WHERE s.group_id = $1
+  AND s.assignee_id = $2
+  AND s.scheduled_date > $3
+ORDER BY s.scheduled_date ASC, s.day_number ASC, s.slot_start ASC NULLS FIRST
 LIMIT $4
 `
 
@@ -1869,13 +1908,36 @@ type ListMyUpcomingRelaySlotsParams struct {
 	Limit         int32
 }
 
+type ListMyUpcomingRelaySlotsRow struct {
+	ID            pgtype.UUID
+	GroupID       pgtype.UUID
+	AssigneeID    pgtype.UUID
+	DayNumber     int32
+	ScheduledDate pgtype.Date
+	SlotStart     pgtype.Time
+	SlotEnd       pgtype.Time
+	StartSurah    int32
+	StartAyah     int32
+	EndSurah      int32
+	EndAyah       int32
+	Status        string
+	OpenForRelay  bool
+	CompletedAt   pgtype.Timestamptz
+	CreatedAt     pgtype.Timestamptz
+	UpdatedAt     pgtype.Timestamptz
+	AssigneeName  pgtype.Text
+	AssigneeImage pgtype.Text
+}
+
 // Porsi MILIK satu anggota yang bertanggal > hari ini, urut kronologis,
 // dibatasi LIMIT. Pelengkap potongan papan Detail saat giliran grup masih
 // kurang: porsi pemanggil yang akan datang adalah bagian papan giliran.
 //
 // SEMUA status ikut (termasuk 'done'): aturan versi lama memang hanya soal
-// tanggal untuk pelengkap ini. Filter assignee dikerjakan DI QUERY.
-func (q *Queries) ListMyUpcomingRelaySlots(ctx context.Context, arg ListMyUpcomingRelaySlotsParams) ([]GroupRelaySlot, error) {
+// tanggal untuk pelengkap ini. Filter assignee dikerjakan DI QUERY. LEFT JOIN
+// users agar identitas pemegang menempel di baris (konsisten dengan query
+// papan lain) — walau di sini pemegangnya selalu pemanggil sendiri.
+func (q *Queries) ListMyUpcomingRelaySlots(ctx context.Context, arg ListMyUpcomingRelaySlotsParams) ([]ListMyUpcomingRelaySlotsRow, error) {
 	rows, err := q.db.Query(ctx, listMyUpcomingRelaySlots,
 		arg.GroupID,
 		arg.AssigneeID,
@@ -1886,9 +1948,9 @@ func (q *Queries) ListMyUpcomingRelaySlots(ctx context.Context, arg ListMyUpcomi
 		return nil, err
 	}
 	defer rows.Close()
-	var items []GroupRelaySlot
+	var items []ListMyUpcomingRelaySlotsRow
 	for rows.Next() {
-		var i GroupRelaySlot
+		var i ListMyUpcomingRelaySlotsRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.GroupID,
@@ -1906,6 +1968,8 @@ func (q *Queries) ListMyUpcomingRelaySlots(ctx context.Context, arg ListMyUpcomi
 			&i.CompletedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.AssigneeName,
+			&i.AssigneeImage,
 		); err != nil {
 			return nil, err
 		}

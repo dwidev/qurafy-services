@@ -40,6 +40,7 @@ func (s *Service) Detail(ctx context.Context, groupID, userID string) (grouventi
 	consent := consentMap(membersRows)
 	names := nameMap(membersRows)
 	images := imageMap(membersRows)
+	active := activeMemberSet(membersRows)
 
 	v := viewer{ID: userID, IsHost: record.HostUserID == userID}
 	// Host melihat semua pemegang porsi; consent map diangkat agar buildRelaySlot
@@ -74,7 +75,7 @@ func (s *Service) Detail(ctx context.Context, groupID, userID string) (grouventi
 	// menarik seluruh porsi grup. Potongan yang dikirim memang sedikit
 	// (detailSlotCount+1 di relaySlots; MySlots hanya milik pemanggil), jadi
 	// membatasi di query menghindari mematerialisasi papan panjang.
-	slots, mySlots := s.upcomingSlots(ctx, groupID, userID, loc, names, images, holderConsent)
+	slots, mySlots := s.upcomingSlots(ctx, groupID, userID, loc, names, images, holderConsent, active)
 	detail.RelaySlots = slots
 	detail.MySlots = mySlots
 
@@ -135,6 +136,7 @@ func (s *Service) RelaySlots(ctx context.Context, groupID, userID string, params
 	names := nameMap(membersRows)
 	images := imageMap(membersRows)
 	consent := consentMap(membersRows)
+	active := activeMemberSet(membersRows)
 
 	// Host melihat semua pemegang porsi: naikkan consent map agar nama pemegang
 	// muncul (isHidden:false) untuk seluruh porsi.
@@ -143,7 +145,7 @@ func (s *Service) RelaySlots(ctx context.Context, groupID, userID string, params
 	slots := make([]grouventity.RelaySlot, 0, len(records))
 	sessions := s.newSessionReader(ctx, groupID, userID)
 	for _, rec := range records {
-		slots = append(slots, s.buildSlotWithHolder(rec, userID, names, images, holderConsent, sessions.resumeFor(rec), sessions.summaryFor(rec), loc))
+		slots = append(slots, s.buildSlotWithHolder(rec, userID, names, images, holderConsent, active, sessions.resumeFor(rec), sessions.summaryFor(rec), loc))
 	}
 
 	return slots, pagination.NewMeta(params, total), nil
@@ -185,7 +187,7 @@ func (s *Service) settleRelayDeadlines(ctx context.Context, record repository.Gr
 //   - relaySlots: potongan porsi yang belum tuntas pada/atau setelah hari ini
 //     (kecuali porsi pemanggil yang lampau disajikan di MySlots), dibatasi
 //     detailSlotCount+1 di query.
-func (s *Service) upcomingSlots(ctx context.Context, groupID, userID string, loc *time.Location, names map[string]string, images map[string]*string, consent map[string]bool) ([]grouventity.RelaySlot, []grouventity.RelaySlot) {
+func (s *Service) upcomingSlots(ctx context.Context, groupID, userID string, loc *time.Location, names map[string]string, images map[string]*string, consent map[string]bool, active map[string]bool) ([]grouventity.RelaySlot, []grouventity.RelaySlot) {
 	today := s.todayIn(loc)
 	sessions := s.newSessionReader(ctx, groupID, userID)
 
@@ -208,7 +210,7 @@ func (s *Service) upcomingSlots(ctx context.Context, groupID, userID string, loc
 
 	mySlots := make([]grouventity.RelaySlot, 0, len(mineOrders))
 	for _, rec := range mineOrders {
-		mySlots = append(mySlots, s.buildSlotWithHolder(rec, userID, names, images, consent, sessions.resumeFor(rec), sessions.summaryFor(rec), loc))
+		mySlots = append(mySlots, s.buildSlotWithHolder(rec, userID, names, images, consent, active, sessions.resumeFor(rec), sessions.summaryFor(rec), loc))
 	}
 
 	// (2) Potongan relaySlots: giliran HARI INI milik siapa pun + giliran orang
@@ -232,7 +234,7 @@ func (s *Service) upcomingSlots(ctx context.Context, groupID, userID string, loc
 		if len(out) >= detailSlotCount+1 {
 			break
 		}
-		out = append(out, s.buildSlotWithHolder(rec, userID, names, images, consent, sessions.resumeFor(rec), sessions.summaryFor(rec), loc))
+		out = append(out, s.buildSlotWithHolder(rec, userID, names, images, consent, active, sessions.resumeFor(rec), sessions.summaryFor(rec), loc))
 	}
 
 	// (3) Bila giliran grup masih kurang, lengkapi dari porsi MENDATANG milik
@@ -249,7 +251,7 @@ func (s *Service) upcomingSlots(ctx context.Context, groupID, userID string, loc
 			if len(out) >= detailSlotCount+1 {
 				break
 			}
-			out = append(out, s.buildSlotWithHolder(rec, userID, names, images, consent, sessions.resumeFor(rec), sessions.summaryFor(rec), loc))
+			out = append(out, s.buildSlotWithHolder(rec, userID, names, images, consent, active, sessions.resumeFor(rec), sessions.summaryFor(rec), loc))
 		}
 	}
 
@@ -273,15 +275,16 @@ func (s *Service) upcomingSlots(ctx context.Context, groupID, userID string, loc
 // Identitas pemegang diambil dari record bila query porsi sudah membawanya
 // (papan berpaginasi JOIN users → AssigneeName/AssigneeImage terisi), dan jatuh
 // ke peta roster (names/images) untuk query yang tak menyertakan identitas.
-func (s *Service) buildSlotWithHolder(rec repository.RelaySlotRecord, viewerUserID string, names map[string]string, images map[string]*string, consent map[string]bool, resume *grouventity.VersePosition, summary *grouventity.RelaySlotSessionSummary, loc *time.Location) grouventity.RelaySlot {
+func (s *Service) buildSlotWithHolder(rec repository.RelaySlotRecord, viewerUserID string, names map[string]string, images map[string]*string, consent map[string]bool, active map[string]bool, resume *grouventity.VersePosition, summary *grouventity.RelaySlotSessionSummary, loc *time.Location) grouventity.RelaySlot {
 	var holder slotHolder
-	var holderConsent bool
+	var holderConsent, holderIsActiveMember bool
 	if rec.AssigneeID != nil {
 		holder = holderIdentity(rec, names, images)
 		holderConsent = consent[*rec.AssigneeID]
+		holderIsActiveMember = active[*rec.AssigneeID]
 	}
 
-	slot := s.buildRelaySlot(rec, viewerUserID, holder, holderConsent, loc)
+	slot := s.buildRelaySlot(rec, viewerUserID, holder, holderConsent, holderIsActiveMember, loc)
 	slot.ResumeFrom = resume
 	slot.SessionSummary = summary
 	return slot
@@ -396,6 +399,18 @@ func consentMap(rows []repository.MemberRow) map[string]bool {
 	out := make(map[string]bool, len(rows))
 	for _, row := range rows {
 		out[row.UserID] = row.ProgressVisible
+	}
+	return out
+}
+
+// activeMemberSet menandai userID yang masih anggota AKTIF grup (roster yang
+// dimuat memang hanya active+pending). Dipakai buildRelaySlot untuk membedakan
+// pemegang yang sudah keluar: porsi 'done' milik mereka tetap menampilkan
+// identitas (kontribusi historis), sedangkan anggota aktif tetap ikut consent.
+func activeMemberSet(rows []repository.MemberRow) map[string]bool {
+	out := make(map[string]bool, len(rows))
+	for _, row := range rows {
+		out[row.UserID] = true
 	}
 	return out
 }

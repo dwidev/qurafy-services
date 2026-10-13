@@ -349,9 +349,9 @@ Prefix: `/api/v1/khatam/groups`. Semua endpoint butuh Auth (Security Headers + B
 | `end`            | object `VersePosition`                                 | ya       | Posisi akhir porsi. `null` mengikuti aturan `start`.                                                       |
 | `verseCount`     | int                                                    | ya       | Jumlah ayat porsi.                                                                                         |
 | `status`         | `"scheduled"` \| `"running"` \| `"done"` \| `"missed"` | tidak    | `scheduled` **termasuk porsi HARI INI yang gilirannya berjalan**; `running` = sudah diambil/dibaca. **Jangan pakai status untuk "giliranmu"** — pakai `isMe`. `missed` netral. |
-| `member`         | object `RelaySlotMember`                                | **ya**   | Identitas pemegang — **satu-satunya tempat nama pemegang dibawa**: `{ id, name, image }`. Terisi bila consent ada ATAU pemanggil host ATAU porsi milik pemanggil (`isMe:true`); `null` saat porsi belum dipegang atau pemegangnya tersembunyi (`isHidden:true`). |
+| `member`         | object `RelaySlotMember`                                | **ya**   | Identitas pemegang — **satu-satunya tempat nama pemegang dibawa**: `{ id, name, image }`. Terisi bila consent ada ATAU pemanggil host ATAU porsi milik pemanggil (`isMe:true`) ATAU **porsi `done` yang pemegangnya sudah bukan anggota aktif**; `null` saat porsi belum dipegang atau pemegangnya tersembunyi (`isHidden:true`). |
 | `isMe`           | bool                                                   | tidak    | **`true` bila porsi ini milik pemanggil.** **Klien pakai `isMe` untuk "giliranmu"**, bukan `status`. Default `false`. |
-| `isHidden`       | bool                                                   | tidak    | Pemegang ada tapi tanpa consent (dan bukan host) → UI tampil "Tersembunyi". **Selalu `false` bila `isMe:true` atau host.** Default `false`. |
+| `isHidden`       | bool                                                   | tidak    | Pemegang ada tapi tanpa consent (dan bukan host) → UI tampil "Tersembunyi". **Selalu `false` bila `isMe:true` atau host**, dan **selalu `false` untuk porsi `done` yang pemegangnya sudah bukan anggota aktif**. Default `false`. |
 | `isOpenForRelay` | bool                                                   | tidak    | Porsi boleh diambil siapa saja (termasuk porsi **lewat tenggat** yang masih memegang pemilik aslinya) → UI menampilkan tombol "Ambil". Default `false`. |
 | `isOverdue`      | bool                                                   | tidak    | Porsi sudah **lewat hari gilirannya** (`date < hari ini`, TZ host) dan belum tuntas. Bisa `true` bersamaan dengan `isMe:true` (porsi lewat tenggat milik pemanggil). Default `false`. |
 
@@ -367,11 +367,14 @@ Prefix: `/api/v1/khatam/groups`. Semua endpoint butuh Auth (Security Headers + B
 | **Lewat tenggat, masih ada pemegang**          | identitas/`null`⭑ | sesuai | **`true`**       | **`true`**  | Kartu pemilik menandai **"Lewat tenggat"**; anggota lain melihatnya bisa diambil (tombol "Ambil"). |
 | **Belum dipegang** (tidak bisa diambil)        | `null`       | `false`    | `false`          | `false`     | Label `holderLabel` = **"Belum dipegang"**, tanpa tombol ambil. |
 | Pemegang tersembunyi (non-host)                | `null`       | `true`     | `false`          | bisa `true` | Label **"Tersembunyi"** (milik sendiri tetap tampil identitasnya). |
+| Pemegang **sudah keluar**, porsi `done`        | identitas    | `false`    | `false`          | `false`     | Nama pemegang — kontribusi historis, tak lagi disembunyikan.    |
 | Ada pemegang (consent **atau** host)           | identitas    | `false`    | `false`          | bisa `true` | Nama pemegang (dari `member.name`); tandai "Lewat tenggat" bila `isOverdue`. |
 
 ⭑ Bila pemanggil adalah pemiliknya, `member` terisi (`isMe:true`); bagi anggota lain, mengikuti aturan consent (`isHidden`).
 
 > **Untuk host,** baris "Pemegang tersembunyi" tidak pernah muncul: `isHidden` selalu `false` dan `member` selalu terisi identitas pemegang, meski pemegang belum memberi consent.
+>
+> **Porsi `done` milik pemegang yang sudah keluar** selalu menampilkan identitasnya, bagi siapa pun. Gerbang consent melindungi *progres bacaan yang sedang berjalan*, bukan *prestasi yang sudah rampung*; pemegang yang keluar juga tak lagi ada di roster sehingga consent-nya tak bisa dinilai. Anggota yang masih aktif tetap ikut consent biasa, termasuk saat porsinya `done`.
 
 #### 6.0.4 `VersePosition` (posisi surah/ayat)
 

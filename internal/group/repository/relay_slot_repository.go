@@ -410,7 +410,11 @@ func (r *relaySlotRepository) ListBoardOnOrAfter(ctx context.Context, groupID, v
 		return nil, err
 	}
 
-	return mapRelaySlots(rows), nil
+	out := make([]RelaySlotRecord, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, mapRelaySlotBoardRow(row))
+	}
+	return out, nil
 }
 
 func (r *relaySlotRepository) ListMyUpcomingAfter(ctx context.Context, groupID, assigneeID string, after time.Time, limit int) ([]RelaySlotRecord, error) {
@@ -433,7 +437,11 @@ func (r *relaySlotRepository) ListMyUpcomingAfter(ctx context.Context, groupID, 
 		return nil, err
 	}
 
-	return mapRelaySlots(rows), nil
+	out := make([]RelaySlotRecord, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, mapRelaySlotUpcomingRow(row))
+	}
+	return out, nil
 }
 
 func (r *relaySlotRepository) MarkPastMissed(ctx context.Context, groupID string, before time.Time) error {

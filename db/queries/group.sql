@@ -494,11 +494,21 @@ ORDER BY scheduled_date ASC, day_number ASC, slot_start ASC NULLS FIRST;
 -- sendiri dan giliran anggota lain tak pernah terambil. Porsi pemanggil yang
 -- lampau/hari ini disajikan sebagai MySlots; yang mendatang lewat query
 -- ListMyUpcomingRelaySlots.
-SELECT * FROM group_relay_slots
-WHERE group_id = $1
-  AND (assignee_id IS NULL OR assignee_id <> $2)
-  AND scheduled_date >= $3
-ORDER BY scheduled_date ASC, day_number ASC, slot_start ASC NULLS FIRST
+--
+-- LEFT JOIN users: identitas pemegang (nama & foto) menempel di baris, agar
+-- porsi 'done' milik pemegang yang SUDAH KELUAR tetap bisa menampilkan namanya
+-- (roster aktif tak lagi memuatnya). Sama seperti ListRelaySlotsPaged.
+SELECT s.id, s.group_id, s.assignee_id, s.day_number, s.scheduled_date,
+       s.slot_start, s.slot_end, s.start_surah, s.start_ayah, s.end_surah,
+       s.end_ayah, s.status, s.open_for_relay, s.completed_at, s.created_at,
+       s.updated_at,
+       u.name AS assignee_name, u.image AS assignee_image
+FROM group_relay_slots s
+LEFT JOIN users u ON u.id = s.assignee_id
+WHERE s.group_id = $1
+  AND (s.assignee_id IS NULL OR s.assignee_id <> $2)
+  AND s.scheduled_date >= $3
+ORDER BY s.scheduled_date ASC, s.day_number ASC, s.slot_start ASC NULLS FIRST
 LIMIT $4;
 
 -- name: ListMyUpcomingRelaySlots :many
@@ -507,12 +517,20 @@ LIMIT $4;
 -- kurang: porsi pemanggil yang akan datang adalah bagian papan giliran.
 --
 -- SEMUA status ikut (termasuk 'done'): aturan versi lama memang hanya soal
--- tanggal untuk pelengkap ini. Filter assignee dikerjakan DI QUERY.
-SELECT * FROM group_relay_slots
-WHERE group_id = $1
-  AND assignee_id = $2
-  AND scheduled_date > $3
-ORDER BY scheduled_date ASC, day_number ASC, slot_start ASC NULLS FIRST
+-- tanggal untuk pelengkap ini. Filter assignee dikerjakan DI QUERY. LEFT JOIN
+-- users agar identitas pemegang menempel di baris (konsisten dengan query
+-- papan lain) — walau di sini pemegangnya selalu pemanggil sendiri.
+SELECT s.id, s.group_id, s.assignee_id, s.day_number, s.scheduled_date,
+       s.slot_start, s.slot_end, s.start_surah, s.start_ayah, s.end_surah,
+       s.end_ayah, s.status, s.open_for_relay, s.completed_at, s.created_at,
+       s.updated_at,
+       u.name AS assignee_name, u.image AS assignee_image
+FROM group_relay_slots s
+LEFT JOIN users u ON u.id = s.assignee_id
+WHERE s.group_id = $1
+  AND s.assignee_id = $2
+  AND s.scheduled_date > $3
+ORDER BY s.scheduled_date ASC, s.day_number ASC, s.slot_start ASC NULLS FIRST
 LIMIT $4;
 
 -- name: FindRelaySlotByIDForUpdate :one

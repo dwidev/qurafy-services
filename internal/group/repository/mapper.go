@@ -429,6 +429,63 @@ func mapRelaySlotPagedRow(row generated.ListRelaySlotsPagedRow) relaySlotRecord 
 	return rec
 }
 
+// mapRelaySlotBoardRow memetakan baris potongan papan Detail
+// (ListBoardRelaySlotsOnOrAfter). Sama seperti mapRelaySlotPagedRow: barisnya
+// membawa identitas pemegang hasil LEFT JOIN users, supaya porsi 'done' milik
+// pemegang yang sudah keluar tetap bisa menampilkan namanya.
+func mapRelaySlotBoardRow(row generated.ListBoardRelaySlotsOnOrAfterRow) relaySlotRecord {
+	rec := relaySlotRecord{
+		ID:            formatUUID(row.ID),
+		GroupID:       formatUUID(row.GroupID),
+		DayNumber:     int(row.DayNumber),
+		ScheduledDate: row.ScheduledDate.Time,
+		StartSurah:    int(row.StartSurah),
+		StartAyah:     int(row.StartAyah),
+		EndSurah:      int(row.EndSurah),
+		EndAyah:       int(row.EndAyah),
+		Status:        grouventity.RelaySlotStatus(row.Status),
+		OpenForRelay:  row.OpenForRelay,
+		CompletedAt:   timePtr(row.CompletedAt),
+		AssigneeName:  textPtr(row.AssigneeName),
+		AssigneeImage: textPtr(row.AssigneeImage),
+	}
+	if row.AssigneeID.Valid {
+		id := formatUUID(row.AssigneeID)
+		rec.AssigneeID = &id
+	}
+	rec.SlotStart = timeOfDayPtr(row.SlotStart, row.ScheduledDate.Time)
+	rec.SlotEnd = timeOfDayPtr(row.SlotEnd, row.ScheduledDate.Time)
+	return rec
+}
+
+// mapRelaySlotUpcomingRow memetakan baris pelengkap papan Detail
+// (ListMyUpcomingRelaySlots). Barisnya juga membawa identitas pemegang
+// (LEFT JOIN users).
+func mapRelaySlotUpcomingRow(row generated.ListMyUpcomingRelaySlotsRow) relaySlotRecord {
+	rec := relaySlotRecord{
+		ID:            formatUUID(row.ID),
+		GroupID:       formatUUID(row.GroupID),
+		DayNumber:     int(row.DayNumber),
+		ScheduledDate: row.ScheduledDate.Time,
+		StartSurah:    int(row.StartSurah),
+		StartAyah:     int(row.StartAyah),
+		EndSurah:      int(row.EndSurah),
+		EndAyah:       int(row.EndAyah),
+		Status:        grouventity.RelaySlotStatus(row.Status),
+		OpenForRelay:  row.OpenForRelay,
+		CompletedAt:   timePtr(row.CompletedAt),
+		AssigneeName:  textPtr(row.AssigneeName),
+		AssigneeImage: textPtr(row.AssigneeImage),
+	}
+	if row.AssigneeID.Valid {
+		id := formatUUID(row.AssigneeID)
+		rec.AssigneeID = &id
+	}
+	rec.SlotStart = timeOfDayPtr(row.SlotStart, row.ScheduledDate.Time)
+	rec.SlotEnd = timeOfDayPtr(row.SlotEnd, row.ScheduledDate.Time)
+	return rec
+}
+
 // inviteRecord adalah view persistence dari group_invites.
 type inviteRecord struct {
 	ID        string

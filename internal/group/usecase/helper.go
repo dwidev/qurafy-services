@@ -291,17 +291,26 @@ type slotHolder struct {
 // (§6.0.3): identitas pemegang (object Member) hanya muncul bila consent; tanpa
 // consent dan ada pemegang → isHidden:true.
 //
+// PENGECUALIAN porsi 'done' milik pemegang yang SUDAH BUKAN ANGGOTA AKTIF
+// (holderIsActiveMember=false): identitasnya selalu ditampilkan, apa pun status
+// consent-nya. Alasannya: gerbang consent dibuat untuk melindungi progres
+// bacaan yang sedang berjalan, bukan menyembunyikan prestasi yang sudah rampung;
+// dan pemegang yang keluar tak lagi ada di roster, jadi consent-nya tak bisa
+// dinilai. Porsi 'done' adalah kontribusi historis yang sah untuk dicatat.
+// Anggota yang MASIH aktif tetap mengikuti aturan consent biasa (holderIsActive-
+// Member=true), termasuk saat porsinya 'done'.
+//
 // viewerUserID adalah pemanggil: bila ia pemegang porsi ini, IsMe=true dan
 // identitasnya selalu terisi (tak mungkin "tersembunyi" dari dirinya sendiri).
 //
 // holder membawa nama + foto profil pemegang. Bila keterlihatannya terpenuhi
-// (consent, host, atau porsi sendiri), object Member diisi dari sini — satu-
-// satunya tempat nama pemegang dibawa ke klien. Saat hidden/belum dipegang,
-// Member tetap null (identitas pemegang tersembunyi tak boleh bocor).
+// (consent, host, porsi sendiri, atau pengecualian done-di-atas), object Member
+// diisi dari sini — satu-satunya tempat nama pemegang dibawa ke klien. Saat
+// hidden/belum dipegang, Member tetap null.
 //
 // today adalah tanggal hari ini dalam zona host (hasil s.todayIn(loc)) — dipakai
 // menandai IsOverdue. loc menentukan zona saat menghitungnya.
-func (s *Service) buildRelaySlot(rec repository.RelaySlotRecord, viewerUserID string, holder slotHolder, holderHasConsent bool, loc *time.Location) grouventity.RelaySlot {
+func (s *Service) buildRelaySlot(rec repository.RelaySlotRecord, viewerUserID string, holder slotHolder, holderHasConsent, holderIsActiveMember bool, loc *time.Location) grouventity.RelaySlot {
 	today := s.todayIn(loc)
 
 	slot := grouventity.RelaySlot{
@@ -332,11 +341,21 @@ func (s *Service) buildRelaySlot(rec repository.RelaySlotRecord, viewerUserID st
 			return slot
 		}
 
-		if holderHasConsent && holder.Name != "" {
+		// Porsi tuntas yang pemegangnya bukan (lagi) anggota aktif: tampilkan
+		// identitasnya tanpa gerbang consent — kontribusi historis.
+		doneExceptLeftMember := rec.Status == grouventity.RelaySlotDone && !holderIsActiveMember && holder.Name != ""
+
+		if holderHasConsent || doneExceptLeftMember {
+			if holder.Name == "" {
+				// Tak ada nama untuk ditampilkan (mis. baris users hilang).
+				slot.IsHidden = true
+				return slot
+			}
 			slot.Member = &grouventity.RelaySlotMember{ID: *rec.AssigneeID, Name: holder.Name, Image: holder.Image}
-		} else {
-			slot.IsHidden = true
+			return slot
 		}
+
+		slot.IsHidden = true
 	}
 
 	return slot

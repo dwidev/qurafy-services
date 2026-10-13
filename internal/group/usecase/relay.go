@@ -55,5 +55,7 @@ func (s *Service) TakeSlot(ctx context.Context, groupID, slotID, userID string) 
 	// jadi tak ada yang bisa dilanjutkan (resumeFrom) maupun dirangkum
 	// (sessionSummary) — keduanya null.
 	holder := slotHolder{Name: nameMap(membersRows)[userID], Image: imageMap(membersRows)[userID]}
-	return s.buildRelaySlot(taken, userID, holder, true, loc), nil
+	// Pengambil pasti anggota aktif (ia baru saja lolos memberGroup); consent
+	// tak relevan untuk porsinya sendiri, jadi holderIsActiveMember=true.
+	return s.buildRelaySlot(taken, userID, holder, true, true, loc), nil
 }

@@ -191,56 +191,127 @@ func TestRelaySlotMember_RecordIdentityWins(t *testing.T) {
 	}
 }
 
-// TestRelaySlotMember_LeftMemberDoneSlotKeepsIdentity mengunci alasan kenapa
-// identitas pemegang di-JOIN dari users (bukan disaring ke anggota grup aktif):
-// porsi 'done' milik anggota yang sudah KELUAR tetap memegang assignee_id-nya,
-// jadi identitasnya tetap WAJIB terbaca dari record — bukan hilang karena
-// roster aktif tak lagi memuatnya.
+// TestRelaySlotMember_LeftMemberDoneSlotShowsIdentity mengunci aturan: porsi
+// 'done' milik pemegang yang SUDAH BUKAN anggota aktif selalu menampilkan
+// identitasnya (nama + foto), apa pun status consent-nya — kontribusi historis
+// yang sah dicatat. Diuji di DUA endpoint sekaligus:
 //
-// Catatan penting (perilaku saat ini): keterlihatan `member` tetap lewat gerbang
-// consent, dan consent diambil dari roster AKTIF (consentMap/effectiveConsent).
-// Anggota yang sudah keluar tak ada di roster itu, jadi porsinya tampil sebagai
-// `isHidden:true` (untuk semua pemandang, termasuk host) — namun data
-// identitasnya tetap terbawa di record. Tes ini mengunci bahwa identitas TIDAK
-// menguap dari record: begitu gerbang keterlihatan mengizinkan, nama & foto
-// tersedia tanpa perlu query ke group_members.
-func TestRelaySlotMember_LeftMemberDoneSlotKeepsIdentity(t *testing.T) {
+//   - GET relay-slots (papan berpaginasi; identitas dari JOIN users di record),
+//   - GET group detail (relaySlots; identitas juga harus dari record, sebab
+//     roster aktif tak lagi memuat pemegang yang keluar).
+//
+// Keduanya penting: kalau salah satu lupa membawa identitas di query-nya, porsi
+// ini akan kehilangan nama.
+func TestRelaySlotMember_LeftMemberDoneSlotShowsIdentity(t *testing.T) {
 	svc, store, groupID := seedMemberObjectGroup(t)
 
 	// Anggota yang sudah keluar: barisnya tetap ada, status 'left'.
 	store.members[groupID] = append(store.members[groupID], repository.MemberRow{
-		UserID: "u-left", Role: grouventity.MemberRoleMember, ProgressVisible: true,
+		UserID: "u-left", Role: grouventity.MemberRoleMember, ProgressVisible: false,
 		MembershipStatus: grouventity.MembershipLeft, JoinedAt: time.Now(), Name: "Anggota Keluar",
 	})
+	// Pemandang: anggota biasa yang masih aktif (bukan host, bukan pemegang porsi).
+	store.members[groupID] = append(store.members[groupID], repository.MemberRow{
+		UserID: "u-viewer", Role: grouventity.MemberRoleMember, ProgressVisible: true,
+		MembershipStatus: grouventity.MembershipActive, JoinedAt: time.Now(), Name: "Pemandang",
+	})
 
-	// Porsi 'done' milik si anggota keluar. Identitas menempel di record
-	// (hasil JOIN users) — bukan di roster aktif, yang tak lagi memuatnya.
-	doneSlot := slotDone(groupID, day(2026, 9, 10), "u-left")
+	// Porsi 'done' milik si anggota keluar, bertanggal sama dengan porsi yang
+	// sudah ada (agar ikut kuota papan Detail yang menyaring date >= hari ini).
+	// Identitas menempel di record (hasil JOIN users) — bukan di roster aktif,
+	// yang tak lagi memuatnya.
+	doneSlot := slotDone(groupID, day(2026, 9, 14), "u-left")
 	doneSlot.ID = "slot-left-done"
 	doneSlot.Status = grouventity.RelaySlotDone
 	doneSlot.AssigneeName = strPtr("Anggota Keluar")
 	doneSlot.AssigneeImage = strPtr("https://cdn.example/left.png")
 	store.slots[groupID] = append(store.slots[groupID], doneSlot)
 
-	// Pemegang porsi ini (u-left) TETAP membawa identitasnya lewat record, apa pun
-	// gerbang keterlihatan yang berlaku — inilah yang dijaga agar JOIN ke users
-	// tak diganti menjadi JOIN ke group_members saja.
-	holder := holderIdentity(doneSlot, map[string]string{}, map[string]*string{})
-	if holder.Name != "Anggota Keluar" {
-		t.Errorf("identitas porsi anggota keluar harus terbaca dari record, dapat %q", holder.Name)
-	}
-	if holder.Image == nil || *holder.Image != "https://cdn.example/left.png" {
-		t.Errorf("foto identitas porsi anggota keluar harus terbaca dari record, dapat %v", holder.Image)
-	}
+	g := store.groups[groupID]
+	g.IsStarted = true
+	store.groups[groupID] = g
 
-	// Sanity: porsi ini tetap muncul di papan (tak terbuang), kendati gerbang
-	// keterlihatan consent menandainya tersembunyi bagi pemandang non-pemilik.
-	slots, _, err := svc.RelaySlots(context.Background(), groupID, "u-host", pagParams(20, 1), "done", nil)
+	// Anggota lain memandang papan — bukan host, dan pemegangnya sudah keluar.
+	// Dengan aturan lama, keduanya tampil sebagai isHidden tanpa identitas.
+	slots, _, err := svc.RelaySlots(context.Background(), groupID, "u-viewer", pagParams(20, 1), "done", nil)
 	if err != nil {
 		t.Fatalf("RelaySlots: %v", err)
 	}
-	if got := slotByID(slots, "slot-left-done"); got == nil {
-		t.Fatalf("porsi done anggota keluar harus tetap muncul di papan, dapat %+v", slots)
+	board := slotByID(slots, "slot-left-done")
+	if board == nil {
+		t.Fatalf("porsi done anggota keluar harus muncul di papan, dapat %+v", slots)
+	}
+	if board.IsHidden {
+		t.Errorf("porsi done anggota keluar tak boleh isHidden, dapat %+v", board)
+	}
+	if board.Member == nil || board.Member.Name != "Anggota Keluar" {
+		t.Fatalf("papan: member harus terisi dgn nama anggota keluar, dapat %+v", board.Member)
+	}
+	if board.Member.Image == nil || *board.Member.Image != "https://cdn.example/left.png" {
+		t.Errorf("papan: member.image = %v, mau foto anggota keluar", board.Member.Image)
+	}
+
+	// Endpoint Detail juga harus menampilkannya (jalur query berbeda).
+	detail, err := svc.Detail(context.Background(), groupID, "u-viewer")
+	if err != nil {
+		t.Fatalf("Detail: %v", err)
+	}
+	var detailSlot *grouventity.RelaySlot
+	for i := range detail.RelaySlots {
+		if detail.RelaySlots[i].ID == "slot-left-done" {
+			detailSlot = &detail.RelaySlots[i]
+			break
+		}
+	}
+	if detailSlot == nil {
+		t.Fatalf("porsi done anggota keluar harus muncul di Detail, dapat %+v", detail.RelaySlots)
+	}
+	if detailSlot.IsHidden {
+		t.Errorf("Detail: porsi done anggota keluar tak boleh isHidden, dapat %+v", detailSlot)
+	}
+	if detailSlot.Member == nil || detailSlot.Member.Name != "Anggota Keluar" {
+		t.Fatalf("Detail: member harus terisi dgn nama anggota keluar, dapat %+v", detailSlot.Member)
+	}
+}
+
+// TestRelaySlotMember_ActiveNoConsentDoneStillHidden mengunci batas aturan:
+// pemegang yang MASIH anggota aktif tetap mengikuti gerbang consent, bahkan
+// ketika porsinya 'done'. Pengecualian hanya untuk pemegang yang sudah keluar.
+func TestRelaySlotMember_ActiveNoConsentDoneStillHidden(t *testing.T) {
+	svc, store, groupID := seedMemberObjectGroup(t)
+
+	// u-shy adalah anggota AKTIF tanpa consent (lihat seed) — porsinya kita
+	// jadikan 'done'.
+	slots := store.slots[groupID]
+	for i := range slots {
+		if slots[i].ID == "slot-shy" {
+			slots[i].Status = grouventity.RelaySlotDone
+		}
+	}
+	store.slots[groupID] = slots
+	g := store.groups[groupID]
+	g.IsStarted = true
+	store.groups[groupID] = g
+
+	// Anggota biasa (bukan host, bukan pemilik porsi) melihat papan.
+	store.members[groupID] = append(store.members[groupID], repository.MemberRow{
+		UserID: "u-viewer2", Role: grouventity.MemberRoleMember, ProgressVisible: true,
+		MembershipStatus: grouventity.MembershipActive, JoinedAt: time.Now(), Name: "Pemandang",
+	})
+
+	got, _, err := svc.RelaySlots(context.Background(), groupID, "u-viewer2", pagParams(20, 1), "done", nil)
+	if err != nil {
+		t.Fatalf("RelaySlots: %v", err)
+	}
+	s := slotByID(got, "slot-shy")
+	if s == nil {
+		t.Fatalf("porsi done u-shy harus ada di papan, dapat %+v", got)
+	}
+	if !s.IsHidden {
+		t.Fatalf("anggota AKTIF tanpa consent tetap harus isHidden walau done, dapat %+v", s)
+	}
+	if s.Member != nil {
+		t.Errorf("anggota aktif tanpa consent: member harus null, dapat %+v", s.Member)
 	}
 }
 
