@@ -334,8 +334,8 @@ func TestGroupCeilingHoldsAtFivePerDay(t *testing.T) {
 		items.items = append(items.items, entity.Item{
 			ID: "sent-group-" + string(rune('0'+i)), UserID: "user-1",
 			Category: entity.CategoryKelompok, Kind: entity.KindGroupTurnToday,
-			LocalDate: today,
-			DedupKey:  "group_turn:g" + string(rune('0'+i)) + ":user-1:2026-09-29",
+			LocalDate:  today,
+			DedupKey:   "group_turn:g" + string(rune('0'+i)) + ":user-1:2026-09-29",
 			PushStatus: entity.PushSent,
 		})
 	}
@@ -719,5 +719,119 @@ func TestVerseDispatchesAtItsHour(t *testing.T) {
 
 	if len(dispatches) != 1 {
 		t.Fatalf("expected the verse to go out at its hour, got %d dispatches", len(dispatches))
+	}
+}
+
+// TestGroupTurnBeforeItsHourIsHeld proves the daily "giliran hari ini" waits for
+// the 07:00 group-turn hour instead of being pushed the moment the group job
+// records it (which can be as early as midnight).
+func TestGroupTurnBeforeItsHourIsHeld(t *testing.T) {
+	items := &fakeItemRepo{}
+	service := newTestService(
+		items, newFakeDailyVerseRepo(), newFakePreferencesRepo(), poolOf(3),
+		&fakeDevices{tokens: map[string][]string{"user-1": {"token-a"}}},
+		&fakeProgress{},
+		&fakeSchedule{schedule: defaultScheduleFor()},
+	)
+
+	// 23:00 UTC = 06:00 Jakarta, one hour before the 07:00 group-turn hour.
+	now := time.Date(2026, 9, 29, 23, 0, 0, 0, time.UTC)
+	turnDate := time.Date(2026, 9, 30, 0, 0, 0, 0, time.UTC)
+
+	seedPending(items, entity.Item{
+		ID: "turn-1", UserID: "user-1", Category: entity.CategoryKelompok,
+		Kind: entity.KindGroupTurnToday, LocalDate: turnDate,
+		DedupKey: "group_turn:g1:user-1:2026-09-30", PushStatus: entity.PushPending,
+	})
+
+	dispatches, summary, err := service.PreparePushBatch(context.Background(), now, 10)
+	if err != nil {
+		t.Fatalf("prepare: %v", err)
+	}
+
+	if len(dispatches) != 0 {
+		t.Fatalf("expected the group turn to wait for its hour, got %d dispatches", len(dispatches))
+	}
+
+	if summary.Suppressed != 0 {
+		t.Errorf("expected the group turn to be held, not suppressed, got %d", summary.Suppressed)
+	}
+
+	if got := items.statusOf("group_turn:g1:user-1:2026-09-30"); got != entity.PushPending {
+		t.Errorf("expected the group turn to stay pending, got %s", got)
+	}
+}
+
+// TestGroupTurnDispatchesAtItsHour is the other side: once 07:00 local has
+// arrived the group turn goes out normally.
+func TestGroupTurnDispatchesAtItsHour(t *testing.T) {
+	items := &fakeItemRepo{}
+	service := newTestService(
+		items, newFakeDailyVerseRepo(), newFakePreferencesRepo(), poolOf(3),
+		&fakeDevices{tokens: map[string][]string{"user-1": {"token-a"}}},
+		&fakeProgress{},
+		&fakeSchedule{schedule: defaultScheduleFor()},
+	)
+
+	// 00:00 UTC = 07:00 Jakarta, at the group-turn hour.
+	now := time.Date(2026, 9, 30, 0, 0, 0, 0, time.UTC)
+	turnDate := time.Date(2026, 9, 30, 0, 0, 0, 0, time.UTC)
+
+	seedPending(items, entity.Item{
+		ID: "turn-1", UserID: "user-1", Category: entity.CategoryKelompok,
+		Kind: entity.KindGroupTurnToday, LocalDate: turnDate,
+		DedupKey: "group_turn:g1:user-1:2026-09-30", PushStatus: entity.PushPending,
+	})
+
+	dispatches, _, err := service.PreparePushBatch(context.Background(), now, 10)
+	if err != nil {
+		t.Fatalf("prepare: %v", err)
+	}
+
+	if len(dispatches) != 1 {
+		t.Fatalf("expected the group turn to go out at its hour, got %d dispatches", len(dispatches))
+	}
+}
+
+// TestGroupEventKindsRemainEventDriven proves only the daily turn is scheduled to
+// 07:00: the relay-opened, member-joined, and completed events are still
+// dispatched immediately, even before the group-turn hour.
+func TestGroupEventKindsRemainEventDriven(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		kind entity.Kind
+		key  string
+	}{
+		{name: "relay opened", kind: entity.KindGroupRelayOpened, key: "group_relay:g1:s1:user-1:2026-09-30"},
+		{name: "member joined", kind: entity.KindGroupMemberJoined, key: "group_join:g1:u2:user-1"},
+		{name: "completed", kind: entity.KindGroupCompleted, key: "group_completed:g1:user-1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			items := &fakeItemRepo{}
+			service := newTestService(
+				items, newFakeDailyVerseRepo(), newFakePreferencesRepo(), poolOf(3),
+				&fakeDevices{tokens: map[string][]string{"user-1": {"token-a"}}},
+				&fakeProgress{},
+				&fakeSchedule{schedule: defaultScheduleFor()},
+			)
+
+			// 23:00 UTC = 06:00 Jakarta, before the 07:00 group-turn hour.
+			now := time.Date(2026, 9, 29, 23, 0, 0, 0, time.UTC)
+
+			seedPending(items, entity.Item{
+				ID: "evt-1", UserID: "user-1", Category: entity.CategoryKelompok,
+				Kind: tc.kind, LocalDate: time.Date(2026, 9, 30, 0, 0, 0, 0, time.UTC),
+				DedupKey: tc.key, PushStatus: entity.PushPending,
+			})
+
+			dispatches, _, err := service.PreparePushBatch(context.Background(), now, 10)
+			if err != nil {
+				t.Fatalf("prepare: %v", err)
+			}
+
+			if len(dispatches) != 1 {
+				t.Fatalf("expected the event-driven group kind to dispatch immediately, got %d dispatches", len(dispatches))
+			}
+		})
 	}
 }

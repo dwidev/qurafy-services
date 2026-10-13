@@ -24,6 +24,13 @@ const (
 	// same for everyone, so there is nothing to personalise. Quiet hours may
 	// still shift the actual instant out of the window.
 	HikmahSendHour = 5
+	// GroupTurnSendHour is the hour a "giliran hari ini" (group_turn_today) push
+	// goes out at, read in each reader's local timezone. Only the daily turn is
+	// scheduled to this hour: the other group events (relay opened, member
+	// joined, completed) stay event-driven and go out as soon as they happen.
+	// Like the verse hour it is not a per-reader setting; quiet hours may still
+	// shift the actual instant out of the window.
+	GroupTurnSendHour = 7
 	// DefaultTimezone matches the reminder default, so a reader who has never
 	// touched either setting is placed identically by both schedulers.
 	DefaultTimezone = "Asia/Jakarta"
