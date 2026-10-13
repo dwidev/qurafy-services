@@ -9,7 +9,6 @@ import (
 
 	"qurafy-services/internal/group/repository"
 	"qurafy-services/pkg/entitlement"
-	"qurafy-services/pkg/timeutil"
 )
 
 // TierProvider is the entitlement resolver this domain consumes. Aliased to the
@@ -184,16 +183,24 @@ func (s *Service) limitsFor(ctx context.Context, hostUserID string) (entitlement
 	return s.tiers.Limits(ctx, hostUserID)
 }
 
-// today returns the current date in the host group's timezone. The caller's
-// request timezone is deliberately not used: a group's day is anchored to the
-// host's clock (docs/features/khatam-group.md §8).
+// todayIn returns the current date in the host group's timezone, sebagai tengah
+// malam UTC dari tanggal lokal host (konvensi DateOnly). The caller's request
+// timezone is deliberately not used: a group's day is anchored to the host's
+// clock (docs/features/khatam-group.md §8).
+//
+// PENTING: tanggal diambil langsung di loc (now.In(loc).Date()), TANPA lewat
+// timeutil.DateOnly. Dulu fungsi ini melakukan now.In(loc) lalu DateOnly — dan
+// DateOnly membuang zona ke Jakarta, sehingga "hari ini" host UTC/New York ikut
+// tanggal Jakarta. Untuk host non-Jakarta itu menggeser batas hari (join window,
+// tenggat relay, papan giliran) sampai beberapa jam.
 func (s *Service) todayIn(loc *time.Location) time.Time {
 	now := s.clock()
 	if loc != nil {
 		now = now.In(loc)
 	}
 
-	return timeutil.DateOnly(now)
+	y, m, d := now.Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
 }
 
 // loadTimezone resolves an IANA name, falling back to UTC when unknown.

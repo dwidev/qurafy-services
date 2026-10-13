@@ -280,17 +280,37 @@ func acceptsNewMembers(status grouventity.GroupStatus) bool {
 }
 
 // joinWindowExpired mengembalikan true bila window join 7 hari sudah lewat.
+//
+// Perbandingan dilakukan pada TANGGAL lokal host, bukan pada instan: window
+// adalah "7 hari pertama sejak start_date" (docs/features/khatam-group.md §5.2),
+// jadi batasnya adalah hari, bukan jam. Membandingkan instan (start_date + 7 hari
+// sebagai jam) dengan today membuat batas bergeser mengikuti jam start_date —
+// dan untuk host di TZ berbeda, meleset satu hari. Di sini kedua sisi dibawa ke
+// tanggal lokal host lebih dulu.
 func (s *Service) joinWindowExpired(record repository.GroupRecord) bool {
-	start := record.StartDate
-	if start.IsZero() {
-		start = s.todayIn(loadTimezone(record.HostTimezone))
-	}
-
-	windowEnd := start.AddDate(0, 0, joinWindowDays)
-	today := s.todayIn(loadTimezone(record.HostTimezone))
+	loc := loadTimezone(record.HostTimezone)
+	windowEndDay := s.joinWindowEndDay(record)
+	today := s.todayIn(loc)
 
 	// Bandingkan awal hari: window mencakup hari ke-7 penuh.
-	return today.After(windowEnd)
+	return today.After(windowEndDay)
+}
+
+// joinWindowEndDay mengembalikan hari terakhir yang MASIH lolos join, sebagai
+// tengah malam UTC dari tanggal lokal host (konvensi DateOnly). start_date
+// diperlakukan sebagai TANGGAL, lalu dimajukan 7 hari — bukan sebagai instan
+// yang jamnya ikut terbawa.
+func (s *Service) joinWindowEndDay(record repository.GroupRecord) time.Time {
+	loc := loadTimezone(record.HostTimezone)
+
+	start := record.StartDate
+	if start.IsZero() {
+		start = s.todayIn(loc)
+	}
+
+	// Tanggal lokal host dari start, lalu +7 hari.
+	y, m, d := start.In(loc).Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC).AddDate(0, 0, joinWindowDays)
 }
 
 // inviteView merakit payload undangan (§6.7).

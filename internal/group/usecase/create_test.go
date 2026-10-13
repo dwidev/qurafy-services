@@ -202,6 +202,70 @@ func TestJoinWindowExpired_Boundaries(t *testing.T) {
 	}
 }
 
+// TestInviteWindowEnd_MatchesJoinExpiry mengunci invarian yang pernah bocor:
+// validUntil (expires_at) dan joinWindowExpired HARUS menyatakan batas yang sama.
+//
+// Bug lama: expires_at = start_date + 7 hari "apa adanya" dan dipakai sebagai
+// jam, sementara validUntil ditampilkan seolah batasnya jam itu — padahal join
+// masih menerima sepanjang hari ke-7. Akibatnya validUntil bilang "sudah lewat"
+// lebih awal daripada kenyataan. Tes ini memastikan keduanya sejalan.
+//
+// Invarian yang diuji bersifat properti terhadap joinWindowExpired (sumber
+// kebenaran perilaku), bukan angka yang di-hard-code: validUntil harus jatuh di
+// AKHIR hari terakhir yang masih diterima join — sesaat sebelum validUntil masih
+// diterima, sesaat sesudahnya sudah ditolak.
+func TestInviteWindowEnd_MatchesJoinExpiry(t *testing.T) {
+	svc, _ := newTestService(entitlement.TierFree)
+
+	// Start di tengah hari (17:00) — justru kasus yang dulu menipu, karena
+	// validUntil mewarisi jam 17:00 dari start_date.
+	starts := []time.Time{
+		time.Date(2026, 10, 4, 17, 0, 0, 0, time.UTC),
+		day(2026, 9, 5),
+		time.Date(2026, 1, 31, 9, 30, 0, 0, time.UTC), // lintas bulan
+	}
+
+	for _, tz := range []string{"UTC", "Asia/Jakarta", "America/New_York"} {
+		for _, start := range starts {
+			record := repository.GroupRecord{StartDate: start, HostTimezone: tz}
+			end := svc.inviteWindowEnd(record)
+
+			// (1) Sesaat SEBELUM validUntil: masih dalam window.
+			svc.clock = func() time.Time { return end.Add(-1 * time.Second) }
+			if svc.joinWindowExpired(record) {
+				t.Errorf("[%s start=%s] sesaat sebelum validUntil (%v) harus masih dalam window",
+					tz, start, end)
+			}
+
+			// (2) Sesaat SETELAH validUntil: sudah lewat window.
+			svc.clock = func() time.Time { return end.Add(1 * time.Second) }
+			if !svc.joinWindowExpired(record) {
+				t.Errorf("[%s start=%s] sesaat setelah validUntil (%v) harus lewat window",
+					tz, start, end)
+			}
+
+			// (3) validUntil adalah AKHIR HARI di TZ host: bila dipetakan kembali
+			//     ke TZ host, jamnya harus 23:59:59 (bukan jam start_date).
+			loc := loadTimezone(tz)
+			local := end.In(loc)
+			if local.Hour() != 23 || local.Minute() != 59 || local.Second() != 59 {
+				t.Errorf("[%s start=%s] validUntil %v = %v lokal, bukan akhir hari (23:59:59)",
+					tz, start, end, local)
+			}
+		}
+	}
+
+	// (4) Kontrol konkret UTC: 2026-10-04 + 7 hari = 2026-10-11, akhir hari itu.
+	svc.clock = func() time.Time { return day(2026, 10, 11) }
+	got := svc.inviteWindowEnd(repository.GroupRecord{
+		StartDate: time.Date(2026, 10, 4, 17, 0, 0, 0, time.UTC), HostTimezone: "UTC",
+	})
+	want := time.Date(2026, 10, 11, 23, 59, 59, 0, time.UTC)
+	if !got.Equal(want) {
+		t.Fatalf("inviteWindowEnd(UTC) = %v, mau %v", got, want)
+	}
+}
+
 // TestMe_ReturnsNilWhenMembershipPointsToMissingGroup memastikan Me aman bila
 // keanggotaan menunjuk grup yang tak ada.
 func TestMe_ReturnsNilWhenMembershipPointsToMissingGroup(t *testing.T) {

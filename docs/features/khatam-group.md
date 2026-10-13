@@ -248,6 +248,7 @@ Kegiatan kelompok memakai **kategori pemberitahuan `kelompok`** (kategori ke-5, 
 - **Window join = 7 hari pertama sejak kelompok mulai** (`startDate` → `startDate + 7 hari`, TZ host). Setelah itu:
   - undangan **ditutup permanen** (`POST /groups/{id}/invite/reopen` pun ditolak `INVITE_WINDOW_EXPIRED`),
   - **komposisi kelompok terkunci** sampai khatam selesai.
+  > **Perhitungan per HARI, bukan per jam.** Batas window dibandingkan pada **tanggal lokal host** (konvensi `DateOnly`), bukan pada instan `startDate + 7 hari`. Hari ke-7 dihitung penuh: selama tanggal lokal host masih ≤ `startDate + 7 hari`, join masih diterima; penolakan mulai hari ke-8. `validUntil` pada payload undangan **diturunkan dari rumus yang sama** (`joinWindowEndDay`) sebagai **akhir hari** (23:59:59 TZ host) — jadi yang ditampilkan benar-benar sama dengan yang ditegakkan. Pernah terjadi bug: `validUntil` memakai jam `startDate`, sehingga tampak sudah kedaluwarsa padahal join masih menerima sepanjang hari itu. Dikunci `TestInviteWindowEnd_MatchesJoinExpiry`.
 - **Stop undangan ≠ grup berhenti.** `POST /groups/{id}/invite/close` hanya menutup penerimaan anggota; **jangan** ubah `isStarted`.
 - **V1: host hanya mengelola undangan.** Kemampuan mengeluarkan anggota (kick) **ditunda** ke fase berikutnya.
 - **Host keluar:** kepemilikan dialihkan ke anggota tertua (`joined_at` paling awal); kelompok tinggal 0 anggota → arsip.

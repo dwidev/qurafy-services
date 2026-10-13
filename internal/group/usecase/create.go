@@ -364,9 +364,29 @@ func (s *Service) ensureInvite(ctx context.Context, record repository.GroupRecor
 		return repository.InviteRecord{}, err
 	}
 
-	expires := record.StartDate.AddDate(0, 0, joinWindowDays)
+	// expires_at = AKHIR hari ke-7 window join, bukan jam start_date. Batas yang
+	// benar-benar ditegakkan joinWindowExpired adalah "hari ke-7 penuh" (start_date
+	// + 7 hari, dibandingkan per awal hari TZ host). Menyimpan start_date + 7 hari
+	// apa adanya membuat validUntil berpulang pada jam start_date — bilang sudah
+	// lewat padahal join masih menerima sepanjang hari itu. Selaraskan keduanya.
+	expires := s.inviteWindowEnd(record)
 
 	return s.invites.Create(ctx, record.ID, code, hashToken(token), expires)
+}
+
+// inviteWindowEnd mengembalikan nilai untuk validUntil (expires_at): instan
+// terakhir yang MASIH diterima join — akhir hari lokal host pada hari terakhir
+// yang lolos window (§5.2). Diturunkan langsung dari joinWindowEndDay, satu
+// rumus batas bersama dengan penegakan join, sehingga validUntil tak bisa lagi
+// menyimpang dari perilaku join.
+func (s *Service) inviteWindowEnd(record repository.GroupRecord) time.Time {
+	loc := loadTimezone(record.HostTimezone)
+
+	// Akhir hari (23:59:59 lokal host) pada hari terakhir yang lolos.
+	y, m, d := s.joinWindowEndDay(record).Date()
+	endOfDay := time.Date(y, m, d, 23, 59, 59, 0, loc)
+
+	return endOfDay.UTC()
 }
 
 // inviteMember menambahkan undangan PENDING untuk userID. Berbeda dari tambah
