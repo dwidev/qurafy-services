@@ -2533,7 +2533,9 @@ Saat host membuat grup dengan `inviteUserIds` (§3.20.2), pengguna yang dipilih 
 
 **Response `200 OK`:** `data` = `Group` terbaru dari sudut pandang penerima (ia kini `isMe`, `membershipStatus:"active"`).
 
-**Error:** `404 GROUP_NOT_FOUND` · `404 INVITATION_NOT_FOUND` (tak ada pending / sudah kedaluwarsa) · `409 GROUP_FULL` (grup penuh saat Terima) · `409 ALREADY_IN_ACTIVE_GROUP` (sudah aktif di grup lain).
+**Error:** `404 GROUP_NOT_FOUND` · `404 INVITATION_NOT_FOUND` (tak ada pending / sudah kedaluwarsa) · `409 INVITE_CLOSED` (window join grup sudah lewat, atau grup `completed`/`archived`) · `409 GROUP_FULL` (grup penuh saat Terima) · `409 ALREADY_IN_ACTIVE_GROUP` (sudah aktif di grup lain).
+
+> **Dua batas waktu berbeda.** Undangan pending kedaluwarsa **7 hari sejak dikirim** (`invitedAt`, lihat `expiresAt` di daftar undangan), sementara grup juga menutup penerimaan setelah **window join `startDate + 7 hari`**. Terima ditolak begitu **salah satu** lewat — jadi undangan yang `expiresAt`-nya masih jauh tetap ditolak `409 INVITE_CLOSED` bila window grup sudah menutup.
 
 #### `POST /groups/{groupId}/invitations/reject` — Tolak undangan
 

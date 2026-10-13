@@ -57,6 +57,34 @@ func TestInvitations_CreateMakesPendingNotActive(t *testing.T) {
 	}
 }
 
+// TestInvitations_AcceptRejectedWhenWindowExpired menutup celah: undangan pending
+// TIDAK boleh jadi jalur pintas masuk setelah window join 7 hari lewat. Sebelum
+// ini AcceptInvitation hanya memeriksa status grup + TTL undangan, sehingga
+// anggota bisa menyusup lewat "Terima" padahal Join lewat kode sudah menolak —
+// persis yang hendak dicegah window (komposisi terkunci). Dikunci di sini.
+func TestInvitations_AcceptRejectedWhenWindowExpired(t *testing.T) {
+	svc, store, groupID := createWithInvites(t, "u-a")
+
+	// Window dihitung dari start_date grup: mundurkan start_date 8 hari
+	// (clock 2026-09-12) supaya hari ini jatuh di luar window 7 hari.
+	g := store.groups[groupID]
+	g.StartDate = day(2026, 9, 4)
+	store.groups[groupID] = g
+
+	if !svc.joinWindowExpired(g) {
+		t.Fatalf("prasyarat: record harus sudah lewat window")
+	}
+
+	if _, err := svc.AcceptInvitation(context.Background(), groupID, "u-a"); err == nil {
+		t.Fatalf("ACC setelah window lewat harus ditolak")
+	}
+
+	// Tidak diam-diam jadi anggota aktif.
+	if count, _ := store.CountActive(context.Background(), groupID); count != 1 {
+		t.Fatalf("anggota aktif = %d, mau tetap 1 (host saja)", count)
+	}
+}
+
 // TestInvitations_AcceptBecomesMember: ACC mengubah pending → anggota aktif yang
 // bisa mengakses Detail.
 func TestInvitations_AcceptBecomesMember(t *testing.T) {

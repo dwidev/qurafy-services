@@ -1019,7 +1019,9 @@ Undangan manual host (§6.2 `inviteUserIds`) **tidak** langsung menjadikan orang
 - **Pending TIDAK memesan slot.** Kapasitas baru dicek saat Terima; kalau saat itu grup sudah penuh, Terima ditolak `GROUP_FULL` (siapa cepat, dia dapat). Pending tidak pernah "mengunci" slot.
 - **Tampil di roster host** dengan `membershipStatus:"pending"`, `progressPercent:null` — supaya host tahu undangan sudah terkirim tapi belum diterima.
 - **Satu grup aktif per pengguna** tetap berlaku. Terima saat sudah aktif di grup lain → `ALREADY_IN_ACTIVE_GROUP`.
-- **Kedaluwarsa 7 hari.** Undangan lewat 7 hari sejak dikirim dianggap hilang — dihitung *malas* (saat daftar dibaca / saat Terima), tanpa perlu scheduler.
+- **Kedaluwarsa 7 hari.** Undangan lewat 7 hari sejak dikirim dianggap hilang — dihitung *malas* (saat daftar dibaca / saat Terima), tanpa perlu scheduler. Berlaku **7 hari sejak `invitedAt`** (kapan undangan dikirim), bukan sejak `startDate` grup.
+- **Terima juga tunduk pada window join grup.** Selain TTL undangan di atas, Terima ditolak `INVITE_CLOSED` bila **window join grup sudah lewat** (`startDate + 7 hari`, §5.2) atau grup sudah `completed`/`archived`. Tanpa ini, undangan pending jadi jalur pintas menyusupkan anggota setelah komposisi terkunci. Urutan alasan: grup tutup → undangan hilang/kedaluwarsa (`INVITATION_NOT_FOUND`) → window lewat (`INVITE_CLOSED`).
+  > **Dua jam yang berbeda, jangan tertukar.** TTL undangan pending bertitik nol `invitedAt`; window join bertitik nol `startDate` grup. Karena itu undangan pending yang dikirim mendekati akhir window akan kedaluwarsa **lebih dulu** oleh window, walau `expiresAt` di `/groups/invitations` masih jauh. Yang mengikat adalah **yang lebih dulu tercapai**.
 - **Join via kode lebih dulu** bila pemanggil sudah punya undangan pending untuk grup itu: `POST /groups/join` (§6.8) mengangkat baris pending yang sama jadi aktif, bukan membuat baris kedua.
 
 **Endpoint:**

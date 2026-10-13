@@ -91,6 +91,16 @@ func (s *Service) AcceptInvitation(ctx context.Context, groupID, userID string) 
 		return grouventity.Group{}, apperror.ErrInvitationNotFound
 	}
 
+	// Window join = 7 hari pertama sejak start_date grup (§5.2). Gerbang yang
+	// sama juga ada di Join lewat kode; tanpa ini undangan pending jadi jalur
+	// pintas yang bisa menyusupkan anggota SETELAH komposisi terkunci — padahal
+	// justru itulah yang dicegah window. Diletakkan SETELAH cek pending/TTL:
+	// bila undangan itu sendiri sudah kedaluwarsa, alasan yang lebih tepat
+	// adalah "undangan hilang" (INVITATION_NOT_FOUND), bukan "undangan ditutup".
+	if s.joinWindowExpired(record) {
+		return grouventity.Group{}, apperror.ErrInviteClosed
+	}
+
 	// Satu grup aktif per pengguna: bila sudah aktif di grup lain, tolak.
 	if active, aFound, aErr := s.members.FindActiveByUser(ctx, userID); aErr != nil {
 		return grouventity.Group{}, aErr
