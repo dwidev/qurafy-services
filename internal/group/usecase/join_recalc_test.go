@@ -190,7 +190,7 @@ func TestRelaySlots_FilterOpenPaginatesInQuery(t *testing.T) {
 		if !s.IsOpenForRelay {
 			t.Fatalf("porsi %s tidak terbuka tapi ikut terkirim", s.ID)
 		}
-		if s.HolderName != nil {
+		if s.Member != nil {
 			t.Fatalf("porsi terbuka %s tidak boleh punya pemegang", s.ID)
 		}
 	}

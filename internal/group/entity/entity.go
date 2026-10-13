@@ -143,10 +143,17 @@ type RelaySlot struct {
 	End            *VersePosition  `json:"end"`
 	VerseCount     *int            `json:"verseCount"`
 	Status         RelaySlotStatus `json:"status"`
-	HolderName     *string         `json:"holderName"`
 	IsMe           bool            `json:"isMe"`
 	IsHidden       bool            `json:"isHidden"`
 	IsOpenForRelay bool            `json:"isOpenForRelay"`
+	// Member adalah identitas pemegang porsi (id, nama, foto profil) untuk
+	// kartu papan giliran — satu-satunya tempat nama pemegang dibawa. Terisi saat
+	// porsi punya pemegang yang identitasnya boleh tampil (consent, host, atau
+	// porsi milik pemanggil sendiri); null saat porsi belum dipegang atau
+	// pemegangnya tersembunyi (isHidden).
+	//
+	// Untuk porsi pemanggil sendiri, Name diisi "Kamu" bila nama tampil kosong.
+	Member *RelaySlotMember `json:"member"`
 	// IsOverdue: porsi sudah lewat hari gilirannya (scheduled_date < hari ini)
 	// dan belum tuntas. Porsi seperti ini tetap memegang pemilik aslinya DAN
 	// terbuka untuk diambil anggota lain — jadi ia bisa sekaligus isMe:true
@@ -168,6 +175,21 @@ type RelaySlot struct {
 	// saat itu, jadi isinya tak pernah memuat pihak ketiga; dan tak ada identitas
 	// siapa pun di dalamnya, hanya angka agregat.
 	SessionSummary *RelaySlotSessionSummary `json:"sessionSummary"`
+}
+
+// RelaySlotMember adalah identitas pemegang satu porsi estafet pada papan
+// giliran: id anggota, nama tampil, dan foto profil (nullable).
+//
+// Dipisah dari GroupMember karena papan giliran hanya butuh identitas minimal
+// untuk avatar — bukan status keanggotaan, consent, atau progres — sehingga
+// identitasnya bisa di-JOIN langsung pada query porsi (satu query per halaman,
+// tanpa N+1) alih-alih menarik roster grup penuh.
+type RelaySlotMember struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Image adalah URL foto profil pemegang; null bila pengguna belum punya foto
+	// (mis. akun Google tanpa gambar). Klien menampilkan avatar inisial saat null.
+	Image *string `json:"image"`
 }
 
 // RelaySlotSessionSummary adalah ringkasan sesi baca sebuah PORSI (bukan orang),

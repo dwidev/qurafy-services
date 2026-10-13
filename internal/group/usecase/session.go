@@ -259,7 +259,11 @@ func (s *Service) CreateGroupSession(ctx context.Context, input CreateGroupSessi
 	// tetap sah — klien akan menyegarkan saat memuat Detail.
 	myPercent := s.myProgressPercent(ctx, input.GroupID, input.UserID)
 
-	slotView := s.buildRelaySlot(finalSlot, input.UserID, "", true, loc)
+	// Identitas pemegang = pemanggil sendiri (isMe). Nama pemanggil tak diambil
+	// di jalur ini untuk menghindari query roster tambahan; klien menampilkan
+	// "Kamu" dan avatar inisial (foto null) — papan penuh (RelaySlots) yang
+	// menyajikan foto sebenarnya lewat JOIN users.
+	slotView := s.buildRelaySlot(finalSlot, input.UserID, slotHolder{}, true, loc)
 	// Ringkasan sesi porsi: gabungkan riwayat yang sudah dimuat di awal dengan
 	// sesi yang baru dibuat — `previous` sudah ada di memori, jadi nol query
 	// tambahan. Ringkasan tetap terisi walau porsi kini tuntas (riwayatnya nyata).

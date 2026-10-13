@@ -137,7 +137,14 @@ func (r *relaySlotRepository) ListPaged(ctx context.Context, groupID string, sta
 		return nil, 0, err
 	}
 
-	return mapRelaySlots(rows), int(total), nil
+	// Baris halaman sudah membawa identitas pemegang (JOIN users), jadi tak ada
+	// query susulan per porsi (N+1) maupun tarikan roster penuh.
+	out := make([]RelaySlotRecord, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, mapRelaySlotPagedRow(row))
+	}
+
+	return out, int(total), nil
 }
 
 func (r *relaySlotRepository) FindByID(ctx context.Context, groupID, slotID string) (RelaySlotRecord, bool, error) {

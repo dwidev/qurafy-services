@@ -48,7 +48,7 @@ func seedHostVisibilityGroup(t *testing.T) (*Service, *memStore, string) {
 }
 
 // shyDisplayName & shy2DisplayName adalah nama tampil anggota tanpa consent
-// pada seed di atas; wire membawa nama ini (bukan userID) sebagai holderName.
+// pada seed di atas; wire membawa nama ini (bukan userID) sebagai member.name.
 const (
 	shyDisplayName  = "Ustadz Shy"
 	shy2DisplayName = "Ustadz Shy Dua"
@@ -199,9 +199,9 @@ func TestNonHost_StillGated(t *testing.T) {
 
 // visibleSlotFor mengembalikan porsi pertama yang menampilkan pemegang dengan
 // nama tertentu (porsi terlihat), atau nil.
-func visibleSlotFor(slots []grouventity.RelaySlot, holderName string) *grouventity.RelaySlot {
+func visibleSlotFor(slots []grouventity.RelaySlot, memberName string) *grouventity.RelaySlot {
 	for i := range slots {
-		if slots[i].HolderName != nil && *slots[i].HolderName == holderName {
+		if slots[i].Member != nil && slots[i].Member.Name == memberName {
 			return &slots[i]
 		}
 	}

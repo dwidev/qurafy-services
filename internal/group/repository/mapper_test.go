@@ -116,6 +116,73 @@ func TestGroupHistoryMemberRows_BucketsByGroupID(t *testing.T) {
 	}
 }
 
+// TestMapRelaySlotPagedRow_CarriesHolderIdentity mengunci pemetaan baris papan
+// berpaginasi: kolom identitas hasil LEFT JOIN users (assignee_name,
+// assignee_image) harus ikut ke record, sebab usecase merakit object `member`
+// dari sini — tanpa memetakannya, avatar pemegang hilang walau querynya benar.
+func TestMapRelaySlotPagedRow_CarriesHolderIdentity(t *testing.T) {
+	slotID := "cccccccc-0000-0000-0000-000000000001"
+	groupID := "11111111-1111-1111-1111-111111111111"
+	userID := "aaaaaaaa-0000-0000-0000-000000000001"
+
+	row := generated.ListRelaySlotsPagedRow{
+		ID:            uuidFrom(t, slotID),
+		GroupID:       uuidFrom(t, groupID),
+		AssigneeID:    uuidFrom(t, userID),
+		Status:        "scheduled",
+		AssigneeName:  pgtype.Text{String: "Fajar", Valid: true},
+		AssigneeImage: pgtype.Text{String: "https://cdn.example/fajar.png", Valid: true},
+	}
+
+	rec := mapRelaySlotPagedRow(row)
+
+	if rec.AssigneeID == nil || *rec.AssigneeID != userID {
+		t.Fatalf("assigneeID = %v, mau %q", rec.AssigneeID, userID)
+	}
+	if rec.AssigneeName == nil || *rec.AssigneeName != "Fajar" {
+		t.Errorf("assigneeName = %v, mau Fajar", rec.AssigneeName)
+	}
+	if rec.AssigneeImage == nil || *rec.AssigneeImage != "https://cdn.example/fajar.png" {
+		t.Errorf("assigneeImage = %v, mau URL", rec.AssigneeImage)
+	}
+}
+
+// TestMapRelaySlotPagedRow_NullableIdentity mengunci porsi tanpa pemegang
+// (LEFT JOIN menghasilkan NULL) dan pemegang tanpa foto: keduanya harus menjadi
+// nil, bukan string kosong — klien membedakan "tak ada identitas" dari nilai
+// kosong.
+func TestMapRelaySlotPagedRow_NullableIdentity(t *testing.T) {
+	groupID := "11111111-1111-1111-1111-111111111111"
+
+	// Porsi belum dipegang: seluruh kolom identitas NULL.
+	open := mapRelaySlotPagedRow(generated.ListRelaySlotsPagedRow{
+		ID:      uuidFrom(t, "cccccccc-0000-0000-0000-000000000002"),
+		GroupID: uuidFrom(t, groupID),
+		Status:  "scheduled",
+	})
+	if open.AssigneeID != nil {
+		t.Errorf("porsi tanpa pemegang: assigneeID harus nil, dapat %v", open.AssigneeID)
+	}
+	if open.AssigneeName != nil || open.AssigneeImage != nil {
+		t.Errorf("porsi tanpa pemegang: identitas harus nil, dapat name=%v image=%v", open.AssigneeName, open.AssigneeImage)
+	}
+
+	// Pemegang ada tapi tanpa foto (mis. akun Google tanpa gambar).
+	noPhoto := mapRelaySlotPagedRow(generated.ListRelaySlotsPagedRow{
+		ID:           uuidFrom(t, "cccccccc-0000-0000-0000-000000000003"),
+		GroupID:      uuidFrom(t, groupID),
+		AssigneeID:   uuidFrom(t, "aaaaaaaa-0000-0000-0000-000000000002"),
+		Status:       "running",
+		AssigneeName: pgtype.Text{String: "Siti", Valid: true},
+	})
+	if noPhoto.AssigneeImage != nil {
+		t.Errorf("pemegang tanpa foto: assigneeImage harus nil, dapat %v", noPhoto.AssigneeImage)
+	}
+	if noPhoto.AssigneeName == nil || *noPhoto.AssigneeName != "Siti" {
+		t.Errorf("pemegang tanpa foto: assigneeName harus terisi, dapat %v", noPhoto.AssigneeName)
+	}
+}
+
 // TestGroupRelaySlotCounts_BucketsByGroupID memastikan sebaran status porsi
 // terpisah per grup. Kalau tertukar, total/done pada kartu riwayat akan salah
 // (mis. grup yang belum mulai tampak 100%).

@@ -312,12 +312,22 @@ WHERE group_id = $1
 ORDER BY day_number ASC, slot_start ASC NULLS FIRST, start_surah, start_ayah;
 
 -- name: ListRelaySlotsPaged :many
-SELECT * FROM group_relay_slots
-WHERE group_id = sqlc.arg('group_id')
-  AND (sqlc.narg('status')::text IS NULL OR status = sqlc.narg('status'))
-  AND (sqlc.narg('date')::date IS NULL OR scheduled_date = sqlc.narg('date'))
-  AND (NOT sqlc.arg('open_only')::boolean OR open_for_relay)
-ORDER BY day_number ASC, slot_start ASC NULLS FIRST, start_surah, start_ayah
+-- Satu halaman papan giliran LENGKAP dengan identitas pemegangnya: nama & foto
+-- profil di-JOIN langsung dari users pada assignee_id, jadi tak perlu query
+-- roster terpisah per halaman (bukan N+1). LEFT JOIN: porsi tanpa pemegang
+-- (belum diambil) tetap ikut dengan kolom identitas NULL.
+SELECT s.id, s.group_id, s.assignee_id, s.day_number, s.scheduled_date,
+       s.slot_start, s.slot_end, s.start_surah, s.start_ayah, s.end_surah,
+       s.end_ayah, s.status, s.open_for_relay, s.completed_at, s.created_at,
+       s.updated_at,
+       u.name AS assignee_name, u.image AS assignee_image
+FROM group_relay_slots s
+LEFT JOIN users u ON u.id = s.assignee_id
+WHERE s.group_id = sqlc.arg('group_id')
+  AND (sqlc.narg('status')::text IS NULL OR s.status = sqlc.narg('status'))
+  AND (sqlc.narg('date')::date IS NULL OR s.scheduled_date = sqlc.narg('date'))
+  AND (NOT sqlc.arg('open_only')::boolean OR s.open_for_relay)
+ORDER BY s.day_number ASC, s.slot_start ASC NULLS FIRST, s.start_surah, s.start_ayah
 LIMIT sqlc.arg('limit') OFFSET sqlc.arg('offset');
 
 -- name: CountRelaySlots :one

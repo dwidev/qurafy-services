@@ -44,7 +44,8 @@ func (s *Service) TakeSlot(ctx context.Context, groupID, slotID, userID string) 
 
 	_ = s.groups.TouchActivity(ctx, groupID)
 
-	// Post-condition Take menaikkan status ke running; ambil nama pemanggil.
+	// Post-condition Take menaikkan status ke running; ambil identitas pengambil
+	// (nama + foto) dari roster untuk object Member.
 	membersRows, err := s.members.ListActive(ctx, groupID)
 	if err != nil {
 		return grouventity.RelaySlot{}, err
@@ -53,5 +54,6 @@ func (s *Service) TakeSlot(ctx context.Context, groupID, slotID, userID string) 
 	// Porsi ini baru saja diambil pemanggil → isMe:true. Belum ada sesi baca,
 	// jadi tak ada yang bisa dilanjutkan (resumeFrom) maupun dirangkum
 	// (sessionSummary) — keduanya null.
-	return s.buildRelaySlot(taken, userID, nameMap(membersRows)[userID], true, loc), nil
+	holder := slotHolder{Name: nameMap(membersRows)[userID], Image: imageMap(membersRows)[userID]}
+	return s.buildRelaySlot(taken, userID, holder, true, loc), nil
 }

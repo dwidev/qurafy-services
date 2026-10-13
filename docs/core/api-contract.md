@@ -1792,7 +1792,7 @@ Model Dart UI mobile **dipetakan 1:1** ke objek di bawah (nama field sama, camel
   "end": { "page": 7, "surah": 2, "verse": 60, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
   "verseCount": 20,
   "status": "running",
-  "holderName": "Kamu",
+  "member": { "id": "u-3", "name": "Kamu", "image": "https://cdn.example/u-3.png" },
   "isMe": true,
   "isHidden": false,
   "isOpenForRelay": false,
@@ -1815,7 +1815,7 @@ Model Dart UI mobile **dipetakan 1:1** ke objek di bawah (nama field sama, camel
 | `end`            | object `VersePosition`                                  | ya       | `null` mengikuti aturan `start`.                                                                            |
 | `verseCount`     | int                                                     | ya       | Jumlah ayat porsi.                                                                                          |
 | `status`         | `"scheduled"` \| `"running"` \| `"done"` \| `"missed"`  | tidak    | `scheduled` **termasuk porsi hari ini yang gilirannya berjalan**; `running` = sudah diambil/dibaca. Lihat **semantik status** di bawah. `missed` netral (bukan penilaian). |
-| `holderName`     | string                                                  | **ya**   | Nama pemegang bila consent ada ATAU pemanggil host ATAU porsi milik pemanggil (`isMe:true`). `null` + `isHidden:false` = "Belum dipegang". |
+| `member`         | object `RelaySlotMember`                                | **ya**   | Identitas pemegang — **satu-satunya tempat nama pemegang dibawa**: `{ id, name, image }`. Terisi bila consent ada ATAU pemanggil host ATAU porsi milik pemanggil (`isMe:true`); `null` saat porsi belum dipegang atau pemegangnya tersembunyi (`isHidden:true`). |
 | `isMe`           | bool                                                    | tidak    | **`true` bila porsi ini milik pemanggil.** **Klien WAJIB memakai `isMe` untuk "giliranmu"** — jangan menyimpulkan dari `status`. Bawaan `false`. |
 | `isHidden`       | bool                                                    | tidak    | Pemegang ada tapi tanpa consent (dan bukan host) → UI "Tersembunyi". **Selalu `false` bila `isMe:true` atau host.** Bawaan `false`. |
 | `isOpenForRelay` | bool                                                    | tidak    | Porsi terbuka untuk diambil → UI menampilkan tombol "Ambil". Bawaan `false`.                                |
@@ -1867,16 +1867,32 @@ Papan **selalu urut waktu** (hari → jam).
 >
 > **Wajib untuk klien:** jangan pernah memblokir atau memaksa pemegang membaca hanya di dalam `timeRange`. Beri label pada `timeRange` sebagai **perkiraan** (mis. "Perkiraan giliran" / "± 3 jam"), dan tampilkan tenggat sebagai **"Selesai sebelum 24:00 · <tanggal>"**. Menyembunyikan tombol baca di luar `timeRange` adalah bug.
 
-**Arti `isOpenForRelay`:** `true` = porsi **belum ada pemegang** dan boleh diambil siapa pun (server yang menetapkan; pemicunya *belum ada pemegang*, bukan porsi terlewat). Setelah diambil → `status:"running"`, `holderName`=pengambil, `isOpenForRelay:false`.
+**Arti `isOpenForRelay`:** `true` = porsi **belum ada pemegang** dan boleh diambil siapa pun (server yang menetapkan; pemicunya *belum ada pemegang*, bukan porsi terlewat). Setelah diambil → `status:"running"`, `member`=pengambil, `isOpenForRelay:false`.
 
-| Keadaan                             | `holderName` | `isHidden` | `isOpenForRelay` | UI                                                              |
-| ----------------------------------- | ------------ | ---------- | ---------------- | --------------------------------------------------------------- |
-| **Terbuka** (bisa diambil)          | `null`       | `false`    | **`true`**       | Zona **"Bagian terbuka"** + tombol **"Ambil"**.                 |
-| **Belum dipegang** (tak bisa ambil) | `null`       | `false`    | `false`          | Label **"Belum dipegang"**, tanpa tombol.                       |
-| Pemegang tersembunyi (non-host)     | `null`       | `true`     | `false`          | Label **"Tersembunyi"**.                                        |
-| Ada pemegang (consent **atau** host) | nama        | `false`    | `false`          | Nama pemegang.                                                  |
+| Keadaan                             | `member`  | `isHidden` | `isOpenForRelay` | UI                                                              |
+| ----------------------------------- | --------- | ---------- | ---------------- | --------------------------------------------------------------- |
+| **Terbuka** (bisa diambil)          | `null`    | `false`    | **`true`**       | Zona **"Bagian terbuka"** + tombol **"Ambil"**.                 |
+| **Belum dipegang** (tak bisa ambil) | `null`    | `false`    | `false`          | Label **"Belum dipegang"**, tanpa tombol.                       |
+| Pemegang tersembunyi (non-host)     | `null`    | `true`     | `false`          | Label **"Tersembunyi"**.                                        |
+| Ada pemegang (consent **atau** host) | identitas | `false`    | `false`          | Nama pemegang (dari `member.name`).                             |
 
-> **Untuk host,** baris "Pemegang tersembunyi" tidak pernah muncul: `isHidden` selalu `false` dan `holderName` selalu terisi, walau pemegang belum consent.
+> **Untuk host,** baris "Pemegang tersembunyi" tidak pernah muncul: `isHidden` selalu `false` dan `member` selalu terisi, walau pemegang belum consent.
+
+#### `RelaySlotMember` (identitas pemegang porsi)
+
+Identitas pemegang satu porsi pada papan giliran — **satu-satunya tempat nama pemegang dibawa**, untuk merender avatar + nama. Hanya memuat apa yang dibutuhkan kartu — bukan status keanggotaan, consent, atau progres (yang tetap di `GroupMember`).
+
+```json
+{ "id": "u-3", "name": "Fajar", "image": "https://cdn.example/fajar.png" }
+```
+
+| Field   | Tipe           | Nullable | Catatan                                                                                                          |
+| ------- | -------------- | -------- | ---------------------------------------------------------------------------------------------------------------- |
+| `id`    | string         | tidak    | userID pemegang porsi.                                                                                            |
+| `name`  | string         | tidak    | Nama tampil pemegang. Untuk porsi milik pemanggil (`isMe:true`) tanpa nama, server mengirim `"Kamu"`.            |
+| `image` | string \| null | **ya**   | URL foto profil; `null` bila pengguna belum punya foto (mis. akun Google tanpa gambar) — klien tampilkan inisial. |
+
+> **Keterlihatan `member`.** Terisi saat consent ada, pemanggil host, atau porsi milik pemanggil sendiri; `null` saat porsi belum dipegang atau pemegangnya tersembunyi (`isHidden:true`). Jadi object ini **tidak** pernah membocorkan identitas pemegang yang disembunyikan `isHidden`. Gunakan `member == null && !isHidden` untuk "Belum dipegang", dan `isMe` untuk "giliranmu" — jangan menyimpulkan dari `member`.
 
 #### `VersePosition` (posisi surah/ayat)
 
@@ -2046,7 +2062,7 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail. Roster anggota 
         "verseRange": "Al-Baqarah 41 – 60",
         "start": { "page": 5, "surah": 2, "verse": 41, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
         "end": { "page": 7, "surah": 2, "verse": 60, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
-        "verseCount": 20, "status": "running", "holderName": "Kamu", "isMe": true, "isHidden": false, "isOpenForRelay": false, "resumeFrom": { "page": 7, "surah": 2, "verse": 41, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" }
+        "verseCount": 20, "status": "running", "member": { "id": "u-1", "name": "Kamu", "image": null }, "isMe": true, "isHidden": false, "isOpenForRelay": false, "resumeFrom": { "page": 7, "surah": 2, "verse": 41, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" }
       }
     ],
     "openRelayCount": 7,
@@ -2056,14 +2072,14 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail. Roster anggota 
         "verseRange": "Al-Baqarah 1 – 40",
         "start": { "page": 3, "surah": 2, "verse": 1, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
         "end": { "page": 5, "surah": 2, "verse": 40, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
-        "verseCount": 40, "status": "running", "holderName": "Kamu", "isMe": true, "isHidden": false, "isOpenForRelay": false, "resumeFrom": { "page": 3, "surah": 2, "verse": 21, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" }
+        "verseCount": 40, "status": "running", "member": { "id": "u-1", "name": "Kamu", "image": null }, "isMe": true, "isHidden": false, "isOpenForRelay": false, "resumeFrom": { "page": 3, "surah": 2, "verse": 21, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" }
       },
       {
         "id": "slot-3", "dayNumber": 2, "date": "2026-09-13", "timeRange": "05:00 – 14:00",
         "verseRange": "Al-Baqarah 41 – 60",
         "start": { "page": 5, "surah": 2, "verse": 41, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
         "end": { "page": 7, "surah": 2, "verse": 60, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
-        "verseCount": 20, "status": "running", "holderName": "Kamu", "isMe": true, "isHidden": false, "isOpenForRelay": false, "resumeFrom": { "page": 7, "surah": 2, "verse": 41, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" }
+        "verseCount": 20, "status": "running", "member": { "id": "u-1", "name": "Kamu", "image": null }, "isMe": true, "isHidden": false, "isOpenForRelay": false, "resumeFrom": { "page": 7, "surah": 2, "verse": 41, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" }
       }
     ]
   }
@@ -2195,7 +2211,7 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail. Roster anggota 
 
 **Semantik:** porsi **langsung menjadi milik pemanggil** — tak ada konfirmasi kedua. **Atomik**: bila dua anggota menekan "Ambil" bersamaan, tepat satu berhasil, lainnya menerima `409 RELAY_SLOT_ALREADY_TAKEN`.
 
-**Response `200 OK`:** `data` = `RelaySlot` setelah diambil (`status:"running"`, `holderName`=pemanggil, `isOpenForRelay:false`). Karena porsi baru diambil dan belum ada sesi baca, `resumeFrom` **selalu `null`** di respons ini — muncul di `GET` berikutnya setelah pemanggil mencatat sesi (§3.20.20).
+**Response `200 OK`:** `data` = `RelaySlot` setelah diambil (`status:"running"`, `member`=pemanggil, `isOpenForRelay:false`). Karena porsi baru diambil dan belum ada sesi baca, `resumeFrom` **selalu `null`** di respons ini — muncul di `GET` berikutnya setelah pemanggil mencatat sesi (§3.20.20).
 
 > Klien memuat ulang Detail/papan setelah sukses + snackbar netral _"Giliran diambil. Sekarang milikmu."_
 

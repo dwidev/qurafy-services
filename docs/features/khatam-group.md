@@ -349,7 +349,7 @@ Prefix: `/api/v1/khatam/groups`. Semua endpoint butuh Auth (Security Headers + B
 | `end`            | object `VersePosition`                                 | ya       | Posisi akhir porsi. `null` mengikuti aturan `start`.                                                       |
 | `verseCount`     | int                                                    | ya       | Jumlah ayat porsi.                                                                                         |
 | `status`         | `"scheduled"` \| `"running"` \| `"done"` \| `"missed"` | tidak    | `scheduled` **termasuk porsi HARI INI yang gilirannya berjalan**; `running` = sudah diambil/dibaca. **Jangan pakai status untuk "giliranmu"** — pakai `isMe`. `missed` netral. |
-| `holderName`     | string                                                 | **ya**   | Nama pemegang bila consent ada ATAU pemanggil host ATAU porsi milik pemanggil (`isMe:true`). `null` + `isHidden:false` = "Belum dipegang".         |
+| `member`         | object `RelaySlotMember`                                | **ya**   | Identitas pemegang — **satu-satunya tempat nama pemegang dibawa**: `{ id, name, image }`. Terisi bila consent ada ATAU pemanggil host ATAU porsi milik pemanggil (`isMe:true`); `null` saat porsi belum dipegang atau pemegangnya tersembunyi (`isHidden:true`). |
 | `isMe`           | bool                                                   | tidak    | **`true` bila porsi ini milik pemanggil.** **Klien pakai `isMe` untuk "giliranmu"**, bukan `status`. Default `false`. |
 | `isHidden`       | bool                                                   | tidak    | Pemegang ada tapi tanpa consent (dan bukan host) → UI tampil "Tersembunyi". **Selalu `false` bila `isMe:true` atau host.** Default `false`. |
 | `isOpenForRelay` | bool                                                   | tidak    | Porsi boleh diambil siapa saja (termasuk porsi **lewat tenggat** yang masih memegang pemilik aslinya) → UI menampilkan tombol "Ambil". Default `false`. |
@@ -359,19 +359,19 @@ Prefix: `/api/v1/khatam/groups`. Semua endpoint butuh Auth (Security Headers + B
 
 > Papan **selalu urut waktu** (hari → jam).
 
-**Aturan "Bagian terbuka" (`isOpenForRelay`):** `true` = porsi **boleh diambil siapa pun**. Server yang menetapkan nilainya. Pemicu: (a) porsi **belum ada pemegangnya**, atau (b) porsi **lewat tenggat** (tenggat terlewati) — pada kasus (b) `assignee_id` **tidak** dilepas, pemilik asli tetap melihatnya di `mySlots` (dengan `isOverdue:true`) sambil tetap bisa diambil orang lain. Setelah diambil → `status:"running"`, `holderName`=pengambil, `isOpenForRelay:false`, kepemilikan pindah.
+**Aturan "Bagian terbuka" (`isOpenForRelay`):** `true` = porsi **boleh diambil siapa pun**. Server yang menetapkan nilainya. Pemicu: (a) porsi **belum ada pemegangnya**, atau (b) porsi **lewat tenggat** (tenggat terlewati) — pada kasus (b) `assignee_id` **tidak** dilepas, pemilik asli tetap melihatnya di `mySlots` (dengan `isOverdue:true`) sambil tetap bisa diambil orang lain. Setelah diambil → `status:"running"`, `member`=pengambil, `isOpenForRelay:false`, kepemilikan pindah.
 
-| Keadaan                                        | `holderName` | `isHidden` | `isOpenForRelay` | `isOverdue` | Yang tampil di UI                                               |
+| Keadaan                                        | `member`     | `isHidden` | `isOpenForRelay` | `isOverdue` | Yang tampil di UI                                               |
 | ---------------------------------------------- | ------------ | ---------- | ---------------- | ----------- | --------------------------------------------------------------- |
 | **Terbuka tanpa pemegang** (bisa diambil)      | `null`       | `false`    | **`true`**       | `false`     | Kartu di zona **"Bagian terbuka"** + tombol **"Ambil"**.        |
-| **Lewat tenggat, masih ada pemegang**          | nama/`null`⭑ | sesuai     | **`true`**       | **`true`**  | Kartu pemilik menandai **"Lewat tenggat"**; anggota lain melihatnya bisa diambil (tombol "Ambil"). |
+| **Lewat tenggat, masih ada pemegang**          | identitas/`null`⭑ | sesuai | **`true`**       | **`true`**  | Kartu pemilik menandai **"Lewat tenggat"**; anggota lain melihatnya bisa diambil (tombol "Ambil"). |
 | **Belum dipegang** (tidak bisa diambil)        | `null`       | `false`    | `false`          | `false`     | Label `holderLabel` = **"Belum dipegang"**, tanpa tombol ambil. |
-| Pemegang tersembunyi (non-host)                | `null`       | `true`     | `false`          | bisa `true` | Label **"Tersembunyi"** (milik sendiri tetap tampil namanya).   |
-| Ada pemegang (consent **atau** host)           | nama         | `false`    | `false`          | bisa `true` | Nama pemegang; tandai "Lewat tenggat" bila `isOverdue`.         |
+| Pemegang tersembunyi (non-host)                | `null`       | `true`     | `false`          | bisa `true` | Label **"Tersembunyi"** (milik sendiri tetap tampil identitasnya). |
+| Ada pemegang (consent **atau** host)           | identitas    | `false`    | `false`          | bisa `true` | Nama pemegang (dari `member.name`); tandai "Lewat tenggat" bila `isOverdue`. |
 
-⭑ Bila pemanggil adalah pemiliknya, `holderName` terisi (`isMe:true`); bagi anggota lain, mengikuti aturan consent (`isHidden`).
+⭑ Bila pemanggil adalah pemiliknya, `member` terisi (`isMe:true`); bagi anggota lain, mengikuti aturan consent (`isHidden`).
 
-> **Untuk host,** baris "Pemegang tersembunyi" tidak pernah muncul: `isHidden` selalu `false` dan `holderName` selalu terisi nama pemegang, meski pemegang belum memberi consent.
+> **Untuk host,** baris "Pemegang tersembunyi" tidak pernah muncul: `isHidden` selalu `false` dan `member` selalu terisi identitas pemegang, meski pemegang belum memberi consent.
 
 #### 6.0.4 `VersePosition` (posisi surah/ayat)
 
@@ -546,7 +546,7 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail.
         "end": { "page": 7, "surah": 2, "verse": 60, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
         "verseCount": 20,
         "status": "running",
-        "holderName": "Kamu",
+        "member": { "id": "u-1", "name": "Kamu", "image": null },
         "isMe": true,
         "isHidden": false,
         "isOpenForRelay": false,
@@ -565,7 +565,7 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail.
         "end": { "page": 5, "surah": 2, "verse": 40, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
         "verseCount": 40,
         "status": "running",
-        "holderName": "Kamu",
+        "member": { "id": "u-1", "name": "Kamu", "image": null },
         "isMe": true,
         "isHidden": false,
         "isOpenForRelay": true,
@@ -581,7 +581,7 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail.
         "end": { "page": 7, "surah": 2, "verse": 60, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
         "verseCount": 20,
         "status": "running",
-        "holderName": "Kamu",
+        "member": { "id": "u-1", "name": "Kamu", "image": null },
         "isMe": true,
         "isHidden": false,
         "isOpenForRelay": false,
@@ -725,7 +725,7 @@ Sumber **papan penuh** — detail grup hanya kirim potongan (§6.3).
 >
 > **Porsi yang belum dipegang** (mis. terbuka karena anggota keluar) `assignee_id`-nya `null` — pengambil pertama menang.
 
-**Response `200`:** `data` = `RelaySlot` setelah diambil (`status:"running"`, `holderName`=pemanggil, `isOpenForRelay:false`).
+**Response `200`:** `data` = `RelaySlot` setelah diambil (`status:"running"`, `member`=pemanggil, `isOpenForRelay:false`).
 
 > Klien memuat ulang data Detail (atau papan) setelah sukses + snackbar netral _"Giliran diambil. Sekarang milikmu."_
 

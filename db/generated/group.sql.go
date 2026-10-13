@@ -2229,12 +2229,18 @@ func (q *Queries) ListRelaySlotsByGroupIDs(ctx context.Context, groupIds []pgtyp
 }
 
 const listRelaySlotsPaged = `-- name: ListRelaySlotsPaged :many
-SELECT id, group_id, assignee_id, day_number, scheduled_date, slot_start, slot_end, start_surah, start_ayah, end_surah, end_ayah, status, open_for_relay, completed_at, created_at, updated_at FROM group_relay_slots
-WHERE group_id = $1
-  AND ($2::text IS NULL OR status = $2)
-  AND ($3::date IS NULL OR scheduled_date = $3)
-  AND (NOT $4::boolean OR open_for_relay)
-ORDER BY day_number ASC, slot_start ASC NULLS FIRST, start_surah, start_ayah
+SELECT s.id, s.group_id, s.assignee_id, s.day_number, s.scheduled_date,
+       s.slot_start, s.slot_end, s.start_surah, s.start_ayah, s.end_surah,
+       s.end_ayah, s.status, s.open_for_relay, s.completed_at, s.created_at,
+       s.updated_at,
+       u.name AS assignee_name, u.image AS assignee_image
+FROM group_relay_slots s
+LEFT JOIN users u ON u.id = s.assignee_id
+WHERE s.group_id = $1
+  AND ($2::text IS NULL OR s.status = $2)
+  AND ($3::date IS NULL OR s.scheduled_date = $3)
+  AND (NOT $4::boolean OR s.open_for_relay)
+ORDER BY s.day_number ASC, s.slot_start ASC NULLS FIRST, s.start_surah, s.start_ayah
 LIMIT $6 OFFSET $5
 `
 
@@ -2247,7 +2253,32 @@ type ListRelaySlotsPagedParams struct {
 	Limit    int32
 }
 
-func (q *Queries) ListRelaySlotsPaged(ctx context.Context, arg ListRelaySlotsPagedParams) ([]GroupRelaySlot, error) {
+type ListRelaySlotsPagedRow struct {
+	ID            pgtype.UUID
+	GroupID       pgtype.UUID
+	AssigneeID    pgtype.UUID
+	DayNumber     int32
+	ScheduledDate pgtype.Date
+	SlotStart     pgtype.Time
+	SlotEnd       pgtype.Time
+	StartSurah    int32
+	StartAyah     int32
+	EndSurah      int32
+	EndAyah       int32
+	Status        string
+	OpenForRelay  bool
+	CompletedAt   pgtype.Timestamptz
+	CreatedAt     pgtype.Timestamptz
+	UpdatedAt     pgtype.Timestamptz
+	AssigneeName  pgtype.Text
+	AssigneeImage pgtype.Text
+}
+
+// Satu halaman papan giliran LENGKAP dengan identitas pemegangnya: nama & foto
+// profil di-JOIN langsung dari users pada assignee_id, jadi tak perlu query
+// roster terpisah per halaman (bukan N+1). LEFT JOIN: porsi tanpa pemegang
+// (belum diambil) tetap ikut dengan kolom identitas NULL.
+func (q *Queries) ListRelaySlotsPaged(ctx context.Context, arg ListRelaySlotsPagedParams) ([]ListRelaySlotsPagedRow, error) {
 	rows, err := q.db.Query(ctx, listRelaySlotsPaged,
 		arg.GroupID,
 		arg.Status,
@@ -2260,9 +2291,9 @@ func (q *Queries) ListRelaySlotsPaged(ctx context.Context, arg ListRelaySlotsPag
 		return nil, err
 	}
 	defer rows.Close()
-	var items []GroupRelaySlot
+	var items []ListRelaySlotsPagedRow
 	for rows.Next() {
-		var i GroupRelaySlot
+		var i ListRelaySlotsPagedRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.GroupID,
@@ -2280,6 +2311,8 @@ func (q *Queries) ListRelaySlotsPaged(ctx context.Context, arg ListRelaySlotsPag
 			&i.CompletedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.AssigneeName,
+			&i.AssigneeImage,
 		); err != nil {
 			return nil, err
 		}

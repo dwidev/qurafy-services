@@ -275,16 +275,33 @@ func verseRangeLabel(startSurah, startAyah, endSurah, endAyah int) string {
 	return fmt.Sprintf("%s %d – %s %d", startName, startAyah, endName, endAyah)
 }
 
+// slotHolder membawa identitas pemegang porsi yang sudah diselesaikan
+// keterlihatannya: nama tampil dan foto profil (boleh nil). Dipakai
+// buildRelaySlot agar perakitan porsi tak perlu I/O — pemanggil yang mengisi
+// identitas ini dari query porsi (JOIN users) atau dari roster yang sudah ada.
+type slotHolder struct {
+	// Name adalah nama pemegang; kosong berarti tak ada nama untuk ditampilkan.
+	// Porsi milik pemanggil sendiri tanpa nama masuk di sini juga (lihat build).
+	Name string
+	// Image adalah URL foto profil pemegang; nil bila tak ada foto.
+	Image *string
+}
+
 // buildRelaySlot merakit satu porsi estafet, menerapkan aturan privasi pemegang
-// (§6.0.3): nama pemegang hanya muncul bila consent; tanpa consent dan ada
-// pemegang → isHidden:true.
+// (§6.0.3): identitas pemegang (object Member) hanya muncul bila consent; tanpa
+// consent dan ada pemegang → isHidden:true.
 //
-// viewerUserID adalah pemanggil: bila ia pemegang porsi ini, IsMe=true dan nama
-// pemegang selalu terisi (tak mungkin "tersembunyi" dari dirinya sendiri).
+// viewerUserID adalah pemanggil: bila ia pemegang porsi ini, IsMe=true dan
+// identitasnya selalu terisi (tak mungkin "tersembunyi" dari dirinya sendiri).
+//
+// holder membawa nama + foto profil pemegang. Bila keterlihatannya terpenuhi
+// (consent, host, atau porsi sendiri), object Member diisi dari sini — satu-
+// satunya tempat nama pemegang dibawa ke klien. Saat hidden/belum dipegang,
+// Member tetap null (identitas pemegang tersembunyi tak boleh bocor).
 //
 // today adalah tanggal hari ini dalam zona host (hasil s.todayIn(loc)) — dipakai
 // menandai IsOverdue. loc menentukan zona saat menghitungnya.
-func (s *Service) buildRelaySlot(rec repository.RelaySlotRecord, viewerUserID, holderName string, holderHasConsent bool, loc *time.Location) grouventity.RelaySlot {
+func (s *Service) buildRelaySlot(rec repository.RelaySlotRecord, viewerUserID string, holder slotHolder, holderHasConsent bool, loc *time.Location) grouventity.RelaySlot {
 	today := s.todayIn(loc)
 
 	slot := grouventity.RelaySlot{
@@ -305,17 +322,18 @@ func (s *Service) buildRelaySlot(rec repository.RelaySlotRecord, viewerUserID, h
 		// Porsi milik pemanggil selalu dikenali sebagai miliknya sendiri.
 		if viewerUserID != "" && *rec.AssigneeID == viewerUserID {
 			slot.IsMe = true
-			name := holderName
+			name := holder.Name
 			if name == "" {
 				name = "Kamu"
 			}
-			slot.HolderName = &name
+			// Identitas pemegang: milik sendiri selalu terlihat. Porsi tanpa nama
+			// di DB tetap dikenali lewat id & foto (nama label "Kamu").
+			slot.Member = &grouventity.RelaySlotMember{ID: *rec.AssigneeID, Name: name, Image: holder.Image}
 			return slot
 		}
 
-		if holderHasConsent && holderName != "" {
-			name := holderName
-			slot.HolderName = &name
+		if holderHasConsent && holder.Name != "" {
+			slot.Member = &grouventity.RelaySlotMember{ID: *rec.AssigneeID, Name: holder.Name, Image: holder.Image}
 		} else {
 			slot.IsHidden = true
 		}

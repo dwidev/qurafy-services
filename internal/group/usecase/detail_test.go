@@ -177,7 +177,7 @@ func TestDetail_PotonganMenampilkanGiliranGrup(t *testing.T) {
 	// pemanggil yang lain.
 	seenOther := false
 	for _, s := range detail.RelaySlots {
-		if s.HolderName != nil && *s.HolderName == "u-other" {
+		if s.Member != nil && s.Member.Name == "u-other" {
 			seenOther = true
 		}
 	}
@@ -615,10 +615,10 @@ func TestMe_JSONCarriesStartFlags(t *testing.T) {
 	}
 }
 
-// TestDetail_HidesHolderNameWithoutConsent memastikan bagi ANGGOTA BIASA,
-// pemegang tanpa consent tampil tersembunyi (isHidden), tanpa nama. Host
-// dikecualikan — lihat TestDetail_HostSeesEveryHolder.
-func TestDetail_HidesHolderNameWithoutConsent(t *testing.T) {
+// TestDetail_HidesMemberWithoutConsent memastikan bagi ANGGOTA BIASA, pemegang
+// tanpa consent tampil tersembunyi (isHidden), tanpa identitas (member null).
+// Host dikecualikan — lihat TestDetail_HostSeesEveryHolder.
+func TestDetail_HidesMemberWithoutConsent(t *testing.T) {
 	svc, store := newTestService(entitlement.TierFree)
 	ctx := context.Background()
 	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
@@ -646,16 +646,16 @@ func TestDetail_HidesHolderNameWithoutConsent(t *testing.T) {
 		t.Fatal("harus ada porsi")
 	}
 	s := detail.RelaySlots[0]
-	if s.HolderName != nil {
-		t.Fatalf("nama pemegang tanpa consent tidak boleh bocor: %v", *s.HolderName)
+	if s.Member != nil {
+		t.Fatalf("identitas pemegang tanpa consent tidak boleh bocor: %+v", s.Member)
 	}
 	if !s.IsHidden {
 		t.Fatalf("pemegang tanpa consent harus isHidden=true")
 	}
 }
 
-// TestDetail_HostSeesEveryHolder memastikan HOST melihat nama pemegang porsi
-// meski anggota itu belum memberi consent — tidak ada yang disembunyikan.
+// TestDetail_HostSeesEveryHolder memastikan HOST melihat identitas pemegang
+// porsi meski anggota itu belum memberi consent — tidak ada yang disembunyikan.
 func TestDetail_HostSeesEveryHolder(t *testing.T) {
 	svc, store := newTestService(entitlement.TierFree)
 	ctx := context.Background()
@@ -679,8 +679,8 @@ func TestDetail_HostSeesEveryHolder(t *testing.T) {
 		t.Fatal("harus ada porsi")
 	}
 	s := detail.RelaySlots[0]
-	if s.HolderName == nil || *s.HolderName != "Ustadz Shy" {
-		t.Fatalf("host harus lihat nama pemegang, dapat %v", s.HolderName)
+	if s.Member == nil || s.Member.Name != "Ustadz Shy" {
+		t.Fatalf("host harus lihat identitas pemegang, dapat %+v", s.Member)
 	}
 	if s.IsHidden {
 		t.Fatalf("host tidak boleh melihat porsi sebagai hidden")

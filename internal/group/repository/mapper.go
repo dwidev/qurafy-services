@@ -366,6 +366,11 @@ type relaySlotRecord struct {
 	Status        grouventity.RelaySlotStatus
 	OpenForRelay  bool
 	CompletedAt   *time.Time
+	// AssigneeName & AssigneeImage adalah identitas pemegang porsi, di-JOIN dari
+	// users pada query yang membutuhkannya (mis. papan giliran berpaginasi).
+	// Kosong bila porsi belum punya pemegang atau query tidak menyertakannya.
+	AssigneeName  *string
+	AssigneeImage *string
 }
 
 func mapRelaySlotRecord(row generated.GroupRelaySlot) relaySlotRecord {
@@ -381,6 +386,39 @@ func mapRelaySlotRecord(row generated.GroupRelaySlot) relaySlotRecord {
 		Status:        grouventity.RelaySlotStatus(row.Status),
 		OpenForRelay:  row.OpenForRelay,
 		CompletedAt:   timePtr(row.CompletedAt),
+	}
+	if row.AssigneeID.Valid {
+		id := formatUUID(row.AssigneeID)
+		rec.AssigneeID = &id
+	}
+	rec.SlotStart = timeOfDayPtr(row.SlotStart, row.ScheduledDate.Time)
+	rec.SlotEnd = timeOfDayPtr(row.SlotEnd, row.ScheduledDate.Time)
+	return rec
+}
+
+// mapRelaySlotPagedRow memetakan baris papan giliran berpaginasi. Ia sama dengan
+// mapRelaySlotRecord, tetapi barisnya juga membawa identitas pemegang hasil
+// LEFT JOIN users (assignee_name, assignee_image) — jadi satu halaman penuh
+// cukup SATU query, tanpa menarik roster grup.
+//
+// Nama pemegang yang NULL di DB (mis. baris users tak ada — seharusnya tak
+// terjadi berkat FK) diterjemahkan menjadi nil, sama seperti foto profil yang
+// memang boleh kosong.
+func mapRelaySlotPagedRow(row generated.ListRelaySlotsPagedRow) relaySlotRecord {
+	rec := relaySlotRecord{
+		ID:            formatUUID(row.ID),
+		GroupID:       formatUUID(row.GroupID),
+		DayNumber:     int(row.DayNumber),
+		ScheduledDate: row.ScheduledDate.Time,
+		StartSurah:    int(row.StartSurah),
+		StartAyah:     int(row.StartAyah),
+		EndSurah:      int(row.EndSurah),
+		EndAyah:       int(row.EndAyah),
+		Status:        grouventity.RelaySlotStatus(row.Status),
+		OpenForRelay:  row.OpenForRelay,
+		CompletedAt:   timePtr(row.CompletedAt),
+		AssigneeName:  textPtr(row.AssigneeName),
+		AssigneeImage: textPtr(row.AssigneeImage),
 	}
 	if row.AssigneeID.Valid {
 		id := formatUUID(row.AssigneeID)
