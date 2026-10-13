@@ -231,10 +231,12 @@ func TestVersePosition_AlwaysUsesMetadataNames(t *testing.T) {
 // TestInviteView_ClosedAtRendered memastikan closedAt muncul sebagai RFC3339 saat
 // undangan tertutup, dan nil saat terbuka.
 func TestInviteView_ClosedAtRendered(t *testing.T) {
+	svc, _ := newTestService(entitlement.TierFree)
+
+	rec := repository.GroupRecord{StartDate: day(2026, 9, 12), HostTimezone: "UTC"}
 	closedAt := time.Date(2026, 9, 12, 10, 0, 0, 0, time.UTC)
-	closed := inviteView(repository.InviteRecord{
+	closed := svc.inviteView(rec, repository.InviteRecord{
 		Code: "A2B3C4", IsClosed: true, ClosedAt: &closedAt,
-		ExpiresAt: closedAt.AddDate(0, 0, 7),
 	}, false)
 	if closed.ClosedAt == nil || *closed.ClosedAt != closedAt.Format(time.RFC3339) {
 		t.Fatalf("closedAt salah: %v", closed.ClosedAt)
@@ -243,12 +245,36 @@ func TestInviteView_ClosedAtRendered(t *testing.T) {
 		t.Fatalf("inviteLink salah: %q", closed.InviteLink)
 	}
 
-	open := inviteView(repository.InviteRecord{Code: "D5E6F7"}, true)
+	open := svc.inviteView(rec, repository.InviteRecord{Code: "D5E6F7"}, true)
 	if open.ClosedAt != nil {
 		t.Fatalf("undangan terbuka closedAt harus nil")
 	}
 	if !open.IsActive {
 		t.Fatalf("isActive harus diteruskan apa adanya (true)")
+	}
+}
+
+// TestInviteView_ValidUntilComputedLive mengunci sumber validUntil: dihitung dari
+// start_date grup, BUKAN dari kolom expires_at yang tersimpan. Baris lama bisa
+// memuat snapshot yang menyimpang (dulu start_date+7 hari apa adanya, mewarisi
+// jam start_date); display tidak boleh lagi mempercayainya.
+func TestInviteView_ValidUntilComputedLive(t *testing.T) {
+	svc, _ := newTestService(entitlement.TierFree)
+
+	rec := repository.GroupRecord{StartDate: day(2026, 10, 4), HostTimezone: "UTC"}
+
+	// expires_at sengaja diisi nilai "era lama" yang salah (jam start_date).
+	stale := time.Date(2026, 10, 11, 17, 0, 0, 0, time.UTC)
+	view := svc.inviteView(rec, repository.InviteRecord{Code: "ABCDEF", ExpiresAt: stale}, true)
+
+	// Yang benar: akhir hari ke-7 = 11 Okt 23:59:59 UTC (bukan 17:00:00Z).
+	want := svc.inviteWindowEnd(rec)
+	if view.ValidUntil != want.Format(time.RFC3339) {
+		t.Fatalf("validUntil = %q, mau %q (dihitung live, bukan dari expires_at)",
+			view.ValidUntil, want.Format(time.RFC3339))
+	}
+	if view.ValidUntil == stale.Format(time.RFC3339) {
+		t.Fatalf("validUntil masih memakai expires_at lama (%q)", stale.Format(time.RFC3339))
 	}
 }
 

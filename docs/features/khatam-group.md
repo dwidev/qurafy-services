@@ -757,7 +757,7 @@ Sumber **papan penuh** — detail grup hanya kirim potongan (§6.3).
 | `code`       | Kode unik undangan, **6 karakter** base32 tanpa prefix (mis. `A2B3C4`). Alfabet tanpa `I/O/0/1`.     |
 | `inviteLink` | Tautan yang di-QR-kan & dibagikan.                                                                   |
 | `isClosed`   | `true` = host sudah menekan "Stop undangan". **Grup tetap jalan**; hanya penerimaan anggota ditutup. |
-| `validUntil` | Batas undangan = akhir hari ke-7 sejak `startDate` grup (lihat §10 butir 1).                         |
+| `validUntil` | Batas undangan = akhir hari ke-7 sejak `startDate` grup (lihat §10 butir 1). **Dihitung live dari `start_date`**, bukan dibaca dari kolom `group_invites.expires_at` (kolom itu snapshot yang ditulis saat undangan dibuat — sebelum `start_date` final ditetapkan saat grup start — sehingga tak bisa dipercaya). |
 | `isActive`   | **Otoritas tunggal untuk tombol share.** `true` = bisa dipakai join sekarang: tidak `isClosed`, window 7 hari belum lewat, dan grup masih menerima anggota (`completed`/`archived` ditolak). Dihitung dari predikat yang sama dengan penegakan join; mobile tak perlu menghitung tanggal sendiri. |
 
 **Stop undangan:** `POST /groups/{groupId}/invite/close` → `data` = objek undangan dengan `isClosed:true`, `closedAt` terisi. **Jangan** ubah `isStarted`.

@@ -23,7 +23,7 @@ func (s *Service) InviteInfo(ctx context.Context, groupID, userID string) (grouv
 		return grouventity.GroupInvite{}, err
 	}
 
-	return inviteView(invite, s.inviteUsable(record, invite)), nil
+	return s.inviteView(record, invite, s.inviteUsable(record, invite)), nil
 }
 
 // CloseInvite menutup undangan tanpa menghentikan grup (§5.2). Host saja.
@@ -57,7 +57,7 @@ func (s *Service) CloseInvite(ctx context.Context, groupID, userID string) (grou
 
 	_ = s.groups.TouchActivity(ctx, groupID)
 
-	return inviteView(closed, s.inviteUsable(record, closed)), nil
+	return s.inviteView(record, closed, s.inviteUsable(record, closed)), nil
 }
 
 // ReopenInvite membuka undangan lagi. Ditolak bila window join sudah lewat
@@ -85,7 +85,7 @@ func (s *Service) ReopenInvite(ctx context.Context, groupID, userID string) (gro
 		return grouventity.GroupInvite{}, apperror.ErrInviteCodeNotFound
 	}
 
-	return inviteView(reopened, s.inviteUsable(record, reopened)), nil
+	return s.inviteView(record, reopened, s.inviteUsable(record, reopened)), nil
 }
 
 // JoinInput adalah masukan join via kode/tautan.
@@ -330,13 +330,20 @@ func (s *Service) inviteUsable(record repository.GroupRecord, invite repository.
 
 // inviteView merakit payload undangan (§6.7). usable = hasil inviteUsable:
 // disajikan sebagai isActive, otoritas tunggal bagi mobile untuk tombol share.
-func inviteView(rec repository.InviteRecord, usable bool) grouventity.GroupInvite {
+//
+// validUntil DIHITUNG LIVE dari start_date grup (inviteWindowEnd), bukan dibaca
+// dari kolom group_invites.expires_at. Kolom itu hanya snapshot yang ditulis
+// sekali saat undangan dibuat — dan saat itu start_date final belum tentu ada
+// (StartKhatamGroupAt menggesernya saat grup benar-benar mulai). Hasilnya baris
+// lama bisa memuat nilai yang menyimpang dari yang ditegakkan. Menghitung dari
+// satu sumber (start_date) membuat validUntil tak bisa lagi berbohong.
+func (s *Service) inviteView(record repository.GroupRecord, rec repository.InviteRecord, usable bool) grouventity.GroupInvite {
 	view := grouventity.GroupInvite{
 		Code:       rec.Code,
 		InviteLink: inviteLinkBase + rec.Code,
 		IsClosed:   rec.IsClosed,
 		IsActive:   usable,
-		ValidUntil: rec.ExpiresAt.Format(time.RFC3339),
+		ValidUntil: s.inviteWindowEnd(record).Format(time.RFC3339),
 	}
 
 	if rec.ClosedAt != nil {

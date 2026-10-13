@@ -364,21 +364,20 @@ func (s *Service) ensureInvite(ctx context.Context, record repository.GroupRecor
 		return repository.InviteRecord{}, err
 	}
 
-	// expires_at = AKHIR hari ke-7 window join, bukan jam start_date. Batas yang
-	// benar-benar ditegakkan joinWindowExpired adalah "hari ke-7 penuh" (start_date
-	// + 7 hari, dibandingkan per awal hari TZ host). Menyimpan start_date + 7 hari
-	// apa adanya membuat validUntil berpulang pada jam start_date — bilang sudah
-	// lewat padahal join masih menerima sepanjang hari itu. Selaraskan keduanya.
+	// expires_at diisi sebagai arsip/informasi tabel, BUKAN sumber validUntil —
+	// itu dihitung live dari start_date saat response (lihat Service.inviteView).
+	// Nilai di sini memakai rumus yang sama (inviteWindowEnd) supaya baris baru
+	// tak langsung basi; tetapi start_date final baru ditetapkan saat grup start
+	// (StartKhatamGroupAt), jadi kolom ini memang tak bisa dipercaya sebagai batas.
 	expires := s.inviteWindowEnd(record)
 
 	return s.invites.Create(ctx, record.ID, code, hashToken(token), expires)
 }
 
-// inviteWindowEnd mengembalikan nilai untuk validUntil (expires_at): instan
-// terakhir yang MASIH diterima join — akhir hari lokal host pada hari terakhir
-// yang lolos window (§5.2). Diturunkan langsung dari joinWindowEndDay, satu
-// rumus batas bersama dengan penegakan join, sehingga validUntil tak bisa lagi
-// menyimpang dari perilaku join.
+// inviteWindowEnd mengembalikan batas window join: instan terakhir yang MASIH
+// diterima join — akhir hari lokal host pada hari terakhir yang lolos (§5.2).
+// Satu-satunya rumus batas window, diturunkan dari joinWindowEndDay, dipakai
+// oleh validUntil (display) maupun konsisten dengan penegakan join.
 func (s *Service) inviteWindowEnd(record repository.GroupRecord) time.Time {
 	loc := loadTimezone(record.HostTimezone)
 
