@@ -92,14 +92,15 @@ func TestHostSeesAll_DetailMembers(t *testing.T) {
 	}
 
 	// Progres per-anggota di roster: host melihat angka SELURUH anggota (walau
-	// tanpa consent); anggota biasa tetap terikat consent sehingga yang
-	// disembunyikan tetap null. Masing-masing memegang 1 porsi tuntas → 100%.
+	// tanpa consent); anggota biasa tetap terikat consent untuk ORANG LAIN.
+	// Masing-masing memegang 1 porsi tuntas → 100%.
 	assertMemberProgress(t, hostView.Group.Members, "u-host", 100)
 	assertMemberProgress(t, hostView.Group.Members, "u-shy", 100)
 	assertMemberProgress(t, hostView.Group.Members, "u-shy2", 100)
-	// Sudut pandang anggota biasa (u-shy): dirinya & u-shy2 sama-sama tanpa
-	// consent → keduanya null.
-	assertMemberProgressNil(t, memberView.Group.Members, "u-shy")
+	// Sudut pandang anggota biasa (u-shy): dirinya SENDIRI tetap melihat
+	// progresnya walau tanpa consent (consent membatasi pandangan orang lain,
+	// bukan diri sendiri); u-shy2 (orang lain, tanpa consent) tetap null.
+	assertMemberProgress(t, memberView.Group.Members, "u-shy", 100)
 	assertMemberProgressNil(t, memberView.Group.Members, "u-shy2")
 }
 

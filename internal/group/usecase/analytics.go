@@ -165,7 +165,7 @@ func (s *Service) contributions(ctx context.Context, groupID, viewerID string, m
 		// MemberContribution (nama kosong bila tanpa consent sudah di member).
 		// Host melihat semua: angka diisi walau anggota belum consent.
 		memberView := buildMember(member, v, nil)
-		if v.canSeeProgress(member.ProgressVisible) {
+		if v.canSeeProgress(member.UserID, member.ProgressVisible) {
 			memberView = buildMemberWithProgress(member, v, held)
 		}
 

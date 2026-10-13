@@ -330,6 +330,57 @@ func TestPrivacy_HiddenMemberGatedFromOthers(t *testing.T) {
 	}
 }
 
+// TestPrivacy_SelfSeesOwnProgressWhenHidden mengunci aturan lewat endpoint Detail
+// yang sesungguhnya: anggota yang menyembunyikan progresnya sendiri TETAP melihat
+// progressPercent-nya sendiri. Consent membatasi apa yang orang LAIN lihat, bukan
+// apa yang kita lihat tentang diri kita. Regresi: dulu angkanya null untuk diri
+// sendiri juga.
+func TestPrivacy_SelfSeesOwnProgressWhenHidden(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	group, _ := svc.CreateGroup(context.Background(), CreateGroupInput{
+		HostUserID: "u-host", Name: "G", Mode: "estafet",
+		TargetDate: day(2026, 10, 6), Timezone: "UTC",
+	})
+	// u-self menyembunyikan progresnya, dan memegang porsi yang sudah tuntas.
+	store.members[group.ID] = append(store.members[group.ID], repository.MemberRow{
+		UserID: "u-self", Role: grouventity.MemberRoleMember, ProgressVisible: false,
+		MembershipStatus: grouventity.MembershipActive, JoinedAt: time.Now(), Name: "u-self",
+	})
+	store.slots[group.ID] = append(store.slots[group.ID],
+		slotDone(group.ID, day(2026, 9, 12), "u-self"))
+
+	// Grup harus sudah mulai agar roster progres dihitung (rosterProgress
+	// mengembalikan nil saat belum start / ruang tunggu).
+	g := store.groups[group.ID]
+	g.IsStarted = true
+	store.groups[group.ID] = g
+
+	detail, err := svc.Detail(context.Background(), group.ID, "u-self")
+	if err != nil {
+		t.Fatalf("Detail: %v", err)
+	}
+
+	var found bool
+	for _, m := range detail.Group.Members {
+		if m.ID != "u-self" {
+			continue
+		}
+		found = true
+		if m.HasConsent {
+			t.Error("hasConsent diri sendiri harus tetap false (tak dipaksa true)")
+		}
+		if m.ProgressPercent == nil {
+			t.Fatal("pemanggil harus melihat progressPercent-nya sendiri walau menyembunyikannya")
+		}
+		if *m.ProgressPercent != 100 {
+			t.Errorf("progressPercent diri sendiri = %d, mau 100", *m.ProgressPercent)
+		}
+	}
+	if !found {
+		t.Fatalf("anggota u-self tak ada di roster, dapat %+v", detail.Group.Members)
+	}
+}
+
 // TestPrivacy_NewMemberVisibleByDefault memastikan anggota yang BARU bergabung
 // (via CreateGroup untuk host, dan via Join untuk anggota) tampil TERLIHAT
 // secara bawaan — tidak ada yang disembunyikan sampai ia memilih menyembunyikan.

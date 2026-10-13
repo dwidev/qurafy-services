@@ -57,6 +57,49 @@ func TestBuildMemberWithProgress_ConsentGatesPercent(t *testing.T) {
 	})
 }
 
+// TestBuildMember_SelfProgressAlwaysVisible mengunci aturan: consent mengatur
+// apa yang orang LAIN lihat, bukan apa yang kita lihat tentang diri sendiri.
+// Jadi pemanggil yang memilih menyembunyikan progresnya (ProgressVisible:false)
+// TETAP melihat progressPercent-nya sendiri; yang tertahan hanyalah anggota lain.
+//
+// Regresi: sebelum perbaikan, canSeeProgress tak menerima identitas anggota, jadi
+// pemanggil ikut tertahan oleh consent-nya sendiri → angkanya null (bug).
+func TestBuildMember_SelfProgressAlwaysVisible(t *testing.T) {
+	self := viewer{ID: "u-self"}
+	member := repository.MemberRow{UserID: "u-self", Role: grouventity.MemberRoleMember, ProgressVisible: false}
+	progress := 42
+
+	// Diri sendiri, meski tanpa consent → angka tetap terlihat.
+	own := buildMemberFull(member, self, map[string]int{"u-self": progress})
+	if own.ProgressPercent == nil || *own.ProgressPercent != progress {
+		t.Fatalf("pemanggil harus lihat progresnya sendiri walau disembunyikan, dapat %v", own.ProgressPercent)
+	}
+	// hasConsent tetap nilai asli (flag tak ikut dibuka).
+	if own.HasConsent {
+		t.Fatalf("hasConsent tetap false untuk anggota ini, tak dipaksa true")
+	}
+
+	// Orang lain tanpa consent → tetap tersembunyi.
+	other := repository.MemberRow{UserID: "u-other", Role: grouventity.MemberRoleMember, ProgressVisible: false}
+	seen := buildMemberFull(other, self, map[string]int{"u-other": progress})
+	if seen.ProgressPercent != nil {
+		t.Fatalf("anggota lain tanpa consent harus null, dapat %v", *seen.ProgressPercent)
+	}
+
+	// buildMemberDetail (analytics) juga harus membuka readings untuk diri sendiri.
+	detail := buildMemberDetail(member, self, map[string]int{"u-self": progress},
+		[]grouventity.MemberReading{{ID: "r1"}}, 3, 2, 7)
+	if len(detail.Readings) == 0 || detail.PortionsDone != 2 || detail.VersesRead != 7 {
+		t.Fatalf("analytics diri sendiri harus terlihat, dapat %+v", detail)
+	}
+	// Orang lain tanpa consent: readings kosong + angka 0.
+	hidden := buildMemberDetail(other, self, map[string]int{"u-other": progress},
+		[]grouventity.MemberReading{{ID: "r1"}}, 3, 2, 7)
+	if len(hidden.Readings) != 0 || hidden.PortionsDone != 0 || hidden.VersesRead != 0 {
+		t.Fatalf("analytics anggota lain tanpa consent harus kosong/0, dapat %+v", hidden)
+	}
+}
+
 // TestBuildMemberFull_AddsProgressWhenProvided memastikan progres dipasang bila
 // tersedia di map & consent ada; host mendapat progres walau anggota tanpa consent.
 func TestBuildMemberFull_AddsProgressWhenProvided(t *testing.T) {

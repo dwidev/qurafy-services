@@ -35,7 +35,7 @@ Khatam Bareng memungkinkan sekelompok pengguna **menuntaskan bacaan bersama-sama
 **Aturan yang mengikat wire shape:**
 
 1. **Tanpa peringkat.** Jangan kirim field yang mengurutkan/membandingkan anggota — termasuk di analitik & riwayat (`BR-GROUP-3`).
-2. **Progress terlihat secara bawaan.** Anggota baru langsung TERLIHAT ke anggota lain; yang bisa dilakukan anggota adalah **menyembunyikan** lewat Setelan Privasi setelah bergabung. Bila disembunyikan, angkanya **tidak** dikirim — bukan `0`. Pakai `hasConsent` + `progressPercent` (nullable). Host selalu melihat semuanya (`BR-GROUP-1` pengecualian host).
+2. **Progress terlihat secara bawaan.** Anggota baru langsung TERLIHAT ke anggota lain; yang bisa dilakukan anggota adalah **menyembunyikan** lewat Setelan Privasi setelah bergabung. Bila disembunyikan, angkanya **tidak** dikirim — bukan `0`. Pakai `hasConsent` + `progressPercent` (nullable). Host selalu melihat semuanya (`BR-GROUP-1` pengecualian host), dan **diri sendiri selalu melihat progresnya sendiri** walau disembunyikan (pengecualian diri sendiri) — consent membatasi apa yang *orang lain* lihat.
 3. **Mode terkunci** setelah grup dibuat — tak ada endpoint ganti mode.
 4. **Konten pribadi tak bocor** ke grup (refleksi, catatan tadabbur tidak ada di payload grup; `BR-GROUP-5`).
 5. **`missed` netral** — tidak ada makna "gagal".
@@ -70,7 +70,7 @@ Khatam Bareng memungkinkan sekelompok pengguna **menuntaskan bacaan bersama-sama
 | 6   | Host                         | **Free**: kelola 1 grup, maks **5 anggota**. **Pro**: maks **50 anggota**, boleh kelola beberapa grup (`BR-GROUP-7`)                                                  |
 | 7   | Join                         | Selalu **gratis, tanpa batas** untuk semua tier (`BR-GROUP-6`)                                                                                                     |
 | 8   | Anggota baru di tengah jalan | Mengikuti **bagian tersisa**; bagian yang belum tersentuh **dihitung ulang** (`BR-GROUP-10`) — lihat §3.A.4                                                        |
-| 9   | Visibilitas kemajuan         | Kemajuan anggota **terlihat secara bawaan**; anggota dapat **menyembunyikannya** lewat Setelan Privasi setelah bergabung (`BR-GROUP-1`). Host selalu melihat semuanya. Field wire: `hasConsent` + `progressPercent` (nullable) |
+| 9   | Visibilitas kemajuan         | Kemajuan anggota **terlihat secara bawaan**; anggota dapat **menyembunyikannya** lewat Setelan Privasi setelah bergabung (`BR-GROUP-1`). Host selalu melihat semuanya; **diri sendiri selalu melihat progresnya sendiri** walau disembunyikan. Field wire: `hasConsent` + `progressPercent` (nullable) |
 | 10  | Grup idle                    | Diarsipkan otomatis setelah **90 hari tanpa kegiatan**, dapat dipulihkan, tidak pernah dihapus (`BR-GROUP-9`)                                                      |
 | 11  | Kapasitas                    | Atomik `FOR UPDATE` saat join untuk mencegah race (`GROUP_FULL`)                                                                                                     |
 
@@ -332,7 +332,7 @@ Prefix: `/api/v1/khatam/groups`. Semua endpoint butuh Auth (Security Headers + B
 
 > **Aturan host:** pemanggil yang merupakan host grup selalu menerima `progressPercent` seluruh anggota, walau `hasConsent` anggota itu `false`. `hasConsent` tetap `false` (apa adanya) — klien host boleh menampilkan angka tanpa label "tersembunyi".
 >
-> **Aturan non-host:** klien memaksa `visibleProgress = hasConsent ? progressPercent : null`. UI menampilkan `"Tersembunyi"` saat `null`.
+> **Aturan non-host:** klien memaksa `visibleProgress = (hasConsent || isMe) ? progressPercent : null`. UI menampilkan `"Tersembunyi"` saat `null`. Baris `isMe:true` **tak pernah** `null` untuk dirinya sendiri — server sudah memastikan anggota selalu menerima progresnya sendiri, apa pun pilihan privasinya.
 >
 > **Definisi `progressPercent`:** porsi `done` ÷ total porsi yang sedang/pernah dipegang anggota (dibulatkan ke bawah) — **sama** dengan `portionsDone`/`portionsTaken` di analitik, sehingga roster dan analytics konsisten. Anggota yang belum pernah memegang porsi → `null` (bukan `0`).
 
@@ -417,7 +417,7 @@ Sumber tunggal halaman **Analitik grup**.
 
 **Field turunan (jangan dikirim backend, dihitung klien):** `latestPercent`, `deltaPercent`, `totalVersesRead`, `surahsTouched`, `daysRemaining`, `visibleProgress`, `holderLabel`, `initials`.
 
-**Aturan consent di analytics:** bagi **anggota biasa**, anggota `hasConsent:false` **wajib** membawa `readings: []` + seluruh angka `0`/`null`, dan bacaan milik **pemegang tersembunyi** (`isHidden:true` di papan) **tidak** boleh muncul di `memberDetails`. **Pengecualian host:** host melihat `readings`, `portionsDone`, `portionsTaken`, `versesRead`, dan `progressPercent` **seluruh** anggota apa adanya (tanpa nol paksa); `hasConsent` tetap `false` bila anggota belum consent.
+**Aturan consent di analytics:** bagi **anggota biasa**, anggota `hasConsent:false` **wajib** membawa `readings: []` + seluruh angka `0`/`null`, dan bacaan milik **pemegang tersembunyi** (`isHidden:true` di papan) **tidak** boleh muncul di `memberDetails`. **Pengecualian host:** host melihat `readings`, `portionsDone`, `portionsTaken`, `versesRead`, dan `progressPercent` **seluruh** anggota apa adanya (tanpa nol paksa); `hasConsent` tetap `false` bila anggota belum consent. **Pengecualian diri sendiri:** anggota yang menyembunyikan progresnya **tetap** melihat `readings` + angka miliknya sendiri apa adanya di `memberDetails`/`contributions` — consent-nya hanya menyembunyikan dirinya dari **pandangan orang lain**.
 
 #### 6.0.6 `GroupArchiveSummary` (riwayat)
 

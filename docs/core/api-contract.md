@@ -1771,9 +1771,9 @@ Model Dart UI mobile **dipetakan 1:1** ke objek di bawah (nama field sama, camel
 | `isMe`            | bool       | tidak    | Anggota ini pemanggil — dipakai klien untuk "giliranmu".                                       |
 | `membershipStatus` | string    | tidak    | `"active"` (anggota penuh) atau `"pending"` (diundang, belum Terima). Tampil di roster host; `pending` tanpa progres. |
 | `hasConsent`      | bool       | tidak    | Visibilitas progres ke anggota lain. **Bawaan `true` (terlihat)**; anggota dapat menyembunyikan lewat Setelan Privasi setelah bergabung. Dilaporkan apa adanya, termasuk ke host. |
-| `progressPercent` | int (0–100) | **ya**   | **Bermakna bila `hasConsent:true` ATAU pemanggil host.** Bila `false` **dan bukan host**, server kirim `null` — **jangan `0`**. |
+| `progressPercent` | int (0–100) | **ya**   | **Bermakna bila `hasConsent:true` ATAU pemanggil host ATAU baris milik pemanggil sendiri (`isMe:true`).** Bila `false`, bukan host, dan bukan diri sendiri → server kirim `null` — **jangan `0`**. |
 
-> Aturan klien **non-host**: `visibleProgress = hasConsent ? progressPercent : null`; UI menampilkan **"Tersembunyi"** saat `null`.
+> Aturan klien **non-host**: `visibleProgress = (hasConsent || isMe) ? progressPercent : null`; UI menampilkan **"Tersembunyi"** saat `null`. Baris `isMe:true` tak pernah `null` untuk dirinya sendiri — server selalu mengirim progres anggota itu sendiri, apa pun pilihan privasinya. (Host menerima seluruh angka apa pun `hasConsent`-nya.)
 >
 > **Aturan host:** pemanggil host selalu menerima `progressPercent` seluruh anggota (walau `hasConsent:false`). `hasConsent` tetap `false`; host boleh menampilkan angkanya tanpa label "tersembunyi".
 >
@@ -1942,7 +1942,7 @@ Sumber tunggal layar **Analitik grup** (§3.20.14).
 
 **Field turunan (JANGAN dikirim server, dihitung klien):** `latestPercent`, `deltaPercent`, `totalVersesRead`, `surahsTouched`, `daysRemaining`, `visibleProgress`, `holderLabel`, `initials`.
 
-**Aturan consent di analytics:** bagi **anggota biasa**, anggota `hasConsent:false` **wajib** membawa `readings: []` + seluruh angka `0`/`null`, dan bacaan milik pemegang tersembunyi (`isHidden:true` di papan) **tidak** muncul di `memberDetails`. **Pengecualian host:** host melihat `readings`/angka **seluruh** anggota apa adanya (tanpa nol paksa); `hasConsent` tetap `false` bila belum consent.
+**Aturan consent di analytics:** bagi **anggota biasa**, anggota `hasConsent:false` **wajib** membawa `readings: []` + seluruh angka `0`/`null`, dan bacaan milik pemegang tersembunyi (`isHidden:true` di papan) **tidak** muncul di `memberDetails`. **Pengecualian host:** host melihat `readings`/angka **seluruh** anggota apa adanya (tanpa nol paksa); `hasConsent` tetap `false` bila belum consent. **Pengecualian diri sendiri:** anggota yang menyembunyikan progresnya **tetap** melihat `readings` + angka miliknya sendiri apa adanya di `memberDetails`/`contributions`.
 
 #### `GroupArchiveSummary` (riwayat)
 

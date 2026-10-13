@@ -77,9 +77,18 @@ type viewer struct {
 	IsHost bool
 }
 
-// canSeeProgres mengembalikan benar bila pemanggil boleh melihat progres
-// anggota tersebut: anggota sudah consent, ATAU pemanggil adalah host.
-func (v viewer) canSeeProgress(memberConsent bool) bool {
+// canSeeProgress mengembalikan benar bila pemanggil boleh melihat progres
+// anggota tersebut: porsi itu MILIK PEMANGGIL SENDIRI (selalu boleh — consent
+// mengatur apa yang orang LAIN lihat, bukan apa yang kita lihat tentang diri
+// sendiri), ATAU anggota sudah consent, ATAU pemanggil adalah host.
+//
+// memberID wajib dikirim: tanpa itu, pemanggil yang memilih menyembunyikan
+// progresnya sendiri akan ikut tertahan dan melihat angkanya sebagai null —
+// padahal hanya orang lain yang boleh tertahan.
+func (v viewer) canSeeProgress(memberID string, memberConsent bool) bool {
+	if memberID != "" && memberID == v.ID {
+		return true
+	}
 	return memberConsent || v.IsHost
 }
 
@@ -132,7 +141,7 @@ func buildMember(m repository.MemberRow, v viewer, progress *int) grouventity.Gr
 		HasConsent:       v.hasConsentWire(m.ProgressVisible),
 	}
 
-	if status == grouventity.MembershipActive && v.canSeeProgress(m.ProgressVisible) && progress != nil {
+	if status == grouventity.MembershipActive && v.canSeeProgress(m.UserID, m.ProgressVisible) && progress != nil {
 		p := *progress
 		member.ProgressPercent = &p
 	}
@@ -156,7 +165,7 @@ func buildMemberFull(m repository.MemberRow, v viewer, progressByUser map[string
 // dari porsi yang dipegangnya sendiri. Diisi bila consent ada ATAU pemanggil
 // host; tanpa itu angka tetap nil (BR-GROUP-1).
 func buildMemberWithProgress(m repository.MemberRow, v viewer, held []repository.RelaySlotRecord) grouventity.GroupMember {
-	if !v.canSeeProgress(m.ProgressVisible) {
+	if !v.canSeeProgress(m.UserID, m.ProgressVisible) {
 		return buildMember(m, v, nil)
 	}
 
@@ -220,8 +229,9 @@ func progressByUser(all []repository.RelaySlotRecord) map[string]int {
 func buildMemberDetail(m repository.MemberRow, v viewer, progressByUser map[string]int, readings []grouventity.MemberReading, portionsTaken, portionsDone, versesRead int) grouventity.MemberDetail {
 	member := buildMemberFull(m, v, progressByUser)
 
-	if !v.canSeeProgress(m.ProgressVisible) {
-		// Tanpa consent (dan bukan host): jangan bocorkan bacaan atau angka apa pun.
+	if !v.canSeeProgress(m.UserID, m.ProgressVisible) {
+		// Tanpa consent (dan bukan host, bukan diri sendiri): jangan bocorkan
+		// bacaan atau angka apa pun.
 		return grouventity.MemberDetail{
 			Member:        member,
 			Readings:      []grouventity.MemberReading{},
