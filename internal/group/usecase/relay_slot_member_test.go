@@ -191,6 +191,59 @@ func TestRelaySlotMember_RecordIdentityWins(t *testing.T) {
 	}
 }
 
+// TestRelaySlotMember_LeftMemberDoneSlotKeepsIdentity mengunci alasan kenapa
+// identitas pemegang di-JOIN dari users (bukan disaring ke anggota grup aktif):
+// porsi 'done' milik anggota yang sudah KELUAR tetap memegang assignee_id-nya,
+// jadi identitasnya tetap WAJIB terbaca dari record — bukan hilang karena
+// roster aktif tak lagi memuatnya.
+//
+// Catatan penting (perilaku saat ini): keterlihatan `member` tetap lewat gerbang
+// consent, dan consent diambil dari roster AKTIF (consentMap/effectiveConsent).
+// Anggota yang sudah keluar tak ada di roster itu, jadi porsinya tampil sebagai
+// `isHidden:true` (untuk semua pemandang, termasuk host) — namun data
+// identitasnya tetap terbawa di record. Tes ini mengunci bahwa identitas TIDAK
+// menguap dari record: begitu gerbang keterlihatan mengizinkan, nama & foto
+// tersedia tanpa perlu query ke group_members.
+func TestRelaySlotMember_LeftMemberDoneSlotKeepsIdentity(t *testing.T) {
+	svc, store, groupID := seedMemberObjectGroup(t)
+
+	// Anggota yang sudah keluar: barisnya tetap ada, status 'left'.
+	store.members[groupID] = append(store.members[groupID], repository.MemberRow{
+		UserID: "u-left", Role: grouventity.MemberRoleMember, ProgressVisible: true,
+		MembershipStatus: grouventity.MembershipLeft, JoinedAt: time.Now(), Name: "Anggota Keluar",
+	})
+
+	// Porsi 'done' milik si anggota keluar. Identitas menempel di record
+	// (hasil JOIN users) — bukan di roster aktif, yang tak lagi memuatnya.
+	doneSlot := slotDone(groupID, day(2026, 9, 10), "u-left")
+	doneSlot.ID = "slot-left-done"
+	doneSlot.Status = grouventity.RelaySlotDone
+	doneSlot.AssigneeName = strPtr("Anggota Keluar")
+	doneSlot.AssigneeImage = strPtr("https://cdn.example/left.png")
+	store.slots[groupID] = append(store.slots[groupID], doneSlot)
+
+	// Pemegang porsi ini (u-left) TETAP membawa identitasnya lewat record, apa pun
+	// gerbang keterlihatan yang berlaku — inilah yang dijaga agar JOIN ke users
+	// tak diganti menjadi JOIN ke group_members saja.
+	holder := holderIdentity(doneSlot, map[string]string{}, map[string]*string{})
+	if holder.Name != "Anggota Keluar" {
+		t.Errorf("identitas porsi anggota keluar harus terbaca dari record, dapat %q", holder.Name)
+	}
+	if holder.Image == nil || *holder.Image != "https://cdn.example/left.png" {
+		t.Errorf("foto identitas porsi anggota keluar harus terbaca dari record, dapat %v", holder.Image)
+	}
+
+	// Sanity: porsi ini tetap muncul di papan (tak terbuang), kendati gerbang
+	// keterlihatan consent menandainya tersembunyi bagi pemandang non-pemilik.
+	slots, _, err := svc.RelaySlots(context.Background(), groupID, "u-host", pagParams(20, 1), "done", nil)
+	if err != nil {
+		t.Fatalf("RelaySlots: %v", err)
+	}
+	if got := slotByID(slots, "slot-left-done"); got == nil {
+		t.Fatalf("porsi done anggota keluar harus tetap muncul di papan, dapat %+v", slots)
+	}
+}
+
 // slotByID mencari porsi berdasarkan id di irisan hasil.
 func slotByID(slots []grouventity.RelaySlot, id string) *grouventity.RelaySlot {
 	for i := range slots {

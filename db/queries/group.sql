@@ -316,6 +316,18 @@ ORDER BY day_number ASC, slot_start ASC NULLS FIRST, start_surah, start_ayah;
 -- profil di-JOIN langsung dari users pada assignee_id, jadi tak perlu query
 -- roster terpisah per halaman (bukan N+1). LEFT JOIN: porsi tanpa pemegang
 -- (belum diambil) tetap ikut dengan kolom identitas NULL.
+--
+-- JANGAN ganti JOIN ini menjadi lewat group_members ("hanya anggota"). Alasannya:
+--   (a) assignee_id FK-nya ke users, dan porsi 'done' milik anggota yang sudah
+--       keluar TIDAK dilepas (Leave hanya melepas status scheduled/running, lihat
+--       OpenSlotsByAssignee) — jadi pemegang historis bisa bukan lagi anggota
+--       aktif. Menyaring ke anggota aktif akan menghilangkan nama porsi 'done'
+--       sah milik kolega yang sudah keluar.
+--   (b) Soal performa: planner sudah memakai users_pkey. Saat users kecil ia
+--       memilih Hash Join; begitu users membesar ia otomatis beralih ke
+--       Nested Loop + Memoize + Index Scan users_pkey (bukan scan penuh).
+--       Menambah join ke group_members tak mempercepat apa pun (dibuktikan
+--       EXPLAIN: plan identik, bahkan sedikit lebih lambat).
 SELECT s.id, s.group_id, s.assignee_id, s.day_number, s.scheduled_date,
        s.slot_start, s.slot_end, s.start_surah, s.start_ayah, s.end_surah,
        s.end_ayah, s.status, s.open_for_relay, s.completed_at, s.created_at,

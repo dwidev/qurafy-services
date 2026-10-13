@@ -2278,6 +2278,19 @@ type ListRelaySlotsPagedRow struct {
 // profil di-JOIN langsung dari users pada assignee_id, jadi tak perlu query
 // roster terpisah per halaman (bukan N+1). LEFT JOIN: porsi tanpa pemegang
 // (belum diambil) tetap ikut dengan kolom identitas NULL.
+//
+// JANGAN ganti JOIN ini menjadi lewat group_members ("hanya anggota"). Alasannya:
+//
+//	(a) assignee_id FK-nya ke users, dan porsi 'done' milik anggota yang sudah
+//	    keluar TIDAK dilepas (Leave hanya melepas status scheduled/running, lihat
+//	    OpenSlotsByAssignee) — jadi pemegang historis bisa bukan lagi anggota
+//	    aktif. Menyaring ke anggota aktif akan menghilangkan nama porsi 'done'
+//	    sah milik kolega yang sudah keluar.
+//	(b) Soal performa: planner sudah memakai users_pkey. Saat users kecil ia
+//	    memilih Hash Join; begitu users membesar ia otomatis beralih ke
+//	    Nested Loop + Memoize + Index Scan users_pkey (bukan scan penuh).
+//	    Menambah join ke group_members tak mempercepat apa pun (dibuktikan
+//	    EXPLAIN: plan identik, bahkan sedikit lebih lambat).
 func (q *Queries) ListRelaySlotsPaged(ctx context.Context, arg ListRelaySlotsPagedParams) ([]ListRelaySlotsPagedRow, error) {
 	rows, err := q.db.Query(ctx, listRelaySlotsPaged,
 		arg.GroupID,
