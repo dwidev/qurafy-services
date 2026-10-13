@@ -223,18 +223,19 @@ func progressByUser(all []repository.RelaySlotRecord) map[string]int {
 	return out
 }
 
-// buildMemberDetail merakit rincian satu anggota untuk analytics. Anggota tanpa
-// consent memakai readings kosong + angka 0 — kecuali pemanggil host, yang
-// melihat semuanya (§6.0.5).
-func buildMemberDetail(m repository.MemberRow, v viewer, progressByUser map[string]int, readings []grouventity.MemberReading, portionsTaken, portionsDone, versesRead int) grouventity.MemberDetail {
+// buildMemberDetail merakit ringkasan satu anggota untuk analytics — TANPA
+// daftar bacaan: rincian porsi dipindah ke endpoint
+// GET /groups/{id}/analytics/relay/{userId} (MemberRelayAnalytics) supaya
+// payload analitik tetap ringan. Anggota tanpa consent memakai angka 0 —
+// kecuali pemanggil host, yang melihat semuanya (§6.0.5).
+func buildMemberDetail(m repository.MemberRow, v viewer, progressByUser map[string]int, portionsTaken, portionsDone, versesRead int) grouventity.MemberDetail {
 	member := buildMemberFull(m, v, progressByUser)
 
 	if !v.canSeeProgress(m.UserID, m.ProgressVisible) {
 		// Tanpa consent (dan bukan host, bukan diri sendiri): jangan bocorkan
-		// bacaan atau angka apa pun.
+		// angka apa pun.
 		return grouventity.MemberDetail{
 			Member:        member,
-			Readings:      []grouventity.MemberReading{},
 			PortionsDone:  0,
 			PortionsTaken: 0,
 			VersesRead:    0,
@@ -243,7 +244,6 @@ func buildMemberDetail(m repository.MemberRow, v viewer, progressByUser map[stri
 
 	return grouventity.MemberDetail{
 		Member:        member,
-		Readings:      readings,
 		PortionsDone:  portionsDone,
 		PortionsTaken: portionsTaken,
 		VersesRead:    versesRead,

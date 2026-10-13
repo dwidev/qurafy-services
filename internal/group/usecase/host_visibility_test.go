@@ -121,12 +121,13 @@ func TestHostSeesAll_RelaySlotsBoard(t *testing.T) {
 	}
 }
 
-// TestHostSeesAll_Analytics: analytics host membawa readings & angka anggota
-// tanpa consent; hasConsent tetap nilai asli.
+// TestHostSeesAll_Analytics: analytics host membawa angka anggota tanpa
+// consent (rincian bacaan ada di endpoint relay per user); hasConsent tetap
+// nilai asli.
 func TestHostSeesAll_Analytics(t *testing.T) {
 	svc, _, groupID := seedHostVisibilityGroup(t)
 
-	analytic, err := svc.Analytics(context.Background(), groupID, "u-host")
+	analytic, err := svc.Analytics(context.Background(), groupID, "u-host", AnalyticsParams{})
 	if err != nil {
 		t.Fatalf("Analytics: %v", err)
 	}
@@ -140,11 +141,20 @@ func TestHostSeesAll_Analytics(t *testing.T) {
 	if shy == nil {
 		t.Fatal("u-shy harus ada di memberDetails")
 	}
-	if len(shy.Readings) == 0 || shy.PortionsDone == 0 || shy.VersesRead == 0 {
-		t.Fatalf("host harus melihat rincian u-shy, dapat %+v", shy)
+	if shy.PortionsDone == 0 || shy.VersesRead == 0 || shy.PortionsTaken == 0 {
+		t.Fatalf("host harus melihat angka u-shy, dapat %+v", shy)
 	}
 	if shy.Member.HasConsent {
 		t.Fatal("hasConsent harus tetap nilai asli (false) meski angka terlihat")
+	}
+
+	// Rincian bacaan kini lewat endpoint relay per user — host melihat penuh.
+	relay, err := svc.MemberRelayAnalytics(context.Background(), groupID, "u-host", "u-shy")
+	if err != nil {
+		t.Fatalf("MemberRelayAnalytics: %v", err)
+	}
+	if len(relay.Readings) == 0 || relay.PortionsDone == 0 || relay.VersesRead == 0 {
+		t.Fatalf("host harus melihat rincian porsi u-shy, dapat %+v", relay)
 	}
 }
 

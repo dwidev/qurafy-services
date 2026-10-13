@@ -3,11 +3,13 @@ package handler
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 
+	"qurafy-services/internal/group/usecase"
 	"qurafy-services/pkg/apperror"
 	"qurafy-services/pkg/httpresponse"
 	"qurafy-services/pkg/pagination"
@@ -76,20 +78,65 @@ func (h *Handler) RelaySlots(w http.ResponseWriter, r *http.Request) {
 	httpresponse.Paginated(w, http.StatusOK, slots, meta)
 }
 
-// Analytics — GET /groups/{groupId}/analytics. Read-only (§6.14).
+// Analytics — GET /groups/{groupId}/analytics?month=&year=. Read-only (§6.14).
+// month/year memilih bulan consistency calendar; tanpa parameter = bulan
+// berjalan di zona host.
 func (h *Handler) Analytics(w http.ResponseWriter, r *http.Request) {
 	userID, ok := h.userID(w, r)
 	if !ok {
 		return
 	}
 
-	analytics, err := h.groups.Analytics(r.Context(), chi.URLParam(r, "groupId"), userID)
+	params := usecase.AnalyticsParams{}
+	query := r.URL.Query()
+	if raw := strings.TrimSpace(query.Get("month")); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 || n > 12 {
+			httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "month must be 1-12"))
+			return
+		}
+		params.Month = n
+	}
+	if raw := strings.TrimSpace(query.Get("year")); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 2000 || n > 2200 {
+			httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "year must be a valid calendar year"))
+			return
+		}
+		params.Year = n
+	}
+
+	analytics, err := h.groups.Analytics(r.Context(), chi.URLParam(r, "groupId"), userID, params)
 	if err != nil {
 		httpresponse.AppError(w, err)
 		return
 	}
 
 	httpresponse.Success(w, http.StatusOK, analytics)
+}
+
+// MemberRelayAnalytics — GET /groups/{groupId}/analytics/relay/{userId}.
+// Rincian porsi (relay slots) satu anggota; di-hit mobile saat kartu anggota
+// di-tap (§6.14). Consent ditegakkan di usecase.
+func (h *Handler) MemberRelayAnalytics(w http.ResponseWriter, r *http.Request) {
+	userID, ok := h.userID(w, r)
+	if !ok {
+		return
+	}
+
+	memberID := chi.URLParam(r, "userId")
+	if strings.TrimSpace(memberID) == "" {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "userId is required"))
+		return
+	}
+
+	result, err := h.groups.MemberRelayAnalytics(r.Context(), chi.URLParam(r, "groupId"), userID, memberID)
+	if err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	httpresponse.Success(w, http.StatusOK, result)
 }
 
 // History — GET /groups/history. Daftar riwayat grup (§6.15).

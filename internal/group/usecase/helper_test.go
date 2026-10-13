@@ -86,17 +86,16 @@ func TestBuildMember_SelfProgressAlwaysVisible(t *testing.T) {
 		t.Fatalf("anggota lain tanpa consent harus null, dapat %v", *seen.ProgressPercent)
 	}
 
-	// buildMemberDetail (analytics) juga harus membuka readings untuk diri sendiri.
-	detail := buildMemberDetail(member, self, map[string]int{"u-self": progress},
-		[]grouventity.MemberReading{{ID: "r1"}}, 3, 2, 7)
-	if len(detail.Readings) == 0 || detail.PortionsDone != 2 || detail.VersesRead != 7 {
+	// buildMemberDetail (analytics) membuka ANGKA untuk diri sendiri; rincian
+	// bacaan pindah ke MemberRelayAnalytics (endpoint relay per user).
+	detail := buildMemberDetail(member, self, map[string]int{"u-self": progress}, 3, 2, 7)
+	if detail.PortionsDone != 2 || detail.VersesRead != 7 || detail.PortionsTaken != 3 {
 		t.Fatalf("analytics diri sendiri harus terlihat, dapat %+v", detail)
 	}
-	// Orang lain tanpa consent: readings kosong + angka 0.
-	hidden := buildMemberDetail(other, self, map[string]int{"u-other": progress},
-		[]grouventity.MemberReading{{ID: "r1"}}, 3, 2, 7)
-	if len(hidden.Readings) != 0 || hidden.PortionsDone != 0 || hidden.VersesRead != 0 {
-		t.Fatalf("analytics anggota lain tanpa consent harus kosong/0, dapat %+v", hidden)
+	// Orang lain tanpa consent: angka 0.
+	hidden := buildMemberDetail(other, self, map[string]int{"u-other": progress}, 3, 2, 7)
+	if hidden.PortionsDone != 0 || hidden.VersesRead != 0 || hidden.PortionsTaken != 0 {
+		t.Fatalf("analytics anggota lain tanpa consent harus 0, dapat %+v", hidden)
 	}
 }
 
@@ -145,20 +144,19 @@ func TestEffectiveConsent_HostForcesAllVisible(t *testing.T) {
 	}
 }
 
-// TestBuildMemberDetail_HostSeesAll memastikan host melihat readings & angka
-// anggota tanpa consent; anggota biasa tidak.
+// TestBuildMemberDetail_HostSeesAll memastikan host melihat angka anggota tanpa
+// consent; anggota biasa tidak. (Rincian bacaan kini di MemberRelayAnalytics.)
 func TestBuildMemberDetail_HostSeesAll(t *testing.T) {
-	readings := []grouventity.MemberReading{{ID: "r-1"}}
 	shy := repository.MemberRow{UserID: "u-shy", Name: "Shy", ProgressVisible: false}
 
-	memberDetail := buildMemberDetail(shy, viewer{ID: "v"}, nil, readings, 3, 2, 120)
-	if len(memberDetail.Readings) != 0 || memberDetail.PortionsDone != 0 || memberDetail.VersesRead != 0 {
+	memberDetail := buildMemberDetail(shy, viewer{ID: "v"}, nil, 3, 2, 120)
+	if memberDetail.PortionsDone != 0 || memberDetail.VersesRead != 0 || memberDetail.PortionsTaken != 0 {
 		t.Fatalf("anggota biasa tidak boleh lihat rincian tanpa consent: %+v", memberDetail)
 	}
 
-	hostDetail := buildMemberDetail(shy, viewer{ID: "u-host", IsHost: true}, nil, readings, 3, 2, 120)
-	if len(hostDetail.Readings) != 1 || hostDetail.PortionsDone != 2 || hostDetail.VersesRead != 120 {
-		t.Fatalf("host harus lihat semua rincian: %+v", hostDetail)
+	hostDetail := buildMemberDetail(shy, viewer{ID: "u-host", IsHost: true}, nil, 3, 2, 120)
+	if hostDetail.PortionsTaken != 3 || hostDetail.PortionsDone != 2 || hostDetail.VersesRead != 120 {
+		t.Fatalf("host harus lihat semua angka: %+v", hostDetail)
 	}
 }
 

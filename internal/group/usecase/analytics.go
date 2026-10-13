@@ -10,10 +10,18 @@ import (
 	"qurafy-services/pkg/timeutil"
 )
 
+// AnalyticsParams membawa navigasi rentang analitik grup: month/year memilih
+// bulan consistency calendar (0/0 = bulan berjalan di zona host).
+type AnalyticsParams struct {
+	Month int
+	Year  int
+}
+
 // Analytics merakit Analitik grup (read-only, §6.14). Consent dijaga ketat:
 // anggota tanpa consent membawa readings kosong + angka 0, dan bacaan pemegang
 // tersembunyi tidak muncul di memberDetails siapa pun (BR-GROUP-1, §6.0.5).
-func (s *Service) Analytics(ctx context.Context, groupID, userID string) (grouventity.GroupAnalytics, error) {
+// Rincian porsi per anggota TIDAK di sini — lihat MemberRelayAnalytics.
+func (s *Service) Analytics(ctx context.Context, groupID, userID string, params AnalyticsParams) (grouventity.GroupAnalytics, error) {
 	record, err := s.memberGroup(ctx, groupID, userID)
 	if err != nil {
 		return grouventity.GroupAnalytics{}, err
@@ -69,6 +77,22 @@ func (s *Service) Analytics(ctx context.Context, groupID, userID string) (grouve
 
 	analytic.CurrentStreak, analytic.LongestStreak = streak(all, today)
 	analytic.AveragePortionsPerDay = averagePerDay(all, today)
+
+	// Blok meniru analitik personal (§6.0.4): prayer distribution & bar
+	// mingguan dari sesi baca grup; calendar dari query month/year handler.
+	dist, weekly, err := s.analyticsActivity(ctx, groupID, loc, today)
+	if err != nil {
+		return grouventity.GroupAnalytics{}, err
+	}
+	analytic.PrayerDistribution = dist
+	analytic.WeeklyActivity = weekly
+
+	month := params.Month
+	year := params.Year
+	analytic.Calendar, err = s.calendarActivity(ctx, groupID, loc, today, month, year)
+	if err != nil {
+		return grouventity.GroupAnalytics{}, err
+	}
 
 	return analytic, nil
 }
@@ -149,7 +173,6 @@ func (s *Service) contributions(ctx context.Context, groupID, viewerID string, m
 		done := 0
 		taken := len(held)
 		versesRead := 0
-		readings := make([]grouventity.MemberReading, 0, len(held))
 
 		for _, rec := range held {
 			if rec.Status == grouventity.RelaySlotDone {
@@ -158,7 +181,6 @@ func (s *Service) contributions(ctx context.Context, groupID, viewerID string, m
 			if v := verseCount(rec); v != nil {
 				versesRead += *v
 			}
-			readings = append(readings, buildReading(rec))
 		}
 
 		// Kontribusi membawa angka apa adanya; privasi ditangani saat merakit
@@ -175,7 +197,7 @@ func (s *Service) contributions(ctx context.Context, groupID, viewerID string, m
 			PortionsTaken: taken,
 		})
 
-		details = append(details, buildMemberDetail(member, v, nil, readings, taken, done, versesRead))
+		details = append(details, buildMemberDetail(member, v, nil, taken, done, versesRead))
 	}
 
 	return contributions, details, nil

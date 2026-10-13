@@ -155,8 +155,9 @@ func TestSlotBreakdown_CountsOpenSeparately(t *testing.T) {
 }
 
 // TestAnalytics_ConsentGatesMemberReadings membuktikan bagi ANGGOTA BIASA,
-// anggota tanpa consent tampil dengan readings kosong + angka 0; pemegang dengan
-// consent membawa data. Pemanggil adalah anggota biasa, bukan host.
+// anggota tanpa consent tampil dengan ANGKA 0 di kartu analitik; pemegang dengan
+// consent membawa data. Rincian bacaan sendiri ada di MemberRelayAnalytics
+// (endpoint relay per user). Pemanggil adalah anggota biasa, bukan host.
 func TestAnalytics_ConsentGatesMemberReadings(t *testing.T) {
 	svc, store := newTestService(entitlement.TierFree)
 	ctx := context.Background()
@@ -187,7 +188,7 @@ func TestAnalytics_ConsentGatesMemberReadings(t *testing.T) {
 		slotDone(group.ID, day(2026, 9, 5), "u-shy"),
 	}
 
-	analytic, err := svc.Analytics(ctx, group.ID, "u-viewer")
+	analytic, err := svc.Analytics(ctx, group.ID, "u-viewer", AnalyticsParams{})
 	if err != nil {
 		t.Fatalf("Analytics: %v", err)
 	}
@@ -198,12 +199,12 @@ func TestAnalytics_ConsentGatesMemberReadings(t *testing.T) {
 	}
 
 	viewerDetail := byID["u-viewer"]
-	if len(viewerDetail.Readings) != 1 || viewerDetail.PortionsDone != 1 || viewerDetail.VersesRead != 1 {
-		t.Fatalf("anggota dengan consent harus punya bacaan: %+v", viewerDetail)
+	if viewerDetail.PortionsDone != 1 || viewerDetail.VersesRead != 1 {
+		t.Fatalf("anggota dengan consent harus membawa angka: %+v", viewerDetail)
 	}
 
 	shyDetail := byID["u-shy"]
-	if len(shyDetail.Readings) != 0 || shyDetail.PortionsDone != 0 || shyDetail.VersesRead != 0 || shyDetail.PortionsTaken != 0 {
+	if shyDetail.PortionsDone != 0 || shyDetail.VersesRead != 0 || shyDetail.PortionsTaken != 0 {
 		t.Fatalf("anggota tanpa consent harus kosong: %+v", shyDetail)
 	}
 
@@ -215,9 +216,9 @@ func TestAnalytics_ConsentGatesMemberReadings(t *testing.T) {
 	}
 }
 
-// TestAnalytics_HostSeesAllMembers membuktikan HOST melihat readings & angka
-// seluruh anggota, termasuk yang belum memberi consent — tidak ada yang
-// disembunyikan bagi host (BR-GROUP-1 dikecualikan untuk host).
+// TestAnalytics_HostSeesAllMembers membuktikan HOST melihat angka seluruh
+// anggota (rincian bacaan pindah ke MemberRelayAnalytics), termasuk yang belum
+// memberi consent — tidak ada yang disembunyikan bagi host.
 func TestAnalytics_HostSeesAllMembers(t *testing.T) {
 	svc, store := newTestService(entitlement.TierFree)
 	ctx := context.Background()
@@ -240,7 +241,7 @@ func TestAnalytics_HostSeesAllMembers(t *testing.T) {
 		slotDone(group.ID, day(2026, 9, 5), "u-shy"),
 	}
 
-	analytic, err := svc.Analytics(ctx, group.ID, "u-host")
+	analytic, err := svc.Analytics(ctx, group.ID, "u-host", AnalyticsParams{})
 	if err != nil {
 		t.Fatalf("Analytics: %v", err)
 	}
@@ -251,8 +252,8 @@ func TestAnalytics_HostSeesAllMembers(t *testing.T) {
 	}
 
 	shyDetail := byID["u-shy"]
-	if len(shyDetail.Readings) != 1 || shyDetail.PortionsDone != 1 || shyDetail.VersesRead != 1 {
-		t.Fatalf("host harus lihat bacaan anggota tanpa consent: %+v", shyDetail)
+	if shyDetail.PortionsDone != 1 || shyDetail.VersesRead != 1 {
+		t.Fatalf("host harus lihat angka anggota tanpa consent: %+v", shyDetail)
 	}
 	// hasConsent tetap nilai asli (false), walau angka terlihat host.
 	if shyDetail.Member.HasConsent {
@@ -285,7 +286,7 @@ func TestAnalytics_ProgressSeriesIsMonotonicCumulative(t *testing.T) {
 		{GroupID: group.ID, ScheduledDate: day(2026, 9, 9), Status: grouventity.RelaySlotScheduled, StartSurah: 1, StartAyah: 1, EndSurah: 1, EndAyah: 1},
 	}
 
-	analytic, err := svc.Analytics(ctx, group.ID, "u-host")
+	analytic, err := svc.Analytics(ctx, group.ID, "u-host", AnalyticsParams{})
 	if err != nil {
 		t.Fatalf("Analytics: %v", err)
 	}

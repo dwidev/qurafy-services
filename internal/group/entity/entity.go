@@ -295,13 +295,69 @@ type MemberReading struct {
 	TimeRange  string          `json:"timeRange"`
 }
 
-// MemberDetail adalah kontribusi + daftar bacaan satu anggota (§6.0.4.3).
+// MemberDetail adalah ringkasan satu anggota untuk kartu analitik (§6.0.4.3).
+// Sengaja TANPA daftar bacaan: rincian porsi per anggota memakan payload dan
+// berat di sisi klien, jadi ia dipindah ke endpoint khusus
+// GET /groups/{id}/analytics/relay/{userId} yang di-hit saat kartu anggota
+// di-tap (lihat MemberRelayAnalytics).
 type MemberDetail struct {
-	Member        GroupMember     `json:"member"`
-	Readings      []MemberReading `json:"readings"`
-	PortionsDone  int             `json:"portionsDone"`
-	PortionsTaken int             `json:"portionsTaken"`
-	VersesRead    int             `json:"versesRead"`
+	Member        GroupMember `json:"member"`
+	PortionsDone  int         `json:"portionsDone"`
+	PortionsTaken int         `json:"portionsTaken"`
+	VersesRead    int         `json:"versesRead"`
+}
+
+// PrayerDistribution adalah sebaran durasi baca kolektif grup per interval
+// sholat (detik). Key mengikuti timeutil.PrayerWindowKey: subuh, dhuha, dzuhur,
+// ashar, maghrib, isya, night. PrimeTimeWindow adalah label interval dengan
+// durasi terbesar ("Ba'da Subuh", dsb) — kosong bila belum ada sesi.
+type PrayerDistribution struct {
+	Subuh            int    `json:"subuh"`
+	Dhuha            int    `json:"dhuha"`
+	Dzuhur           int    `json:"dzuhur"`
+	Ashar            int    `json:"ashar"`
+	Maghrib          int    `json:"maghrib"`
+	Isya             int    `json:"isya"`
+	Night            int    `json:"night"`
+	PrimeTimeWindow  string `json:"primeTimeWindow"`
+	TotalSeconds     int    `json:"totalSeconds"`
+}
+
+// WeeklyBarGroup adalah satu batang aktivitas minguan grup: total menit baca
+// kolektif pada hari itu (agregat seluruh anggota).
+type WeeklyBarGroup struct {
+	Day             string `json:"day"`
+	Date            string `json:"date"`
+	DurationMinutes int    `json:"durationMinutes"`
+	IsToday         bool   `json:"isToday"`
+}
+
+// WeeklyActivityGroup adalah aktivitas mingguan grup: menit per hari pada
+// pekan (Senin–Minggu) yang memuat hari ini di zona host.
+type WeeklyActivityGroup struct {
+	WeekRange            string           `json:"weekRange"`
+	TotalDurationMinutes int              `json:"totalDurationMinutes"`
+	Bars                 []WeeklyBarGroup `json:"bars"`
+}
+
+// GroupCalendarDay adalah satu hari consistency calendar grup.
+type GroupCalendarDay struct {
+	Date            string `json:"date"`
+	DayNumber       int    `json:"dayNumber"`
+	Status          string `json:"status"` // completed | today | missed | upcoming
+	DurationMinutes int    `json:"durationMinutes"`
+}
+
+// GroupCalendar adalah consistency calendar bulanan grup (§6.0.4). Rentangnya
+// dipilih lewat query ?month=&year=; tanpa parameter berarti bulan berjalan di
+// zona host.
+type GroupCalendar struct {
+	Month                int                `json:"month"`
+	Year                 int                `json:"year"`
+	MonthLabel           string             `json:"monthLabel"`
+	TotalDurationMinutes int                `json:"totalDurationMinutes"`
+	ActiveDays           int                `json:"activeDays"`
+	Calendar             []GroupCalendarDay `json:"calendar"`
 }
 
 // GroupAnalytics adalah payload layar Analitik grup (§6.0.4).
@@ -310,11 +366,26 @@ type GroupAnalytics struct {
 	Slots                 SlotBreakdown        `json:"slots"`
 	Contributions         []MemberContribution `json:"contributions"`
 	MemberDetails         []MemberDetail       `json:"memberDetails"`
+	PrayerDistribution    PrayerDistribution   `json:"prayerDistribution"`
+	WeeklyActivity        WeeklyActivityGroup  `json:"weeklyActivity"`
+	Calendar              GroupCalendar        `json:"calendar"`
 	CurrentStreak         int                  `json:"currentStreak"`
 	LongestStreak         int                  `json:"longestStreak"`
 	AveragePortionsPerDay float64              `json:"averagePortionsPerDay"`
 	RangeStart            string               `json:"rangeStart"`
 	RangeEnd              string               `json:"rangeEnd"`
+}
+
+// MemberRelayAnalytics adalah respons GET /groups/{id}/analytics/relay/{userId}:
+// rincian porsi (relay slots) satu anggota, di-hit saat kartu anggota di-tap.
+// Anggota tanpa consent (dan pemanggil bukan host/dirinya sendiri) membawa
+// readings kosong + angka 0 — gerbang consent yang sama dengan analytics lama.
+type MemberRelayAnalytics struct {
+	Member        GroupMember     `json:"member"`
+	Readings      []MemberReading `json:"readings"`
+	PortionsDone  int             `json:"portionsDone"`
+	PortionsTaken int             `json:"portionsTaken"`
+	VersesRead    int             `json:"versesRead"`
 }
 
 // UserSearchResult adalah satu hasil pencarian pengguna untuk undang manual (§6.13).

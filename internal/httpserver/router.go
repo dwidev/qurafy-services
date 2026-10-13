@@ -185,6 +185,7 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 			groups.Delete("/{groupId}", dependencies.Group.Delete)
 			groups.Post("/{groupId}/restore", dependencies.Group.Restore)
 			groups.Get("/{groupId}/analytics", dependencies.Group.Analytics)
+			groups.Get("/{groupId}/analytics/relay/{userId}", dependencies.Group.MemberRelayAnalytics)
 			groups.Post("/{groupId}/sessions", dependencies.Group.CreateSession)
 			groups.Get("/{groupId}/sessions", dependencies.Group.SessionHistory)
 		})
