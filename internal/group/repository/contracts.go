@@ -139,6 +139,14 @@ type RelaySlotRepository interface {
 	// jumlah porsi per hari harus mengikuti komposisi terkini (BR-GROUP-10).
 	ReplaceFutureSlots(ctx context.Context, groupID string, afterDate time.Time, newSlots []RelaySlotRecord) error
 	CountByStatus(ctx context.Context, groupID string) (map[grouventity.RelaySlotStatus]int, error)
+	// CountHeldByStatus menghitung progres PRIBADI satu anggota di database:
+	// berapa porsi yang pernah/sedang dipegangnya dan berapa yang sudah 'done'.
+	// Satu baris hasil, bukan daftar porsi — biaya tetap walau grup punya
+	// ribuan porsi (dipakai myProgressPercent di response POST sesi).
+	//
+	// total = 0 berarti anggota belum pernah memegang porsi (pemanggil
+	// menerjemahkannya menjadi null, bukan 0).
+	CountHeldByStatus(ctx context.Context, groupID, assigneeID string) (total, done int, err error)
 	ListReadingsByAssignees(ctx context.Context, groupID string, assignees []string) ([]RelaySlotRecord, error)
 	ListProgressPoints(ctx context.Context, groupID string, from, to time.Time) ([]ProgressPointRecord, error)
 	// MarkDone menandai porsi tuntas (BR-GROUP-11). Atomik & idempoten: hanya

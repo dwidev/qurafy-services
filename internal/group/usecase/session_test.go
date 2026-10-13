@@ -785,3 +785,197 @@ func TestCreateGroupSession_CompletionShowsInHistory(t *testing.T) {
 		t.Fatalf("status riwayat sesudah = %q, mau completed (tuntas)", after[0].Status)
 	}
 }
+
+// ---------------------------------------------------------------------------
+// myProgressPercent: progres PRIBADI pemanggil di response POST sesi.
+// ---------------------------------------------------------------------------
+
+// Menutup seluruh ayat porsi → porsi 'done' → progres pribadi 100. Angka ini
+// yang dipakai mobile untuk memperbarui progres dirinya secara reaktif.
+func TestCreateGroupSession_MyProgressReflectsOwnCompletion(t *testing.T) {
+	svc, _, groupID, slotID := seedStartedGroup(t, "u-host")
+	ctx := context.Background()
+
+	res, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
+		GroupID: groupID, UserID: "u-host", SlotID: slotID,
+		Start: verse(2, 1), End: ptrVerse(verse(2, 20)),
+		StartedAt: startedAtFixed(), DurationSeconds: ptrInt(600),
+	})
+	if err != nil {
+		t.Fatalf("CreateGroupSession: %v", err)
+	}
+
+	if res.MyProgressPercent == nil {
+		t.Fatal("myProgressPercent harus terisi (pemanggil memegang porsi)")
+	}
+	if *res.MyProgressPercent != 100 {
+		t.Fatalf("myProgressPercent = %d, mau 100", *res.MyProgressPercent)
+	}
+}
+
+// Sesi parsial (porsi belum 'done') → progres pribadi 0, bukan null: pemanggil
+// sudah memegang porsi, jadi angka 0 bermakna.
+func TestCreateGroupSession_MyProgressZeroBeforeDone(t *testing.T) {
+	svc, _, groupID, slotID := seedStartedGroup(t, "u-host")
+	ctx := context.Background()
+
+	res, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
+		GroupID: groupID, UserID: "u-host", SlotID: slotID,
+		Start: verse(2, 1), End: ptrVerse(verse(2, 10)),
+		StartedAt: startedAtFixed(), DurationSeconds: ptrInt(300),
+	})
+	if err != nil {
+		t.Fatalf("CreateGroupSession: %v", err)
+	}
+
+	if res.MyProgressPercent == nil {
+		t.Fatal("myProgressPercent harus terisi angka 0, bukan null")
+	}
+	if *res.MyProgressPercent != 0 {
+		t.Fatalf("myProgressPercent = %d, mau 0", *res.MyProgressPercent)
+	}
+}
+
+// Rasio pribadi memakai rumus yang sama dengan roster/analytics: porsi done ÷
+// total porsi yang dipegang. 1 dari 4 tuntas → 25.
+func TestCreateGroupSession_MyProgressMatchesRosterFormula(t *testing.T) {
+	svc, store, groupID, slotID := seedStartedGroup(t, "u-host")
+	ctx := context.Background()
+
+	// Pemanggil memegang 4 porsi; satu di antaranya sudah 'done'.
+	store.slots[groupID] = []repository.RelaySlotRecord{
+		slot(groupID, 2, day(2026, 9, 13), 2, 21, 2, 40, grouventity.RelaySlotDone, "u-host"),
+		slot(groupID, 3, day(2026, 9, 14), 2, 41, 2, 60, grouventity.RelaySlotScheduled, "u-host"),
+		slot(groupID, 4, day(2026, 9, 15), 2, 61, 2, 80, grouventity.RelaySlotScheduled, "u-host"),
+	}
+	// Porsi yang dituntaskan sesi ini masih 'running' di store.
+	store.slots[groupID] = append(store.slots[groupID], slot(groupID, 1, day(2026, 9, 12), 2, 1, 2, 20, grouventity.RelaySlotRunning, "u-host"))
+
+	res, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
+		GroupID: groupID, UserID: "u-host", SlotID: slotID,
+		Start: verse(2, 1), End: ptrVerse(verse(2, 20)),
+		StartedAt: startedAtFixed(), DurationSeconds: ptrInt(600),
+	})
+	if err != nil {
+		t.Fatalf("CreateGroupSession: %v", err)
+	}
+
+	if res.MyProgressPercent == nil {
+		t.Fatal("myProgressPercent harus terisi")
+	}
+	if *res.MyProgressPercent != 50 {
+		t.Fatalf("myProgressPercent = %d, mau 50 (2 done dari 4 porsi)", *res.MyProgressPercent)
+	}
+}
+
+// Progres pribadi mengikuti pemanggil, BUKAN pemegang porsi lain: anggota biasa
+// yang menuntaskan porsinya sendiri tetap melihat angkanya sendiri.
+func TestCreateGroupSession_MyProgressIsCallerScoped(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID, _ := seedJoinable(t, store, "u-host")
+
+	store.members[groupID] = append(store.members[groupID], repository.MemberRow{
+		UserID: "u-other", Role: grouventity.MemberRoleMember,
+		MembershipStatus: grouventity.MembershipActive, JoinedAt: time.Now(), Name: "u-other",
+	})
+
+	g := store.groups[groupID]
+	g.IsStarted = true
+	store.groups[groupID] = g
+
+	// Host memegang 3 porsi (2 done) → 66. u-other memegang 1 porsi running.
+	otherSlot := slot(groupID, 2, day(2026, 9, 13), 2, 21, 2, 40, grouventity.RelaySlotRunning, "u-other")
+	store.slots[groupID] = []repository.RelaySlotRecord{
+		slot(groupID, 1, day(2026, 9, 12), 2, 1, 2, 20, grouventity.RelaySlotRunning, "u-host"),
+		slot(groupID, 3, day(2026, 9, 14), 2, 41, 2, 60, grouventity.RelaySlotDone, "u-host"),
+		slot(groupID, 4, day(2026, 9, 15), 2, 61, 2, 80, grouventity.RelaySlotDone, "u-host"),
+		otherSlot,
+	}
+
+	res, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
+		GroupID: groupID, UserID: "u-other", SlotID: otherSlot.ID,
+		Start: verse(2, 21), End: ptrVerse(verse(2, 40)),
+		StartedAt: startedAtFixed(), DurationSeconds: ptrInt(600),
+	})
+	if err != nil {
+		t.Fatalf("CreateGroupSession: %v", err)
+	}
+
+	// u-other: 1 porsi, kini done → 100. Bukan angka host (2/3).
+	if res.MyProgressPercent == nil || *res.MyProgressPercent != 100 {
+		t.Fatalf("myProgressPercent = %v, mau 100 (milik pemanggil)", res.MyProgressPercent)
+	}
+}
+
+// myProgressPercent mengembalikan nil (bukan 0) saat anggota belum pernah
+// memegang porsi — aturan nullability yang sama dengan roster §6.0.2.
+func TestMyProgressPercent_NilWhenNoPortionsHeld(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID, _ := seedJoinable(t, store, "u-host")
+
+	g := store.groups[groupID]
+	g.IsStarted = true
+	store.groups[groupID] = g
+	store.slots[groupID] = []repository.RelaySlotRecord{
+		slot(groupID, 1, day(2026, 9, 12), 2, 1, 2, 20, grouventity.RelaySlotRunning, "u-elsewhere"),
+	}
+
+	if got := svc.myProgressPercent(ctx, groupID, "u-host"); got != nil {
+		t.Fatalf("myProgressPercent tanpa porsi = %v, mau nil bukan 0", *got)
+	}
+}
+
+// Agregat gagal dihitung → angka pribadi nil, bukan 0, dan tak ada panic:
+// response sesi tetap sah (best-effort).
+func TestMyProgressPercent_NilOnReadFailure(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID, _ := seedJoinable(t, store, "u-host")
+
+	store.countHeldErr = errors.New("db down")
+
+	if got := svc.myProgressPercent(ctx, groupID, "u-host"); got != nil {
+		t.Fatalf("myProgressPercent saat agregat gagal = %v, mau nil", *got)
+	}
+}
+
+// myProgressPercent TIDAK menarik seluruh papan: ia memakai satu agregat
+// (CountHeldByStatus). Tes ini mengunci sifat itu — kalau seseorang mengganti
+// implementasinya kembali ke ListByGroup, ia akan gagal.
+func TestMyProgressPercent_UsesAggregateNotFullBoard(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID, _ := seedJoinable(t, store, "u-host")
+
+	g := store.groups[groupID]
+	g.IsStarted = true
+	store.groups[groupID] = g
+
+	// Banyak porsi: 50 milik pemanggil (10 done). Yang penting, apa pun
+	// jumlahnya, jalur ini tetap satu panggilan agregat.
+	for i := 0; i < 50; i++ {
+		status := grouventity.RelaySlotRunning
+		if i < 10 {
+			status = grouventity.RelaySlotDone
+		}
+		store.slots[groupID] = append(store.slots[groupID],
+			slot(groupID, i+1, day(2026, 9, 12), 2, 1+(i%20), 2, 20, status, "u-host"))
+	}
+
+	store.resetReadCalls()
+
+	got := svc.myProgressPercent(ctx, groupID, "u-host")
+	if got == nil || *got != 20 {
+		t.Fatalf("myProgressPercent = %v, mau 20 (10 dari 50 porsi)", got)
+	}
+
+	// Satu panggilan agregat, bukan daftar seluruh papan.
+	if n := store.readCalls["CountHeldByStatus"]; n != 1 {
+		t.Fatalf("CountHeldByStatus dipanggil %d kali, mau 1", n)
+	}
+	if n := store.readCalls["ListByGroup"]; n != 0 {
+		t.Fatalf("ListByGroup dipanggil %d kali, mau 0 (jangan tarik seluruh papan)", n)
+	}
+}

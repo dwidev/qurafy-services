@@ -320,4 +320,10 @@ type CreateGroupSessionResult struct {
 	Session            GroupSession `json:"session"`
 	Slot               RelaySlot    `json:"slot"`
 	CollectiveProgress int          `json:"collectiveProgressPercent"`
+	// MyProgressPercent adalah progres PRIBADI pemanggil (porsi done ÷ total
+	// porsi yang pernah/ sedang dipegangnya), supaya mobile bisa memperbarui
+	// angka progres dirinya sendiri secara reaktif tanpa memuat ulang Detail.
+	// Rumus & nullability-nya identik dengan `progressPercent` roster
+	// (BR-GROUP-1): nil bila pemanggil belum pernah memegang porsi, bukan 0.
+	MyProgressPercent *int `json:"myProgressPercent"`
 }

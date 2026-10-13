@@ -2589,12 +2589,26 @@ penulis status `done`, dan yang membuat `collectiveProgressPercent` bergerak.
       "createdAt": "2026-09-12T08:10:01Z"
     },
     "slot": { "...": "RelaySlot terkini (§3.20.4) — status menjadi done bila tertutup penuh" },
-    "collectiveProgressPercent": 42
+    "collectiveProgressPercent": 42,
+    "myProgressPercent": 46
   }
 }
 ```
 
 `slot` & `collectiveProgressPercent` dikirim agar klien tak perlu memuat ulang papan.
+
+> **`myProgressPercent`** adalah progres **PRIBADI pemanggil** — porsi `done` ÷ total
+> porsi yang pernah/sedang dipegangnya (dibulatkan ke bawah). Rumusnya identik
+> dengan `progressPercent` anggota itu di roster/Daftar (§3.20.2/§3.20.4), jadi
+> angkanya konsisten dengan layar lain. Dikirim agar mobile dapat memperbarui
+> progres milik pengguna secara **reaktif** setelah ia membaca, tanpa memuat ulang
+> Detail.
+>
+> Nullability mengikuti aturan yang sama: **`null`** (bukan `0`) bila pemanggil
+> belum pernah memegang porsi. Karena porsi selalu dipegang pemegang porsi saat
+> sesi dicatat, angka ini praktis selalu terisi pada response sukses. Consent
+> tidak menyaring angka milik sendiri (`BR-GROUP-1` hanya membatasi progres
+> anggota lain).
 
 > **`slot.resumeFrom`** (§3.20.4) berisi ayat berikutnya setelah sesi ini disimpan — kirim
 > balik nilai itu sebagai `start` pada sesi berikutnya untuk melanjutkan. Bila sesi ini

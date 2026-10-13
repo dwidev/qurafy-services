@@ -400,6 +400,21 @@ SELECT status, count(*) AS total FROM group_relay_slots
 WHERE group_id = $1
 GROUP BY status;
 
+-- name: CountMyRelaySlots :one
+-- Progres PRIBADI satu anggota dihitung di database: total porsi yang
+-- pernah/sedang dipegangnya + berapa yang sudah 'done'. Satu baris hasil
+-- (bukan daftar porsi), jadi biayanya tetap O(1) di wire walau grup punya
+-- ribuan porsi. Dipakai response POST sesi (myProgressPercent) agar konsisten
+-- dengan progressByUser tanpa menarik seluruh papan.
+--
+-- count(*) tanpa baris → 0/0 (agregat selalu mengembalikan satu baris), jadi
+-- "belum pernah memegang porsi" dikenali dari total = 0 oleh pemanggil.
+SELECT
+    count(*)::bigint AS total,
+    count(*) FILTER (WHERE status = 'done')::bigint AS done
+FROM group_relay_slots
+WHERE group_id = $1 AND assignee_id = $2;
+
 -- name: FindRelaySlotByIDForUpdate :one
 -- Baca porsi dengan row lock, dipakai saat menutup porsi (sesi baca grup)
 -- agar dua sesi yang menutup bersamaan terserialisasi.

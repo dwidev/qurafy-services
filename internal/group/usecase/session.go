@@ -252,6 +252,13 @@ func (s *Service) CreateGroupSession(ctx context.Context, input CreateGroupSessi
 		return grouventity.CreateGroupSessionResult{}, err
 	}
 
+	// Progres PRIBADI pemanggil dihitung dengan satu agregat DB (rumus yang sama
+	// dengan roster Detail §6.0.2/§6.0.3), sehingga `myProgressPercent` konsisten
+	// dengan `progressPercent` anggota itu di layar lain tanpa menarik seluruh
+	// papan. Best-effort: bila agregat gagal, angka pribadi tetap nil dan response
+	// tetap sah — klien akan menyegarkan saat memuat Detail.
+	myPercent := s.myProgressPercent(ctx, input.GroupID, input.UserID)
+
 	slotView := s.buildRelaySlot(finalSlot, input.UserID, "", true, loc)
 	// Ringkasan sesi porsi: gabungkan riwayat yang sudah dimuat di awal dengan
 	// sesi yang baru dibuat — `previous` sudah ada di memori, jadi nol query
@@ -272,7 +279,45 @@ func (s *Service) CreateGroupSession(ctx context.Context, input CreateGroupSessi
 		Session:            s.toGroupSessionView(created, input.UserID, session.Start),
 		Slot:               slotView,
 		CollectiveProgress: percent,
+		MyProgressPercent:  myPercent,
 	}, nil
+}
+
+// myProgressPercent mengembalikan progres PRIBADI seorang anggota: porsi `done`
+// dibagi total porsi yang pernah/ sedang dipegangnya (dibulatkan ke bawah) —
+// rumus yang sama dengan progressByUser/buildMemberWithProgress, jadi angka di
+// response sesi identik dengan `progressPercent` anggota itu di roster & Detail
+// (docs/features/khatam-group.md §6.0.2).
+//
+// Perhitungan dilakukan di DATABASE (satu baris agregat), bukan dengan menarik
+// seluruh papan lalu menghitung di memori: grup bisa punya ribuan porsi, dan
+// jalur ini berjalan setiap kali anggota menyimpan sesi baca. Biayanya tetap
+// konstan terlepas dari jumlah porsi.
+//
+// Mengembalikan nil bila anggota belum pernah memegang porsi (bukan 0) atau bila
+// agregat gagal dihitung. Bedanya dengan roster: consent TIDAK disaring di sini —
+// pemanggil selalu boleh melihat angkanya sendiri (BR-GROUP-1 hanya membatasi
+// progres anggota lain).
+func (s *Service) myProgressPercent(ctx context.Context, groupID, userID string) *int {
+	if groupID == "" || userID == "" {
+		return nil
+	}
+
+	total, done, err := s.relaySlots.CountHeldByStatus(ctx, groupID, userID)
+	if err != nil {
+		s.logger.WarnContext(ctx, "count my relay slots failed",
+			"groupID", groupID, "userID", userID, "error", err)
+		return nil
+	}
+
+	if total == 0 {
+		// Belum pernah memegang porsi: null, bukan 0.
+		return nil
+	}
+
+	percent := done * 100 / total
+
+	return &percent
 }
 
 // GroupSessionHistory mengembalikan riwayat sesi baca grup. Hormati consent

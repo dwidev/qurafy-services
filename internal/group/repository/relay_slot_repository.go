@@ -367,6 +367,27 @@ func (r *relaySlotRepository) CountByStatus(ctx context.Context, groupID string)
 	return out, nil
 }
 
+func (r *relaySlotRepository) CountHeldByStatus(ctx context.Context, groupID, assigneeID string) (int, int, error) {
+	parsedGroup, err := parseUUID(groupID)
+	if err != nil {
+		return 0, 0, err
+	}
+	parsedAssignee, err := parseUUID(assigneeID)
+	if err != nil {
+		return 0, 0, err
+	}
+
+	row, err := generated.New(r.pool).CountMyRelaySlots(ctx, generated.CountMyRelaySlotsParams{
+		GroupID:    parsedGroup,
+		AssigneeID: parsedAssignee,
+	})
+	if err != nil {
+		return 0, 0, err
+	}
+
+	return int(row.Total), int(row.Done), nil
+}
+
 func (r *relaySlotRepository) ListReadingsByAssignees(ctx context.Context, groupID string, assignees []string) ([]RelaySlotRecord, error) {
 	parsed, err := parseUUID(groupID)
 	if err != nil {

@@ -118,6 +118,39 @@ func (q *Queries) CountActiveMembers(ctx context.Context, groupID pgtype.UUID) (
 	return count, err
 }
 
+const countMyRelaySlots = `-- name: CountMyRelaySlots :one
+SELECT
+    count(*)::bigint AS total,
+    count(*) FILTER (WHERE status = 'done')::bigint AS done
+FROM group_relay_slots
+WHERE group_id = $1 AND assignee_id = $2
+`
+
+type CountMyRelaySlotsParams struct {
+	GroupID    pgtype.UUID
+	AssigneeID pgtype.UUID
+}
+
+type CountMyRelaySlotsRow struct {
+	Total int64
+	Done  int64
+}
+
+// Progres PRIBADI satu anggota dihitung di database: total porsi yang
+// pernah/sedang dipegangnya + berapa yang sudah 'done'. Satu baris hasil
+// (bukan daftar porsi), jadi biayanya tetap O(1) di wire walau grup punya
+// ribuan porsi. Dipakai response POST sesi (myProgressPercent) agar konsisten
+// dengan progressByUser tanpa menarik seluruh papan.
+//
+// count(*) tanpa baris → 0/0 (agregat selalu mengembalikan satu baris), jadi
+// "belum pernah memegang porsi" dikenali dari total = 0 oleh pemanggil.
+func (q *Queries) CountMyRelaySlots(ctx context.Context, arg CountMyRelaySlotsParams) (CountMyRelaySlotsRow, error) {
+	row := q.db.QueryRow(ctx, countMyRelaySlots, arg.GroupID, arg.AssigneeID)
+	var i CountMyRelaySlotsRow
+	err := row.Scan(&i.Total, &i.Done)
+	return i, err
+}
+
 const countOpenRelaySlots = `-- name: CountOpenRelaySlots :one
 SELECT count(*) FROM group_relay_slots
 WHERE group_id = $1 AND open_for_relay

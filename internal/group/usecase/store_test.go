@@ -36,6 +36,10 @@ type memStore struct {
 	// sama (misalnya penyusunan tampilan grup) tetap berjalan.
 	failSlotsOnce bool
 
+	// countHeldErr, bila diisi, membuat CountHeldByStatus (agregat progres
+	// pribadi) gagal. Dipakai menguji jalur best-effort myProgressPercent.
+	countHeldErr error
+
 	// readCalls menghitung berapa kali tiap method BACA dipanggil. Dipakai tes
 	// regresi N+1: jumlah panggilan tidak boleh tumbuh mengikuti jumlah grup.
 	// Hanya method baca yang dicatat, supaya hitungannya mencerminkan round-trip
@@ -806,6 +810,28 @@ func (m *memStore) CountsByStatusForGroupIDs(ctx context.Context, groupIDs []str
 		out[groupID] = counts
 	}
 	return out, nil
+}
+
+// CountHeldByStatus mencerminkan agregat CountMyRelaySlots: total porsi yang
+// dipegang assignee + berapa yang 'done', dihitung tanpa mengembalikan daftar
+// porsinya. total=0 berarti assignee belum pernah memegang porsi.
+func (m *memStore) CountHeldByStatus(ctx context.Context, groupID, assigneeID string) (int, int, error) {
+	m.recordCall("CountHeldByStatus")
+	if m.countHeldErr != nil {
+		return 0, 0, m.countHeldErr
+	}
+	total := 0
+	done := 0
+	for _, rec := range m.slots[groupID] {
+		if rec.AssigneeID == nil || *rec.AssigneeID != assigneeID {
+			continue
+		}
+		total++
+		if rec.Status == grouventity.RelaySlotDone {
+			done++
+		}
+	}
+	return total, done, nil
 }
 
 func (m *memStore) ListReadingsByAssignees(ctx context.Context, groupID string, assignees []string) ([]repository.RelaySlotRecord, error) {
