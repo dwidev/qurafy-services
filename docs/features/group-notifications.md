@@ -411,13 +411,22 @@ Logika (di group job, pattern hikmah — keputusan #2):
 
 **Dua zona waktu dalam satu pass — jangan tertukar.** Langkah 2 memilih porsi **berdasarkan tanggal host**: porsi terjadwal "hari ini" menurut grup. Langkah 5 menstempel barisnya **berdasarkan tanggal member**, karena dedup key, batas atas push, dan quiet hours semuanya per-member (keputusan #4). Keduanya berbeda dan sengaja: mengubah langkah 2 ke TZ member akan membuat anggota yang tanggalnya bergeser melihat slot hari yang berbeda, sedangkan mengubah langkah 5 ke TZ host akan membuat dua anggota di zona berbeda berbagi satu tanggal dan saling menekan batas push. Group job memuat TZ host dari record grup; TZ member diselesaikan di dalam domain notifikasi lewat `localDateFor`.
 
-### 10.2 Porsi dibuka untuk relay (`group_relay_opened`) — group job
+### 10.2 Porsi dibuka untuk relay (`group_relay_opened`)
 
-Logika:
-1. Job harian scan slot yang `scheduled_date < hari ini` (TZ host) dan `status NOT IN ('done')`.
+**Dua jalur pemicu — keduanya memakai `RecordRelayOpened` yang sama; dedup key (§9.4) mencegah dobel.**
+
+**(a) Job harian — porsi lewat tenggat:**
+1. Job scan slot yang `scheduled_date < hari ini` (TZ host) dan `status NOT IN ('done')`.
 2. Ambil semua `memberIDs` group.
 3. Panggil `notifier.RecordRelayOpened(ctx, groupID, groupName, slotID, memberIDs)`.
 4. Dedup key mencegah dobel-notif untuk slot yang sama.
+
+**(b) Inline — porsi dibuka karena anggota keluar (dan regenerate):**
+`internal/group/usecase/notify.go::notifyRelayOpened`, dipanggil dari `Leave` (setelah `OpenSlotsByAssignee`) dan `RegenerateRelay`, best-effort dalam goroutine sehingga tak menahan perubahan keanggotaan.
+
+- Job (a) **tidak bisa** melihat porsi ini: porsi dibuka `Leave` berstatus `scheduled` dengan `scheduled_date >= hari ini`, sedangkan scan job hanya `scheduled_date < hari ini`. Tanpa jalur inline, porsi masa depan yang ditinggal anggota keluar terbuka **diam-diam**.
+- Hanya porsi yang **BARU** terbuka yang diumumkan: usecase menghitung selisih himpunan porsi terbuka **sebelum vs sesudah** operasi (`openSlotIDs`/`newlyOpenSlotIDs`), jadi porsi yang sudah terbuka sebelumnya (mis. sudah diumumkan job) tidak diumumkan dua kali.
+- Penerima = seluruh anggota aktif (`ListActiveUserIDs`), tidak termasuk anggota yang keluar.
 
 ### 10.3 Anggota baru bergabung (`group_member_joined`) — inline
 

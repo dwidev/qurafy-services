@@ -84,6 +84,11 @@ func (s *Service) Leave(ctx context.Context, groupID, userID string) error {
 		return err
 	}
 
+	// Ambil himpunan porsi yang terbuka SEBELUM melepas porsi anggota, agar kita
+	// hanya menotifikasikan porsi yang BARU terbuka (§10.2) — bukan yang sudah
+	// terbuka sebelumnya (mis. lewat tenggat, sudah diumumkan job).
+	openBefore := s.openSlotIDs(ctx, groupID)
+
 	// Porsi anggota keluar yang belum selesai dibuka agar bisa diambil anggota
 	// lain (§3.A.4). Tanpa ini, porsi tetap terikat pemegang yang sudah bukan
 	// anggota dan muncul sebagai "tersembunyi", bukan "terbuka untuk relay".
@@ -101,6 +106,11 @@ func (s *Service) Leave(ctx context.Context, groupID, userID string) error {
 	if remaining == 0 {
 		// Grup tinggal kosong → arsip (§6.11). Data tidak dihapus.
 		return s.groups.SetStatus(ctx, groupID, grouventity.GroupStatusArchived)
+	}
+
+	// Umumkan porsi yang baru terbuka ke anggota yang masih ada, best-effort.
+	if newly := newlyOpenSlotIDs(openBefore, s.openSlotIDs(ctx, groupID)); len(newly) > 0 {
+		s.notifyRelayOpened(ctx, record, newly)
 	}
 
 	if record.HostUserID == userID {

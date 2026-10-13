@@ -175,6 +175,122 @@ func TestNotifyGroupCompletedFiresOnCompletion(t *testing.T) {
 	}
 }
 
+// TestNotifyRelayOpenedOnLeave proves that when a member leaves, the portions
+// that just opened for relay are broadcast to the remaining active members —
+// the case the group job's overdue scan never sees (slot was scheduled for a
+// future date, opened by the leave, not by a missed deadline).
+func TestNotifyRelayOpenedOnLeave(t *testing.T) {
+	svc, store := newTestService(entitlement.TierPro)
+	notifier := &fakeNotifier{}
+	svc.WithGroupNotifier(notifier)
+
+	ctx := context.Background()
+	groupID := seedStartedRelayGroup(t, store, []string{"u-1", "u-2", "u-3"})
+
+	// u-3 keluar: porsi-nya (sebagian BESOK+) terbuka.
+	if err := svc.Leave(ctx, groupID, "u-3"); err != nil {
+		t.Fatalf("Leave: %v", err)
+	}
+
+	waitNotifier()
+
+	notifier.mu.Lock()
+	defer notifier.mu.Unlock()
+
+	if len(notifier.relays) == 0 {
+		t.Fatal("keluar harus memicu broadcast relay-opened untuk porsi yang terbuka")
+	}
+
+	// Semua porsi terbuka milik u-3 harus diumumkan.
+	openIDs := map[string]bool{}
+	for _, rec := range store.slots[groupID] {
+		if rec.OpenForRelay {
+			openIDs[rec.ID] = true
+		}
+	}
+	announced := map[string]bool{}
+	for _, call := range notifier.relays {
+		if call.groupID != groupID {
+			t.Errorf("groupID = %q, mau %q", call.groupID, groupID)
+		}
+		announced[call.slotID] = true
+		// Penerima = anggota aktif yang tersisa; yang keluar tidak boleh ikut.
+		for _, id := range call.memberIDs {
+			if id == "u-3" {
+				t.Errorf("anggota keluar tak boleh jadi penerima, got %v", call.memberIDs)
+			}
+		}
+	}
+	for id := range openIDs {
+		if !announced[id] {
+			t.Errorf("porsi terbuka %s tidak diumumkan", id)
+		}
+	}
+}
+
+// TestNotifyRelayOpenedNoopWhenNothingOpens proves leave stays silent when the
+// departing member had no unfinished portions (so nothing newly opened).
+func TestNotifyRelayOpenedNoopWhenNothingOpens(t *testing.T) {
+	svc, store := newTestService(entitlement.TierPro)
+	notifier := &fakeNotifier{}
+	svc.WithGroupNotifier(notifier)
+
+	ctx := context.Background()
+	groupID := seedStartedRelayGroup(t, store, []string{"u-1", "u-2"})
+
+	// Tandai SEMUA porsi u-2 'done' → tak ada yang terbuka saat ia keluar.
+	for i := range store.slots[groupID] {
+		rec := &store.slots[groupID][i]
+		if rec.AssigneeID != nil && *rec.AssigneeID == "u-2" {
+			rec.Status = grouventity.RelaySlotDone
+		}
+	}
+
+	if err := svc.Leave(ctx, groupID, "u-2"); err != nil {
+		t.Fatalf("Leave: %v", err)
+	}
+
+	waitNotifier()
+
+	notifier.mu.Lock()
+	defer notifier.mu.Unlock()
+
+	if len(notifier.relays) != 0 {
+		t.Fatalf("tak ada porsi baru terbuka → harus senyap, got %d calls", len(notifier.relays))
+	}
+}
+
+// TestNotifyRelayOpenedOnRegenerate proves regenerate announces any portion that
+// newly became open (defensive: usually regenerate closes open slots).
+func TestNotifyRelayOpenedOnRegenerate(t *testing.T) {
+	svc, store := newTestService(entitlement.TierPro)
+	ctx := context.Background()
+
+	members := []string{"u-1", "u-2", "u-3", "u-4", "u-5"}
+	groupID := seedStartedRelayGroup(t, store, members)
+	if err := svc.Leave(ctx, groupID, "u-4"); err != nil {
+		t.Fatalf("Leave u-4: %v", err)
+	}
+
+	// Wire notifier SETELAH leave, agar hanya regenerate yang teramati.
+	notifier := &fakeNotifier{}
+	svc.WithGroupNotifier(notifier)
+
+	if _, err := svc.RegenerateRelay(ctx, groupID, "u-1"); err != nil {
+		t.Fatalf("RegenerateRelay: %v", err)
+	}
+
+	waitNotifier()
+
+	notifier.mu.Lock()
+	defer notifier.mu.Unlock()
+
+	// Regenerate mengisi ulang porsi terbuka → tak ada porsi BARU terbuka.
+	if len(notifier.relays) != 0 {
+		t.Fatalf("regenerate menutup porsi terbuka → harus senyap, got %d calls", len(notifier.relays))
+	}
+}
+
 // TestNotifyNoOpWithoutNotifier proves the triggers are no-ops when the notifier
 // is unwired — group events still happen silently.
 func TestNotifyNoOpWithoutNotifier(t *testing.T) {
