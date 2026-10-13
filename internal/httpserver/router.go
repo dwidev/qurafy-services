@@ -173,6 +173,7 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 			groups.Get("/{groupId}/relay-slots", dependencies.Group.RelaySlots)
 			groups.Post("/{groupId}/start", dependencies.Group.Start)
 			groups.Post("/{groupId}/relay-slots/{slotId}/take", dependencies.Group.TakeSlot)
+			groups.Post("/{groupId}/relay-slots/regenerate", dependencies.Group.RegenerateRelay)
 			groups.Get("/{groupId}/invite", dependencies.Group.InviteInfo)
 			groups.Post("/{groupId}/invite/close", dependencies.Group.CloseInvite)
 			groups.Post("/{groupId}/invite/reopen", dependencies.Group.ReopenInvite)

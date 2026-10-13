@@ -54,6 +54,7 @@ Business rule di balik tiap endpoint (kenapa suatu validasi ada, bagaimana cara 
   - [3.20.4 `GET /groups/{groupId}/relay-slots` — Papan Giliran Penuh (berpaginasi)](#3204-get-groupsgroupidrelay-slots--papan-giliran-penuh-berpaginasi)
   - [3.20.5 `POST /groups/{groupId}/start` — Mulai Grup](#3205-post-groupsgroupidstart--mulai-grup-host-dari-lobby)
   - [3.20.6 `POST /groups/{groupId}/relay-slots/{slotId}/take` — Ambil Porsi](#3206-post-groupsgroupidrelay-slotsslotidtake--ambil-porsi)
+  - [3.20.6b `POST /groups/{groupId}/relay-slots/regenerate` — Bangun ulang papan giliran (host)](#3206b-post-groupsgroupidrelay-slotsregenerate--bangun-ulang-papan-giliran-host)
   - [3.20.7 Kelola undangan (host)](#3207-kelola-undangan-host)
   - [3.20.8 `POST /groups/join` — Gabung via Kode/Tautan](#3208-post-groupsjoin--gabung-via-kodetautan)
   - [3.20.9 `PATCH /groups/{groupId}` — Pengaturan grup (host)](#3209-patch-groupsgroupid--pengaturan-grup-host)
@@ -1683,6 +1684,7 @@ Fitur **khatam berkelompok (estafet)** — satu kelompok, satu mushaf dibagi per
 | `GET`    | `/groups/{groupId}/relay-slots`                 | anggota         | `200` (berpaginasi) | [§3.20.4](#3204-get-groupsgroupidrelay-slots--papan-giliran-penuh-berpaginasi) |
 | `POST`   | `/groups/{groupId}/start`                       | host            | `200`  | [§3.20.5](#3205-post-groupsgroupidstart--mulai-grup-host-dari-lobby) |
 | `POST`   | `/groups/{groupId}/relay-slots/{slotId}/take`   | anggota         | `200`  | [§3.20.6](#3206-post-groupsgroupidrelay-slotsslotidtake--ambil-porsi) |
+| `POST`   | `/groups/{groupId}/relay-slots/regenerate`      | host            | `200`  | [§3.20.6b](#3206b-post-groupsgroupidrelay-slotsregenerate--bangun-ulang-papan-giliran-host) |
 | `GET`    | `/groups/{groupId}/invite`                      | host            | `200`  | [§3.20.7](#3207-kelola-undangan-host) |
 | `POST`   | `/groups/{groupId}/invite/close`                | host            | `200`  | [§3.20.7](#3207-kelola-undangan-host) |
 | `POST`   | `/groups/{groupId}/invite/reopen`               | host            | `200`  | [§3.20.7](#3207-kelola-undangan-host) |
@@ -2222,6 +2224,29 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail. Roster anggota 
 
 ---
 
+### 3.20.6b `POST /groups/{groupId}/relay-slots/regenerate` — Bangun ulang papan giliran (host)
+
+**Auth:** Bearer + **host**. Grup harus sudah berjalan (`isStarted:true`).
+
+**Semantik:** membangun ulang papan giliran untuk **besok ke depan** memakai komposisi anggota **AKTIF terkini**, sehingga porsi yang ditinggal anggota lama (yang terbuka untuk relay) dibagi ulang ke anggota yang masih ada, dan jumlah porsi per hari menyesuaikan jumlah anggota aktif. Menutup celah yang tak terpicu otomatis: rekalkulasi otomatis hanya jalan saat anggota **bertambah** (join/accept); saat anggota **berkurang** papan masa depan tetap memakai jumlah porsi/hari lama dan menyisakan porsi "terbuka menggantung".
+
+**Contoh motivasi:** grup 5 anggota → 5 porsi/hari. 2 anggota keluar; porsinya terbuka. Tanpa regenerate, hari-hari berikutnya tetap 5 porsi/hari (2 menggantung terbuka). Setelah host memanggil endpoint ini, hari-hari berikutnya menjadi **3 porsi/hari** (sesuai 3 anggota aktif) dan porsi terbuka masa depan terisi kembali.
+
+**Batas yang mengikat** (sama semangatnya dengan §3.A.4 / `BR-GROUP-10`):
+
+- Porsi **HARI INI dan lampau tidak disentuh**. Porsi terbuka di rentang itu diselesaikan lewat §3.20.6 (`take`), bukan regenerate.
+- Porsi `done` **tidak pernah disentuh** (kontribusi historis, `BR-CORE-2/3`).
+- Ayat dibagi rata tanpa celah/tumpang mulai dari ayat pertama porsi belum-tuntas besok, sampai `verse` terakhir mushaf.
+- Bila ada porsi **besok+** yang sedang dibaca (`running`), permintaan **ditolak** `409 RELAY_REGENERATE_BLOCKED` (`data.blockedSlots` memuat daftar porsi penghalang).
+
+**Request:** tanpa body.
+
+**Response `200 OK`:** `data` = objek **Detail** (§3.20.3) terbaru — `group` + `relaySlots` + `openRelayCount` + `mySlots` — supaya klien langsung menyegarkan papan tanpa panggilan tambahan.
+
+**Error:** `403 GROUP_HOST_ONLY` · `409 GROUP_NOT_STARTED` · `409 RELAY_REGENERATE_BLOCKED` · `422 GROUP_EMPTY` · `403 GROUP_NOT_MEMBER` · `404 GROUP_NOT_FOUND`.
+
+---
+
 ### 3.20.7 Kelola undangan (host)
 
 **Ambil info undangan — `GET /groups/{groupId}/invite`:**
@@ -2705,6 +2730,7 @@ Error mengikuti envelop §0 (`{"code","message"}`). Kode-kode ini **dipetakan ke
 | `RELAY_SLOT_ALREADY_TAKEN`  | 409  | Porsi sudah dipegang.                                  |
 | `RELAY_SLOT_NOT_OPEN`       | 409  | Porsi tidak terbuka untuk relay.                       |
 | `RELAY_SLOT_NOT_FOUND`      | 404  | Porsi (`slotId`) tak ada di grup ini.                  |
+| `RELAY_REGENERATE_BLOCKED`  | 409  | Regenerate papan (§3.20.6b) saat ada porsi besok+ yang sedang dibaca (`running`); `data.blockedSlots` memuat daftarnya. |
 | `NOT_YOUR_SLOT`             | 403  | Catat sesi pada porsi milik anggota lain (§3.20.20).   |
 | `RELAY_SLOT_ALREADY_DONE`   | 409  | Catat sesi pada porsi yang sudah tuntas.               |
 | `GROUP_NOT_STARTED`         | 409  | Catat sesi saat grup masih di ruang tunggu.            |

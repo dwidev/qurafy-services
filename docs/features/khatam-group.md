@@ -132,6 +132,7 @@ Khatam Bareng memungkinkan sekelompok pengguna **menuntaskan bacaan bersama-sama
 - **Perubahan komposisi diinformasikan** ke seluruh anggota lewat **tampilan di halaman grup** (badge "jadwal diperbarui") — tanpa push khusus (§5.1).
 - **Anggota keluar:** porsi milik anggota keluar yang belum selesai — berstatus `scheduled` **atau** `running` — **dibuka** (`open_for_relay = true`, `assignee_id` dilepas) sehingga tampil sebagai porsi **terbuka untuk relay**, bukan "tersembunyi". Porsi yang sudah `done` **tidak disentuh** dan tetap tercatat sebagai kontribusi historis orang tersebut (riwayat tidak dihapus, `BR-GROUP-12`). Porsi anggota lain tidak tersentuh.
   > **Implementasi:** `Leave` wajib memanggil `OpenSlotsByAssignee`. Tanpa itu, porsi menggantung terikat pemegang yang sudah bukan anggota → wire mengirim `isHidden:true` alih-alih `isOpenForRelay:true` (bug yang pernah terjadi).
+- **Regenerate manual oleh host (`BR-GROUP-10b`).** Rekalkulasi di atas hanya **terpicu otomatis** saat anggota **bertambah** (join/accept). Saat anggota **berkurang** (keluar/`left`), grid papan masa depan **tidak** ikut menyusut: porsi milik anggota keluar dibuka (`open_for_relay`), tetapi jumlah porsi per hari tetap angka lama, sehingga tersisa porsi "terbuka menggantung" selama-lamanya. Host dapat memicu rekalkulasi secara **manual** lewat `POST /groups/{groupId}/relay-slots/regenerate` untuk membangun ulang grid **besok ke atas** dengan komposisi anggota **aktif terkini** — porsi terbuka masa depan ikut terisi kembali oleh anggota aktif, dan jumlah porsi/hari menyesuaikan (mis. 5 anggota → 2 keluar → grid besok+ jadi 3 porsi/hari, tanpa porsi terbuka di masa depan). Ruang lingkup dan penjagaan **identik** dengan butir 1–9 di atas: porsi hari ini & lampau tidak disentuh, porsi `done` tidak disentuh, dan porsi `running` besok+ **membatalkan** permintaan (`409 RELAY_REGENERATE_BLOCKED`, `data.blockedSlots`). Berbeda dari butir 8 (yang hanya mengganti porsi terbuka), regenerate manual **selalu** membangun ulang grid besok+ (tidak ada fast-path "jumlah slot sama") agar komposisi anggota terkini benar-benar diterapkan. Diuji lewat `TestRegenerateRelay_ReassignsOpenFutureSlots`.
 - **Anggota keluar bergabung kembali (rejoin via kode).** Baris keanggotaan `(group_id, user_id)` bersifat **UNIK** dan **tetap ada** meski `membership_status='left'`. Karena itu join **wajib** memakai `switch` status, bukan INSERT buta:
   1. `pending` → `AcceptPendingTx` (angkat undangan jadi aktif);
   2. `left` → `ReactivateLeftTx` (**reaktivasi baris yang sama**, `left_at` dikosongkan);
@@ -736,6 +737,20 @@ Sumber **papan penuh** — detail grup hanya kirim potongan (§6.3).
 
 ---
 
+### 6.6b `POST /groups/{groupId}/relay-slots/regenerate` — Regenerate papan giliran (host)
+
+**Auth:** Bearer + **host**. Grup harus sudah berjalan (`isStarted:true`).
+
+**Semantik:** memicu **rekalkulasi manual** (`BR-GROUP-10b`, §3.A.4) untuk membangun ulang porsi **besok ke atas** dengan komposisi anggota **aktif terkini**. Dipakai host saat anggota berkurang (keluar) sehingga grid masa depan memakai jumlah porsi/hari lama dan menyisakan porsi terbuka menggantung. Setelah regenerate: porsi terbuka masa depan terisi kembali oleh anggota aktif, dan jumlah porsi/hari menyesuaikan jumlah anggota aktif (5 → 2 keluar → **3 porsi/hari** besok+).
+
+**Batas:** porsi hari ini & lampau tidak disentuh (pakai `take` §6.6 untuk rentang itu); porsi `done` tidak disentuh; porsi `running` besok+ → `409 RELAY_REGENERATE_BLOCKED` (`data.blockedSlots`).
+
+**Response `200`:** `data` = objek **Detail** (`group` + `relaySlots` + `openRelayCount` + `mySlots`) terbaru.
+
+**Error:** `403 GROUP_HOST_ONLY` · `409 GROUP_NOT_STARTED` · `409 RELAY_REGENERATE_BLOCKED` · `422 GROUP_EMPTY` · `403 GROUP_NOT_MEMBER` · `404 GROUP_NOT_FOUND`.
+
+---
+
 ### 6.7 Kelola undangan (host)
 
 **Ambil info undangan:** `GET /groups/{groupId}/invite`
@@ -1083,6 +1098,7 @@ Kode error **diselaraskan dengan mapping error UI** (kode Flutter sudah memakai 
 | `ALREADY_IN_ACTIVE_GROUP`   | 409  | Terima undangan saat sudah aktif di grup lain.         |
 | `RELAY_SLOT_ALREADY_TAKEN`  | 409  | Porsi sudah dipegang.                                  |
 | `RELAY_SLOT_NOT_OPEN`       | 409  | Porsi tidak terbuka untuk relay.                       |
+| `RELAY_REGENERATE_BLOCKED`  | 409  | Regenerate papan (§6.6b) saat ada porsi besok+ `running`; `data.blockedSlots` memuat daftarnya. |
 | `NOT_GROUP_PARTICIPANT`     | 403  | Grup yang diminta bukan bagian dari riwayat pemanggil. |
 | `PAUSE_QUOTA_EXCEEDED`      | 422  | Gabung dengan `pause` melebihi kuota jeda.             |
 
@@ -1108,6 +1124,7 @@ ErrInvitationNotFound      // 404 INVITATION_NOT_FOUND — tak ada undangan pend
 ErrAlreadyInActiveGroup    // 409 ALREADY_IN_ACTIVE_GROUP — sudah aktif di grup lain
 ErrRelaySlotAlreadyTaken   // 409 RELAY_SLOT_ALREADY_TAKEN
 ErrRelaySlotNotOpen        // 409 RELAY_SLOT_NOT_OPEN
+ErrRelayRegenerateBlocked  // 409 RELAY_REGENERATE_BLOCKED — regenerate saat ada porsi running besok+
 ErrNotGroupParticipant     // 403 NOT_GROUP_PARTICIPANT
 ErrPauseQuotaExceeded      // 422 PAUSE_QUOTA_EXCEEDED
 ```

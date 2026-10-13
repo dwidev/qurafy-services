@@ -38,6 +38,7 @@ func TestHandlersRequireAuthenticatedUser(t *testing.T) {
 		{name: "create", method: http.MethodPost, h: handler.Create},
 		{name: "start", method: http.MethodPost, h: handler.Start},
 		{name: "take", method: http.MethodPost, h: handler.TakeSlot},
+		{name: "relay-regenerate", method: http.MethodPost, h: handler.RegenerateRelay},
 		{name: "update", method: http.MethodPatch, h: handler.UpdateSettings},
 		{name: "privacy", method: http.MethodPut, h: handler.UpdatePrivacy},
 		{name: "leave", method: http.MethodDelete, h: handler.Leave},

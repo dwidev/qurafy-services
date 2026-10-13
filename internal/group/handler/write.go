@@ -137,6 +137,26 @@ type updateGroupRequest struct {
 	TargetDate *string `json:"targetDate"`
 }
 
+// RegenerateRelay — POST /groups/{groupId}/relay-slots/regenerate. Host saja
+// (§6.6b). Membangun ulang papan giliran BESOK ke depan memakai komposisi
+// anggota aktif terkini, sehingga porsi yang ditinggal anggota lama (open)
+// dibagi ulang ke anggota yang masih ada dan jumlah porsi/hari menyesuaikan
+// jumlah anggota aktif. Mengembalikan Detail terbaru.
+func (h *Handler) RegenerateRelay(w http.ResponseWriter, r *http.Request) {
+	userID, ok := h.userID(w, r)
+	if !ok {
+		return
+	}
+
+	detail, err := h.groups.RegenerateRelay(r.Context(), chi.URLParam(r, "groupId"), userID)
+	if err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	httpresponse.Success(w, http.StatusOK, detail)
+}
+
 // UpdateSettings — PATCH /groups/{groupId}. Host saja; mode terkunci (§6.9).
 func (h *Handler) UpdateSettings(w http.ResponseWriter, r *http.Request) {
 	userID, ok := h.userID(w, r)
