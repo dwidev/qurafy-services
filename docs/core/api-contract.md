@@ -2216,7 +2216,8 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail. Roster anggota 
     "inviteLink": "https://qurafy.app/join/A2B3C4",
     "isClosed": false,
     "closedAt": null,
-    "validUntil": "2026-09-20T14:00:00Z"
+    "validUntil": "2026-09-20T14:00:00Z",
+    "isActive": true
   }
 }
 ```
@@ -2227,11 +2228,14 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail. Roster anggota 
 | `inviteLink` | Tautan yang di-QR-kan & dibagikan.                                                                    |
 | `isClosed`   | `true` = host menekan "Stop undangan". **Grup tetap jalan**; hanya penerimaan anggota ditutup.        |
 | `closedAt`   | Timestamp `RFC3339` saat ditutup, atau `null`.                                                       |
-| `validUntil` | Batas undangan (`RFC3339`).                                                                           |
+| `validUntil` | Batas undangan (`RFC3339`): **akhir hari ke-7** (23:59:59 TZ host) sejak `startDate` grup.            |
+| `isActive`   | **Pakai ini untuk menyalakan/mematikan tombol share.** `true` = undangan saat ini benar-benar bisa dipakai join. Sudah memperhitungkan `isClosed`, window 7 hari **dan** status grup (`completed`/`archived` menolak anggota baru). |
+
+> **Mobile: jangan hitung tanggalnya sendiri.** Cukup baca `isActive`. Jangan membandingkan `validUntil` ke jam lokal device untuk memutuskan share — `validUntil` disajikan sebagai instan UTC (`RFC3339`) akhir hari TZ **host**, sehingga pembandingan di TZ lain mudah meleset. `isActive` = otoritas tunggal, dihitung backend dari predikat yang sama yang dipakai menegakkan join.
 
 **Stop undangan — `POST /groups/{groupId}/invite/close`:** `data` = objek undangan dengan `isClosed:true`, `closedAt` terisi. **Tidak** mengubah `isStarted`.
 
-**Buka lagi — `POST /groups/{groupId}/invite/reopen`:** `data` = objek undangan dengan `isClosed:false`.
+**Buka lagi — `POST /groups/{groupId}/invite/reopen`:** `data` = objek undangan dengan `isClosed:false`. Ditolak `409 INVITE_WINDOW_EXPIRED` bila window 7 hari sudah lewat (`isActive` tetap `false`).
 
 **Error:** `403 GROUP_HOST_ONLY` · `409 INVITE_ALREADY_CLOSED` · `409 INVITE_WINDOW_EXPIRED`.
 

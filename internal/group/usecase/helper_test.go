@@ -6,6 +6,7 @@ import (
 
 	grouventity "qurafy-services/internal/group/entity"
 	"qurafy-services/internal/group/repository"
+	"qurafy-services/pkg/entitlement"
 )
 
 // TestBuildMemberWithProgress_ConsentGatesPercent memastikan persentase hanya
@@ -234,7 +235,7 @@ func TestInviteView_ClosedAtRendered(t *testing.T) {
 	closed := inviteView(repository.InviteRecord{
 		Code: "A2B3C4", IsClosed: true, ClosedAt: &closedAt,
 		ExpiresAt: closedAt.AddDate(0, 0, 7),
-	})
+	}, false)
 	if closed.ClosedAt == nil || *closed.ClosedAt != closedAt.Format(time.RFC3339) {
 		t.Fatalf("closedAt salah: %v", closed.ClosedAt)
 	}
@@ -242,9 +243,55 @@ func TestInviteView_ClosedAtRendered(t *testing.T) {
 		t.Fatalf("inviteLink salah: %q", closed.InviteLink)
 	}
 
-	open := inviteView(repository.InviteRecord{Code: "D5E6F7"})
+	open := inviteView(repository.InviteRecord{Code: "D5E6F7"}, true)
 	if open.ClosedAt != nil {
 		t.Fatalf("undangan terbuka closedAt harus nil")
+	}
+	if !open.IsActive {
+		t.Fatalf("isActive harus diteruskan apa adanya (true)")
+	}
+}
+
+// TestInviteUsable_HonoursAllGate mengunci isActive agar sama dengan apa yang
+// benar-benar ditegakkan Join: grup harus masih menerima anggota, undangan tak
+// ditutup, dan window belum lewat. Satu gerbang gagal → isActive false.
+func TestInviteUsable_HonoursAllGate(t *testing.T) {
+	svc, _ := newTestService(entitlement.TierFree) // clock 2026-09-12
+
+	// Grup 'active', mulai 5 Sep → hari ke-7, window masih terbuka.
+	open := repository.GroupRecord{
+		StartDate: day(2026, 9, 5), HostTimezone: "UTC", Status: grouventity.GroupStatusActive,
+	}
+	invite := repository.InviteRecord{Code: "AAAAAA"}
+
+	if !svc.inviteUsable(open, invite) {
+		t.Fatalf("undangan terbuka di dalam window harus usable")
+	}
+
+	// Host menutup undangan → tidak usable, meski window terbuka.
+	closedInvite := invite
+	closedInvite.IsClosed = true
+	if svc.inviteUsable(open, closedInvite) {
+		t.Fatalf("undangan tertutup tidak boleh usable")
+	}
+
+	// Grup selesai/arsip menolak anggota baru walau undangan terbuka & window ada.
+	for _, st := range []grouventity.GroupStatus{
+		grouventity.GroupStatusCompleted, grouventity.GroupStatusArchived,
+	} {
+		rec := open
+		rec.Status = st
+		if svc.inviteUsable(rec, invite) {
+			t.Errorf("grup %q tidak boleh usable (tak menerima anggota baru)", st)
+		}
+	}
+
+	// Window lewat → tidak usable meski undangan terbuka & grup active.
+	expired := repository.GroupRecord{
+		StartDate: day(2026, 9, 4), HostTimezone: "UTC", Status: grouventity.GroupStatusActive,
+	}
+	if svc.inviteUsable(expired, invite) {
+		t.Fatalf("window lewat tidak boleh usable")
 	}
 }
 

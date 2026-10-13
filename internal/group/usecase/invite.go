@@ -23,7 +23,7 @@ func (s *Service) InviteInfo(ctx context.Context, groupID, userID string) (grouv
 		return grouventity.GroupInvite{}, err
 	}
 
-	return inviteView(invite), nil
+	return inviteView(invite, s.inviteUsable(record, invite)), nil
 }
 
 // CloseInvite menutup undangan tanpa menghentikan grup (§5.2). Host saja.
@@ -57,7 +57,7 @@ func (s *Service) CloseInvite(ctx context.Context, groupID, userID string) (grou
 
 	_ = s.groups.TouchActivity(ctx, groupID)
 
-	return inviteView(closed), nil
+	return inviteView(closed, s.inviteUsable(record, closed)), nil
 }
 
 // ReopenInvite membuka undangan lagi. Ditolak bila window join sudah lewat
@@ -85,7 +85,7 @@ func (s *Service) ReopenInvite(ctx context.Context, groupID, userID string) (gro
 		return grouventity.GroupInvite{}, apperror.ErrInviteCodeNotFound
 	}
 
-	return inviteView(reopened), nil
+	return inviteView(reopened, s.inviteUsable(record, reopened)), nil
 }
 
 // JoinInput adalah masukan join via kode/tautan.
@@ -313,12 +313,29 @@ func (s *Service) joinWindowEndDay(record repository.GroupRecord) time.Time {
 	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC).AddDate(0, 0, joinWindowDays)
 }
 
-// inviteView merakit payload undangan (§6.7).
-func inviteView(rec repository.InviteRecord) grouventity.GroupInvite {
+// inviteUsable melaporkan apakah kode undangan saat ini benar-benar bisa
+// dipakai join. Ini SATU-SATUNYA definisi kelayakan undangan: dipakai baik oleh
+// penegakan Join maupun oleh field isActive yang dibaca mobile, sehingga UI tak
+// bisa lagi menampilkan tombol aktif untuk undangan yang pasti ditolak.
+//
+// Tiga kondisi (urutan mengikuti Join agar alasannya konsisten):
+//   - grup masih menerima anggota baru (bukan completed/archived),
+//   - host belum menutup undangan,
+//   - window join 7 hari belum lewat.
+func (s *Service) inviteUsable(record repository.GroupRecord, invite repository.InviteRecord) bool {
+	return acceptsNewMembers(record.Status) &&
+		!invite.IsClosed &&
+		!s.joinWindowExpired(record)
+}
+
+// inviteView merakit payload undangan (§6.7). usable = hasil inviteUsable:
+// disajikan sebagai isActive, otoritas tunggal bagi mobile untuk tombol share.
+func inviteView(rec repository.InviteRecord, usable bool) grouventity.GroupInvite {
 	view := grouventity.GroupInvite{
 		Code:       rec.Code,
 		InviteLink: inviteLinkBase + rec.Code,
 		IsClosed:   rec.IsClosed,
+		IsActive:   usable,
 		ValidUntil: rec.ExpiresAt.Format(time.RFC3339),
 	}
 

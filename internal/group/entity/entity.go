@@ -216,6 +216,11 @@ type GroupInvite struct {
 	IsClosed   bool    `json:"isClosed"`
 	ClosedAt   *string `json:"closedAt"`
 	ValidUntil string  `json:"validUntil"`
+	// IsActive: undangan saat ini benar-benar bisa dipakai join. Sudah
+	// memperhitungkan isClosed, window join 7 hari, DAN status grup
+	// (completed/archived menolak anggota baru). Mobile cukup membaca boolean ini
+	// untuk menyalakan/mematikan tombol share — jangan menghitung ulang tanggalnya.
+	IsActive bool `json:"isActive"`
 }
 
 // GroupArchiveSummary adalah kartu riwayat (§6.15).
