@@ -68,6 +68,14 @@ func (s *Service) RegenerateRelay(ctx context.Context, groupID, userID string) (
 
 	today := s.todayIn(loc)
 
+	// No-op bila tak ada porsi terbuka (open_for_relay) di BESOK ke depan.
+	// Regenerate hanya relevan saat ada porsi yang menggantung terbuka karena
+	// komposisi berubah; tanpa itu, grid sudah sesuai dan tak perlu dibangun
+	// ulang. Porsi terbuka hari ini/lampau diabaikan (itu urusan 'take', §3.A.4).
+	if !hasOpenFutureSlot(existing, today) {
+		return s.Detail(ctx, groupID, userID)
+	}
+
 	// Himpunan porsi terbuka SEBELUM rebuild, agar hanya porsi yang BARU terbuka
 	// yang diumumkan (§10.2). Regenerate umumnya MENUTUP porsi terbuka (memberi
 	// pemegang baru), jadi biasanya tak ada yang baru terbuka — tetapi bila ada,
@@ -168,4 +176,19 @@ func firstUntouchedVerseAfter(existing []repository.RelaySlotRecord, today time.
 	}
 
 	return 0, false, nil
+}
+
+// hasOpenFutureSlot melaporkan apakah ada porsi terbuka (open_for_relay) yang
+// jatuh SETELAH today. Regenerate hanya relevan bila ada porsi menggantung
+// terbuka di masa depan; tanpa itu grid sudah sesuai dan regenerate jadi no-op.
+func hasOpenFutureSlot(existing []repository.RelaySlotRecord, today time.Time) bool {
+	for _, rec := range existing {
+		if !rec.OpenForRelay {
+			continue
+		}
+		if dateOnlyIn(rec.ScheduledDate, today.Location()).After(today) {
+			return true
+		}
+	}
+	return false
 }

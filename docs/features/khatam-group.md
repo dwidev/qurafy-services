@@ -743,7 +743,7 @@ Sumber **papan penuh** — detail grup hanya kirim potongan (§6.3).
 
 **Semantik:** memicu **rekalkulasi manual** (`BR-GROUP-10b`, §3.A.4) untuk membangun ulang porsi **besok ke atas** dengan komposisi anggota **aktif terkini**. Dipakai host saat anggota berkurang (keluar) sehingga grid masa depan memakai jumlah porsi/hari lama dan menyisakan porsi terbuka menggantung. Setelah regenerate: porsi terbuka masa depan terisi kembali oleh anggota aktif, dan jumlah porsi/hari menyesuaikan jumlah anggota aktif (5 → 2 keluar → **3 porsi/hari** besok+).
 
-**Batas:** porsi hari ini & lampau tidak disentuh (pakai `take` §6.6 untuk rentang itu); porsi `done` tidak disentuh; porsi `taken` besok+ **ikut dibangun ulang** (slot masa depan belum punya bacaan berjalan).
+**Batas:** **no-op bila tak ada porsi terbuka besok+** (regenerate hanya relevan saat ada porsi menggantung); porsi hari ini & lampau tidak disentuh (pakai `take` §6.6 untuk rentang itu); porsi `done` tidak disentuh; porsi `taken` besok+ **ikut dibangun ulang** (slot masa depan belum punya bacaan berjalan).
 
 **Response `200`:** `data` = objek **Detail** (`group` + `relaySlots` + `openRelayCount` + `mySlots`) terbaru.
 

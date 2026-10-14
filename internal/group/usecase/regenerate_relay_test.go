@@ -171,6 +171,34 @@ func TestRegenerateRelay_KeepsTodayAndPastUntouched(t *testing.T) {
 	}
 }
 
+// TestRegenerateRelay_NoopWhenNoOpenFutureSlot mengunci guard: bila tak ada
+// porsi terbuka di BESOK+, regenerate jadi no-op (grid tak dibangun ulang) —
+// komposisi sudah benar dan tak ada porsi menggantung untuk diisi.
+func TestRegenerateRelay_NoopWhenNoOpenFutureSlot(t *testing.T) {
+	svc, store := newTestService(entitlement.TierPro)
+	ctx := context.Background()
+
+	members := []string{"u-1", "u-2", "u-3"}
+	groupID := seedStartedRelayGroup(t, store, members)
+
+	before := snapshotSlots(t, store, groupID)
+	tomorrow := day(2026, 9, 13)
+
+	// Tak ada anggota yang keluar → tak ada porsi terbuka besok+.
+	if got := countOpenOnOrAfter(store, groupID, tomorrow); got != 0 {
+		t.Fatalf("prasyarat: porsi terbuka besok+ = %d, mau 0", got)
+	}
+
+	if _, err := svc.RegenerateRelay(ctx, groupID, "u-1"); err != nil {
+		t.Fatalf("RegenerateRelay: %v", err)
+	}
+
+	// Papan masa depan tak berubah sama sekali (no-op).
+	for id := range before {
+		assertUnchanged(t, store, groupID, id, before)
+	}
+}
+
 // TestRegenerateRelay_NoopWhenCompositionUnchanged memastikan regenerate pada
 // komposisi yang sudah benar tidak mengubah apa pun di papan masa depan.
 func TestRegenerateRelay_NoopWhenCompositionUnchanged(t *testing.T) {

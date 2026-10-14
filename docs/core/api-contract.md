@@ -2277,6 +2277,7 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail. Roster anggota 
 
 **Batas yang mengikat** (sama semangatnya dengan §3.A.4 / `BR-GROUP-10`):
 
+- **No-op bila tak ada porsi terbuka besok+.** Regenerate hanya relevan saat ada porsi menggantung terbuka di masa depan (karena komposisi berubah); tanpa itu, papan sudah sesuai dan endpoint langsung mengembalikan Detail tanpa membangun ulang apa pun.
 - Porsi **HARI INI dan lampau tidak disentuh**. Porsi terbuka di rentang itu diselesaikan lewat §3.20.6 (`take`), bukan regenerate.
 - Porsi `done` **tidak pernah disentuh** (kontribusi historis, `BR-CORE-2/3`).
 - Porsi **besok+** berstatus `taken` (sudah diambil, belum tentu dibaca) **ikut dibangun ulang** — slot masa depan belum punya bacaan berjalan, jadi mengambilnya kembali tidak merampas apa pun.
