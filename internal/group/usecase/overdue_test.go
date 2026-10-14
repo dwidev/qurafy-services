@@ -130,7 +130,7 @@ func TestOverdue_OwnerCannotRetakeOwnSlot(t *testing.T) {
 }
 
 // TestOverdue_StillAssignedAfterSettle: memastikan settleRelayDeadlines membuka
-// porsi TANPA melepas assignee (kontrak baru OpenMissedRelaySlots).
+// porsi TANPA melepas assignee (kontrak SettleRelayDeadlines).
 func TestOverdue_StillAssignedAfterSettle(t *testing.T) {
 	svc, store, groupID := seedOverdueGroup(t)
 	ctx := context.Background()

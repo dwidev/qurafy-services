@@ -37,7 +37,8 @@ func TestAnalyticsActivity_PrayerDistributionAndWeeklyBar(t *testing.T) {
 
 	// 2026-09-07 adalah Senin. Dua sesi di pekan itu: subuh 600 dtk,
 	// maghrib 300 dtk; satu sesi 900 dtk (subuh juga) di luar pekan — tetap
-	// dihitung di distribution (all-time), tidak di bar mingguan.
+	// dihitung di distribution (masih dalam jendela 90 hari), tidak di bar
+	// mingguan.
 	store.sessions[group.ID] = []repository.SessionRecord{
 		sessionAt(group.ID, time.Date(2026, 9, 7, 5, 30, 0, 0, time.UTC), 600),
 		sessionAt(group.ID, time.Date(2026, 9, 7, 18, 30, 0, 0, time.UTC), 300),
@@ -66,6 +67,68 @@ func TestAnalyticsActivity_PrayerDistributionAndWeeklyBar(t *testing.T) {
 	}
 	if weekly.Bars[6].DurationMinutes != 0 || weekly.Bars[6].Day != "Min" {
 		t.Fatalf("bar Minggu harus 0 menit, dapat %+v", weekly.Bars[6])
+	}
+}
+
+// TestAnalyticsActivity_ExcludesSessionsOutsideWindow membuktikan sesi yang
+// lebih tua dari jendela distribusi (90 hari) TIDAK ikut dihitung — query
+// range membatasi, bukan full scan.
+func TestAnalyticsActivity_ExcludesSessionsOutsideWindow(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+
+	group, err := svc.CreateGroup(ctx, CreateGroupInput{
+		HostUserID: "u-host", Name: "G", Mode: "estafet",
+		TargetDate: day(2026, 10, 6), Timezone: "UTC",
+	})
+	if err != nil {
+		t.Fatalf("CreateGroup: %v", err)
+	}
+
+	today := time.Date(2026, 9, 8, 0, 0, 0, 0, time.UTC)
+	// Sesi dalam jendela (hari ini) + sesi jauh di luar jendela (6 bulan lalu).
+	store.sessions[group.ID] = []repository.SessionRecord{
+		sessionAt(group.ID, time.Date(2026, 9, 8, 5, 0, 0, 0, time.UTC), 600),
+		sessionAt(group.ID, time.Date(2026, 3, 1, 5, 0, 0, 0, time.UTC), 9999),
+	}
+
+	dist, _, err := svc.analyticsActivity(ctx, group.ID, time.UTC, today)
+	if err != nil {
+		t.Fatalf("analyticsActivity: %v", err)
+	}
+
+	if dist.TotalSeconds != 600 {
+		t.Fatalf("totalSeconds = %d, mau 600 (sesi luar jendela diabaikan)", dist.TotalSeconds)
+	}
+}
+
+// TestCalendarActivity_ExcludesSessionsOutsideMonth membuktikan calendar hanya
+// menghitung sesi dalam bulan yang diminta — sesi bulan lain tak bocor.
+func TestCalendarActivity_ExcludesSessionsOutsideMonth(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+
+	group, err := svc.CreateGroup(ctx, CreateGroupInput{
+		HostUserID: "u-host", Name: "G", Mode: "estafet",
+		TargetDate: day(2026, 10, 6), Timezone: "UTC",
+	})
+	if err != nil {
+		t.Fatalf("CreateGroup: %v", err)
+	}
+
+	store.sessions[group.ID] = []repository.SessionRecord{
+		sessionAt(group.ID, time.Date(2026, 9, 10, 5, 0, 0, 0, time.UTC), 1200),
+		sessionAt(group.ID, time.Date(2026, 8, 10, 5, 0, 0, 0, time.UTC), 5000),
+	}
+
+	today := time.Date(2026, 9, 15, 0, 0, 0, 0, time.UTC)
+	cal, err := svc.calendarActivity(ctx, group.ID, time.UTC, today, 9, 2026)
+	if err != nil {
+		t.Fatalf("calendarActivity: %v", err)
+	}
+
+	if cal.TotalDurationMinutes != 20 {
+		t.Fatalf("total menit September = %d, mau 20 (sesi Agustus diabaikan)", cal.TotalDurationMinutes)
 	}
 }
 

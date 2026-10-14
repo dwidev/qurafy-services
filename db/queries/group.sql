@@ -396,18 +396,20 @@ WHERE id = $1 AND group_id = $2
   AND open_for_relay = true AND assignee_id IS DISTINCT FROM $3
 RETURNING *;
 
--- name: MarkPastRelaySlotsMissed :exec
+-- name: SettleRelayDeadlines :exec
+-- Gabungan MarkPastMissed + OpenMissed dalam SATU statement atomik: porsi
+-- 'scheduled' yang lewat hari gilirannya langsung jadi 'missed' sekaligus dibuka
+-- untuk relay, dan porsi 'missed' yang belum terbuka ikut dibuka. Menutup celah
+-- versi dua-statement di mana 'missed' belum sempat di-open bila request
+-- sebelumnya terputus di antara keduanya. Idempoten: porsi done/running dan
+-- porsi yang sudah settle tak disentuh.
 UPDATE group_relay_slots
-SET status = 'missed', updated_at = now()
-WHERE group_id = $1 AND status = 'scheduled' AND scheduled_date < $2;
-
--- name: OpenMissedRelaySlots :exec
--- Porsi lewat tenggat dibuka untuk relay TANPA melepas pemilik aslinya
--- (BR-GROUP-9): pemilik tetap melihatnya di mySlots sampai ada yang men-take.
-UPDATE group_relay_slots
-SET open_for_relay = true, updated_at = now()
-WHERE group_id = $1 AND status = 'missed' AND open_for_relay = false
-  AND scheduled_date < $2;
+SET status = 'missed', open_for_relay = true, updated_at = now()
+WHERE group_id = $1 AND scheduled_date < $2
+  AND (
+      status = 'scheduled'
+      OR (status = 'missed' AND open_for_relay = false)
+  );
 
 -- name: OpenSlotsByAssignee :exec
 -- Membuka porsi yang belum selesai milik satu anggota (mis. anggota keluar,
@@ -468,6 +470,46 @@ SELECT
 FROM group_relay_slots
 WHERE group_id = ANY(sqlc.arg('group_ids')::uuid[]) AND assignee_id IS NOT NULL
 GROUP BY group_id, assignee_id;
+
+-- name: SumMemberReadingStatsByAssignee :many
+-- Agregat per anggota untuk rincian analitik (contributions + memberDetails):
+-- total porsi yang dipegang, porsi tuntas, dan jumlah ayat yang dibaca. Satu
+-- baris per pemegang porsi (bukan per porsi), jadi biaya wire tetap kecil walau
+-- papan panjang. Jumlah ayat dihitung lewat global index verses (ve.id - vs.id),
+-- sama persis dengan verseCount di aplikasi. LEFT JOIN (bukan JOIN) supaya porsi
+-- yang ayatnya tak ditemukan di verses tetap dihitung taken/done-nya, dengan
+-- verses_read 0 — konsisten dengan verseCount nil di aplikasi.
+SELECT
+    s.assignee_id,
+    count(*)::bigint AS taken,
+    count(*) FILTER (WHERE s.status = 'done')::bigint AS done,
+    COALESCE(SUM(
+        CASE WHEN vs.id IS NULL OR ve.id IS NULL THEN 0
+             ELSE GREATEST(ve.id - vs.id + 1, 0)
+        END
+    ), 0)::bigint AS verses_read
+FROM group_relay_slots s
+LEFT JOIN verses vs ON vs.surah_id = s.start_surah AND vs.verse_number = s.start_ayah
+LEFT JOIN verses ve ON ve.surah_id = s.end_surah AND ve.verse_number = s.end_ayah
+WHERE s.group_id = $1 AND s.assignee_id IS NOT NULL
+GROUP BY s.assignee_id;
+
+-- name: ListDoneDatesByGroup :many
+-- Tanggal unik yang punya ≥1 porsi tuntas, urut naik — sumber rentetan (streak)
+-- tanpa harus menarik seluruh papan.
+SELECT DISTINCT scheduled_date
+FROM group_relay_slots
+WHERE group_id = $1 AND status = 'done'
+ORDER BY scheduled_date ASC;
+
+-- name: CountDoneAndEarliestByGroup :one
+-- Jumlah porsi tuntas + tanggal tuntas paling awal — sumber rata-rata porsi per
+-- hari tanpa menarik seluruh papan.
+SELECT
+    count(*)::bigint AS done,
+    min(scheduled_date)::date AS earliest
+FROM group_relay_slots
+WHERE group_id = $1 AND status = 'done';
 
 -- name: ListMyPendingRelaySlots :many
 -- Porsi MILIK satu anggota yang belum tuntas dan tanggalnya <= hari ini, urut
@@ -563,6 +605,17 @@ RETURNING *;
 SELECT *
 FROM reading_sessions
 WHERE group_id = $1
+ORDER BY started_at ASC, created_at ASC;
+
+-- name: FindGroupReadingSessionsByGroupRange :many
+-- Sesi baca grup dalam rentang waktu [started_at), dipakai analitik grup
+-- (prayer distribution, aktivitas mingguan, calendar) supaya tidak menarik
+-- seluruh sesi sejak grup berdiri. `started_at` NOT NULL di schema.
+SELECT *
+FROM reading_sessions
+WHERE group_id = $1
+  AND started_at >= $2::timestamptz
+  AND started_at <  $3::timestamptz
 ORDER BY started_at ASC, created_at ASC;
 
 -- name: FindGroupReadingSessionsBySlot :many

@@ -20,6 +20,16 @@ type RelaySlotRecord = relaySlotRecord
 // RelaySlotUpdate adalah satu perubahan porsi saat rekalkulasi komposisi.
 type RelaySlotUpdate = relaySlotUpdate
 
+// MemberReadingStats adalah agregat bacaan satu anggota: total porsi dipegang,
+// porsi tuntas, dan jumlah ayat dibaca. Satu baris per pemegang porsi — dipakai
+// rincian analitik (contributions) tanpa menarik seluruh papan.
+type MemberReadingStats struct {
+	AssigneeID string
+	Taken      int
+	Done       int
+	VersesRead int
+}
+
 // InviteRecord adalah view persistence satu undangan.
 type InviteRecord = inviteRecord
 
@@ -140,8 +150,12 @@ type RelaySlotRepository interface {
 	// (group-notifications.md §10.2).
 	ListOverdueSlotsBefore(ctx context.Context, groupID string, before time.Time) ([]RelaySlotRecord, error)
 	CountOpen(ctx context.Context, groupID string) (int, error)
-	MarkPastMissed(ctx context.Context, groupID string, before time.Time) error
-	OpenMissed(ctx context.Context, groupID string, before time.Time) error
+	// SettleRelayDeadlines menandai porsi lewat hari giliran sebagai 'missed'
+	// sekaligus membukanya untuk relay (BR-GROUP-9), dalam SATU statement atomik.
+	// Idempoten: porsi done/running dan yang sudah settle tak disentuh. Menutup
+	// celah versi dua-statement (MarkPastMissed + OpenMissed terpisah) di mana
+	// porsi 'missed' bisa belum sempat di-open.
+	SettleRelayDeadlines(ctx context.Context, groupID string, before time.Time) error
 	// OpenSlotsByAssignee melepas & membuka porsi yang belum selesai milik satu
 	// anggota (mis. anggota keluar, §3.A.4). Porsi 'done' tak disentuh.
 	OpenSlotsByAssignee(ctx context.Context, groupID, assigneeID string) error
@@ -174,6 +188,16 @@ type RelaySlotRepository interface {
 	// BANYAK grup, dikelompokkan per group_id. Daftar kosong = map kosong, tanpa
 	// menyentuh database.
 	ProgressByAssigneeForGroupIDs(ctx context.Context, groupIDs []string) (map[string]map[string]int, error)
+	// MemberReadingStats mengembalikan agregat bacaan SELURUH anggota satu grup
+	// (total/done/ayat per pemegang porsi) dalam satu query — sumber contributions
+	// & memberDetails tanpa menarik seluruh papan.
+	MemberReadingStats(ctx context.Context, groupID string) (map[string]MemberReadingStats, error)
+	// ListDoneDates mengembalikan tanggal unik dengan ≥1 porsi tuntas, urut naik —
+	// sumber rentetan (streak) tanpa menarik seluruh papan.
+	ListDoneDates(ctx context.Context, groupID string) ([]time.Time, error)
+	// CountDoneAndEarliest mengembalikan jumlah porsi tuntas + tanggal tuntas
+	// paling awal — sumber rata-rata porsi/hari tanpa menarik seluruh papan.
+	CountDoneAndEarliest(ctx context.Context, groupID string) (done int, earliest time.Time, err error)
 	ListReadingsByAssignees(ctx context.Context, groupID string, assignees []string) ([]RelaySlotRecord, error)
 	ListProgressPoints(ctx context.Context, groupID string, from, to time.Time) ([]ProgressPointRecord, error)
 	// MarkDone menandai porsi tuntas (BR-GROUP-11). Atomik & idempoten: hanya
@@ -202,6 +226,10 @@ type SessionRecord struct {
 type SessionRepository interface {
 	Create(ctx context.Context, session SessionRecord) (SessionRecord, error)
 	FindByGroup(ctx context.Context, groupID string) ([]SessionRecord, error)
+	// FindByGroupRange mengembalikan sesi grup dalam rentang [from, to) pada
+	// started_at — dipakai analitik grup agar tak menarik seluruh sesi sejak
+	// grup berdiri.
+	FindByGroupRange(ctx context.Context, groupID string, from, to time.Time) ([]SessionRecord, error)
 	FindBySlot(ctx context.Context, groupID, slotID string) ([]SessionRecord, error)
 }
 

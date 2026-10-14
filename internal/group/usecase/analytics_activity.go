@@ -17,6 +17,12 @@ var indonesianFullMonths = []string{
 	"Juli", "Agustus", "September", "Oktober", "November", "Desember",
 }
 
+// analyticsDistributionDays adalah jendela retrospektif (hari) untuk prayer
+// distribution & aktivitas mingguan grup — sama dengan batas atas analitik
+// personal (maxDays). Cukup lebar untuk menangkap ritme baca kolektif tanpa
+// menarik seluruh sesi sejak grup berdiri.
+const analyticsDistributionDays = 90
+
 // analyticsActivity melengkapi analitik grup dengan tiga blok yang bentuknya
 // meniru analitik personal (§6.0.4): prayer distribution kolektif, aktivitas
 // mingguan (menit/hari), dan consistency calendar bulanan.
@@ -24,10 +30,14 @@ var indonesianFullMonths = []string{
 // Sumber datanya SESI BACA GRUP (group_sessions) saja — bukan rollup pribadi
 // user_daily_reading_stats — supaya angkanya murni aktivitas di grup ini.
 // Semuanya kolektif: durasi seluruh anggota dijumlahkan per hari/interval.
+// Sesi diambil dalam jendela [today-90d, besok) sehingga query tak membengkak
+// seiring umur grup.
 func (s *Service) analyticsActivity(ctx context.Context, groupID string, loc *time.Location, today time.Time) (grouventity.PrayerDistribution, grouventity.WeeklyActivityGroup, error) {
 	dist := grouventity.PrayerDistribution{}
 
-	sessions, err := s.sessions.FindByGroup(ctx, groupID)
+	from := today.AddDate(0, 0, -(analyticsDistributionDays - 1))
+	to := today.AddDate(0, 0, 1)
+	sessions, err := s.sessions.FindByGroupRange(ctx, groupID, from, to)
 	if err != nil {
 		return dist, grouventity.WeeklyActivityGroup{}, err
 	}
@@ -176,11 +186,16 @@ func (s *Service) calendarActivity(ctx context.Context, groupID string, loc *tim
 	}
 
 	monthStart := time.Date(year, time.Month(month), 1, 0, 0, 0, 0, time.UTC)
+	monthEnd := monthStart.AddDate(0, 1, 0) // eksklusif: awal bulan berikutnya
 	daysInMonth := monthStart.AddDate(0, 1, -1).Day()
 
-	// Hanya butuh sesi dalam bulan tsb, tapi FindByGroup belum menyaring —
-	// saring sendiri setelah fetch. Grup kecil; sesi grup jumlahnya wajar.
-	sessions, err := s.sessions.FindByGroup(ctx, groupID)
+	// Ambil hanya sesi dalam bulan tsb — bukan seluruh sesi grup. Rentang query
+	// diperlebar ±1 hari (UTC) untuk menutup batas zona host (sesi di tepi bulan
+	// lokal bisa jatuh sehari sebelum/sesudah batas UTC), lalu disaring presisi
+	// terhadap (year, month) zona host di sini.
+	queryFrom := monthStart.AddDate(0, 0, -1)
+	queryTo := monthEnd.AddDate(0, 0, 1)
+	sessions, err := s.sessions.FindByGroupRange(ctx, groupID, queryFrom, queryTo)
 	if err != nil {
 		return grouventity.GroupCalendar{}, err
 	}
@@ -273,16 +288,11 @@ func (s *Service) MemberRelayAnalytics(ctx context.Context, groupID, viewerID, m
 		return grouventity.MemberRelayAnalytics{}, apperror.ErrGroupNotMember
 	}
 
-	all, err := s.relaySlots.ListByGroup(ctx, groupID)
+	// Ambil porsi milik SATU anggota ini langsung by assignee — bukan seluruh
+	// papan grup lalu difilter di memori. Query terbatas ke (group_id, assignee_id).
+	held, err := s.relaySlots.ListReadingsByAssignees(ctx, groupID, []string{memberID})
 	if err != nil {
 		return grouventity.MemberRelayAnalytics{}, err
-	}
-
-	held := make([]repository.RelaySlotRecord, 0, len(all))
-	for _, rec := range all {
-		if rec.AssigneeID != nil && *rec.AssigneeID == memberID {
-			held = append(held, rec)
-		}
 	}
 
 	done := 0

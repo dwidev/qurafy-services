@@ -160,8 +160,7 @@ func (s *Service) settleRelayDeadlines(ctx context.Context, record repository.Gr
 	}
 
 	yesterday := s.todayIn(loc)
-	_ = s.relaySlots.MarkPastMissed(ctx, record.ID, yesterday)
-	_ = s.relaySlots.OpenMissed(ctx, record.ID, yesterday)
+	_ = s.relaySlots.SettleRelayDeadlines(ctx, record.ID, yesterday)
 }
 
 // upcomingSlots mengambil potongan giliran Detail (§10 butir 16):

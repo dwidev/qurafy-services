@@ -712,23 +712,18 @@ func (m *memStore) CountOpen(ctx context.Context, groupID string) (int, error) {
 	return count, nil
 }
 
-func (m *memStore) MarkPastMissed(ctx context.Context, groupID string, before time.Time) error {
+func (m *memStore) SettleRelayDeadlines(ctx context.Context, groupID string, before time.Time) error {
 	slots := m.slots[groupID]
 	for i := range slots {
-		if slots[i].ScheduledDate.Before(startOfDay(before)) && slots[i].Status == grouventity.RelaySlotScheduled {
-			slots[i].Status = grouventity.RelaySlotMissed
+		if !slots[i].ScheduledDate.Before(startOfDay(before)) {
+			continue
 		}
-	}
-	m.slots[groupID] = slots
-	return nil
-}
-
-func (m *memStore) OpenMissed(ctx context.Context, groupID string, before time.Time) error {
-	slots := m.slots[groupID]
-	for i := range slots {
-		if slots[i].ScheduledDate.Before(startOfDay(before)) && slots[i].Status == grouventity.RelaySlotMissed {
-			// Pemilik asli TIDAK dilepas: porsi lewat tenggat tetap miliknya
-			// sampai ada yang men-take (lihat db/queries OpenMissedRelaySlots).
+		// 'scheduled' → 'missed' + open; 'missed' belum open → open. Pemilik asli
+		// TIDAK dilepas (sampai ada yang men-take, BR-GROUP-9).
+		if slots[i].Status == grouventity.RelaySlotScheduled {
+			slots[i].Status = grouventity.RelaySlotMissed
+			slots[i].OpenForRelay = true
+		} else if slots[i].Status == grouventity.RelaySlotMissed && !slots[i].OpenForRelay {
 			slots[i].OpenForRelay = true
 		}
 	}
@@ -824,6 +819,69 @@ func (m *memStore) ProgressByAssigneeForGroupIDs(ctx context.Context, groupIDs [
 		out[groupID] = progressByUser(m.slots[groupID])
 	}
 	return out, nil
+}
+
+// MemberReadingStats mencerminkan agregat DB per-anggota (total/done/ayat).
+// verseCount dipakai supaya jawabannya identik dengan perhitungan papan penuh.
+func (m *memStore) MemberReadingStats(ctx context.Context, groupID string) (map[string]repository.MemberReadingStats, error) {
+	m.recordCall("MemberReadingStats")
+	out := map[string]repository.MemberReadingStats{}
+	for _, rec := range m.slots[groupID] {
+		if rec.AssigneeID == nil {
+			continue
+		}
+		id := *rec.AssigneeID
+		stat := out[id]
+		stat.AssigneeID = id
+		stat.Taken++
+		if rec.Status == grouventity.RelaySlotDone {
+			stat.Done++
+		}
+		if v := verseCount(rec); v != nil {
+			stat.VersesRead += *v
+		}
+		out[id] = stat
+	}
+	return out, nil
+}
+
+// ListDoneDates mencerminkan DISTINCT tanggal bertuntas, urut naik.
+func (m *memStore) ListDoneDates(ctx context.Context, groupID string) ([]time.Time, error) {
+	m.recordCall("ListDoneDates")
+	seen := map[string]bool{}
+	out := make([]time.Time, 0)
+	for _, rec := range m.slots[groupID] {
+		if rec.Status != grouventity.RelaySlotDone {
+			continue
+		}
+		d := startOfDay(rec.ScheduledDate)
+		key := d.Format("2006-01-02")
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, d)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Before(out[j]) })
+	return out, nil
+}
+
+// CountDoneAndEarliest mencerminkan agregat done + tanggal tuntas terawal.
+func (m *memStore) CountDoneAndEarliest(ctx context.Context, groupID string) (int, time.Time, error) {
+	m.recordCall("CountDoneAndEarliest")
+	done := 0
+	var earliest time.Time
+	for _, rec := range m.slots[groupID] {
+		if rec.Status != grouventity.RelaySlotDone {
+			continue
+		}
+		done++
+		d := startOfDay(rec.ScheduledDate)
+		if earliest.IsZero() || d.Before(earliest) {
+			earliest = d
+		}
+	}
+	return done, earliest, nil
 }
 
 // ListMyPendingOnOrBefore mencerminkan query MySlots: hanya porsi milik satu
@@ -1290,6 +1348,20 @@ func (r memSessionRepo) Create(ctx context.Context, session repository.SessionRe
 
 func (r memSessionRepo) FindByGroup(ctx context.Context, groupID string) ([]repository.SessionRecord, error) {
 	return r.sessions[groupID], nil
+}
+
+func (r memSessionRepo) FindByGroupRange(ctx context.Context, groupID string, from, to time.Time) ([]repository.SessionRecord, error) {
+	out := make([]repository.SessionRecord, 0)
+	for _, rec := range r.sessions[groupID] {
+		startedAt := rec.StartedAt
+		if startedAt.IsZero() {
+			startedAt = rec.CreatedAt
+		}
+		if !startedAt.Before(from) && startedAt.Before(to) {
+			out = append(out, rec)
+		}
+	}
+	return out, nil
 }
 
 func (r memSessionRepo) FindBySlot(ctx context.Context, groupID, slotID string) ([]repository.SessionRecord, error) {

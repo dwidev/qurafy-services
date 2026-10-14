@@ -185,6 +185,22 @@ func buildMemberWithProgress(m repository.MemberRow, v viewer, held []repository
 	return buildMember(m, v, &percent)
 }
 
+// buildMemberWithPercent merakit anggota dengan persentase progres dari angka
+// agregat done/total (bukan daftar porsi) — dipakai analytics yang mengambil
+// agregat DB, bukan papan penuh.
+func buildMemberWithPercent(m repository.MemberRow, v viewer, done, total int) grouventity.GroupMember {
+	if !v.canSeeProgress(m.UserID, m.ProgressVisible) {
+		return buildMember(m, v, nil)
+	}
+
+	percent := 0
+	if total > 0 {
+		percent = done * 100 / total
+	}
+
+	return buildMember(m, v, &percent)
+}
+
 // progressByUser menghitung persentase progres tiap pemegang porsi dari daftar
 // porsi MENTAH: porsi `done` dibagi total porsi yang dipegangnya.
 //

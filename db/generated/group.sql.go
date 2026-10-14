@@ -118,6 +118,28 @@ func (q *Queries) CountActiveMembers(ctx context.Context, groupID pgtype.UUID) (
 	return count, err
 }
 
+const countDoneAndEarliestByGroup = `-- name: CountDoneAndEarliestByGroup :one
+SELECT
+    count(*)::bigint AS done,
+    min(scheduled_date)::date AS earliest
+FROM group_relay_slots
+WHERE group_id = $1 AND status = 'done'
+`
+
+type CountDoneAndEarliestByGroupRow struct {
+	Done     int64
+	Earliest pgtype.Date
+}
+
+// Jumlah porsi tuntas + tanggal tuntas paling awal — sumber rata-rata porsi per
+// hari tanpa menarik seluruh papan.
+func (q *Queries) CountDoneAndEarliestByGroup(ctx context.Context, groupID pgtype.UUID) (CountDoneAndEarliestByGroupRow, error) {
+	row := q.db.QueryRow(ctx, countDoneAndEarliestByGroup, groupID)
+	var i CountDoneAndEarliestByGroupRow
+	err := row.Scan(&i.Done, &i.Earliest)
+	return i, err
+}
+
 const countMyRelaySlots = `-- name: CountMyRelaySlots :one
 SELECT
     count(*)::bigint AS total,
@@ -758,6 +780,57 @@ ORDER BY started_at ASC, created_at ASC
 // Riwayat sesi baca grup, seluruh anggota (consent disaring di usecase).
 func (q *Queries) FindGroupReadingSessionsByGroup(ctx context.Context, groupID pgtype.UUID) ([]ReadingSession, error) {
 	rows, err := q.db.Query(ctx, findGroupReadingSessionsByGroup, groupID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ReadingSession
+	for rows.Next() {
+		var i ReadingSession
+		if err := rows.Scan(
+			&i.ID,
+			&i.ScheduleID,
+			&i.Scope,
+			&i.GroupID,
+			&i.RelaySlotID,
+			&i.StartPosition,
+			&i.EndPosition,
+			&i.StartedAt,
+			&i.EndedAt,
+			&i.DurationSeconds,
+			&i.RequestID,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const findGroupReadingSessionsByGroupRange = `-- name: FindGroupReadingSessionsByGroupRange :many
+SELECT id, schedule_id, scope, group_id, relay_slot_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at
+FROM reading_sessions
+WHERE group_id = $1
+  AND started_at >= $2::timestamptz
+  AND started_at <  $3::timestamptz
+ORDER BY started_at ASC, created_at ASC
+`
+
+type FindGroupReadingSessionsByGroupRangeParams struct {
+	GroupID pgtype.UUID
+	Column2 pgtype.Timestamptz
+	Column3 pgtype.Timestamptz
+}
+
+// Sesi baca grup dalam rentang waktu [started_at), dipakai analitik grup
+// (prayer distribution, aktivitas mingguan, calendar) supaya tidak menarik
+// seluruh sesi sejak grup berdiri. `started_at` NOT NULL di schema.
+func (q *Queries) FindGroupReadingSessionsByGroupRange(ctx context.Context, arg FindGroupReadingSessionsByGroupRangeParams) ([]ReadingSession, error) {
+	rows, err := q.db.Query(ctx, findGroupReadingSessionsByGroupRange, arg.GroupID, arg.Column2, arg.Column3)
 	if err != nil {
 		return nil, err
 	}
@@ -1469,6 +1542,35 @@ func (q *Queries) ListBoardRelaySlotsOnOrAfter(ctx context.Context, arg ListBoar
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDoneDatesByGroup = `-- name: ListDoneDatesByGroup :many
+SELECT DISTINCT scheduled_date
+FROM group_relay_slots
+WHERE group_id = $1 AND status = 'done'
+ORDER BY scheduled_date ASC
+`
+
+// Tanggal unik yang punya ≥1 porsi tuntas, urut naik — sumber rentetan (streak)
+// tanpa harus menarik seluruh papan.
+func (q *Queries) ListDoneDatesByGroup(ctx context.Context, groupID pgtype.UUID) ([]pgtype.Date, error) {
+	rows, err := q.db.Query(ctx, listDoneDatesByGroup, groupID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.Date
+	for rows.Next() {
+		var scheduled_date pgtype.Date
+		if err := rows.Scan(&scheduled_date); err != nil {
+			return nil, err
+		}
+		items = append(items, scheduled_date)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -2510,22 +2612,6 @@ func (q *Queries) ListUserIDsWithActiveMembership(ctx context.Context, userIds [
 	return items, nil
 }
 
-const markPastRelaySlotsMissed = `-- name: MarkPastRelaySlotsMissed :exec
-UPDATE group_relay_slots
-SET status = 'missed', updated_at = now()
-WHERE group_id = $1 AND status = 'scheduled' AND scheduled_date < $2
-`
-
-type MarkPastRelaySlotsMissedParams struct {
-	GroupID       pgtype.UUID
-	ScheduledDate pgtype.Date
-}
-
-func (q *Queries) MarkPastRelaySlotsMissed(ctx context.Context, arg MarkPastRelaySlotsMissedParams) error {
-	_, err := q.db.Exec(ctx, markPastRelaySlotsMissed, arg.GroupID, arg.ScheduledDate)
-	return err
-}
-
 const markRelaySlotDone = `-- name: MarkRelaySlotDone :one
 UPDATE group_relay_slots
 SET status = 'done', completed_at = now(), updated_at = now()
@@ -2563,25 +2649,6 @@ func (q *Queries) MarkRelaySlotDone(ctx context.Context, arg MarkRelaySlotDonePa
 		&i.UpdatedAt,
 	)
 	return i, err
-}
-
-const openMissedRelaySlots = `-- name: OpenMissedRelaySlots :exec
-UPDATE group_relay_slots
-SET open_for_relay = true, updated_at = now()
-WHERE group_id = $1 AND status = 'missed' AND open_for_relay = false
-  AND scheduled_date < $2
-`
-
-type OpenMissedRelaySlotsParams struct {
-	GroupID       pgtype.UUID
-	ScheduledDate pgtype.Date
-}
-
-// Porsi lewat tenggat dibuka untuk relay TANPA melepas pemilik aslinya
-// (BR-GROUP-9): pemilik tetap melihatnya di mySlots sampai ada yang men-take.
-func (q *Queries) OpenMissedRelaySlots(ctx context.Context, arg OpenMissedRelaySlotsParams) error {
-	_, err := q.db.Exec(ctx, openMissedRelaySlots, arg.GroupID, arg.ScheduledDate)
-	return err
 }
 
 const openSlotsByAssignee = `-- name: OpenSlotsByAssignee :exec
@@ -2799,6 +2866,32 @@ func (q *Queries) SetKhatamGroupStatus(ctx context.Context, arg SetKhatamGroupSt
 	return err
 }
 
+const settleRelayDeadlines = `-- name: SettleRelayDeadlines :exec
+UPDATE group_relay_slots
+SET status = 'missed', open_for_relay = true, updated_at = now()
+WHERE group_id = $1 AND scheduled_date < $2
+  AND (
+      status = 'scheduled'
+      OR (status = 'missed' AND open_for_relay = false)
+  )
+`
+
+type SettleRelayDeadlinesParams struct {
+	GroupID       pgtype.UUID
+	ScheduledDate pgtype.Date
+}
+
+// Gabungan MarkPastMissed + OpenMissed dalam SATU statement atomik: porsi
+// 'scheduled' yang lewat hari gilirannya langsung jadi 'missed' sekaligus dibuka
+// untuk relay, dan porsi 'missed' yang belum terbuka ikut dibuka. Menutup celah
+// versi dua-statement di mana 'missed' belum sempat di-open bila request
+// sebelumnya terputus di antara keduanya. Idempoten: porsi done/running dan
+// porsi yang sudah settle tak disentuh.
+func (q *Queries) SettleRelayDeadlines(ctx context.Context, arg SettleRelayDeadlinesParams) error {
+	_, err := q.db.Exec(ctx, settleRelayDeadlines, arg.GroupID, arg.ScheduledDate)
+	return err
+}
+
 const startKhatamGroup = `-- name: StartKhatamGroup :one
 UPDATE khatam_groups
 SET is_started = true, updated_at = now()
@@ -2869,6 +2962,62 @@ func (q *Queries) StartKhatamGroupAt(ctx context.Context, arg StartKhatamGroupAt
 		&i.LastActivityAt,
 	)
 	return i, err
+}
+
+const sumMemberReadingStatsByAssignee = `-- name: SumMemberReadingStatsByAssignee :many
+SELECT
+    s.assignee_id,
+    count(*)::bigint AS taken,
+    count(*) FILTER (WHERE s.status = 'done')::bigint AS done,
+    COALESCE(SUM(
+        CASE WHEN vs.id IS NULL OR ve.id IS NULL THEN 0
+             ELSE GREATEST(ve.id - vs.id + 1, 0)
+        END
+    ), 0)::bigint AS verses_read
+FROM group_relay_slots s
+LEFT JOIN verses vs ON vs.surah_id = s.start_surah AND vs.verse_number = s.start_ayah
+LEFT JOIN verses ve ON ve.surah_id = s.end_surah AND ve.verse_number = s.end_ayah
+WHERE s.group_id = $1 AND s.assignee_id IS NOT NULL
+GROUP BY s.assignee_id
+`
+
+type SumMemberReadingStatsByAssigneeRow struct {
+	AssigneeID pgtype.UUID
+	Taken      int64
+	Done       int64
+	VersesRead int64
+}
+
+// Agregat per anggota untuk rincian analitik (contributions + memberDetails):
+// total porsi yang dipegang, porsi tuntas, dan jumlah ayat yang dibaca. Satu
+// baris per pemegang porsi (bukan per porsi), jadi biaya wire tetap kecil walau
+// papan panjang. Jumlah ayat dihitung lewat global index verses (ve.id - vs.id),
+// sama persis dengan verseCount di aplikasi. LEFT JOIN (bukan JOIN) supaya porsi
+// yang ayatnya tak ditemukan di verses tetap dihitung taken/done-nya, dengan
+// verses_read 0 — konsisten dengan verseCount nil di aplikasi.
+func (q *Queries) SumMemberReadingStatsByAssignee(ctx context.Context, groupID pgtype.UUID) ([]SumMemberReadingStatsByAssigneeRow, error) {
+	rows, err := q.db.Query(ctx, sumMemberReadingStatsByAssignee, groupID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SumMemberReadingStatsByAssigneeRow
+	for rows.Next() {
+		var i SumMemberReadingStatsByAssigneeRow
+		if err := rows.Scan(
+			&i.AssigneeID,
+			&i.Taken,
+			&i.Done,
+			&i.VersesRead,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const takeRelaySlot = `-- name: TakeRelaySlot :one

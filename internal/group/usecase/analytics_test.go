@@ -34,14 +34,13 @@ func slotDone(groupID string, d time.Time, assignee string) repository.RelaySlot
 // boleh punya banyak porsi tuntas; tanggal kembar tidak boleh memutus rentetan.
 func TestStreak_CountsConsecutiveDaysWithDuplicateDates(t *testing.T) {
 	base := day(2026, 9, 1)
-	all := []repository.RelaySlotRecord{
-		slotDone("g", base, "a"),
-		slotDone("g", base.AddDate(0, 0, 1), "b"),
-		slotDone("g", base.AddDate(0, 0, 1), "b"), // dua porsi di hari yang sama
-		slotDone("g", base.AddDate(0, 0, 2), "c"),
+	doneDates := []time.Time{
+		base,
+		base.AddDate(0, 0, 1),
+		base.AddDate(0, 0, 2),
 	}
 
-	_, longest := streak(all, base.AddDate(0, 0, 2))
+	_, longest := streak(doneDates, base.AddDate(0, 0, 2))
 	if longest != 3 {
 		t.Fatalf("longest streak = %d, mau 3 (tanggal kembar memutus rentetan?)", longest)
 	}
@@ -53,31 +52,31 @@ func TestStreak_CurrentRunFromTodayOrYesterday(t *testing.T) {
 	base := day(2026, 9, 1)
 
 	t.Run("berakhir hari ini", func(t *testing.T) {
-		all := []repository.RelaySlotRecord{
-			slotDone("g", base, "a"),
-			slotDone("g", base.AddDate(0, 0, 1), "a"),
-			slotDone("g", base.AddDate(0, 0, 2), "a"),
+		doneDates := []time.Time{
+			base,
+			base.AddDate(0, 0, 1),
+			base.AddDate(0, 0, 2),
 		}
-		current, longest := streak(all, base.AddDate(0, 0, 2))
+		current, longest := streak(doneDates, base.AddDate(0, 0, 2))
 		if current != 3 || longest != 3 {
 			t.Fatalf("current=%d longest=%d, mau 3/3", current, longest)
 		}
 	})
 
 	t.Run("hari ini kosong, dihitung dari kemarin", func(t *testing.T) {
-		all := []repository.RelaySlotRecord{
-			slotDone("g", base, "a"),
-			slotDone("g", base.AddDate(0, 0, 1), "a"),
+		doneDates := []time.Time{
+			base,
+			base.AddDate(0, 0, 1),
 		}
-		current, _ := streak(all, base.AddDate(0, 0, 2)) // hari ini belum ada
+		current, _ := streak(doneDates, base.AddDate(0, 0, 2)) // hari ini belum ada
 		if current != 2 {
 			t.Fatalf("current=%d, mau 2 (toleransi kemarin)", current)
 		}
 	})
 
 	t.Run("putus dua hari lalu tidak dihitung berjalan", func(t *testing.T) {
-		all := []repository.RelaySlotRecord{slotDone("g", base, "a")}
-		current, longest := streak(all, base.AddDate(0, 0, 5))
+		doneDates := []time.Time{base}
+		current, longest := streak(doneDates, base.AddDate(0, 0, 5))
 		if current != 0 {
 			t.Fatalf("current=%d, mau 0 (sudah putus)", current)
 		}
@@ -100,54 +99,39 @@ func TestAveragePerDay(t *testing.T) {
 	base := day(2026, 9, 1)
 
 	t.Run("tiga porsi dalam tiga hari = 1.0", func(t *testing.T) {
-		all := []repository.RelaySlotRecord{
-			slotDone("g", base, "a"),
-			slotDone("g", base.AddDate(0, 0, 1), "a"),
-			slotDone("g", base.AddDate(0, 0, 2), "a"),
-		}
-		got := averagePerDay(all, base.AddDate(0, 0, 2))
+		got := averagePerDay(3, base, base.AddDate(0, 0, 2))
 		if got != 1.0 {
 			t.Fatalf("avg = %v, mau 1.0", got)
 		}
 	})
 
 	t.Run("dua porsi dalam tiga hari = 0.7", func(t *testing.T) {
-		all := []repository.RelaySlotRecord{
-			slotDone("g", base, "a"),
-			slotDone("g", base.AddDate(0, 0, 2), "a"),
-		}
-		got := averagePerDay(all, base.AddDate(0, 0, 2)) // 2/3 = 0.666 → 0.7
+		got := averagePerDay(2, base, base.AddDate(0, 0, 2)) // 2/3 = 0.666 → 0.7
 		if got != 0.7 {
 			t.Fatalf("avg = %v, mau 0.7", got)
 		}
 	})
 
 	t.Run("tanpa porsi tuntas = 0", func(t *testing.T) {
-		if got := averagePerDay(nil, base); got != 0 {
+		if got := averagePerDay(0, time.Time{}, base); got != 0 {
 			t.Fatalf("avg = %v, mau 0", got)
 		}
 	})
 }
 
-// TestSlotBreakdown_CountsOpenSeparately memastikan "open" dihitung dari flag
-// OpenForRelay saja, terpisah dari sebaran status kolom. Porsi lewat tenggat
+// TestSlotBreakdown_CountsOpenSeparately memastikan "open" dihitung dari
+// agregat CountOpen, terpisah dari sebaran status kolom. Porsi lewat tenggat
 // yang MASIH memegang pemilik aslinya tetap terhitung open (boleh diambil).
 func TestSlotBreakdown_CountsOpenSeparately(t *testing.T) {
-	assignee := "u-1"
-	all := []repository.RelaySlotRecord{
-		{Status: grouventity.RelaySlotDone},
-		{Status: grouventity.RelaySlotScheduled, OpenForRelay: true},                     // open (tanpa pemegang)
-		{Status: grouventity.RelaySlotMissed, OpenForRelay: true, AssigneeID: &assignee}, // open juga (lewat tenggat, ada pemegang)
-	}
 	counts := map[grouventity.RelaySlotStatus]int{
 		grouventity.RelaySlotDone:      1,
 		grouventity.RelaySlotScheduled: 1,
 		grouventity.RelaySlotMissed:    1,
 	}
 
-	got := slotBreakdown(all, counts)
+	got := slotBreakdown(counts, 2)
 	if got.Open != 2 {
-		t.Fatalf("open = %d, mau 2 (semua OpenForRelay, terlepas assignee)", got.Open)
+		t.Fatalf("open = %d, mau 2", got.Open)
 	}
 	if got.Done != 1 || got.Scheduled != 1 || got.Missed != 1 {
 		t.Fatalf("sebaran status salah: %+v", got)

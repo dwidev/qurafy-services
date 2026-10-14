@@ -1699,6 +1699,7 @@ Fitur **khatam berkelompok (estafet)** — satu kelompok, satu mushaf dibagi per
 | `POST`   | `/groups/{groupId}/invitations/accept`          | Bearer (diundang) | `200` | [§3.20.19](#32019-undangan-pending-diundang--terimatolak) |
 | `POST`   | `/groups/{groupId}/invitations/reject`          | Bearer (diundang) | `204` | [§3.20.19](#32019-undangan-pending-diundang--terimatolak) |
 | `GET`    | `/groups/{groupId}/analytics`                   | anggota         | `200`  | [§3.20.14](#32014-get-groupsgroupidanalytics--analitik-grup) |
+| `GET`    | `/groups/{groupId}/analytics/relay/{userId}`    | anggota         | `200`  | [§3.20.14](#32014-get-groupsgroupidanalytics--analitik-grup) |
 | `GET`    | `/groups/history`                               | Bearer          | `200`  | [§3.20.15](#32015-get-groupshistory--riwayat-grup-daftar) |
 | `GET`    | `/groups/history/{groupId}`                     | peserta grup    | `200`  | [§3.20.16](#32016-get-groupshistorygroupid--detail-riwayat-grup) |
 
@@ -1930,6 +1931,9 @@ Sumber tunggal layar **Analitik grup** (§3.20.14).
 | `slots`                 | `SlotBreakdown`            | tidak              | Sebaran status porsi saat ini.                                               |
 | `contributions`         | array `MemberContribution` | tidak (boleh `[]`) | Kontribusi tiap anggota — **tanpa urutan berarti** (bukan peringkat).         |
 | `memberDetails`         | array `MemberDetail`       | tidak (boleh `[]`) | Rincian "siapa membaca apa" per anggota. Urut roster, **bukan** peringkat.    |
+| `prayerDistribution`    | `PrayerDistribution`       | tidak              | Distribusi durasi baca kolektif per jendela sholat (lihat sub-tabel).        |
+| `weeklyActivity`        | `WeeklyActivityGroup`      | tidak              | Aktivitas menit per hari pada pekan berjalan (Senin–Minggu).                 |
+| `calendar`              | `GroupCalendar`            | tidak              | Consistency calendar bulanan (dipilih `?month=&year=`).                      |
 | `currentStreak`         | int                        | tidak              | Rentetan hari ini berturut-turut ada ≥1 porsi tuntas.                        |
 | `longestStreak`         | int                        | tidak              | Rentetan terpanjang sepanjang riwayat grup.                                  |
 | `averagePortionsPerDay` | number (1 desimal)         | tidak              | Rata-rata porsi tuntas per hari. `0` bila belum ada hari berjalan.            |
@@ -1940,7 +1944,46 @@ Sumber tunggal layar **Analitik grup** (§3.20.14).
 - `ProgressPoint`: `{ date, percent }`.
 - `MemberContribution`: `{ member: GroupMember, portionsDone, portionsTaken }`.
 - `MemberDetail`: `{ member, readings: MemberReading[], portionsDone, portionsTaken, versesRead }`.
-- `MemberReading`: `{ id, verseRange, start: VersePosition|null, end: VersePosition|null, verseCount: int|null, status: done|running|scheduled|missed|open, date, timeRange }`.
+- `MemberReading`: `{ id, verseRange, start: VersePosition|null, end: VersePosition|null, verseCount: int|null, status: done|running|scheduled|missed, date, timeRange }`.
+
+**`PrayerDistribution`** — distribusi durasi baca kolektif (detik) per jendela sholat:
+
+| Field             | Tipe   | Catatan                                                        |
+| ----------------- | ------ | -------------------------------------------------------------- |
+| `subuh`           | int    | Detik baca pada jendela Subuh.                                 |
+| `dhuha`           | int    | Detik baca pada jendela Dhuha.                                 |
+| `dzuhur`          | int    | Detik baca pada jendela Dzuhur.                                |
+| `ashar`           | int    | Detik baca pada jendela Ashar.                                 |
+| `maghrib`         | int    | Detik baca pada jendela Maghrib.                               |
+| `isya`            | int    | Detik baca pada jendela Isya.                                  |
+| `night`           | int    | Detik baca di luar kelima jendela (malam/tengah malam).        |
+| `primeTimeWindow` | string | Label jendela dengan durasi terbanyak (mis. `"subuh"`).         |
+| `totalSeconds`    | int    | Jumlah seluruh detik (kelima jendela + `night`).               |
+
+**`WeeklyActivityGroup`** — aktivitas menit per hari pada pekan berjalan (Senin–Minggu) di zona host:
+
+| Field                   | Tipe               | Catatan                                                        |
+| ----------------------- | ------------------ | -------------------------------------------------------------- |
+| `weekRange`             | string             | Label rentang pekan (mis. `"7 – 13 Sep"`).                     |
+| `totalDurationMinutes`  | int                | Total menit baca kolektif pada pekan itu.                      |
+| `bars`                  | array `WeeklyBar`  | 7 batang (Senin–Minggu), `durationMinutes` per hari.           |
+
+- `WeeklyBar`: `{ day, date, durationMinutes, isToday }`.
+
+**`GroupCalendar`** — consistency calendar bulanan:
+
+| Field                   | Tipe                 | Catatan                                                        |
+| ----------------------- | -------------------- | -------------------------------------------------------------- |
+| `month`                 | int                  | Bulan (1–12).                                                  |
+| `year`                  | int                  | Tahun.                                                         |
+| `monthLabel`            | string               | Label bulan, mis. `"Oktober 2026"`.                            |
+| `totalDurationMinutes`  | int                  | Total menit baca kolektif pada bulan itu.                      |
+| `activeDays`            | int                  | Jumlah hari dengan sesi baca > 0.                              |
+| `calendar`              | array `CalendarDay`  | Hari-hari dalam bulan itu.                                     |
+
+- `CalendarDay`: `{ date, dayNumber, status: completed|today|missed|upcoming, durationMinutes }`.
+
+> **Jendela `prayerDistribution` & `weeklyActivity`:** keduanya dihitung dari **90 hari terakhir** (hari ini + 89 hari ke belakang) di zona host — **bukan** seluruh riwayat sejak grup berdiri. Ini membatasi beban query agar tak membengkak seiring umur grup, sekaligus tetap menangkap ritme baca kolektif yang relevan. `calendar` dihitung dari bulan yang diminta (`?month=&year=`, bawaan bulan berjalan).
 
 **Field turunan (JANGAN dikirim server, dihitung klien):** `latestPercent`, `deltaPercent`, `totalVersesRead`, `surahsTouched`, `daysRemaining`, `visibleProgress`, `holderLabel`, `initials`.
 
@@ -2429,7 +2472,29 @@ Field opsional — kirim hanya yang berubah. **`mode` TIDAK boleh** ada di sini 
     "longestStreak": 11,
     "averagePortionsPerDay": 1.4,
     "rangeStart": "2026-09-05",
-    "rangeEnd": "2026-10-06"
+    "rangeEnd": "2026-10-06",
+    "prayerDistribution": {
+      "subuh": 3600, "dhuha": 1200, "dzuhur": 1800, "ashar": 900,
+      "maghrib": 2400, "isya": 3000, "night": 600,
+      "primeTimeWindow": "isya", "totalSeconds": 13500
+    },
+    "weeklyActivity": {
+      "weekRange": "5 – 11 Okt",
+      "totalDurationMinutes": 225,
+      "bars": [
+        { "day": "Sen", "date": "2026-10-05", "durationMinutes": 40, "isToday": false },
+        { "day": "Sel", "date": "2026-10-06", "durationMinutes": 65, "isToday": true }
+      ]
+    },
+    "calendar": {
+      "month": 10, "year": 2026, "monthLabel": "Oktober 2026",
+      "totalDurationMinutes": 840, "activeDays": 6,
+      "calendar": [
+        { "date": "2026-10-01", "dayNumber": 1, "status": "completed", "durationMinutes": 30 },
+        { "date": "2026-10-02", "dayNumber": 2, "status": "missed", "durationMinutes": 0 },
+        { "date": "2026-10-06", "dayNumber": 6, "status": "today", "durationMinutes": 65 }
+      ]
+    }
   }
 }
 ```
@@ -2438,6 +2503,49 @@ Field opsional — kirim hanya yang berubah. **`mode` TIDAK boleh** ada di sini 
 - Anggota **tanpa consent** (dilihat anggota biasa) → `readings: []` + angka `0`; UI menampilkan ikon mata + "Progres disembunyikan".
 - **Pemegang tersembunyi** (`isHidden:true` pada papan) → bacaan itu **tidak** muncul di `memberDetails` anggota biasa.
 - **Host** → melihat `readings`/angka **seluruh** anggota, termasuk yang tanpa consent.
+
+> **Jendela distribusi & aktivitas mingguan:** `prayerDistribution` dan `weeklyActivity` dihitung dari **90 hari terakhir** (bukan seluruh riwayat grup), dan `calendar` dari bulan yang dipilih. Lihat sub-tabel `PrayerDistribution`/`WeeklyActivityGroup`/`GroupCalendar` pada kamus field (§3.20.0).
+
+**Error:** `403 GROUP_NOT_MEMBER` · `404 GROUP_NOT_FOUND`.
+
+#### `GET /groups/{groupId}/analytics/relay/{userId}` — Rincian bacaan satu anggota
+
+`GET /api/v1/khatam/groups/{groupId}/analytics/relay/{userId}`
+
+Di-hit saat kartu anggota di-tap pada layar Analitik grup (§3.20.14). Merinci porsi (relay slots) **satu anggota** — bukan seluruh papan. **Read-only.**
+
+**Auth:** Bearer + anggota grup. **Response `200 OK`:** `data` = `MemberRelayAnalytics`.
+
+```json
+{
+  "code": "200",
+  "message": "success",
+  "data": {
+    "member": { "id": "m-1", "name": "Kamu", "hasConsent": true, "isMe": true, "progressPercent": 83, "...": "..." },
+    "readings": [
+      {
+        "id": "slot-3", "verseRange": "Al-Baqarah 41 – 60",
+        "start": { "page": 5, "surah": 2, "verse": 41, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
+        "end": { "page": 7, "surah": 2, "verse": 60, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
+        "verseCount": 20, "status": "running", "date": "2026-10-06", "timeRange": "05:00 – 14:00"
+      }
+    ],
+    "portionsDone": 5,
+    "portionsTaken": 6,
+    "versesRead": 100
+  }
+}
+```
+
+| Field           | Tipe                     | Catatan                                                                      |
+| --------------- | ------------------------ | ---------------------------------------------------------------------------- |
+| `member`        | `GroupMember`            | Anggota yang dirinci; `progressPercent` dihitung dari porsi yang dipegangnya. |
+| `readings`      | array `MemberReading`    | Porsi yang dipegang anggota itu (urut jadwal).                                |
+| `portionsDone`  | int                      | Jumlah porsi `done` miliknya.                                                |
+| `portionsTaken` | int                      | Total porsi yang pernah/sedang dipegangnya.                                  |
+| `versesRead`    | int                      | Jumlah ayat yang dibaca (lintas surah, dihitung server).                     |
+
+> **Gerbang consent sama dengan analytics:** bagi anggota biasa, bila target `hasConsent:false` → `readings: []` + seluruh angka `0`. Pengecualian **host** dan **diri sendiri** melihat angka apa adanya.
 
 **Error:** `403 GROUP_NOT_MEMBER` · `404 GROUP_NOT_FOUND`.
 

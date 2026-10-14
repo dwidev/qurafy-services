@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -72,6 +73,24 @@ func (r *sessionRepository) FindByGroup(ctx context.Context, groupID string) ([]
 	}
 
 	rows, err := generated.New(r.pool).FindGroupReadingSessionsByGroup(ctx, parsed)
+	if err != nil {
+		return nil, err
+	}
+
+	return mapSessionRecords(rows), nil
+}
+
+func (r *sessionRepository) FindByGroupRange(ctx context.Context, groupID string, from, to time.Time) ([]SessionRecord, error) {
+	parsed, err := parseUUID(groupID)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := generated.New(r.pool).FindGroupReadingSessionsByGroupRange(ctx, generated.FindGroupReadingSessionsByGroupRangeParams{
+		GroupID: parsed,
+		Column2: timestamptz(from),
+		Column3: timestamptz(to),
+	})
 	if err != nil {
 		return nil, err
 	}

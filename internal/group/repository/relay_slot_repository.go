@@ -368,6 +368,71 @@ func (r *relaySlotRepository) ProgressByAssigneeForGroupIDs(ctx context.Context,
 	return out, nil
 }
 
+func (r *relaySlotRepository) MemberReadingStats(ctx context.Context, groupID string) (map[string]MemberReadingStats, error) {
+	parsed, err := parseUUID(groupID)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := generated.New(r.pool).SumMemberReadingStatsByAssignee(ctx, parsed)
+	if err != nil {
+		return nil, err
+	}
+
+	out := make(map[string]MemberReadingStats, len(rows))
+	for _, row := range rows {
+		if !row.AssigneeID.Valid {
+			continue
+		}
+		out[formatUUID(row.AssigneeID)] = MemberReadingStats{
+			AssigneeID: formatUUID(row.AssigneeID),
+			Taken:      int(row.Taken),
+			Done:       int(row.Done),
+			VersesRead: int(row.VersesRead),
+		}
+	}
+
+	return out, nil
+}
+
+func (r *relaySlotRepository) ListDoneDates(ctx context.Context, groupID string) ([]time.Time, error) {
+	parsed, err := parseUUID(groupID)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := generated.New(r.pool).ListDoneDatesByGroup(ctx, parsed)
+	if err != nil {
+		return nil, err
+	}
+
+	out := make([]time.Time, 0, len(rows))
+	for _, d := range rows {
+		if d.Valid {
+			out = append(out, d.Time)
+		}
+	}
+	return out, nil
+}
+
+func (r *relaySlotRepository) CountDoneAndEarliest(ctx context.Context, groupID string) (done int, earliest time.Time, err error) {
+	parsed, err := parseUUID(groupID)
+	if err != nil {
+		return 0, time.Time{}, err
+	}
+
+	row, err := generated.New(r.pool).CountDoneAndEarliestByGroup(ctx, parsed)
+	if err != nil {
+		return 0, time.Time{}, err
+	}
+
+	earliest = time.Time{}
+	if row.Earliest.Valid {
+		earliest = row.Earliest.Time
+	}
+	return int(row.Done), earliest, nil
+}
+
 func (r *relaySlotRepository) ListMyPendingOnOrBefore(ctx context.Context, groupID, assigneeID string, before time.Time) ([]RelaySlotRecord, error) {
 	parsedGroup, err := parseUUID(groupID)
 	if err != nil {
@@ -444,25 +509,13 @@ func (r *relaySlotRepository) ListMyUpcomingAfter(ctx context.Context, groupID, 
 	return out, nil
 }
 
-func (r *relaySlotRepository) MarkPastMissed(ctx context.Context, groupID string, before time.Time) error {
+func (r *relaySlotRepository) SettleRelayDeadlines(ctx context.Context, groupID string, before time.Time) error {
 	parsed, err := parseUUID(groupID)
 	if err != nil {
 		return err
 	}
 
-	return generated.New(r.pool).MarkPastRelaySlotsMissed(ctx, generated.MarkPastRelaySlotsMissedParams{
-		GroupID:       parsed,
-		ScheduledDate: date(before),
-	})
-}
-
-func (r *relaySlotRepository) OpenMissed(ctx context.Context, groupID string, before time.Time) error {
-	parsed, err := parseUUID(groupID)
-	if err != nil {
-		return err
-	}
-
-	return generated.New(r.pool).OpenMissedRelaySlots(ctx, generated.OpenMissedRelaySlotsParams{
+	return generated.New(r.pool).SettleRelayDeadlines(ctx, generated.SettleRelayDeadlinesParams{
 		GroupID:       parsed,
 		ScheduledDate: date(before),
 	})
