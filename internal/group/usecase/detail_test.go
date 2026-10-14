@@ -54,7 +54,7 @@ func TestDetail_RelaySlotsTanpaPorsiSendiri(t *testing.T) {
 
 	// Porsi: hari ini milik u-host, besok milik u-other.
 	store.slots[groupID] = []repository.RelaySlotRecord{
-		slot(groupID, 1, day(2026, 9, 12), 1, 1, 1, 100, grouventity.RelaySlotRunning, "u-host"),
+		slot(groupID, 1, day(2026, 9, 12), 1, 1, 1, 100, grouventity.RelaySlotTaken, "u-host"),
 		slot(groupID, 2, day(2026, 9, 13), 1, 101, 1, 200, grouventity.RelaySlotScheduled, "u-other"),
 	}
 	g := store.groups[groupID]
@@ -92,8 +92,8 @@ func TestDetail_ResumeFromOnlyForOwnSlot(t *testing.T) {
 	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
 
 	store.slots[groupID] = []repository.RelaySlotRecord{
-		slot(groupID, 1, day(2026, 9, 12), 2, 1, 2, 20, grouventity.RelaySlotRunning, "u-host"),
-		slot(groupID, 2, day(2026, 9, 13), 2, 21, 2, 40, grouventity.RelaySlotRunning, "u-other"),
+		slot(groupID, 1, day(2026, 9, 12), 2, 1, 2, 20, grouventity.RelaySlotTaken, "u-host"),
+		slot(groupID, 2, day(2026, 9, 13), 2, 21, 2, 40, grouventity.RelaySlotTaken, "u-other"),
 	}
 	g := store.groups[groupID]
 	g.IsStarted = true
@@ -253,7 +253,7 @@ func TestDetail_MySlotsGiliranPemanggil(t *testing.T) {
 	// Giliran pemanggil hari ini + besok (besok TIDAK masuk mySlots); plus
 	// giliran orang lain lebih dekat.
 	store.slots[groupID] = []repository.RelaySlotRecord{
-		slot(groupID, 1, day(2026, 9, 12), 1, 1, 1, 100, grouventity.RelaySlotRunning, "u-host"),
+		slot(groupID, 1, day(2026, 9, 12), 1, 1, 1, 100, grouventity.RelaySlotTaken, "u-host"),
 		slot(groupID, 2, day(2026, 9, 13), 1, 101, 1, 200, grouventity.RelaySlotScheduled, "u-host"),
 		slot(groupID, 3, day(2026, 9, 12), 2, 201, 2, 300, grouventity.RelaySlotScheduled, "u-other"),
 	}
@@ -276,7 +276,7 @@ func TestDetail_MySlotsGiliranPemanggil(t *testing.T) {
 	if !slot0.IsMe {
 		t.Fatal("mySlots[0] wajib isMe:true")
 	}
-	if slot0.Status != grouventity.RelaySlotRunning {
+	if slot0.Status != grouventity.RelaySlotTaken {
 		t.Fatalf("mySlots[0] harus porsi hari ini, dapat status %s", slot0.Status)
 	}
 	// Porsi milik pemanggil hari ini TIDAK ikut relaySlots (itu urusan mySlots);
@@ -299,8 +299,8 @@ func TestDetail_MySlotsMemuatPorsiLewatTenggat(t *testing.T) {
 
 	// Porsi "hari ini" (9-12) milik pemanggil, plus porsi lewat tenggat
 	// (9-10, kemarin) yang ia ambil untuk diselamatkan. Kemarin lebih dulu.
-	overdue := slot(groupID, 1, day(2026, 9, 10), 1, 1, 1, 50, grouventity.RelaySlotRunning, "u-host")
-	today := slot(groupID, 2, day(2026, 9, 12), 1, 51, 1, 100, grouventity.RelaySlotRunning, "u-host")
+	overdue := slot(groupID, 1, day(2026, 9, 10), 1, 1, 1, 50, grouventity.RelaySlotTaken, "u-host")
+	today := slot(groupID, 2, day(2026, 9, 12), 1, 51, 1, 100, grouventity.RelaySlotTaken, "u-host")
 	store.slots[groupID] = []repository.RelaySlotRecord{today, overdue}
 	g := store.groups[groupID]
 	g.IsStarted = true
@@ -332,7 +332,7 @@ func TestDetail_MySlotsMengecualikanDoneHariIni(t *testing.T) {
 
 	store.slots[groupID] = []repository.RelaySlotRecord{
 		slot(groupID, 1, day(2026, 9, 12), 1, 1, 1, 50, grouventity.RelaySlotDone, "u-host"),
-		slot(groupID, 2, day(2026, 9, 12), 2, 51, 2, 100, grouventity.RelaySlotRunning, "u-host"),
+		slot(groupID, 2, day(2026, 9, 12), 2, 51, 2, 100, grouventity.RelaySlotTaken, "u-host"),
 	}
 	g := store.groups[groupID]
 	g.IsStarted = true
@@ -363,7 +363,7 @@ func TestDetail_MySlotsMengecualikanDoneLampau(t *testing.T) {
 		// Done kemarin (lampau) → tidak ikut.
 		slot(groupID, 1, day(2026, 9, 10), 1, 1, 1, 40, grouventity.RelaySlotDone, "u-host"),
 		// Belum tuntas kemarin (lewat tenggat, diselamatkan) → ikut.
-		slot(groupID, 2, day(2026, 9, 11), 1, 41, 1, 80, grouventity.RelaySlotRunning, "u-host"),
+		slot(groupID, 2, day(2026, 9, 11), 1, 41, 1, 80, grouventity.RelaySlotTaken, "u-host"),
 	}
 	g := store.groups[groupID]
 	g.IsStarted = true
@@ -429,7 +429,7 @@ func TestDetail_MySlotsKosongDiLobby(t *testing.T) {
 
 // TestDetail_TodayScheduledSlotMarkedIsMe mengunci bug: porsi HARI INI milik
 // pemanggil statusnya masih "scheduled" (belum diambil), dan mobile dulu salah
-// menganggap hanya "running" = giliranku sehingga porsi ini tak tampil.
+// menganggap hanya "taken" = giliranku sehingga porsi ini tak tampil.
 // Kontrak: isMe=true harus dikirim untuk porsi hari ini, terlepas dari status —
 // dan kini disajikan lewat mySlots (bukan relaySlots).
 func TestDetail_TodayScheduledSlotMarkedIsMe(t *testing.T) {
@@ -632,7 +632,7 @@ func TestDetail_HidesMemberWithoutConsent(t *testing.T) {
 		MembershipStatus: grouventity.MembershipActive, JoinedAt: time.Now(), Name: "u-shy",
 	})
 	store.slots[groupID] = []repository.RelaySlotRecord{
-		slot(groupID, 1, day(2026, 9, 12), 1, 1, 1, 100, grouventity.RelaySlotRunning, "u-shy"),
+		slot(groupID, 1, day(2026, 9, 12), 1, 1, 1, 100, grouventity.RelaySlotTaken, "u-shy"),
 	}
 	g := store.groups[groupID]
 	g.IsStarted = true
@@ -665,7 +665,7 @@ func TestDetail_HostSeesEveryHolder(t *testing.T) {
 		MembershipStatus: grouventity.MembershipActive, JoinedAt: time.Now(), Name: "Ustadz Shy",
 	})
 	store.slots[groupID] = []repository.RelaySlotRecord{
-		slot(groupID, 1, day(2026, 9, 12), 1, 1, 1, 100, grouventity.RelaySlotRunning, "u-shy"),
+		slot(groupID, 1, day(2026, 9, 12), 1, 1, 1, 100, grouventity.RelaySlotTaken, "u-shy"),
 	}
 	g := store.groups[groupID]
 	g.IsStarted = true
@@ -762,8 +762,8 @@ func TestDetail_SessionSummaryForAllSlots(t *testing.T) {
 	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
 
 	store.slots[groupID] = []repository.RelaySlotRecord{
-		slot(groupID, 1, day(2026, 9, 12), 2, 1, 2, 20, grouventity.RelaySlotRunning, "u-host"),
-		slot(groupID, 2, day(2026, 9, 13), 2, 21, 2, 40, grouventity.RelaySlotRunning, "u-other"),
+		slot(groupID, 1, day(2026, 9, 12), 2, 1, 2, 20, grouventity.RelaySlotTaken, "u-host"),
+		slot(groupID, 2, day(2026, 9, 13), 2, 21, 2, 40, grouventity.RelaySlotTaken, "u-other"),
 		slot(groupID, 3, day(2026, 9, 14), 2, 41, 2, 60, grouventity.RelaySlotScheduled, "u-host"),
 	}
 	g := store.groups[groupID]
@@ -825,7 +825,7 @@ func TestDetail_SessionSummaryAggregatesAcrossHolders(t *testing.T) {
 	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
 
 	// Porsi kini dipegang B (u-other), tapi dulu dibaca A (u-host).
-	rec := slot(groupID, 1, day(2026, 9, 12), 2, 1, 2, 20, grouventity.RelaySlotRunning, "u-other")
+	rec := slot(groupID, 1, day(2026, 9, 12), 2, 1, 2, 20, grouventity.RelaySlotTaken, "u-other")
 	store.slots[groupID] = []repository.RelaySlotRecord{rec}
 	g := store.groups[groupID]
 	g.IsStarted = true
@@ -881,7 +881,7 @@ func TestDetail_RosterProgressFromHeldPortions(t *testing.T) {
 	store.slots[groupID] = []repository.RelaySlotRecord{
 		slot(groupID, 1, day(2026, 9, 12), 1, 1, 1, 20, grouventity.RelaySlotDone, "u-host"),
 		slot(groupID, 2, day(2026, 9, 12), 1, 21, 1, 40, grouventity.RelaySlotDone, "u-other"),
-		slot(groupID, 3, day(2026, 9, 13), 1, 41, 1, 60, grouventity.RelaySlotRunning, "u-other"),
+		slot(groupID, 3, day(2026, 9, 13), 1, 41, 1, 60, grouventity.RelaySlotTaken, "u-other"),
 		slot(groupID, 4, day(2026, 9, 14), 1, 61, 1, 80, grouventity.RelaySlotScheduled, "u-other"),
 		slot(groupID, 5, day(2026, 9, 15), 1, 81, 1, 100, grouventity.RelaySlotScheduled, "u-other"),
 	}

@@ -47,7 +47,7 @@ func (f *fakeSlots) ListSlotsScheduledOnDate(_ context.Context, groupID string, 
 	var out []repository.RelaySlotRecord
 	for _, rec := range f.byGroup[groupID] {
 		if rec.ScheduledDate.Format("2006-01-02") == day &&
-			(rec.Status == entity.RelaySlotScheduled || rec.Status == entity.RelaySlotRunning) &&
+			(rec.Status == entity.RelaySlotScheduled || rec.Status == entity.RelaySlotTaken) &&
 			rec.AssigneeID != nil {
 			out = append(out, rec)
 		}

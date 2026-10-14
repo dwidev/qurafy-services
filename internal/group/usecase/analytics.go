@@ -122,12 +122,12 @@ func (s *Service) Analytics(ctx context.Context, groupID, userID string, params 
 // slotBreakdown menghitung sebaran status porsi. "open" = porsi terbuka untuk
 // relay (OpenForRelay, terlepas dari assignee — porsi lewat tenggat tetap
 // memegang pemilik aslinya namun boleh diambil), terpisah dari status kolom
-// (scheduled/running/done/missed) (§6.0.5). open datang dari agregat CountOpen
+// (scheduled/taken/done/missed) (§6.0.5). open datang dari agregat CountOpen
 // (bukan scan papan) supaya analytics tak perlu menarik seluruh porsi.
 func slotBreakdown(counts map[grouventity.RelaySlotStatus]int, open int) grouventity.SlotBreakdown {
 	return grouventity.SlotBreakdown{
 		Done:      counts[grouventity.RelaySlotDone],
-		Running:   counts[grouventity.RelaySlotRunning],
+		Taken:     counts[grouventity.RelaySlotTaken],
 		Scheduled: counts[grouventity.RelaySlotScheduled],
 		Missed:    counts[grouventity.RelaySlotMissed],
 		Open:      open,

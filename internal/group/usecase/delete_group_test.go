@@ -24,7 +24,7 @@ func TestDeleteGroup_HardDeletesAllActivity(t *testing.T) {
 		MembershipStatus: grouventity.MembershipActive, JoinedAt: time.Now(), Name: "u-2",
 	})
 	store.slots[groupID] = []repository.RelaySlotRecord{
-		slot(groupID, 1, day(2026, 9, 12), 1, 1, 1, 100, grouventity.RelaySlotRunning, "u-host"),
+		slot(groupID, 1, day(2026, 9, 12), 1, 1, 1, 100, grouventity.RelaySlotTaken, "u-host"),
 	}
 	store.invites["inv-x"] = repository.InviteRecord{ID: "inv-x", GroupID: groupID, Code: "X9Y8Z7"}
 

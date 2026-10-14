@@ -172,7 +172,7 @@ func TestMapRelaySlotPagedRow_NullableIdentity(t *testing.T) {
 		ID:           uuidFrom(t, "cccccccc-0000-0000-0000-000000000003"),
 		GroupID:      uuidFrom(t, groupID),
 		AssigneeID:   uuidFrom(t, "aaaaaaaa-0000-0000-0000-000000000002"),
-		Status:       "running",
+		Status:       "taken",
 		AssigneeName: pgtype.Text{String: "Siti", Valid: true},
 	})
 	if noPhoto.AssigneeImage != nil {

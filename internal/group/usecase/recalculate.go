@@ -65,7 +65,7 @@ func (s *Service) recalculatePortions(ctx context.Context, record repository.Gro
 			// Sudah dibaca lebih awal; jangan dialokasikan ulang.
 			continue
 		}
-		if rec.Status == grouventity.RelaySlotRunning {
+		if rec.Status == grouventity.RelaySlotTaken {
 			// Ada yang SEDANG membaca porsi ini. Mengganti grid akan merampas
 			// bacaan berjalan, jadi rebuild dibatalkan demi keamanan.
 			openRunning = true
@@ -82,7 +82,7 @@ func (s *Service) recalculatePortions(ctx context.Context, record repository.Gro
 		return nil
 	}
 
-	// Ada porsi masa depan yang SEDANG dibaca (running): membagi ulang akan
+	// Ada porsi masa depan yang SEDANG dibaca (taken): membagi ulang akan
 	// menimpa ayat & status bacaan yang sedang berjalan. Demi keamanan, seluruh
 	// rekalkulasi dibatalkan — grid dibiarkan apa adanya. Ini kasus langka (porsi
 	// dibaca lebih awal dari jadwalnya) dan jauh lebih baik tak mengubah apa pun

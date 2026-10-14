@@ -32,7 +32,7 @@ func seedStartedGroup(t *testing.T, holder string) (svc *Service, store *memStor
 	g.IsStarted = true
 	store.groups[groupID] = g
 
-	rec := slot(groupID, 1, day(2026, 9, 12), 2, 1, 2, 20, grouventity.RelaySlotRunning, holder)
+	rec := slot(groupID, 1, day(2026, 9, 12), 2, 1, 2, 20, grouventity.RelaySlotTaken, holder)
 	store.slots[groupID] = []repository.RelaySlotRecord{rec}
 
 	return svc, store, groupID, rec.ID
@@ -90,8 +90,8 @@ func TestCreateGroupSession_PartialKeepsRunning(t *testing.T) {
 		t.Fatalf("CreateGroupSession: %v", err)
 	}
 
-	if res.Slot.Status != grouventity.RelaySlotRunning {
-		t.Fatalf("porsi = %q, mau running", res.Slot.Status)
+	if res.Slot.Status != grouventity.RelaySlotTaken {
+		t.Fatalf("porsi = %q, mau taken", res.Slot.Status)
 	}
 	if res.CollectiveProgress != 0 {
 		t.Fatalf("progres kolektif = %d, mau 0", res.CollectiveProgress)
@@ -116,13 +116,13 @@ func TestCreateGroupSession_FirstSessionHasNoResume(t *testing.T) {
 	t.Parallel()
 
 	// Tak ada sesi sama sekali.
-	if got := resumeFromFor(grouventity.RelaySlotRunning, nil); got != nil {
+	if got := resumeFromFor(grouventity.RelaySlotTaken, nil); got != nil {
 		t.Fatalf("resumeFrom tanpa sesi = %+v, mau nil", got)
 	}
 
 	// Sesi masih berjalan (End nil) → belum ada ujung, belum ada lanjutan.
 	open := []repository.SessionRecord{{Start: ptrVerse(verse(2, 1))}}
-	if got := resumeFromFor(grouventity.RelaySlotRunning, open); got != nil {
+	if got := resumeFromFor(grouventity.RelaySlotTaken, open); got != nil {
 		t.Fatalf("resumeFrom sesi belum berakhir = %+v, mau nil", got)
 	}
 }
@@ -139,7 +139,7 @@ func TestResumeFromFor_UsesFarthestEnd(t *testing.T) {
 		{Start: ptrVerse(verse(2, 10)), End: ptrVerse(verse(2, 15))}, // terakhir, ujung lebih pendek
 	}
 
-	got := resumeFromFor(grouventity.RelaySlotRunning, sessions)
+	got := resumeFromFor(grouventity.RelaySlotTaken, sessions)
 	if got == nil || got.Surah != 2 || got.Verse != 19 {
 		t.Fatalf("resumeFrom = %+v, mau Al-Baqarah 19 (ujung terjauh + 1)", got)
 	}
@@ -165,7 +165,7 @@ func TestResumeFromFor_EndOfQuranIsNil(t *testing.T) {
 	// An-Nas 6 (ayat terakhir, indeks global 6236).
 	sessions := []repository.SessionRecord{{Start: ptrVerse(verse(114, 1)), End: ptrVerse(verse(114, 6))}}
 
-	if got := resumeFromFor(grouventity.RelaySlotRunning, sessions); got != nil {
+	if got := resumeFromFor(grouventity.RelaySlotTaken, sessions); got != nil {
 		t.Fatalf("resumeFrom di akhir Al-Qur'an = %+v, mau nil", got)
 	}
 }
@@ -304,7 +304,7 @@ func TestCreateGroupSession_RecordsScopeGroupRollup(t *testing.T) {
 	g := store.groups[groupID]
 	g.IsStarted = true
 	store.groups[groupID] = g
-	rec := slot(groupID, 1, day(2026, 9, 12), 2, 1, 2, 20, grouventity.RelaySlotRunning, "u-host")
+	rec := slot(groupID, 1, day(2026, 9, 12), 2, 1, 2, 20, grouventity.RelaySlotTaken, "u-host")
 	store.slots[groupID] = []repository.RelaySlotRecord{rec}
 
 	if _, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
@@ -343,8 +343,8 @@ func TestGroupSessionHistory_RespectsConsent(t *testing.T) {
 	g.IsStarted = true
 	store.groups[groupID] = g
 
-	hostSlot := slot(groupID, 1, day(2026, 9, 12), 2, 1, 2, 10, grouventity.RelaySlotRunning, "u-host")
-	shySlot := slot(groupID, 2, day(2026, 9, 12), 1, 1, 1, 7, grouventity.RelaySlotRunning, "u-shy")
+	hostSlot := slot(groupID, 1, day(2026, 9, 12), 2, 1, 2, 10, grouventity.RelaySlotTaken, "u-host")
+	shySlot := slot(groupID, 2, day(2026, 9, 12), 1, 1, 1, 7, grouventity.RelaySlotTaken, "u-shy")
 	store.slots[groupID] = []repository.RelaySlotRecord{hostSlot, shySlot}
 
 	if _, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
@@ -491,7 +491,7 @@ func TestCreateGroupSession_InvalidatesAnalyticsCache(t *testing.T) {
 	g := store.groups[groupID]
 	g.IsStarted = true
 	store.groups[groupID] = g
-	rec := slot(groupID, 1, day(2026, 9, 12), 2, 1, 2, 20, grouventity.RelaySlotRunning, "u-host")
+	rec := slot(groupID, 1, day(2026, 9, 12), 2, 1, 2, 20, grouventity.RelaySlotTaken, "u-host")
 	store.slots[groupID] = []repository.RelaySlotRecord{rec}
 
 	if _, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
@@ -526,7 +526,7 @@ func TestCreateGroupSession_SkipsInvalidationWithoutRollup(t *testing.T) {
 	g := store.groups[groupID]
 	g.IsStarted = true
 	store.groups[groupID] = g
-	rec := slot(groupID, 1, day(2026, 9, 12), 2, 1, 2, 20, grouventity.RelaySlotRunning, "u-host")
+	rec := slot(groupID, 1, day(2026, 9, 12), 2, 1, 2, 20, grouventity.RelaySlotTaken, "u-host")
 	store.slots[groupID] = []repository.RelaySlotRecord{rec}
 
 	if _, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
@@ -555,7 +555,7 @@ func TestCreateGroupSession_InvalidationFailureIsNotFatal(t *testing.T) {
 	g := store.groups[groupID]
 	g.IsStarted = true
 	store.groups[groupID] = g
-	rec := slot(groupID, 1, day(2026, 9, 12), 2, 1, 2, 20, grouventity.RelaySlotRunning, "u-host")
+	rec := slot(groupID, 1, day(2026, 9, 12), 2, 1, 2, 20, grouventity.RelaySlotTaken, "u-host")
 	store.slots[groupID] = []repository.RelaySlotRecord{rec}
 
 	res, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
@@ -848,8 +848,8 @@ func TestCreateGroupSession_MyProgressMatchesRosterFormula(t *testing.T) {
 		slot(groupID, 3, day(2026, 9, 14), 2, 41, 2, 60, grouventity.RelaySlotScheduled, "u-host"),
 		slot(groupID, 4, day(2026, 9, 15), 2, 61, 2, 80, grouventity.RelaySlotScheduled, "u-host"),
 	}
-	// Porsi yang dituntaskan sesi ini masih 'running' di store.
-	store.slots[groupID] = append(store.slots[groupID], slot(groupID, 1, day(2026, 9, 12), 2, 1, 2, 20, grouventity.RelaySlotRunning, "u-host"))
+	// Porsi yang dituntaskan sesi ini masih 'taken' di store.
+	store.slots[groupID] = append(store.slots[groupID], slot(groupID, 1, day(2026, 9, 12), 2, 1, 2, 20, grouventity.RelaySlotTaken, "u-host"))
 
 	res, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
 		GroupID: groupID, UserID: "u-host", SlotID: slotID,
@@ -884,10 +884,10 @@ func TestCreateGroupSession_MyProgressIsCallerScoped(t *testing.T) {
 	g.IsStarted = true
 	store.groups[groupID] = g
 
-	// Host memegang 3 porsi (2 done) → 66. u-other memegang 1 porsi running.
-	otherSlot := slot(groupID, 2, day(2026, 9, 13), 2, 21, 2, 40, grouventity.RelaySlotRunning, "u-other")
+	// Host memegang 3 porsi (2 done) → 66. u-other memegang 1 porsi taken.
+	otherSlot := slot(groupID, 2, day(2026, 9, 13), 2, 21, 2, 40, grouventity.RelaySlotTaken, "u-other")
 	store.slots[groupID] = []repository.RelaySlotRecord{
-		slot(groupID, 1, day(2026, 9, 12), 2, 1, 2, 20, grouventity.RelaySlotRunning, "u-host"),
+		slot(groupID, 1, day(2026, 9, 12), 2, 1, 2, 20, grouventity.RelaySlotTaken, "u-host"),
 		slot(groupID, 3, day(2026, 9, 14), 2, 41, 2, 60, grouventity.RelaySlotDone, "u-host"),
 		slot(groupID, 4, day(2026, 9, 15), 2, 61, 2, 80, grouventity.RelaySlotDone, "u-host"),
 		otherSlot,
@@ -919,7 +919,7 @@ func TestMyProgressPercent_NilWhenNoPortionsHeld(t *testing.T) {
 	g.IsStarted = true
 	store.groups[groupID] = g
 	store.slots[groupID] = []repository.RelaySlotRecord{
-		slot(groupID, 1, day(2026, 9, 12), 2, 1, 2, 20, grouventity.RelaySlotRunning, "u-elsewhere"),
+		slot(groupID, 1, day(2026, 9, 12), 2, 1, 2, 20, grouventity.RelaySlotTaken, "u-elsewhere"),
 	}
 
 	if got := svc.myProgressPercent(ctx, groupID, "u-host"); got != nil {
@@ -956,7 +956,7 @@ func TestMyProgressPercent_UsesAggregateNotFullBoard(t *testing.T) {
 	// Banyak porsi: 50 milik pemanggil (10 done). Yang penting, apa pun
 	// jumlahnya, jalur ini tetap satu panggilan agregat.
 	for i := 0; i < 50; i++ {
-		status := grouventity.RelaySlotRunning
+		status := grouventity.RelaySlotTaken
 		if i < 10 {
 			status = grouventity.RelaySlotDone
 		}

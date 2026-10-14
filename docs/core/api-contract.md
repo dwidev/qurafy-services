@@ -1668,7 +1668,7 @@ Fitur **khatam berkelompok (estafet)** — satu kelompok, satu mushaf dibagi per
 **Berlaku untuk semua endpoint di bawah ini:**
 
 - **Auth:** API Security Headers + `Authorization: Bearer <accessToken>`.
-- **Header `X-Timezone`:** opsional tapi dianjurkan — menentukan batas hari kalender untuk status porsi (`scheduled`/`running`/`done`/`missed`) dan label `date`/`timeRange`. **Batas hari inilah tenggat mengikat** porsi (selesai sebelum `23:59:59` hari itu); `timeRange` hanyalah perkiraan (§3.20.0 `RelaySlot`). Fallback `Asia/Jakarta` (§0).
+- **Header `X-Timezone`:** opsional tapi dianjurkan — menentukan batas hari kalender untuk status porsi (`scheduled`/`taken`/`done`/`missed`) dan label `date`/`timeRange`. **Batas hari inilah tenggat mengikat** porsi (selesai sebelum `23:59:59` hari itu); `timeRange` hanyalah perkiraan (§3.20.0 `RelaySlot`). Fallback `Asia/Jakarta` (§0).
 - **Envelope:** `{"code","message","data"}` (camelCase). Error mengikuti §0.
 - **Mode:** hanya `"estafet"` di v1. Mode `"bersama"` ditunda → kirim `422 GROUP_MODE_UNSUPPORTED`.
 - **Satu pengguna = satu grup aktif.** `/groups/me` karena itu satu objek atau `null`, bukan daftar.
@@ -1794,7 +1794,7 @@ Model Dart UI mobile **dipetakan 1:1** ke objek di bawah (nama field sama, camel
   "start": { "page": 5, "surah": 2, "verse": 41, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
   "end": { "page": 7, "surah": 2, "verse": 60, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
   "verseCount": 20,
-  "status": "running",
+  "status": "taken",
   "member": { "id": "u-3", "name": "Kamu", "image": "https://cdn.example/u-3.png" },
   "isMe": true,
   "isHidden": false,
@@ -1817,24 +1817,24 @@ Model Dart UI mobile **dipetakan 1:1** ke objek di bawah (nama field sama, camel
 | `start`          | object `VersePosition`                                  | **ya**   | `null` bila data terstruktur tak tersedia — kartu jatuh ke `verseRange`.                                    |
 | `end`            | object `VersePosition`                                  | ya       | `null` mengikuti aturan `start`.                                                                            |
 | `verseCount`     | int                                                     | ya       | Jumlah ayat porsi.                                                                                          |
-| `status`         | `"scheduled"` \| `"running"` \| `"done"` \| `"missed"`  | tidak    | `scheduled` **termasuk porsi hari ini yang gilirannya berjalan**; `running` = sudah diambil/dibaca. Lihat **semantik status** di bawah. `missed` netral (bukan penilaian). |
+| `status`         | `"scheduled"` \| `"taken"` \| `"done"` \| `"missed"`  | tidak    | `scheduled` **termasuk porsi hari ini yang gilirannya berjalan**; `taken` = sudah diambil/dibaca. Lihat **semantik status** di bawah. `missed` netral (bukan penilaian). |
 | `member`         | object `RelaySlotMember`                                | **ya**   | Identitas pemegang — **satu-satunya tempat nama pemegang dibawa**: `{ id, name, image }`. Terisi bila consent ada ATAU pemanggil host ATAU porsi milik pemanggil (`isMe:true`) ATAU **porsi `done` yang pemegangnya sudah bukan anggota aktif**; `null` saat porsi belum dipegang atau pemegangnya tersembunyi (`isHidden:true`). |
 | `isMe`           | bool                                                    | tidak    | **`true` bila porsi ini milik pemanggil.** **Klien WAJIB memakai `isMe` untuk "giliranmu"** — jangan menyimpulkan dari `status`. Bawaan `false`. |
 | `isHidden`       | bool                                                    | tidak    | Pemegang ada tapi tanpa consent (dan bukan host) → UI "Tersembunyi". **Selalu `false` bila `isMe:true` atau host**, dan **selalu `false` untuk porsi `done` yang pemegangnya sudah bukan anggota aktif** (kontribusi historis — identitasnya tetap tampil). Bawaan `false`. |
 | `isOpenForRelay` | bool                                                    | tidak    | Porsi terbuka untuk diambil → UI menampilkan tombol "Ambil". Bawaan `false`.                                |
 | `isOverdue`      | bool                                                    | tidak    | Porsi sudah **lewat hari gilirannya** (`date < hari ini`, TZ host) dan belum tuntas. Porsi seperti ini **tetap milik pemegangnya** (`isMe` bisa `true`) **sekaligus** terbuka (`isOpenForRelay:true`) sampai ada yang mengambil. UI menandai "Lewat tenggat". Bawaan `false`. |
-| `resumeFrom`     | object `VersePosition`                                  | **ya**   | **Ayat berikutnya yang harus dibaca** (ujung sesi terjauh + 1) — pakai ini untuk melanjutkan sesi. **Hanya terisi bila `isMe:true`** dan porsi masih `scheduled`/`running`; `null` untuk porsi orang lain, porsi yang belum pernah dibaca, dan porsi `done`/`missed`. |
+| `resumeFrom`     | object `VersePosition`                                  | **ya**   | **Ayat berikutnya yang harus dibaca** (ujung sesi terjauh + 1) — pakai ini untuk melanjutkan sesi. **Hanya terisi bila `isMe:true`** dan porsi masih `scheduled`/`taken`; `null` untuk porsi orang lain, porsi yang belum pernah dibaca, dan porsi `done`/`missed`. |
 
 > ### ⚠️ Semantik `status` — jangan pakai untuk "giliranmu"
 >
 > | Status | Arti | Kapan |
 > | --- | --- | --- |
 > | `scheduled` | Porsi menunggu dibaca. **Termasuk porsi HARI INI yang gilirannya sedang berjalan.** | Selama belum diambil & belum lewat tenggat |
-> | `running` | **Sudah diambil/dibaca** oleh pemegangnya | Setelah aksi "Ambil"/"Mulai baca" |
+> | `taken` | **Sudah diambil/dibaca** oleh pemegangnya | Setelah aksi "Ambil"/"Mulai baca" |
 > | `done` | Selesai | Setelah pemegang menandai selesai |
 > | `missed` | Lewat tenggat | Setelah `date < hari ini` |
 >
-> **Kesalahan umum:** menganggap `running` = "giliranku sekarang" lalu menyembunyikan `scheduled`. Akibatnya **porsi hari ini tidak muncul** padahal itu justru bagian pemanggil yang harus dibaca. **Gunakan `isMe`**, bukan `status`, untuk menentukan "giliranmu". Porsi `scheduled` hari ini **wajib ditampilkan** dengan tombol "Mulai baca".
+> **Kesalahan umum:** menganggap `taken` = "giliranku sekarang" lalu menyembunyikan `scheduled`. Akibatnya **porsi hari ini tidak muncul** padahal itu justru bagian pemanggil yang harus dibaca. **Gunakan `isMe`**, bukan `status`, untuk menentukan "giliranmu". Porsi `scheduled` hari ini **wajib ditampilkan** dengan tombol "Mulai baca".
 
 Papan **selalu urut waktu** (hari → jam).
 
@@ -1846,7 +1846,7 @@ Papan **selalu urut waktu** (hari → jam).
 >
 > | Keadaan | `resumeFrom` |
 > | --- | --- |
-> | Porsi milik pemanggil (`isMe:true`), sudah ada sesi, masih `scheduled`/`running` | `{ "surah":…, "verse":…, … }` — ujung sesi **terjauh** + 1 |
+> | Porsi milik pemanggil (`isMe:true`), sudah ada sesi, masih `scheduled`/`taken` | `{ "surah":…, "verse":…, … }` — ujung sesi **terjauh** + 1 |
 > | Porsi milik pemanggil, **belum pernah** dibaca | `null` |
 > | Porsi milik pemanggil, sudah `done`/`missed` | `null` |
 > | **Porsi orang lain** (`isMe:false`) | `null` — selalu, walau mereka sudah membaca |
@@ -1870,7 +1870,7 @@ Papan **selalu urut waktu** (hari → jam).
 >
 > **Wajib untuk klien:** jangan pernah memblokir atau memaksa pemegang membaca hanya di dalam `timeRange`. Beri label pada `timeRange` sebagai **perkiraan** (mis. "Perkiraan giliran" / "± 3 jam"), dan tampilkan tenggat sebagai **"Selesai sebelum 24:00 · <tanggal>"**. Menyembunyikan tombol baca di luar `timeRange` adalah bug.
 
-**Arti `isOpenForRelay`:** `true` = porsi **belum ada pemegang** dan boleh diambil siapa pun (server yang menetapkan; pemicunya *belum ada pemegang*, bukan porsi terlewat). Setelah diambil → `status:"running"`, `member`=pengambil, `isOpenForRelay:false`.
+**Arti `isOpenForRelay`:** `true` = porsi **belum ada pemegang** dan boleh diambil siapa pun (server yang menetapkan; pemicunya *belum ada pemegang*, bukan porsi terlewat). Setelah diambil → `status:"taken"`, `member`=pengambil, `isOpenForRelay:false`.
 
 | Keadaan                             | `member`  | `isHidden` | `isOpenForRelay` | UI                                                              |
 | ----------------------------------- | --------- | ---------- | ---------------- | --------------------------------------------------------------- |
@@ -1940,11 +1940,11 @@ Sumber tunggal layar **Analitik grup** (§3.20.14).
 | `rangeStart`            | string (`YYYY-MM-DD`)      | tidak              | Awal rentang `progress` (label hero).                                        |
 | `rangeEnd`              | string (`YYYY-MM-DD`)      | tidak              | Akhir rentang `progress`.                                                    |
 
-- `SlotBreakdown`: `{ done, running, scheduled, missed, open }` — semua int; total = jumlah kelimanya.
+- `SlotBreakdown`: `{ done, taken, scheduled, missed, open }` — semua int; total = jumlah kelimanya.
 - `ProgressPoint`: `{ date, percent }`.
 - `MemberContribution`: `{ member: GroupMember, portionsDone, portionsTaken }`.
 - `MemberDetail`: `{ member, readings: MemberReading[], portionsDone, portionsTaken, versesRead }`.
-- `MemberReading`: `{ id, verseRange, start: VersePosition|null, end: VersePosition|null, verseCount: int|null, status: done|running|scheduled|missed, date, timeRange }`.
+- `MemberReading`: `{ id, verseRange, start: VersePosition|null, end: VersePosition|null, verseCount: int|null, status: done|taken|scheduled|missed, date, timeRange }`.
 
 **`PrayerDistribution`** — distribusi durasi baca kolektif (detik) per jendela sholat:
 
@@ -2110,7 +2110,7 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail. Roster anggota 
         "verseRange": "Al-Baqarah 41 – 60",
         "start": { "page": 5, "surah": 2, "verse": 41, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
         "end": { "page": 7, "surah": 2, "verse": 60, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
-        "verseCount": 20, "status": "running", "member": { "id": "u-1", "name": "Kamu", "image": null }, "isMe": true, "isHidden": false, "isOpenForRelay": false, "resumeFrom": { "page": 7, "surah": 2, "verse": 41, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" }
+        "verseCount": 20, "status": "taken", "member": { "id": "u-1", "name": "Kamu", "image": null }, "isMe": true, "isHidden": false, "isOpenForRelay": false, "resumeFrom": { "page": 7, "surah": 2, "verse": 41, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" }
       }
     ],
     "openRelayCount": 7,
@@ -2120,14 +2120,14 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail. Roster anggota 
         "verseRange": "Al-Baqarah 1 – 40",
         "start": { "page": 3, "surah": 2, "verse": 1, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
         "end": { "page": 5, "surah": 2, "verse": 40, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
-        "verseCount": 40, "status": "running", "member": { "id": "u-1", "name": "Kamu", "image": null }, "isMe": true, "isHidden": false, "isOpenForRelay": false, "resumeFrom": { "page": 3, "surah": 2, "verse": 21, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" }
+        "verseCount": 40, "status": "taken", "member": { "id": "u-1", "name": "Kamu", "image": null }, "isMe": true, "isHidden": false, "isOpenForRelay": false, "resumeFrom": { "page": 3, "surah": 2, "verse": 21, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" }
       },
       {
         "id": "slot-3", "dayNumber": 2, "date": "2026-09-13", "timeRange": "05:00 – 14:00",
         "verseRange": "Al-Baqarah 41 – 60",
         "start": { "page": 5, "surah": 2, "verse": 41, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
         "end": { "page": 7, "surah": 2, "verse": 60, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
-        "verseCount": 20, "status": "running", "member": { "id": "u-1", "name": "Kamu", "image": null }, "isMe": true, "isHidden": false, "isOpenForRelay": false, "resumeFrom": { "page": 7, "surah": 2, "verse": 41, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" }
+        "verseCount": 20, "status": "taken", "member": { "id": "u-1", "name": "Kamu", "image": null }, "isMe": true, "isHidden": false, "isOpenForRelay": false, "resumeFrom": { "page": 7, "surah": 2, "verse": 41, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" }
       }
     ]
   }
@@ -2182,7 +2182,7 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail. Roster anggota 
 | -------- | ------- | ----------------------------------------------------------------------------------------------------- |
 | `page`   | `1`     | Halaman (1-based).                                                                                    |
 | `limit`  | `20`    | Jumlah per halaman; maksimum 50. Dijepit ke 50 bila lebih.                                             |
-| `status` | `all`   | Filter opsional: `scheduled` \| `running` \| `done` \| `missed` \| `open` \| `all`. `open` = porsi terbuka untuk relay (`openForRelay:true` & tanpa pemegang); difilter **di query** sehingga satu halaman berisi porsi terbuka saja dan `pagination.totalItems` hanya menghitung porsi terbuka. |
+| `status` | `all`   | Filter opsional: `scheduled` \| `taken` \| `done` \| `missed` \| `open` \| `all`. `open` = porsi terbuka untuk relay (`openForRelay:true` & tanpa pemegang); difilter **di query** sehingga satu halaman berisi porsi terbuka saja dan `pagination.totalItems` hanya menghitung porsi terbuka. |
 | `date`   | —       | Opsional, `YYYY-MM-DD`, lompat ke satu hari tertentu.                                                  |
 
 **Response `200 OK`** — envelope paginasi (§0): `data` = **array** `RelaySlot` (urut waktu), plus key sibling `pagination`:
@@ -2259,7 +2259,7 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail. Roster anggota 
 
 **Semantik:** porsi **langsung menjadi milik pemanggil** — tak ada konfirmasi kedua. **Atomik**: bila dua anggota menekan "Ambil" bersamaan, tepat satu berhasil, lainnya menerima `409 RELAY_SLOT_ALREADY_TAKEN`.
 
-**Response `200 OK`:** `data` = `RelaySlot` setelah diambil (`status:"running"`, `member`=pemanggil, `isOpenForRelay:false`). Karena porsi baru diambil dan belum ada sesi baca, `resumeFrom` **selalu `null`** di respons ini — muncul di `GET` berikutnya setelah pemanggil mencatat sesi (§3.20.20).
+**Response `200 OK`:** `data` = `RelaySlot` setelah diambil (`status:"taken"`, `member`=pemanggil, `isOpenForRelay:false`). Karena porsi baru diambil dan belum ada sesi baca, `resumeFrom` **selalu `null`** di respons ini — muncul di `GET` berikutnya setelah pemanggil mencatat sesi (§3.20.20).
 
 > Klien memuat ulang Detail/papan setelah sukses + snackbar netral _"Giliran diambil. Sekarang milikmu."_
 
@@ -2280,7 +2280,7 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail. Roster anggota 
 - Porsi **HARI INI dan lampau tidak disentuh**. Porsi terbuka di rentang itu diselesaikan lewat §3.20.6 (`take`), bukan regenerate.
 - Porsi `done` **tidak pernah disentuh** (kontribusi historis, `BR-CORE-2/3`).
 - Ayat dibagi rata tanpa celah/tumpang mulai dari ayat pertama porsi belum-tuntas besok, sampai `verse` terakhir mushaf.
-- Bila ada porsi **besok+** yang sedang dibaca (`running`), permintaan **ditolak** `409 RELAY_REGENERATE_BLOCKED` (`data.blockedSlots` memuat daftar porsi penghalang).
+- Bila ada porsi **besok+** yang sedang dibaca (`taken`), permintaan **ditolak** `409 RELAY_REGENERATE_BLOCKED` (`data.blockedSlots` memuat daftar porsi penghalang).
 
 **Request:** tanpa body.
 
@@ -2446,7 +2446,7 @@ Field opsional — kirim hanya yang berubah. **`mode` TIDAK boleh** ada di sini 
       { "date": "2026-09-05", "percent": 6 },
       { "date": "2026-10-06", "percent": 42 }
     ],
-    "slots": { "done": 18, "running": 2, "scheduled": 9, "missed": 3, "open": 2 },
+    "slots": { "done": 18, "taken": 2, "scheduled": 9, "missed": 3, "open": 2 },
     "contributions": [
       { "member": { "id": "m-1", "name": "Kamu", "hasConsent": true, "...": "..." }, "portionsDone": 5, "portionsTaken": 6 }
     ],
@@ -2459,7 +2459,7 @@ Field opsional — kirim hanya yang berubah. **`mode` TIDAK boleh** ada di sini 
             "id": "slot-3", "verseRange": "Al-Baqarah 41 – 60",
             "start": { "page": 5, "surah": 2, "verse": 41, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
             "end": { "page": 7, "surah": 2, "verse": 60, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
-            "verseCount": 20, "status": "running", "date": "2026-10-06", "timeRange": "05:00 – 14:00"
+            "verseCount": 20, "status": "taken", "date": "2026-10-06", "timeRange": "05:00 – 14:00"
           }
         ]
       },
@@ -2527,7 +2527,7 @@ Di-hit saat kartu anggota di-tap pada layar Analitik grup (§3.20.14). Merinci p
         "id": "slot-3", "verseRange": "Al-Baqarah 41 – 60",
         "start": { "page": 5, "surah": 2, "verse": 41, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
         "end": { "page": 7, "surah": 2, "verse": 60, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
-        "verseCount": 20, "status": "running", "date": "2026-10-06", "timeRange": "05:00 – 14:00"
+        "verseCount": 20, "status": "taken", "date": "2026-10-06", "timeRange": "05:00 – 14:00"
       }
     ],
     "portionsDone": 5,
@@ -2838,7 +2838,7 @@ Error mengikuti envelop §0 (`{"code","message"}`). Kode-kode ini **dipetakan ke
 | `RELAY_SLOT_ALREADY_TAKEN`  | 409  | Porsi sudah dipegang.                                  |
 | `RELAY_SLOT_NOT_OPEN`       | 409  | Porsi tidak terbuka untuk relay.                       |
 | `RELAY_SLOT_NOT_FOUND`      | 404  | Porsi (`slotId`) tak ada di grup ini.                  |
-| `RELAY_REGENERATE_BLOCKED`  | 409  | Regenerate papan (§3.20.6b) saat ada porsi besok+ yang sedang dibaca (`running`); `data.blockedSlots` memuat daftarnya. |
+| `RELAY_REGENERATE_BLOCKED`  | 409  | Regenerate papan (§3.20.6b) saat ada porsi besok+ yang sedang dibaca (`taken`); `data.blockedSlots` memuat daftarnya. |
 | `NOT_YOUR_SLOT`             | 403  | Catat sesi pada porsi milik anggota lain (§3.20.20).   |
 | `RELAY_SLOT_ALREADY_DONE`   | 409  | Catat sesi pada porsi yang sudah tuntas.               |
 | `GROUP_NOT_STARTED`         | 409  | Catat sesi saat grup masih di ruang tunggu.            |

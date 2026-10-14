@@ -228,7 +228,7 @@ func TestRegenerateRelay_RejectsLobbyGroup(t *testing.T) {
 }
 
 // TestRegenerateRelay_BlocksWhenFutureSlotRunning mengunci keputusan produk:
-// bila ada porsi BESOK+ yang sedang dibaca (running), regenerate ditolak agar
+// bila ada porsi BESOK+ yang sedang dibaca (taken), regenerate ditolak agar
 // bacaan berjalan tidak dirampas — dan state tak berubah.
 func TestRegenerateRelay_BlocksWhenFutureSlotRunning(t *testing.T) {
 	svc, store := newTestService(entitlement.TierPro)
@@ -238,7 +238,7 @@ func TestRegenerateRelay_BlocksWhenFutureSlotRunning(t *testing.T) {
 	groupID := seedStartedRelayGroup(t, store, members)
 
 	// Anggota keluar agar grid perlu disusutkan — tapi jadikan satu porsi besok
-	// 'running' (sedang dibaca) sebelum regenerate.
+	// 'taken' (sedang dibaca) sebelum regenerate.
 	if err := svc.Leave(ctx, groupID, "u-4"); err != nil {
 		t.Fatalf("Leave u-4: %v", err)
 	}
@@ -248,14 +248,14 @@ func TestRegenerateRelay_BlocksWhenFutureSlotRunning(t *testing.T) {
 	var runningID string
 	for i := range slots {
 		if sameDay(slots[i].ScheduledDate, tomorrow) && slots[i].Status == grouventity.RelaySlotScheduled {
-			slots[i].Status = grouventity.RelaySlotRunning
+			slots[i].Status = grouventity.RelaySlotTaken
 			runningID = slots[i].ID
 			break
 		}
 	}
 	store.slots[groupID] = slots
 	if runningID == "" {
-		t.Fatal("tak ada porsi besok untuk dijadikan running")
+		t.Fatal("tak ada porsi besok untuk dijadikan taken")
 	}
 
 	before := snapshotSlots(t, store, groupID)
@@ -269,7 +269,7 @@ func TestRegenerateRelay_BlocksWhenFutureSlotRunning(t *testing.T) {
 		t.Fatal("error harus memuat data.blockedSlots")
 	}
 
-	// State tak berubah: jumlah porsi & porsi running tetap.
+	// State tak berubah: jumlah porsi & porsi taken tetap.
 	if after := len(store.slots[groupID]); after != beforeCount {
 		t.Fatalf("grid berubah padahal regenerate ditolak: %d → %d", beforeCount, after)
 	}

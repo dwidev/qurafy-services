@@ -53,7 +53,7 @@ type RelaySlotStatus string
 
 const (
 	RelaySlotScheduled RelaySlotStatus = "scheduled"
-	RelaySlotRunning   RelaySlotStatus = "running"
+	RelaySlotTaken     RelaySlotStatus = "taken"
 	RelaySlotDone      RelaySlotStatus = "done"
 	RelaySlotMissed    RelaySlotStatus = "missed"
 )
@@ -264,7 +264,7 @@ type GroupHistoryDetail struct {
 // SlotBreakdown adalah sebaran status porsi pada analitik (§6.0.4.1).
 type SlotBreakdown struct {
 	Done      int `json:"done"`
-	Running   int `json:"running"`
+	Taken     int `json:"taken"`
 	Scheduled int `json:"scheduled"`
 	Missed    int `json:"missed"`
 	Open      int `json:"open"`

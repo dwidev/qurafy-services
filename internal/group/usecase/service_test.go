@@ -466,7 +466,7 @@ func TestTakeSlot_NotOpen(t *testing.T) {
 	store.slots[group.ID] = []repository.RelaySlotRecord{{
 		ID: slotID, GroupID: group.ID, DayNumber: 1, ScheduledDate: day(2026, 9, 12),
 		StartSurah: 1, StartAyah: 1, EndSurah: 1, EndAyah: 7, AssigneeID: &assignee,
-		Status: grouventity.RelaySlotRunning, OpenForRelay: false,
+		Status: grouventity.RelaySlotTaken, OpenForRelay: false,
 	}}
 
 	_, err := svc.TakeSlot(context.Background(), group.ID, slotID, "u-host")

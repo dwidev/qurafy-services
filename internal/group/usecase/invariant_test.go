@@ -238,7 +238,7 @@ func TestInvariant_RecalcAfterJoinContiguous(t *testing.T) {
 	startGlobal, _ := quranpkg.GlobalVerseIndex(4, 1) // awal porsi besok pertama
 	store.slots[groupID] = []repository.RelaySlotRecord{
 		slot(groupID, 1, day(2026, 9, 11), 1, 1, 2, 100, grouventity.RelaySlotDone, "u-host"),
-		slot(groupID, 2, day(2026, 9, 12), 2, 101, 3, 100, grouventity.RelaySlotRunning, "u-1"),
+		slot(groupID, 2, day(2026, 9, 12), 2, 101, 3, 100, grouventity.RelaySlotTaken, "u-1"),
 		slot(groupID, 3, day(2026, 9, 13), 4, 1, 6, 50, grouventity.RelaySlotScheduled, "u-2"),
 		slot(groupID, 4, day(2026, 9, 14), 6, 51, 10, 50, grouventity.RelaySlotScheduled, "u-host"),
 		slot(groupID, 5, day(2026, 9, 15), 10, 51, 20, 50, grouventity.RelaySlotScheduled, "u-1"),
@@ -280,7 +280,7 @@ func TestInvariant_RecalcAfterLeaveAndJoinContiguous(t *testing.T) {
 
 	startGlobal, _ := quranpkg.GlobalVerseIndex(6, 1)
 	store.slots[groupID] = []repository.RelaySlotRecord{
-		slot(groupID, 1, day(2026, 9, 12), 1, 1, 5, 120, grouventity.RelaySlotRunning, "u-host"), // hari ini
+		slot(groupID, 1, day(2026, 9, 12), 1, 1, 5, 120, grouventity.RelaySlotTaken, "u-host"), // hari ini
 		slot(groupID, 2, day(2026, 9, 13), 6, 1, 10, 60, grouventity.RelaySlotScheduled, "u-A"),
 		slot(groupID, 3, day(2026, 9, 14), 10, 61, 20, 60, grouventity.RelaySlotScheduled, "u-B"),
 		slot(groupID, 4, day(2026, 9, 15), 20, 61, 40, 60, grouventity.RelaySlotScheduled, "u-A"),
@@ -326,7 +326,7 @@ func TestInvariant_RecalcRepeatedNoDrift(t *testing.T) {
 	store.groups[groupID] = g
 
 	store.slots[groupID] = []repository.RelaySlotRecord{
-		slot(groupID, 1, day(2026, 9, 12), 1, 1, 5, 100, grouventity.RelaySlotRunning, "u-host"),
+		slot(groupID, 1, day(2026, 9, 12), 1, 1, 5, 100, grouventity.RelaySlotTaken, "u-host"),
 		slot(groupID, 2, day(2026, 9, 13), 6, 1, 20, 50, grouventity.RelaySlotScheduled, "u-host"),
 		slot(groupID, 3, day(2026, 9, 14), 20, 51, 50, 50, grouventity.RelaySlotScheduled, "u-1"),
 		slot(groupID, 4, day(2026, 9, 15), 50, 51, 114, 6, grouventity.RelaySlotScheduled, "u-1"),
@@ -378,7 +378,7 @@ func TestInvariant_RecalcAcrossSurahBoundary(t *testing.T) {
 	// 60 porsi besok+ dari ayat 1..6236 (kasar), tiap porsi menyeberang surah.
 	startGlobal := 1
 	slots := make([]repository.RelaySlotRecord, 0, 61)
-	slots = append(slots, slot(groupID, 1, day(2026, 9, 12), 1, 1, 1, 7, grouventity.RelaySlotRunning, "u-host"))
+	slots = append(slots, slot(groupID, 1, day(2026, 9, 12), 1, 1, 1, 7, grouventity.RelaySlotTaken, "u-host"))
 	// Bagi [1..6236] jadi 60 potongan; hari ke-(i+2).
 	pos := 1
 	perDay := quranpkg.TotalVerses / 60
@@ -421,7 +421,7 @@ func TestInvariant_RecalcDoesNotTouchPastAndDone(t *testing.T) {
 	store.slots[groupID] = []repository.RelaySlotRecord{
 		slot(groupID, 1, day(2026, 9, 10), 1, 1, 2, 40, grouventity.RelaySlotDone, "u-host"),     // done lampau
 		slot(groupID, 2, day(2026, 9, 11), 2, 41, 3, 40, grouventity.RelaySlotMissed, "u-host"),  // missed lampau
-		slot(groupID, 3, day(2026, 9, 12), 3, 41, 5, 40, grouventity.RelaySlotRunning, "u-host"), // hari ini
+		slot(groupID, 3, day(2026, 9, 12), 3, 41, 5, 40, grouventity.RelaySlotTaken, "u-host"), // hari ini
 		slot(groupID, 4, day(2026, 9, 13), 5, 41, 15, 40, grouventity.RelaySlotScheduled, "u-host"),
 		slot(groupID, 5, day(2026, 9, 14), 15, 41, 114, 6, grouventity.RelaySlotScheduled, "u-host"),
 	}

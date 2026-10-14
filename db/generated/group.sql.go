@@ -610,7 +610,7 @@ type DeleteFutureRelaySlotsParams struct {
 
 // Menghapus porsi BELUM SELESAI yang jatuh SETELAH tanggal tertentu, dipakai
 // saat grid porsi dibangun ulang ketika komposisi anggota berubah (BR-GROUP-10).
-// Porsi 'done' (kontribusi historis) dan porsi 'running' (sedang dibaca) TIDAK
+// Porsi 'done' (kontribusi historis) dan porsi 'taken' (sedang dibaca) TIDAK
 // pernah dihapus: keduanya sudah "tersentuh" dan tak boleh dirampas.
 func (q *Queries) DeleteFutureRelaySlots(ctx context.Context, arg DeleteFutureRelaySlotsParams) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteFutureRelaySlots, arg.GroupID, arg.AfterDate)
@@ -2448,7 +2448,7 @@ type ListRelaySlotsPagedRow struct {
 // JANGAN ganti JOIN ini menjadi lewat group_members ("hanya anggota"). Alasannya:
 //
 //	(a) assignee_id FK-nya ke users, dan porsi 'done' milik anggota yang sudah
-//	    keluar TIDAK dilepas (Leave hanya melepas status scheduled/running, lihat
+//	    keluar TIDAK dilepas (Leave hanya melepas status scheduled/taken, lihat
 //	    OpenSlotsByAssignee) — jadi pemegang historis bisa bukan lagi anggota
 //	    aktif. Menyaring ke anggota aktif akan menghilangkan nama porsi 'done'
 //	    sah milik kolega yang sudah keluar.
@@ -2507,7 +2507,7 @@ const listSlotsScheduledOnDate = `-- name: ListSlotsScheduledOnDate :many
 SELECT id, group_id, assignee_id, day_number, scheduled_date, slot_start, slot_end, start_surah, start_ayah, end_surah, end_ayah, status, open_for_relay, completed_at, created_at, updated_at FROM group_relay_slots
 WHERE group_id = $1
   AND scheduled_date = $2::date
-  AND status IN ('scheduled', 'running')
+  AND status IN ('scheduled', 'taken')
   AND assignee_id IS NOT NULL
 ORDER BY day_number ASC, slot_start ASC NULLS FIRST
 `
@@ -2615,7 +2615,7 @@ func (q *Queries) ListUserIDsWithActiveMembership(ctx context.Context, userIds [
 const markRelaySlotDone = `-- name: MarkRelaySlotDone :one
 UPDATE group_relay_slots
 SET status = 'done', completed_at = now(), updated_at = now()
-WHERE id = $1 AND group_id = $2 AND status IN ('scheduled', 'running')
+WHERE id = $1 AND group_id = $2 AND status IN ('scheduled', 'taken')
 RETURNING id, group_id, assignee_id, day_number, scheduled_date, slot_start, slot_end, start_surah, start_ayah, end_surah, end_ayah, status, open_for_relay, completed_at, created_at, updated_at
 `
 
@@ -2655,7 +2655,7 @@ const openSlotsByAssignee = `-- name: OpenSlotsByAssignee :exec
 UPDATE group_relay_slots
 SET open_for_relay = true, assignee_id = NULL, updated_at = now()
 WHERE group_id = $1 AND assignee_id = $2
-  AND status IN ('scheduled', 'running')
+  AND status IN ('scheduled', 'taken')
 `
 
 type OpenSlotsByAssigneeParams struct {
@@ -2885,7 +2885,7 @@ type SettleRelayDeadlinesParams struct {
 // 'scheduled' yang lewat hari gilirannya langsung jadi 'missed' sekaligus dibuka
 // untuk relay, dan porsi 'missed' yang belum terbuka ikut dibuka. Menutup celah
 // versi dua-statement di mana 'missed' belum sempat di-open bila request
-// sebelumnya terputus di antara keduanya. Idempoten: porsi done/running dan
+// sebelumnya terputus di antara keduanya. Idempoten: porsi done/taken dan
 // porsi yang sudah settle tak disentuh.
 func (q *Queries) SettleRelayDeadlines(ctx context.Context, arg SettleRelayDeadlinesParams) error {
 	_, err := q.db.Exec(ctx, settleRelayDeadlines, arg.GroupID, arg.ScheduledDate)
@@ -3022,7 +3022,7 @@ func (q *Queries) SumMemberReadingStatsByAssignee(ctx context.Context, groupID p
 
 const takeRelaySlot = `-- name: TakeRelaySlot :one
 UPDATE group_relay_slots
-SET assignee_id = $3, status = 'running', open_for_relay = false, updated_at = now()
+SET assignee_id = $3, status = 'taken', open_for_relay = false, updated_at = now()
 WHERE id = $1 AND group_id = $2
   AND open_for_relay = true AND assignee_id IS DISTINCT FROM $3
 RETURNING id, group_id, assignee_id, day_number, scheduled_date, slot_start, slot_end, start_surah, start_ayah, end_surah, end_ayah, status, open_for_relay, completed_at, created_at, updated_at

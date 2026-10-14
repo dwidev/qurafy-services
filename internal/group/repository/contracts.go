@@ -152,7 +152,7 @@ type RelaySlotRepository interface {
 	CountOpen(ctx context.Context, groupID string) (int, error)
 	// SettleRelayDeadlines menandai porsi lewat hari giliran sebagai 'missed'
 	// sekaligus membukanya untuk relay (BR-GROUP-9), dalam SATU statement atomik.
-	// Idempoten: porsi done/running dan yang sudah settle tak disentuh. Menutup
+	// Idempoten: porsi done/taken dan yang sudah settle tak disentuh. Menutup
 	// celah versi dua-statement (MarkPastMissed + OpenMissed terpisah) di mana
 	// porsi 'missed' bisa belum sempat di-open.
 	SettleRelayDeadlines(ctx context.Context, groupID string, before time.Time) error
@@ -201,7 +201,7 @@ type RelaySlotRepository interface {
 	ListReadingsByAssignees(ctx context.Context, groupID string, assignees []string) ([]RelaySlotRecord, error)
 	ListProgressPoints(ctx context.Context, groupID string, from, to time.Time) ([]ProgressPointRecord, error)
 	// MarkDone menandai porsi tuntas (BR-GROUP-11). Atomik & idempoten: hanya
-	// porsi berstatus scheduled|running yang diubah; bool false bila porsi tak
+	// porsi berstatus scheduled|taken yang diubah; bool false bila porsi tak
 	// ada atau sudah tuntas/terlewat (pemanggilan ulang aman).
 	MarkDone(ctx context.Context, groupID, slotID string) (RelaySlotRecord, bool, error)
 	// FindByIDForUpdate membaca porsi dengan row lock, dipakai saat menutup.

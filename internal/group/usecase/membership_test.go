@@ -107,9 +107,9 @@ func TestLeave_OpensLeavingMembersUnfinishedSlots(t *testing.T) {
 		MembershipStatus: grouventity.MembershipActive, JoinedAt: time.Now(), Name: "u-leaver",
 	})
 
-	// Porsi milik u-leaver: satu scheduled, satu running, satu done.
+	// Porsi milik u-leaver: satu scheduled, satu taken, satu done.
 	scheduled := slot(groupID, 1, day(2026, 9, 12), 1, 1, 1, 100, grouventity.RelaySlotScheduled, "u-leaver")
-	running := slot(groupID, 2, day(2026, 9, 13), 1, 101, 1, 200, grouventity.RelaySlotRunning, "u-leaver")
+	running := slot(groupID, 2, day(2026, 9, 13), 1, 101, 1, 200, grouventity.RelaySlotTaken, "u-leaver")
 	done := slot(groupID, 3, day(2026, 9, 14), 1, 201, 1, 300, grouventity.RelaySlotDone, "u-leaver")
 	// Porsi anggota lain harus tak tersentuh.
 	other := slot(groupID, 4, day(2026, 9, 15), 1, 301, 1, 400, grouventity.RelaySlotScheduled, "u-host")

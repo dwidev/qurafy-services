@@ -29,7 +29,7 @@ import (
 //     diselesaikan lewat fitur "Ambil" (take relay) yang sudah ada; host tidak
 //     boleh menyerobot giliran yang sedang berjalan hari ini.
 //   - Porsi 'done' tidak pernah disentuh (kontribusi historis, BR-CORE-2/3).
-//   - Bila ada porsi BESOK+ yang sedang dibaca ('running'), seluruh permintaan
+//   - Bila ada porsi BESOK+ yang sedang dibaca ('taken'), seluruh permintaan
 //     DITOLAK dengan RELAY_REGENERATE_BLOCKED: membangun ulang grid akan
 //     merampas bacaan berjalan.
 //   - Grup harus sudah berjalan (isStarted) dan pemanggil harus host.
@@ -69,8 +69,8 @@ func (s *Service) RegenerateRelay(ctx context.Context, groupID, userID string) (
 
 	today := s.todayIn(loc)
 
-	// Guard: porsi BESOK+ yang sedang dibaca ('running') tidak boleh dirampas.
-	if blocked := futureRunningSlots(existing, today); len(blocked) > 0 {
+	// Guard: porsi BESOK+ yang sedang dibaca ('taken') tidak boleh dirampas.
+	if blocked := futureTakenSlots(existing, today); len(blocked) > 0 {
 		return grouventity.GroupDetail{}, apperror.WithData(apperror.ErrRelayRegenerateBlocked, map[string]any{
 			"blockedSlots": blockedSlotsPayload(blocked),
 		})
@@ -178,12 +178,12 @@ func firstUntouchedVerseAfter(existing []repository.RelaySlotRecord, today time.
 	return 0, false, nil
 }
 
-// futureRunningSlots menyaring porsi BESOK+ yang berstatus 'running' — bacaan
+// futureTakenSlots menyaring porsi BESOK+ yang berstatus 'taken' — bacaan
 // yang sedang berjalan dan tak boleh dirampas oleh regenerate.
-func futureRunningSlots(existing []repository.RelaySlotRecord, today time.Time) []repository.RelaySlotRecord {
+func futureTakenSlots(existing []repository.RelaySlotRecord, today time.Time) []repository.RelaySlotRecord {
 	out := make([]repository.RelaySlotRecord, 0)
 	for _, rec := range existing {
-		if rec.Status != grouventity.RelaySlotRunning {
+		if rec.Status != grouventity.RelaySlotTaken {
 			continue
 		}
 		if !dateOnlyIn(rec.ScheduledDate, today.Location()).After(today) {

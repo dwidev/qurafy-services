@@ -177,7 +177,7 @@ func TestGridRebuild_KeepsTodayAndDoneIntact(t *testing.T) {
 }
 
 // TestGridRebuild_SkipsWhenRunningPortionExists memastikan rebuild DIBATALKAN
-// bila ada porsi masa depan yang sedang dibaca (status running): grid lama
+// bila ada porsi masa depan yang sedang dibaca (status taken): grid lama
 // dipertahankan, hanya di-reassign, agar tak merampas bacaan berjalan.
 func TestGridRebuild_SkipsWhenRunningPortionExists(t *testing.T) {
 	svc, store := newTestService(entitlement.TierPro)
@@ -189,20 +189,20 @@ func TestGridRebuild_SkipsWhenRunningPortionExists(t *testing.T) {
 		t.Fatalf("Start: %v", err)
 	}
 
-	// Jadikan porsi BESOK sebagai running — ada yang sedang membaca.
+	// Jadikan porsi BESOK sebagai taken — ada yang sedang membaca.
 	tomorrow := day(2026, 9, 13)
 	slots := store.slots[groupID]
 	var runningID string
 	for i := range slots {
 		if sameDay(slots[i].ScheduledDate, tomorrow) {
-			slots[i].Status = grouventity.RelaySlotRunning
+			slots[i].Status = grouventity.RelaySlotTaken
 			runningID = slots[i].ID
 			break
 		}
 	}
 	store.slots[groupID] = slots
 	if runningID == "" {
-		t.Fatal("tidak ada porsi besok untuk dijadikan running")
+		t.Fatal("tidak ada porsi besok untuk dijadikan taken")
 	}
 
 	beforeCount := len(store.slots[groupID])
@@ -214,15 +214,15 @@ func TestGridRebuild_SkipsWhenRunningPortionExists(t *testing.T) {
 
 	// Jumlah porsi tidak berubah (tidak ada delete+create grid baru).
 	if after := len(store.slots[groupID]); after != beforeCount {
-		t.Fatalf("grid berubah padahal ada porsi running: %d → %d", beforeCount, after)
+		t.Fatalf("grid berubah padahal ada porsi taken: %d → %d", beforeCount, after)
 	}
-	// Porsi running tetap ada & masih running.
+	// Porsi taken tetap ada & masih taken.
 	rec, ok, _ := store.findRelaySlot(ctx, groupID, runningID)
 	if !ok {
-		t.Fatalf("porsi running %s hilang", runningID)
+		t.Fatalf("porsi taken %s hilang", runningID)
 	}
-	if rec.Status != grouventity.RelaySlotRunning {
-		t.Fatalf("porsi running %s status berubah jadi %s", runningID, rec.Status)
+	if rec.Status != grouventity.RelaySlotTaken {
+		t.Fatalf("porsi taken %s status berubah jadi %s", runningID, rec.Status)
 	}
 }
 

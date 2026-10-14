@@ -110,11 +110,11 @@ func (s *Service) RelaySlots(ctx context.Context, groupID, userID string, params
 		// dikerjakan DI QUERY (openOnly), bukan setelah fetch, supaya satu
 		// halaman benar-benar berisi porsi terbuka dan `total` akurat.
 		openOnly = true
-	case "scheduled", "running", "done", "missed":
+	case "scheduled", "taken", "done", "missed":
 		value := status
 		statusFilter = &value
 	default:
-		return nil, pagination.Meta{}, apperror.WithMessage(apperror.ErrInvalidRequest, "status must be one of: all, scheduled, running, done, missed, open")
+		return nil, pagination.Meta{}, apperror.WithMessage(apperror.ErrInvalidRequest, "status must be one of: all, scheduled, taken, done, missed, open")
 	}
 
 	// Limit & offset datang dari handler (bawaan 20/halaman, §3.20.4).

@@ -299,7 +299,7 @@ WHERE s.id = (a->>'id')::uuid
 -- name: DeleteFutureRelaySlots :execrows
 -- Menghapus porsi BELUM SELESAI yang jatuh SETELAH tanggal tertentu, dipakai
 -- saat grid porsi dibangun ulang ketika komposisi anggota berubah (BR-GROUP-10).
--- Porsi 'done' (kontribusi historis) dan porsi 'running' (sedang dibaca) TIDAK
+-- Porsi 'done' (kontribusi historis) dan porsi 'taken' (sedang dibaca) TIDAK
 -- pernah dihapus: keduanya sudah "tersentuh" dan tak boleh dirampas.
 DELETE FROM group_relay_slots
 WHERE group_id = sqlc.arg('group_id')
@@ -319,7 +319,7 @@ ORDER BY day_number ASC, slot_start ASC NULLS FIRST, start_surah, start_ayah;
 --
 -- JANGAN ganti JOIN ini menjadi lewat group_members ("hanya anggota"). Alasannya:
 --   (a) assignee_id FK-nya ke users, dan porsi 'done' milik anggota yang sudah
---       keluar TIDAK dilepas (Leave hanya melepas status scheduled/running, lihat
+--       keluar TIDAK dilepas (Leave hanya melepas status scheduled/taken, lihat
 --       OpenSlotsByAssignee) — jadi pemegang historis bisa bukan lagi anggota
 --       aktif. Menyaring ke anggota aktif akan menghilangkan nama porsi 'done'
 --       sah milik kolega yang sudah keluar.
@@ -368,7 +368,7 @@ LIMIT $2;
 SELECT * FROM group_relay_slots
 WHERE group_id = $1
   AND scheduled_date = $2::date
-  AND status IN ('scheduled', 'running')
+  AND status IN ('scheduled', 'taken')
   AND assignee_id IS NOT NULL
 ORDER BY day_number ASC, slot_start ASC NULLS FIRST;
 
@@ -391,7 +391,7 @@ WHERE group_id = $1 AND open_for_relay;
 -- lewat tenggat tetap memegang assignee aslinya, jadi predikatnya TIDAK menuntut
 -- assignee NULL — cukup open, dan bukan porsi yang sudah dipegang pengambil ini.
 UPDATE group_relay_slots
-SET assignee_id = $3, status = 'running', open_for_relay = false, updated_at = now()
+SET assignee_id = $3, status = 'taken', open_for_relay = false, updated_at = now()
 WHERE id = $1 AND group_id = $2
   AND open_for_relay = true AND assignee_id IS DISTINCT FROM $3
 RETURNING *;
@@ -401,7 +401,7 @@ RETURNING *;
 -- 'scheduled' yang lewat hari gilirannya langsung jadi 'missed' sekaligus dibuka
 -- untuk relay, dan porsi 'missed' yang belum terbuka ikut dibuka. Menutup celah
 -- versi dua-statement di mana 'missed' belum sempat di-open bila request
--- sebelumnya terputus di antara keduanya. Idempoten: porsi done/running dan
+-- sebelumnya terputus di antara keduanya. Idempoten: porsi done/taken dan
 -- porsi yang sudah settle tak disentuh.
 UPDATE group_relay_slots
 SET status = 'missed', open_for_relay = true, updated_at = now()
@@ -417,7 +417,7 @@ WHERE group_id = $1 AND scheduled_date < $2
 UPDATE group_relay_slots
 SET open_for_relay = true, assignee_id = NULL, updated_at = now()
 WHERE group_id = $1 AND assignee_id = $2
-  AND status IN ('scheduled', 'running');
+  AND status IN ('scheduled', 'taken');
 
 -- name: CountRelaySlotsByStatus :many
 SELECT status, count(*) AS total FROM group_relay_slots
@@ -586,7 +586,7 @@ SELECT * FROM group_relay_slots WHERE id = $1 AND group_id = $2 FOR UPDATE;
 -- porsi yang sudah 'done'/'missed' tak disentuh, jadi pemanggilan ulang aman.
 UPDATE group_relay_slots
 SET status = 'done', completed_at = now(), updated_at = now()
-WHERE id = $1 AND group_id = $2 AND status IN ('scheduled', 'running')
+WHERE id = $1 AND group_id = $2 AND status IN ('scheduled', 'taken')
 RETURNING *;
 
 -- name: InsertGroupReadingSession :one

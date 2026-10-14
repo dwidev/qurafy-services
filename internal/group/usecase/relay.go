@@ -44,7 +44,7 @@ func (s *Service) TakeSlot(ctx context.Context, groupID, slotID, userID string) 
 
 	_ = s.groups.TouchActivity(ctx, groupID)
 
-	// Post-condition Take menaikkan status ke running; ambil identitas pengambil
+	// Post-condition Take menaikkan status ke taken; ambil identitas pengambil
 	// (nama + foto) dari roster untuk object Member.
 	membersRows, err := s.members.ListActive(ctx, groupID)
 	if err != nil {

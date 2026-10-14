@@ -403,7 +403,7 @@ Pola tiap method:
 
 Logika (di group job, pattern hikmah — keputusan #2):
 1. Setiap tick (default 5 menit), scan group aktif (`status = 'active'`, `is_started = true`).
-2. Untuk setiap group, cari `relay_slots` yang `scheduled_date == hari ini` **di TZ host** dan `status IN ('scheduled', 'running')`.
+2. Untuk setiap group, cari `relay_slots` yang `scheduled_date == hari ini` **di TZ host** dan `status IN ('scheduled', 'taken')`.
 3. Untuk setiap slot, cari `holder_user_id` (member yang memegang porsi).
 4. Panggil `notifier.RecordGroupTurn(ctx, userID, groupID, groupName, dayNumber)`.
 5. Row ditulis dengan `localDate` = hari ini di **TZ member** (bukan TZ host).

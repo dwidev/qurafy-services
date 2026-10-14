@@ -126,13 +126,13 @@ Khatam Bareng memungkinkan sekelompok pengguna **menuntaskan bacaan bersama-sama
   6. Anggota baru **tidak wajib mengejar** bagian yang sudah lewat; ia bertanggung jawab hanya atas porsi hasil rekalkulasi.
   7. Bila **tidak ada porsi setelah hari ini** (semua porsi hari ini ke bawah), rekalkulasi tidak mengubah apa pun (no-op).
   8. **Porsi terbuka (`open_for_relay`) yang jatuh besok ke atas diganti** oleh rekalkulasi: porsi itu kembali punya pemegang hasil pembagian rata ke anggota aktif. Ini keputusan produk — porsi terbuka masa depan dianggap "belum dibagi", bukan hak yang menunggu pengambil. (Porsi terbuka **hari ini/lampau** tetap terbuka; ia termasuk porsi yang tidak disentuh oleh butir 2.)
-  9. **Penjagaan porsi `running`.** Bila ada porsi **besok ke atas** yang sedang dibaca (`running`), seluruh rekalkulasi **dibatalkan** (no-op): membangun ulang grid akan merampas bacaan yang sedang berjalan. Perilaku ini konservatif — grid dibiarkan apa adanya.
-  > **Implementasi:** grid massa depan dibangun ulang atomik (`ReplaceFutureSlots`: DELETE porsi `scheduled` setelah hari ini + INSERT grid baru, dalam satu transaksi). Hanya porsi berstatus `scheduled` yang dihapus; porsi `done` (historis) dan `running` (bacaan berjalan) tidak pernah tersentuh. Diuji lewat `TestGridRebuild_GrowsDailyPortionsWithMembers`.
+  9. **Penjagaan porsi `taken`.** Bila ada porsi **besok ke atas** yang sedang dibaca (`taken`), seluruh rekalkulasi **dibatalkan** (no-op): membangun ulang grid akan merampas bacaan yang sedang berjalan. Perilaku ini konservatif — grid dibiarkan apa adanya.
+  > **Implementasi:** grid massa depan dibangun ulang atomik (`ReplaceFutureSlots`: DELETE porsi `scheduled` setelah hari ini + INSERT grid baru, dalam satu transaksi). Hanya porsi berstatus `scheduled` yang dihapus; porsi `done` (historis) dan `taken` (bacaan berjalan) tidak pernah tersentuh. Diuji lewat `TestGridRebuild_GrowsDailyPortionsWithMembers`.
 - **Beban anggota lama saat rekalkulasi.** Ketika anggota keluar lalu anggota baru bergabung, rekalkulasi **membagi ulang sisa porsi besok+ kepada SELURUH anggota aktif** (termasuk anggota lama). Jadi anggota lama **tidak** mewarisi jatah penuh anggota yang keluar; bebannya turun kembali mendekati **`6236 / jumlah anggota aktif`** untuk porsi besok ke atas. Anggota lama **tidak pernah** mendapat lebih banyak dari porsi adil tersebut, dan porsi hari ini/lampau/`done` miliknya tidak tersentuh. Diuji lewat `TestLeaveThenJoin_BalancesLoadForRemainingMember`.
 - **Perubahan komposisi diinformasikan** ke seluruh anggota lewat **tampilan di halaman grup** (badge "jadwal diperbarui") — tanpa push khusus (§5.1).
-- **Anggota keluar:** porsi milik anggota keluar yang belum selesai — berstatus `scheduled` **atau** `running` — **dibuka** (`open_for_relay = true`, `assignee_id` dilepas) sehingga tampil sebagai porsi **terbuka untuk relay**, bukan "tersembunyi". Porsi yang sudah `done` **tidak disentuh** dan tetap tercatat sebagai kontribusi historis orang tersebut (riwayat tidak dihapus, `BR-GROUP-12`). Porsi anggota lain tidak tersentuh.
+- **Anggota keluar:** porsi milik anggota keluar yang belum selesai — berstatus `scheduled` **atau** `taken` — **dibuka** (`open_for_relay = true`, `assignee_id` dilepas) sehingga tampil sebagai porsi **terbuka untuk relay**, bukan "tersembunyi". Porsi yang sudah `done` **tidak disentuh** dan tetap tercatat sebagai kontribusi historis orang tersebut (riwayat tidak dihapus, `BR-GROUP-12`). Porsi anggota lain tidak tersentuh.
   > **Implementasi:** `Leave` wajib memanggil `OpenSlotsByAssignee`. Tanpa itu, porsi menggantung terikat pemegang yang sudah bukan anggota → wire mengirim `isHidden:true` alih-alih `isOpenForRelay:true` (bug yang pernah terjadi). Setelah membuka porsi, `Leave` **mengumumkan porsi yang BARU terbuka** ke seluruh anggota aktif lewat broadcast `group_relay_opened` (`internal/group/usecase/notify.go::notifyRelayOpened`, best-effort). Ini penting karena job tick `scanRelayOpened` hanya memindai porsi **lewat tenggat** (`scheduled_date < hari ini`), sehingga porsi masa depan yang dibuka karena anggota keluar **tidak akan pernah** tersentuh job — tanpa notifikasi inline, porsi itu terbuka diam-diam. Hanya porsi yang bertransisi ke terbuka pada operasi ini yang diumumkan (selisih himpunan terbuka sebelum/sesudah). `RegenerateRelay` memakai jalur yang sama (defensif: regenerate umumnya justru *menutup* porsi terbuka). Diuji lewat `TestNotifyRelayOpenedOnLeave` dan `TestNotifyRelayOpenedNoopWhenNothingOpens`.
-- **Regenerate manual oleh host (`BR-GROUP-10b`).** Rekalkulasi di atas hanya **terpicu otomatis** saat anggota **bertambah** (join/accept). Saat anggota **berkurang** (keluar/`left`), grid papan masa depan **tidak** ikut menyusut: porsi milik anggota keluar dibuka (`open_for_relay`), tetapi jumlah porsi per hari tetap angka lama, sehingga tersisa porsi "terbuka menggantung" selama-lamanya. Host dapat memicu rekalkulasi secara **manual** lewat `POST /groups/{groupId}/relay-slots/regenerate` untuk membangun ulang grid **besok ke atas** dengan komposisi anggota **aktif terkini** — porsi terbuka masa depan ikut terisi kembali oleh anggota aktif, dan jumlah porsi/hari menyesuaikan (mis. 5 anggota → 2 keluar → grid besok+ jadi 3 porsi/hari, tanpa porsi terbuka di masa depan). Ruang lingkup dan penjagaan **identik** dengan butir 1–9 di atas: porsi hari ini & lampau tidak disentuh, porsi `done` tidak disentuh, dan porsi `running` besok+ **membatalkan** permintaan (`409 RELAY_REGENERATE_BLOCKED`, `data.blockedSlots`). Berbeda dari butir 8 (yang hanya mengganti porsi terbuka), regenerate manual **selalu** membangun ulang grid besok+ (tidak ada fast-path "jumlah slot sama") agar komposisi anggota terkini benar-benar diterapkan. Diuji lewat `TestRegenerateRelay_ShrinksGridToActiveMembers`.
+- **Regenerate manual oleh host (`BR-GROUP-10b`).** Rekalkulasi di atas hanya **terpicu otomatis** saat anggota **bertambah** (join/accept). Saat anggota **berkurang** (keluar/`left`), grid papan masa depan **tidak** ikut menyusut: porsi milik anggota keluar dibuka (`open_for_relay`), tetapi jumlah porsi per hari tetap angka lama, sehingga tersisa porsi "terbuka menggantung" selama-lamanya. Host dapat memicu rekalkulasi secara **manual** lewat `POST /groups/{groupId}/relay-slots/regenerate` untuk membangun ulang grid **besok ke atas** dengan komposisi anggota **aktif terkini** — porsi terbuka masa depan ikut terisi kembali oleh anggota aktif, dan jumlah porsi/hari menyesuaikan (mis. 5 anggota → 2 keluar → grid besok+ jadi 3 porsi/hari, tanpa porsi terbuka di masa depan). Ruang lingkup dan penjagaan **identik** dengan butir 1–9 di atas: porsi hari ini & lampau tidak disentuh, porsi `done` tidak disentuh, dan porsi `taken` besok+ **membatalkan** permintaan (`409 RELAY_REGENERATE_BLOCKED`, `data.blockedSlots`). Berbeda dari butir 8 (yang hanya mengganti porsi terbuka), regenerate manual **selalu** membangun ulang grid besok+ (tidak ada fast-path "jumlah slot sama") agar komposisi anggota terkini benar-benar diterapkan. Diuji lewat `TestRegenerateRelay_ShrinksGridToActiveMembers`.
 - **Anggota keluar bergabung kembali (rejoin via kode).** Baris keanggotaan `(group_id, user_id)` bersifat **UNIK** dan **tetap ada** meski `membership_status='left'`. Karena itu join **wajib** memakai `switch` status, bukan INSERT buta:
   1. `pending` → `AcceptPendingTx` (angkat undangan jadi aktif);
   2. `left` → `ReactivateLeftTx` (**reaktivasi baris yang sama**, `left_at` dikosongkan);
@@ -349,18 +349,18 @@ Prefix: `/api/v1/khatam/groups`. Semua endpoint butuh Auth (Security Headers + B
 | `start`          | object `VersePosition`                                 | **ya**   | Posisi awal porsi (§6.0.4). `null` bila data terstruktur tak tersedia — kartu jatuh ke `verseRange`.      |
 | `end`            | object `VersePosition`                                 | ya       | Posisi akhir porsi. `null` mengikuti aturan `start`.                                                       |
 | `verseCount`     | int                                                    | ya       | Jumlah ayat porsi.                                                                                         |
-| `status`         | `"scheduled"` \| `"running"` \| `"done"` \| `"missed"` | tidak    | `scheduled` **termasuk porsi HARI INI yang gilirannya berjalan**; `running` = sudah diambil/dibaca. **Jangan pakai status untuk "giliranmu"** — pakai `isMe`. `missed` netral. |
+| `status`         | `"scheduled"` \| `"taken"` \| `"done"` \| `"missed"` | tidak    | `scheduled` **termasuk porsi HARI INI yang gilirannya berjalan**; `taken` = sudah diambil/dibaca. **Jangan pakai status untuk "giliranmu"** — pakai `isMe`. `missed` netral. |
 | `member`         | object `RelaySlotMember`                                | **ya**   | Identitas pemegang — **satu-satunya tempat nama pemegang dibawa**: `{ id, name, image }`. Terisi bila consent ada ATAU pemanggil host ATAU porsi milik pemanggil (`isMe:true`) ATAU **porsi `done` yang pemegangnya sudah bukan anggota aktif**; `null` saat porsi belum dipegang atau pemegangnya tersembunyi (`isHidden:true`). |
 | `isMe`           | bool                                                   | tidak    | **`true` bila porsi ini milik pemanggil.** **Klien pakai `isMe` untuk "giliranmu"**, bukan `status`. Default `false`. |
 | `isHidden`       | bool                                                   | tidak    | Pemegang ada tapi tanpa consent (dan bukan host) → UI tampil "Tersembunyi". **Selalu `false` bila `isMe:true` atau host**, dan **selalu `false` untuk porsi `done` yang pemegangnya sudah bukan anggota aktif**. Default `false`. |
 | `isOpenForRelay` | bool                                                   | tidak    | Porsi boleh diambil siapa saja (termasuk porsi **lewat tenggat** yang masih memegang pemilik aslinya) → UI menampilkan tombol "Ambil". Default `false`. |
 | `isOverdue`      | bool                                                   | tidak    | Porsi sudah **lewat hari gilirannya** (`date < hari ini`, TZ host) dan belum tuntas. Bisa `true` bersamaan dengan `isMe:true` (porsi lewat tenggat milik pemanggil). Default `false`. |
 
-> **Semantik `status` (⚠️ sumber bug "bacaan hari ini tidak muncul"):** `scheduled` mencakup porsi **hari ini** yang masih menunggu dibaca — porsi milikmu sering berstatus ini **sebelum** kamu menekan "Mulai baca". Klien **wajib memakai `isMe`** untuk menandai "giliranmu"; memakai `status == "running"` akan menyembunyikan porsi hari ini yang seharusnya tampil.
+> **Semantik `status` (⚠️ sumber bug "bacaan hari ini tidak muncul"):** `scheduled` mencakup porsi **hari ini** yang masih menunggu dibaca — porsi milikmu sering berstatus ini **sebelum** kamu menekan "Mulai baca". Klien **wajib memakai `isMe`** untuk menandai "giliranmu"; memakai `status == "taken"` akan menyembunyikan porsi hari ini yang seharusnya tampil.
 
 > Papan **selalu urut waktu** (hari → jam).
 
-**Aturan "Bagian terbuka" (`isOpenForRelay`):** `true` = porsi **boleh diambil siapa pun**. Server yang menetapkan nilainya. Pemicu: (a) porsi **belum ada pemegangnya**, atau (b) porsi **lewat tenggat** (tenggat terlewati) — pada kasus (b) `assignee_id` **tidak** dilepas, pemilik asli tetap melihatnya di `mySlots` (dengan `isOverdue:true`) sambil tetap bisa diambil orang lain. Setelah diambil → `status:"running"`, `member`=pengambil, `isOpenForRelay:false`, kepemilikan pindah.
+**Aturan "Bagian terbuka" (`isOpenForRelay`):** `true` = porsi **boleh diambil siapa pun**. Server yang menetapkan nilainya. Pemicu: (a) porsi **belum ada pemegangnya**, atau (b) porsi **lewat tenggat** (tenggat terlewati) — pada kasus (b) `assignee_id` **tidak** dilepas, pemilik asli tetap melihatnya di `mySlots` (dengan `isOverdue:true`) sambil tetap bisa diambil orang lain. Setelah diambil → `status:"taken"`, `member`=pengambil, `isOpenForRelay:false`, kepemilikan pindah.
 
 | Keadaan                                        | `member`     | `isHidden` | `isOpenForRelay` | `isOverdue` | Yang tampil di UI                                               |
 | ---------------------------------------------- | ------------ | ---------- | ---------------- | ----------- | --------------------------------------------------------------- |
@@ -410,11 +410,11 @@ Sumber tunggal halaman **Analitik grup**.
 | `rangeStart`            | string (ISO-8601 date)     | tidak              | Awal rentang yang dicakup `progress` (dipakai label hero).                                |
 | `rangeEnd`              | string (ISO-8601 date)     | tidak              | Akhir rentang `progress`.                                                                 |
 
-- `SlotBreakdown`: `done`, `running`, `scheduled`, `missed` (netral), `open` — semua int; total = jumlah kelimanya. `open` = porsi `open_for_relay` (belum dipegang **atau** lewat tenggat yang masih memegang pemiliknya), jadi bisa tumpang tindih dengan `missed`/`running`.
+- `SlotBreakdown`: `done`, `taken`, `scheduled`, `missed` (netral), `open` — semua int; total = jumlah kelimanya. `open` = porsi `open_for_relay` (belum dipegang **atau** lewat tenggat yang masih memegang pemiliknya), jadi bisa tumpang tindih dengan `missed`/`taken`.
 - `ProgressPoint`: `{ date, percent }`.
 - `MemberContribution`: `{ member: GroupMember, portionsDone, portionsTaken }`.
 - `MemberDetail`: `{ member, readings: MemberReading[], portionsDone, portionsTaken, versesRead }`.
-- `MemberReading`: `{ id, verseRange, start: VersePosition|null, end: VersePosition|null, verseCount: int|null, status: done|running|scheduled|missed|open, date, timeRange }`.
+- `MemberReading`: `{ id, verseRange, start: VersePosition|null, end: VersePosition|null, verseCount: int|null, status: done|taken|scheduled|missed|open, date, timeRange }`.
 
 **Field turunan (jangan dikirim backend, dihitung klien):** `latestPercent`, `deltaPercent`, `totalVersesRead`, `surahsTouched`, `daysRemaining`, `visibleProgress`, `holderLabel`, `initials`.
 
@@ -549,7 +549,7 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail.
         "start": { "page": 5, "surah": 2, "verse": 41, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
         "end": { "page": 7, "surah": 2, "verse": 60, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
         "verseCount": 20,
-        "status": "running",
+        "status": "taken",
         "member": { "id": "u-1", "name": "Kamu", "image": null },
         "isMe": true,
         "isHidden": false,
@@ -568,7 +568,7 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail.
         "start": { "page": 3, "surah": 2, "verse": 1, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
         "end": { "page": 5, "surah": 2, "verse": 40, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
         "verseCount": 40,
-        "status": "running",
+        "status": "taken",
         "member": { "id": "u-1", "name": "Kamu", "image": null },
         "isMe": true,
         "isHidden": false,
@@ -584,7 +584,7 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail.
         "start": { "page": 5, "surah": 2, "verse": 41, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
         "end": { "page": 7, "surah": 2, "verse": 60, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
         "verseCount": 20,
-        "status": "running",
+        "status": "taken",
         "member": { "id": "u-1", "name": "Kamu", "image": null },
         "isMe": true,
         "isHidden": false,
@@ -645,7 +645,7 @@ Sumber **papan penuh** — detail grup hanya kirim potongan (§6.3).
 | -------- | ------- | --------------------------------------------------------------------------------------------------- |
 | `page`   | `1`     | Halaman (1-based).                                                                                  |
 | `limit`  | `20`    | Jumlah per halaman; maksimum 50 (dijepit bila lebih).                                                |
-| `status` | `all`   | Filter opsional: `scheduled` \| `running` \| `done` \| `missed` \| `open` (porsi terbuka) \| `all`. `open` difilter **di query** (`open_for_relay`), bukan setelah fetch — agar satu halaman berisi porsi terbuka saja dan `totalItems` akurat. |
+| `status` | `all`   | Filter opsional: `scheduled` \| `taken` \| `done` \| `missed` \| `open` (porsi terbuka) \| `all`. `open` difilter **di query** (`open_for_relay`), bukan setelah fetch — agar satu halaman berisi porsi terbuka saja dan `totalItems` akurat. |
 | `date`   | —       | Opsional, `YYYY-MM-DD`, untuk lompat ke satu hari tertentu.                                         |
 
 **Response `200`** — envelope paginasi `api-contract.md` §0: `data` = **array** `RelaySlot` (urut waktu), plus key sibling `pagination`:
@@ -729,7 +729,7 @@ Sumber **papan penuh** — detail grup hanya kirim potongan (§6.3).
 >
 > **Porsi yang belum dipegang** (mis. terbuka karena anggota keluar) `assignee_id`-nya `null` — pengambil pertama menang.
 
-**Response `200`:** `data` = `RelaySlot` setelah diambil (`status:"running"`, `member`=pemanggil, `isOpenForRelay:false`).
+**Response `200`:** `data` = `RelaySlot` setelah diambil (`status:"taken"`, `member`=pemanggil, `isOpenForRelay:false`).
 
 > Klien memuat ulang data Detail (atau papan) setelah sukses + snackbar netral _"Giliran diambil. Sekarang milikmu."_
 
@@ -743,7 +743,7 @@ Sumber **papan penuh** — detail grup hanya kirim potongan (§6.3).
 
 **Semantik:** memicu **rekalkulasi manual** (`BR-GROUP-10b`, §3.A.4) untuk membangun ulang porsi **besok ke atas** dengan komposisi anggota **aktif terkini**. Dipakai host saat anggota berkurang (keluar) sehingga grid masa depan memakai jumlah porsi/hari lama dan menyisakan porsi terbuka menggantung. Setelah regenerate: porsi terbuka masa depan terisi kembali oleh anggota aktif, dan jumlah porsi/hari menyesuaikan jumlah anggota aktif (5 → 2 keluar → **3 porsi/hari** besok+).
 
-**Batas:** porsi hari ini & lampau tidak disentuh (pakai `take` §6.6 untuk rentang itu); porsi `done` tidak disentuh; porsi `running` besok+ → `409 RELAY_REGENERATE_BLOCKED` (`data.blockedSlots`).
+**Batas:** porsi hari ini & lampau tidak disentuh (pakai `take` §6.6 untuk rentang itu); porsi `done` tidak disentuh; porsi `taken` besok+ → `409 RELAY_REGENERATE_BLOCKED` (`data.blockedSlots`).
 
 **Response `200`:** `data` = objek **Detail** (`group` + `relaySlots` + `openRelayCount` + `mySlots`) terbaru.
 
@@ -907,7 +907,7 @@ Dipakai layar **Analitik grup** — dibuka dari Detail ("Perjalanan grup" → "A
       { "date": "2026-09-05", "percent": 6 },
       { "date": "2026-10-06", "percent": 42 }
     ],
-    "slots": { "done": 18, "running": 2, "scheduled": 9, "missed": 3, "open": 2 },
+    "slots": { "done": 18, "taken": 2, "scheduled": 9, "missed": 3, "open": 2 },
     "contributions": [
       { "member": { "id": "m-1", "name": "Kamu", "hasConsent": true, "...": "..." }, "portionsDone": 5, "portionsTaken": 6 }
     ],
@@ -924,7 +924,7 @@ Dipakai layar **Analitik grup** — dibuka dari Detail ("Perjalanan grup" → "A
             "start": { "page": 5, "surah": 2, "verse": 41, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
             "end": { "page": 7, "surah": 2, "verse": 60, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
             "verseCount": 20,
-            "status": "running",
+            "status": "taken",
             "date": "2026-10-06",
             "timeRange": "05:00 – 14:00"
           }
@@ -1098,7 +1098,7 @@ Kode error **diselaraskan dengan mapping error UI** (kode Flutter sudah memakai 
 | `ALREADY_IN_ACTIVE_GROUP`   | 409  | Terima undangan saat sudah aktif di grup lain.         |
 | `RELAY_SLOT_ALREADY_TAKEN`  | 409  | Porsi sudah dipegang.                                  |
 | `RELAY_SLOT_NOT_OPEN`       | 409  | Porsi tidak terbuka untuk relay.                       |
-| `RELAY_REGENERATE_BLOCKED`  | 409  | Regenerate papan (§6.6b) saat ada porsi besok+ `running`; `data.blockedSlots` memuat daftarnya. |
+| `RELAY_REGENERATE_BLOCKED`  | 409  | Regenerate papan (§6.6b) saat ada porsi besok+ `taken`; `data.blockedSlots` memuat daftarnya. |
 | `NOT_GROUP_PARTICIPANT`     | 403  | Grup yang diminta bukan bagian dari riwayat pemanggil. |
 | `PAUSE_QUOTA_EXCEEDED`      | 422  | Gabung dengan `pause` melebihi kuota jeda.             |
 
@@ -1124,7 +1124,7 @@ ErrInvitationNotFound      // 404 INVITATION_NOT_FOUND — tak ada undangan pend
 ErrAlreadyInActiveGroup    // 409 ALREADY_IN_ACTIVE_GROUP — sudah aktif di grup lain
 ErrRelaySlotAlreadyTaken   // 409 RELAY_SLOT_ALREADY_TAKEN
 ErrRelaySlotNotOpen        // 409 RELAY_SLOT_NOT_OPEN
-ErrRelayRegenerateBlocked  // 409 RELAY_REGENERATE_BLOCKED — regenerate saat ada porsi running besok+
+ErrRelayRegenerateBlocked  // 409 RELAY_REGENERATE_BLOCKED — regenerate saat ada porsi taken besok+
 ErrNotGroupParticipant     // 403 NOT_GROUP_PARTICIPANT
 ErrPauseQuotaExceeded      // 422 PAUSE_QUOTA_EXCEEDED
 ```
@@ -1204,7 +1204,7 @@ CREATE TABLE group_relay_slots (
     start_surah    INT NOT NULL,  start_ayah INT NOT NULL,
     end_surah      INT NOT NULL,  end_ayah   INT NOT NULL,
     status         TEXT NOT NULL DEFAULT 'scheduled'
-                     CHECK (status IN ('scheduled', 'running', 'done', 'missed')),
+                     CHECK (status IN ('scheduled', 'taken', 'done', 'missed')),
     open_for_relay BOOLEAN NOT NULL DEFAULT false,  -- isOpenForRelay
     completed_at   TIMESTAMPTZ,
     created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -1214,7 +1214,7 @@ CREATE INDEX idx_group_relay_slots_group_date ON group_relay_slots(group_id, sch
 CREATE INDEX idx_group_relay_slots_open ON group_relay_slots(group_id) WHERE open_for_relay;
 -- Tiap baris = satu porsi (PK `id` sudah unik). Anti-klaim-ganda TIDAK memakai unique index,
 -- melainkan UPDATE atomik saat "take":
---   UPDATE group_relay_slots SET assignee_id = $user, status = 'running', open_for_relay = false
+--   UPDATE group_relay_slots SET assignee_id = $user, status = 'taken', open_for_relay = false
 --    WHERE id = $slot AND group_id = $group AND open_for_relay AND assignee_id IS DISTINCT FROM $user;
 -- → baris terdampak 0 berarti sudah diambil orang lain (atau porsi sudah dipegang pemanggil)
 --   → 409 RELAY_SLOT_ALREADY_TAKEN. `IS DISTINCT FROM` (bukan `IS NULL`) karena porsi lewat
@@ -1252,7 +1252,7 @@ CREATE TABLE group_invites (
 > **Satu-satunya penulis status `done` (`BR-GROUP-11`) — TERIMPLEMENTASI:** `POST /khatam/groups/{groupId}/sessions` (api-contract §3.20.20). Sesi baca tervalidasi yang menutup **seluruh** ayat porsi memanggil `MarkRelaySlotDone` (atomik, idempoten), sehingga `collectiveProgressPercent` grup bergerak. Sebelum ini tak ada query yang menulis `done`, sehingga progres grup selalu 0%.
 >
 > **`resumeFrom` pada `RelaySlot` — TERIMPLEMENTASI:** porsi bisa dibaca bertahap (banyak sesi), dan aturan kelanjutan sudah ditegakkan server (`start` tak boleh mundur dari akhir sesi sebelumnya → `422`). Namun klien tak punya cara **membaca** sampai ayat berapa sudah dibaca, sehingga layar baca harus menebak atau menunggu error. Field `resumeFrom` menutup celah itu: berisi **ujung sesi terjauh + 1 ayat** (bentuk `VersePosition`, sama seperti `start`/`end`), siap dikirim balik sebagai `start` sesi berikutnya.
-> - **Hanya diisi untuk porsi MILIK pemanggil (`isMe:true`)**, dan hanya saat `status` `scheduled`/`running`. Nilai `null` untuk porsi orang lain, porsi yang belum pernah dibaca, dan porsi `done`/`missed` — supaya progres anggota tanpa consent tak bocor melewati `isHidden`.
+> - **Hanya diisi untuk porsi MILIK pemanggil (`isMe:true`)**, dan hanya saat `status` `scheduled`/`taken`. Nilai `null` untuk porsi orang lain, porsi yang belum pernah dibaca, dan porsi `done`/`missed` — supaya progres anggota tanpa consent tak bocor melewati `isHidden`.
 > - **Definisi "sudah sampai mana" dipakai bersama:** ujung **terjauh** (bukan sesi terakhir), persis pola validasi kelanjutan di `CreateGroupSession`; jadi `resumeFrom` yang dipakai sebagai `start` **selalu diterima** server.
 > - Muncul di semua respons yang memuat `RelaySlot`: §3.20.3 Detail, §3.20.4 papan, §3.20.6 take (`null` — porsi baru, belum ada sesi), §3.20.20 catat sesi.
 > - **Tanpa migrasi DB:** dihitung dari `reading_sessions` yang sudah ada (`FindBySlot`), hanya di-query untuk porsi pemanggil sehingga tak ada N+1 di papan berpaginasi.
@@ -1290,7 +1290,7 @@ CREATE TABLE group_invites (
    - **Start & anggota pending (§6.5):** start saat ada anggota belum ACC → `GROUP_MEMBERS_PENDING` + `data.pendingMembers` (userId, name, image); grup tidak start. `force:true` menghapus PERMANEN baris pending lalu grup start; mereka tidak dapat porsi & boleh join lagi via kode. `force:true` tanpa pending = start biasa. Anggota pending tidak pernah dihitung aktif / dapat porsi.
    - **Jadwal mulai & auto-start (§6.2/§6.5):** `startDate` ke depan → grup `isStartLocked:true`, start manual ditolak `GROUP_START_LOCKED`; grup `isStarted:false` & tanpa porsi sampai tanggalnya. Saat tanggal tiba → grup mulai **otomatis** saat dibaca (`/groups/me`/`/groups/{id}`), porsi terbagi, `isStartLocked:false`; auto-start **tidak** menghapus anggota pending. `startDate` lampau → `GROUP_START_DATE_INVALID`; `startDate` ≥ `targetDate` → `GROUP_TARGET_DATE_INVALID`; `startDate` kosong = hari ini (perilaku lama, tak terkunci).
    - **`autoJoin` create (§6.2):** `autoJoin:false` (bawaan) → `inviteUserIds` pending; `autoJoin:true` → langsung aktif (masuk `memberCount`, dapat porsi). Kandidat yang sudah aktif di grup lain **dilewati total** (grup tetap dibuat). Melebihi kapasitas paket saat `autoJoin:true` → SELURUH create ditolak `GROUP_FULL` (grup tidak dibuat). Pencarian pengguna (§6.13) tidak menawarkan pengguna yang sudah aktif di grup lain.
-   - **"Bagian terbuka":** `isOpenForRelay:true` saat porsi belum ada pemegang **atau** porsi lewat tenggat (yang tetap memegang pemilik aslinya); ambil → `running` milik pengambil & **atomik** (dua ambil serentak → satu sukses, satu `RELAY_SLOT_ALREADY_TAKEN`; pemilik asli tak bisa men-take porsinya sendiri).
+   - **"Bagian terbuka":** `isOpenForRelay:true` saat porsi belum ada pemegang **atau** porsi lewat tenggat (yang tetap memegang pemilik aslinya); ambil → `taken` milik pengambil & **atomik** (dua ambil serentak → satu sukses, satu `RELAY_SLOT_ALREADY_TAKEN`; pemilik asli tak bisa men-take porsinya sendiri).
    - **Detail ringan:** `GET /groups/{id}` mengirim potongan `relaySlots` + `openRelayCount`; papan penuh **dan bagian terbuka** hanya lewat §6.4 berpaginasi (Detail tidak mengirim `openRelaySlots`).
    - **Consent & privasi:** anggota tanpa consent → `progressPercent:null` (bukan `0`); bacaan pemegang tersembunyi tak muncul di `memberDetails`; analitik & riwayat tak mengembalikan field peringkat (`BR-GROUP-3`); tak ada catatan/refleksi di payload grup (`BR-GROUP-5`).
    - **Analitik:** `progress` urut menaik; `slots` jumlahkan benar; `rangeStart`/`rangeEnd` konsisten; anggota tanpa consent → `readings:[]` + angka `0`.
@@ -1298,7 +1298,7 @@ CREATE TABLE group_invites (
    - **Undangan:** info `code`/`inviteLink`/`isClosed`; stop undangan **tidak** mengubah `isStarted`; reopen membalik `isClosed`.
    - **Window join:** join ditolak `INVITE_CLOSED` setelah `start_date + 7 hari`.
    - **Isolasi data (`BR-GROUP-12`):** sesi `scope = group` tidak masuk `GET /analytics` pribadi; sesi `scope = group` tetap ada setelah anggota keluar.
-   - **Sesi baca grup (`BR-GROUP-11`):** catat sesi pada porsi sendiri; menutup **seluruh** ayat porsi → porsi `done` & `collectiveProgressPercent` bergerak (inilah penulis `done` satu-satunya); sesi parsial tetap `running`; porsi orang lain → `NOT_YOUR_SLOT`; posisi di luar boundary → `422`; `start` mundur dari sesi sebelumnya → `422`; porsi sudah `done` → `RELAY_SLOT_ALREADY_DONE`; grup belum mulai → `GROUP_NOT_STARTED`; idempoten via `requestId`. Rollup ditulis `scope = group` **tanpa** menyentuh streak pribadi; bar analitik (personal+grup) bertumpuk pada hari yang sama.
+   - **Sesi baca grup (`BR-GROUP-11`):** catat sesi pada porsi sendiri; menutup **seluruh** ayat porsi → porsi `done` & `collectiveProgressPercent` bergerak (inilah penulis `done` satu-satunya); sesi parsial tetap `taken`; porsi orang lain → `NOT_YOUR_SLOT`; posisi di luar boundary → `422`; `start` mundur dari sesi sebelumnya → `422`; porsi sudah `done` → `RELAY_SLOT_ALREADY_DONE`; grup belum mulai → `GROUP_NOT_STARTED`; idempoten via `requestId`. Rollup ditulis `scope = group` **tanpa** menyentuh streak pribadi; bar analitik (personal+grup) bertumpuk pada hari yang sama.
    - **Perlakuan rencana pribadi (`BR-GROUP-13`):** join dengan `personalPlanAction: pause` menjeda plan pribadi **dan** menghitung kuota jeda paket; `keep` tidak mengubah plan pribadi.
    - **Kuota & downgrade (`BR-GROUP-6`, `BR-GROUP-7`, `BR-GROUP-14`):** Free hanya boleh mengelola 1 grup (ke-2 → `GROUP_HOST_LIMIT_EXCEEDED`), kapasitas Free 5 / Pro 50 (ke-(cap+1) → `GROUP_FULL`). **Downgrade host Pro → Free = grandfather:** grup >1 tetap jalan (tak ada yang diarsipkan/dikeluarkan), pembuatan grup baru diblokir `GROUP_HOST_LIMIT_EXCEEDED`, dan *cap* anggota grup ber-anggota >5 terkunci di jumlah saat downgrade (anggota baru → `GROUP_FULL`).
    - **Notifikasi (`BR-NOTIF-14`):** event grup masuk kategori `kelompok`, tunduk jam tenang & batas push, diatur lewat satu sakelar kategori `groupEnabled`; tidak ada notif yang menyoroti anggota tertinggal.

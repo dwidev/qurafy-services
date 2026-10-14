@@ -654,7 +654,7 @@ func (m *memStore) Take(ctx context.Context, groupID, slotID, userID string) (re
 		}
 		uid := userID
 		slots[i].AssigneeID = &uid
-		slots[i].Status = grouventity.RelaySlotRunning
+		slots[i].Status = grouventity.RelaySlotTaken
 		slots[i].OpenForRelay = false
 		m.slots[groupID] = slots
 		return slots[i], true, nil
@@ -679,7 +679,7 @@ func (m *memStore) ListSlotsScheduledOnDate(ctx context.Context, groupID string,
 	day := startOfDay(onDate)
 	for _, rec := range m.slots[groupID] {
 		if startOfDay(rec.ScheduledDate).Equal(day) &&
-			(rec.Status == grouventity.RelaySlotScheduled || rec.Status == grouventity.RelaySlotRunning) &&
+			(rec.Status == grouventity.RelaySlotScheduled || rec.Status == grouventity.RelaySlotTaken) &&
 			rec.AssigneeID != nil {
 			out = append(out, rec)
 		}
@@ -737,7 +737,7 @@ func (m *memStore) OpenSlotsByAssignee(ctx context.Context, groupID, assigneeID 
 		if slots[i].AssigneeID == nil || *slots[i].AssigneeID != assigneeID {
 			continue
 		}
-		if slots[i].Status == grouventity.RelaySlotScheduled || slots[i].Status == grouventity.RelaySlotRunning {
+		if slots[i].Status == grouventity.RelaySlotScheduled || slots[i].Status == grouventity.RelaySlotTaken {
 			slots[i].OpenForRelay = true
 			slots[i].AssigneeID = nil
 		}
@@ -774,7 +774,7 @@ func (m *memStore) ReassignRemaining(ctx context.Context, groupID string, update
 
 // ReplaceFutureSlots meniru DeleteFutureRelaySlots + CreateRelaySlots dalam satu
 // transaksi: buang porsi 'scheduled' SETELAH afterDate, lalu sisipkan baru.
-// Porsi 'done' (historis) & 'running' (sedang dibaca) dipertahankan.
+// Porsi 'done' (historis) & 'taken' (sedang dibaca) dipertahankan.
 func (m *memStore) ReplaceFutureSlots(ctx context.Context, groupID string, afterDate time.Time, newSlots []repository.RelaySlotRecord) error {
 	after := startOfDay(afterDate)
 
@@ -1319,14 +1319,14 @@ func (r memRelayRepo) FindByIDForUpdate(ctx context.Context, groupID, slotID str
 	return r.findRelaySlot(ctx, groupID, slotID)
 }
 
-// MarkDone meniru MarkRelaySlotDone: hanya scheduled|running → done.
+// MarkDone meniru MarkRelaySlotDone: hanya scheduled|taken → done.
 func (m *memStore) MarkDone(ctx context.Context, groupID, slotID string) (repository.RelaySlotRecord, bool, error) {
 	slots := m.slots[groupID]
 	for i := range slots {
 		if slots[i].ID != slotID {
 			continue
 		}
-		if slots[i].Status != grouventity.RelaySlotScheduled && slots[i].Status != grouventity.RelaySlotRunning {
+		if slots[i].Status != grouventity.RelaySlotScheduled && slots[i].Status != grouventity.RelaySlotTaken {
 			return repository.RelaySlotRecord{}, false, nil
 		}
 		slots[i].Status = grouventity.RelaySlotDone

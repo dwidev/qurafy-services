@@ -65,7 +65,7 @@ CREATE TABLE group_relay_slots (
     end_surah      INT NOT NULL,
     end_ayah       INT NOT NULL,
     status         TEXT NOT NULL DEFAULT 'scheduled'
-                     CHECK (status IN ('scheduled', 'running', 'done', 'missed')),
+                     CHECK (status IN ('scheduled', 'taken', 'done', 'missed')),
     open_for_relay BOOLEAN NOT NULL DEFAULT false,
     completed_at   TIMESTAMPTZ,
     created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),

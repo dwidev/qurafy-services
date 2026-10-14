@@ -119,7 +119,7 @@ var (
 	// menampilkan "belum waktunya" alih-alih "tidak ditemukan".
 	ErrRelaySlotRangeUnavailable = New("RELAY_SLOT_RANGE_UNAVAILABLE", "this portion has no verse range yet", 409)
 	// ErrRelayRegenerateBlocked: host meminta regenerate porsi besok+ sementara
-	// ada porsi masa depan yang SEDANG dibaca (running). Membangun ulang grid
+	// ada porsi masa depan yang SEDANG dibaca (taken). Membangun ulang grid
 	// akan merampas bacaan berjalan, jadi permintaan ditolak. Data memuat
 	// `blockedSlots` (id + tanggal + pemegang) supaya klien bisa menjelaskan.
 	ErrRelayRegenerateBlocked = New("RELAY_REGENERATE_BLOCKED", "relay schedule cannot be regenerated while a future portion is being read", 409)
