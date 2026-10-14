@@ -8,7 +8,6 @@ import (
 	"qurafy-services/internal/group/repository"
 	"qurafy-services/pkg/apperror"
 	quranpkg "qurafy-services/pkg/quran"
-	"qurafy-services/pkg/timeutil"
 )
 
 // RegenerateRelay membangun ulang papan giliran untuk BESOK ke depan atas
@@ -29,9 +28,9 @@ import (
 //     diselesaikan lewat fitur "Ambil" (take relay) yang sudah ada; host tidak
 //     boleh menyerobot giliran yang sedang berjalan hari ini.
 //   - Porsi 'done' tidak pernah disentuh (kontribusi historis, BR-CORE-2/3).
-//   - Bila ada porsi BESOK+ yang sedang dibaca ('taken'), seluruh permintaan
-//     DITOLAK dengan RELAY_REGENERATE_BLOCKED: membangun ulang grid akan
-//     merampas bacaan berjalan.
+//   - Porsi BESOK+ berstatus 'taken' (sudah diambil, belum tentu dibaca) IKUT
+//     dibangun ulang — karena slot masa depan belum punya bacaan berjalan,
+//     mengambilnya kembali tidak merampas apa pun.
 //   - Grup harus sudah berjalan (isStarted) dan pemanggil harus host.
 //
 // Operasi tulisnya atomik lewat ReplaceFutureSlots (DELETE porsi 'scheduled'
@@ -68,13 +67,6 @@ func (s *Service) RegenerateRelay(ctx context.Context, groupID, userID string) (
 	}
 
 	today := s.todayIn(loc)
-
-	// Guard: porsi BESOK+ yang sedang dibaca ('taken') tidak boleh dirampas.
-	if blocked := futureTakenSlots(existing, today); len(blocked) > 0 {
-		return grouventity.GroupDetail{}, apperror.WithData(apperror.ErrRelayRegenerateBlocked, map[string]any{
-			"blockedSlots": blockedSlotsPayload(blocked),
-		})
-	}
 
 	// Himpunan porsi terbuka SEBELUM rebuild, agar hanya porsi yang BARU terbuka
 	// yang diumumkan (§10.2). Regenerate umumnya MENUTUP porsi terbuka (memberi
@@ -176,41 +168,4 @@ func firstUntouchedVerseAfter(existing []repository.RelaySlotRecord, today time.
 	}
 
 	return 0, false, nil
-}
-
-// futureTakenSlots menyaring porsi BESOK+ yang berstatus 'taken' — bacaan
-// yang sedang berjalan dan tak boleh dirampas oleh regenerate.
-func futureTakenSlots(existing []repository.RelaySlotRecord, today time.Time) []repository.RelaySlotRecord {
-	out := make([]repository.RelaySlotRecord, 0)
-	for _, rec := range existing {
-		if rec.Status != grouventity.RelaySlotTaken {
-			continue
-		}
-		if !dateOnlyIn(rec.ScheduledDate, today.Location()).After(today) {
-			continue
-		}
-		out = append(out, rec)
-	}
-	return out
-}
-
-// blockedSlotView adalah bentuk wire satu porsi yang menghalangi regenerate,
-// dipakai di Data error RELAY_REGENERATE_BLOCKED.
-type blockedSlotView struct {
-	ID        string `json:"id"`
-	Date      string `json:"date"`
-	DayNumber int    `json:"dayNumber"`
-}
-
-// blockedSlotsPayload memetakan porsi penghalang ke bentuk wire.
-func blockedSlotsPayload(recs []repository.RelaySlotRecord) []blockedSlotView {
-	out := make([]blockedSlotView, 0, len(recs))
-	for _, rec := range recs {
-		out = append(out, blockedSlotView{
-			ID:        rec.ID,
-			Date:      timeutil.DateOnly(rec.ScheduledDate).Format("2006-01-02"),
-			DayNumber: rec.DayNumber,
-		})
-	}
-	return out
 }

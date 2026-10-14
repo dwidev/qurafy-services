@@ -23,7 +23,6 @@ func TestAppError_SentinelMapping(t *testing.T) {
 		{apperror.ErrGroupMemberLimitExceeded, "GROUP_MEMBER_LIMIT_EXCEEDED", 422},
 		{apperror.ErrGroupInvitationExpired, "GROUP_INVITATION_EXPIRED", 410},
 		{apperror.ErrGroupInvitationInvalid, "GROUP_INVITATION_INVALID", 404},
-		{apperror.ErrRelayRegenerateBlocked, "RELAY_REGENERATE_BLOCKED", 409},
 	}
 
 	for _, tc := range testCases {

@@ -176,10 +176,11 @@ func TestGridRebuild_KeepsTodayAndDoneIntact(t *testing.T) {
 	}
 }
 
-// TestGridRebuild_SkipsWhenRunningPortionExists memastikan rebuild DIBATALKAN
-// bila ada porsi masa depan yang sedang dibaca (status taken): grid lama
-// dipertahankan, hanya di-reassign, agar tak merampas bacaan berjalan.
-func TestGridRebuild_SkipsWhenRunningPortionExists(t *testing.T) {
+// TestGridRebuild_RebuildsDespiteTakenFuturePortion memastikan recalc TETAP
+// membangun ulang grid walau ada porsi masa depan berstatus 'taken' (sudah
+// diambil, belum tentu dibaca) — slot masa depan belum punya bacaan berjalan,
+// jadi tidak ada yang dirampas.
+func TestGridRebuild_RebuildsDespiteTakenFuturePortion(t *testing.T) {
 	svc, store := newTestService(entitlement.TierPro)
 	ctx := context.Background()
 
@@ -189,40 +190,28 @@ func TestGridRebuild_SkipsWhenRunningPortionExists(t *testing.T) {
 		t.Fatalf("Start: %v", err)
 	}
 
-	// Jadikan porsi BESOK sebagai taken — ada yang sedang membaca.
+	// Jadikan porsi BESOK sebagai taken — sudah diambil seseorang.
 	tomorrow := day(2026, 9, 13)
 	slots := store.slots[groupID]
-	var runningID string
 	for i := range slots {
 		if sameDay(slots[i].ScheduledDate, tomorrow) {
 			slots[i].Status = grouventity.RelaySlotTaken
-			runningID = slots[i].ID
 			break
 		}
 	}
 	store.slots[groupID] = slots
-	if runningID == "" {
-		t.Fatal("tidak ada porsi besok untuk dijadikan taken")
-	}
 
 	beforeCount := len(store.slots[groupID])
 
-	// Tambah anggota → memicu recalc, tapi rebuild harus dibatalkan.
+	// Tambah anggota → memicu recalc, yang kini tetap membangun ulang grid.
 	if _, err := svc.Join(ctx, JoinInput{UserID: "u-3", Code: code}); err != nil {
 		t.Fatalf("Join u-3: %v", err)
 	}
 
-	// Jumlah porsi tidak berubah (tidak ada delete+create grid baru).
-	if after := len(store.slots[groupID]); after != beforeCount {
-		t.Fatalf("grid berubah padahal ada porsi taken: %d → %d", beforeCount, after)
-	}
-	// Porsi taken tetap ada & masih taken.
-	rec, ok, _ := store.findRelaySlot(ctx, groupID, runningID)
-	if !ok {
-		t.Fatalf("porsi taken %s hilang", runningID)
-	}
-	if rec.Status != grouventity.RelaySlotTaken {
-		t.Fatalf("porsi taken %s status berubah jadi %s", runningID, rec.Status)
+	// Grid masa depan dibangun ulang sesuai anggota aktif terkini (2 → 3 anggota),
+	// jadi jumlah porsi harian bertambah.
+	if after := len(store.slots[groupID]); after == beforeCount {
+		t.Fatalf("grid tidak dibangun ulang: %d → %d", beforeCount, after)
 	}
 }
 

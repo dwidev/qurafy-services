@@ -166,8 +166,10 @@ type RelaySlotRepository interface {
 	// ReplaceFutureSlots membangun ulang grid porsi untuk SELURUH tanggal setelah
 	// afterDate: menghapus porsi belum-selesai di rentang itu lalu menyisipkan
 	// newSlots, semuanya dalam satu transaksi. Porsi 'done' dan porsi pada/sebelum
-	// afterDate tidak disentuh. Dipakai saat jumlah anggota berubah sehingga
-	// jumlah porsi per hari harus mengikuti komposisi terkini (BR-GROUP-10).
+	// afterDate tidak disentuh; porsi 'scheduled' & 'taken' masa depan dihapus
+	// (slot masa depan belum punya bacaan berjalan). Dipakai saat jumlah anggota
+	// berubah sehingga jumlah porsi per hari harus mengikuti komposisi terkini
+	// (BR-GROUP-10).
 	ReplaceFutureSlots(ctx context.Context, groupID string, afterDate time.Time, newSlots []RelaySlotRecord) error
 	CountByStatus(ctx context.Context, groupID string) (map[grouventity.RelaySlotStatus]int, error)
 	// CountHeldByStatus menghitung progres PRIBADI satu anggota di database:

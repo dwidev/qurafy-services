@@ -2279,14 +2279,14 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail. Roster anggota 
 
 - Porsi **HARI INI dan lampau tidak disentuh**. Porsi terbuka di rentang itu diselesaikan lewat §3.20.6 (`take`), bukan regenerate.
 - Porsi `done` **tidak pernah disentuh** (kontribusi historis, `BR-CORE-2/3`).
+- Porsi **besok+** berstatus `taken` (sudah diambil, belum tentu dibaca) **ikut dibangun ulang** — slot masa depan belum punya bacaan berjalan, jadi mengambilnya kembali tidak merampas apa pun.
 - Ayat dibagi rata tanpa celah/tumpang mulai dari ayat pertama porsi belum-tuntas besok, sampai `verse` terakhir mushaf.
-- Bila ada porsi **besok+** yang sedang dibaca (`taken`), permintaan **ditolak** `409 RELAY_REGENERATE_BLOCKED` (`data.blockedSlots` memuat daftar porsi penghalang).
 
 **Request:** tanpa body.
 
 **Response `200 OK`:** `data` = objek **Detail** (§3.20.3) terbaru — `group` + `relaySlots` + `openRelayCount` + `mySlots` — supaya klien langsung menyegarkan papan tanpa panggilan tambahan.
 
-**Error:** `403 GROUP_HOST_ONLY` · `409 GROUP_NOT_STARTED` · `409 RELAY_REGENERATE_BLOCKED` · `422 GROUP_EMPTY` · `403 GROUP_NOT_MEMBER` · `404 GROUP_NOT_FOUND`.
+**Error:** `403 GROUP_HOST_ONLY` · `409 GROUP_NOT_STARTED` · `422 GROUP_EMPTY` · `403 GROUP_NOT_MEMBER` · `404 GROUP_NOT_FOUND`.
 
 ---
 
@@ -2838,7 +2838,6 @@ Error mengikuti envelop §0 (`{"code","message"}`). Kode-kode ini **dipetakan ke
 | `RELAY_SLOT_ALREADY_TAKEN`  | 409  | Porsi sudah dipegang.                                  |
 | `RELAY_SLOT_NOT_OPEN`       | 409  | Porsi tidak terbuka untuk relay.                       |
 | `RELAY_SLOT_NOT_FOUND`      | 404  | Porsi (`slotId`) tak ada di grup ini.                  |
-| `RELAY_REGENERATE_BLOCKED`  | 409  | Regenerate papan (§3.20.6b) saat ada porsi besok+ yang sedang dibaca (`taken`); `data.blockedSlots` memuat daftarnya. |
 | `NOT_YOUR_SLOT`             | 403  | Catat sesi pada porsi milik anggota lain (§3.20.20).   |
 | `RELAY_SLOT_ALREADY_DONE`   | 409  | Catat sesi pada porsi yang sudah tuntas.               |
 | `GROUP_NOT_STARTED`         | 409  | Catat sesi saat grup masih di ruang tunggu.            |

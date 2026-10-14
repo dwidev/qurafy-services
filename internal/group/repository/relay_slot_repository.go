@@ -678,7 +678,8 @@ func (r *relaySlotRepository) ReassignRemaining(ctx context.Context, groupID str
 // separuh jalan (bila INSERT gagal, DELETE ikut di-rollback).
 //
 // Porsi 'done' dan porsi pada/sebelum afterDate tidak disentuh — DELETE-nya
-// sudah membatasi scheduled_date > after_date AND status <> 'done'.
+// sudah membatasi scheduled_date > after_date AND status <> 'done'. Porsi
+// 'scheduled' dan 'taken' masa depan ikut dihapus (belum ada bacaan berjalan).
 //
 // newSlots kosong berarti hanya menghapus (grid masa depan dikosongkan).
 func (r *relaySlotRepository) ReplaceFutureSlots(ctx context.Context, groupID string, afterDate time.Time, newSlots []RelaySlotRecord) error {

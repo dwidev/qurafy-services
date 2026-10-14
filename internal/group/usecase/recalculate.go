@@ -55,7 +55,6 @@ func (s *Service) recalculatePortions(ctx context.Context, record repository.Gro
 	// jatuh SETELAH hari ini. Porsi hari ini ke bawah dilewati seluruhnya.
 	startGlobal := 0
 	firstOpen := -1
-	openRunning := false
 	for i, rec := range recs {
 		if !rec.ScheduledDate.After(today) {
 			// Hari ini atau sebelumnya: lindungi pemiliknya, jangan disentuh.
@@ -64,11 +63,6 @@ func (s *Service) recalculatePortions(ctx context.Context, record repository.Gro
 		if rec.Status == grouventity.RelaySlotDone {
 			// Sudah dibaca lebih awal; jangan dialokasikan ulang.
 			continue
-		}
-		if rec.Status == grouventity.RelaySlotTaken {
-			// Ada yang SEDANG membaca porsi ini. Mengganti grid akan merampas
-			// bacaan berjalan, jadi rebuild dibatalkan demi keamanan.
-			openRunning = true
 		}
 		if firstOpen < 0 {
 			firstOpen = i
@@ -79,15 +73,6 @@ func (s *Service) recalculatePortions(ctx context.Context, record repository.Gro
 		}
 	}
 	if firstOpen < 0 {
-		return nil
-	}
-
-	// Ada porsi masa depan yang SEDANG dibaca (taken): membagi ulang akan
-	// menimpa ayat & status bacaan yang sedang berjalan. Demi keamanan, seluruh
-	// rekalkulasi dibatalkan — grid dibiarkan apa adanya. Ini kasus langka (porsi
-	// dibaca lebih awal dari jadwalnya) dan jauh lebih baik tak mengubah apa pun
-	// daripada merampas bacaan seseorang.
-	if openRunning {
 		return nil
 	}
 
@@ -103,9 +88,8 @@ func (s *Service) recalculatePortions(ctx context.Context, record repository.Gro
 	}
 
 	// Fase 1 — bangun ulang grid bila jumlah porsi/hari tak lagi sesuai
-	// komposisi anggota (mis. 3 → 5 anggota). Hanya boleh saat seluruh porsi
-	// masa depan masih 'scheduled' — sudah dipastikan lewat penjagaan openRunning
-	// di atas.
+	// komposisi anggota (mis. 3 → 5 anggota). Porsi masa depan (termasuk 'taken')
+	// boleh dibangun ulang karena belum ada bacaan berjalan.
 	if rebuilt, err := s.rebuildFutureGrid(ctx, record, remaining, startGlobal, ordered, today); err != nil {
 		return err
 	} else if rebuilt {

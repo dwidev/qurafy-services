@@ -227,53 +227,55 @@ func TestRegenerateRelay_RejectsLobbyGroup(t *testing.T) {
 	}
 }
 
-// TestRegenerateRelay_BlocksWhenFutureSlotRunning mengunci keputusan produk:
-// bila ada porsi BESOK+ yang sedang dibaca (taken), regenerate ditolak agar
-// bacaan berjalan tidak dirampas — dan state tak berubah.
-func TestRegenerateRelay_BlocksWhenFutureSlotRunning(t *testing.T) {
+// TestRegenerateRelay_RebuildsTakenFutureSlots mengunci keputusan produk: porsi
+// BESOK+ berstatus 'taken' (sudah diambil, belum tentu dibaca) IKUT dibangun
+// ulang — regenerate tidak lagi ditolak, karena slot masa depan belum punya
+// bacaan berjalan.
+func TestRegenerateRelay_RebuildsTakenFutureSlots(t *testing.T) {
 	svc, store := newTestService(entitlement.TierPro)
 	ctx := context.Background()
 
 	members := []string{"u-1", "u-2", "u-3", "u-4", "u-5"}
 	groupID := seedStartedRelayGroup(t, store, members)
 
-	// Anggota keluar agar grid perlu disusutkan — tapi jadikan satu porsi besok
-	// 'taken' (sedang dibaca) sebelum regenerate.
+	// Anggota keluar agar grid perlu disusutkan — dan jadikan satu porsi besok
+	// 'taken' (sudah diambil) sebelum regenerate.
 	if err := svc.Leave(ctx, groupID, "u-4"); err != nil {
 		t.Fatalf("Leave u-4: %v", err)
 	}
 
 	tomorrow := day(2026, 9, 13)
 	slots := store.slots[groupID]
-	var runningID string
 	for i := range slots {
 		if sameDay(slots[i].ScheduledDate, tomorrow) && slots[i].Status == grouventity.RelaySlotScheduled {
 			slots[i].Status = grouventity.RelaySlotTaken
-			runningID = slots[i].ID
 			break
 		}
 	}
 	store.slots[groupID] = slots
-	if runningID == "" {
-		t.Fatal("tak ada porsi besok untuk dijadikan taken")
-	}
 
-	before := snapshotSlots(t, store, groupID)
 	beforeCount := len(store.slots[groupID])
 
-	_, err := svc.RegenerateRelay(ctx, groupID, "u-1")
-	if apperror.As(err).Code != apperror.ErrRelayRegenerateBlocked.Code {
-		t.Fatalf("err = %v, mau RELAY_REGENERATE_BLOCKED", err)
-	}
-	if apperror.As(err).Data["blockedSlots"] == nil {
-		t.Fatal("error harus memuat data.blockedSlots")
+	// Regenerate TIDAK ditolak: porsi taken besok+ ikut dibangun ulang.
+	detail, err := svc.RegenerateRelay(ctx, groupID, "u-1")
+	if err != nil {
+		t.Fatalf("RegenerateRelay = %v, mau sukses", err)
 	}
 
-	// State tak berubah: jumlah porsi & porsi taken tetap.
-	if after := len(store.slots[groupID]); after != beforeCount {
-		t.Fatalf("grid berubah padahal regenerate ditolak: %d → %d", beforeCount, after)
+	// Grid masa depan disusutkan sesuai 4 anggota aktif (5 → 4).
+	if after := len(store.slots[groupID]); after == beforeCount {
+		t.Fatalf("grid tidak menyusut: %d → %d", beforeCount, after)
 	}
-	assertUnchanged(t, store, groupID, runningID, before)
+
+	// Tidak ada lagi porsi besok+ berstatus 'taken' — semuanya dibangun ulang
+	// sebagai 'scheduled' dengan pemegang anggota aktif terkini.
+	for _, rec := range store.slots[groupID] {
+		if rec.ScheduledDate.After(day(2026, 9, 12)) && rec.Status == grouventity.RelaySlotTaken {
+			t.Fatalf("porsi %s masih 'taken' setelah regenerate", rec.ID)
+		}
+	}
+
+	_ = detail
 }
 
 // TestRegenerateRelay_Idempotent memastikan regenerate dipanggil dua kali tidak
