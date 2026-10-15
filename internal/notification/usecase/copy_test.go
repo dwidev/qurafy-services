@@ -437,3 +437,31 @@ func TestGroupCopySubstitutesTheGroupName(t *testing.T) {
 		}
 	}
 }
+
+// TestRenderRelayOpenedCarriesTheCount pins the count interpolation: a batch of
+// N portions opened at once renders as ONE body mentioning N, so the wording
+// never leaks the raw {count} placeholder and never claims a wrong number.
+func TestRenderRelayOpenedCarriesTheCount(t *testing.T) {
+	groupName := "Keluarga Bahagia"
+
+	message := RenderRelayOpened(groupName, 31)
+
+	if !strings.Contains(message.Title, groupName) {
+		t.Errorf("title does not carry the group name: %q", message.Title)
+	}
+	if !strings.Contains(message.Body, "31") {
+		t.Errorf("body does not carry the count 31: %q", message.Body)
+	}
+	if strings.Contains(message.Body, "{count}") {
+		t.Errorf("body left the template placeholder unresolved: %q", message.Body)
+	}
+	if strings.Contains(message.Body, "{groupName}") {
+		t.Errorf("body left the group name placeholder unresolved: %q", message.Body)
+	}
+
+	// A non-positive count is clamped to 1 rather than rendering "0 porsi".
+	single := RenderRelayOpened(groupName, 0)
+	if !strings.Contains(single.Body, "1 porsi") {
+		t.Errorf("count < 1 should clamp to 1, got %q", single.Body)
+	}
+}

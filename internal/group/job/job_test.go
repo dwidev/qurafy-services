@@ -72,8 +72,9 @@ type turnCall struct {
 }
 
 type relayCall struct {
-	groupID, groupName, slotID string
-	memberIDs                  []string
+	groupID, groupName string
+	openedCount        int
+	memberIDs          []string
 }
 
 type fakeNotifier struct {
@@ -89,10 +90,10 @@ func (f *fakeNotifier) RecordGroupTurn(_ context.Context, userID, groupID, group
 	return nil
 }
 
-func (f *fakeNotifier) RecordRelayOpened(_ context.Context, groupID, groupName, slotID string, memberIDs []string) (int, error) {
+func (f *fakeNotifier) RecordRelayOpened(_ context.Context, groupID, groupName string, openedCount int, memberIDs []string) (int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.relays = append(f.relays, relayCall{groupID, groupName, slotID, memberIDs})
+	f.relays = append(f.relays, relayCall{groupID, groupName, openedCount, memberIDs})
 	return len(memberIDs), nil
 }
 
@@ -226,8 +227,8 @@ func TestRelayOpenedScanBroadcastsToMembers(t *testing.T) {
 	}
 
 	call := notifier.relays[0]
-	if call.slotID != "slot-overdue" {
-		t.Errorf("slotID = %q, mau slot-overdue", call.slotID)
+	if call.openedCount != 1 {
+		t.Errorf("openedCount = %d, mau 1 (satu slot overdue, done excluded)", call.openedCount)
 	}
 	if len(call.memberIDs) != 3 {
 		t.Errorf("memberIDs = %v, mau 3", call.memberIDs)

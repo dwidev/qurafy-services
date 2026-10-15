@@ -60,8 +60,10 @@ type GroupNotifier interface {
 	RecordGroupTurn(ctx context.Context, userID, groupID, groupName string, dayNumber int) error
 
 	// RecordRelayOpened records the "porsi dibuka untuk relay" broadcast to every
-	// member. Called once per opened slot; fans out to all members.
-	RecordRelayOpened(ctx context.Context, groupID, groupName, slotID string, memberIDs []string) (int, error)
+	// member. openedCount is how many portions opened at once; a batch of N is
+	// announced as ONE notification per member ("N porsi terbuka"), not N per
+	// slot. Fans out to all members.
+	RecordRelayOpened(ctx context.Context, groupID, groupName string, openedCount int, memberIDs []string) (int, error)
 
 	// RecordMemberJoined records "anggota baru bergabung" to the host and the
 	// other members. The host does not get a separate invite-accepted

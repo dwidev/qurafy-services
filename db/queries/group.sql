@@ -368,15 +368,6 @@ WHERE group_id = $1 AND open_for_relay
 ORDER BY day_number ASC, slot_start ASC NULLS FIRST, start_surah, start_ayah
 LIMIT $2;
 
--- name: ListOpenRelaySlotIDs :many
--- Himpunan ID porsi terbuka untuk SELURUH grup, tanpa LIMIT dan tanpa ORDER BY
--- (hanya id). Dipakai openSlotIDs (group notifications §10.2) untuk diff set
--- "sebelum vs sesudah" operasi — di mana seluruh porsi open harus termuat, bukan
--- satu halaman. Memfilter di database (open_for_relay) alih-alih menarik semua
--- porsi lalu memfilter di memori.
-SELECT id FROM group_relay_slots
-WHERE group_id = $1 AND open_for_relay;
-
 -- name: ListSlotsScheduledOnDate :many
 -- Scan "giliran hari ini" (group-notifications.md §10.1): porsi satu grup yang
 -- terjadwal pada tanggal tertentu dan belum tuntas. `assignee_id IS NOT NULL`

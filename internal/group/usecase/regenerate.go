@@ -76,19 +76,13 @@ func (s *Service) RegenerateRelay(ctx context.Context, groupID, userID string) (
 		return s.Detail(ctx, groupID, userID)
 	}
 
-	// Himpunan porsi terbuka SEBELUM rebuild, agar hanya porsi yang BARU terbuka
-	// yang diumumkan (§10.2). Regenerate umumnya MENUTUP porsi terbuka (memberi
-	// pemegang baru), jadi biasanya tak ada yang baru terbuka — tetapi bila ada,
-	// anggota tetap harus tahu. openBefore diturunkan dari `existing` (sudah
-	// dimuat), tanpa query tambahan.
-	openBefore := openSetOf(existing)
-
+	// Catatan: regenerate TIDAK PERNAH membuka porsi baru — ia mengganti porsi
+	// future (termasuk yang terbuka) dengan grid baru yang seluruhnya
+	// open_for_relay=false (assignFutureVerses). Karena itu tak ada notifikasi
+	// "porsi terbuka" dari sini: yang perlu diumumkan hanya saat porsi BARU
+	// terbuka, dan itu terjadi di Leave (OpenSlotsByAssignee) atau scan overdue.
 	if err := s.regenerateFutureGrid(ctx, record, existing, ordered, today, loc); err != nil {
 		return grouventity.GroupDetail{}, err
-	}
-
-	if newly := newlyOpenSlotIDs(openBefore, s.openSlotIDs(ctx, groupID)); len(newly) > 0 {
-		s.notifyRelayOpened(ctx, record, newly)
 	}
 
 	_ = s.groups.TouchActivity(ctx, groupID)

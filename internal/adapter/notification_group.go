@@ -23,8 +23,8 @@ func (a *NotificationGroup) RecordGroupTurn(ctx context.Context, userID, groupID
 	return a.notifications.RecordGroupTurn(ctx, userID, groupID, groupName, dayNumber)
 }
 
-func (a *NotificationGroup) RecordRelayOpened(ctx context.Context, groupID, groupName, slotID string, memberIDs []string) (int, error) {
-	return a.notifications.RecordRelayOpened(ctx, groupID, groupName, slotID, memberIDs)
+func (a *NotificationGroup) RecordRelayOpened(ctx context.Context, groupID, groupName string, openedCount int, memberIDs []string) (int, error) {
+	return a.notifications.RecordRelayOpened(ctx, groupID, groupName, openedCount, memberIDs)
 }
 
 func (a *NotificationGroup) RecordMemberJoined(ctx context.Context, groupID, groupName, newMemberID string, notifyUserIDs []string) (int, error) {

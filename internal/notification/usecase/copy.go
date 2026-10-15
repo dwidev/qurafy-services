@@ -85,7 +85,10 @@ const (
 	groupTurnBody  = "Hari ini porsi estafetmu. Baca kapan saja hari ini — yang penting selesai sebelum hari berganti."
 
 	groupRelayOpenedTitle = "Porsi terbuka di {groupName}"
-	groupRelayOpenedBody  = "Ada porsi estafet yang siap diambil alih. Bila kamu sempat, ambilah — bantu kelompokmu melangkah."
+	// {count} adalah jumlah porsi yang terbuka sekaligus; diganti angka lewat
+	// RenderRelayOpened. Satu event "N porsi terbuka" cukup satu notif per
+	// anggota, bukan satu notif per porsi (§10.2).
+	groupRelayOpenedBody = "Ada {count} porsi estafet yang siap diambil alih. Bila kamu sempat, ambillah — bantu kelompokmu melangkah."
 
 	groupMemberJoinedTitle = "Anggota baru di {groupName}"
 	groupMemberJoinedBody  = "Seseorang telah bergabung. Porsi bacaan kelompokmu sudah diperbarui — cek porsi terbarumu, ya."
@@ -307,6 +310,24 @@ func RenderGroup(kind entity.Kind, groupName string) Message {
 	return message
 }
 
+// RenderRelayOpened composes the "porsi terbuka" notification with the count of
+// portions that just opened, so a batch of N openings is one notification with
+// "N porsi" rather than N identical notifications (one per portion).
+func RenderRelayOpened(groupName string, count int) Message {
+	if count < 1 {
+		count = 1
+	}
+
+	title := strings.ReplaceAll(groupRelayOpenedTitle, "{groupName}", truncateGroupName(groupName))
+	body := strings.ReplaceAll(groupRelayOpenedBody, "{count}", strconv.Itoa(count))
+
+	if icon := groupIcons[entity.KindGroupRelayOpened]; icon != "" {
+		title = icon + " " + title
+	}
+
+	return Message{Title: title, Body: body}
+}
+
 // groupCopy holds the wording without its icon, mirroring achievementCopy so the
 // voice and the icon ladder stay reviewable apart.
 func groupCopy(kind entity.Kind, groupName string) Message {
@@ -319,7 +340,7 @@ func groupCopy(kind entity.Kind, groupName string) Message {
 		return Message{Title: title(groupTurnTitle), Body: groupTurnBody}
 
 	case entity.KindGroupRelayOpened:
-		return Message{Title: title(groupRelayOpenedTitle), Body: groupRelayOpenedBody}
+		return Message{Title: title(groupRelayOpenedTitle), Body: strings.ReplaceAll(groupRelayOpenedBody, "{count}", "1")}
 
 	case entity.KindGroupMemberJoined:
 		return Message{Title: title(groupMemberJoinedTitle), Body: groupMemberJoinedBody}

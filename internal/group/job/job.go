@@ -289,19 +289,16 @@ func (j *Job) scanRelayOpened(ctx context.Context, group repository.GroupRecord,
 		return 0
 	}
 
-	recorded := 0
-	for _, slot := range slots {
-		created, err := j.notifier.RecordRelayOpened(ctx, group.ID, group.Name, slot.ID, memberIDs)
-		if err != nil {
-			j.logger.Warn("record relay opened failed",
-				"groupID", group.ID, "slotID", slot.ID, "error", err)
-			continue
-		}
-
-		recorded += created
+	// Satu notif per anggota ("N porsi terbuka"), bukan satu notif per slot:
+	// bila banyak porsi lewat tenggat sekaligus, cukup satu notif dengan count.
+	created, err := j.notifier.RecordRelayOpened(ctx, group.ID, group.Name, len(slots), memberIDs)
+	if err != nil {
+		j.logger.Warn("record relay opened failed",
+			"groupID", group.ID, "openedCount", len(slots), "error", err)
+		return 0
 	}
 
-	return recorded
+	return created
 }
 
 // acquireLock claims a window bucket so two ticks cannot overlap and a second

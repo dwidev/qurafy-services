@@ -686,16 +686,6 @@ func (m *memStore) ListOpen(ctx context.Context, groupID string, limit int) ([]r
 	return out, nil
 }
 
-func (m *memStore) ListOpenSlotIDs(ctx context.Context, groupID string) ([]string, error) {
-	out := make([]string, 0)
-	for _, rec := range m.slots[groupID] {
-		if rec.OpenForRelay {
-			out = append(out, rec.ID)
-		}
-	}
-	return out, nil
-}
-
 func (m *memStore) ListSlotHoldersByGroup(ctx context.Context, groupID string) (map[string]string, error) {
 	out := make(map[string]string)
 	for _, rec := range m.slots[groupID] {

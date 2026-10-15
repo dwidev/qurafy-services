@@ -27,8 +27,9 @@ type turnCall struct {
 }
 
 type relayCall struct {
-	groupID, groupName, slotID string
-	memberIDs                  []string
+	groupID, groupName string
+	openedCount        int
+	memberIDs          []string
 }
 
 type joinCall struct {
@@ -48,10 +49,10 @@ func (f *fakeNotifier) RecordGroupTurn(_ context.Context, userID, groupID, group
 	return nil
 }
 
-func (f *fakeNotifier) RecordRelayOpened(_ context.Context, groupID, groupName, slotID string, memberIDs []string) (int, error) {
+func (f *fakeNotifier) RecordRelayOpened(_ context.Context, groupID, groupName string, openedCount int, memberIDs []string) (int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.relays = append(f.relays, relayCall{groupID, groupName, slotID, memberIDs})
+	f.relays = append(f.relays, relayCall{groupID, groupName, openedCount, memberIDs})
 	return len(memberIDs), nil
 }
 
@@ -201,29 +202,30 @@ func TestNotifyRelayOpenedOnLeave(t *testing.T) {
 		t.Fatal("keluar harus memicu broadcast relay-opened untuk porsi yang terbuka")
 	}
 
-	// Semua porsi terbuka milik u-3 harus diumumkan.
-	openIDs := map[string]bool{}
+	// Satu notif per anggota (bukan per slot): semua porsi terbuka milik u-3
+	// dirangkum menjadi satu call dengan openedCount = jumlah porsi terbuka.
+	if len(notifier.relays) != 1 {
+		t.Fatalf("expected 1 relay-opened call, got %d", len(notifier.relays))
+	}
+
+	openCount := 0
 	for _, rec := range store.slots[groupID] {
 		if rec.OpenForRelay {
-			openIDs[rec.ID] = true
+			openCount++
 		}
 	}
-	announced := map[string]bool{}
-	for _, call := range notifier.relays {
-		if call.groupID != groupID {
-			t.Errorf("groupID = %q, mau %q", call.groupID, groupID)
-		}
-		announced[call.slotID] = true
-		// Penerima = anggota aktif yang tersisa; yang keluar tidak boleh ikut.
-		for _, id := range call.memberIDs {
-			if id == "u-3" {
-				t.Errorf("anggota keluar tak boleh jadi penerima, got %v", call.memberIDs)
-			}
-		}
+
+	call := notifier.relays[0]
+	if call.groupID != groupID {
+		t.Errorf("groupID = %q, mau %q", call.groupID, groupID)
 	}
-	for id := range openIDs {
-		if !announced[id] {
-			t.Errorf("porsi terbuka %s tidak diumumkan", id)
+	if call.openedCount != openCount {
+		t.Errorf("openedCount = %d, mau %d", call.openedCount, openCount)
+	}
+	// Penerima = anggota aktif yang tersisa; yang keluar tidak boleh ikut.
+	for _, id := range call.memberIDs {
+		if id == "u-3" {
+			t.Errorf("anggota keluar tak boleh jadi penerima, got %v", call.memberIDs)
 		}
 	}
 }
@@ -260,8 +262,10 @@ func TestNotifyRelayOpenedNoopWhenNothingOpens(t *testing.T) {
 	}
 }
 
-// TestNotifyRelayOpenedOnRegenerate proves regenerate announces any portion that
-// newly became open (defensive: usually regenerate closes open slots).
+// TestNotifyRelayOpenedOnRegenerate proves regenerate stays silent: it rebuilds
+// future slots with open_for_relay=false (assignFutureVerses), so it never opens
+// a portion and must never fire a "porsi terbuka" notification. A regression
+// here would mean regenerate started opening portions without wiring the notice.
 func TestNotifyRelayOpenedOnRegenerate(t *testing.T) {
 	svc, store := newTestService(entitlement.TierPro)
 	ctx := context.Background()
@@ -285,9 +289,9 @@ func TestNotifyRelayOpenedOnRegenerate(t *testing.T) {
 	notifier.mu.Lock()
 	defer notifier.mu.Unlock()
 
-	// Regenerate mengisi ulang porsi terbuka → tak ada porsi BARU terbuka.
+	// Regenerate mengganti porsi terbuka dengan grid baru yang tertutup → senyap.
 	if len(notifier.relays) != 0 {
-		t.Fatalf("regenerate menutup porsi terbuka → harus senyap, got %d calls", len(notifier.relays))
+		t.Fatalf("regenerate tak pernah membuka porsi → harus senyap, got %d calls", len(notifier.relays))
 	}
 }
 

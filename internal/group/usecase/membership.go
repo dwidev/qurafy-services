@@ -84,10 +84,15 @@ func (s *Service) Leave(ctx context.Context, groupID, userID string) error {
 		return err
 	}
 
-	// Ambil himpunan porsi yang terbuka SEBELUM melepas porsi anggota, agar kita
-	// hanya menotifikasikan porsi yang BARU terbuka (§10.2) — bukan yang sudah
-	// terbuka sebelumnya (mis. lewat tenggat, sudah diumumkan job).
-	openBefore := s.openSlotIDs(ctx, groupID)
+	// Hitung BERAPA porsi terbuka SEBELUM melepas porsi anggota, agar kita hanya
+	// menotifikasikan porsi yang BARU terbuka (§10.2) — bukan yang sudah terbuka
+	// sebelumnya (mis. lewat tenggat, sudah diumumkan job). OpenSlotsByAssignee
+	// hanya MEMBUKA (open_for_relay = true), tak pernah menutup, jadi selisih
+	// count sudah cukup dan kita tak perlu menarik daftar ID porsi terbuka.
+	openBefore, err := s.relaySlots.CountOpen(ctx, groupID)
+	if err != nil {
+		return err
+	}
 
 	// Porsi anggota keluar yang belum selesai dibuka agar bisa diambil anggota
 	// lain (§3.A.4). Tanpa ini, porsi tetap terikat pemegang yang sudah bukan
@@ -109,7 +114,13 @@ func (s *Service) Leave(ctx context.Context, groupID, userID string) error {
 	}
 
 	// Umumkan porsi yang baru terbuka ke anggota yang masih ada, best-effort.
-	if newly := newlyOpenSlotIDs(openBefore, s.openSlotIDs(ctx, groupID)); len(newly) > 0 {
+	// Selisih count = jumlah porsi yang BARU terbuka (open hanya bertambah).
+	openAfter, err := s.relaySlots.CountOpen(ctx, groupID)
+	if err != nil {
+		return err
+	}
+
+	if newly := openAfter - openBefore; newly > 0 {
 		s.notifyRelayOpened(ctx, record, newly)
 	}
 

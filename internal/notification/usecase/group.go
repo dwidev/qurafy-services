@@ -56,18 +56,23 @@ func (s *Service) RecordGroupTurn(ctx context.Context, userID, groupID, groupNam
 }
 
 // RecordRelayOpened records the "porsi dibuka untuk relay" broadcast to every
-// member. It is called once per opened slot; the fan-out is per member so each
+// member. openedCount is how many portions just opened at once; a batch of N
+// openings is announced as ONE notification per member ("N porsi terbuka"),
+// not N identical notifications (§10.2). The fan-out is per member so each
 // recipient is stamped with their own local date and can be independently
 // suppressed by their own groupEnabled switch.
 //
 // It returns how many rows were newly created. A member whose groupEnabled is
 // off is skipped without counting.
-func (s *Service) RecordRelayOpened(ctx context.Context, groupID, groupName, slotID string, memberIDs []string) (int, error) {
-	if strings.TrimSpace(groupID) == "" || strings.TrimSpace(slotID) == "" || len(memberIDs) == 0 {
+func (s *Service) RecordRelayOpened(ctx context.Context, groupID, groupName string, openedCount int, memberIDs []string) (int, error) {
+	if strings.TrimSpace(groupID) == "" || openedCount < 1 || len(memberIDs) == 0 {
 		return 0, nil
 	}
 
-	return s.recordGroupBroadcast(ctx, entity.KindGroupRelayOpened, groupID, groupName, slotID, memberIDs)
+	message := RenderRelayOpened(groupName, openedCount)
+
+	// discriminator kosong: dedup per member per hari, bukan per slot.
+	return s.recordGroupBroadcast(ctx, entity.KindGroupRelayOpened, groupID, groupName, "", message, memberIDs)
 }
 
 // RecordMemberJoined records "anggota baru bergabung" to the host and the other
@@ -81,7 +86,9 @@ func (s *Service) RecordMemberJoined(ctx context.Context, groupID, groupName, ne
 		return 0, nil
 	}
 
-	return s.recordGroupBroadcast(ctx, entity.KindGroupMemberJoined, groupID, groupName, newMemberID, notifyUserIDs)
+	message := RenderGroup(entity.KindGroupMemberJoined, groupName)
+
+	return s.recordGroupBroadcast(ctx, entity.KindGroupMemberJoined, groupID, groupName, newMemberID, message, notifyUserIDs)
 }
 
 // RecordGroupCompleted records "kelompok selesai" to every member. It is called
@@ -94,7 +101,9 @@ func (s *Service) RecordGroupCompleted(ctx context.Context, groupID, groupName s
 		return 0, nil
 	}
 
-	return s.recordGroupBroadcast(ctx, entity.KindGroupCompleted, groupID, groupName, "", memberIDs)
+	message := RenderGroup(entity.KindGroupCompleted, groupName)
+
+	return s.recordGroupBroadcast(ctx, entity.KindGroupCompleted, groupID, groupName, "", message, memberIDs)
 }
 
 // recordGroupBroadcast writes one row per recipient, each stamped with the
@@ -102,9 +111,11 @@ func (s *Service) RecordGroupCompleted(ctx context.Context, groupID, groupName s
 // switch. It is the shared fan-out behind relay-opened, member-joined, and
 // completed.
 //
+// message is rendered by the caller (so relay-opened can include the count);
 // discriminator is the part of the dedup key that makes one event distinct from
-// another of the same kind: the slot for relay-opened, the new member for
-// member-joined, and empty for completed (a group completes at most once).
+// another of the same kind: the new member for member-joined, and empty for
+// relay-opened (per member per day) and completed (a group completes at most
+// once).
 //
 // Fan-out is resilient per recipient: one reader whose preferences/timezone
 // fail to load must not stop the broadcast for the readers after it. The first
@@ -114,6 +125,7 @@ func (s *Service) recordGroupBroadcast(
 	ctx context.Context,
 	kind entity.Kind,
 	groupID, groupName, discriminator string,
+	message Message,
 	recipientIDs []string,
 ) (int, error) {
 	created := 0
@@ -143,8 +155,6 @@ func (s *Service) recordGroupBroadcast(
 			}
 			continue
 		}
-
-		message := RenderGroup(kind, groupName)
 
 		_, new, err := s.items.Create(ctx, entity.Item{
 			UserID:     userID,
@@ -204,8 +214,9 @@ func groupTurnDedupKey(groupID, userID string, localDate time.Time) string {
 // groupBroadcastDedupKey is the idempotency key for one recipient of one
 // broadcast event. The shape follows spec §9.4:
 //
-//   - relay-opened: per member per slot per day (localDate included), so the same
-//     slot opened twice on different days is announced twice.
+//   - relay-opened: per member per day (localDate included, no discriminator),
+//     so a batch of N portions opened at once is ONE notification per member;
+//     a later batch on a different day is announced again.
 //   - member-joined: per recipient per join event (no localDate), so a given
 //     member joining a given group is announced to a recipient exactly once.
 //   - completed: per member once (no localDate, no discriminator), because a

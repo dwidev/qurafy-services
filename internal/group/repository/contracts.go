@@ -133,12 +133,6 @@ type RelaySlotRepository interface {
 	// Take mengklaim porsi secara atomik. bool false = sudah diambil orang lain.
 	Take(ctx context.Context, groupID, slotID, userID string) (RelaySlotRecord, bool, error)
 	ListOpen(ctx context.Context, groupID string, limit int) ([]RelaySlotRecord, error)
-	// ListOpenSlotIDs mengembalikan himpunan ID porsi terbuka (open_for_relay)
-	// untuk SELURUH grup, tanpa LIMIT. Dipakai openSlotIDs (diff set "sebelum vs
-	// sesudah" operasi, group-notifications.md §10.2) yang membutuhkan semua porsi
-	// open, bukan satu halaman — jadi filter open_for_relay dilakukan di database,
-	// bukan dengan menarik seluruh porsi lalu memfilter di memori.
-	ListOpenSlotIDs(ctx context.Context, groupID string) ([]string, error)
 	// ListSlotHoldersByGroup mengembalikan peta slotID → assigneeID untuk porsi
 	// satu grup yang PUNYA pemegang. Dipakai GroupSessionHistory untuk
 	// mengatribusikan sesi ke anggotanya tanpa menarik seluruh kolom porsi —

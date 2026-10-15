@@ -58,7 +58,7 @@ Perubahan porsi (rekalkulasi) — spec eksplisit "Tidak" push. Cukup badge/tampi
 | 4 | `local_date` broadcast TZ | **TZ member** — setiap anggota dapat `local_date` di TZ mereka sendiri. | Push cap & quiet hours konsisten per-member. Sama seperti hikmah. |
 | 5 | Job location | **Job terpisah** — `internal/group/job/` baru, lock Redis sendiri. | Separation of concerns. Group event tidak real-time critical. |
 | 6 | Bahasa copy | **Bahasa Indonesia** | Konsisten dengan copy catalogue yang sudah ada (achievement, hikmah, recap). |
-| 7 | Frekuensi group job tick | **5 menit** (bukan 60 detik) | Group event tidak real-time critical. Turn-today & relay-opened ditulis sekali per hari per slot. |
+| 7 | Frekuensi group job tick | **5 menit** (bukan 60 detik) | Group event tidak real-time critical. Turn-today ditulis sekali per hari per anggota; relay-opened sekali per hari per anggota (batch). |
 
 ### 2.1 Catatan tentang "pakai jam kirim pengingat pengguna"
 
@@ -261,7 +261,7 @@ const (
 | Kind | Icon | Title | Body |
 |------|------|-------|------|
 | `group_turn_today` | 👥 | `Giliranmu di {groupName}` | `Hari ini porsi estafetmu. Baca kapan saja hari ini — yang penting selesai sebelum hari berganti.` |
-| `group_relay_opened` | 🤝 | `Porsi terbuka di {groupName}` | `Ada porsi estafet yang siap diambil alih. Bila kamu sempat, ambilah — bantu kelompokmu melangkah.` |
+| `group_relay_opened` | 🤝 | `Porsi terbuka di {groupName}` | `Ada {count} porsi estafet yang siap diambil alih. Bila kamu sempat, ambillah — bantu kelompokmu melangkah.` |
 | `group_member_joined` | 🚪 | `Anggota baru di {groupName}` | `Seseorang telah bergabung. Porsi bacaan kelompokmu sudah diperbarui — cek porsi terbarumu, ya.` |
 | `group_completed` | 🎉 | `Khatam Bareng tuntas!` | `Kelompokmu menuntaskan bacaan bersama. Terima kasih sudah menempuh perjalanan ini selangkah demi selangkah.` |
 
@@ -326,9 +326,10 @@ type GroupNotifier interface {
     RecordGroupTurn(ctx context.Context, userID, groupID, groupName string, dayNumber int) error
 
     // RecordRelayOpened records "porsi dibuka untuk relay" broadcast.
-    // Called once per opened slot; fans out to all members.
+    // Called once per batch with the count of newly-opened portions (ONE
+    // notification per member, not one per portion); fans out to all members.
     // Each member gets local_date in their own TZ.
-    RecordRelayOpened(ctx context.Context, groupID, groupName, slotID string, memberIDs []string) error
+    RecordRelayOpened(ctx context.Context, groupID, groupName string, openedCount int, memberIDs []string) error
 
     // RecordMemberJoined records "anggota baru bergabung".
     // Called on successful join; notified to host + other members.
@@ -361,7 +362,7 @@ func NewNotificationGroup(notifications *notificationusecase.Service) *Notificat
 
 ```go
 func (s *Service) RecordGroupTurn(ctx context.Context, userID, groupID, groupName string, dayNumber int) error
-func (s *Service) RecordRelayOpened(ctx context.Context, groupID, groupName, slotID string, memberIDs []string) (int, error)
+func (s *Service) RecordRelayOpened(ctx context.Context, groupID, groupName string, openedCount int, memberIDs []string) (int, error)
 func (s *Service) RecordMemberJoined(ctx context.Context, groupID, groupName, newMemberID string, notifyUserIDs []string) (int, error)
 func (s *Service) RecordGroupCompleted(ctx context.Context, groupID, groupName string, memberIDs []string) (int, error)
 ```
@@ -378,7 +379,7 @@ Pola tiap method:
 | Kind | DedupKey | Catatan |
 |------|----------|---------|
 | `group_turn_today` | `group_turn:{groupID}:{userID}:{localDate}` | Per member per hari. |
-| `group_relay_opened` | `group_relay_opened:{groupID}:{slotID}:{userID}:{localDate}` | Per member per slot per hari. `localDate` per-member (TZ member). |
+| `group_relay_opened` | `group_relay_opened:{groupID}:{userID}:{localDate}` | Per member per hari (tanpa slot). Batch N porsi = satu notif; batch berbeda di hari lain diumumkan lagi. `localDate` per-member (TZ member). |
 | `group_member_joined` | `group_member_joined:{groupID}:{newMemberID}:{recipientUserID}` | Per recipient per join event. |
 | `group_completed` | `group_completed:{groupID}:{userID}` | Per member, once. |
 
@@ -418,14 +419,16 @@ Logika (di group job, pattern hikmah — keputusan #2):
 **(a) Job harian — porsi lewat tenggat:**
 1. Job scan slot yang `scheduled_date < hari ini` (TZ host) dan `status NOT IN ('done')`.
 2. Ambil semua `memberIDs` group.
-3. Panggil `notifier.RecordRelayOpened(ctx, groupID, groupName, slotID, memberIDs)`.
-4. Dedup key mencegah dobel-notif untuk slot yang sama.
+3. Panggil `notifier.RecordRelayOpened(ctx, groupID, groupName, len(slots), memberIDs)` — **sekali** dengan jumlah porsi, bukan sekali per slot.
+4. Dedup key (per member per hari, §9.4) mencegah dobel-notif untuk batch yang sama.
 
-**(b) Inline — porsi dibuka karena anggota keluar (dan regenerate):**
-`internal/group/usecase/notify.go::notifyRelayOpened`, dipanggil dari `Leave` (setelah `OpenSlotsByAssignee`) dan `RegenerateRelay`, best-effort dalam goroutine sehingga tak menahan perubahan keanggotaan.
+**(b) Inline — porsi dibuka karena anggota keluar:**
+`internal/group/usecase/notify.go::notifyRelayOpened`, dipanggil dari `Leave` (setelah `OpenSlotsByAssignee`), best-effort dalam goroutine sehingga tak menahan perubahan keanggotaan.
 
 - Job (a) **tidak bisa** melihat porsi ini: porsi dibuka `Leave` berstatus `scheduled` dengan `scheduled_date >= hari ini`, sedangkan scan job hanya `scheduled_date < hari ini`. Tanpa jalur inline, porsi masa depan yang ditinggal anggota keluar terbuka **diam-diam**.
-- Hanya porsi yang **BARU** terbuka yang diumumkan: usecase menghitung selisih himpunan porsi terbuka **sebelum vs sesudah** operasi (`openSlotIDs`/`newlyOpenSlotIDs`), jadi porsi yang sudah terbuka sebelumnya (mis. sudah diumumkan job) tidak diumumkan dua kali.
+- Hanya porsi yang **BARU** terbuka yang dihitung: usecase mengambil jumlah porsi terbuka (`CountOpen`) **sebelum vs sesudah** `OpenSlotsByAssignee`; selisihnya = jumlah yang baru terbuka. Karena `OpenSlotsByAssignee` hanya membuka (monoton), selisih count sudah cukup dan tak perlu menarik daftar ID.
+- **Satu notif per anggota ("N porsi terbuka"), bukan satu per porsi.** Bila 31 porsi terbuka sekaligus, tiap anggota menerima **satu** notif dengan count 31, bukan 31 notif identik.
+- **`RegenerateRelay` tidak memicu notif ini:** regenerate mengganti porsi future dengan grid baru yang seluruhnya `open_for_relay=false` (`assignFutureVerses`), jadi ia tak pernah membuka porsi baru.
 - Penerima = seluruh anggota aktif (`ListActiveUserIDs`), tidak termasuk anggota yang keluar.
 
 ### 10.3 Anggota baru bergabung (`group_member_joined`) — inline

@@ -2084,36 +2084,6 @@ func (q *Queries) ListMyUpcomingRelaySlots(ctx context.Context, arg ListMyUpcomi
 	return items, nil
 }
 
-const listOpenRelaySlotIDs = `-- name: ListOpenRelaySlotIDs :many
-SELECT id FROM group_relay_slots
-WHERE group_id = $1 AND open_for_relay
-`
-
-// Himpunan ID porsi terbuka untuk SELURUH grup, tanpa LIMIT dan tanpa ORDER BY
-// (hanya id). Dipakai openSlotIDs (group notifications §10.2) untuk diff set
-// "sebelum vs sesudah" operasi — di mana seluruh porsi open harus termuat, bukan
-// satu halaman. Memfilter di database (open_for_relay) alih-alih menarik semua
-// porsi lalu memfilter di memori.
-func (q *Queries) ListOpenRelaySlotIDs(ctx context.Context, groupID pgtype.UUID) ([]pgtype.UUID, error) {
-	rows, err := q.db.Query(ctx, listOpenRelaySlotIDs, groupID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []pgtype.UUID
-	for rows.Next() {
-		var id pgtype.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listOpenRelaySlots = `-- name: ListOpenRelaySlots :many
 SELECT id, group_id, assignee_id, day_number, scheduled_date, slot_start, slot_end, start_surah, start_ayah, end_surah, end_ayah, status, open_for_relay, completed_at, created_at, updated_at FROM group_relay_slots
 WHERE group_id = $1 AND open_for_relay

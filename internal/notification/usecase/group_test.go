@@ -138,7 +138,7 @@ func TestRecordRelayOpenedFansOutToOneRowPerMember(t *testing.T) {
 		context.Background(),
 		"group-1",
 		"Grup Keluarga",
-		"slot-1",
+		1,
 		[]string{"user-1", "user-2", "user-3"},
 	)
 	if err != nil {
@@ -171,7 +171,7 @@ func TestRecordRelayOpenedSkipsDisabledMembers(t *testing.T) {
 		context.Background(),
 		"group-1",
 		"Grup Keluarga",
-		"slot-1",
+		1,
 		[]string{"user-1", "user-2", "user-3"},
 	)
 	if err != nil {
@@ -410,8 +410,8 @@ func TestRecordGroupTurnTurnDedupIsDayScopedPerMemberLocalDate(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 // TestRecordRelayOpenedDayScopedDedupAllowsNextDay proves the relay-opened dedup
-// key carries the member's local date, so the same still-overdue slot on the next
-// day is announced again (a fresh "still open" nudge) rather than silently
+// key carries the member's local date, so the still-open portions on the next
+// day are announced again (a fresh "still open" nudge) rather than silently
 // dropped.
 func TestRecordRelayOpenedDayScopedDedupAllowsNextDay(t *testing.T) {
 	items := &fakeItemRepo{}
@@ -423,12 +423,12 @@ func TestRecordRelayOpenedDayScopedDedupAllowsNextDay(t *testing.T) {
 	schedule := &perUserSchedule{byUser: map[string]string{"user-1": "UTC"}}
 	service := groupServiceWithSchedule(items, preferences, schedule, day1)
 
-	if _, err := service.RecordRelayOpened(context.Background(), "group-1", "G", "slot-1", []string{"user-1"}); err != nil {
+	if _, err := service.RecordRelayOpened(context.Background(), "group-1", "G", 1, []string{"user-1"}); err != nil {
 		t.Fatalf("day 1: %v", err)
 	}
 
 	service = groupServiceWithSchedule(items, preferences, schedule, day2)
-	if _, err := service.RecordRelayOpened(context.Background(), "group-1", "G", "slot-1", []string{"user-1"}); err != nil {
+	if _, err := service.RecordRelayOpened(context.Background(), "group-1", "G", 1, []string{"user-1"}); err != nil {
 		t.Fatalf("day 2: %v", err)
 	}
 
@@ -452,7 +452,7 @@ func TestRecordRelayOpenedDedupesDuplicateRecipients(t *testing.T) {
 		context.Background(),
 		"group-1",
 		"G",
-		"slot-1",
+		1,
 		[]string{"user-1", "user-1", "user-1"},
 	)
 	if err != nil {
@@ -489,7 +489,7 @@ func TestRecordRelayOpenedPartialFailureSkipsOnlyFailingMember(t *testing.T) {
 		context.Background(),
 		"group-1",
 		"G",
-		"slot-1",
+		1,
 		[]string{"user-1", "user-2", "user-3"},
 	)
 	if err == nil {
@@ -622,7 +622,7 @@ func TestGroupNotificationDispatchTargetsTheRightUserTokens(t *testing.T) {
 		&fakeSchedule{schedule: defaultScheduleFor()},
 	)
 
-	if _, err := service.RecordRelayOpened(context.Background(), "group-1", "G", "slot-1", []string{"user-1", "user-2"}); err != nil {
+	if _, err := service.RecordRelayOpened(context.Background(), "group-1", "G", 1, []string{"user-1", "user-2"}); err != nil {
 		t.Fatalf("record relay opened: %v", err)
 	}
 
