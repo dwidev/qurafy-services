@@ -139,6 +139,11 @@ type RelaySlotRepository interface {
 	// open, bukan satu halaman — jadi filter open_for_relay dilakukan di database,
 	// bukan dengan menarik seluruh porsi lalu memfilter di memori.
 	ListOpenSlotIDs(ctx context.Context, groupID string) ([]string, error)
+	// ListSlotHoldersByGroup mengembalikan peta slotID → assigneeID untuk porsi
+	// satu grup yang PUNYA pemegang. Dipakai GroupSessionHistory untuk
+	// mengatribusikan sesi ke anggotanya tanpa menarik seluruh kolom porsi —
+	// hanya id + assignee, dan filter assignee_id IS NOT NULL di database.
+	ListSlotHoldersByGroup(ctx context.Context, groupID string) (map[string]string, error)
 	// ListMyPendingOnOrBefore mengembalikan porsi MILIK satu anggota yang belum
 	// 'done' dan tanggalnya <= before (hari ini), urut paling terlambat dulu.
 	// Sumber MySlots; filter assignee dikerjakan di query.

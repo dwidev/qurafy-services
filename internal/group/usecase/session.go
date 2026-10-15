@@ -347,16 +347,12 @@ func (s *Service) GroupSessionHistory(ctx context.Context, groupID, userID strin
 	consent := consentMap(members)
 
 	// Map slotID→pemegang, agar tiap sesi bisa diatribusikan ke anggotanya
-	// (sesi hanya menyimpan group_id + relay_slot_id).
-	slots, err := s.relaySlots.ListByGroup(ctx, groupID)
+	// (sesi hanya menyimpan group_id + relay_slot_id). Hanya id + assignee yang
+	// diambil (filter assignee_id IS NOT NULL di database), bukan seluruh kolom
+	// porsi lalu memfilter di memori.
+	holderBySlot, err := s.relaySlots.ListSlotHoldersByGroup(ctx, groupID)
 	if err != nil {
 		return nil, err
-	}
-	holderBySlot := make(map[string]string, len(slots))
-	for _, slot := range slots {
-		if slot.AssigneeID != nil {
-			holderBySlot[slot.ID] = *slot.AssigneeID
-		}
 	}
 
 	out := make([]grouventity.GroupSession, 0, len(rows))
