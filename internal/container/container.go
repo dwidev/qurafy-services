@@ -72,13 +72,11 @@ func New(ctx context.Context, cfg appconfig.Config, logger *slog.Logger) (app *C
 	// The job still receives the same sender for the ordinary queue.
 	sender := buildFCMSender(ctx, infra.firebaseApp, logger)
 
-	svc, svcErr := buildServices(cfg, infra, logger)
+	svc, svcErr := buildServices(cfg, infra, logger, sender)
 	if svcErr != nil {
 		infra.close()
 		return nil, fmt.Errorf("build services: %w", svcErr)
 	}
-
-	svc.notification.WithSender(sender)
 
 	return &Container{
 		DB:    infra.dbPool,

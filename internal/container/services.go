@@ -32,6 +32,7 @@ import (
 	userusecase "qurafy-services/internal/user/usecase"
 	"qurafy-services/pkg/database"
 	"qurafy-services/pkg/entitlement"
+	"qurafy-services/pkg/push"
 )
 
 type services struct {
@@ -55,7 +56,7 @@ type services struct {
 	groupRelaySlotRepo grouprepo.RelaySlotRepository
 }
 
-func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Logger) (*services, error) {
+func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Logger, sender push.Sender) (*services, error) {
 	dbPool := infra.dbPool
 	redis := infra.redis
 
@@ -166,7 +167,8 @@ func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Log
 		adapter.NewNotificationSchedule(reminderRepo),
 	).
 		WithRecapReader(adapter.NewNotificationRecap(recapService)).
-		WithTierProvider(tierProvider)
+		WithTierProvider(tierProvider).
+		WithSender(sender)
 
 	// Cross-domain seam: khatam completions → notification achievements.
 	khatamService.WithAchievementRecorder(adapter.NewNotificationAchievement(notificationService))
