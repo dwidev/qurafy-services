@@ -2174,12 +2174,16 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail. Roster anggota 
 
 **Query:**
 
-| Param    | Default | Catatan                                                                                               |
-| -------- | ------- | ----------------------------------------------------------------------------------------------------- |
-| `page`   | `1`     | Halaman (1-based).                                                                                    |
-| `limit`  | `20`    | Jumlah per halaman; maksimum 50. Dijepit ke 50 bila lebih.                                             |
-| `status` | `all`   | Filter opsional: `scheduled` \| `taken` \| `done` \| `missed` \| `open` \| `all`. `open` = porsi terbuka untuk relay (`openForRelay:true` & tanpa pemegang); difilter **di query** sehingga satu halaman berisi porsi terbuka saja dan `pagination.totalItems` hanya menghitung porsi terbuka. |
-| `date`   | —       | Opsional, `YYYY-MM-DD`, lompat ke satu hari tertentu.                                                  |
+| Param    | Default  | Catatan                                                                                               |
+| -------- | -------- | ----------------------------------------------------------------------------------------------------- |
+| `page`   | `1`      | Halaman (1-based).                                                                                    |
+| `limit`  | `20`     | Jumlah per halaman; maksimum 50. Dijepit ke 50 bila lebih.                                             |
+| `status` | `all`    | Filter opsional: `scheduled` \| `taken` \| `done` \| `missed` \| `open` \| `all`. `open` = porsi terbuka untuk relay (`openForRelay:true`); difilter **di query** sehingga satu halaman berisi porsi terbuka saja dan `pagination.totalItems` hanya menghitung porsi terbuka. |
+| `date`   | —        | Opsional. `YYYY-MM-DD` = satu hari tertentu, atau **`today`** = hari ini menurut **zona host grup** (server yang resolve; klien tak perlu tahu TZ grup). |
+| `mine`   | `false`  | `true` = hanya giliran yang **masih dipegang pemanggil** (`assigneeId` = pemanggil). Porsi yang sudah di-relay/dilepas ke orang lain **tidak** ikut. |
+| `sort`   | `oldest` | `oldest` = terlama → terbaru (urutan bawaan). `newest` = terbaru → terlama.                             |
+
+> **Semua filter bisa digabung (AND).** Mis. `?date=today&mine=true&sort=newest` = giliran hari ini milik pemanggil, terbaru dulu. Tanpa param apa pun, respons **persis** seperti sebelumnya (seluruh papan, terlama → terbaru).
 
 **Response `200 OK`** — envelope paginasi (§0): `data` = **array** `RelaySlot` (urut waktu), plus key sibling `pagination`:
 
@@ -2194,7 +2198,7 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail. Roster anggota 
 
 > **`timeRange` di papan ini = perkiraan urutan, bukan jadwal.** Lihat catatan lengkap di §3.20.0 `RelaySlot`. Deadline porsi tetap **sebelum `23:59:59` pada `date`**.
 
-**Error:** `400 INVALID_REQUEST` (`date` bukan `YYYY-MM-DD`, atau `status` di luar daftar) · `403 GROUP_NOT_MEMBER`.
+**Error:** `400 INVALID_REQUEST` (`date` bukan `YYYY-MM-DD`/`today`, `status` di luar daftar, `mine` bukan boolean, `sort` di luar `oldest|newest`) · `403 GROUP_NOT_MEMBER`.
 
 ---
 

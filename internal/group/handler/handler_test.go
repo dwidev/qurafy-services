@@ -260,3 +260,33 @@ func TestRelaySlotsDefaultLimit(t *testing.T) {
 		})
 	}
 }
+
+// TestRelaySlotsRejectsInvalidFilters memastikan param `mine`, `sort`, dan
+// `date` divalidasi SEBELUM service disentuh (400, bukan panic di service nil).
+func TestRelaySlotsRejectsInvalidFilters(t *testing.T) {
+	handler := New(nil)
+
+	tests := []struct {
+		name string
+		url  string
+	}{
+		{name: "mine-bogus", url: "/?mine=yes"},
+		{name: "sort-bogus", url: "/?sort=random"},
+		{name: "date-bogus", url: "/?date=12-09-2026"},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			// Validasi filter terjadi SEBELUM chi.URLParam & service dipanggil,
+			// jadi request tanpa route param pun cukup memicu 400.
+			request := withUser(httptest.NewRequest(http.MethodGet, test.url, nil), "u-1")
+			response := httptest.NewRecorder()
+
+			handler.RelaySlots(response, request)
+
+			if response.Code != http.StatusBadRequest {
+				t.Fatalf("filter tak sah: code = %d, mau 400", response.Code)
+			}
+		})
+	}
+}

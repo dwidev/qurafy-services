@@ -104,34 +104,45 @@ func (r *relaySlotRepository) CountsByStatusForGroupIDs(ctx context.Context, gro
 	return groupRelaySlotCounts(rows), nil
 }
 
-func (r *relaySlotRepository) ListPaged(ctx context.Context, groupID string, status *string, onDate *time.Time, openOnly bool, limit, offset int) ([]RelaySlotRecord, int, error) {
+func (r *relaySlotRepository) ListPaged(ctx context.Context, groupID string, filter RelaySlotListFilter, limit, offset int) ([]RelaySlotRecord, int, error) {
 	parsed, err := parseUUID(groupID)
 	if err != nil {
 		return nil, 0, err
 	}
 
 	var dateParam pgtype.Date
-	if onDate != nil {
-		dateParam = date(*onDate)
+	if filter.OnDate != nil {
+		dateParam = date(*filter.OnDate)
+	}
+
+	var mineParam pgtype.UUID
+	if filter.MineUserID != "" {
+		mineParam, err = parseUUID(filter.MineUserID)
+		if err != nil {
+			return nil, 0, err
+		}
 	}
 
 	rows, err := generated.New(r.pool).ListRelaySlotsPaged(ctx, generated.ListRelaySlotsPagedParams{
-		GroupID:  parsed,
-		Status:   text(status),
-		Date:     dateParam,
-		OpenOnly: openOnly,
-		Limit:    int32(limit),
-		Offset:   int32(offset),
+		GroupID:     parsed,
+		Status:      text(filter.Status),
+		Date:        dateParam,
+		OpenOnly:    filter.OpenOnly,
+		MineUserID:  mineParam,
+		NewestFirst: filter.NewestFirst,
+		Limit:       int32(limit),
+		Offset:      int32(offset),
 	})
 	if err != nil {
 		return nil, 0, err
 	}
 
 	total, err := generated.New(r.pool).CountRelaySlots(ctx, generated.CountRelaySlotsParams{
-		GroupID:  parsed,
-		Status:   text(status),
-		Date:     dateParam,
-		OpenOnly: openOnly,
+		GroupID:    parsed,
+		Status:     text(filter.Status),
+		Date:       dateParam,
+		OpenOnly:   filter.OpenOnly,
+		MineUserID: mineParam,
 	})
 	if err != nil {
 		return nil, 0, err

@@ -693,7 +693,7 @@ func TestRelaySlots_FilterOpenOnly(t *testing.T) {
 	g.IsStarted = true
 	store.groups[groupID] = g
 
-	slots, meta, err := svc.RelaySlots(ctx, groupID, "u-host", pagParams(20, 1), "open", nil)
+	slots, meta, err := svc.RelaySlots(ctx, groupID, "u-host", pagParams(20, 1), RelaySlotsOptions{Status: "open"})
 	if err != nil {
 		t.Fatalf("RelaySlots: %v", err)
 	}
@@ -708,9 +708,121 @@ func TestRelaySlots_RejectsInvalidStatus(t *testing.T) {
 	svc, store := newTestService(entitlement.TierFree)
 	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
 
-	_, _, err := svc.RelaySlots(context.Background(), groupID, "u-host", pagParams(20, 1), "bogus", nil)
+	_, _, err := svc.RelaySlots(context.Background(), groupID, "u-host", pagParams(20, 1), RelaySlotsOptions{Status: "bogus"})
 	if err == nil {
 		t.Fatal("status tak dikenal harus ditolak")
+	}
+}
+
+// TestRelaySlots_MineFilter memastikan Mine hanya meloloskan porsi yang MASIH
+// dipegang pemanggil.
+func TestRelaySlots_MineFilter(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
+
+	store.slots[groupID] = []repository.RelaySlotRecord{
+		slot(groupID, 1, day(2026, 9, 12), 1, 1, 1, 100, grouventity.RelaySlotTaken, "u-host"),
+		slot(groupID, 2, day(2026, 9, 13), 1, 101, 1, 200, grouventity.RelaySlotTaken, "u-other"),
+	}
+	g := store.groups[groupID]
+	g.IsStarted = true
+	store.groups[groupID] = g
+
+	slots, meta, err := svc.RelaySlots(ctx, groupID, "u-host", pagParams(20, 1), RelaySlotsOptions{Mine: true})
+	if err != nil {
+		t.Fatalf("RelaySlots: %v", err)
+	}
+	if len(slots) != 1 || !slots[0].IsMe {
+		t.Fatalf("filter mine = %+v, mau hanya porsi milik pemanggil", slots)
+	}
+	if meta.TotalItems != 1 {
+		t.Fatalf("totalItems = %d, mau 1 (total harus ikut terfilter)", meta.TotalItems)
+	}
+}
+
+// TestRelaySlots_SortNewest memastikan SortNewest membalik urutan (terbaru dulu)
+// tanpa mengubah default (terlama dulu).
+func TestRelaySlots_SortNewest(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
+
+	store.slots[groupID] = []repository.RelaySlotRecord{
+		slot(groupID, 1, day(2026, 9, 12), 1, 1, 1, 100, grouventity.RelaySlotScheduled, "u-host"),
+		slot(groupID, 2, day(2026, 9, 13), 1, 101, 1, 200, grouventity.RelaySlotScheduled, "u-host"),
+		slot(groupID, 3, day(2026, 9, 14), 1, 201, 1, 300, grouventity.RelaySlotScheduled, "u-host"),
+	}
+	g := store.groups[groupID]
+	g.IsStarted = true
+	store.groups[groupID] = g
+
+	// Default: terlama → terbaru.
+	oldest, _, err := svc.RelaySlots(ctx, groupID, "u-host", pagParams(20, 1), RelaySlotsOptions{})
+	if err != nil {
+		t.Fatalf("RelaySlots (oldest): %v", err)
+	}
+	if len(oldest) != 3 || oldest[0].DayNumber != 1 || oldest[2].DayNumber != 3 {
+		t.Fatalf("default harus terlama → terbaru, dapat %+v", oldest)
+	}
+
+	// newest: terbaru → terlama.
+	newest, _, err := svc.RelaySlots(ctx, groupID, "u-host", pagParams(20, 1), RelaySlotsOptions{NewestFirst: true})
+	if err != nil {
+		t.Fatalf("RelaySlots (newest): %v", err)
+	}
+	if len(newest) != 3 || newest[0].DayNumber != 3 || newest[2].DayNumber != 1 {
+		t.Fatalf("newest harus terbaru → terlama, dapat %+v", newest)
+	}
+}
+
+// TestRelaySlots_TodayFilter memastikan Today menyaring tepat tanggal hari ini
+// dalam zona host (clock test = 2026-09-12, TZ grup UTC).
+func TestRelaySlots_TodayFilter(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
+
+	store.slots[groupID] = []repository.RelaySlotRecord{
+		slot(groupID, 1, day(2026, 9, 11), 1, 1, 1, 100, grouventity.RelaySlotDone, "u-host"),
+		slot(groupID, 2, day(2026, 9, 12), 1, 101, 1, 200, grouventity.RelaySlotScheduled, "u-host"),
+		slot(groupID, 3, day(2026, 9, 13), 1, 201, 1, 300, grouventity.RelaySlotScheduled, "u-host"),
+	}
+	g := store.groups[groupID]
+	g.IsStarted = true
+	store.groups[groupID] = g
+
+	slots, _, err := svc.RelaySlots(ctx, groupID, "u-host", pagParams(20, 1), RelaySlotsOptions{Today: true})
+	if err != nil {
+		t.Fatalf("RelaySlots: %v", err)
+	}
+	if len(slots) != 1 || slots[0].Date != "2026-09-12" {
+		t.Fatalf("filter today = %+v, mau hanya porsi 2026-09-12", slots)
+	}
+}
+
+// TestRelaySlots_TodayCombinesWithMine memastikan filter hari ini & bagian saya
+// bisa digabung (AND).
+func TestRelaySlots_TodayCombinesWithMine(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
+
+	store.slots[groupID] = []repository.RelaySlotRecord{
+		slot(groupID, 1, day(2026, 9, 12), 1, 1, 1, 100, grouventity.RelaySlotScheduled, "u-other"),
+		slot(groupID, 2, day(2026, 9, 12), 1, 101, 1, 200, grouventity.RelaySlotScheduled, "u-host"),
+		slot(groupID, 3, day(2026, 9, 13), 1, 201, 1, 300, grouventity.RelaySlotScheduled, "u-host"),
+	}
+	g := store.groups[groupID]
+	g.IsStarted = true
+	store.groups[groupID] = g
+
+	slots, _, err := svc.RelaySlots(ctx, groupID, "u-host", pagParams(20, 1), RelaySlotsOptions{Today: true, Mine: true})
+	if err != nil {
+		t.Fatalf("RelaySlots: %v", err)
+	}
+	if len(slots) != 1 || !slots[0].IsMe || slots[0].Date != "2026-09-12" {
+		t.Fatalf("today+mine = %+v, mau hanya porsi hari ini milik pemanggil", slots)
 	}
 }
 

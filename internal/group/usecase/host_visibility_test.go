@@ -103,7 +103,7 @@ func TestBoardAlwaysShowsHolderNames(t *testing.T) {
 func TestHostSeesAll_RelaySlotsBoard(t *testing.T) {
 	svc, _, groupID := seedHostVisibilityGroup(t)
 
-	hostSlots, _, err := svc.RelaySlots(context.Background(), groupID, "u-host", pagParams(20, 1), "", nil)
+	hostSlots, _, err := svc.RelaySlots(context.Background(), groupID, "u-host", pagParams(20, 1), RelaySlotsOptions{Status: ""})
 	if err != nil {
 		t.Fatalf("RelaySlots: %v", err)
 	}

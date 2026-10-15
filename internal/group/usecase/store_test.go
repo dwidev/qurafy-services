@@ -612,23 +612,58 @@ func (m *memStore) ListByGroupIDs(ctx context.Context, groupIDs []string) (map[s
 	return out, nil
 }
 
-func (m *memStore) ListPaged(ctx context.Context, groupID string, status *string, onDate *time.Time, openOnly bool, limit, offset int) ([]repository.RelaySlotRecord, int, error) {
+func (m *memStore) ListPaged(ctx context.Context, groupID string, filter repository.RelaySlotListFilter, limit, offset int) ([]repository.RelaySlotRecord, int, error) {
 	all, _ := m.ListByGroup(ctx, groupID)
 	filtered := make([]repository.RelaySlotRecord, 0, len(all))
 	for _, rec := range all {
-		if status != nil && string(rec.Status) != *status {
+		if filter.Status != nil && string(rec.Status) != *filter.Status {
 			continue
 		}
-		if onDate != nil && !sameDate(rec.ScheduledDate, *onDate) {
+		if filter.OnDate != nil && !sameDate(rec.ScheduledDate, *filter.OnDate) {
 			continue
 		}
 		// Terbuka = OpenForRelay (termasuk porsi lewat tenggat yang masih
 		// memegang pemilik aslinya), sejalan dengan ListRelaySlotsPaged.
-		if openOnly && !rec.OpenForRelay {
+		if filter.OpenOnly && !rec.OpenForRelay {
 			continue
+		}
+		// "Bagian saya" = porsi yang MASIH dipegang pemanggil (assignee_id).
+		if filter.MineUserID != "" {
+			if rec.AssigneeID == nil || *rec.AssigneeID != filter.MineUserID {
+				continue
+			}
 		}
 		filtered = append(filtered, rec)
 	}
+
+	// Cermin ORDER BY SQL: day_number & slot_start (terlama → terbaru), lalu
+	// surah/ayah; sort "newest" membalik urutannya.
+	sort.SliceStable(filtered, func(i, j int) bool {
+		a, b := filtered[i], filtered[j]
+		if a.DayNumber != b.DayNumber {
+			if filter.NewestFirst {
+				return a.DayNumber > b.DayNumber
+			}
+			return a.DayNumber < b.DayNumber
+		}
+		if !slotStartEqual(a.SlotStart, b.SlotStart) {
+			if filter.NewestFirst {
+				return slotStart(a.SlotStart) > slotStart(b.SlotStart)
+			}
+			return slotStart(a.SlotStart) < slotStart(b.SlotStart)
+		}
+		if a.StartSurah != b.StartSurah {
+			if filter.NewestFirst {
+				return a.StartSurah > b.StartSurah
+			}
+			return a.StartSurah < b.StartSurah
+		}
+		if filter.NewestFirst {
+			return a.StartAyah > b.StartAyah
+		}
+		return a.StartAyah < b.StartAyah
+	})
+
 	total := len(filtered)
 	if offset > total {
 		offset = total
@@ -638,6 +673,19 @@ func (m *memStore) ListPaged(ctx context.Context, groupID string, status *string
 		end = total
 	}
 	return filtered[offset:end], total, nil
+}
+
+// slotStart mengembalikan menit slot_start untuk perbandingan; nil → -1
+// (cermin NULLS FIRST: porsi tanpa jam tampil lebih dulu saat urut menaik).
+func slotStart(t *time.Time) int {
+	if t == nil {
+		return -1
+	}
+	return t.Hour()*60 + t.Minute()
+}
+
+func slotStartEqual(a, b *time.Time) bool {
+	return (a == nil) == (b == nil) && slotStart(a) == slotStart(b)
 }
 
 func (m *memStore) findRelaySlot(ctx context.Context, groupID, slotID string) (repository.RelaySlotRecord, bool, error) {

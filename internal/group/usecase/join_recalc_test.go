@@ -129,7 +129,7 @@ func TestRelaySlots_PaginationMeta(t *testing.T) {
 	g.IsStarted = true
 	store.groups[groupID] = g
 
-	page1, meta, err := svc.RelaySlots(ctx, groupID, "u-host", pagParams(10, 1), "all", nil)
+	page1, meta, err := svc.RelaySlots(ctx, groupID, "u-host", pagParams(10, 1), RelaySlotsOptions{Status: "all"})
 	if err != nil {
 		t.Fatalf("RelaySlots: %v", err)
 	}
@@ -140,7 +140,7 @@ func TestRelaySlots_PaginationMeta(t *testing.T) {
 		t.Fatalf("totalItems = %d, mau 25", meta.TotalItems)
 	}
 
-	page3, _, err := svc.RelaySlots(ctx, groupID, "u-host", pagParams(10, 3), "all", nil)
+	page3, _, err := svc.RelaySlots(ctx, groupID, "u-host", pagParams(10, 3), RelaySlotsOptions{Status: "all"})
 	if err != nil {
 		t.Fatalf("RelaySlots hal 3: %v", err)
 	}
@@ -176,7 +176,7 @@ func TestRelaySlots_FilterOpenPaginatesInQuery(t *testing.T) {
 	g.IsStarted = true
 	store.groups[groupID] = g
 
-	page1, meta, err := svc.RelaySlots(ctx, groupID, "u-host", pagParams(10, 1), "open", nil)
+	page1, meta, err := svc.RelaySlots(ctx, groupID, "u-host", pagParams(10, 1), RelaySlotsOptions{Status: "open"})
 	if err != nil {
 		t.Fatalf("RelaySlots open: %v", err)
 	}

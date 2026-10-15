@@ -17,6 +17,25 @@ type MemberRecord = memberRecord
 // RelaySlotRecord adalah view persistence satu porsi estafet.
 type RelaySlotRecord = relaySlotRecord
 
+// RelaySlotListFilter menyatukan filter papan giliran berpaginasi (§3.20.4).
+// Semua field opsional; nol-value berarti "tanpa filter" — jadi filter kosong
+// mereproduksi perilaku lama (seluruh papan, urut terlama → terbaru).
+type RelaySlotListFilter struct {
+	// Status menyaring kolom status ('scheduled'|'taken'|'done'|'missed');
+	// nil = semua status.
+	Status *string
+	// OnDate menyaring porsi tepat pada satu tanggal giliran; nil = semua tanggal.
+	OnDate *time.Time
+	// OpenOnly membatasi ke porsi terbuka (open_for_relay), terlepas dari assignee.
+	OpenOnly bool
+	// MineUserID membatasi ke porsi yang MASIH dipegang user ini (assignee_id),
+	// untuk filter "Bagian saya". String kosong = tanpa filter.
+	MineUserID string
+	// NewestFirst membalik urutan menjadi terbaru → terlama. false (bawaan) =
+	// terlama → terbaru, sesuai urutan papan sejak awal.
+	NewestFirst bool
+}
+
 // RelaySlotUpdate adalah satu perubahan porsi saat rekalkulasi komposisi.
 type RelaySlotUpdate = relaySlotUpdate
 
@@ -125,10 +144,10 @@ type RelaySlotRepository interface {
 	// ini tetap ada untuk kebutuhan lain yang benar-benar butuh barisnya.
 	ListByGroupIDs(ctx context.Context, groupIDs []string) (map[string][]RelaySlotRecord, error)
 	CountsByStatusForGroupIDs(ctx context.Context, groupIDs []string) (map[string]map[grouventity.RelaySlotStatus]int, error)
-	// ListPaged mengembalikan porsi satu halaman. Bila openOnly true, hanya
-	// porsi terbuka (open_for_relay, terlepas dari assignee) yang disertakan —
-	// filter dilakukan di query, bukan setelah fetch, agar paginasi & total benar.
-	ListPaged(ctx context.Context, groupID string, status *string, onDate *time.Time, openOnly bool, limit, offset int) ([]RelaySlotRecord, int, error)
+	// ListPaged mengembalikan porsi satu halaman. Filter dikerjakan DI QUERY
+	// (bukan setelah fetch) supaya paginasi & total akurat. Lihat
+	// RelaySlotListFilter untuk arti tiap filter.
+	ListPaged(ctx context.Context, groupID string, filter RelaySlotListFilter, limit, offset int) ([]RelaySlotRecord, int, error)
 	FindByID(ctx context.Context, groupID, slotID string) (RelaySlotRecord, bool, error)
 	// Take mengklaim porsi secara atomik. bool false = sudah diambil orang lain.
 	Take(ctx context.Context, groupID, slotID, userID string) (RelaySlotRecord, bool, error)

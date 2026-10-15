@@ -12,6 +12,24 @@ import (
 	"qurafy-services/pkg/timeutil"
 )
 
+// RelaySlotsOptions menampung filter papan giliran berpaginasi. Field kosong
+// mereproduksi perilaku lama: seluruh papan, urut terlama → terbaru.
+type RelaySlotsOptions struct {
+	// Status: "" / "all" = semua; "open" = porsi terbuka; atau salah satu
+	// status kolom ("scheduled"|"taken"|"done"|"missed").
+	Status string
+	// OnDate menyaring porsi tepat pada satu tanggal giliran; nil = semua.
+	OnDate *time.Time
+	// Today menyaring porsi tepat pada HARI INI menurut zona host grup.
+	// Di-resolve di service (server tahu TZ host; klien tidak). Bila true,
+	// ia menggantikan OnDate.
+	Today bool
+	// Mine membatasi ke giliran yang masih dipegang pemanggil.
+	Mine bool
+	// NewestFirst membalik urutan (terbaru → terlama); false = terlama → terbaru.
+	NewestFirst bool
+}
+
 // Detail mengembalikan seluruh data layar Detail dalam satu payload (§6.3):
 // group + members + potongan relaySlots + openRelayCount. Daftar bagian terbuka
 // TIDAK diikutkan di sini — klien memuatnya dari endpoint relay-slots
@@ -83,7 +101,13 @@ func (s *Service) Detail(ctx context.Context, groupID, userID string) (grouventi
 }
 
 // RelaySlots adalah papan giliran penuh, berpaginasi (§6.4).
-func (s *Service) RelaySlots(ctx context.Context, groupID, userID string, params pagination.Params, status string, onDate *time.Time) ([]grouventity.RelaySlot, pagination.Meta, error) {
+//
+// Filter (semua opsional, lihat handler untuk parsing):
+//   - status: all|scheduled|taken|done|missed|open
+//   - onDate: satu tanggal giliran
+//   - mine: hanya giliran milik pemanggil
+//   - sort: oldest (bawaan) | newest
+func (s *Service) RelaySlots(ctx context.Context, groupID, userID string, params pagination.Params, opts RelaySlotsOptions) ([]grouventity.RelaySlot, pagination.Meta, error) {
 	record, err := s.memberGroup(ctx, groupID, userID)
 	if err != nil {
 		return nil, pagination.Meta{}, err
@@ -96,7 +120,7 @@ func (s *Service) RelaySlots(ctx context.Context, groupID, userID string, params
 	// adanya ke query kolom status.
 	var statusFilter *string
 	openOnly := false
-	switch status {
+	switch opts.Status {
 	case "", "all":
 	case "open":
 		// Porsi terbuka adalah flag turunan, bukan kolom status. Filter ini
@@ -104,15 +128,31 @@ func (s *Service) RelaySlots(ctx context.Context, groupID, userID string, params
 		// halaman benar-benar berisi porsi terbuka dan `total` akurat.
 		openOnly = true
 	case "scheduled", "taken", "done", "missed":
-		value := status
+		value := opts.Status
 		statusFilter = &value
 	default:
 		return nil, pagination.Meta{}, apperror.WithMessage(apperror.ErrInvalidRequest, "status must be one of: all, scheduled, taken, done, missed, open")
 	}
 
+	filter := repository.RelaySlotListFilter{
+		Status:      statusFilter,
+		OnDate:      opts.OnDate,
+		OpenOnly:    openOnly,
+		NewestFirst: opts.NewestFirst,
+	}
+	// `date=today` di-resolve di sini memakai zona host: klien tak perlu (dan
+	// tak selalu bisa) menghitung tanggal hari ini dalam TZ grup.
+	if opts.Today {
+		today := s.todayIn(loc)
+		filter.OnDate = &today
+	}
+	if opts.Mine {
+		filter.MineUserID = userID
+	}
+
 	// Limit & offset datang dari handler (bawaan 20/halaman, §3.20.4).
 	limit := params.Limit
-	records, total, err := s.relaySlots.ListPaged(ctx, groupID, statusFilter, onDate, openOnly, limit, params.Offset())
+	records, total, err := s.relaySlots.ListPaged(ctx, groupID, filter, limit, params.Offset())
 	if err != nil {
 		return nil, pagination.Meta{}, err
 	}

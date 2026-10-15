@@ -347,7 +347,15 @@ WHERE s.group_id = sqlc.arg('group_id')
   AND (sqlc.narg('status')::text IS NULL OR s.status = sqlc.narg('status'))
   AND (sqlc.narg('date')::date IS NULL OR s.scheduled_date = sqlc.narg('date'))
   AND (NOT sqlc.arg('open_only')::boolean OR s.open_for_relay)
-ORDER BY s.day_number ASC, s.slot_start ASC NULLS FIRST, s.start_surah, s.start_ayah
+  AND (sqlc.narg('mine_user_id')::uuid IS NULL OR s.assignee_id = sqlc.narg('mine_user_id'))
+ORDER BY
+  CASE WHEN sqlc.arg('newest_first')::boolean THEN s.day_number END DESC,
+  CASE WHEN sqlc.arg('newest_first')::boolean THEN s.slot_start END DESC NULLS LAST,
+  CASE WHEN sqlc.arg('newest_first')::boolean THEN s.start_surah END DESC,
+  CASE WHEN sqlc.arg('newest_first')::boolean THEN s.start_ayah END DESC,
+  s.day_number ASC,
+  s.slot_start ASC NULLS FIRST,
+  s.start_surah, s.start_ayah
 LIMIT sqlc.arg('limit') OFFSET sqlc.arg('offset');
 
 -- name: CountRelaySlots :one
@@ -355,7 +363,8 @@ SELECT count(*) FROM group_relay_slots
 WHERE group_id = sqlc.arg('group_id')
   AND (sqlc.narg('status')::text IS NULL OR status = sqlc.narg('status'))
   AND (sqlc.narg('date')::date IS NULL OR scheduled_date = sqlc.narg('date'))
-  AND (NOT sqlc.arg('open_only')::boolean OR open_for_relay);
+  AND (NOT sqlc.arg('open_only')::boolean OR open_for_relay)
+  AND (sqlc.narg('mine_user_id')::uuid IS NULL OR assignee_id = sqlc.narg('mine_user_id'));
 
 -- name: FindRelaySlotByID :one
 SELECT * FROM group_relay_slots WHERE id = $1 AND group_id = $2;

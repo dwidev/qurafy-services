@@ -191,13 +191,15 @@ WHERE group_id = $1
   AND ($2::text IS NULL OR status = $2)
   AND ($3::date IS NULL OR scheduled_date = $3)
   AND (NOT $4::boolean OR open_for_relay)
+  AND ($5::uuid IS NULL OR assignee_id = $5)
 `
 
 type CountRelaySlotsParams struct {
-	GroupID  pgtype.UUID
-	Status   pgtype.Text
-	Date     pgtype.Date
-	OpenOnly bool
+	GroupID    pgtype.UUID
+	Status     pgtype.Text
+	Date       pgtype.Date
+	OpenOnly   bool
+	MineUserID pgtype.UUID
 }
 
 func (q *Queries) CountRelaySlots(ctx context.Context, arg CountRelaySlotsParams) (int64, error) {
@@ -206,6 +208,7 @@ func (q *Queries) CountRelaySlots(ctx context.Context, arg CountRelaySlotsParams
 		arg.Status,
 		arg.Date,
 		arg.OpenOnly,
+		arg.MineUserID,
 	)
 	var count int64
 	err := row.Scan(&count)
@@ -2442,17 +2445,27 @@ WHERE s.group_id = $1
   AND ($2::text IS NULL OR s.status = $2)
   AND ($3::date IS NULL OR s.scheduled_date = $3)
   AND (NOT $4::boolean OR s.open_for_relay)
-ORDER BY s.day_number ASC, s.slot_start ASC NULLS FIRST, s.start_surah, s.start_ayah
-LIMIT $6 OFFSET $5
+  AND ($5::uuid IS NULL OR s.assignee_id = $5)
+ORDER BY
+  CASE WHEN $6::boolean THEN s.day_number END DESC,
+  CASE WHEN $6::boolean THEN s.slot_start END DESC NULLS LAST,
+  CASE WHEN $6::boolean THEN s.start_surah END DESC,
+  CASE WHEN $6::boolean THEN s.start_ayah END DESC,
+  s.day_number ASC,
+  s.slot_start ASC NULLS FIRST,
+  s.start_surah, s.start_ayah
+LIMIT $8 OFFSET $7
 `
 
 type ListRelaySlotsPagedParams struct {
-	GroupID  pgtype.UUID
-	Status   pgtype.Text
-	Date     pgtype.Date
-	OpenOnly bool
-	Offset   int32
-	Limit    int32
+	GroupID     pgtype.UUID
+	Status      pgtype.Text
+	Date        pgtype.Date
+	OpenOnly    bool
+	MineUserID  pgtype.UUID
+	NewestFirst bool
+	Offset      int32
+	Limit       int32
 }
 
 type ListRelaySlotsPagedRow struct {
@@ -2499,6 +2512,8 @@ func (q *Queries) ListRelaySlotsPaged(ctx context.Context, arg ListRelaySlotsPag
 		arg.Status,
 		arg.Date,
 		arg.OpenOnly,
+		arg.MineUserID,
+		arg.NewestFirst,
 		arg.Offset,
 		arg.Limit,
 	)

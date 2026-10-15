@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -49,6 +48,9 @@ func (h *Handler) Detail(w http.ResponseWriter, r *http.Request) {
 }
 
 // RelaySlots — GET /groups/{groupId}/relay-slots. Papan penuh berpaginasi (§6.4).
+//
+// Query: status, date (YYYY-MM-DD atau "today"), mine (true/false), sort
+// (oldest|newest), page, limit.
 func (h *Handler) RelaySlots(w http.ResponseWriter, r *http.Request) {
 	userID, ok := h.userID(w, r)
 	if !ok {
@@ -57,19 +59,47 @@ func (h *Handler) RelaySlots(w http.ResponseWriter, r *http.Request) {
 
 	query := r.URL.Query()
 	params := relaySlotsParams(r)
-	status := strings.TrimSpace(query.Get("status"))
 
-	var onDate *time.Time
-	if raw := strings.TrimSpace(query.Get("date")); raw != "" {
-		parsed, err := timeutil.ParseDate(raw)
-		if err != nil {
-			httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "date must be YYYY-MM-DD"))
-			return
-		}
-		onDate = &parsed
+	opts := usecase.RelaySlotsOptions{
+		Status: strings.TrimSpace(query.Get("status")),
 	}
 
-	slots, meta, err := h.groups.RelaySlots(r.Context(), chi.URLParam(r, "groupId"), userID, params, status, onDate)
+	// date: "today" → server resolve ke hari ini di zona host (klien tak perlu
+	// tahu TZ grup); selain itu tanggal eksplisit YYYY-MM-DD.
+	switch raw := strings.TrimSpace(query.Get("date")); {
+	case raw == "":
+	case strings.EqualFold(raw, "today"):
+		opts.Today = true
+	default:
+		parsed, err := timeutil.ParseDate(raw)
+		if err != nil {
+			httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "date must be YYYY-MM-DD or \"today\""))
+			return
+		}
+		opts.OnDate = &parsed
+	}
+
+	// mine: hanya giliran milik pemanggil. Terima "true"/"1"; selain itu false.
+	switch raw := strings.TrimSpace(query.Get("mine")); raw {
+	case "", "false", "0":
+	case "true", "1":
+		opts.Mine = true
+	default:
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "mine must be true or false"))
+		return
+	}
+
+	// sort: oldest (bawaan) → terlama dulu; newest → terbaru dulu.
+	switch strings.TrimSpace(query.Get("sort")) {
+	case "", "oldest":
+	case "newest":
+		opts.NewestFirst = true
+	default:
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "sort must be one of: oldest, newest"))
+		return
+	}
+
+	slots, meta, err := h.groups.RelaySlots(r.Context(), chi.URLParam(r, "groupId"), userID, params, opts)
 	if err != nil {
 		httpresponse.AppError(w, err)
 		return

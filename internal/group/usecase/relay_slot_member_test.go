@@ -84,7 +84,7 @@ func TestRelaySlotMember_HostSeesIdentity(t *testing.T) {
 	svc, _, groupID := seedMemberObjectGroup(t)
 	ctx := context.Background()
 
-	slots, _, err := svc.RelaySlots(ctx, groupID, "u-host", pagParams(20, 1), "", nil)
+	slots, _, err := svc.RelaySlots(ctx, groupID, "u-host", pagParams(20, 1), RelaySlotsOptions{Status: ""})
 	if err != nil {
 		t.Fatalf("RelaySlots: %v", err)
 	}
@@ -120,7 +120,7 @@ func TestRelaySlotMember_PlainMemberSeesIdentity(t *testing.T) {
 		MembershipStatus: grouventity.MembershipActive, JoinedAt: time.Now(), Name: "Anggota Biasa",
 	})
 
-	slots, _, err := svc.RelaySlots(context.Background(), groupID, "u-plain", pagParams(20, 1), "", nil)
+	slots, _, err := svc.RelaySlots(context.Background(), groupID, "u-plain", pagParams(20, 1), RelaySlotsOptions{Status: ""})
 	if err != nil {
 		t.Fatalf("RelaySlots: %v", err)
 	}
@@ -142,7 +142,7 @@ func TestRelaySlotMember_NoHolderHasNoMember(t *testing.T) {
 	svc, _, groupID := seedMemberObjectGroup(t)
 	ctx := context.Background()
 
-	slots, _, err := svc.RelaySlots(ctx, groupID, "u-host", pagParams(20, 1), "", nil)
+	slots, _, err := svc.RelaySlots(ctx, groupID, "u-host", pagParams(20, 1), RelaySlotsOptions{Status: ""})
 	if err != nil {
 		t.Fatalf("RelaySlots: %v", err)
 	}
@@ -176,7 +176,7 @@ func TestRelaySlotMember_RecordIdentityWins(t *testing.T) {
 	}
 	store.slots[groupID] = slotsList
 
-	slots, _, err := svc.RelaySlots(context.Background(), groupID, "u-host", pagParams(20, 1), "", nil)
+	slots, _, err := svc.RelaySlots(context.Background(), groupID, "u-host", pagParams(20, 1), RelaySlotsOptions{Status: ""})
 	if err != nil {
 		t.Fatalf("RelaySlots: %v", err)
 	}
@@ -234,7 +234,7 @@ func TestRelaySlotMember_LeftMemberDoneSlotShowsIdentity(t *testing.T) {
 	store.groups[groupID] = g
 
 	// Anggota lain memandang papan — bukan host, dan pemegangnya sudah keluar.
-	slots, _, err := svc.RelaySlots(context.Background(), groupID, "u-viewer", pagParams(20, 1), "done", nil)
+	slots, _, err := svc.RelaySlots(context.Background(), groupID, "u-viewer", pagParams(20, 1), RelaySlotsOptions{Status: "done"})
 	if err != nil {
 		t.Fatalf("RelaySlots: %v", err)
 	}
@@ -294,7 +294,7 @@ func TestRelaySlotMember_ActiveNoConsentVisible(t *testing.T) {
 		MembershipStatus: grouventity.MembershipActive, JoinedAt: time.Now(), Name: "Pemandang",
 	})
 
-	got, _, err := svc.RelaySlots(context.Background(), groupID, "u-viewer2", pagParams(20, 1), "done", nil)
+	got, _, err := svc.RelaySlots(context.Background(), groupID, "u-viewer2", pagParams(20, 1), RelaySlotsOptions{Status: "done"})
 	if err != nil {
 		t.Fatalf("RelaySlots: %v", err)
 	}
@@ -323,7 +323,7 @@ func slotByID(slots []grouventity.RelaySlot, id string) *grouventity.RelaySlot {
 func TestRelaySlotMember_JSONShape(t *testing.T) {
 	svc, _, groupID := seedMemberObjectGroup(t)
 
-	slots, _, err := svc.RelaySlots(context.Background(), groupID, "u-host", pagParams(20, 1), "", nil)
+	slots, _, err := svc.RelaySlots(context.Background(), groupID, "u-host", pagParams(20, 1), RelaySlotsOptions{Status: ""})
 	if err != nil {
 		t.Fatalf("RelaySlots: %v", err)
 	}

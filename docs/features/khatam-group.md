@@ -631,12 +631,16 @@ Sumber **papan penuh** — detail grup hanya kirim potongan (§6.3).
 
 **Query:**
 
-| Param    | Default | Catatan                                                                                             |
-| -------- | ------- | --------------------------------------------------------------------------------------------------- |
-| `page`   | `1`     | Halaman (1-based).                                                                                  |
-| `limit`  | `20`    | Jumlah per halaman; maksimum 50 (dijepit bila lebih).                                                |
-| `status` | `all`   | Filter opsional: `scheduled` \| `taken` \| `done` \| `missed` \| `open` (porsi terbuka) \| `all`. `open` difilter **di query** (`open_for_relay`), bukan setelah fetch — agar satu halaman berisi porsi terbuka saja dan `totalItems` akurat. |
-| `date`   | —       | Opsional, `YYYY-MM-DD`, untuk lompat ke satu hari tertentu.                                         |
+| Param    | Default  | Catatan                                                                                             |
+| -------- | -------- | --------------------------------------------------------------------------------------------------- |
+| `page`   | `1`      | Halaman (1-based).                                                                                  |
+| `limit`  | `20`     | Jumlah per halaman; maksimum 50 (dijepit bila lebih).                                                |
+| `status` | `all`    | Filter opsional: `scheduled` \| `taken` \| `done` \| `missed` \| `open` (porsi terbuka) \| `all`. `open` difilter **di query** (`open_for_relay`), bukan setelah fetch — agar satu halaman berisi porsi terbuka saja dan `totalItems` akurat. |
+| `date`   | —        | Opsional. `YYYY-MM-DD` untuk lompat ke satu hari, atau **`today`** = hari ini menurut **zona host** (server yang resolve; klien tak perlu tahu TZ grup). |
+| `mine`   | `false`  | `true` = hanya giliran yang **masih dipegang pemanggil** (`assigneeId` = pemanggil). Porsi yang sudah dilepas/di-relay ke orang lain tak ikut. |
+| `sort`   | `oldest` | `oldest` = terlama → terbaru (bawaan). `newest` = terbaru → terlama.                                 |
+
+> **Filter dapat digabung (AND).** Contoh: `?date=today&mine=true&sort=newest` = giliran hari ini milik pemanggil, terbaru dulu. Tanpa param apa pun, respons **persis** seperti sebelumnya.
 
 **Response `200`** — envelope paginasi `api-contract.md` §0: `data` = **array** `RelaySlot` (urut waktu), plus key sibling `pagination`:
 
@@ -649,7 +653,7 @@ Sumber **papan penuh** — detail grup hanya kirim potongan (§6.3).
 }
 ```
 
-**Error:** `400 INVALID_REQUEST` (`date`/`status` tak sah) · `403 GROUP_NOT_MEMBER`.
+**Error:** `400 INVALID_REQUEST` (`date`/`status`/`mine`/`sort` tak sah) · `403 GROUP_NOT_MEMBER`.
 
 ---
 
