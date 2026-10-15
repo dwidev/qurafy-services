@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"qurafy-services/internal/notification/entity"
+	"qurafy-services/pkg/push"
 )
 
 // RecordGroupTurn records "giliran hari ini" (group_turn_today) for one member.
@@ -99,15 +100,127 @@ func (s *Service) RecordMemberJoined(ctx context.Context, groupID, groupName, ne
 // host does not need the member-joined broadcast here — only one person is meant
 // to know, and only the host is waiting on the roster.
 //
+// Unlike the other group broadcasts, this one delivers its push IMMEDIATELY when
+// a sender is wired (see deliverImmediate): the host is actively waiting for the
+// first person to take their invitation, so a 60-second flush delay reads as a
+// broken invite. The row is written exactly as the job would write it, then its
+// push status is settled here — 'sent', 'skipped', or 'failed' — so the job never
+// picks it up and pushes a second time. A failed push does not lose the notice:
+// the row stays in the list, only the push is settled. This path is deliberately
+// exempt from quiet hours and the daily group ceiling: it is a one-to-one
+// operational notice to the host, not a broadcast, and missing it while the host
+// is watching is worse than a push during a quiet window.
+//
 // It returns how many rows were newly created (0 or 1).
 func (s *Service) RecordInviteAccepted(ctx context.Context, groupID, groupName, newMemberID, hostUserID string) (int, error) {
 	if strings.TrimSpace(groupID) == "" || strings.TrimSpace(newMemberID) == "" || strings.TrimSpace(hostUserID) == "" {
 		return 0, nil
 	}
 
+	enabled, err := s.groupEnabled(ctx, hostUserID)
+	if err != nil {
+		return 0, err
+	}
+
+	// groupEnabled=false silences the whole category, this notice included: the
+	// host asked for no group notifications at all (BR-NOTIF-14).
+	if !enabled {
+		return 0, nil
+	}
+
+	localDate, err := s.localDateFor(ctx, hostUserID, s.now())
+	if err != nil {
+		return 0, err
+	}
+
 	message := RenderGroup(entity.KindGroupInviteAccepted, groupName)
 
-	return s.recordGroupBroadcast(ctx, entity.KindGroupInviteAccepted, groupID, groupName, newMemberID, message, []string{hostUserID})
+	item, created, err := s.items.Create(ctx, entity.Item{
+		UserID:     hostUserID,
+		Category:   entity.CategoryKelompok,
+		Kind:       entity.KindGroupInviteAccepted,
+		LocalDate:  localDate,
+		Title:      message.Title,
+		Body:       message.Body,
+		Payload:    groupPayload(entity.KindGroupInviteAccepted, groupID, groupName),
+		SourceID:   &groupID,
+		DedupKey:   groupBroadcastDedupKey(entity.KindGroupInviteAccepted, groupID, newMemberID, hostUserID, localDate),
+		PushStatus: entity.PushPending,
+	})
+	if err != nil {
+		return 0, err
+	}
+
+	if !created {
+		// Dedup: this exact notice already exists. Nothing new to push.
+		return 0, nil
+	}
+
+	// Deliver right away. The row is written first and always kept, so a failed
+	// push still leaves the notice in the list; only its push status is settled.
+	s.deliverImmediate(ctx, item)
+
+	return 1, nil
+}
+
+// deliverImmediate pushes one just-created row without waiting for the job. It is
+// used only by the invite-accepted notice (see RecordInviteAccepted) — the one
+// place where the row is written and delivered in the same request because the
+// recipient is actively waiting.
+//
+// It reuses the same transport and token registry as the job, so a token the
+// provider reports as gone is still retired. It does NOT consult quiet hours or
+// the daily ceiling: those are the job's rules for the ordinary queue, and this
+// path is the deliberate exception while the host is watching for the first
+// taker.
+//
+// Unlike the job, this path never leaves the row for a later tick: the row is
+// always settled here — 'sent' on success, 'skipped' with no device, 'failed' on
+// a transport error or a total rejection. That keeps the job from picking the
+// row up again and pushing a second time, so a failure simply stays a failure
+// (the notice is still in the list, which is the product).
+func (s *Service) deliverImmediate(ctx context.Context, item entity.Item) {
+	if s.sender == nil || s.devices == nil {
+		// No transport wired: settle the row as failed rather than leaving it
+		// pending, so the job does not deliver it on a later tick.
+		_ = s.items.MarkPushTerminal(ctx, item.ID, entity.PushFailed)
+		return
+	}
+
+	tokensByUser, err := s.devices.ActiveTokensForUsers(ctx, []string{item.UserID})
+	if err != nil {
+		_ = s.items.MarkPushTerminal(ctx, item.ID, entity.PushFailed)
+		return
+	}
+
+	tokens := tokensByUser[item.UserID]
+	if len(tokens) == 0 {
+		_ = s.items.MarkPushTerminal(ctx, item.ID, entity.PushSkipped)
+		return
+	}
+
+	result, err := s.sender.Send(ctx, push.Message{
+		Title:     item.Title,
+		Body:      item.Body,
+		Data:      item.Payload,
+		Tokens:    tokens,
+		ChannelID: push.ChannelNotifications,
+	})
+	if err != nil {
+		_ = s.items.MarkPushTerminal(ctx, item.ID, entity.PushFailed)
+		return
+	}
+
+	if len(result.StaleTokens) > 0 {
+		_ = s.devices.InvalidateTokens(ctx, result.StaleTokens)
+	}
+
+	if result.SuccessCount == 0 {
+		_ = s.items.MarkPushTerminal(ctx, item.ID, entity.PushFailed)
+		return
+	}
+
+	_ = s.items.MarkPushed(ctx, item.ID, result.MessageID, result.SuccessCount, s.now())
 }
 
 // RecordGroupCompleted records "kelompok selesai" to every member. It is called

@@ -8,8 +8,46 @@ import (
 	"qurafy-services/internal/notification/entity"
 	"qurafy-services/internal/notification/repository"
 	"qurafy-services/pkg/entitlement"
+	"qurafy-services/pkg/push"
 	"qurafy-services/pkg/quiethours"
 )
+
+// fakeSender records the push messages it was asked to deliver and returns a
+// canned result, so a test can prove the immediate-delivery path actually called
+// the transport (and with which tokens) without a network.
+type fakeSender struct {
+	mu       sync.Mutex
+	messages []push.Message
+	result   push.Result
+	err      error
+}
+
+func (f *fakeSender) Send(_ context.Context, message push.Message) (push.Result, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.messages = append(f.messages, message)
+
+	if f.err != nil {
+		return push.Result{}, f.err
+	}
+
+	result := f.result
+	if result.MessageID == "" && result.SuccessCount == 0 && result.FailureCount == 0 {
+		// Default: a clean single-token success, so a test that does not care
+		// about the provider outcome still exercises the 'sent' write.
+		result = push.Result{SuccessCount: 1, MessageID: "msg-1"}
+	}
+
+	return result, nil
+}
+
+func (f *fakeSender) sent() []push.Message {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return append([]push.Message(nil), f.messages...)
+}
 
 // fakeItemRepo is an in-memory notification list. It enforces the dedup key the
 // same way the unique index does, because most of what these tests check is that

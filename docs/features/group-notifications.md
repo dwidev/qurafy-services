@@ -485,6 +485,8 @@ bukan seluruh anggota. Jadi `group_invite_accepted`:
 - body = `"Seseorang bergabung ke {groupName}. Kelompokmu bertambah satu anggota — saat waktunya tiba, perjalanan akan dibagi bersama."` (bicara soal kelompok bertambah, bukan porsi; "seseorang bergabung" netral karena pintunya adalah kode undangan, yang bisa berupa undangan personal maupun tautan yang dibagikan);
 - kind & dedup key tersendiri, sehingga app/analitik bisa membedakannya dari join biasa.
 
+**Push langsung (pengecualian tunggal).** Berbeda dari semua notifikasi kelompok lain, `group_invite_accepted` **tidak menunggu notification job**: begitu baris ditulis, `RecordInviteAccepted` (`internal/notification/usecase/group.go`) memanggil `deliverImmediate`, yang mengirim push FCM ke perangkat host pada panggilan yang sama — tanpa jam tenang, tanpa kuota kelompok. Host sedang menunggu taker pertama, jadi jeda flush 60 detik terasa seperti undangan yang rusak. `groupEnabled=false` tetap dihormati (tidak ada baris & push). Status push diselesaikan saat itu juga (`sent` / `skipped` / `failed`; tidak pernah `pending`) supaya job tidak mengirim ulang — gagal berarti gagal, tapi barisnya tetap ada di list.
+
 Begitu grup sudah berjalan, baik accept maupun join kembali memakai `group_member_joined` (a) — karena kini porsi memang dibagi ulang, jadi wordingnya kembali benar.
 
 ### 10.4 Kelompok selesai (`group_completed`) — inline

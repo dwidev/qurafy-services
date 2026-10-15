@@ -2,11 +2,13 @@ package usecase
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	"qurafy-services/internal/notification/entity"
+	"qurafy-services/pkg/push"
 	"qurafy-services/pkg/quiethours"
 )
 
@@ -337,6 +339,129 @@ func TestRecordInviteAcceptedIsEventScopedNotDayScoped(t *testing.T) {
 	}
 	if created != 0 {
 		t.Errorf("expected 0 rows on repeat accept, got %d", created)
+	}
+}
+
+// TestRecordInviteAcceptedPushesImmediatelyToHost proves the immediate path: with
+// a sender and a host device wired, the invite-accepted notice goes out in the
+// same call and the row is marked 'sent' — no waiting for the job's next tick.
+func TestRecordInviteAcceptedPushesImmediatelyToHost(t *testing.T) {
+	items := &fakeItemRepo{}
+	preferences := newFakePreferencesRepo()
+	devices := &fakeDevices{tokens: map[string][]string{"user-host": {"token-host"}}}
+	sender := &fakeSender{}
+
+	service := newTestService(
+		items, newFakeDailyVerseRepo(), preferences, poolOf(3),
+		devices, &fakeProgress{}, &fakeSchedule{schedule: defaultScheduleFor()},
+	).WithSender(sender)
+
+	if _, err := service.RecordInviteAccepted(
+		context.Background(), "group-1", "Grup Keluarga", "user-new", "user-host",
+	); err != nil {
+		t.Fatalf("record invite accepted: %v", err)
+	}
+
+	sent := sender.sent()
+	if len(sent) != 1 {
+		t.Fatalf("expected the push to go out immediately, got %d sends", len(sent))
+	}
+
+	if got := sent[0].Tokens; len(got) != 1 || got[0] != "token-host" {
+		t.Errorf("expected the host's token, got %v", got)
+	}
+	if sent[0].ChannelID != push.ChannelNotifications {
+		t.Errorf("expected the notifications channel, got %q", sent[0].ChannelID)
+	}
+	if len(items.items) != 1 || items.items[0].PushStatus != entity.PushSent {
+		t.Fatalf("expected the row marked 'sent', got %+v", items.items)
+	}
+}
+
+// TestRecordInviteAcceptedSettlesFailure proves a failed push is recorded as
+// terminal ('failed') rather than left 'pending': the row stays in the list, but
+// the job must not pick it up and push it a second time.
+func TestRecordInviteAcceptedSettlesFailure(t *testing.T) {
+	items := &fakeItemRepo{}
+	preferences := newFakePreferencesRepo()
+	devices := &fakeDevices{tokens: map[string][]string{"user-host": {"token-host"}}}
+	sender := &fakeSender{err: errors.New("provider down")}
+
+	service := newTestService(
+		items, newFakeDailyVerseRepo(), preferences, poolOf(3),
+		devices, &fakeProgress{}, &fakeSchedule{schedule: defaultScheduleFor()},
+	).WithSender(sender)
+
+	created, err := service.RecordInviteAccepted(
+		context.Background(), "group-1", "Grup Keluarga", "user-new", "user-host",
+	)
+	if err != nil {
+		t.Fatalf("record invite accepted must not fail on a push error: %v", err)
+	}
+
+	// The notice is still written — a failed push never loses the list row.
+	if created != 1 || len(items.items) != 1 {
+		t.Fatalf("expected the row to still be written, got created=%d rows=%d", created, len(items.items))
+	}
+	if items.items[0].PushStatus != entity.PushFailed {
+		t.Errorf("expected the row settled as 'failed', got %q", items.items[0].PushStatus)
+	}
+}
+
+// TestRecordInviteAcceptedSkipsWithoutToken proves the tokenless case is settled
+// as 'skipped' (not left pending), so the job does not retry it.
+func TestRecordInviteAcceptedSkipsWithoutToken(t *testing.T) {
+	items := &fakeItemRepo{}
+	preferences := newFakePreferencesRepo()
+	sender := &fakeSender{}
+
+	service := newTestService(
+		items, newFakeDailyVerseRepo(), preferences, poolOf(3),
+		&fakeDevices{}, &fakeProgress{}, &fakeSchedule{schedule: defaultScheduleFor()},
+	).WithSender(sender)
+
+	if _, err := service.RecordInviteAccepted(
+		context.Background(), "group-1", "Grup Keluarga", "user-new", "user-host",
+	); err != nil {
+		t.Fatalf("record invite accepted: %v", err)
+	}
+
+	if len(sender.sent()) != 0 {
+		t.Errorf("expected no send without a device, got %d", len(sender.sent()))
+	}
+	if len(items.items) != 1 || items.items[0].PushStatus != entity.PushSkipped {
+		t.Fatalf("expected the row settled as 'skipped', got %+v", items.items)
+	}
+}
+
+// TestRecordInviteAcceptedRespectsGroupDisabled proves groupEnabled=false still
+// silences this path: no row and no push, the same as every other group notice.
+func TestRecordInviteAcceptedRespectsGroupDisabled(t *testing.T) {
+	items := &fakeItemRepo{}
+	preferences := newFakePreferencesRepo()
+	if _, err := preferences.Upsert(context.Background(), entity.Preferences{UserID: "user-host", GroupEnabled: false}); err != nil {
+		t.Fatalf("seed preferences: %v", err)
+	}
+	devices := &fakeDevices{tokens: map[string][]string{"user-host": {"token-host"}}}
+	sender := &fakeSender{}
+
+	service := newTestService(
+		items, newFakeDailyVerseRepo(), preferences, poolOf(3),
+		devices, &fakeProgress{}, &fakeSchedule{schedule: defaultScheduleFor()},
+	).WithSender(sender)
+
+	created, err := service.RecordInviteAccepted(
+		context.Background(), "group-1", "Grup Keluarga", "user-new", "user-host",
+	)
+	if err != nil {
+		t.Fatalf("record invite accepted: %v", err)
+	}
+
+	if created != 0 || len(items.items) != 0 {
+		t.Errorf("groupEnabled=false must write nothing, got created=%d rows=%d", created, len(items.items))
+	}
+	if len(sender.sent()) != 0 {
+		t.Errorf("groupEnabled=false must push nothing, got %d", len(sender.sent()))
 	}
 }
 

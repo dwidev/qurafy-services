@@ -17,10 +17,10 @@ Dokumen ini adalah ringkasan observasional; spesifikasi lengkap dan keputusan de
 | `group_turn_today` | Porsi estafet jatuh pada **hari ini** (TZ host) | **Scheduler** — group job (tiap 5 menit) | Scheduler | Pemegang porsi itu saja |
 | `group_relay_opened` | Ada porsi **baru terbuka untuk relay** | **Scheduler** (porsi lewat tenggat) **+ Realtime** (saat anggota keluar) | Campuran | Semua anggota aktif |
 | `group_member_joined` | Anggota baru bergabung **saat grup sudah berjalan** (join by code / accept) | **Realtime (inline)** | Realtime | Host + anggota aktif lain (kecuali anggota baru) |
-| `group_invite_accepted` | Undangan **diterima saat grup BELUM mulai** | **Realtime (inline)** — accept invitation | Realtime | **Host saja** |
+| `group_invite_accepted` | Undangan **diterima saat grup BELUM mulai** | **Realtime (inline)** — accept invitation | **Realtime (push langsung)** | **Host saja** |
 | `group_completed` | Porsi **terakhir** dituntaskan (transisi active → completed) | **Realtime (inline)** — pada sesi baca terakhir | Realtime | Semua anggota aktif |
 
-> **Penting:** "Realtime" di sini berarti **baris notifikasi dibuat segera** (inline, dalam request handler, best-effort di goroutine). **Push ke perangkat tidak pernah dikirim langsung** dari jalur ini — semua baris masuk `notification_items` dengan `PushStatus = pending`, lalu **notification job (tiap 60 detik)** yang mengirim.
+> **Penting:** "Realtime" di sini berarti **baris notifikasi dibuat segera** (inline, dalam request handler, best-effort di goroutine). Untuk hampir semua jenis, **push ke perangkat tidak dikirim langsung** — baris masuk `notification_items` dengan `PushStatus = pending`, lalu **notification job (tiap 60 detik)** yang mengirim. **Pengecualian tunggal: `group_invite_accepted`** (join sebelum grup mulai), yang mengirim push FCM **langsung** ke host (lihat §3.3b) — tanpa jam tenang, tanpa kuota kelompok, dan status push-nya diselesaikan saat itu juga.
 
 ---
 
@@ -131,7 +131,11 @@ Keduanya memanggil `s.notifyMemberJoined(...)`, yang menulis baris di goroutine 
 
 **Kenapa kind terpisah dari `group_member_joined`:** sebelum grup mulai **belum ada porsi**, sehingga body member-joined ("porsi bacaan kelompokmu sudah diperbarui — cek porsi terbarumu") **tidak benar**. Wording kind ini bicara soal kelompok bertambah, bukan porsi.
 
-**Realtime?** Ya untuk pembuatan baris. Push tetap lewat notification job.
+**Realtime?** Ya, **baris dan push keduanya realtime**. Ini **satu-satunya** notifikasi kelompok yang tidak menunggu notification job: setelah baris ditulis (`internal/notification/usecase/group.go::RecordInviteAccepted`), `deliverImmediate` langsung mengirim push FCM ke perangkat host pada panggilan yang sama. Alasannya: host sedang menunggu orang pertama mengambil undangannya, sehingga jeda flush 60 detik terasa seperti undangan yang rusak.
+
+**Pengecualian aturan:** jalur ini **sengaja mengabaikan jam tenang dan kuota kelompok 10/hari**. Ia bukan broadcast melainkan pemberitahuan operasional satu-ke-satu ke host; melewatkannya saat host menunggu lebih buruk daripada push di jam tenang. `groupEnabled=false` **tetap** dihormati (tidak ada baris, tidak ada push) — BR-NOTIF-14.
+
+**Bila push gagal:** baris **tetap** tercatat di list (produk tetap utuh); status push-nya diselesaikan di sini juga — `sent` (sukses), `skipped` (tanpa perangkat), atau `failed` (error transport / semua token ditolak). Baris **tidak pernah** ditinggalkan `pending`, sehingga job tidak mengambilnya dan mengirim ulang (mencegah push dobel). Tidak ada retry: gagal berarti gagal.
 
 **Penerima:** **host saja** (`record.HostUserID`) — orang yang menunggu konfirmasi bahwa undangannya diambil. Anggota lain tak perlu tahu roster sebelum hari pertama. Bila `newMemberID == hostUserID` (host re-join) tidak ada notif.
 

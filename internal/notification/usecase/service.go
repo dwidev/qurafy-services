@@ -8,6 +8,7 @@ import (
 	"qurafy-services/internal/notification/entity"
 	"qurafy-services/internal/notification/repository"
 	"qurafy-services/pkg/entitlement"
+	"qurafy-services/pkg/push"
 	"qurafy-services/pkg/timeutil"
 )
 
@@ -75,6 +76,12 @@ type Service struct {
 	recap       RecapReader
 	tiers       entitlement.Resolver
 	now         func() time.Time
+	// sender is the FCM transport, used only by the immediate-delivery paths
+	// (see deliverImmediate). It is optional: without it those paths settle the
+	// row as failed instead of delivering it. The job owns its own sender and
+	// still flushes the ordinary queue, so wiring this never takes delivery away
+	// from it.
+	sender push.Sender
 }
 
 // New builds the notification service. The readers are optional so the settings
@@ -126,6 +133,19 @@ func (s *Service) WithTierProvider(provider TierProvider) *Service {
 func (s *Service) WithClock(now func() time.Time) *Service {
 	if now != nil {
 		s.now = now
+	}
+
+	return s
+}
+
+// WithSender wires the FCM transport used by the immediate-delivery paths
+// (currently only the host's "undangan diterima" notice, see RecordInviteAccepted).
+// It is optional: with no sender those paths settle the row as failed rather than
+// leaving it for the job, so a misconfiguration disables that one notice's push
+// without silently rerouting it through the queue.
+func (s *Service) WithSender(sender push.Sender) *Service {
+	if sender != nil {
+		s.sender = sender
 	}
 
 	return s

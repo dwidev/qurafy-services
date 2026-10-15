@@ -67,11 +67,18 @@ func New(ctx context.Context, cfg appconfig.Config, logger *slog.Logger) (app *C
 		return nil, fmt.Errorf("open infrastructure: %w", err)
 	}
 
+	// The FCM sender is built before the services so the notification service can
+	// hold it for its immediate-delivery paths (the host's invite-accepted push).
+	// The job still receives the same sender for the ordinary queue.
+	sender := buildFCMSender(ctx, infra.firebaseApp, logger)
+
 	svc, svcErr := buildServices(cfg, infra, logger)
 	if svcErr != nil {
 		infra.close()
 		return nil, fmt.Errorf("build services: %w", svcErr)
 	}
+
+	svc.notification.WithSender(sender)
 
 	return &Container{
 		DB:    infra.dbPool,
@@ -88,7 +95,7 @@ func New(ctx context.Context, cfg appconfig.Config, logger *slog.Logger) (app *C
 		svc:                 svc,
 		handlers:            buildHandlers(svc, buildIAPVerifier(cfg), logger),
 		jobs:                buildJobs(svc, cfg, infra.redis, logger),
-		sender:              buildFCMSender(ctx, infra.firebaseApp, logger),
+		sender:              sender,
 		logger:              logger,
 		authReadyFlag:       true,
 	}, nil
