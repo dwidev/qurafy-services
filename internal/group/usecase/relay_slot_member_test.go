@@ -16,10 +16,11 @@ import (
 // profil) agar klien bisa merender avatar — satu-satunya tempat nama pemegang
 // dibawa ke klien. Berkas ini mengunci aturannya:
 //
-//   - Terisi saat identitas pemegang boleh tampil (porsi sendiri / host /
-//     consent).
-//   - null saat porsi belum dipegang ATAU pemegangnya tersembunyi (isHidden),
-//     supaya identitas pemegang tanpa consent tidak bocor lewat object ini.
+//   - Terisi begitu porsi punya pemegang — untuk SIAPA PUN yang memandang (host
+//     maupun anggota biasa). Papan giliran tidak menegakkan consent privasi
+//     progres; gerbang consent hanya berlaku di angka progres (roster,
+//     analytics, riwayat).
+//   - null HANYA saat porsi belum dipegang.
 //   - Foto boleh null (pengguna tanpa foto) — bukan URL kosong.
 //   - Untuk porsi sendiri tanpa nama, Name = "Kamu".
 //
@@ -106,13 +107,14 @@ func TestRelaySlotMember_HostSeesIdentity(t *testing.T) {
 	}
 }
 
-// TestRelaySlotMember_HiddenHolderHasNoMember mengunci bahwa identitas pemegang
-// tanpa consent TIDAK bocor lewat object member saat dilihat anggota biasa.
-func TestRelaySlotMember_HiddenHolderHasNoMember(t *testing.T) {
+// TestRelaySlotMember_PlainMemberSeesIdentity mengunci bahwa identitas pemegang
+// TANPA consent tetap terlihat oleh anggota biasa di papan giliran: papan tidak
+// bergerbang consent. (Angka progres di endpoint lain tetap ditahan.)
+func TestRelaySlotMember_PlainMemberSeesIdentity(t *testing.T) {
 	svc, store, groupID := seedMemberObjectGroup(t)
 
-	// Anggota biasa ketiga (tanpa consent) agar ada sudut pandang yang memandang
-	// porsi u-shy sebagai porsi ORANG LAIN yang tersembunyi.
+	// Anggota biasa ketiga (consent ON) agar ada sudut pandang yang memandang
+	// porsi u-shy sebagai porsi ORANG LAIN.
 	store.members[groupID] = append(store.members[groupID], repository.MemberRow{
 		UserID: "u-plain", Role: grouventity.MemberRoleMember, ProgressVisible: true,
 		MembershipStatus: grouventity.MembershipActive, JoinedAt: time.Now(), Name: "Anggota Biasa",
@@ -127,11 +129,11 @@ func TestRelaySlotMember_HiddenHolderHasNoMember(t *testing.T) {
 	if shy == nil {
 		t.Fatal("porsi u-shy harus ada di papan")
 	}
-	if !shy.IsHidden {
-		t.Fatalf("porsi u-shy tanpa consent harus isHidden bagi anggota biasa, dapat %+v", shy)
+	if shy.Member == nil || shy.Member.ID != "u-shy" {
+		t.Fatalf("papan giliran harus menampilkan pemegang tanpa consent, dapat %+v", shy.Member)
 	}
-	if shy.Member != nil {
-		t.Errorf("pemegang tersembunyi: member harus null (identitas tak boleh bocor), dapat %+v", shy.Member)
+	if shy.Member.Name != shyDisplayName {
+		t.Errorf("member.name = %q, mau %q", shy.Member.Name, shyDisplayName)
 	}
 }
 
@@ -232,7 +234,6 @@ func TestRelaySlotMember_LeftMemberDoneSlotShowsIdentity(t *testing.T) {
 	store.groups[groupID] = g
 
 	// Anggota lain memandang papan — bukan host, dan pemegangnya sudah keluar.
-	// Dengan aturan lama, keduanya tampil sebagai isHidden tanpa identitas.
 	slots, _, err := svc.RelaySlots(context.Background(), groupID, "u-viewer", pagParams(20, 1), "done", nil)
 	if err != nil {
 		t.Fatalf("RelaySlots: %v", err)
@@ -240,9 +241,6 @@ func TestRelaySlotMember_LeftMemberDoneSlotShowsIdentity(t *testing.T) {
 	board := slotByID(slots, "slot-left-done")
 	if board == nil {
 		t.Fatalf("porsi done anggota keluar harus muncul di papan, dapat %+v", slots)
-	}
-	if board.IsHidden {
-		t.Errorf("porsi done anggota keluar tak boleh isHidden, dapat %+v", board)
 	}
 	if board.Member == nil || board.Member.Name != "Anggota Keluar" {
 		t.Fatalf("papan: member harus terisi dgn nama anggota keluar, dapat %+v", board.Member)
@@ -266,18 +264,15 @@ func TestRelaySlotMember_LeftMemberDoneSlotShowsIdentity(t *testing.T) {
 	if detailSlot == nil {
 		t.Fatalf("porsi done anggota keluar harus muncul di Detail, dapat %+v", detail.RelaySlots)
 	}
-	if detailSlot.IsHidden {
-		t.Errorf("Detail: porsi done anggota keluar tak boleh isHidden, dapat %+v", detailSlot)
-	}
 	if detailSlot.Member == nil || detailSlot.Member.Name != "Anggota Keluar" {
 		t.Fatalf("Detail: member harus terisi dgn nama anggota keluar, dapat %+v", detailSlot.Member)
 	}
 }
 
-// TestRelaySlotMember_ActiveNoConsentDoneStillHidden mengunci batas aturan:
-// pemegang yang MASIH anggota aktif tetap mengikuti gerbang consent, bahkan
-// ketika porsinya 'done'. Pengecualian hanya untuk pemegang yang sudah keluar.
-func TestRelaySlotMember_ActiveNoConsentDoneStillHidden(t *testing.T) {
+// TestRelaySlotMember_ActiveNoConsentVisible mengunci bahwa pemegang yang masih
+// anggota aktif dan TANPA consent tetap tampil di papan giliran, bahkan ketika
+// porsinya 'done' — papan tidak membedakan lagi anggota aktif dari yang keluar.
+func TestRelaySlotMember_ActiveNoConsentVisible(t *testing.T) {
 	svc, store, groupID := seedMemberObjectGroup(t)
 
 	// u-shy adalah anggota AKTIF tanpa consent (lihat seed) — porsinya kita
@@ -307,11 +302,8 @@ func TestRelaySlotMember_ActiveNoConsentDoneStillHidden(t *testing.T) {
 	if s == nil {
 		t.Fatalf("porsi done u-shy harus ada di papan, dapat %+v", got)
 	}
-	if !s.IsHidden {
-		t.Fatalf("anggota AKTIF tanpa consent tetap harus isHidden walau done, dapat %+v", s)
-	}
-	if s.Member != nil {
-		t.Errorf("anggota aktif tanpa consent: member harus null, dapat %+v", s.Member)
+	if s.Member == nil || s.Member.ID != "u-shy" {
+		t.Fatalf("anggota aktif tanpa consent tetap harus tampil di papan, dapat %+v", s.Member)
 	}
 }
 

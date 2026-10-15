@@ -263,7 +263,7 @@ func (s *Service) CreateGroupSession(ctx context.Context, input CreateGroupSessi
 	// di jalur ini untuk menghindari query roster tambahan; klien menampilkan
 	// "Kamu" dan avatar inisial (foto null) — papan penuh (RelaySlots) yang
 	// menyajikan foto sebenarnya lewat JOIN users.
-	slotView := s.buildRelaySlot(finalSlot, input.UserID, slotHolder{}, true, true, loc)
+	slotView := s.buildRelaySlot(finalSlot, input.UserID, slotHolder{}, loc)
 	// Ringkasan sesi porsi: gabungkan riwayat yang sudah dimuat di awal dengan
 	// sesi yang baru dibuat — `previous` sudah ada di memori, jadi nol query
 	// tambahan. Ringkasan tetap terisi walau porsi kini tuntas (riwayatnya nyata).

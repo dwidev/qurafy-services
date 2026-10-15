@@ -144,13 +144,15 @@ type RelaySlot struct {
 	VerseCount     *int            `json:"verseCount"`
 	Status         RelaySlotStatus `json:"status"`
 	IsMe           bool            `json:"isMe"`
-	IsHidden       bool            `json:"isHidden"`
 	IsOpenForRelay bool            `json:"isOpenForRelay"`
 	// Member adalah identitas pemegang porsi (id, nama, foto profil) untuk
 	// kartu papan giliran — satu-satunya tempat nama pemegang dibawa. Terisi saat
-	// porsi punya pemegang yang identitasnya boleh tampil (consent, host, atau
-	// porsi milik pemanggil sendiri); null saat porsi belum dipegang atau
-	// pemegangnya tersembunyi (isHidden).
+	// porsi punya pemegang; null saat porsi belum dipegang.
+	//
+	// Papan giliran TIDAK menegakkan consent privasi progres: identitas pemegang
+	// selalu tampil, sehingga `member == null` selalu berarti "Belum dipegang".
+	// Gerbang consent tetap berlaku di endpoint lain (detail anggota, analytics,
+	// riwayat sesi) yang membawa angka progres, bukan di papan giliran ini.
 	//
 	// Untuk porsi pemanggil sendiri, Name diisi "Kamu" bila nama tampil kosong.
 	Member *RelaySlotMember `json:"member"`

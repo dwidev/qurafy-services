@@ -37,15 +37,8 @@ func (s *Service) Detail(ctx context.Context, groupID, userID string) (grouventi
 		return grouventity.GroupDetail{}, err
 	}
 
-	consent := consentMap(membersRows)
 	names := nameMap(membersRows)
 	images := imageMap(membersRows)
-	active := activeMemberSet(membersRows)
-
-	v := viewer{ID: userID, IsHost: record.HostUserID == userID}
-	// Host melihat semua pemegang porsi; consent map diangkat agar buildRelaySlot
-	// tidak menandai isHidden untuk porsi milik anggota tanpa consent.
-	holderConsent := effectiveConsent(consent, v.IsHost)
 
 	// Roster diambil sekali; progres per-anggota dihitung di sini lewat agregat
 	// (satu baris per anggota), jadi tak perlu menarik seluruh papan.
@@ -75,7 +68,7 @@ func (s *Service) Detail(ctx context.Context, groupID, userID string) (grouventi
 	// menarik seluruh porsi grup. Potongan yang dikirim memang sedikit
 	// (detailSlotCount+1 di relaySlots; MySlots hanya milik pemanggil), jadi
 	// membatasi di query menghindari mematerialisasi papan panjang.
-	slots, mySlots := s.upcomingSlots(ctx, groupID, userID, loc, names, images, holderConsent, active)
+	slots, mySlots := s.upcomingSlots(ctx, groupID, userID, loc, names, images)
 	detail.RelaySlots = slots
 	detail.MySlots = mySlots
 
@@ -126,7 +119,7 @@ func (s *Service) RelaySlots(ctx context.Context, groupID, userID string, params
 
 	// Nama & foto tiap pemegang SUDAH menempel di record porsi (ListPaged men-JOIN
 	// users — satu query per halaman, bukan N+1). Roster di bawah hanya diambil
-	// untuk consent (memutuskan keterlihatan nama), bukan untuk identitas: satu
+	// sebagai fallback identitas untuk query yang tak menyertakan JOIN: satu
 	// baris per anggota grup, bukan per porsi, jadi tak menumbuhkan query
 	// mengikuti panjang halaman.
 	membersRows, err := s.members.ListActive(ctx, groupID)
@@ -135,17 +128,11 @@ func (s *Service) RelaySlots(ctx context.Context, groupID, userID string, params
 	}
 	names := nameMap(membersRows)
 	images := imageMap(membersRows)
-	consent := consentMap(membersRows)
-	active := activeMemberSet(membersRows)
-
-	// Host melihat semua pemegang porsi: naikkan consent map agar nama pemegang
-	// muncul (isHidden:false) untuk seluruh porsi.
-	holderConsent := effectiveConsent(consent, record.HostUserID == userID)
 
 	slots := make([]grouventity.RelaySlot, 0, len(records))
 	sessions := s.newSessionReader(ctx, groupID, userID)
 	for _, rec := range records {
-		slots = append(slots, s.buildSlotWithHolder(rec, userID, names, images, holderConsent, active, sessions.resumeFor(rec), sessions.summaryFor(rec), loc))
+		slots = append(slots, s.buildSlotWithHolder(rec, userID, names, images, sessions.resumeFor(rec), sessions.summaryFor(rec), loc))
 	}
 
 	return slots, pagination.NewMeta(params, total), nil
@@ -186,7 +173,7 @@ func (s *Service) settleRelayDeadlines(ctx context.Context, record repository.Gr
 //   - relaySlots: potongan porsi yang belum tuntas pada/atau setelah hari ini
 //     (kecuali porsi pemanggil yang lampau disajikan di MySlots), dibatasi
 //     detailSlotCount+1 di query.
-func (s *Service) upcomingSlots(ctx context.Context, groupID, userID string, loc *time.Location, names map[string]string, images map[string]*string, consent map[string]bool, active map[string]bool) ([]grouventity.RelaySlot, []grouventity.RelaySlot) {
+func (s *Service) upcomingSlots(ctx context.Context, groupID, userID string, loc *time.Location, names map[string]string, images map[string]*string) ([]grouventity.RelaySlot, []grouventity.RelaySlot) {
 	today := s.todayIn(loc)
 	sessions := s.newSessionReader(ctx, groupID, userID)
 
@@ -209,7 +196,7 @@ func (s *Service) upcomingSlots(ctx context.Context, groupID, userID string, loc
 
 	mySlots := make([]grouventity.RelaySlot, 0, len(mineOrders))
 	for _, rec := range mineOrders {
-		mySlots = append(mySlots, s.buildSlotWithHolder(rec, userID, names, images, consent, active, sessions.resumeFor(rec), sessions.summaryFor(rec), loc))
+		mySlots = append(mySlots, s.buildSlotWithHolder(rec, userID, names, images, sessions.resumeFor(rec), sessions.summaryFor(rec), loc))
 	}
 
 	// (2) Potongan relaySlots: giliran HARI INI milik siapa pun + giliran orang
@@ -233,7 +220,7 @@ func (s *Service) upcomingSlots(ctx context.Context, groupID, userID string, loc
 		if len(out) >= detailSlotCount+1 {
 			break
 		}
-		out = append(out, s.buildSlotWithHolder(rec, userID, names, images, consent, active, sessions.resumeFor(rec), sessions.summaryFor(rec), loc))
+		out = append(out, s.buildSlotWithHolder(rec, userID, names, images, sessions.resumeFor(rec), sessions.summaryFor(rec), loc))
 	}
 
 	// (3) Bila giliran grup masih kurang, lengkapi dari porsi MENDATANG milik
@@ -250,7 +237,7 @@ func (s *Service) upcomingSlots(ctx context.Context, groupID, userID string, loc
 			if len(out) >= detailSlotCount+1 {
 				break
 			}
-			out = append(out, s.buildSlotWithHolder(rec, userID, names, images, consent, active, sessions.resumeFor(rec), sessions.summaryFor(rec), loc))
+			out = append(out, s.buildSlotWithHolder(rec, userID, names, images, sessions.resumeFor(rec), sessions.summaryFor(rec), loc))
 		}
 	}
 
@@ -266,7 +253,7 @@ func (s *Service) upcomingSlots(ctx context.Context, groupID, userID string, loc
 	return out, mySlots
 }
 
-// buildSlotWithHolder merakit porsi dengan nama, foto, & consent pemegangnya.
+// buildSlotWithHolder merakit porsi dengan nama & foto pemegangnya.
 //
 // resume & summary di-set di sini karena buildRelaySlot tak melakukan I/O dan
 // karenanya tak bisa mencarinya sendiri. Lihat sessionReader.
@@ -274,16 +261,13 @@ func (s *Service) upcomingSlots(ctx context.Context, groupID, userID string, loc
 // Identitas pemegang diambil dari record bila query porsi sudah membawanya
 // (papan berpaginasi JOIN users → AssigneeName/AssigneeImage terisi), dan jatuh
 // ke peta roster (names/images) untuk query yang tak menyertakan identitas.
-func (s *Service) buildSlotWithHolder(rec repository.RelaySlotRecord, viewerUserID string, names map[string]string, images map[string]*string, consent map[string]bool, active map[string]bool, resume *grouventity.VersePosition, summary *grouventity.RelaySlotSessionSummary, loc *time.Location) grouventity.RelaySlot {
+func (s *Service) buildSlotWithHolder(rec repository.RelaySlotRecord, viewerUserID string, names map[string]string, images map[string]*string, resume *grouventity.VersePosition, summary *grouventity.RelaySlotSessionSummary, loc *time.Location) grouventity.RelaySlot {
 	var holder slotHolder
-	var holderConsent, holderIsActiveMember bool
 	if rec.AssigneeID != nil {
 		holder = holderIdentity(rec, names, images)
-		holderConsent = consent[*rec.AssigneeID]
-		holderIsActiveMember = active[*rec.AssigneeID]
 	}
 
-	slot := s.buildRelaySlot(rec, viewerUserID, holder, holderConsent, holderIsActiveMember, loc)
+	slot := s.buildRelaySlot(rec, viewerUserID, holder, loc)
 	slot.ResumeFrom = resume
 	slot.SessionSummary = summary
 	return slot
@@ -402,18 +386,6 @@ func consentMap(rows []repository.MemberRow) map[string]bool {
 	return out
 }
 
-// activeMemberSet menandai userID yang masih anggota AKTIF grup (roster yang
-// dimuat memang hanya active+pending). Dipakai buildRelaySlot untuk membedakan
-// pemegang yang sudah keluar: porsi 'done' milik mereka tetap menampilkan
-// identitas (kontribusi historis), sedangkan anggota aktif tetap ikut consent.
-func activeMemberSet(rows []repository.MemberRow) map[string]bool {
-	out := make(map[string]bool, len(rows))
-	for _, row := range rows {
-		out[row.UserID] = true
-	}
-	return out
-}
-
 // imageMap meringkas foto profil roster untuk lookup cepat saat merakit porsi
 // pada jalur yang tak membawa identitas di record (mis. MySlots/Detail). Nil
 // berarti anggota tak punya foto — klien menampilkan avatar inisial.
@@ -422,23 +394,6 @@ func imageMap(rows []repository.MemberRow) map[string]*string {
 	for _, row := range rows {
 		out[row.UserID] = row.Image
 	}
-	return out
-}
-
-// effectiveConsent mengembalikan consent map yang dipakai buildRelaySlot. Saat
-// pemanggil adalah host, seluruh anggota dianggap consent supaya nama pemegang
-// porsi tampil (host melihat semua, tidak ada yang disembunyikan). Untuk
-// anggota biasa, map dikembalikan apa adanya (BR-GROUP-1 tetap berlaku).
-func effectiveConsent(consent map[string]bool, viewerIsHost bool) map[string]bool {
-	if !viewerIsHost {
-		return consent
-	}
-
-	out := make(map[string]bool, len(consent))
-	for id := range consent {
-		out[id] = true
-	}
-
 	return out
 }
 

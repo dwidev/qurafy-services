@@ -84,8 +84,8 @@ func TestDetail_RelaySlotsTanpaPorsiSendiri(t *testing.T) {
 }
 
 // resumeFrom hanya terisi untuk porsi MILIK pemanggil. Ini yang membuat mobile
-// bisa melanjutkan sesi; porsi anggota lain tetap null supaya progres mereka
-// (yang consent-nya bisa tertutup) tidak bocor lewat isHidden.
+// bisa melanjutkan sesi; porsi anggota lain tetap null karena klien melanjutkan
+// bacaan untuk gilirannya sendiri, bukan orang lain.
 func TestDetail_ResumeFromOnlyForOwnSlot(t *testing.T) {
 	svc, store := newTestService(entitlement.TierFree)
 	ctx := context.Background()
@@ -464,9 +464,6 @@ func TestDetail_TodayScheduledSlotMarkedIsMe(t *testing.T) {
 	if first.Status != grouventity.RelaySlotScheduled {
 		t.Fatalf("status porsi hari ini harus scheduled, dapat %s", first.Status)
 	}
-	if first.IsHidden {
-		t.Fatal("porsi milik pemanggil tak boleh isHidden")
-	}
 	if first.TimeRange == "" {
 		t.Fatal("timeRange harus terisi (perkiraan jam), bukan string kosong")
 	}
@@ -615,10 +612,10 @@ func TestMe_JSONCarriesStartFlags(t *testing.T) {
 	}
 }
 
-// TestDetail_HidesMemberWithoutConsent memastikan bagi ANGGOTA BIASA, pemegang
-// tanpa consent tampil tersembunyi (isHidden), tanpa identitas (member null).
-// Host dikecualikan — lihat TestDetail_HostSeesEveryHolder.
-func TestDetail_HidesMemberWithoutConsent(t *testing.T) {
+// TestDetail_MemberSeesHolderWithoutConsent memastikan ANGGOTA BIASA juga melihat
+// identitas pemegang porsi meski anggota itu belum memberi consent: papan giliran
+// tidak menegakkan consent privasi progres.
+func TestDetail_MemberSeesHolderWithoutConsent(t *testing.T) {
 	svc, store := newTestService(entitlement.TierFree)
 	ctx := context.Background()
 	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
@@ -629,7 +626,7 @@ func TestDetail_HidesMemberWithoutConsent(t *testing.T) {
 	})
 	store.members[groupID] = append(store.members[groupID], repository.MemberRow{
 		UserID: "u-shy", Role: grouventity.MemberRoleMember, ProgressVisible: false,
-		MembershipStatus: grouventity.MembershipActive, JoinedAt: time.Now(), Name: "u-shy",
+		MembershipStatus: grouventity.MembershipActive, JoinedAt: time.Now(), Name: "Ustadz Shy",
 	})
 	store.slots[groupID] = []repository.RelaySlotRecord{
 		slot(groupID, 1, day(2026, 9, 12), 1, 1, 1, 100, grouventity.RelaySlotTaken, "u-shy"),
@@ -646,16 +643,13 @@ func TestDetail_HidesMemberWithoutConsent(t *testing.T) {
 		t.Fatal("harus ada porsi")
 	}
 	s := detail.RelaySlots[0]
-	if s.Member != nil {
-		t.Fatalf("identitas pemegang tanpa consent tidak boleh bocor: %+v", s.Member)
-	}
-	if !s.IsHidden {
-		t.Fatalf("pemegang tanpa consent harus isHidden=true")
+	if s.Member == nil || s.Member.ID != "u-shy" {
+		t.Fatalf("anggota biasa harus tetap melihat identitas pemegang di papan, dapat %+v", s.Member)
 	}
 }
 
 // TestDetail_HostSeesEveryHolder memastikan HOST melihat identitas pemegang
-// porsi meski anggota itu belum memberi consent — tidak ada yang disembunyikan.
+// porsi meski anggota itu belum memberi consent.
 func TestDetail_HostSeesEveryHolder(t *testing.T) {
 	svc, store := newTestService(entitlement.TierFree)
 	ctx := context.Background()
@@ -681,9 +675,6 @@ func TestDetail_HostSeesEveryHolder(t *testing.T) {
 	s := detail.RelaySlots[0]
 	if s.Member == nil || s.Member.Name != "Ustadz Shy" {
 		t.Fatalf("host harus lihat identitas pemegang, dapat %+v", s.Member)
-	}
-	if s.IsHidden {
-		t.Fatalf("host tidak boleh melihat porsi sebagai hidden")
 	}
 }
 

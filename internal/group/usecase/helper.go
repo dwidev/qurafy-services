@@ -313,30 +313,23 @@ type slotHolder struct {
 	Image *string
 }
 
-// buildRelaySlot merakit satu porsi estafet, menerapkan aturan privasi pemegang
-// (§6.0.3): identitas pemegang (object Member) hanya muncul bila consent; tanpa
-// consent dan ada pemegang → isHidden:true.
+// buildRelaySlot merakit satu porsi estafet untuk papan giliran (§6.0.3).
 //
-// PENGECUALIAN porsi 'done' milik pemegang yang SUDAH BUKAN ANGGOTA AKTIF
-// (holderIsActiveMember=false): identitasnya selalu ditampilkan, apa pun status
-// consent-nya. Alasannya: gerbang consent dibuat untuk melindungi progres
-// bacaan yang sedang berjalan, bukan menyembunyikan prestasi yang sudah rampung;
-// dan pemegang yang keluar tak lagi ada di roster, jadi consent-nya tak bisa
-// dinilai. Porsi 'done' adalah kontribusi historis yang sah untuk dicatat.
-// Anggota yang MASIH aktif tetap mengikuti aturan consent biasa (holderIsActive-
-// Member=true), termasuk saat porsinya 'done'.
+// Papan giliran TIDAK menegakkan consent privasi progres: identitas pemegang
+// (object Member) selalu diisi begitu porsi punya pemegang, apa pun status
+// consent-nya. Alasannya, papan ini hanya membawa "siapa memegang porsi kapan",
+// bukan angka progres; gerbang consent tetap berlaku di endpoint yang membawa
+// angka (detail anggota, analytics, riwayat sesi). Jadi `Member == nil` selalu
+// berarti "belum dipegang", bukan "tersembunyi".
 //
 // viewerUserID adalah pemanggil: bila ia pemegang porsi ini, IsMe=true dan
-// identitasnya selalu terisi (tak mungkin "tersembunyi" dari dirinya sendiri).
+// namanya "Kamu" bila nama tampil kosong.
 //
-// holder membawa nama + foto profil pemegang. Bila keterlihatannya terpenuhi
-// (consent, host, porsi sendiri, atau pengecualian done-di-atas), object Member
-// diisi dari sini — satu-satunya tempat nama pemegang dibawa ke klien. Saat
-// hidden/belum dipegang, Member tetap null.
+// holder membawa nama + foto profil pemegang.
 //
 // today adalah tanggal hari ini dalam zona host (hasil s.todayIn(loc)) — dipakai
 // menandai IsOverdue. loc menentukan zona saat menghitungnya.
-func (s *Service) buildRelaySlot(rec repository.RelaySlotRecord, viewerUserID string, holder slotHolder, holderHasConsent, holderIsActiveMember bool, loc *time.Location) grouventity.RelaySlot {
+func (s *Service) buildRelaySlot(rec repository.RelaySlotRecord, viewerUserID string, holder slotHolder, loc *time.Location) grouventity.RelaySlot {
 	today := s.todayIn(loc)
 
 	slot := grouventity.RelaySlot{
@@ -367,21 +360,10 @@ func (s *Service) buildRelaySlot(rec repository.RelaySlotRecord, viewerUserID st
 			return slot
 		}
 
-		// Porsi tuntas yang pemegangnya bukan (lagi) anggota aktif: tampilkan
-		// identitasnya tanpa gerbang consent — kontribusi historis.
-		doneExceptLeftMember := rec.Status == grouventity.RelaySlotDone && !holderIsActiveMember && holder.Name != ""
-
-		if holderHasConsent || doneExceptLeftMember {
-			if holder.Name == "" {
-				// Tak ada nama untuk ditampilkan (mis. baris users hilang).
-				slot.IsHidden = true
-				return slot
-			}
-			slot.Member = &grouventity.RelaySlotMember{ID: *rec.AssigneeID, Name: holder.Name, Image: holder.Image}
-			return slot
-		}
-
-		slot.IsHidden = true
+		// Papan giliran tidak menegakkan consent privasi progres: identitas
+		// pemegang selalu ditampilkan. Bila baris users hilang sehingga tak ada
+		// nama, porsi tetap dikenali lewat id (member terisi dengan nama kosong).
+		slot.Member = &grouventity.RelaySlotMember{ID: *rec.AssigneeID, Name: holder.Name, Image: holder.Image}
 	}
 
 	return slot

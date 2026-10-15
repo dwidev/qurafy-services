@@ -131,7 +131,7 @@ Khatam Bareng memungkinkan sekelompok pengguna **menuntaskan bacaan bersama-sama
 - **Beban anggota lama saat rekalkulasi.** Ketika anggota keluar lalu anggota baru bergabung, rekalkulasi **membagi ulang sisa porsi besok+ kepada SELURUH anggota aktif** (termasuk anggota lama). Jadi anggota lama **tidak** mewarisi jatah penuh anggota yang keluar; bebannya turun kembali mendekati **`6236 / jumlah anggota aktif`** untuk porsi besok ke atas. Anggota lama **tidak pernah** mendapat lebih banyak dari porsi adil tersebut, dan porsi hari ini/lampau/`done` miliknya tidak tersentuh. Diuji lewat `TestLeaveThenJoin_BalancesLoadForRemainingMember`.
 - **Perubahan komposisi diinformasikan** ke seluruh anggota lewat **tampilan di halaman grup** (badge "jadwal diperbarui") — tanpa push khusus (§5.1).
 - **Anggota keluar:** porsi milik anggota keluar yang belum selesai — berstatus `scheduled` **atau** `taken` — **dibuka** (`open_for_relay = true`, `assignee_id` dilepas) sehingga tampil sebagai porsi **terbuka untuk relay**, bukan "tersembunyi". Porsi yang sudah `done` **tidak disentuh** dan tetap tercatat sebagai kontribusi historis orang tersebut (riwayat tidak dihapus, `BR-GROUP-12`). Porsi anggota lain tidak tersentuh.
-  > **Implementasi:** `Leave` wajib memanggil `OpenSlotsByAssignee`. Tanpa itu, porsi menggantung terikat pemegang yang sudah bukan anggota → wire mengirim `isHidden:true` alih-alih `isOpenForRelay:true` (bug yang pernah terjadi). Setelah membuka porsi, `Leave` **mengumumkan porsi yang BARU terbuka** ke seluruh anggota aktif lewat broadcast `group_relay_opened` (`internal/group/usecase/notify.go::notifyRelayOpened`, best-effort). Ini penting karena job tick `scanRelayOpened` hanya memindai porsi **lewat tenggat** (`scheduled_date < hari ini`), sehingga porsi masa depan yang dibuka karena anggota keluar **tidak akan pernah** tersentuh job — tanpa notifikasi inline, porsi itu terbuka diam-diam. Hanya porsi yang bertransisi ke terbuka pada operasi ini yang diumumkan (selisih himpunan terbuka sebelum/sesudah). `RegenerateRelay` memakai jalur yang sama (defensif: regenerate umumnya justru *menutup* porsi terbuka). Diuji lewat `TestNotifyRelayOpenedOnLeave` dan `TestNotifyRelayOpenedNoopWhenNothingOpens`.
+  > **Implementasi:** `Leave` wajib memanggil `OpenSlotsByAssignee`. Tanpa itu, porsi menggantung tetap terikat pemegang yang sudah bukan anggota, sehingga anggota lain tak bisa mengambil alih (porsi itu seharusnya tampil sebagai `isOpenForRelay:true`). Setelah membuka porsi, `Leave` **mengumumkan porsi yang BARU terbuka** ke seluruh anggota aktif lewat broadcast `group_relay_opened` (`internal/group/usecase/notify.go::notifyRelayOpened`, best-effort). Ini penting karena job tick `scanRelayOpened` hanya memindai porsi **lewat tenggat** (`scheduled_date < hari ini`), sehingga porsi masa depan yang dibuka karena anggota keluar **tidak akan pernah** tersentuh job — tanpa notifikasi inline, porsi itu terbuka diam-diam. Hanya porsi yang bertransisi ke terbuka pada operasi ini yang diumumkan (selisih himpunan terbuka sebelum/sesudah). `RegenerateRelay` memakai jalur yang sama (defensif: regenerate umumnya justru *menutup* porsi terbuka). Diuji lewat `TestNotifyRelayOpenedOnLeave` dan `TestNotifyRelayOpenedNoopWhenNothingOpens`.
 - **Regenerate manual oleh host (`BR-GROUP-10b`).** Rekalkulasi di atas hanya **terpicu otomatis** saat anggota **bertambah** (join/accept). Saat anggota **berkurang** (keluar/`left`), grid papan masa depan **tidak** ikut menyusut: porsi milik anggota keluar dibuka (`open_for_relay`), tetapi jumlah porsi per hari tetap angka lama, sehingga tersisa porsi "terbuka menggantung" selama-lamanya. Host dapat memicu rekalkulasi secara **manual** lewat `POST /groups/{groupId}/relay-slots/regenerate` untuk membangun ulang grid **besok ke atas** dengan komposisi anggota **aktif terkini** — porsi terbuka masa depan ikut terisi kembali oleh anggota aktif, dan jumlah porsi/hari menyesuaikan (mis. 5 anggota → 2 keluar → grid besok+ jadi 3 porsi/hari, tanpa porsi terbuka di masa depan). Ruang lingkup dan penjagaan **identik** dengan butir 1–9 di atas: porsi hari ini & lampau tidak disentuh, porsi `done` tidak disentuh, dan porsi `taken` besok+ **ikut dibangun ulang** (slot masa depan belum punya bacaan berjalan). Berbeda dari butir 8 (yang hanya mengganti porsi terbuka), regenerate manual **selalu** membangun ulang grid besok+ (tidak ada fast-path "jumlah slot sama") agar komposisi anggota terkini benar-benar diterapkan. Diuji lewat `TestRegenerateRelay_ShrinksGridToActiveMembers`.
 - **Anggota keluar bergabung kembali (rejoin via kode).** Baris keanggotaan `(group_id, user_id)` bersifat **UNIK** dan **tetap ada** meski `membership_status='left'`. Karena itu join **wajib** memakai `switch` status, bukan INSERT buta:
   1. `pending` → `AcceptPendingTx` (angkat undangan jadi aktif);
@@ -350,9 +350,8 @@ Prefix: `/api/v1/khatam/groups`. Semua endpoint butuh Auth (Security Headers + B
 | `end`            | object `VersePosition`                                 | ya       | Posisi akhir porsi. `null` mengikuti aturan `start`.                                                       |
 | `verseCount`     | int                                                    | ya       | Jumlah ayat porsi.                                                                                         |
 | `status`         | `"scheduled"` \| `"taken"` \| `"done"` \| `"missed"` | tidak    | `scheduled` **termasuk porsi HARI INI yang gilirannya berjalan**; `taken` = sudah diambil/dibaca. **Jangan pakai status untuk "giliranmu"** — pakai `isMe`. `missed` netral. |
-| `member`         | object `RelaySlotMember`                                | **ya**   | Identitas pemegang — **satu-satunya tempat nama pemegang dibawa**: `{ id, name, image }`. Terisi bila consent ada ATAU pemanggil host ATAU porsi milik pemanggil (`isMe:true`) ATAU **porsi `done` yang pemegangnya sudah bukan anggota aktif**; `null` saat porsi belum dipegang atau pemegangnya tersembunyi (`isHidden:true`). |
+| `member`         | object `RelaySlotMember`                                | **ya**   | Identitas pemegang — **satu-satunya tempat nama pemegang dibawa**: `{ id, name, image }`. Terisi begitu porsi punya pemegang, untuk **siapa pun** (host maupun anggota biasa); `null` **hanya** saat porsi belum dipegang. Papan giliran tidak menegakkan consent privasi progres. |
 | `isMe`           | bool                                                   | tidak    | **`true` bila porsi ini milik pemanggil.** **Klien pakai `isMe` untuk "giliranmu"**, bukan `status`. Default `false`. |
-| `isHidden`       | bool                                                   | tidak    | Pemegang ada tapi tanpa consent (dan bukan host) → UI tampil "Tersembunyi". **Selalu `false` bila `isMe:true` atau host**, dan **selalu `false` untuk porsi `done` yang pemegangnya sudah bukan anggota aktif**. Default `false`. |
 | `isOpenForRelay` | bool                                                   | tidak    | Porsi boleh diambil siapa saja (termasuk porsi **lewat tenggat** yang masih memegang pemilik aslinya) → UI menampilkan tombol "Ambil". Default `false`. |
 | `isOverdue`      | bool                                                   | tidak    | Porsi sudah **lewat hari gilirannya** (`date < hari ini`, TZ host) dan belum tuntas. Bisa `true` bersamaan dengan `isMe:true` (porsi lewat tenggat milik pemanggil). Default `false`. |
 
@@ -362,20 +361,14 @@ Prefix: `/api/v1/khatam/groups`. Semua endpoint butuh Auth (Security Headers + B
 
 **Aturan "Bagian terbuka" (`isOpenForRelay`):** `true` = porsi **boleh diambil siapa pun**. Server yang menetapkan nilainya. Pemicu: (a) porsi **belum ada pemegangnya**, atau (b) porsi **lewat tenggat** (tenggat terlewati) — pada kasus (b) `assignee_id` **tidak** dilepas, pemilik asli tetap melihatnya di `mySlots` (dengan `isOverdue:true`) sambil tetap bisa diambil orang lain. Setelah diambil → `status:"taken"`, `member`=pengambil, `isOpenForRelay:false`, kepemilikan pindah.
 
-| Keadaan                                        | `member`     | `isHidden` | `isOpenForRelay` | `isOverdue` | Yang tampil di UI                                               |
-| ---------------------------------------------- | ------------ | ---------- | ---------------- | ----------- | --------------------------------------------------------------- |
-| **Terbuka tanpa pemegang** (bisa diambil)      | `null`       | `false`    | **`true`**       | `false`     | Kartu di zona **"Bagian terbuka"** + tombol **"Ambil"**.        |
-| **Lewat tenggat, masih ada pemegang**          | identitas/`null`⭑ | sesuai | **`true`**       | **`true`**  | Kartu pemilik menandai **"Lewat tenggat"**; anggota lain melihatnya bisa diambil (tombol "Ambil"). |
-| **Belum dipegang** (tidak bisa diambil)        | `null`       | `false`    | `false`          | `false`     | Label `holderLabel` = **"Belum dipegang"**, tanpa tombol ambil. |
-| Pemegang tersembunyi (non-host)                | `null`       | `true`     | `false`          | bisa `true` | Label **"Tersembunyi"** (milik sendiri tetap tampil identitasnya). |
-| Pemegang **sudah keluar**, porsi `done`        | identitas    | `false`    | `false`          | `false`     | Nama pemegang — kontribusi historis, tak lagi disembunyikan.    |
-| Ada pemegang (consent **atau** host)           | identitas    | `false`    | `false`          | bisa `true` | Nama pemegang (dari `member.name`); tandai "Lewat tenggat" bila `isOverdue`. |
+| Keadaan                                        | `member`     | `isOpenForRelay` | `isOverdue` | Yang tampil di UI                                               |
+| ---------------------------------------------- | ------------ | ---------------- | ----------- | --------------------------------------------------------------- |
+| **Terbuka tanpa pemegang** (bisa diambil)      | `null`       | **`true`**       | `false`     | Kartu di zona **"Bagian terbuka"** + tombol **"Ambil"**.        |
+| **Lewat tenggat, masih ada pemegang**          | identitas    | **`true`**       | **`true`**  | Kartu pemilik menandai **"Lewat tenggat"**; anggota lain melihatnya bisa diambil (tombol "Ambil"). |
+| **Belum dipegang** (tidak bisa diambil)        | `null`       | `false`          | `false`     | Label `holderLabel` = **"Belum dipegang"**, tanpa tombol ambil. |
+| Ada pemegang                                   | identitas    | `false`          | bisa `true` | Nama pemegang (dari `member.name`); tandai "Lewat tenggat" bila `isOverdue`. |
 
-⭑ Bila pemanggil adalah pemiliknya, `member` terisi (`isMe:true`); bagi anggota lain, mengikuti aturan consent (`isHidden`).
-
-> **Untuk host,** baris "Pemegang tersembunyi" tidak pernah muncul: `isHidden` selalu `false` dan `member` selalu terisi identitas pemegang, meski pemegang belum memberi consent.
->
-> **Porsi `done` milik pemegang yang sudah keluar** selalu menampilkan identitasnya, bagi siapa pun. Gerbang consent melindungi *progres bacaan yang sedang berjalan*, bukan *prestasi yang sudah rampung*; pemegang yang keluar juga tak lagi ada di roster sehingga consent-nya tak bisa dinilai. Anggota yang masih aktif tetap ikut consent biasa, termasuk saat porsinya `done`.
+> **Papan giliran tidak menyembunyikan identitas pemegang.** Nama pemegang selalu tampil (host maupun anggota biasa) — gerbang `consent` anggota hanya berlaku di **angka progres** (roster `progressPercent`, Analytics, riwayat sesi). `member == null` selalu berarti "Belum dipegang".
 
 #### 6.0.4 `VersePosition` (posisi surah/ayat)
 
@@ -418,7 +411,7 @@ Sumber tunggal halaman **Analitik grup**.
 
 **Field turunan (jangan dikirim backend, dihitung klien):** `latestPercent`, `deltaPercent`, `totalVersesRead`, `surahsTouched`, `daysRemaining`, `visibleProgress`, `holderLabel`, `initials`.
 
-**Aturan consent di analytics:** bagi **anggota biasa**, anggota `hasConsent:false` **wajib** membawa `readings: []` + seluruh angka `0`/`null`, dan bacaan milik **pemegang tersembunyi** (`isHidden:true` di papan) **tidak** boleh muncul di `memberDetails`. **Pengecualian host:** host melihat `readings`, `portionsDone`, `portionsTaken`, `versesRead`, dan `progressPercent` **seluruh** anggota apa adanya (tanpa nol paksa); `hasConsent` tetap `false` bila anggota belum consent. **Pengecualian diri sendiri:** anggota yang menyembunyikan progresnya **tetap** melihat `readings` + angka miliknya sendiri apa adanya di `memberDetails`/`contributions` — consent-nya hanya menyembunyikan dirinya dari **pandangan orang lain**.
+**Aturan consent di analytics:** bagi **anggota biasa**, anggota `hasConsent:false` **wajib** membawa `readings: []` + seluruh angka `0`/`null`, dan bacaan mereka **tidak** boleh muncul di `memberDetails`. **Pengecualian host:** host melihat `readings`, `portionsDone`, `portionsTaken`, `versesRead`, dan `progressPercent` **seluruh** anggota apa adanya (tanpa nol paksa); `hasConsent` tetap `false` bila anggota belum consent. **Pengecualian diri sendiri:** anggota yang menyembunyikan progresnya **tetap** melihat `readings` + angka miliknya sendiri apa adanya di `memberDetails`/`contributions` — consent-nya hanya menyembunyikan dirinya dari **pandangan orang lain**. Gerbang consent ini berlaku di **angka progres**; papan giliran (`relaySlots`/`relay-slots`) **tidak** bergerbang consent dan selalu menampilkan nama pemegang.
 
 #### 6.0.6 `GroupArchiveSummary` (riwayat)
 
@@ -552,7 +545,6 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail.
         "status": "taken",
         "member": { "id": "u-1", "name": "Kamu", "image": null },
         "isMe": true,
-        "isHidden": false,
         "isOpenForRelay": false,
         "isOverdue": false
       }
@@ -571,7 +563,6 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail.
         "status": "taken",
         "member": { "id": "u-1", "name": "Kamu", "image": null },
         "isMe": true,
-        "isHidden": false,
         "isOpenForRelay": true,
         "isOverdue": true
       },
@@ -587,7 +578,6 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail.
         "status": "taken",
         "member": { "id": "u-1", "name": "Kamu", "image": null },
         "isMe": true,
-        "isHidden": false,
         "isOpenForRelay": false,
         "isOverdue": false
       }
@@ -951,7 +941,9 @@ Dipakai layar **Analitik grup** — dibuka dari Detail ("Perjalanan grup" → "A
 
 - Anggota **ber-consent** (bawaan) → `readings` berisi porsi yang benar-benar dipegangnya (minimal 1). UI **tidak** menampilkan kartu kosong.
 - Anggota yang **menyembunyikan progres** → `readings: []` + angka `0`. UI menampilkan ikon mata + "Progres disembunyikan".
-- **Pemegang tersembunyi** (`isHidden:true` pada papan) → bacaan itu **tidak** muncul di `memberDetails` anggota biasa (host tetap melihat).
+- **Host** → melihat `readings`/angka **seluruh** anggota, termasuk yang menyembunyikan progres.
+
+> Papan giliran (`relaySlots`/`relay-slots`) **bukan** bagian gerbang consent ini: ia selalu menampilkan nama pemegang porsi. Yang dijaga consent adalah **angka progres** di analytics/roster/riwayat.
 
 **Error:** `403 GROUP_NOT_MEMBER` · `404 GROUP_NOT_FOUND`.
 
@@ -1250,7 +1242,7 @@ CREATE TABLE group_invites (
 > **Satu-satunya penulis status `done` (`BR-GROUP-11`) — TERIMPLEMENTASI:** `POST /khatam/groups/{groupId}/sessions` (api-contract §3.20.20). Sesi baca tervalidasi yang menutup **seluruh** ayat porsi memanggil `MarkRelaySlotDone` (atomik, idempoten), sehingga `collectiveProgressPercent` grup bergerak. Sebelum ini tak ada query yang menulis `done`, sehingga progres grup selalu 0%.
 >
 > **`resumeFrom` pada `RelaySlot` — TERIMPLEMENTASI:** porsi bisa dibaca bertahap (banyak sesi), dan aturan kelanjutan sudah ditegakkan server (`start` tak boleh mundur dari akhir sesi sebelumnya → `422`). Namun klien tak punya cara **membaca** sampai ayat berapa sudah dibaca, sehingga layar baca harus menebak atau menunggu error. Field `resumeFrom` menutup celah itu: berisi **ujung sesi terjauh + 1 ayat** (bentuk `VersePosition`, sama seperti `start`/`end`), siap dikirim balik sebagai `start` sesi berikutnya.
-> - **Hanya diisi untuk porsi MILIK pemanggil (`isMe:true`)**, dan hanya saat `status` `scheduled`/`taken`. Nilai `null` untuk porsi orang lain, porsi yang belum pernah dibaca, dan porsi `done`/`missed` — supaya progres anggota tanpa consent tak bocor melewati `isHidden`.
+> - **Hanya diisi untuk porsi MILIK pemanggil (`isMe:true`)**, dan hanya saat `status` `scheduled`/`taken`. Nilai `null` untuk porsi orang lain, porsi yang belum pernah dibaca, dan porsi `done`/`missed` — supaya progres bacaan anggota tak bocor ke anggota lain (papan giliran hanya membawa *siapa* memegang porsi, bukan seberapa jauh ia membaca).
 > - **Definisi "sudah sampai mana" dipakai bersama:** ujung **terjauh** (bukan sesi terakhir), persis pola validasi kelanjutan di `CreateGroupSession`; jadi `resumeFrom` yang dipakai sebagai `start` **selalu diterima** server.
 > - Muncul di semua respons yang memuat `RelaySlot`: §3.20.3 Detail, §3.20.4 papan, §3.20.6 take (`null` — porsi baru, belum ada sesi), §3.20.20 catat sesi.
 > - **Tanpa migrasi DB:** dihitung dari `reading_sessions` yang sudah ada (`FindBySlot`), hanya di-query untuk porsi pemanggil sehingga tak ada N+1 di papan berpaginasi.

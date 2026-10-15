@@ -10,15 +10,16 @@ import (
 	"qurafy-services/pkg/entitlement"
 )
 
-// Rule under test: khusus host melihat SEMUA progres anggota — tidak ada yang
-// disembunyikan. Anggota biasa tetap terikat consent (BR-GROUP-1). Ini berlaku
-// di seluruh endpoint yang menyimpan progres: Detail, relay-slots, Analytics,
-// dan riwayat grup.
+// Rule under test: di papan giliran (Detail.relaySlots & relay-slots), nama
+// pemegang porsi SELALU tampil — tidak ada consent yang menyembunyikannya.
+// Gerbang consent tetap berlaku di angka progres: roster, Analytics, dan riwayat
+// membuka progres untuk host, dan menahannya bagi anggota biasa yang belum
+// memberi consent (BR-GROUP-1).
 
 // seedHostVisibilityGroup menyiapkan grup berisi host + satu anggota tanpa
 // consent ("u-shy") yang memegang satu porsi tuntas, plus anggota ketiga tanpa
 // consent ("u-shy2") yang memegang porsi lain — supaya dari sudut pandang
-// u-shy ada porsi ORANG LAIN tanpa consent yang benar-benar tersembunyi.
+// u-shy ada porsi ORANG LAIN tanpa consent.
 func seedHostVisibilityGroup(t *testing.T) (*Service, *memStore, string) {
 	t.Helper()
 
@@ -54,9 +55,10 @@ const (
 	shy2DisplayName = "Ustadz Shy Dua"
 )
 
-// TestHostSeesAll_DetailMembers: host melihat anggota tanpa consent dengan
-// isHidden:false dan nama pemegangnya.
-func TestHostSeesAll_DetailMembers(t *testing.T) {
+// TestBoardAlwaysShowsHolderNames: papan giliran menampilkan nama pemegang porsi
+// untuk SIAPA PUN — host maupun anggota biasa — tanpa gerbang consent. Porsi
+// milik pemanggil sendiri tetap ditandai isMe.
+func TestBoardAlwaysShowsHolderNames(t *testing.T) {
 	svc, _, groupID := seedHostVisibilityGroup(t)
 	ctx := context.Background()
 
@@ -69,31 +71,24 @@ func TestHostSeesAll_DetailMembers(t *testing.T) {
 		t.Fatalf("Detail (host): %v", err)
 	}
 
-	// Anggota biasa (u-shy): porsi MILIKNYA SENDIRI selalu terlihat (isMe:true),
-	// tetapi porsi anggota lain tanpa consent (u-shy2) tetap tersembunyi.
-	if visibleSlotFor(memberView.RelaySlots, shy2DisplayName) != nil {
-		t.Fatalf("anggota biasa: porsi u-shy2 (orang lain, tanpa consent) harus tersembunyi")
-	}
-	if !hasHiddenSlot(memberView.RelaySlots) {
-		t.Fatalf("anggota biasa: harus ada porsi isHidden, dapat %+v", memberView.RelaySlots)
+	// Anggota biasa (u-shy) melihat porsi ORANG LAIN tanpa consent (u-shy2)
+	// dengan nama — papan giliran tidak menyembunyikan identitas.
+	if visibleSlotFor(memberView.RelaySlots, shy2DisplayName) == nil {
+		t.Fatalf("anggota biasa: porsi u-shy2 harus terlihat dengan nama di papan, dapat %+v", memberView.RelaySlots)
 	}
 	ownSlot := slotForMe(memberView.RelaySlots)
 	if ownSlot == nil {
 		t.Fatalf("anggota biasa: porsi miliknya harus ditandai isMe, dapat %+v", memberView.RelaySlots)
 	}
-	if ownSlot.IsHidden {
-		t.Fatalf("anggota biasa: porsi miliknya sendiri tak boleh isHidden")
-	}
 
-	// Host: porsi u-shy terlihat dengan nama.
-	visible := visibleSlotFor(hostView.RelaySlots, shyDisplayName)
-	if visible == nil {
+	// Host melihat semua pemegang dengan nama.
+	if visibleSlotFor(hostView.RelaySlots, shyDisplayName) == nil {
 		t.Fatalf("host: porsi u-shy harus terlihat dengan nama, dapat %+v", hostView.RelaySlots)
 	}
 
-	// Progres per-anggota di roster: host melihat angka SELURUH anggota (walau
-	// tanpa consent); anggota biasa tetap terikat consent untuk ORANG LAIN.
-	// Masing-masing memegang 1 porsi tuntas → 100%.
+	// Progres per-anggota di roster MASIH bergerbang consent: host melihat angka
+	// SELURUH anggota (walau tanpa consent); anggota biasa tetap terikat consent
+	// untuk ORANG LAIN. Masing-masing memegang 1 porsi tuntas → 100%.
 	assertMemberProgress(t, hostView.Group.Members, "u-host", 100)
 	assertMemberProgress(t, hostView.Group.Members, "u-shy", 100)
 	assertMemberProgress(t, hostView.Group.Members, "u-shy2", 100)
@@ -104,7 +99,7 @@ func TestHostSeesAll_DetailMembers(t *testing.T) {
 	assertMemberProgressNil(t, memberView.Group.Members, "u-shy2")
 }
 
-// TestHostSeesAll_RelaySlotsBoard: papan penuh juga membuka nama pemegang untuk host.
+// TestHostSeesAll_RelaySlotsBoard: papan penuh menampilkan nama pemegang.
 func TestHostSeesAll_RelaySlotsBoard(t *testing.T) {
 	svc, _, groupID := seedHostVisibilityGroup(t)
 
@@ -115,9 +110,6 @@ func TestHostSeesAll_RelaySlotsBoard(t *testing.T) {
 
 	if visibleSlotFor(hostSlots, shyDisplayName) == nil {
 		t.Fatalf("host harus melihat pemegang di papan, dapat %+v", hostSlots)
-	}
-	if hasHiddenSlot(hostSlots) {
-		t.Fatalf("host tidak boleh punya porsi hidden di papan")
 	}
 }
 
@@ -186,9 +178,10 @@ func TestHostSeesAll_HistoryDetail(t *testing.T) {
 	}
 }
 
-// TestNonHost_StillGated memastikan anggota biasa tetap tidak melihat nama
-// pemegang tanpa consent — BR-GROUP-1 tidak longgar untuk non-host.
-func TestNonHost_StillGated(t *testing.T) {
+// TestNonHost_SlotsVisibleOnBoard memastikan anggota biasa melihat nama pemegang
+// di papan giliran tanpa gerbang consent — sedangkan angka progresnya tetap
+// ditahan (assertMemberProgressNil di test papan di atas).
+func TestNonHost_SlotsVisibleOnBoard(t *testing.T) {
 	svc, store, groupID := seedHostVisibilityGroup(t)
 	store.members[groupID] = append(store.members[groupID], repository.MemberRow{
 		UserID: "u-other", Role: grouventity.MemberRoleMember, ProgressVisible: true,
@@ -200,12 +193,12 @@ func TestNonHost_StillGated(t *testing.T) {
 		t.Fatalf("Detail: %v", err)
 	}
 
-	if visibleSlotFor(detail.RelaySlots, shyDisplayName) != nil {
-		t.Fatalf("non-host: nama pemegang tanpa consent tidak boleh terlihat")
+	if visibleSlotFor(detail.RelaySlots, shyDisplayName) == nil {
+		t.Fatalf("non-host: nama pemegang di papan giliran harus terlihat, dapat %+v", detail.RelaySlots)
 	}
-	if !hasHiddenSlot(detail.RelaySlots) {
-		t.Fatalf("non-host: porsi tanpa consent harus tetap tersembunyi, dapat %+v", detail.RelaySlots)
-	}
+
+	// Angka progres anggota tanpa consent tetap ditahan bagi non-host.
+	assertMemberProgressNil(t, detail.Group.Members, "u-shy")
 }
 
 // visibleSlotFor mengembalikan porsi pertama yang menampilkan pemegang dengan
@@ -252,16 +245,6 @@ func assertMemberProgressNil(t *testing.T, members []grouventity.GroupMember, us
 		return
 	}
 	t.Fatalf("anggota %s tak ditemukan di roster", userID)
-}
-
-// hasHiddenSlot melaporkan ada tidaknya porsi bertanda isHidden.
-func hasHiddenSlot(slots []grouventity.RelaySlot) bool {
-	for i := range slots {
-		if slots[i].IsHidden {
-			return true
-		}
-	}
-	return false
 }
 
 // slotForMe mengembalikan porsi pertama bertanda isMe (milik pemanggil), atau nil.

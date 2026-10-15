@@ -123,27 +123,6 @@ func TestBuildMemberFull_AddsProgressWhenProvided(t *testing.T) {
 	}
 }
 
-// TestEffectiveConsent_HostForcesAllVisible memastikan host melihat semua pemegang
-// porsi (consent map diangkat), anggota biasa tidak.
-func TestEffectiveConsent_HostForcesAllVisible(t *testing.T) {
-	base := map[string]bool{"u-1": true, "u-2": false}
-
-	member := effectiveConsent(base, false)
-	if member["u-2"] {
-		t.Fatalf("anggota biasa: u-2 tanpa consent tetap false")
-	}
-
-	host := effectiveConsent(base, true)
-	if !host["u-1"] || !host["u-2"] {
-		t.Fatalf("host harus melihat semua, dapat %+v", host)
-	}
-
-	// Tidak memutasi map asal.
-	if base["u-2"] {
-		t.Fatalf("map asal tidak boleh termutasi")
-	}
-}
-
 // TestBuildMemberDetail_HostSeesAll memastikan host melihat angka anggota tanpa
 // consent; anggota biasa tidak. (Rincian bacaan kini di MemberRelayAnalytics.)
 func TestBuildMemberDetail_HostSeesAll(t *testing.T) {

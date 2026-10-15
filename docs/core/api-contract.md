@@ -1797,7 +1797,6 @@ Model Dart UI mobile **dipetakan 1:1** ke objek di bawah (nama field sama, camel
   "status": "taken",
   "member": { "id": "u-3", "name": "Kamu", "image": "https://cdn.example/u-3.png" },
   "isMe": true,
-  "isHidden": false,
   "isOpenForRelay": false,
   "isOverdue": false,
   "resumeFrom": { "page": 7, "surah": 2, "verse": 41, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" }
@@ -1818,9 +1817,8 @@ Model Dart UI mobile **dipetakan 1:1** ke objek di bawah (nama field sama, camel
 | `end`            | object `VersePosition`                                  | ya       | `null` mengikuti aturan `start`.                                                                            |
 | `verseCount`     | int                                                     | ya       | Jumlah ayat porsi.                                                                                          |
 | `status`         | `"scheduled"` \| `"taken"` \| `"done"` \| `"missed"`  | tidak    | `scheduled` **termasuk porsi hari ini yang gilirannya berjalan**; `taken` = sudah diambil/dibaca. Lihat **semantik status** di bawah. `missed` netral (bukan penilaian). |
-| `member`         | object `RelaySlotMember`                                | **ya**   | Identitas pemegang — **satu-satunya tempat nama pemegang dibawa**: `{ id, name, image }`. Terisi bila consent ada ATAU pemanggil host ATAU porsi milik pemanggil (`isMe:true`) ATAU **porsi `done` yang pemegangnya sudah bukan anggota aktif**; `null` saat porsi belum dipegang atau pemegangnya tersembunyi (`isHidden:true`). |
+| `member`         | object `RelaySlotMember`                                | **ya**   | Identitas pemegang — **satu-satunya tempat nama pemegang dibawa**: `{ id, name, image }`. Terisi begitu porsi punya pemegang, untuk **siapa pun** yang memandang (host maupun anggota biasa); `null` **hanya** saat porsi belum dipegang. Papan giliran tidak menegakkan consent privasi progres. |
 | `isMe`           | bool                                                    | tidak    | **`true` bila porsi ini milik pemanggil.** **Klien WAJIB memakai `isMe` untuk "giliranmu"** — jangan menyimpulkan dari `status`. Bawaan `false`. |
-| `isHidden`       | bool                                                    | tidak    | Pemegang ada tapi tanpa consent (dan bukan host) → UI "Tersembunyi". **Selalu `false` bila `isMe:true` atau host**, dan **selalu `false` untuk porsi `done` yang pemegangnya sudah bukan anggota aktif** (kontribusi historis — identitasnya tetap tampil). Bawaan `false`. |
 | `isOpenForRelay` | bool                                                    | tidak    | Porsi terbuka untuk diambil → UI menampilkan tombol "Ambil". Bawaan `false`.                                |
 | `isOverdue`      | bool                                                    | tidak    | Porsi sudah **lewat hari gilirannya** (`date < hari ini`, TZ host) dan belum tuntas. Porsi seperti ini **tetap milik pemegangnya** (`isMe` bisa `true`) **sekaligus** terbuka (`isOpenForRelay:true`) sampai ada yang mengambil. UI menandai "Lewat tenggat". Bawaan `false`. |
 | `resumeFrom`     | object `VersePosition`                                  | **ya**   | **Ayat berikutnya yang harus dibaca** (ujung sesi terjauh + 1) — pakai ini untuk melanjutkan sesi. **Hanya terisi bila `isMe:true`** dan porsi masih `scheduled`/`taken`; `null` untuk porsi orang lain, porsi yang belum pernah dibaca, dan porsi `done`/`missed`. |
@@ -1852,7 +1850,9 @@ Papan **selalu urut waktu** (hari → jam).
 > | **Porsi orang lain** (`isMe:false`) | `null` — selalu, walau mereka sudah membaca |
 >
 > **Mengapa hanya porsi sendiri:** `resumeFrom` mengungkap *seberapa jauh* seseorang sudah
-> membaca. Membagikannya ke anggota lain akan membocorkan progres melewati `isHidden`.
+> membaca. Papan giliran sendiri hanya membawa *siapa* memegang porsi, bukan progresnya;
+> `resumeFrom` akan membocorkan angka progres yang tetap dijaga consent di endpoint lain
+> (analytics, riwayat sesi).
 >
 > **`resumeFrom` = ujung sesi TERJAUH + 1**, bukan sesi terakhir + 1 — definisi ini sama
 > persis dengan aturan kelanjutan yang ditegakkan `POST …/sessions`. Jadi bila klien
@@ -1872,17 +1872,13 @@ Papan **selalu urut waktu** (hari → jam).
 
 **Arti `isOpenForRelay`:** `true` = porsi **belum ada pemegang** dan boleh diambil siapa pun (server yang menetapkan; pemicunya *belum ada pemegang*, bukan porsi terlewat). Setelah diambil → `status:"taken"`, `member`=pengambil, `isOpenForRelay:false`.
 
-| Keadaan                             | `member`  | `isHidden` | `isOpenForRelay` | UI                                                              |
-| ----------------------------------- | --------- | ---------- | ---------------- | --------------------------------------------------------------- |
-| **Terbuka** (bisa diambil)          | `null`    | `false`    | **`true`**       | Zona **"Bagian terbuka"** + tombol **"Ambil"**.                 |
-| **Belum dipegang** (tak bisa ambil) | `null`    | `false`    | `false`          | Label **"Belum dipegang"**, tanpa tombol.                       |
-| Pemegang tersembunyi (non-host)     | `null`    | `true`     | `false`          | Label **"Tersembunyi"**.                                        |
-| Pemegang **sudah keluar**, porsi `done` | identitas | `false` | `false`        | Nama pemegang (kontribusi historis; tak lagi disembunyikan).    |
-| Ada pemegang (consent **atau** host) | identitas | `false`    | `false`          | Nama pemegang (dari `member.name`).                             |
+| Keadaan                             | `member`  | `isOpenForRelay` | UI                                                              |
+| ----------------------------------- | --------- | ---------------- | --------------------------------------------------------------- |
+| **Terbuka** (bisa diambil)          | `null`    | **`true`**       | Zona **"Bagian terbuka"** + tombol **"Ambil"**.                 |
+| **Belum dipegang** (tak bisa ambil) | `null`    | `false`          | Label **"Belum dipegang"**, tanpa tombol.                       |
+| Ada pemegang                        | identitas | `false`          | Nama pemegang (dari `member.name`).                             |
 
-> **Untuk host,** baris "Pemegang tersembunyi" tidak pernah muncul: `isHidden` selalu `false` dan `member` selalu terisi, walau pemegang belum consent.
->
-> **Porsi `done` yang pemegangnya sudah bukan anggota aktif selalu menampilkan identitasnya, bagi siapa pun** (host maupun anggota lain). Alasannya: gerbang consent dibuat untuk melindungi *progres bacaan yang sedang berjalan*, bukan menyembunyikan *prestasi yang sudah rampung*. Pemegang yang sudah keluar juga tak lagi ada di roster, jadi consent-nya tak bisa dinilai — dan nama kontributor tetap layak dicatat. Anggota yang **masih aktif** tetap mengikuti aturan consent biasa, termasuk saat porsinya `done`.
+> **Papan giliran tidak menyembunyikan identitas pemegang.** Nama pemegang selalu tampil (host maupun anggota biasa). Gerbang `consent` (setelan privasi anggota) tetap berlaku di **angka progres** — `progressPercent` di roster, `GET /groups/{groupId}/analytics`, dan riwayat sesi — bukan di papan giliran. Jadi `member == null` selalu berarti **"Belum dipegang"**.
 
 #### `RelaySlotMember` (identitas pemegang porsi)
 
@@ -1898,7 +1894,7 @@ Identitas pemegang satu porsi pada papan giliran — **satu-satunya tempat nama 
 | `name`  | string         | tidak    | Nama tampil pemegang. Untuk porsi milik pemanggil (`isMe:true`) tanpa nama, server mengirim `"Kamu"`.            |
 | `image` | string \| null | **ya**   | URL foto profil; `null` bila pengguna belum punya foto (mis. akun Google tanpa gambar) — klien tampilkan inisial. |
 
-> **Keterlihatan `member`.** Terisi saat consent ada, pemanggil host, porsi milik pemanggil sendiri, atau porsi `done` yang pemegangnya sudah bukan anggota aktif; `null` saat porsi belum dipegang atau pemegangnya tersembunyi (`isHidden:true`). Oleh karena itu, `member == null && !isHidden` **selalu** berarti "Belum dipegang"; gunakan `isMe` untuk "giliranmu" — jangan menyimpulkan dari `member`.
+> **Keterlihatan `member`.** Terisi begitu porsi punya pemegang — untuk siapa pun (host maupun anggota biasa); `null` **hanya** saat porsi belum dipegang. Papan giliran tidak menegakkan consent privasi progres. Jadi `member == null` **selalu** berarti "Belum dipegang"; gunakan `isMe` untuk "giliranmu" — jangan menyimpulkan dari `member`.
 
 #### `VersePosition` (posisi surah/ayat)
 
@@ -1987,7 +1983,7 @@ Sumber tunggal layar **Analitik grup** (§3.20.14).
 
 **Field turunan (JANGAN dikirim server, dihitung klien):** `latestPercent`, `deltaPercent`, `totalVersesRead`, `surahsTouched`, `daysRemaining`, `visibleProgress`, `holderLabel`, `initials`.
 
-**Aturan consent di analytics:** bagi **anggota biasa**, anggota `hasConsent:false` **wajib** membawa `readings: []` + seluruh angka `0`/`null`, dan bacaan milik pemegang tersembunyi (`isHidden:true` di papan) **tidak** muncul di `memberDetails`. **Pengecualian host:** host melihat `readings`/angka **seluruh** anggota apa adanya (tanpa nol paksa); `hasConsent` tetap `false` bila belum consent. **Pengecualian diri sendiri:** anggota yang menyembunyikan progresnya **tetap** melihat `readings` + angka miliknya sendiri apa adanya di `memberDetails`/`contributions`.
+**Aturan consent di analytics:** bagi **anggota biasa**, anggota `hasConsent:false` **wajib** membawa `readings: []` + seluruh angka `0`/`null`, dan bacaan mereka tidak muncul di `memberDetails`. **Pengecualian host:** host melihat `readings`/angka **seluruh** anggota apa adanya (tanpa nol paksa); `hasConsent` tetap `false` bila belum consent. **Pengecualian diri sendiri:** anggota yang menyembunyikan progresnya **tetap** melihat `readings` + angka miliknya sendiri apa adanya di `memberDetails`/`contributions`. Gerbang consent ini berlaku di **angka progres**; papan giliran (`relaySlots`/`relay-slots`) **tidak** bergerbang consent dan selalu menampilkan nama pemegang.
 
 #### `GroupArchiveSummary` (riwayat)
 
@@ -2110,7 +2106,7 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail. Roster anggota 
         "verseRange": "Al-Baqarah 41 – 60",
         "start": { "page": 5, "surah": 2, "verse": 41, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
         "end": { "page": 7, "surah": 2, "verse": 60, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
-        "verseCount": 20, "status": "taken", "member": { "id": "u-1", "name": "Kamu", "image": null }, "isMe": true, "isHidden": false, "isOpenForRelay": false, "resumeFrom": { "page": 7, "surah": 2, "verse": 41, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" }
+        "verseCount": 20, "status": "taken", "member": { "id": "u-1", "name": "Kamu", "image": null }, "isMe": true, "isOpenForRelay": false, "resumeFrom": { "page": 7, "surah": 2, "verse": 41, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" }
       }
     ],
     "openRelayCount": 7,
@@ -2120,14 +2116,14 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail. Roster anggota 
         "verseRange": "Al-Baqarah 1 – 40",
         "start": { "page": 3, "surah": 2, "verse": 1, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
         "end": { "page": 5, "surah": 2, "verse": 40, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
-        "verseCount": 40, "status": "taken", "member": { "id": "u-1", "name": "Kamu", "image": null }, "isMe": true, "isHidden": false, "isOpenForRelay": false, "resumeFrom": { "page": 3, "surah": 2, "verse": 21, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" }
+        "verseCount": 40, "status": "taken", "member": { "id": "u-1", "name": "Kamu", "image": null }, "isMe": true, "isOpenForRelay": false, "resumeFrom": { "page": 3, "surah": 2, "verse": 21, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" }
       },
       {
         "id": "slot-3", "dayNumber": 2, "date": "2026-09-13", "timeRange": "05:00 – 14:00",
         "verseRange": "Al-Baqarah 41 – 60",
         "start": { "page": 5, "surah": 2, "verse": 41, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
         "end": { "page": 7, "surah": 2, "verse": 60, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
-        "verseCount": 20, "status": "taken", "member": { "id": "u-1", "name": "Kamu", "image": null }, "isMe": true, "isHidden": false, "isOpenForRelay": false, "resumeFrom": { "page": 7, "surah": 2, "verse": 41, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" }
+        "verseCount": 20, "status": "taken", "member": { "id": "u-1", "name": "Kamu", "image": null }, "isMe": true, "isOpenForRelay": false, "resumeFrom": { "page": 7, "surah": 2, "verse": 41, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" }
       }
     ]
   }
@@ -2502,8 +2498,9 @@ Field opsional — kirim hanya yang berubah. **`mode` TIDAK boleh** ada di sini 
 
 - Anggota **ber-consent** → `readings` berisi porsi yang benar-benar dipegangnya (minimal 1); UI **tidak** menampilkan kartu kosong.
 - Anggota **tanpa consent** (dilihat anggota biasa) → `readings: []` + angka `0`; UI menampilkan ikon mata + "Progres disembunyikan".
-- **Pemegang tersembunyi** (`isHidden:true` pada papan) → bacaan itu **tidak** muncul di `memberDetails` anggota biasa.
 - **Host** → melihat `readings`/angka **seluruh** anggota, termasuk yang tanpa consent.
+
+> Papan giliran (`relaySlots`/`relay-slots`) **bukan** bagian gerbang consent ini: ia selalu menampilkan nama pemegang porsi. Yang dijaga consent adalah **angka progres** di analytics/roster/riwayat.
 
 > **Jendela distribusi & aktivitas mingguan:** `prayerDistribution` dan `weeklyActivity` dihitung dari **90 hari terakhir** (bukan seluruh riwayat grup), dan `calendar` dari bulan yang dipilih. Lihat sub-tabel `PrayerDistribution`/`WeeklyActivityGroup`/`GroupCalendar` pada kamus field (§3.20.0).
 
