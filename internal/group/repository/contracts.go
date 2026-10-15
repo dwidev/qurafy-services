@@ -148,6 +148,10 @@ type RelaySlotRepository interface {
 	// (bukan setelah fetch) supaya paginasi & total akurat. Lihat
 	// RelaySlotListFilter untuk arti tiap filter.
 	ListPaged(ctx context.Context, groupID string, filter RelaySlotListFilter, limit, offset int) ([]RelaySlotRecord, int, error)
+	// CountSummary mengembalikan agregat SELURUH grup (total porsi, yang 'done',
+	// yang terbuka) lewat satu query — dipakai header papan giliran. Tak mengikuti
+	// filter papan (status/date/mine).
+	CountSummary(ctx context.Context, groupID string) (grouventity.RelaySlotsSummary, error)
 	FindByID(ctx context.Context, groupID, slotID string) (RelaySlotRecord, bool, error)
 	// Take mengklaim porsi secara atomik. bool false = sudah diambil orang lain.
 	Take(ctx context.Context, groupID, slotID, userID string) (RelaySlotRecord, bool, error)

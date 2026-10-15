@@ -373,26 +373,29 @@ func (q *Queries) CountRelaySlotsByStatusForGroupIDs(ctx context.Context, groupI
 	return items, nil
 }
 
-const countRelaySlotsDone = `-- name: CountRelaySlotsDone :one
-SELECT count(*) FROM group_relay_slots WHERE group_id = $1 AND status = 'done'
+const countRelaySlotsSummary = `-- name: CountRelaySlotsSummary :one
+SELECT
+    count(*)::bigint AS total,
+    count(*) FILTER (WHERE status = 'done')::bigint AS done,
+    count(*) FILTER (WHERE open_for_relay)::bigint AS open
+FROM group_relay_slots
+WHERE group_id = $1
 `
 
-func (q *Queries) CountRelaySlotsDone(ctx context.Context, groupID pgtype.UUID) (int64, error) {
-	row := q.db.QueryRow(ctx, countRelaySlotsDone, groupID)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
+type CountRelaySlotsSummaryRow struct {
+	Total int64
+	Done  int64
+	Open  int64
 }
 
-const countRelaySlotsTotal = `-- name: CountRelaySlotsTotal :one
-SELECT count(*) FROM group_relay_slots WHERE group_id = $1
-`
-
-func (q *Queries) CountRelaySlotsTotal(ctx context.Context, groupID pgtype.UUID) (int64, error) {
-	row := q.db.QueryRow(ctx, countRelaySlotsTotal, groupID)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
+// Satu baris agregat SELURUH grup (bukan per halaman): total porsi, yang sudah
+// 'done', dan yang terbuka untuk relay. Dipakai header papan giliran ("X bagian ·
+// Y selesai"); sengaja TIDAK mengikuti filter papan (status/date/mine).
+func (q *Queries) CountRelaySlotsSummary(ctx context.Context, groupID pgtype.UUID) (CountRelaySlotsSummaryRow, error) {
+	row := q.db.QueryRow(ctx, countRelaySlotsSummary, groupID)
+	var i CountRelaySlotsSummaryRow
+	err := row.Scan(&i.Total, &i.Done, &i.Open)
+	return i, err
 }
 
 const createGroupInvite = `-- name: CreateGroupInvite :one

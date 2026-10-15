@@ -26,6 +26,10 @@ type PaginatedResponse struct {
 	Message    string          `json:"message"`
 	Data       any             `json:"data"`
 	Pagination pagination.Meta `json:"pagination"`
+	// Summary membawa angka agregat opsional sebagai key sibling pagination
+	// (mis. total/done porsi di papan giliran). Kosong → key hilang, sehingga
+	// endpoint berpaginasi lain tak berubah.
+	Summary any `json:"summary,omitempty"`
 }
 
 func JSON(w http.ResponseWriter, status int, value any) {
@@ -93,6 +97,20 @@ func Paginated(w http.ResponseWriter, status int, data any, meta pagination.Meta
 		Message:    "success",
 		Data:       data,
 		Pagination: meta,
+	})
+}
+
+// PaginatedWithSummary sama seperti Paginated, tetapi menambahkan key sibling
+// `summary` berisi angka agregat (mis. total/done porsi papan giliran). Dipakai
+// endpoint yang butuh ringkasan lintas-halaman; endpoint lain tetap memakai
+// Paginated sehingga tak membawa key ini.
+func PaginatedWithSummary(w http.ResponseWriter, status int, data any, meta pagination.Meta, summary any) {
+	JSON(w, status, PaginatedResponse{
+		Code:       strconv.Itoa(status),
+		Message:    "success",
+		Data:       data,
+		Pagination: meta,
+		Summary:    summary,
 	})
 }
 

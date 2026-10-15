@@ -99,13 +99,13 @@ func (h *Handler) RelaySlots(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	slots, meta, err := h.groups.RelaySlots(r.Context(), chi.URLParam(r, "groupId"), userID, params, opts)
+	slots, meta, summary, err := h.groups.RelaySlots(r.Context(), chi.URLParam(r, "groupId"), userID, params, opts)
 	if err != nil {
 		httpresponse.AppError(w, err)
 		return
 	}
 
-	httpresponse.Paginated(w, http.StatusOK, slots, meta)
+	httpresponse.PaginatedWithSummary(w, http.StatusOK, slots, meta, summary)
 }
 
 // Analytics — GET /groups/{groupId}/analytics?month=&year=. Read-only (§6.14).

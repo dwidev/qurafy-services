@@ -721,11 +721,16 @@ WHERE group_id = $1 AND scheduled_date >= $2 AND scheduled_date <= $3
 GROUP BY scheduled_date
 ORDER BY scheduled_date ASC;
 
--- name: CountRelaySlotsTotal :one
-SELECT count(*) FROM group_relay_slots WHERE group_id = $1;
-
--- name: CountRelaySlotsDone :one
-SELECT count(*) FROM group_relay_slots WHERE group_id = $1 AND status = 'done';
+-- name: CountRelaySlotsSummary :one
+-- Satu baris agregat SELURUH grup (bukan per halaman): total porsi, yang sudah
+-- 'done', dan yang terbuka untuk relay. Dipakai header papan giliran ("X bagian ·
+-- Y selesai"); sengaja TIDAK mengikuti filter papan (status/date/mine).
+SELECT
+    count(*)::bigint AS total,
+    count(*) FILTER (WHERE status = 'done')::bigint AS done,
+    count(*) FILTER (WHERE open_for_relay)::bigint AS open
+FROM group_relay_slots
+WHERE group_id = $1;
 
 -- ---------------------------------------------------------------------------
 -- History (groups the user participated in, other than the active one)

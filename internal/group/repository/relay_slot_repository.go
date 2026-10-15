@@ -345,6 +345,27 @@ func (r *relaySlotRepository) CountOpen(ctx context.Context, groupID string) (in
 	return int(count), nil
 }
 
+// CountSummary menghitung agregat SELURUH grup dalam satu query (total porsi,
+// yang 'done', yang terbuka) — sumber header papan giliran. Bukan turunan dari
+// satu halaman, dan sengaja tak mengikuti filter papan.
+func (r *relaySlotRepository) CountSummary(ctx context.Context, groupID string) (grouventity.RelaySlotsSummary, error) {
+	parsed, err := parseUUID(groupID)
+	if err != nil {
+		return grouventity.RelaySlotsSummary{}, err
+	}
+
+	row, err := generated.New(r.pool).CountRelaySlotsSummary(ctx, parsed)
+	if err != nil {
+		return grouventity.RelaySlotsSummary{}, err
+	}
+
+	return grouventity.RelaySlotsSummary{
+		TotalSlots: int(row.Total),
+		DoneSlots:  int(row.Done),
+		OpenSlots:  int(row.Open),
+	}, nil
+}
+
 func (r *relaySlotRepository) ProgressByAssignee(ctx context.Context, groupID string) (map[string]int, error) {
 	parsed, err := parseUUID(groupID)
 	if err != nil {

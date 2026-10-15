@@ -107,10 +107,13 @@ func (s *Service) Detail(ctx context.Context, groupID, userID string) (grouventi
 //   - onDate: satu tanggal giliran
 //   - mine: hanya giliran milik pemanggil
 //   - sort: oldest (bawaan) | newest
-func (s *Service) RelaySlots(ctx context.Context, groupID, userID string, params pagination.Params, opts RelaySlotsOptions) ([]grouventity.RelaySlot, pagination.Meta, error) {
+//
+// Summary yang dikembalikan adalah agregat SELURUH grup (total/done/open porsi),
+// bukan turunan halaman ini — jadi nilainya sama untuk kombinasi filter apa pun.
+func (s *Service) RelaySlots(ctx context.Context, groupID, userID string, params pagination.Params, opts RelaySlotsOptions) ([]grouventity.RelaySlot, pagination.Meta, grouventity.RelaySlotsSummary, error) {
 	record, err := s.memberGroup(ctx, groupID, userID)
 	if err != nil {
-		return nil, pagination.Meta{}, err
+		return nil, pagination.Meta{}, grouventity.RelaySlotsSummary{}, err
 	}
 
 	loc := loadTimezone(record.HostTimezone)
@@ -131,7 +134,7 @@ func (s *Service) RelaySlots(ctx context.Context, groupID, userID string, params
 		value := opts.Status
 		statusFilter = &value
 	default:
-		return nil, pagination.Meta{}, apperror.WithMessage(apperror.ErrInvalidRequest, "status must be one of: all, scheduled, taken, done, missed, open")
+		return nil, pagination.Meta{}, grouventity.RelaySlotsSummary{}, apperror.WithMessage(apperror.ErrInvalidRequest, "status must be one of: all, scheduled, taken, done, missed, open")
 	}
 
 	filter := repository.RelaySlotListFilter{
@@ -154,7 +157,14 @@ func (s *Service) RelaySlots(ctx context.Context, groupID, userID string, params
 	limit := params.Limit
 	records, total, err := s.relaySlots.ListPaged(ctx, groupID, filter, limit, params.Offset())
 	if err != nil {
-		return nil, pagination.Meta{}, err
+		return nil, pagination.Meta{}, grouventity.RelaySlotsSummary{}, err
+	}
+
+	// Ringkasan seluruh grup (agregat DB), dipakai header "X bagian · Y selesai".
+	// Tak mengikuti filter papan — satu query, terpisah dari halaman.
+	summary, err := s.relaySlots.CountSummary(ctx, groupID)
+	if err != nil {
+		return nil, pagination.Meta{}, grouventity.RelaySlotsSummary{}, err
 	}
 
 	// Nama & foto tiap pemegang SUDAH menempel di record porsi (ListPaged men-JOIN
@@ -164,7 +174,7 @@ func (s *Service) RelaySlots(ctx context.Context, groupID, userID string, params
 	// mengikuti panjang halaman.
 	membersRows, err := s.members.ListActive(ctx, groupID)
 	if err != nil {
-		return nil, pagination.Meta{}, err
+		return nil, pagination.Meta{}, grouventity.RelaySlotsSummary{}, err
 	}
 	names := nameMap(membersRows)
 	images := imageMap(membersRows)
@@ -175,7 +185,7 @@ func (s *Service) RelaySlots(ctx context.Context, groupID, userID string, params
 		slots = append(slots, s.buildSlotWithHolder(rec, userID, names, images, sessions.resumeFor(rec), sessions.summaryFor(rec), loc))
 	}
 
-	return slots, pagination.NewMeta(params, total), nil
+	return slots, pagination.NewMeta(params, total), summary, nil
 }
 
 // settleRelayDeadlines menandai porsi lewat hari giliran sebagai missed lalu

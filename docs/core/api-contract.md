@@ -2185,16 +2185,25 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail. Roster anggota 
 
 > **Semua filter bisa digabung (AND).** Mis. `?date=today&mine=true&sort=newest` = giliran hari ini milik pemanggil, terbaru dulu. Tanpa param apa pun, respons **persis** seperti sebelumnya (seluruh papan, terlama → terbaru).
 
-**Response `200 OK`** — envelope paginasi (§0): `data` = **array** `RelaySlot` (urut waktu), plus key sibling `pagination`:
+**Response `200 OK`** — envelope paginasi (§0): `data` = **array** `RelaySlot` (urut waktu), plus key sibling `pagination` **dan `summary`**:
 
 ```json
 {
   "code": "200",
   "message": "success",
   "data": [ { "id": "slot-1", "dayNumber": 1, "date": "2026-09-12", "...": "..." } ],
-  "pagination": { "page": 1, "limit": 20, "totalItems": 63, "totalPages": 4, "hasNextPage": true }
+  "pagination": { "page": 1, "limit": 20, "totalItems": 63, "totalPages": 4, "hasNextPage": true },
+  "summary": { "totalSlots": 63, "doneSlots": 20, "openSlots": 7 }
 }
 ```
+
+| Field `summary` | Tipe | Catatan                                                                                                  |
+| --------------- | ---- | --------------------------------------------------------------------------------------------------------- |
+| `totalSlots`    | int  | **Seluruh** porsi grup (semua status).                                                                    |
+| `doneSlots`     | int  | Porsi berstatus `done`.                                                                                   |
+| `openSlots`     | int  | Porsi terbuka untuk relay (`openForRelay:true`).                                                          |
+
+> **`summary` dihitung di query agregat atas SELURUH grup** — **tidak** mengikuti filter `status`/`date`/`mine`/`sort` maupun halaman. Header papan giliran ("20 bagian · 20 selesai") memakainya supaya angkanya benar walau klien hanya memegang satu halaman. Key ini **hanya** muncul di endpoint ini; endpoint berpaginasi lain tak berubah.
 
 > **`timeRange` di papan ini = perkiraan urutan, bukan jadwal.** Lihat catatan lengkap di §3.20.0 `RelaySlot`. Deadline porsi tetap **sebelum `23:59:59` pada `date`**.
 

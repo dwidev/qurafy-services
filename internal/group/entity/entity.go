@@ -208,6 +208,17 @@ type RelaySlotSessionSummary struct {
 	LastReadPosition     *VersePosition `json:"lastReadPosition"`
 }
 
+// RelaySlotsSummary adalah angka ringkas SELURUH papan giliran satu grup,
+// dihitung lewat agregat DB (bukan dari satu halaman yang sedang dibuka).
+// Dipakai header papan giliran ("X bagian · Y selesai") supaya angkanya benar
+// walau klien hanya memegang satu halaman. Sengaja TIDAK mengikuti filter papan
+// (status/date/mine) — selalu mencerminkan seluruh grup.
+type RelaySlotsSummary struct {
+	TotalSlots int `json:"totalSlots"`
+	DoneSlots  int `json:"doneSlots"`
+	OpenSlots  int `json:"openSlots"`
+}
+
 // GroupDetail adalah payload gabungan untuk layar Detail (§6.0.8 / §6.3):
 // satu panggilan cukup untuk seluruh layar. Roster anggota ada di Group.Members
 // (penuh) — tidak ada field Members terpisah di level ini.
@@ -314,15 +325,15 @@ type MemberDetail struct {
 // ashar, maghrib, isya, night. PrimeTimeWindow adalah label interval dengan
 // durasi terbesar ("Ba'da Subuh", dsb) — kosong bila belum ada sesi.
 type PrayerDistribution struct {
-	Subuh            int    `json:"subuh"`
-	Dhuha            int    `json:"dhuha"`
-	Dzuhur           int    `json:"dzuhur"`
-	Ashar            int    `json:"ashar"`
-	Maghrib          int    `json:"maghrib"`
-	Isya             int    `json:"isya"`
-	Night            int    `json:"night"`
-	PrimeTimeWindow  string `json:"primeTimeWindow"`
-	TotalSeconds     int    `json:"totalSeconds"`
+	Subuh           int    `json:"subuh"`
+	Dhuha           int    `json:"dhuha"`
+	Dzuhur          int    `json:"dzuhur"`
+	Ashar           int    `json:"ashar"`
+	Maghrib         int    `json:"maghrib"`
+	Isya            int    `json:"isya"`
+	Night           int    `json:"night"`
+	PrimeTimeWindow string `json:"primeTimeWindow"`
+	TotalSeconds    int    `json:"totalSeconds"`
 }
 
 // WeeklyBarGroup adalah satu batang aktivitas minguan grup: total menit baca

@@ -782,6 +782,24 @@ func (m *memStore) CountOpen(ctx context.Context, groupID string) (int, error) {
 	return count, nil
 }
 
+// CountSummary mencerminkan agregat CountRelaySlotsSummary: satu baris hitung
+// atas SELURUH porsi grup (total/done/open). Mencatat CountSummary supaya tes
+// bisa memastikan ringkasan dihitung di DB, bukan di memori dari satu halaman.
+func (m *memStore) CountSummary(ctx context.Context, groupID string) (grouventity.RelaySlotsSummary, error) {
+	m.recordCall("CountSummary")
+	var summary grouventity.RelaySlotsSummary
+	for _, rec := range m.slots[groupID] {
+		summary.TotalSlots++
+		if rec.Status == grouventity.RelaySlotDone {
+			summary.DoneSlots++
+		}
+		if rec.OpenForRelay {
+			summary.OpenSlots++
+		}
+	}
+	return summary, nil
+}
+
 func (m *memStore) SettleRelayDeadlines(ctx context.Context, groupID string, before time.Time) error {
 	slots := m.slots[groupID]
 	for i := range slots {

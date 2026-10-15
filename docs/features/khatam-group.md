@@ -642,16 +642,19 @@ Sumber **papan penuh** — detail grup hanya kirim potongan (§6.3).
 
 > **Filter dapat digabung (AND).** Contoh: `?date=today&mine=true&sort=newest` = giliran hari ini milik pemanggil, terbaru dulu. Tanpa param apa pun, respons **persis** seperti sebelumnya.
 
-**Response `200`** — envelope paginasi `api-contract.md` §0: `data` = **array** `RelaySlot` (urut waktu), plus key sibling `pagination`:
+**Response `200`** — envelope paginasi `api-contract.md` §0: `data` = **array** `RelaySlot` (urut waktu), plus key sibling `pagination` **dan `summary`**:
 
 ```json
 {
   "code": "200",
   "message": "success",
   "data": [ { "id": "slot-1", "dayNumber": 1, "date": "2026-09-12", "...": "..." } ],
-  "pagination": { "page": 1, "limit": 20, "totalItems": 63, "totalPages": 4, "hasNextPage": true }
+  "pagination": { "page": 1, "limit": 20, "totalItems": 63, "totalPages": 4, "hasNextPage": true },
+  "summary": { "totalSlots": 63, "doneSlots": 20, "openSlots": 7 }
 }
 ```
+
+> **`summary`** = `{ totalSlots, doneSlots, openSlots }`, dihitung lewat **agregat DB atas SELURUH grup** (bukan dari halaman yang sedang dibuka, bukan di memori). **Tidak** mengikuti filter `status`/`date`/`mine`/`sort`. Dipakai header papan giliran ("20 bagian · 20 selesai") supaya angkanya benar walau klien hanya memegang satu halaman. Key ini hanya ada di endpoint ini.
 
 **Error:** `400 INVALID_REQUEST` (`date`/`status`/`mine`/`sort` tak sah) · `403 GROUP_NOT_MEMBER`.
 
