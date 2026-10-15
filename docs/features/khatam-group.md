@@ -226,8 +226,8 @@ Kegiatan kelompok memakai **kategori pemberitahuan `kelompok`** (kategori ke-5, 
 | ------------------------------- | ------------------------------------- | ----------------- | -------------------------------------------------------- |
 | Giliran hari ini (Mode Estafet) | Anggota yang giliran hari ini         | Ya (dapat diatur) | Pakai **jam kirim pengingat** pengguna (bukan jam baru)  |
 | Porsi dibuka untuk relay        | **Semua** anggota                     | Ya (dapat diatur) | Broadcast tanpa menyebut siapa yang bolos (`BR-GROUP-3`) |
-| Anggota baru bergabung          | Host + anggota lain (join by code; atau accept saat grup **sudah berjalan**) | Ya (dapat diatur) | Teks netral, tanpa angka                                 |
-| Undangan diterima               | **Host saja** (accept saat grup **belum mulai**)                    | Ya (dapat diatur) | Group belum jalan → belum ada porsi, jadi wordingnya beda (tidak menyebut porsi) |
+| Anggota baru bergabung          | Host + anggota lain (join by code **atau** accept saat grup **sudah berjalan**) | Ya (dapat diatur) | Teks netral, tanpa angka                                 |
+| Undangan diterima               | **Host saja** (join by code **atau** accept saat grup **belum mulai**)                    | Ya (dapat diatur) | Group belum jalan → belum ada porsi, jadi wordingnya beda (tidak menyebut porsi) |
 | Kelompok selesai                | Semua anggota                         | Ya (dapat diatur) | Nada pencapaian, tanpa perbandingan                      |
 | Perubahan porsi (rekalkulasi)   | Semua anggota                         | **Tidak**         | Cukup badge/tampilan di **halaman grup**                 |
 

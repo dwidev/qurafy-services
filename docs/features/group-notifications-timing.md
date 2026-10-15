@@ -107,11 +107,11 @@ Ada **dua jalur** yang menulis kind yang sama:
 
 ### 3.3 `group_member_joined` — "Anggota baru di {groupName}"
 
-**Kapan:** ada anggota **baru** bergabung **saat grup sudah berjalan** — entah lewat kode undangan (join by code), entah menerima undangan (accept) setelah grup dimulai.
+**Kapan:** ada anggota **baru** bergabung **saat grup sudah berjalan** — entah lewat kode undangan (join by code), entah menerima undangan (accept).
 
 **Pemicu:** **realtime (inline)**, dipanggil dari dua tempat:
-- `internal/group/usecase/invite.go::Join` (join via kode undangan) — hanya bila `joinedNew`.
-- `internal/group/usecase/invitations.go::AcceptInvitation` **ketika `record.IsStarted`** (accept setelah grup berjalan).
+- `internal/group/usecase/invite.go::Join` (join via kode undangan) — hanya bila `joinedNew` **dan `record.IsStarted`**.
+- `internal/group/usecase/invitations.go::AcceptInvitation` — hanya bila **`record.IsStarted`**.
 
 Keduanya memanggil `s.notifyMemberJoined(...)`, yang menulis baris di goroutine best-effort (context independen, tak menahan request).
 
@@ -123,21 +123,21 @@ Keduanya memanggil `s.notifyMemberJoined(...)`, yang menulis baris di goroutine 
 
 ---
 
-### 3.3b `group_invite_accepted` — "Anggota baru di {groupName}" (host saja)
+### 3.3b `group_invite_accepted` — "Undanganmu diterima" (host saja)
 
-**Kapan:** seseorang **menerima undangan saat grup BELUM dimulai**.
+**Kapan:** seseorang bergabung selagi grup **BELUM dimulai** — menerima undangan **atau** join via kode undangan.
 
-**Pemicu:** **realtime (inline)** — `internal/group/usecase/invitations.go::AcceptInvitation` **ketika `!record.IsStarted`**, memanggil `s.notifyInviteAccepted(...)`.
+**Pemicu:** **realtime (inline)** — `internal/group/usecase/invitations.go::AcceptInvitation` **dan** `internal/group/usecase/invite.go::Join`, keduanya **ketika `!record.IsStarted`**, memanggil `s.notifyInviteAccepted(...)`.
 
 **Kenapa kind terpisah dari `group_member_joined`:** sebelum grup mulai **belum ada porsi**, sehingga body member-joined ("porsi bacaan kelompokmu sudah diperbarui — cek porsi terbarumu") **tidak benar**. Wording kind ini bicara soal kelompok bertambah, bukan porsi.
 
 **Realtime?** Ya untuk pembuatan baris. Push tetap lewat notification job.
 
-**Penerima:** **host saja** (`record.HostUserID`) — orang yang menunggu konfirmasi undangannya diambil. Anggota lain tak perlu tahu roster sebelum hari pertama.
+**Penerima:** **host saja** (`record.HostUserID`) — orang yang menunggu konfirmasi bahwa undangannya diambil. Anggota lain tak perlu tahu roster sebelum hari pertama. Bila `newMemberID == hostUserID` (host re-join) tidak ada notif.
 
-**Dedup:** per host per event accept (`group_invite_accepted:{groupID}:{newMemberID}:{hostUserID}`) → sekali per kejadian.
+**Dedup:** per host per event bergabung (`group_invite_accepted:{groupID}:{newMemberID}:{hostUserID}`) → sekali per kejadian.
 
-> Begitu grup sudah berjalan, accept kembali memakai `group_member_joined` (host + anggota lain) — karena kini porsi memang dibagi ulang.
+> Begitu grup sudah berjalan, baik accept maupun join via kode kembali memakai `group_member_joined` (host + anggota lain) — karena kini porsi memang dibagi ulang.
 
 ---
 
@@ -179,9 +179,8 @@ Semua broadcast menghormati preferensi per anggota:
 | Bagian | Lokasi |
 |--------|--------|
 | Trigger inline (join, leave, completed) | `internal/group/usecase/notify.go` |
-| — join by code | `internal/group/usecase/invite.go:252` |
-| — accept invitation (grup sudah mulai → member-joined) | `internal/group/usecase/invitations.go` |
-| — accept invitation (grup belum mulai → invite-accepted, host) | `internal/group/usecase/invitations.go` + `notify.go::notifyInviteAccepted` |
+| — join by code / accept invitation (grup sudah mulai → member-joined) | `internal/group/usecase/invite.go` + `invitations.go` |
+| — join by code / accept invitation (grup belum mulai → invite-accepted, host) | `internal/group/usecase/invite.go` + `invitations.go` + `notify.go::notifyInviteAccepted` |
 | — leave (relay opened) | `internal/group/usecase/membership.go:124` |
 | — group completed | `internal/group/usecase/session.go:245` |
 | Group job (scheduler) | `internal/group/job/job.go` |

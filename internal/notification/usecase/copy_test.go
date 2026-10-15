@@ -436,6 +436,17 @@ func TestGroupCopySubstitutesTheGroupName(t *testing.T) {
 			t.Errorf("group kind %s: title left the template placeholder unresolved: %q", kind, message.Title)
 		}
 	}
+
+	// invite-accepted carries the group name in the BODY, not the title (its
+	// title is the fixed "Undanganmu diterima"), so the body must interpolate it
+	// and never leak the raw placeholder.
+	inviteMessage := RenderGroup(entity.KindGroupInviteAccepted, groupName)
+	if !strings.Contains(inviteMessage.Body, groupName) {
+		t.Errorf("invite-accepted body does not carry the group name: %q", inviteMessage.Body)
+	}
+	if strings.Contains(inviteMessage.Body, "{groupName}") || strings.Contains(inviteMessage.Title, "{groupName}") {
+		t.Errorf("invite-accepted left the template placeholder unresolved: title=%q body=%q", inviteMessage.Title, inviteMessage.Body)
+	}
 }
 
 // TestRenderRelayOpenedCarriesTheCount pins the count interpolation: a batch of

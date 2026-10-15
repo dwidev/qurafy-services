@@ -94,11 +94,14 @@ const (
 	groupMemberJoinedBody  = "Seseorang telah bergabung. Porsi bacaan kelompokmu sudah diperbarui — cek porsi terbarumu, ya."
 
 	// Invite-accepted is the host-only sibling of member-joined, used when someone
-	// accepts an invitation BEFORE the group has started. The member-joined body
-	// ("porsi bacaan sudah diperbarui") would be false here — there are no portions
-	// yet — so the wording stays about the group filling up, not about portions.
-	groupInviteAcceptedTitle = "Anggota baru di {groupName}"
-	groupInviteAcceptedBody  = "Seseorang menerima undanganmu. Kelompokmu bertambah satu anggota — saat waktunya tiba, perjalanan akan dibagi bersama."
+	// joins a group that has NOT started yet (accepting an invitation or using the
+	// invite code). The member-joined body ("porsi bacaan sudah diperbarui") would
+	// be false here — there are no portions yet — so the wording stays about the
+	// group filling up, not about portions. It is neutral ("seseorang bergabung")
+	// because the door is the invite code, which may be a personal invitation or a
+	// shared link; the host is the only one who needs to know the roster grew.
+	groupInviteAcceptedTitle = "Undanganmu diterima"
+	groupInviteAcceptedBody  = "Seseorang bergabung ke {groupName}. Kelompokmu bertambah satu anggota — saat waktunya tiba, perjalanan akan dibagi bersama."
 
 	groupCompletedTitle = "Khatam Bareng tuntas!"
 	groupCompletedBody  = "Kelompokmu menuntaskan bacaan bersama. Terima kasih sudah menempuh perjalanan ini selangkah demi selangkah."
@@ -355,7 +358,8 @@ func groupCopy(kind entity.Kind, groupName string) Message {
 		return Message{Title: title(groupMemberJoinedTitle), Body: groupMemberJoinedBody}
 
 	case entity.KindGroupInviteAccepted:
-		return Message{Title: title(groupInviteAcceptedTitle), Body: groupInviteAcceptedBody}
+		// Body menyebut {groupName}; judulnya tidak (sudah "Undanganmu diterima").
+		return Message{Title: title(groupInviteAcceptedTitle), Body: title(groupInviteAcceptedBody)}
 
 	case entity.KindGroupCompleted:
 		return Message{Title: groupCompletedTitle, Body: groupCompletedBody}

@@ -85,10 +85,11 @@ func (f *fakeNotifier) RecordGroupCompleted(_ context.Context, groupID, groupNam
 // waitNotifier gives the fire-and-forget goroutine a moment to land.
 func waitNotifier() { time.Sleep(10 * time.Millisecond) }
 
-// TestNotifyMemberJoinedFiresToHostAndOthers proves a join fires
-// `group_member_joined` to every active member except the new one, best-effort.
+// TestNotifyMemberJoinedFiresToHostAndOthers proves a join to a STARTED group
+// fires `group_member_joined` to every active member except the new one,
+// best-effort.
 func TestNotifyMemberJoinedFiresToHostAndOthers(t *testing.T) {
-	svc, _ := newTestService(entitlement.TierFree)
+	svc, store := newTestService(entitlement.TierFree)
 	notifier := &fakeNotifier{}
 	svc.WithGroupNotifier(notifier)
 
@@ -100,6 +101,13 @@ func TestNotifyMemberJoinedFiresToHostAndOthers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateGroup: %v", err)
 	}
+
+	// Grup SUDAH mulai: inilah cabang member-joined (bukan invite-accepted).
+	// Sebelum mulai, join justru memakai jalur host-only — lihat
+	// TestNotifyJoinByCodeBeforeStartFiresInviteAcceptedToHostOnly.
+	g := store.groups[group.ID]
+	g.IsStarted = true
+	store.groups[group.ID] = g
 
 	invite, err := svc.InviteInfo(ctx, group.ID, "u-host")
 	if err != nil {
@@ -143,6 +151,57 @@ func TestNotifyMemberJoinedFiresToHostAndOthers(t *testing.T) {
 	}
 	if !hostIncluded {
 		t.Errorf("notifyUserIDs must include the host, got %v", call.notifyUserIDs)
+	}
+}
+
+// TestNotifyJoinByCodeBeforeStartFiresInviteAcceptedToHostOnly proves that
+// joining via the invite code while the group has NOT started takes the same
+// host-only path as accepting an invitation: no portions exist yet, so
+// "porsi bacaan sudah diperbarui" would be false, and only the host needs to
+// know the roster grew. The member-joined broadcast must NOT fire.
+func TestNotifyJoinByCodeBeforeStartFiresInviteAcceptedToHostOnly(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	notifier := &fakeNotifier{}
+	svc.WithGroupNotifier(notifier)
+
+	ctx := context.Background()
+	group, err := svc.CreateGroup(ctx, CreateGroupInput{
+		HostUserID: "u-host", Name: "Grup Keluarga", Mode: "estafet",
+		TargetDate: day(2026, 10, 6), Timezone: "UTC",
+	})
+	if err != nil {
+		t.Fatalf("CreateGroup: %v", err)
+	}
+
+	// Grup belum mulai (IsStarted=false, seperti hasil CreateGroup).
+	if store.groups[group.ID].IsStarted {
+		t.Fatal("prasyarat: grup harus belum mulai")
+	}
+
+	invite, err := svc.InviteInfo(ctx, group.ID, "u-host")
+	if err != nil {
+		t.Fatalf("InviteInfo: %v", err)
+	}
+
+	if _, err := svc.Join(ctx, JoinInput{UserID: "u-anggota", Code: invite.Code}); err != nil {
+		t.Fatalf("Join: %v", err)
+	}
+
+	waitNotifier()
+
+	notifier.mu.Lock()
+	defer notifier.mu.Unlock()
+
+	if len(notifier.joined) != 0 {
+		t.Fatalf("join sebelum grup mulai tak boleh pakai group_member_joined, got %d", len(notifier.joined))
+	}
+	if len(notifier.accepted) != 1 {
+		t.Fatalf("join sebelum grup mulai harus kirim 1 group_invite_accepted, got %d", len(notifier.accepted))
+	}
+
+	got := notifier.accepted[0]
+	if got.groupID != group.ID || got.newMemberID != "u-anggota" || got.hostUserID != "u-host" {
+		t.Fatalf("accepted = %+v, mau groupID=%s newMember=u-anggota host=u-host", got, group.ID)
 	}
 }
 

@@ -246,10 +246,21 @@ func (s *Service) Join(ctx context.Context, input JoinInput) (JoinResult, error)
 
 	_ = s.groups.TouchActivity(ctx, record.ID)
 
-	// Anggota baru (bukan idempoten re-join) memicu notifikasi `group_member_joined`
-	// ke host + anggota lain (group-notifications.md §10.3). Best-effort.
+	// Anggota baru (bukan idempoten re-join) memicu notifikasi. Dua jalur,
+	// memilih wording yang benar (group-notifications.md §10.3), sama seperti
+	// AcceptInvitation:
+	//   - grup BELUM mulai → "undangan diterima" ke HOST saja, karena belum ada
+	//     porsi sehingga "porsi sudah diperbarui" tidak masuk akal, dan roster
+	//     sebelum hari pertama hanya perlu diketahui host.
+	//   - grup SUDAH berjalan → `group_member_joined` ke host + anggota lain,
+	//     karena porsi benar-benar dibagi ulang.
+	// Best-effort.
 	if joinedNew {
-		s.notifyMemberJoined(ctx, record, input.UserID)
+		if record.IsStarted {
+			s.notifyMemberJoined(ctx, record, input.UserID)
+		} else {
+			s.notifyInviteAccepted(ctx, record, input.UserID)
+		}
 	}
 
 	group, err := s.groupViewFor(ctx, record, input.UserID)

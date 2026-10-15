@@ -28,7 +28,7 @@
 
 ### 1.1 Jenis notifikasi yang dikerjakan (5 kind)
 
-Dari spec `khatam-group.md` §5.1, dengan dua keputusan: (1) saat **join** (atau accept setelah grup berjalan), "anggota baru bergabung" dan "undangan diterima" digabung jadi `group_member_joined` (host tidak menerima notifikasi terpisah saat anggota join); (2) saat **accept sebelum grup mulai**, dipakai kind tersendiri `group_invite_accepted` yang **hanya ke host** — karena belum ada porsi, wording member-joined akan salah (lihat §10.3).
+Dari spec `khatam-group.md` §5.1, dengan dua keputusan: (1) saat anggota bergabung ke grup yang **sudah berjalan** (join via kode, atau accept setelah grup mulai), "anggota baru bergabung" dan "undangan diterima" digabung jadi `group_member_joined` (host tidak menerima notifikasi terpisah saat anggota join); (2) saat anggota bergabung ke grup yang **belum mulai** (accept undangan atau join via kode), dipakai kind tersendiri `group_invite_accepted` yang **hanya ke host** — karena belum ada porsi, wording member-joined akan salah (lihat §10.3).
 
 | # | Kejadian | Kind | Penerima | Push? | Catatan kunci |
 |---|---------|------|----------|-------|---------------|
@@ -53,7 +53,7 @@ Perubahan porsi (rekalkulasi) — spec eksplisit "Tidak" push. Cukup badge/tampi
 
 | # | Aspek | Keputusan | Alasan |
 |---|-------|-----------|--------|
-| 1 | Redundansi E3+E4 | **Join digabung** — saat join (atau accept setelah grup berjalan), host + anggota lain sama-sama dapat `group_member_joined`. Saat accept **sebelum** grup mulai, dipakai kind tersendiri `group_invite_accepted` **hanya ke host** (lihat §10.3). | Spec §5.1 menempatkan sebagai baris terpisah. Untuk join, host akan terima keduanya — redundan, jadi digabung. Untuk accept sebelum mulai, belum ada porsi sehingga wording member-joined salah, jadi dipisah. |
+| 1 | Redundansi E3+E4 | **Join digabung** — saat anggota bergabung ke grup **sudah berjalan**, host + anggota lain sama-sama dapat `group_member_joined`. Saat bergabung ke grup **belum mulai**, dipakai kind tersendiri `group_invite_accepted` **hanya ke host** (lihat §10.3). | Spec §5.1 menempatkan sebagai baris terpisah. Untuk group berjalan, host akan terima keduanya — redundan, jadi digabung. Untuk grup belum mulai, belum ada porsi sehingga wording member-joined salah, jadi dipisah. |
 | 2 | Scheduler pattern | **Pattern hikmah** — group job tulis row dengan `localDate` anggota, flusher notification job yang sudah ada mengirimkan. | Tidak butuh scheduler per-user. Flusher yang sudah ada handle quiet-hours & kuota kelompok (10/hari). |
 | 3 | `groupEnabled=false` | **Skip total** — tidak ada row, tidak ada push. | Sama seperti `pencapaianEnabled=false`. Spec: "mematikan seluruh kategori". |
 | 4 | `local_date` broadcast TZ | **TZ member** — setiap anggota dapat `local_date` di TZ mereka sendiri. | Push cap & quiet hours konsisten per-member. Sama seperti hikmah. |
@@ -265,7 +265,7 @@ const (
 | `group_turn_today` | 👥 | `Giliranmu di {groupName}` | `Hari ini porsi estafetmu. Baca kapan saja hari ini — yang penting selesai sebelum hari berganti.` |
 | `group_relay_opened` | 🤝 | `Porsi terbuka di {groupName}` | `Ada {count} porsi estafet yang siap diambil alih. Bila kamu sempat, ambillah — bantu kelompokmu melangkah.` |
 | `group_member_joined` | 🚪 | `Anggota baru di {groupName}` | `Seseorang telah bergabung. Porsi bacaan kelompokmu sudah diperbarui — cek porsi terbarumu, ya.` |
-| `group_invite_accepted` | 🚪 | `Anggota baru di {groupName}` | `Seseorang menerima undanganmu. Kelompokmu bertambah satu anggota — saat waktunya tiba, perjalanan akan dibagi bersama.` |
+| `group_invite_accepted` | 🚪 | `Undanganmu diterima` | `Seseorang bergabung ke {groupName}. Kelompokmu bertambah satu anggota — saat waktunya tiba, perjalanan akan dibagi bersama.` |
 | `group_completed` | 🎉 | `Khatam Bareng tuntas!` | `Kelompokmu menuntaskan bacaan bersama. Terima kasih sudah menempuh perjalanan ini selangkah demi selangkah.` |
 
 ### 7.3 Aturan wording khusus group
@@ -443,9 +443,12 @@ Logika (di group job, pattern hikmah — keputusan #2):
 
 ### 10.3 Anggota baru bergabung (`group_member_joined`) & undangan diterima (`group_invite_accepted`) — inline
 
-Ada **dua** notifikasi terkait masuknya anggota, dibedakan oleh **kapan** anggota masuk:
+Ada **dua** notifikasi terkait masuknya anggota, dibedakan oleh **kapan** anggota masuk. Aturan yang sama berlaku untuk **kedua pintu masuk** — menerima undangan (`AcceptInvitation`) **dan** join via kode (`Join`):
 
-**(a) `group_member_joined` — join by code, atau accept saat grup SUDAH berjalan.**
+- grup **BELUM mulai** (`!record.IsStarted`) → `group_invite_accepted` (host saja);
+- grup **SUDAH berjalan** (`record.IsStarted`) → `group_member_joined` (host + anggota lain).
+
+**(a) `group_member_joined` — grup SUDAH berjalan.**
 Di `internal/group/usecase/` (file join/membership/invitations), setelah commit:
 
 ```go
@@ -461,8 +464,8 @@ Best-effort, never blocks join (sama seperti achievement recorder untuk khatam).
 
 `notifyUserIDs` = host + semua anggota aktif lain (bukan `newMemberID`).
 
-**(b) `group_invite_accepted` — accept saat grup BELUM mulai (host saja).**
-Dipicu dari `internal/group/usecase/invitations.go::AcceptInvitation` hanya ketika `!record.IsStarted`:
+**(b) `group_invite_accepted` — grup BELUM mulai (host saja).**
+Dipicu dari `internal/group/usecase/invitations.go::AcceptInvitation` **dan** `internal/group/usecase/invite.go::Join` hanya ketika `!record.IsStarted`:
 
 ```go
 if record.IsStarted {
@@ -477,12 +480,12 @@ if record.IsStarted {
 terbarumu") **tidak benar** — tidak ada yang diperbarui. Selain itu, roster
 sebelum hari pertama hanya perlu diketahui **host** yang menunggu konfirmasi,
 bukan seluruh anggota. Jadi `group_invite_accepted`:
-- penerima = **host saja** (`record.HostUserID`);
-- body = `"Seseorang menerima undanganmu. Kelompokmu bertambah satu anggota — saat waktunya tiba, perjalanan akan dibagi bersama."` (bicara soal kelompok bertambah, bukan porsi);
+- penerima = **host saja** (`record.HostUserID`); bila `newMemberID == hostUserID` (host re-join) tidak ada notif sama sekali;
+- judul = `"Undanganmu diterima"` (tetap, tanpa nama grup);
+- body = `"Seseorang bergabung ke {groupName}. Kelompokmu bertambah satu anggota — saat waktunya tiba, perjalanan akan dibagi bersama."` (bicara soal kelompok bertambah, bukan porsi; "seseorang bergabung" netral karena pintunya adalah kode undangan, yang bisa berupa undangan personal maupun tautan yang dibagikan);
 - kind & dedup key tersendiri, sehingga app/analitik bisa membedakannya dari join biasa.
 
-Begitu grup sudah berjalan, accept kembali memakai `group_member_joined` (a) —
-karena kini porsi memang dibagi ulang, jadi wordingnya kembali benar.
+Begitu grup sudah berjalan, baik accept maupun join kembali memakai `group_member_joined` (a) — karena kini porsi memang dibagi ulang, jadi wordingnya kembali benar.
 
 ### 10.4 Kelompok selesai (`group_completed`) — inline
 

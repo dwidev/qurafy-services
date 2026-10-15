@@ -81,6 +81,13 @@ func (s *Service) notifyInviteAccepted(ctx context.Context, record repository.Gr
 		return
 	}
 
+	// Jangan menotifikasi host tentang kehadirannya sendiri: bila host re-join
+	// (mis. pernah keluar lalu memakai kode lagi), newMemberID == hostUserID dan
+	// baris "seseorang bergabung" ke dirinya akan menyesatkan.
+	if hostUserID == newMemberID {
+		return
+	}
+
 	go func() {
 		// Context independen: request context di-cancel begitu handler selesai.
 		bgCtx, cancel := notifyContext()
