@@ -301,7 +301,7 @@ Aturan: `BR-GROUP-1` … `BR-GROUP-14` (`docs/core/business-rules.md` §5.5).
 - [ ] Kategori pemberitahuan **`kelompok`** (kategori ke-5): tambah ke enum kategori server + Flutter (`reminder`/`pencapaian`/`hikmah`/`recap`/`kelompok`), update `api-contract.md` §5 filter/unread-count
 - [ ] Config jenis notifikasi grup (`khatam-group.md` §5.1): **giliran hari ini** (pakai jam kirim pengingat user), **porsi dibuka untuk relay** (broadcast ke semua tanpa sebut nama), **anggota baru bergabung**, **undangan diterima**, **kelompok selesai**
 - [ ] Sakelar preferensi **`groupEnabled`** (satu sakelar kategori, menyala bawaan, semua tier) di `GET`/`PATCH /api/v1/notifications/preferences` — bentuk field final di `khatam-group.md` §5.1
-- [ ] Tunduk **jam tenang** (`BR-NOTIF-9`) & **kuota kelompok 5/hari** (`BR-NOTIF-14`); rekalkulasi porsi **tanpa push** (cukup tampil di halaman grup)
+- [ ] Tunduk **jam tenang** (`BR-NOTIF-9`) & **kuota kelompok 10/hari** (`BR-NOTIF-14`); rekalkulasi porsi **tanpa push** (cukup tampil di halaman grup)
 - [ ] Tidak ada notifikasi yang menyoroti anggota tertinggal (`BR-GROUP-3`)
 - [ ] Unit test kanal notifikasi grup
 

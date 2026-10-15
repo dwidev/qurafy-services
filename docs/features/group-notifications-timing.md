@@ -48,7 +48,7 @@ Alur end-to-end:
 **Konsekuensi keterlambatan (worst case):**
 - Lolos group job: +5 menit sebelum baris ada.
 - Setelah baris ada: +60 detik sebelum push dikirim.
-- Ditambah quiet hours + kuota kelompok (maks **5 push kelompok per hari per anggota**, `MaxGroupPushesPerDay`).
+- Ditambah quiet hours + kuota kelompok (maks **10 push kelompok per hari per anggota**, `MaxGroupPushesPerDay`).
 
 Jadi untuk jalur scheduler, ada jeda hingga **~6 menit** antara kondisi terpenuhi dan push benar-benar terkirim (di luar quiet hours/kuota).
 
@@ -170,7 +170,7 @@ Semua broadcast menghormati preferensi per anggota:
 | `groupEnabled` (switch "kelompok") | `false` → **skip total** | Tidak ada baris, tidak ada push untuk anggota itu (`BR-NOTIF-14`) |
 | `localDate` per anggota | TZ anggota sendiri | Push cap & quiet hours dihitung di hari yang dialami anggota |
 | Quiet hours (`BR-NOTIF-9`) | Blokir push pada jam tenang | Push ditahan hingga quiet hours berakhir |
-| Kuota kelompok (`MaxGroupPushesPerDay = 5`) | Maks 5 push kelompok/anggota/hari | Kuota tersendiri, tak tercampur pencapaian/hikmah (`MaxSystemPushesPerDay = 1`) |
+| Kuota kelompok (`MaxGroupPushesPerDay = 10`) | Maks 10 push kelompok/anggota/hari | Kuota tersendiri, tak tercampur pencapaian/hikmah (`MaxSystemPushesPerDay = 1`) |
 
 ---
 

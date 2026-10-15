@@ -732,7 +732,7 @@ Lima kategori (`BR-NOTIF-1`):
 
 `recap` menjadi kategori sendiri, bukan bagian dari `pencapaian`, karena dua alasan. Pertama, hanya Pro yang menerimanya, dan memisahkannya membuat filter di aplikasi dapat menyembunyikannya untuk pengguna Gratis tanpa menyembunyikan pencapaian. Kedua, pengguna Pro dapat mematikan pencapaian dan tetap ingin recap; keduanya berbagi satu sakelar hari ini, tetapi kategorinya tetap berbeda agar pemisahan itu mungkin tanpa migrasi.
 
-`kelompok` menjadi kategori sendiri karena ia menyangkut kegiatan bersama: pengguna harus dapat mematikannya tanpa mematikan pengingat bacaan pribadinya. Seluruh pemberitahuan kelompok tunduk jam tenang (`BR-NOTIF-9`) dan kuota kelompok tersendiri (`BR-NOTIF-14`, max 5/hari), serta tidak pernah menyoroti anggota yang tertinggal (`BR-GROUP-3`). Rincian ada di `docs/features/khatam-group.md` §5.1.
+`kelompok` menjadi kategori sendiri karena ia menyangkut kegiatan bersama: pengguna harus dapat mematikannya tanpa mematikan pengingat bacaan pribadinya. Seluruh pemberitahuan kelompok tunduk jam tenang (`BR-NOTIF-9`) dan kuota kelompok tersendiri (`BR-NOTIF-14`, max 10/hari), serta tidak pernah menyoroti anggota yang tertinggal (`BR-GROUP-3`). Rincian ada di `docs/features/khatam-group.md` §5.1.
 
 ### Tiga tabel, bukan satu
 
@@ -1039,7 +1039,7 @@ Kegagalan menempatkan slot hikmah tidak boleh meninggalkan barisnya `pending` se
 
 Itu risiko produk yang nyata, dan risiko yang sama persis dengan yang `BR-REM-2` ada untuk mencegah. Dibiarkan tanpa batas, `pencapaian` diam-diam menghadirkan kembali masalah notifikasi berlebihan yang sudah dipecahkan.
 
-Karena itu `BR-NOTIF-8` memberi kelas ini batasnya sendiri: **paling banyak satu push sistem per hari lokal**, di luar pengingat. Artinya paling banyak satu mutiara ayat ditambah satu pencapaian dalam sehari. Kategori **kelompok** tidak ikut batas ini — ia punya kuota tersendiri (`BR-NOTIF-14`, max 5/hari lokal), karena beberapa kejadian kelompok yang berbeda (giliran, porsi dibuka, anggota bergabung) dapat sah mendarat di hari yang sama tanpa bersaing dengan pencapaian/mutiara ayat.
+Karena itu `BR-NOTIF-8` memberi kelas ini batasnya sendiri: **paling banyak satu push sistem per hari lokal**, di luar pengingat. Artinya paling banyak satu mutiara ayat ditambah satu pencapaian dalam sehari. Kategori **kelompok** tidak ikut batas ini — ia punya kuota tersendiri (`BR-NOTIF-14`, max 10/hari lokal), karena beberapa kejadian kelompok yang berbeda (giliran, porsi dibuka, anggota bergabung) dapat sah mendarat di hari yang sama tanpa bersaing dengan pencapaian/mutiara ayat.
 
 Pencapaian yang melewati batas **tetap membuat baris daftarnya**, dicatat dengan `push_status = 'suppressed'`, dan tidak pernah di-push. Daftar bersifat pasif dan tidak berbiaya; push-lah yang mengganggu.
 

@@ -181,7 +181,13 @@ const MaxSystemPushesPerDay = 1
 // deliberately higher than the system class because several distinct events may
 // fire for one reader on the same day; the per-event dedup keys still prevent
 // the same event from being announced twice.
-const MaxGroupPushesPerDay = 5
+//
+// Raised from 5 to 10: a busy day could already spend the whole budget before
+// "porsi terbuka" (relay-opened) landed — a run of members joining plus the
+// day's turn, all FIFO ahead of it, left relay-opened suppressed even though it
+// is the one event a member can still act on. Ten leaves headroom for the
+// actionable relay-opened push without opening the door to an unbounded day.
+const MaxGroupPushesPerDay = 10
 
 // RetentionDays is how long a notification row is kept before pruning. It never
 // touches reminder_logs, reading history, or reflections (BR-NOTIF-12).

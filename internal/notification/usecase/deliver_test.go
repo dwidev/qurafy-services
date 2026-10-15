@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -316,9 +317,9 @@ func TestGroupPushDoesNotConsumeSystemCeiling(t *testing.T) {
 	}
 }
 
-// TestGroupCeilingHoldsAtFivePerDay is BR-NOTIF-14: the kelompok class has a
-// five-push ceiling independent of the system class.
-func TestGroupCeilingHoldsAtFivePerDay(t *testing.T) {
+// TestGroupCeilingHoldsAtTenPerDay is BR-NOTIF-14: the kelompok class has a
+// ten-push ceiling independent of the system class.
+func TestGroupCeilingHoldsAtTenPerDay(t *testing.T) {
 	items := &fakeItemRepo{}
 	service := newTestService(
 		items, newFakeDailyVerseRepo(), newFakePreferencesRepo(), poolOf(3),
@@ -329,19 +330,19 @@ func TestGroupCeilingHoldsAtFivePerDay(t *testing.T) {
 
 	today := time.Date(2026, 9, 29, 0, 0, 0, 0, time.UTC)
 
-	// Five group pushes already went out today.
-	for i := 1; i <= 5; i++ {
+	// Ten group pushes already went out today.
+	for i := 1; i <= 10; i++ {
 		items.items = append(items.items, entity.Item{
-			ID: "sent-group-" + string(rune('0'+i)), UserID: "user-1",
+			ID: fmt.Sprintf("sent-group-%d", i), UserID: "user-1",
 			Category: entity.CategoryKelompok, Kind: entity.KindGroupTurnToday,
 			LocalDate:  today,
-			DedupKey:   "group_turn:g" + string(rune('0'+i)) + ":user-1:2026-09-29",
+			DedupKey:   fmt.Sprintf("group_turn:g%d:user-1:2026-09-29", i),
 			PushStatus: entity.PushSent,
 		})
 	}
 
 	seedPending(items, entity.Item{
-		ID: "group-6", UserID: "user-1", Category: entity.CategoryKelompok,
+		ID: "group-11", UserID: "user-1", Category: entity.CategoryKelompok,
 		Kind: entity.KindGroupRelayOpened, LocalDate: today,
 		DedupKey: "group_relay:g1:slot-1:user-1:2026-09-29", PushStatus: entity.PushPending,
 	})
@@ -356,7 +357,7 @@ func TestGroupCeilingHoldsAtFivePerDay(t *testing.T) {
 	}
 
 	if summary.Suppressed != 1 {
-		t.Errorf("expected the sixth group push to be suppressed, got suppressed=%d dispatched=%d", summary.Suppressed, summary.Dispatched)
+		t.Errorf("expected the eleventh group push to be suppressed, got suppressed=%d dispatched=%d", summary.Suppressed, summary.Dispatched)
 	}
 }
 
