@@ -66,9 +66,17 @@ type GroupNotifier interface {
 	RecordRelayOpened(ctx context.Context, groupID, groupName string, openedCount int, memberIDs []string) (int, error)
 
 	// RecordMemberJoined records "anggota baru bergabung" to the host and the
-	// other members. The host does not get a separate invite-accepted
-	// notification (joining is one event).
+	// other members. Used for a join-by-code and for an invitation accepted after
+	// the group has already started (where the roster change really does update
+	// portions).
 	RecordMemberJoined(ctx context.Context, groupID, groupName, newMemberID string, notifyUserIDs []string) (int, error)
+
+	// RecordInviteAccepted records "undangan diterima" to the HOST only. Used when
+	// someone accepts an invitation while the group has NOT yet started, where the
+	// member-joined body ("porsi bacaan sudah diperbarui") would be false because no
+	// portions exist yet. Once the group has started, accept goes through
+	// RecordMemberJoined like any other join.
+	RecordInviteAccepted(ctx context.Context, groupID, groupName, newMemberID, hostUserID string) (int, error)
 
 	// RecordGroupCompleted records "kelompok selesai" to all members. Called once
 	// on the active→completed transition.

@@ -62,6 +62,37 @@ func (s *Service) notifyMemberJoined(ctx context.Context, record repository.Grou
 	}()
 }
 
+// notifyInviteAccepted fires the "undangan diterima" notification to the HOST
+// only, used when someone accepts an invitation BEFORE the group has started.
+//
+// Kenapa terpisah dari notifyMemberJoined: saat grup belum mulai belum ada porsi,
+// jadi body "porsi bacaan kelompokmu sudah diperbarui" tidak masuk akal — dan
+// seluruh anggota lain tak perlu tahu roster sebelum hari pertama. Host sendirian
+// yang menunggu konfirmasi bahwa undangannya diambil. Best-effort di goroutine.
+func (s *Service) notifyInviteAccepted(ctx context.Context, record repository.GroupRecord, newMemberID string) {
+	if s.notifier == nil {
+		return
+	}
+
+	groupID := record.ID
+	groupName := record.Name
+	hostUserID := record.HostUserID
+	if hostUserID == "" {
+		return
+	}
+
+	go func() {
+		// Context independen: request context di-cancel begitu handler selesai.
+		bgCtx, cancel := notifyContext()
+		defer cancel()
+
+		if _, err := s.notifier.RecordInviteAccepted(bgCtx, groupID, groupName, newMemberID, hostUserID); err != nil {
+			s.logger.WarnContext(bgCtx, "invite accepted notification failed",
+				"groupID", groupID, "error", err)
+		}
+	}()
+}
+
 // notifyRelayOpened fires the "porsi dibuka untuk relay" broadcast to every
 // active member when portions JUST became open. Called inline after Leave, so
 // members learn a portion is up for grabs without waiting for the group job's

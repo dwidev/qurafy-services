@@ -47,24 +47,25 @@ func IsValidCategory(value string) bool {
 type Kind string
 
 const (
-	KindDaily             Kind = "daily"
-	KindWeekend           Kind = "weekend"
-	KindBehind            Kind = "behind"
-	KindResume            Kind = "resume"
-	KindFirstPlan         Kind = "first_plan"
-	KindKhatamCompleted   Kind = "khatam_completed"
-	KindStreak7           Kind = "streak_7"
-	KindStreak30          Kind = "streak_30"
-	KindStreak100         Kind = "streak_100"
-	KindJuz5              Kind = "juz_5"
-	KindJuz10             Kind = "juz_10"
-	KindJuz15             Kind = "juz_15"
-	KindDailyVerse        Kind = "daily_verse"
-	KindWeeklyRecap       Kind = "weekly_recap"
-	KindGroupTurnToday    Kind = "group_turn_today"
-	KindGroupRelayOpened  Kind = "group_relay_opened"
-	KindGroupMemberJoined Kind = "group_member_joined"
-	KindGroupCompleted    Kind = "group_completed"
+	KindDaily               Kind = "daily"
+	KindWeekend             Kind = "weekend"
+	KindBehind              Kind = "behind"
+	KindResume              Kind = "resume"
+	KindFirstPlan           Kind = "first_plan"
+	KindKhatamCompleted     Kind = "khatam_completed"
+	KindStreak7             Kind = "streak_7"
+	KindStreak30            Kind = "streak_30"
+	KindStreak100           Kind = "streak_100"
+	KindJuz5                Kind = "juz_5"
+	KindJuz10               Kind = "juz_10"
+	KindJuz15               Kind = "juz_15"
+	KindDailyVerse          Kind = "daily_verse"
+	KindWeeklyRecap         Kind = "weekly_recap"
+	KindGroupTurnToday      Kind = "group_turn_today"
+	KindGroupRelayOpened    Kind = "group_relay_opened"
+	KindGroupMemberJoined   Kind = "group_member_joined"
+	KindGroupInviteAccepted Kind = "group_invite_accepted"
+	KindGroupCompleted      Kind = "group_completed"
 )
 
 // CategoryOf reports the category a kind belongs to. An unknown kind falls to
@@ -78,7 +79,7 @@ func CategoryOf(kind Kind) Category {
 		return CategoryHikmah
 	case KindWeeklyRecap:
 		return CategoryRecap
-	case KindGroupTurnToday, KindGroupRelayOpened, KindGroupMemberJoined, KindGroupCompleted:
+	case KindGroupTurnToday, KindGroupRelayOpened, KindGroupMemberJoined, KindGroupInviteAccepted, KindGroupCompleted:
 		return CategoryKelompok
 	default:
 		return CategoryPencapaian
@@ -95,7 +96,7 @@ func IsValidKind(value string) bool {
 		KindJuz5, KindJuz10, KindJuz15,
 		KindDailyVerse,
 		KindWeeklyRecap,
-		KindGroupTurnToday, KindGroupRelayOpened, KindGroupMemberJoined, KindGroupCompleted:
+		KindGroupTurnToday, KindGroupRelayOpened, KindGroupMemberJoined, KindGroupInviteAccepted, KindGroupCompleted:
 		return true
 	default:
 		return false

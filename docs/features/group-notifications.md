@@ -26,16 +26,17 @@
 
 ## 1. Lingkup
 
-### 1.1 Jenis notifikasi yang dikerjakan (4 kind)
+### 1.1 Jenis notifikasi yang dikerjakan (5 kind)
 
-Dari spec `khatam-group.md` §5.1, setelah keputusan menggabungkan "anggota baru bergabung" dan "undangan diterima" menjadi satu notifikasi (host tidak menerima notifikasi terpisah saat anggota join):
+Dari spec `khatam-group.md` §5.1, dengan dua keputusan: (1) saat **join** (atau accept setelah grup berjalan), "anggota baru bergabung" dan "undangan diterima" digabung jadi `group_member_joined` (host tidak menerima notifikasi terpisah saat anggota join); (2) saat **accept sebelum grup mulai**, dipakai kind tersendiri `group_invite_accepted` yang **hanya ke host** — karena belum ada porsi, wording member-joined akan salah (lihat §10.3).
 
 | # | Kejadian | Kind | Penerima | Push? | Catatan kunci |
 |---|---------|------|----------|-------|---------------|
 | 1 | Giliran hari ini (Estafet) | `group_turn_today` | Anggota yang giliran hari ini | Ya | Pakai jam kirim pengingat pengguna (pattern hikmah: row ditulis awal, flusher kirim) |
 | 2 | Porsi dibuka untuk relay | `group_relay_opened` | Semua anggota | Ya | Broadcast tanpa menyebut siapa yang bolos (`BR-GROUP-3`) |
-| 3 | Anggota baru bergabung | `group_member_joined` | Host + anggota lain | Ya | Teks netral, tanpa angka. Host tidak dapat notifikasi terpisah. **Body mengajak cek porsi terbaru** (lihat §7.2). |
-| 4 | Kelompok selesai | `group_completed` | Semua anggota | Ya | Nada pencapaian, tanpa perbandingan (`BR-GROUP-3`) |
+| 3 | Anggota baru bergabung | `group_member_joined` | Host + anggota lain | Ya | Join by code atau accept **setelah** grup berjalan. Teks netral, tanpa angka. Host tidak dapat notifikasi terpisah. **Body mengajak cek porsi terbaru** (lihat §7.2). |
+| 4 | Undangan diterima (grup belum mulai) | `group_invite_accepted` | **Host saja** | Ya | Accept **sebelum** grup dimulai: belum ada porsi, jadi wording bicara soal kelompok bertambah, bukan porsi (§10.3) |
+| 5 | Kelompok selesai | `group_completed` | Semua anggota | Ya | Nada pencapaian, tanpa perbandingan (`BR-GROUP-3`) |
 
 ### 1.2 Yang BUKAN notifikasi
 
@@ -125,11 +126,11 @@ Domain notification sudah fully implemented. Berikut yang di-extend:
 | Komponen | Lokasi | Cara extend |
 |----------|--------|-------------|
 | Entity `Category` | `internal/notification/entity/item.go` | Tambah `CategoryKelompok` |
-| Entity `Kind` | same file | Tambah 4 kind baru |
+| Entity `Kind` | same file | Tambah 4 kind baru (Tahap 2), lalu +1 `group_invite_accepted` belakangan (migration `0039`) |
 | `CategoryOf` / `IsValidKind` / `IsValidCategory` | same file | Update switch |
 | `FilterableCategories()` | same file | Tambah `CategoryKelompok` |
 | `Preferences` struct | `internal/notification/entity/preferences.go` | Tambah `GroupEnabled bool` |
-| Copy catalogue | `internal/notification/usecase/copy.go` | Tambah 4 message renderer |
+| Copy catalogue | `internal/notification/usecase/copy.go` | Tambah 4 message renderer (Tahap 2), lalu +1 `group_invite_accepted` |
 | `ForbiddenTerms` | same file | Sudah ada, group copy otomatis ter-lint |
 | `AllCopy()` | same file | Tambahkan group copy untuk lint |
 | DB check constraint | `migrations/0018_notification_center.sql` | Butuh migration baru |
@@ -153,6 +154,7 @@ ALTER TABLE notification_items ADD CONSTRAINT ck_notification_items_category
     CHECK (category IN ('reminder', 'pencapaian', 'hikmah', 'recap', 'kelompok'));
 
 -- Perluas check constraint kind: tambah 4 kind group
+-- (group_invite_accepted menyusul di migration 0039 — lihat §10.3)
 ALTER TABLE notification_items DROP CONSTRAINT IF EXISTS ck_notification_items_kind;
 ALTER TABLE notification_items ADD CONSTRAINT ck_notification_items_kind CHECK (kind IN (
     'daily', 'weekend', 'behind', 'resume',
@@ -224,8 +226,8 @@ KindGroupCompleted      Kind = "group_completed"
 Update fungsi:
 - `FilterableCategories()` — tambah `CategoryKelompok`.
 - `IsValidCategory` — tambah case `CategoryKelompok`.
-- `IsValidKind` — tambah 4 case group.
-- `CategoryOf` — 4 kind group → `CategoryKelompok`.
+- `IsValidKind` — tambah case group (`group_invite_accepted` termasuk).
+- `CategoryOf` — kind group → `CategoryKelompok`.
 
 ### 6.2 `internal/notification/entity/preferences.go`
 
@@ -263,6 +265,7 @@ const (
 | `group_turn_today` | 👥 | `Giliranmu di {groupName}` | `Hari ini porsi estafetmu. Baca kapan saja hari ini — yang penting selesai sebelum hari berganti.` |
 | `group_relay_opened` | 🤝 | `Porsi terbuka di {groupName}` | `Ada {count} porsi estafet yang siap diambil alih. Bila kamu sempat, ambillah — bantu kelompokmu melangkah.` |
 | `group_member_joined` | 🚪 | `Anggota baru di {groupName}` | `Seseorang telah bergabung. Porsi bacaan kelompokmu sudah diperbarui — cek porsi terbarumu, ya.` |
+| `group_invite_accepted` | 🚪 | `Anggota baru di {groupName}` | `Seseorang menerima undanganmu. Kelompokmu bertambah satu anggota — saat waktunya tiba, perjalanan akan dibagi bersama.` |
 | `group_completed` | 🎉 | `Khatam Bareng tuntas!` | `Kelompokmu menuntaskan bacaan bersama. Terima kasih sudah menempuh perjalanan ini selangkah demi selangkah.` |
 
 ### 7.3 Aturan wording khusus group
@@ -332,9 +335,14 @@ type GroupNotifier interface {
     RecordRelayOpened(ctx context.Context, groupID, groupName string, openedCount int, memberIDs []string) error
 
     // RecordMemberJoined records "anggota baru bergabung".
-    // Called on successful join; notified to host + other members.
-    // Host does NOT get a separate invite-accepted notification (gabung E3+E4).
+    // Called on a join-by-code, or an invitation accepted AFTER the group started;
+    // notified to host + other members.
     RecordMemberJoined(ctx context.Context, groupID, groupName, newMemberID string, notifyUserIDs []string) error
+
+    // RecordInviteAccepted records "undangan diterima" to the HOST only.
+    // Called when an invitation is accepted BEFORE the group starts (no portions
+    // yet, so the member-joined body would be false).
+    RecordInviteAccepted(ctx context.Context, groupID, groupName, newMemberID, hostUserID string) error
 
     // RecordGroupCompleted records "kelompok selesai" to all members.
     // Called once when the last verse is completed.
@@ -364,6 +372,7 @@ func NewNotificationGroup(notifications *notificationusecase.Service) *Notificat
 func (s *Service) RecordGroupTurn(ctx context.Context, userID, groupID, groupName string, dayNumber int) error
 func (s *Service) RecordRelayOpened(ctx context.Context, groupID, groupName string, openedCount int, memberIDs []string) (int, error)
 func (s *Service) RecordMemberJoined(ctx context.Context, groupID, groupName, newMemberID string, notifyUserIDs []string) (int, error)
+func (s *Service) RecordInviteAccepted(ctx context.Context, groupID, groupName, newMemberID, hostUserID string) (int, error)
 func (s *Service) RecordGroupCompleted(ctx context.Context, groupID, groupName string, memberIDs []string) (int, error)
 ```
 
@@ -381,6 +390,7 @@ Pola tiap method:
 | `group_turn_today` | `group_turn:{groupID}:{userID}:{localDate}` | Per member per hari. |
 | `group_relay_opened` | `group_relay_opened:{groupID}:{userID}:{localDate}` | Per member per hari (tanpa slot). Batch N porsi = satu notif; batch berbeda di hari lain diumumkan lagi. `localDate` per-member (TZ member). |
 | `group_member_joined` | `group_member_joined:{groupID}:{newMemberID}:{recipientUserID}` | Per recipient per join event. |
+| `group_invite_accepted` | `group_invite_accepted:{groupID}:{newMemberID}:{hostUserID}` | Per host per accept event (accept sebelum grup mulai). |
 | `group_completed` | `group_completed:{groupID}:{userID}` | Per member, once. |
 
 ### 9.5 Payload
@@ -431,13 +441,16 @@ Logika (di group job, pattern hikmah — keputusan #2):
 - **`RegenerateRelay` tidak memicu notif ini:** regenerate mengganti porsi future dengan grid baru yang seluruhnya `open_for_relay=false` (`assignFutureVerses`), jadi ia tak pernah membuka porsi baru.
 - Penerima = seluruh anggota aktif (`ListActiveUserIDs`), tidak termasuk anggota yang keluar.
 
-### 10.3 Anggota baru bergabung (`group_member_joined`) — inline
+### 10.3 Anggota baru bergabung (`group_member_joined`) & undangan diterima (`group_invite_accepted`) — inline
 
-Di `internal/group/usecase/` (file join/membership), setelah commit:
+Ada **dua** notifikasi terkait masuknya anggota, dibedakan oleh **kapan** anggota masuk:
+
+**(a) `group_member_joined` — join by code, atau accept saat grup SUDAH berjalan.**
+Di `internal/group/usecase/` (file join/membership/invitations), setelah commit:
 
 ```go
 if s.notifier != nil {
-    // notify host + other members (gabung E3+E4 — no separate invite-accepted)
+    // notify host + other members
     go func() {
         _ = s.notifier.RecordMemberJoined(ctx, groupID, groupName, newMemberID, notifyUserIDs)
     }()
@@ -447,6 +460,29 @@ if s.notifier != nil {
 Best-effort, never blocks join (sama seperti achievement recorder untuk khatam).
 
 `notifyUserIDs` = host + semua anggota aktif lain (bukan `newMemberID`).
+
+**(b) `group_invite_accepted` — accept saat grup BELUM mulai (host saja).**
+Dipicu dari `internal/group/usecase/invitations.go::AcceptInvitation` hanya ketika `!record.IsStarted`:
+
+```go
+if record.IsStarted {
+    s.notifyMemberJoined(ctx, record, userID)   // (a) host + anggota lain
+} else {
+    s.notifyInviteAccepted(ctx, record, userID) // (b) host saja
+}
+```
+
+**Kenapa dipisah:** saat grup belum dimulai **belum ada porsi**, sehingga body
+`group_member_joined` ("porsi bacaan kelompokmu sudah diperbarui — cek porsi
+terbarumu") **tidak benar** — tidak ada yang diperbarui. Selain itu, roster
+sebelum hari pertama hanya perlu diketahui **host** yang menunggu konfirmasi,
+bukan seluruh anggota. Jadi `group_invite_accepted`:
+- penerima = **host saja** (`record.HostUserID`);
+- body = `"Seseorang menerima undanganmu. Kelompokmu bertambah satu anggota — saat waktunya tiba, perjalanan akan dibagi bersama."` (bicara soal kelompok bertambah, bukan porsi);
+- kind & dedup key tersendiri, sehingga app/analitik bisa membedakannya dari join biasa.
+
+Begitu grup sudah berjalan, accept kembali memakai `group_member_joined` (a) —
+karena kini porsi memang dibagi ulang, jadi wordingnya kembali benar.
 
 ### 10.4 Kelompok selesai (`group_completed`) — inline
 

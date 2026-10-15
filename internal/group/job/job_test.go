@@ -101,6 +101,10 @@ func (f *fakeNotifier) RecordMemberJoined(_ context.Context, groupID, groupName,
 	return len(notifyUserIDs), nil
 }
 
+func (f *fakeNotifier) RecordInviteAccepted(_ context.Context, groupID, groupName, newMemberID, hostUserID string) (int, error) {
+	return 1, nil
+}
+
 func (f *fakeNotifier) RecordGroupCompleted(_ context.Context, groupID, groupName string, memberIDs []string) (int, error) {
 	return len(memberIDs), nil
 }

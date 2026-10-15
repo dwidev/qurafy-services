@@ -794,8 +794,8 @@ func TestGroupTurnDispatchesAtItsHour(t *testing.T) {
 }
 
 // TestGroupEventKindsRemainEventDriven proves only the daily turn is scheduled to
-// 07:00: the relay-opened, member-joined, and completed events are still
-// dispatched immediately, even before the group-turn hour.
+// 07:00: the relay-opened, member-joined, invite-accepted, and completed events
+// are still dispatched immediately, even before the group-turn hour.
 func TestGroupEventKindsRemainEventDriven(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -804,6 +804,7 @@ func TestGroupEventKindsRemainEventDriven(t *testing.T) {
 	}{
 		{name: "relay opened", kind: entity.KindGroupRelayOpened, key: "group_relay:g1:s1:user-1:2026-09-30"},
 		{name: "member joined", kind: entity.KindGroupMemberJoined, key: "group_join:g1:u2:user-1"},
+		{name: "invite accepted", kind: entity.KindGroupInviteAccepted, key: "group_invite_accepted:g1:u2:user-1"},
 		{name: "completed", kind: entity.KindGroupCompleted, key: "group_completed:g1:user-1"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

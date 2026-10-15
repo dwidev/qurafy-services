@@ -91,6 +91,25 @@ func (s *Service) RecordMemberJoined(ctx context.Context, groupID, groupName, ne
 	return s.recordGroupBroadcast(ctx, entity.KindGroupMemberJoined, groupID, groupName, newMemberID, message, notifyUserIDs)
 }
 
+// RecordInviteAccepted records "undangan diterima" to the HOST only, used when
+// someone accepts an invitation while the group has NOT yet started. It is the
+// host-only sibling of member-joined: before the group starts there are no
+// portions yet, so the member-joined body ("porsi bacaan sudah diperbarui") would
+// be false; this kind carries wording about the group filling up instead. The
+// host does not need the member-joined broadcast here — only one person is meant
+// to know, and only the host is waiting on the roster.
+//
+// It returns how many rows were newly created (0 or 1).
+func (s *Service) RecordInviteAccepted(ctx context.Context, groupID, groupName, newMemberID, hostUserID string) (int, error) {
+	if strings.TrimSpace(groupID) == "" || strings.TrimSpace(newMemberID) == "" || strings.TrimSpace(hostUserID) == "" {
+		return 0, nil
+	}
+
+	message := RenderGroup(entity.KindGroupInviteAccepted, groupName)
+
+	return s.recordGroupBroadcast(ctx, entity.KindGroupInviteAccepted, groupID, groupName, newMemberID, message, []string{hostUserID})
+}
+
 // RecordGroupCompleted records "kelompok selesai" to every member. It is called
 // exactly once, on the active→completed transition, not every time the progress
 // percent reads 100.

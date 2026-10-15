@@ -282,6 +282,64 @@ func TestGroupCompletedIsEventScopedNotDayScoped(t *testing.T) {
 	}
 }
 
+// TestRecordInviteAcceptedNotifiesHostOnly proves the invite-accepted kind
+// reaches exactly one reader — the host — with its own kind, and not the
+// member-joined broadcast. Before the group starts there are no portions, so the
+// host-only wording stands in for "porsi diperbarui".
+func TestRecordInviteAcceptedNotifiesHostOnly(t *testing.T) {
+	items := &fakeItemRepo{}
+	preferences := newFakePreferencesRepo()
+
+	created, err := groupService(items, preferences).RecordInviteAccepted(
+		context.Background(),
+		"group-1",
+		"Grup Keluarga",
+		"user-new",
+		"user-host",
+	)
+	if err != nil {
+		t.Fatalf("record invite accepted: %v", err)
+	}
+
+	if created != 1 {
+		t.Fatalf("expected 1 row (host only), got %d", created)
+	}
+	if len(items.items) != 1 {
+		t.Fatalf("expected 1 stored row, got %d", len(items.items))
+	}
+
+	row := items.items[0]
+	if row.UserID != "user-host" {
+		t.Errorf("expected host recipient, got %q", row.UserID)
+	}
+	if row.Kind != entity.KindGroupInviteAccepted {
+		t.Errorf("expected kind group_invite_accepted, got %q", row.Kind)
+	}
+}
+
+// TestRecordInviteAcceptedIsEventScopedNotDayScoped proves a repeat accept of the
+// same member writes no second row, mirroring the member-joined dedup shape.
+func TestRecordInviteAcceptedIsEventScopedNotDayScoped(t *testing.T) {
+	items := &fakeItemRepo{}
+	preferences := newFakePreferencesRepo()
+
+	if _, err := groupService(items, preferences).RecordInviteAccepted(
+		context.Background(), "group-1", "Grup Keluarga", "user-new", "user-host",
+	); err != nil {
+		t.Fatalf("record invite accepted: %v", err)
+	}
+
+	created, err := groupService(items, preferences).RecordInviteAccepted(
+		context.Background(), "group-1", "Grup Keluarga", "user-new", "user-host",
+	)
+	if err != nil {
+		t.Fatalf("record invite accepted (2nd): %v", err)
+	}
+	if created != 0 {
+		t.Errorf("expected 0 rows on repeat accept, got %d", created)
+	}
+}
+
 // TestGroupPayloadCarriesTheDeepLink proves the payload carries the identifiers
 // the app needs for the list and the notification tap.
 func TestGroupPayloadCarriesTheDeepLink(t *testing.T) {

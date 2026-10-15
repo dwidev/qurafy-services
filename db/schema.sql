@@ -390,7 +390,8 @@ CREATE TABLE IF NOT EXISTS notification_items (
         'daily_verse',
         'weekly_recap',
         'group_turn_today', 'group_relay_opened',
-        'group_member_joined', 'group_completed'
+        'group_member_joined', 'group_completed',
+        'group_invite_accepted'
     )),
     CONSTRAINT ck_notification_items_push_status CHECK (push_status IN (
         'not_applicable', 'pending', 'sent', 'failed', 'skipped', 'suppressed'

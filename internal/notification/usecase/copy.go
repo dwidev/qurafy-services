@@ -93,6 +93,13 @@ const (
 	groupMemberJoinedTitle = "Anggota baru di {groupName}"
 	groupMemberJoinedBody  = "Seseorang telah bergabung. Porsi bacaan kelompokmu sudah diperbarui — cek porsi terbarumu, ya."
 
+	// Invite-accepted is the host-only sibling of member-joined, used when someone
+	// accepts an invitation BEFORE the group has started. The member-joined body
+	// ("porsi bacaan sudah diperbarui") would be false here — there are no portions
+	// yet — so the wording stays about the group filling up, not about portions.
+	groupInviteAcceptedTitle = "Anggota baru di {groupName}"
+	groupInviteAcceptedBody  = "Seseorang menerima undanganmu. Kelompokmu bertambah satu anggota — saat waktunya tiba, perjalanan akan dibagi bersama."
+
 	groupCompletedTitle = "Khatam Bareng tuntas!"
 	groupCompletedBody  = "Kelompokmu menuntaskan bacaan bersama. Terima kasih sudah menempuh perjalanan ini selangkah demi selangkah."
 )
@@ -141,10 +148,11 @@ var achievementIcons = map[entity.Kind]string{
 // reuses the confetti already reserved for a khatam: the celebration reads the
 // same even though the journey was shared.
 var groupIcons = map[entity.Kind]string{
-	entity.KindGroupTurnToday:    iconPeople,
-	entity.KindGroupRelayOpened:  iconHandoff,
-	entity.KindGroupMemberJoined: iconDoor,
-	entity.KindGroupCompleted:    iconParty,
+	entity.KindGroupTurnToday:      iconPeople,
+	entity.KindGroupRelayOpened:    iconHandoff,
+	entity.KindGroupMemberJoined:   iconDoor,
+	entity.KindGroupInviteAccepted: iconDoor,
+	entity.KindGroupCompleted:      iconParty,
 }
 
 // RenderHikmah composes the daily verse message. It is rendered once per date,
@@ -293,6 +301,7 @@ func GroupKinds() []entity.Kind {
 		entity.KindGroupTurnToday,
 		entity.KindGroupRelayOpened,
 		entity.KindGroupMemberJoined,
+		entity.KindGroupInviteAccepted,
 		entity.KindGroupCompleted,
 	}
 }
@@ -344,6 +353,9 @@ func groupCopy(kind entity.Kind, groupName string) Message {
 
 	case entity.KindGroupMemberJoined:
 		return Message{Title: title(groupMemberJoinedTitle), Body: groupMemberJoinedBody}
+
+	case entity.KindGroupInviteAccepted:
+		return Message{Title: title(groupInviteAcceptedTitle), Body: groupInviteAcceptedBody}
 
 	case entity.KindGroupCompleted:
 		return Message{Title: groupCompletedTitle, Body: groupCompletedBody}

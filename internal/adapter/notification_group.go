@@ -31,6 +31,10 @@ func (a *NotificationGroup) RecordMemberJoined(ctx context.Context, groupID, gro
 	return a.notifications.RecordMemberJoined(ctx, groupID, groupName, newMemberID, notifyUserIDs)
 }
 
+func (a *NotificationGroup) RecordInviteAccepted(ctx context.Context, groupID, groupName, newMemberID, hostUserID string) (int, error) {
+	return a.notifications.RecordInviteAccepted(ctx, groupID, groupName, newMemberID, hostUserID)
+}
+
 func (a *NotificationGroup) RecordGroupCompleted(ctx context.Context, groupID, groupName string, memberIDs []string) (int, error) {
 	return a.notifications.RecordGroupCompleted(ctx, groupID, groupName, memberIDs)
 }

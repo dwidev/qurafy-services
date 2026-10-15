@@ -169,9 +169,18 @@ func (s *Service) AcceptInvitation(ctx context.Context, groupID, userID string) 
 		}
 	}
 
-	// Anggota baru memicu notifikasi `group_member_joined` ke host + anggota lain
-	// (group-notifications.md §10.3). Best-effort.
-	s.notifyMemberJoined(ctx, record, userID)
+	// Anggota baru memicu notifikasi. Dua jalur, memilih wording yang benar:
+	//   - grup BELUM mulai → notifikasi "undangan diterima" ke HOST saja, karena
+	//     belum ada porsi sehingga "porsi sudah diperbarui" tidak masuk akal, dan
+	//     roster sebelum hari pertama hanya perlu diketahui host (§10.3).
+	//   - grup SUDAH berjalan → sama seperti join biasa: `group_member_joined` ke
+	//     host + anggota lain, karena porsi benar-benar dibagi ulang.
+	// Best-effort.
+	if record.IsStarted {
+		s.notifyMemberJoined(ctx, record, userID)
+	} else {
+		s.notifyInviteAccepted(ctx, record, userID)
+	}
 
 	updated, _, err := s.groups.FindByID(ctx, groupID)
 	if err != nil {

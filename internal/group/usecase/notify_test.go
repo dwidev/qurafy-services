@@ -18,6 +18,7 @@ type fakeNotifier struct {
 	turns     []turnCall
 	relays    []relayCall
 	joined    []joinCall
+	accepted  []inviteAcceptedCall
 	completed []completionCall
 }
 
@@ -35,6 +36,10 @@ type relayCall struct {
 type joinCall struct {
 	groupID, groupName, newMemberID string
 	notifyUserIDs                   []string
+}
+
+type inviteAcceptedCall struct {
+	groupID, groupName, newMemberID, hostUserID string
 }
 
 type completionCall struct {
@@ -61,6 +66,13 @@ func (f *fakeNotifier) RecordMemberJoined(_ context.Context, groupID, groupName,
 	defer f.mu.Unlock()
 	f.joined = append(f.joined, joinCall{groupID, groupName, newMemberID, notifyUserIDs})
 	return len(notifyUserIDs), nil
+}
+
+func (f *fakeNotifier) RecordInviteAccepted(_ context.Context, groupID, groupName, newMemberID, hostUserID string) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.accepted = append(f.accepted, inviteAcceptedCall{groupID, groupName, newMemberID, hostUserID})
+	return 1, nil
 }
 
 func (f *fakeNotifier) RecordGroupCompleted(_ context.Context, groupID, groupName string, memberIDs []string) (int, error) {
@@ -320,4 +332,70 @@ func TestNotifyNoOpWithoutNotifier(t *testing.T) {
 
 	// No panic, no notifier calls — the join still succeeds.
 	_ = store
+}
+
+// TestNotifyInviteAcceptedFiresToHostOnlyBeforeStart proves that accepting an
+// invitation while the group has NOT started fires the host-only
+// `group_invite_accepted` kind — not the member-joined broadcast. Before the
+// first day there are no portions, so "porsi bacaan sudah diperbarui" would be
+// false, and the rest of the roster does not need to know yet.
+func TestNotifyInviteAcceptedFiresToHostOnlyBeforeStart(t *testing.T) {
+	svc, _, groupID := createWithInvites(t, "u-a")
+
+	notifier := &fakeNotifier{}
+	svc.WithGroupNotifier(notifier)
+
+	if _, err := svc.AcceptInvitation(context.Background(), groupID, "u-a"); err != nil {
+		t.Fatalf("AcceptInvitation: %v", err)
+	}
+
+	waitNotifier()
+
+	notifier.mu.Lock()
+	defer notifier.mu.Unlock()
+
+	if len(notifier.joined) != 0 {
+		t.Fatalf("accept sebelum grup mulai tak boleh pakai group_member_joined, got %d", len(notifier.joined))
+	}
+	if len(notifier.accepted) != 1 {
+		t.Fatalf("accept sebelum grup mulai harus kirim 1 group_invite_accepted, got %d", len(notifier.accepted))
+	}
+	got := notifier.accepted[0]
+	if got.groupID != groupID || got.newMemberID != "u-a" || got.hostUserID != "u-host" {
+		t.Fatalf("accepted = %+v, mau groupID=%s newMember=u-a host=u-host", got, groupID)
+	}
+}
+
+// TestNotifyInviteAcceptedFallsBackToMemberJoinedAfterStart proves the other
+// branch: once the group has started, accepting an invitation behaves like any
+// other join — a `group_member_joined` broadcast to host + members, because the
+// roster change really does re-slice portions. The host-only kind must not fire.
+func TestNotifyInviteAcceptedFallsBackToMemberJoinedAfterStart(t *testing.T) {
+	svc, store, groupID := createWithInvites(t, "u-a")
+
+	g := store.groups[groupID]
+	g.IsStarted = true
+	store.groups[groupID] = g
+
+	notifier := &fakeNotifier{}
+	svc.WithGroupNotifier(notifier)
+
+	if _, err := svc.AcceptInvitation(context.Background(), groupID, "u-a"); err != nil {
+		t.Fatalf("AcceptInvitation: %v", err)
+	}
+
+	waitNotifier()
+
+	notifier.mu.Lock()
+	defer notifier.mu.Unlock()
+
+	if len(notifier.accepted) != 0 {
+		t.Fatalf("accept setelah grup mulai tak boleh pakai group_invite_accepted, got %d", len(notifier.accepted))
+	}
+	if len(notifier.joined) != 1 {
+		t.Fatalf("accept setelah grup mulai harus pakai group_member_joined, got %d", len(notifier.joined))
+	}
+	if got := notifier.joined[0]; got.newMemberID != "u-a" {
+		t.Fatalf("joined = %+v, mau newMember=u-a", got)
+	}
 }
