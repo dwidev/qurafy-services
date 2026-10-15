@@ -472,11 +472,13 @@ func TestRecordRelayOpenedDedupesDuplicateRecipients(t *testing.T) {
 // Partial failure during fan-out
 // ---------------------------------------------------------------------------
 
-// TestRecordRelayOpenedPartialFailureStopsAtFailingMember proves that when one
-// member's create fails, members processed before it keep their row, the failing
-// member is skipped, and members after it are not written (the loop returns on
-// the first error). This documents the best-effort, retryable behaviour.
-func TestRecordRelayOpenedPartialFailureStopsAtFailingMember(t *testing.T) {
+// TestRecordRelayOpenedPartialFailureSkipsOnlyFailingMember proves that when one
+// member's create fails, the broadcast is resilient: members before AND after
+// the failing member still get their row, the failing member is skipped, and the
+// first error is still returned so the caller can log it. One reader's failure
+// must never stop the rest of the fan-out (regression: a "context canceled"
+// mid-loop used to drop every member after the failure).
+func TestRecordRelayOpenedPartialFailureSkipsOnlyFailingMember(t *testing.T) {
 	items := &fakeItemRepo{}
 	preferences := newFakePreferencesRepo()
 
@@ -494,17 +496,28 @@ func TestRecordRelayOpenedPartialFailureStopsAtFailingMember(t *testing.T) {
 		t.Fatalf("expected error from user-2, got nil")
 	}
 
-	// user-1 was written before the failure; user-3 was never reached.
-	if created != 1 {
-		t.Errorf("expected 1 row written before the failure, got %d", created)
+	// user-1 and user-3 both get a row; user-2 is skipped.
+	if created != 2 {
+		t.Errorf("expected 2 rows (user-1, user-3), got %d", created)
 	}
 
-	if len(items.items) != 1 {
-		t.Fatalf("expected 1 row (user-1 only), got %d", len(items.items))
+	if len(items.items) != 2 {
+		t.Fatalf("expected 2 rows (user-1, user-3), got %d", len(items.items))
 	}
 
-	if items.items[0].UserID != "user-1" {
-		t.Errorf("expected user-1 to be the written row, got %s", items.items[0].UserID)
+	written := map[string]bool{}
+	for _, row := range items.items {
+		written[row.UserID] = true
+	}
+
+	if !written["user-1"] {
+		t.Errorf("expected user-1 to have a row")
+	}
+	if written["user-2"] {
+		t.Errorf("expected user-2 (failing) to be skipped")
+	}
+	if !written["user-3"] {
+		t.Errorf("expected user-3 to still have a row after user-2 failed")
 	}
 }
 

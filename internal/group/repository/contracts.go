@@ -88,6 +88,11 @@ type MemberRepository interface {
 	PromoteOldestToHost(ctx context.Context, groupID string) error
 	ReassignHost(ctx context.Context, groupID, newHostUserID string) error
 	ListActiveUserIDs(ctx context.Context, groupID string) ([]string, error)
+	// ListActiveUserIDsExcept mengembalikan anggota aktif kecuali satu user.
+	// Dipakai fan-out "anggota baru bergabung" (§10.3) yang mengecualikan anggota
+	// baru — exclude dilakukan di database, bukan dengan menarik semua ID lalu
+	// memfilter di memori.
+	ListActiveUserIDsExcept(ctx context.Context, groupID, excludeUserID string) ([]string, error)
 	// ListActiveUserIDsAmong, dari sekumpulan kandidat, mengembalikan yang SEDANG
 	// aktif di grup mana pun. Dipakai autoJoin create: kandidat yang sudah punya
 	// grup aktif dilewati (satu grup aktif per pengguna, §1).
@@ -128,6 +133,12 @@ type RelaySlotRepository interface {
 	// Take mengklaim porsi secara atomik. bool false = sudah diambil orang lain.
 	Take(ctx context.Context, groupID, slotID, userID string) (RelaySlotRecord, bool, error)
 	ListOpen(ctx context.Context, groupID string, limit int) ([]RelaySlotRecord, error)
+	// ListOpenSlotIDs mengembalikan himpunan ID porsi terbuka (open_for_relay)
+	// untuk SELURUH grup, tanpa LIMIT. Dipakai openSlotIDs (diff set "sebelum vs
+	// sesudah" operasi, group-notifications.md §10.2) yang membutuhkan semua porsi
+	// open, bukan satu halaman — jadi filter open_for_relay dilakukan di database,
+	// bukan dengan menarik seluruh porsi lalu memfilter di memori.
+	ListOpenSlotIDs(ctx context.Context, groupID string) ([]string, error)
 	// ListMyPendingOnOrBefore mengembalikan porsi MILIK satu anggota yang belum
 	// 'done' dan tanggalnya <= before (hari ini), urut paling terlambat dulu.
 	// Sumber MySlots; filter assignee dikerjakan di query.

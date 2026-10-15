@@ -2084,6 +2084,36 @@ func (q *Queries) ListMyUpcomingRelaySlots(ctx context.Context, arg ListMyUpcomi
 	return items, nil
 }
 
+const listOpenRelaySlotIDs = `-- name: ListOpenRelaySlotIDs :many
+SELECT id FROM group_relay_slots
+WHERE group_id = $1 AND open_for_relay
+`
+
+// Himpunan ID porsi terbuka untuk SELURUH grup, tanpa LIMIT dan tanpa ORDER BY
+// (hanya id). Dipakai openSlotIDs (group notifications §10.2) untuk diff set
+// "sebelum vs sesudah" operasi — di mana seluruh porsi open harus termuat, bukan
+// satu halaman. Memfilter di database (open_for_relay) alih-alih menarik semua
+// porsi lalu memfilter di memori.
+func (q *Queries) ListOpenRelaySlotIDs(ctx context.Context, groupID pgtype.UUID) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, listOpenRelaySlotIDs, groupID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOpenRelaySlots = `-- name: ListOpenRelaySlots :many
 SELECT id, group_id, assignee_id, day_number, scheduled_date, slot_start, slot_end, start_surah, start_ayah, end_surah, end_ayah, status, open_for_relay, completed_at, created_at, updated_at FROM group_relay_slots
 WHERE group_id = $1 AND open_for_relay
@@ -2566,6 +2596,39 @@ WHERE group_id = $1 AND membership_status = 'active'
 
 func (q *Queries) ListUserIDsInGroup(ctx context.Context, groupID pgtype.UUID) ([]pgtype.UUID, error) {
 	rows, err := q.db.Query(ctx, listUserIDsInGroup, groupID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var user_id pgtype.UUID
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUserIDsInGroupExcept = `-- name: ListUserIDsInGroupExcept :many
+SELECT user_id FROM group_members
+WHERE group_id = $1 AND membership_status = 'active' AND user_id <> $2
+`
+
+type ListUserIDsInGroupExceptParams struct {
+	GroupID pgtype.UUID
+	UserID  pgtype.UUID
+}
+
+// Anggota aktif kecuali satu user — dipakai fan-out "anggota baru bergabung"
+// (§10.3) yang mengecualikan anggota baru. Exclude dilakukan di database, bukan
+// dengan menarik semua ID lalu memfilter di memori.
+func (q *Queries) ListUserIDsInGroupExcept(ctx context.Context, arg ListUserIDsInGroupExceptParams) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, listUserIDsInGroupExcept, arg.GroupID, arg.UserID)
 	if err != nil {
 		return nil, err
 	}

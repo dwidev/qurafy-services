@@ -539,6 +539,18 @@ func (m *memStore) ListActiveUserIDs(ctx context.Context, groupID string) ([]str
 	return out, nil
 }
 
+func (m *memStore) ListActiveUserIDsExcept(ctx context.Context, groupID, excludeUserID string) ([]string, error) {
+	rows, _ := m.ListActive(ctx, groupID)
+	out := make([]string, 0, len(rows))
+	for _, row := range rows {
+		if row.UserID == excludeUserID {
+			continue
+		}
+		out = append(out, row.UserID)
+	}
+	return out, nil
+}
+
 // ListActiveUserIDsAmong meniru "aktif di grup mana pun" (partial unique index
 // global pada group_members.user_id).
 func (m *memStore) ListActiveUserIDsAmong(ctx context.Context, userIDs []string) ([]string, error) {
@@ -669,6 +681,16 @@ func (m *memStore) ListOpen(ctx context.Context, groupID string, limit int) ([]r
 		// memegang pemilik aslinya), sejalan dengan ListOpenRelaySlots.
 		if rec.OpenForRelay {
 			out = append(out, rec)
+		}
+	}
+	return out, nil
+}
+
+func (m *memStore) ListOpenSlotIDs(ctx context.Context, groupID string) ([]string, error) {
+	out := make([]string, 0)
+	for _, rec := range m.slots[groupID] {
+		if rec.OpenForRelay {
+			out = append(out, rec.ID)
 		}
 	}
 	return out, nil

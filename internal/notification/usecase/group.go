@@ -105,6 +105,11 @@ func (s *Service) RecordGroupCompleted(ctx context.Context, groupID, groupName s
 // discriminator is the part of the dedup key that makes one event distinct from
 // another of the same kind: the slot for relay-opened, the new member for
 // member-joined, and empty for completed (a group completes at most once).
+//
+// Fan-out is resilient per recipient: one reader whose preferences/timezone
+// fail to load must not stop the broadcast for the readers after it. The first
+// error is retained and returned so the caller (which owns a logger) can report
+// it, while every other recipient still gets their row.
 func (s *Service) recordGroupBroadcast(
 	ctx context.Context,
 	kind entity.Kind,
@@ -112,6 +117,7 @@ func (s *Service) recordGroupBroadcast(
 	recipientIDs []string,
 ) (int, error) {
 	created := 0
+	var firstErr error
 
 	for _, userID := range recipientIDs {
 		if strings.TrimSpace(userID) == "" {
@@ -120,7 +126,10 @@ func (s *Service) recordGroupBroadcast(
 
 		enabled, err := s.groupEnabled(ctx, userID)
 		if err != nil {
-			return created, err
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
 		}
 
 		if !enabled {
@@ -129,7 +138,10 @@ func (s *Service) recordGroupBroadcast(
 
 		localDate, err := s.localDateFor(ctx, userID, s.now())
 		if err != nil {
-			return created, err
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
 		}
 
 		message := RenderGroup(kind, groupName)
@@ -147,7 +159,10 @@ func (s *Service) recordGroupBroadcast(
 			PushStatus: entity.PushPending,
 		})
 		if err != nil {
-			return created, err
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
 		}
 
 		if new {
@@ -155,7 +170,7 @@ func (s *Service) recordGroupBroadcast(
 		}
 	}
 
-	return created, nil
+	return created, firstErr
 }
 
 // groupEnabled reports whether the reader still wants group notifications. The

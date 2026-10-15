@@ -218,6 +218,33 @@ func (r *memberRepository) ListActiveUserIDs(ctx context.Context, groupID string
 	return ids, nil
 }
 
+func (r *memberRepository) ListActiveUserIDsExcept(ctx context.Context, groupID, excludeUserID string) ([]string, error) {
+	parsedGroup, err := parseUUID(groupID)
+	if err != nil {
+		return nil, err
+	}
+
+	parsedExclude, err := parseUUID(excludeUserID)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := generated.New(r.pool).ListUserIDsInGroupExcept(ctx, generated.ListUserIDsInGroupExceptParams{
+		GroupID: parsedGroup,
+		UserID:  parsedExclude,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	ids := make([]string, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, formatUUID(row))
+	}
+
+	return ids, nil
+}
+
 // ListActiveUserIDsAmong mengembalikan, dari sekumpulan kandidat, userID yang
 // sedang aktif di grup mana pun. Kandidat kosong → hasil kosong tanpa query.
 func (r *memberRepository) ListActiveUserIDsAmong(ctx context.Context, userIDs []string) ([]string, error) {

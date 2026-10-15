@@ -3,27 +3,43 @@ package usecase
 import (
 	"context"
 	"sort"
+	"time"
 
 	"qurafy-services/internal/group/repository"
 )
+
+// notifyTimeout membatasi berapa lama fan-out notifikasi grup (goroutine
+// best-effort) boleh berjalan. Request context TIDAK dipakai karena ia di-cancel
+// begitu handler selesai — yang akan membunuh goroutine di tengah fan-out dan
+// membuat sebagian anggota tidak kebagian notif (context canceled).
+const notifyTimeout = 10 * time.Second
+
+// notifyContext builds a context independent of the request, so the fire-and-
+// forget goroutine survives the handler returning. It carries a deadline so a
+// hung fan-out cannot leak a goroutine forever.
+func notifyContext() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.Background(), notifyTimeout)
+}
 
 // openSlotIDs mengembalikan himpunan ID porsi yang sedang terbuka untuk relay
 // (open_for_relay) pada sebuah grup. Dipakai untuk membandingkan keadaan
 // sebelum/sesudah sebuah operasi agar hanya porsi yang BARU terbuka yang
 // dinotifikasikan (§10.2).
+//
+// Filter open_for_relay dilakukan di database (ListOpenSlotIDs), bukan dengan
+// menarik seluruh porsi lalu memfilter di memori — jumlah porsi satu grup bisa
+// besar dan di sini hanya ID porsi terbuka yang dibutuhkan.
 func (s *Service) openSlotIDs(ctx context.Context, groupID string) map[string]struct{} {
-	slots, err := s.relaySlots.ListByGroup(ctx, groupID)
+	ids, err := s.relaySlots.ListOpenSlotIDs(ctx, groupID)
 	if err != nil {
-		s.logger.WarnContext(ctx, "list relay slots for open-set snapshot failed",
+		s.logger.WarnContext(ctx, "list open relay slot IDs for open-set snapshot failed",
 			"groupID", groupID, "error", err)
 		return nil
 	}
 
-	out := make(map[string]struct{}, len(slots))
-	for _, rec := range slots {
-		if rec.OpenForRelay {
-			out[rec.ID] = struct{}{}
-		}
+	out := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		out[id] = struct{}{}
 	}
 	return out
 }
@@ -64,29 +80,34 @@ func (s *Service) notifyMemberJoined(ctx context.Context, record repository.Grou
 		return
 	}
 
-	members, err := s.members.ListActiveUserIDs(ctx, record.ID)
+	// Exclude anggota baru dilakukan di database (ListActiveUserIDsExcept),
+	// bukan dengan menarik semua ID aktif lalu memfilter di memori.
+	notify, err := s.members.ListActiveUserIDsExcept(ctx, record.ID, newMemberID)
 	if err != nil {
 		s.logger.WarnContext(ctx, "list active members for join notification failed",
 			"groupID", record.ID, "error", err)
 		return
 	}
 
-	notify := make([]string, 0, len(members))
-	for _, userID := range members {
-		if userID == newMemberID {
-			continue
-		}
-		notify = append(notify, userID)
-	}
-
 	if len(notify) == 0 {
 		return
 	}
 
+	// Defensive copy: the goroutine outlives this frame, so it must not share a
+	// slice the caller may still mutate.
+	notify = append([]string(nil), notify...)
+	groupID := record.ID
+	groupName := record.Name
+
 	go func() {
-		if _, err := s.notifier.RecordMemberJoined(ctx, record.ID, record.Name, newMemberID, notify); err != nil {
-			s.logger.WarnContext(ctx, "member joined notification failed",
-				"groupID", record.ID, "error", err)
+		// Gunakan context independen: request context akan di-cancel begitu
+		// handler selesai, yang membunuh fan-out di tengah jalan.
+		bgCtx, cancel := notifyContext()
+		defer cancel()
+
+		if _, err := s.notifier.RecordMemberJoined(bgCtx, groupID, groupName, newMemberID, notify); err != nil {
+			s.logger.WarnContext(bgCtx, "member joined notification failed",
+				"groupID", groupID, "error", err)
 		}
 	}()
 }
@@ -126,9 +147,14 @@ func (s *Service) notifyRelayOpened(ctx context.Context, record repository.Group
 	groupName := record.Name
 
 	go func() {
+		// Gunakan context independen: request context akan di-cancel begitu
+		// handler selesai, yang membunuh fan-out di tengah jalan.
+		bgCtx, cancel := notifyContext()
+		defer cancel()
+
 		for _, slotID := range slotIDs {
-			if _, err := s.notifier.RecordRelayOpened(ctx, groupID, groupName, slotID, memberIDs); err != nil {
-				s.logger.WarnContext(ctx, "relay-opened notification failed",
+			if _, err := s.notifier.RecordRelayOpened(bgCtx, groupID, groupName, slotID, memberIDs); err != nil {
+				s.logger.WarnContext(bgCtx, "relay-opened notification failed",
 					"groupID", groupID, "slotID", slotID, "error", err)
 			}
 		}
@@ -154,10 +180,21 @@ func (s *Service) notifyGroupCompleted(ctx context.Context, record repository.Gr
 		return
 	}
 
+	// Defensive copy: the goroutine outlives this frame, so it must not share a
+	// slice the caller may still mutate.
+	memberIDs := append([]string(nil), members...)
+	groupID := record.ID
+	groupName := record.Name
+
 	go func() {
-		if _, err := s.notifier.RecordGroupCompleted(ctx, record.ID, record.Name, members); err != nil {
-			s.logger.WarnContext(ctx, "group completed notification failed",
-				"groupID", record.ID, "error", err)
+		// Gunakan context independen: request context akan di-cancel begitu
+		// handler selesai, yang membunuh fan-out di tengah jalan.
+		bgCtx, cancel := notifyContext()
+		defer cancel()
+
+		if _, err := s.notifier.RecordGroupCompleted(bgCtx, groupID, groupName, memberIDs); err != nil {
+			s.logger.WarnContext(bgCtx, "group completed notification failed",
+				"groupID", groupID, "error", err)
 		}
 	}()
 }

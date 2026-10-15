@@ -213,6 +213,13 @@ UPDATE khatam_groups SET host_user_id = $2, updated_at = now() WHERE id = $1;
 SELECT user_id FROM group_members
 WHERE group_id = $1 AND membership_status = 'active';
 
+-- name: ListUserIDsInGroupExcept :many
+-- Anggota aktif kecuali satu user — dipakai fan-out "anggota baru bergabung"
+-- (§10.3) yang mengecualikan anggota baru. Exclude dilakukan di database, bukan
+-- dengan menarik semua ID lalu memfilter di memori.
+SELECT user_id FROM group_members
+WHERE group_id = $1 AND membership_status = 'active' AND user_id <> $2;
+
 -- ---------------------------------------------------------------------------
 -- Member roster with display name (for payloads). Name comes from users.
 -- ---------------------------------------------------------------------------
@@ -360,6 +367,15 @@ SELECT * FROM group_relay_slots
 WHERE group_id = $1 AND open_for_relay
 ORDER BY day_number ASC, slot_start ASC NULLS FIRST, start_surah, start_ayah
 LIMIT $2;
+
+-- name: ListOpenRelaySlotIDs :many
+-- Himpunan ID porsi terbuka untuk SELURUH grup, tanpa LIMIT dan tanpa ORDER BY
+-- (hanya id). Dipakai openSlotIDs (group notifications §10.2) untuk diff set
+-- "sebelum vs sesudah" operasi — di mana seluruh porsi open harus termuat, bukan
+-- satu halaman. Memfilter di database (open_for_relay) alih-alih menarik semua
+-- porsi lalu memfilter di memori.
+SELECT id FROM group_relay_slots
+WHERE group_id = $1 AND open_for_relay;
 
 -- name: ListSlotsScheduledOnDate :many
 -- Scan "giliran hari ini" (group-notifications.md §10.1): porsi satu grup yang

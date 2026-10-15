@@ -267,6 +267,25 @@ func (r *relaySlotRepository) ListOpen(ctx context.Context, groupID string, limi
 	return mapRelaySlots(rows), nil
 }
 
+func (r *relaySlotRepository) ListOpenSlotIDs(ctx context.Context, groupID string) ([]string, error) {
+	parsed, err := parseUUID(groupID)
+	if err != nil {
+		return nil, err
+	}
+
+	ids, err := generated.New(r.pool).ListOpenRelaySlotIDs(ctx, parsed)
+	if err != nil {
+		return nil, err
+	}
+
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		out = append(out, formatUUID(id))
+	}
+
+	return out, nil
+}
+
 func (r *relaySlotRepository) ListSlotsScheduledOnDate(ctx context.Context, groupID string, onDate time.Time) ([]RelaySlotRecord, error) {
 	parsed, err := parseUUID(groupID)
 	if err != nil {
