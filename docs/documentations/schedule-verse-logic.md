@@ -19,14 +19,16 @@ Data target dari schedule hari ini:
     "surah": 1,
     "verse": 1,
     "juz": 1,
-    "surahName": "Al-Fatihah"
+    "surahNameId": "Al-Fatihah",
+    "surahNameArabic": "الفاتحة"
   },
   "endPosition": {
     "page": 8,
     "surah": 2,
     "verse": 56,
     "juz": 1,
-    "surahName": "Al-Baqarah"
+    "surahNameId": "Al-Baqarah",
+    "surahNameArabic": "البقرة"
   }
 }
 ```
@@ -46,74 +48,52 @@ Al-Qur'an memiliki **6.236 ayat** bernomor urut berkesinambungan (1 s/d 6.236):
    - Ayat 2 $\rightarrow$ Global Index **9** ($7 + 2$)
    - ...
    - Ayat 56 $\rightarrow$ Global Index **63** ($7 + 56$)
-   - ...
-   - Ayat 286 $\rightarrow$ Global Index **293** ($7 + 286$)
+   - Ayat 57 $\rightarrow$ Global Index **64** ($7 + 57$) — *Next Verse*
 
 ### Hasil Konversi Boundary:
 - `startIdx` = `GlobalVerseIndex(1, 1)` = **1**
 - `endIdx` = `GlobalVerseIndex(2, 56)` = **63**
-- **Target Bacaan**: Ayat dengan Global Index **1 sampai 63** (Total: **63 ayat**).
+- `nextVerseIdx` = **64** (Surah 2 Ayat 57)
+- **Target Bacaan**: Ayat dengan Global Index **1 sampai 63** (Total: **63 ayat**) + 1 ayat preview (`nextVerse`).
 
 ---
 
-## 3. Alur Kerja `VersesBySchedule` (Step-by-Step)
+## 3. Alur Kerja `VersesBySchedule` (Optimized via VersesByRange)
+
+Arsitektur saat ini menggunakan **Direct Range Query** ke upstream Quran.com API (`/verses/by_range?from=1:1&to=2:57`) yang langsung di-cache di Redis per rentang ayat (`quran:range:1:1:2:57`, TTL 6 jam).
 
 ```
 [Schedule: 1:1 s/d 2:56]
          │
          ▼
-[1. Konversi Global Index: 1 s/d 63]
+[1. Hitung Range + Next Verse: 1:1 s/d 2:57]
          │
          ▼
-[2. Identifikasi Surah: Surah 1 & Surah 2]
-         │
-         ├── Goroutine 1: VersesByChapter(1) ──> [7 ayat Al-Fatihah]
-         └── Goroutine 2: VersesByChapter(2) ──> [286 ayat Al-Baqarah]
-                                                         │
-         ┌───────────────────────────────────────────────┘
+[2. Cek Cache Redis: "quran:range:1:1:2:57"]
+         ├── HIT  ──> Instant JSON (~1-5ms)
+         └── MISS ──> Call Upstream /verses/by_range?from=1:1&to=2:57
+                         │
+                         ▼
+                      [Cache ke Redis (TTL 6 jam) + Maxmemory LRU Policy]
+                         │
+         ┌───────────────┘
          ▼
-[3. Total Mentah Terkumpul: 293 ayat]
-         │
-         ▼
-[4. Filter Presisi filterVersesByGlobalRange(min: 1, max: 63)]
-         ├── Al-Fatihah 1..7   (Index 1..7)   ──> Diambil  (7 ayat)
-         ├── Al-Baqarah 1..56  (Index 8..63)  ──> Diambil  (56 ayat)
-         └── Al-Baqarah 57..286(Index 64..293)──> Dibuang  (230 ayat)
+[3. Parsing Memori di Go (<1ms)]
+         ├── Pisahkan ayat 1..63  ──> schedule.verses (63 ayat)
+         └── Ambil ayat ke-64     ──> schedule.nextVerse (Al-Baqarah:57)
          │
          ▼
-[5. Return JSON: Tepat 63 ayat]
+[4. Return JSON Response]
 ```
 
 ---
 
-### Detail Tiap Langkah:
+### Keuntungan Arsitektur Range + Shared Cache
 
-### Langkah 1: Menentukan Surah yang Perlu Diambil
-Schedule mulai di **Surah 1** dan selesai di **Surah 2**.
-Backend membuat 2 worker paralel:
-1. Fetch **Surah 1** via `VersesByChapter(1)` (Cache Redis: `quran:chapter:1`).
-2. Fetch **Surah 2** via `VersesByChapter(2)` (Cache Redis: `quran:chapter:2`).
-
-### Langkah 2: Mengambil Data Utuh per Surah (Auto-Pagination & Cache)
-- **Surah 1**: API mengembalikan seluruh 7 ayat Al-Fatihah.
-- **Surah 2**: API mengembalikan seluruh 286 ayat Al-Baqarah (di-fetch paralel semua halamannya dan di-cache utuh di Redis).
-
-Total data yang diterima backend sebelum disaring = **293 ayat**.
-
-### Langkah 3: Penyaringan Presisi (`filterVersesByGlobalRange`)
-Backend memeriksa setiap ayat yang diterima terhadap rentang `[1, 63]`:
-
-| Surah | Ayat | Global Index | Kondisi (`>= 1 && <= 63`) | Status |
-| :--- | :--- | :--- | :--- | :--- |
-| **Al-Fatihah (1)** | 1 | 1 | $1 \ge 1 \text{ dan } 1 \le 63$ (True) | **Diambil** |
-| **Al-Fatihah (1)** | ... | ... | True | **Diambil** |
-| **Al-Fatihah (1)** | 7 | 7 | $7 \ge 1 \text{ dan } 7 \le 63$ (True) | **Diambil** |
-| **Al-Baqarah (2)** | 1 | 8 | $8 \ge 1 \text{ dan } 8 \le 63$ (True) | **Diambil** |
-| **Al-Baqarah (2)** | ... | ... | True | **Diambil** |
-| **Al-Baqarah (2)** | **56** | **63** | $63 \ge 1 \text{ dan } 63 \le 63$ (True) | **Diambil (Batas Akhir)** |
-| **Al-Baqarah (2)** | 57 | 64 | $64 \le 63$ (False) | **Dibuang** |
-| **Al-Baqarah (2)** | ... | ... | False | **Dibuang** |
-| **Al-Baqarah (2)** | 286 | 293 | $293 \le 63$ (False) | **Dibuang** |
+1. **Zero Overfetching**: Tidak lagi mendownload 286 ayat utuh Surah 2 jika yang dibutuhkan hanya ayat 1–56.
+2. **Single Network Roundtrip**: 1 call upstream langsung mencakup seluruh ayat schedule + `nextVerse`.
+3. **Shared Antar User**: Semua user dengan target durasi khatam yang menghasilkan boundary sama akan mendapatkan **100% Cache HIT** dari Redis.
+4. **Memory-Safe**: Redis dikonfigurasi dengan `--maxmemory 256mb` dan eviction policy `allkeys-lru` serta TTL 6 jam, sehingga cache otomatis terbersihkan tanpa risiko Out-Of-Memory.
 
 ---
 
@@ -132,14 +112,32 @@ API `GET /api/v1/quran/schedules/:id/verses` mengembalikan:
       "surah": 1,
       "verse": 1,
       "juz": 1,
-      "surahName": "Al-Fatihah"
+      "surahNameId": "Al-Fatihah",
+      "surahNameArabic": "الفاتحة"
     },
     "endPosition": {
       "page": 8,
       "surah": 2,
       "verse": 56,
       "juz": 1,
-      "surahName": "Al-Baqarah"
+      "surahNameId": "Al-Baqarah",
+      "surahNameArabic": "البقرة"
+    },
+    "nextVerse": {
+      "page": 8,
+      "surah": 2,
+      "verse": 57,
+      "juz": 1,
+      "surahName": "Al-Baqarah",
+      "textUthmani": "وَظَلَّلْنَا عَلَيْكُمُ ٱلْغَمَامَ...",
+      "data": {
+        "id": 64,
+        "verse_number": 57,
+        "verse_key": "2:57",
+        "text_uthmani": "وَظَلَّلْنَا عَلَيْكُمُ ٱلْغَمَامَ...",
+        "page_number": 8,
+        "juz_number": 1
+      }
     },
     "totalVerses": 63,
     "verses": [

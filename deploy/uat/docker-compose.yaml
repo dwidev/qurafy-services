@@ -26,6 +26,7 @@ services:
       - JWT_SECRET=${JWT_SECRET}
       - ACCESS_TOKEN_TTL_SECONDS=${ACCESS_TOKEN_TTL_SECONDS}
       - REFRESH_TOKEN_TTL_SECONDS=${REFRESH_TOKEN_TTL_SECONDS}
+      - SHUTDOWN_TIMEOUT=${SHUTDOWN_TIMEOUT}
       - BASIC_AUTH_USER=${BASIC_AUTH_USER}
       - BASIC_AUTH_PASSWORD=${BASIC_AUTH_PASSWORD}
       - FIREBASE_PROJECT_ID=${FIREBASE_PROJECT_ID}
@@ -34,6 +35,16 @@ services:
       - QURAN_API_AUTH_URL=${QURAN_API_AUTH_URL}
       - QURAN_CLIENT_ID=${QURAN_CLIENT_ID}
       - QURAN_CLIENT_SECRET=${QURAN_CLIENT_SECRET}
+      - REMINDER_ENABLED=${REMINDER_ENABLED}
+      - REMINDER_TICK_SECONDS=${REMINDER_TICK_SECONDS}
+      - REMINDER_CATCHUP_WINDOW_SECONDS=${REMINDER_CATCHUP_WINDOW_SECONDS}
+      - REMINDER_DELIVERY_CONCURRENCY=${REMINDER_DELIVERY_CONCURRENCY}
+      - NOTIFICATION_ENABLED=${NOTIFICATION_ENABLED}
+      - NOTIFICATION_FLUSH_SECONDS=${NOTIFICATION_FLUSH_SECONDS}
+      - NOTIFICATION_RECONCILE_SECONDS=${NOTIFICATION_RECONCILE_SECONDS}
+      - NOTIFICATION_DELIVERY_CONCURRENCY=${NOTIFICATION_DELIVERY_CONCURRENCY}
+      - GROUP_NOTIFICATION_ENABLED=${GROUP_NOTIFICATION_ENABLED}
+      - GROUP_NOTIFICATION_FLUSH_SECONDS=${GROUP_NOTIFICATION_FLUSH_SECONDS}
     volumes:
       - ./secrets/firebase-service-account.json:/app/secrets/firebase-service-account.json:ro
     restart: unless-stopped
@@ -72,6 +83,8 @@ services:
       - qurafy-pgdata:/var/lib/postgresql
     networks:
       - internal-net
+    ports:
+      - "5432:5432"
     healthcheck:
       test:
         ["CMD", "pg_isready", "-U", "${POSTGRES_USER}", "-d", "${POSTGRES_DB}"]
@@ -93,5 +106,5 @@ volumes:
 networks:
   internal-net:
     driver: bridge
-    internal: true
+    # internal: true
   public-net:

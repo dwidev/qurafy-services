@@ -24,25 +24,29 @@ type CreatePlanInput struct {
 	StartSource   entity.StartSource
 }
 
-func (s *Service) CreatePlan(ctx context.Context, input CreatePlanInput) (entity.KhatamPlan, []entity.PlanSchedule, error) {
+func (s *Service) CreatePlan(ctx context.Context, input CreatePlanInput) (entity.KhatamPlan, []entity.PlanSchedule, *entity.Notification, error) {
 	if input.UserID == "" {
-		return entity.KhatamPlan{}, nil, apperror.ErrInvalidRequest
+		return entity.KhatamPlan{}, nil, nil, apperror.ErrInvalidRequest
 	}
 
-	if timeutil.BeforeDate(input.StartDate, time.Now()) {
-		return entity.KhatamPlan{}, nil, apperror.WithMessage(apperror.ErrInvalidRequest, "start date must be on or after now")
+	if input.StartDate.IsZero() {
+		input.StartDate = timeutil.Today(ctx)
+	}
+
+	if timeutil.BeforeDate(input.StartDate, timeutil.Today(ctx)) {
+		return entity.KhatamPlan{}, nil, nil, apperror.WithMessage(apperror.ErrInvalidRequest, "start date must be on or after today")
 	}
 
 	if timeutil.BeforeDate(input.TargetDate, input.StartDate) {
-		return entity.KhatamPlan{}, nil, apperror.WithMessage(apperror.ErrInvalidRequest, "target date must be on or after start date")
+		return entity.KhatamPlan{}, nil, nil, apperror.WithMessage(apperror.ErrInvalidRequest, "target date must be on or after start date")
 	}
 
 	if active, ok, err := s.plans.FindActiveByUserID(ctx, input.UserID); err != nil {
 		if !errors.Is(err, sql.ErrNoRows) {
-			return entity.KhatamPlan{}, nil, fmt.Errorf("check active plan: %w", err)
+			return entity.KhatamPlan{}, nil, nil, fmt.Errorf("check active plan: %w", err)
 		}
 	} else if ok && active.ID != "" {
-		return entity.KhatamPlan{}, nil, apperror.New("KHATAM_PLAN_ALREADY_ACTIVE", "user already has an active khatam plan", 409)
+		return entity.KhatamPlan{}, nil, nil, apperror.New("KHATAM_PLAN_ALREADY_ACTIVE", "user already has an active khatam plan", 409)
 	}
 
 	// Resolve starting position ke (surah, ayah) kanonik, apapun bentuk input
@@ -50,7 +54,7 @@ func (s *Service) CreatePlan(ctx context.Context, input CreatePlanInput) (entity
 	// (approximate — lihat pkg/quran ApproxVerseForPage). §5.2 PRD.
 	surah, ayah, err := resolveStartPosition(input.StartPosition)
 	if err != nil {
-		return entity.KhatamPlan{}, nil, err
+		return entity.KhatamPlan{}, nil, nil, err
 	}
 
 	startPosition := EnrichPosition(entity.ReadingPosition{Surah: surah, Verse: ayah})
@@ -68,12 +72,21 @@ func (s *Service) CreatePlan(ctx context.Context, input CreatePlanInput) (entity
 
 	schedules, err := GenerateSchedules(plan.StartPosition, plan.StartDate, plan.TargetDate)
 	if err != nil {
-		return entity.KhatamPlan{}, nil, err
+		return entity.KhatamPlan{}, nil, nil, err
 	}
 
-	created, err := s.plans.Create(ctx, plan)
+	ktx, txn, err := s.beginTx(ctx)
 	if err != nil {
-		return entity.KhatamPlan{}, nil, err
+		return entity.KhatamPlan{}, nil, nil, err
+	}
+
+	defer func() {
+		_ = txn.Rollback(ctx)
+	}()
+
+	created, err := ktx.CreatePlan(ctx, plan)
+	if err != nil {
+		return entity.KhatamPlan{}, nil, nil, err
 	}
 
 	for i := range schedules {
@@ -81,11 +94,22 @@ func (s *Service) CreatePlan(ctx context.Context, input CreatePlanInput) (entity
 		schedules[i].PlanID = created.ID
 	}
 
-	if err := s.schedules.CreateMany(ctx, schedules); err != nil {
-		return entity.KhatamPlan{}, nil, err
+	if err := ktx.CreateSchedules(ctx, schedules); err != nil {
+		return entity.KhatamPlan{}, nil, nil, err
 	}
 
-	return created, schedules, nil
+	if err := txn.Commit(ctx); err != nil {
+		return entity.KhatamPlan{}, nil, nil, err
+	}
+
+	// Emitted once per reader, ever, and only after the plan has committed. The
+	// dedup key carries no discriminator, so the unique index decides: the first
+	// plan wins the insert and every later one conflicts, which also makes this
+	// safe on the creation retry path. The celebration comes back so the handler
+	// can hand its text to the app, which shows it without composing its own.
+	celebration := s.recordFirstPlan(ctx, created.UserID)
+
+	return created, schedules, celebration, nil
 }
 
 func (s *Service) ActivePlan(ctx context.Context, userID string) (entity.ActivePlanDashboard, error) {
@@ -98,8 +122,17 @@ func (s *Service) ActivePlan(ctx context.Context, userID string) (entity.ActiveP
 		return entity.ActivePlanDashboard{}, apperror.New("KHATAM_NO_ACTIVE_PLAN", "no active khatam plan found", 404)
 	}
 
-	today := timeutil.Today()
+	plan, _, err = s.ResumeIfExpired(ctx, plan)
+	if err != nil {
+		return entity.ActivePlanDashboard{}, err
+	}
+
+	today := timeutil.Today(ctx)
 	if err := s.schedules.MarkPastMissed(ctx, plan.ID, today); err != nil {
+		return entity.ActivePlanDashboard{}, err
+	}
+
+	if err := s.attachPauses(ctx, &plan); err != nil {
 		return entity.ActivePlanDashboard{}, err
 	}
 
@@ -113,7 +146,7 @@ func (s *Service) ActivePlan(ctx context.Context, userID string) (entity.ActiveP
 		return entity.ActivePlanDashboard{}, err
 	}
 
-	progress := computeProgressFromStats(totalDays, completedDays, consistencyRows, today)
+	progress := computeProgressFromStats(totalDays, completedDays, consistencyRows, today, plan.LastRegeneratedAt, plan.StartDate)
 
 	var currentSchedule *entity.CurrentScheduleOverview
 	todaySchedule, hasToday, err := s.schedules.FindTodayByPlanID(ctx, plan.ID, today)
@@ -126,16 +159,35 @@ func (s *Service) ActivePlan(ctx context.Context, userID string) (entity.ActiveP
 		}
 	}
 
+	if currentSchedule != nil && s.sessions != nil {
+		sessions, _ := s.sessions.FindByScheduleID(ctx, currentSchedule.ID)
+		currentSchedule.SessionSummary = ComputeSessionSummary(sessions)
+	}
+
+	if currentSchedule != nil {
+		if ref, found, _ := s.schedules.FindReflectionByScheduleID(ctx, currentSchedule.ID); found {
+			currentSchedule.Reflection = &ref
+		}
+	}
+
+	if currentSchedule != nil && progress.hasMissedSchedule {
+		currentSchedule.IsLocked = true
+		lockReason := "MISSED_SCHEDULE_NEEDS_RECOVERY"
+		currentSchedule.LockReason = &lockReason
+	}
+
 	return entity.ActivePlanDashboard{
 		Plan:            plan,
 		CurrentSchedule: currentSchedule,
 		Progress: entity.OverviewProgress{
-			DayNumber:        progress.dayNumber,
-			TotalDays:        totalDays,
-			PercentCompleted: progress.percentCompleted,
-			DaysRemaining:    progress.daysRemaining,
-			Streak:           progress.streak,
-			ExactDaysDone:    progress.exactDaysDone,
+			DayNumber:         progress.dayNumber,
+			TotalDays:         totalDays,
+			PercentCompleted:  progress.percentCompleted,
+			DaysRemaining:     progress.daysRemaining,
+			Streak:            progress.streak,
+			ExactDaysDone:     progress.exactDaysDone,
+			HasMissedSchedule: progress.hasMissedSchedule,
+			MissedDaysCount:   progress.missedDaysCount,
 		},
 	}, nil
 }
@@ -164,25 +216,104 @@ func buildCurrentScheduleOverview(sch entity.PlanSchedule, isToday bool) *entity
 		StartPosition:    sch.StartPosition,
 		EndPosition:      sch.EndPosition,
 		VerseCount:       verseCount,
-		EstimatedReading: EstimatedReading(verseCount),
+		EstimatedReading: quranpkg.EstimatedReading(verseCount),
 		IsToday:          isToday,
 		Status:           status,
 	}
 }
 
-func (s *Service) Detail(ctx context.Context, id string) (entity.KhatamPlan, error) {
-	plan, ok, err := s.plans.FindByID(ctx, id)
+func (s *Service) Detail(ctx context.Context, planID, userID string) (entity.KhatamPlan, error) {
+	plan, err := s.ownedPlan(ctx, planID, userID)
 	if err != nil {
 		return entity.KhatamPlan{}, err
 	}
 
-	if !ok {
-		return entity.KhatamPlan{}, apperror.ErrInvalidRequest
+	plan, _, err = s.ResumeIfExpired(ctx, plan)
+	if err != nil {
+		return entity.KhatamPlan{}, err
+	}
+
+	if err := s.attachPauses(ctx, &plan); err != nil {
+		return entity.KhatamPlan{}, err
 	}
 
 	return plan, nil
 }
 
-func (s *Service) Cancel(ctx context.Context, planID string) error {
-	return s.plans.UpdateStatus(ctx, planID, entity.PlanStatusCancelled)
+// Cancel ends the plan. A pause that is still running is closed at today so the
+// streak freeze stops with the plan, and the pause history stays as a record.
+func (s *Service) Cancel(ctx context.Context, planID, userID string) error {
+	plan, err := s.ownedPlan(ctx, planID, userID)
+	if err != nil {
+		return err
+	}
+
+	if err := s.plans.UpdateStatus(ctx, planID, entity.PlanStatusCancelled); err != nil {
+		return err
+	}
+
+	if !plan.IsPaused {
+		return nil
+	}
+
+	latest, found, err := s.plans.FindLatestPauseByPlanID(ctx, planID)
+	if err != nil {
+		return err
+	}
+
+	if found {
+		today := timeutil.Today(ctx)
+		endDate := today
+		if timeutil.BeforeDate(timeutil.DateOnly(latest.EndDate), today) {
+			endDate = timeutil.DateOnly(latest.EndDate)
+		}
+
+		// A stored pause that starts in the future would make the truncation write
+		// end_date < start_date and break ck_plan_pauses_range, so the end date is
+		// never allowed to fall before the start date.
+		if timeutil.BeforeDate(endDate, latest.StartDate) {
+			endDate = timeutil.DateOnly(latest.StartDate)
+		}
+
+		shiftDays := 0
+		if !timeutil.BeforeDate(endDate, latest.StartDate) {
+			shiftDays = timeutil.DaysInclusive(latest.StartDate, endDate)
+		}
+
+		if err := s.plans.UpdatePause(ctx, latest.ID, endDate, shiftDays); err != nil {
+			return err
+		}
+	}
+
+	ktx, txn, err := s.beginLockedTx(ctx, planID)
+	if err != nil {
+		return err
+	}
+
+	defer func() {
+		_ = txn.Rollback(ctx)
+	}()
+
+	if err := ktx.SetPausedUntil(ctx, planID, nil); err != nil {
+		return err
+	}
+
+	return txn.Commit(ctx)
+}
+
+// attachPauses fills the pause history on a plan payload, so the client can draw
+// the pause window instead of a row of unexplained empty days.
+func (s *Service) attachPauses(ctx context.Context, plan *entity.KhatamPlan) error {
+	if !plan.IsPaused {
+		return nil
+	}
+
+	pauses, err := s.plans.FindPausesByPlanID(ctx, plan.ID)
+	if err != nil {
+		return err
+	}
+
+	plan.Pauses = pauses
+
+	return nil
 }

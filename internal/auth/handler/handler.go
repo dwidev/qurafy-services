@@ -33,7 +33,7 @@ func (h *Handler) Google(w http.ResponseWriter, r *http.Request) {
 		httpresponse.AppError(w, err)
 		return
 	}
-	httpresponse.JSON(w, 200, pair)
+	httpresponse.Success(w, http.StatusOK, pair)
 }
 
 func (h *Handler) Refresh(w http.ResponseWriter, r *http.Request) {
@@ -47,7 +47,7 @@ func (h *Handler) Refresh(w http.ResponseWriter, r *http.Request) {
 		httpresponse.AppError(w, err)
 		return
 	}
-	httpresponse.JSON(w, 200, pair)
+	httpresponse.Success(w, http.StatusOK, pair)
 }
 
 func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {

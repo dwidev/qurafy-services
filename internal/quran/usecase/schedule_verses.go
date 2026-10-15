@@ -3,155 +3,205 @@ package usecase
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strconv"
 	"strings"
-	"sync"
 
 	"qurafy-services/pkg/apperror"
+	"qurafy-services/pkg/jsonutil"
 	"qurafy-services/pkg/quran"
 )
 
-type ScheduleReadingPosition struct {
-	Page      int    `json:"page"`
-	Surah     int    `json:"surah"`
-	Verse     int    `json:"verse"`
-	Juz       int    `json:"juz"`
-	SurahName string `json:"surahName"`
-}
-
+// ScheduleVersesResponse adalah bentuk ayat satu rentang seperti tampil di wire
+// shape. Bentuk ini dipakai bersama oleh jalur personal (lewat schedule) dan
+// jalur grup (lewat porsi estafet), jadi field identitasnya bersifat opsional:
+// scheduleId terisi untuk personal, groupId+slotId terisi untuk grup.
 type ScheduleVersesResponse struct {
-	ScheduleID    string                  `json:"scheduleId"`
-	StartPosition ScheduleReadingPosition `json:"startPosition"`
-	EndPosition   ScheduleReadingPosition `json:"endPosition"`
-	TotalVerses   int                     `json:"totalVerses"`
-	Verses        []json.RawMessage       `json:"verses"`
+	ScheduleID    string            `json:"scheduleId,omitempty"`
+	GroupID       string            `json:"groupId,omitempty"`
+	SlotID        string            `json:"slotId,omitempty"`
+	StartPosition quran.Position    `json:"startPosition"`
+	EndPosition   quran.Position    `json:"endPosition"`
+	NextVerse     *json.RawMessage  `json:"nextVerse,omitempty"`
+	TotalVerses   int               `json:"totalVerses"`
+	Verses        []json.RawMessage `json:"verses"`
 }
 
-func (s *Service) VersesBySchedule(ctx context.Context, scheduleID string) (any, error) {
+// VerseRangeRef menandai asal sebuah rentang ayat, supaya penyaji rentang yang
+// sama bisa melayani personal (scheduleId) maupun grup (groupId + slotId).
+// Hanya satu konteks yang terisi pada satu waktu.
+type VerseRangeRef struct {
+	ScheduleID string
+	GroupID    string
+	SlotID     string
+}
+
+// rangePosition adalah boundary rentang ayat yang sudah dinormalisasi, lepas
+// dari asalnya (schedule personal atau porsi grup).
+type rangePosition struct {
+	Page  int
+	Surah int
+	Verse int
+}
+
+// withSurahNames decorates a raw verse with the names of the surah it belongs
+// to. A schedule range can span more than two surahs, so the reader is handed
+// the surah name on every verse instead of inferring it from the start and end
+// positions alone. On a merge failure the verse is returned untouched: a
+// missing label must never drop the verse from the response.
+func withSurahNames(verse json.RawMessage, surah int) json.RawMessage {
+	meta := quran.SurahByNumber(surah)
+
+	merged, err := jsonutil.MergeRaw(verse, map[string]any{
+		"surahName":       meta.NameEn,
+		"surahNameArabic": meta.NameAr,
+	})
+	if err != nil {
+		return verse
+	}
+
+	return merged
+}
+
+// VersesBySchedule menyajikan ayat satu jadwal khatam personal. Ia hanya
+// bertugas menerjemahkan schedule menjadi boundary rentang, lalu menyerahkan
+// penyajiannya ke versesForRange — inti yang juga dipakai jalur grup.
+func (s *Service) VersesBySchedule(ctx context.Context, scheduleID, userID string, audioRecitationID int) (ScheduleVersesResponse, error) {
 	if strings.TrimSpace(scheduleID) == "" {
-		return nil, apperror.WithMessage(apperror.ErrInvalidRequest, "schedule id is required")
+		return ScheduleVersesResponse{}, apperror.WithMessage(apperror.ErrInvalidRequest, "schedule id is required")
 	}
 
 	if s.schedules == nil {
-		return nil, apperror.New("SCHEDULE_NOT_FOUND", "schedule provider not configured", 500)
+		return ScheduleVersesResponse{}, apperror.New("SCHEDULE_NOT_FOUND", "schedule provider not configured", 500)
 	}
 
-	schedule, ok, err := s.schedules.FindSchedule(ctx, scheduleID)
+	// Owner-scoped: the verses of a schedule that belongs to another reader must
+	// not be readable, so the id reads as not found (SEC-AC-1).
+	schedule, ok, err := s.schedules.FindScheduleForUser(ctx, scheduleID, userID)
 	if err != nil {
-		return nil, fmt.Errorf("find schedule: %w", err)
+		return ScheduleVersesResponse{}, fmt.Errorf("find schedule: %w", err)
 	}
 
 	if !ok {
-		return nil, apperror.New("SCHEDULE_NOT_FOUND", "schedule not found", 404)
+		return ScheduleVersesResponse{}, apperror.New("SCHEDULE_NOT_FOUND", "schedule not found", 404)
 	}
 
-	startVerse, err := quran.GlobalVerseIndex(schedule.StartSurah, schedule.StartVerse)
+	return s.versesForRange(
+		ctx,
+		VerseRangeRef{ScheduleID: scheduleID},
+		rangePosition{Page: schedule.StartPage, Surah: schedule.StartSurah, Verse: schedule.StartVerse},
+		rangePosition{Page: schedule.EndPage, Surah: schedule.EndSurah, Verse: schedule.EndVerse},
+		audioRecitationID,
+	)
+}
+
+// versesForRange adalah inti penyajian ayat: mengubah boundary rentang menjadi
+// daftar ayat (plus satu ayat sambungan) lewat VersesByRange yang ter-cache.
+// Ia sengaja tidak tahu apa-apa soal schedule maupun grup — hanya soal rentang.
+func (s *Service) versesForRange(
+	ctx context.Context,
+	ref VerseRangeRef,
+	startPos, endPos rangePosition,
+	audioRecitationID int,
+) (ScheduleVersesResponse, error) {
+	startVerse, err := quran.GlobalVerseIndex(startPos.Surah, startPos.Verse)
 	if err != nil {
-		return nil, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid start position in schedule")
+		return ScheduleVersesResponse{}, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid start position in schedule")
 	}
 
-	endVerse, err := quran.GlobalVerseIndex(schedule.EndSurah, schedule.EndVerse)
+	endVerse, err := quran.GlobalVerseIndex(endPos.Surah, endPos.Verse)
 	if err != nil {
-		return nil, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid end position in schedule")
+		return ScheduleVersesResponse{}, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid end position in schedule")
 	}
 
-	startPage := schedule.StartPage
+	startPage := startPos.Page
 	if startPage <= 0 {
 		startPage = quran.PageForGlobalIndex(startVerse)
 	}
 
-	endPage := schedule.EndPage
+	endPage := endPos.Page
 	if endPage <= 0 {
 		endPage = quran.PageForGlobalIndex(endVerse)
 	}
 
-	surahCount := schedule.EndSurah - schedule.StartSurah + 1
-	surahVerses := make([][]json.RawMessage, surahCount)
+	fromKey := fmt.Sprintf("%d:%d", startPos.Surah, startPos.Verse)
+	nextVerseIdx := endVerse + 1
+	fetchEndSurah, fetchEndAyah := endPos.Surah, endPos.Verse
+	includesNextVerse := false
+	if nextVerseIdx <= quran.TotalVerses {
+		ns, na, nErr := quran.VerseFromGlobalIndex(nextVerseIdx)
+		if nErr == nil {
+			fetchEndSurah = ns
+			fetchEndAyah = na
+			includesNextVerse = true
+		}
+	}
+	toKey := fmt.Sprintf("%d:%d", fetchEndSurah, fetchEndAyah)
 
-	var wg sync.WaitGroup
-	errChan := make(chan error, surahCount)
-	sem := make(chan struct{}, 10)
-
-	for i := range surahCount {
-		surahNum := schedule.StartSurah + i
-		idx := i
-
-		wg.Add(1)
-		go func(surahNum, idx int) {
-			defer wg.Done()
-
-			select {
-			case sem <- struct{}{}:
-				defer func() { <-sem }()
-			case <-ctx.Done():
-				errChan <- ctx.Err()
-				return
-			}
-
-			raw, err := s.VersesByChapter(ctx, surahNum)
-			if err != nil {
-				errChan <- fmt.Errorf("fetch chapter %d verses: %w", surahNum, err)
-				return
-			}
-
-			filtered, err := filterVersesByGlobalRange(raw, startVerse, endVerse)
-			if err != nil {
-				errChan <- fmt.Errorf("filter chapter %d verses: %w", surahNum, err)
-				return
-			}
-
-			surahVerses[idx] = filtered
-		}(surahNum, idx)
+	raw, err := s.VersesByRange(ctx, fromKey, toKey, audioRecitationID)
+	if err != nil {
+		return ScheduleVersesResponse{}, fmt.Errorf("fetch verses by range: %w", err)
 	}
 
-	wg.Wait()
-	close(errChan)
+	allVersesRaw := unwrapVerses(raw)
 
-	var firstErr error
-	for err := range errChan {
-		if firstErr == nil && err != nil && !errors.Is(err, context.Canceled) {
-			firstErr = err
+	startSurahMeta := quran.SurahByNumber(startPos.Surah)
+	endSurahMeta := quran.SurahByNumber(endPos.Surah)
+
+	var scheduleVerses []json.RawMessage
+	var nextVerseRaw *json.RawMessage
+
+	for _, v := range allVersesRaw {
+		surah, ayah := extractVerseIdentity(v)
+		if surah <= 0 || ayah <= 0 {
+			// The verse carries no usable identity, so its surah is unknown and
+			// no name can be attached. Keep the verse rather than dropping it.
+			scheduleVerses = append(scheduleVerses, v)
+			continue
+		}
+
+		idx, gErr := quran.GlobalVerseIndex(surah, ayah)
+		if gErr != nil {
+			continue
+		}
+
+		if idx >= startVerse && idx <= endVerse {
+			scheduleVerses = append(scheduleVerses, withSurahNames(v, surah))
+		} else if includesNextVerse && idx == nextVerseIdx {
+			merged := withSurahNames(v, surah)
+			nextVerseRaw = &merged
 		}
 	}
 
-	if firstErr != nil {
-		return nil, firstErr
-	}
-
-	var allVerses []json.RawMessage
-	for _, list := range surahVerses {
-		allVerses = append(allVerses, list...)
-	}
-
-	startSurahMeta := quran.SurahByNumber(schedule.StartSurah)
-	endSurahMeta := quran.SurahByNumber(schedule.EndSurah)
-
 	return ScheduleVersesResponse{
-		ScheduleID: scheduleID,
-		StartPosition: ScheduleReadingPosition{
-			Page:      startPage,
-			Surah:     schedule.StartSurah,
-			Verse:     schedule.StartVerse,
-			Juz:       quran.JuzForGlobalIndex(startVerse),
-			SurahName: startSurahMeta.NameEn,
+		ScheduleID: ref.ScheduleID,
+		GroupID:    ref.GroupID,
+		SlotID:     ref.SlotID,
+		StartPosition: quran.Position{
+			Page:            startPage,
+			Surah:           startPos.Surah,
+			Verse:           startPos.Verse,
+			Juz:             quran.JuzForGlobalIndex(startVerse),
+			SurahNameID:     startSurahMeta.NameEn,
+			SurahNameArabic: startSurahMeta.NameAr,
 		},
-		EndPosition: ScheduleReadingPosition{
-			Page:      endPage,
-			Surah:     schedule.EndSurah,
-			Verse:     schedule.EndVerse,
-			Juz:       quran.JuzForGlobalIndex(endVerse),
-			SurahName: endSurahMeta.NameEn,
+		EndPosition: quran.Position{
+			Page:            endPage,
+			Surah:           endPos.Surah,
+			Verse:           endPos.Verse,
+			Juz:             quran.JuzForGlobalIndex(endVerse),
+			SurahNameID:     endSurahMeta.NameEn,
+			SurahNameArabic: endSurahMeta.NameAr,
 		},
-		TotalVerses: len(allVerses),
-		Verses:      allVerses,
+		NextVerse:   nextVerseRaw,
+		TotalVerses: len(scheduleVerses),
+		Verses:      scheduleVerses,
 	}, nil
 }
 
-func filterVersesByGlobalRange(raw json.RawMessage, startVerse, endVerse int) ([]json.RawMessage, error) {
+func unwrapVerses(raw json.RawMessage) []json.RawMessage {
 	if len(raw) == 0 || string(raw) == "null" {
-		return []json.RawMessage{}, nil
+		return nil
 	}
 
 	var verses []json.RawMessage
@@ -182,49 +232,36 @@ func filterVersesByGlobalRange(raw json.RawMessage, startVerse, endVerse int) ([
 	}
 
 	if len(verses) == 0 {
-		return []json.RawMessage{}, nil
+		return nil
 	}
 
-	filtered := make([]json.RawMessage, 0, len(verses))
-	for _, v := range verses {
-		var meta struct {
-			VerseKey    string `json:"verse_key"`
-			Key         string `json:"key"`
-			VerseNumber int    `json:"verse_number"`
-			ChapterID   int    `json:"chapter_id"`
-			Surah       int    `json:"surah"`
-			Verse       int    `json:"verse"`
-			N           int    `json:"n"`
-		}
+	return verses
+}
 
-		if err := json.Unmarshal(v, &meta); err != nil {
-			continue
-		}
-
-		surah, ayah := extractSurahAndAyah(
-			meta.VerseKey,
-			meta.Key,
-			meta.ChapterID,
-			meta.Surah,
-			meta.VerseNumber,
-			meta.Verse,
-			meta.N,
-		)
-		if surah <= 0 || ayah <= 0 {
-			continue
-		}
-
-		verseIdx, err := quran.GlobalVerseIndex(surah, ayah)
-		if err != nil {
-			continue
-		}
-
-		if verseIdx >= startVerse && verseIdx <= endVerse {
-			filtered = append(filtered, v)
-		}
+func extractVerseIdentity(v json.RawMessage) (int, int) {
+	var meta struct {
+		VerseKey    string `json:"verseKey"`
+		Key         string `json:"key"`
+		VerseNumber int    `json:"verseNumber"`
+		ChapterID   int    `json:"chapterId"`
+		Surah       int    `json:"surah"`
+		Verse       int    `json:"verse"`
+		N           int    `json:"n"`
 	}
 
-	return filtered, nil
+	if err := json.Unmarshal(v, &meta); err != nil {
+		return 0, 0
+	}
+
+	return extractSurahAndAyah(
+		meta.VerseKey,
+		meta.Key,
+		meta.ChapterID,
+		meta.Surah,
+		meta.VerseNumber,
+		meta.Verse,
+		meta.N,
+	)
 }
 
 func extractSurahAndAyah(verseKey, key string, chapterID, surah, verseNumber, verse, n int) (int, int) {

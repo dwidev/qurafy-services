@@ -12,22 +12,19 @@ import (
 	"qurafy-services/pkg/apperror"
 )
 
+// AuthVerifier verifies Firebase ID tokens.
 type AuthVerifier struct {
 	client *auth.Client
 }
 
-func NewAuthVerifier(ctx context.Context, projectID string) (*AuthVerifier, error) {
-	if projectID == "" {
-		return nil, fmt.Errorf("FIREBASE_PROJECT_ID is required")
-	}
-	app, err := firebase.NewApp(ctx, &firebase.Config{ProjectID: projectID})
-	if err != nil {
-		return nil, fmt.Errorf("initialize Firebase app: %w", err)
-	}
-	client, err := app.Auth(ctx)
+// NewAuthVerifier builds the token verifier on an app created by NewApp, so the
+// credentials are loaded once and shared with the messaging client.
+func NewAuthVerifier(app *firebase.App) (*AuthVerifier, error) {
+	client, err := app.Auth(context.Background())
 	if err != nil {
 		return nil, fmt.Errorf("initialize Firebase Auth client: %w", err)
 	}
+
 	return &AuthVerifier{client: client}, nil
 }
 

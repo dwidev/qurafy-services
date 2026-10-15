@@ -11,23 +11,92 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countKhatamArchivesByUserID = `-- name: CountKhatamArchivesByUserID :one
+SELECT count(*)::int
+FROM khatam_plans
+WHERE user_id = $1
+  AND status = 'completed'
+  AND completed_at IS NOT NULL
+`
+
+func (q *Queries) CountKhatamArchivesByUserID(ctx context.Context, userID pgtype.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, countKhatamArchivesByUserID, userID)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const countKhatamSchedulesByPlanID = `-- name: CountKhatamSchedulesByPlanID :one
 SELECT count(*)
 FROM plan_schedules
 WHERE plan_id = $1
+  AND (
+    $2::text = 'all'
+    OR ($2::text = 'completed' AND status = 'completed')
+    OR ($2::text = 'upcoming' AND (status IS NULL OR status != 'completed'))
+  )
 `
 
-func (q *Queries) CountKhatamSchedulesByPlanID(ctx context.Context, planID pgtype.UUID) (int64, error) {
-	row := q.db.QueryRow(ctx, countKhatamSchedulesByPlanID, planID)
+type CountKhatamSchedulesByPlanIDParams struct {
+	PlanID pgtype.UUID
+	Status string
+}
+
+func (q *Queries) CountKhatamSchedulesByPlanID(ctx context.Context, arg CountKhatamSchedulesByPlanIDParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countKhatamSchedulesByPlanID, arg.PlanID, arg.Status)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
 }
 
+const countMissedSchedulesSinceDate = `-- name: CountMissedSchedulesSinceDate :one
+SELECT count(*)::int
+FROM plan_schedules
+WHERE plan_id = $1 AND status = 'missed' AND scheduled_date >= $2
+`
+
+type CountMissedSchedulesSinceDateParams struct {
+	PlanID        pgtype.UUID
+	ScheduledDate pgtype.Date
+}
+
+func (q *Queries) CountMissedSchedulesSinceDate(ctx context.Context, arg CountMissedSchedulesSinceDateParams) (int32, error) {
+	row := q.db.QueryRow(ctx, countMissedSchedulesSinceDate, arg.PlanID, arg.ScheduledDate)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const countPlanPausesByPlanID = `-- name: CountPlanPausesByPlanID :one
+SELECT count(*)::int AS pause_count
+FROM plan_pauses
+WHERE plan_id = $1
+`
+
+func (q *Queries) CountPlanPausesByPlanID(ctx context.Context, planID pgtype.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, countPlanPausesByPlanID, planID)
+	var pause_count int32
+	err := row.Scan(&pause_count)
+	return pause_count, err
+}
+
+const countTotalMissedSchedules = `-- name: CountTotalMissedSchedules :one
+SELECT count(*)::int
+FROM plan_schedules
+WHERE plan_id = $1 AND status = 'missed'
+`
+
+func (q *Queries) CountTotalMissedSchedules(ctx context.Context, planID pgtype.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, countTotalMissedSchedules, planID)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const createKhatamPlan = `-- name: CreateKhatamPlan :one
 INSERT INTO khatam_plans (id, user_id, name, start_position, start_source, start_date, target_date, status, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), now())
-RETURNING id, user_id, name, start_position, start_source, start_date, target_date, status, created_at, updated_at
+RETURNING id, user_id, name, start_position, start_source, start_date, target_date, status, completed_at, total_reading_seconds, total_days, last_regenerated_at, paused_until, smart_recovery_count, last_smart_recovery_at, created_at, updated_at
 `
 
 type CreateKhatamPlanParams struct {
@@ -41,7 +110,27 @@ type CreateKhatamPlanParams struct {
 	Status        string
 }
 
-func (q *Queries) CreateKhatamPlan(ctx context.Context, arg CreateKhatamPlanParams) (KhatamPlan, error) {
+type CreateKhatamPlanRow struct {
+	ID                  pgtype.UUID
+	UserID              pgtype.UUID
+	Name                pgtype.Text
+	StartPosition       []byte
+	StartSource         string
+	StartDate           pgtype.Date
+	TargetDate          pgtype.Date
+	Status              string
+	CompletedAt         pgtype.Timestamptz
+	TotalReadingSeconds int32
+	TotalDays           int32
+	LastRegeneratedAt   pgtype.Timestamptz
+	PausedUntil         pgtype.Date
+	SmartRecoveryCount  int32
+	LastSmartRecoveryAt pgtype.Timestamptz
+	CreatedAt           pgtype.Timestamptz
+	UpdatedAt           pgtype.Timestamptz
+}
+
+func (q *Queries) CreateKhatamPlan(ctx context.Context, arg CreateKhatamPlanParams) (CreateKhatamPlanRow, error) {
 	row := q.db.QueryRow(ctx, createKhatamPlan,
 		arg.ID,
 		arg.UserID,
@@ -52,7 +141,7 @@ func (q *Queries) CreateKhatamPlan(ctx context.Context, arg CreateKhatamPlanPara
 		arg.TargetDate,
 		arg.Status,
 	)
-	var i KhatamPlan
+	var i CreateKhatamPlanRow
 	err := row.Scan(
 		&i.ID,
 		&i.UserID,
@@ -62,6 +151,13 @@ func (q *Queries) CreateKhatamPlan(ctx context.Context, arg CreateKhatamPlanPara
 		&i.StartDate,
 		&i.TargetDate,
 		&i.Status,
+		&i.CompletedAt,
+		&i.TotalReadingSeconds,
+		&i.TotalDays,
+		&i.LastRegeneratedAt,
+		&i.PausedUntil,
+		&i.SmartRecoveryCount,
+		&i.LastSmartRecoveryAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -110,9 +206,9 @@ func (q *Queries) CreateKhatamSchedule(ctx context.Context, arg CreateKhatamSche
 }
 
 const createKhatamSession = `-- name: CreateKhatamSession :one
-INSERT INTO reading_sessions (id, schedule_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now())
-RETURNING id, schedule_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at
+INSERT INTO reading_sessions (id, schedule_id, scope, group_id, relay_slot_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at)
+VALUES ($1, $2, 'personal', NULL, NULL, $3, $4, $5, $6, $7, $8, now())
+RETURNING id, schedule_id, scope, group_id, relay_slot_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at
 `
 
 type CreateKhatamSessionParams struct {
@@ -141,6 +237,9 @@ func (q *Queries) CreateKhatamSession(ctx context.Context, arg CreateKhatamSessi
 	err := row.Scan(
 		&i.ID,
 		&i.ScheduleID,
+		&i.Scope,
+		&i.GroupID,
+		&i.RelaySlotID,
 		&i.StartPosition,
 		&i.EndPosition,
 		&i.StartedAt,
@@ -152,8 +251,119 @@ func (q *Queries) CreateKhatamSession(ctx context.Context, arg CreateKhatamSessi
 	return i, err
 }
 
+const createPlanPause = `-- name: CreatePlanPause :one
+INSERT INTO plan_pauses (id, plan_id, sequence, start_date, end_date, shift_days, reason_code, reason_note, created_at, updated_at)
+VALUES (
+    $1,
+    $2,
+    COALESCE((SELECT max(sequence) FROM plan_pauses WHERE plan_id = $2), 0) + 1,
+    $3,
+    $4,
+    $5,
+    $6,
+    $7,
+    now(),
+    now()
+)
+RETURNING id, plan_id, sequence, start_date, end_date, shift_days, reason_code, reason_note, created_at, updated_at
+`
+
+type CreatePlanPauseParams struct {
+	ID         pgtype.UUID
+	PlanID     pgtype.UUID
+	StartDate  pgtype.Date
+	EndDate    pgtype.Date
+	ShiftDays  int32
+	ReasonCode pgtype.Text
+	ReasonNote pgtype.Text
+}
+
+func (q *Queries) CreatePlanPause(ctx context.Context, arg CreatePlanPauseParams) (PlanPause, error) {
+	row := q.db.QueryRow(ctx, createPlanPause,
+		arg.ID,
+		arg.PlanID,
+		arg.StartDate,
+		arg.EndDate,
+		arg.ShiftDays,
+		arg.ReasonCode,
+		arg.ReasonNote,
+	)
+	var i PlanPause
+	err := row.Scan(
+		&i.ID,
+		&i.PlanID,
+		&i.Sequence,
+		&i.StartDate,
+		&i.EndDate,
+		&i.ShiftDays,
+		&i.ReasonCode,
+		&i.ReasonNote,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const createScheduleReflection = `-- name: CreateScheduleReflection :one
+INSERT INTO schedule_reflections (
+    id, schedule_id, plan_id, user_id, feeling_emoji, feeling_label, encrypted_content, encryption_iv, created_at, updated_at
+) VALUES (
+    $1, $2, $3, $4, $5, $6, $7, $8, now(), now()
+)
+ON CONFLICT (schedule_id) DO UPDATE SET
+    feeling_emoji = EXCLUDED.feeling_emoji,
+    feeling_label = EXCLUDED.feeling_label,
+    encrypted_content = EXCLUDED.encrypted_content,
+    encryption_iv = EXCLUDED.encryption_iv,
+    updated_at = now()
+RETURNING id, schedule_id, plan_id, user_id, feeling_emoji, feeling_label, encrypted_content, encryption_iv, created_at, updated_at
+`
+
+type CreateScheduleReflectionParams struct {
+	ID               pgtype.UUID
+	ScheduleID       pgtype.UUID
+	PlanID           pgtype.UUID
+	UserID           pgtype.UUID
+	FeelingEmoji     string
+	FeelingLabel     string
+	EncryptedContent string
+	EncryptionIv     pgtype.Text
+}
+
+func (q *Queries) CreateScheduleReflection(ctx context.Context, arg CreateScheduleReflectionParams) (ScheduleReflection, error) {
+	row := q.db.QueryRow(ctx, createScheduleReflection,
+		arg.ID,
+		arg.ScheduleID,
+		arg.PlanID,
+		arg.UserID,
+		arg.FeelingEmoji,
+		arg.FeelingLabel,
+		arg.EncryptedContent,
+		arg.EncryptionIv,
+	)
+	var i ScheduleReflection
+	err := row.Scan(
+		&i.ID,
+		&i.ScheduleID,
+		&i.PlanID,
+		&i.UserID,
+		&i.FeelingEmoji,
+		&i.FeelingLabel,
+		&i.EncryptedContent,
+		&i.EncryptionIv,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const deleteFutureKhatamSchedules = `-- name: DeleteFutureKhatamSchedules :exec
-DELETE FROM plan_schedules WHERE plan_id = $1 AND scheduled_date >= $2
+DELETE FROM plan_schedules ps
+WHERE ps.plan_id = $1
+  AND ps.scheduled_date >= $2
+  AND ps.status IS DISTINCT FROM 'completed'
+  AND NOT EXISTS (SELECT 1 FROM reading_sessions rs WHERE rs.schedule_id = ps.id)
+  AND NOT EXISTS (SELECT 1 FROM schedule_reflections sr WHERE sr.schedule_id = ps.id)
 `
 
 type DeleteFutureKhatamSchedulesParams struct {
@@ -166,16 +376,201 @@ func (q *Queries) DeleteFutureKhatamSchedules(ctx context.Context, arg DeleteFut
 	return err
 }
 
+const deletePlanPause = `-- name: DeletePlanPause :exec
+DELETE FROM plan_pauses
+WHERE id = $1
+`
+
+func (q *Queries) DeletePlanPause(ctx context.Context, id pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, deletePlanPause, id)
+	return err
+}
+
+const deleteRunningPausesByPlanID = `-- name: DeleteRunningPausesByPlanID :exec
+DELETE FROM plan_pauses
+WHERE plan_id = $1
+  AND shift_days = 0
+`
+
+// Removes every pause of a plan that has not been closed yet (shift_days = 0).
+// A finished pause always carries shift_days > 0: resume truncation and plan
+// cancellation both record the days actually paused, so zero-shift rows are
+// exactly the ones a same-day resume must discard — including every segment
+// created by extending a running pause.
+func (q *Queries) DeleteRunningPausesByPlanID(ctx context.Context, planID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, deleteRunningPausesByPlanID, planID)
+	return err
+}
+
+const deleteUntouchedSchedulesInPauseRanges = `-- name: DeleteUntouchedSchedulesInPauseRanges :exec
+DELETE FROM plan_schedules ps
+WHERE ps.plan_id = $1
+  AND ps.status IS NULL
+  AND EXISTS (
+      SELECT 1 FROM plan_pauses pp
+      WHERE pp.plan_id = ps.plan_id
+        AND ps.scheduled_date BETWEEN pp.start_date AND pp.end_date
+  )
+  AND NOT EXISTS (SELECT 1 FROM reading_sessions rs WHERE rs.schedule_id = ps.id)
+  AND NOT EXISTS (SELECT 1 FROM schedule_reflections sr WHERE sr.schedule_id = ps.id)
+`
+
+func (q *Queries) DeleteUntouchedSchedulesInPauseRanges(ctx context.Context, planID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, deleteUntouchedSchedulesInPauseRanges, planID)
+	return err
+}
+
+const exportKhatamArchiveHistoryByUserID = `-- name: ExportKhatamArchiveHistoryByUserID :many
+SELECT
+    kp.id AS archive_id,
+    kp.name AS archive_name,
+    kp.start_position AS archive_start_position,
+    kp.start_source AS archive_start_source,
+    kp.start_date AS archive_start_date,
+    kp.completed_at AS archive_completed_at,
+    kp.total_days AS archive_total_days,
+    kp.total_reading_seconds AS archive_total_reading_seconds,
+    kp.adjustment_count AS archive_adjustment_count,
+    COALESCE(s.name_simple, '') AS archive_starting_surah_name,
+    (
+        SELECT count(DISTINCT page_number)::int
+        FROM plan_schedules archive_schedule
+        JOIN reading_sessions archive_session ON archive_session.schedule_id = archive_schedule.id
+        CROSS JOIN LATERAL generate_series(
+            LEAST(
+                (archive_session.start_position->>'page')::int,
+                COALESCE((archive_session.end_position->>'page')::int, (archive_session.start_position->>'page')::int)
+            ),
+            GREATEST(
+                (archive_session.start_position->>'page')::int,
+                COALESCE((archive_session.end_position->>'page')::int, (archive_session.start_position->>'page')::int)
+            )
+        ) AS page_series(page_number)
+        WHERE archive_schedule.plan_id = kp.id
+          AND page_number BETWEEN 1 AND 604
+    ) AS archive_pages_read,
+    ps.id AS schedule_id,
+    ps.day_number,
+    ps.scheduled_date,
+    ps.start_position AS schedule_start_position,
+    ps.end_position AS schedule_end_position,
+    ps.status AS schedule_status,
+    rs.id AS session_id,
+    rs.start_position AS session_start_position,
+    rs.end_position AS session_end_position,
+    rs.started_at AS session_started_at,
+    rs.ended_at AS session_ended_at,
+    rs.duration_seconds AS session_duration_seconds
+FROM khatam_plans kp
+LEFT JOIN surahs s ON s.id = (kp.start_position->>'surah')::smallint
+LEFT JOIN plan_schedules ps ON ps.plan_id = kp.id
+LEFT JOIN reading_sessions rs ON rs.schedule_id = ps.id
+WHERE kp.user_id = $1
+  AND kp.status = 'completed'
+  AND kp.completed_at IS NOT NULL
+ORDER BY kp.completed_at DESC, kp.id DESC, ps.scheduled_date ASC NULLS LAST, ps.day_number ASC NULLS LAST, rs.started_at ASC NULLS LAST, rs.created_at ASC NULLS LAST
+`
+
+type ExportKhatamArchiveHistoryByUserIDRow struct {
+	ArchiveID                  pgtype.UUID
+	ArchiveName                pgtype.Text
+	ArchiveStartPosition       []byte
+	ArchiveStartSource         string
+	ArchiveStartDate           pgtype.Date
+	ArchiveCompletedAt         pgtype.Timestamptz
+	ArchiveTotalDays           int32
+	ArchiveTotalReadingSeconds int32
+	ArchiveAdjustmentCount     pgtype.Int4
+	ArchiveStartingSurahName   string
+	ArchivePagesRead           int32
+	ScheduleID                 pgtype.UUID
+	DayNumber                  pgtype.Int4
+	ScheduledDate              pgtype.Date
+	ScheduleStartPosition      []byte
+	ScheduleEndPosition        []byte
+	ScheduleStatus             pgtype.Text
+	SessionID                  pgtype.UUID
+	SessionStartPosition       []byte
+	SessionEndPosition         []byte
+	SessionStartedAt           pgtype.Timestamptz
+	SessionEndedAt             pgtype.Timestamptz
+	SessionDurationSeconds     pgtype.Int4
+}
+
+func (q *Queries) ExportKhatamArchiveHistoryByUserID(ctx context.Context, userID pgtype.UUID) ([]ExportKhatamArchiveHistoryByUserIDRow, error) {
+	rows, err := q.db.Query(ctx, exportKhatamArchiveHistoryByUserID, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ExportKhatamArchiveHistoryByUserIDRow
+	for rows.Next() {
+		var i ExportKhatamArchiveHistoryByUserIDRow
+		if err := rows.Scan(
+			&i.ArchiveID,
+			&i.ArchiveName,
+			&i.ArchiveStartPosition,
+			&i.ArchiveStartSource,
+			&i.ArchiveStartDate,
+			&i.ArchiveCompletedAt,
+			&i.ArchiveTotalDays,
+			&i.ArchiveTotalReadingSeconds,
+			&i.ArchiveAdjustmentCount,
+			&i.ArchiveStartingSurahName,
+			&i.ArchivePagesRead,
+			&i.ScheduleID,
+			&i.DayNumber,
+			&i.ScheduledDate,
+			&i.ScheduleStartPosition,
+			&i.ScheduleEndPosition,
+			&i.ScheduleStatus,
+			&i.SessionID,
+			&i.SessionStartPosition,
+			&i.SessionEndPosition,
+			&i.SessionStartedAt,
+			&i.SessionEndedAt,
+			&i.SessionDurationSeconds,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const findActiveKhatamPlanByUserID = `-- name: FindActiveKhatamPlanByUserID :one
-SELECT id, user_id, name, start_position, start_source, start_date, target_date, status, created_at, updated_at
+SELECT id, user_id, name, start_position, start_source, start_date, target_date, status, completed_at, total_reading_seconds, total_days, last_regenerated_at, paused_until, smart_recovery_count, last_smart_recovery_at, created_at, updated_at
 FROM khatam_plans
 WHERE user_id = $1 AND status = 'active'
 LIMIT 1
 `
 
-func (q *Queries) FindActiveKhatamPlanByUserID(ctx context.Context, userID pgtype.UUID) (KhatamPlan, error) {
+type FindActiveKhatamPlanByUserIDRow struct {
+	ID                  pgtype.UUID
+	UserID              pgtype.UUID
+	Name                pgtype.Text
+	StartPosition       []byte
+	StartSource         string
+	StartDate           pgtype.Date
+	TargetDate          pgtype.Date
+	Status              string
+	CompletedAt         pgtype.Timestamptz
+	TotalReadingSeconds int32
+	TotalDays           int32
+	LastRegeneratedAt   pgtype.Timestamptz
+	PausedUntil         pgtype.Date
+	SmartRecoveryCount  int32
+	LastSmartRecoveryAt pgtype.Timestamptz
+	CreatedAt           pgtype.Timestamptz
+	UpdatedAt           pgtype.Timestamptz
+}
+
+func (q *Queries) FindActiveKhatamPlanByUserID(ctx context.Context, userID pgtype.UUID) (FindActiveKhatamPlanByUserIDRow, error) {
 	row := q.db.QueryRow(ctx, findActiveKhatamPlanByUserID, userID)
-	var i KhatamPlan
+	var i FindActiveKhatamPlanByUserIDRow
 	err := row.Scan(
 		&i.ID,
 		&i.UserID,
@@ -185,6 +580,13 @@ func (q *Queries) FindActiveKhatamPlanByUserID(ctx context.Context, userID pgtyp
 		&i.StartDate,
 		&i.TargetDate,
 		&i.Status,
+		&i.CompletedAt,
+		&i.TotalReadingSeconds,
+		&i.TotalDays,
+		&i.LastRegeneratedAt,
+		&i.PausedUntil,
+		&i.SmartRecoveryCount,
+		&i.LastSmartRecoveryAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -225,15 +627,35 @@ func (q *Queries) FindKhatamConsistencyByPlanID(ctx context.Context, planID pgty
 }
 
 const findKhatamPlanByID = `-- name: FindKhatamPlanByID :one
-SELECT id, user_id, name, start_position, start_source, start_date, target_date, status, created_at, updated_at
+SELECT id, user_id, name, start_position, start_source, start_date, target_date, status, completed_at, total_reading_seconds, total_days, last_regenerated_at, paused_until, smart_recovery_count, last_smart_recovery_at, created_at, updated_at
 FROM khatam_plans
 WHERE id = $1
 LIMIT 1
 `
 
-func (q *Queries) FindKhatamPlanByID(ctx context.Context, id pgtype.UUID) (KhatamPlan, error) {
+type FindKhatamPlanByIDRow struct {
+	ID                  pgtype.UUID
+	UserID              pgtype.UUID
+	Name                pgtype.Text
+	StartPosition       []byte
+	StartSource         string
+	StartDate           pgtype.Date
+	TargetDate          pgtype.Date
+	Status              string
+	CompletedAt         pgtype.Timestamptz
+	TotalReadingSeconds int32
+	TotalDays           int32
+	LastRegeneratedAt   pgtype.Timestamptz
+	PausedUntil         pgtype.Date
+	SmartRecoveryCount  int32
+	LastSmartRecoveryAt pgtype.Timestamptz
+	CreatedAt           pgtype.Timestamptz
+	UpdatedAt           pgtype.Timestamptz
+}
+
+func (q *Queries) FindKhatamPlanByID(ctx context.Context, id pgtype.UUID) (FindKhatamPlanByIDRow, error) {
 	row := q.db.QueryRow(ctx, findKhatamPlanByID, id)
-	var i KhatamPlan
+	var i FindKhatamPlanByIDRow
 	err := row.Scan(
 		&i.ID,
 		&i.UserID,
@@ -243,6 +665,73 @@ func (q *Queries) FindKhatamPlanByID(ctx context.Context, id pgtype.UUID) (Khata
 		&i.StartDate,
 		&i.TargetDate,
 		&i.Status,
+		&i.CompletedAt,
+		&i.TotalReadingSeconds,
+		&i.TotalDays,
+		&i.LastRegeneratedAt,
+		&i.PausedUntil,
+		&i.SmartRecoveryCount,
+		&i.LastSmartRecoveryAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const findKhatamPlanByIDForUser = `-- name: FindKhatamPlanByIDForUser :one
+SELECT id, user_id, name, start_position, start_source, start_date, target_date, status, completed_at, total_reading_seconds, total_days, last_regenerated_at, paused_until, smart_recovery_count, last_smart_recovery_at, created_at, updated_at
+FROM khatam_plans
+WHERE id = $1 AND user_id = $2
+LIMIT 1
+`
+
+type FindKhatamPlanByIDForUserParams struct {
+	ID     pgtype.UUID
+	UserID pgtype.UUID
+}
+
+type FindKhatamPlanByIDForUserRow struct {
+	ID                  pgtype.UUID
+	UserID              pgtype.UUID
+	Name                pgtype.Text
+	StartPosition       []byte
+	StartSource         string
+	StartDate           pgtype.Date
+	TargetDate          pgtype.Date
+	Status              string
+	CompletedAt         pgtype.Timestamptz
+	TotalReadingSeconds int32
+	TotalDays           int32
+	LastRegeneratedAt   pgtype.Timestamptz
+	PausedUntil         pgtype.Date
+	SmartRecoveryCount  int32
+	LastSmartRecoveryAt pgtype.Timestamptz
+	CreatedAt           pgtype.Timestamptz
+	UpdatedAt           pgtype.Timestamptz
+}
+
+// Owner-scoped lookup for every entry point that receives an id straight from
+// the client. The row is returned only when the caller owns it, so a plan id
+// that belongs to another reader reads as not found (SEC-AC-1).
+func (q *Queries) FindKhatamPlanByIDForUser(ctx context.Context, arg FindKhatamPlanByIDForUserParams) (FindKhatamPlanByIDForUserRow, error) {
+	row := q.db.QueryRow(ctx, findKhatamPlanByIDForUser, arg.ID, arg.UserID)
+	var i FindKhatamPlanByIDForUserRow
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Name,
+		&i.StartPosition,
+		&i.StartSource,
+		&i.StartDate,
+		&i.TargetDate,
+		&i.Status,
+		&i.CompletedAt,
+		&i.TotalReadingSeconds,
+		&i.TotalDays,
+		&i.LastRegeneratedAt,
+		&i.PausedUntil,
+		&i.SmartRecoveryCount,
+		&i.LastSmartRecoveryAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -258,6 +747,38 @@ LIMIT 1
 
 func (q *Queries) FindKhatamScheduleByID(ctx context.Context, id pgtype.UUID) (PlanSchedule, error) {
 	row := q.db.QueryRow(ctx, findKhatamScheduleByID, id)
+	var i PlanSchedule
+	err := row.Scan(
+		&i.ID,
+		&i.PlanID,
+		&i.DayNumber,
+		&i.ScheduledDate,
+		&i.StartPosition,
+		&i.EndPosition,
+		&i.Status,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const findKhatamScheduleByIDForUser = `-- name: FindKhatamScheduleByIDForUser :one
+SELECT ps.id, ps.plan_id, ps.day_number, ps.scheduled_date, ps.start_position, ps.end_position, ps.status, ps.created_at, ps.updated_at
+FROM plan_schedules ps
+JOIN khatam_plans kp ON kp.id = ps.plan_id
+WHERE ps.id = $1 AND kp.user_id = $2
+LIMIT 1
+`
+
+type FindKhatamScheduleByIDForUserParams struct {
+	ID     pgtype.UUID
+	UserID pgtype.UUID
+}
+
+// Owner-scoped schedule lookup. Ownership lives on the plan, so the schedule is
+// joined to it and returned only for the reader who owns the plan (SEC-AC-1).
+func (q *Queries) FindKhatamScheduleByIDForUser(ctx context.Context, arg FindKhatamScheduleByIDForUserParams) (PlanSchedule, error) {
+	row := q.db.QueryRow(ctx, findKhatamScheduleByIDForUser, arg.ID, arg.UserID)
 	var i PlanSchedule
 	err := row.Scan(
 		&i.ID,
@@ -314,6 +835,11 @@ const findKhatamSchedulesByPlanIDPaginated = `-- name: FindKhatamSchedulesByPlan
 SELECT id, plan_id, day_number, scheduled_date, start_position, end_position, status, created_at, updated_at
 FROM plan_schedules
 WHERE plan_id = $1
+  AND (
+    $4::text = 'all'
+    OR ($4::text = 'completed' AND status = 'completed')
+    OR ($4::text = 'upcoming' AND (status IS NULL OR status != 'completed'))
+  )
 ORDER BY day_number
 LIMIT $2 OFFSET $3
 `
@@ -322,10 +848,16 @@ type FindKhatamSchedulesByPlanIDPaginatedParams struct {
 	PlanID pgtype.UUID
 	Limit  int32
 	Offset int32
+	Status string
 }
 
 func (q *Queries) FindKhatamSchedulesByPlanIDPaginated(ctx context.Context, arg FindKhatamSchedulesByPlanIDPaginatedParams) ([]PlanSchedule, error) {
-	rows, err := q.db.Query(ctx, findKhatamSchedulesByPlanIDPaginated, arg.PlanID, arg.Limit, arg.Offset)
+	rows, err := q.db.Query(ctx, findKhatamSchedulesByPlanIDPaginated,
+		arg.PlanID,
+		arg.Limit,
+		arg.Offset,
+		arg.Status,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -354,8 +886,84 @@ func (q *Queries) FindKhatamSchedulesByPlanIDPaginated(ctx context.Context, arg 
 	return items, nil
 }
 
+const findKhatamSchedulesForRecap = `-- name: FindKhatamSchedulesForRecap :many
+SELECT
+    ps.id AS schedule_id,
+    ps.plan_id,
+    kp.name AS plan_name,
+    kp.total_days AS plan_total_days,
+    kp.start_date AS plan_start_date,
+    ps.day_number,
+    ps.scheduled_date,
+    ps.start_position,
+    sr.encrypted_content,
+    sr.encryption_iv,
+    sr.feeling_emoji,
+    sr.feeling_label
+FROM plan_schedules ps
+JOIN khatam_plans kp ON kp.id = ps.plan_id
+LEFT JOIN schedule_reflections sr ON sr.schedule_id = ps.id
+WHERE kp.user_id = $1
+  AND ps.scheduled_date BETWEEN $2 AND $3
+ORDER BY ps.scheduled_date ASC, ps.day_number ASC
+`
+
+type FindKhatamSchedulesForRecapParams struct {
+	UserID          pgtype.UUID
+	ScheduledDate   pgtype.Date
+	ScheduledDate_2 pgtype.Date
+}
+
+type FindKhatamSchedulesForRecapRow struct {
+	ScheduleID       pgtype.UUID
+	PlanID           pgtype.UUID
+	PlanName         pgtype.Text
+	PlanTotalDays    int32
+	PlanStartDate    pgtype.Date
+	DayNumber        int32
+	ScheduledDate    pgtype.Date
+	StartPosition    []byte
+	EncryptedContent pgtype.Text
+	EncryptionIv     pgtype.Text
+	FeelingEmoji     pgtype.Text
+	FeelingLabel     pgtype.Text
+}
+
+func (q *Queries) FindKhatamSchedulesForRecap(ctx context.Context, arg FindKhatamSchedulesForRecapParams) ([]FindKhatamSchedulesForRecapRow, error) {
+	rows, err := q.db.Query(ctx, findKhatamSchedulesForRecap, arg.UserID, arg.ScheduledDate, arg.ScheduledDate_2)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FindKhatamSchedulesForRecapRow
+	for rows.Next() {
+		var i FindKhatamSchedulesForRecapRow
+		if err := rows.Scan(
+			&i.ScheduleID,
+			&i.PlanID,
+			&i.PlanName,
+			&i.PlanTotalDays,
+			&i.PlanStartDate,
+			&i.DayNumber,
+			&i.ScheduledDate,
+			&i.StartPosition,
+			&i.EncryptedContent,
+			&i.EncryptionIv,
+			&i.FeelingEmoji,
+			&i.FeelingLabel,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const findKhatamSessionByID = `-- name: FindKhatamSessionByID :one
-SELECT id, schedule_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at
+SELECT id, schedule_id, scope, group_id, relay_slot_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at
 FROM reading_sessions
 WHERE id = $1
 LIMIT 1
@@ -367,6 +975,9 @@ func (q *Queries) FindKhatamSessionByID(ctx context.Context, id pgtype.UUID) (Re
 	err := row.Scan(
 		&i.ID,
 		&i.ScheduleID,
+		&i.Scope,
+		&i.GroupID,
+		&i.RelaySlotID,
 		&i.StartPosition,
 		&i.EndPosition,
 		&i.StartedAt,
@@ -378,11 +989,52 @@ func (q *Queries) FindKhatamSessionByID(ctx context.Context, id pgtype.UUID) (Re
 	return i, err
 }
 
+const findKhatamSessionsByPlanID = `-- name: FindKhatamSessionsByPlanID :many
+SELECT rs.id, rs.schedule_id, rs.scope, rs.group_id, rs.relay_slot_id, rs.start_position, rs.end_position, rs.started_at, rs.ended_at, rs.duration_seconds, rs.request_id, rs.created_at
+FROM reading_sessions rs
+JOIN plan_schedules ps ON rs.schedule_id = ps.id
+WHERE ps.plan_id = $1
+ORDER BY rs.started_at ASC, rs.created_at ASC
+`
+
+func (q *Queries) FindKhatamSessionsByPlanID(ctx context.Context, planID pgtype.UUID) ([]ReadingSession, error) {
+	rows, err := q.db.Query(ctx, findKhatamSessionsByPlanID, planID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ReadingSession
+	for rows.Next() {
+		var i ReadingSession
+		if err := rows.Scan(
+			&i.ID,
+			&i.ScheduleID,
+			&i.Scope,
+			&i.GroupID,
+			&i.RelaySlotID,
+			&i.StartPosition,
+			&i.EndPosition,
+			&i.StartedAt,
+			&i.EndedAt,
+			&i.DurationSeconds,
+			&i.RequestID,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const findKhatamSessionsByScheduleID = `-- name: FindKhatamSessionsByScheduleID :many
-SELECT id, schedule_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at
+SELECT id, schedule_id, scope, group_id, relay_slot_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at
 FROM reading_sessions
 WHERE schedule_id = $1
-ORDER BY started_at
+ORDER BY started_at ASC, created_at ASC
 `
 
 func (q *Queries) FindKhatamSessionsByScheduleID(ctx context.Context, scheduleID pgtype.UUID) ([]ReadingSession, error) {
@@ -397,6 +1049,9 @@ func (q *Queries) FindKhatamSessionsByScheduleID(ctx context.Context, scheduleID
 		if err := rows.Scan(
 			&i.ID,
 			&i.ScheduleID,
+			&i.Scope,
+			&i.GroupID,
+			&i.RelaySlotID,
 			&i.StartPosition,
 			&i.EndPosition,
 			&i.StartedAt,
@@ -404,6 +1059,110 @@ func (q *Queries) FindKhatamSessionsByScheduleID(ctx context.Context, scheduleID
 			&i.DurationSeconds,
 			&i.RequestID,
 			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const findKhatamSessionsByScheduleIDs = `-- name: FindKhatamSessionsByScheduleIDs :many
+SELECT id, schedule_id, scope, group_id, relay_slot_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at
+FROM reading_sessions
+WHERE schedule_id = ANY($1::uuid[])
+ORDER BY started_at ASC, created_at ASC
+`
+
+func (q *Queries) FindKhatamSessionsByScheduleIDs(ctx context.Context, dollar_1 []pgtype.UUID) ([]ReadingSession, error) {
+	rows, err := q.db.Query(ctx, findKhatamSessionsByScheduleIDs, dollar_1)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ReadingSession
+	for rows.Next() {
+		var i ReadingSession
+		if err := rows.Scan(
+			&i.ID,
+			&i.ScheduleID,
+			&i.Scope,
+			&i.GroupID,
+			&i.RelaySlotID,
+			&i.StartPosition,
+			&i.EndPosition,
+			&i.StartedAt,
+			&i.EndedAt,
+			&i.DurationSeconds,
+			&i.RequestID,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const findKhatamSessionsForRecap = `-- name: FindKhatamSessionsForRecap :many
+SELECT
+    rs.id AS session_id,
+    rs.schedule_id,
+    ps.scheduled_date,
+    rs.start_position,
+    rs.end_position,
+    rs.started_at,
+    rs.ended_at,
+    rs.duration_seconds
+FROM reading_sessions rs
+JOIN plan_schedules ps ON ps.id = rs.schedule_id
+JOIN khatam_plans kp ON kp.id = ps.plan_id
+WHERE kp.user_id = $1
+  AND ps.scheduled_date BETWEEN $2 AND $3
+ORDER BY ps.scheduled_date ASC, rs.started_at ASC, rs.created_at ASC
+`
+
+type FindKhatamSessionsForRecapParams struct {
+	UserID          pgtype.UUID
+	ScheduledDate   pgtype.Date
+	ScheduledDate_2 pgtype.Date
+}
+
+type FindKhatamSessionsForRecapRow struct {
+	SessionID       pgtype.UUID
+	ScheduleID      pgtype.UUID
+	ScheduledDate   pgtype.Date
+	StartPosition   []byte
+	EndPosition     []byte
+	StartedAt       pgtype.Timestamptz
+	EndedAt         pgtype.Timestamptz
+	DurationSeconds pgtype.Int4
+}
+
+func (q *Queries) FindKhatamSessionsForRecap(ctx context.Context, arg FindKhatamSessionsForRecapParams) ([]FindKhatamSessionsForRecapRow, error) {
+	rows, err := q.db.Query(ctx, findKhatamSessionsForRecap, arg.UserID, arg.ScheduledDate, arg.ScheduledDate_2)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FindKhatamSessionsForRecapRow
+	for rows.Next() {
+		var i FindKhatamSessionsForRecapRow
+		if err := rows.Scan(
+			&i.SessionID,
+			&i.ScheduleID,
+			&i.ScheduledDate,
+			&i.StartPosition,
+			&i.EndPosition,
+			&i.StartedAt,
+			&i.EndedAt,
+			&i.DurationSeconds,
 		); err != nil {
 			return nil, err
 		}
@@ -440,6 +1199,63 @@ func (q *Queries) FindLastCompletedScheduleByPlanID(ctx context.Context, planID 
 	return i, err
 }
 
+const findLastKeptScheduleDate = `-- name: FindLastKeptScheduleDate :one
+SELECT max(ps.scheduled_date)::date AS last_kept_date
+FROM plan_schedules ps
+WHERE ps.plan_id = $1
+  AND (
+      ps.status = 'completed'
+      OR EXISTS (SELECT 1 FROM reading_sessions rs WHERE rs.schedule_id = ps.id)
+      OR EXISTS (SELECT 1 FROM schedule_reflections sr WHERE sr.schedule_id = ps.id)
+  )
+`
+
+func (q *Queries) FindLastKeptScheduleDate(ctx context.Context, planID pgtype.UUID) (pgtype.Date, error) {
+	row := q.db.QueryRow(ctx, findLastKeptScheduleDate, planID)
+	var last_kept_date pgtype.Date
+	err := row.Scan(&last_kept_date)
+	return last_kept_date, err
+}
+
+const findLatestPlanPauseByPlanID = `-- name: FindLatestPlanPauseByPlanID :one
+SELECT id, plan_id, sequence, start_date, end_date, shift_days, reason_code, reason_note, created_at, updated_at
+FROM plan_pauses
+WHERE plan_id = $1
+ORDER BY sequence DESC
+LIMIT 1
+`
+
+func (q *Queries) FindLatestPlanPauseByPlanID(ctx context.Context, planID pgtype.UUID) (PlanPause, error) {
+	row := q.db.QueryRow(ctx, findLatestPlanPauseByPlanID, planID)
+	var i PlanPause
+	err := row.Scan(
+		&i.ID,
+		&i.PlanID,
+		&i.Sequence,
+		&i.StartDate,
+		&i.EndDate,
+		&i.ShiftDays,
+		&i.ReasonCode,
+		&i.ReasonNote,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const findMaxScheduleDayNumber = `-- name: FindMaxScheduleDayNumber :one
+SELECT COALESCE(max(ps.day_number), 0)::int AS max_day_number
+FROM plan_schedules ps
+WHERE ps.plan_id = $1
+`
+
+func (q *Queries) FindMaxScheduleDayNumber(ctx context.Context, planID pgtype.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, findMaxScheduleDayNumber, planID)
+	var max_day_number int32
+	err := row.Scan(&max_day_number)
+	return max_day_number, err
+}
+
 const findNextUpcomingScheduleByPlanID = `-- name: FindNextUpcomingScheduleByPlanID :one
 SELECT id, plan_id, day_number, scheduled_date, start_position, end_position, status, created_at, updated_at
 FROM plan_schedules
@@ -468,6 +1284,171 @@ func (q *Queries) FindNextUpcomingScheduleByPlanID(ctx context.Context, arg Find
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const findPauseRangesByPlanID = `-- name: FindPauseRangesByPlanID :many
+SELECT start_date, end_date
+FROM plan_pauses
+WHERE plan_id = $1
+ORDER BY start_date ASC
+`
+
+type FindPauseRangesByPlanIDRow struct {
+	StartDate pgtype.Date
+	EndDate   pgtype.Date
+}
+
+func (q *Queries) FindPauseRangesByPlanID(ctx context.Context, planID pgtype.UUID) ([]FindPauseRangesByPlanIDRow, error) {
+	rows, err := q.db.Query(ctx, findPauseRangesByPlanID, planID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FindPauseRangesByPlanIDRow
+	for rows.Next() {
+		var i FindPauseRangesByPlanIDRow
+		if err := rows.Scan(&i.StartDate, &i.EndDate); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const findPauseRangesByUserID = `-- name: FindPauseRangesByUserID :many
+SELECT pp.start_date, pp.end_date
+FROM plan_pauses pp
+JOIN khatam_plans kp ON kp.id = pp.plan_id
+WHERE kp.user_id = $1
+ORDER BY pp.start_date ASC
+`
+
+type FindPauseRangesByUserIDRow struct {
+	StartDate pgtype.Date
+	EndDate   pgtype.Date
+}
+
+func (q *Queries) FindPauseRangesByUserID(ctx context.Context, userID pgtype.UUID) ([]FindPauseRangesByUserIDRow, error) {
+	rows, err := q.db.Query(ctx, findPauseRangesByUserID, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FindPauseRangesByUserIDRow
+	for rows.Next() {
+		var i FindPauseRangesByUserIDRow
+		if err := rows.Scan(&i.StartDate, &i.EndDate); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const findPlanPausesByPlanID = `-- name: FindPlanPausesByPlanID :many
+SELECT id, plan_id, sequence, start_date, end_date, shift_days, reason_code, reason_note, created_at, updated_at
+FROM plan_pauses
+WHERE plan_id = $1
+ORDER BY sequence ASC
+`
+
+func (q *Queries) FindPlanPausesByPlanID(ctx context.Context, planID pgtype.UUID) ([]PlanPause, error) {
+	rows, err := q.db.Query(ctx, findPlanPausesByPlanID, planID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PlanPause
+	for rows.Next() {
+		var i PlanPause
+		if err := rows.Scan(
+			&i.ID,
+			&i.PlanID,
+			&i.Sequence,
+			&i.StartDate,
+			&i.EndDate,
+			&i.ShiftDays,
+			&i.ReasonCode,
+			&i.ReasonNote,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const findReflectionByScheduleID = `-- name: FindReflectionByScheduleID :one
+SELECT id, schedule_id, plan_id, user_id, feeling_emoji, feeling_label, encrypted_content, encryption_iv, created_at, updated_at
+FROM schedule_reflections
+WHERE schedule_id = $1
+LIMIT 1
+`
+
+func (q *Queries) FindReflectionByScheduleID(ctx context.Context, scheduleID pgtype.UUID) (ScheduleReflection, error) {
+	row := q.db.QueryRow(ctx, findReflectionByScheduleID, scheduleID)
+	var i ScheduleReflection
+	err := row.Scan(
+		&i.ID,
+		&i.ScheduleID,
+		&i.PlanID,
+		&i.UserID,
+		&i.FeelingEmoji,
+		&i.FeelingLabel,
+		&i.EncryptedContent,
+		&i.EncryptionIv,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const findReflectionsByScheduleIDs = `-- name: FindReflectionsByScheduleIDs :many
+SELECT id, schedule_id, plan_id, user_id, feeling_emoji, feeling_label, encrypted_content, encryption_iv, created_at, updated_at
+FROM schedule_reflections
+WHERE schedule_id = ANY($1::uuid[])
+`
+
+func (q *Queries) FindReflectionsByScheduleIDs(ctx context.Context, dollar_1 []pgtype.UUID) ([]ScheduleReflection, error) {
+	rows, err := q.db.Query(ctx, findReflectionsByScheduleIDs, dollar_1)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ScheduleReflection
+	for rows.Next() {
+		var i ScheduleReflection
+		if err := rows.Scan(
+			&i.ID,
+			&i.ScheduleID,
+			&i.PlanID,
+			&i.UserID,
+			&i.FeelingEmoji,
+			&i.FeelingLabel,
+			&i.EncryptedContent,
+			&i.EncryptionIv,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const findTodayScheduleByPlanID = `-- name: FindTodayScheduleByPlanID :one
@@ -499,6 +1480,208 @@ func (q *Queries) FindTodayScheduleByPlanID(ctx context.Context, arg FindTodaySc
 	return i, err
 }
 
+const getKhatamArchiveByUserID = `-- name: GetKhatamArchiveByUserID :one
+SELECT
+    kp.id,
+    kp.name,
+    kp.start_position,
+    kp.start_source,
+    kp.start_date,
+    kp.completed_at,
+    kp.total_days,
+    kp.total_reading_seconds,
+    kp.adjustment_count,
+    COALESCE(s.name_simple, '') AS starting_surah_name,
+    (
+        SELECT count(DISTINCT page_number)::int
+        FROM plan_schedules archive_schedule
+        JOIN reading_sessions archive_session ON archive_session.schedule_id = archive_schedule.id
+        CROSS JOIN LATERAL generate_series(
+            LEAST(
+                (archive_session.start_position->>'page')::int,
+                COALESCE((archive_session.end_position->>'page')::int, (archive_session.start_position->>'page')::int)
+            ),
+            GREATEST(
+                (archive_session.start_position->>'page')::int,
+                COALESCE((archive_session.end_position->>'page')::int, (archive_session.start_position->>'page')::int)
+            )
+        ) AS page_series(page_number)
+        WHERE archive_schedule.plan_id = kp.id
+          AND page_number BETWEEN 1 AND 604
+    ) AS pages_read
+FROM khatam_plans kp
+LEFT JOIN surahs s ON s.id = (kp.start_position->>'surah')::smallint
+WHERE kp.id = $1
+  AND kp.user_id = $2
+  AND kp.status = 'completed'
+  AND kp.completed_at IS NOT NULL
+`
+
+type GetKhatamArchiveByUserIDParams struct {
+	ID     pgtype.UUID
+	UserID pgtype.UUID
+}
+
+type GetKhatamArchiveByUserIDRow struct {
+	ID                  pgtype.UUID
+	Name                pgtype.Text
+	StartPosition       []byte
+	StartSource         string
+	StartDate           pgtype.Date
+	CompletedAt         pgtype.Timestamptz
+	TotalDays           int32
+	TotalReadingSeconds int32
+	AdjustmentCount     pgtype.Int4
+	StartingSurahName   string
+	PagesRead           int32
+}
+
+func (q *Queries) GetKhatamArchiveByUserID(ctx context.Context, arg GetKhatamArchiveByUserIDParams) (GetKhatamArchiveByUserIDRow, error) {
+	row := q.db.QueryRow(ctx, getKhatamArchiveByUserID, arg.ID, arg.UserID)
+	var i GetKhatamArchiveByUserIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.StartPosition,
+		&i.StartSource,
+		&i.StartDate,
+		&i.CompletedAt,
+		&i.TotalDays,
+		&i.TotalReadingSeconds,
+		&i.AdjustmentCount,
+		&i.StartingSurahName,
+		&i.PagesRead,
+	)
+	return i, err
+}
+
+const getKhatamArchiveDetailRowsByUserID = `-- name: GetKhatamArchiveDetailRowsByUserID :many
+SELECT
+    kp.id AS archive_id,
+    kp.name AS archive_name,
+    kp.start_position AS archive_start_position,
+    kp.start_source AS archive_start_source,
+    kp.start_date AS archive_start_date,
+    kp.completed_at AS archive_completed_at,
+    kp.total_days AS archive_total_days,
+    kp.total_reading_seconds AS archive_total_reading_seconds,
+    kp.adjustment_count AS archive_adjustment_count,
+    COALESCE(s.name_simple, '') AS archive_starting_surah_name,
+    (
+        SELECT count(DISTINCT page_number)::int
+        FROM plan_schedules archive_schedule
+        JOIN reading_sessions archive_session ON archive_session.schedule_id = archive_schedule.id
+        CROSS JOIN LATERAL generate_series(
+            LEAST(
+                (archive_session.start_position->>'page')::int,
+                COALESCE((archive_session.end_position->>'page')::int, (archive_session.start_position->>'page')::int)
+            ),
+            GREATEST(
+                (archive_session.start_position->>'page')::int,
+                COALESCE((archive_session.end_position->>'page')::int, (archive_session.start_position->>'page')::int)
+            )
+        ) AS page_series(page_number)
+        WHERE archive_schedule.plan_id = kp.id
+          AND page_number BETWEEN 1 AND 604
+    ) AS archive_pages_read,
+    ps.id AS schedule_id,
+    ps.day_number,
+    ps.scheduled_date,
+    ps.start_position AS schedule_start_position,
+    ps.end_position AS schedule_end_position,
+    ps.status AS schedule_status,
+    rs.id AS session_id,
+    rs.start_position AS session_start_position,
+    rs.end_position AS session_end_position,
+    rs.started_at AS session_started_at,
+    rs.ended_at AS session_ended_at,
+    rs.duration_seconds AS session_duration_seconds
+FROM khatam_plans kp
+LEFT JOIN surahs s ON s.id = (kp.start_position->>'surah')::smallint
+LEFT JOIN plan_schedules ps ON ps.plan_id = kp.id
+LEFT JOIN reading_sessions rs ON rs.schedule_id = ps.id
+WHERE kp.id = $1
+  AND kp.user_id = $2
+  AND kp.status = 'completed'
+  AND kp.completed_at IS NOT NULL
+ORDER BY ps.scheduled_date ASC NULLS LAST, ps.day_number ASC NULLS LAST, rs.started_at ASC NULLS LAST, rs.created_at ASC NULLS LAST
+`
+
+type GetKhatamArchiveDetailRowsByUserIDParams struct {
+	ID     pgtype.UUID
+	UserID pgtype.UUID
+}
+
+type GetKhatamArchiveDetailRowsByUserIDRow struct {
+	ArchiveID                  pgtype.UUID
+	ArchiveName                pgtype.Text
+	ArchiveStartPosition       []byte
+	ArchiveStartSource         string
+	ArchiveStartDate           pgtype.Date
+	ArchiveCompletedAt         pgtype.Timestamptz
+	ArchiveTotalDays           int32
+	ArchiveTotalReadingSeconds int32
+	ArchiveAdjustmentCount     pgtype.Int4
+	ArchiveStartingSurahName   string
+	ArchivePagesRead           int32
+	ScheduleID                 pgtype.UUID
+	DayNumber                  pgtype.Int4
+	ScheduledDate              pgtype.Date
+	ScheduleStartPosition      []byte
+	ScheduleEndPosition        []byte
+	ScheduleStatus             pgtype.Text
+	SessionID                  pgtype.UUID
+	SessionStartPosition       []byte
+	SessionEndPosition         []byte
+	SessionStartedAt           pgtype.Timestamptz
+	SessionEndedAt             pgtype.Timestamptz
+	SessionDurationSeconds     pgtype.Int4
+}
+
+func (q *Queries) GetKhatamArchiveDetailRowsByUserID(ctx context.Context, arg GetKhatamArchiveDetailRowsByUserIDParams) ([]GetKhatamArchiveDetailRowsByUserIDRow, error) {
+	rows, err := q.db.Query(ctx, getKhatamArchiveDetailRowsByUserID, arg.ID, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetKhatamArchiveDetailRowsByUserIDRow
+	for rows.Next() {
+		var i GetKhatamArchiveDetailRowsByUserIDRow
+		if err := rows.Scan(
+			&i.ArchiveID,
+			&i.ArchiveName,
+			&i.ArchiveStartPosition,
+			&i.ArchiveStartSource,
+			&i.ArchiveStartDate,
+			&i.ArchiveCompletedAt,
+			&i.ArchiveTotalDays,
+			&i.ArchiveTotalReadingSeconds,
+			&i.ArchiveAdjustmentCount,
+			&i.ArchiveStartingSurahName,
+			&i.ArchivePagesRead,
+			&i.ScheduleID,
+			&i.DayNumber,
+			&i.ScheduledDate,
+			&i.ScheduleStartPosition,
+			&i.ScheduleEndPosition,
+			&i.ScheduleStatus,
+			&i.SessionID,
+			&i.SessionStartPosition,
+			&i.SessionEndPosition,
+			&i.SessionStartedAt,
+			&i.SessionEndedAt,
+			&i.SessionDurationSeconds,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getKhatamPlanProgressStats = `-- name: GetKhatamPlanProgressStats :one
 SELECT
     count(*)::int AS total_days,
@@ -519,9 +1702,200 @@ func (q *Queries) GetKhatamPlanProgressStats(ctx context.Context, planID pgtype.
 	return i, err
 }
 
+const getKhatamPlanSchedulesSummary = `-- name: GetKhatamPlanSchedulesSummary :one
+SELECT
+    count(*)::int AS total,
+    count(*) FILTER (WHERE status IS NULL OR status != 'completed')::int AS upcoming,
+    count(*) FILTER (WHERE status = 'completed')::int AS completed
+FROM plan_schedules
+WHERE plan_id = $1
+`
+
+type GetKhatamPlanSchedulesSummaryRow struct {
+	Total     int32
+	Upcoming  int32
+	Completed int32
+}
+
+func (q *Queries) GetKhatamPlanSchedulesSummary(ctx context.Context, planID pgtype.UUID) (GetKhatamPlanSchedulesSummaryRow, error) {
+	row := q.db.QueryRow(ctx, getKhatamPlanSchedulesSummary, planID)
+	var i GetKhatamPlanSchedulesSummaryRow
+	err := row.Scan(&i.Total, &i.Upcoming, &i.Completed)
+	return i, err
+}
+
+const hasAnyKhatamPlan = `-- name: HasAnyKhatamPlan :one
+SELECT EXISTS(SELECT 1 FROM khatam_plans WHERE user_id = $1)
+`
+
+func (q *Queries) HasAnyKhatamPlan(ctx context.Context, userID pgtype.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, hasAnyKhatamPlan, userID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const incrementKhatamPlanAdjustmentCount = `-- name: IncrementKhatamPlanAdjustmentCount :exec
+UPDATE khatam_plans
+SET adjustment_count = CASE
+        WHEN adjustment_count IS NULL THEN NULL
+        ELSE adjustment_count + 1
+    END,
+    updated_at = now()
+WHERE id = $1
+`
+
+func (q *Queries) IncrementKhatamPlanAdjustmentCount(ctx context.Context, id pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, incrementKhatamPlanAdjustmentCount, id)
+	return err
+}
+
+const lastPastScheduleIsUnread = `-- name: LastPastScheduleIsUnread :one
+SELECT COALESCE(
+    (
+        SELECT (ps.status IS NULL OR ps.status = 'missed')
+        FROM plan_schedules ps
+        WHERE ps.plan_id = $1
+          AND ps.scheduled_date < $2
+        ORDER BY ps.scheduled_date DESC
+        LIMIT 1
+    ),
+    false
+)::boolean AS behind
+`
+
+type LastPastScheduleIsUnreadParams struct {
+	PlanID        pgtype.UUID
+	ScheduledDate pgtype.Date
+}
+
+// Reports whether the reader is currently behind: the most recent schedule day
+// before the given date is still unread. Historical missed days are ignored, so
+// a reader who fell behind and then resumed is no longer behind — the reminder
+// means "you are behind now", not "you were once behind". A plan with no past
+// schedule day is not behind.
+func (q *Queries) LastPastScheduleIsUnread(ctx context.Context, arg LastPastScheduleIsUnreadParams) (bool, error) {
+	row := q.db.QueryRow(ctx, lastPastScheduleIsUnread, arg.PlanID, arg.ScheduledDate)
+	var behind bool
+	err := row.Scan(&behind)
+	return behind, err
+}
+
+const listKhatamArchivesByUserID = `-- name: ListKhatamArchivesByUserID :many
+SELECT
+    kp.id,
+    kp.name,
+    kp.start_position,
+    kp.start_source,
+    kp.start_date,
+    kp.completed_at,
+    kp.total_days,
+    kp.total_reading_seconds,
+    kp.adjustment_count,
+    COALESCE(s.name_simple, '') AS starting_surah_name,
+    (
+        SELECT count(DISTINCT page_number)::int
+        FROM plan_schedules archive_schedule
+        JOIN reading_sessions archive_session ON archive_session.schedule_id = archive_schedule.id
+        CROSS JOIN LATERAL generate_series(
+            LEAST(
+                (archive_session.start_position->>'page')::int,
+                COALESCE((archive_session.end_position->>'page')::int, (archive_session.start_position->>'page')::int)
+            ),
+            GREATEST(
+                (archive_session.start_position->>'page')::int,
+                COALESCE((archive_session.end_position->>'page')::int, (archive_session.start_position->>'page')::int)
+            )
+        ) AS page_series(page_number)
+        WHERE archive_schedule.plan_id = kp.id
+          AND page_number BETWEEN 1 AND 604
+    ) AS pages_read
+FROM khatam_plans kp
+LEFT JOIN surahs s ON s.id = (kp.start_position->>'surah')::smallint
+WHERE kp.user_id = $1
+  AND kp.status = 'completed'
+  AND kp.completed_at IS NOT NULL
+ORDER BY kp.completed_at DESC, kp.id DESC
+LIMIT $2 OFFSET $3
+`
+
+type ListKhatamArchivesByUserIDParams struct {
+	UserID pgtype.UUID
+	Limit  int32
+	Offset int32
+}
+
+type ListKhatamArchivesByUserIDRow struct {
+	ID                  pgtype.UUID
+	Name                pgtype.Text
+	StartPosition       []byte
+	StartSource         string
+	StartDate           pgtype.Date
+	CompletedAt         pgtype.Timestamptz
+	TotalDays           int32
+	TotalReadingSeconds int32
+	AdjustmentCount     pgtype.Int4
+	StartingSurahName   string
+	PagesRead           int32
+}
+
+func (q *Queries) ListKhatamArchivesByUserID(ctx context.Context, arg ListKhatamArchivesByUserIDParams) ([]ListKhatamArchivesByUserIDRow, error) {
+	rows, err := q.db.Query(ctx, listKhatamArchivesByUserID, arg.UserID, arg.Limit, arg.Offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListKhatamArchivesByUserIDRow
+	for rows.Next() {
+		var i ListKhatamArchivesByUserIDRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.StartPosition,
+			&i.StartSource,
+			&i.StartDate,
+			&i.CompletedAt,
+			&i.TotalDays,
+			&i.TotalReadingSeconds,
+			&i.AdjustmentCount,
+			&i.StartingSurahName,
+			&i.PagesRead,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockKhatamPlanForUpdate = `-- name: LockKhatamPlanForUpdate :one
+SELECT id
+FROM khatam_plans
+WHERE id = $1
+FOR UPDATE
+`
+
+func (q *Queries) LockKhatamPlanForUpdate(ctx context.Context, id pgtype.UUID) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, lockKhatamPlanForUpdate, id)
+	var id_2 pgtype.UUID
+	err := row.Scan(&id_2)
+	return id_2, err
+}
+
 const markPastSchedulesAsMissed = `-- name: MarkPastSchedulesAsMissed :exec
-UPDATE plan_schedules SET status = 'missed', updated_at = now()
-WHERE plan_id = $1 AND scheduled_date < $2 AND status IS NULL
+UPDATE plan_schedules ps
+SET status = 'missed', updated_at = now()
+WHERE ps.plan_id = $1
+  AND ps.scheduled_date < $2
+  AND ps.status IS NULL
+  AND NOT EXISTS (
+      SELECT 1 FROM plan_pauses pp
+      WHERE pp.plan_id = ps.plan_id
+        AND ps.scheduled_date BETWEEN pp.start_date AND pp.end_date
+  )
 `
 
 type MarkPastSchedulesAsMissedParams struct {
@@ -532,6 +1906,48 @@ type MarkPastSchedulesAsMissedParams struct {
 func (q *Queries) MarkPastSchedulesAsMissed(ctx context.Context, arg MarkPastSchedulesAsMissedParams) error {
 	_, err := q.db.Exec(ctx, markPastSchedulesAsMissed, arg.PlanID, arg.ScheduledDate)
 	return err
+}
+
+const recordKhatamPlanSmartRecovery = `-- name: RecordKhatamPlanSmartRecovery :exec
+UPDATE khatam_plans
+SET smart_recovery_count = smart_recovery_count + 1,
+    last_smart_recovery_at = now(),
+    updated_at = now()
+WHERE id = $1
+`
+
+func (q *Queries) RecordKhatamPlanSmartRecovery(ctx context.Context, id pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, recordKhatamPlanSmartRecovery, id)
+	return err
+}
+
+const setPlanPausedUntil = `-- name: SetPlanPausedUntil :exec
+UPDATE khatam_plans
+SET paused_until = $2::date, updated_at = now()
+WHERE id = $1
+`
+
+type SetPlanPausedUntilParams struct {
+	ID          pgtype.UUID
+	PausedUntil pgtype.Date
+}
+
+func (q *Queries) SetPlanPausedUntil(ctx context.Context, arg SetPlanPausedUntilParams) error {
+	_, err := q.db.Exec(ctx, setPlanPausedUntil, arg.ID, arg.PausedUntil)
+	return err
+}
+
+const sumPlanPauseShiftDaysByPlanID = `-- name: SumPlanPauseShiftDaysByPlanID :one
+SELECT COALESCE(sum(shift_days), 0)::int AS total_shift_days
+FROM plan_pauses
+WHERE plan_id = $1
+`
+
+func (q *Queries) SumPlanPauseShiftDaysByPlanID(ctx context.Context, planID pgtype.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, sumPlanPauseShiftDaysByPlanID, planID)
+	var total_shift_days int32
+	err := row.Scan(&total_shift_days)
+	return total_shift_days, err
 }
 
 const updateKhatamPlanStatus = `-- name: UpdateKhatamPlanStatus :exec
@@ -549,7 +1965,7 @@ func (q *Queries) UpdateKhatamPlanStatus(ctx context.Context, arg UpdateKhatamPl
 }
 
 const updateKhatamPlanTargetDate = `-- name: UpdateKhatamPlanTargetDate :exec
-UPDATE khatam_plans SET target_date = $2, updated_at = now() WHERE id = $1
+UPDATE khatam_plans SET target_date = $2, last_regenerated_at = now(), updated_at = now() WHERE id = $1
 `
 
 type UpdateKhatamPlanTargetDateParams struct {
@@ -573,5 +1989,22 @@ type UpdateKhatamScheduleStatusParams struct {
 
 func (q *Queries) UpdateKhatamScheduleStatus(ctx context.Context, arg UpdateKhatamScheduleStatusParams) error {
 	_, err := q.db.Exec(ctx, updateKhatamScheduleStatus, arg.ID, arg.Status)
+	return err
+}
+
+const updatePlanPause = `-- name: UpdatePlanPause :exec
+UPDATE plan_pauses
+SET end_date = $2, shift_days = $3, updated_at = now()
+WHERE id = $1
+`
+
+type UpdatePlanPauseParams struct {
+	ID        pgtype.UUID
+	EndDate   pgtype.Date
+	ShiftDays int32
+}
+
+func (q *Queries) UpdatePlanPause(ctx context.Context, arg UpdatePlanPauseParams) error {
+	_, err := q.db.Exec(ctx, updatePlanPause, arg.ID, arg.EndDate, arg.ShiftDays)
 	return err
 }

@@ -1,0 +1,627 @@
+package usecase_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"qurafy-services/internal/subscription/entity"
+	subscriptionrepo "qurafy-services/internal/subscription/repository"
+	"qurafy-services/internal/subscription/usecase"
+	"qurafy-services/pkg/database"
+	"qurafy-services/pkg/entitlement"
+)
+
+type memorySubRepo struct {
+	activeSubs    map[string]entity.Subscription
+	latestSubs    map[string]entity.Subscription
+	events        map[string]entity.SubscriptionEvent
+	upsertCalled  []entity.Subscription
+	verifications map[string]entity.IAPVerification
+}
+
+func newMemorySubRepo() *memorySubRepo {
+	return &memorySubRepo{
+		activeSubs:    make(map[string]entity.Subscription),
+		latestSubs:    make(map[string]entity.Subscription),
+		events:        make(map[string]entity.SubscriptionEvent),
+		verifications: make(map[string]entity.IAPVerification),
+	}
+}
+
+func (m *memorySubRepo) FindActiveByUserID(_ context.Context, userID string) (entity.Subscription, bool, error) {
+	sub, ok := m.activeSubs[userID]
+	return sub, ok, nil
+}
+
+func (m *memorySubRepo) FindLatestByUserID(_ context.Context, userID string) (entity.Subscription, bool, error) {
+	sub, ok := m.latestSubs[userID]
+	return sub, ok, nil
+}
+
+func (m *memorySubRepo) UpsertByProviderSubID(_ context.Context, s entity.Subscription) (entity.Subscription, error) {
+	m.upsertCalled = append(m.upsertCalled, s)
+	m.latestSubs[s.UserID] = s
+	if s.Status == entity.StatusActive || s.Status == entity.StatusGrace {
+		m.activeSubs[s.UserID] = s
+	} else {
+		delete(m.activeSubs, s.UserID)
+	}
+	return s, nil
+}
+
+func (m *memorySubRepo) FindByProviderSubID(_ context.Context, provider entity.Provider, providerSubID string) (entity.Subscription, bool, error) {
+	for _, sub := range m.latestSubs {
+		if sub.Provider == provider && sub.ProviderSubID != nil && *sub.ProviderSubID == providerSubID {
+			return sub, true, nil
+		}
+	}
+	return entity.Subscription{}, false, nil
+}
+
+func (m *memorySubRepo) FindByOriginalTransactionID(_ context.Context, provider entity.Provider, originalTransactionID string) (entity.Subscription, bool, error) {
+	for _, sub := range m.latestSubs {
+		if sub.Provider == provider && sub.OriginalTransactionID != nil && *sub.OriginalTransactionID == originalTransactionID {
+			return sub, true, nil
+		}
+	}
+	return entity.Subscription{}, false, nil
+}
+
+// Upserted returns the subscriptions written so far, so a test can prove a
+// replayed verify wrote nothing new.
+func (m *memorySubRepo) Upserted() []entity.Subscription {
+	return m.upsertCalled
+}
+
+func (m *memorySubRepo) InsertEvent(_ context.Context, e entity.SubscriptionEvent) (bool, error) {
+	if _, exists := m.events[e.EventID]; exists {
+		return false, nil
+	}
+	m.events[e.EventID] = e
+	return true, nil
+}
+
+// txSubscriptionWriter models a single database connection. Writes land in the
+// same in-memory repo the service reads from, but only when the tx commits: on
+// rollback the staged event is discarded, exactly like a real ROLLBACK. It is
+// how the rollback test proves the event row does not outlive a failed
+// subscription write.
+type txSubscriptionWriter struct {
+	tx         *fakeTx
+	repo       *memorySubRepo
+	failUpsert bool
+}
+
+func (w *txSubscriptionWriter) InsertEvent(_ context.Context, e entity.SubscriptionEvent) (bool, error) {
+	if _, exists := w.repo.events[e.EventID]; exists {
+		return false, nil
+	}
+	w.tx.stagedEvent = &e
+	return true, nil
+}
+
+func (w *txSubscriptionWriter) UpsertByProviderSubID(_ context.Context, s entity.Subscription) (entity.Subscription, error) {
+	if w.failUpsert {
+		return entity.Subscription{}, errors.New("upsert exploded")
+	}
+	w.tx.stagedSub = &s
+	return s, nil
+}
+
+func (w *txSubscriptionWriter) Insert(_ context.Context, s entity.Subscription) (entity.Subscription, error) {
+	w.tx.stagedSub = &s
+	return s, nil
+}
+
+func (w *txSubscriptionWriter) InsertVerification(_ context.Context, v entity.IAPVerification) (bool, error) {
+	key := string(v.Provider) + "|" + v.TransactionID + "|" + v.Environment
+	if _, exists := w.repo.verifications[key]; exists {
+		return false, nil
+	}
+	w.tx.stagedVerification = &v
+	return true, nil
+}
+
+// fakeTx stages writes so a rollback can drop them, mirroring a real
+// transaction rather than writing straight through.
+type fakeTx struct {
+	repo               *memorySubRepo
+	stagedEvent        *entity.SubscriptionEvent
+	stagedSub          *entity.Subscription
+	stagedVerification *entity.IAPVerification
+}
+
+func (t *fakeTx) PgxTx() pgx.Tx { return nil }
+
+func (t *fakeTx) Commit(context.Context) error {
+	if t.stagedEvent != nil {
+		_, _ = t.repo.InsertEvent(context.Background(), *t.stagedEvent)
+	}
+	if t.stagedSub != nil {
+		_, _ = t.repo.UpsertByProviderSubID(context.Background(), *t.stagedSub)
+	}
+	if t.stagedVerification != nil {
+		key := string(t.stagedVerification.Provider) + "|" + t.stagedVerification.TransactionID + "|" + t.stagedVerification.Environment
+		t.repo.verifications[key] = *t.stagedVerification
+	}
+
+	return nil
+}
+
+func (t *fakeTx) Rollback(context.Context) error {
+	t.stagedEvent = nil
+	t.stagedSub = nil
+	t.stagedVerification = nil
+
+	return nil
+}
+
+// fakeTxBeginner hands out fakeTx values bound to the given repo.
+type fakeTxBeginner struct {
+	repo *memorySubRepo
+}
+
+func (b *fakeTxBeginner) BeginTx(context.Context) (database.Tx, error) {
+	return &fakeTx{repo: b.repo}, nil
+}
+
+// newWebhookService wires a service whose transaction factory writes to repo on
+// commit, mimicking the single-connection commit the real repository performs.
+func newWebhookService(repo *memorySubRepo, cache *memoryCache, failUpsert bool) *usecase.Service {
+	if cache == nil {
+		cache = newMemoryCache()
+	}
+
+	svc := usecase.New(repo, &fakeTxBeginner{repo: repo}, cache).WithLogger(discardLogger())
+	svc.WithTxFactory(func(txn database.Tx) subscriptionrepo.SubscriptionTx {
+		fake, _ := txn.(*fakeTx)
+
+		return &txSubscriptionWriter{tx: fake, repo: repo, failUpsert: failUpsert}
+	})
+
+	return svc
+}
+
+// discardLogger keeps the webhook tests quiet while still exercising the log
+// lines the service emits.
+func discardLogger() *slog.Logger {
+	return slog.New(slog.NewTextHandler(io.Discard, nil))
+}
+
+type memoryCache struct {
+	store   map[string]string
+	deleted []string
+}
+
+func newMemoryCache() *memoryCache {
+	return &memoryCache{store: make(map[string]string)}
+}
+
+func (m *memoryCache) Ping(context.Context) error { return nil }
+
+func (m *memoryCache) Get(_ context.Context, key string) (string, bool, error) {
+	v, ok := m.store[key]
+	return v, ok, nil
+}
+
+func (m *memoryCache) Set(_ context.Context, key string, val any, _ time.Duration) error {
+	m.store[key] = val.(string)
+	return nil
+}
+
+func (m *memoryCache) Exists(_ context.Context, key string) (bool, error) {
+	_, ok := m.store[key]
+	return ok, nil
+}
+
+func (m *memoryCache) Incr(context.Context, string, time.Duration) (int64, error) {
+	return 1, nil
+}
+
+func (m *memoryCache) Del(_ context.Context, keys ...string) error {
+	for _, k := range keys {
+		m.deleted = append(m.deleted, k)
+		delete(m.store, k)
+	}
+	return nil
+}
+
+func (m *memoryCache) DelPattern(_ context.Context, _ string) error { return nil }
+
+// faultyCache wraps memoryCache and forces Get to fail, emulating a Redis blip.
+type faultyCache struct {
+	*memoryCache
+	err func(key string) error
+}
+
+func (f *faultyCache) Get(ctx context.Context, key string) (string, bool, error) {
+	if f.err != nil {
+		if err := f.err(key); err != nil {
+			return "", false, err
+		}
+	}
+	return f.memoryCache.Get(ctx, key)
+}
+
+func TestService_ResolveTier(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 10, 2, 8, 0, 0, 0, time.UTC)
+	future := now.Add(30 * 24 * time.Hour)
+	past := now.Add(-1 * time.Hour)
+
+	t.Run("empty user id returns free tier", func(t *testing.T) {
+		svc := usecase.New(newMemorySubRepo(), nil, nil)
+		tier, err := svc.ResolveTier(ctx, "")
+		if err != nil || tier != entitlement.TierFree {
+			t.Fatalf("expected Free, got %v, err %v", tier, err)
+		}
+	})
+
+	t.Run("no record returns free tier and caches it", func(t *testing.T) {
+		cache := newMemoryCache()
+		svc := usecase.New(newMemorySubRepo(), nil, cache).WithClock(func() time.Time { return now })
+		tier, err := svc.ResolveTier(ctx, "user-free-1")
+		if err != nil || tier != entitlement.TierFree {
+			t.Fatalf("expected Free, got %v, err %v", tier, err)
+		}
+		if cached, ok := cache.store["entitlement:user:user-free-1"]; !ok || cached != "free" {
+			t.Errorf("expected cached free, got %q", cached)
+		}
+	})
+
+	t.Run("cache hit avoids repo lookup", func(t *testing.T) {
+		cache := newMemoryCache()
+		cache.store["entitlement:user:user-cached"] = "pro"
+		svc := usecase.New(nil, nil, cache) // nil repo proves it won't touch storage
+		tier, err := svc.ResolveTier(ctx, "user-cached")
+		if err != nil || tier != entitlement.TierPro {
+			t.Fatalf("expected Pro, got %v, err %v", tier, err)
+		}
+	})
+
+	t.Run("active subscription returns Pro and caches", func(t *testing.T) {
+		repo := newMemorySubRepo()
+		repo.activeSubs["user-pro-1"] = entity.Subscription{
+			UserID:    "user-pro-1",
+			Tier:      entity.TierPro,
+			Status:    entity.StatusActive,
+			ExpiresAt: &future,
+		}
+		cache := newMemoryCache()
+		svc := usecase.New(repo, nil, cache).WithClock(func() time.Time { return now })
+
+		tier, err := svc.ResolveTier(ctx, "user-pro-1")
+		if err != nil || tier != entitlement.TierPro {
+			t.Fatalf("expected Pro, got %v, err %v", tier, err)
+		}
+		if cached := cache.store["entitlement:user:user-pro-1"]; cached != "pro" {
+			t.Errorf("expected cached pro, got %q", cached)
+		}
+	})
+
+	t.Run("grace period returns Pro under MR-15", func(t *testing.T) {
+		repo := newMemorySubRepo()
+		repo.activeSubs["user-grace-1"] = entity.Subscription{
+			UserID:    "user-grace-1",
+			Tier:      entity.TierPro,
+			Status:    entity.StatusGrace,
+			ExpiresAt: &future,
+		}
+		svc := usecase.New(repo, nil, nil).WithClock(func() time.Time { return now })
+
+		tier, err := svc.ResolveTier(ctx, "user-grace-1")
+		if err != nil || tier != entitlement.TierPro {
+			t.Fatalf("expected Pro during grace, got %v, err %v", tier, err)
+		}
+	})
+
+	t.Run("expired subscription returns Free", func(t *testing.T) {
+		repo := newMemorySubRepo()
+		repo.activeSubs["user-exp-1"] = entity.Subscription{
+			UserID:    "user-exp-1",
+			Tier:      entity.TierPro,
+			Status:    entity.StatusActive,
+			ExpiresAt: &past,
+		}
+		svc := usecase.New(repo, nil, nil).WithClock(func() time.Time { return now })
+
+		tier, err := svc.ResolveTier(ctx, "user-exp-1")
+		if err != nil || tier != entitlement.TierFree {
+			t.Fatalf("expected Free for expired, got %v, err %v", tier, err)
+		}
+	})
+
+	t.Run("redis error falls through to database so Pro survives a cache blip", func(t *testing.T) {
+		repo := newMemorySubRepo()
+		repo.activeSubs["user-pro-blip"] = entity.Subscription{
+			UserID:    "user-pro-blip",
+			Tier:      entity.TierPro,
+			Status:    entity.StatusActive,
+			ExpiresAt: &future,
+		}
+		cache := &faultyCache{
+			memoryCache: newMemoryCache(),
+			err:         func(string) error { return errors.New("redis unavailable") },
+		}
+		svc := usecase.New(repo, nil, cache).WithClock(func() time.Time { return now })
+
+		tier, err := svc.ResolveTier(ctx, "user-pro-blip")
+		if err != nil || tier != entitlement.TierPro {
+			t.Fatalf("expected Pro despite cache outage, got %v, err %v", tier, err)
+		}
+	})
+}
+
+func TestService_GetEntitlements(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 10, 2, 8, 0, 0, 0, time.UTC)
+	future := now.Add(365 * 24 * time.Hour)
+
+	t.Run("free user receives empty features list", func(t *testing.T) {
+		svc := usecase.New(newMemorySubRepo(), nil, nil).WithClock(func() time.Time { return now })
+		view, err := svc.GetEntitlements(ctx, "user-free-snap")
+		if err != nil {
+			t.Fatalf("unexpected err: %v", err)
+		}
+		if view.Tier != entitlement.TierFree {
+			t.Errorf("Tier = %v, want free", view.Tier)
+		}
+		if len(view.Features) != 0 {
+			t.Errorf("expected 0 features for free, got %d", len(view.Features))
+		}
+		wantLimits := entity.PauseLimits{
+			MaxDaysPerPause:    5,
+			MaxPausesPerPlan:   2,
+			MaxTotalShiftDays:  10,
+			MaxRemindersPerDay: 1,
+		}
+		if view.Limits != wantLimits {
+			t.Errorf("free limits = %+v, want %+v", view.Limits, wantLimits)
+		}
+	})
+
+	t.Run("pro user receives 13 standard feature keys", func(t *testing.T) {
+		repo := newMemorySubRepo()
+		repo.activeSubs["user-pro-snap"] = entity.Subscription{
+			UserID:            "user-pro-snap",
+			Tier:              entity.TierPro,
+			Status:            entity.StatusActive,
+			ExpiresAt:         &future,
+			CancelAtPeriodEnd: false,
+		}
+		svc := usecase.New(repo, nil, nil).WithClock(func() time.Time { return now })
+
+		view, err := svc.GetEntitlements(ctx, "user-pro-snap")
+		if err != nil {
+			t.Fatalf("unexpected err: %v", err)
+		}
+		if view.Tier != entitlement.TierPro || view.Status != entity.StatusActive {
+			t.Errorf("unexpected tier/status: %v/%v", view.Tier, view.Status)
+		}
+		if len(view.Features) != 13 {
+			t.Fatalf("expected exactly 13 Pro features, got %d (%v)", len(view.Features), view.Features)
+		}
+		if view.ExpiresAt == nil || !view.ExpiresAt.Equal(future) {
+			t.Errorf("ExpiresAt = %v, want %v", view.ExpiresAt, future)
+		}
+		// Pro is unmetered on pauses, so every pause ceiling is zero. The
+		// reminder ceiling is 3, not zero, because Pro is still reminded at most
+		// three times a day.
+		wantLimits := entity.PauseLimits{MaxRemindersPerDay: 3}
+		if view.Limits != wantLimits {
+			t.Errorf("pro limits = %+v, want %+v", view.Limits, wantLimits)
+		}
+	})
+}
+
+func TestService_ProcessWebhookEvent(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 10, 2, 8, 0, 0, 0, time.UTC)
+	future := now.Add(30 * 24 * time.Hour)
+
+	makePayload := func(userID string, expiresAt *time.Time) json.RawMessage {
+		subID := "sub-12345"
+		p := usecase.WebhookPayload{
+			ProviderSubID: &subID,
+			UserID:        &userID,
+			ExpiresAt:     expiresAt,
+		}
+		bytes, _ := json.Marshal(p)
+		return bytes
+	}
+
+	t.Run("processes purchase, upserts row, invalidates cache", func(t *testing.T) {
+		repo := newMemorySubRepo()
+		cache := newMemoryCache()
+		cache.store["entitlement:user:user-wh-1"] = "free"
+
+		svc := newWebhookService(repo, cache, false).WithClock(func() time.Time { return now })
+
+		raw := makePayload("user-wh-1", &future)
+		err := svc.ProcessWebhookEvent(ctx, "play_store", "evt-001", "subscription_purchased", raw)
+		if err != nil {
+			t.Fatalf("unexpected err: %v", err)
+		}
+
+		if len(repo.upsertCalled) != 1 {
+			t.Fatalf("expected 1 upsert, got %d", len(repo.upsertCalled))
+		}
+		upserted := repo.upsertCalled[0]
+		if upserted.Tier != entity.TierPro || upserted.Status != entity.StatusActive {
+			t.Errorf("unexpected state: tier=%v status=%v", upserted.Tier, upserted.Status)
+		}
+		if _, cached := cache.store["entitlement:user:user-wh-1"]; cached {
+			t.Errorf("expected cache to be invalidated on webhook")
+		}
+	})
+
+	t.Run("a failing subscription write rolls back the event row", func(t *testing.T) {
+		repo := newMemorySubRepo()
+		svc := newWebhookService(repo, nil, true).WithClock(func() time.Time { return now })
+
+		raw := makePayload("user-wh-rollback", &future)
+		err := svc.ProcessWebhookEvent(ctx, "play_store", "evt-rollback", "purchase", raw)
+		if err == nil {
+			t.Fatal("expected the failing upsert to surface as an error")
+		}
+
+		// The whole point of the fix: the event must NOT be recorded, so the
+		// store's retry is not swallowed as a duplicate while the reader is
+		// still on the free tier.
+		if _, exists := repo.events["evt-rollback"]; exists {
+			t.Errorf("event row must not survive a failed subscription write")
+		}
+		if len(repo.upsertCalled) != 0 {
+			t.Errorf("expected no successful upsert, got %d", len(repo.upsertCalled))
+		}
+	})
+
+	t.Run("duplicate event ID is safely ignored", func(t *testing.T) {
+		repo := newMemorySubRepo()
+		svc := newWebhookService(repo, nil, false).WithClock(func() time.Time { return now })
+
+		raw := makePayload("user-wh-dup", &future)
+		if err := svc.ProcessWebhookEvent(ctx, "play_store", "evt-dup-1", "purchase", raw); err != nil {
+			t.Fatalf("first call failed: %v", err)
+		}
+		if len(repo.upsertCalled) != 1 {
+			t.Fatalf("expected 1 upsert, got %d", len(repo.upsertCalled))
+		}
+
+		// Replay same event id
+		if err := svc.ProcessWebhookEvent(ctx, "play_store", "evt-dup-1", "purchase", raw); err != nil {
+			t.Fatalf("replay failed: %v", err)
+		}
+		if len(repo.upsertCalled) != 1 {
+			t.Fatalf("duplicate event must not trigger second upsert: got %d", len(repo.upsertCalled))
+		}
+	})
+
+	t.Run("refund marks status refunded and removes from active", func(t *testing.T) {
+		repo := newMemorySubRepo()
+		svc := newWebhookService(repo, nil, false).WithClock(func() time.Time { return now })
+
+		rawPurchase := makePayload("user-ref-1", &future)
+		_ = svc.ProcessWebhookEvent(ctx, "play_store", "evt-buy", "purchase", rawPurchase)
+
+		rawRefund := makePayload("user-ref-1", &future)
+		if err := svc.ProcessWebhookEvent(ctx, "play_store", "evt-ref", "subscription_refunded", rawRefund); err != nil {
+			t.Fatalf("refund err: %v", err)
+		}
+
+		sub, active, err := repo.FindActiveByUserID(ctx, "user-ref-1")
+		if err != nil {
+			t.Fatalf("find active err: %v", err)
+		}
+		if active {
+			t.Errorf("expected no active sub after refund, found: %+v", sub)
+		}
+	})
+
+	t.Run("webhook without a transaction runner fails loudly", func(t *testing.T) {
+		repo := newMemorySubRepo()
+		svc := usecase.New(repo, nil, nil).WithClock(func() time.Time { return now })
+
+		raw := makePayload("user-no-tx", &future)
+		if err := svc.ProcessWebhookEvent(ctx, "play_store", "evt-no-tx", "purchase", raw); err == nil {
+			t.Fatal("expected an error when no transaction runner is wired")
+		}
+		if _, exists := repo.events["evt-no-tx"]; exists {
+			t.Errorf("nothing must be written when the runner is missing")
+		}
+	})
+
+	t.Run("an unmapped event type is logged, not silently dropped", func(t *testing.T) {
+		repo := newMemorySubRepo()
+
+		var buf bytes.Buffer
+		captureLogger := slog.New(slog.NewTextHandler(&buf, nil))
+
+		svc := newWebhookService(repo, nil, false).WithLogger(captureLogger).WithClock(func() time.Time { return now })
+
+		raw := makePayload("user-unmapped", &future)
+		err := svc.ProcessWebhookEvent(ctx, "play_store", "evt-unmapped", "some_future_event", raw)
+		if err == nil {
+			t.Fatal("expected an unmapped event type to surface as an error")
+		}
+
+		// The point of this test: the failure leaves a trace naming the type, so
+		// a store adding an event we do not map is visible instead of vanishing.
+		logged := buf.String()
+		if !strings.Contains(logged, "not mapped") || !strings.Contains(logged, "some_future_event") {
+			t.Errorf("expected the unmapped event type to be logged, got %q", logged)
+		}
+
+		// And the event row must roll back so the store's retry is not lost.
+		if _, exists := repo.events["evt-unmapped"]; exists {
+			t.Errorf("an unmapped event must not be recorded")
+		}
+	})
+}
+
+func TestService_GrantPro(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 10, 2, 8, 0, 0, 0, time.UTC)
+
+	t.Run("grants an active Pro with a manual provider and no expiry", func(t *testing.T) {
+		repo := newMemorySubRepo()
+		svc := newWebhookService(repo, nil, false).WithClock(func() time.Time { return now })
+
+		granted, err := svc.GrantPro(ctx, usecase.GrantRequest{UserID: "user-grant-1"})
+		if err != nil {
+			t.Fatalf("unexpected err: %v", err)
+		}
+		if granted.Tier != entity.TierPro || granted.Status != entity.StatusActive {
+			t.Errorf("unexpected state: tier=%v status=%v", granted.Tier, granted.Status)
+		}
+		if string(granted.Provider) != usecase.ManualGrantProvider {
+			t.Errorf("provider = %q, want %q", granted.Provider, usecase.ManualGrantProvider)
+		}
+		if granted.ExpiresAt != nil {
+			t.Errorf("expected no expiry for an open-ended grant, got %v", granted.ExpiresAt)
+		}
+
+		// The entitlement engine must see the grant with no special case.
+		tier, err := svc.ResolveTier(ctx, "user-grant-1")
+		if err != nil || tier != entitlement.TierPro {
+			t.Fatalf("expected Pro after grant, got %v, err %v", tier, err)
+		}
+	})
+
+	t.Run("a dated grant expires", func(t *testing.T) {
+		repo := newMemorySubRepo()
+		svc := newWebhookService(repo, nil, false).WithClock(func() time.Time { return now })
+
+		duration := 30 * 24 * time.Hour
+		granted, err := svc.GrantPro(ctx, usecase.GrantRequest{UserID: "user-grant-2", Duration: &duration})
+		if err != nil {
+			t.Fatalf("unexpected err: %v", err)
+		}
+		if granted.ExpiresAt == nil || !granted.ExpiresAt.Equal(now.Add(duration)) {
+			t.Fatalf("expected expiry %v, got %v", now.Add(duration), granted.ExpiresAt)
+		}
+	})
+
+	t.Run("a blank user id is rejected", func(t *testing.T) {
+		svc := newWebhookService(newMemorySubRepo(), nil, false)
+		if _, err := svc.GrantPro(ctx, usecase.GrantRequest{UserID: "  "}); err == nil {
+			t.Fatal("expected an error for a blank user id")
+		}
+	})
+
+	t.Run("grant without a transaction runner fails", func(t *testing.T) {
+		svc := usecase.New(newMemorySubRepo(), nil, nil)
+		if _, err := svc.GrantPro(ctx, usecase.GrantRequest{UserID: "user-x"}); err == nil {
+			t.Fatal("expected an error when no transaction runner is wired")
+		}
+	})
+}

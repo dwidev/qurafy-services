@@ -1,0 +1,253 @@
+package usecase
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"qurafy-services/internal/subscription/entity"
+	"qurafy-services/internal/subscription/iap"
+	subscriptionRepository "qurafy-services/internal/subscription/repository"
+	"qurafy-services/pkg/apperror"
+)
+
+// VerifyPurchaseInput is what the client posts after a store purchase succeeds.
+// PurchaseToken carries the Play purchase token; TransactionID carries the App
+// Store transaction id (or a JWS the provider knows how to read).
+type VerifyPurchaseInput struct {
+	Provider      string
+	ProductID     string
+	PurchaseToken string
+	TransactionID string
+}
+
+// VerifyPurchase verifies a client's purchase proof with the store and, on
+// success, writes the entitlement. The reader's identity comes from the
+// authenticated session, never from the receipt, so a stolen token cannot be
+// pointed at someone else's account; and a replayed verify is absorbed by the
+// (provider, transaction, environment) uniqueness of iap_verifications.
+func (s *Service) VerifyPurchase(ctx context.Context, userID string, input VerifyPurchaseInput) (entity.EntitlementsView, error) {
+	userID = strings.TrimSpace(userID)
+	if userID == "" {
+		return freeEntitlements(), apperror.ErrUnauthorized
+	}
+
+	provider := strings.TrimSpace(input.Provider)
+	productID := strings.TrimSpace(input.ProductID)
+
+	if provider == "" || productID == "" {
+		return freeEntitlements(), apperror.WithMessage(apperror.ErrInvalidRequest, "provider and productId are required")
+	}
+
+	if !entity.KnownProductID(productID) {
+		return freeEntitlements(), apperror.WithMessage(apperror.ErrPurchaseProductUnknown, fmt.Sprintf("product %q is not in the catalogue", productID))
+	}
+
+	client, ok := s.storeClients[provider]
+	if !ok || client == nil {
+		// The provider is not enabled: the deployment is incomplete, not the
+		// caller at fault, so this is a 503 the operator must fix.
+		return freeEntitlements(), apperror.WithMessage(apperror.ErrPurchaseProviderUnavailable, fmt.Sprintf("provider %q is not enabled", provider))
+	}
+
+	receipt, err := client.VerifyReceipt(ctx, iap.ReceiptQuery{
+		Provider:      provider,
+		ProductID:     productID,
+		PurchaseToken: strings.TrimSpace(input.PurchaseToken),
+		TransactionID: strings.TrimSpace(input.TransactionID),
+	})
+	if err != nil {
+		return freeEntitlements(), s.mapVerifyError(ctx, userID, provider, input, err)
+	}
+
+	// A receipt that verified but names a different product than the client
+	// claimed is a mismatch worth refusing: the client should resend the SKU the
+	// store actually returned.
+	if receipt.ProductID != "" && receipt.ProductID != productID {
+		return freeEntitlements(), apperror.WithMessage(apperror.ErrPurchaseProductUnknown, "verified product does not match the requested product")
+	}
+
+	status, tier := stateFromReceipt(receipt)
+
+	subscription, replay, err := s.writeVerifiedPurchase(ctx, userID, receipt, status, tier, input)
+	if err != nil {
+		return freeEntitlements(), err
+	}
+
+	_ = s.InvalidateEntitlement(ctx, userID)
+
+	if replay {
+		s.logger.InfoContext(ctx, "purchase verification replayed",
+			"provider", provider, "user_id", userID, "transaction_id", receipt.TransactionID)
+	} else {
+		s.logger.InfoContext(ctx, "purchase verified",
+			"provider", provider, "user_id", userID, "transaction_id", receipt.TransactionID,
+			"status", string(subscription.Status))
+	}
+
+	return s.GetEntitlements(ctx, userID)
+}
+
+// writeVerifiedPurchase records the verification row and the entitlement row in
+// one transaction. replay is true when the transaction was already verified, in
+// which case the entitlement is left exactly as it was: a replay must never
+// change a reader's state.
+func (s *Service) writeVerifiedPurchase(
+	ctx context.Context,
+	userID string,
+	receipt iap.Receipt,
+	status entity.Status,
+	tier entity.Tier,
+	input VerifyPurchaseInput,
+) (entity.Subscription, bool, error) {
+	if s.tx == nil {
+		return entity.Subscription{}, false, fmt.Errorf("transaction runner is not configured")
+	}
+
+	txn, err := s.tx.BeginTx(ctx)
+	if err != nil {
+		return entity.Subscription{}, false, fmt.Errorf("begin tx: %w", err)
+	}
+	defer txn.Rollback(ctx)
+
+	var stx subscriptionRepository.SubscriptionTx
+	if s.newTx != nil {
+		stx = s.newTx(txn)
+	} else {
+		stx = subscriptionRepository.NewSubscriptionTx(txn.PgxTx())
+	}
+	if stx == nil {
+		return entity.Subscription{}, false, fmt.Errorf("transaction writer is not configured")
+	}
+
+	inserted, err := stx.InsertVerification(ctx, entity.IAPVerification{
+		UserID:        userID,
+		Provider:      entity.Provider(receipt.Provider),
+		ProviderSubID: providerSubID(receipt),
+		TransactionID: receipt.TransactionID,
+		Environment:   receiptEnvironment(receipt.Environment),
+		Status:        entity.VerificationVerified,
+		RequestHash:   requestHash(input),
+	})
+	if err != nil {
+		return entity.Subscription{}, false, err
+	}
+
+	if !inserted {
+		// Already verified before: commit only to release the transaction and
+		// leave the entitlement untouched.
+		if err := txn.Commit(ctx); err != nil {
+			return entity.Subscription{}, false, err
+		}
+		return entity.Subscription{}, true, nil
+	}
+
+	now := s.now()
+	startedAt := receipt.PurchasedAt
+	if startedAt.IsZero() {
+		startedAt = now
+	}
+
+	sub := entity.Subscription{
+		UserID:                userID,
+		Tier:                  tier,
+		Status:                status,
+		Provider:              entity.Provider(receipt.Provider),
+		ProviderSubID:         providerSubID(receipt),
+		OriginalTransactionID: originalTransactionID(receipt),
+		LinkedPurchaseToken:   linkedPurchaseToken(receipt),
+		LastVerifiedAt:        &now,
+		StartedAt:             startedAt,
+		ExpiresAt:             receipt.ExpiresAt,
+		CancelAtPeriodEnd:     !receipt.AutoRenewing,
+		Environment:           receiptEnvironment(receipt.Environment),
+	}
+
+	created, err := stx.UpsertByProviderSubID(ctx, sub)
+	if err != nil {
+		return entity.Subscription{}, false, err
+	}
+
+	if err := txn.Commit(ctx); err != nil {
+		return entity.Subscription{}, false, err
+	}
+
+	return created, false, nil
+}
+
+// mapVerifyError turns a StoreClient failure into the client-facing error. A
+// rejected receipt and an unreachable store are deliberately different: one is
+// the reader's payload, the other is our deployment.
+func (s *Service) mapVerifyError(ctx context.Context, userID, provider string, input VerifyPurchaseInput, err error) *apperror.Error {
+	if errors.Is(err, iap.ErrReceiptInvalid) {
+		s.logger.WarnContext(ctx, "purchase receipt rejected",
+			"provider", provider, "user_id", userID)
+
+		return apperror.ErrPurchaseReceiptInvalid
+	}
+
+	// Unreachable store or unconfigured provider: log at error because it is
+	// ours to fix.
+	s.logger.ErrorContext(ctx, "purchase store unavailable",
+		"provider", provider, "user_id", userID, "error", err)
+
+	return apperror.ErrPurchaseProviderUnavailable
+}
+
+// stateFromReceipt maps the canonical store state to the internal status/tier.
+// A non-expiring verified subscription is active; an already-expired one is
+// recorded as expired so the snapshot is honest rather than silently Pro.
+func stateFromReceipt(receipt iap.Receipt) (entity.Status, entity.Tier) {
+	if receipt.ExpiresAt != nil && !receipt.ExpiresAt.After(time.Now()) {
+		return entity.StatusExpired, entity.TierPro
+	}
+
+	return entity.StatusActive, entity.TierPro
+}
+
+func providerSubID(receipt iap.Receipt) *string {
+	value := receipt.TransactionID
+	if value == "" {
+		value = receipt.PurchaseToken
+	}
+	if value == "" {
+		return nil
+	}
+	return &value
+}
+
+func originalTransactionID(receipt iap.Receipt) *string {
+	if strings.TrimSpace(receipt.OriginalTransactionID) == "" {
+		return nil
+	}
+	value := receipt.OriginalTransactionID
+	return &value
+}
+
+func linkedPurchaseToken(receipt iap.Receipt) *string {
+	if strings.TrimSpace(receipt.PurchaseToken) == "" {
+		return nil
+	}
+	value := receipt.PurchaseToken
+	return &value
+}
+
+func receiptEnvironment(environment string) string {
+	trimmed := strings.TrimSpace(strings.ToLower(environment))
+	if trimmed == "" {
+		return "production"
+	}
+	return trimmed
+}
+
+// requestHash is a short fingerprint of the request for the audit row. It is a
+// hash, not the token itself, so the ledger never stores a usable purchase
+// token.
+func requestHash(input VerifyPurchaseInput) string {
+	sum := sha256.Sum256([]byte(input.Provider + "|" + input.ProductID + "|" + input.PurchaseToken + "|" + input.TransactionID))
+	return hex.EncodeToString(sum[:])
+}

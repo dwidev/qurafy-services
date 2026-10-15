@@ -3,7 +3,7 @@ name: Build UAT Image
 on:
   push:
     branches:
-      - development
+      - feature/khatam-group
 
 permissions:
   contents: read
@@ -14,6 +14,33 @@ env:
   IMAGE_NAME: ${{ github.repository }}
 
 jobs:
+  # test:
+  #   runs-on: ubuntu-latest
+  #   steps:
+  #     - name: Checkout
+  #       uses: actions/checkout@v6
+
+  #     - name: Set up Go
+  #       uses: actions/setup-go@v5
+  #       with:
+  #         go-version-file: go.mod
+  #         cache: true
+
+  #     - name: Check formatting
+  #       run: |
+  #         unformatted=$(gofmt -l .)
+  #         if [ -n "$unformatted" ]; then
+  #           echo "These files need gofmt:"
+  #           echo "$unformatted"
+  #           exit 1
+  #         fi
+
+  #     - name: Vet
+  #       run: go vet ./...
+
+  #     - name: Test
+  #       run: go test ./...
+
   build:
     runs-on: ubuntu-latest
     steps:
@@ -73,10 +100,27 @@ jobs:
 
             echo "=== [2/6] Automated Pre-Deploy Database Backup ==="
             mkdir -p /opt/qurafy/backups
-            BACKUP_FILE="/opt/qurafy/backups/backup_pre_${NEW_TAG}_$(date +%Y%m%d_%H%M%S).sql.gz"
+            BACKUP_FILE="/opt/qurafy/backups/backup_${PREV_TAG}_$(date +%Y%m%d_%H%M%S).sql.gz"
             if docker ps -q -f name=qurafy-postgres | grep -q .; then
                 echo "Creating DB snapshot to: $BACKUP_FILE"
-                docker exec qurafy-postgres pg_dump -U qurafy_user qurafy_uat | gzip > "$BACKUP_FILE" || echo "Warning: DB dump failed or initial setup"
+                
+                DUMP_TMP=$(mktemp /tmp/qurafy_dump_XXXXXX.sql)
+                chmod 600 "$DUMP_TMP"
+
+                docker exec qurafy-postgres pg_dump -U admin qurafy > "$DUMP_TMP"
+                DUMP_STATUS=$?
+
+                if [ $DUMP_STATUS -ne 0 ]; then
+                    echo "ERROR: DB backup failed — aborting deploy to avoid running migrations without a safety net"
+                    rm -f "$DUMP_TMP"
+                    exit 1
+                fi
+
+                gzip -c "$DUMP_TMP" > "$BACKUP_FILE"
+                rm -f "$DUMP_TMP"
+                echo "Backup verified: $BACKUP_FILE"
+            else
+                echo "No existing postgres container found — skipping backup (first deploy)"
             fi
 
             echo "=== [3/6] Pulling New Docker Image ==="

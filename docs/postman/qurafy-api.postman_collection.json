@@ -1,13 +1,28 @@
 {
   "info": {
     "name": "Qurafy API",
-    "description": "Qurafy backend API collection \u2014 complete endpoints for Auth, Quran proxy, Khatam tracker, and Settings.\n\nVariables:\n- `base_url` \u2014 API base (default http://localhost:8080)\n- `app_key` / `app_secret` \u2014 API security headers\n- `firebase_id_token` \u2014 set manually before Google Login\n- `access_token` / `refresh_token` / `user_id` \u2014 auto-saved to environment & collection variables on login/refresh\n- `plan_id` / `schedule_id` \u2014 auto-saved by Khatam requests",
+    "description": "Qurafy backend API collection — complete endpoints for Auth, Quran proxy, Khatam tracker, and Settings.\n\nBase URL Variables:\n- `base_url_local` — Local environment base URL (http://localhost:5000)\n- `base_url_uat` — UAT environment base URL (https://api.qurafy.my.id)\n- `base_url_prod` — Prod environment base URL (https://api.qurafy.my.id)\n- `base_url` — Active base URL used by requests (default: http://localhost:5000)\n\nAuth & Session Variables:\n- `app_key` / `app_secret` — API security headers\n- `timezone` — Client IANA timezone header (default: Asia/Jakarta)\n- `firebase_id_token` — set manually before Google Login\n- `access_token` / `refresh_token` / `user_id` — auto-saved on login/refresh\n- `plan_id` / `schedule_id` — auto-saved by Khatam requests\n- `pause_end_date` / `pause_request_id` / `resume_request_id` — Mode Jeda self-test; clear `pause_request_id` to declare a new pause instead of replaying the same one",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
     {
+      "key": "base_url_local",
+      "value": "http://localhost:5000",
+      "type": "string"
+    },
+    {
+      "key": "base_url_uat",
+      "value": "https://api.qurafy.my.id",
+      "type": "string"
+    },
+    {
+      "key": "base_url_prod",
+      "value": "https://api.qurafy.my.id",
+      "type": "string"
+    },
+    {
       "key": "base_url",
-      "value": "http://localhost:8080",
+      "value": "http://localhost:5000",
       "type": "string"
     },
     {
@@ -41,6 +56,11 @@
       "type": "string"
     },
     {
+      "key": "timezone",
+      "value": "Asia/Jakarta",
+      "type": "string"
+    },
+    {
       "key": "plan_id",
       "value": "",
       "type": "string"
@@ -48,6 +68,71 @@
     {
       "key": "schedule_id",
       "value": "",
+      "type": "string"
+    },
+    {
+      "key": "session_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "saved_verse_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "pause_end_date",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "pause_request_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "resume_request_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "pause_reason_code",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "pause_reason_note",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "reminder_kind",
+      "value": "daily",
+      "type": "string"
+    },
+    {
+      "key": "reminder_send_hour",
+      "value": "20",
+      "type": "string"
+    },
+    {
+      "key": "device_token",
+      "value": "postman-fake-token",
+      "type": "string"
+    },
+    {
+      "key": "reminder_log_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "analytics_year",
+      "value": "2026",
+      "type": "string"
+    },
+    {
+      "key": "week_start",
+      "value": "2026-09-28",
       "type": "string"
     }
   ],
@@ -160,6 +245,11 @@
                 "key": "X-App-Secret",
                 "value": "{{app_secret}}",
                 "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
               }
             ],
             "body": {
@@ -240,6 +330,11 @@
                 "key": "X-App-Secret",
                 "value": "{{app_secret}}",
                 "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
               }
             ],
             "body": {
@@ -316,6 +411,11 @@
                 "key": "X-App-Secret",
                 "value": "{{app_secret}}",
                 "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
               }
             ],
             "body": {
@@ -357,6 +457,62 @@
       "name": "Quran Content",
       "item": [
         {
+          "name": "Get Quran Metadata (Master Data)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/quran/metadata",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "quran",
+                "metadata"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Total verses is 6236\", function () {",
+                  "    pm.expect(pm.response.json().data.totalVerses).to.eql(6236);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "Get All Chapters",
           "request": {
             "method": "GET",
@@ -374,6 +530,11 @@
               {
                 "key": "X-App-Secret",
                 "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
                 "type": "text"
               }
             ],
@@ -423,10 +584,15 @@
                 "key": "X-App-Secret",
                 "value": "{{app_secret}}",
                 "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
               }
             ],
             "url": {
-              "raw": "{{base_url}}/api/v1/quran/chapters/1/verses",
+              "raw": "{{base_url}}/api/v1/quran/chapters/1/verses?page=1&per_page=20&audio=7",
               "host": [
                 "{{base_url}}"
               ],
@@ -437,6 +603,23 @@
                 "chapters",
                 "1",
                 "verses"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "Page number (default: 1)"
+                },
+                {
+                  "key": "per_page",
+                  "value": "20",
+                  "description": "Verses per page (1-50, default: 20)"
+                },
+                {
+                  "key": "audio",
+                  "value": "7",
+                  "description": "Recitation ID (default: 7 Mishary Rashid al-Afasy)"
+                }
               ]
             }
           },
@@ -473,10 +656,15 @@
                 "key": "X-App-Secret",
                 "value": "{{app_secret}}",
                 "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
               }
             ],
             "url": {
-              "raw": "{{base_url}}/api/v1/quran/juz/1/verses",
+              "raw": "{{base_url}}/api/v1/quran/juz/1/verses?audio=7",
               "host": [
                 "{{base_url}}"
               ],
@@ -487,6 +675,13 @@
                 "juz",
                 "1",
                 "verses"
+              ],
+              "query": [
+                {
+                  "key": "audio",
+                  "value": "7",
+                  "description": "Recitation ID (default: 7 Mishary Rashid al-Afasy)"
+                }
               ]
             }
           },
@@ -528,10 +723,15 @@
                 "key": "X-App-Secret",
                 "value": "{{app_secret}}",
                 "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
               }
             ],
             "url": {
-              "raw": "{{base_url}}/api/v1/quran/schedules/{{schedule_id}}/verses",
+              "raw": "{{base_url}}/api/v1/quran/schedules/{{schedule_id}}/verses?audio=7",
               "host": [
                 "{{base_url}}"
               ],
@@ -542,6 +742,13 @@
                 "schedules",
                 "{{schedule_id}}",
                 "verses"
+              ],
+              "query": [
+                {
+                  "key": "audio",
+                  "value": "7",
+                  "description": "Recitation ID (default: 7 Mishary Rashid al-Afasy)"
+                }
               ]
             }
           },
@@ -553,6 +760,255 @@
                 "exec": [
                   "pm.test('Status is 200', function () {",
                   "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get List of Recitations (Qari Murottal)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/quran/recitations?language=id",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "quran",
+                "recitations"
+              ],
+              "query": [
+                {
+                  "key": "language",
+                  "value": "id",
+                  "description": "Language for translated reciter name (id, en)"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Chapter Recitation Audio",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/quran/recitations/7/chapters/1",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "quran",
+                "recitations",
+                "7",
+                "chapters",
+                "1"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Ayah Recitation Audio",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/quran/recitations/7/verses/1:1",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "quran",
+                "recitations",
+                "7",
+                "verses",
+                "1:1"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Subscriptions & Entitlements",
+      "description": "Endpoints untuk membaca status langganan dan entitlement Qurafy Pro pengguna.",
+      "item": [
+        {
+          "name": "Get My Entitlements",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/me/entitlements",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "me",
+                "entitlements"
+              ]
+            },
+            "description": "Mengambil snapshot otoritatif hak akses (entitlement) pengguna saat ini (tier: 'free' | 'pro', status: 'none' | 'active' | 'grace' | 'expired' | 'refunded' | 'revoked', expiresAt, dan daftar activeFeatureKeys). Dipanggil oleh mobile saat app start atau setelah restore/purchase."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "var data = pm.response.json().data;",
+                  "pm.test('Has tier property', function () {",
+                  "    pm.expect(data).to.have.property('tier');",
+                  "    pm.expect(['free', 'pro']).to.include(data.tier);",
+                  "});",
+                  "pm.test('Has status property', function () {",
+                  "    pm.expect(data).to.have.property('status');",
+                  "});",
+                  "pm.test('Has features array', function () {",
+                  "    pm.expect(data.features).to.be.an('array');",
                   "});"
                 ]
               }
@@ -593,11 +1049,16 @@
                 "key": "X-App-Secret",
                 "value": "{{app_secret}}",
                 "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
               }
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"Khatam Ramadhan\",\n  \"start_date\": \"2026-09-07\",\n  \"target_date\": \"2026-10-07\",\n  \"start_position\": {\n    \"page\": 1,\n    \"surah\": 1,\n    \"verse\": 1\n  },\n  \"start_source\": \"manual\"\n}"
+              "raw": "{\n  \"name\": \"Khatam Ramadhan\",\n  \"startDate\": \"2026-09-07\",\n  \"targetDate\": \"2026-10-07\",\n  \"startPosition\": {\n    \"surah\": 2,\n    \"verse\": 142\n  },\n  \"startSource\": \"manual\"\n}\n\n// ========================================================\n// CONTOH 2: Mulai Berdasarkan Halaman (Page)\n// ========================================================\n// {\n//   \"name\": \"Khatam Ramadhan\",\n//   \"startDate\": \"2026-09-07\",\n//   \"targetDate\": \"2026-10-07\",\n//   \"startPosition\": {\n//     \"page\": 10\n//   },\n//   \"startSource\": \"manual\"\n// }\n\n// ========================================================\n// CONTOH 3: Mulai Berdasarkan Juz\n// ========================================================\n// {\n//   \"name\": \"Khatam Ramadhan\",\n//   \"startDate\": \"2026-09-07\",\n//   \"targetDate\": \"2026-10-07\",\n//   \"startPosition\": {\n//     \"juz\": 30\n//   },\n//   \"startSource\": \"manual\"\n// }\n\n// ========================================================\n// CONTOH 4: Mulai Default dari Awal Al-Qur'an (Al-Fatihah 1:1)\n// ========================================================\n// {\n//   \"name\": \"Khatam Ramadhan\",\n//   \"startDate\": \"2026-09-07\",\n//   \"targetDate\": \"2026-10-07\",\n//   \"startPosition\": {},\n//   \"startSource\": \"manual\"\n// }"
             },
             "url": {
               "raw": "{{base_url}}/api/v1/tracker/khatam/plans",
@@ -665,6 +1126,11 @@
                 "key": "X-App-Secret",
                 "value": "{{app_secret}}",
                 "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
               }
             ],
             "url": {
@@ -695,11 +1161,231 @@
                   "var res = pm.response.json();",
                   "var data = res.data || res;",
                   "",
-                  "if (data.id) {",
-                  "    pm.environment.set('plan_id', data.id);",
-                  "    pm.collectionVariables.set('plan_id', data.id);",
-                  "    console.log('Saved plan_id:', data.id);",
+                  "if (data.plan.id) {",
+                  "    pm.environment.set('plan_id', data.plan.id);",
+                  "    pm.collectionVariables.set('plan_id', data.plan.id);",
+                  "    console.log('Saved plan_id:', data.plan.id);",
                   "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List Khatam Archives",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/tracker/khatam/plans?status=completed&page=1&limit=10",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tracker",
+                "khatam",
+                "plans"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Archive list is returned', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Data is an array', function () { pm.expect(pm.response.json().data).to.be.an('array'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Export Khatam Archives CSV",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/csv",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/tracker/khatam/plans/archive/export",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tracker",
+                "khatam",
+                "plans",
+                "archive",
+                "export"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Content type is CSV', function () { pm.expect(pm.response.headers.get('Content-Type')).to.include('text/csv'); });",
+                  "pm.test('CSV includes reading history columns', function () { pm.expect(pm.response.text()).to.include('sessionId'); pm.expect(pm.response.text()).to.include('scheduledDate'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Khatam Archive Detail",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/tracker/khatam/plans/{{plan_id}}/archive",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tracker",
+                "khatam",
+                "plans",
+                "{{plan_id}}",
+                "archive"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Archive detail and reading history are returned', function () { pm.response.to.have.status(200); var data = pm.response.json().data; pm.expect(data.archive.planId).to.exist; pm.expect(data.readingHistory.days).to.be.an('array'); });",
+                  "pm.test('History days include sessions arrays', function () { var days = pm.response.json().data.readingHistory.days; days.forEach(function (day) { pm.expect(day.sessions).to.be.an('array'); }); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Khatam Archive Share Summary (Pro)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/tracker/khatam/plans/{{plan_id}}/archive/share",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tracker",
+                "khatam",
+                "plans",
+                "{{plan_id}}",
+                "archive",
+                "share"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Pro share summary is available', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Share payload excludes private fields', function () { var body = pm.response.text(); pm.expect(body).not.to.include('reflection'); pm.expect(body).not.to.include('adjustmentCount'); });"
                 ]
               }
             }
@@ -728,6 +1414,11 @@
               {
                 "key": "X-App-Secret",
                 "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
                 "type": "text"
               }
             ],
@@ -783,6 +1474,11 @@
               {
                 "key": "X-App-Secret",
                 "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
                 "type": "text"
               }
             ],
@@ -852,6 +1548,11 @@
                 "key": "X-App-Secret",
                 "value": "{{app_secret}}",
                 "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
               }
             ],
             "url": {
@@ -915,6 +1616,11 @@
               {
                 "key": "X-App-Secret",
                 "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
                 "type": "text"
               }
             ],
@@ -988,12 +1694,87 @@
                 "key": "X-App-Secret",
                 "value": "{{app_secret}}",
                 "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
               }
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"start_position\": {\n    \"page\": 1,\n    \"surah\": 1,\n    \"verse\": 1\n  },\n  \"end_position\": {\n    \"page\": 2,\n    \"surah\": 2,\n    \"verse\": 5\n  },\n  \"started_at\": \"2026-09-07T12:00:00Z\",\n  \"ended_at\": \"2026-09-07T12:15:00Z\",\n  \"duration_seconds\": 900,\n  \"request_id\": \"{{$guid}}\"\n}"
+              "raw": "{\n  \"startPosition\": {\n    \"page\": 1,\n    \"surah\": 1,\n    \"verse\": 1,\n    \"juz\": 1,\n    \"surahNameId\": \"Al-Fatihah\",\n    \"surahNameArabic\": \"الفاتحة\"\n  },\n  \"endPosition\": {\n    \"page\": 4,\n    \"surah\": 2,\n    \"verse\": 25,\n    \"juz\": 1,\n    \"surahNameId\": \"Al-Baqarah\",\n    \"surahNameArabic\": \"البقرة\"\n  },\n  \"startedAt\": \"2026-09-06T08:30:00Z\",\n  \"endedAt\": \"2026-09-06T08:40:00Z\",\n  \"durationSeconds\": 600,\n  \"requestId\": \"{{$guid}}\"\n}"
             },
+            "url": {
+              "raw": "{{base_url}}/api/v1/tracker/khatam/schedules/{{schedule_id}}/sessions",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tracker",
+                "khatam",
+                "schedules",
+                "{{schedule_id}}",
+                "sessions"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "var res = pm.response.json();",
+                  "var data = res.data || res;",
+                  "",
+                  "if (data.sessionId) {",
+                  "    pm.environment.set('session_id', data.sessionId);",
+                  "    pm.collectionVariables.set('session_id', data.sessionId);",
+                  "    console.log('Saved session_id:', data.sessionId);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Reading Session History",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
+              }
+            ],
             "url": {
               "raw": "{{base_url}}/api/v1/tracker/khatam/schedules/{{schedule_id}}/sessions",
               "host": [
@@ -1053,11 +1834,16 @@
                 "key": "X-App-Secret",
                 "value": "{{app_secret}}",
                 "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
               }
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"end_position\": {\n    \"page\": 21,\n    \"surah\": 2,\n    \"verse\": 141\n  },\n  \"ended_at\": \"2026-09-07T12:30:00Z\",\n  \"duration_seconds\": 1200,\n  \"request_id\": \"{{$guid}}\"\n}"
+              "raw": "{\n  \"endPosition\": {\n    \"page\": 21,\n    \"surah\": 2,\n    \"verse\": 141\n  },\n  \"endedAt\": \"2026-09-07T12:30:00Z\",\n  \"durationSeconds\": 1200,\n  \"requestId\": \"{{$guid}}\"\n}"
             },
             "url": {
               "raw": "{{base_url}}/api/v1/tracker/khatam/schedules/{{schedule_id}}/complete",
@@ -1118,11 +1904,16 @@
                 "key": "X-App-Secret",
                 "value": "{{app_secret}}",
                 "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
               }
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"target_date\": \"2026-11-15\"\n}"
+              "raw": "{\n  \"targetDate\": \"2026-11-15\"\n}"
             },
             "url": {
               "raw": "{{base_url}}/api/v1/tracker/khatam/plans/{{plan_id}}/regenerate",
@@ -1183,11 +1974,16 @@
                 "key": "X-App-Secret",
                 "value": "{{app_secret}}",
                 "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
               }
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"target_date\": \"2026-11-20\"\n}"
+              "raw": "{\n  \"targetDate\": \"2026-11-20\"\n}"
             },
             "url": {
               "raw": "{{base_url}}/api/v1/tracker/khatam/plans/{{plan_id}}",
@@ -1242,6 +2038,11 @@
                 "key": "X-App-Secret",
                 "value": "{{app_secret}}",
                 "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
               }
             ],
             "url": {
@@ -1268,6 +2069,859 @@
                 "exec": [
                   "pm.test('Status is 200', function () {",
                   "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Pause Khatam Plan",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"endDate\": \"{{pause_end_date}}\",\n  \"reasonCode\": \"{{pause_reason_code}}\",\n  \"reasonNote\": \"{{pause_reason_note}}\",\n  \"requestId\": \"{{pause_request_id}}\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/tracker/khatam/plans/{{plan_id}}/pause",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tracker",
+                "khatam",
+                "plans",
+                "{{plan_id}}",
+                "pause"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// endDate = today + 2 days in the client timezone, which is the free limit (3 days inclusive).",
+                  "const tz = pm.collectionVariables.get('timezone') || 'Asia/Jakarta';",
+                  "const dayFormat = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' });",
+                  "const now = new Date();",
+                  "const endDate = new Date(now.getTime() + 2 * 24 * 60 * 60 * 1000);",
+                  "pm.collectionVariables.set('pause_end_date', dayFormat.format(endDate));",
+                  "",
+                  "// requestId bersifat opsional: server menurunkan kunci idempotency dari isi permintaan.",
+                  "// Mengosongkan pause_request_id tetap aman; mengirim dua kali dengan isi identik hanya membuat satu jeda.",
+                  "// Clear pause_request_id in the collection variables to declare a new pause.",
+                  "if (!pm.collectionVariables.get('pause_request_id')) {",
+                  "    pm.collectionVariables.set('pause_request_id', pm.variables.replaceIn('{{$guid}}'));",
+                  "}",
+                  "",
+                  "// Alasan opsional. Kosongkan kedua variabel ini untuk menguji jeda tanpa alasan,",
+                  "// atau isi code dengan nilai di luar daftar untuk menguji PAUSE_REASON_INVALID.",
+                  "// Chip yang sah: sick, travel, work, menstruation, family, rest, other.",
+                  "if (pm.collectionVariables.get('pause_reason_code') === undefined || pm.collectionVariables.get('pause_reason_code') === null) {",
+                  "    pm.collectionVariables.set('pause_reason_code', 'sick');",
+                  "    pm.collectionVariables.set('pause_reason_note', 'demam tiga hari');",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test('Plan is paused but still active', function () {",
+                  "    pm.expect(body.data.plan.isPaused).to.be.true;",
+                  "    pm.expect(body.data.plan.status).to.eql('active');",
+                  "    pm.expect(body.data.plan.pausedUntil).to.not.be.null;",
+                  "});",
+                  "",
+                  "pm.test('Target shift is projected and told to the user', function () {",
+                  "    pm.expect(body.data.projection.shiftDays).to.be.above(0);",
+                  "    pm.expect(body.data.projection.projectedTargetDate).to.be.a('string');",
+                  "});",
+                  "",
+                  "pm.test('Reason is stored and returned', function () {",
+                  "    const pause = body.data.plan.pauses[body.data.plan.pauses.length - 1];",
+                  "    if (pm.collectionVariables.get('pause_reason_code')) {",
+                  "        pm.expect(pause.reasonCode).to.eql(pm.collectionVariables.get('pause_reason_code'));",
+                  "    } else {",
+                  "        pm.expect(pause.reasonCode).to.be.null;",
+                  "    }",
+                  "});",
+                  "",
+                  "pm.test('Invalid reason code is rejected', function () {",
+                  "    if (pm.response.code === 400) {",
+                  "        pm.expect(body.code).to.be.oneOf(['PAUSE_REASON_INVALID', 'PAUSE_REASON_NOTE_TOO_LONG', 'INVALID_REQUEST']);",
+                  "    }",
+                  "});",
+                  "",
+                  "pm.test('Package limits answer with an explicit code', function () {",
+                  "    if (pm.response.code === 422) {",
+                  "        pm.expect(body.code).to.match(/^PAUSE_(DURATION|COUNT|TOTAL_SHIFT)_EXCEEDED$/);",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Resume Khatam Plan",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"requestId\": \"{{resume_request_id}}\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/tracker/khatam/plans/{{plan_id}}/resume",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tracker",
+                "khatam",
+                "plans",
+                "{{plan_id}}",
+                "resume"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('resume_request_id')) {",
+                  "    pm.collectionVariables.set('resume_request_id', pm.variables.replaceIn('{{$guid}}'));",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test('Pause is cleared and the plan keeps running', function () {",
+                  "    pm.expect(body.data.plan.isPaused).to.be.false;",
+                  "    pm.expect(body.data.plan.pausedUntil).to.be.null;",
+                  "});",
+                  "",
+                  "pm.test('Target moved by the days actually paused', function () {",
+                  "    pm.expect(body.data.shift.shiftDays).to.be.at.least(0);",
+                  "    pm.expect(body.data.shift.newTargetDate).to.be.a('string');",
+                  "    pm.expect(body.data.shift.resumedFrom.surah).to.be.above(0);",
+                  "});",
+                  "",
+                  "pm.test('Free code PAUSE_END_DATE_REQUIRED is used for a bad date', function () {",
+                  "    if (pm.response.code === 400) {",
+                  "        pm.expect(body.code).to.be.oneOf(['PAUSE_END_DATE_REQUIRED', 'INVALID_REQUEST']);",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Reminders",
+      "description": "Pengingat bacaan harian. Kontrak: `docs/core/api-contract.md` §4. Aturan bisnis: `BR-REM-1`…`BR-REM-11` dan `BR-PAUSE-11`.\n\nCatatan untuk pengujian:\n- `reminder_log_id` tidak bisa didapat dari endpoint mana pun. Ia hanya datang dari payload push (`data.reminderLogId`) atau dari database. Endpoint `opened` sengaja tidak menyediakan daftar.\n- `device_token` boleh diisi token palsu: server hanya menyimpan stringnya. Pengiriman sungguhan butuh token FCM asli.\n- `tier` selalu `free` sampai fase langganan selesai, jadi `weekend` dan `behind` akan ditolak `422 REMINDER_TIER_REQUIRED`. Itu benar, bukan bug.",
+      "item": [
+        {
+          "name": "Get Reminders",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
+              }
+            ],
+            "description": "Membaca pengaturan pengingat. Endpoint ini **tidak menulis apa pun**: memanggilnya tidak membuat baris pengingat, sesuai `BR-REM-1`.\n\n`effectiveSendTime` adalah jam yang benar-benar dipakai; `shifted` menandai bila berbeda dari `sendHour` karena jam tenang. `nextSendAt` bernilai `null` sementara `isActive` true itu normal — artinya tidak ada rencana aktif.",
+            "url": {
+              "raw": "{{base_url}}/api/v1/reminders",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reminders"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Every toggleable kind is listed', function () {",
+                  "    const kinds = pm.response.json().data.kinds.map((k) => k.kind);",
+                  "    pm.expect(kinds).to.eql(['daily', 'weekend', 'behind']);",
+                  "});",
+                  "",
+                  "pm.test('Effective send time is a clock value', function () {",
+                  "    pm.expect(pm.response.json().data.effectiveSendTime).to.match(/^\\d{2}:\\d{2}$/);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Update Reminders (Send Hour, Quiet Hours, Kinds)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
+              }
+            ],
+            "description": "Semua field opsional; field yang tidak dikirim tidak diubah.\n\nMenyalakan pengingat pertama kali butuh pengguna sudah pernah membuat rencana khatam, kalau tidak akan ditolak `409 REMINDER_PLAN_REQUIRED`.\n\nResponse memuat seluruh read model, jadi `effectiveSendTime` hasil pergeseran langsung terlihat tanpa `GET` ulang.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sendHour\": {{reminder_send_hour}},\n  \"quietHours\": {\n    \"enabled\": true,\n    \"startMinutes\": 1320,\n    \"endMinutes\": 270\n  },\n  \"kinds\": {\n    \"{{reminder_kind}}\": true\n  }\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/reminders",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reminders"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Isi reminder_kind dengan daily | weekend | behind.",
+                  "// weekend dan behind butuh paket Pro, yang belum ada sampai fase langganan."
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Response carries the full read model', function () {",
+                  "    pm.expect(pm.response.json().data.kinds).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Update Reminders - Quiet Hours Conflict (Expect 422)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
+              }
+            ],
+            "description": "Jam 02:00 jatuh di dalam jam tenang 22:00–04:30. Maju ke 04:30 berjarak 150 menit, melewati batas pergeseran 120 menit; mundur ke 21:59 berjarak 241 menit. Jadi tidak ada waktu layak dan permintaannya ditolak.\n\n**Tidak ada yang tertulis** — penolakan terjadi sebelum penulisan apa pun, jadi pengaturan pengguna tetap utuh. Aman dipanggil berulang.\n\nPesan penolakannya sengaja memuat jam pilihan, jendela jam tenang, batas pergeseran, dan dua waktu terdekat supaya aplikasi bisa menawarkan pilihan, bukan sekadar menampilkan error.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sendHour\": 2,\n  \"quietHours\": {\n    \"enabled\": true,\n    \"startMinutes\": 1320,\n    \"endMinutes\": 270\n  }\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/reminders",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reminders"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});",
+                  "",
+                  "pm.test('Rejection names the window and the workable times', function () {",
+                  "    const message = pm.response.json().message;",
+                  "    pm.expect(message).to.include('quietHours 22:00-04:30');",
+                  "    pm.expect(message).to.include('nearest allowed times');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Disable Reminders (One Step)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
+              }
+            ],
+            "description": "Memadamkan pengingat dalam satu langkah, dipakai oleh aksi \"matikan\" di dalam notifikasi (`BR-REM-6`).\n\n**Kosongkan body** (atau `kind`) untuk memadamkan seluruh jenis sekaligus.\n\nIdempoten: memanggilnya pada pengingat yang sudah padam tetap `200`, bukan error.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"{{reminder_kind}}\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/reminders/disable",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reminders",
+                "disable"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Register Device",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
+              }
+            ],
+            "description": "Mendaftarkan atau menyegarkan token push. Aman dipanggil berulang: token yang sama hanya menempati satu baris.\n\n`device_token` bawaan adalah token palsu, dan itu cukup untuk menguji endpointnya. Pengiriman sungguhan butuh token FCM asli dari perangkat.\n\nBatas 10 perangkat aktif per pengguna (`422 REMINDER_DEVICE_LIMIT_EXCEEDED`). `platform` bernilai `android`, `ios`, atau `web`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"{{device_token}}\",\n  \"platform\": \"android\",\n  \"deviceId\": \"postman\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/reminders/devices",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reminders",
+                "devices"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Unregister Device (DELETE with body)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
+              }
+            ],
+            "description": "Menonaktifkan token, misalnya saat pengguna keluar dari akun. Token yang tidak dikenal tetap dijawab `200`.\n\nToken dikirim pada **body**, bukan query string, supaya tidak ikut tercatat di log akses server. Karena itu klien HTTP yang membuang body pada `DELETE` akan tampak berhasil padahal tidak melakukan apa pun — uji sekali dan pastikan barisnya benar-benar tidak aktif.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"{{device_token}}\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/reminders/devices",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reminders",
+                "devices"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Record Reminder Opened",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
+              }
+            ],
+            "description": "Mencatat bahwa pengingat dibuka, untuk metrik kegunaan `BR-REM-11`.\n\n`reminder_log_id` **tidak bisa didapat dari endpoint mana pun**. Ambil dari payload push (`data.reminderLogId`) atau langsung dari tabel `reminder_logs` di database.\n\n`openedAt` sengaja tidak dikirim: stempel waktu yang lebih awal dari `sent_at` ditolak diam-diam, dan jam perangkat yang meleset beberapa menit sudah cukup untuk memicunya. Biarkan server yang menstempel.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"source\": \"push_tap\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/reminders/{{reminder_log_id}}/opened",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reminders",
+                "{{reminder_log_id}}",
+                "opened"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 204', function () {",
+                  "    pm.response.to.have.status(204);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Record Reminder Opened - Unknown Id (Still 204)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
+              }
+            ],
+            "description": "Id yang tidak ada tetap dijawab `204`. Ini yang membuat endpoint tidak bisa dipakai untuk menebak keberadaan data, dan membuat aplikasi tidak perlu menangani kasus \"terlambat mencatat\".",
+            "url": {
+              "raw": "{{base_url}}/api/v1/reminders/{{$guid}}/opened",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reminders",
+                "{{$guid}}",
+                "opened"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 204', function () {",
+                  "    pm.response.to.have.status(204);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Record Reminder Opened - Malformed Id (Still 204)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
+              }
+            ],
+            "description": "Id yang bukan UUID juga tetap `204`, bukan `400` dan bukan `500`. `400` akan membocorkan bahwa id-nya tidak mungkin ada; `500` akan membiarkan input pengguna menghasilkan galat server. Keduanya pernah menjadi bug di sini, dan request ini menjaganya.",
+            "url": {
+              "raw": "{{base_url}}/api/v1/reminders/not-a-uuid/opened",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reminders",
+                "not-a-uuid",
+                "opened"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 204', function () {",
+                  "    pm.response.to.have.status(204);",
                   "});"
                 ]
               }
@@ -1302,6 +2956,11 @@
               {
                 "key": "X-App-Secret",
                 "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
                 "type": "text"
               }
             ],
@@ -1360,11 +3019,16 @@
                 "key": "X-App-Secret",
                 "value": "{{app_secret}}",
                 "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
               }
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"theme\": \"dark\",\n  \"readerMode\": \"mushaf\",\n  \"arabicFontSize\": 5,\n  \"showTranslation\": true,\n  \"showTransliteration\": false\n}"
+              "raw": "{\n  \"theme\": \"dark\",\n  \"readerMode\": \"mushaf\",\n  \"arabicFontSize\": 28,\n  \"arabicFontFamily\": \"uthmanic\",\n  \"showTranslation\": true,\n  \"showTransliteration\": false\n}"
             },
             "url": {
               "raw": "{{base_url}}/api/v1/settings",
@@ -1387,6 +3051,662 @@
                   "pm.test('Status is 200', function () {",
                   "    pm.response.to.have.status(200);",
                   "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Saved Verses (Favorites & Bookmarks)",
+      "description": "Endpoints for managing favorite verses (Love) and bookmarked verses with personal tadabbur reflections.",
+      "item": [
+        {
+          "name": "List Saved Verses",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/saved-verses?type=bookmark&page=1&limit=20",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "saved-verses"
+              ],
+              "query": [
+                {
+                  "key": "type",
+                  "value": "bookmark",
+                  "description": "favorite | bookmark (optional)"
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Toggle Favorite Verse",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "var jsonData = pm.response.json();",
+                  "if (jsonData.data && jsonData.data.id) {",
+                  "    pm.collectionVariables.set(saved_verse_id, jsonData.data.id);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"surahNumber\": 13,\n  \"verseNumber\": 28\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/saved-verses/favorite",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "saved-verses",
+                "favorite"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Create / Upsert Bookmark",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "var jsonData = pm.response.json();",
+                  "if (jsonData.data && jsonData.data.id) {",
+                  "    pm.collectionVariables.set(saved_verse_id, jsonData.data.id);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"surahNumber\": 2,\n  \"verseNumber\": 286,\n  \"note\": \"Pengingat utama saat merasa lelah menghadapi tantangan pekerjaan.\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/saved-verses/bookmark",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "saved-verses",
+                "bookmark"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Update Bookmark Note",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"note\": \"Teks catatan tadabbur yang telah diperbarui.\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/saved-verses/bookmark/{{saved_verse_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "saved-verses",
+                "bookmark",
+                "{{saved_verse_id}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Delete Saved Verse",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/saved-verses/{{saved_verse_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "saved-verses",
+                "{{saved_verse_id}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Delete Saved Verse by Verse (Reader Page)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/saved-verses?surahNumber=2&verseNumber=286&type=bookmark",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "saved-verses"
+              ],
+              "query": [
+                {
+                  "key": "surahNumber",
+                  "value": "2"
+                },
+                {
+                  "key": "verseNumber",
+                  "value": "286"
+                },
+                {
+                  "key": "type",
+                  "value": "bookmark",
+                  "description": "favorite | bookmark (optional)"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Batch Verse Status Check (Reader Page)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/saved-verses/status?surahNumber=2",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "saved-verses",
+                "status"
+              ],
+              "query": [
+                {
+                  "key": "surahNumber",
+                  "value": "2"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Analytics & Statistics",
+      "item": [
+        {
+          "name": "Get Global Analytics (Default 35 Days)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/analytics",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "analytics"
+              ]
+            },
+            "description": "Mengambil ringkasan statistik tilawah global, kecepatan baca rata-rata per halaman, interval waktu favorit (prime time), distribusi waktu sholat, komparasi minggu & bulan, rollup harian, riwayat sesi terbaru, dan daftar target khatam yang telah selesai."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Global Analytics with Query Params",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/analytics?days=7&recentLimit=10",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "analytics"
+              ],
+              "query": [
+                {
+                  "key": "days",
+                  "value": "7",
+                  "description": "Rentang riwayat harian (min: 7, max: 90, default: 35)"
+                },
+                {
+                  "key": "recentLimit",
+                  "value": "10",
+                  "description": "Jumlah riwayat sesi terbaru (min: 1, max: 20, default: 5)"
+                },
+                {
+                  "key": "weekOffset",
+                  "value": "0",
+                  "description": "Geser tampilan mingguan ke belakang: 0 = minggu ini (default), 1 = minggu lalu, dst. Nilai negatif di-clamp ke 0.",
+                  "disabled": true
+                },
+                {
+                  "key": "month",
+                  "value": "3",
+                  "description": "Bulan untuk monthlyOverview & comparison (1-12, default: bulan berjalan).",
+                  "disabled": true
+                },
+                {
+                  "key": "year",
+                  "value": "2025",
+                  "description": "Tahun untuk parameter month (default: tahun berjalan).",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Mengambil statistik tilawah global dengan parameter kustom: riwayat harian 7 hari dan 10 sesi terbaru."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Yearly Analytics (Pro)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/analytics/yearly?year={{analytics_year}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "analytics",
+                "yearly"
+              ],
+              "query": [
+                {
+                  "key": "year",
+                  "value": "{{analytics_year}}",
+                  "description": "Tahun kalender (default: tahun berjalan berdasarkan X-Timezone)"
+                }
+              ]
+            },
+            "description": "Mengambil statistik tilawah tahunan kalender (Januari–Desember) dalam 12 bucket. Memerlukan Qurafy Pro — user Free ditolak dengan `422 ANALYTICS_PRO_REQUIRED`. Bulan yang belum berjalan dikembalikan dengan `isAvailable: false` dan metrik bernilai `null`."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200 or 422 (Pro gated)', function () {",
+                  "    pm.expect([200, 422]).to.include(pm.response.code);",
+                  "});",
+                  "",
+                  "if (pm.response.code === 200) {",
+                  "    var data = pm.response.json().data;",
+                  "    pm.test('Exactly 12 month buckets', function () {",
+                  "        pm.expect(data.months).to.have.lengthOf(12);",
+                  "    });",
+                  "    pm.test('Each bucket has monthNumber, month, isAvailable', function () {",
+                  "        data.months.forEach(function (m) {",
+                  "            pm.expect(m).to.have.property('monthNumber');",
+                  "            pm.expect(m).to.have.property('month');",
+                  "            pm.expect(m).to.have.property('isAvailable');",
+                  "        });",
+                  "    });",
+                  "    pm.test('Totals object is present', function () {",
+                  "        pm.expect(data).to.have.property('totals');",
+                  "    });",
+                  "} else {",
+                  "    var res = pm.response.json();",
+                  "    pm.test('Error code is ANALYTICS_PRO_REQUIRED', function () {",
+                  "        pm.expect(res.code).to.eql('ANALYTICS_PRO_REQUIRED');",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Weekly Recap (Pro)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/recaps/weekly?weekStart={{week_start}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "recaps",
+                "weekly"
+              ],
+              "query": [
+                {
+                  "key": "weekStart",
+                  "value": "{{week_start}}",
+                  "description": "Senin waktu lokal user (format YYYY-MM-DD)"
+                }
+              ]
+            },
+            "description": "Mengambil rekap tilawah mingguan in-app untuk Senin pagi. Memerlukan Qurafy Pro — user Free ditolak dengan `422 WEEKLY_RECAP_PRO_REQUIRED`. `weekStart` harus hari Senin dan tidak boleh di masa depan. Payload memuat agregat numerik, `planName` level pekan (plan yang dominan di pekan itu; kosong bila tidak ada jadwal), plus (saat ada jadwal) `planName` per hari dengan `dayNumber`/`totalDays`, `surahNameId`, `surahNameArabic`, dan `reflection` yang diteruskan sebagai ciphertext E2E (backend tidak mendekripsi). Pause reason dan timeDistribution tetap tidak disertakan."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200 or 422 (Pro gated)', function () {",
+                  "    pm.expect([200, 422]).to.include(pm.response.code);",
+                  "});",
+                  "",
+                  "if (pm.response.code === 200) {",
+                  "    var data = pm.response.json().data;",
+                  "    pm.test('Exactly 7 daily breakdown items', function () {",
+                  "        pm.expect(data.dailyBreakdown).to.have.lengthOf(7);",
+                  "    });",
+                  "    pm.test('Has weekStart and weekEnd', function () {",
+                  "        pm.expect(data).to.have.property('weekStart');",
+                  "        pm.expect(data).to.have.property('weekEnd');",
+                  "    });",
+                  "    pm.test('Has isEmpty and missedDays/pausedDays', function () {",
+                  "        pm.expect(data).to.have.property('isEmpty');",
+                  "        pm.expect(data).to.have.property('missedDays');",
+                  "        pm.expect(data).to.have.property('pausedDays');",
+                  "    });",
+                  "    pm.test('Day-level plan fields are consistent when present', function () {",
+                  "        data.dailyBreakdown.forEach(function (day) {",
+                  "            if (day.planName) {",
+                  "                pm.expect(day).to.have.property('dayNumber');",
+                  "                pm.expect(day).to.have.property('totalDays');",
+                  "            }",
+                  "        });",
+                  "    });",
+                  "    pm.test('Payload has no private plaintext fields (MR-21)', function () {",
+                  "        var body = pm.response.text();",
+                  "        pm.expect(body).not.to.include('pauseReason');",
+                  "        pm.expect(body).not.to.include('timeDistribution');",
+                  "    });",
+                  "} else {",
+                  "    var res = pm.response.json();",
+                  "    pm.test('Error code is WEEKLY_RECAP_PRO_REQUIRED', function () {",
+                  "        pm.expect(res.code).to.eql('WEEKLY_RECAP_PRO_REQUIRED');",
+                  "    });",
+                  "}"
                 ]
               }
             }

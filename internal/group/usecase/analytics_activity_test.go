@@ -1,0 +1,257 @@
+package usecase
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	grouventity "qurafy-services/internal/group/entity"
+	"qurafy-services/internal/group/repository"
+	"qurafy-services/pkg/entitlement"
+	"qurafy-services/pkg/timeutil"
+)
+
+// sessionAt membuat sesi baca grup pada waktu tertentu dengan durasi tertentu.
+func sessionAt(groupID string, startedAt time.Time, durationSeconds int) repository.SessionRecord {
+	return repository.SessionRecord{
+		GroupID:         groupID,
+		StartedAt:       startedAt,
+		DurationSeconds: durationSeconds,
+	}
+}
+
+// TestAnalyticsActivity_PrayerDistributionAndWeeklyBar membuktikan prayer
+// distribution & bar mingguan dirakit dari sesi baca grup: durasi dijumlahkan
+// per interval sholat (kolektif) dan per tanggal zona host.
+func TestAnalyticsActivity_PrayerDistributionAndWeeklyBar(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+
+	group, err := svc.CreateGroup(ctx, CreateGroupInput{
+		HostUserID: "u-host", Name: "G", Mode: "estafet",
+		TargetDate: day(2026, 10, 6), Timezone: "UTC",
+	})
+	if err != nil {
+		t.Fatalf("CreateGroup: %v", err)
+	}
+
+	// 2026-09-07 adalah Senin. Dua sesi di pekan itu: subuh 600 dtk,
+	// maghrib 300 dtk; satu sesi 900 dtk (subuh juga) di luar pekan — tetap
+	// dihitung di distribution (masih dalam jendela 90 hari), tidak di bar
+	// mingguan.
+	store.sessions[group.ID] = []repository.SessionRecord{
+		sessionAt(group.ID, time.Date(2026, 9, 7, 5, 30, 0, 0, time.UTC), 600),
+		sessionAt(group.ID, time.Date(2026, 9, 7, 18, 30, 0, 0, time.UTC), 300),
+		sessionAt(group.ID, time.Date(2026, 9, 5, 5, 30, 0, 0, time.UTC), 900),
+	}
+
+	today := time.Date(2026, 9, 8, 0, 0, 0, 0, time.UTC) // Selasa
+	dist, weekly, err := svc.analyticsActivity(ctx, group.ID, time.UTC, today)
+	if err != nil {
+		t.Fatalf("analyticsActivity: %v", err)
+	}
+
+	if dist.Subuh != 1500 || dist.Maghrib != 300 || dist.TotalSeconds != 1800 {
+		t.Fatalf("distribution salah: %+v", dist)
+	}
+	if dist.PrimeTimeWindow != timeutil.PrayerWindowLabel("subuh") {
+		t.Fatalf("primeTimeWindow = %q, mau label subuh", dist.PrimeTimeWindow)
+	}
+
+	if weekly.TotalDurationMinutes != 15 {
+		t.Fatalf("total menit pekan = %d, mau 15 (600+300 dtk)", weekly.TotalDurationMinutes)
+	}
+	monday := weekly.Bars[0]
+	if monday.Date != "2026-09-07" || monday.Day != "Sen" || monday.DurationMinutes != 15 {
+		t.Fatalf("bar Senin salah: %+v", monday)
+	}
+	if weekly.Bars[6].DurationMinutes != 0 || weekly.Bars[6].Day != "Min" {
+		t.Fatalf("bar Minggu harus 0 menit, dapat %+v", weekly.Bars[6])
+	}
+}
+
+// TestAnalyticsActivity_ExcludesSessionsOutsideWindow membuktikan sesi yang
+// lebih tua dari jendela distribusi (90 hari) TIDAK ikut dihitung — query
+// range membatasi, bukan full scan.
+func TestAnalyticsActivity_ExcludesSessionsOutsideWindow(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+
+	group, err := svc.CreateGroup(ctx, CreateGroupInput{
+		HostUserID: "u-host", Name: "G", Mode: "estafet",
+		TargetDate: day(2026, 10, 6), Timezone: "UTC",
+	})
+	if err != nil {
+		t.Fatalf("CreateGroup: %v", err)
+	}
+
+	today := time.Date(2026, 9, 8, 0, 0, 0, 0, time.UTC)
+	// Sesi dalam jendela (hari ini) + sesi jauh di luar jendela (6 bulan lalu).
+	store.sessions[group.ID] = []repository.SessionRecord{
+		sessionAt(group.ID, time.Date(2026, 9, 8, 5, 0, 0, 0, time.UTC), 600),
+		sessionAt(group.ID, time.Date(2026, 3, 1, 5, 0, 0, 0, time.UTC), 9999),
+	}
+
+	dist, _, err := svc.analyticsActivity(ctx, group.ID, time.UTC, today)
+	if err != nil {
+		t.Fatalf("analyticsActivity: %v", err)
+	}
+
+	if dist.TotalSeconds != 600 {
+		t.Fatalf("totalSeconds = %d, mau 600 (sesi luar jendela diabaikan)", dist.TotalSeconds)
+	}
+}
+
+// TestCalendarActivity_ExcludesSessionsOutsideMonth membuktikan calendar hanya
+// menghitung sesi dalam bulan yang diminta — sesi bulan lain tak bocor.
+func TestCalendarActivity_ExcludesSessionsOutsideMonth(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+
+	group, err := svc.CreateGroup(ctx, CreateGroupInput{
+		HostUserID: "u-host", Name: "G", Mode: "estafet",
+		TargetDate: day(2026, 10, 6), Timezone: "UTC",
+	})
+	if err != nil {
+		t.Fatalf("CreateGroup: %v", err)
+	}
+
+	store.sessions[group.ID] = []repository.SessionRecord{
+		sessionAt(group.ID, time.Date(2026, 9, 10, 5, 0, 0, 0, time.UTC), 1200),
+		sessionAt(group.ID, time.Date(2026, 8, 10, 5, 0, 0, 0, time.UTC), 5000),
+	}
+
+	today := time.Date(2026, 9, 15, 0, 0, 0, 0, time.UTC)
+	cal, err := svc.calendarActivity(ctx, group.ID, time.UTC, today, 9, 2026)
+	if err != nil {
+		t.Fatalf("calendarActivity: %v", err)
+	}
+
+	if cal.TotalDurationMinutes != 20 {
+		t.Fatalf("total menit September = %d, mau 20 (sesi Agustus diabaikan)", cal.TotalDurationMinutes)
+	}
+}
+
+// TestCalendarActivity_MonthStatuses membuktikan status hari calendar: ada sesi
+// → completed; lampau tanpa sesi → missed; depan → upcoming; hari ini → today.
+func TestCalendarActivity_MonthStatuses(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+
+	group, err := svc.CreateGroup(ctx, CreateGroupInput{
+		HostUserID: "u-host", Name: "G", Mode: "estafet",
+		TargetDate: day(2026, 10, 6), Timezone: "UTC",
+	})
+	if err != nil {
+		t.Fatalf("CreateGroup: %v", err)
+	}
+
+	store.sessions[group.ID] = []repository.SessionRecord{
+		sessionAt(group.ID, time.Date(2026, 9, 10, 5, 0, 0, 0, time.UTC), 1200),
+	}
+
+	today := time.Date(2026, 9, 15, 0, 0, 0, 0, time.UTC)
+	cal, err := svc.calendarActivity(ctx, group.ID, time.UTC, today, 9, 2026)
+	if err != nil {
+		t.Fatalf("calendarActivity: %v", err)
+	}
+
+	if cal.Month != 9 || cal.Year != 2026 || cal.ActiveDays != 1 || cal.TotalDurationMinutes != 20 {
+		t.Fatalf("header calendar salah: %+v", cal)
+	}
+
+	byDay := map[int]grouventity.GroupCalendarDay{}
+	for _, d := range cal.Calendar {
+		byDay[d.DayNumber] = d
+	}
+	if byDay[10].Status != "completed" || byDay[10].DurationMinutes != 20 {
+		t.Fatalf("hari 10 harus completed 20 menit: %+v", byDay[10])
+	}
+	if byDay[9].Status != "missed" {
+		t.Fatalf("hari 9 harus missed: %+v", byDay[9])
+	}
+	if byDay[15].Status != "today" {
+		t.Fatalf("hari 15 harus today: %+v", byDay[15])
+	}
+	if byDay[16].Status != "upcoming" {
+		t.Fatalf("hari 16 harus upcoming: %+v", byDay[16])
+	}
+}
+
+// TestCalendarActivity_DefaultsToCurrentMonth: parameter 0 jatuh ke bulan
+// berjalan di zona host.
+func TestCalendarActivity_DefaultsToCurrentMonth(t *testing.T) {
+	svc, _ := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+
+	group, _ := svc.CreateGroup(ctx, CreateGroupInput{
+		HostUserID: "u-host", Name: "G", Mode: "estafet",
+		TargetDate: day(2026, 10, 6), Timezone: "UTC",
+	})
+
+	today := time.Date(2026, 9, 15, 0, 0, 0, 0, time.UTC)
+	cal, err := svc.calendarActivity(ctx, group.ID, time.UTC, today, 0, 0)
+	if err != nil {
+		t.Fatalf("calendarActivity: %v", err)
+	}
+	if cal.Month != 9 || cal.Year != 2026 {
+		t.Fatalf("bulan default = %d/%d, mau 9/2026", cal.Month, cal.Year)
+	}
+}
+
+// TestMemberRelayAnalytics_ConsentGate membuktikan endpoint relay per user
+// menegakkan gerbang consent yang sama: anggota biasa melihat angka 0 + readings
+// kosong untuk anggota tanpa consent; host dan diri sendiri melihat semuanya.
+func TestMemberRelayAnalytics_ConsentGate(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+
+	group, err := svc.CreateGroup(ctx, CreateGroupInput{
+		HostUserID: "u-host", Name: "G", Mode: "estafet",
+		TargetDate: day(2026, 10, 6), Timezone: "UTC",
+	})
+	if err != nil {
+		t.Fatalf("CreateGroup: %v", err)
+	}
+
+	store.members[group.ID] = append(store.members[group.ID],
+		repository.MemberRow{
+			UserID: "u-viewer", Role: grouventity.MemberRoleMember,
+			MembershipStatus: grouventity.MembershipActive, JoinedAt: time.Now(), Name: "u-viewer",
+		},
+		repository.MemberRow{
+			UserID: "u-shy", Role: grouventity.MemberRoleMember,
+			MembershipStatus: grouventity.MembershipActive, JoinedAt: time.Now(), Name: "u-shy",
+		},
+	)
+	store.slots[group.ID] = []repository.RelaySlotRecord{
+		slotDone(group.ID, day(2026, 9, 5), "u-shy"),
+	}
+
+	// Anggota biasa → kosong.
+	shy, err := svc.MemberRelayAnalytics(ctx, group.ID, "u-viewer", "u-shy")
+	if err != nil {
+		t.Fatalf("MemberRelayAnalytics: %v", err)
+	}
+	if len(shy.Readings) != 0 || shy.PortionsDone != 0 || shy.PortionsTaken != 0 || shy.VersesRead != 0 {
+		t.Fatalf("tanpa consent harus kosong: %+v", shy)
+	}
+
+	// Host → penuh.
+	host, err := svc.MemberRelayAnalytics(ctx, group.ID, "u-host", "u-shy")
+	if err != nil {
+		t.Fatalf("MemberRelayAnalytics (host): %v", err)
+	}
+	if len(host.Readings) != 1 || host.PortionsDone != 1 || host.VersesRead != 1 {
+		t.Fatalf("host harus melihat rincian penuh: %+v", host)
+	}
+
+	// Diri sendiri → penuh.
+	self, err := svc.MemberRelayAnalytics(ctx, group.ID, "u-shy", "u-shy")
+	if err != nil {
+		t.Fatalf("MemberRelayAnalytics (self): %v", err)
+	}
+	if len(self.Readings) != 1 || self.PortionsDone != 1 {
+		t.Fatalf("diri sendiri harus melihat rincian penuh: %+v", self)
+	}
+}

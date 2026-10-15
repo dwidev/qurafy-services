@@ -12,12 +12,24 @@ import (
 	"time"
 
 	"qurafy-services/pkg/apperror"
+	"qurafy-services/pkg/pagination"
 )
 
 type Response struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
 	Data    any    `json:"data,omitempty"`
+}
+
+type PaginatedResponse struct {
+	Code       string          `json:"code"`
+	Message    string          `json:"message"`
+	Data       any             `json:"data"`
+	Pagination pagination.Meta `json:"pagination"`
+	// Summary membawa angka agregat opsional sebagai key sibling pagination
+	// (mis. total/done porsi di papan giliran). Kosong → key hilang, sehingga
+	// endpoint berpaginasi lain tak berubah.
+	Summary any `json:"summary,omitempty"`
 }
 
 func JSON(w http.ResponseWriter, status int, value any) {
@@ -49,7 +61,17 @@ func AppError(w http.ResponseWriter, err error) {
 
 	appErr := apperror.As(err)
 	logErrorWithCaller(context.Background(), appErr, err)
-	ErrorJSON(w, appErr.HTTPStatus, appErr.Code, appErr.Message)
+	JSON(w, appErr.HTTPStatus, errorBody{
+		Code:    appErr.Code,
+		Message: appErr.Message,
+		Data:    appErr.Data,
+	})
+}
+
+type errorBody struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+	Data    any    `json:"data,omitempty"`
 }
 
 func Respond(w http.ResponseWriter, status int, value any, err error) {
@@ -66,6 +88,29 @@ func Success(w http.ResponseWriter, status int, data any) {
 		Code:    strconv.Itoa(status),
 		Message: "success",
 		Data:    data,
+	})
+}
+
+func Paginated(w http.ResponseWriter, status int, data any, meta pagination.Meta) {
+	JSON(w, status, PaginatedResponse{
+		Code:       strconv.Itoa(status),
+		Message:    "success",
+		Data:       data,
+		Pagination: meta,
+	})
+}
+
+// PaginatedWithSummary sama seperti Paginated, tetapi menambahkan key sibling
+// `summary` berisi angka agregat (mis. total/done porsi papan giliran). Dipakai
+// endpoint yang butuh ringkasan lintas-halaman; endpoint lain tetap memakai
+// Paginated sehingga tak membawa key ini.
+func PaginatedWithSummary(w http.ResponseWriter, status int, data any, meta pagination.Meta, summary any) {
+	JSON(w, status, PaginatedResponse{
+		Code:       strconv.Itoa(status),
+		Message:    "success",
+		Data:       data,
+		Pagination: meta,
+		Summary:    summary,
 	})
 }
 

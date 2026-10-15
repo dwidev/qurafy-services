@@ -12,6 +12,8 @@ type UpdateSettingsInput struct {
 	Theme               *string
 	ReaderMode          *string
 	ArabicFontSize      *int
+	ArabicFontFamily    *string
+	RecitationID        *int
 	ShowTranslation     *bool
 	ShowTransliteration *bool
 }
@@ -35,16 +37,33 @@ func (s *Service) UpdateSettings(ctx context.Context, input UpdateSettingsInput)
 
 	if input.ReaderMode != nil {
 		if *input.ReaderMode != "verse" && *input.ReaderMode != "mushaf" {
-			return entity.UserSettings{}, apperror.WithMessage(apperror.ErrInvalidRequest, "reader_mode must be verse or mushaf")
+			return entity.UserSettings{}, apperror.WithMessage(apperror.ErrInvalidRequest, "readerMode must be verse or mushaf")
 		}
 		current.ReaderMode = *input.ReaderMode
 	}
 
 	if input.ArabicFontSize != nil {
-		if *input.ArabicFontSize <= 0 || *input.ArabicFontSize > 10 {
-			return entity.UserSettings{}, apperror.WithMessage(apperror.ErrInvalidRequest, "arabic_font_size must be between 1 and 10")
+		if *input.ArabicFontSize < 24 || *input.ArabicFontSize > 52 {
+			return entity.UserSettings{}, apperror.WithMessage(apperror.ErrInvalidRequest, "arabicFontSize must be between 24 and 52")
 		}
 		current.ArabicFontSize = *input.ArabicFontSize
+	}
+
+	if input.ArabicFontFamily != nil {
+		if *input.ArabicFontFamily != "scheherazade" &&
+			*input.ArabicFontFamily != "uthmanic" &&
+			*input.ArabicFontFamily != "indopak" &&
+			*input.ArabicFontFamily != "amiri" {
+			return entity.UserSettings{}, apperror.WithMessage(apperror.ErrInvalidRequest, "arabicFontFamily must be scheherazade, uthmanic, indopak, or amiri")
+		}
+		current.ArabicFontFamily = *input.ArabicFontFamily
+	}
+
+	if input.RecitationID != nil {
+		if *input.RecitationID <= 0 {
+			return entity.UserSettings{}, apperror.WithMessage(apperror.ErrInvalidRequest, "recitationId must be a positive integer")
+		}
+		current.RecitationID = *input.RecitationID
 	}
 
 	if input.ShowTranslation != nil {

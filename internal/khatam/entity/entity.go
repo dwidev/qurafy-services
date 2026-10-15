@@ -1,19 +1,24 @@
 package entity
 
-import "time"
+import (
+	"time"
 
-type ReadingPosition struct {
-	Page      int    `json:"page"`
-	Surah     int    `json:"surah"`
-	Verse     int    `json:"verse"`
-	Juz       int    `json:"juz"`
-	SurahName string `json:"surahName,omitempty"`
-}
+	quranpkg "qurafy-services/pkg/quran"
+)
+
+// ReadingPosition adalah alias dari tipe posisi bersama (quran.Position).
+// Seluruh backend memakai satu tipe posisi agar wire shape seragam; alias ini
+// dipertahankan sebagai nama domain supaya pemakaian lama tetap terbaca.
+//
+// BREAKING (belum rilis): field `surahName` digantikan `surahNameId` +
+// `surahNameArabic`, dan juz/page kini wajib (int, bukan pointer/nol-implicit).
+type ReadingPosition = quranpkg.Position
 
 type PlanStatus string
 
 const (
 	PlanStatusActive    PlanStatus = "active"
+	PlanStatusUpcoming  PlanStatus = "upcoming"
 	PlanStatusCompleted PlanStatus = "completed"
 	PlanStatusCancelled PlanStatus = "cancelled"
 )
@@ -25,6 +30,9 @@ const (
 	ScheduleStatusToday     ScheduleStatus = "today"
 	ScheduleStatusUpComing  ScheduleStatus = "upcoming"
 	ScheduleStatusCompleted ScheduleStatus = "completed"
+	// ScheduleStatusPaused is derived from a plan pause range and is never persisted:
+	// plan_schedules.status only stores completed and missed.
+	ScheduleStatusPaused ScheduleStatus = "paused"
 )
 
 type StartSource string
@@ -34,25 +42,220 @@ const (
 	StartSourceScan   StartSource = "scan"
 )
 
+// RegenerateOperation distinguishes why a plan schedule was rebuilt. The
+// operation is supplied by the client and validated server-side.
+type RegenerateOperation string
+
+const (
+	RegenerateOperationSmartRecovery RegenerateOperation = "smart_recovery"
+	RegenerateOperationTargetChange  RegenerateOperation = "target_change"
+)
+
+func IsValidRegenerateOperation(value RegenerateOperation) bool {
+	return value == RegenerateOperationSmartRecovery || value == RegenerateOperationTargetChange
+}
+
+type KhatamArchiveDetail struct {
+	Archive        KhatamArchive        `json:"archive"`
+	ReadingHistory KhatamArchiveHistory `json:"readingHistory"`
+}
+
+type KhatamArchiveHistory struct {
+	Days []KhatamArchiveDay `json:"days"`
+}
+
+type KhatamArchiveDay struct {
+	ScheduleID    string                 `json:"scheduleId"`
+	DayNumber     int                    `json:"dayNumber"`
+	ScheduledDate string                 `json:"scheduledDate"`
+	StartPosition ReadingPosition        `json:"startPosition"`
+	EndPosition   ReadingPosition        `json:"endPosition"`
+	Status        *ScheduleStatus        `json:"status"`
+	Sessions      []KhatamArchiveSession `json:"sessions"`
+}
+
+type KhatamArchiveSession struct {
+	SessionID       string           `json:"sessionId"`
+	SessionNumber   int              `json:"sessionNumber"`
+	StartPosition   ReadingPosition  `json:"startPosition"`
+	EndPosition     *ReadingPosition `json:"endPosition"`
+	StartedAt       time.Time        `json:"startedAt"`
+	EndedAt         *time.Time       `json:"endedAt"`
+	DurationSeconds *int             `json:"durationSeconds"`
+}
+
+type KhatamArchiveExportRow struct {
+	Archive KhatamArchive
+	Day     *KhatamArchiveDay
+	Session *KhatamArchiveSession
+}
+
+type KhatamArchive struct {
+	PlanID              string          `json:"planId"`
+	Title               string          `json:"title"`
+	StartPosition       ReadingPosition `json:"startPosition"`
+	StartSource         StartSource     `json:"startSource"`
+	StartDate           string          `json:"startDate"`
+	CompletedAt         time.Time       `json:"completedAt"`
+	TotalDays           int             `json:"totalDays"`
+	TotalReadingSeconds int             `json:"totalReadingSeconds"`
+	PagesRead           int             `json:"pagesRead"`
+	StartingSurah       StartingSurah   `json:"startingSurah"`
+	AdjustmentCount     *int            `json:"adjustmentCount"`
+}
+
+type StartingSurah struct {
+	Number int    `json:"number"`
+	Name   string `json:"name"`
+}
+
+type KhatamArchiveShareSummary struct {
+	StartDate           string        `json:"startDate"`
+	CompletedAt         time.Time     `json:"completedAt"`
+	TotalDays           int           `json:"totalDays"`
+	TotalReadingSeconds int           `json:"totalReadingSeconds"`
+	PagesRead           int           `json:"pagesRead"`
+	StartingSurah       StartingSurah `json:"startingSurah"`
+}
+
 type KhatamPlan struct {
-	ID            string          `json:"id"`
-	UserID        string          `json:"userId"`
-	Name          *string         `json:"name,omitempty"`
-	StartPosition ReadingPosition `json:"startPosition"`
-	StartSource   StartSource     `json:"startSource"`
-	StartDate     time.Time       `json:"startDate"`
-	TargetDate    time.Time       `json:"targetDate"`
-	Status        PlanStatus      `json:"status"`
+	ID                  string          `json:"id"`
+	UserID              string          `json:"userId"`
+	Name                *string         `json:"name,omitempty"`
+	StartPosition       ReadingPosition `json:"startPosition"`
+	StartSource         StartSource     `json:"startSource"`
+	StartDate           time.Time       `json:"startDate"`
+	TargetDate          time.Time       `json:"targetDate"`
+	Status              PlanStatus      `json:"status"`
+	LastRegeneratedAt   *time.Time      `json:"lastRegeneratedAt,omitempty"`
+	IsPaused            bool            `json:"isPaused"`
+	PausedUntil         *time.Time      `json:"pausedUntil"`
+	SmartRecoveryCount  int             `json:"smartRecoveryCount"`
+	LastSmartRecoveryAt *time.Time      `json:"lastSmartRecoveryAt,omitempty"`
+	Pauses              []PlanPause     `json:"pauses"`
+	IsFullKhatam        bool            `json:"isFullKhatam"`
+}
+
+// Notification is the server-authored text of a moment the reader is told about
+// while they are in the app. The first plan is the only one so far: the reader
+// has just created it, so nothing is pushed, and the app renders this text as a
+// local notification. The wording comes from the notification domain and is
+// never composed by the app.
+type Notification struct {
+	NotificationID string `json:"notificationId"`
+	Category       string `json:"category"`
+	Kind           string `json:"kind"`
+	Title          string `json:"title"`
+	Body           string `json:"body"`
+}
+
+// PauseReason is the short, fixed reason a user picks when pausing. Kept as a
+// closed set so the pause history stays aggregatable and the free-text note
+// stays optional. The values mirror the reason chips in the app one to one.
+type PauseReason string
+
+const (
+	PauseReasonSick PauseReason = "sick"
+	// PauseReasonTravel is the "Safar & perjalanan" chip.
+	PauseReasonTravel PauseReason = "travel"
+	// PauseReasonWork is the "Pekerjaan padat" chip.
+	PauseReasonWork PauseReason = "work"
+	// PauseReasonMenstruation is the "Haid" chip.
+	PauseReasonMenstruation PauseReason = "menstruation"
+	// PauseReasonFamily is the "Urusan keluarga" chip.
+	PauseReasonFamily PauseReason = "family"
+	// PauseReasonRest is the "Butuh istirahat" chip.
+	PauseReasonRest PauseReason = "rest"
+	// PauseReasonOther backs the "Lainnya" chip, which pairs with a free-text note.
+	PauseReasonOther PauseReason = "other"
+	// PauseReasonPostpartum has no chip yet. It is accepted so the nifas case from
+	// the product document can be added without a further schema change.
+	PauseReasonPostpartum PauseReason = "postpartum"
+)
+
+// MaxPauseReasonNoteLength bounds the optional free-text note. The note is stored
+// as plain text and must never be logged.
+const MaxPauseReasonNoteLength = 280
+
+func IsValidPauseReason(value PauseReason) bool {
+	switch value {
+	case PauseReasonSick,
+		PauseReasonTravel,
+		PauseReasonWork,
+		PauseReasonMenstruation,
+		PauseReasonFamily,
+		PauseReasonRest,
+		PauseReasonOther,
+		PauseReasonPostpartum:
+		return true
+	default:
+		return false
+	}
+}
+
+// PlanPause is one pause event. Rows are append-only: an early resume truncates
+// end_date and fills shift_days, it never deletes the row.
+type PlanPause struct {
+	ID         string       `json:"id"`
+	PlanID     string       `json:"planId"`
+	Sequence   int          `json:"sequence"`
+	StartDate  time.Time    `json:"startDate"`
+	EndDate    time.Time    `json:"endDate"`
+	ShiftDays  int          `json:"shiftDays"`
+	ReasonCode *PauseReason `json:"reasonCode"`
+	ReasonNote *string      `json:"reasonNote"`
+}
+
+// PauseRange is an inclusive pause coverage window, used to freeze streaks and
+// to exempt paused days from being marked missed.
+type PauseRange struct {
+	StartDate time.Time `json:"startDate"`
+	EndDate   time.Time `json:"endDate"`
+}
+
+type PauseProjection struct {
+	ProjectedTargetDate time.Time `json:"projectedTargetDate"`
+	ShiftDays           int       `json:"shiftDays"`
+}
+
+type PauseResult struct {
+	Plan       KhatamPlan      `json:"plan"`
+	Projection PauseProjection `json:"projection"`
+}
+
+type ResumeShift struct {
+	OldTargetDate time.Time       `json:"oldTargetDate"`
+	NewTargetDate time.Time       `json:"newTargetDate"`
+	ShiftDays     int             `json:"shiftDays"`
+	ResumedFrom   ReadingPosition `json:"resumedFrom"`
+}
+
+type ResumeResult struct {
+	Plan      KhatamPlan     `json:"plan"`
+	Shift     ResumeShift    `json:"shift"`
+	Schedules []PlanSchedule `json:"schedules"`
+}
+
+type SessionSummary struct {
+	SessionCount         int              `json:"sessionCount"`
+	TotalDurationSeconds int              `json:"totalDurationSeconds"`
+	LastReadPosition     *ReadingPosition `json:"lastReadPosition"`
 }
 
 type PlanSchedule struct {
-	ID            string          `json:"id"`
-	PlanID        string          `json:"planId"`
-	DayNumber     int             `json:"dayNumber"`
-	ScheduledDate time.Time       `json:"scheduledDate"`
-	StartPosition ReadingPosition `json:"startPosition"`
-	EndPosition   ReadingPosition `json:"endPosition"`
-	Status        *ScheduleStatus `json:"status"`
+	ID               string              `json:"id"`
+	PlanID           string              `json:"planId"`
+	DayNumber        int                 `json:"dayNumber"`
+	ScheduledDate    time.Time           `json:"scheduledDate"`
+	StartPosition    ReadingPosition     `json:"startPosition"`
+	EndPosition      ReadingPosition     `json:"endPosition"`
+	VerseCount       int                 `json:"verseCount"`
+	EstimatedReading string              `json:"estimatedReading"`
+	Status           *ScheduleStatus     `json:"status"`
+	IsPaused         bool                `json:"isPaused"`
+	PausedUntil      *time.Time          `json:"pausedUntil,omitempty"`
+	Reflection       *ScheduleReflection `json:"reflection,omitempty"`
+	SessionSummary   *SessionSummary     `json:"sessionSummary,omitempty"`
 }
 
 type ReadingSession struct {
@@ -64,46 +267,98 @@ type ReadingSession struct {
 	EndedAt         *time.Time       `json:"endedAt,omitempty"`
 	DurationSeconds *int             `json:"durationSeconds,omitempty"`
 	RequestID       *string          `json:"requestId,omitempty"`
+	CreatedAt       time.Time        `json:"createdAt"`
+}
+
+type CreateSessionResult struct {
+	SessionID       string           `json:"sessionId"`
+	ScheduleID      string           `json:"scheduleId"`
+	SessionNumber   int              `json:"sessionNumber"`
+	StartPosition   ReadingPosition  `json:"startPosition"`
+	EndPosition     *ReadingPosition `json:"endPosition,omitempty"`
+	DurationSeconds int              `json:"durationSeconds"`
+	CreatedAt       time.Time        `json:"createdAt"`
+}
+
+type SessionHistoryItem struct {
+	ID              string           `json:"id"`
+	SessionNumber   int              `json:"sessionNumber"`
+	StartPosition   ReadingPosition  `json:"startPosition"`
+	EndPosition     *ReadingPosition `json:"endPosition,omitempty"`
+	StartedAt       time.Time        `json:"startedAt"`
+	EndedAt         *time.Time       `json:"endedAt,omitempty"`
+	DurationSeconds int              `json:"durationSeconds"`
+}
+
+type ScheduleSessionHistory struct {
+	ScheduleID           string               `json:"scheduleId"`
+	TotalSessions        int                  `json:"totalSessions"`
+	TotalDurationSeconds int                  `json:"totalDurationSeconds"`
+	Sessions             []SessionHistoryItem `json:"sessions"`
 }
 
 type PlanSummary struct {
-	ID         string     `json:"id"`
-	Name       *string    `json:"name,omitempty"`
-	StartDate  time.Time  `json:"startDate"`
-	TargetDate time.Time  `json:"targetDate"`
-	Status     PlanStatus `json:"status"`
+	ID          string      `json:"id"`
+	Name        *string     `json:"name,omitempty"`
+	StartDate   time.Time   `json:"startDate"`
+	TargetDate  time.Time   `json:"targetDate"`
+	Status      PlanStatus  `json:"status"`
+	IsPaused    bool        `json:"isPaused"`
+	PausedUntil *time.Time  `json:"pausedUntil"`
+	Pauses      []PlanPause `json:"pauses"`
+	// IsFullKhatam menandakan khatam penuh (mulai dari Al-Fatihah ayat 1);
+	// selain itu berarti lanjut dari surah/ayat tertentu.
+	IsFullKhatam bool `json:"isFullKhatam"`
+}
+
+type CompleteScheduleResult struct {
+	ScheduleID      string              `json:"scheduleId"`
+	Status          string              `json:"status"`
+	IsPlanCompleted bool                `json:"isPlanCompleted"`
+	Progress        OverviewProgress    `json:"progress"`
+	Reflection      *ScheduleReflection `json:"reflection,omitempty"`
 }
 
 type OverviewProgress struct {
-	DayNumber        int `json:"dayNumber"`
-	TotalDays        int `json:"totalDays"`
-	PercentCompleted int `json:"percentCompleted"`
-	DaysRemaining    int `json:"daysRemaining"`
-	Streak           int `json:"streak"`
-	ExactDaysDone    int `json:"exactDaysDone"`
+	DayNumber         int  `json:"dayNumber"`
+	TotalDays         int  `json:"totalDays"`
+	PercentCompleted  int  `json:"percentCompleted"`
+	DaysRemaining     int  `json:"daysRemaining"`
+	Streak            int  `json:"streak"`
+	ExactDaysDone     int  `json:"exactDaysDone"`
+	HasMissedSchedule bool `json:"hasMissedSchedule"`
+	MissedDaysCount   int  `json:"missedDaysCount"`
 }
 
 type OverviewScheduleItem struct {
-	ID               string          `json:"id"`
-	DayNumber        int             `json:"dayNumber"`
-	ScheduledDate    time.Time       `json:"scheduledDate"`
-	StartPosition    ReadingPosition `json:"startPosition"`
-	EndPosition      ReadingPosition `json:"endPosition"`
-	VerseCount       int             `json:"verseCount"`
-	EstimatedReading string          `json:"estimatedReading"`
-	Status           string          `json:"status"`
+	ID               string              `json:"id"`
+	DayNumber        int                 `json:"dayNumber"`
+	ScheduledDate    time.Time           `json:"scheduledDate"`
+	StartPosition    ReadingPosition     `json:"startPosition"`
+	EndPosition      ReadingPosition     `json:"endPosition"`
+	VerseCount       int                 `json:"verseCount"`
+	EstimatedReading string              `json:"estimatedReading"`
+	Status           string              `json:"status"`
+	IsLocked         bool                `json:"isLocked"`
+	LockReason       *string             `json:"lockReason,omitempty"`
+	Reflection       *ScheduleReflection `json:"reflection,omitempty"`
+	SessionSummary   *SessionSummary     `json:"sessionSummary"`
 }
 
 type CurrentScheduleOverview struct {
-	ID               string          `json:"id"`
-	DayNumber        int             `json:"dayNumber"`
-	ScheduledDate    time.Time       `json:"scheduledDate"`
-	StartPosition    ReadingPosition `json:"startPosition"`
-	EndPosition      ReadingPosition `json:"endPosition"`
-	VerseCount       int             `json:"verseCount"`
-	EstimatedReading string          `json:"estimatedReading"`
-	IsToday          bool            `json:"isToday"`
-	Status           string          `json:"status"`
+	ID               string              `json:"id"`
+	DayNumber        int                 `json:"dayNumber"`
+	ScheduledDate    time.Time           `json:"scheduledDate"`
+	StartPosition    ReadingPosition     `json:"startPosition"`
+	EndPosition      ReadingPosition     `json:"endPosition"`
+	VerseCount       int                 `json:"verseCount"`
+	EstimatedReading string              `json:"estimatedReading"`
+	IsToday          bool                `json:"isToday"`
+	Status           string              `json:"status"`
+	IsLocked         bool                `json:"isLocked"`
+	LockReason       *string             `json:"lockReason,omitempty"`
+	Reflection       *ScheduleReflection `json:"reflection,omitempty"`
+	SessionSummary   *SessionSummary     `json:"sessionSummary"`
 }
 
 type ActivePlanDashboard struct {
@@ -123,10 +378,54 @@ type ScheduleConsistency struct {
 	Status        *ScheduleStatus `json:"status"`
 }
 
+type PlanSchedulesSummary struct {
+	Total     int `json:"total"`
+	Upcoming  int `json:"upcoming"`
+	Completed int `json:"completed"`
+}
+
+// RecapScheduleRow is the narrow slice of a schedule the weekly recap needs:
+// which plan the day belonged to (name, total days, and the plan's start date —
+// the last one only so the recap can tell which overlapping plan is older), the
+// surah it covered, and — when present — the reflection's plaintext mood plus its
+// ciphertext. The mood (feeling_emoji, feeling_label) is deliberately plaintext,
+// per docs/khatam/schedule-reflections.md §1: the app visualises and filters by
+// it, so it is not part of the encrypted payload. Only the reflection body stays
+// ciphertext, never decrypted here.
+type RecapScheduleRow struct {
+	ScheduleID       string
+	PlanID           string
+	PlanName         string
+	PlanTotalDays    int
+	PlanStartDate    time.Time
+	DayNumber        int
+	ScheduledDate    time.Time
+	StartPosition    ReadingPosition
+	EncryptedContent *string
+	EncryptionIv     *string
+	FeelingEmoji     *string
+	FeelingLabel     *string
+}
+
+// RecapSessionRow is one reading session on a recap day, used to build the
+// per-day start/end positions and the session list. EndPosition may be nil for
+// a session that was never closed.
+type RecapSessionRow struct {
+	SessionID       string
+	ScheduleID      string
+	ScheduledDate   time.Time
+	StartPosition   ReadingPosition
+	EndPosition     *ReadingPosition
+	StartedAt       time.Time
+	EndedAt         *time.Time
+	DurationSeconds *int
+}
+
 type PlanOverview struct {
-	Plan        PlanSummary            `json:"plan"`
-	Progress    OverviewProgress       `json:"progress"`
-	Today       *OverviewScheduleItem  `json:"today"`
-	Schedules   []OverviewScheduleItem `json:"schedules"`
-	Consistency []ConsistencyEntry     `json:"consistency"`
+	Plan             PlanSummary            `json:"plan"`
+	Progress         OverviewProgress       `json:"progress"`
+	SchedulesSummary PlanSchedulesSummary   `json:"schedulesSummary"`
+	Today            *OverviewScheduleItem  `json:"today"`
+	Schedules        []OverviewScheduleItem `json:"schedules"`
+	Consistency      []ConsistencyEntry     `json:"consistency"`
 }

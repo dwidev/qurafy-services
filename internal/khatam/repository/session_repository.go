@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"qurafy-services/db/generated"
 	"qurafy-services/internal/khatam/entity"
+	"qurafy-services/pkg/requestid"
 )
 
 type sessionRepository struct{ pool *pgxpool.Pool }
@@ -31,9 +33,12 @@ func createSession(ctx context.Context, db generated.DBTX, session entity.Readin
 
 	var requestID pgtype.UUID
 	if session.RequestID != nil {
-		requestID, err = parseUUID(*session.RequestID)
-		if err != nil {
-			return entity.ReadingSession{}, err
+		// Nilai non-UUID (mis. timestamp epoch milidetik dari mobile) di-hash
+		// menjadi UUID deterministik supaya retry klien tetap idempoten.
+		if canonical, ok := requestid.Canonical(*session.RequestID); ok {
+			if parsed, err := uuid.Parse(canonical); err == nil {
+				requestID = pgtype.UUID{Bytes: parsed, Valid: true}
+			}
 		}
 	}
 
@@ -62,6 +67,60 @@ func (r *sessionRepository) FindByScheduleID(ctx context.Context, id string) ([]
 	}
 
 	rows, err := generated.New(r.pool).FindKhatamSessionsByScheduleID(ctx, parsed)
+	if err != nil {
+		return nil, err
+	}
+
+	items := make([]entity.ReadingSession, 0, len(rows))
+	for _, row := range rows {
+		item, mapErr := mapSession(row, nil)
+		if mapErr != nil {
+			return nil, mapErr
+		}
+		items = append(items, item)
+	}
+
+	return items, nil
+}
+
+func (r *sessionRepository) FindByScheduleIDs(ctx context.Context, ids []string) ([]entity.ReadingSession, error) {
+	if len(ids) == 0 {
+		return []entity.ReadingSession{}, nil
+	}
+
+	uuids := make([]pgtype.UUID, 0, len(ids))
+	for _, id := range ids {
+		parsed, err := parseUUID(id)
+		if err != nil {
+			return nil, err
+		}
+		uuids = append(uuids, parsed)
+	}
+
+	rows, err := generated.New(r.pool).FindKhatamSessionsByScheduleIDs(ctx, uuids)
+	if err != nil {
+		return nil, err
+	}
+
+	items := make([]entity.ReadingSession, 0, len(rows))
+	for _, row := range rows {
+		item, mapErr := mapSession(row, nil)
+		if mapErr != nil {
+			return nil, mapErr
+		}
+		items = append(items, item)
+	}
+
+	return items, nil
+}
+
+func (r *sessionRepository) FindByPlanID(ctx context.Context, planID string) ([]entity.ReadingSession, error) {
+	parsed, err := parseUUID(planID)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := generated.New(r.pool).FindKhatamSessionsByPlanID(ctx, parsed)
 	if err != nil {
 		return nil, err
 	}

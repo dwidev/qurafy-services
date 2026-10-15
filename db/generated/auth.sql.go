@@ -36,7 +36,7 @@ func (q *Queries) CreateRefreshToken(ctx context.Context, arg CreateRefreshToken
 const createUser = `-- name: CreateUser :one
 INSERT INTO users (id, firebase_uid, name, email, image, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $5, now(), now())
-RETURNING id, firebase_uid, name, email, image, created_at, updated_at
+RETURNING id, firebase_uid, name, email, image, timezone, created_at, updated_at
 `
 
 type CreateUserParams struct {
@@ -62,6 +62,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.Name,
 		&i.Email,
 		&i.Image,
+		&i.Timezone,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -107,7 +108,7 @@ func (q *Queries) FindRefreshTokenForUpdate(ctx context.Context, tokenHash strin
 }
 
 const findUserByFirebaseUID = `-- name: FindUserByFirebaseUID :one
-SELECT id, firebase_uid, name, email, image, created_at, updated_at
+SELECT id, firebase_uid, name, email, image, timezone, created_at, updated_at
 FROM users WHERE firebase_uid = $1 LIMIT 1
 `
 
@@ -120,6 +121,7 @@ func (q *Queries) FindUserByFirebaseUID(ctx context.Context, firebaseUid string)
 		&i.Name,
 		&i.Email,
 		&i.Image,
+		&i.Timezone,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -127,7 +129,7 @@ func (q *Queries) FindUserByFirebaseUID(ctx context.Context, firebaseUid string)
 }
 
 const findUserByID = `-- name: FindUserByID :one
-SELECT id, firebase_uid, name, email, image, created_at, updated_at
+SELECT id, firebase_uid, name, email, image, timezone, created_at, updated_at
 FROM users WHERE id = $1 LIMIT 1
 `
 
@@ -140,6 +142,7 @@ func (q *Queries) FindUserByID(ctx context.Context, id pgtype.UUID) (User, error
 		&i.Name,
 		&i.Email,
 		&i.Image,
+		&i.Timezone,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)

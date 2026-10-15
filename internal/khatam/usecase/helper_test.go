@@ -43,6 +43,14 @@ func TestGenerateSchedules_VersePreciseAndLanding(t *testing.T) {
 			t.Errorf("overlap or gap between day %d (end: %d) and day %d (start: %d)",
 				schedules[i].DayNumber, currEnd, schedules[i+1].DayNumber, nextStart)
 		}
+
+		if schedules[i].VerseCount <= 0 {
+			t.Errorf("day %d has invalid VerseCount %d", schedules[i].DayNumber, schedules[i].VerseCount)
+		}
+
+		if schedules[i].EstimatedReading == "" {
+			t.Errorf("day %d has empty EstimatedReading", schedules[i].DayNumber)
+		}
 	}
 }
 
@@ -95,10 +103,109 @@ func TestResolveStartPosition(t *testing.T) {
 		t.Errorf("expected Page 1 to start at 1:1, got %d:%d, err: %v", surah, ayah, err)
 	}
 
-	// Invalid empty
-	_, _, err = resolveStartPosition(entity.ReadingPosition{})
+	// Empty defaults to 1:1 (Al-Fatihah 1:1)
+	surah, ayah, err = resolveStartPosition(entity.ReadingPosition{})
+	if err != nil || surah != 1 || ayah != 1 {
+		t.Errorf("expected empty position to default to 1:1, got %d:%d, err: %v", surah, ayah, err)
+	}
+
+	// Matching Surah+Verse with Page and Juz
+	surah, ayah, err = resolveStartPosition(entity.ReadingPosition{Surah: 1, Verse: 1, Page: 1, Juz: 1})
+	if err != nil || surah != 1 || ayah != 1 {
+		t.Errorf("expected matching position 1:1, got %d:%d, err: %v", surah, ayah, err)
+	}
+
+	// Conflicting Surah+Verse and Page
+	_, _, err = resolveStartPosition(entity.ReadingPosition{Surah: 1, Verse: 1, Page: 10})
 	if err == nil {
-		t.Error("expected error on empty position, got nil")
+		t.Error("expected error for conflicting Page and Surah:Verse, got nil")
+	}
+
+	// Conflicting Surah+Verse and Juz
+	_, _, err = resolveStartPosition(entity.ReadingPosition{Surah: 1, Verse: 1, Juz: 30})
+	if err == nil {
+		t.Error("expected error for conflicting Juz and Surah:Verse, got nil")
+	}
+
+	// Conflicting Page and Juz
+	_, _, err = resolveStartPosition(entity.ReadingPosition{Page: 10, Juz: 30})
+	if err == nil {
+		t.Error("expected error for providing both Page and Juz, got nil")
+	}
+
+	// Partial Surah without Verse
+	_, _, err = resolveStartPosition(entity.ReadingPosition{Surah: 2})
+	if err == nil {
+		t.Error("expected error for partial surah without verse, got nil")
+	}
+
+	// Partial Verse without Surah
+	_, _, err = resolveStartPosition(entity.ReadingPosition{Verse: 5})
+	if err == nil {
+		t.Error("expected error for partial verse without surah, got nil")
+	}
+
+	// Invalid Surah
+	_, _, err = resolveStartPosition(entity.ReadingPosition{Surah: 150, Verse: 1})
+	if err == nil {
+		t.Error("expected error for surah 150, got nil")
+	}
+
+	// Invalid Verse for Surah
+	_, _, err = resolveStartPosition(entity.ReadingPosition{Surah: 1, Verse: 10})
+	if err == nil {
+		t.Error("expected error for Al-Fatihah verse 10, got nil")
+	}
+
+	// Invalid Page
+	_, _, err = resolveStartPosition(entity.ReadingPosition{Page: 700})
+	if err == nil {
+		t.Error("expected error for page 700, got nil")
+	}
+
+	// Invalid Juz
+	_, _, err = resolveStartPosition(entity.ReadingPosition{Juz: 35})
+	if err == nil {
+		t.Error("expected error for juz 35, got nil")
+	}
+}
+
+func TestEnrichPosition_OverwritesClientSuppliedNames(t *testing.T) {
+	// Klien boleh mengirim nama kosong atau salah: server selalu menimpanya
+	// dari metadata surah, jadi apa pun yang masuk ke DB selalu terisi.
+	cases := []struct {
+		name string
+		pos  entity.ReadingPosition
+	}{
+		{"kosong", entity.ReadingPosition{Surah: 2, Verse: 255}},
+		{"nama latin salah", entity.ReadingPosition{Surah: 2, Verse: 255, SurahNameID: "Salah"}},
+		{"nama arab salah", entity.ReadingPosition{Surah: 2, Verse: 255, SurahNameArabic: "خطأ"}},
+		{"keduanya nama lama", entity.ReadingPosition{Surah: 2, Verse: 255, SurahNameID: "Old", SurahNameArabic: "Old"}},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := EnrichPosition(tc.pos)
+			if got.SurahNameID != "Al-Baqarah" {
+				t.Errorf("surahNameId = %q, mau Al-Baqarah", got.SurahNameID)
+			}
+			if got.SurahNameArabic != "البقرة" {
+				t.Errorf("surahNameArabic = %q, mau البقرة", got.SurahNameArabic)
+			}
+			if got.Juz == 0 || got.Page == 0 {
+				t.Errorf("juz/page tidak terisi: %+v", got)
+			}
+		})
+	}
+}
+
+// Posisi dengan surah/ayat di luar rentang valid tak bisa diperkaya: guard
+// mengembalikannya apa adanya, tanpa panic. Jalur tulis tetap menolak posisi
+// seperti ini sebelum sampai ke DB (lihat validasi surah/verse > 0).
+func TestEnrichPosition_InvalidVerseLeftUntouched(t *testing.T) {
+	got := EnrichPosition(entity.ReadingPosition{Surah: 0, Verse: 1, SurahNameID: ""})
+	if got.SurahNameID != "" || got.SurahNameArabic != "" {
+		t.Errorf("posisi invalid tak boleh diisi nama: %+v", got)
 	}
 }
 
@@ -133,7 +240,7 @@ func TestEstimatedReading(t *testing.T) {
 	}
 
 	for _, tc := range tests {
-		result := EstimatedReading(tc.verseCount)
+		result := quranpkg.EstimatedReading(tc.verseCount)
 		if result != tc.expected {
 			t.Errorf("EstimatedReading(%d) = %q, expected %q", tc.verseCount, result, tc.expected)
 		}

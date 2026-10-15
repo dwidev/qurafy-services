@@ -2,7 +2,10 @@ package handler
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -25,32 +28,59 @@ func New(khatam *usecase.Service) *Handler {
 	return &Handler{khatam: khatam}
 }
 
+// userID mengambil pemanggil dari konteks, atau menulis 401 dan mengembalikan
+// false bila tidak ada. Nilainya di-trim: nilai yang hanya berisi spasi tak
+// boleh lolos sebagai principal yang sah. Semua endpoint khatam butuh Auth,
+// jadi pola ini berulang di setiap handler; satu helper menjaga semuanya sama.
+func (h *Handler) userID(w http.ResponseWriter, r *http.Request) (string, bool) {
+	userID := strings.TrimSpace(appmiddleware.UserID(r.Context()))
+	if userID == "" {
+		httpresponse.AppError(w, apperror.ErrUnauthorized)
+		return "", false
+	}
+
+	return userID, true
+}
+
 type createPlanRequest struct {
 	Name          *string                `json:"name"`
-	StartDate     string                 `json:"start_date"`
-	TargetDate    string                 `json:"target_date"`
-	StartPosition entity.ReadingPosition `json:"start_position"`
-	StartSource   entity.StartSource     `json:"start_source"`
+	StartDate     string                 `json:"startDate"`
+	TargetDate    string                 `json:"targetDate"`
+	StartPosition entity.ReadingPosition `json:"startPosition"`
+	StartSource   entity.StartSource     `json:"startSource"`
 }
 
 type createSessionRequest struct {
-	StartPosition entity.ReadingPosition  `json:"start_position"`
-	EndPosition   *entity.ReadingPosition `json:"end_position"`
-	StartedAt     string                  `json:"started_at"`
-	EndedAt       string                  `json:"ended_at"`
-	Duration      *int                    `json:"duration_seconds"`
-	RequestID     *string                 `json:"request_id"`
+	StartPosition entity.ReadingPosition  `json:"startPosition"`
+	EndPosition   *entity.ReadingPosition `json:"endPosition"`
+	StartedAt     string                  `json:"startedAt"`
+	EndedAt       string                  `json:"endedAt"`
+	Duration      *int                    `json:"durationSeconds"`
+	RequestID     *string                 `json:"requestId"`
 }
 
 type completeScheduleRequest struct {
-	EndPosition entity.ReadingPosition `json:"end_position"`
-	EndedAt     string                 `json:"ended_at"`
-	Duration    int                    `json:"duration_seconds"`
-	RequestID   *string                `json:"request_id"`
+	EndPosition entity.ReadingPosition        `json:"endPosition"`
+	EndedAt     string                        `json:"endedAt"`
+	Duration    int                           `json:"durationSeconds"`
+	RequestID   *string                       `json:"requestId"`
+	Reflection  *entity.CreateReflectionInput `json:"reflection"`
 }
 
 type regenerateRequest struct {
-	TargetDate string `json:"target_date"`
+	TargetDate string                     `json:"targetDate"`
+	Operation  entity.RegenerateOperation `json:"operation"`
+}
+
+type pauseRequest struct {
+	EndDate    string  `json:"endDate"`
+	ReasonCode *string `json:"reasonCode"`
+	ReasonNote *string `json:"reasonNote"`
+	RequestID  *string `json:"requestId"`
+}
+
+type resumeRequest struct {
+	RequestID *string `json:"requestId"`
 }
 
 func (h *Handler) CreatePlan(w http.ResponseWriter, r *http.Request) {
@@ -60,16 +90,21 @@ func (h *Handler) CreatePlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userID := appmiddleware.UserID(r.Context())
-	if strings.TrimSpace(userID) == "" {
-		httpresponse.AppError(w, apperror.ErrUnauthorized)
+	userID, ok := h.userID(w, r)
+	if !ok {
 		return
 	}
 
-	startDate, err := timeutil.ParseDate(request.StartDate)
-	if err != nil {
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "startDate must be YYYY-MM-DD"))
-		return
+	var startDate time.Time
+	if strings.TrimSpace(request.StartDate) == "" {
+		startDate = timeutil.Today(r.Context())
+	} else {
+		parsed, err := timeutil.ParseDate(request.StartDate)
+		if err != nil {
+			httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "startDate must be YYYY-MM-DD"))
+			return
+		}
+		startDate = parsed
 	}
 
 	targetDate, err := timeutil.ParseDate(request.TargetDate)
@@ -78,16 +113,11 @@ func (h *Handler) CreatePlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if request.StartPosition.Page <= 0 {
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "startPosition.page is required"))
-		return
-	}
-
 	if request.StartSource == "" {
 		request.StartSource = entity.StartSourceManual
 	}
 
-	plan, schedules, err := h.khatam.CreatePlan(r.Context(), usecase.CreatePlanInput{
+	plan, schedules, celebration, err := h.khatam.CreatePlan(r.Context(), usecase.CreatePlanInput{
 		UserID:        userID,
 		Name:          request.Name,
 		StartDate:     startDate,
@@ -100,16 +130,93 @@ func (h *Handler) CreatePlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// notification is the server-authored first-plan text, or null when this was
+	// not the reader's first plan. The app shows it locally; it never composes
+	// the wording itself.
 	httpresponse.Respond(w, http.StatusCreated, map[string]any{
-		"plan":      plan,
-		"schedules": schedules,
+		"plan":         plan,
+		"schedules":    schedules,
+		"notification": celebration,
 	}, nil)
 }
 
+func (h *Handler) ListArchives(w http.ResponseWriter, r *http.Request) {
+	userID, ok := h.userID(w, r)
+	if !ok {
+		return
+	}
+
+	if status := r.URL.Query().Get("status"); status != "completed" {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "status must be completed"))
+		return
+	}
+
+	params := pagination.FromRequest(r)
+	if rawPage := r.URL.Query().Get("page"); rawPage != "" {
+		parsed, err := strconv.Atoi(rawPage)
+		if err != nil || parsed < 1 {
+			httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "page must be a positive integer"))
+			return
+		}
+	}
+	if rawLimit := r.URL.Query().Get("limit"); rawLimit != "" {
+		parsed, err := strconv.Atoi(rawLimit)
+		if err != nil || parsed < 1 {
+			httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "limit must be a positive integer"))
+			return
+		}
+	}
+
+	archives, meta, err := h.khatam.ListArchives(r.Context(), userID, params)
+	if err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	httpresponse.Paginated(w, http.StatusOK, archives, meta)
+}
+
+func (h *Handler) Archive(w http.ResponseWriter, r *http.Request) {
+	userID, ok := h.userID(w, r)
+	if !ok {
+		return
+	}
+
+	archive, err := h.khatam.Archive(r.Context(), userID, strings.TrimSpace(chi.URLParam(r, "id")))
+	httpresponse.Respond(w, http.StatusOK, archive, err)
+}
+
+func (h *Handler) ExportArchives(w http.ResponseWriter, r *http.Request) {
+	userID, ok := h.userID(w, r)
+	if !ok {
+		return
+	}
+
+	content, err := h.khatam.ExportArchives(r.Context(), userID)
+	if err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="qurafy-khatam-archive.csv"`)
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(content)
+}
+
+func (h *Handler) ArchiveShareSummary(w http.ResponseWriter, r *http.Request) {
+	userID, ok := h.userID(w, r)
+	if !ok {
+		return
+	}
+
+	summary, err := h.khatam.ArchiveShareSummary(r.Context(), userID, strings.TrimSpace(chi.URLParam(r, "id")))
+	httpresponse.Respond(w, http.StatusOK, summary, err)
+}
+
 func (h *Handler) ActivePlan(w http.ResponseWriter, r *http.Request) {
-	userID := appmiddleware.UserID(r.Context())
-	if strings.TrimSpace(userID) == "" {
-		httpresponse.AppError(w, apperror.ErrUnauthorized)
+	userID, ok := h.userID(w, r)
+	if !ok {
 		return
 	}
 
@@ -124,7 +231,12 @@ func (h *Handler) Detail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	plan, err := h.khatam.Detail(r.Context(), planID)
+	userID, ok := h.userID(w, r)
+	if !ok {
+		return
+	}
+
+	plan, err := h.khatam.Detail(r.Context(), planID, userID)
 	httpresponse.Respond(w, http.StatusOK, plan, err)
 }
 
@@ -135,20 +247,25 @@ func (h *Handler) Schedules(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	userID, ok := h.userID(w, r)
+	if !ok {
+		return
+	}
+
+	status := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("status")))
 	params := pagination.FromRequest(r)
-	schedules, meta, err := h.khatam.Schedules(r.Context(), planID, params)
+	schedules, meta, err := h.khatam.Schedules(r.Context(), planID, userID, params, status)
 	if err != nil {
 		httpresponse.AppError(w, err)
 		return
 	}
 
-	httpresponse.Success(w, http.StatusOK, pagination.NewPageResult(schedules, meta))
+	httpresponse.Paginated(w, http.StatusOK, schedules, meta)
 }
 
 func (h *Handler) Today(w http.ResponseWriter, r *http.Request) {
-	userID := appmiddleware.UserID(r.Context())
-	if strings.TrimSpace(userID) == "" {
-		httpresponse.AppError(w, apperror.ErrUnauthorized)
+	userID, ok := h.userID(w, r)
+	if !ok {
 		return
 	}
 
@@ -160,6 +277,11 @@ func (h *Handler) CreateSession(w http.ResponseWriter, r *http.Request) {
 	scheduleID := strings.TrimSpace(chi.URLParam(r, "id"))
 	if scheduleID == "" {
 		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "schedule id is required"))
+		return
+	}
+
+	userID, ok := h.userID(w, r)
+	if !ok {
 		return
 	}
 
@@ -185,8 +307,9 @@ func (h *Handler) CreateSession(w http.ResponseWriter, r *http.Request) {
 		endedAt = &value
 	}
 
-	_, err = h.khatam.CreateSession(r.Context(), usecase.CreateSessionInput{
+	result, err := h.khatam.CreateSession(r.Context(), usecase.CreateSessionInput{
 		ScheduleID:      scheduleID,
+		UserID:          userID,
 		StartPosition:   request.StartPosition,
 		EndPosition:     request.EndPosition,
 		StartedAt:       startedAt,
@@ -199,13 +322,39 @@ func (h *Handler) CreateSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httpresponse.Message(w, http.StatusCreated, "Success create reading session")
+	httpresponse.Respond(w, http.StatusCreated, result, nil)
+}
+
+func (h *Handler) Sessions(w http.ResponseWriter, r *http.Request) {
+	scheduleID := strings.TrimSpace(chi.URLParam(r, "id"))
+	if scheduleID == "" {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "schedule id is required"))
+		return
+	}
+
+	userID, ok := h.userID(w, r)
+	if !ok {
+		return
+	}
+
+	history, err := h.khatam.GetSessionHistory(r.Context(), scheduleID, userID)
+	if err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	httpresponse.Respond(w, http.StatusOK, history, nil)
 }
 
 func (h *Handler) Complete(w http.ResponseWriter, r *http.Request) {
 	scheduleID := strings.TrimSpace(chi.URLParam(r, "id"))
 	if scheduleID == "" {
 		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "schedule id is required"))
+		return
+	}
+
+	userID, ok := h.userID(w, r)
+	if !ok {
 		return
 	}
 
@@ -221,25 +370,32 @@ func (h *Handler) Complete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	_, err = h.khatam.CompleteSchedule(r.Context(), usecase.CompleteScheduleInput{
+	result, err := h.khatam.CompleteSchedule(r.Context(), usecase.CompleteScheduleInput{
 		ScheduleID:      scheduleID,
+		UserID:          userID,
 		EndPosition:     request.EndPosition,
 		EndedAt:         endedAt,
 		DurationSeconds: request.Duration,
 		RequestID:       request.RequestID,
+		Reflection:      request.Reflection,
 	})
 	if err != nil {
 		httpresponse.AppError(w, err)
 		return
 	}
 
-	httpresponse.Message(w, http.StatusOK, "Success complete reading schedule")
+	httpresponse.Respond(w, http.StatusOK, result, nil)
 }
 
 func (h *Handler) Regenerate(w http.ResponseWriter, r *http.Request) {
 	planID := strings.TrimSpace(chi.URLParam(r, "id"))
 	if planID == "" {
 		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "plan id is required"))
+		return
+	}
+
+	userID, ok := h.userID(w, r)
+	if !ok {
 		return
 	}
 
@@ -255,11 +411,117 @@ func (h *Handler) Regenerate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	plan, schedules, err := h.khatam.Regenerate(r.Context(), planID, targetDate)
+	if !entity.IsValidRegenerateOperation(request.Operation) {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "operation must be smart_recovery or target_change"))
+		return
+	}
+
+	plan, schedules, err := h.khatam.Regenerate(r.Context(), planID, userID, targetDate, request.Operation)
 	httpresponse.Respond(w, http.StatusOK, map[string]any{
 		"plan":      plan,
 		"schedules": schedules,
 	}, err)
+}
+
+// Pause jumps the plan until endDate. The plan stays active, past rows are
+// untouched, and the target date moves only on resume.
+func (h *Handler) Pause(w http.ResponseWriter, r *http.Request) {
+	planID := strings.TrimSpace(chi.URLParam(r, "id"))
+	if planID == "" {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "plan id is required"))
+		return
+	}
+
+	userID, ok := h.userID(w, r)
+	if !ok {
+		return
+	}
+
+	var request pauseRequest
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid JSON body"))
+		return
+	}
+
+	if strings.TrimSpace(request.EndDate) == "" {
+		httpresponse.AppError(w, apperror.New("PAUSE_END_DATE_REQUIRED", "endDate is required", 400))
+		return
+	}
+
+	endDate, err := timeutil.ParseDate(request.EndDate)
+	if err != nil {
+		httpresponse.AppError(w, apperror.New("PAUSE_END_DATE_REQUIRED", "endDate must be YYYY-MM-DD", 400))
+		return
+	}
+
+	result, err := h.khatam.Pause(r.Context(), usecase.PauseInput{
+		PlanID:     planID,
+		UserID:     userID,
+		EndDate:    endDate,
+		ReasonCode: parsePauseReason(request.ReasonCode),
+		ReasonNote: request.ReasonNote,
+		RequestID:  resolveOptional(request.RequestID),
+	})
+	if err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	httpresponse.Respond(w, http.StatusOK, result, nil)
+}
+
+// Resume ends the pause, shifts the target date by the days actually paused, and
+// rebuilds the schedule from the last recorded reading position.
+func (h *Handler) Resume(w http.ResponseWriter, r *http.Request) {
+	planID := strings.TrimSpace(chi.URLParam(r, "id"))
+	if planID == "" {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "plan id is required"))
+		return
+	}
+
+	userID, ok := h.userID(w, r)
+	if !ok {
+		return
+	}
+
+	var request resumeRequest
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil && !errors.Is(err, io.EOF) {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid JSON body"))
+		return
+	}
+
+	result, err := h.khatam.Resume(r.Context(), planID, userID, resolveOptional(request.RequestID))
+	if err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	httpresponse.Respond(w, http.StatusOK, result, nil)
+}
+
+func resolveOptional(value *string) string {
+	if value == nil {
+		return ""
+	}
+
+	return strings.TrimSpace(*value)
+}
+
+// parsePauseReason keeps an empty reason empty and passes anything else through,
+// so the usecase owns the list of accepted codes.
+func parsePauseReason(value *string) *entity.PauseReason {
+	if value == nil {
+		return nil
+	}
+
+	trimmed := strings.TrimSpace(*value)
+	if trimmed == "" {
+		return nil
+	}
+
+	reason := entity.PauseReason(trimmed)
+
+	return &reason
 }
 
 func (h *Handler) Cancel(w http.ResponseWriter, r *http.Request) {
@@ -269,7 +531,12 @@ func (h *Handler) Cancel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err := h.khatam.Cancel(r.Context(), planID)
+	userID, ok := h.userID(w, r)
+	if !ok {
+		return
+	}
+
+	err := h.khatam.Cancel(r.Context(), planID, userID)
 	if err != nil {
 		httpresponse.AppError(w, err)
 		return
@@ -285,9 +552,8 @@ func (h *Handler) Overview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userID := appmiddleware.UserID(r.Context())
-	if strings.TrimSpace(userID) == "" {
-		httpresponse.AppError(w, apperror.ErrUnauthorized)
+	userID, ok := h.userID(w, r)
+	if !ok {
 		return
 	}
 

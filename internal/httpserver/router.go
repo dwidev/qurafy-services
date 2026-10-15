@@ -7,11 +7,19 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
+	analyticshandler "qurafy-services/internal/analytics/handler"
 	authhandler "qurafy-services/internal/auth/handler"
+	grouphandler "qurafy-services/internal/group/handler"
 	khatamhandler "qurafy-services/internal/khatam/handler"
 	appmiddleware "qurafy-services/internal/middleware"
+	notificationhandler "qurafy-services/internal/notification/handler"
 	quranhandler "qurafy-services/internal/quran/handler"
+	recaphandler "qurafy-services/internal/recap/handler"
+	reminderhandler "qurafy-services/internal/reminder/handler"
+	savedversehandler "qurafy-services/internal/savedverse/handler"
 	settingshandler "qurafy-services/internal/settings/handler"
+	subscriptionhandler "qurafy-services/internal/subscription/handler"
+	userhandler "qurafy-services/internal/user/handler"
 	"qurafy-services/pkg/apperror"
 	"qurafy-services/pkg/database"
 	"qurafy-services/pkg/httpresponse"
@@ -19,22 +27,43 @@ import (
 )
 
 type Dependencies struct {
-	DB             database.Pinger
+	DB database.Pinger
+	// AuthReady reports whether the Firebase Auth client was built at startup.
+	// Firebase has no cheap liveness call, so readiness reflects the fact that
+	// token verification can run, not a per-request network round trip.
+	AuthReady      func() error
 	Redis          redis.Pinger
 	Auth           *authhandler.Handler
 	AuthMiddleware func(http.Handler) http.Handler
 	Khatam         *khatamhandler.Handler
+	Group          *grouphandler.Handler
 	Quran          *quranhandler.Handler
 	Settings       *settingshandler.Handler
+	SavedVerse     *savedversehandler.Handler
+	Analytics      *analyticshandler.Handler
+	Recaps         *recaphandler.Handler
+	Reminders      *reminderhandler.Handler
+	Notifications  *notificationhandler.Handler
+	Subscriptions  *subscriptionhandler.Handler
+	User           *userhandler.Handler
 	RateLimiter    func(http.Handler) http.Handler
-	BasicAuth      func(http.Handler) http.Handler
+	// JoinRateLimiter is a stricter limiter on POST /khatam/groups/join. The
+	// display code is short (6 chars, 30 bits), so brute-forcing it must be
+	// throttled far below the general limit.
+	JoinRateLimiter func(http.Handler) http.Handler
+	BasicAuth       func(http.Handler) http.Handler
 }
 
 func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 	router := chi.NewRouter()
 	router.Use(middleware.RequestID)
+	router.Use(appmiddleware.Timezone)
 	router.Use(appmiddleware.RequestLogger(logger))
 	router.Use(appmiddleware.Recoverer(logger))
+	// Cap every request body once, globally, rather than at each decode site: a
+	// new handler cannot then forget the limit. The one handler that already had
+	// a limit keeps its own, which is tighter and does not depend on this.
+	router.Use(appmiddleware.LimitBody)
 
 	router.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		httpresponse.JSON(w, http.StatusOK, map[string]string{"status": "ok"})
@@ -48,6 +77,12 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 		if err := dependencies.Redis.Ping(request.Context()); err != nil {
 			httpresponse.AppError(w, apperror.ErrRedisUnavailable)
 			return
+		}
+		if dependencies.AuthReady != nil {
+			if err := dependencies.AuthReady(); err != nil {
+				httpresponse.AppError(w, apperror.ErrGoogleTokenInvalid)
+				return
+			}
 		}
 		httpresponse.JSON(w, http.StatusOK, map[string]string{"status": "ready"})
 	})
@@ -63,33 +98,176 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 			auth.With(dependencies.AuthMiddleware).Post("/logout", dependencies.Auth.Logout)
 		})
 
+		api.Route("/me", func(me chi.Router) {
+			me.Use(dependencies.AuthMiddleware)
+			me.Get("/entitlements", dependencies.Subscriptions.Entitlements)
+			me.Get("/timezone", dependencies.User.GetTimezone)
+			me.With(dependencies.RateLimiter).Put("/timezone", dependencies.User.UpdateTimezone)
+		})
+
+		api.Route("/subscriptions", func(subs chi.Router) {
+			// The webhook is public by design: the store calls it without a
+			// session, and the verifier authenticates the request instead. Play's
+			// arrives as a Pub/Sub push (OIDC bearer), Apple's as a signedPayload
+			// JWS. It is still rate limited: verification runs a certificate chain
+			// and an ECDSA check per request, so an unauthenticated flood is a CPU
+			// cost even though no request can be trusted.
+			subs.With(dependencies.RateLimiter).Post("/webhook/{provider}", dependencies.Subscriptions.Webhook)
+
+			// The catalogue is safe to read once signed in; prices come from the
+			// store SDK on the client.
+			subs.With(dependencies.AuthMiddleware).Get("/plans", dependencies.Subscriptions.Plans)
+
+			// Verifying a purchase writes an entitlement, so it needs a session
+			// and a rate limit: a weak limit keeps someone from hammering the
+			// store through us with guessed tokens.
+			subs.With(dependencies.AuthMiddleware, dependencies.RateLimiter).
+				Post("/verify", dependencies.Subscriptions.Verify)
+		})
+
 		api.Route("/tracker/khatam", func(khatam chi.Router) {
 			khatam.Use(dependencies.AuthMiddleware)
 
-			khatam.Post("/plans", dependencies.Khatam.CreatePlan)
+			// Rute tulis dan rute mahal diberi limiter: membuat plan men-generate
+			// seluruh jadwal, regenerate membangunnya ulang, dan mencatat sesi
+			// menulis rollup analytics. Limiter mengenali pemanggil lewat sesi,
+			// jadi batasnya per pengguna, bukan per alamat.
+			khatam.With(dependencies.RateLimiter).Post("/plans", dependencies.Khatam.CreatePlan)
 			khatam.Get("/plans/active", dependencies.Khatam.ActivePlan)
+			khatam.Get("/plans/archive/export", dependencies.Khatam.ExportArchives)
+			khatam.Get("/plans", dependencies.Khatam.ListArchives)
+			khatam.Get("/plans/{id}/archive/share", dependencies.Khatam.ArchiveShareSummary)
+			khatam.Get("/plans/{id}/archive", dependencies.Khatam.Archive)
 			khatam.Get("/plans/{id}", dependencies.Khatam.Detail)
 			khatam.Get("/plans/{id}/schedules", dependencies.Khatam.Schedules)
 			khatam.Get("/plans/{id}/overview", dependencies.Khatam.Overview)
 			khatam.Get("/today", dependencies.Khatam.Today)
-			khatam.Post("/schedules/{id}/sessions", dependencies.Khatam.CreateSession)
+			khatam.Get("/schedules/{id}/sessions", dependencies.Khatam.Sessions)
+			khatam.With(dependencies.RateLimiter).Post("/schedules/{id}/sessions", dependencies.Khatam.CreateSession)
 			khatam.With(dependencies.RateLimiter).Post("/schedules/{id}/complete", dependencies.Khatam.Complete)
-			khatam.Post("/plans/{id}/regenerate", dependencies.Khatam.Regenerate)
-			khatam.Post("/plans/{id}/cancel", dependencies.Khatam.Cancel)
+			khatam.With(dependencies.RateLimiter).Post("/plans/{id}/regenerate", dependencies.Khatam.Regenerate)
+			khatam.With(dependencies.RateLimiter).Post("/plans/{id}/cancel", dependencies.Khatam.Cancel)
+			khatam.With(dependencies.RateLimiter).Post("/plans/{id}/pause", dependencies.Khatam.Pause)
+			khatam.With(dependencies.RateLimiter).Post("/plans/{id}/resume", dependencies.Khatam.Resume)
+		})
+
+		// Khatam Bareng — kelompok khatam estafet. Prefix dari
+		// docs/features/khatam-group.md §6. Literal "me", "history", "join",
+		// "user-search", "invitations" didaftarkan sebelum "/{groupId}" agar chi
+		// tidak salah mencocokkannya sebagai id grup.
+		api.Route("/khatam/groups", func(groups chi.Router) {
+			groups.Use(dependencies.AuthMiddleware)
+			groups.Use(dependencies.RateLimiter)
+
+			groups.Get("/me", dependencies.Group.Me)
+			groups.Get("/history", dependencies.Group.History)
+			groups.Get("/history/{groupId}", dependencies.Group.HistoryDetail)
+			groups.Get("/user-search", dependencies.Group.UserSearch)
+			groups.Get("/invitations", dependencies.Group.Invitations)
+			// /join menerima kode 6 karakter (30 bit): diberi limiter lebih
+			// ketat agar tidak bisa disapu brute-force.
+			groups.With(dependencies.JoinRateLimiter).Post("/join", dependencies.Group.Join)
+
+			groups.Post("/", dependencies.Group.Create)
+			groups.Get("/{groupId}", dependencies.Group.Detail)
+			groups.Get("/{groupId}/relay-slots", dependencies.Group.RelaySlots)
+			groups.Post("/{groupId}/start", dependencies.Group.Start)
+			groups.Post("/{groupId}/relay-slots/{slotId}/take", dependencies.Group.TakeSlot)
+			groups.Post("/{groupId}/relay-slots/regenerate", dependencies.Group.RegenerateRelay)
+			groups.Get("/{groupId}/invite", dependencies.Group.InviteInfo)
+			groups.Post("/{groupId}/invite/close", dependencies.Group.CloseInvite)
+			groups.Post("/{groupId}/invite/reopen", dependencies.Group.ReopenInvite)
+			groups.Post("/{groupId}/invitations/accept", dependencies.Group.AcceptInvitation)
+			groups.Post("/{groupId}/invitations/reject", dependencies.Group.RejectInvitation)
+			groups.Patch("/{groupId}", dependencies.Group.UpdateSettings)
+			groups.Put("/{groupId}/privacy", dependencies.Group.UpdatePrivacy)
+			groups.Delete("/{groupId}/membership", dependencies.Group.Leave)
+			groups.Delete("/{groupId}", dependencies.Group.Delete)
+			groups.Post("/{groupId}/restore", dependencies.Group.Restore)
+			groups.Get("/{groupId}/analytics", dependencies.Group.Analytics)
+			groups.Get("/{groupId}/analytics/relay/{userId}", dependencies.Group.MemberRelayAnalytics)
+			groups.Post("/{groupId}/sessions", dependencies.Group.CreateSession)
+			groups.Get("/{groupId}/sessions", dependencies.Group.SessionHistory)
 		})
 
 		api.Route("/quran", func(quran chi.Router) {
+			// The content routes are public and read-only, so they carry no
+			// session check; the general limiter still applies so a public read
+			// path cannot be used to hammer the database for free.
+			quran.Use(dependencies.RateLimiter)
+
+			quran.Get("/metadata", dependencies.Quran.Metadata)
 			quran.Get("/chapters", dependencies.Quran.Chapters)
 			quran.Get("/chapters/{chapter}/verses", dependencies.Quran.VersesByChapter)
 			quran.Get("/juz/{juz}/verses", dependencies.Quran.VersesByJuz)
 			quran.With(dependencies.AuthMiddleware).Get("/schedules/{id}/verses", dependencies.Quran.VersesBySchedule)
+			quran.With(dependencies.AuthMiddleware).Get("/groups/{groupId}/relay-slots/{slotId}/verses", dependencies.Quran.VersesByRelaySlot)
+			quran.Get("/recitations", dependencies.Quran.Recitations)
+			quran.Get("/recitations/{recitationId}/chapters/{chapter}", dependencies.Quran.ChapterRecitation)
+			quran.Get("/recitations/{recitationId}/verses/{verseKey}", dependencies.Quran.AyahRecitation)
 		})
 
 		api.Route("/settings", func(settings chi.Router) {
 			settings.Use(dependencies.AuthMiddleware)
 
 			settings.Get("/", dependencies.Settings.Get)
-			settings.Patch("/", dependencies.Settings.Update)
+			settings.With(dependencies.RateLimiter).Patch("/", dependencies.Settings.Update)
+		})
+
+		api.Route("/saved-verses", func(savedVerses chi.Router) {
+			savedVerses.Use(dependencies.AuthMiddleware)
+
+			// Baca tidak dibatasi; yang menulis diberi limiter supaya jalur tulis
+			// tidak bisa dibanjiri.
+			savedVerses.Get("/", dependencies.SavedVerse.List)
+			savedVerses.With(dependencies.RateLimiter).Delete("/", dependencies.SavedVerse.Delete)
+			savedVerses.With(dependencies.RateLimiter).Post("/favorite", dependencies.SavedVerse.ToggleFavorite)
+			savedVerses.With(dependencies.RateLimiter).Post("/bookmark", dependencies.SavedVerse.CreateBookmark)
+			savedVerses.With(dependencies.RateLimiter).Patch("/bookmark/{id}", dependencies.SavedVerse.UpdateBookmarkNote)
+			savedVerses.With(dependencies.RateLimiter).Delete("/{id}", dependencies.SavedVerse.Delete)
+			savedVerses.Get("/status", dependencies.SavedVerse.Status)
+		})
+
+		api.Route("/analytics", func(analytics chi.Router) {
+			analytics.Use(dependencies.AuthMiddleware)
+
+			analytics.Get("/", dependencies.Analytics.GetAnalytics)
+			analytics.Get("/yearly", dependencies.Analytics.GetYearlyAnalytics)
+		})
+
+		api.Route("/recaps", func(recaps chi.Router) {
+			recaps.Use(dependencies.AuthMiddleware)
+
+			// Recap mingguan mengagregasi data; limiter menjaga perhitungan ini
+			// tidak dipanggil berulang dalam waktu singkat.
+			recaps.With(dependencies.RateLimiter).Get("/weekly", dependencies.Recaps.GetWeeklyRecap)
+		})
+
+		api.Route("/reminders", func(reminders chi.Router) {
+			reminders.Use(dependencies.AuthMiddleware)
+
+			reminders.Get("/", dependencies.Reminders.Get)
+			reminders.With(dependencies.RateLimiter).Patch("/", dependencies.Reminders.Update)
+			reminders.With(dependencies.RateLimiter).Post("/disable", dependencies.Reminders.Disable)
+			reminders.With(dependencies.RateLimiter).Post("/devices", dependencies.Reminders.RegisterDevice)
+			reminders.With(dependencies.RateLimiter).Delete("/devices", dependencies.Reminders.UnregisterDevice)
+			// "opened" ditulis setiap kali pengguna membuka notifikasi, jadi ia
+			// paling mudah terpanggil beruntun; limiter menahannya.
+			reminders.With(dependencies.RateLimiter).Post("/{id}/opened", dependencies.Reminders.RecordOpen)
+		})
+
+		api.Route("/notifications", func(notifications chi.Router) {
+			notifications.Use(dependencies.AuthMiddleware)
+
+			// The literal paths are registered before "/{id}" so chi does not
+			// match "preferences" and "unread-count" as ids. The same hazard is
+			// already handled for "/saved-verses/status".
+			notifications.Get("/", dependencies.Notifications.Get)
+			notifications.Get("/unread-count", dependencies.Notifications.UnreadCount)
+			notifications.Get("/preferences", dependencies.Notifications.GetPreferences)
+			notifications.Patch("/preferences", dependencies.Notifications.UpdatePreferences)
+			notifications.Post("/read-all", dependencies.Notifications.ReadAll)
+			notifications.Patch("/{id}", dependencies.Notifications.Update)
 		})
 	})
 

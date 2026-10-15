@@ -1,0 +1,541 @@
+package usecase
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math"
+	"time"
+
+	"qurafy-services/internal/analytics/entity"
+	"qurafy-services/pkg/apperror"
+	"qurafy-services/pkg/entitlement"
+	"qurafy-services/pkg/timeutil"
+)
+
+const (
+	defaultDays        = 35
+	minDays            = 7
+	maxDays            = 90
+	defaultRecentLimit = 5
+	minRecentLimit     = 1
+	maxRecentLimit     = 20
+	maxWeekOffset      = 260
+	cacheTTL           = 1 * time.Hour
+)
+
+type AnalyticsParams struct {
+	Month       int
+	Year        int
+	WeekOffset  int
+	Days        int
+	RecentLimit int
+}
+
+func (s *Service) GetAnalytics(ctx context.Context, userID string, params AnalyticsParams) (entity.AnalyticsData, error) {
+	if userID == "" {
+		return entity.AnalyticsData{}, apperror.ErrUnauthorized
+	}
+
+	// Gate: the historical retrospective is a Pro feature. The daily progress
+	// endpoints (/plans/active, /plans/:id/overview) live in khatam and stay free.
+	tier, err := s.tierFor(ctx, userID)
+	if err != nil {
+		return entity.AnalyticsData{}, err
+	}
+	if tier != entitlement.TierPro {
+		return entity.AnalyticsData{}, apperror.ErrAnalyticsProRequired
+	}
+
+	today := timeutil.Today(ctx)
+	targetMonth := params.Month
+	if targetMonth < 1 || targetMonth > 12 {
+		targetMonth = int(today.Month())
+	}
+
+	targetYear := params.Year
+	if targetYear <= 0 {
+		targetYear = today.Year()
+	}
+
+	days := params.Days
+	if days <= 0 {
+		days = defaultDays
+	}
+	if days < minDays {
+		days = minDays
+	}
+	if days > maxDays {
+		days = maxDays
+	}
+
+	recentLimit := params.RecentLimit
+	if recentLimit <= 0 {
+		recentLimit = defaultRecentLimit
+	}
+	if recentLimit < minRecentLimit {
+		recentLimit = minRecentLimit
+	}
+	if recentLimit > maxRecentLimit {
+		recentLimit = maxRecentLimit
+	}
+
+	// weekOffset navigates the weekly view (and the thisWeek/lastWeek comparison)
+	// backwards: 0 = current week, 1 = previous week, and so on. Negative values
+	// are clamped to 0 so the parameter can never look into the future.
+	weekOffset := params.WeekOffset
+	if weekOffset < 0 {
+		weekOffset = 0
+	}
+	if weekOffset > maxWeekOffset {
+		weekOffset = maxWeekOffset
+	}
+
+	cacheKey := fmt.Sprintf("analytics:global:%s:%s:%d:%d:%d:%d:%d", userID, today.Format(timeutil.DateFormat), targetMonth, targetYear, weekOffset, days, recentLimit)
+	if s.cache != nil {
+		if cached, found, err := s.cache.Get(ctx, cacheKey); err == nil && found && cached != "" {
+			var data entity.AnalyticsData
+			if jsonErr := json.Unmarshal([]byte(cached), &data); jsonErr == nil {
+				return data, nil
+			}
+		}
+	}
+
+	monthStart := time.Date(targetYear, time.Month(targetMonth), 1, 0, 0, 0, 0, time.UTC)
+	monthEnd := monthStart.AddDate(0, 1, -1)
+
+	daysStart := today.AddDate(0, 0, -(days - 1))
+	queryStart := daysStart
+	if monthStart.Before(queryStart) {
+		queryStart = monthStart
+	}
+	queryEnd := today
+	if monthEnd.After(queryEnd) {
+		queryEnd = monthEnd
+	}
+
+	// Weekly view follows weekOffset; when weekOffset > 0 the range is the full
+	// Monday-Sunday of that past week, otherwise it runs up to today like before.
+	thisWeekStart, thisWeekEnd := timeutil.ThisWeekRange(today)
+	lastWeekStart, lastWeekEnd := timeutil.LastWeekRange(today)
+	if weekOffset > 0 {
+		weekStart, weekEnd := timeutil.WeekRangeOffset(today, weekOffset)
+		prevStart, prevEnd := timeutil.WeekRangeOffset(today, weekOffset+1)
+		thisWeekStart, thisWeekEnd = weekStart, weekEnd
+		lastWeekStart, lastWeekEnd = prevStart, prevEnd
+	}
+
+	// widen the dailyStats window so a back-dated week is always covered
+	if thisWeekStart.Before(queryStart) {
+		queryStart = thisWeekStart
+	}
+	if lastWeekStart.Before(queryStart) {
+		queryStart = lastWeekStart
+	}
+
+	// Monthly comparison follows the selected month. The current month keeps the
+	// "1st up to today" shape; a past month is compared as a full month against
+	// the full month before it.
+	thisMonthStart, thisMonthEnd := timeutil.ThisMonthRange(today)
+	lastMonthStart, lastMonthEnd := timeutil.LastMonthRange(today)
+	if targetMonth != int(today.Month()) || targetYear != today.Year() {
+		thisMonthStart, thisMonthEnd = monthStart, monthEnd
+		prevStart, prevEnd := timeutil.MonthRange(monthStart.AddDate(0, -1, 0).Year(), monthStart.AddDate(0, -1, 0).Month())
+		lastMonthStart, lastMonthEnd = prevStart, prevEnd
+	}
+
+	summary, err := s.repo.FindSummary(ctx, userID, today)
+	if err != nil {
+		return entity.AnalyticsData{}, err
+	}
+
+	pauseRanges := s.pauseRanges(ctx, userID)
+	applyStreakStaleness(&summary, today, pauseRanges)
+
+	dailyStats, totalDistSeconds, err := s.repo.FindDailyStatsRange(ctx, userID, queryStart, queryEnd)
+	if err != nil {
+		return entity.AnalyticsData{}, err
+	}
+
+	comparison, err := s.repo.GetComparison(
+		ctx,
+		userID,
+		thisWeekStart, thisWeekEnd,
+		lastWeekStart, lastWeekEnd,
+		thisMonthStart, thisMonthEnd,
+		lastMonthStart, lastMonthEnd,
+	)
+	if err != nil {
+		return entity.AnalyticsData{}, err
+	}
+
+	recentSessions, err := s.repo.FindRecentSessions(ctx, userID, recentLimit)
+	if err != nil {
+		return entity.AnalyticsData{}, err
+	}
+
+	completedPlans, err := s.repo.FindCompletedPlans(ctx, userID)
+	if err != nil {
+		return entity.AnalyticsData{}, err
+	}
+
+	speedInsight := computeSpeedInsight(summary.TotalReadingSeconds, summary.TotalPagesRead, totalDistSeconds)
+	weeklyOverview := computeWeeklyOverview(thisWeekStart, today, dailyStats)
+	monthlyOverview := computeMonthlyOverview(monthStart, monthEnd, today, dailyStats, pauseRanges)
+
+	result := entity.AnalyticsData{
+		Summary:         summary,
+		WeeklyOverview:  weeklyOverview,
+		MonthlyOverview: monthlyOverview,
+		SpeedInsight:    speedInsight,
+		Comparison:      comparison,
+		RecentSessions:  recentSessions,
+		CompletedPlans:  completedPlans,
+	}
+
+	if s.cache != nil {
+		if marshaled, mErr := json.Marshal(result); mErr == nil {
+			_ = s.cache.Set(ctx, cacheKey, string(marshaled), cacheTTL)
+		}
+	}
+
+	return result, nil
+}
+
+func computeSpeedInsight(totalSeconds, totalPages int, distSeconds entity.TimeDistribution) entity.SpeedInsight {
+	avgMinutes := 0.0
+	if totalPages > 0 && totalSeconds > 0 {
+		avg := (float64(totalSeconds) / 60.0) / float64(totalPages)
+		avgMinutes = math.Round(avg*10) / 10
+	}
+
+	sumSeconds := distSeconds.Subuh + distSeconds.Dhuha + distSeconds.Dzuhur +
+		distSeconds.Ashar + distSeconds.Maghrib + distSeconds.Isya + distSeconds.Night
+
+	pctDist := entity.TimeDistribution{}
+	primeKey := "subuh"
+	maxSec := -1
+
+	keys := []struct {
+		key string
+		sec int
+		set func(int)
+	}{
+		{"subuh", distSeconds.Subuh, func(v int) { pctDist.Subuh = v }},
+		{"dhuha", distSeconds.Dhuha, func(v int) { pctDist.Dhuha = v }},
+		{"dzuhur", distSeconds.Dzuhur, func(v int) { pctDist.Dzuhur = v }},
+		{"ashar", distSeconds.Ashar, func(v int) { pctDist.Ashar = v }},
+		{"maghrib", distSeconds.Maghrib, func(v int) { pctDist.Maghrib = v }},
+		{"isya", distSeconds.Isya, func(v int) { pctDist.Isya = v }},
+		{"night", distSeconds.Night, func(v int) { pctDist.Night = v }},
+	}
+
+	for _, item := range keys {
+		if item.sec > maxSec {
+			maxSec = item.sec
+			primeKey = item.key
+		}
+	}
+
+	if sumSeconds > 0 {
+		totalPct := 0
+		for _, item := range keys {
+			pct := int(math.Round(float64(item.sec) * 100.0 / float64(sumSeconds)))
+			item.set(pct)
+			totalPct += pct
+		}
+
+		diff := 100 - totalPct
+		if diff != 0 {
+			for _, item := range keys {
+				if item.key == primeKey {
+					item.set(item.sec*100/sumSeconds + diff)
+					break
+				}
+			}
+		}
+	}
+
+	return entity.SpeedInsight{
+		AverageMinutesPerPage: avgMinutes,
+		PrimeTimeWindow:       timeutil.PrayerWindowLabel(primeKey),
+		TimeDistribution:      pctDist,
+	}
+}
+
+var indonesianDays = []string{"Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"}
+var indonesianMonths = []string{
+	"", "Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des",
+}
+var indonesianFullMonths = []string{
+	"", "Januari", "Februari", "Maret", "April", "Mei", "Juni",
+	"Juli", "Agustus", "September", "Oktober", "November", "Desember",
+}
+
+func computeWeeklyOverview(thisWeekMonday, today time.Time, dailyStats []entity.DailyStat) entity.WeeklyOverview {
+	// Baris rollup ber-scope: satu hari bisa punya entri personal DAN grup.
+	// Simpan keduanya terpisah lalu tampilkan sebagai dua segmen (stack).
+	type daySegments struct {
+		personal entity.DailyStat
+		group    entity.DailyStat
+		hasP     bool
+		hasG     bool
+	}
+	dailyMap := make(map[string]*daySegments, len(dailyStats))
+	for _, ds := range dailyStats {
+		seg, ok := dailyMap[ds.Date]
+		if !ok {
+			seg = &daySegments{}
+			dailyMap[ds.Date] = seg
+		}
+		if ds.Scope == "group" {
+			seg.group = ds
+			seg.hasG = true
+		} else {
+			seg.personal = ds
+			seg.hasP = true
+		}
+	}
+
+	sunday := thisWeekMonday.AddDate(0, 0, 6)
+	var weekRange string
+	if thisWeekMonday.Month() == sunday.Month() {
+		weekRange = fmt.Sprintf("%d - %d %s %d", thisWeekMonday.Day(), sunday.Day(), indonesianMonths[thisWeekMonday.Month()], sunday.Year())
+	} else {
+		weekRange = fmt.Sprintf("%d %s - %d %s %d", thisWeekMonday.Day(), indonesianMonths[thisWeekMonday.Month()], sunday.Day(), indonesianMonths[sunday.Month()], sunday.Year())
+	}
+
+	bars := make([]entity.WeeklyBar, 7)
+	totalDurationSeconds := 0
+	totalGroupDurationSeconds := 0
+	totalPagesRead := 0
+	totalGroupPagesRead := 0
+
+	for i := range 7 {
+		d := thisWeekMonday.AddDate(0, 0, i)
+		dateStr := d.Format(timeutil.DateFormat)
+		personalSeconds, personalPages := 0, 0
+		groupSeconds, groupPages := 0, 0
+		isTargetMet := false
+
+		if seg, ok := dailyMap[dateStr]; ok {
+			if seg.hasP {
+				personalSeconds = seg.personal.DurationSeconds
+				personalPages = seg.personal.PagesRead
+				// Target harian adalah disiplin pribadi: hanya segmen personal
+				// yang boleh menandai target tercapai.
+				isTargetMet = seg.personal.IsTargetMet
+			}
+			if seg.hasG {
+				groupSeconds = seg.group.DurationSeconds
+				groupPages = seg.group.PagesRead
+			}
+		}
+
+		totalDurationSeconds += personalSeconds
+		totalGroupDurationSeconds += groupSeconds
+		totalPagesRead += personalPages
+		totalGroupPagesRead += groupPages
+
+		bars[i] = entity.WeeklyBar{
+			Day:                  indonesianDays[i],
+			Date:                 dateStr,
+			DurationMinutes:      timeutil.SecondsToMinutes(personalSeconds),
+			GroupDurationMinutes: timeutil.SecondsToMinutes(groupSeconds),
+			PagesRead:            personalPages,
+			GroupPagesRead:       groupPages,
+			IsTargetMet:          isTargetMet,
+			IsToday:              timeutil.EqualDate(d, today),
+		}
+	}
+
+	return entity.WeeklyOverview{
+		WeekRange:                 weekRange,
+		TotalDurationSeconds:      totalDurationSeconds,
+		TotalGroupDurationSeconds: totalGroupDurationSeconds,
+		TotalPagesRead:            totalPagesRead,
+		TotalGroupPagesRead:       totalGroupPagesRead,
+		DailyTargetMinutes:        20,
+		Bars:                      bars,
+	}
+}
+
+func computeMonthlyOverview(monthStart, monthEnd, today time.Time, dailyStats []entity.DailyStat, pauseRanges entity.PauseRanges) entity.MonthlyOverview {
+	// Baris rollup ber-scope: satu hari bisa punya entri personal DAN grup.
+	type daySegments struct {
+		personal entity.DailyStat
+		group    entity.DailyStat
+		hasP     bool
+		hasG     bool
+	}
+	dailyMap := make(map[string]*daySegments, len(dailyStats))
+	for _, ds := range dailyStats {
+		seg, ok := dailyMap[ds.Date]
+		if !ok {
+			seg = &daySegments{}
+			dailyMap[ds.Date] = seg
+		}
+		if ds.Scope == "group" {
+			seg.group = ds
+			seg.hasG = true
+		} else {
+			seg.personal = ds
+			seg.hasP = true
+		}
+	}
+
+	monthInt := int(monthStart.Month())
+	yearInt := monthStart.Year()
+	totalDaysInMonth := monthEnd.Day()
+
+	monthName := indonesianFullMonths[monthInt]
+	monthLabel := fmt.Sprintf("1 - %d %s %d", totalDaysInMonth, monthName, yearInt)
+
+	totalDurationSeconds := 0
+	totalPagesRead := 0
+	totalVersesRead := 0
+
+	calendar := make([]entity.MonthlyCalendarDay, totalDaysInMonth)
+	dailyDurSec := make([]int, totalDaysInMonth)
+
+	for d := 1; d <= totalDaysInMonth; d++ {
+		curDate := time.Date(yearInt, monthStart.Month(), d, 0, 0, 0, 0, time.UTC)
+		dateStr := curDate.Format(timeutil.DateFormat)
+
+		durSec := 0
+		pages := 0
+		verses := 0
+		groupSec := 0
+		groupPages := 0
+
+		if seg, ok := dailyMap[dateStr]; ok {
+			if seg.hasP {
+				durSec = seg.personal.DurationSeconds
+				pages = seg.personal.PagesRead
+				verses = seg.personal.VersesRead
+			}
+			if seg.hasG {
+				groupSec = seg.group.DurationSeconds
+				groupPages = seg.group.PagesRead
+			}
+		}
+
+		dailyDurSec[d-1] = durSec
+		totalDurationSeconds += durSec
+		totalPagesRead += pages
+		totalVersesRead += verses
+
+		// Satu hari dianggap "completed" bila ada bacaan personal MAUPUN grup.
+		var status string
+		if durSec > 0 || pages > 0 || groupSec > 0 || groupPages > 0 {
+			status = "completed"
+		} else if timeutil.EqualDate(curDate, today) {
+			status = "today"
+		} else if pauseRanges.Covers(curDate) {
+			// A paused day is neither a failure nor a reading day.
+			status = "paused"
+		} else if curDate.Before(today) {
+			status = "missed"
+		} else {
+			status = "upcoming"
+		}
+
+		calendar[d-1] = entity.MonthlyCalendarDay{
+			Date:            dateStr,
+			DayNumber:       d,
+			Status:          status,
+			DurationMinutes: timeutil.SecondsToMinutes(durSec),
+			GroupMinutes:    timeutil.SecondsToMinutes(groupSec),
+			PagesRead:       pages,
+			GroupPagesRead:  groupPages,
+		}
+	}
+
+	weeksBreakdown := make([]entity.MonthlyWeekBreakdown, 4)
+	weekBuckets := [4][2]int{
+		{1, 7},
+		{8, 14},
+		{15, 21},
+		{22, totalDaysInMonth},
+	}
+
+	shortMonth := indonesianMonths[monthInt]
+	for i, bucket := range weekBuckets {
+		startDay, endDay := bucket[0], bucket[1]
+		wPages := 0
+		wGroupPages := 0
+		wDurationSec := 0
+		wGroupSec := 0
+		wActiveDays := 0
+
+		for d := startDay; d <= endDay; d++ {
+			calDay := calendar[d-1]
+			if calDay.PagesRead > 0 || dailyDurSec[d-1] > 0 || calDay.GroupPagesRead > 0 || calDay.GroupMinutes > 0 {
+				wActiveDays++
+			}
+			wPages += calDay.PagesRead
+			wGroupPages += calDay.GroupPagesRead
+			wDurationSec += dailyDurSec[d-1]
+			wGroupSec += calDay.GroupMinutes * 60
+		}
+
+		weeksBreakdown[i] = entity.MonthlyWeekBreakdown{
+			WeekNumber:      i + 1,
+			Label:           fmt.Sprintf("%d - %d %s", startDay, endDay, shortMonth),
+			PagesRead:       wPages,
+			GroupPagesRead:  wGroupPages,
+			DurationMinutes: timeutil.SecondsToMinutes(wDurationSec),
+			GroupMinutes:    timeutil.SecondsToMinutes(wGroupSec),
+			ActiveDays:      wActiveDays,
+		}
+	}
+
+	juzEstimate := math.Round((float64(totalPagesRead)/20.0)*10) / 10
+	completionPercentage := int(math.Round((float64(totalPagesRead) / 604.0) * 100.0))
+
+	return entity.MonthlyOverview{
+		Month:                monthName,
+		Year:                 yearInt,
+		MonthLabel:           monthLabel,
+		TotalDurationSeconds: totalDurationSeconds,
+		TotalPagesRead:       totalPagesRead,
+		TotalVersesRead:      totalVersesRead,
+		JuzEstimate:          juzEstimate,
+		CompletionPercentage: completionPercentage,
+		WeeksBreakdown:       weeksBreakdown,
+		Calendar:             calendar,
+	}
+}
+
+// applyStreakStaleness zeroes a streak that has really lapsed: the last reading day
+// is older than yesterday and the missing days were not paused. A gap made only of
+// paused days is frozen, so the streak survives the pause (BR-PAUSE-7).
+func applyStreakStaleness(summary *entity.Summary, today time.Time, pauseRanges entity.PauseRanges) {
+	if summary.LastActiveDate == nil {
+		return
+	}
+
+	lastActive, err := timeutil.ParseDate(*summary.LastActiveDate)
+	if err != nil {
+		return
+	}
+
+	lastActive = timeutil.DateOnly(lastActive)
+	yesterday := timeutil.DateOnly(today).AddDate(0, 0, -1)
+
+	if !lastActive.Before(yesterday) {
+		return
+	}
+
+	if pauseRanges.FreezesGap(lastActive, timeutil.DateOnly(today)) {
+		return
+	}
+
+	summary.CurrentStreak = 0
+}
+
+// GlobalCachePattern is the owner of the analytics cache key shape. Other domains
+// invalidate through this helper instead of hardcoding the format.
+func GlobalCachePattern(userID string) string {
+	return "analytics:global:" + userID + ":*"
+}

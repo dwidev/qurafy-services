@@ -23,6 +23,8 @@ type updateSettingsRequest struct {
 	Theme               *string `json:"theme"`
 	ReaderMode          *string `json:"readerMode"`
 	ArabicFontSize      *int    `json:"arabicFontSize"`
+	ArabicFontFamily    *string `json:"arabicFontFamily"`
+	RecitationID        *int    `json:"recitationId"`
 	ShowTranslation     *bool   `json:"showTranslation"`
 	ShowTransliteration *bool   `json:"showTransliteration"`
 }
@@ -56,6 +58,8 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		Theme:               request.Theme,
 		ReaderMode:          request.ReaderMode,
 		ArabicFontSize:      request.ArabicFontSize,
+		ArabicFontFamily:    request.ArabicFontFamily,
+		RecitationID:        request.RecitationID,
 		ShowTranslation:     request.ShowTranslation,
 		ShowTransliteration: request.ShowTransliteration,
 	})

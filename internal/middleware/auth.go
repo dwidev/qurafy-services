@@ -30,6 +30,14 @@ func UserID(ctx context.Context) string {
 	return principal.UserID
 }
 
+// WithPrincipal returns a context carrying the given principal. It exists so
+// tests can exercise handlers that read the authenticated user without standing
+// up the JWT middleware; production wiring always sets the principal through
+// JWTAuth.
+func WithPrincipal(ctx context.Context, principal Principal) context.Context {
+	return context.WithValue(ctx, contextKey{}, principal)
+}
+
 func JWTAuth(auth *usecase.Service) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -7,68 +7,86 @@ import (
 	"qurafy-services/internal/khatam/entity"
 	"qurafy-services/pkg/apperror"
 	"qurafy-services/pkg/timeutil"
-
-	"github.com/google/uuid"
 )
 
-func (s *Service) Regenerate(ctx context.Context, planID string, targetDate time.Time) (entity.KhatamPlan, []entity.PlanSchedule, error) {
-	plan, ok, err := s.plans.FindByID(ctx, planID)
+// Regenerate recomputes the remaining schedule from the last recorded reading
+// position. It shares one engine with resume (see schedule_engine.go) and writes
+// inside a single transaction.
+func (s *Service) Regenerate(ctx context.Context, planID, userID string, targetDate time.Time, operation entity.RegenerateOperation) (entity.KhatamPlan, []entity.PlanSchedule, error) {
+	if !entity.IsValidRegenerateOperation(operation) {
+		return entity.KhatamPlan{}, nil, apperror.WithMessage(apperror.ErrInvalidRequest, "operation must be smart_recovery or target_change")
+	}
+
+	plan, err := s.ownedPlan(ctx, planID, userID)
 	if err != nil {
 		return entity.KhatamPlan{}, nil, err
 	}
 
-	if !ok {
-		return entity.KhatamPlan{}, nil, apperror.ErrInvalidRequest
-	}
-
-	today := timeutil.Today()
+	today := timeutil.Today(ctx)
 	targetDate = timeutil.DateOnly(targetDate)
 
 	if timeutil.BeforeDate(targetDate, today) {
 		return entity.KhatamPlan{}, nil, apperror.WithMessage(apperror.ErrInvalidRequest, "target date must be today or in the future")
 	}
 
-	resumePos := plan.StartPosition
-	if lastCompleted, found, lookupErr := s.schedules.FindLastCompletedByPlanID(ctx, planID); lookupErr == nil && found {
-		resumePos = nextPosition(lastCompleted.EndPosition)
-	}
-
-	if err := s.plans.UpdateTargetDate(ctx, planID, targetDate); err != nil {
-		return entity.KhatamPlan{}, nil, err
-	}
-
-	if err := s.schedules.DeleteFutureByPlanID(ctx, planID, today); err != nil {
-		return entity.KhatamPlan{}, nil, err
-	}
-
-	schedules, err := GenerateSchedules(resumePos, today, targetDate)
+	anchor, err := s.resolveRebuildAnchor(ctx, plan, today)
 	if err != nil {
 		return entity.KhatamPlan{}, nil, err
 	}
 
-	existingSchedules, err := s.schedules.FindByPlanID(ctx, planID)
+	if isFinalKhatamVerse(highestPosValue(anchor.HighestPos, plan.StartPosition)) {
+		return entity.KhatamPlan{}, nil, apperror.WithMessage(apperror.ErrInvalidRequest, "plan is already completed")
+	}
+
+	if timeutil.BeforeDate(targetDate, anchor.StartDate) {
+		return entity.KhatamPlan{}, nil, apperror.WithMessage(apperror.ErrInvalidRequest, "target date must be on or after schedule start date")
+	}
+
+	ktx, txn, err := s.beginLockedTx(ctx, planID)
 	if err != nil {
 		return entity.KhatamPlan{}, nil, err
 	}
 
-	dayOffset := len(existingSchedules)
+	defer func() {
+		_ = txn.Rollback(ctx)
+	}()
 
-	for i := range schedules {
-		schedules[i].ID = uuid.NewString()
-		schedules[i].PlanID = planID
-		schedules[i].DayNumber = dayOffset + i + 1
-	}
-
-	if err := s.schedules.CreateMany(ctx, schedules); err != nil {
+	if _, err := rebuildSchedule(ctx, ktx, plan, anchor, targetDate, false); err != nil {
 		return entity.KhatamPlan{}, nil, err
 	}
 
+	if err := ktx.IncrementAdjustmentCount(ctx, plan.ID); err != nil {
+		return entity.KhatamPlan{}, nil, err
+	}
+
+	if operation == entity.RegenerateOperationSmartRecovery {
+		if err := ktx.RecordSmartRecovery(ctx, plan.ID); err != nil {
+			return entity.KhatamPlan{}, nil, err
+		}
+		plan.SmartRecoveryCount++
+		nowAt := time.Now().UTC()
+		plan.LastSmartRecoveryAt = &nowAt
+	}
+
+	if err := txn.Commit(ctx); err != nil {
+		return entity.KhatamPlan{}, nil, err
+	}
+
+	now := time.Now().UTC()
 	plan.TargetDate = targetDate
+	plan.LastRegeneratedAt = &now
 
 	allSchedules, err := s.schedules.FindByPlanID(ctx, planID)
 	if err != nil {
 		return entity.KhatamPlan{}, nil, err
 	}
 
-	return plan, allSchedules, nil
+	return plan, enrichSchedules(allSchedules), nil
+}
+
+func highestPosValue(highestPos *entity.ReadingPosition, defaultPos entity.ReadingPosition) entity.ReadingPosition {
+	if highestPos != nil {
+		return *highestPos
+	}
+	return defaultPos
 }

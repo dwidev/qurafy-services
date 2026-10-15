@@ -5,7 +5,7 @@ GO ?= go
 GO_CMD := GOCACHE=$(CURDIR)/tmp/go-build $(GO)
 TEST_PKGS := ./internal/... ./pkg/... ./cmd/api
 
-.PHONY: help up run dev build test cover cover-html vet fmt check down restart logs logs-db logs-redis ps config migrate-up migrate-down migrate-status uat-down uat-up uat-up-api
+.PHONY: help up run dev build test cover cover-html vet fmt check down restart logs logs-db logs-redis ps config migrate-up migrate-down migrate-reset migrate-status seed-quran uat-down uat-up uat-up-api
 
 help:
 	@echo "Qurafy backend commands:"
@@ -20,7 +20,9 @@ help:
 	@echo "  make check                Run format check, tests, vet, and Compose validation"
 	@echo "  make migrate-up           Apply database migrations"
 	@echo "  make migrate-down         Roll back the latest migration"
+	@echo "  make migrate-reset        Roll back ALL migrations to initial zero state"
 	@echo "  make migrate-status       Show migration status"
+	@echo "  make seed-quran           Seed Quran master data (surahs, verses, audio timings)"
 	@echo "  make uat-down             Stop UAT stack"
 	@echo "  make uat-up               Start UAT stack"
 	@echo "  make uat-up-api           Build/deploy UAT API"
@@ -90,8 +92,14 @@ migrate-up:
 migrate-down:
 	@$(GO_CMD) run ./cmd/migrate down
 
+migrate-reset:
+	@$(GO_CMD) run ./cmd/migrate reset
+
 migrate-status:
 	@$(GO_CMD) run ./cmd/migrate status
+
+seed-quran:
+	@$(GO_CMD) run ./cmd/seed_quran
 
 uat-down:
 	@docker compose --env-file .env.uat -f deploy/uat/docker-compose.yaml down

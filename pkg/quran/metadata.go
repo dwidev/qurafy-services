@@ -3,7 +3,10 @@ package quran
 import (
 	"fmt"
 	"sort"
+	"strconv"
 )
+
+const DefaultRecitationID = 7
 
 // Surah holds static metadata for one surah of the Quran.
 type Surah struct {
@@ -141,6 +144,25 @@ const (
 	TotalVerses = 6236
 )
 
+// bismillahPreOverride pins the surahs whose bismillah handling departs from the
+// default (every surah opens with it). At-Tawbah is the only surah that does not
+// open with the bismillah, and Al-Fatihah carries it as its first numbered
+// verse rather than as a separate header, so it must not be prefixed again.
+var bismillahPreOverride = map[int]bool{
+	1: false,
+	9: false,
+}
+
+// HasBismillahPre reports whether a surah is opened with the bismillah line
+// before its first verse. It mirrors the source `bismillah_pre` flag: true for
+// all surahs except At-Tawbah (9) and Al-Fatihah (1).
+func HasBismillahPre(surah int) bool {
+	if override, ok := bismillahPreOverride[surah]; ok {
+		return override
+	}
+	return surah >= 1 && surah <= 114
+}
+
 type juzBoundary struct {
 	Surah int
 	Ayah  int
@@ -252,6 +274,37 @@ func VerseFromGlobalIndex(globalIndex int) (surah, ayah int, err error) {
 }
 
 // VersesBetween returns the total verse count between two positions (inclusive).
+
+const DefaultSecondsPerVerse = 15
+
+func EstimatedReadingSeconds(verseCount int) int {
+	return verseCount * DefaultSecondsPerVerse
+}
+
+func EstimatedReadingMinutes(verseCount int) int {
+	seconds := EstimatedReadingSeconds(verseCount)
+	minutes := (seconds + 59) / 60
+	if minutes == 0 {
+		minutes = 1
+	}
+	return minutes
+}
+
+func EstimatedReading(verseCount int) string {
+	totalMinutes := EstimatedReadingMinutes(verseCount)
+
+	hours := totalMinutes / 60
+	minutes := totalMinutes % 60
+
+	if hours == 0 {
+		return strconv.Itoa(minutes) + "m"
+	}
+	if minutes == 0 {
+		return strconv.Itoa(hours) + "j"
+	}
+	return strconv.Itoa(hours) + "j " + strconv.Itoa(minutes) + "m"
+}
+
 func VersesBetween(startSurah, startAyah, endSurah, endAyah int) int {
 	startIdx, err1 := GlobalVerseIndex(startSurah, startAyah)
 	endIdx, err2 := GlobalVerseIndex(endSurah, endAyah)
@@ -301,4 +354,72 @@ func ApproxVerseForPage(page int) (surah, ayah int, err error) {
 
 	b := pageStart[page-1]
 	return b.Surah, b.Ayah, nil
+}
+
+type SurahMetadata struct {
+	Number      int    `json:"number"`
+	NameAr      string `json:"nameAr"`
+	NameEn      string `json:"nameEn"`
+	StartPage   int    `json:"startPage"`
+	EndPage     int    `json:"endPage"`
+	TotalVerses int    `json:"totalVerses"`
+}
+
+type JuzMetadata struct {
+	Juz              int    `json:"juz"`
+	Surah            int    `json:"surah"`
+	Verse            int    `json:"verse"`
+	SurahName        string `json:"surahName"`
+	StartPage        int    `json:"startPage"`
+	GlobalVerseIndex int    `json:"globalVerseIndex"`
+}
+
+type MetadataResponse struct {
+	TotalVerses int             `json:"totalVerses"`
+	TotalPages  int             `json:"totalPages"`
+	TotalJuz    int             `json:"totalJuz"`
+	TotalSurahs int             `json:"totalSurahs"`
+	JuzList     []JuzMetadata   `json:"juzList"`
+	SurahList   []SurahMetadata `json:"surahList"`
+}
+
+func GetMetadata() MetadataResponse {
+	surahList := make([]SurahMetadata, 114)
+	for i := 0; i < 114; i++ {
+		s := surahs[i]
+		surahList[i] = SurahMetadata{
+			Number:      s.Number,
+			NameAr:      s.NameAr,
+			NameEn:      s.NameEn,
+			StartPage:   s.StartPage,
+			EndPage:     s.EndPage,
+			TotalVerses: s.Verses,
+		}
+	}
+
+	juzList := make([]JuzMetadata, 30)
+	for j := 1; j <= 30; j++ {
+		b := juzStart[j-1]
+		idx := juzStartGlobalIndex[j]
+		page := PageForGlobalIndex(idx)
+		name := SurahByNumber(b.Surah).NameEn
+
+		juzList[j-1] = JuzMetadata{
+			Juz:              j,
+			Surah:            b.Surah,
+			Verse:            b.Ayah,
+			SurahName:        name,
+			StartPage:        page,
+			GlobalVerseIndex: idx,
+		}
+	}
+
+	return MetadataResponse{
+		TotalVerses: TotalVerses,
+		TotalPages:  TotalPages,
+		TotalJuz:    30,
+		TotalSurahs: 114,
+		JuzList:     juzList,
+		SurahList:   surahList,
+	}
 }

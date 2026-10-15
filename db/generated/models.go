@@ -5,8 +5,116 @@
 package generated
 
 import (
+	"database/sql/driver"
+	"fmt"
+
 	"github.com/jackc/pgx/v5/pgtype"
 )
+
+type SavedVerseType string
+
+const (
+	SavedVerseTypeFavorite SavedVerseType = "favorite"
+	SavedVerseTypeBookmark SavedVerseType = "bookmark"
+)
+
+func (e *SavedVerseType) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = SavedVerseType(s)
+	case string:
+		*e = SavedVerseType(s)
+	default:
+		return fmt.Errorf("unsupported scan type for SavedVerseType: %T", src)
+	}
+	return nil
+}
+
+type NullSavedVerseType struct {
+	SavedVerseType SavedVerseType
+	Valid          bool // Valid is true if SavedVerseType is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullSavedVerseType) Scan(value interface{}) error {
+	if value == nil {
+		ns.SavedVerseType, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.SavedVerseType.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullSavedVerseType) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.SavedVerseType), nil
+}
+
+type DailyVerse struct {
+	VerseDate     pgtype.Date
+	VerseID       int16
+	SelectionAlgo string
+	PushTitle     string
+	PushBody      string
+	CreatedAt     pgtype.Timestamptz
+}
+
+type GroupInvite struct {
+	ID        pgtype.UUID
+	GroupID   pgtype.UUID
+	Code      string
+	TokenHash string
+	ExpiresAt pgtype.Timestamptz
+	IsClosed  bool
+	ClosedAt  pgtype.Timestamptz
+	CreatedAt pgtype.Timestamptz
+}
+
+type GroupMember struct {
+	ID               pgtype.UUID
+	GroupID          pgtype.UUID
+	UserID           pgtype.UUID
+	Role             string
+	ProgressVisible  bool
+	MembershipStatus string
+	JoinedAt         pgtype.Timestamptz
+	InvitedAt        pgtype.Timestamptz
+	LeftAt           pgtype.Timestamptz
+}
+
+type GroupRelaySlot struct {
+	ID            pgtype.UUID
+	GroupID       pgtype.UUID
+	AssigneeID    pgtype.UUID
+	DayNumber     int32
+	ScheduledDate pgtype.Date
+	SlotStart     pgtype.Time
+	SlotEnd       pgtype.Time
+	StartSurah    int32
+	StartAyah     int32
+	EndSurah      int32
+	EndAyah       int32
+	Status        string
+	OpenForRelay  bool
+	CompletedAt   pgtype.Timestamptz
+	CreatedAt     pgtype.Timestamptz
+	UpdatedAt     pgtype.Timestamptz
+}
+
+type IapVerification struct {
+	ID            pgtype.UUID
+	UserID        pgtype.UUID
+	Provider      string
+	ProviderSubID pgtype.Text
+	TransactionID string
+	Environment   string
+	Status        string
+	RequestHash   string
+	CreatedAt     pgtype.Timestamptz
+}
 
 type IdempotencyKey struct {
 	RequestID    pgtype.UUID
@@ -16,17 +124,91 @@ type IdempotencyKey struct {
 	CreatedAt    pgtype.Timestamptz
 }
 
+type KhatamGroup struct {
+	ID               pgtype.UUID
+	HostUserID       pgtype.UUID
+	Name             string
+	Mode             string
+	HostTimezone     string
+	StartDate        pgtype.Date
+	TargetDate       pgtype.Date
+	IsStarted        bool
+	IsScheduled      bool
+	TargetStartSurah pgtype.Int4
+	TargetStartAyah  pgtype.Int4
+	TargetEndSurah   pgtype.Int4
+	TargetEndAyah    pgtype.Int4
+	Status           string
+	CreatedAt        pgtype.Timestamptz
+	UpdatedAt        pgtype.Timestamptz
+	LastActivityAt   pgtype.Timestamptz
+}
+
 type KhatamPlan struct {
-	ID            pgtype.UUID
-	UserID        pgtype.UUID
-	Name          pgtype.Text
-	StartPosition []byte
-	StartSource   string
-	StartDate     pgtype.Date
-	TargetDate    pgtype.Date
-	Status        string
-	CreatedAt     pgtype.Timestamptz
-	UpdatedAt     pgtype.Timestamptz
+	ID                  pgtype.UUID
+	UserID              pgtype.UUID
+	Name                pgtype.Text
+	StartPosition       []byte
+	StartSource         string
+	StartDate           pgtype.Date
+	TargetDate          pgtype.Date
+	Status              string
+	CompletedAt         pgtype.Timestamptz
+	TotalReadingSeconds int32
+	TotalDays           int32
+	LastRegeneratedAt   pgtype.Timestamptz
+	PausedUntil         pgtype.Date
+	AdjustmentCount     pgtype.Int4
+	SmartRecoveryCount  int32
+	LastSmartRecoveryAt pgtype.Timestamptz
+	CreatedAt           pgtype.Timestamptz
+	UpdatedAt           pgtype.Timestamptz
+}
+
+type NotificationItem struct {
+	ID                pgtype.UUID
+	UserID            pgtype.UUID
+	Category          string
+	Kind              string
+	LocalDate         pgtype.Date
+	Title             string
+	Body              string
+	Payload           []byte
+	SourceID          pgtype.UUID
+	DedupKey          string
+	ReadAt            pgtype.Timestamptz
+	PushStatus        string
+	PushedAt          pgtype.Timestamptz
+	ProviderMessageID pgtype.Text
+	DeviceCount       int32
+	AttemptCount      int32
+	CreatedAt         pgtype.Timestamptz
+	UpdatedAt         pgtype.Timestamptz
+}
+
+type NotificationPreference struct {
+	UserID            pgtype.UUID
+	HikmahEnabled     bool
+	PencapaianEnabled bool
+	GroupEnabled      bool
+	HikmahNextSendAt  pgtype.Timestamptz
+	RecapNextSendAt   pgtype.Timestamptz
+	LastReconciledAt  pgtype.Timestamptz
+	CreatedAt         pgtype.Timestamptz
+	UpdatedAt         pgtype.Timestamptz
+}
+
+type PlanPause struct {
+	ID         pgtype.UUID
+	PlanID     pgtype.UUID
+	Sequence   int32
+	StartDate  pgtype.Date
+	EndDate    pgtype.Date
+	ShiftDays  int32
+	ReasonCode pgtype.Text
+	ReasonNote pgtype.Text
+	CreatedAt  pgtype.Timestamptz
+	UpdatedAt  pgtype.Timestamptz
 }
 
 type PlanSchedule struct {
@@ -44,6 +226,9 @@ type PlanSchedule struct {
 type ReadingSession struct {
 	ID              pgtype.UUID
 	ScheduleID      pgtype.UUID
+	Scope           string
+	GroupID         pgtype.UUID
+	RelaySlotID     pgtype.UUID
 	StartPosition   []byte
 	EndPosition     []byte
 	StartedAt       pgtype.Timestamptz
@@ -51,6 +236,15 @@ type ReadingSession struct {
 	DurationSeconds pgtype.Int4
 	RequestID       pgtype.UUID
 	CreatedAt       pgtype.Timestamptz
+}
+
+type Reciter struct {
+	ID             int16
+	Name           string
+	Style          string
+	SampleAudioUrl string
+	IsActive       bool
+	CreatedAt      pgtype.Timestamptz
 }
 
 type RefreshToken struct {
@@ -62,12 +256,179 @@ type RefreshToken struct {
 	CreatedAt pgtype.Timestamptz
 }
 
+type ReminderLog struct {
+	ID                pgtype.UUID
+	UserID            pgtype.UUID
+	PlanID            pgtype.UUID
+	Kind              string
+	LocalDate         pgtype.Date
+	PauseEndedOn      pgtype.Date
+	ScheduledAt       pgtype.Timestamptz
+	SentAt            pgtype.Timestamptz
+	Status            string
+	SkipReason        pgtype.Text
+	ProviderMessageID pgtype.Text
+	DeviceCount       int32
+	AttemptCount      int32
+	OpenedAt          pgtype.Timestamptz
+	OpenSource        pgtype.Text
+	CreatedAt         pgtype.Timestamptz
+	UpdatedAt         pgtype.Timestamptz
+}
+
+type ScheduleReflection struct {
+	ID               pgtype.UUID
+	ScheduleID       pgtype.UUID
+	PlanID           pgtype.UUID
+	UserID           pgtype.UUID
+	FeelingEmoji     string
+	FeelingLabel     string
+	EncryptedContent string
+	EncryptionIv     pgtype.Text
+	CreatedAt        pgtype.Timestamptz
+	UpdatedAt        pgtype.Timestamptz
+}
+
+type Subscription struct {
+	ID                    pgtype.UUID
+	UserID                pgtype.UUID
+	Tier                  string
+	Status                string
+	Provider              string
+	ProviderSubID         pgtype.Text
+	OriginalTransactionID pgtype.Text
+	LinkedPurchaseToken   pgtype.Text
+	LastVerifiedAt        pgtype.Timestamptz
+	StartedAt             pgtype.Timestamptz
+	ExpiresAt             pgtype.Timestamptz
+	CancelAtPeriodEnd     bool
+	Environment           string
+	CreatedAt             pgtype.Timestamptz
+	UpdatedAt             pgtype.Timestamptz
+}
+
+type SubscriptionEvent struct {
+	ID          pgtype.UUID
+	EventID     string
+	Provider    string
+	EventType   string
+	Payload     []byte
+	ProcessedAt pgtype.Timestamptz
+}
+
+type Surah struct {
+	ID              int16
+	NameArabic      string
+	NameSimple      string
+	NameEn          string
+	NameID          string
+	RevelationPlace string
+	RevelationOrder int16
+	BismillahPre    bool
+	VersesCount     int16
+	StartPage       int16
+	EndPage         int16
+	CreatedAt       pgtype.Timestamptz
+}
+
+type SurahAudioTiming struct {
+	ID           int32
+	ReciterID    int16
+	SurahID      int16
+	AudioUrl     string
+	DurationMs   int32
+	VerseTimings []byte
+	CreatedAt    pgtype.Timestamptz
+}
+
 type User struct {
 	ID          pgtype.UUID
 	FirebaseUid string
 	Name        string
 	Email       string
 	Image       pgtype.Text
+	Timezone    string
+	CreatedAt   pgtype.Timestamptz
+	UpdatedAt   pgtype.Timestamptz
+}
+
+type UserDailyReadingStat struct {
+	ID                   pgtype.UUID
+	UserID               pgtype.UUID
+	ActivityDate         pgtype.Date
+	Scope                string
+	TotalDurationSeconds int32
+	TotalPagesRead       int32
+	TotalVersesRead      int32
+	SessionCount         int32
+	IsTargetMet          bool
+	TimeDistribution     []byte
+	CreatedAt            pgtype.Timestamptz
+	UpdatedAt            pgtype.Timestamptz
+}
+
+type UserDevice struct {
+	ID            pgtype.UUID
+	UserID        pgtype.UUID
+	Token         string
+	Platform      string
+	DeviceID      pgtype.Text
+	IsActive      bool
+	LastSeenAt    pgtype.Timestamptz
+	InvalidatedAt pgtype.Timestamptz
+	CreatedAt     pgtype.Timestamptz
+	UpdatedAt     pgtype.Timestamptz
+}
+
+type UserReadingStreak struct {
+	UserID               pgtype.UUID
+	CurrentStreak        int32
+	LongestStreak        int32
+	TotalReadingSeconds  int32
+	TotalPagesRead       int32
+	TotalVersesRead      int32
+	TotalSessionsCount   int32
+	TotalKhatamCompleted int32
+	TotalActiveDays      int32
+	LastActiveDate       pgtype.Date
+	CreatedAt            pgtype.Timestamptz
+	UpdatedAt            pgtype.Timestamptz
+}
+
+type UserReminder struct {
+	ID               pgtype.UUID
+	UserID           pgtype.UUID
+	Kind             string
+	IsActive         bool
+	NextSendAt       pgtype.Timestamptz
+	LastReconciledAt pgtype.Timestamptz
+	CreatedAt        pgtype.Timestamptz
+	UpdatedAt        pgtype.Timestamptz
+}
+
+type UserReminderSetting struct {
+	UserID                 pgtype.UUID
+	Timezone               string
+	SendHour               int16
+	BehindSendHour         pgtype.Int2
+	QuietHoursEnabled      bool
+	QuietHoursStartMinutes int16
+	QuietHoursEndMinutes   int16
+	CreatedAt              pgtype.Timestamptz
+	UpdatedAt              pgtype.Timestamptz
+}
+
+type UserSavedVerse struct {
+	ID          pgtype.UUID
+	UserID      pgtype.UUID
+	SurahNumber int32
+	VerseNumber int32
+	VerseKey    string
+	PageNumber  int32
+	JuzNumber   int32
+	SurahName   string
+	Type        SavedVerseType
+	Note        pgtype.Text
 	CreatedAt   pgtype.Timestamptz
 	UpdatedAt   pgtype.Timestamptz
 }
@@ -77,7 +438,30 @@ type UserSetting struct {
 	Theme               string
 	ReaderMode          string
 	ArabicFontSize      int32
+	ArabicFontFamily    string
+	RecitationID        int32
 	ShowTranslation     bool
 	ShowTransliteration bool
 	UpdatedAt           pgtype.Timestamptz
+}
+
+type Verse struct {
+	ID                 int16
+	SurahID            int16
+	VerseNumber        int16
+	VerseKey           string
+	JuzNumber          int16
+	PageNumber         int16
+	TextUthmani        string
+	TranslationID      string
+	TranslationEn      string
+	Transliteration    string
+	TextUthmaniSimple  string
+	TextUthmaniTajweed string
+	TextIndopak        string
+	TextImlaei         string
+	TextImlaeiSimple   string
+	TextQpcHafs        string
+	Words              []byte
+	CreatedAt          pgtype.Timestamptz
 }

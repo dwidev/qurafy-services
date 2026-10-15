@@ -12,7 +12,7 @@ import (
 )
 
 const findUserSettingsByUserID = `-- name: FindUserSettingsByUserID :one
-SELECT user_id, theme, reader_mode, arabic_font_size, show_translation, show_transliteration, updated_at
+SELECT user_id, theme, reader_mode, arabic_font_size, arabic_font_family, recitation_id, show_translation, show_transliteration, updated_at
 FROM user_settings
 WHERE user_id = $1
 LIMIT 1
@@ -26,6 +26,8 @@ func (q *Queries) FindUserSettingsByUserID(ctx context.Context, userID pgtype.UU
 		&i.Theme,
 		&i.ReaderMode,
 		&i.ArabicFontSize,
+		&i.ArabicFontFamily,
+		&i.RecitationID,
 		&i.ShowTranslation,
 		&i.ShowTransliteration,
 		&i.UpdatedAt,
@@ -34,16 +36,18 @@ func (q *Queries) FindUserSettingsByUserID(ctx context.Context, userID pgtype.UU
 }
 
 const upsertUserSettings = `-- name: UpsertUserSettings :one
-INSERT INTO user_settings (user_id, theme, reader_mode, arabic_font_size, show_translation, show_transliteration, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, now())
+INSERT INTO user_settings (user_id, theme, reader_mode, arabic_font_size, arabic_font_family, recitation_id, show_translation, show_transliteration, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now())
 ON CONFLICT (user_id) DO UPDATE SET
     theme = EXCLUDED.theme,
     reader_mode = EXCLUDED.reader_mode,
     arabic_font_size = EXCLUDED.arabic_font_size,
+    arabic_font_family = EXCLUDED.arabic_font_family,
+    recitation_id = EXCLUDED.recitation_id,
     show_translation = EXCLUDED.show_translation,
     show_transliteration = EXCLUDED.show_transliteration,
     updated_at = now()
-RETURNING user_id, theme, reader_mode, arabic_font_size, show_translation, show_transliteration, updated_at
+RETURNING user_id, theme, reader_mode, arabic_font_size, arabic_font_family, recitation_id, show_translation, show_transliteration, updated_at
 `
 
 type UpsertUserSettingsParams struct {
@@ -51,6 +55,8 @@ type UpsertUserSettingsParams struct {
 	Theme               string
 	ReaderMode          string
 	ArabicFontSize      int32
+	ArabicFontFamily    string
+	RecitationID        int32
 	ShowTranslation     bool
 	ShowTransliteration bool
 }
@@ -61,6 +67,8 @@ func (q *Queries) UpsertUserSettings(ctx context.Context, arg UpsertUserSettings
 		arg.Theme,
 		arg.ReaderMode,
 		arg.ArabicFontSize,
+		arg.ArabicFontFamily,
+		arg.RecitationID,
 		arg.ShowTranslation,
 		arg.ShowTransliteration,
 	)
@@ -70,6 +78,8 @@ func (q *Queries) UpsertUserSettings(ctx context.Context, arg UpsertUserSettings
 		&i.Theme,
 		&i.ReaderMode,
 		&i.ArabicFontSize,
+		&i.ArabicFontFamily,
+		&i.RecitationID,
 		&i.ShowTranslation,
 		&i.ShowTransliteration,
 		&i.UpdatedAt,

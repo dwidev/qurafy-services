@@ -1,21 +1,28 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"sort"
 	"strconv"
+	"strings"
 	"time"
 )
 
+// Config is loaded once from the environment. Every field is required: there are
+// no default values, on purpose.
+//
+// A default is a guess about what the operator meant, and a wrong guess about a
+// duration or a credential shows up far from its cause. An unset access-token
+// TTL once defaulted to nanoseconds, and an unset reminder interval produced a
+// job that spun on a 300-nanosecond timer. Both looked like bugs somewhere else.
+// Failing at startup with the missing key named is cheaper than either.
 type Config struct {
 	AppVersion        string
 	Port              string
 	DatabaseURL       string
 	RedisURL          string
-	QuranAPIBaseURL   string
-	QuranAPIAuthURL   string
-	QuranClientID     string
-	QuranClientSecret string
 	ShutdownTimeout   time.Duration
 	JWTSecret         string
 	FirebaseProjectID string
@@ -23,69 +30,480 @@ type Config struct {
 	RefreshTokenTTL   time.Duration
 	BasicAuthUser     string
 	BasicAuthPassword string
+
+	ReminderEnabled         bool
+	ReminderTickInterval    time.Duration
+	ReminderCatchUp         time.Duration
+	ReminderConcurrency     int
+	ReminderDefaultSendHour int
+
+	NotificationEnabled           bool
+	NotificationFlushInterval     time.Duration
+	NotificationReconcileInterval time.Duration
+	NotificationConcurrency       int
+
+	// GroupJobEnabled membuka group notification job (group-notifications.md
+	// §11.4). Bawaan false (opsional): deployment yang belum mengaktifkan
+	// notifikasi grup tetap berjalan tanpa env baru.
+	GroupJobEnabled       bool
+	GroupJobFlushInterval time.Duration
+
+	// In-app-purchase webhook secrets, one per store. They are optional while
+	// the store integrations are not live: an unset secret leaves that provider
+	// unconfigured, and the webhook for it is rejected rather than trusted. They
+	// become required (see validateIAPSecrets) only once a provider is enabled
+	// with IAP_REQUIRED_PROVIDERS.
+	PlayStoreWebhookSecret string
+	AppStoreWebhookSecret  string
+
+	// IAPRequiredProviders names the providers that must have a secret for the
+	// process to start. Empty means none are required, which is the state while
+	// the stores are not connected.
+	IAPRequiredProviders []string
+
+	// Google Play server-side verification.
+	PlayPackageName        string
+	PlayServiceAccountJSON string
+	PlayPubSubAudience     string
+
+	// App Store server-side verification.
+	AppleBundleID    string
+	AppleIssuerID    string
+	AppleKeyID       string
+	ApplePrivateKey  string
+	AppleEnvironment string
+	AppleRootCAsPEM  string
+
+	// IAPAllowHMAC keeps the interim shared-secret verifier available. It exists
+	// only so local development and tests can post a neutral envelope; a
+	// production deployment must leave it false (see validateNoHMACInProduction).
+	IAPAllowHMAC bool
 }
 
+// Load reads the environment and reports every problem it finds at once, so a
+// half-configured environment takes one pass to fix rather than one restart per
+// missing key.
 func Load() (Config, error) {
-	port := getenv("PORT", "8080")
-	databaseURL := os.Getenv("DATABASE_URL")
-	if databaseURL == "" {
-		return Config{}, fmt.Errorf("DATABASE_URL is required")
-	}
+	var problems []error
 
-	redisURL := getenv("REDIS_URL", "redis://localhost:6379/0")
-	jwtSecret := os.Getenv("JWT_SECRET")
-	if jwtSecret == "" {
-		return Config{}, fmt.Errorf("JWT_SECRET is required")
-	}
-	firebaseProjectID := os.Getenv("FIREBASE_PROJECT_ID")
-	if firebaseProjectID == "" {
-		return Config{}, fmt.Errorf("FIREBASE_PROJECT_ID is required")
-	}
-	accessTTL, err := durationFromEnv("ACCESS_TOKEN_TTL_SECONDS", 15*60)
-	if err != nil {
-		return Config{}, err
-	}
-	refreshTTL, err := durationFromEnv("REFRESH_TOKEN_TTL_SECONDS", 30*24*60*60)
-	if err != nil {
-		return Config{}, err
-	}
-	shutdownTimeout, err := durationFromEnv("SHUTDOWN_TIMEOUT", 10*time.Second)
-	if err != nil {
-		return Config{}, err
+	appVersion, err := requireEnv("APP_VERSION")
+	problems = collect(problems, err)
+
+	port, err := requireEnv("PORT")
+	problems = collect(problems, err)
+
+	databaseURL, err := requireEnv("DATABASE_URL")
+	problems = collect(problems, err)
+
+	redisURL, err := requireEnv("REDIS_URL")
+	problems = collect(problems, err)
+
+	jwtSecret, err := requireEnv("JWT_SECRET")
+	problems = collect(problems, err)
+
+	firebaseProjectID, err := requireEnv("FIREBASE_PROJECT_ID")
+	problems = collect(problems, err)
+
+	basicAuthUser, err := requireEnv("BASIC_AUTH_USER")
+	problems = collect(problems, err)
+
+	basicAuthPassword, err := requireEnv("BASIC_AUTH_PASSWORD")
+	problems = collect(problems, err)
+
+	shutdownTimeout, err := requireSeconds("SHUTDOWN_TIMEOUT")
+	problems = collect(problems, err)
+
+	accessTTL, err := requireSeconds("ACCESS_TOKEN_TTL_SECONDS")
+	problems = collect(problems, err)
+
+	refreshTTL, err := requireSeconds("REFRESH_TOKEN_TTL_SECONDS")
+	problems = collect(problems, err)
+
+	reminderEnabled, err := requireBool("REMINDER_ENABLED")
+	problems = collect(problems, err)
+
+	reminderTick, err := requireSeconds("REMINDER_TICK_SECONDS")
+	problems = collect(problems, err)
+
+	reminderCatchUp, err := requireSeconds("REMINDER_CATCHUP_WINDOW_SECONDS")
+	problems = collect(problems, err)
+
+	reminderConcurrency, err := requirePositiveInt("REMINDER_DELIVERY_CONCURRENCY")
+	problems = collect(problems, err)
+
+	reminderDefaultSendHour, err := optionalSendHour("REMINDER_DEFAULT_SEND_HOUR")
+	problems = collect(problems, err)
+
+	notificationEnabled, err := requireBool("NOTIFICATION_ENABLED")
+	problems = collect(problems, err)
+
+	notificationFlush, err := requireSeconds("NOTIFICATION_FLUSH_SECONDS")
+	problems = collect(problems, err)
+
+	notificationReconcile, err := requireSeconds("NOTIFICATION_RECONCILE_SECONDS")
+	problems = collect(problems, err)
+
+	notificationConcurrency, err := requirePositiveInt("NOTIFICATION_DELIVERY_CONCURRENCY")
+	problems = collect(problems, err)
+
+	groupJobEnabled := optionalBool("GROUP_NOTIFICATION_ENABLED")
+	groupJobFlush := optionalSecondsDefault("GROUP_NOTIFICATION_FLUSH_SECONDS", 5*time.Minute)
+
+	playStoreWebhookSecret := optionalEnv("PLAY_STORE_WEBHOOK_SECRET")
+	appStoreWebhookSecret := optionalEnv("APP_STORE_WEBHOOK_SECRET")
+	iapRequiredProviders := optionalList("IAP_REQUIRED_PROVIDERS")
+
+	playPackageName := optionalEnv("PLAY_PACKAGE_NAME")
+	playServiceAccountJSON := optionalEnv("PLAY_SERVICE_ACCOUNT_JSON")
+	playPubSubAudience := optionalEnv("PLAY_PUBSUB_AUDIENCE")
+
+	appleBundleID := optionalEnv("APPLE_BUNDLE_ID")
+	appleIssuerID := optionalEnv("APPLE_ISSUER_ID")
+	appleKeyID := optionalEnv("APPLE_KEY_ID")
+	applePrivateKey := optionalEnv("APPLE_PRIVATE_KEY")
+	appleEnvironment := optionalEnv("APPLE_ENVIRONMENT")
+	appleRootCAsPEM := optionalEnv("APPLE_ROOT_CA_PEM")
+	iapAllowHMAC := optionalBool("IAP_ALLOW_HMAC")
+
+	// A catch-up window shorter than the tick can never observe a due reminder
+	// before it is stale, which would silently cancel every send. Fail at
+	// startup rather than at 03:00.
+	problems = collect(problems, validateReminderWindow(reminderTick, reminderCatchUp))
+
+	// A provider named as required with no secret would start the process and
+	// then reject every notification from it, which looks like the store being
+	// down. Fail at startup with the missing secret named.
+	problems = collect(problems, validateIAPSecrets(iapRequiredProviders, map[string]string{
+		"play_store": playStoreWebhookSecret,
+		"app_store":  appStoreWebhookSecret,
+	}))
+
+	// A required provider must also have its server-side credentials, or a real
+	// purchase can never be verified. This is what turns the store integration
+	// on; leaving it unset keeps the provider off rather than half-wired.
+	problems = collect(problems, validateIAPCredentials(iapRequiredProviders, iapCredentials{
+		playPackageName:        playPackageName,
+		playServiceAccountJSON: playServiceAccountJSON,
+		appleBundleID:          appleBundleID,
+		appleIssuerID:          appleIssuerID,
+		appleKeyID:             appleKeyID,
+		applePrivateKey:        applePrivateKey,
+	}))
+
+	// The interim HMAC verifier must never be the guard in production: it is a
+	// shared secret, not a store check. Allowing it is a development affordance.
+	problems = collect(problems, validateNoHMACInProduction(iapAllowHMAC, appVersion))
+
+	if len(problems) > 0 {
+		return Config{}, errors.Join(problems...)
 	}
 
 	return Config{
-		AppVersion:        getenv("APP_VERSION", "dev"),
+		AppVersion:        appVersion,
 		Port:              port,
 		DatabaseURL:       databaseURL,
 		RedisURL:          redisURL,
-		QuranAPIBaseURL:   getenv("QURAN_API_BASE_URL", "https://apis.quran.foundation/content/api/v4"),
-		QuranAPIAuthURL:   getenv("QURAN_API_AUTH_URL", "https://oauth2.quran.foundation"),
-		QuranClientID:     os.Getenv("QURAN_CLIENT_ID"),
-		QuranClientSecret: os.Getenv("QURAN_CLIENT_SECRET"),
 		ShutdownTimeout:   shutdownTimeout,
-		JWTSecret:         jwtSecret, FirebaseProjectID: firebaseProjectID,
-		AccessTokenTTL: accessTTL, RefreshTokenTTL: refreshTTL,
-		BasicAuthUser:     getenv("BASIC_AUTH_USER", "qurafy_server"),
-		BasicAuthPassword: getenv("BASIC_AUTH_PASSWORD", "secret_secret"),
+		JWTSecret:         jwtSecret,
+		FirebaseProjectID: firebaseProjectID,
+		AccessTokenTTL:    accessTTL,
+		RefreshTokenTTL:   refreshTTL,
+		BasicAuthUser:     basicAuthUser,
+		BasicAuthPassword: basicAuthPassword,
+
+		ReminderEnabled:         reminderEnabled,
+		ReminderTickInterval:    reminderTick,
+		ReminderCatchUp:         reminderCatchUp,
+		ReminderConcurrency:     reminderConcurrency,
+		ReminderDefaultSendHour: reminderDefaultSendHour,
+
+		NotificationEnabled:           notificationEnabled,
+		NotificationFlushInterval:     notificationFlush,
+		NotificationReconcileInterval: notificationReconcile,
+		NotificationConcurrency:       notificationConcurrency,
+
+		GroupJobEnabled:       groupJobEnabled,
+		GroupJobFlushInterval: groupJobFlush,
+
+		PlayStoreWebhookSecret: playStoreWebhookSecret,
+		AppStoreWebhookSecret:  appStoreWebhookSecret,
+		IAPRequiredProviders:   iapRequiredProviders,
+
+		PlayPackageName:        playPackageName,
+		PlayServiceAccountJSON: playServiceAccountJSON,
+		PlayPubSubAudience:     playPubSubAudience,
+
+		AppleBundleID:    appleBundleID,
+		AppleIssuerID:    appleIssuerID,
+		AppleKeyID:       appleKeyID,
+		ApplePrivateKey:  applePrivateKey,
+		AppleEnvironment: appleEnvironment,
+		AppleRootCAsPEM:  appleRootCAsPEM,
+
+		IAPAllowHMAC: iapAllowHMAC,
 	}, nil
 }
 
-func getenv(key, fallback string) string {
-	if value := os.Getenv(key); value != "" {
-		return value
+func collect(problems []error, err error) []error {
+	if err != nil {
+		return append(problems, err)
 	}
-	return fallback
+
+	return problems
 }
 
-func durationFromEnv(key string, fallback time.Duration) (time.Duration, error) {
-	value := os.Getenv(key)
+// validateReminderWindow rejects a catch-up window shorter than the tick
+// interval. A reminder is only observed on a tick, so a window smaller than the
+// interval would mark every reminder as missed before it could ever be
+// delivered. Both are left at zero when their own parse already failed, so this
+// does not double-report a missing key.
+func validateReminderWindow(tick, catchUp time.Duration) error {
+	if tick <= 0 || catchUp <= 0 {
+		return nil
+	}
+
+	if catchUp < tick {
+		return fmt.Errorf(
+			"REMINDER_CATCHUP_WINDOW_SECONDS must be at least REMINDER_TICK_SECONDS: %s < %s",
+			catchUp,
+			tick,
+		)
+	}
+
+	return nil
+}
+
+func requireEnv(key string) (string, error) {
+	value := strings.TrimSpace(os.Getenv(key))
 	if value == "" {
-		return fallback, nil
+		return "", fmt.Errorf("%s is required", key)
 	}
-	seconds, err := strconv.Atoi(value)
-	if err != nil || seconds <= 0 {
-		return 0, fmt.Errorf("%s must be a positive number of seconds", key)
+
+	return value, nil
+}
+
+// optionalEnv reads a variable that may legitimately be unset, such as a store
+// secret for a provider that is not connected yet. An empty result is not an
+// error here; whether it is acceptable is decided by the caller's validation.
+func optionalEnv(key string) string {
+	return strings.TrimSpace(os.Getenv(key))
+}
+
+// optionalList reads a comma-separated variable into a trimmed, non-empty
+// slice. An unset variable yields nil.
+func optionalList(key string) []string {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return nil
 	}
+
+	var values []string
+	for _, part := range strings.Split(raw, ",") {
+		trimmed := strings.TrimSpace(part)
+		if trimmed != "" {
+			values = append(values, trimmed)
+		}
+	}
+
+	return values
+}
+
+// validateIAPSecrets requires a secret for every provider named as required. A
+// required provider without a secret is a deployment that starts and then
+// silently rejects every real notification, so it is rejected at startup with
+// the missing key named.
+func validateIAPSecrets(required []string, secrets map[string]string) error {
+	envKey := map[string]string{
+		"play_store": "PLAY_STORE_WEBHOOK_SECRET",
+		"app_store":  "APP_STORE_WEBHOOK_SECRET",
+	}
+
+	for _, provider := range required {
+		if strings.TrimSpace(secrets[provider]) != "" {
+			continue
+		}
+
+		key, ok := envKey[provider]
+		if !ok {
+			return fmt.Errorf("IAP_REQUIRED_PROVIDERS names unknown provider %q", provider)
+		}
+
+		return fmt.Errorf("%s is required when IAP_REQUIRED_PROVIDERS includes %q", key, provider)
+	}
+
+	return nil
+}
+
+// requireSeconds reads a whole number of seconds. The unit is in the key name so
+// the value cannot be misread as milliseconds or nanoseconds.
+func requireSeconds(key string) (time.Duration, error) {
+	raw, err := requireEnv(key)
+	if err != nil {
+		return 0, err
+	}
+
+	seconds, err := strconv.Atoi(raw)
+	if err != nil {
+		return 0, fmt.Errorf("%s must be a whole number of seconds, got %q", key, raw)
+	}
+
+	if seconds <= 0 {
+		return 0, fmt.Errorf("%s must be greater than zero, got %q", key, raw)
+	}
+
 	return time.Duration(seconds) * time.Second, nil
+}
+
+// requirePositiveInt reads a whole number that must be positive.
+func requirePositiveInt(key string) (int, error) {
+	raw, err := requireEnv(key)
+	if err != nil {
+		return 0, err
+	}
+
+	value, err := strconv.Atoi(raw)
+	if err != nil {
+		return 0, fmt.Errorf("%s must be a whole number, got %q", key, raw)
+	}
+
+	if value <= 0 {
+		return 0, fmt.Errorf("%s must be greater than zero, got %q", key, raw)
+	}
+
+	return value, nil
+}
+
+func requireBool(key string) (bool, error) {
+	raw, err := requireEnv(key)
+	if err != nil {
+		return false, err
+	}
+
+	value, err := strconv.ParseBool(raw)
+	if err != nil {
+		return false, fmt.Errorf("%s must be true or false, got %q", key, raw)
+	}
+
+	return value, nil
+}
+
+// optionalBool reads a variable that defaults to false when unset or blank. An
+// unparseable value is ignored in favour of the safe default rather than
+// crashing startup over a development-only toggle.
+func optionalBool(key string) bool {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return false
+	}
+
+	value, err := strconv.ParseBool(raw)
+	if err != nil {
+		return false
+	}
+
+	return value
+}
+
+// optionalSecondsDefault reads a whole number of seconds, returning fallback when
+// unset, blank, or unparseable. Used for optional job intervals whose cadence is
+// a sensible default rather than a startup requirement.
+func optionalSecondsDefault(key string, fallback time.Duration) time.Duration {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return fallback
+	}
+
+	seconds, err := strconv.Atoi(raw)
+	if err != nil || seconds <= 0 {
+		return fallback
+	}
+
+	return time.Duration(seconds) * time.Second
+}
+
+// iapCredentials is the set of secrets a provider needs to verify a purchase
+// server-side. It is a struct rather than a map so a missing field is a compile
+// error at the call site, not a silently empty lookup.
+type iapCredentials struct {
+	playPackageName        string
+	playServiceAccountJSON string
+	appleBundleID          string
+	appleIssuerID          string
+	appleKeyID             string
+	applePrivateKey        string
+}
+
+// validateIAPCredentials requires the server-side credentials for every provider
+// named as required. Without them the webhook secret alone would start a process
+// that can never verify a real purchase.
+func validateIAPCredentials(required []string, creds iapCredentials) error {
+	for _, provider := range required {
+		switch provider {
+		case "play_store":
+			missing := firstMissing(map[string]string{
+				"PLAY_PACKAGE_NAME":         creds.playPackageName,
+				"PLAY_SERVICE_ACCOUNT_JSON": creds.playServiceAccountJSON,
+			})
+			if missing != "" {
+				return fmt.Errorf("%s is required when IAP_REQUIRED_PROVIDERS includes %q", missing, provider)
+			}
+		case "app_store":
+			missing := firstMissing(map[string]string{
+				"APPLE_BUNDLE_ID":   creds.appleBundleID,
+				"APPLE_ISSUER_ID":   creds.appleIssuerID,
+				"APPLE_KEY_ID":      creds.appleKeyID,
+				"APPLE_PRIVATE_KEY": creds.applePrivateKey,
+			})
+			if missing != "" {
+				return fmt.Errorf("%s is required when IAP_REQUIRED_PROVIDERS includes %q", missing, provider)
+			}
+		default:
+			return fmt.Errorf("IAP_REQUIRED_PROVIDERS names unknown provider %q", provider)
+		}
+	}
+
+	return nil
+}
+
+// firstMissing returns the first key whose value is blank, for a stable error
+// that names one concrete fix rather than a set.
+func firstMissing(values map[string]string) string {
+	keys := make([]string, 0, len(values))
+	for key := range values {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+
+	for _, key := range keys {
+		if strings.TrimSpace(values[key]) == "" {
+			return key
+		}
+	}
+
+	return ""
+}
+
+// validateNoHMACInProduction refuses the interim HMAC verifier in a production
+// build. It is the guard SEC-WHK-1 is about: a shared secret that can mint Pro
+// must not be the only check once real stores are live.
+func validateNoHMACInProduction(allowHMAC bool, appVersion string) error {
+	if allowHMAC && !strings.Contains(strings.ToLower(appVersion), "dev") && !strings.Contains(strings.ToLower(appVersion), "local") {
+		return fmt.Errorf("IAP_ALLOW_HMAC must not be enabled outside a development build")
+	}
+
+	return nil
+}
+
+func optionalSendHour(key string) (int, error) {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return 18, nil // default 18 per spec
+	}
+
+	hour, err := strconv.Atoi(raw)
+	if err != nil || hour < 0 || hour > 23 {
+		return 0, fmt.Errorf("%s must be a whole hour between 0 and 23, got %q", key, raw)
+	}
+
+	return hour, nil
 }

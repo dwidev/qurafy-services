@@ -1,0 +1,56 @@
+package iap
+
+import (
+	"context"
+	"errors"
+	"time"
+)
+
+// Errors returned by StoreClient.VerifyReceipt. They are sentinels so the
+// usecase can map each to a distinct client error without inspecting strings.
+var (
+	// ErrReceiptInvalid means the store refused the receipt: it is forged,
+	// already refunded, or belongs to a different app. The reader is not
+	// entitled to anything, so the caller must not write Pro.
+	ErrReceiptInvalid = errors.New("purchase receipt was rejected by the store")
+
+	// ErrStoreUnavailable means the store could not be reached or the provider
+	// is not configured. It is a transient/server condition, never the
+	// reader's fault, so it must not be reported as a bad receipt.
+	ErrStoreUnavailable = errors.New("purchase store is unavailable")
+)
+
+// ReceiptQuery is what a client presents for verification. Exactly which field
+// carries the proof depends on the store: Play uses PurchaseToken; the App
+// Store uses either TransactionID (looked up server-side) or a JWS blob.
+type ReceiptQuery struct {
+	Provider      string
+	ProductID     string
+	PurchaseToken string
+	TransactionID string
+}
+
+// Receipt is the canonical, store-neutral result of a successful verification.
+// It is what the subscription domain writes from, so it must not leak any
+// store-specific shape.
+type Receipt struct {
+	Provider              string
+	ProductID             string
+	TransactionID         string
+	OriginalTransactionID string
+	// PurchaseToken is the newest store token (Play rotates it each renewal).
+	// For the App Store it is empty.
+	PurchaseToken string
+	PurchasedAt   time.Time
+	ExpiresAt     *time.Time
+	Environment   string // "production" | "sandbox"
+	AutoRenewing  bool
+}
+
+// StoreClient verifies a purchase against a real store. One implementation per
+// provider; the usecase picks by ReceiptQuery.Provider.
+type StoreClient interface {
+	// VerifyReceipt verifies the purchase with the store and returns its
+	// canonical state, or ErrReceiptInvalid / ErrStoreUnavailable.
+	VerifyReceipt(ctx context.Context, query ReceiptQuery) (Receipt, error)
+}

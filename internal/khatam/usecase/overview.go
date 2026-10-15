@@ -27,7 +27,21 @@ func (s *Service) Overview(ctx context.Context, planID, userID string) (entity.P
 		return entity.PlanOverview{}, apperror.New("KHATAM_PLAN_NOT_FOUND", "plan not found", 404)
 	}
 
-	today := timeutil.Today()
+	plan, _, err = s.ResumeIfExpired(ctx, plan)
+	if err != nil {
+		return entity.PlanOverview{}, err
+	}
+
+	// The detail screen draws the full journey, so it always carries the pause
+	// history, not only while a pause is running.
+	pauses, err := s.plans.FindPausesByPlanID(ctx, plan.ID)
+	if err != nil {
+		return entity.PlanOverview{}, err
+	}
+
+	plan.Pauses = pauses
+
+	today := timeutil.Today(ctx)
 
 	if err := s.schedules.MarkPastMissed(ctx, planID, today); err != nil {
 		return entity.PlanOverview{}, err
@@ -38,12 +52,17 @@ func (s *Service) Overview(ctx context.Context, planID, userID string) (entity.P
 		return entity.PlanOverview{}, err
 	}
 
+	schedulesSummary, err := s.schedules.GetSchedulesSummary(ctx, planID)
+	if err != nil {
+		return entity.PlanOverview{}, err
+	}
+
 	consistencyRows, err := s.schedules.FindConsistencyByPlanID(ctx, planID)
 	if err != nil {
 		return entity.PlanOverview{}, err
 	}
 
-	topSchedules, _, err := s.schedules.FindByPlanIDPaginated(ctx, planID, overviewSchedulesLimit, 0)
+	topSchedules, _, err := s.schedules.FindByPlanIDPaginated(ctx, planID, overviewSchedulesLimit, 0, "all")
 	if err != nil {
 		return entity.PlanOverview{}, err
 	}
@@ -53,47 +72,99 @@ func (s *Service) Overview(ctx context.Context, planID, userID string) (entity.P
 		return entity.PlanOverview{}, err
 	}
 
-	progress := computeProgressFromStats(totalDays, completedDays, consistencyRows, today)
-	scheduleItems := computeScheduleItems(topSchedules)
+	progress := computeProgressFromStats(totalDays, completedDays, consistencyRows, today, plan.LastRegeneratedAt, plan.StartDate)
+
+	scheduleIDs := make([]string, 0, len(topSchedules)+1)
+	for _, sch := range topSchedules {
+		scheduleIDs = append(scheduleIDs, sch.ID)
+	}
+	if hasTodaySchedule {
+		scheduleIDs = append(scheduleIDs, todaySchedule.ID)
+	}
+
+	sessionsMap := make(map[string][]entity.ReadingSession)
+	if s.sessions != nil && len(scheduleIDs) > 0 {
+		sessions, _ := s.sessions.FindByScheduleIDs(ctx, scheduleIDs)
+		for _, sess := range sessions {
+			sessionsMap[sess.ScheduleID] = append(sessionsMap[sess.ScheduleID], sess)
+		}
+	}
+
+	reflectionsMap := make(map[string]entity.ScheduleReflection)
+	if len(scheduleIDs) > 0 {
+		reflections, _ := s.schedules.FindReflectionsByScheduleIDs(ctx, scheduleIDs)
+		for _, ref := range reflections {
+			reflectionsMap[ref.ScheduleID] = ref
+		}
+	}
+
+	scheduleItems := computeScheduleItems(topSchedules, sessionsMap, reflectionsMap)
 	consistency := computeConsistencyFromRows(consistencyRows)
+
+	if progress.hasMissedSchedule {
+		lockReason := "MISSED_SCHEDULE_NEEDS_RECOVERY"
+		for i := range scheduleItems {
+			if !timeutil.BeforeDate(scheduleItems[i].ScheduledDate, today) {
+				scheduleItems[i].IsLocked = true
+				scheduleItems[i].LockReason = &lockReason
+			}
+		}
+	}
 
 	overview := entity.PlanOverview{
 		Plan: entity.PlanSummary{
-			ID:         plan.ID,
-			Name:       plan.Name,
-			StartDate:  plan.StartDate,
-			TargetDate: plan.TargetDate,
-			Status:     plan.Status,
+			ID:           plan.ID,
+			Name:         plan.Name,
+			StartDate:    plan.StartDate,
+			TargetDate:   plan.TargetDate,
+			Status:       plan.Status,
+			IsPaused:     plan.IsPaused,
+			PausedUntil:  plan.PausedUntil,
+			Pauses:       plan.Pauses,
+			IsFullKhatam: plan.IsFullKhatam,
 		},
 		Progress: entity.OverviewProgress{
-			DayNumber:        progress.dayNumber,
-			TotalDays:        totalDays,
-			PercentCompleted: progress.percentCompleted,
-			DaysRemaining:    progress.daysRemaining,
-			Streak:           progress.streak,
-			ExactDaysDone:    progress.exactDaysDone,
+			DayNumber:         progress.dayNumber,
+			TotalDays:         totalDays,
+			PercentCompleted:  progress.percentCompleted,
+			DaysRemaining:     progress.daysRemaining,
+			Streak:            progress.streak,
+			ExactDaysDone:     progress.exactDaysDone,
+			HasMissedSchedule: progress.hasMissedSchedule,
+			MissedDaysCount:   progress.missedDaysCount,
 		},
-		Schedules:   scheduleItems,
-		Consistency: consistency,
+		SchedulesSummary: schedulesSummary,
+		Schedules:        scheduleItems,
+		Consistency:      consistency,
 	}
 
 	if hasTodaySchedule {
-		computeSchedule := computeScheduleItems([]entity.PlanSchedule{todaySchedule})
-		overview.Today = &computeSchedule[0]
+		todayItems := computeScheduleItems([]entity.PlanSchedule{todaySchedule}, sessionsMap, reflectionsMap)
+		if len(todayItems) > 0 {
+			todayItem := todayItems[0]
+			if progress.hasMissedSchedule {
+				todayItem.IsLocked = true
+				lockReason := "MISSED_SCHEDULE_NEEDS_RECOVERY"
+				todayItem.LockReason = &lockReason
+			}
+			overview.Today = &todayItem
+		}
 	}
 
 	return overview, nil
 }
 
 type progressResult struct {
-	dayNumber        int
-	percentCompleted int
-	daysRemaining    int
-	streak           int
-	exactDaysDone    int
+	dayNumber         int
+	percentCompleted  int
+	daysRemaining     int
+	streak            int
+	exactDaysDone     int
+	hasMissedSchedule bool
+	missedDaysCount   int
 }
 
-func computeProgressFromStats(totalDays, completedDays int, rows []entity.ScheduleConsistency, today time.Time) progressResult {
+func computeProgressFromStats(totalDays, completedDays int, rows []entity.ScheduleConsistency, today time.Time, lastRegeneratedAt *time.Time, startDate time.Time) progressResult {
 	if totalDays == 0 {
 		return progressResult{}
 	}
@@ -118,12 +189,30 @@ func computeProgressFromStats(totalDays, completedDays int, rows []entity.Schedu
 
 	streak := computeStreakFromRows(rows)
 
+	hasMissed := false
+	missedCount := 0
+	effectiveDate := timeutil.DateOnly(startDate)
+	if lastRegeneratedAt != nil {
+		effectiveDate = timeutil.DateOnly(*lastRegeneratedAt)
+	}
+
+	for _, r := range rows {
+		if r.Status != nil && *r.Status == entity.ScheduleStatusMissed {
+			missedCount++
+			if !timeutil.BeforeDate(r.ScheduledDate, effectiveDate) {
+				hasMissed = true
+			}
+		}
+	}
+
 	return progressResult{
-		dayNumber:        dayNumber,
-		percentCompleted: percentCompleted,
-		daysRemaining:    daysRemaining,
-		streak:           streak,
-		exactDaysDone:    completedDays,
+		dayNumber:         dayNumber,
+		percentCompleted:  percentCompleted,
+		daysRemaining:     daysRemaining,
+		streak:            streak,
+		exactDaysDone:     completedDays,
+		hasMissedSchedule: hasMissed,
+		missedDaysCount:   missedCount,
 	}
 }
 
@@ -140,6 +229,11 @@ func computeStreakFromRows(rows []entity.ScheduleConsistency) int {
 			continue
 		}
 
+		// A paused day is frozen: it neither breaks the streak nor extends it.
+		if status == entity.ScheduleStatusPaused {
+			continue
+		}
+
 		if status == entity.ScheduleStatusCompleted {
 			streak++
 		} else {
@@ -150,7 +244,7 @@ func computeStreakFromRows(rows []entity.ScheduleConsistency) int {
 	return streak
 }
 
-func computeScheduleItems(schedules []entity.PlanSchedule) []entity.OverviewScheduleItem {
+func computeScheduleItems(schedules []entity.PlanSchedule, sessionsMap map[string][]entity.ReadingSession, reflectionsMap map[string]entity.ScheduleReflection) []entity.OverviewScheduleItem {
 	items := make([]entity.OverviewScheduleItem, 0, len(schedules))
 
 	for _, sch := range schedules {
@@ -161,6 +255,19 @@ func computeScheduleItems(schedules []entity.PlanSchedule) []entity.OverviewSche
 
 		verseCount := quranpkg.VersesBetween(sch.StartPosition.Surah, sch.StartPosition.Verse, sch.EndPosition.Surah, sch.EndPosition.Verse)
 
+		var summary *entity.SessionSummary
+		if sessionsMap != nil {
+			summary = ComputeSessionSummary(sessionsMap[sch.ID])
+		}
+
+		var refPtr *entity.ScheduleReflection
+		if reflectionsMap != nil {
+			if ref, found := reflectionsMap[sch.ID]; found {
+				refCopy := ref
+				refPtr = &refCopy
+			}
+		}
+
 		items = append(items, entity.OverviewScheduleItem{
 			ID:               sch.ID,
 			DayNumber:        sch.DayNumber,
@@ -168,8 +275,10 @@ func computeScheduleItems(schedules []entity.PlanSchedule) []entity.OverviewSche
 			StartPosition:    sch.StartPosition,
 			EndPosition:      sch.EndPosition,
 			VerseCount:       verseCount,
-			EstimatedReading: EstimatedReading(verseCount),
+			EstimatedReading: quranpkg.EstimatedReading(verseCount),
 			Status:           status,
+			Reflection:       refPtr,
+			SessionSummary:   summary,
 		})
 	}
 

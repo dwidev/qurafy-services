@@ -3,10 +3,35 @@ package middleware
 import (
 	"log/slog"
 	"net/http"
+	"net/url"
+	"sort"
 	"time"
 
 	"github.com/go-chi/chi/v5/middleware"
 )
+
+// queryKeys returns the sorted, de-duplicated parameter names in a raw query,
+// with the values dropped. A query that does not parse yields nil rather than
+// falling back to the raw string, so an unparseable value cannot leak through.
+func queryKeys(rawQuery string) []string {
+	if rawQuery == "" {
+		return nil
+	}
+
+	values, err := url.ParseQuery(rawQuery)
+	if err != nil {
+		return nil
+	}
+
+	keys := make([]string, 0, len(values))
+	for key := range values {
+		keys = append(keys, key)
+	}
+
+	sort.Strings(keys)
+
+	return keys
+}
 
 func RequestLogger(logger *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
@@ -32,17 +57,21 @@ func RequestLogger(logger *slog.Logger) func(http.Handler) http.Handler {
 			if userID != "" {
 				attrs = append(attrs, "user_id", userID)
 			}
-			if r.URL.RawQuery != "" {
-				attrs = append(attrs, "query", r.URL.RawQuery)
+			// Only the query keys are logged, never their values. No endpoint
+			// takes a secret in the query string today, but logging the raw query
+			// is a footgun: a future ?token= or ?code= would land in the access
+			// log verbatim. The keys still tell a reader which filters were used.
+			if keys := queryKeys(r.URL.RawQuery); len(keys) > 0 {
+				attrs = append(attrs, "query_keys", keys)
 			}
 
 			switch {
 			case status >= 500:
-				logger.ErrorContext(r.Context(), "HTTP REQUEST completed with server error", attrs...)
+				logger.ErrorContext(r.Context(), "http request failed", attrs...)
 			case status >= 400:
-				logger.WarnContext(r.Context(), "HTTP REQUEST completed with client error", attrs...)
+				logger.WarnContext(r.Context(), "http request rejected", attrs...)
 			default:
-				logger.InfoContext(r.Context(), "HTTP REQUEST completed", attrs...)
+				logger.InfoContext(r.Context(), "http request completed", attrs...)
 			}
 		})
 	}

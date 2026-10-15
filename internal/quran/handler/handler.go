@@ -7,17 +7,30 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	appmiddleware "qurafy-services/internal/middleware"
 	"qurafy-services/internal/quran/usecase"
 	"qurafy-services/pkg/apperror"
 	"qurafy-services/pkg/httpresponse"
+	"qurafy-services/pkg/quran"
 )
 
 type Handler struct {
 	quran *usecase.Service
 }
 
+const (
+	defaultVersePage    = 1
+	defaultVersePerPage = 20
+	maxVersePerPage     = 50
+)
+
 func New(quran *usecase.Service) *Handler {
 	return &Handler{quran: quran}
+}
+
+func (h *Handler) Metadata(w http.ResponseWriter, r *http.Request) {
+	payload, err := h.quran.Metadata(r.Context())
+	httpresponse.Respond(w, http.StatusOK, payload, err)
 }
 
 func (h *Handler) Chapters(w http.ResponseWriter, r *http.Request) {
@@ -31,8 +44,22 @@ func (h *Handler) VersesByChapter(w http.ResponseWriter, r *http.Request) {
 		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "chapter must be a positive integer"))
 		return
 	}
-	payload, err := h.quran.VersesByChapter(r.Context(), chapter)
-	httpresponse.Respond(w, http.StatusOK, payload, err)
+
+	page, perPage, ok := versePaginationParams(r)
+	if !ok {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "page must be positive and per_page must be between 1 and 50"))
+		return
+	}
+
+	audioRecitationID := audioParam(r)
+
+	payload, meta, err := h.quran.VersesByChapter(r.Context(), chapter, page, perPage, audioRecitationID)
+	if err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	httpresponse.Paginated(w, http.StatusOK, payload, meta)
 }
 
 func (h *Handler) VersesByJuz(w http.ResponseWriter, r *http.Request) {
@@ -41,7 +68,10 @@ func (h *Handler) VersesByJuz(w http.ResponseWriter, r *http.Request) {
 		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "juz must be a positive integer"))
 		return
 	}
-	payload, err := h.quran.VersesByJuz(r.Context(), juz)
+
+	audioRecitationID := audioParam(r)
+
+	payload, err := h.quran.VersesByJuz(r.Context(), juz, audioRecitationID)
 	httpresponse.Respond(w, http.StatusOK, payload, err)
 }
 
@@ -51,11 +81,129 @@ func (h *Handler) VersesBySchedule(w http.ResponseWriter, r *http.Request) {
 		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "schedule id is required"))
 		return
 	}
-	payload, err := h.quran.VersesBySchedule(r.Context(), scheduleID)
+
+	userID := strings.TrimSpace(appmiddleware.UserID(r.Context()))
+	if userID == "" {
+		httpresponse.AppError(w, apperror.ErrUnauthorized)
+		return
+	}
+
+	audioRecitationID := audioParam(r)
+
+	payload, err := h.quran.VersesBySchedule(r.Context(), scheduleID, userID, audioRecitationID)
+	httpresponse.Respond(w, http.StatusOK, payload, err)
+}
+
+// VersesByRelaySlot — GET /quran/groups/{groupId}/relay-slots/{slotId}/verses.
+// Ayat rentang satu porsi estafet grup; bentuk response sama dengan jalur
+// personal, hanya identitasnya groupId+slotId.
+func (h *Handler) VersesByRelaySlot(w http.ResponseWriter, r *http.Request) {
+	groupID := strings.TrimSpace(chi.URLParam(r, "groupId"))
+	slotID := strings.TrimSpace(chi.URLParam(r, "slotId"))
+	if groupID == "" || slotID == "" {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "group id and slot id are required"))
+		return
+	}
+
+	userID := strings.TrimSpace(appmiddleware.UserID(r.Context()))
+	if userID == "" {
+		httpresponse.AppError(w, apperror.ErrUnauthorized)
+		return
+	}
+
+	audioRecitationID := audioParam(r)
+
+	payload, err := h.quran.VersesByRelaySlot(r.Context(), groupID, slotID, userID, audioRecitationID)
+	httpresponse.Respond(w, http.StatusOK, payload, err)
+}
+
+func (h *Handler) Recitations(w http.ResponseWriter, r *http.Request) {
+	language := strings.TrimSpace(r.URL.Query().Get("language"))
+	payload, err := h.quran.Recitations(r.Context(), language)
+	httpresponse.Respond(w, http.StatusOK, payload, err)
+}
+
+func (h *Handler) ChapterRecitation(w http.ResponseWriter, r *http.Request) {
+	param := chi.URLParam(r, "recitationId")
+	if param == "" {
+		param = chi.URLParam(r, "recitation_id")
+	}
+	recitationID, ok := positiveInt(param)
+	if !ok {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "recitationId must be a positive integer"))
+		return
+	}
+
+	chapter, ok := positiveInt(chi.URLParam(r, "chapter"))
+	if !ok {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "chapter must be a positive integer"))
+		return
+	}
+
+	payload, err := h.quran.ChapterRecitation(r.Context(), recitationID, chapter)
+	httpresponse.Respond(w, http.StatusOK, payload, err)
+}
+
+func (h *Handler) AyahRecitation(w http.ResponseWriter, r *http.Request) {
+	param := chi.URLParam(r, "recitationId")
+	if param == "" {
+		param = chi.URLParam(r, "recitation_id")
+	}
+	recitationID, ok := positiveInt(param)
+	if !ok {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "recitationId must be a positive integer"))
+		return
+	}
+
+	verseKey := strings.TrimSpace(chi.URLParam(r, "verseKey"))
+	if verseKey == "" {
+		verseKey = strings.TrimSpace(chi.URLParam(r, "verse_key"))
+	}
+	if verseKey == "" {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "verseKey is required"))
+		return
+	}
+
+	payload, err := h.quran.AyahRecitation(r.Context(), recitationID, verseKey)
 	httpresponse.Respond(w, http.StatusOK, payload, err)
 }
 
 func positiveInt(value string) (int, bool) {
 	parsed, err := strconv.Atoi(value)
 	return parsed, err == nil && parsed > 0
+}
+
+func audioParam(r *http.Request) int {
+	if val := r.URL.Query().Get("audio"); val != "" {
+		if parsed, ok := positiveInt(val); ok {
+			return parsed
+		}
+	}
+	return quran.DefaultRecitationID
+}
+
+func versePaginationParams(r *http.Request) (int, int, bool) {
+	page := defaultVersePage
+	perPage := defaultVersePerPage
+	query := r.URL.Query()
+
+	if value := query.Get("page"); value != "" {
+		parsed, ok := positiveInt(value)
+		if !ok {
+			return 0, 0, false
+		}
+
+		page = parsed
+	}
+
+	if value := query.Get("per_page"); value != "" {
+		parsed, ok := positiveInt(value)
+		if !ok || parsed > maxVersePerPage {
+			return 0, 0, false
+		}
+
+		perPage = parsed
+	}
+
+	return page, perPage, true
 }
