@@ -339,6 +339,11 @@ type PrayerDistribution struct {
 	Night           int    `json:"night"`
 	PrimeTimeWindow string `json:"primeTimeWindow"`
 	TotalSeconds    int    `json:"totalSeconds"`
+	// TotalMinutes: TotalSeconds dalam menit, memakai aturan pembulatan yang SAMA
+	// dengan WeeklyActivityGroup (timeutil.SecondsToMinutes). Klien memakai field
+	// ini untuk menampilkan menit — menghitung sendiri dari TotalSeconds membuat
+	// "Durasi baca" berbeda dengan bar mingguan (mis. 202 dtk → 4 vs 3 menit).
+	TotalMinutes int `json:"totalMinutes"`
 }
 
 // WeeklyBarGroup adalah satu batang aktivitas minguan grup: total menit baca

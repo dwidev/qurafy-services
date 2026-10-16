@@ -50,7 +50,12 @@ func (s *Service) analyticsActivity(ctx context.Context, groupID string, loc *ti
 			startedAt = sess.CreatedAt
 		}
 
-		secondsByDate[dateString(startedAt)] += sess.DurationSeconds
+		// Tanggal dihitung di ZONA HOST: sesi dini hari lokal (mis. 00:30 WIB =
+		// 17:30 UTC hari sebelumnya) harus masuk hari lokalnya, bukan hari UTC.
+		// Sebelumnya memakai startedAt apa adanya (UTC) — bar mingguan & calendar
+		// bisa salah hari dibanding distribusi sholat yang sudah memakai loc.
+		local := startedAt.In(loc)
+		secondsByDate[dateString(local)] += sess.DurationSeconds
 
 		key := timeutil.PrayerWindowKey(startedAt, loc)
 		switch key {
@@ -72,6 +77,9 @@ func (s *Service) analyticsActivity(ctx context.Context, groupID string, loc *ti
 	}
 
 	dist.TotalSeconds = dist.Subuh + dist.Dhuha + dist.Dzuhur + dist.Ashar + dist.Maghrib + dist.Isya + dist.Night
+	// Menit memakai helper pembulatan yang SAMA dengan bar mingguan/calendar,
+	// supaya "Durasi baca" dan bar tak pernah berbeda untuk durasi yang sama.
+	dist.TotalMinutes = timeutil.SecondsToMinutes(dist.TotalSeconds)
 	dist.PrimeTimeWindow = primeWindow(dist)
 
 	weekly := weeklyActivity(today, secondsByDate)
@@ -208,7 +216,10 @@ func (s *Service) calendarActivity(ctx context.Context, groupID string, loc *tim
 		}
 		d := startedAt.In(loc)
 		if d.Year() == year && int(d.Month()) == month {
-			secondsByDate[dateString(startedAt)] += sess.DurationSeconds
+			// Kunci map HARUS tanggal lokal `d`, bukan startedAt (UTC): sesi dini
+			// hari lokal bisa ber-UTC hari sebelumnya (bahkan bulan sebelumnya),
+			// sehingga kalah disaring di atas tapi dibuang dari grid di sini.
+			secondsByDate[dateString(d)] += sess.DurationSeconds
 		}
 	}
 

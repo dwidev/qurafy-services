@@ -70,6 +70,132 @@ func TestAnalyticsActivity_PrayerDistributionAndWeeklyBar(t *testing.T) {
 	}
 }
 
+// TestAnalyticsActivity_TotalMinutesMatchesWeeklyBar mengunci insiden "3 vs 4
+// menit": Durasi baca (prayerDistribution) dan Aktivitas mingguan harus memakai
+// aturan pembulatan yang SAMA. 202 detik → 3 menit (nearest), bukan 4 (ceil).
+func TestAnalyticsActivity_TotalMinutesMatchesWeeklyBar(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+
+	group, err := svc.CreateGroup(ctx, CreateGroupInput{
+		HostUserID: "u-host", Name: "G", Mode: "estafet",
+		TargetDate: day(2026, 10, 6), Timezone: "UTC",
+	})
+	if err != nil {
+		t.Fatalf("CreateGroup: %v", err)
+	}
+
+	// Satu sesi 202 detik pada hari ini (Jumat, 2026-10-16) — persis kasus di laporan.
+	store.sessions[group.ID] = []repository.SessionRecord{
+		sessionAt(group.ID, time.Date(2026, 10, 16, 15, 0, 0, 0, time.UTC), 202),
+	}
+
+	today := time.Date(2026, 10, 16, 0, 0, 0, 0, time.UTC)
+	dist, weekly, err := svc.analyticsActivity(ctx, group.ID, time.UTC, today)
+	if err != nil {
+		t.Fatalf("analyticsActivity: %v", err)
+	}
+
+	if dist.TotalSeconds != 202 {
+		t.Fatalf("totalSeconds = %d, mau 202", dist.TotalSeconds)
+	}
+	// Nearest-round: 202/60 = 3.37 → 3 (bukan 4).
+	if dist.TotalMinutes != 3 {
+		t.Fatalf("totalMinutes = %d, mau 3 (nearest-round, bukan ceil 4)", dist.TotalMinutes)
+	}
+	// Inti insiden: kedua angka HARUS sama.
+	if dist.TotalMinutes != weekly.TotalDurationMinutes {
+		t.Fatalf("durasi baca (%d menit) != bar mingguan (%d menit) untuk detik yang sama",
+			dist.TotalMinutes, weekly.TotalDurationMinutes)
+	}
+}
+
+// TestAnalyticsActivity_UsesHostLocalDate membuktikan bar mingguan menghitung
+// tanggal di ZONA HOST, bukan UTC: sesi 00:30 WIB hari Selasa (= 17:30 UTC Senin)
+// harus masuk batang Selasa, bukan Senin.
+func TestAnalyticsActivity_UsesHostLocalDate(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+
+	group, err := svc.CreateGroup(ctx, CreateGroupInput{
+		HostUserID: "u-host", Name: "G", Mode: "estafet",
+		TargetDate: day(2026, 10, 6), Timezone: "Asia/Jakarta",
+	})
+	if err != nil {
+		t.Fatalf("CreateGroup: %v", err)
+	}
+
+	loc, err := time.LoadLocation("Asia/Jakarta")
+	if err != nil {
+		t.Fatalf("LoadLocation: %v", err)
+	}
+
+	// 2026-10-13 00:30 WIB (Selasa) == 2026-10-12 17:30 UTC (Senin).
+	store.sessions[group.ID] = []repository.SessionRecord{
+		sessionAt(group.ID, time.Date(2026, 10, 12, 17, 30, 0, 0, time.UTC), 600),
+	}
+
+	today := time.Date(2026, 10, 13, 0, 0, 0, 0, loc) // Selasa lokal
+	_, weekly, err := svc.analyticsActivity(ctx, group.ID, loc, today)
+	if err != nil {
+		t.Fatalf("analyticsActivity: %v", err)
+	}
+
+	if weekly.Bars[0].Day != "Sen" || weekly.Bars[1].Day != "Sel" {
+		t.Fatalf("susunan bar tak terduga: %+v", weekly.Bars)
+	}
+	if weekly.Bars[0].DurationMinutes != 0 {
+		t.Fatalf("Senin harus 0 menit (sesi milik Selasa lokal), dapat %d", weekly.Bars[0].DurationMinutes)
+	}
+	if weekly.Bars[1].DurationMinutes != 10 {
+		t.Fatalf("Selasa harus 10 menit (sesi dini hari lokal), dapat %d", weekly.Bars[1].DurationMinutes)
+	}
+}
+
+// TestCalendarActivity_UsesHostLocalDate membuktikan calendar menaruh sesi di
+// tanggal lokal yang benar — termasuk sesi dini hari lokal pada hari terakhir
+// bulan, yang UTC-nya jatuh di bulan sebelumnya.
+func TestCalendarActivity_UsesHostLocalDate(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+
+	group, err := svc.CreateGroup(ctx, CreateGroupInput{
+		HostUserID: "u-host", Name: "G", Mode: "estafet",
+		TargetDate: day(2026, 10, 6), Timezone: "Asia/Jakarta",
+	})
+	if err != nil {
+		t.Fatalf("CreateGroup: %v", err)
+	}
+
+	loc, err := time.LoadLocation("Asia/Jakarta")
+	if err != nil {
+		t.Fatalf("LoadLocation: %v", err)
+	}
+
+	// 1 Nov 2026 00:30 WIB == 31 Okt 2026 17:30 UTC (bulan sebelumnya!).
+	store.sessions[group.ID] = []repository.SessionRecord{
+		sessionAt(group.ID, time.Date(2026, 10, 31, 17, 30, 0, 0, time.UTC), 600),
+	}
+
+	today := time.Date(2026, 11, 1, 0, 0, 0, 0, loc)
+	cal, err := svc.calendarActivity(ctx, group.ID, loc, today, 11, 2026)
+	if err != nil {
+		t.Fatalf("calendarActivity: %v", err)
+	}
+
+	if cal.TotalDurationMinutes != 10 || cal.ActiveDays != 1 {
+		t.Fatalf("November harus 10 menit / 1 hari aktif, dapat %d / %d",
+			cal.TotalDurationMinutes, cal.ActiveDays)
+	}
+	byDay := map[int]grouventity.GroupCalendarDay{}
+	for _, d := range cal.Calendar {
+		byDay[d.DayNumber] = d
+	}
+	if byDay[1].DurationMinutes != 10 || byDay[1].Status != "completed" {
+		t.Fatalf("1 Nov harus completed 10 menit: %+v", byDay[1])
+	}
+}
+
 // TestAnalyticsActivity_ExcludesSessionsOutsideWindow membuktikan sesi yang
 // lebih tua dari jendela distribusi (90 hari) TIDAK ikut dihitung — query
 // range membatasi, bukan full scan.

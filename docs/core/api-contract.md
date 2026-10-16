@@ -1955,6 +1955,7 @@ Sumber tunggal layar **Analitik grup** (§3.20.14).
 | `night`           | int    | Detik baca di luar kelima jendela (malam/tengah malam).        |
 | `primeTimeWindow` | string | Label jendela dengan durasi terbanyak (mis. `"subuh"`).         |
 | `totalSeconds`    | int    | Jumlah seluruh detik (kelima jendela + `night`).               |
+| `totalMinutes`    | int    | `totalSeconds` dalam menit, dibulatkan dengan aturan yang **sama** seperti `weeklyActivity.totalDurationMinutes` / `weeklyActivity.bars[].durationMinutes` (`timeutil.SecondsToMinutes`: pembulatan terdekat, minimum 1 menit bila > 0 detik). **Pakai field ini untuk menampilkan menit** — jangan hitung sendiri dari `totalSeconds`, agar "Durasi baca" tak berbeda dengan bar mingguan. `totalSeconds` tetap ada untuk detail detik (`"3m 22s"`). |
 
 **`WeeklyActivityGroup`** — aktivitas menit per hari pada pekan berjalan (Senin–Minggu) di zona host:
 
@@ -2493,7 +2494,7 @@ Field opsional — kirim hanya yang berubah. **`mode` TIDAK boleh** ada di sini 
     "prayerDistribution": {
       "subuh": 3600, "dhuha": 1200, "dzuhur": 1800, "ashar": 900,
       "maghrib": 2400, "isya": 3000, "night": 600,
-      "primeTimeWindow": "isya", "totalSeconds": 13500
+      "primeTimeWindow": "isya", "totalSeconds": 13500, "totalMinutes": 225
     },
     "weeklyActivity": {
       "weekRange": "5 – 11 Okt",
