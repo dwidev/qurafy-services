@@ -781,6 +781,89 @@ func TestRelaySlots_SummaryWholeGroup(t *testing.T) {
 	}
 }
 
+// TestRelaySlots_OpenHidesPastOwn memastikan papan "terbuka" (status=open)
+// MENYEMBUNYIKAN porsi LAMPAU yang masih dipegang pemanggil sendiri — ia sudah
+// tampil di Giliranku, jadi tak perlu "dibantu sendiri" — TETAPI tetap
+// menampilkannya untuk anggota LAIN, dan tetap menampilkan porsi lampau tanpa
+// pemegang. Clock test = 2026-09-12; "lampau" = 2026-09-11.
+func TestRelaySlots_OpenHidesPastOwn(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
+
+	// u-other ikut jadi anggota supaya "membantu giliran orang lain" realistis.
+	store.members[groupID] = append(store.members[groupID], repository.MemberRow{
+		UserID:           "u-other",
+		Role:             grouventity.MemberRoleMember,
+		MembershipStatus: grouventity.MembershipActive,
+		JoinedAt:         time.Now(),
+		Name:             "u-other",
+	})
+
+	pastMine := slot(groupID, 1, day(2026, 9, 11), 1, 1, 1, 100, grouventity.RelaySlotMissed, "u-host")
+	pastMine.OpenForRelay = true
+	pastOther := slot(groupID, 2, day(2026, 9, 11), 1, 101, 1, 200, grouventity.RelaySlotMissed, "u-other")
+	pastOther.OpenForRelay = true
+	pastFree := slot(groupID, 3, day(2026, 9, 11), 1, 201, 1, 300, grouventity.RelaySlotMissed, "")
+	pastFree.OpenForRelay = true
+	todayMine := slot(groupID, 4, day(2026, 9, 12), 1, 301, 1, 400, grouventity.RelaySlotScheduled, "u-host")
+	todayMine.OpenForRelay = true
+
+	store.slots[groupID] = []repository.RelaySlotRecord{pastMine, pastOther, pastFree, todayMine}
+	g := store.groups[groupID]
+	g.IsStarted = true
+	store.groups[groupID] = g
+
+	// (a) Sebagai u-host: porsi lampau miliknya SENDIRI hilang; lampau milik
+	// orang lain & lampau tanpa pemegang tetap ada; porsi hari ini tetap ada.
+	slots, meta, _, err := svc.RelaySlots(ctx, groupID, "u-host", pagParams(20, 1), RelaySlotsOptions{Status: "open"})
+	if err != nil {
+		t.Fatalf("RelaySlots open (u-host): %v", err)
+	}
+	if len(slots) != 3 {
+		t.Fatalf("open u-host = %d porsi, mau 3 (lampau-u-host disembunyikan)", len(slots))
+	}
+	if meta.TotalItems != 3 {
+		t.Fatalf("totalItems = %d, mau 3 (pengecualian ikut dihitung di query)", meta.TotalItems)
+	}
+	for _, s := range slots {
+		if s.ID == pastMine.ID {
+			t.Fatalf("porsi lampau milik pemanggil harusnya disembunyikan")
+		}
+	}
+
+	// (b) Sebagai u-other: porsi lampau milik u-host TAMPIL — merekalah yang
+	// bisa membantunya. Yang disembunyikan justru lampau milik u-other sendiri.
+	otherSlots, otherMeta, _, err := svc.RelaySlots(ctx, groupID, "u-other", pagParams(20, 1), RelaySlotsOptions{Status: "open"})
+	if err != nil {
+		t.Fatalf("RelaySlots open (u-other): %v", err)
+	}
+	if len(otherSlots) != 3 || otherMeta.TotalItems != 3 {
+		t.Fatalf("open u-other = %d/%d, mau 3/3", len(otherSlots), otherMeta.TotalItems)
+	}
+	var sawPastMine bool
+	for _, s := range otherSlots {
+		if s.ID == pastMine.ID {
+			sawPastMine = true
+		}
+		if s.ID == pastOther.ID {
+			t.Fatalf("lampau milik pemanggil (u-other) harusnya disembunyikan dari dirinya")
+		}
+	}
+	if !sawPastMine {
+		t.Fatalf("porsi lampau u-host harus TAMPIL untuk u-other (bisa dibantu)")
+	}
+
+	// (c) Tanpa filter (status=all): pengecualian TIDAK berlaku — semua tampil.
+	all, allMeta, _, err := svc.RelaySlots(ctx, groupID, "u-host", pagParams(20, 1), RelaySlotsOptions{})
+	if err != nil {
+		t.Fatalf("RelaySlots all (u-host): %v", err)
+	}
+	if len(all) != 4 || allMeta.TotalItems != 4 {
+		t.Fatalf("status=all = %d/%d, mau 4/4 (aturan hanya untuk open)", len(all), allMeta.TotalItems)
+	}
+}
+
 // TestRelaySlots_SortNewest memastikan SortNewest membalik urutan (terbaru dulu)
 // tanpa mengubah default (terlama dulu).
 func TestRelaySlots_SortNewest(t *testing.T) {

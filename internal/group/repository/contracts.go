@@ -34,6 +34,16 @@ type RelaySlotListFilter struct {
 	// NewestFirst membalik urutan menjadi terbaru → terlama. false (bawaan) =
 	// terlama → terbaru, sesuai urutan papan sejak awal.
 	NewestFirst bool
+	// ViewerID + ExcludePastMineBefore bekerja berpasangan: bila keduanya diset,
+	// porsi LAMPAU (scheduled_date < ExcludePastMineBefore) yang MASIH dipegang
+	// ViewerID disembunyikan dari hasil & total. Dipakai papan "terbuka"
+	// (?status=open): porsi lampau milik pemanggil sudah tampil di Giliranku,
+	// jadi tak perlu "dibantu sendiri". Porsi lampau TANPA pemegang atau milik
+	// orang lain TETAP tampil — merekalah yang bisa membantunya. Karena aturannya
+	// bergantung pemanggil, pengecualian dikerjakan DI QUERY (bukan setelah fetch)
+	// agar pagination.totalItems tetap akurat. nol-value = tanpa pengecualian.
+	ViewerID              string
+	ExcludePastMineBefore *time.Time
 }
 
 // RelaySlotUpdate adalah satu perubahan porsi saat rekalkulasi komposisi.

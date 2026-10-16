@@ -633,6 +633,15 @@ func (m *memStore) ListPaged(ctx context.Context, groupID string, filter reposit
 				continue
 			}
 		}
+		// Papan "terbuka": porsi LAMPAU yang masih dipegang pemanggil sendiri
+		// disembunyikan (cermin predikat exclude_past_mine_before/viewer_id).
+		// Porsi tanpa pemegang / milik orang lain tetap lolos.
+		if filter.ExcludePastMineBefore != nil && filter.ViewerID != "" {
+			if rec.AssigneeID != nil && *rec.AssigneeID == filter.ViewerID &&
+				rec.ScheduledDate.Before(startOfDay(*filter.ExcludePastMineBefore)) {
+				continue
+			}
+		}
 		filtered = append(filtered, rec)
 	}
 

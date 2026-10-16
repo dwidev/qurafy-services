@@ -123,26 +123,46 @@ func (r *relaySlotRepository) ListPaged(ctx context.Context, groupID string, fil
 		}
 	}
 
+	// ViewerID hanya bermakna bersama cut-off lampau: keduanya diset oleh
+	// pemanggil papan "terbuka" (§3.20.4). Bila salah satu kosong, predikat
+	// pengecualian tak aktif (narg NULL) sehingga perilaku lama utuh.
+	var viewerParam pgtype.UUID
+	if filter.ViewerID != "" {
+		viewerParam, err = parseUUID(filter.ViewerID)
+		if err != nil {
+			return nil, 0, err
+		}
+	}
+
+	var excludePastParam pgtype.Date
+	if filter.ExcludePastMineBefore != nil {
+		excludePastParam = date(*filter.ExcludePastMineBefore)
+	}
+
 	rows, err := generated.New(r.pool).ListRelaySlotsPaged(ctx, generated.ListRelaySlotsPagedParams{
-		GroupID:     parsed,
-		Status:      text(filter.Status),
-		Date:        dateParam,
-		OpenOnly:    filter.OpenOnly,
-		MineUserID:  mineParam,
-		NewestFirst: filter.NewestFirst,
-		Limit:       int32(limit),
-		Offset:      int32(offset),
+		GroupID:               parsed,
+		Status:                text(filter.Status),
+		Date:                  dateParam,
+		OpenOnly:              filter.OpenOnly,
+		MineUserID:            mineParam,
+		NewestFirst:           filter.NewestFirst,
+		Limit:                 int32(limit),
+		Offset:                int32(offset),
+		ViewerID:              viewerParam,
+		ExcludePastMineBefore: excludePastParam,
 	})
 	if err != nil {
 		return nil, 0, err
 	}
 
 	total, err := generated.New(r.pool).CountRelaySlots(ctx, generated.CountRelaySlotsParams{
-		GroupID:    parsed,
-		Status:     text(filter.Status),
-		Date:       dateParam,
-		OpenOnly:   filter.OpenOnly,
-		MineUserID: mineParam,
+		GroupID:               parsed,
+		Status:                text(filter.Status),
+		Date:                  dateParam,
+		OpenOnly:              filter.OpenOnly,
+		MineUserID:            mineParam,
+		ViewerID:              viewerParam,
+		ExcludePastMineBefore: excludePastParam,
 	})
 	if err != nil {
 		return nil, 0, err

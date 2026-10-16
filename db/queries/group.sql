@@ -348,6 +348,16 @@ WHERE s.group_id = sqlc.arg('group_id')
   AND (sqlc.narg('date')::date IS NULL OR s.scheduled_date = sqlc.narg('date'))
   AND (NOT sqlc.arg('open_only')::boolean OR s.open_for_relay)
   AND (sqlc.narg('mine_user_id')::uuid IS NULL OR s.assignee_id = sqlc.narg('mine_user_id'))
+  -- Papan "terbuka": sembunyikan porsi LAMPAU milik pemanggil sendiri
+  -- (scheduled_date < cut-off) — ia sudah tampil di Giliranku, dan "membantu
+  -- diri sendiri" tak masuk akal. Porsi lampau TANPA pemegang (assignee NULL)
+  -- maupun milik orang lain TETAP tampil: merekalah yang bisa membantunya.
+  -- IS DISTINCT FROM dipakai agar assignee_id NULL tetap lolos predikat ini.
+  AND (
+      sqlc.narg('exclude_past_mine_before')::date IS NULL
+      OR s.assignee_id IS DISTINCT FROM sqlc.narg('viewer_id')::uuid
+      OR s.scheduled_date >= sqlc.narg('exclude_past_mine_before')::date
+  )
 ORDER BY
   CASE WHEN sqlc.arg('newest_first')::boolean THEN s.day_number END DESC,
   CASE WHEN sqlc.arg('newest_first')::boolean THEN s.slot_start END DESC NULLS LAST,
@@ -359,12 +369,20 @@ ORDER BY
 LIMIT sqlc.arg('limit') OFFSET sqlc.arg('offset');
 
 -- name: CountRelaySlots :one
+-- Cermin persis predikat ListRelaySlotsPaged (jumlah filter di query, supaya
+-- pagination.totalItems cocok dengan halaman). Lihat catatan di sana soal
+-- exclude_past_mine_before/viewer_id.
 SELECT count(*) FROM group_relay_slots
 WHERE group_id = sqlc.arg('group_id')
   AND (sqlc.narg('status')::text IS NULL OR status = sqlc.narg('status'))
   AND (sqlc.narg('date')::date IS NULL OR scheduled_date = sqlc.narg('date'))
   AND (NOT sqlc.arg('open_only')::boolean OR open_for_relay)
-  AND (sqlc.narg('mine_user_id')::uuid IS NULL OR assignee_id = sqlc.narg('mine_user_id'));
+  AND (sqlc.narg('mine_user_id')::uuid IS NULL OR assignee_id = sqlc.narg('mine_user_id'))
+  AND (
+      sqlc.narg('exclude_past_mine_before')::date IS NULL
+      OR assignee_id IS DISTINCT FROM sqlc.narg('viewer_id')::uuid
+      OR scheduled_date >= sqlc.narg('exclude_past_mine_before')::date
+  );
 
 -- name: FindRelaySlotByID :one
 SELECT * FROM group_relay_slots WHERE id = $1 AND group_id = $2;

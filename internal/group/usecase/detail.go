@@ -153,6 +153,18 @@ func (s *Service) RelaySlots(ctx context.Context, groupID, userID string, params
 		filter.MineUserID = userID
 	}
 
+	// Papan "terbuka" = daftar bagian yang bisa DIBANTU orang lain. Porsi lampau
+	// yang masih dipegang pemanggil sendiri tak perlu tampil di sini (ia sudah ada
+	// di "Giliranku"): menyembunyikannya mencegah "membantu diri sendiri". Porsi
+	// lampau tanpa pemegang / milik anggota lain TETAP tampil — merekalah yang
+	// bisa membantunya. Karena ini bergantung pemanggil, pengecualian dikerjakan
+	// DI QUERY (lihat filter) agar totalItems ikut akurat. Hanya untuk `open`.
+	if openOnly {
+		today := s.todayIn(loc)
+		filter.ViewerID = userID
+		filter.ExcludePastMineBefore = &today
+	}
+
 	// Limit & offset datang dari handler (bawaan 20/halaman, §3.20.4).
 	limit := params.Limit
 	records, total, err := s.relaySlots.ListPaged(ctx, groupID, filter, limit, params.Offset())

@@ -192,16 +192,26 @@ WHERE group_id = $1
   AND ($3::date IS NULL OR scheduled_date = $3)
   AND (NOT $4::boolean OR open_for_relay)
   AND ($5::uuid IS NULL OR assignee_id = $5)
+  AND (
+      $6::date IS NULL
+      OR assignee_id IS DISTINCT FROM $7::uuid
+      OR scheduled_date >= $6::date
+  )
 `
 
 type CountRelaySlotsParams struct {
-	GroupID    pgtype.UUID
-	Status     pgtype.Text
-	Date       pgtype.Date
-	OpenOnly   bool
-	MineUserID pgtype.UUID
+	GroupID               pgtype.UUID
+	Status                pgtype.Text
+	Date                  pgtype.Date
+	OpenOnly              bool
+	MineUserID            pgtype.UUID
+	ExcludePastMineBefore pgtype.Date
+	ViewerID              pgtype.UUID
 }
 
+// Cermin persis predikat ListRelaySlotsPaged (jumlah filter di query, supaya
+// pagination.totalItems cocok dengan halaman). Lihat catatan di sana soal
+// exclude_past_mine_before/viewer_id.
 func (q *Queries) CountRelaySlots(ctx context.Context, arg CountRelaySlotsParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countRelaySlots,
 		arg.GroupID,
@@ -209,6 +219,8 @@ func (q *Queries) CountRelaySlots(ctx context.Context, arg CountRelaySlotsParams
 		arg.Date,
 		arg.OpenOnly,
 		arg.MineUserID,
+		arg.ExcludePastMineBefore,
+		arg.ViewerID,
 	)
 	var count int64
 	err := row.Scan(&count)
@@ -2449,26 +2461,38 @@ WHERE s.group_id = $1
   AND ($3::date IS NULL OR s.scheduled_date = $3)
   AND (NOT $4::boolean OR s.open_for_relay)
   AND ($5::uuid IS NULL OR s.assignee_id = $5)
+  -- Papan "terbuka": sembunyikan porsi LAMPAU milik pemanggil sendiri
+  -- (scheduled_date < cut-off) — ia sudah tampil di Giliranku, dan "membantu
+  -- diri sendiri" tak masuk akal. Porsi lampau TANPA pemegang (assignee NULL)
+  -- maupun milik orang lain TETAP tampil: merekalah yang bisa membantunya.
+  -- IS DISTINCT FROM dipakai agar assignee_id NULL tetap lolos predikat ini.
+  AND (
+      $6::date IS NULL
+      OR s.assignee_id IS DISTINCT FROM $7::uuid
+      OR s.scheduled_date >= $6::date
+  )
 ORDER BY
-  CASE WHEN $6::boolean THEN s.day_number END DESC,
-  CASE WHEN $6::boolean THEN s.slot_start END DESC NULLS LAST,
-  CASE WHEN $6::boolean THEN s.start_surah END DESC,
-  CASE WHEN $6::boolean THEN s.start_ayah END DESC,
+  CASE WHEN $8::boolean THEN s.day_number END DESC,
+  CASE WHEN $8::boolean THEN s.slot_start END DESC NULLS LAST,
+  CASE WHEN $8::boolean THEN s.start_surah END DESC,
+  CASE WHEN $8::boolean THEN s.start_ayah END DESC,
   s.day_number ASC,
   s.slot_start ASC NULLS FIRST,
   s.start_surah, s.start_ayah
-LIMIT $8 OFFSET $7
+LIMIT $10 OFFSET $9
 `
 
 type ListRelaySlotsPagedParams struct {
-	GroupID     pgtype.UUID
-	Status      pgtype.Text
-	Date        pgtype.Date
-	OpenOnly    bool
-	MineUserID  pgtype.UUID
-	NewestFirst bool
-	Offset      int32
-	Limit       int32
+	GroupID               pgtype.UUID
+	Status                pgtype.Text
+	Date                  pgtype.Date
+	OpenOnly              bool
+	MineUserID            pgtype.UUID
+	ExcludePastMineBefore pgtype.Date
+	ViewerID              pgtype.UUID
+	NewestFirst           bool
+	Offset                int32
+	Limit                 int32
 }
 
 type ListRelaySlotsPagedRow struct {
@@ -2516,6 +2540,8 @@ func (q *Queries) ListRelaySlotsPaged(ctx context.Context, arg ListRelaySlotsPag
 		arg.Date,
 		arg.OpenOnly,
 		arg.MineUserID,
+		arg.ExcludePastMineBefore,
+		arg.ViewerID,
 		arg.NewestFirst,
 		arg.Offset,
 		arg.Limit,
