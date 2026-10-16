@@ -421,6 +421,21 @@ ORDER BY day_number ASC, slot_start ASC NULLS FIRST;
 SELECT count(*) FROM group_relay_slots
 WHERE group_id = $1 AND open_for_relay;
 
+-- name: CountOpenRelaySlotsForViewer :one
+-- Porsi terbuka yang "bisa DIBANTU" pemanggil: porsi terbuka, KECUALI porsi lampau
+-- (scheduled_date < cut-off) yang masih dipegang pemanggil sendiri — ia sudah
+-- tampil di Giliranku, jadi tak perlu dibantu sendiri. Predikat ini CERMIN PERSIS
+-- papan ?status=open (ListRelaySlotsPaged), supaya badge (openRelayCount) dan
+-- daftar tak pernah berbeda. Porsi tanpa pemegang / milik orang lain tetap dihitung.
+SELECT count(*) FROM group_relay_slots
+WHERE group_id = sqlc.arg('group_id')
+  AND open_for_relay
+  AND (
+      sqlc.narg('exclude_past_mine_before')::date IS NULL
+      OR assignee_id IS DISTINCT FROM sqlc.narg('viewer_id')::uuid
+      OR scheduled_date >= sqlc.narg('exclude_past_mine_before')::date
+  );
+
 -- name: TakeRelaySlot :one
 -- Ambil porsi terbuka. `open_for_relay` menandai boleh-diambil siapa saja; porsi
 -- lewat tenggat tetap memegang assignee aslinya, jadi predikatnya TIDAK menuntut

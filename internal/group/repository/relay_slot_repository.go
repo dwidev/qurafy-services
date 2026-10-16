@@ -365,6 +365,32 @@ func (r *relaySlotRepository) CountOpen(ctx context.Context, groupID string) (in
 	return int(count), nil
 }
 
+// CountOpenForViewer menghitung porsi terbuka "yang bisa dibantu" viewer: porsi
+// terbuka, kecuali lampau (scheduled_date < before) yang masih dipegang viewer
+// sendiri. Cermin persis papan ?status=open — lihat query-nya.
+func (r *relaySlotRepository) CountOpenForViewer(ctx context.Context, groupID, viewerID string, before time.Time) (int, error) {
+	parsedGroup, err := parseUUID(groupID)
+	if err != nil {
+		return 0, err
+	}
+
+	parsedViewer, err := parseUUID(viewerID)
+	if err != nil {
+		return 0, err
+	}
+
+	count, err := generated.New(r.pool).CountOpenRelaySlotsForViewer(ctx, generated.CountOpenRelaySlotsForViewerParams{
+		GroupID:               parsedGroup,
+		ExcludePastMineBefore: date(before),
+		ViewerID:              parsedViewer,
+	})
+	if err != nil {
+		return 0, err
+	}
+
+	return int(count), nil
+}
+
 // CountSummary menghitung agregat SELURUH grup dalam satu query (total porsi,
 // yang 'done', yang terbuka) — sumber header papan giliran. Bukan turunan dari
 // satu halaman, dan sengaja tak mengikuti filter papan.

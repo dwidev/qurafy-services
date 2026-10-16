@@ -592,7 +592,7 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail.
 | ---------------- | ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
 | `relaySlots`     | **Potongan** giliran **orang lain** hari ini + giliran (siapa pun, termasuk pemanggil) di hari berikutnya, urut kronologis (mis. total ~5). Porsi pemanggil hari ini & yang lewat tenggat **tidak** di sini — itu `mySlots`. | Daftar **"Giliran berikutnya" (giliran grup)**. |
 | `mySlots`        | **Array `RelaySlot`** — giliran pemanggil dengan `date <= hari ini` yang **belum tuntas** (termasuk porsi pinjaman lewat tenggat). Porsi `done` **tidak** ikut. Urut tanggal menaik (paling terlambat lebih dulu). `[]` bila tak ada (termasuk saat lobby). | **Kartu "Giliranku"** — render satu kartu per entri; entri pertama = paling mendesak. |
-| `openRelayCount` | Angka **total** porsi terbuka (mis. `7`).                                                  | Badge jumlah di label "Bagian terbuka".                                          |
+| `openRelayCount` | Angka porsi terbuka yang **bisa dibantu pemanggil** (mis. `7`) — terbuka, **kecuali** porsi **lampau** yang masih dipegang pemanggil sendiri (sudah ada di `mySlots`). Porsi lampau tanpa pemegang / milik anggota lain tetap dihitung. Bisa berbeda antar anggota. | Badge jumlah di label "Bagian terbuka". Selalu sama dengan `pagination.totalItems` dari §6.4 `?status=open`. |
 
 > **`mySlots` selalu hadir sebagai array** (tak pernah `null`; `[]` bila kosong). Porsi **mendatang** (`date > hari ini`) **tidak** ikut di sini — porsi pemanggil yang akan datang tetap muncul di `relaySlots`.
 >
@@ -607,6 +607,8 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail.
 > **Kenapa porsi lewat tenggat ikut muncul (dan tampil paling awal):** `POST /groups/{groupId}/relay-slots/{slotId}/take` **tidak mengubah** `scheduled_date` porsi. Porsi orang lain yang lewat tenggat (tanggalnya kemarin) yang kamu ambil untuk diselamatkan tetap bertanggal kemarin. Ia sengaja diurutkan **paling awal** di `mySlots` supaya kamu menuntaskannya sebelum kian terlambat — inilah alasan pemanggil "menyelamatkan" porsi yang mau lewat.
 
 > **Bagian terbuka TIDAK dikirim di Detail.** Tidak ada lagi field `openRelaySlots`. Klien memuat daftarnya **langsung dari §6.4** `GET /groups/{groupId}/relay-slots?status=open&page=1&limit=20` (paginasi 1-based). Detail hanya memberi `openRelayCount` untuk badge, supaya klien tahu ada berapa tanpa panggilan tambahan.
+>
+> **`openRelayCount` = "yang bisa kubantu".** Ia memakai pengecualian yang sama dengan daftar `?status=open`: porsi **lampau** (`date` < hari ini, zona host) yang **masih dipegang pemanggil** tidak dihitung (sudah ada di `mySlots`). Porsi lampau **tanpa pemegang** / milik **anggota lain** tetap dihitung. Jadi badge **selalu sama** dengan `pagination.totalItems` `?status=open`, dan **bisa berbeda antar anggota** — ini bukan total porsi terbuka grup.
 
 **Aturan payload:**
 
@@ -654,7 +656,7 @@ Sumber **papan penuh** — detail grup hanya kirim potongan (§6.3).
 }
 ```
 
-> **`summary`** = `{ totalSlots, doneSlots, openSlots }`, dihitung lewat **agregat DB atas SELURUH grup** (bukan dari halaman yang sedang dibuka, bukan di memori). **Tidak** mengikuti filter `status`/`date`/`mine`/`sort`. Dipakai header papan giliran ("20 bagian · 20 selesai") supaya angkanya benar walau klien hanya memegang satu halaman. Key ini hanya ada di endpoint ini.
+> **`summary`** = `{ totalSlots, doneSlots, openSlots }`, dihitung lewat **agregat DB** (bukan dari halaman yang sedang dibuka, bukan di memori) dan **tidak** mengikuti filter `status`/`date`/`mine`/`sort`. **`totalSlots`** & **`doneSlots`** = angka **SELURUH grup** (dipakai header papan "20 bagian · 20 selesai"). **`openSlots`** = angka **"bisa kubantu"** — memakai pengecualian yang sama dengan `?status=open` & `openRelayCount` §6.3 (porsi lampau milik pemanggil tak dihitung), jadi **bisa berbeda antar anggota**. Key ini hanya ada di endpoint ini.
 
 **Error:** `400 INVALID_REQUEST` (`date`/`status`/`mine`/`sort` tak sah) · `403 GROUP_NOT_MEMBER`.
 

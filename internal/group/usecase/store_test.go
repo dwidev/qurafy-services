@@ -791,6 +791,25 @@ func (m *memStore) CountOpen(ctx context.Context, groupID string) (int, error) {
 	return count, nil
 }
 
+// CountOpenForViewer mencerminkan agregat CountOpenRelaySlotsForViewer: porsi
+// terbuka "yang bisa dibantu" viewer — porsi terbuka, kecuali lampau yang masih
+// dipegang viewer sendiri. Mencatat pemanggilannya seperti CountOpen.
+func (m *memStore) CountOpenForViewer(ctx context.Context, groupID, viewerID string, before time.Time) (int, error) {
+	m.recordCall("CountOpenForViewer")
+	count := 0
+	for _, rec := range m.slots[groupID] {
+		if !rec.OpenForRelay {
+			continue
+		}
+		if rec.AssigneeID != nil && *rec.AssigneeID == viewerID &&
+			rec.ScheduledDate.Before(startOfDay(before)) {
+			continue
+		}
+		count++
+	}
+	return count, nil
+}
+
 // CountSummary mencerminkan agregat CountRelaySlotsSummary: satu baris hitung
 // atas SELURUH porsi grup (total/done/open). Mencatat CountSummary supaya tes
 // bisa memastikan ringkasan dihitung di DB, bukan di memori dari satu halaman.

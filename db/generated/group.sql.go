@@ -185,6 +185,35 @@ func (q *Queries) CountOpenRelaySlots(ctx context.Context, groupID pgtype.UUID) 
 	return count, err
 }
 
+const countOpenRelaySlotsForViewer = `-- name: CountOpenRelaySlotsForViewer :one
+SELECT count(*) FROM group_relay_slots
+WHERE group_id = $1
+  AND open_for_relay
+  AND (
+      $2::date IS NULL
+      OR assignee_id IS DISTINCT FROM $3::uuid
+      OR scheduled_date >= $2::date
+  )
+`
+
+type CountOpenRelaySlotsForViewerParams struct {
+	GroupID               pgtype.UUID
+	ExcludePastMineBefore pgtype.Date
+	ViewerID              pgtype.UUID
+}
+
+// Porsi terbuka yang "bisa DIBANTU" pemanggil: porsi terbuka, KECUALI porsi lampau
+// (scheduled_date < cut-off) yang masih dipegang pemanggil sendiri — ia sudah
+// tampil di Giliranku, jadi tak perlu dibantu sendiri. Predikat ini CERMIN PERSIS
+// papan ?status=open (ListRelaySlotsPaged), supaya badge (openRelayCount) dan
+// daftar tak pernah berbeda. Porsi tanpa pemegang / milik orang lain tetap dihitung.
+func (q *Queries) CountOpenRelaySlotsForViewer(ctx context.Context, arg CountOpenRelaySlotsForViewerParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countOpenRelaySlotsForViewer, arg.GroupID, arg.ExcludePastMineBefore, arg.ViewerID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countRelaySlots = `-- name: CountRelaySlots :one
 SELECT count(*) FROM group_relay_slots
 WHERE group_id = $1

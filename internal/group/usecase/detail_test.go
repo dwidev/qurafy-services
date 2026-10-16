@@ -864,6 +864,97 @@ func TestRelaySlots_OpenHidesPastOwn(t *testing.T) {
 	}
 }
 
+// TestRelaySlots_OpenSlotsAndBadgeViewerAware mengunci arti "open" yang sama di
+// TIGA tempat: summary.openSlots, openRelayCount (Detail), dan totalItems daftar
+// ?status=open. Skenario (bug yang dilaporkan): 3 porsi terbuka LAMPAU — milik
+// pemanggil, milik anggota lain, dan tanpa pemegang. Tiap pemanggil melihat 2
+// (miliknya sendiri disembunyikan; milik orang lain & tanpa pemegang tetap tampil),
+// sedangkan total grup tetap 3.
+func TestRelaySlots_OpenSlotsAndBadgeViewerAware(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
+
+	store.members[groupID] = append(store.members[groupID], repository.MemberRow{
+		UserID:           "u-other",
+		Role:             grouventity.MemberRoleMember,
+		MembershipStatus: grouventity.MembershipActive,
+		JoinedAt:         time.Now(),
+		Name:             "u-other",
+	})
+
+	mine := slot(groupID, 1, day(2026, 9, 11), 1, 1, 1, 100, grouventity.RelaySlotMissed, "u-host")
+	mine.OpenForRelay = true
+	other := slot(groupID, 2, day(2026, 9, 11), 1, 101, 1, 200, grouventity.RelaySlotMissed, "u-other")
+	other.OpenForRelay = true
+	// Porsi lampau TANPA pemegang: tak bisa disembunyikan dari siapa pun, jadi
+	// ia tetap tampil untuk SEMUA orang (2 open untuk tiap pemanggil).
+	free := slot(groupID, 3, day(2026, 9, 11), 1, 201, 1, 300, grouventity.RelaySlotMissed, "")
+	free.OpenForRelay = true
+	store.slots[groupID] = []repository.RelaySlotRecord{mine, other, free}
+	g := store.groups[groupID]
+	g.IsStarted = true
+	store.groups[groupID] = g
+
+	// (a) Pemanggil (u-host): miliknya sendiri disembunyikan → 2 dari 3
+	// (porsi u-other + porsi tanpa pemegang).
+	page, meta, summary, err := svc.RelaySlots(ctx, groupID, "u-host", pagParams(20, 1), RelaySlotsOptions{Status: "open"})
+	if err != nil {
+		t.Fatalf("RelaySlots open (u-host): %v", err)
+	}
+	if len(page) != 2 || meta.TotalItems != 2 {
+		t.Fatalf("daftar open u-host = %d/%d, mau 2/2", len(page), meta.TotalItems)
+	}
+	if summary.OpenSlots != 2 {
+		t.Fatalf("summary.openSlots = %d, mau 2 (viewer-aware, bukan total grup 3)", summary.OpenSlots)
+	}
+	if summary.TotalSlots != 3 {
+		t.Fatalf("summary.totalSlots = %d, mau 3 (ini tetap angka grup)", summary.TotalSlots)
+	}
+
+	detail, err := svc.Detail(ctx, groupID, "u-host")
+	if err != nil {
+		t.Fatalf("Detail (u-host): %v", err)
+	}
+	if detail.OpenRelayCount != 2 {
+		t.Fatalf("openRelayCount (u-host) = %d, mau 2 (yang bisa kubantu)", detail.OpenRelayCount)
+	}
+
+	// (b) Anggota lain (u-other): miliknya sendiri disembunyikan → juga 2
+	// (porsi u-host + porsi tanpa pemegang), dan tetap konsisten di tiga tempat.
+	otherPage, otherMeta, otherSummary, err := svc.RelaySlots(ctx, groupID, "u-other", pagParams(20, 1), RelaySlotsOptions{Status: "open"})
+	if err != nil {
+		t.Fatalf("RelaySlots open (u-other): %v", err)
+	}
+	if len(otherPage) != 2 || otherMeta.TotalItems != 2 {
+		t.Fatalf("daftar open u-other = %d/%d, mau 2/2", len(otherPage), otherMeta.TotalItems)
+	}
+	if otherSummary.OpenSlots != 2 {
+		t.Fatalf("summary.openSlots (u-other) = %d, mau 2", otherSummary.OpenSlots)
+	}
+	// Porsi lampau milik u-host HARUS tampil untuk u-other (bisa ia bantu).
+	var sawMine bool
+	for _, s := range otherPage {
+		if s.ID == mine.ID {
+			sawMine = true
+		}
+		if s.ID == other.ID {
+			t.Fatalf("porsi lampau milik u-other sendiri harusnya disembunyikan dari dirinya")
+		}
+	}
+	if !sawMine {
+		t.Fatalf("porsi lampau u-host harus tampil untuk u-other (bisa dibantu)")
+	}
+
+	otherDetail, err := svc.Detail(ctx, groupID, "u-other")
+	if err != nil {
+		t.Fatalf("Detail (u-other): %v", err)
+	}
+	if otherDetail.OpenRelayCount != 2 {
+		t.Fatalf("openRelayCount (u-other) = %d, mau 2", otherDetail.OpenRelayCount)
+	}
+}
+
 // TestRelaySlots_SortNewest memastikan SortNewest membalik urutan (terbaru dulu)
 // tanpa mengubah default (terlama dulu).
 func TestRelaySlots_SortNewest(t *testing.T) {

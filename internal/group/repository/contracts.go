@@ -193,6 +193,12 @@ type RelaySlotRepository interface {
 	// (group-notifications.md §10.2).
 	ListOverdueSlotsBefore(ctx context.Context, groupID string, before time.Time) ([]RelaySlotRecord, error)
 	CountOpen(ctx context.Context, groupID string) (int, error)
+	// CountOpenForViewer menghitung porsi terbuka yang "bisa DIBANTU" viewer:
+	// porsi terbuka, KECUALI porsi lampau (scheduled_date < before) yang masih
+	// dipegang viewer sendiri. `before` = hari ini di zona host. Cermin persis
+	// papan ?status=open, jadi badge (openRelayCount) & daftar tak pernah beda.
+	// Untuk angka total grup (analitik/notifikasi) pakai CountOpen.
+	CountOpenForViewer(ctx context.Context, groupID, viewerID string, before time.Time) (int, error)
 	// SettleRelayDeadlines menandai porsi lewat hari giliran sebagai 'missed'
 	// sekaligus membukanya untuk relay (BR-GROUP-9), dalam SATU statement atomik.
 	// Idempoten: porsi done/taken dan yang sudah settle tak disentuh. Menutup

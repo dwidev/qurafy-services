@@ -90,8 +90,11 @@ func (s *Service) Detail(ctx context.Context, groupID, userID string) (grouventi
 	detail.RelaySlots = slots
 	detail.MySlots = mySlots
 
-	// Angka badge dihitung di database; dulu len(openSlots(all)).
-	openCount, err := s.relaySlots.CountOpen(ctx, groupID)
+	// Badge "Bagian terbuka" dihitung di database. Angkanya = porsi terbuka yang
+	// BISA DIBANTU pemanggil (bukan total grup): porsi lampau yang masih dipegang
+	// pemanggil tak dihitung — sudah ada di mySlots. Dengan begitu badge selalu
+	// sama dengan daftar §6.4 ?status=open. (Analitik tetap pakai CountOpen.)
+	openCount, err := s.relaySlots.CountOpenForViewer(ctx, groupID, userID, s.todayIn(loc))
 	if err != nil {
 		return grouventity.GroupDetail{}, err
 	}
@@ -173,11 +176,20 @@ func (s *Service) RelaySlots(ctx context.Context, groupID, userID string, params
 	}
 
 	// Ringkasan seluruh grup (agregat DB), dipakai header "X bagian · Y selesai".
-	// Tak mengikuti filter papan — satu query, terpisah dari halaman.
+	// totalSlots/doneSlots = angka GRUP. openSlots = angka "bisa kubantu" (viewer-
+	// aware): porsi lampau milik pemanggil tak dihitung, sama seperti openRelayCount
+	// & daftar ?status=open. Selalu dihitung (bukan hanya saat status=open) agar
+	// arti field konsisten di semua kombinasi filter.
 	summary, err := s.relaySlots.CountSummary(ctx, groupID)
 	if err != nil {
 		return nil, pagination.Meta{}, grouventity.RelaySlotsSummary{}, err
 	}
+
+	openForViewer, err := s.relaySlots.CountOpenForViewer(ctx, groupID, userID, s.todayIn(loc))
+	if err != nil {
+		return nil, pagination.Meta{}, grouventity.RelaySlotsSummary{}, err
+	}
+	summary.OpenSlots = openForViewer
 
 	// Nama & foto tiap pemegang SUDAH menempel di record porsi (ListPaged men-JOIN
 	// users — satu query per halaman, bukan N+1). Roster di bawah hanya diambil
