@@ -94,11 +94,26 @@ func (s *Service) Detail(ctx context.Context, groupID, userID string) (grouventi
 	// BISA DIBANTU pemanggil (bukan total grup): porsi lampau yang masih dipegang
 	// pemanggil tak dihitung — sudah ada di mySlots. Dengan begitu badge selalu
 	// sama dengan daftar §6.4 ?status=open. (Analitik tetap pakai CountOpen.)
-	openCount, err := s.relaySlots.CountOpenForViewer(ctx, groupID, userID, s.todayIn(loc))
+	today := s.todayIn(loc)
+
+	openCount, err := s.relaySlots.CountOpenForViewer(ctx, groupID, userID, today)
 	if err != nil {
 		return grouventity.GroupDetail{}, err
 	}
 	detail.OpenRelayCount = openCount
+
+	// Tombol "Susun ulang" (§6.6b) hanya relevan bagi HOST saat ada porsi terbuka
+	// di hari-hari mendatang — tanpa itu RegenerateRelay no-op. Sengaja TIDAK
+	// menarik papan penuh: satu EXISTS lewat agregat, dan hanya untuk host, agar
+	// biaya Detail tetap datar. Anggota biasa selalu false (mereka tak boleh
+	// regenerate), jadi klien bisa langsung memakai flag ini untuk show/hide.
+	if record.HostUserID == userID {
+		hasOpenFuture, err := s.relaySlots.ExistsOpenAfter(ctx, groupID, today)
+		if err != nil {
+			return grouventity.GroupDetail{}, err
+		}
+		detail.CanRegenerateRelay = hasOpenFuture
+	}
 
 	return detail, nil
 }

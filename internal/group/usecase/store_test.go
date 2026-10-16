@@ -810,6 +810,18 @@ func (m *memStore) CountOpenForViewer(ctx context.Context, groupID, viewerID str
 	return count, nil
 }
 
+// ExistsOpenAfter mencerminkan query EXISTS ExistsOpenRelaySlotAfter: ada porsi
+// terbuka (open_for_relay) pada tanggal > after. Sumber flag canRegenerateRelay.
+func (m *memStore) ExistsOpenAfter(ctx context.Context, groupID string, after time.Time) (bool, error) {
+	m.recordCall("ExistsOpenAfter")
+	for _, rec := range m.slots[groupID] {
+		if rec.OpenForRelay && rec.ScheduledDate.After(startOfDay(after)) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // CountSummary mencerminkan agregat CountRelaySlotsSummary: satu baris hitung
 // atas SELURUH porsi grup (total/done/open). Mencatat CountSummary supaya tes
 // bisa memastikan ringkasan dihitung di DB, bukan di memori dari satu halaman.

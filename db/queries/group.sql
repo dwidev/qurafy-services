@@ -436,6 +436,17 @@ WHERE group_id = sqlc.arg('group_id')
       OR scheduled_date >= sqlc.narg('exclude_past_mine_before')::date
   );
 
+-- name: ExistsOpenRelaySlotAfter :one
+-- Ada-tidaknya porsi terbuka (open_for_relay) yang jatuh SETELAH tanggal tertentu.
+-- Cermin hasOpenFutureSlot (regenerate, §6.6b): sumber flag canRegenerateRelay di
+-- Detail. EXISTS, bukan count/list — satu boolean, tak menarik papan.
+SELECT EXISTS (
+    SELECT 1 FROM group_relay_slots
+    WHERE group_id = sqlc.arg('group_id')
+      AND open_for_relay
+      AND scheduled_date > sqlc.arg('after')::date
+);
+
 -- name: TakeRelaySlot :one
 -- Ambil porsi terbuka. `open_for_relay` menandai boleh-diambil siapa saja; porsi
 -- lewat tenggat tetap memegang assignee aslinya, jadi predikatnya TIDAK menuntut

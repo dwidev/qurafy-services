@@ -391,6 +391,25 @@ func (r *relaySlotRepository) CountOpenForViewer(ctx context.Context, groupID, v
 	return int(count), nil
 }
 
+// ExistsOpenAfter melaporkan apakah ada porsi terbuka pada tanggal > after —
+// cermin hasOpenFutureSlot (§6.6b). Satu boolean lewat EXISTS.
+func (r *relaySlotRepository) ExistsOpenAfter(ctx context.Context, groupID string, after time.Time) (bool, error) {
+	parsed, err := parseUUID(groupID)
+	if err != nil {
+		return false, err
+	}
+
+	exists, err := generated.New(r.pool).ExistsOpenRelaySlotAfter(ctx, generated.ExistsOpenRelaySlotAfterParams{
+		GroupID: parsed,
+		After:   date(after),
+	})
+	if err != nil {
+		return false, err
+	}
+
+	return exists, nil
+}
+
 // CountSummary menghitung agregat SELURUH grup dalam satu query (total porsi,
 // yang 'done', yang terbuka) — sumber header papan giliran. Bukan turunan dari
 // satu halaman, dan sengaja tak mengikuti filter papan.

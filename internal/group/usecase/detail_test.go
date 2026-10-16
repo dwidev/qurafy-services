@@ -955,8 +955,113 @@ func TestRelaySlots_OpenSlotsAndBadgeViewerAware(t *testing.T) {
 	}
 }
 
-// TestRelaySlots_SortNewest memastikan SortNewest membalik urutan (terbaru dulu)
-// tanpa mengubah default (terlama dulu).
+// TestDetail_CanRegenerateRelay mengunci flag tombol "Susun ulang": true HANYA
+// saat pemanggil host, grup berjalan, dan ada porsi terbuka di hari-hari
+// mendatang (cermin hasOpenFutureSlot → RegenerateRelay benar-benar bekerja).
+func TestDetail_CanRegenerateRelay(t *testing.T) {
+	ctx := context.Background()
+
+	// Porsi terbuka BESOK (masa depan) → syarat terpenuhi.
+	t.Run("host dengan open besok -> true", func(t *testing.T) {
+		svc, store := newTestService(entitlement.TierFree)
+		groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
+		rec := slot(groupID, 2, day(2026, 9, 13), 1, 1, 1, 100, grouventity.RelaySlotMissed, "")
+		rec.OpenForRelay = true
+		store.slots[groupID] = []repository.RelaySlotRecord{rec}
+		g := store.groups[groupID]
+		g.IsStarted = true
+		store.groups[groupID] = g
+
+		detail, err := svc.Detail(ctx, groupID, "u-host")
+		if err != nil {
+			t.Fatalf("Detail: %v", err)
+		}
+		if !detail.CanRegenerateRelay {
+			t.Fatal("canRegenerateRelay harus true (host + open besok)")
+		}
+	})
+
+	// Porsi terbuka hanya HARI INI → bukan masa depan → false.
+	t.Run("open hanya hari ini -> false", func(t *testing.T) {
+		svc, store := newTestService(entitlement.TierFree)
+		groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
+		rec := slot(groupID, 1, day(2026, 9, 12), 1, 1, 1, 100, grouventity.RelaySlotMissed, "")
+		rec.OpenForRelay = true
+		store.slots[groupID] = []repository.RelaySlotRecord{rec}
+		g := store.groups[groupID]
+		g.IsStarted = true
+		store.groups[groupID] = g
+
+		detail, err := svc.Detail(ctx, groupID, "u-host")
+		if err != nil {
+			t.Fatalf("Detail: %v", err)
+		}
+		if detail.CanRegenerateRelay {
+			t.Fatal("canRegenerateRelay harus false: open hari ini bukan 'masa depan'")
+		}
+	})
+
+	// Tanpa porsi terbuka sama sekali → false.
+	t.Run("tanpa open -> false", func(t *testing.T) {
+		svc, store := newTestService(entitlement.TierFree)
+		groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
+		store.slots[groupID] = []repository.RelaySlotRecord{
+			slot(groupID, 2, day(2026, 9, 13), 1, 1, 1, 100, grouventity.RelaySlotScheduled, "u-host"),
+		}
+		g := store.groups[groupID]
+		g.IsStarted = true
+		store.groups[groupID] = g
+
+		detail, err := svc.Detail(ctx, groupID, "u-host")
+		if err != nil {
+			t.Fatalf("Detail: %v", err)
+		}
+		if detail.CanRegenerateRelay {
+			t.Fatal("canRegenerateRelay harus false tanpa porsi terbuka")
+		}
+	})
+
+	// Anggota biasa dengan kondisi sama → selalu false (bukan host).
+	t.Run("anggota biasa -> false", func(t *testing.T) {
+		svc, store := newTestService(entitlement.TierFree)
+		groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
+		store.members[groupID] = append(store.members[groupID], repository.MemberRow{
+			UserID:           "u-plain",
+			Role:             grouventity.MemberRoleMember,
+			MembershipStatus: grouventity.MembershipActive,
+			JoinedAt:         time.Now(),
+			Name:             "u-plain",
+		})
+		rec := slot(groupID, 2, day(2026, 9, 13), 1, 1, 1, 100, grouventity.RelaySlotMissed, "")
+		rec.OpenForRelay = true
+		store.slots[groupID] = []repository.RelaySlotRecord{rec}
+		g := store.groups[groupID]
+		g.IsStarted = true
+		store.groups[groupID] = g
+
+		detail, err := svc.Detail(ctx, groupID, "u-plain")
+		if err != nil {
+			t.Fatalf("Detail: %v", err)
+		}
+		if detail.CanRegenerateRelay {
+			t.Fatal("canRegenerateRelay harus false untuk non-host")
+		}
+	})
+
+	// Lobby (belum berjalan) → false, walau host.
+	t.Run("lobby -> false", func(t *testing.T) {
+		svc, store := newTestService(entitlement.TierFree)
+		groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
+
+		detail, err := svc.Detail(ctx, groupID, "u-host")
+		if err != nil {
+			t.Fatalf("Detail: %v", err)
+		}
+		if detail.CanRegenerateRelay {
+			t.Fatal("canRegenerateRelay harus false saat lobby (belum berjalan)")
+		}
+	})
+}
 func TestRelaySlots_SortNewest(t *testing.T) {
 	svc, store := newTestService(entitlement.TierFree)
 	ctx := context.Background()

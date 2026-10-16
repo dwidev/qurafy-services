@@ -550,6 +550,7 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail.
       }
     ],
     "openRelayCount": 7,
+    "canRegenerateRelay": false,
     "mySlots": [
       {
         "id": "slot-1",
@@ -593,6 +594,7 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail.
 | `relaySlots`     | **Potongan** giliran **orang lain** hari ini + giliran (siapa pun, termasuk pemanggil) di hari berikutnya, urut kronologis (mis. total ~5). Porsi pemanggil hari ini & yang lewat tenggat **tidak** di sini — itu `mySlots`. | Daftar **"Giliran berikutnya" (giliran grup)**. |
 | `mySlots`        | **Array `RelaySlot`** — giliran pemanggil dengan `date <= hari ini` yang **belum tuntas** (termasuk porsi pinjaman lewat tenggat). Porsi `done` **tidak** ikut. Urut tanggal menaik (paling terlambat lebih dulu). `[]` bila tak ada (termasuk saat lobby). | **Kartu "Giliranku"** — render satu kartu per entri; entri pertama = paling mendesak. |
 | `openRelayCount` | Angka porsi terbuka yang **bisa dibantu pemanggil** (mis. `7`) — terbuka, **kecuali** porsi **lampau** yang masih dipegang pemanggil sendiri (sudah ada di `mySlots`). Porsi lampau tanpa pemegang / milik anggota lain tetap dihitung. Bisa berbeda antar anggota. | Badge jumlah di label "Bagian terbuka". Selalu sama dengan `pagination.totalItems` dari §6.4 `?status=open`. |
+| `canRegenerateRelay` | bool. `true` hanya bila pemanggil **host**, grup **sudah berjalan**, **dan** ada porsi terbuka di tanggal **> hari ini** (zona host). Selain itu `false` (termasuk semua anggota non-host & lobby). | Show/hide tombol **"Susun ulang"** (§6.6b). `true` ⇒ aksi benar-benar menyusun ulang, bukan no-op. |
 
 > **`mySlots` selalu hadir sebagai array** (tak pernah `null`; `[]` bila kosong). Porsi **mendatang** (`date > hari ini`) **tidak** ikut di sini — porsi pemanggil yang akan datang tetap muncul di `relaySlots`.
 >
@@ -617,6 +619,7 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail.
 | `relaySlots`     | potongan giliran                 | `[]`                                        |
 | `mySlots`        | giliran pemanggil belum tuntas (termasuk lewat tenggat), urut menaik (`done` tak pernah ikut); `[]` bila tak ada | `[]`                            |
 | `openRelayCount` | total terbuka (`0` bila tak ada) | `0`                                         |
+| `canRegenerateRelay` | host **dan** ada porsi terbuka di hari-hari mendatang | `false` |
 | `group.members`  | daftar anggota (penuh)           | anggota yang sudah bergabung (roster lobby) |
 
 > **Catatan klien:** porsi terbuka bisa muncul di "Giliran berikutnya"; klien menyaringnya agar tidak dobel. **Papan giliran penuh & bagian terbuka** diambil terpisah & berpaginasi (§6.4).
@@ -743,6 +746,8 @@ Sumber **papan penuh** — detail grup hanya kirim potongan (§6.3).
 **Semantik:** memicu **rekalkulasi manual** (`BR-GROUP-10b`, §3.A.4) untuk membangun ulang porsi **besok ke atas** dengan komposisi anggota **aktif terkini**. Dipakai host saat anggota berkurang (keluar) sehingga grid masa depan memakai jumlah porsi/hari lama dan menyisakan porsi terbuka menggantung. Setelah regenerate: porsi terbuka masa depan terisi kembali oleh anggota aktif, dan jumlah porsi/hari menyesuaikan jumlah anggota aktif (5 → 2 keluar → **3 porsi/hari** besok+).
 
 **Batas:** **no-op bila tak ada porsi terbuka besok+** (regenerate hanya relevan saat ada porsi menggantung); porsi hari ini & lampau tidak disentuh (pakai `take` §6.6 untuk rentang itu); porsi `done` tidak disentuh; porsi `taken` besok+ **ikut dibangun ulang** (slot masa depan belum punya bacaan berjalan).
+
+> **Kapan tombol ini ditampilkan:** klien tak perlu menebak. Detail (§6.3) mengirim `canRegenerateRelay` yang bernilai `true` **hanya** saat pemanggil host, grup sudah berjalan, **dan** ada porsi terbuka di hari-hari mendatang — kondisi yang persis sama dengan syarat non-no-op di atas. Jadi `canRegenerateRelay:true` ⇒ aman ditekan (aksi benar-benar menyusun ulang).
 
 **Response `200`:** `data` = objek **Detail** (`group` + `relaySlots` + `openRelayCount` + `mySlots`) terbaru.
 

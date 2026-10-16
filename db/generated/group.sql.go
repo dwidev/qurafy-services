@@ -699,6 +699,30 @@ func (q *Queries) DeletePendingMembers(ctx context.Context, groupID pgtype.UUID)
 	return result.RowsAffected(), nil
 }
 
+const existsOpenRelaySlotAfter = `-- name: ExistsOpenRelaySlotAfter :one
+SELECT EXISTS (
+    SELECT 1 FROM group_relay_slots
+    WHERE group_id = $1
+      AND open_for_relay
+      AND scheduled_date > $2::date
+)
+`
+
+type ExistsOpenRelaySlotAfterParams struct {
+	GroupID pgtype.UUID
+	After   pgtype.Date
+}
+
+// Ada-tidaknya porsi terbuka (open_for_relay) yang jatuh SETELAH tanggal tertentu.
+// Cermin hasOpenFutureSlot (regenerate, §6.6b): sumber flag canRegenerateRelay di
+// Detail. EXISTS, bukan count/list — satu boolean, tak menarik papan.
+func (q *Queries) ExistsOpenRelaySlotAfter(ctx context.Context, arg ExistsOpenRelaySlotAfterParams) (bool, error) {
+	row := q.db.QueryRow(ctx, existsOpenRelaySlotAfter, arg.GroupID, arg.After)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const expirePendingInvitations = `-- name: ExpirePendingInvitations :exec
 UPDATE group_members
 SET membership_status = 'left', left_at = now()

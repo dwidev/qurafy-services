@@ -231,6 +231,11 @@ type GroupDetail struct {
 	Group          Group       `json:"group"`
 	RelaySlots     []RelaySlot `json:"relaySlots"`
 	OpenRelayCount int         `json:"openRelayCount"`
+	// CanRegenerateRelay: boleh-tidaknya tombol "Susun ulang" (regenerate relay,
+	// §6.6b) ditampilkan. true hanya bila pemanggil HOST, grup sudah berjalan,
+	// DAN ada porsi terbuka di tanggal > hari ini — cermin hasOpenFutureSlot,
+	// jadi true berarti aksi benar-benar menyusun ulang (bukan no-op).
+	CanRegenerateRelay bool `json:"canRegenerateRelay"`
 	// MySlots: giliran pemanggil yang BELUM tuntas dengan tanggal <= hari ini
 	// (termasuk porsi pinjaman yang lewat tenggat), urut tanggal menaik — porsi
 	// paling terlambat lebih dulu, supaya pemanggil menyelamatkannya. Selalu

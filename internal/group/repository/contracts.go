@@ -199,6 +199,10 @@ type RelaySlotRepository interface {
 	// papan ?status=open, jadi badge (openRelayCount) & daftar tak pernah beda.
 	// Untuk angka total grup (analitik/notifikasi) pakai CountOpen.
 	CountOpenForViewer(ctx context.Context, groupID, viewerID string, before time.Time) (int, error)
+	// ExistsOpenAfter melaporkan apakah ada porsi terbuka (open_for_relay) pada
+	// tanggal > after — cermin hasOpenFutureSlot (§6.6b), sumber flag
+	// canRegenerateRelay. Satu boolean lewat EXISTS, bukan tarikan papan.
+	ExistsOpenAfter(ctx context.Context, groupID string, after time.Time) (bool, error)
 	// SettleRelayDeadlines menandai porsi lewat hari giliran sebagai 'missed'
 	// sekaligus membukanya untuk relay (BR-GROUP-9), dalam SATU statement atomik.
 	// Idempoten: porsi done/taken dan yang sudah settle tak disentuh. Menutup

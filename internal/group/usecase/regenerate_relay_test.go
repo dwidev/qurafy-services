@@ -109,9 +109,22 @@ func TestRegenerateRelay_ShrinksGridToActiveMembers(t *testing.T) {
 		t.Fatal("harus ada porsi terbuka besok+ sebelum regenerate (yang ditinggal)")
 	}
 
+	// Flag Detail harus true sekarang: host + ada porsi terbuka di masa depan.
+	// Inilah kontrak yang membuat tombol "Susun ulang" tampil.
+	pre, err := svc.Detail(ctx, groupID, "u-1")
+	if err != nil {
+		t.Fatalf("Detail sebelum regenerate: %v", err)
+	}
+	if !pre.CanRegenerateRelay {
+		t.Fatal("canRegenerateRelay harus true sebelum regenerate (ada open besok+)")
+	}
+
 	detail, err := svc.RegenerateRelay(ctx, groupID, "u-1")
 	if err != nil {
 		t.Fatalf("RegenerateRelay: %v", err)
+	}
+	if detail.CanRegenerateRelay {
+		t.Fatal("canRegenerateRelay harus false setelah regenerate (open masa depan habis)")
 	}
 
 	// Porsi besok+ sekarang mengikuti 3 anggota aktif.

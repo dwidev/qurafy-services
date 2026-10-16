@@ -154,11 +154,14 @@ func TestProgressAggregate_DetailBoardBounded(t *testing.T) {
 	// Bagian-bagian papan yang SELALU dibutuhkan, masing-masing sekali.
 	// openRelayCount kini lewat CountOpenForViewer (viewer-aware, cermin papan
 	// ?status=open), bukan CountOpen (total grup, dipakai analitik/notifikasi).
+	// ExistsOpenAfter menyuplai flag canRegenerateRelay — hanya untuk host, dan
+	// tetap satu EXISTS murah (bukan papan penuh).
 	for _, method := range []string{
 		"ProgressByAssignee",
 		"ListBoardOnOrAfter",
 		"ListMyPendingOnOrBefore",
 		"CountOpenForViewer",
+		"ExistsOpenAfter",
 	} {
 		if n := store.readCalls[method]; n != 1 {
 			t.Errorf("Detail memanggil %s %d kali, mau tepat 1", method, n)
