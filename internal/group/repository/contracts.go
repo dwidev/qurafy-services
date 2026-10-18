@@ -260,7 +260,8 @@ type RelaySlotRepository interface {
 	// berstatus scheduled|taken|missed yang diubah; bool false bila porsi tak
 	// ada atau sudah tuntas (pemanggilan ulang aman). 'missed' disertakan karena
 	// porsi lewat tenggat masih dipegang pemilik aslinya dan boleh dituntaskan
-	// lewat POST sesi sampai ada yang men-take.
+	// lewat POST sesi sampai ada yang men-take. open_for_relay ikut di-set false:
+	// porsi tuntas tak pernah bisa diambil lagi.
 	MarkDone(ctx context.Context, groupID, slotID string) (RelaySlotRecord, bool, error)
 	// FindByIDForUpdate membaca porsi dengan row lock, dipakai saat menutup.
 	FindByIDForUpdate(ctx context.Context, groupID, slotID string) (RelaySlotRecord, bool, error)

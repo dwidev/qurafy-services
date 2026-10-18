@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"testing"
+	"time"
 
 	grouventity "qurafy-services/internal/group/entity"
 	"qurafy-services/internal/group/repository"
@@ -148,5 +149,49 @@ func TestOverdue_StillAssignedAfterSettle(t *testing.T) {
 	}
 	if row.AssigneeID == nil || *row.AssigneeID != "u-host" {
 		t.Fatalf("assignee harus tetap u-host, dapat %v", row.AssigneeID)
+	}
+}
+
+// TestBuildRelaySlot_NormalizesOpenForRelay mengunci aturan tampilan tombol
+// "Ambil" (isOpenForRelay) di read model:
+//   - porsi 'done' tak pernah open, walau open_for_relay di DB masih true
+//     (bisa terjadi setelah porsi missed yang open dituntaskan);
+//   - porsi milik pemanggil (isMe) tak pernah open — "membantu diri sendiri"
+//     tak masuk akal — walau di DB open_for_relay true (lewat tenggat).
+//
+// Kolom open_for_relay TIDAK diubah; hanya field isOpenForRelay yang
+// dinormalkan. Anggota lain tetap melihat isOpenForRelay:true untuk porsi
+// lewat tenggat yang masih dipegang pemilik aslinya.
+func TestBuildRelaySlot_NormalizesOpenForRelay(t *testing.T) {
+	svc, _ := newTestService(entitlement.TierFree)
+	loc := time.UTC
+
+	// (1) done + open_for_relay=true → isOpenForRelay harus false.
+	done := slot("g", 1, day(2026, 9, 11), 1, 1, 1, 100, grouventity.RelaySlotDone, "u-other")
+	done.OpenForRelay = true
+	if got := svc.buildRelaySlot(done, "u-host", slotHolder{}, loc); got.IsOpenForRelay {
+		t.Fatalf("porsi done harus isOpenForRelay=false, dapat %+v", got)
+	}
+
+	// (2) porsi lewat tenggat milik PEMANGGIL → isOpenForRelay harus false untuk
+	// pemiliknya sendiri, walau open_for_relay true.
+	mine := slot("g", 2, day(2026, 9, 11), 1, 101, 1, 200, grouventity.RelaySlotMissed, "u-host")
+	mine.OpenForRelay = true
+	if got := svc.buildRelaySlot(mine, "u-host", slotHolder{}, loc); got.IsOpenForRelay {
+		t.Fatalf("porsi milik pemanggil harus isOpenForRelay=false, dapat %+v", got)
+	}
+	if got := svc.buildRelaySlot(mine, "u-host", slotHolder{}, loc); !got.IsMe {
+		t.Fatalf("porsi milik pemanggil harus isMe=true, dapat %+v", got)
+	}
+
+	// (3) porsi lewat tenggat milik ORANG LAIN → tetap isOpenForRelay=true bagi
+	// pemanggil, supaya tombol "Ambil" muncul untuk mereka.
+	other := slot("g", 3, day(2026, 9, 11), 1, 201, 1, 300, grouventity.RelaySlotMissed, "u-other")
+	other.OpenForRelay = true
+	if got := svc.buildRelaySlot(other, "u-host", slotHolder{}, loc); !got.IsOpenForRelay {
+		t.Fatalf("porsi milik orang lain harus tetap isOpenForRelay=true, dapat %+v", got)
+	}
+	if got := svc.buildRelaySlot(other, "u-host", slotHolder{}, loc); got.IsMe {
+		t.Fatalf("porsi milik orang lain tidak boleh isMe=true, dapat %+v", got)
 	}
 }

@@ -278,6 +278,9 @@ func TestCreateGroupSession_MissedSlotCanBeCompleted(t *testing.T) {
 	if !ok || rec.Status != grouventity.RelaySlotDone {
 		t.Fatalf("porsi di store = %q (ok=%v), mau done", rec.Status, ok)
 	}
+	if rec.OpenForRelay {
+		t.Fatalf("porsi done harus open_for_relay=false, dapat %v", rec.OpenForRelay)
+	}
 }
 
 // Grup lobby (belum start) ditolak 409 GROUP_NOT_STARTED.

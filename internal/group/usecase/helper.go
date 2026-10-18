@@ -357,13 +357,23 @@ func (s *Service) buildRelaySlot(rec repository.RelaySlotRecord, viewerUserID st
 			// Identitas pemegang: milik sendiri selalu terlihat. Porsi tanpa nama
 			// di DB tetap dikenali lewat id & foto (nama label "Kamu").
 			slot.Member = &grouventity.RelaySlotMember{ID: *rec.AssigneeID, Name: name, Image: holder.Image}
-			return slot
+		} else {
+			// Papan giliran tidak menegakkan consent privasi progres: identitas
+			// pemegang selalu ditampilkan. Bila baris users hilang sehingga tak ada
+			// nama, porsi tetap dikenali lewat id (member terisi dengan nama kosong).
+			slot.Member = &grouventity.RelaySlotMember{ID: *rec.AssigneeID, Name: holder.Name, Image: holder.Image}
 		}
+	}
 
-		// Papan giliran tidak menegakkan consent privasi progres: identitas
-		// pemegang selalu ditampilkan. Bila baris users hilang sehingga tak ada
-		// nama, porsi tetap dikenali lewat id (member terisi dengan nama kosong).
-		slot.Member = &grouventity.RelaySlotMember{ID: *rec.AssigneeID, Name: holder.Name, Image: holder.Image}
+	// Normalisasi tombol "Ambil" di read model (tanpa mengubah kolom open_for_relay,
+	// yang tetap menjadi sumber kebenaran untuk filter ?status=open & TakeRelaySlot):
+	//   - porsi yang sudah 'done' tak pernah bisa diambil lagi;
+	//   - porsi milik pemanggil sendiri (isMe) tak pernah menampilkan tombol
+	//     "Ambil" — "membantu diri sendiri" tak masuk akal, dan TakeRelaySlot
+	//     pun menolaknya (assignee_id IS DISTINCT FROM pengambil). Anggota lain
+	//     tetap melihat isOpenForRelay:true untuk porsi lewat tenggat tersebut.
+	if slot.Status == grouventity.RelaySlotDone || slot.IsMe {
+		slot.IsOpenForRelay = false
 	}
 
 	return slot

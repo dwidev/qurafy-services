@@ -1450,7 +1450,8 @@ func (r memRelayRepo) FindByIDForUpdate(ctx context.Context, groupID, slotID str
 	return r.findRelaySlot(ctx, groupID, slotID)
 }
 
-// MarkDone meniru MarkRelaySlotDone: scheduled|taken|missed → done.
+// MarkDone meniru MarkRelaySlotDone: scheduled|taken|missed → done, dan
+// open_for_relay ikut di-set false (porsi tuntas tak bisa diambil lagi).
 func (m *memStore) MarkDone(ctx context.Context, groupID, slotID string) (repository.RelaySlotRecord, bool, error) {
 	slots := m.slots[groupID]
 	for i := range slots {
@@ -1463,6 +1464,7 @@ func (m *memStore) MarkDone(ctx context.Context, groupID, slotID string) (reposi
 			return repository.RelaySlotRecord{}, false, nil
 		}
 		slots[i].Status = grouventity.RelaySlotDone
+		slots[i].OpenForRelay = false
 		now := time.Now()
 		slots[i].CompletedAt = &now
 		m.slots[groupID] = slots

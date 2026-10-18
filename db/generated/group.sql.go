@@ -2780,7 +2780,7 @@ func (q *Queries) ListUserIDsWithActiveMembership(ctx context.Context, userIds [
 
 const markRelaySlotDone = `-- name: MarkRelaySlotDone :one
 UPDATE group_relay_slots
-SET status = 'done', completed_at = now(), updated_at = now()
+SET status = 'done', completed_at = now(), open_for_relay = false, updated_at = now()
 WHERE id = $1 AND group_id = $2 AND status IN ('scheduled', 'taken', 'missed')
 RETURNING id, group_id, assignee_id, day_number, scheduled_date, slot_start, slot_end, start_surah, start_ayah, end_surah, end_ayah, status, open_for_relay, completed_at, created_at, updated_at
 `
@@ -2800,6 +2800,11 @@ type MarkRelaySlotDoneParams struct {
 // lewat tenggat yang berhasil dibaca sampai akhir tak pernah berubah jadi
 // 'done', sehingga mobile terus menyajikannya sebagai "bisa dibaca" dan
 // menyimpan ulang memicu validasi kelanjutan posisi.
+//
+// open_for_relay ikut di-set false: porsi 'done' tak pernah bisa diambil lagi.
+// Tanpa ini, porsi 'missed' yang sudah open lalu dituntaskan akan tertinggal
+// open_for_relay=true (status done + open) — bocor ke response relay-slots
+// ?status=open dan tombol "Ambil" pada porsi yang sudah selesai.
 func (q *Queries) MarkRelaySlotDone(ctx context.Context, arg MarkRelaySlotDoneParams) (GroupRelaySlot, error) {
 	row := q.db.QueryRow(ctx, markRelaySlotDone, arg.ID, arg.GroupID)
 	var i GroupRelaySlot
