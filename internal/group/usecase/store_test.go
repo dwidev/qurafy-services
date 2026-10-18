@@ -865,7 +865,9 @@ func (m *memStore) OpenSlotsByAssignee(ctx context.Context, groupID, assigneeID 
 		if slots[i].AssigneeID == nil || *slots[i].AssigneeID != assigneeID {
 			continue
 		}
-		if slots[i].Status == grouventity.RelaySlotScheduled || slots[i].Status == grouventity.RelaySlotTaken {
+		if slots[i].Status == grouventity.RelaySlotScheduled ||
+			slots[i].Status == grouventity.RelaySlotTaken ||
+			slots[i].Status == grouventity.RelaySlotMissed {
 			slots[i].OpenForRelay = true
 			slots[i].AssigneeID = nil
 		}
@@ -1448,14 +1450,16 @@ func (r memRelayRepo) FindByIDForUpdate(ctx context.Context, groupID, slotID str
 	return r.findRelaySlot(ctx, groupID, slotID)
 }
 
-// MarkDone meniru MarkRelaySlotDone: hanya scheduled|taken → done.
+// MarkDone meniru MarkRelaySlotDone: scheduled|taken|missed → done.
 func (m *memStore) MarkDone(ctx context.Context, groupID, slotID string) (repository.RelaySlotRecord, bool, error) {
 	slots := m.slots[groupID]
 	for i := range slots {
 		if slots[i].ID != slotID {
 			continue
 		}
-		if slots[i].Status != grouventity.RelaySlotScheduled && slots[i].Status != grouventity.RelaySlotTaken {
+		if slots[i].Status != grouventity.RelaySlotScheduled &&
+			slots[i].Status != grouventity.RelaySlotTaken &&
+			slots[i].Status != grouventity.RelaySlotMissed {
 			return repository.RelaySlotRecord{}, false, nil
 		}
 		slots[i].Status = grouventity.RelaySlotDone

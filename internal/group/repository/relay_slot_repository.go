@@ -242,7 +242,7 @@ func (r *relaySlotRepository) MarkDone(ctx context.Context, groupID, slotID stri
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			// Tak berstatus scheduled|taken: sudah done/missed atau tak ada.
+			// Tak berstatus scheduled|taken|missed: sudah done atau tak ada.
 			return RelaySlotRecord{}, false, nil
 		}
 		return RelaySlotRecord{}, false, err

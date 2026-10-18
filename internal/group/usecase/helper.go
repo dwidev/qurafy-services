@@ -402,10 +402,16 @@ func verseCount(rec repository.RelaySlotRecord) *int {
 // definisi "sudah sampai mana" sama persis dengan aturan validasi kelanjutan di
 // CreateGroupSession — satu definisi untuk seluruh sistem.
 //
-// Mengembalikan nil bila porsi sudah tuntas/terlewat, bila belum ada sesi
-// berakhir, atau bila lanjutannya melewati ayat terakhir Al-Qur'an.
+// Mengembalikan nil bila porsi sudah tuntas, bila belum ada sesi berakhir, atau
+// bila lanjutannya melewati ayat terakhir Al-Qur'an.
+//
+// 'missed' TIDAK dianggap terminal: porsi lewat tenggat masih dipegang pemilik
+// aslinya dan masih boleh dituntaskan lewat POST sesi. Bila ia di-null, mobile
+// kehilangan posisi lanjut, membaca ulang dari awal, lalu tertolak validasi
+// "start must continue after the previous session's end". Hanya 'done' yang
+// benar-benar selesai.
 func resumeFromFor(status grouventity.RelaySlotStatus, sessions []repository.SessionRecord) *grouventity.VersePosition {
-	if status == grouventity.RelaySlotDone || status == grouventity.RelaySlotMissed {
+	if status == grouventity.RelaySlotDone {
 		return nil
 	}
 

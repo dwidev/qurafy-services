@@ -1821,7 +1821,7 @@ Model Dart UI mobile **dipetakan 1:1** ke objek di bawah (nama field sama, camel
 | `isMe`           | bool                                                    | tidak    | **`true` bila porsi ini milik pemanggil.** **Klien WAJIB memakai `isMe` untuk "giliranmu"** — jangan menyimpulkan dari `status`. Bawaan `false`. |
 | `isOpenForRelay` | bool                                                    | tidak    | Porsi terbuka untuk diambil → UI menampilkan tombol "Ambil". Bawaan `false`.                                |
 | `isOverdue`      | bool                                                    | tidak    | Porsi sudah **lewat hari gilirannya** (`date < hari ini`, TZ host) dan belum tuntas. Porsi seperti ini **tetap milik pemegangnya** (`isMe` bisa `true`) **sekaligus** terbuka (`isOpenForRelay:true`) sampai ada yang mengambil. UI menandai "Lewat tenggat". Bawaan `false`. |
-| `resumeFrom`     | object `VersePosition`                                  | **ya**   | **Ayat berikutnya yang harus dibaca** (ujung sesi terjauh + 1) — pakai ini untuk melanjutkan sesi. **Hanya terisi bila `isMe:true`** dan porsi masih `scheduled`/`taken`; `null` untuk porsi orang lain, porsi yang belum pernah dibaca, dan porsi `done`/`missed`. |
+| `resumeFrom`     | object `VersePosition`                                  | **ya**   | **Ayat berikutnya yang harus dibaca** (ujung sesi terjauh + 1) — pakai ini untuk melanjutkan sesi. **Hanya terisi bila `isMe:true`** dan porsi masih `scheduled`/`taken`/`missed`; `null` untuk porsi orang lain, porsi yang belum pernah dibaca, dan porsi `done`. |
 
 > ### ⚠️ Semantik `status` — jangan pakai untuk "giliranmu"
 >
@@ -1844,9 +1844,9 @@ Papan **selalu urut waktu** (hari → jam).
 >
 > | Keadaan | `resumeFrom` |
 > | --- | --- |
-> | Porsi milik pemanggil (`isMe:true`), sudah ada sesi, masih `scheduled`/`taken` | `{ "surah":…, "verse":…, … }` — ujung sesi **terjauh** + 1 |
+> | Porsi milik pemanggil (`isMe:true`), sudah ada sesi, masih `scheduled`/`taken`/`missed` | `{ "surah":…, "verse":…, … }` — ujung sesi **terjauh** + 1 |
 > | Porsi milik pemanggil, **belum pernah** dibaca | `null` |
-> | Porsi milik pemanggil, sudah `done`/`missed` | `null` |
+> | Porsi milik pemanggil, sudah `done` | `null` |
 > | **Porsi orang lain** (`isMe:false`) | `null` — selalu, walau mereka sudah membaca |
 >
 > **Mengapa hanya porsi sendiri:** `resumeFrom` mengungkap *seberapa jauh* seseorang sudah

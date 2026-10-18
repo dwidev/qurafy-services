@@ -2781,7 +2781,7 @@ func (q *Queries) ListUserIDsWithActiveMembership(ctx context.Context, userIds [
 const markRelaySlotDone = `-- name: MarkRelaySlotDone :one
 UPDATE group_relay_slots
 SET status = 'done', completed_at = now(), updated_at = now()
-WHERE id = $1 AND group_id = $2 AND status IN ('scheduled', 'taken')
+WHERE id = $1 AND group_id = $2 AND status IN ('scheduled', 'taken', 'missed')
 RETURNING id, group_id, assignee_id, day_number, scheduled_date, slot_start, slot_end, start_surah, start_ayah, end_surah, end_ayah, status, open_for_relay, completed_at, created_at, updated_at
 `
 
@@ -2792,7 +2792,14 @@ type MarkRelaySlotDoneParams struct {
 
 // Penulis status 'done' satu-satunya (BR-GROUP-11): porsi baru tuntas bila
 // sesi baca tervalidasi menutup SELURUH ayat porsi. Atomik & idempoten —
-// porsi yang sudah 'done'/'missed' tak disentuh, jadi pemanggilan ulang aman.
+// porsi yang sudah 'done' tak disentuh, jadi pemanggilan ulang aman.
+//
+// 'missed' ikut disertakan: porsi lewat tenggat masih dipegang pemilik aslinya
+// (open_for_relay tak melepas assignee) dan pemilik itu TETAP boleh menuntaskan
+// lewat POST sesi — sampai ada yang men-take. Tanpa 'missed' di sini, porsi
+// lewat tenggat yang berhasil dibaca sampai akhir tak pernah berubah jadi
+// 'done', sehingga mobile terus menyajikannya sebagai "bisa dibaca" dan
+// menyimpan ulang memicu validasi kelanjutan posisi.
 func (q *Queries) MarkRelaySlotDone(ctx context.Context, arg MarkRelaySlotDoneParams) (GroupRelaySlot, error) {
 	row := q.db.QueryRow(ctx, markRelaySlotDone, arg.ID, arg.GroupID)
 	var i GroupRelaySlot
@@ -2821,7 +2828,7 @@ const openSlotsByAssignee = `-- name: OpenSlotsByAssignee :exec
 UPDATE group_relay_slots
 SET open_for_relay = true, assignee_id = NULL, updated_at = now()
 WHERE group_id = $1 AND assignee_id = $2
-  AND status IN ('scheduled', 'taken')
+  AND status IN ('scheduled', 'taken', 'missed')
 `
 
 type OpenSlotsByAssigneeParams struct {
@@ -2831,6 +2838,11 @@ type OpenSlotsByAssigneeParams struct {
 
 // Membuka porsi yang belum selesai milik satu anggota (mis. anggota keluar,
 // §3.A.4). Porsi 'done' tidak disentuh: kontribusi historis tetap tercatat.
+//
+// 'missed' ikut disertakan: porsi lewat tenggat milik anggota keluar juga harus
+// dilepas assignee-nya. Tanpa ini, porsi sudah open_for_relay tapi assignee-nya
+// tetap menunjuk orang yang sudah bukan anggota — tampil seolah "masih milik"
+// orang yang sudah keluar, padahal seharusnya murni terbuka untuk relay.
 func (q *Queries) OpenSlotsByAssignee(ctx context.Context, arg OpenSlotsByAssigneeParams) error {
 	_, err := q.db.Exec(ctx, openSlotsByAssignee, arg.GroupID, arg.AssigneeID)
 	return err

@@ -210,7 +210,8 @@ type RelaySlotRepository interface {
 	// porsi 'missed' bisa belum sempat di-open.
 	SettleRelayDeadlines(ctx context.Context, groupID string, before time.Time) error
 	// OpenSlotsByAssignee melepas & membuka porsi yang belum selesai milik satu
-	// anggota (mis. anggota keluar, §3.A.4). Porsi 'done' tak disentuh.
+	// anggota (mis. anggota keluar, §3.A.4). Porsi 'done' tak disentuh (historis);
+	// porsi 'scheduled'/'taken'/'missed' dilepas assignee-nya dan dibuka untuk relay.
 	OpenSlotsByAssignee(ctx context.Context, groupID, assigneeID string) error
 	// ReassignRemaining menulis ulang porsi yang belum selesai setelah komposisi
 	// grup berubah (BR-GROUP-10). Atomik: seluruh update dalam satu transaksi
@@ -255,9 +256,11 @@ type RelaySlotRepository interface {
 	CountDoneAndEarliest(ctx context.Context, groupID string) (done int, earliest time.Time, err error)
 	ListReadingsByAssignees(ctx context.Context, groupID string, assignees []string) ([]RelaySlotRecord, error)
 	ListProgressPoints(ctx context.Context, groupID string, from, to time.Time) ([]ProgressPointRecord, error)
-	// MarkDone menandai porsi tuntas (BR-GROUP-11). Atomik & idempoten: hanya
-	// porsi berstatus scheduled|taken yang diubah; bool false bila porsi tak
-	// ada atau sudah tuntas/terlewat (pemanggilan ulang aman).
+	// MarkDone menandai porsi tuntas (BR-GROUP-11). Atomik & idempoten: porsi
+	// berstatus scheduled|taken|missed yang diubah; bool false bila porsi tak
+	// ada atau sudah tuntas (pemanggilan ulang aman). 'missed' disertakan karena
+	// porsi lewat tenggat masih dipegang pemilik aslinya dan boleh dituntaskan
+	// lewat POST sesi sampai ada yang men-take.
 	MarkDone(ctx context.Context, groupID, slotID string) (RelaySlotRecord, bool, error)
 	// FindByIDForUpdate membaca porsi dengan row lock, dipakai saat menutup.
 	FindByIDForUpdate(ctx context.Context, groupID, slotID string) (RelaySlotRecord, bool, error)
