@@ -112,16 +112,18 @@ type CompletedPlan struct {
 	CompletedAt  time.Time `json:"completedAt"`
 }
 
-// WeeklyBar adalah satu kolom hari pada grafik mingguan. Duration & PagesRead
-// sudah menjumlahkan bacaan personal + Khatam Bareng (group) — konsisten dengan
-// monthlyOverview.totalPagesRead dan summary. Tidak ada lagi segmen terpisah.
+// WeeklyBar adalah satu kolom hari pada grafik mingguan. Bar ditampilkan
+// bertumpuk (stacked): Duration & PagesRead = segmen PERSONAL, GroupDuration &
+// GroupPagesRead = segmen Khatam Bareng. Total gabungan ada di WeeklyOverview.
 type WeeklyBar struct {
-	Day         string   `json:"day"`
-	Date        string   `json:"date"`
-	Duration    Duration `json:"duration"`
-	PagesRead   int      `json:"pagesRead"`
-	IsTargetMet bool     `json:"isTargetMet"`
-	IsToday     bool     `json:"isToday"`
+	Day            string   `json:"day"`
+	Date           string   `json:"date"`
+	Duration       Duration `json:"duration"`
+	GroupDuration  Duration `json:"groupDuration"`
+	PagesRead      int      `json:"pagesRead"`
+	GroupPagesRead int      `json:"groupPagesRead"`
+	IsTargetMet    bool     `json:"isTargetMet"`
+	IsToday        bool     `json:"isToday"`
 }
 
 type WeeklyOverview struct {
@@ -140,12 +142,17 @@ type MonthlyWeekBreakdown struct {
 	ActiveDays int      `json:"activeDays"`
 }
 
+// MonthlyCalendarDay adalah satu sel grid kalender bulanan. Sel ditampilkan
+// bertumpuk: Duration & PagesRead = segmen PERSONAL, GroupDuration &
+// GroupPagesRead = segmen Khatam Bareng.
 type MonthlyCalendarDay struct {
-	Date      string   `json:"date"`
-	DayNumber int      `json:"dayNumber"`
-	Status    string   `json:"status"`
-	Duration  Duration `json:"duration"`
-	PagesRead int      `json:"pagesRead"`
+	Date           string   `json:"date"`
+	DayNumber      int      `json:"dayNumber"`
+	Status         string   `json:"status"`
+	Duration       Duration `json:"duration"`
+	GroupDuration  Duration `json:"groupDuration"`
+	PagesRead      int      `json:"pagesRead"`
+	GroupPagesRead int      `json:"groupPagesRead"`
 }
 
 type MonthlyOverview struct {

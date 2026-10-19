@@ -274,8 +274,8 @@ var indonesianFullMonths = []string{
 
 func computeWeeklyOverview(thisWeekMonday, today time.Time, dailyStats []entity.DailyStat) entity.WeeklyOverview {
 	// Baris rollup ber-scope: satu hari bisa punya entri personal DAN grup.
-	// Keduanya dijumlahkan jadi satu angka (personal + group), konsisten dengan
-	// monthlyOverview.totalPagesRead & summary.
+	// Bar per hari memisahkan keduanya (stacked), tapi total mingguan
+	// (TotalDuration/TotalPagesRead) menjumlahkan personal + group.
 	type daySegments struct {
 		personal entity.DailyStat
 		group    entity.DailyStat
@@ -335,12 +335,14 @@ func computeWeeklyOverview(thisWeekMonday, today time.Time, dailyStats []entity.
 		totalPagesRead += personalPages + groupPages
 
 		bars[i] = entity.WeeklyBar{
-			Day:         indonesianDays[i],
-			Date:        dateStr,
-			Duration:    entity.NewDuration(personalSeconds + groupSeconds),
-			PagesRead:   personalPages + groupPages,
-			IsTargetMet: isTargetMet,
-			IsToday:     timeutil.EqualDate(d, today),
+			Day:            indonesianDays[i],
+			Date:           dateStr,
+			Duration:       entity.NewDuration(personalSeconds),
+			GroupDuration:  entity.NewDuration(groupSeconds),
+			PagesRead:      personalPages,
+			GroupPagesRead: groupPages,
+			IsTargetMet:    isTargetMet,
+			IsToday:        timeutil.EqualDate(d, today),
 		}
 	}
 
@@ -417,7 +419,7 @@ func computeMonthlyOverview(monthStart, monthEnd, today time.Time, dailyStats []
 
 		// Total harian (durasi & halaman) = gabungan personal + grup, konsisten
 		// dengan yearly (GetYearlyAnalytics) yang menjumlahkan seluruh dailyStats
-		// tanpa memilah scope.
+		// tanpa memilah scope. dailyDurSec menyimpan gabungan untuk weeksBreakdown.
 		totalDaySec := durSec + groupSec
 		totalDayPages := pages + groupPages
 		dailyDurSec[d-1] = totalDaySec
@@ -441,12 +443,16 @@ func computeMonthlyOverview(monthStart, monthEnd, today time.Time, dailyStats []
 			status = "upcoming"
 		}
 
+		// Sel kalender bertumpuk: duration/pagesRead = personal, groupDuration/
+		// groupPagesRead = Khatam Bareng (stacked).
 		calendar[d-1] = entity.MonthlyCalendarDay{
-			Date:      dateStr,
-			DayNumber: d,
-			Status:    status,
-			Duration:  entity.NewDuration(totalDaySec),
-			PagesRead: totalDayPages,
+			Date:           dateStr,
+			DayNumber:      d,
+			Status:         status,
+			Duration:       entity.NewDuration(durSec),
+			GroupDuration:  entity.NewDuration(groupSec),
+			PagesRead:      pages,
+			GroupPagesRead: groupPages,
 		}
 	}
 
