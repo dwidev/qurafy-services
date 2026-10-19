@@ -51,21 +51,24 @@ func TestAnalyticsActivity_PrayerDistributionAndWeeklyBar(t *testing.T) {
 		t.Fatalf("analyticsActivity: %v", err)
 	}
 
-	if dist.Subuh != 1500 || dist.Maghrib != 300 || dist.TotalSeconds != 1800 {
+	if dist.Subuh != 1500 || dist.Maghrib != 300 || dist.Total.Seconds != 1800 {
 		t.Fatalf("distribution salah: %+v", dist)
+	}
+	if dist.Total.Minutes != 30 {
+		t.Fatalf("total menit = %d, mau 30", dist.Total.Minutes)
 	}
 	if dist.PrimeTimeWindow != timeutil.PrayerWindowLabel("subuh") {
 		t.Fatalf("primeTimeWindow = %q, mau label subuh", dist.PrimeTimeWindow)
 	}
 
-	if weekly.TotalDurationMinutes != 15 {
-		t.Fatalf("total menit pekan = %d, mau 15 (600+300 dtk)", weekly.TotalDurationMinutes)
+	if weekly.TotalDuration.Minutes != 15 {
+		t.Fatalf("total menit pekan = %d, mau 15 (600+300 dtk)", weekly.TotalDuration.Minutes)
 	}
 	monday := weekly.Bars[0]
-	if monday.Date != "2026-09-07" || monday.Day != "Sen" || monday.DurationMinutes != 15 {
+	if monday.Date != "2026-09-07" || monday.Day != "Sen" || monday.Duration.Minutes != 15 {
 		t.Fatalf("bar Senin salah: %+v", monday)
 	}
-	if weekly.Bars[6].DurationMinutes != 0 || weekly.Bars[6].Day != "Min" {
+	if weekly.Bars[6].Duration.Minutes != 0 || weekly.Bars[6].Day != "Min" {
 		t.Fatalf("bar Minggu harus 0 menit, dapat %+v", weekly.Bars[6])
 	}
 }
@@ -96,17 +99,17 @@ func TestAnalyticsActivity_TotalMinutesMatchesWeeklyBar(t *testing.T) {
 		t.Fatalf("analyticsActivity: %v", err)
 	}
 
-	if dist.TotalSeconds != 202 {
-		t.Fatalf("totalSeconds = %d, mau 202", dist.TotalSeconds)
+	if dist.Total.Seconds != 202 {
+		t.Fatalf("totalSeconds = %d, mau 202", dist.Total.Seconds)
 	}
 	// Nearest-round: 202/60 = 3.37 → 3 (bukan 4).
-	if dist.TotalMinutes != 3 {
-		t.Fatalf("totalMinutes = %d, mau 3 (nearest-round, bukan ceil 4)", dist.TotalMinutes)
+	if dist.Total.Minutes != 3 {
+		t.Fatalf("totalMinutes = %d, mau 3 (nearest-round, bukan ceil 4)", dist.Total.Minutes)
 	}
 	// Inti insiden: kedua angka HARUS sama.
-	if dist.TotalMinutes != weekly.TotalDurationMinutes {
+	if dist.Total.Minutes != weekly.TotalDuration.Minutes {
 		t.Fatalf("durasi baca (%d menit) != bar mingguan (%d menit) untuk detik yang sama",
-			dist.TotalMinutes, weekly.TotalDurationMinutes)
+			dist.Total.Minutes, weekly.TotalDuration.Minutes)
 	}
 }
 
@@ -144,11 +147,11 @@ func TestAnalyticsActivity_UsesHostLocalDate(t *testing.T) {
 	if weekly.Bars[0].Day != "Sen" || weekly.Bars[1].Day != "Sel" {
 		t.Fatalf("susunan bar tak terduga: %+v", weekly.Bars)
 	}
-	if weekly.Bars[0].DurationMinutes != 0 {
-		t.Fatalf("Senin harus 0 menit (sesi milik Selasa lokal), dapat %d", weekly.Bars[0].DurationMinutes)
+	if weekly.Bars[0].Duration.Minutes != 0 {
+		t.Fatalf("Senin harus 0 menit (sesi milik Selasa lokal), dapat %d", weekly.Bars[0].Duration.Minutes)
 	}
-	if weekly.Bars[1].DurationMinutes != 10 {
-		t.Fatalf("Selasa harus 10 menit (sesi dini hari lokal), dapat %d", weekly.Bars[1].DurationMinutes)
+	if weekly.Bars[1].Duration.Minutes != 10 {
+		t.Fatalf("Selasa harus 10 menit (sesi dini hari lokal), dapat %d", weekly.Bars[1].Duration.Minutes)
 	}
 }
 
@@ -183,15 +186,15 @@ func TestCalendarActivity_UsesHostLocalDate(t *testing.T) {
 		t.Fatalf("calendarActivity: %v", err)
 	}
 
-	if cal.TotalDurationMinutes != 10 || cal.ActiveDays != 1 {
+	if cal.TotalDuration.Minutes != 10 || cal.ActiveDays != 1 {
 		t.Fatalf("November harus 10 menit / 1 hari aktif, dapat %d / %d",
-			cal.TotalDurationMinutes, cal.ActiveDays)
+			cal.TotalDuration.Minutes, cal.ActiveDays)
 	}
 	byDay := map[int]grouventity.GroupCalendarDay{}
 	for _, d := range cal.Calendar {
 		byDay[d.DayNumber] = d
 	}
-	if byDay[1].DurationMinutes != 10 || byDay[1].Status != "completed" {
+	if byDay[1].Duration.Minutes != 10 || byDay[1].Status != "completed" {
 		t.Fatalf("1 Nov harus completed 10 menit: %+v", byDay[1])
 	}
 }
@@ -223,8 +226,8 @@ func TestAnalyticsActivity_ExcludesSessionsOutsideWindow(t *testing.T) {
 		t.Fatalf("analyticsActivity: %v", err)
 	}
 
-	if dist.TotalSeconds != 600 {
-		t.Fatalf("totalSeconds = %d, mau 600 (sesi luar jendela diabaikan)", dist.TotalSeconds)
+	if dist.Total.Seconds != 600 {
+		t.Fatalf("totalSeconds = %d, mau 600 (sesi luar jendela diabaikan)", dist.Total.Seconds)
 	}
 }
 
@@ -253,8 +256,8 @@ func TestCalendarActivity_ExcludesSessionsOutsideMonth(t *testing.T) {
 		t.Fatalf("calendarActivity: %v", err)
 	}
 
-	if cal.TotalDurationMinutes != 20 {
-		t.Fatalf("total menit September = %d, mau 20 (sesi Agustus diabaikan)", cal.TotalDurationMinutes)
+	if cal.TotalDuration.Minutes != 20 {
+		t.Fatalf("total menit September = %d, mau 20 (sesi Agustus diabaikan)", cal.TotalDuration.Minutes)
 	}
 }
 
@@ -282,7 +285,7 @@ func TestCalendarActivity_MonthStatuses(t *testing.T) {
 		t.Fatalf("calendarActivity: %v", err)
 	}
 
-	if cal.Month != 9 || cal.Year != 2026 || cal.ActiveDays != 1 || cal.TotalDurationMinutes != 20 {
+	if cal.Month != 9 || cal.Year != 2026 || cal.ActiveDays != 1 || cal.TotalDuration.Minutes != 20 {
 		t.Fatalf("header calendar salah: %+v", cal)
 	}
 
@@ -290,7 +293,7 @@ func TestCalendarActivity_MonthStatuses(t *testing.T) {
 	for _, d := range cal.Calendar {
 		byDay[d.DayNumber] = d
 	}
-	if byDay[10].Status != "completed" || byDay[10].DurationMinutes != 20 {
+	if byDay[10].Status != "completed" || byDay[10].Duration.Minutes != 20 {
 		t.Fatalf("hari 10 harus completed 20 menit: %+v", byDay[10])
 	}
 	if byDay[9].Status != "missed" {

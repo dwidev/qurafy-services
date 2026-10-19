@@ -1944,41 +1944,48 @@ Sumber tunggal layar **Analitik grup** (§3.20.14).
 
 **`PrayerDistribution`** — distribusi durasi baca kolektif (detik) per jendela sholat:
 
-| Field             | Tipe   | Catatan                                                        |
-| ----------------- | ------ | -------------------------------------------------------------- |
-| `subuh`           | int    | Detik baca pada jendela Subuh.                                 |
-| `dhuha`           | int    | Detik baca pada jendela Dhuha.                                 |
-| `dzuhur`          | int    | Detik baca pada jendela Dzuhur.                                |
-| `ashar`           | int    | Detik baca pada jendela Ashar.                                 |
-| `maghrib`         | int    | Detik baca pada jendela Maghrib.                               |
-| `isya`            | int    | Detik baca pada jendela Isya.                                  |
-| `night`           | int    | Detik baca di luar kelima jendela (malam/tengah malam).        |
-| `primeTimeWindow` | string | Label jendela dengan durasi terbanyak (mis. `"subuh"`).         |
-| `totalSeconds`    | int    | Jumlah seluruh detik (kelima jendela + `night`).               |
-| `totalMinutes`    | int    | `totalSeconds` dalam menit, dibulatkan dengan aturan yang **sama** seperti `weeklyActivity.totalDurationMinutes` / `weeklyActivity.bars[].durationMinutes` (`timeutil.SecondsToMinutes`: pembulatan terdekat, minimum 1 menit bila > 0 detik). **Pakai field ini untuk menampilkan menit** — jangan hitung sendiri dari `totalSeconds`, agar "Durasi baca" tak berbeda dengan bar mingguan. `totalSeconds` tetap ada untuk detail detik (`"3m 22s"`). |
+> **Struktur durasi `{ seconds, minutes, hours }`:** seluruh metrik durasi di
+> analitik grup memakai objek `Duration` berisi tiga satuan sekaligus, sehingga
+> mobile **tidak perlu menghitung konversi apa pun**. `seconds` = total detik
+> (sumber kebenaran), `minutes` = `round(seconds/60)` minimal 1 bila `> 0`
+> (`timeutil.SecondsToMinutes`), `hours` = float **1 desimal**. Field lama
+> (`totalSeconds`, `totalMinutes`, `totalDurationMinutes`, `durationMinutes`)
+> **dihapus**.
 
-**`WeeklyActivityGroup`** — aktivitas menit per hari pada pekan berjalan (Senin–Minggu) di zona host:
+| Field             | Tipe       | Catatan                                                          |
+| ----------------- | ---------- | ---------------------------------------------------------------- |
+| `subuh`           | int        | Detik baca pada jendela Subuh.                                   |
+| `dhuha`           | int        | Detik baca pada jendela Dhuha.                                   |
+| `dzuhur`          | int        | Detik baca pada jendela Dzuhur.                                  |
+| `ashar`           | int        | Detik baca pada jendela Ashar.                                   |
+| `maghrib`         | int        | Detik baca pada jendela Maghrib.                                 |
+| `isya`            | int        | Detik baca pada jendela Isya.                                    |
+| `night`           | int        | Detik baca di luar kelima jendela (malam/tengah malam).          |
+| `primeTimeWindow` | string     | Label jendela dengan durasi terbanyak (mis. `"subuh"`).           |
+| `total`           | `Duration` | Durasi kolektif (`{ seconds, minutes, hours }`), memakai aturan pembulatan yang **sama** dengan bar mingguan/calendar, agar "Durasi baca" tak berbeda. |
 
-| Field                   | Tipe               | Catatan                                                        |
-| ----------------------- | ------------------ | -------------------------------------------------------------- |
-| `weekRange`             | string             | Label rentang pekan (mis. `"7 – 13 Sep"`).                     |
-| `totalDurationMinutes`  | int                | Total menit baca kolektif pada pekan itu.                      |
-| `bars`                  | array `WeeklyBar`  | 7 batang (Senin–Minggu), `durationMinutes` per hari.           |
+**`WeeklyActivityGroup`** — aktivitas per hari pada pekan berjalan (Senin–Minggu) di zona host:
 
-- `WeeklyBar`: `{ day, date, durationMinutes, isToday }`.
+| Field           | Tipe              | Catatan                                                       |
+| --------------- | ----------------- | ------------------------------------------------------------- |
+| `weekRange`     | string            | Label rentang pekan (mis. `"7 – 13 Sep"`).                    |
+| `totalDuration` | `Duration`        | Total durasi baca kolektif pada pekan itu.                    |
+| `bars`          | array `WeeklyBar` | 7 batang (Senin–Minggu), `duration` per hari.                 |
+
+- `WeeklyBar`: `{ day, date, duration: Duration, isToday }`.
 
 **`GroupCalendar`** — consistency calendar bulanan:
 
-| Field                   | Tipe                 | Catatan                                                        |
-| ----------------------- | -------------------- | -------------------------------------------------------------- |
-| `month`                 | int                  | Bulan (1–12).                                                  |
-| `year`                  | int                  | Tahun.                                                         |
-| `monthLabel`            | string               | Label bulan, mis. `"Oktober 2026"`.                            |
-| `totalDurationMinutes`  | int                  | Total menit baca kolektif pada bulan itu.                      |
-| `activeDays`            | int                  | Jumlah hari dengan sesi baca > 0.                              |
-| `calendar`              | array `CalendarDay`  | Hari-hari dalam bulan itu.                                     |
+| Field           | Tipe                | Catatan                                                       |
+| --------------- | ------------------- | ------------------------------------------------------------- |
+| `month`         | int                 | Bulan (1–12).                                                 |
+| `year`          | int                 | Tahun.                                                        |
+| `monthLabel`    | string              | Label bulan, mis. `"Oktober 2026"`.                           |
+| `totalDuration` | `Duration`          | Total durasi baca kolektif pada bulan itu.                    |
+| `activeDays`    | int                 | Jumlah hari dengan sesi baca > 0.                             |
+| `calendar`      | array `CalendarDay` | Hari-hari dalam bulan itu.                                    |
 
-- `CalendarDay`: `{ date, dayNumber, status: completed|today|missed|upcoming, durationMinutes }`.
+- `CalendarDay`: `{ date, dayNumber, status: completed|today|missed|upcoming, duration: Duration }`.
 
 > **Jendela `prayerDistribution` & `weeklyActivity`:** keduanya dihitung dari **90 hari terakhir** (hari ini + 89 hari ke belakang) di zona host — **bukan** seluruh riwayat sejak grup berdiri. Ini membatasi beban query agar tak membengkak seiring umur grup, sekaligus tetap menangkap ritme baca kolektif yang relevan. `calendar` dihitung dari bulan yang diminta (`?month=&year=`, bawaan bulan berjalan).
 
@@ -2494,23 +2501,25 @@ Field opsional — kirim hanya yang berubah. **`mode` TIDAK boleh** ada di sini 
     "prayerDistribution": {
       "subuh": 3600, "dhuha": 1200, "dzuhur": 1800, "ashar": 900,
       "maghrib": 2400, "isya": 3000, "night": 600,
-      "primeTimeWindow": "isya", "totalSeconds": 13500, "totalMinutes": 225
+      "primeTimeWindow": "isya",
+      "total": { "seconds": 13500, "minutes": 225, "hours": 3.8 }
     },
     "weeklyActivity": {
       "weekRange": "5 – 11 Okt",
-      "totalDurationMinutes": 225,
+      "totalDuration": { "seconds": 13500, "minutes": 225, "hours": 3.8 },
       "bars": [
-        { "day": "Sen", "date": "2026-10-05", "durationMinutes": 40, "isToday": false },
-        { "day": "Sel", "date": "2026-10-06", "durationMinutes": 65, "isToday": true }
+        { "day": "Sen", "date": "2026-10-05", "duration": { "seconds": 2400, "minutes": 40, "hours": 0.7 }, "isToday": false },
+        { "day": "Sel", "date": "2026-10-06", "duration": { "seconds": 3900, "minutes": 65, "hours": 1.1 }, "isToday": true }
       ]
     },
     "calendar": {
       "month": 10, "year": 2026, "monthLabel": "Oktober 2026",
-      "totalDurationMinutes": 840, "activeDays": 6,
+      "totalDuration": { "seconds": 50400, "minutes": 840, "hours": 14 },
+      "activeDays": 6,
       "calendar": [
-        { "date": "2026-10-01", "dayNumber": 1, "status": "completed", "durationMinutes": 30 },
-        { "date": "2026-10-02", "dayNumber": 2, "status": "missed", "durationMinutes": 0 },
-        { "date": "2026-10-06", "dayNumber": 6, "status": "today", "durationMinutes": 65 }
+        { "date": "2026-10-01", "dayNumber": 1, "status": "completed", "duration": { "seconds": 1800, "minutes": 30, "hours": 0.5 } },
+        { "date": "2026-10-02", "dayNumber": 2, "status": "missed", "duration": { "seconds": 0, "minutes": 0, "hours": 0 } },
+        { "date": "2026-10-06", "dayNumber": 6, "status": "today", "duration": { "seconds": 3900, "minutes": 65, "hours": 1.1 } }
       ]
     }
   }

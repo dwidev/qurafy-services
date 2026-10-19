@@ -1,6 +1,11 @@
 package entity
 
-import quranpkg "qurafy-services/pkg/quran"
+import (
+	"math"
+
+	quranpkg "qurafy-services/pkg/quran"
+	"qurafy-services/pkg/timeutil"
+)
 
 // Group khatam (Khatam Bareng). Bentuk field memetakan 1:1 ke wire shape di
 // docs/features/khatam-group.md §6.0. Mode "bersama" ditunda (§11), jadi hanya
@@ -325,62 +330,80 @@ type MemberDetail struct {
 	VersesRead    int         `json:"versesRead"`
 }
 
+// Duration membawa satu durasi dalam tiga satuan sekaligus: detik (sumber
+// kebenaran), menit (round ke menit terdekat, minimal 1 — sama dengan
+// timeutil.SecondsToMinutes), dan jam (float 1 desimal). Klien menampilkan
+// apa pun satuan yang dibutuhkan tanpa kalkulasi ulang.
+type Duration struct {
+	Seconds int     `json:"seconds"`
+	Minutes int     `json:"minutes"`
+	Hours   float64 `json:"hours"`
+}
+
+// NewDuration membangun Duration dari total detik: minutes = round + minimal 1
+// (timeutil.SecondsToMinutes), hours = float 1 desimal. Detik negatif/0 → semua 0.
+func NewDuration(seconds int) Duration {
+	if seconds <= 0 {
+		return Duration{}
+	}
+	minutes := timeutil.SecondsToMinutes(seconds)
+	hours := math.Round(float64(seconds)/3600.0*10) / 10
+	return Duration{Seconds: seconds, Minutes: minutes, Hours: hours}
+}
+
 // PrayerDistribution adalah sebaran durasi baca kolektif grup per interval
 // sholat (detik). Key mengikuti timeutil.PrayerWindowKey: subuh, dhuha, dzuhur,
 // ashar, maghrib, isya, night. PrimeTimeWindow adalah label interval dengan
 // durasi terbesar ("Ba'da Subuh", dsb) — kosong bila belum ada sesi.
 type PrayerDistribution struct {
-	Subuh           int    `json:"subuh"`
-	Dhuha           int    `json:"dhuha"`
-	Dzuhur          int    `json:"dzuhur"`
-	Ashar           int    `json:"ashar"`
-	Maghrib         int    `json:"maghrib"`
-	Isya            int    `json:"isya"`
-	Night           int    `json:"night"`
-	PrimeTimeWindow string `json:"primeTimeWindow"`
-	TotalSeconds    int    `json:"totalSeconds"`
-	// TotalMinutes: TotalSeconds dalam menit, memakai aturan pembulatan yang SAMA
-	// dengan WeeklyActivityGroup (timeutil.SecondsToMinutes). Klien memakai field
-	// ini untuk menampilkan menit — menghitung sendiri dari TotalSeconds membuat
-	// "Durasi baca" berbeda dengan bar mingguan (mis. 202 dtk → 4 vs 3 menit).
-	TotalMinutes int `json:"totalMinutes"`
+	Subuh           int      `json:"subuh"`
+	Dhuha           int      `json:"dhuha"`
+	Dzuhur          int      `json:"dzuhur"`
+	Ashar           int      `json:"ashar"`
+	Maghrib         int      `json:"maghrib"`
+	Isya            int      `json:"isya"`
+	Night           int      `json:"night"`
+	PrimeTimeWindow string   `json:"primeTimeWindow"`
+	// Total: durasi kolektif dalam tiga satuan sekaligus. Detik adalah sumber
+	// kebenaran; menit & jam memakai aturan yang sama dengan bar mingguan.
+	Total Duration `json:"total"`
 }
 
-// WeeklyBarGroup adalah satu batang aktivitas minguan grup: total menit baca
+// WeeklyBarGroup adalah satu batang aktivitas minguan grup: total durasi baca
 // kolektif pada hari itu (agregat seluruh anggota).
 type WeeklyBarGroup struct {
-	Day             string `json:"day"`
-	Date            string `json:"date"`
-	DurationMinutes int    `json:"durationMinutes"`
-	IsToday         bool   `json:"isToday"`
+	Day      string   `json:"day"`
+	Date     string   `json:"date"`
+	Duration Duration `json:"duration"`
+	IsToday  bool     `json:"isToday"`
 }
 
-// WeeklyActivityGroup adalah aktivitas mingguan grup: menit per hari pada
+// WeeklyActivityGroup adalah aktivitas mingguan grup: durasi per hari pada
 // pekan (Senin–Minggu) yang memuat hari ini di zona host.
 type WeeklyActivityGroup struct {
-	WeekRange            string           `json:"weekRange"`
-	TotalDurationMinutes int              `json:"totalDurationMinutes"`
-	Bars                 []WeeklyBarGroup `json:"bars"`
+	WeekRange     string           `json:"weekRange"`
+	TotalDuration Duration         `json:"totalDuration"`
+	Bars          []WeeklyBarGroup `json:"bars"`
 }
 
 // GroupCalendarDay adalah satu hari consistency calendar grup.
 type GroupCalendarDay struct {
-	Date            string `json:"date"`
-	DayNumber       int    `json:"dayNumber"`
-	Status          string `json:"status"` // completed | today | missed | upcoming
-	DurationMinutes int    `json:"durationMinutes"`
+	Date      string   `json:"date"`
+	DayNumber int      `json:"dayNumber"`
+	Status    string   `json:"status"` // completed | today | missed | upcoming
+	Duration  Duration `json:"duration"`
 }
 
 // GroupCalendar adalah consistency calendar bulanan grup (§6.0.4). Rentangnya
 // dipilih lewat query ?month=&year=; tanpa parameter berarti bulan berjalan di
 // zona host.
 type GroupCalendar struct {
-	Month                int                `json:"month"`
-	Year                 int                `json:"year"`
-	MonthLabel           string             `json:"monthLabel"`
-	TotalDurationMinutes int                `json:"totalDurationMinutes"`
-	ActiveDays           int                `json:"activeDays"`
-	Calendar             []GroupCalendarDay `json:"calendar"`
+	Month         int                `json:"month"`
+	Year          int                `json:"year"`
+	MonthLabel    string             `json:"monthLabel"`
+	TotalDuration Duration           `json:"totalDuration"`
+	ActiveDays    int                `json:"activeDays"`
+	Calendar      []GroupCalendarDay `json:"calendar"`
 }
 
 // GroupAnalytics adalah payload layar Analitik grup (§6.0.4).

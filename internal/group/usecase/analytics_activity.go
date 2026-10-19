@@ -76,10 +76,10 @@ func (s *Service) analyticsActivity(ctx context.Context, groupID string, loc *ti
 		}
 	}
 
-	dist.TotalSeconds = dist.Subuh + dist.Dhuha + dist.Dzuhur + dist.Ashar + dist.Maghrib + dist.Isya + dist.Night
-	// Menit memakai helper pembulatan yang SAMA dengan bar mingguan/calendar,
-	// supaya "Durasi baca" dan bar tak pernah berbeda untuk durasi yang sama.
-	dist.TotalMinutes = timeutil.SecondsToMinutes(dist.TotalSeconds)
+	totalSeconds := dist.Subuh + dist.Dhuha + dist.Dzuhur + dist.Ashar + dist.Maghrib + dist.Isya + dist.Night
+	// Total memakai pembulatan yang SAMA dengan bar mingguan/calendar (lewat
+	// NewDuration), supaya "Durasi baca" dan bar tak pernah berbeda.
+	dist.Total = grouventity.NewDuration(totalSeconds)
 	dist.PrimeTimeWindow = primeWindow(dist)
 
 	weekly := weeklyActivity(today, secondsByDate)
@@ -130,17 +130,17 @@ func weeklyActivity(today time.Time, secondsByDate map[string]int) grouventity.W
 		sec := secondsByDate[dateString(d)]
 		total += sec
 		bars[i] = grouventity.WeeklyBarGroup{
-			Day:             indonesianDaysShort[i],
-			Date:            dateString(d),
-			DurationMinutes: timeutil.SecondsToMinutes(sec),
-			IsToday:         dateString(d) == dateString(today),
+			Day:      indonesianDaysShort[i],
+			Date:     dateString(d),
+			Duration: grouventity.NewDuration(sec),
+			IsToday:  dateString(d) == dateString(today),
 		}
 	}
 
 	return grouventity.WeeklyActivityGroup{
-		WeekRange:            weekRange,
-		TotalDurationMinutes: timeutil.SecondsToMinutes(total),
-		Bars:                 bars,
+		WeekRange:     weekRange,
+		TotalDuration: grouventity.NewDuration(total),
+		Bars:          bars,
 	}
 }
 
@@ -248,20 +248,20 @@ func (s *Service) calendarActivity(ctx context.Context, groupID string, loc *tim
 		}
 
 		calendar[d-1] = grouventity.GroupCalendarDay{
-			Date:            dateStr,
-			DayNumber:       d,
-			Status:          status,
-			DurationMinutes: timeutil.SecondsToMinutes(sec),
+			Date:      dateStr,
+			DayNumber: d,
+			Status:    status,
+			Duration:  grouventity.NewDuration(sec),
 		}
 	}
 
 	return grouventity.GroupCalendar{
-		Month:                month,
-		Year:                 year,
-		MonthLabel:           indonesianFullMonths[month] + " " + formatInt(year),
-		TotalDurationMinutes: timeutil.SecondsToMinutes(totalSeconds),
-		ActiveDays:           activeDays,
-		Calendar:             calendar,
+		Month:         month,
+		Year:          year,
+		MonthLabel:    indonesianFullMonths[month] + " " + formatInt(year),
+		TotalDuration: grouventity.NewDuration(totalSeconds),
+		ActiveDays:    activeDays,
+		Calendar:      calendar,
 	}, nil
 }
 
