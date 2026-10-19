@@ -3,7 +3,7 @@ name: Build UAT Image
 on:
   push:
     branches:
-      - feature/khatam-group
+      - feature/calendar
 
 permissions:
   contents: read
