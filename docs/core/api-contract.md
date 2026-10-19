@@ -3775,20 +3775,22 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
 
 > **Catatan Durasi untuk Klien Mobile:**
 >
-> - Semua field `durationMinutes` (di `weeklyOverview.bars`, `monthlyOverview.calendar`, `monthlyOverview.weeksBreakdown`, `recentSessions`, dan `completedPlans.totalReadingMinutes`) telah dihitung dan distandarisasi oleh Backend menggunakan aturan: pembulatan matematika standar (`round`), minimal 1 menit jika `durationSeconds > 0`.
-> - **Klien Mobile WAJIB menggunakan `durationMinutes`** yang disediakan Backend untuk menampilkan angka menit di seluruh komponen Analytics (Weekly Bar, Recent History, Calendar, Summary) agar angka selalu sinkron.
-> - Field `durationSeconds` tetap disediakan sebagai raw data jika klien ingin menampilkan format detail seperti `"Xm Ys"`.
+> - **Semua field durasi kini memakai objek `Duration`** berisi tiga satuan sekaligus, sehingga mobile **tidak perlu menghitung konversi apa pun**:
+>   ```json
+>   { "seconds": 900, "minutes": 15, "hours": 0.3 }
+>   ```
+> - `seconds` = total detik (sumber kebenaran); `minutes` = `round(seconds/60)` minimal 1 bila `> 0` (helper `timeutil.SecondsToMinutes`); `hours` = float **1 desimal** (`round(seconds/3600 * 10)/10`).
+> - Field durasi lama (`totalReadingSeconds`, `totalDurationSeconds`, `durationSeconds`, `durationMinutes`, `groupDurationMinutes`, `groupMinutes`, `totalReadingMinutes`, `totalGroupDurationSeconds`) **dihapus**. Nama objek baru mengikuti metriknya: `totalReading`, `duration`, `groupDuration`, `totalDuration`, `totalGroupDuration`.
 > - Status `paused` pada `monthlyOverview.calendar` (dan `consistency[].status` di §3.5) menandai hari yang berada di dalam rentang jeda rencana khatam: bukan hari gagal, bukan pula hari baca. `summary.currentStreak` tidak berkurang karena jeda, dan hari jeda tidak pernah berstatus `missed`. Rentang jeda tersedia pada `plan.pauses[]` (§3.13).
 >
 > **Catatan Segmen Personal vs Khatam Bareng (bar bertumpuk):**
 >
 > - Bacaan dari **Khatam Bareng** (sesi grup, §3.20.20) tercatat pada segmen terpisah, bukan dicampur ke angka personal.
-> - `durationMinutes` & `pagesRead` = segmen **personal**; `groupDurationMinutes` & `groupPagesRead` = segmen **Khatam Bareng**. Klien menumpuk (stack) keduanya agar satu hari menampilkan dua warna.
-> - `weeklyOverview` menambahkan `totalGroupDurationSeconds` & `totalGroupPagesRead` sebagai total segmen grup; `totalDurationSeconds` & `totalPagesRead` tetap total personal.
-> - Pada `monthlyOverview.calendar` & `weeksBreakdown` berlaku pasangan yang sama (`durationMinutes`/`groupMinutes`, `pagesRead`/`groupPagesRead`). `sumDurations` tetap personal.
+> - `duration` & `pagesRead` = segmen **personal**; `groupDuration` & `groupPagesRead` = segmen **Khatam Bareng**. Klien menumpuk (stack) keduanya agar satu hari menampilkan dua warna.
+> - `weeklyOverview` menambahkan `totalGroupDuration` & `totalGroupPagesRead` sebagai total segmen grup; `totalDuration` & `totalPagesRead` tetap total personal.
+> - Pada `monthlyOverview.calendar` & `weeksBreakdown` berlaku pasangan yang sama (`duration`/`groupDuration`, `pagesRead`/`groupPagesRead`).
 > - **`isTargetMet` dihitung dari segmen personal saja.** Bacaan grup tidak menandai target harian tercapai (target adalah disiplin pribadi), dan **streak pribadi tidak tersentuh** oleh bacaan grup (`BR-GROUP-12`).
 > - **`recentSessions` memuat juga sesi grup.** Setiap item punya field `scope` (`"personal"` | `"group"`). Untuk item grup: `planId`, `scheduleId`, dan `dayNumber` bernilai `null`/`0` (sesi grup tidak terikat `plan_schedules`) dan `title` diisi `"Khatam Bareng"`. Ini murni **tampilan riwayat** — tidak menambah angka di `summary`/`weeklyOverview`/`monthlyOverview`/`comparison`.
-> - Field-field ini **aditif**: klien lama tetap jalan tanpa perubahan.
 
 **Response `200 OK`:**
 
@@ -3798,7 +3800,11 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
   "message": "success",
   "data": {
     "summary": {
-      "totalReadingSeconds": 259200,
+      "totalReading": {
+        "seconds": 259200,
+        "minutes": 4320,
+        "hours": 72
+      },
       "totalPagesRead": 1812,
       "totalVersesRead": 15400,
       "totalSessionsCount": 148,
@@ -3810,8 +3816,16 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
     },
     "weeklyOverview": {
       "weekRange": "15 - 21 Sep 2026",
-      "totalDurationSeconds": 15480,
-      "totalGroupDurationSeconds": 3600,
+      "totalDuration": {
+        "seconds": 15480,
+        "minutes": 258,
+        "hours": 4.3
+      },
+      "totalGroupDuration": {
+        "seconds": 3600,
+        "minutes": 60,
+        "hours": 1
+      },
       "totalPagesRead": 70,
       "totalGroupPagesRead": 16,
       "dailyTargetMinutes": 20,
@@ -3819,8 +3833,8 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
         {
           "day": "Sen",
           "date": "2026-09-15",
-          "durationMinutes": 25,
-          "groupDurationMinutes": 10,
+          "duration": { "seconds": 1500, "minutes": 25, "hours": 0.4 },
+          "groupDuration": { "seconds": 600, "minutes": 10, "hours": 0.2 },
           "pagesRead": 10,
           "groupPagesRead": 4,
           "isTargetMet": true,
@@ -3829,8 +3843,8 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
         {
           "day": "Sel",
           "date": "2026-09-16",
-          "durationMinutes": 20,
-          "groupDurationMinutes": 0,
+          "duration": { "seconds": 1200, "minutes": 20, "hours": 0.3 },
+          "groupDuration": { "seconds": 0, "minutes": 0, "hours": 0 },
           "pagesRead": 8,
           "groupPagesRead": 0,
           "isTargetMet": true,
@@ -3839,8 +3853,8 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
         {
           "day": "Rab",
           "date": "2026-09-17",
-          "durationMinutes": 0,
-          "groupDurationMinutes": 0,
+          "duration": { "seconds": 0, "minutes": 0, "hours": 0 },
+          "groupDuration": { "seconds": 0, "minutes": 0, "hours": 0 },
           "pagesRead": 0,
           "groupPagesRead": 0,
           "isTargetMet": false,
@@ -3849,8 +3863,8 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
         {
           "day": "Kam",
           "date": "2026-09-18",
-          "durationMinutes": 45,
-          "groupDurationMinutes": 0,
+          "duration": { "seconds": 2700, "minutes": 45, "hours": 0.8 },
+          "groupDuration": { "seconds": 0, "minutes": 0, "hours": 0 },
           "pagesRead": 18,
           "groupPagesRead": 0,
           "isTargetMet": true,
@@ -3859,8 +3873,8 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
         {
           "day": "Jum",
           "date": "2026-09-19",
-          "durationMinutes": 30,
-          "groupDurationMinutes": 0,
+          "duration": { "seconds": 1800, "minutes": 30, "hours": 0.5 },
+          "groupDuration": { "seconds": 0, "minutes": 0, "hours": 0 },
           "pagesRead": 12,
           "groupPagesRead": 0,
           "isTargetMet": true,
@@ -3869,8 +3883,8 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
         {
           "day": "Sab",
           "date": "2026-09-20",
-          "durationMinutes": 15,
-          "groupDurationMinutes": 0,
+          "duration": { "seconds": 900, "minutes": 15, "hours": 0.3 },
+          "groupDuration": { "seconds": 0, "minutes": 0, "hours": 0 },
           "pagesRead": 6,
           "groupPagesRead": 0,
           "isTargetMet": false,
@@ -3879,8 +3893,8 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
         {
           "day": "Min",
           "date": "2026-09-21",
-          "durationMinutes": 20,
-          "groupDurationMinutes": 0,
+          "duration": { "seconds": 1200, "minutes": 20, "hours": 0.3 },
+          "groupDuration": { "seconds": 0, "minutes": 0, "hours": 0 },
           "pagesRead": 8,
           "groupPagesRead": 0,
           "isTargetMet": true,
@@ -3892,7 +3906,11 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
       "month": "September",
       "year": 2026,
       "monthLabel": "1 - 30 September 2026",
-      "totalDurationSeconds": 66600,
+      "totalDuration": {
+        "seconds": 66600,
+        "minutes": 1110,
+        "hours": 18.5
+      },
       "totalPagesRead": 255,
       "totalVersesRead": 1820,
       "juzEstimate": 12.8,
@@ -3903,8 +3921,8 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
           "label": "1 - 7 Sep",
           "pagesRead": 60,
           "groupPagesRead": 6,
-          "durationMinutes": 180,
-          "groupMinutes": 30,
+          "duration": { "seconds": 10800, "minutes": 180, "hours": 3 },
+          "groupDuration": { "seconds": 1800, "minutes": 30, "hours": 0.5 },
           "activeDays": 7
         },
         {
@@ -3912,8 +3930,8 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
           "label": "8 - 14 Sep",
           "pagesRead": 55,
           "groupPagesRead": 10,
-          "durationMinutes": 165,
-          "groupMinutes": 45,
+          "duration": { "seconds": 9900, "minutes": 165, "hours": 2.8 },
+          "groupDuration": { "seconds": 2700, "minutes": 45, "hours": 0.8 },
           "activeDays": 6
         },
         {
@@ -3921,8 +3939,8 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
           "label": "15 - 21 Sep",
           "pagesRead": 70,
           "groupPagesRead": 0,
-          "durationMinutes": 210,
-          "groupMinutes": 0,
+          "duration": { "seconds": 12600, "minutes": 210, "hours": 3.5 },
+          "groupDuration": { "seconds": 0, "minutes": 0, "hours": 0 },
           "activeDays": 6
         },
         {
@@ -3930,8 +3948,8 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
           "label": "22 - 30 Sep",
           "pagesRead": 70,
           "groupPagesRead": 0,
-          "durationMinutes": 210,
-          "groupMinutes": 0,
+          "duration": { "seconds": 12600, "minutes": 210, "hours": 3.5 },
+          "groupDuration": { "seconds": 0, "minutes": 0, "hours": 0 },
           "activeDays": 5
         }
       ],
@@ -3940,8 +3958,8 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
           "date": "2026-09-01",
           "dayNumber": 1,
           "status": "completed",
-          "durationMinutes": 25,
-          "groupMinutes": 5,
+          "duration": { "seconds": 1500, "minutes": 25, "hours": 0.4 },
+          "groupDuration": { "seconds": 300, "minutes": 5, "hours": 0.1 },
           "pagesRead": 8,
           "groupPagesRead": 2
         },
@@ -3949,8 +3967,8 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
           "date": "2026-09-02",
           "dayNumber": 2,
           "status": "missed",
-          "durationMinutes": 0,
-          "groupMinutes": 0,
+          "duration": { "seconds": 0, "minutes": 0, "hours": 0 },
+          "groupDuration": { "seconds": 0, "minutes": 0, "hours": 0 },
           "pagesRead": 0,
           "groupPagesRead": 0
         },
@@ -3958,8 +3976,8 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
           "date": "2026-09-21",
           "dayNumber": 21,
           "status": "today",
-          "durationMinutes": 20,
-          "groupMinutes": 0,
+          "duration": { "seconds": 1200, "minutes": 20, "hours": 0.3 },
+          "groupDuration": { "seconds": 0, "minutes": 0, "hours": 0 },
           "pagesRead": 8,
           "groupPagesRead": 0
         },
@@ -3967,8 +3985,8 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
           "date": "2026-09-22",
           "dayNumber": 22,
           "status": "upcoming",
-          "durationMinutes": 0,
-          "groupMinutes": 0,
+          "duration": { "seconds": 0, "minutes": 0, "hours": 0 },
+          "groupDuration": { "seconds": 0, "minutes": 0, "hours": 0 },
           "pagesRead": 0,
           "groupPagesRead": 0
         },
@@ -3976,8 +3994,10 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
           "date": "2026-09-23",
           "dayNumber": 23,
           "status": "paused",
-          "durationMinutes": 0,
-          "pagesRead": 0
+          "duration": { "seconds": 0, "minutes": 0, "hours": 0 },
+          "groupDuration": { "seconds": 0, "minutes": 0, "hours": 0 },
+          "pagesRead": 0,
+          "groupPagesRead": 0
         }
       ]
     },
@@ -3996,22 +4016,22 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
     },
     "comparison": {
       "thisWeek": {
-        "durationSeconds": 15480,
+        "duration": { "seconds": 15480, "minutes": 258, "hours": 4.3 },
         "pagesRead": 70,
         "sessionCount": 9
       },
       "lastWeek": {
-        "durationSeconds": 13320,
+        "duration": { "seconds": 13320, "minutes": 222, "hours": 3.7 },
         "pagesRead": 60,
         "sessionCount": 7
       },
       "thisMonth": {
-        "durationSeconds": 66600,
+        "duration": { "seconds": 66600, "minutes": 1110, "hours": 18.5 },
         "pagesRead": 255,
         "sessionCount": 38
       },
       "lastMonth": {
-        "durationSeconds": 54720,
+        "duration": { "seconds": 54720, "minutes": 912, "hours": 15.2 },
         "pagesRead": 210,
         "sessionCount": 31
       }
@@ -4026,8 +4046,7 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
         "dayNumber": 12,
         "startedAt": "2026-09-18T06:15:00+07:00",
         "endedAt": "2026-09-18T07:00:00+07:00",
-        "durationSeconds": 2700,
-        "durationMinutes": 45,
+        "duration": { "seconds": 2700, "minutes": 45, "hours": 0.8 },
         "startPosition": {
           "page": 120,
           "surah": 5,
@@ -4057,8 +4076,7 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
         "dayNumber": 0,
         "startedAt": "2026-09-17T20:05:00+07:00",
         "endedAt": "2026-09-17T20:35:00+07:00",
-        "durationSeconds": 1800,
-        "durationMinutes": 30,
+        "duration": { "seconds": 1800, "minutes": 30, "hours": 0.5 },
         "startPosition": {
           "page": 210,
           "surah": 9,
@@ -4085,7 +4103,7 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
         "id": "plan-completed-001",
         "title": "Khatam Ramadhan 1447H",
         "totalDays": 30,
-        "totalReadingMinutes": 750,
+        "totalReading": { "seconds": 45000, "minutes": 750, "hours": 12.5 },
         "completedAt": "2026-03-20T18:00:00+07:00"
       }
     ]
@@ -4112,7 +4130,7 @@ Mengembalikan agregasi tilawah per bulan kalender untuk satu tahun. Dibatasi ke 
   "data": {
     "year": 2026,
     "totals": {
-      "totalDurationSeconds": 86400,
+      "totalDuration": { "seconds": 86400, "minutes": 1440, "hours": 24 },
       "totalPagesRead": 240,
       "totalSessionsCount": 120,
       "activeDays": 96
@@ -4122,7 +4140,7 @@ Mengembalikan agregasi tilawah per bulan kalender untuk satu tahun. Dibatasi ke 
         "monthNumber": 10,
         "month": "Oktober",
         "isAvailable": true,
-        "totalDurationSeconds": 3600,
+        "totalDuration": { "seconds": 3600, "minutes": 60, "hours": 1 },
         "totalPagesRead": 20,
         "totalSessionsCount": 5,
         "activeDays": 4
@@ -4131,7 +4149,7 @@ Mengembalikan agregasi tilawah per bulan kalender untuk satu tahun. Dibatasi ke 
         "monthNumber": 11,
         "month": "November",
         "isAvailable": false,
-        "totalDurationSeconds": null,
+        "totalDuration": null,
         "totalPagesRead": null,
         "totalSessionsCount": null,
         "activeDays": null

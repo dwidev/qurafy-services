@@ -179,7 +179,7 @@ func (s *Service) GetAnalytics(ctx context.Context, userID string, params Analyt
 		return entity.AnalyticsData{}, err
 	}
 
-	speedInsight := computeSpeedInsight(summary.TotalReadingSeconds, summary.TotalPagesRead, totalDistSeconds)
+	speedInsight := computeSpeedInsight(summary.TotalReading.Seconds, summary.TotalPagesRead, totalDistSeconds)
 	weeklyOverview := computeWeeklyOverview(thisWeekStart, today, dailyStats)
 	monthlyOverview := computeMonthlyOverview(monthStart, monthEnd, today, dailyStats, pauseRanges)
 
@@ -320,14 +320,14 @@ func computeWeeklyOverview(thisWeekMonday, today time.Time, dailyStats []entity.
 
 		if seg, ok := dailyMap[dateStr]; ok {
 			if seg.hasP {
-				personalSeconds = seg.personal.DurationSeconds
+				personalSeconds = seg.personal.Duration.Seconds
 				personalPages = seg.personal.PagesRead
 				// Target harian adalah disiplin pribadi: hanya segmen personal
 				// yang boleh menandai target tercapai.
 				isTargetMet = seg.personal.IsTargetMet
 			}
 			if seg.hasG {
-				groupSeconds = seg.group.DurationSeconds
+				groupSeconds = seg.group.Duration.Seconds
 				groupPages = seg.group.PagesRead
 			}
 		}
@@ -338,25 +338,25 @@ func computeWeeklyOverview(thisWeekMonday, today time.Time, dailyStats []entity.
 		totalGroupPagesRead += groupPages
 
 		bars[i] = entity.WeeklyBar{
-			Day:                  indonesianDays[i],
-			Date:                 dateStr,
-			DurationMinutes:      timeutil.SecondsToMinutes(personalSeconds),
-			GroupDurationMinutes: timeutil.SecondsToMinutes(groupSeconds),
-			PagesRead:            personalPages,
-			GroupPagesRead:       groupPages,
-			IsTargetMet:          isTargetMet,
-			IsToday:              timeutil.EqualDate(d, today),
+			Day:            indonesianDays[i],
+			Date:           dateStr,
+			Duration:       entity.NewDuration(personalSeconds),
+			GroupDuration:  entity.NewDuration(groupSeconds),
+			PagesRead:      personalPages,
+			GroupPagesRead: groupPages,
+			IsTargetMet:    isTargetMet,
+			IsToday:        timeutil.EqualDate(d, today),
 		}
 	}
 
 	return entity.WeeklyOverview{
-		WeekRange:                 weekRange,
-		TotalDurationSeconds:      totalDurationSeconds,
-		TotalGroupDurationSeconds: totalGroupDurationSeconds,
-		TotalPagesRead:            totalPagesRead,
-		TotalGroupPagesRead:       totalGroupPagesRead,
-		DailyTargetMinutes:        20,
-		Bars:                      bars,
+		WeekRange:          weekRange,
+		TotalDuration:      entity.NewDuration(totalDurationSeconds),
+		TotalGroupDuration: entity.NewDuration(totalGroupDurationSeconds),
+		TotalPagesRead:     totalPagesRead,
+		TotalGroupPagesRead: totalGroupPagesRead,
+		DailyTargetMinutes: 20,
+		Bars:               bars,
 	}
 }
 
@@ -397,6 +397,7 @@ func computeMonthlyOverview(monthStart, monthEnd, today time.Time, dailyStats []
 
 	calendar := make([]entity.MonthlyCalendarDay, totalDaysInMonth)
 	dailyDurSec := make([]int, totalDaysInMonth)
+	dailyGroupSec := make([]int, totalDaysInMonth)
 
 	for d := 1; d <= totalDaysInMonth; d++ {
 		curDate := time.Date(yearInt, monthStart.Month(), d, 0, 0, 0, 0, time.UTC)
@@ -407,23 +408,30 @@ func computeMonthlyOverview(monthStart, monthEnd, today time.Time, dailyStats []
 		verses := 0
 		groupSec := 0
 		groupPages := 0
+		groupVerses := 0
 
 		if seg, ok := dailyMap[dateStr]; ok {
 			if seg.hasP {
-				durSec = seg.personal.DurationSeconds
+				durSec = seg.personal.Duration.Seconds
 				pages = seg.personal.PagesRead
 				verses = seg.personal.VersesRead
 			}
 			if seg.hasG {
-				groupSec = seg.group.DurationSeconds
+				groupSec = seg.group.Duration.Seconds
 				groupPages = seg.group.PagesRead
+				groupVerses = seg.group.VersesRead
 			}
 		}
 
 		dailyDurSec[d-1] = durSec
-		totalDurationSeconds += durSec
-		totalPagesRead += pages
-		totalVersesRead += verses
+		dailyGroupSec[d-1] = groupSec
+		// Total bulanan = gabungan personal + grup, konsisten dengan yearly
+		// (GetYearlyAnalytics) yang menjumlahkan seluruh dailyStats tanpa
+		// memilah scope. Sebelumnya monthly hanya menghitung personal, sehingga
+		// total membaca bulanan lebih kecil dari tahunan.
+		totalDurationSeconds += durSec + groupSec
+		totalPagesRead += pages + groupPages
+		totalVersesRead += verses + groupVerses
 
 		// Satu hari dianggap "completed" bila ada bacaan personal MAUPUN grup.
 		var status string
@@ -441,13 +449,13 @@ func computeMonthlyOverview(monthStart, monthEnd, today time.Time, dailyStats []
 		}
 
 		calendar[d-1] = entity.MonthlyCalendarDay{
-			Date:            dateStr,
-			DayNumber:       d,
-			Status:          status,
-			DurationMinutes: timeutil.SecondsToMinutes(durSec),
-			GroupMinutes:    timeutil.SecondsToMinutes(groupSec),
-			PagesRead:       pages,
-			GroupPagesRead:  groupPages,
+			Date:           dateStr,
+			DayNumber:      d,
+			Status:         status,
+			Duration:       entity.NewDuration(durSec),
+			GroupDuration:  entity.NewDuration(groupSec),
+			PagesRead:      pages,
+			GroupPagesRead: groupPages,
 		}
 	}
 
@@ -470,23 +478,23 @@ func computeMonthlyOverview(monthStart, monthEnd, today time.Time, dailyStats []
 
 		for d := startDay; d <= endDay; d++ {
 			calDay := calendar[d-1]
-			if calDay.PagesRead > 0 || dailyDurSec[d-1] > 0 || calDay.GroupPagesRead > 0 || calDay.GroupMinutes > 0 {
+			if calDay.PagesRead > 0 || dailyDurSec[d-1] > 0 || calDay.GroupPagesRead > 0 || dailyGroupSec[d-1] > 0 {
 				wActiveDays++
 			}
 			wPages += calDay.PagesRead
 			wGroupPages += calDay.GroupPagesRead
 			wDurationSec += dailyDurSec[d-1]
-			wGroupSec += calDay.GroupMinutes * 60
+			wGroupSec += dailyGroupSec[d-1]
 		}
 
 		weeksBreakdown[i] = entity.MonthlyWeekBreakdown{
-			WeekNumber:      i + 1,
-			Label:           fmt.Sprintf("%d - %d %s", startDay, endDay, shortMonth),
-			PagesRead:       wPages,
-			GroupPagesRead:  wGroupPages,
-			DurationMinutes: timeutil.SecondsToMinutes(wDurationSec),
-			GroupMinutes:    timeutil.SecondsToMinutes(wGroupSec),
-			ActiveDays:      wActiveDays,
+			WeekNumber:     i + 1,
+			Label:          fmt.Sprintf("%d - %d %s", startDay, endDay, shortMonth),
+			PagesRead:      wPages,
+			GroupPagesRead: wGroupPages,
+			Duration:       entity.NewDuration(wDurationSec),
+			GroupDuration:  entity.NewDuration(wGroupSec),
+			ActiveDays:     wActiveDays,
 		}
 	}
 
@@ -497,7 +505,7 @@ func computeMonthlyOverview(monthStart, monthEnd, today time.Time, dailyStats []
 		Month:                monthName,
 		Year:                 yearInt,
 		MonthLabel:           monthLabel,
-		TotalDurationSeconds: totalDurationSeconds,
+		TotalDuration:        entity.NewDuration(totalDurationSeconds),
 		TotalPagesRead:       totalPagesRead,
 		TotalVersesRead:      totalVersesRead,
 		JuzEstimate:          juzEstimate,

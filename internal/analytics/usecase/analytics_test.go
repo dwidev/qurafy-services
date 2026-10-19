@@ -150,7 +150,7 @@ func TestGetAnalytics_Success(t *testing.T) {
 	lastActive := "2026-09-18"
 	repo := &mockAnalyticsRepo{
 		summary: entity.Summary{
-			TotalReadingSeconds:  1800,
+			TotalReading:         entity.NewDuration(1800),
 			TotalPagesRead:       10,
 			TotalVersesRead:      60,
 			TotalSessionsCount:   2,
@@ -165,16 +165,16 @@ func TestGetAnalytics_Success(t *testing.T) {
 			Maghrib: 600,
 		},
 		comparison: entity.Comparison{
-			ThisWeek: entity.PeriodStats{DurationSeconds: 1800, PagesRead: 10, SessionCount: 2},
+			ThisWeek: entity.PeriodStats{Duration: entity.NewDuration(1800), PagesRead: 10, SessionCount: 2},
 		},
 		dailyStats: []entity.DailyStat{
-			{Date: "2026-09-18", DurationSeconds: 1800, PagesRead: 10, VersesRead: 60, SessionCount: 2, IsTargetMet: true},
+			{Date: "2026-09-18", Duration: entity.NewDuration(1800), PagesRead: 10, VersesRead: 60, SessionCount: 2, IsTargetMet: true},
 		},
 		recentSessions: []entity.RecentSession{
-			{ID: "sess-1", Title: "Target Khatam #1", DurationSeconds: 900, PagesRead: 5, VersesRead: 30, IsCompleted: true},
+			{ID: "sess-1", Title: "Target Khatam #1", Duration: entity.NewDuration(900), PagesRead: 5, VersesRead: 30, IsCompleted: true},
 		},
 		completedPlans: []entity.CompletedPlan{
-			{ID: "plan-1", Title: "Target Ramadhan", TotalDays: 30, TotalReadingMinutes: 600},
+			{ID: "plan-1", Title: "Target Ramadhan", TotalDays: 30, TotalReading: entity.NewDuration(36000)},
 		},
 	}
 	cache := newMockRedis()
@@ -313,8 +313,8 @@ func TestGetAnalytics_BackdatedMonth(t *testing.T) {
 func TestGetAnalytics_ZeroPagesSpeedInsight(t *testing.T) {
 	repo := &mockAnalyticsRepo{
 		summary: entity.Summary{
-			TotalReadingSeconds: 0,
-			TotalPagesRead:      0,
+			TotalReading:  entity.NewDuration(0),
+			TotalPagesRead: 0,
 		},
 	}
 	svc := usecase.New(repo, newMockRedis()).WithTierProvider(mockTierProvider{tier: entitlement.TierPro})
@@ -357,8 +357,8 @@ func TestGetAnalytics_WeeklyBarStacksPersonalAndGroup(t *testing.T) {
 
 	repo := &mockAnalyticsRepo{
 		dailyStats: []entity.DailyStat{
-			{Date: day1, Scope: "personal", DurationSeconds: 600, PagesRead: 4, VersesRead: 10},
-			{Date: day1, Scope: "group", DurationSeconds: 300, PagesRead: 2, VersesRead: 5},
+			{Date: day1, Scope: "personal", Duration: entity.NewDuration(600), PagesRead: 4, VersesRead: 10},
+			{Date: day1, Scope: "group", Duration: entity.NewDuration(300), PagesRead: 2, VersesRead: 5},
 		},
 	}
 	svc := usecase.New(repo, newMockRedis()).WithTierProvider(mockTierProvider{tier: entitlement.TierPro})
@@ -372,21 +372,21 @@ func TestGetAnalytics_WeeklyBarStacksPersonalAndGroup(t *testing.T) {
 	if !ok {
 		t.Fatalf("bar untuk %s tak ditemukan", day1)
 	}
-	if bar.DurationMinutes != 10 {
-		t.Errorf("segmen personal = %d menit, mau 10", bar.DurationMinutes)
+	if bar.Duration.Minutes != 10 {
+		t.Errorf("segmen personal = %d menit, mau 10", bar.Duration.Minutes)
 	}
-	if bar.GroupDurationMinutes != 5 {
-		t.Errorf("segmen grup = %d menit, mau 5", bar.GroupDurationMinutes)
+	if bar.GroupDuration.Minutes != 5 {
+		t.Errorf("segmen grup = %d menit, mau 5", bar.GroupDuration.Minutes)
 	}
 	if bar.PagesRead != 4 || bar.GroupPagesRead != 2 {
 		t.Errorf("halaman personal/grup = %d/%d, mau 4/2", bar.PagesRead, bar.GroupPagesRead)
 	}
 
-	if res.WeeklyOverview.TotalDurationSeconds != 600 {
-		t.Errorf("total personal = %d detik, mau 600", res.WeeklyOverview.TotalDurationSeconds)
+	if res.WeeklyOverview.TotalDuration.Seconds != 600 {
+		t.Errorf("total personal = %d detik, mau 600", res.WeeklyOverview.TotalDuration.Seconds)
 	}
-	if res.WeeklyOverview.TotalGroupDurationSeconds != 300 {
-		t.Errorf("total grup = %d detik, mau 300", res.WeeklyOverview.TotalGroupDurationSeconds)
+	if res.WeeklyOverview.TotalGroupDuration.Seconds != 300 {
+		t.Errorf("total grup = %d detik, mau 300", res.WeeklyOverview.TotalGroupDuration.Seconds)
 	}
 }
 
@@ -398,18 +398,18 @@ func TestGetAnalytics_WeeklyBarPersonalOnly(t *testing.T) {
 
 	repo := &mockAnalyticsRepo{
 		dailyStats: []entity.DailyStat{
-			{Date: day1, Scope: "personal", DurationSeconds: 600, PagesRead: 4},
+			{Date: day1, Scope: "personal", Duration: entity.NewDuration(600), PagesRead: 4},
 		},
 	}
 	svc := usecase.New(repo, newMockRedis()).WithTierProvider(mockTierProvider{tier: entitlement.TierPro})
 
 	res, _ := svc.GetAnalytics(context.Background(), "user-p", usecase.AnalyticsParams{})
 	bar, _ := findBar(res.WeeklyOverview.Bars, day1)
-	if bar.DurationMinutes != 10 {
-		t.Errorf("personal = %d menit, mau 10", bar.DurationMinutes)
+	if bar.Duration.Minutes != 10 {
+		t.Errorf("personal = %d menit, mau 10", bar.Duration.Minutes)
 	}
-	if bar.GroupDurationMinutes != 0 || bar.GroupPagesRead != 0 {
-		t.Errorf("segmen grup harus nol, dapat %d menit / %d halaman", bar.GroupDurationMinutes, bar.GroupPagesRead)
+	if bar.GroupDuration.Minutes != 0 || bar.GroupPagesRead != 0 {
+		t.Errorf("segmen grup harus nol, dapat %d menit / %d halaman", bar.GroupDuration.Minutes, bar.GroupPagesRead)
 	}
 }
 
@@ -422,18 +422,18 @@ func TestGetAnalytics_WeeklyBarGroupOnly(t *testing.T) {
 
 	repo := &mockAnalyticsRepo{
 		dailyStats: []entity.DailyStat{
-			{Date: day1, Scope: "group", DurationSeconds: 900, PagesRead: 6, IsTargetMet: true},
+			{Date: day1, Scope: "group", Duration: entity.NewDuration(900), PagesRead: 6, IsTargetMet: true},
 		},
 	}
 	svc := usecase.New(repo, newMockRedis()).WithTierProvider(mockTierProvider{tier: entitlement.TierPro})
 
 	res, _ := svc.GetAnalytics(context.Background(), "user-g", usecase.AnalyticsParams{})
 	bar, _ := findBar(res.WeeklyOverview.Bars, day1)
-	if bar.DurationMinutes != 0 || bar.PagesRead != 0 {
-		t.Errorf("segmen personal harus nol, dapat %d menit / %d halaman", bar.DurationMinutes, bar.PagesRead)
+	if bar.Duration.Minutes != 0 || bar.PagesRead != 0 {
+		t.Errorf("segmen personal harus nol, dapat %d menit / %d halaman", bar.Duration.Minutes, bar.PagesRead)
 	}
-	if bar.GroupDurationMinutes != 15 {
-		t.Errorf("segmen grup = %d menit, mau 15", bar.GroupDurationMinutes)
+	if bar.GroupDuration.Minutes != 15 {
+		t.Errorf("segmen grup = %d menit, mau 15", bar.GroupDuration.Minutes)
 	}
 	if bar.IsTargetMet {
 		t.Errorf("target harian tak boleh tercapai dari bacaan grup saja")
@@ -448,8 +448,8 @@ func TestGetAnalytics_MonthlyCalendarSeparatesScope(t *testing.T) {
 
 	repo := &mockAnalyticsRepo{
 		dailyStats: []entity.DailyStat{
-			{Date: dateStr, Scope: "personal", DurationSeconds: 600, PagesRead: 4},
-			{Date: dateStr, Scope: "group", DurationSeconds: 300, PagesRead: 2},
+			{Date: dateStr, Scope: "personal", Duration: entity.NewDuration(600), PagesRead: 4},
+			{Date: dateStr, Scope: "group", Duration: entity.NewDuration(300), PagesRead: 2},
 		},
 	}
 	svc := usecase.New(repo, newMockRedis()).WithTierProvider(mockTierProvider{tier: entitlement.TierPro})
@@ -466,13 +466,22 @@ func TestGetAnalytics_MonthlyCalendarSeparatesScope(t *testing.T) {
 	if found == nil {
 		t.Fatalf("hari %s tak ada di kalender", dateStr)
 	}
-	if found.DurationMinutes != 10 || found.GroupMinutes != 5 {
-		t.Errorf("kalender personal/grup = %d/%d menit, mau 10/5", found.DurationMinutes, found.GroupMinutes)
+	if found.Duration.Minutes != 10 || found.GroupDuration.Minutes != 5 {
+		t.Errorf("kalender personal/grup = %d/%d menit, mau 10/5", found.Duration.Minutes, found.GroupDuration.Minutes)
 	}
 	if found.PagesRead != 4 || found.GroupPagesRead != 2 {
 		t.Errorf("kalender halaman personal/grup = %d/%d, mau 4/2", found.PagesRead, found.GroupPagesRead)
 	}
 	if found.Status != "completed" {
 		t.Errorf("status hari = %q, mau completed", found.Status)
+	}
+
+	// Total bulanan harus menggabungkan personal + group (konsisten dengan
+	// yearly), bukan hanya personal saja.
+	if res.MonthlyOverview.TotalDuration.Seconds != 900 {
+		t.Errorf("TotalDuration.Seconds = %d, mau 900 (personal 600 + group 300)", res.MonthlyOverview.TotalDuration.Seconds)
+	}
+	if res.MonthlyOverview.TotalPagesRead != 6 {
+		t.Errorf("TotalPagesRead = %d, mau 6 (personal 4 + group 2)", res.MonthlyOverview.TotalPagesRead)
 	}
 }
