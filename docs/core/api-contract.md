@@ -3790,6 +3790,8 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
 > - `weeklyOverview` menambahkan `totalGroupDuration` & `totalGroupPagesRead` sebagai total segmen grup; `totalDuration` & `totalPagesRead` tetap total personal.
 > - Pada `monthlyOverview.calendar` & `weeksBreakdown` berlaku pasangan yang sama (`duration`/`groupDuration`, `pagesRead`/`groupPagesRead`).
 > - **`isTargetMet` dihitung dari segmen personal saja.** Bacaan grup tidak menandai target harian tercapai (target adalah disiplin pribadi), dan **streak pribadi tidak tersentuh** oleh bacaan grup (`BR-GROUP-12`).
+> - **`comparison` menjumlahkan personal + Khatam Bareng (group)** — konsisten dengan `summary.totalReading`, `monthlyOverview.totalDuration`, dan `yearly.totals.totalDuration`. Hanya `weeklyOverview` yang memisahkan personal (`totalDuration`) vs group (`totalGroupDuration`) karena bar mingguan bertumpuk.
+> - **`summary` menjumlahkan personal + group** untuk total baca (`totalReading`, `totalPagesRead`, `totalVersesRead`, `totalSessionsCount`). Namun `currentStreak`, `longestStreak`, dan `totalActiveDays` **tetap personal** — bacaan grup bukan disiplin pribadi (`BR-GROUP-12`), jadi tidak menyentuh streak maupun hari aktif.
 > - **`recentSessions` memuat juga sesi grup.** Setiap item punya field `scope` (`"personal"` | `"group"`). Untuk item grup: `planId`, `scheduleId`, dan `dayNumber` bernilai `null`/`0` (sesi grup tidak terikat `plan_schedules`) dan `title` diisi `"Khatam Bareng"`. Ini murni **tampilan riwayat** — tidak menambah angka di `summary`/`weeklyOverview`/`monthlyOverview`/`comparison`.
 
 **Response `200 OK`:**

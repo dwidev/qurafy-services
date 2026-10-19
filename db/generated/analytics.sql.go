@@ -377,7 +377,6 @@ SELECT
     COALESCE(SUM(session_count), 0)::bigint AS session_count
 FROM user_daily_reading_stats
 WHERE user_id = $1 AND activity_date >= $2 AND activity_date <= $3
-  AND scope = 'personal'
 `
 
 type GetDailyStatsComparisonAggregatesParams struct {
@@ -392,10 +391,48 @@ type GetDailyStatsComparisonAggregatesRow struct {
 	SessionCount    int64
 }
 
+// Total komparasi menjumlahkan bacaan personal + Khatam Bareng (group),
+// konsisten dengan monthlyOverview.totalDuration dan yearly.totals.totalDuration.
+// Sebelumnya hanya scope='personal', sehingga "total baca" di komparasi lebih
+// kecil dari total bulanan/tahunan untuk periode yang sama.
 func (q *Queries) GetDailyStatsComparisonAggregates(ctx context.Context, arg GetDailyStatsComparisonAggregatesParams) (GetDailyStatsComparisonAggregatesRow, error) {
 	row := q.db.QueryRow(ctx, getDailyStatsComparisonAggregates, arg.UserID, arg.ActivityDate, arg.ActivityDate_2)
 	var i GetDailyStatsComparisonAggregatesRow
 	err := row.Scan(&i.DurationSeconds, &i.PagesRead, &i.SessionCount)
+	return i, err
+}
+
+const getUserDailyStatsTotals = `-- name: GetUserDailyStatsTotals :one
+SELECT
+    COALESCE(SUM(total_duration_seconds), 0)::bigint AS total_duration_seconds,
+    COALESCE(SUM(total_pages_read), 0)::bigint AS total_pages_read,
+    COALESCE(SUM(total_verses_read), 0)::bigint AS total_verses_read,
+    COALESCE(SUM(session_count), 0)::bigint AS total_sessions_count
+FROM user_daily_reading_stats
+WHERE user_id = $1
+`
+
+type GetUserDailyStatsTotalsRow struct {
+	TotalDurationSeconds int64
+	TotalPagesRead       int64
+	TotalVersesRead      int64
+	TotalSessionsCount   int64
+}
+
+// Total baca SEUMUR HIDUP pengguna (personal + Khatam Bareng/group), dibaca
+// langsung dari user_daily_reading_stats (bukan user_reading_streaks) supaya
+// summary.totalReading/pages/verses/sessions konsisten dengan monthly/yearly/
+// comparison yang sudah menjumlahkan kedua scope. Streak & active days tetap
+// dari user_reading_streaks (BR-GROUP-12).
+func (q *Queries) GetUserDailyStatsTotals(ctx context.Context, userID pgtype.UUID) (GetUserDailyStatsTotalsRow, error) {
+	row := q.db.QueryRow(ctx, getUserDailyStatsTotals, userID)
+	var i GetUserDailyStatsTotalsRow
+	err := row.Scan(
+		&i.TotalDurationSeconds,
+		&i.TotalPagesRead,
+		&i.TotalVersesRead,
+		&i.TotalSessionsCount,
+	)
 	return i, err
 }
 

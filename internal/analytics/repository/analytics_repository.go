@@ -39,11 +39,20 @@ func (r *analyticsRepository) FindSummary(ctx context.Context, userID string, to
 		return entity.Summary{}, err
 	}
 
+	// Total baca (durasi/halaman/ayat/sesi) diambil dari user_daily_reading_stats
+	// yang menjumlahkan personal + group — konsisten dengan monthly/yearly/
+	// comparison. Streak, active days, khatam completed, dan lastActiveDate tetap
+	// dari user_reading_streaks (personal; BR-GROUP-12).
+	totals, tErr := queries.GetUserDailyStatsTotals(ctx, parsedUUID)
+	if tErr != nil {
+		return entity.Summary{}, tErr
+	}
+
 	summary := entity.Summary{
-		TotalReading:         entity.NewDuration(int(streak.TotalReadingSeconds)),
-		TotalPagesRead:       int(streak.TotalPagesRead),
-		TotalVersesRead:      int(streak.TotalVersesRead),
-		TotalSessionsCount:   int(streak.TotalSessionsCount),
+		TotalReading:         entity.NewDuration(int(totals.TotalDurationSeconds)),
+		TotalPagesRead:       int(totals.TotalPagesRead),
+		TotalVersesRead:      int(totals.TotalVersesRead),
+		TotalSessionsCount:   int(totals.TotalSessionsCount),
 		TotalKhatamCompleted: int(streak.TotalKhatamCompleted),
 		TotalActiveDays:      int(streak.TotalActiveDays),
 		CurrentStreak:        int(streak.CurrentStreak),
