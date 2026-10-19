@@ -473,10 +473,13 @@ func computeMonthlyOverview(monthStart, monthEnd, today time.Time, dailyStats []
 
 		for d := startDay; d <= endDay; d++ {
 			calDay := calendar[d-1]
-			if calDay.PagesRead > 0 || dailyDurSec[d-1] > 0 {
+			// weeksBreakdown = gabungan personal + group (konsisten dengan
+			// monthlyOverview.totalPagesRead). dailyDurSec sudah gabungan,
+			// sedangkan calDay.PagesRead/GroupPagesRead dipisah untuk stacked.
+			if calDay.PagesRead > 0 || calDay.GroupPagesRead > 0 || dailyDurSec[d-1] > 0 {
 				wActiveDays++
 			}
-			wPages += calDay.PagesRead
+			wPages += calDay.PagesRead + calDay.GroupPagesRead
 			wDurationSec += dailyDurSec[d-1]
 		}
 

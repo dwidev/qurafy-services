@@ -496,3 +496,37 @@ func TestGetAnalytics_MonthlyCalendarSeparatesScope(t *testing.T) {
 		t.Errorf("TotalPagesRead = %d, mau 6 (personal 4 + group 2)", res.MonthlyOverview.TotalPagesRead)
 	}
 }
+
+// TestGetAnalytics_WeeksBreakdownSumsBothScopes mengunci bahwa weeksBreakdown
+// (total per minggu) menjumlahkan personal + group — konsisten dengan
+// monthlyOverview.totalPagesRead — meskipun calendar menyimpan segmen terpisah
+// (stacked). Bug lama: weeksBreakdown memakai calDay.PagesRead (personal saja)
+// sehingga total mingguan lebih kecil dari totalPagesRead.
+func TestGetAnalytics_WeeksBreakdownSumsBothScopes(t *testing.T) {
+	today := timeutil.Today()
+	dateStr := today.Format(timeutil.DateFormat)
+
+	repo := &mockAnalyticsRepo{
+		dailyStats: []entity.DailyStat{
+			{Date: dateStr, Scope: "personal", Duration: entity.NewDuration(600), PagesRead: 4},
+			{Date: dateStr, Scope: "group", Duration: entity.NewDuration(300), PagesRead: 2},
+		},
+	}
+	svc := usecase.New(repo, newMockRedis()).WithTierProvider(mockTierProvider{tier: entitlement.TierPro})
+
+	res, _ := svc.GetAnalytics(context.Background(), "user-wb", usecase.AnalyticsParams{})
+
+	// Cari minggu yang memuat today, lalu pastikan pagesRead = personal + group.
+	day := today.Day()
+	weekIdx := (day - 1) / 7 // minggu 0..3
+	if weekIdx > 3 {
+		weekIdx = 3
+	}
+	wb := res.MonthlyOverview.WeeksBreakdown[weekIdx]
+	if wb.PagesRead != 6 {
+		t.Errorf("weeksBreakdown[%d].PagesRead = %d, mau 6 (personal 4 + group 2)", weekIdx, wb.PagesRead)
+	}
+	if wb.Duration.Seconds != 900 {
+		t.Errorf("weeksBreakdown[%d].Duration.Seconds = %d, mau 900 (personal 600 + group 300)", weekIdx, wb.Duration.Seconds)
+	}
+}
