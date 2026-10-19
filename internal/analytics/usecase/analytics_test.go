@@ -349,8 +349,7 @@ func findBar(bars []entity.WeeklyBar, date string) (entity.WeeklyBar, bool) {
 }
 
 // TestGetAnalytics_WeeklyBarStacksPersonalAndGroup memastikan satu hari dengan
-// bacaan personal DAN grup menghasilkan dua segmen terpisah pada bar yang sama,
-// plus total gabungan yang benar. Inilah inti "bar bertumpuk".
+// bacaan personal DAN grup dijumlahkan jadi satu angka pada bar yang sama.
 func TestGetAnalytics_WeeklyBarStacksPersonalAndGroup(t *testing.T) {
 	weekStart, _ := timeutil.ThisWeekRange(timeutil.Today())
 	day1 := weekStart.Format(timeutil.DateFormat)
@@ -372,26 +371,23 @@ func TestGetAnalytics_WeeklyBarStacksPersonalAndGroup(t *testing.T) {
 	if !ok {
 		t.Fatalf("bar untuk %s tak ditemukan", day1)
 	}
-	if bar.Duration.Minutes != 10 {
-		t.Errorf("segmen personal = %d menit, mau 10", bar.Duration.Minutes)
+	if bar.Duration.Minutes != 15 {
+		t.Errorf("durasi gabungan = %d menit, mau 15 (personal 10 + group 5)", bar.Duration.Minutes)
 	}
-	if bar.GroupDuration.Minutes != 5 {
-		t.Errorf("segmen grup = %d menit, mau 5", bar.GroupDuration.Minutes)
-	}
-	if bar.PagesRead != 4 || bar.GroupPagesRead != 2 {
-		t.Errorf("halaman personal/grup = %d/%d, mau 4/2", bar.PagesRead, bar.GroupPagesRead)
+	if bar.PagesRead != 6 {
+		t.Errorf("halaman gabungan = %d, mau 6 (personal 4 + group 2)", bar.PagesRead)
 	}
 
-	if res.WeeklyOverview.TotalDuration.Seconds != 600 {
-		t.Errorf("total personal = %d detik, mau 600", res.WeeklyOverview.TotalDuration.Seconds)
+	if res.WeeklyOverview.TotalDuration.Seconds != 900 {
+		t.Errorf("total gabungan = %d detik, mau 900 (personal 600 + group 300)", res.WeeklyOverview.TotalDuration.Seconds)
 	}
-	if res.WeeklyOverview.TotalGroupDuration.Seconds != 300 {
-		t.Errorf("total grup = %d detik, mau 300", res.WeeklyOverview.TotalGroupDuration.Seconds)
+	if res.WeeklyOverview.TotalPagesRead != 6 {
+		t.Errorf("total halaman = %d, mau 6", res.WeeklyOverview.TotalPagesRead)
 	}
 }
 
 // TestGetAnalytics_WeeklyBarPersonalOnly memastikan hari tanpa bacaan grup
-// meninggalkan segmen grup nol (bukan ikut terisi).
+// tetap menampilkan angka personal apa adanya.
 func TestGetAnalytics_WeeklyBarPersonalOnly(t *testing.T) {
 	weekStart, _ := timeutil.ThisWeekRange(timeutil.Today())
 	day1 := weekStart.Format(timeutil.DateFormat)
@@ -408,14 +404,14 @@ func TestGetAnalytics_WeeklyBarPersonalOnly(t *testing.T) {
 	if bar.Duration.Minutes != 10 {
 		t.Errorf("personal = %d menit, mau 10", bar.Duration.Minutes)
 	}
-	if bar.GroupDuration.Minutes != 0 || bar.GroupPagesRead != 0 {
-		t.Errorf("segmen grup harus nol, dapat %d menit / %d halaman", bar.GroupDuration.Minutes, bar.GroupPagesRead)
+	if bar.PagesRead != 4 {
+		t.Errorf("personal = %d halaman, mau 4", bar.PagesRead)
 	}
 }
 
 // TestGetAnalytics_WeeklyBarGroupOnly memastikan hari yang hanya berisi bacaan
-// grup tak mengisi segmen personal — DAN tak menandai target harian tercapai,
-// karena target adalah disiplin pribadi.
+// grup tetap dihitung (durasi/halaman gabungan) — TAPI tak menandai target
+// harian tercapai, karena target adalah disiplin pribadi.
 func TestGetAnalytics_WeeklyBarGroupOnly(t *testing.T) {
 	weekStart, _ := timeutil.ThisWeekRange(timeutil.Today())
 	day1 := weekStart.Format(timeutil.DateFormat)
@@ -429,11 +425,11 @@ func TestGetAnalytics_WeeklyBarGroupOnly(t *testing.T) {
 
 	res, _ := svc.GetAnalytics(context.Background(), "user-g", usecase.AnalyticsParams{})
 	bar, _ := findBar(res.WeeklyOverview.Bars, day1)
-	if bar.Duration.Minutes != 0 || bar.PagesRead != 0 {
-		t.Errorf("segmen personal harus nol, dapat %d menit / %d halaman", bar.Duration.Minutes, bar.PagesRead)
+	if bar.Duration.Minutes != 15 {
+		t.Errorf("durasi grup = %d menit, mau 15", bar.Duration.Minutes)
 	}
-	if bar.GroupDuration.Minutes != 15 {
-		t.Errorf("segmen grup = %d menit, mau 15", bar.GroupDuration.Minutes)
+	if bar.PagesRead != 6 {
+		t.Errorf("halaman grup = %d, mau 6", bar.PagesRead)
 	}
 	if bar.IsTargetMet {
 		t.Errorf("target harian tak boleh tercapai dari bacaan grup saja")
@@ -441,7 +437,7 @@ func TestGetAnalytics_WeeklyBarGroupOnly(t *testing.T) {
 }
 
 // TestGetAnalytics_MonthlyCalendarSeparatesScope memastikan kalender bulanan
-// memisahkan menit personal & grup pada hari yang sama.
+// menjumlahkan menit & halaman personal + grup pada hari yang sama.
 func TestGetAnalytics_MonthlyCalendarSeparatesScope(t *testing.T) {
 	today := timeutil.Today()
 	dateStr := today.Format(timeutil.DateFormat)
@@ -466,11 +462,11 @@ func TestGetAnalytics_MonthlyCalendarSeparatesScope(t *testing.T) {
 	if found == nil {
 		t.Fatalf("hari %s tak ada di kalender", dateStr)
 	}
-	if found.Duration.Minutes != 10 || found.GroupDuration.Minutes != 5 {
-		t.Errorf("kalender personal/grup = %d/%d menit, mau 10/5", found.Duration.Minutes, found.GroupDuration.Minutes)
+	if found.Duration.Minutes != 15 {
+		t.Errorf("kalender gabungan = %d menit, mau 15 (personal 10 + group 5)", found.Duration.Minutes)
 	}
-	if found.PagesRead != 4 || found.GroupPagesRead != 2 {
-		t.Errorf("kalender halaman personal/grup = %d/%d, mau 4/2", found.PagesRead, found.GroupPagesRead)
+	if found.PagesRead != 6 {
+		t.Errorf("kalender halaman gabungan = %d, mau 6 (personal 4 + group 2)", found.PagesRead)
 	}
 	if found.Status != "completed" {
 		t.Errorf("status hari = %q, mau completed", found.Status)

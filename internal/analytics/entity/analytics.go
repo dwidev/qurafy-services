@@ -112,49 +112,40 @@ type CompletedPlan struct {
 	CompletedAt  time.Time `json:"completedAt"`
 }
 
-// WeeklyBar adalah satu kolom hari pada grafik mingguan. DurationMinutes &
-// PagesRead adalah segmen PERSONAL; GroupDurationMinutes & GroupPagesRead
-// adalah segmen KHATAM BARENG. Klien menumpuk (stack) kedua segmen agar
-// bacaan pribadi dan bacaan kelompok terlihat terpisah pada hari yang sama.
+// WeeklyBar adalah satu kolom hari pada grafik mingguan. Duration & PagesRead
+// sudah menjumlahkan bacaan personal + Khatam Bareng (group) — konsisten dengan
+// monthlyOverview.totalPagesRead dan summary. Tidak ada lagi segmen terpisah.
 type WeeklyBar struct {
-	Day            string   `json:"day"`
-	Date           string   `json:"date"`
-	Duration       Duration `json:"duration"`
-	GroupDuration  Duration `json:"groupDuration"`
-	PagesRead      int      `json:"pagesRead"`
-	GroupPagesRead int      `json:"groupPagesRead"`
-	IsTargetMet    bool     `json:"isTargetMet"`
-	IsToday        bool     `json:"isToday"`
+	Day         string   `json:"day"`
+	Date        string   `json:"date"`
+	Duration    Duration `json:"duration"`
+	PagesRead   int      `json:"pagesRead"`
+	IsTargetMet bool     `json:"isTargetMet"`
+	IsToday     bool     `json:"isToday"`
 }
 
 type WeeklyOverview struct {
 	WeekRange          string      `json:"weekRange"`
 	TotalDuration      Duration    `json:"totalDuration"`
-	TotalGroupDuration Duration    `json:"totalGroupDuration"`
 	TotalPagesRead     int         `json:"totalPagesRead"`
-	TotalGroupPagesRead int        `json:"totalGroupPagesRead"`
 	DailyTargetMinutes int         `json:"dailyTargetMinutes"`
 	Bars               []WeeklyBar `json:"bars"`
 }
 
 type MonthlyWeekBreakdown struct {
-	WeekNumber     int      `json:"weekNumber"`
-	Label          string   `json:"label"`
-	PagesRead      int      `json:"pagesRead"`
-	GroupPagesRead int      `json:"groupPagesRead"`
-	Duration       Duration `json:"duration"`
-	GroupDuration  Duration `json:"groupDuration"`
-	ActiveDays     int      `json:"activeDays"`
+	WeekNumber int      `json:"weekNumber"`
+	Label      string   `json:"label"`
+	PagesRead  int      `json:"pagesRead"`
+	Duration   Duration `json:"duration"`
+	ActiveDays int      `json:"activeDays"`
 }
 
 type MonthlyCalendarDay struct {
-	Date           string   `json:"date"`
-	DayNumber      int      `json:"dayNumber"`
-	Status         string   `json:"status"`
-	Duration       Duration `json:"duration"`
-	GroupDuration  Duration `json:"groupDuration"`
-	PagesRead      int      `json:"pagesRead"`
-	GroupPagesRead int      `json:"groupPagesRead"`
+	Date      string   `json:"date"`
+	DayNumber int      `json:"dayNumber"`
+	Status    string   `json:"status"`
+	Duration  Duration `json:"duration"`
+	PagesRead int      `json:"pagesRead"`
 }
 
 type MonthlyOverview struct {
