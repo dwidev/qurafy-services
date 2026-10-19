@@ -608,3 +608,6 @@ CREATE TABLE IF NOT EXISTS group_invites (
 
 CREATE INDEX IF NOT EXISTS idx_group_invites_group ON group_invites(group_id);
 
+-- Calendar: plan_schedules difilter per scheduled_date lintas plan.
+CREATE INDEX IF NOT EXISTS idx_plan_schedules_scheduled_date ON plan_schedules(scheduled_date);
+
