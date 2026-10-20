@@ -395,8 +395,14 @@ func (s *Service) ReconcileDormant(ctx context.Context, now time.Time, limit int
 // applyCatchUp turns a reminder whose send time is far in the past into a
 // recorded miss. Delivering it late would put a nudge at whatever hour the
 // process happened to come back, which is what quiet hours exist to prevent.
+// A resume is exempt: it is triggered by a pause ending, not by this row's
+// timestamp, and entity.ResumeWindow already bounds how late it may arrive.
 func applyCatchUp(decision Decision, row entity.ScheduledReminder, now time.Time, catchUpWindow time.Duration) Decision {
 	if !decision.Send || row.Reminder.NextSendAt == nil {
+		return decision
+	}
+
+	if decision.Kind == entity.ReminderKindResume {
 		return decision
 	}
 
