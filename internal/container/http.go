@@ -8,6 +8,7 @@ import (
 
 	analyticshandler "qurafy-services/internal/analytics/handler"
 	authhandler "qurafy-services/internal/auth/handler"
+	calendarhandler "qurafy-services/internal/calendar/handler"
 	appconfig "qurafy-services/internal/config"
 	grouphandler "qurafy-services/internal/group/handler"
 	"qurafy-services/internal/httpserver"
@@ -32,6 +33,7 @@ type handlers struct {
 	settings     *settingshandler.Handler
 	savedVerse   *savedversehandler.Handler
 	analytics    *analyticshandler.Handler
+	calendar     *calendarhandler.Handler
 	recap        *recaphandler.Handler
 	reminder     *reminderhandler.Handler
 	notification *notificationhandler.Handler
@@ -48,6 +50,7 @@ func buildHandlers(svc *services, verifier iap.Verifier, logger *slog.Logger) *h
 		settings:     settingshandler.New(svc.settings),
 		savedVerse:   savedversehandler.New(svc.savedVerse),
 		analytics:    analyticshandler.New(svc.analytics),
+		calendar:     calendarhandler.New(svc.calendar),
 		recap:        recaphandler.New(svc.recap),
 		reminder:     reminderhandler.New(svc.reminder),
 		notification: notificationhandler.New(svc.notification).WithLogger(logger),
@@ -149,6 +152,7 @@ func (c *Container) Router(logger *slog.Logger) http.Handler {
 		Settings:        c.handlers.settings,
 		SavedVerse:      c.handlers.savedVerse,
 		Analytics:       c.handlers.analytics,
+		Calendar:        c.handlers.calendar,
 		Recaps:          c.handlers.recap,
 		Reminders:       c.handlers.reminder,
 		Notifications:   c.handlers.notification,

@@ -158,6 +158,25 @@ Bagian ini paling sensitif: kesalahan pada teks atau makna ayat yang menyebar lu
 
 ---
 
+### 5.6 Kalender & Agenda Harian (`BR-CAL`)
+
+> **Spesifikasi teknis** (tiga endpoint, wire shape, matriks kemungkinan) ada di `docs/features/calendar.md`. Wire shape API di `api-contract.md` §11.
+
+Kalender adalah **peta jadwal yang masih berjalan**, bukan riwayat. Aturan di bawah menjelaskan kenapa sesuatu tampil atau tidak tampil — bukan sekadar bagaimana ia diserialisasi.
+
+1. **BR-CAL-1 — Kalender hanya memetakan yang masih berjalan.** Plan personal `cancelled` dan `completed` serta grup `completed` dan `archived` **tidak pernah** dipancarkan, dalam keadaan apa pun. Alasannya: kalender menjawab "apa yang harus kubaca sekarang", sedangkan riwayat menjawab "apa yang sudah kulakukan". Mencampur keduanya membuat sel kalender penuh tanda yang tidak bisa ditindaklanjuti. Riwayat tetap lengkap dan tidak berkurang di `GET /tracker/khatam/plans` (arsip), `GET /analytics`, dan `GET /khatam/groups/history` — tidak ada data yang hilang, hanya tidak muncul di kalender.
+2. **BR-CAL-2 — Porsi yang sudah tuntas tetap milik pembacanya, termasuk setelah keluar grup.** Setelah anggota keluar dari sebuah grup, porsi `done` miliknya **tetap tampil** di kalender sebagai jejak karyanya, sedangkan porsi yang belum selesai **hilang** karena sudah dilepas ke anggota lain lewat `OpenSlotsByAssignee`. Aturan ini menegaskan `BR-GROUP-2` (keluar tidak menghapus riwayat bacaan pribadi) tanpa memberi kesan bahwa porsi yang belum dibaca masih menjadi tanggungannya.
+3. **BR-CAL-3 — Status hari diturunkan dari tanggal, kalender tidak menunggu scheduler.** Jadwal personal yang belum punya status tersimpan dinilai dari tanggalnya: tanggal lampau → `missed`, hari ini → `today`, tanggal depan → `upcoming`. Kalender tidak boleh menampilkan hari lampau sebagai "belum dibaca" hanya karena job penjadwal belum berjalan. Konsekuensinya status `missed` di kalender adalah **penilaian waktu**, bukan tuduhan: ia berubah otomatis begitu pembaca menuntaskan jadwal itu.
+4. **BR-CAL-4 — Status grup mencerminkan keadaan porsinya.** Grup yang belum dimulai → `paused` (tidak ada yang tertinggal, tidak ada yang bisa dibaca); seluruh porsi hari itu `done` → `completed`; sebagian `done` → `partial`; tanggal lampau dengan porsi yang belum tuntas → `missed`; hari ini → `today`; depan → `upcoming`.
+5. **BR-CAL-5 — Jeda bukan kelalaian.** Tanggal yang jatuh di dalam rentang `plan_pauses` berstatus `paused` dan **menimpa** `missed`. Ini menegaskan semangat Mode Jeda (`BR-PAUSE`): jeda yang dipilih sadar tidak boleh tercatat sebagai hari yang terlewat. Aturan ini berlaku tanpa memandang apakah jeda itu dipilih sendiri atau akibat mengikuti kelompok (`BR-GROUP-13`).
+6. **BR-CAL-6 — Yang tampil hanya porsi yang relevan bagi pembaca.** Sebuah porsi grup dipancarkan bila **milik pembaca** (`assignee_id` = dirinya) **atau** porsi itu **terbuka untuk relay**. Porsi milik anggota lain yang tidak terbuka tidak pernah muncul — kalender tidak membocorkan papan giliran anggota lain. `isMine` = `assignee_id == user`, dan klien wajib memakai `isMine` untuk menentukan "giliranmu", **bukan** `status`.
+7. **BR-CAL-7 — Strip juz menandai posisi ayat, bukan batas juz.** Strip `Juz N` dipancarkan untuk **ayat mana pun**, dan menunjuk juz yang memuat ayat awal slot itu. Slot yang mulai di tengah juz **tetap** mendapat strip — pembaca justru perlu tahu ia sedang berada di juz berapa. Strip hanya kosong (`null`) bila posisi slot tidak diketahui (porsi grup yang belum dibagi ayat) atau ayatnya di luar mushaf. Catatan riwayat: aturan ini semula berbunyi "hanya bila slot dimulai tepat di ayat pertama sebuah juz"; diubah karena pada plan yang dibagi per halaman/ayat, hampir semua hari tidak pernah dimulai di batas juz sehingga strip nyaris tidak pernah muncul.
+8. **BR-CAL-8 — Kalender tidak mengarang waktu.** Slot personal **tidak pernah** membawa `startTime`/`endTime` karena memang tidak ada kolomnya; yang dikirim hanya `prayerWindow` berupa **key** (`subuh`…`night`). Label interval (`Ba'da Subuh`) dan jam sholat tidak dikirim server — keduanya butuh perhitungan falak dan preferensi tampilan yang menjadi tanggung jawab klien. Kalender lebih baik diam daripada menebak.
+9. **BR-CAL-9 — Kalender tidak pernah menulis.** Ketiga endpoint kalender murni baca. `Idempotency-Key` tidak diberi efek apa pun, tidak ada rollup yang diperbarui, tidak ada status yang dipersist saat kalender dibaca. Membuka kalender seratus kali tidak mengubah satu baris pun.
+10. **BR-CAL-10 — Zona waktu tidak pernah menggagalkan permintaan.** Zona efektif diambil berurutan: header `X-Timezone` → `users.timezone` → `Asia/Jakarta`. Header yang tidak valid atau tidak dikenal **diabaikan** dan jatuh ke sumber berikutnya, bukan menghasilkan `400`. Kalender adalah layar pertama yang dibuka pengguna; menggagalkannya karena header opsional yang salah akan membuat aplikasi tampak rusak padahal hanya zona waktunya yang tidak dikenali.
+
+---
+
 ## 6. Garis Merah Langganan (`MR`)
 
 **Prinsip dasar:** Qurafy menganut model freemium berkeadilan — **tidak menjual ibadah dan tidak menjual isi Al-Qur'an.**
@@ -227,6 +246,7 @@ Bagian ini paling sensitif: kesalahan pada teks atau makna ayat yang menyebar lu
 | Arsip Khatam | BR-ARCH-1 … BR-ARCH-8 | 8 | §3.3 | `prd-next-phase.md` §8 |
 | Kartu Ayat | BR-SHARE-1 … BR-SHARE-10 | 10 | §4.1 | `prd-next-phase.md` §9 |
 | Khatam Bareng | BR-GROUP-1 … BR-GROUP-14 | 14 | §5.5 | `prd-next-phase.md` §10 · `features/khatam-group.md` |
+| Kalender & Agenda Harian | BR-CAL-1 … BR-CAL-10 | 10 | §5.6 | `features/calendar.md` · `api-contract.md` §11 |
 | Mode Ramadan | BR-RMD-1 … BR-RMD-11 | 11 | §5.1 | `prd-next-phase.md` §11 |
 | Pusat Pemberitahuan | BR-NOTIF-1 … BR-NOTIF-14 | 14 | §7 | `prd-next-phase.md` §12 |
 | Garis merah langganan | MR-1 … MR-21 | 21 | §6 | `subscription-feature-spec.md` |

@@ -9,6 +9,8 @@ import (
 	analyticsusecase "qurafy-services/internal/analytics/usecase"
 	authrepo "qurafy-services/internal/auth/repository"
 	authusecase "qurafy-services/internal/auth/usecase"
+	calendarrepo "qurafy-services/internal/calendar/repository"
+	calendarusecase "qurafy-services/internal/calendar/usecase"
 	appconfig "qurafy-services/internal/config"
 	appfirebase "qurafy-services/internal/firebase"
 	grouprepo "qurafy-services/internal/group/repository"
@@ -43,6 +45,7 @@ type services struct {
 	settings     *settingsusecase.Service
 	savedVerse   *savedverseusecase.Service
 	analytics    *analyticsusecase.Service
+	calendar     *calendarusecase.Service
 	recap        *recapusecase.Service
 	reminder     *reminderusecase.Service
 	notification *notificationusecase.Service
@@ -120,6 +123,10 @@ func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Log
 		WithPauseRangeReader(adapter.NewAnalyticsPauseRange(khatamPlanRepo)).
 		WithTierProvider(tierProvider)
 
+	// Calendar
+	calendarRepo := calendarrepo.New(dbPool)
+	calendarService := calendarusecase.New(calendarRepo)
+
 	// Khatam Bareng (grup estafet)
 	groupService := groupusecase.New(
 		groupRepo,
@@ -186,6 +193,7 @@ func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Log
 		settings:     settingsService,
 		savedVerse:   savedVerseService,
 		analytics:    analyticsService,
+		calendar:     calendarService,
 		recap:        recapService,
 		reminder:     reminderService,
 		notification: notificationService,
