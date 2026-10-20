@@ -130,6 +130,10 @@ var (
 	// probe for another reader's notification ids.
 	ErrNotificationCategoryInvalid = New("NOTIFICATION_CATEGORY_INVALID", "notification category is not recognised", 400)
 
+	// Calendar.
+	ErrInvalidDateRange     = New("INVALID_DATE_RANGE", "date range is invalid", 400)
+	ErrCalendarRangeTooWide = New("CALENDAR_RANGE_TOO_WIDE", "calendar range must not exceed 42 days", 400)
+
 	// Subscription. A webhook that fails its signature check is rejected before
 	// it can touch an entitlement.
 	ErrSignatureInvalid         = New("SIGNATURE_INVALID", "notification signature is invalid", 401)

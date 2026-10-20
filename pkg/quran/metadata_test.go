@@ -170,3 +170,58 @@ func TestEstimatedReading(t *testing.T) {
 		}
 	}
 }
+
+func TestJuzForVerse(t *testing.T) {
+	tests := []struct {
+		name        string
+		surah, ayah int
+		want        int
+	}{
+		{name: "ayat pertama mushaf", surah: 1, ayah: 1, want: 1},
+		{name: "ayat kedua juz 1", surah: 1, ayah: 2, want: 1},
+		{name: "awal juz 2", surah: 2, ayah: 142, want: 2},
+		{name: "tengah juz 2", surah: 2, ayah: 150, want: 2},
+		{name: "tepat sebelum juz 2", surah: 2, ayah: 141, want: 1},
+		{name: "awal juz 29", surah: 67, ayah: 1, want: 29},
+		{name: "66:1 masuk juz 28", surah: 66, ayah: 1, want: 28},
+		{name: "ayat terakhir mushaf", surah: 114, ayah: 6, want: 30},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := quran.JuzForVerse(tt.surah, tt.ayah)
+			if err != nil {
+				t.Fatalf("JuzForVerse(%d, %d) error: %v", tt.surah, tt.ayah, err)
+			}
+			if got != tt.want {
+				t.Errorf("juz = %d, want %d", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestJuzForVerse_OutOfRange(t *testing.T) {
+	for _, c := range []struct{ surah, ayah int }{
+		{0, 1}, {115, 1}, {2, 0}, {2, 300},
+	} {
+		if _, err := quran.JuzForVerse(c.surah, c.ayah); err == nil {
+			t.Errorf("JuzForVerse(%d, %d) expected error, got nil", c.surah, c.ayah)
+		}
+	}
+}
+
+// Setiap ayat dari 1:1 sampai 114:6 harus mendapat juz 1..30 yang sah.
+func TestJuzForVerse_CoversWholeMushaf(t *testing.T) {
+	for surah := 1; surah <= 114; surah++ {
+		maxAyah := quran.SurahByNumber(surah).Verses
+		for ayah := 1; ayah <= maxAyah; ayah++ {
+			juz, err := quran.JuzForVerse(surah, ayah)
+			if err != nil {
+				t.Fatalf("JuzForVerse(%d, %d) error: %v", surah, ayah, err)
+			}
+			if juz < 1 || juz > 30 {
+				t.Fatalf("JuzForVerse(%d, %d) = %d, want 1..30", surah, ayah, juz)
+			}
+		}
+	}
+}

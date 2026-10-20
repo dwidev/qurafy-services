@@ -9,6 +9,7 @@ import (
 
 	analyticshandler "qurafy-services/internal/analytics/handler"
 	authhandler "qurafy-services/internal/auth/handler"
+	calendarhandler "qurafy-services/internal/calendar/handler"
 	grouphandler "qurafy-services/internal/group/handler"
 	khatamhandler "qurafy-services/internal/khatam/handler"
 	appmiddleware "qurafy-services/internal/middleware"
@@ -41,6 +42,7 @@ type Dependencies struct {
 	Settings       *settingshandler.Handler
 	SavedVerse     *savedversehandler.Handler
 	Analytics      *analyticshandler.Handler
+	Calendar       *calendarhandler.Handler
 	Recaps         *recaphandler.Handler
 	Reminders      *reminderhandler.Handler
 	Notifications  *notificationhandler.Handler
@@ -233,6 +235,14 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 
 			analytics.Get("/", dependencies.Analytics.GetAnalytics)
 			analytics.Get("/yearly", dependencies.Analytics.GetYearlyAnalytics)
+		})
+
+		api.Route("/calendar", func(calendar chi.Router) {
+			calendar.Use(dependencies.AuthMiddleware)
+
+			calendar.Get("/", dependencies.Calendar.GetCalendar)
+			calendar.Get("/day", dependencies.Calendar.GetDay)
+			calendar.Get("/week", dependencies.Calendar.GetWeek)
 		})
 
 		api.Route("/recaps", func(recaps chi.Router) {

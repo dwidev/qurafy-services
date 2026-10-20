@@ -335,6 +335,23 @@ func JuzStart(juz int) (surah, ayah int, err error) {
 	return b.Surah, b.Ayah, nil
 }
 
+// JuzForVerse returns the juz number (1-30) that contains the given verse.
+// Berbeda dari JuzStart yang menandai awal juz, fungsi ini menjawab "ayat ini
+// ada di juz berapa" untuk ayat mana pun, tidak harus ayat pertama sebuah juz.
+func JuzForVerse(surah, ayah int) (int, error) {
+	index, err := GlobalVerseIndex(surah, ayah)
+	if err != nil {
+		return 0, err
+	}
+
+	juz := JuzForGlobalIndex(index)
+	if juz < 1 {
+		return 0, fmt.Errorf("quran: no juz found for %d:%d", surah, ayah)
+	}
+
+	return juz, nil
+}
+
 // PageForGlobalIndex returns the mushaf page (1-604) for a global verse index (1..6236).
 func PageForGlobalIndex(globalIndex int) int {
 	if globalIndex < 1 || globalIndex > TotalVerses {

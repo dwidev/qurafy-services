@@ -101,6 +101,11 @@ Business rule di balik tiap endpoint (kenapa suatu validasi ada, bagaimana cara 
   - [8.1 Get Global Analytics](#81-get-global-analytics)
   - [8.2 Get Yearly Analytics](#82-get-yearly-analytics)
   - [8.3 Get Weekly Recap](#83-get-weekly-recap)
+- [11. Calendar (`/api/v1/calendar`)](#11-calendar-apiv1calendar)
+  - [11.0 Aturan data bersama](#110-aturan-data-bersama)
+  - [11.1 `GET /api/v1/calendar` — Kalender Bulanan](#111-get-apiv1calendar--kalender-bulanan)
+  - [11.2 `GET /api/v1/calendar/week` — Strip Mingguan](#112-get-apiv1calendarweek--strip-mingguan)
+  - [11.3 `GET /api/v1/calendar/day` — Agenda Harian](#113-get-apiv1calendarday--agenda-harian)
 - [9. Endpoint Summary](#9-endpoint-summary)
   - [9.1 Subscription Endpoints (detail)](#91-subscription-endpoints-detail)
 - [10. Standard Error Format](#10-standard-error-format)
@@ -4279,6 +4284,291 @@ _`reflection` adalah refleksi hari itu, muncul hanya kalau hari itu punya jadwal
 
 ---
 
+## 11. Calendar (`/api/v1/calendar`)
+
+Kalender = **peta jadwal yang masih berjalan**. Sumbernya plan personal aktif dan grup aktif.
+Tiga endpoint, semuanya `GET` dan read-only. Business rule: BR-CAL-1…10 di
+`docs/core/business-rules.md`; plan kerja di `docs/features/calendar.md`.
+
+### 11.0 Aturan data bersama
+
+Berlaku di ketiga endpoint.
+
+| Aturan | Detail |
+| --- | --- |
+| Plan personal | Hanya `khatam_plans.status = 'active'`. Plan `cancelled`/`completed` **tidak pernah** muncul |
+| Grup | Hanya `khatam_groups.status = 'active'`; grup `completed`/`archived` tidak muncul |
+| Grup yang diikuti | Anggota `membership_status = 'active'` **atau** pemegang porsi `done` (porsi tuntas tetap tampil setelah keluar grup) |
+| Porsi yang dipancarkan | Porsi milik pembaca, atau porsi `open_for_relay = true` |
+| Status personal | `completed`/`missed` tersimpan dipakai apa adanya; sisanya diturunkan dari tanggal — lampau → `missed`, hari ini → `today`, depan → `upcoming` |
+| Status grup | Belum mulai → `paused`; semua `done` → `completed`; sebagian → `partial`; lampau → `missed`; hari ini → `today`; depan → `upcoming` |
+| Jeda (`plan_pauses`) | Tanggal dalam rentang jeda → `paused`, **menimpa** `missed` |
+| Strip juz | Menunjuk juz yang memuat **ayat awal** slot, untuk ayat mana pun (bukan hanya batas juz). `null` hanya bila posisi tidak diketahui (porsi grup belum dibagi) |
+| Jam slot personal | Selalu `null`. Hanya `prayerWindow` (key saja, tanpa label) |
+| Zona waktu | Header `X-Timezone` → `users.timezone` → `Asia/Jakarta`. Header invalid **diabaikan**, bukan `400` |
+| Tulis | Kalender tidak pernah menulis; `Idempotency-Key` tidak berefek |
+
+**Nilai `system`:** `personalPlan` (plan khatam pribadi), `group` (Khatam Bareng).
+`habit` **dicadangkan** di kontrak tetapi belum pernah dipancarkan (belum ada sumber data habit).
+
+**Label interval sholat** (`Ba'da Subuh`) dan **jam sholat** tidak dikirim server — itu tanggung
+jawab klien. Server hanya mengirim key `prayerWindow`.
+
+---
+
+### 11.1 `GET /api/v1/calendar` — Kalender Bulanan
+
+- **Auth:** Bearer token
+- **Headers:** `X-Timezone` (opsional)
+
+| Param | Tipe | Default | Keterangan |
+| --- | --- | --- | --- |
+| `month` | `YYYY-MM` | bulan berjalan | Diabaikan bila `from`/`to` dikirim |
+| `from` | `YYYY-MM-DD` | awal bulan | Harus dikirim bersama `to` |
+| `to` | `YYYY-MM-DD` | akhir bulan | Maks rentang **42 hari** |
+
+```json
+{
+  "code": "200",
+  "message": "success",
+  "data": {
+    "from": "2026-10-01",
+    "to": "2026-10-31",
+    "timezone": "Asia/Jakarta",
+    "days": [
+      {
+        "date": "2026-10-12",
+        "isToday": true,
+        "schedules": [
+          {
+            "system": "personalPlan",
+            "sourceId": "0f1c9b7e-1111-4a2b-8c3d-000000000001",
+            "sourceName": "Khatam Ramadhan",
+            "status": "today",
+            "dayNumber": 7,
+            "juz": { "label": "Juz 2", "juz": 2 }
+          },
+          {
+            "system": "group",
+            "sourceId": "9a3e5c2d-2222-4b3c-9d4e-000000000002",
+            "sourceName": "Juz 4 Bareng",
+            "status": "today",
+            "dayNumber": 2,
+            "juz": null
+          }
+        ],
+        "totals": { "seconds": 900, "minutes": 15, "hours": 0.3, "pagesRead": 4, "isTargetMet": true }
+      },
+      {
+        "date": "2026-10-13",
+        "isToday": false,
+        "schedules": [],
+        "totals": { "seconds": 0, "minutes": 0, "hours": 0, "pagesRead": 0, "isTargetMet": false }
+      }
+    ]
+  }
+}
+```
+
+| Field | Tipe | Keterangan |
+| --- | --- | --- |
+| `days` | array | **Selalu lengkap** `from`…`to`, tanpa lubang, urut naik |
+| `days[].schedules` | array | **Tidak pernah `null`**; kosong = `[]` |
+| `days[].schedules[].juz` | object \| null | `null` bila slot tidak mulai di awal juz |
+| `days[].totals` | object | Rollup `user_daily_reading_stats` (personal + group). Hari tanpa rollup → nol |
+
+`schedules` di sini hanya **penanda hari** — tanpa posisi ayat, `startTime`, `member`, atau
+`deepLink`. Detail kartu ada di §11.3.
+
+**Error:**
+
+| HTTP | Code | Kapan |
+| --- | --- | --- |
+| `400` | `INVALID_DATE_RANGE` | `month`/`from`/`to` bukan format sah, atau `from` > `to` |
+| `400` | `CALENDAR_RANGE_TOO_WIDE` | Rentang melebihi 42 hari |
+| `401` | `UNAUTHORIZED` | Token tidak ada/tidak sah |
+| `500` | `INTERNAL_SERVER_ERROR` | Query/DB gagal |
+
+---
+
+### 11.2 `GET /api/v1/calendar/week` — Strip Mingguan
+
+- **Auth:** Bearer token
+- **Headers:** `X-Timezone` (opsional)
+
+| Param | Tipe | Default | Keterangan |
+| --- | --- | --- | --- |
+| `date` | `YYYY-MM-DD` | hari ini | Pekan yang memuat tanggal ini |
+| `weekOffset` | integer | `0` | `1` = pekan lalu, `-1` = pekan depan |
+
+```json
+{
+  "code": "200",
+  "message": "success",
+  "data": {
+    "weekStart": "2026-10-12",
+    "weekEnd": "2026-10-18",
+    "timezone": "Asia/Jakarta",
+    "days": [
+      {
+        "date": "2026-10-12",
+        "dayName": "Sen",
+        "isToday": true,
+        "hasContent": true,
+        "systems": ["personalPlan", "group"],
+        "juz": { "label": "Juz 2", "juz": 2 }
+      },
+      {
+        "date": "2026-10-14",
+        "dayName": "Rab",
+        "isToday": false,
+        "hasContent": false,
+        "systems": [],
+        "juz": null
+      }
+    ]
+  }
+}
+```
+
+| Field | Keterangan |
+| --- | --- |
+| `days` | **Tepat 7 entri**; `weekStart` selalu Senin, `weekEnd` selalu Minggu |
+| `dayName` | Teks siap tampil `Sen`…`Min`; server yang menentukan indeks Senin |
+| `systems` | Unik per hari; `[]` bila tidak ada jadwal |
+| `juz` | Strip **pertama** hari itu (personal diutamakan, lalu grup) |
+| `hasContent` | `true` bila `systems` tidak kosong |
+
+**Error:** sama dengan §11.1 (`INVALID_DATE_RANGE` untuk `date`/`weekOffset` tidak sah).
+
+---
+
+### 11.3 `GET /api/v1/calendar/day` — Agenda Harian
+
+- **Auth:** Bearer token
+- **Headers:** `X-Timezone` (opsional)
+
+| Param | Tipe | Default | Keterangan |
+| --- | --- | --- | --- |
+| `date` | `YYYY-MM-DD` | hari ini | Tanggal agenda |
+
+```json
+{
+  "code": "200",
+  "message": "success",
+  "data": {
+    "date": "2026-10-12",
+    "weekStart": "2026-10-12",
+    "timezone": "Asia/Jakarta",
+    "schedules": [
+      {
+        "id": "5b7d1e40-3333-4c5f-8a6b-000000000003",
+        "system": "personalPlan",
+        "sourceId": "0f1c9b7e-1111-4a2b-8c3d-000000000001",
+        "sourceName": "Khatam Ramadhan",
+        "title": "Hal. 29–32",
+        "subtitle": "QS. Al-Baqarah: 142–176 · Juz 2",
+        "status": "today",
+        "dayNumber": 7,
+        "startTime": null,
+        "endTime": null,
+        "prayerWindow": "subuh",
+        "startedAt": "2026-10-12T05:04:00+07:00",
+        "endedAt": "2026-10-12T05:19:00+07:00",
+        "completedAt": "2026-10-12T05:19:00+07:00",
+        "start": { "page": 29, "surah": 2, "verse": 142, "juz": 2, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
+        "end": { "page": 32, "surah": 2, "verse": 176, "juz": 2, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
+        "verseCount": 35,
+        "estimatedReading": "9 mnt",
+        "juz": { "label": "Juz 2", "juz": 2 },
+        "isMine": true,
+        "isOpenForRelay": false,
+        "isOverdue": false,
+        "member": null,
+        "resumeFrom": null,
+        "deepLink": { "kind": "personalSchedule", "scheduleId": "5b7d1e40-3333-4c5f-8a6b-000000000003" }
+      },
+      {
+        "id": "c1a2f3b4-4444-4d6a-9e7c-000000000004",
+        "system": "group",
+        "sourceId": "9a3e5c2d-2222-4b3c-9d4e-000000000002",
+        "sourceName": "Juz 4 Bareng",
+        "title": "Porsi 3",
+        "subtitle": "QS. Al-Baqarah: 176–200",
+        "status": "taken",
+        "dayNumber": 2,
+        "startTime": "20:00",
+        "endTime": "20:30",
+        "prayerWindow": null,
+        "startedAt": null,
+        "endedAt": null,
+        "completedAt": null,
+        "start": { "page": 32, "surah": 2, "verse": 176, "juz": 2, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
+        "end": { "page": 36, "surah": 2, "verse": 200, "juz": 2, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
+        "verseCount": 25,
+        "estimatedReading": "7 mnt",
+        "juz": null,
+        "isMine": true,
+        "isOpenForRelay": false,
+        "isOverdue": false,
+        "member": { "id": "d9f0a1b2-5555-4e7b-8c9d-000000000005", "name": "Faru", "image": "https://storage.example.com/avatars/faru.jpg" },
+        "resumeFrom": null,
+        "deepLink": { "kind": "groupSlot", "groupId": "9a3e5c2d-2222-4b3c-9d4e-000000000002", "slotId": "c1a2f3b4-4444-4d6a-9e7c-000000000004" }
+      }
+    ],
+    "counts": { "total": 2, "completed": 0, "remaining": 2, "missed": 0 },
+    "groupInfo": { "groupId": "9a3e5c2d-2222-4b3c-9d4e-000000000002", "memberCount": 30, "dailyTargetPages": 4 },
+    "plans": [
+      { "system": "personalPlan", "sourceId": "0f1c9b7e-1111-4a2b-8c3d-000000000001", "sourceName": "Khatam Ramadhan", "status": "today", "hasSchedulesToday": true }
+    ],
+    "totals": { "seconds": 900, "minutes": 15, "hours": 0.3, "pagesRead": 4, "isTargetMet": true }
+  }
+}
+```
+
+**Field `schedules[]`:**
+
+| Field | personal | group | Keterangan |
+| --- | --- | --- | --- |
+| `id` | `scheduleId` | `slotId` | |
+| `system` | `personalPlan` | `group` | `habit` dicadangkan |
+| `sourceId` / `sourceName` | `planId` / nama plan | `groupId` / nama grup | |
+| `title` | `Hal. 29–32` | `Porsi 3` | Diturunkan, bukan teks bebas |
+| `status` | `completed`/`missed`/`today`/`upcoming`/`paused` | `scheduled`/`taken`/`done`/`missed`, plus `paused` bila grup belum mulai | |
+| `startTime` / `endTime` | **selalu `null`** | `HH:mm` bila porsi punya jam | |
+| `prayerWindow` | key `subuh`…`night` atau `null` | idem | **Key saja**, tanpa label |
+| `start` / `end` | `Position` | `Position` | `surah: 0` bila porsi belum dibagi |
+| `verseCount` / `estimatedReading` | dari rentang ayat | dari rentang ayat | |
+| `juz` | strip atau `null` | strip atau `null` | |
+| `isMine` | `true` | `assignee_id == aku` | Klien wajib memakai ini untuk "giliranmu", bukan `status` |
+| `isOpenForRelay` | `false` | `open_for_relay` | Bisa `true` bersamaan `isMine` |
+| `isOverdue` | `false` | tanggal < hari ini & belum `done` | |
+| `member` | `null` | `{ id, name, image }` atau `null` | |
+| `deepLink` | `{ kind: "personalSchedule", scheduleId }` | `{ kind: "groupSlot", groupId, slotId }` | |
+
+**Urutan `schedules[]`:** yang punya `startTime` dulu (naik), lalu personal menurut `startedAt`,
+lalu `sourceId` + `id` naik. Deterministik.
+
+**`groupInfo.dailyTargetPages`** diturunkan dari rentang ayat target grup ÷ jumlah porsi ÷ 10 ayat
+per halaman, dibulatkan ke atas (minimal 1). Bernilai `0` bila grup belum punya target ayat.
+
+**`plans[]`** memuat plan/grup aktif pada tanggal itu yang **tidak menghasilkan** `schedules`
+(mis. hari jeda, grup belum dimulai), supaya klien bisa menampilkan "Hari jeda" alih-alih hari
+kosong.
+
+**`counts`:** `total` = `len(schedules)`; `completed` = status `done`/`completed`;
+`missed` = `missed`; `remaining` = `total − completed − missed`.
+
+**Error:**
+
+| HTTP | Code | Kapan |
+| --- | --- | --- |
+| `400` | `INVALID_DATE_RANGE` | `date` bukan `YYYY-MM-DD` yang sah |
+| `401` | `UNAUTHORIZED` | Token tidak ada/tidak sah |
+| `500` | `INTERNAL_SERVER_ERROR` | Query/DB gagal |
+
+---
+
 ## 9. Endpoint Summary
 
 ```http
@@ -4366,6 +4656,14 @@ GET    /api/v1/analytics/yearly?year=:year
 GET    /api/v1/recaps/weekly?weekStart=:weekStart
 # Bentuk tahunan ada di §8.2, rekap mingguan di §8.3. Keduanya dibatasi ke Pro
 # (422 ANALYTICS_PRO_REQUIRED / 422 WEEKLY_RECAP_PRO_REQUIRED).
+
+# Calendar (jadwal berjalan: personal + Khatam Bareng, read-only)
+# Bentuk lengkap ada di §11. Status diturunkan dari tanggal (BR-CAL-3), bukan
+# menunggu scheduler. Plan cancelled/completed dan grup completed/archived
+# tidak pernah muncul (BR-CAL-1).
+GET    /api/v1/calendar?month=:month&from=:from&to=:to
+GET    /api/v1/calendar/week?date=:date&weekOffset=:weekOffset
+GET    /api/v1/calendar/day?date=:date
 
 # Khatam Groups (Khatam Bareng — estafet)
 # Wire shape lengkap (request/response + model data) ada di §3.20.
@@ -4690,6 +4988,8 @@ Respons error dapat memuat field `data` (opsional) untuk konteks mesin yang dibu
 | `400`       | `REMINDER_KIND_INVALID`      | Jenis pengingat tidak dikenal                              |
 | `400`       | `NOTIFICATION_CATEGORY_INVALID` | Kategori pemberitahuan di luar `reminder`, `pencapaian`, `hikmah`, `recap`, `kelompok` |
 | `400`       | `NOTIFICATION_SEND_HOUR_INVALID` | Jam kirim mutiara ayat di luar 0–23                     |
+| `400`       | `INVALID_DATE_RANGE`         | Parameter tanggal kalender bukan format sah, atau `from` > `to` |
+| `400`       | `CALENDAR_RANGE_TOO_WIDE`    | Rentang kalender melebihi 42 hari                          |
 | `401`       | `UNAUTHORIZED`               | Missing/invalid API security headers atau JWT access token |
 | `401`       | `SIGNATURE_INVALID`          | Tanda tangan/OIDC webhook langganan tidak valid (ditolak sebelum menyentuh entitlement) |
 | `400`       | `SUBSCRIPTION_GRANT_INVALID` | Body grant operator bukan JSON, `userId` kosong, atau `durationDays` <= 0 |
