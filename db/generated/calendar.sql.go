@@ -331,8 +331,9 @@ SELECT
     ps.start_position,
     ps.end_position,
     ps.status,
-    MIN(rs.started_at) AS first_started_at,
-    MAX(rs.ended_at)   AS last_ended_at
+    MIN(rs.started_at)               AS first_started_at,
+    MAX(rs.ended_at)                 AS last_ended_at,
+    COALESCE(SUM(rs.duration_seconds), 0)::INTEGER AS total_duration_seconds
 FROM plan_schedules ps
 JOIN khatam_plans kp ON kp.id = ps.plan_id
 LEFT JOIN reading_sessions rs ON rs.schedule_id = ps.id AND rs.scope = 'personal'
@@ -350,19 +351,25 @@ type CalendarListPersonalSchedulesParams struct {
 }
 
 type CalendarListPersonalSchedulesRow struct {
-	ID             pgtype.UUID
-	PlanID         pgtype.UUID
-	DayNumber      int32
-	ScheduledDate  pgtype.Date
-	StartPosition  []byte
-	EndPosition    []byte
-	Status         pgtype.Text
-	FirstStartedAt interface{}
-	LastEndedAt    interface{}
+	ID                   pgtype.UUID
+	PlanID               pgtype.UUID
+	DayNumber            int32
+	ScheduledDate        pgtype.Date
+	StartPosition        []byte
+	EndPosition          []byte
+	Status               pgtype.Text
+	FirstStartedAt       interface{}
+	LastEndedAt          interface{}
+	TotalDurationSeconds int32
 }
 
-// Rentang jadwal personal + sesi paling awal (startedAt) dan paling akhir
-// (endedAt) per jadwal. LEFT JOIN karena jadwal tanpa sesi tetap harus muncul.
+// Rentang jadwal personal + sesi paling awal (startedAt), paling akhir
+// (endedAt), dan TOTAL detik baca. LEFT JOIN karena jadwal tanpa sesi tetap
+// harus muncul.
+//
+// duration_seconds dijumlahkan langsung dari kolom, bukan dihitung dari
+// (ended_at - started_at): selisih timestamp ikut menghitung jeda di antara
+// sesi dan bisa membengkak bila satu sesi lupa ditutup.
 func (q *Queries) CalendarListPersonalSchedules(ctx context.Context, arg CalendarListPersonalSchedulesParams) ([]CalendarListPersonalSchedulesRow, error) {
 	rows, err := q.db.Query(ctx, calendarListPersonalSchedules, arg.UserID, arg.ScheduledDate, arg.ScheduledDate_2)
 	if err != nil {
@@ -382,6 +389,7 @@ func (q *Queries) CalendarListPersonalSchedules(ctx context.Context, arg Calenda
 			&i.Status,
 			&i.FirstStartedAt,
 			&i.LastEndedAt,
+			&i.TotalDurationSeconds,
 		); err != nil {
 			return nil, err
 		}

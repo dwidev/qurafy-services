@@ -55,6 +55,8 @@ func (s *Service) Day(ctx context.Context, userID string, date time.Time, loc *t
 			endedAt = &s
 		}
 
+		readingDuration := entity.NewDuration(sch.TotalDurationSeconds)
+
 		var resumeFrom *entity.Position
 		if sch.LastEndedAt != nil && status != "completed" {
 			// ponytail: resume bisa lebih tepat dari end_position sesi terakhir,
@@ -88,6 +90,7 @@ func (s *Service) Day(ctx context.Context, userID string, date time.Time, loc *t
 			End:              endPos,
 			VerseCount:       verseCount,
 			EstimatedReading: estimated,
+			ReadingDuration:  readingDuration,
 			Juz:              juz,
 			IsMine:           true,
 			IsOpenForRelay:   false,

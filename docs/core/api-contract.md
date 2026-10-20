@@ -4480,6 +4480,7 @@ jawab klien. Server hanya mengirim key `prayerWindow`.
         "end": { "page": 32, "surah": 2, "verse": 176, "juz": 2, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
         "verseCount": 35,
         "estimatedReading": "9 mnt",
+        "readingDuration": { "seconds": 900, "minutes": 15, "hours": 0.3 },
         "juz": { "label": "Juz 2", "juz": 2 },
         "isMine": true,
         "isOpenForRelay": false,
@@ -4538,7 +4539,8 @@ jawab klien. Server hanya mengirim key `prayerWindow`.
 | `startTime` / `endTime` | **selalu `null`** | `HH:mm` bila porsi punya jam | |
 | `prayerWindow` | key `subuh`…`night` atau `null` | idem | **Key saja**, tanpa label |
 | `start` / `end` | `Position` | `Position` | `surah: 0` bila porsi belum dibagi |
-| `verseCount` / `estimatedReading` | dari rentang ayat | dari rentang ayat | |
+| `verseCount` / `estimatedReading` | dari rentang ayat | dari rentang ayat | Estimasi, bukan hasil ukur |
+| `readingDuration` | `seconds`/`minutes`/`hours` baca **aktual** | selalu nol | `SUM(reading_sessions.duration_seconds)` item itu, bukan selisih `startedAt`→`endedAt` (selisih ikut menghitung jeda antar sesi). Nol bila belum dibaca. Porsi grup tidak punya durasi per-porsi |
 | `juz` | strip atau `null` | strip atau `null` | |
 | `isMine` | `true` | `assignee_id == aku` | Klien wajib memakai ini untuk "giliranmu", bukan `status` |
 | `isOpenForRelay` | `false` | `open_for_relay` | Bisa `true` bersamaan `isMine` |

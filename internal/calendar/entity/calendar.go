@@ -46,31 +46,35 @@ type DeepLink struct {
 }
 
 type DaySchedule struct {
-	ID               string    `json:"id"`
-	System           string    `json:"system"`
-	SourceID         string    `json:"sourceId"`
-	SourceName       string    `json:"sourceName"`
-	Title            string    `json:"title"`
-	Subtitle         string    `json:"subtitle"`
-	Status           string    `json:"status"`
-	DayNumber        int       `json:"dayNumber"`
-	StartTime        *string   `json:"startTime"`
-	EndTime          *string   `json:"endTime"`
-	PrayerWindow     *string   `json:"prayerWindow"`
-	StartedAt        *string   `json:"startedAt"`
-	EndedAt          *string   `json:"endedAt"`
-	CompletedAt      *string   `json:"completedAt"`
-	Start            Position  `json:"start"`
-	End              Position  `json:"end"`
-	VerseCount       int       `json:"verseCount"`
-	EstimatedReading string    `json:"estimatedReading"`
-	Juz              *JuzLabel `json:"juz"`
-	IsMine           bool      `json:"isMine"`
-	IsOpenForRelay   bool      `json:"isOpenForRelay"`
-	IsOverdue        bool      `json:"isOverdue"`
-	Member           *Member   `json:"member"`
-	ResumeFrom       *Position `json:"resumeFrom"`
-	DeepLink         DeepLink  `json:"deepLink"`
+	ID               string   `json:"id"`
+	System           string   `json:"system"`
+	SourceID         string   `json:"sourceId"`
+	SourceName       string   `json:"sourceName"`
+	Title            string   `json:"title"`
+	Subtitle         string   `json:"subtitle"`
+	Status           string   `json:"status"`
+	DayNumber        int      `json:"dayNumber"`
+	StartTime        *string  `json:"startTime"`
+	EndTime          *string  `json:"endTime"`
+	PrayerWindow     *string  `json:"prayerWindow"`
+	StartedAt        *string  `json:"startedAt"`
+	EndedAt          *string  `json:"endedAt"`
+	CompletedAt      *string  `json:"completedAt"`
+	Start            Position `json:"start"`
+	End              Position `json:"end"`
+	VerseCount       int      `json:"verseCount"`
+	EstimatedReading string   `json:"estimatedReading"`
+	// ReadingDuration adalah menit baca AKTUAL item ini (endedAt - startedAt),
+	// bukan estimasi. Bernilai nol untuk item yang belum dibaca, dan untuk
+	// porsi grup (sesi baca grup tidak per-porsi).
+	ReadingDuration Duration  `json:"readingDuration"`
+	Juz             *JuzLabel `json:"juz"`
+	IsMine          bool      `json:"isMine"`
+	IsOpenForRelay  bool      `json:"isOpenForRelay"`
+	IsOverdue       bool      `json:"isOverdue"`
+	Member          *Member   `json:"member"`
+	ResumeFrom      *Position `json:"resumeFrom"`
+	DeepLink        DeepLink  `json:"deepLink"`
 
 	// SortKey dipakai internal untuk sorting deterministik, tidak di-serialize.
 	sortStartTime *string
@@ -195,6 +199,9 @@ type PersonalSchedule struct {
 	Status         *string
 	FirstStartedAt *time.Time
 	LastEndedAt    *time.Time
+	// TotalDurationSeconds adalah jumlah duration_seconds seluruh sesi baca
+	// untuk jadwal ini — angka nyata, bukan selisih timestamp.
+	TotalDurationSeconds int
 }
 
 type GroupSlot struct {
