@@ -27,6 +27,7 @@ type mockPlanRepo struct {
 	countPausesFn  func(ctx context.Context, planID string) (int, error)
 	sumShiftFn     func(ctx context.Context, planID string) (int, error)
 	updatePauseFn  func(ctx context.Context, pauseID string, endDate time.Time, shiftDays int) error
+	deletePauseFn  func(ctx context.Context, pauseID string) error
 	rangesByUserFn func(ctx context.Context, userID string) ([]entity.PauseRange, error)
 	hasAnyPlanFn   func(ctx context.Context, userID string) (bool, error)
 }
@@ -146,6 +147,13 @@ func (m *mockPlanRepo) UpdatePause(ctx context.Context, pauseID string, endDate 
 	return nil
 }
 
+func (m *mockPlanRepo) DeletePause(ctx context.Context, pauseID string) error {
+	if m.deletePauseFn != nil {
+		return m.deletePauseFn(ctx, pauseID)
+	}
+	return nil
+}
+
 func (m *mockPlanRepo) FindPauseRangesByUserID(ctx context.Context, userID string) ([]entity.PauseRange, error) {
 	if m.rangesByUserFn != nil {
 		return m.rangesByUserFn(ctx, userID)
@@ -180,7 +188,6 @@ type mockScheduleRepo struct {
 	pauseRangesFn         func(ctx context.Context, planID string) ([]entity.PauseRange, error)
 	maxDayNumberFn        func(ctx context.Context, planID string) (int, error)
 	lastKeptFn            func(ctx context.Context, planID string) (time.Time, bool, error)
-	isBehindFn            func(ctx context.Context, planID string, before time.Time) (bool, error)
 }
 
 func (m *mockScheduleRepo) CreateMany(ctx context.Context, schedules []entity.PlanSchedule) error {
@@ -408,6 +415,12 @@ func (m *mockTx) Rollback(ctx context.Context) error {
 	return nil
 }
 
+type pauseUpdateCall struct {
+	PauseID   string
+	EndDate   time.Time
+	ShiftDays int
+}
+
 type mockKhatamTx struct {
 	completePlanWithStatsFn func(ctx context.Context, planID, userID string, completedAt time.Time, totalReadingSeconds, totalDays int) error
 	createPlanFn            func(ctx context.Context, plan entity.KhatamPlan) (entity.KhatamPlan, error)
@@ -420,6 +433,8 @@ type mockKhatamTx struct {
 	lockPlanFn            func(ctx context.Context, planID string) error
 	createPauseFn         func(ctx context.Context, pause entity.PlanPause) (entity.PlanPause, error)
 	updatePauseFn         func(ctx context.Context, pauseID string, endDate time.Time, shiftDays int) error
+	deletePauseFn         func(ctx context.Context, pauseID string) error
+	deleteRunningPausesFn func(ctx context.Context, planID string) error
 	setPausedUntilFn      func(ctx context.Context, planID string, pausedUntil *time.Time) error
 	updateTargetDateFn    func(ctx context.Context, planID string, targetDate time.Time) error
 	incrementAdjustmentFn func(ctx context.Context, planID string) error
@@ -432,6 +447,9 @@ type mockKhatamTx struct {
 	locked           bool
 	createdPlans     []entity.KhatamPlan
 	createdPauses    []entity.PlanPause
+	deletedPauses    []string
+	runningPauses    bool
+	updatedPauses    []pauseUpdateCall
 	pausedUntilCalls []*time.Time
 	targetDate       time.Time
 	deletedFrom      *time.Time
@@ -541,6 +559,23 @@ func (m *mockKhatamTx) UpdatePause(ctx context.Context, pauseID string, endDate 
 	if m.updatePauseFn != nil {
 		return m.updatePauseFn(ctx, pauseID, endDate, shiftDays)
 	}
+	m.updatedPauses = append(m.updatedPauses, pauseUpdateCall{PauseID: pauseID, EndDate: endDate, ShiftDays: shiftDays})
+	return nil
+}
+
+func (m *mockKhatamTx) DeletePause(ctx context.Context, pauseID string) error {
+	if m.deletePauseFn != nil {
+		return m.deletePauseFn(ctx, pauseID)
+	}
+	m.deletedPauses = append(m.deletedPauses, pauseID)
+	return nil
+}
+
+func (m *mockKhatamTx) DeleteRunningPauses(ctx context.Context, planID string) error {
+	if m.deleteRunningPausesFn != nil {
+		return m.deleteRunningPausesFn(ctx, planID)
+	}
+	m.runningPauses = true
 	return nil
 }
 
@@ -637,11 +672,4 @@ func (m *mockScheduleRepo) FindSessionsForRecap(ctx context.Context, userID stri
 
 func (m *mockKhatamTx) CreateReflection(ctx context.Context, ref entity.ScheduleReflection) (entity.ScheduleReflection, error) {
 	return ref, nil
-}
-
-func (m *mockScheduleRepo) IsBehind(ctx context.Context, planID string, before time.Time) (bool, error) {
-	if m.isBehindFn != nil {
-		return m.isBehindFn(ctx, planID, before)
-	}
-	return false, nil
 }

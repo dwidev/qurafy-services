@@ -44,7 +44,8 @@ CREATE INDEX idx_reading_sessions_created_at ON reading_sessions(created_at ASC)
   "surah": 2,
   "verse": 10,
   "juz": 1,
-  "surahName": "Al-Baqarah"
+  "surahNameId": "Al-Baqarah",
+  "surahNameArabic": "البقرة"
 }
 ```
 
@@ -67,8 +68,8 @@ Tambahkan field `sessionSummary` pada objek `currentSchedule`:
       "planId": "p1234567-1234-5678-90ab-cdef12345678",
       "dayNumber": 1,
       "scheduledDate": "2026-09-06",
-      "startPosition": { "page": 1, "surah": 1, "verse": 1, "juz": 1, "surahName": "Al-Fatihah" },
-      "endPosition": { "page": 8, "surah": 2, "verse": 56, "juz": 1, "surahName": "Al-Baqarah" },
+      "startPosition": { "page": 1, "surah": 1, "verse": 1, "juz": 1, "surahNameId": "Al-Fatihah", "surahNameArabic": "الفاتحة" },
+      "endPosition": { "page": 8, "surah": 2, "verse": 56, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
       "status": null,
       "sessionSummary": {
         "sessionCount": 2,
@@ -78,7 +79,8 @@ Tambahkan field `sessionSummary` pada objek `currentSchedule`:
           "surah": 2,
           "verse": 25,
           "juz": 1,
-          "surahName": "Al-Baqarah"
+          "surahNameId": "Al-Baqarah",
+          "surahNameArabic": "البقرة"
         }
       }
     },
@@ -107,14 +109,16 @@ Tambahkan `sessionSummary` pada setiap elemen array `schedules[]`:
         "surah": 1,
         "verse": 1,
         "juz": 1,
-        "surahName": "Al-Fatihah"
+        "surahNameId": "Al-Fatihah",
+        "surahNameArabic": "الفاتحة"
       },
       "endPosition": {
         "page": 8,
         "surah": 2,
         "verse": 56,
         "juz": 1,
-        "surahName": "Al-Baqarah"
+        "surahNameId": "Al-Baqarah",
+        "surahNameArabic": "البقرة"
       },
       "status": "completed",
       "sessionSummary": {
@@ -125,7 +129,8 @@ Tambahkan `sessionSummary` pada setiap elemen array `schedules[]`:
           "surah": 2,
           "verse": 56,
           "juz": 1,
-          "surahName": "Al-Baqarah"
+          "surahNameId": "Al-Baqarah",
+          "surahNameArabic": "البقرة"
         }
       }
     }
@@ -152,14 +157,16 @@ Tambahkan `sessionSummary` pada setiap elemen array `schedules[]`:
     "surah": 1,
     "verse": 1,
     "juz": 1,
-    "surahName": "Al-Fatihah"
+    "surahNameId": "Al-Fatihah",
+    "surahNameArabic": "الفاتحة"
   },
   "endPosition": {
     "page": 4,
     "surah": 2,
     "verse": 25,
     "juz": 1,
-    "surahName": "Al-Baqarah"
+    "surahNameId": "Al-Baqarah",
+    "surahNameArabic": "البقرة"
   },
   "startedAt": "2026-09-06T08:30:00Z",
   "endedAt": "2026-09-06T08:40:00Z",
@@ -182,14 +189,16 @@ Tambahkan `sessionSummary` pada setiap elemen array `schedules[]`:
       "surah": 1,
       "verse": 1,
       "juz": 1,
-      "surahName": "Al-Fatihah"
+      "surahNameId": "Al-Fatihah",
+      "surahNameArabic": "الفاتحة"
     },
     "endPosition": {
       "page": 4,
       "surah": 2,
       "verse": 25,
       "juz": 1,
-      "surahName": "Al-Baqarah"
+      "surahNameId": "Al-Baqarah",
+      "surahNameArabic": "البقرة"
     },
     "durationSeconds": 600,
     "createdAt": "2026-09-06T08:40:05Z"
@@ -224,14 +233,16 @@ Tambahkan `sessionSummary` pada setiap elemen array `schedules[]`:
           "surah": 1,
           "verse": 1,
           "juz": 1,
-          "surahName": "Al-Fatihah"
+          "surahNameId": "Al-Fatihah",
+          "surahNameArabic": "الفاتحة"
         },
         "endPosition": {
           "page": 2,
           "surah": 2,
           "verse": 10,
           "juz": 1,
-          "surahName": "Al-Baqarah"
+          "surahNameId": "Al-Baqarah",
+          "surahNameArabic": "البقرة"
         },
         "startedAt": "2026-09-06T08:30:00Z",
         "endedAt": "2026-09-06T08:40:00Z",
@@ -245,14 +256,16 @@ Tambahkan `sessionSummary` pada setiap elemen array `schedules[]`:
           "surah": 2,
           "verse": 11,
           "juz": 1,
-          "surahName": "Al-Baqarah"
+          "surahNameId": "Al-Baqarah",
+          "surahNameArabic": "البقرة"
         },
         "endPosition": {
           "page": 4,
           "surah": 2,
           "verse": 25,
           "juz": 1,
-          "surahName": "Al-Baqarah"
+          "surahNameId": "Al-Baqarah",
+          "surahNameArabic": "البقرة"
         },
         "startedAt": "2026-09-06T12:15:00Z",
         "endedAt": "2026-09-06T12:23:00Z",

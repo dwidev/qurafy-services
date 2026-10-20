@@ -265,6 +265,35 @@ func (r *itemRepository) CountSystemPushesByUserAndDate(ctx context.Context, use
 	return counts, nil
 }
 
+func (r *itemRepository) CountGroupPushesByUserAndDate(ctx context.Context, userIDs []string, from time.Time) (map[string]map[string]int, error) {
+	parsed, err := parseUUIDs(userIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := generated.New(r.pool).CountGroupPushesByUserAndDate(ctx, generated.CountGroupPushesByUserAndDateParams{
+		Column1:   parsed,
+		LocalDate: date(from),
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	counts := make(map[string]map[string]int, len(rows))
+
+	for _, row := range rows {
+		userID := formatUUID(row.UserID)
+
+		if counts[userID] == nil {
+			counts[userID] = map[string]int{}
+		}
+
+		counts[userID][row.LocalDate.Time.Format("2006-01-02")] = int(row.Sent)
+	}
+
+	return counts, nil
+}
+
 func (r *itemRepository) MarkPushed(ctx context.Context, id string, providerMessageID string, deviceCount int, at time.Time) error {
 	parsed, err := parseUUID(id)
 	if err != nil {

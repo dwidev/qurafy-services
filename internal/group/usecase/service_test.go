@@ -23,6 +23,7 @@ func newTestService(tier entitlement.Tier) (*Service, *memStore) {
 		memGroupRepo{store},
 		store,
 		memRelayRepo{store},
+		memSessionRepo{store},
 		memInviteRepo{store},
 		store,
 		store,
@@ -149,6 +150,7 @@ func seedGroupWithHost(t *testing.T, store *memStore, hostID string, target time
 		MembershipStatus: grouventity.MembershipActive,
 		JoinedAt:         time.Now(),
 		Name:             hostID,
+		Image:            store.imageOf(hostID),
 	}}
 	return groupID
 }
@@ -178,7 +180,7 @@ func TestStart_DistributesAllVerses(t *testing.T) {
 		})
 	}
 
-	started, err := svc.Start(context.Background(), group.ID, "u-host")
+	started, err := svc.Start(context.Background(), group.ID, "u-host", StartOptions{})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -211,7 +213,7 @@ func TestStart_RejectsNonHost(t *testing.T) {
 		MembershipStatus: grouventity.MembershipActive, JoinedAt: time.Now(), Name: "u-2",
 	})
 
-	_, err := svc.Start(context.Background(), group.ID, "u-2")
+	_, err := svc.Start(context.Background(), group.ID, "u-2", StartOptions{})
 	if err != apperror.ErrGroupHostOnly {
 		t.Fatalf("err = %v, mau GROUP_HOST_ONLY", err)
 	}
@@ -223,11 +225,11 @@ func TestStart_RejectsAlreadyStarted(t *testing.T) {
 		HostUserID: "u-host", Name: "G", Mode: "estafet",
 		TargetDate: day(2026, 10, 6), Timezone: "UTC",
 	})
-	if _, err := svc.Start(context.Background(), group.ID, "u-host"); err != nil {
+	if _, err := svc.Start(context.Background(), group.ID, "u-host", StartOptions{}); err != nil {
 		t.Fatalf("Start pertama: %v", err)
 	}
 
-	_, err := svc.Start(context.Background(), group.ID, "u-host")
+	_, err := svc.Start(context.Background(), group.ID, "u-host", StartOptions{})
 	if err != apperror.ErrGroupAlreadyStarted {
 		t.Fatalf("err = %v, mau GROUP_ALREADY_STARTED", err)
 	}
@@ -259,41 +261,169 @@ func TestJoin_FreeCapacity(t *testing.T) {
 func TestJoin_UnknownCode(t *testing.T) {
 	svc, _ := newTestService(entitlement.TierFree)
 
-	_, err := svc.Join(context.Background(), JoinInput{UserID: "u-x", Code: "GRP-XXXX-YYYY"})
+	_, err := svc.Join(context.Background(), JoinInput{UserID: "u-x", Code: "ZZZZ99"})
 	if err != apperror.ErrInviteCodeNotFound {
 		t.Fatalf("err = %v, mau INVITE_CODE_NOT_FOUND", err)
 	}
 }
 
-func TestPrivacy_ConsentGatesProgress(t *testing.T) {
+// TestGenerateInviteCode_Format mengunci bentuk kode undangan: 6 karakter,
+// tanpa prefix, dan hanya memakai alfabet base32 yang bebas huruf/angka rancu.
+func TestGenerateInviteCode_Format(t *testing.T) {
+	const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+	allowed := map[rune]bool{}
+	for _, r := range alphabet {
+		allowed[r] = true
+	}
+
+	for i := 0; i < 200; i++ {
+		code, token, err := generateInviteCode()
+		if err != nil {
+			t.Fatalf("generateInviteCode: %v", err)
+		}
+		if len(code) != 6 {
+			t.Fatalf("panjang kode = %d (%q), mau 6", len(code), code)
+		}
+		for _, r := range code {
+			if !allowed[r] {
+				t.Fatalf("kode %q memuat karakter di luar alfabet: %q", code, r)
+			}
+		}
+		if token == "" {
+			t.Fatal("token tidak boleh kosong")
+		}
+	}
+}
+
+// TestPrivacy_HiddenMemberGatedFromOthers memastikan anggota yang secara sadar
+// MENYEMBUNYIKAN progresnya (progress_visible=false) tampil hasConsent=false &
+// progressPercent null bagi anggota biasa lain. Pemanggil bukan host.
+func TestPrivacy_HiddenMemberGatedFromOthers(t *testing.T) {
 	svc, store := newTestService(entitlement.TierFree)
 	group, _ := svc.CreateGroup(context.Background(), CreateGroupInput{
 		HostUserID: "u-host", Name: "G", Mode: "estafet",
 		TargetDate: day(2026, 10, 6), Timezone: "UTC",
 	})
 	store.members[group.ID] = append(store.members[group.ID], repository.MemberRow{
-		UserID: "u-2", Role: grouventity.MemberRoleMember,
-		MembershipStatus: grouventity.MembershipActive, JoinedAt: time.Now(), Name: "u-2",
+		UserID: "u-viewer", Role: grouventity.MemberRoleMember, ProgressVisible: true,
+		MembershipStatus: grouventity.MembershipActive, JoinedAt: time.Now(), Name: "u-viewer",
+	})
+	// u-shy menyembunyikan progresnya (bukan bawaan lagi).
+	store.members[group.ID] = append(store.members[group.ID], repository.MemberRow{
+		UserID: "u-shy", Role: grouventity.MemberRoleMember, ProgressVisible: false,
+		MembershipStatus: grouventity.MembershipActive, JoinedAt: time.Now(), Name: "u-shy",
 	})
 
-	detail, err := svc.Detail(context.Background(), group.ID, "u-host")
+	detail, err := svc.Detail(context.Background(), group.ID, "u-viewer")
 	if err != nil {
 		t.Fatalf("Detail: %v", err)
 	}
-	for _, m := range detail.Members {
-		if m.ID == "u-2" {
+	for _, m := range detail.Group.Members {
+		if m.ID == "u-shy" {
 			if m.HasConsent {
-				t.Error("anggota baru harus hasConsent=false")
+				t.Error("anggota yang menyembunyikan progres harus hasConsent=false")
 			}
 			if m.ProgressPercent != nil {
-				t.Errorf("progressPercent harus null tanpa consent, dapat %v", *m.ProgressPercent)
+				t.Errorf("progressPercent harus null saat disembunyikan, dapat %v", *m.ProgressPercent)
 			}
 		}
-		// progressPercent hanya boleh ada bila consent.
-		if m.ProgressPercent != nil && !m.HasConsent {
-			t.Errorf("anggota %s: progressPercent ada tanpa consent", m.ID)
+	}
+}
+
+// TestPrivacy_SelfSeesOwnProgressWhenHidden mengunci aturan lewat endpoint Detail
+// yang sesungguhnya: anggota yang menyembunyikan progresnya sendiri TETAP melihat
+// progressPercent-nya sendiri. Consent membatasi apa yang orang LAIN lihat, bukan
+// apa yang kita lihat tentang diri kita. Regresi: dulu angkanya null untuk diri
+// sendiri juga.
+func TestPrivacy_SelfSeesOwnProgressWhenHidden(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	group, _ := svc.CreateGroup(context.Background(), CreateGroupInput{
+		HostUserID: "u-host", Name: "G", Mode: "estafet",
+		TargetDate: day(2026, 10, 6), Timezone: "UTC",
+	})
+	// u-self menyembunyikan progresnya, dan memegang porsi yang sudah tuntas.
+	store.members[group.ID] = append(store.members[group.ID], repository.MemberRow{
+		UserID: "u-self", Role: grouventity.MemberRoleMember, ProgressVisible: false,
+		MembershipStatus: grouventity.MembershipActive, JoinedAt: time.Now(), Name: "u-self",
+	})
+	store.slots[group.ID] = append(store.slots[group.ID],
+		slotDone(group.ID, day(2026, 9, 12), "u-self"))
+
+	// Grup harus sudah mulai agar roster progres dihitung (rosterProgress
+	// mengembalikan nil saat belum start / ruang tunggu).
+	g := store.groups[group.ID]
+	g.IsStarted = true
+	store.groups[group.ID] = g
+
+	detail, err := svc.Detail(context.Background(), group.ID, "u-self")
+	if err != nil {
+		t.Fatalf("Detail: %v", err)
+	}
+
+	var found bool
+	for _, m := range detail.Group.Members {
+		if m.ID != "u-self" {
+			continue
+		}
+		found = true
+		if m.HasConsent {
+			t.Error("hasConsent diri sendiri harus tetap false (tak dipaksa true)")
+		}
+		if m.ProgressPercent == nil {
+			t.Fatal("pemanggil harus melihat progressPercent-nya sendiri walau menyembunyikannya")
+		}
+		if *m.ProgressPercent != 100 {
+			t.Errorf("progressPercent diri sendiri = %d, mau 100", *m.ProgressPercent)
 		}
 	}
+	if !found {
+		t.Fatalf("anggota u-self tak ada di roster, dapat %+v", detail.Group.Members)
+	}
+}
+
+// TestPrivacy_NewMemberVisibleByDefault memastikan anggota yang BARU bergabung
+// (via CreateGroup untuk host, dan via Join untuk anggota) tampil TERLIHAT
+// secara bawaan — tidak ada yang disembunyikan sampai ia memilih menyembunyikan.
+func TestPrivacy_NewMemberVisibleByDefault(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+
+	group, err := svc.CreateGroup(ctx, CreateGroupInput{
+		HostUserID: "u-host", Name: "G", Mode: "estafet",
+		TargetDate: day(2026, 10, 6), Timezone: "UTC",
+	})
+	if err != nil {
+		t.Fatalf("CreateGroup: %v", err)
+	}
+
+	// Host sebagai anggota pertama: bawaan terlihat.
+	if !memberVisible(store, group.ID, "u-host") {
+		t.Fatalf("host harus terlihat secara bawaan")
+	}
+
+	// Anggota kedua via Join: bawaan terlihat.
+	invite, err := svc.InviteInfo(ctx, group.ID, "u-host")
+	if err != nil {
+		t.Fatalf("InviteInfo: %v", err)
+	}
+	if _, err := svc.Join(ctx, JoinInput{UserID: "u-anggota", Code: invite.Code}); err != nil {
+		t.Fatalf("Join: %v", err)
+	}
+
+	if !memberVisible(store, group.ID, "u-anggota") {
+		t.Fatalf("anggota baru harus TERLIHAT secara bawaan")
+	}
+}
+
+// memberVisible melaporkan consent tersimpan seorang anggota (via ListActive,
+// yang membawa progress_visible).
+func memberVisible(store *memStore, groupID, userID string) bool {
+	for _, row := range store.members[groupID] {
+		if row.UserID == userID && row.MembershipStatus == grouventity.MembershipActive {
+			return row.ProgressVisible
+		}
+	}
+	return false
 }
 
 func TestTakeSlot_Atomic(t *testing.T) {
@@ -336,7 +466,7 @@ func TestTakeSlot_NotOpen(t *testing.T) {
 	store.slots[group.ID] = []repository.RelaySlotRecord{{
 		ID: slotID, GroupID: group.ID, DayNumber: 1, ScheduledDate: day(2026, 9, 12),
 		StartSurah: 1, StartAyah: 1, EndSurah: 1, EndAyah: 7, AssigneeID: &assignee,
-		Status: grouventity.RelaySlotRunning, OpenForRelay: false,
+		Status: grouventity.RelaySlotTaken, OpenForRelay: false,
 	}}
 
 	_, err := svc.TakeSlot(context.Background(), group.ID, slotID, "u-host")
@@ -435,6 +565,38 @@ func TestMe_ReturnsActiveGroup(t *testing.T) {
 	}
 	if view.Group == nil || view.Group.ID != group.ID {
 		t.Fatalf("Me harus mengembalikan grup aktif, dapat %+v", view.Group)
+	}
+}
+
+// TestMe_ReturnsFullRoster memastikan GET /groups/me mengirim roster PENUH di
+// group.members (bukan cuplikan). Free dibatasi 5 anggota, jadi pakai Pro.
+func TestMe_ReturnsFullRoster(t *testing.T) {
+	svc, store := newTestService(entitlement.TierPro)
+	ctx := context.Background()
+
+	group, err := svc.CreateGroup(ctx, CreateGroupInput{
+		HostUserID: "u-host", Name: "G", Mode: "estafet",
+		TargetDate: day(2026, 10, 6), Timezone: "UTC",
+	})
+	if err != nil {
+		t.Fatalf("CreateGroup: %v", err)
+	}
+	for i := 0; i < 9; i++ { // total 10 anggota, jauh di atas cuplikan 5
+		store.members[group.ID] = append(store.members[group.ID], repository.MemberRow{
+			UserID: "u-" + itoa(i), Role: grouventity.MemberRoleMember,
+			MembershipStatus: grouventity.MembershipActive, JoinedAt: time.Now(), Name: "u-" + itoa(i),
+		})
+	}
+
+	view, err := svc.Me(ctx, "u-host")
+	if err != nil {
+		t.Fatalf("Me: %v", err)
+	}
+	if view.Group == nil {
+		t.Fatal("grup nil")
+	}
+	if len(view.Group.Members) != 10 {
+		t.Fatalf("roster /me = %d, mau 10 (penuh)", len(view.Group.Members))
 	}
 }
 

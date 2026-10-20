@@ -3,7 +3,6 @@ package repository
 import (
 	"context"
 	"errors"
-	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -12,6 +11,7 @@ import (
 
 	"qurafy-services/db/generated"
 	"qurafy-services/internal/khatam/entity"
+	"qurafy-services/pkg/requestid"
 )
 
 type sessionRepository struct{ pool *pgxpool.Pool }
@@ -32,14 +32,13 @@ func createSession(ctx context.Context, db generated.DBTX, session entity.Readin
 	}
 
 	var requestID pgtype.UUID
-	if session.RequestID != nil && strings.TrimSpace(*session.RequestID) != "" {
-		val := strings.TrimSpace(*session.RequestID)
-		id, err := uuid.Parse(val)
-		if err == nil {
-			requestID = pgtype.UUID{Bytes: id, Valid: true}
-		} else {
-			id = uuid.NewSHA1(uuid.NameSpaceOID, []byte(val))
-			requestID = pgtype.UUID{Bytes: id, Valid: true}
+	if session.RequestID != nil {
+		// Nilai non-UUID (mis. timestamp epoch milidetik dari mobile) di-hash
+		// menjadi UUID deterministik supaya retry klien tetap idempoten.
+		if canonical, ok := requestid.Canonical(*session.RequestID); ok {
+			if parsed, err := uuid.Parse(canonical); err == nil {
+				requestID = pgtype.UUID{Bytes: parsed, Valid: true}
+			}
 		}
 	}
 

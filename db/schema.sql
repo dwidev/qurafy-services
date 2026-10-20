@@ -4,6 +4,7 @@ CREATE TABLE users (
     name TEXT NOT NULL,
     email TEXT NOT NULL UNIQUE,
     image TEXT,
+    timezone TEXT NOT NULL DEFAULT 'Asia/Jakarta',
     created_at TIMESTAMPTZ NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL
 );
@@ -81,19 +82,29 @@ CREATE INDEX idx_plan_schedules_plan_date ON plan_schedules(plan_id, scheduled_d
 
 CREATE TABLE reading_sessions (
     id UUID PRIMARY KEY,
-    schedule_id UUID NOT NULL REFERENCES plan_schedules(id) ON DELETE CASCADE,
+    schedule_id UUID NULL REFERENCES plan_schedules(id) ON DELETE CASCADE,
+    scope TEXT NOT NULL DEFAULT 'personal' CHECK (scope IN ('personal', 'group')),
+    group_id UUID NULL REFERENCES khatam_groups(id) ON DELETE CASCADE,
+    relay_slot_id UUID NULL REFERENCES group_relay_slots(id) ON DELETE CASCADE,
     start_position JSONB NOT NULL,
     end_position JSONB,
     started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     ended_at TIMESTAMPTZ,
     duration_seconds INTEGER,
     request_id UUID UNIQUE,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT chk_reading_sessions_scope_target CHECK (
+        (scope = 'personal' AND schedule_id IS NOT NULL AND group_id IS NULL AND relay_slot_id IS NULL)
+        OR
+        (scope = 'group'    AND group_id    IS NOT NULL AND relay_slot_id IS NOT NULL AND schedule_id IS NULL)
+    )
 );
 
 CREATE INDEX idx_reading_sessions_schedule_id ON reading_sessions(schedule_id);
 CREATE INDEX idx_reading_sessions_created_at ON reading_sessions(created_at ASC);
 CREATE INDEX idx_reading_sessions_request_id ON reading_sessions(request_id);
+CREATE INDEX idx_reading_sessions_group_id ON reading_sessions(group_id) WHERE group_id IS NOT NULL;
+CREATE INDEX idx_reading_sessions_relay_slot_id ON reading_sessions(relay_slot_id) WHERE relay_slot_id IS NOT NULL;
 
 CREATE TABLE idempotency_keys (
     request_id UUID PRIMARY KEY,
@@ -219,6 +230,7 @@ CREATE TABLE user_daily_reading_stats (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     activity_date DATE NOT NULL,
+    scope TEXT NOT NULL DEFAULT 'personal' CHECK (scope IN ('personal', 'group')),
     total_duration_seconds INT NOT NULL DEFAULT 0,
     total_pages_read INT NOT NULL DEFAULT 0,
     total_verses_read INT NOT NULL DEFAULT 0,
@@ -228,7 +240,7 @@ CREATE TABLE user_daily_reading_stats (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 
-    CONSTRAINT uq_user_activity_date UNIQUE (user_id, activity_date)
+    CONSTRAINT uq_user_activity_date_scope UNIQUE (user_id, activity_date, scope)
 );
 
 CREATE INDEX idx_user_daily_stats_lookup ON user_daily_reading_stats(user_id, activity_date DESC);
@@ -255,12 +267,15 @@ CREATE TABLE IF NOT EXISTS user_reminder_settings (
     user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     timezone TEXT NOT NULL DEFAULT 'Asia/Jakarta',
     send_hour SMALLINT NOT NULL DEFAULT 20,
+    behind_send_hour SMALLINT NULL,
     quiet_hours_enabled BOOLEAN NOT NULL DEFAULT TRUE,
     quiet_hours_start_minutes SMALLINT NOT NULL DEFAULT 1320,
     quiet_hours_end_minutes SMALLINT NOT NULL DEFAULT 270,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT ck_urs_send_hour CHECK (send_hour BETWEEN 0 AND 23),
+    CONSTRAINT ck_urs_behind_send_hour
+        CHECK (behind_send_hour IS NULL OR (behind_send_hour BETWEEN 0 AND 23)),
     CONSTRAINT ck_urs_quiet_start CHECK (quiet_hours_start_minutes BETWEEN 0 AND 1439),
     CONSTRAINT ck_urs_quiet_end CHECK (quiet_hours_end_minutes BETWEEN 0 AND 1439),
     CONSTRAINT ck_urs_quiet_nonempty
@@ -366,20 +381,23 @@ CREATE TABLE IF NOT EXISTS notification_items (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT uq_notification_items_dedup UNIQUE (user_id, dedup_key),
     CONSTRAINT ck_notification_items_category
-        CHECK (category IN ('reminder', 'pencapaian', 'hikmah', 'recap')),
+        CHECK (category IN ('reminder', 'pencapaian', 'hikmah', 'recap', 'kelompok')),
     CONSTRAINT ck_notification_items_kind CHECK (kind IN (
         'daily', 'weekend', 'behind', 'resume',
         'first_plan', 'khatam_completed',
         'streak_7', 'streak_30', 'streak_100',
         'juz_5', 'juz_10', 'juz_15',
         'daily_verse',
-        'weekly_recap'
+        'weekly_recap',
+        'group_turn_today', 'group_relay_opened',
+        'group_member_joined', 'group_completed',
+        'group_invite_accepted'
     )),
     CONSTRAINT ck_notification_items_push_status CHECK (push_status IN (
         'not_applicable', 'pending', 'sent', 'failed', 'skipped', 'suppressed'
     )),
     CONSTRAINT ck_notification_items_source
-        CHECK ((category = 'reminder') = (source_id IS NOT NULL))
+        CHECK ((category IN ('reminder', 'kelompok')) = (source_id IS NOT NULL))
 );
 
 CREATE INDEX IF NOT EXISTS idx_notification_items_feed
@@ -419,6 +437,7 @@ CREATE TABLE IF NOT EXISTS notification_preferences (
     user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     hikmah_enabled BOOLEAN NOT NULL DEFAULT TRUE,
     pencapaian_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    group_enabled BOOLEAN NOT NULL DEFAULT TRUE,
     hikmah_next_send_at TIMESTAMPTZ NULL,
     recap_next_send_at TIMESTAMPTZ NULL,
     last_reconciled_at TIMESTAMPTZ NULL,
@@ -510,6 +529,7 @@ CREATE TABLE IF NOT EXISTS khatam_groups (
     start_date         DATE NOT NULL,
     target_date        DATE NOT NULL,
     is_started         BOOLEAN NOT NULL DEFAULT false,
+    is_scheduled       BOOLEAN NOT NULL DEFAULT false,
     target_start_surah INT,
     target_start_ayah  INT,
     target_end_surah   INT,
@@ -530,10 +550,11 @@ CREATE TABLE IF NOT EXISTS group_members (
     group_id          UUID NOT NULL REFERENCES khatam_groups(id) ON DELETE CASCADE,
     user_id           UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     role              TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('host', 'member')),
-    progress_visible  BOOLEAN NOT NULL DEFAULT false,
+    progress_visible  BOOLEAN NOT NULL DEFAULT true,
     membership_status TEXT NOT NULL DEFAULT 'active'
-                        CHECK (membership_status IN ('active', 'left')),
+                        CHECK (membership_status IN ('active', 'left', 'pending')),
     joined_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+    invited_at        TIMESTAMPTZ,
     left_at           TIMESTAMPTZ,
     UNIQUE (group_id, user_id)
 );
@@ -541,6 +562,10 @@ CREATE TABLE IF NOT EXISTS group_members (
 CREATE UNIQUE INDEX IF NOT EXISTS uq_group_members_one_active
     ON group_members(user_id)
     WHERE membership_status = 'active';
+
+CREATE INDEX IF NOT EXISTS idx_group_members_pending
+    ON group_members(invited_at)
+    WHERE membership_status = 'pending';
 
 CREATE INDEX IF NOT EXISTS idx_group_members_group ON group_members(group_id);
 
@@ -557,7 +582,7 @@ CREATE TABLE IF NOT EXISTS group_relay_slots (
     end_surah      INT NOT NULL,
     end_ayah       INT NOT NULL,
     status         TEXT NOT NULL DEFAULT 'scheduled'
-                     CHECK (status IN ('scheduled', 'running', 'done', 'missed')),
+                     CHECK (status IN ('scheduled', 'taken', 'done', 'missed')),
     open_for_relay BOOLEAN NOT NULL DEFAULT false,
     completed_at   TIMESTAMPTZ,
     created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -567,6 +592,8 @@ CREATE TABLE IF NOT EXISTS group_relay_slots (
 CREATE INDEX IF NOT EXISTS idx_group_relay_slots_group_date ON group_relay_slots(group_id, scheduled_date);
 CREATE INDEX IF NOT EXISTS idx_group_relay_slots_open ON group_relay_slots(group_id) WHERE open_for_relay;
 CREATE INDEX IF NOT EXISTS idx_group_relay_slots_assignee ON group_relay_slots(assignee_id);
+-- Progres pribadi anggota (myProgressPercent): WHERE group_id = ? AND assignee_id = ?
+CREATE INDEX IF NOT EXISTS idx_group_relay_slots_group_assignee ON group_relay_slots(group_id, assignee_id) WHERE assignee_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS group_invites (
     id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),

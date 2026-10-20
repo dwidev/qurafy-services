@@ -12,6 +12,7 @@ import (
 
 	"qurafy-services/db/generated"
 	"qurafy-services/internal/khatam/entity"
+	"qurafy-services/pkg/timeutil"
 )
 
 type planRepository struct{ pool *pgxpool.Pool }
@@ -231,6 +232,14 @@ func mapArchive(id pgtype.UUID, name pgtype.Text, startPosition []byte, startSou
 	}
 }
 
+func withDerivedStatus(ctx context.Context, plan entity.KhatamPlan) entity.KhatamPlan {
+	if plan.Status == entity.PlanStatusActive && timeutil.IsFuture(plan.StartDate, ctx) {
+		plan.Status = entity.PlanStatusUpcoming
+	}
+
+	return plan
+}
+
 func (r *planRepository) FindActiveByUserID(ctx context.Context, userID string) (entity.KhatamPlan, bool, error) {
 	parsed, err := parseUUID(userID)
 	if err != nil {
@@ -246,7 +255,8 @@ func (r *planRepository) FindActiveByUserID(ctx context.Context, userID string) 
 	}
 
 	plan := mapPlan(row.ID, row.UserID, row.Name, row.StartPosition, row.StartSource, row.StartDate, row.TargetDate, row.Status, row.LastRegeneratedAt, row.PausedUntil, row.SmartRecoveryCount, row.LastSmartRecoveryAt)
-	return plan, true, nil
+
+	return withDerivedStatus(ctx, plan), true, nil
 }
 
 func (r *planRepository) FindByID(ctx context.Context, id string) (entity.KhatamPlan, bool, error) {
@@ -264,7 +274,8 @@ func (r *planRepository) FindByID(ctx context.Context, id string) (entity.Khatam
 	}
 
 	plan := mapPlan(row.ID, row.UserID, row.Name, row.StartPosition, row.StartSource, row.StartDate, row.TargetDate, row.Status, row.LastRegeneratedAt, row.PausedUntil, row.SmartRecoveryCount, row.LastSmartRecoveryAt)
-	return plan, true, nil
+
+	return withDerivedStatus(ctx, plan), true, nil
 }
 
 // FindByIDForUser returns the plan only when userID owns it. It is the lookup
@@ -295,7 +306,8 @@ func (r *planRepository) FindByIDForUser(ctx context.Context, id, userID string)
 	}
 
 	plan := mapPlan(row.ID, row.UserID, row.Name, row.StartPosition, row.StartSource, row.StartDate, row.TargetDate, row.Status, row.LastRegeneratedAt, row.PausedUntil, row.SmartRecoveryCount, row.LastSmartRecoveryAt)
-	return plan, true, nil
+
+	return withDerivedStatus(ctx, plan), true, nil
 }
 
 func createPlan(ctx context.Context, db generated.DBTX, plan entity.KhatamPlan) (entity.KhatamPlan, error) {
@@ -324,7 +336,12 @@ func createPlan(ctx context.Context, db generated.DBTX, plan entity.KhatamPlan) 
 		return entity.KhatamPlan{}, err
 	}
 
-	return mapPlan(created.ID, created.UserID, created.Name, created.StartPosition, created.StartSource, created.StartDate, created.TargetDate, created.Status, created.LastRegeneratedAt, created.PausedUntil, created.SmartRecoveryCount, created.LastSmartRecoveryAt), nil
+	// The created plan is read back through the same derived-status rule as every
+	// other read path, so a plan that starts tomorrow is returned as "upcoming"
+	// here and not only on the next GET.
+	createdPlan := mapPlan(created.ID, created.UserID, created.Name, created.StartPosition, created.StartSource, created.StartDate, created.TargetDate, created.Status, created.LastRegeneratedAt, created.PausedUntil, created.SmartRecoveryCount, created.LastSmartRecoveryAt)
+
+	return withDerivedStatus(ctx, createdPlan), nil
 }
 
 func (r *planRepository) Create(ctx context.Context, plan entity.KhatamPlan) (entity.KhatamPlan, error) {
@@ -431,6 +448,15 @@ func (r *planRepository) UpdatePause(ctx context.Context, pauseID string, endDat
 		EndDate:   date(endDate),
 		ShiftDays: int32(shiftDays),
 	})
+}
+
+func (r *planRepository) DeletePause(ctx context.Context, pauseID string) error {
+	parsed, err := parseUUID(pauseID)
+	if err != nil {
+		return err
+	}
+
+	return generated.New(r.pool).DeletePlanPause(ctx, parsed)
 }
 
 func (r *planRepository) FindPauseRangesByUserID(ctx context.Context, userID string) ([]entity.PauseRange, error) {

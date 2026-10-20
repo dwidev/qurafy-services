@@ -19,14 +19,16 @@ Data target dari schedule hari ini:
     "surah": 1,
     "verse": 1,
     "juz": 1,
-    "surahName": "Al-Fatihah"
+    "surahNameId": "Al-Fatihah",
+    "surahNameArabic": "الفاتحة"
   },
   "endPosition": {
     "page": 8,
     "surah": 2,
     "verse": 56,
     "juz": 1,
-    "surahName": "Al-Baqarah"
+    "surahNameId": "Al-Baqarah",
+    "surahNameArabic": "البقرة"
   }
 }
 ```
@@ -110,14 +112,16 @@ API `GET /api/v1/quran/schedules/:id/verses` mengembalikan:
       "surah": 1,
       "verse": 1,
       "juz": 1,
-      "surahName": "Al-Fatihah"
+      "surahNameId": "Al-Fatihah",
+      "surahNameArabic": "الفاتحة"
     },
     "endPosition": {
       "page": 8,
       "surah": 2,
       "verse": 56,
       "juz": 1,
-      "surahName": "Al-Baqarah"
+      "surahNameId": "Al-Baqarah",
+      "surahNameArabic": "البقرة"
     },
     "nextVerse": {
       "page": 8,

@@ -1,19 +1,24 @@
 package entity
 
-import "time"
+import (
+	"time"
 
-type ReadingPosition struct {
-	Page      int    `json:"page"`
-	Surah     int    `json:"surah"`
-	Verse     int    `json:"verse"`
-	Juz       int    `json:"juz"`
-	SurahName string `json:"surahName,omitempty"`
-}
+	quranpkg "qurafy-services/pkg/quran"
+)
+
+// ReadingPosition adalah alias dari tipe posisi bersama (quran.Position).
+// Seluruh backend memakai satu tipe posisi agar wire shape seragam; alias ini
+// dipertahankan sebagai nama domain supaya pemakaian lama tetap terbaca.
+//
+// BREAKING (belum rilis): field `surahName` digantikan `surahNameId` +
+// `surahNameArabic`, dan juz/page kini wajib (int, bukan pointer/nol-implicit).
+type ReadingPosition = quranpkg.Position
 
 type PlanStatus string
 
 const (
 	PlanStatusActive    PlanStatus = "active"
+	PlanStatusUpcoming  PlanStatus = "upcoming"
 	PlanStatusCompleted PlanStatus = "completed"
 	PlanStatusCancelled PlanStatus = "cancelled"
 )
@@ -128,6 +133,7 @@ type KhatamPlan struct {
 	SmartRecoveryCount  int             `json:"smartRecoveryCount"`
 	LastSmartRecoveryAt *time.Time      `json:"lastSmartRecoveryAt,omitempty"`
 	Pauses              []PlanPause     `json:"pauses"`
+	IsFullKhatam        bool            `json:"isFullKhatam"`
 }
 
 // Notification is the server-authored text of a moment the reader is told about
@@ -300,6 +306,9 @@ type PlanSummary struct {
 	IsPaused    bool        `json:"isPaused"`
 	PausedUntil *time.Time  `json:"pausedUntil"`
 	Pauses      []PlanPause `json:"pauses"`
+	// IsFullKhatam menandakan khatam penuh (mulai dari Al-Fatihah ayat 1);
+	// selain itu berarti lanjut dari surah/ayat tertentu.
+	IsFullKhatam bool `json:"isFullKhatam"`
 }
 
 type CompleteScheduleResult struct {
@@ -376,15 +385,19 @@ type PlanSchedulesSummary struct {
 }
 
 // RecapScheduleRow is the narrow slice of a schedule the weekly recap needs:
-// which plan the day belonged to, the surah it covered, and — when present —
-// the reflection's plaintext mood plus its ciphertext. The mood (feeling_emoji,
-// feeling_label) is deliberately plaintext, per docs/khatam/schedule-reflections.md
-// §1: the app visualises and filters by it, so it is not part of the encrypted
-// payload. Only the reflection body stays ciphertext, never decrypted here.
+// which plan the day belonged to (name, total days, and the plan's start date —
+// the last one only so the recap can tell which overlapping plan is older), the
+// surah it covered, and — when present — the reflection's plaintext mood plus its
+// ciphertext. The mood (feeling_emoji, feeling_label) is deliberately plaintext,
+// per docs/khatam/schedule-reflections.md §1: the app visualises and filters by
+// it, so it is not part of the encrypted payload. Only the reflection body stays
+// ciphertext, never decrypted here.
 type RecapScheduleRow struct {
 	ScheduleID       string
 	PlanID           string
 	PlanName         string
+	PlanTotalDays    int
+	PlanStartDate    time.Time
 	DayNumber        int
 	ScheduledDate    time.Time
 	StartPosition    ReadingPosition

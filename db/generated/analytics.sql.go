@@ -86,6 +86,7 @@ func (q *Queries) FindCompletedKhatamPlansByUserID(ctx context.Context, userID p
 
 const findRecentReadingSessionsByUserID = `-- name: FindRecentReadingSessionsByUserID :many
 SELECT
+    rs.scope,
     rs.id AS session_id,
     kp.id AS plan_id,
     ps.id AS schedule_id,
@@ -100,8 +101,30 @@ SELECT
 FROM reading_sessions rs
 JOIN plan_schedules ps ON rs.schedule_id = ps.id
 JOIN khatam_plans kp ON ps.plan_id = kp.id
-WHERE kp.user_id = $1
-ORDER BY rs.started_at DESC, rs.created_at DESC
+WHERE rs.scope = 'personal'
+  AND kp.user_id = $1
+
+UNION ALL
+
+SELECT
+    rs.scope,
+    rs.id AS session_id,
+    NULL::uuid AS plan_id,
+    NULL::uuid AS schedule_id,
+    NULL::text AS title,
+    0 AS day_number,
+    rs.started_at,
+    rs.ended_at,
+    rs.duration_seconds,
+    rs.start_position,
+    rs.end_position,
+    COALESCE(gsl.status = 'done', false)::bool AS is_completed
+FROM reading_sessions rs
+JOIN group_relay_slots gsl ON gsl.id = rs.relay_slot_id
+WHERE rs.scope = 'group'
+  AND gsl.assignee_id = $1
+
+ORDER BY started_at DESC, session_id DESC
 LIMIT $2
 `
 
@@ -111,6 +134,7 @@ type FindRecentReadingSessionsByUserIDParams struct {
 }
 
 type FindRecentReadingSessionsByUserIDRow struct {
+	Scope           string
 	SessionID       pgtype.UUID
 	PlanID          pgtype.UUID
 	ScheduleID      pgtype.UUID
@@ -124,6 +148,9 @@ type FindRecentReadingSessionsByUserIDRow struct {
 	IsCompleted     bool
 }
 
+// Menggabungkan sesi PRIBADI (lewat plan_schedules) dan sesi GRUP (lewat
+// group_relay_slots.assignee_id). Sesi grup TIDAK punya schedule_id, jadi
+// plan/schedule/title/day_number NULL dan diisi placeholder di lapisan repo.
 func (q *Queries) FindRecentReadingSessionsByUserID(ctx context.Context, arg FindRecentReadingSessionsByUserIDParams) ([]FindRecentReadingSessionsByUserIDRow, error) {
 	rows, err := q.db.Query(ctx, findRecentReadingSessionsByUserID, arg.UserID, arg.Limit)
 	if err != nil {
@@ -134,6 +161,7 @@ func (q *Queries) FindRecentReadingSessionsByUserID(ctx context.Context, arg Fin
 	for rows.Next() {
 		var i FindRecentReadingSessionsByUserIDRow
 		if err := rows.Scan(
+			&i.Scope,
 			&i.SessionID,
 			&i.PlanID,
 			&i.ScheduleID,
@@ -161,6 +189,7 @@ SELECT
     id,
     user_id,
     activity_date,
+    scope,
     total_duration_seconds,
     total_pages_read,
     total_verses_read,
@@ -186,6 +215,52 @@ func (q *Queries) FindUserDailyReadingStatsByDate(ctx context.Context, arg FindU
 		&i.ID,
 		&i.UserID,
 		&i.ActivityDate,
+		&i.Scope,
+		&i.TotalDurationSeconds,
+		&i.TotalPagesRead,
+		&i.TotalVersesRead,
+		&i.SessionCount,
+		&i.IsTargetMet,
+		&i.TimeDistribution,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const findUserDailyReadingStatsByDateAndScope = `-- name: FindUserDailyReadingStatsByDateAndScope :one
+SELECT
+    id,
+    user_id,
+    activity_date,
+    scope,
+    total_duration_seconds,
+    total_pages_read,
+    total_verses_read,
+    session_count,
+    is_target_met,
+    time_distribution,
+    created_at,
+    updated_at
+FROM user_daily_reading_stats
+WHERE user_id = $1 AND activity_date = $2 AND scope = $3
+LIMIT 1
+`
+
+type FindUserDailyReadingStatsByDateAndScopeParams struct {
+	UserID       pgtype.UUID
+	ActivityDate pgtype.Date
+	Scope        string
+}
+
+func (q *Queries) FindUserDailyReadingStatsByDateAndScope(ctx context.Context, arg FindUserDailyReadingStatsByDateAndScopeParams) (UserDailyReadingStat, error) {
+	row := q.db.QueryRow(ctx, findUserDailyReadingStatsByDateAndScope, arg.UserID, arg.ActivityDate, arg.Scope)
+	var i UserDailyReadingStat
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.ActivityDate,
+		&i.Scope,
 		&i.TotalDurationSeconds,
 		&i.TotalPagesRead,
 		&i.TotalVersesRead,
@@ -203,6 +278,7 @@ SELECT
     id,
     user_id,
     activity_date,
+    scope,
     total_duration_seconds,
     total_pages_read,
     total_verses_read,
@@ -235,6 +311,7 @@ func (q *Queries) FindUserDailyReadingStatsRange(ctx context.Context, arg FindUs
 			&i.ID,
 			&i.UserID,
 			&i.ActivityDate,
+			&i.Scope,
 			&i.TotalDurationSeconds,
 			&i.TotalPagesRead,
 			&i.TotalVersesRead,
@@ -314,10 +391,48 @@ type GetDailyStatsComparisonAggregatesRow struct {
 	SessionCount    int64
 }
 
+// Total komparasi menjumlahkan bacaan personal + Khatam Bareng (group),
+// konsisten dengan monthlyOverview.totalDuration dan yearly.totals.totalDuration.
+// Sebelumnya hanya scope='personal', sehingga "total baca" di komparasi lebih
+// kecil dari total bulanan/tahunan untuk periode yang sama.
 func (q *Queries) GetDailyStatsComparisonAggregates(ctx context.Context, arg GetDailyStatsComparisonAggregatesParams) (GetDailyStatsComparisonAggregatesRow, error) {
 	row := q.db.QueryRow(ctx, getDailyStatsComparisonAggregates, arg.UserID, arg.ActivityDate, arg.ActivityDate_2)
 	var i GetDailyStatsComparisonAggregatesRow
 	err := row.Scan(&i.DurationSeconds, &i.PagesRead, &i.SessionCount)
+	return i, err
+}
+
+const getUserDailyStatsTotals = `-- name: GetUserDailyStatsTotals :one
+SELECT
+    COALESCE(SUM(total_duration_seconds), 0)::bigint AS total_duration_seconds,
+    COALESCE(SUM(total_pages_read), 0)::bigint AS total_pages_read,
+    COALESCE(SUM(total_verses_read), 0)::bigint AS total_verses_read,
+    COALESCE(SUM(session_count), 0)::bigint AS total_sessions_count
+FROM user_daily_reading_stats
+WHERE user_id = $1
+`
+
+type GetUserDailyStatsTotalsRow struct {
+	TotalDurationSeconds int64
+	TotalPagesRead       int64
+	TotalVersesRead      int64
+	TotalSessionsCount   int64
+}
+
+// Total baca SEUMUR HIDUP pengguna (personal + Khatam Bareng/group), dibaca
+// langsung dari user_daily_reading_stats (bukan user_reading_streaks) supaya
+// summary.totalReading/pages/verses/sessions konsisten dengan monthly/yearly/
+// comparison yang sudah menjumlahkan kedua scope. Streak & active days tetap
+// dari user_reading_streaks (BR-GROUP-12).
+func (q *Queries) GetUserDailyStatsTotals(ctx context.Context, userID pgtype.UUID) (GetUserDailyStatsTotalsRow, error) {
+	row := q.db.QueryRow(ctx, getUserDailyStatsTotals, userID)
+	var i GetUserDailyStatsTotalsRow
+	err := row.Scan(
+		&i.TotalDurationSeconds,
+		&i.TotalPagesRead,
+		&i.TotalVersesRead,
+		&i.TotalSessionsCount,
+	)
 	return i, err
 }
 
@@ -351,6 +466,7 @@ SELECT s.user_id,
 FROM user_reading_streaks s
 LEFT JOIN user_daily_reading_stats d
     ON d.user_id = s.user_id AND d.activity_date = s.last_active_date
+   AND d.scope = 'personal'
 WHERE s.last_active_date >= $1::date - 1
   AND s.last_active_date <= $1::date + 1
 `
@@ -401,14 +517,15 @@ const setDailyTargetMet = `-- name: SetDailyTargetMet :exec
 INSERT INTO user_daily_reading_stats (
     user_id,
     activity_date,
+    scope,
     is_target_met,
     time_distribution,
     created_at,
     updated_at
 ) VALUES (
-    $1, $2, true, '{"subuh":0,"dhuha":0,"dzuhur":0,"ashar":0,"maghrib":0,"isya":0,"night":0}'::jsonb, now(), now()
+    $1, $2, $3, true, '{"subuh":0,"dhuha":0,"dzuhur":0,"ashar":0,"maghrib":0,"isya":0,"night":0}'::jsonb, now(), now()
 )
-ON CONFLICT (user_id, activity_date) DO UPDATE SET
+ON CONFLICT (user_id, activity_date, scope) DO UPDATE SET
     is_target_met = true,
     updated_at = now()
 `
@@ -416,10 +533,11 @@ ON CONFLICT (user_id, activity_date) DO UPDATE SET
 type SetDailyTargetMetParams struct {
 	UserID       pgtype.UUID
 	ActivityDate pgtype.Date
+	Scope        string
 }
 
 func (q *Queries) SetDailyTargetMet(ctx context.Context, arg SetDailyTargetMetParams) error {
-	_, err := q.db.Exec(ctx, setDailyTargetMet, arg.UserID, arg.ActivityDate)
+	_, err := q.db.Exec(ctx, setDailyTargetMet, arg.UserID, arg.ActivityDate, arg.Scope)
 	return err
 }
 
@@ -427,6 +545,7 @@ const upsertUserDailyReadingStats = `-- name: UpsertUserDailyReadingStats :one
 INSERT INTO user_daily_reading_stats (
     user_id,
     activity_date,
+    scope,
     total_duration_seconds,
     total_pages_read,
     total_verses_read,
@@ -436,22 +555,23 @@ INSERT INTO user_daily_reading_stats (
     created_at,
     updated_at
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8, now(), now()
+    $1, $2, $3, $4, $5, $6, $7, $8, $9, now(), now()
 )
-ON CONFLICT (user_id, activity_date) DO UPDATE SET
+ON CONFLICT (user_id, activity_date, scope) DO UPDATE SET
     total_duration_seconds = user_daily_reading_stats.total_duration_seconds + EXCLUDED.total_duration_seconds,
     total_pages_read = user_daily_reading_stats.total_pages_read + EXCLUDED.total_pages_read,
     total_verses_read = user_daily_reading_stats.total_verses_read + EXCLUDED.total_verses_read,
     session_count = user_daily_reading_stats.session_count + EXCLUDED.session_count,
     is_target_met = CASE WHEN EXCLUDED.is_target_met THEN TRUE ELSE user_daily_reading_stats.is_target_met END,
-    time_distribution = $9,
+    time_distribution = $10,
     updated_at = now()
-RETURNING id, user_id, activity_date, total_duration_seconds, total_pages_read, total_verses_read, session_count, is_target_met, time_distribution, created_at, updated_at
+RETURNING id, user_id, activity_date, scope, total_duration_seconds, total_pages_read, total_verses_read, session_count, is_target_met, time_distribution, created_at, updated_at
 `
 
 type UpsertUserDailyReadingStatsParams struct {
 	UserID               pgtype.UUID
 	ActivityDate         pgtype.Date
+	Scope                string
 	TotalDurationSeconds int32
 	TotalPagesRead       int32
 	TotalVersesRead      int32
@@ -465,6 +585,7 @@ func (q *Queries) UpsertUserDailyReadingStats(ctx context.Context, arg UpsertUse
 	row := q.db.QueryRow(ctx, upsertUserDailyReadingStats,
 		arg.UserID,
 		arg.ActivityDate,
+		arg.Scope,
 		arg.TotalDurationSeconds,
 		arg.TotalPagesRead,
 		arg.TotalVersesRead,
@@ -478,6 +599,7 @@ func (q *Queries) UpsertUserDailyReadingStats(ctx context.Context, arg UpsertUse
 		&i.ID,
 		&i.UserID,
 		&i.ActivityDate,
+		&i.Scope,
 		&i.TotalDurationSeconds,
 		&i.TotalPagesRead,
 		&i.TotalVersesRead,

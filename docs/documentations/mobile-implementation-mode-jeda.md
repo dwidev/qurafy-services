@@ -290,7 +290,7 @@ Response `200 OK`:
       "oldTargetDate": "2026-10-06T00:00:00Z",
       "newTargetDate": "2026-10-07T00:00:00Z",
       "shiftDays": 1,
-      "resumedFrom": { "page": 42, "surah": 2, "verse": 255, "juz": 3, "surahName": "Al-Baqarah" }
+      "resumedFrom": { "page": 42, "surah": 2, "verse": 255, "juz": 3, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" }
     },
     "schedules": []
   }

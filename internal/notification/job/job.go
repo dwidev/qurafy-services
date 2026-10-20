@@ -96,6 +96,10 @@ func New(
 		logger = slog.Default()
 	}
 
+	// Tag every line this job writes with its component, so an operator can pull
+	// one job's trace out of the shared api stream without reading message text.
+	logger = logger.With("component", "notification_job")
+
 	return &Job{
 		notifications: notifications,
 		sender:        sender,
@@ -271,6 +275,18 @@ func (j *Job) deliverAll(ctx context.Context, dispatches []usecase.Dispatch) {
 		go func(dispatch usecase.Dispatch) {
 			defer waitGroup.Done()
 			defer func() { <-slots }()
+
+			// A panic while sending or recording one notification must not reach
+			// the process. This goroutine is detached from safeTick's recover, so
+			// it needs its own: the job shares a process with the HTTP server.
+			defer func() {
+				if recovered := recover(); recovered != nil {
+					j.logger.Error("notification delivery panicked",
+						"item_id", dispatch.ItemID,
+						"panic", recovered,
+					)
+				}
+			}()
 
 			j.deliver(ctx, dispatch)
 		}(dispatch)

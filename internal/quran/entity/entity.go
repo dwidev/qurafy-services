@@ -21,12 +21,12 @@ type Surah struct {
 }
 
 type Verse struct {
-	ID                 int             `json:"id"`
-	SurahID            int             `json:"surahId"`
-	VerseNumber        int             `json:"verseNumber"`
-	VerseKey           string          `json:"verseKey"`
-	JuzNumber          int             `json:"juzNumber"`
-	PageNumber         int             `json:"pageNumber"`
+	ID          int    `json:"id"`
+	SurahID     int    `json:"surahId"`
+	VerseNumber int    `json:"verseNumber"`
+	VerseKey    string `json:"verseKey"`
+	JuzNumber   int    `json:"juzNumber"`
+	PageNumber  int    `json:"pageNumber"`
 	// BismillahPre marks the verse that follows a bismillah header, i.e. the
 	// first verse of a surah that opens with one. Only verse 1 of those surahs
 	// carries it, so a cross-surah list can tell where to print the line.

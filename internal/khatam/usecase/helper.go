@@ -6,11 +6,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
-
 	"qurafy-services/internal/khatam/entity"
 	"qurafy-services/pkg/apperror"
 	quranpkg "qurafy-services/pkg/quran"
+	"qurafy-services/pkg/requestid"
 	"qurafy-services/pkg/timeutil"
 )
 
@@ -64,9 +63,10 @@ func (s *Service) ownedSchedule(ctx context.Context, scheduleID, userID string) 
 	return schedule, nil
 }
 
-// EnrichPosition mengisi field derived (Juz, Page, SurahName) dari sumber
-// kebenaran Surah+Verse — BUKAN dari Page lagi (docs/core/backend-requirements.md §2.7-§2.8).
-// Juz presisi 100%. Page approximate (lihat pkg/quran.PageForGlobalIndex).
+// EnrichPosition mengisi field derived (Juz, Page, SurahNameID, SurahNameArabic)
+// dari sumber kebenaran Surah+Verse — BUKAN dari Page lagi
+// (docs/core/backend-requirements.md §2.7-§2.8). Juz presisi 100%; Page
+// approximate (lihat pkg/quran.PageForGlobalIndex).
 func EnrichPosition(pos entity.ReadingPosition) entity.ReadingPosition {
 	if pos.Surah < 1 || pos.Verse < 1 {
 		return pos
@@ -79,18 +79,12 @@ func EnrichPosition(pos entity.ReadingPosition) entity.ReadingPosition {
 
 	pos.Juz = quranpkg.JuzForGlobalIndex(idx)
 	pos.Page = quranpkg.PageForGlobalIndex(idx)
-	pos.SurahName = quranpkg.SurahByNumber(pos.Surah).NameEn
+
+	meta := quranpkg.SurahByNumber(pos.Surah)
+	pos.SurahNameID = meta.NameEn
+	pos.SurahNameArabic = meta.NameAr
 
 	return pos
-}
-
-func enrichPositionPtr(pos *entity.ReadingPosition) *entity.ReadingPosition {
-	if pos == nil {
-		return nil
-	}
-
-	enriched := EnrichPosition(*pos)
-	return &enriched
 }
 
 // resolveStartPosition menerjemahkan input starting position klien (§5.2 PRD:
@@ -346,12 +340,5 @@ func isFinalKhatamVerse(pos entity.ReadingPosition) bool {
 }
 
 func resolveRequestID(raw *string) string {
-	if raw != nil && strings.TrimSpace(*raw) != "" {
-		val := strings.TrimSpace(*raw)
-		if _, err := uuid.Parse(val); err == nil {
-			return val
-		}
-		return uuid.NewSHA1(uuid.NameSpaceOID, []byte(val)).String()
-	}
-	return uuid.NewString()
+	return requestid.Resolve(raw)
 }

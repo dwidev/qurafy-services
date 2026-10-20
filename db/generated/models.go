@@ -81,6 +81,7 @@ type GroupMember struct {
 	ProgressVisible  bool
 	MembershipStatus string
 	JoinedAt         pgtype.Timestamptz
+	InvitedAt        pgtype.Timestamptz
 	LeftAt           pgtype.Timestamptz
 }
 
@@ -132,6 +133,7 @@ type KhatamGroup struct {
 	StartDate        pgtype.Date
 	TargetDate       pgtype.Date
 	IsStarted        bool
+	IsScheduled      bool
 	TargetStartSurah pgtype.Int4
 	TargetStartAyah  pgtype.Int4
 	TargetEndSurah   pgtype.Int4
@@ -188,6 +190,7 @@ type NotificationPreference struct {
 	UserID            pgtype.UUID
 	HikmahEnabled     bool
 	PencapaianEnabled bool
+	GroupEnabled      bool
 	HikmahNextSendAt  pgtype.Timestamptz
 	RecapNextSendAt   pgtype.Timestamptz
 	LastReconciledAt  pgtype.Timestamptz
@@ -223,6 +226,9 @@ type PlanSchedule struct {
 type ReadingSession struct {
 	ID              pgtype.UUID
 	ScheduleID      pgtype.UUID
+	Scope           string
+	GroupID         pgtype.UUID
+	RelaySlotID     pgtype.UUID
 	StartPosition   []byte
 	EndPosition     []byte
 	StartedAt       pgtype.Timestamptz
@@ -341,6 +347,7 @@ type User struct {
 	Name        string
 	Email       string
 	Image       pgtype.Text
+	Timezone    string
 	CreatedAt   pgtype.Timestamptz
 	UpdatedAt   pgtype.Timestamptz
 }
@@ -349,6 +356,7 @@ type UserDailyReadingStat struct {
 	ID                   pgtype.UUID
 	UserID               pgtype.UUID
 	ActivityDate         pgtype.Date
+	Scope                string
 	TotalDurationSeconds int32
 	TotalPagesRead       int32
 	TotalVersesRead      int32
@@ -402,6 +410,7 @@ type UserReminderSetting struct {
 	UserID                 pgtype.UUID
 	Timezone               string
 	SendHour               int16
+	BehindSendHour         pgtype.Int2
 	QuietHoursEnabled      bool
 	QuietHoursStartMinutes int16
 	QuietHoursEndMinutes   int16

@@ -94,6 +94,29 @@ func (h *Handler) VersesBySchedule(w http.ResponseWriter, r *http.Request) {
 	httpresponse.Respond(w, http.StatusOK, payload, err)
 }
 
+// VersesByRelaySlot — GET /quran/groups/{groupId}/relay-slots/{slotId}/verses.
+// Ayat rentang satu porsi estafet grup; bentuk response sama dengan jalur
+// personal, hanya identitasnya groupId+slotId.
+func (h *Handler) VersesByRelaySlot(w http.ResponseWriter, r *http.Request) {
+	groupID := strings.TrimSpace(chi.URLParam(r, "groupId"))
+	slotID := strings.TrimSpace(chi.URLParam(r, "slotId"))
+	if groupID == "" || slotID == "" {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "group id and slot id are required"))
+		return
+	}
+
+	userID := strings.TrimSpace(appmiddleware.UserID(r.Context()))
+	if userID == "" {
+		httpresponse.AppError(w, apperror.ErrUnauthorized)
+		return
+	}
+
+	audioRecitationID := audioParam(r)
+
+	payload, err := h.quran.VersesByRelaySlot(r.Context(), groupID, slotID, userID, audioRecitationID)
+	httpresponse.Respond(w, http.StatusOK, payload, err)
+}
+
 func (h *Handler) Recitations(w http.ResponseWriter, r *http.Request) {
 	language := strings.TrimSpace(r.URL.Query().Get("language"))
 	payload, err := h.quran.Recitations(r.Context(), language)

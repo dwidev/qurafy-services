@@ -190,30 +190,6 @@ func mapSurah(row generated.Surah) entity.Surah {
 	}
 }
 
-func mapVerse(row generated.Verse) entity.Verse {
-	return entity.Verse{
-		ID:                 int(row.ID),
-		SurahID:            int(row.SurahID),
-		VerseNumber:        int(row.VerseNumber),
-		VerseKey:           row.VerseKey,
-		JuzNumber:          int(row.JuzNumber),
-		PageNumber:         int(row.PageNumber),
-		BismillahPre:       verseBismillahPre(int(row.SurahID), int(row.VerseNumber)),
-		TextUthmani:        row.TextUthmani,
-		TextUthmaniSimple:  row.TextUthmaniSimple,
-		TextUthmaniTajweed: row.TextUthmaniTajweed,
-		TextIndopak:        row.TextIndopak,
-		TextImlaei:         row.TextImlaei,
-		TextImlaeiSimple:   row.TextImlaeiSimple,
-		TextQpcHafs:        row.TextQpcHafs,
-		TranslationId:      row.TranslationID,
-		TranslationEn:      row.TranslationEn,
-		Transliteration:    row.Transliteration,
-		Words:              row.Words,
-		CreatedAt:          row.CreatedAt.Time,
-	}
-}
-
 func mapVerseFromSurah(row generated.ListVersesBySurahRow) entity.Verse {
 	return entity.Verse{
 		ID:                 int(row.ID),

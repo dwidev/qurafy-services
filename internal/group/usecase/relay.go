@@ -20,7 +20,9 @@ func (s *Service) TakeSlot(ctx context.Context, groupID, slotID, userID string) 
 	loc := loadTimezone(record.HostTimezone)
 	s.settleRelayDeadlines(ctx, record, loc)
 
-	// Klaim atomik di storage: satu UPDATE ... WHERE assignee_id IS NULL.
+	// Klaim atomik di storage: satu UPDATE ... WHERE open_for_relay
+	// AND assignee_id IS DISTINCT FROM pengambil (porsi lewat tenggat tetap
+	// memegang assignee aslinya, tapi boleh diambil orang lain).
 	taken, ok, err := s.relaySlots.Take(ctx, groupID, slotID, userID)
 	if err != nil {
 		return grouventity.RelaySlot{}, err
@@ -42,11 +44,16 @@ func (s *Service) TakeSlot(ctx context.Context, groupID, slotID, userID string) 
 
 	_ = s.groups.TouchActivity(ctx, groupID)
 
-	// Post-condition Take menaikkan status ke running; ambil nama pemanggil.
+	// Post-condition Take menaikkan status ke taken; ambil identitas pengambil
+	// (nama + foto) dari roster untuk object Member.
 	membersRows, err := s.members.ListActive(ctx, groupID)
 	if err != nil {
 		return grouventity.RelaySlot{}, err
 	}
 
-	return buildRelaySlot(taken, nameMap(membersRows)[userID], true), nil
+	// Porsi ini baru saja diambil pemanggil → isMe:true. Belum ada sesi baca,
+	// jadi tak ada yang bisa dilanjutkan (resumeFrom) maupun dirangkum
+	// (sessionSummary) — keduanya null.
+	holder := slotHolder{Name: nameMap(membersRows)[userID], Image: imageMap(membersRows)[userID]}
+	return s.buildRelaySlot(taken, userID, holder, loc), nil
 }

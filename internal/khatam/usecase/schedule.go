@@ -210,11 +210,26 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 		return entity.CompleteScheduleResult{}, apperror.WithMessage(apperror.ErrInvalidRequest, "durationSeconds cannot be negative")
 	}
 
+	// Same ceiling as CreateSession: a closing session that claims to run for
+	// more than a day carries the wrong unit or clock, and would both record a
+	// bogus reading_sessions row and inflate the daily analytics rollup.
+	const maxClosingSessionDurationSeconds = 24 * 60 * 60
+	if input.DurationSeconds > maxClosingSessionDurationSeconds {
+		return entity.CompleteScheduleResult{}, apperror.WithMessage(apperror.ErrInvalidRequest, "durationSeconds exceeds the maximum of 24 hours")
+	}
+
 	endPos := EnrichPosition(input.EndPosition)
 
 	closingStartPos := schedule.StartPosition
 	if s.sessions != nil {
-		sessions, _ := s.sessions.FindByScheduleID(ctx, input.ScheduleID)
+		// The closing session continues from the farthest recorded end. If this
+		// read fails we must not silently fall back to the schedule start: that
+		// would record a session spanning already-read verses. Fail the whole
+		// completion instead, so the reader can retry with no partial write.
+		sessions, sErr := s.sessions.FindByScheduleID(ctx, input.ScheduleID)
+		if sErr != nil {
+			return entity.CompleteScheduleResult{}, fmt.Errorf("find sessions for schedule %s: %w", input.ScheduleID, sErr)
+		}
 		var maxEndPos *entity.ReadingPosition
 		for _, sess := range sessions {
 			if sess.EndPosition != nil {
@@ -233,6 +248,12 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 			closingStartPos = nextPosition(*maxEndPos)
 		}
 	}
+
+	// nextPosition already carries metadata, but the schedule-start fallback is
+	// whatever the row holds. Enrich unconditionally so the closing session is
+	// never written with empty surahNameId/surahNameArabic, no matter which
+	// branch produced the start.
+	closingStartPos = EnrichPosition(closingStartPos)
 
 	var pauseRanges analyticsentity.PauseRanges
 	if planFound {
@@ -295,7 +316,16 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 			if !startedAt.IsZero() {
 				activityDate = timeutil.DateOnly(startedAt, ctx)
 			}
-			_ = ktx.RecordSessionRollup(ctx, plan.UserID, activityDate, input.DurationSeconds, pagesRead, versesRead, windowKey, pauseRanges)
+			// Best-effort: the rollup feeds analytics, not the completion itself,
+			// so a failure must not roll the transaction back. It is logged, not
+			// returned, because a lost streak is invisible otherwise.
+			if rollErr := ktx.RecordSessionRollup(ctx, plan.UserID, activityDate, input.DurationSeconds, pagesRead, versesRead, windowKey, pauseRanges); rollErr != nil {
+				s.logger.ErrorContext(ctx, "record session rollup failed",
+					"user_id", plan.UserID,
+					"schedule_id", input.ScheduleID,
+					"error", rollErr,
+				)
+			}
 		}
 	}
 
@@ -326,7 +356,15 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 		if !input.EndedAt.IsZero() {
 			activityDate = timeutil.DateOnly(input.EndedAt, ctx)
 		}
-		_ = ktx.RecordTargetMet(ctx, plan.UserID, activityDate)
+		// Best-effort, same as the rollup above: the target met flag is analytics,
+		// not part of the completion, so it is logged rather than returned.
+		if targetErr := ktx.RecordTargetMet(ctx, plan.UserID, activityDate); targetErr != nil {
+			s.logger.ErrorContext(ctx, "record target met failed",
+				"user_id", plan.UserID,
+				"schedule_id", input.ScheduleID,
+				"error", targetErr,
+			)
+		}
 	}
 
 	isPlanCompleted := isFinalKhatamVerse(endPos)

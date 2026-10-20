@@ -28,6 +28,20 @@ func New(khatam *usecase.Service) *Handler {
 	return &Handler{khatam: khatam}
 }
 
+// userID mengambil pemanggil dari konteks, atau menulis 401 dan mengembalikan
+// false bila tidak ada. Nilainya di-trim: nilai yang hanya berisi spasi tak
+// boleh lolos sebagai principal yang sah. Semua endpoint khatam butuh Auth,
+// jadi pola ini berulang di setiap handler; satu helper menjaga semuanya sama.
+func (h *Handler) userID(w http.ResponseWriter, r *http.Request) (string, bool) {
+	userID := strings.TrimSpace(appmiddleware.UserID(r.Context()))
+	if userID == "" {
+		httpresponse.AppError(w, apperror.ErrUnauthorized)
+		return "", false
+	}
+
+	return userID, true
+}
+
 type createPlanRequest struct {
 	Name          *string                `json:"name"`
 	StartDate     string                 `json:"startDate"`
@@ -76,9 +90,8 @@ func (h *Handler) CreatePlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userID := appmiddleware.UserID(r.Context())
-	if strings.TrimSpace(userID) == "" {
-		httpresponse.AppError(w, apperror.ErrUnauthorized)
+	userID, ok := h.userID(w, r)
+	if !ok {
 		return
 	}
 
@@ -128,9 +141,8 @@ func (h *Handler) CreatePlan(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) ListArchives(w http.ResponseWriter, r *http.Request) {
-	userID := strings.TrimSpace(appmiddleware.UserID(r.Context()))
-	if userID == "" {
-		httpresponse.AppError(w, apperror.ErrUnauthorized)
+	userID, ok := h.userID(w, r)
+	if !ok {
 		return
 	}
 
@@ -165,9 +177,8 @@ func (h *Handler) ListArchives(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) Archive(w http.ResponseWriter, r *http.Request) {
-	userID := strings.TrimSpace(appmiddleware.UserID(r.Context()))
-	if userID == "" {
-		httpresponse.AppError(w, apperror.ErrUnauthorized)
+	userID, ok := h.userID(w, r)
+	if !ok {
 		return
 	}
 
@@ -176,9 +187,8 @@ func (h *Handler) Archive(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) ExportArchives(w http.ResponseWriter, r *http.Request) {
-	userID := strings.TrimSpace(appmiddleware.UserID(r.Context()))
-	if userID == "" {
-		httpresponse.AppError(w, apperror.ErrUnauthorized)
+	userID, ok := h.userID(w, r)
+	if !ok {
 		return
 	}
 
@@ -195,9 +205,8 @@ func (h *Handler) ExportArchives(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) ArchiveShareSummary(w http.ResponseWriter, r *http.Request) {
-	userID := strings.TrimSpace(appmiddleware.UserID(r.Context()))
-	if userID == "" {
-		httpresponse.AppError(w, apperror.ErrUnauthorized)
+	userID, ok := h.userID(w, r)
+	if !ok {
 		return
 	}
 
@@ -206,9 +215,8 @@ func (h *Handler) ArchiveShareSummary(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) ActivePlan(w http.ResponseWriter, r *http.Request) {
-	userID := appmiddleware.UserID(r.Context())
-	if strings.TrimSpace(userID) == "" {
-		httpresponse.AppError(w, apperror.ErrUnauthorized)
+	userID, ok := h.userID(w, r)
+	if !ok {
 		return
 	}
 
@@ -223,9 +231,8 @@ func (h *Handler) Detail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userID := strings.TrimSpace(appmiddleware.UserID(r.Context()))
-	if userID == "" {
-		httpresponse.AppError(w, apperror.ErrUnauthorized)
+	userID, ok := h.userID(w, r)
+	if !ok {
 		return
 	}
 
@@ -240,9 +247,8 @@ func (h *Handler) Schedules(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userID := strings.TrimSpace(appmiddleware.UserID(r.Context()))
-	if userID == "" {
-		httpresponse.AppError(w, apperror.ErrUnauthorized)
+	userID, ok := h.userID(w, r)
+	if !ok {
 		return
 	}
 
@@ -258,9 +264,8 @@ func (h *Handler) Schedules(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) Today(w http.ResponseWriter, r *http.Request) {
-	userID := appmiddleware.UserID(r.Context())
-	if strings.TrimSpace(userID) == "" {
-		httpresponse.AppError(w, apperror.ErrUnauthorized)
+	userID, ok := h.userID(w, r)
+	if !ok {
 		return
 	}
 
@@ -275,9 +280,8 @@ func (h *Handler) CreateSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userID := strings.TrimSpace(appmiddleware.UserID(r.Context()))
-	if userID == "" {
-		httpresponse.AppError(w, apperror.ErrUnauthorized)
+	userID, ok := h.userID(w, r)
+	if !ok {
 		return
 	}
 
@@ -328,9 +332,8 @@ func (h *Handler) Sessions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userID := strings.TrimSpace(appmiddleware.UserID(r.Context()))
-	if userID == "" {
-		httpresponse.AppError(w, apperror.ErrUnauthorized)
+	userID, ok := h.userID(w, r)
+	if !ok {
 		return
 	}
 
@@ -350,9 +353,8 @@ func (h *Handler) Complete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userID := strings.TrimSpace(appmiddleware.UserID(r.Context()))
-	if userID == "" {
-		httpresponse.AppError(w, apperror.ErrUnauthorized)
+	userID, ok := h.userID(w, r)
+	if !ok {
 		return
 	}
 
@@ -382,11 +384,7 @@ func (h *Handler) Complete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httpresponse.JSON(w, http.StatusOK, httpresponse.Response{
-		Code:    "200",
-		Message: "Success complete reading schedule",
-		Data:    result,
-	})
+	httpresponse.Respond(w, http.StatusOK, result, nil)
 }
 
 func (h *Handler) Regenerate(w http.ResponseWriter, r *http.Request) {
@@ -396,9 +394,8 @@ func (h *Handler) Regenerate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userID := strings.TrimSpace(appmiddleware.UserID(r.Context()))
-	if userID == "" {
-		httpresponse.AppError(w, apperror.ErrUnauthorized)
+	userID, ok := h.userID(w, r)
+	if !ok {
 		return
 	}
 
@@ -435,9 +432,8 @@ func (h *Handler) Pause(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userID := strings.TrimSpace(appmiddleware.UserID(r.Context()))
-	if userID == "" {
-		httpresponse.AppError(w, apperror.ErrUnauthorized)
+	userID, ok := h.userID(w, r)
+	if !ok {
 		return
 	}
 
@@ -471,11 +467,7 @@ func (h *Handler) Pause(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httpresponse.JSON(w, http.StatusOK, httpresponse.Response{
-		Code:    "200",
-		Message: "Success pause the plan",
-		Data:    result,
-	})
+	httpresponse.Respond(w, http.StatusOK, result, nil)
 }
 
 // Resume ends the pause, shifts the target date by the days actually paused, and
@@ -487,9 +479,8 @@ func (h *Handler) Resume(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userID := strings.TrimSpace(appmiddleware.UserID(r.Context()))
-	if userID == "" {
-		httpresponse.AppError(w, apperror.ErrUnauthorized)
+	userID, ok := h.userID(w, r)
+	if !ok {
 		return
 	}
 
@@ -505,11 +496,7 @@ func (h *Handler) Resume(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httpresponse.JSON(w, http.StatusOK, httpresponse.Response{
-		Code:    "200",
-		Message: "Success resume the plan",
-		Data:    result,
-	})
+	httpresponse.Respond(w, http.StatusOK, result, nil)
 }
 
 func resolveOptional(value *string) string {
@@ -544,9 +531,8 @@ func (h *Handler) Cancel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userID := strings.TrimSpace(appmiddleware.UserID(r.Context()))
-	if userID == "" {
-		httpresponse.AppError(w, apperror.ErrUnauthorized)
+	userID, ok := h.userID(w, r)
+	if !ok {
 		return
 	}
 
@@ -566,9 +552,8 @@ func (h *Handler) Overview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userID := appmiddleware.UserID(r.Context())
-	if strings.TrimSpace(userID) == "" {
-		httpresponse.AppError(w, apperror.ErrUnauthorized)
+	userID, ok := h.userID(w, r)
+	if !ok {
 		return
 	}
 

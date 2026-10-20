@@ -9,13 +9,15 @@ INSERT INTO user_reminder_settings (
     user_id,
     timezone,
     send_hour,
+    behind_send_hour,
     quiet_hours_enabled,
     quiet_hours_start_minutes,
     quiet_hours_end_minutes
-) VALUES ($1, $2, $3, $4, $5, $6)
+) VALUES ($1, $2, $3, $4, $5, $6, $7)
 ON CONFLICT (user_id) DO UPDATE SET
     timezone = EXCLUDED.timezone,
     send_hour = EXCLUDED.send_hour,
+    behind_send_hour = EXCLUDED.behind_send_hour,
     quiet_hours_enabled = EXCLUDED.quiet_hours_enabled,
     quiet_hours_start_minutes = EXCLUDED.quiet_hours_start_minutes,
     quiet_hours_end_minutes = EXCLUDED.quiet_hours_end_minutes,
@@ -56,6 +58,7 @@ SELECT
     r.last_reconciled_at,
     s.timezone,
     s.send_hour,
+    s.behind_send_hour,
     s.quiet_hours_enabled,
     s.quiet_hours_start_minutes,
     s.quiet_hours_end_minutes
@@ -77,6 +80,7 @@ SELECT
     r.last_reconciled_at,
     s.timezone,
     s.send_hour,
+    s.behind_send_hour,
     s.quiet_hours_enabled,
     s.quiet_hours_start_minutes,
     s.quiet_hours_end_minutes

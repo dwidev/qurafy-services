@@ -71,7 +71,14 @@ func (s *Service) PreparePushBatch(ctx context.Context, now time.Time, limit int
 
 	// Every zone's "today" is within a day of UTC today, so a one-day lookback
 	// covers the whole batch.
-	counts, err := s.items.CountSystemPushesByUserAndDate(ctx, userIDs, localDateOf(now, time.UTC).AddDate(0, 0, -1))
+	fromDate := localDateOf(now, time.UTC).AddDate(0, 0, -1)
+
+	systemCounts, err := s.items.CountSystemPushesByUserAndDate(ctx, userIDs, fromDate)
+	if err != nil {
+		return nil, summary, err
+	}
+
+	groupCounts, err := s.items.CountGroupPushesByUserAndDate(ctx, userIDs, fromDate)
 	if err != nil {
 		return nil, summary, err
 	}
@@ -81,19 +88,21 @@ func (s *Service) PreparePushBatch(ctx context.Context, now time.Time, limit int
 		return nil, summary, err
 	}
 
-	approved := make(map[string]int, len(pending))
+	approvedSystem := make(map[string]int, len(pending))
+	approvedGroup := make(map[string]int, len(pending))
 
 	for _, item := range pending {
 		schedule := schedules[item.UserID]
 		loc := locationFor(schedule.Timezone)
 		localDate := localDateOf(now, loc)
 
-		if item.Category == entity.CategoryHikmah || item.Category == entity.CategoryRecap {
-			// The verse and the weekly recap are the two scheduled system kinds.
-			// Their rows can reach the flusher before their hour, because opening
-			// the app or a fan-out tick can write them early, so each waits for its
-			// own slot and is dropped once its day has passed. That keeps every
-			// verse at the verse hour and every recap at its Monday hour, no matter
+		if isScheduledKind(item) {
+			// The verse, the weekly recap, and the daily group turn are the
+			// scheduled kinds. Their rows can reach the flusher before their hour,
+			// because opening the app or a fan-out tick can write them early, so
+			// each waits for its own slot and is dropped once its day has passed.
+			// That keeps every verse at the verse hour, every recap at its Monday
+			// hour, and every "giliran hari ini" at the group-turn hour, no matter
 			// when the row appeared.
 			switch dispositionForScheduled(item, schedule, now, loc, localDate) {
 			case verseHold:
@@ -120,7 +129,21 @@ func (s *Service) PreparePushBatch(ctx context.Context, now time.Time, limit int
 		// Count the pushes this pass has already approved for the reader. They
 		// are still pending in the database, so the stored count alone would let
 		// two items of the same batch both pass the ceiling.
-		if counts[item.UserID][localDate.Format("2006-01-02")]+approved[item.UserID] >= entity.MaxSystemPushesPerDay {
+		var dayKey string
+		var stored, approved, ceiling int
+		if item.Category == entity.CategoryKelompok {
+			dayKey = localDate.Format("2006-01-02")
+			stored = groupCounts[item.UserID][dayKey]
+			approved = approvedGroup[item.UserID]
+			ceiling = entity.MaxGroupPushesPerDay
+		} else {
+			dayKey = localDate.Format("2006-01-02")
+			stored = systemCounts[item.UserID][dayKey]
+			approved = approvedSystem[item.UserID]
+			ceiling = entity.MaxSystemPushesPerDay
+		}
+
+		if stored+approved >= ceiling {
 			if err := s.suppress(ctx, item.ID); err != nil {
 				summary.Failed++
 				continue
@@ -146,7 +169,11 @@ func (s *Service) PreparePushBatch(ctx context.Context, now time.Time, limit int
 			continue
 		}
 
-		approved[item.UserID]++
+		if item.Category == entity.CategoryKelompok {
+			approvedGroup[item.UserID]++
+		} else {
+			approvedSystem[item.UserID]++
+		}
 
 		dispatches = append(dispatches, Dispatch{
 			ItemID:   item.ID,
@@ -218,19 +245,33 @@ const (
 	verseSuppress
 )
 
+// isScheduledKind reports whether an item is one of the scheduled kinds that
+// wait for a fixed local hour: the daily verse, the weekly recap, and the daily
+// group turn. Every other kind — achievements, and the event-driven group events
+// (relay opened, member joined, completed) — is dispatched as soon as it is
+// queued.
+func isScheduledKind(item entity.Item) bool {
+	return item.Category == entity.CategoryHikmah ||
+		item.Category == entity.CategoryRecap ||
+		item.Kind == entity.KindGroupTurnToday
+}
+
 // dispositionForScheduled decides what to do with a pending scheduled push — the
-// daily verse or the weekly recap. Both are held until their own fixed hour and
-// dropped once their day has gone, so a row written early waits instead of
-// jumping the queue. The send hour is chosen by category: the verse goes out
-// daily, the recap only on its Monday.
+// daily verse, the weekly recap, or the daily group turn. Each is held until its
+// own fixed hour and dropped once its day has gone, so a row written early waits
+// instead of jumping the queue. The send hour is chosen by kind: the verse goes
+// out daily, the recap only on its Monday, and the group turn every day.
 func dispositionForScheduled(item entity.Item, schedule entity.Schedule, now time.Time, loc *time.Location, localDate time.Time) verseDisposition {
 	if localDate.After(item.LocalDate) {
 		return verseSuppress
 	}
 
 	sendHour := entity.HikmahSendHour
-	if item.Category == entity.CategoryRecap {
+	switch {
+	case item.Category == entity.CategoryRecap:
 		sendHour = entity.WeeklyRecapSendHour
+	case item.Kind == entity.KindGroupTurnToday:
+		sendHour = entity.GroupTurnSendHour
 	}
 
 	slot, ok := quiethours.ResolveSendSlot(item.LocalDate, sendHour, schedule.QuietHours, loc)

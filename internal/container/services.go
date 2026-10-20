@@ -28,8 +28,11 @@ import (
 	settingsusecase "qurafy-services/internal/settings/usecase"
 	subscriptionrepo "qurafy-services/internal/subscription/repository"
 	subscriptionusecase "qurafy-services/internal/subscription/usecase"
+	userrepo "qurafy-services/internal/user/repository"
+	userusecase "qurafy-services/internal/user/usecase"
 	"qurafy-services/pkg/database"
 	"qurafy-services/pkg/entitlement"
+	"qurafy-services/pkg/push"
 )
 
 type services struct {
@@ -44,9 +47,16 @@ type services struct {
 	reminder     *reminderusecase.Service
 	notification *notificationusecase.Service
 	subscription *subscriptionusecase.Service
+	user         *userusecase.Service
+
+	// Repositori grup dibawa di sini agar group job bisa membaca tabel grup
+	// langsung tanpa harus lewat usecase (group-notifications.md §11.4).
+	groupRepo          grouprepo.GroupRepository
+	groupMemberRepo    grouprepo.MemberRepository
+	groupRelaySlotRepo grouprepo.RelaySlotRepository
 }
 
-func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Logger) (*services, error) {
+func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Logger, sender push.Sender) (*services, error) {
 	dbPool := infra.dbPool
 	redis := infra.redis
 
@@ -62,7 +72,8 @@ func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Log
 	khatamScheduleRepo := khatamrepo.NewScheduleRepository(dbPool)
 	khatamSessionRepo := khatamrepo.NewSessionRepository(dbPool)
 	khatamService := khatamusecase.New(khatamPlanRepo, khatamScheduleRepo, khatamSessionRepo, txBeginner, redis).
-		WithAnalyticsCache(adapter.NewAnalyticsCacheInvalidator(redis))
+		WithAnalyticsCache(adapter.NewAnalyticsCacheInvalidator(redis)).
+		WithLogger(logger)
 
 	// Subscription (tier provider wired into khatam, analytics, recap, reminder)
 	subscriptionRepo := subscriptionrepo.New(dbPool)
@@ -71,22 +82,15 @@ func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Log
 	tierProvider := adapter.NewSubscriptionTier(subscriptionService)
 	khatamService.WithTierProvider(tierProvider)
 
-	// Khatam Bareng (grup estafet)
-	groupService := groupusecase.New(
-		grouprepo.NewGroupRepository(dbPool),
-		grouprepo.NewMemberRepository(dbPool),
-		grouprepo.NewRelaySlotRepository(dbPool),
-		grouprepo.NewInviteRepository(dbPool),
-		grouprepo.NewUserSearchRepository(dbPool),
-		grouprepo.NewHistoryRepository(dbPool),
-		grouprepo.NewTxManager(txBeginner),
-	).
-		WithTierProvider(tierProvider).
-		WithPersonalPlanManager(adapter.NewGroupPersonalPlan(khatamPlanRepo, khatamService, entitlement.NewResolver(tierProvider)))
-
 	// Quran
 	quranRepo := quranrepo.NewQuranRepository(dbPool)
-	quranService := quranusecase.New(quranRepo, redis, adapter.NewQuranSchedule(khatamScheduleRepo))
+	// Repo grup dibangun di sini karena dipakai juga oleh jalur ayat grup di
+	// bawah; variabelnya dipakai ulang saat merakit groupService dan group job.
+	groupRepo := grouprepo.NewGroupRepository(dbPool)
+	groupMemberRepo := grouprepo.NewMemberRepository(dbPool)
+	groupRelaySlotRepo := grouprepo.NewRelaySlotRepository(dbPool)
+	quranService := quranusecase.New(quranRepo, redis, adapter.NewQuranSchedule(khatamScheduleRepo)).
+		WithRelaySlotReader(adapter.NewQuranRelaySlot(groupRelaySlotRepo, groupMemberRepo))
 
 	// Auth
 	userRepo := authrepo.NewUserRepository(dbPool)
@@ -104,6 +108,9 @@ func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Log
 	// Settings
 	settingsService := settingsusecase.New(settingsrepo.NewSettingsRepository(dbPool))
 
+	// User (timezone endpoint dedicated; kolom timezone ada di tabel users)
+	userService := userusecase.New(userrepo.NewTimezoneRepository(dbPool))
+
 	// Saved verses
 	savedVerseService := savedverseusecase.New(savedverserepo.NewSavedVerseRepository(dbPool), redis)
 
@@ -112,6 +119,23 @@ func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Log
 	analyticsService := analyticsusecase.New(analyticsRepo, redis).
 		WithPauseRangeReader(adapter.NewAnalyticsPauseRange(khatamPlanRepo)).
 		WithTierProvider(tierProvider)
+
+	// Khatam Bareng (grup estafet)
+	groupService := groupusecase.New(
+		groupRepo,
+		groupMemberRepo,
+		groupRelaySlotRepo,
+		grouprepo.NewSessionRepository(dbPool),
+		grouprepo.NewInviteRepository(dbPool),
+		grouprepo.NewUserSearchRepository(dbPool),
+		grouprepo.NewHistoryRepository(dbPool),
+		grouprepo.NewTxManager(txBeginner),
+	).
+		WithTierProvider(tierProvider).
+		WithPersonalPlanManager(adapter.NewGroupPersonalPlan(khatamPlanRepo, khatamService, entitlement.NewResolver(tierProvider))).
+		WithSessionRollup(analyticsRepo).
+		WithAnalyticsCache(adapter.NewAnalyticsCacheInvalidator(redis)).
+		WithLogger(logger)
 
 	// Recap
 	recapService := recapusecase.New(adapter.NewRecapDailyStats(analyticsRepo)).
@@ -143,10 +167,16 @@ func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Log
 		adapter.NewNotificationSchedule(reminderRepo),
 	).
 		WithRecapReader(adapter.NewNotificationRecap(recapService)).
-		WithTierProvider(tierProvider)
+		WithTierProvider(tierProvider).
+		WithSender(sender)
 
 	// Cross-domain seam: khatam completions → notification achievements.
 	khatamService.WithAchievementRecorder(adapter.NewNotificationAchievement(notificationService))
+
+	// Cross-domain seam: group events → notification kelompok. Trigger inline
+	// (join/completion) dan group job memakai seam yang sama (group-notifications.md
+	// §12).
+	groupService.WithGroupNotifier(adapter.NewNotificationGroup(notificationService))
 
 	return &services{
 		auth:         authService,
@@ -160,5 +190,10 @@ func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Log
 		reminder:     reminderService,
 		notification: notificationService,
 		subscription: subscriptionService,
+		user:         userService,
+
+		groupRepo:          groupRepo,
+		groupMemberRepo:    groupMemberRepo,
+		groupRelaySlotRepo: groupRelaySlotRepo,
 	}, nil
 }

@@ -101,6 +101,16 @@ LIMIT $1;
 SELECT user_id, local_date, count(*) AS sent
 FROM notification_items
 WHERE push_status = 'sent'
+  AND category <> 'kelompok'
+  AND user_id = ANY($1::uuid[])
+  AND local_date >= $2
+GROUP BY user_id, local_date;
+
+-- name: CountGroupPushesByUserAndDate :many
+SELECT user_id, local_date, count(*) AS sent
+FROM notification_items
+WHERE push_status = 'sent'
+  AND category = 'kelompok'
   AND user_id = ANY($1::uuid[])
   AND local_date >= $2
 GROUP BY user_id, local_date;
@@ -152,11 +162,13 @@ SELECT * FROM notification_preferences WHERE user_id = $1;
 INSERT INTO notification_preferences (
     user_id,
     hikmah_enabled,
-    pencapaian_enabled
-) VALUES ($1, $2, $3)
+    pencapaian_enabled,
+    group_enabled
+) VALUES ($1, $2, $3, $4)
 ON CONFLICT (user_id) DO UPDATE SET
     hikmah_enabled = EXCLUDED.hikmah_enabled,
     pencapaian_enabled = EXCLUDED.pencapaian_enabled,
+    group_enabled = EXCLUDED.group_enabled,
     updated_at = NOW()
 RETURNING *;
 

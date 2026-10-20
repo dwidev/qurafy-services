@@ -22,7 +22,7 @@ func NewGroupRepository(pool *pgxpool.Pool) GroupRepository {
 	return &groupRepository{pool: pool}
 }
 
-func (r *groupRepository) Create(ctx context.Context, hostUserID, name string, mode grouventity.GroupMode, timezone string, startDate, targetDate time.Time) (GroupRecord, error) {
+func (r *groupRepository) Create(ctx context.Context, hostUserID, name string, mode grouventity.GroupMode, timezone string, startDate, targetDate time.Time, isScheduled bool) (GroupRecord, error) {
 	host, err := parseUUID(hostUserID)
 	if err != nil {
 		return GroupRecord{}, err
@@ -35,6 +35,7 @@ func (r *groupRepository) Create(ctx context.Context, hostUserID, name string, m
 		HostTimezone: timezone,
 		StartDate:    date(startDate),
 		TargetDate:   date(targetDate),
+		IsScheduled:  isScheduled,
 	})
 	if err != nil {
 		return GroupRecord{}, err
@@ -169,11 +170,46 @@ func (r *groupRepository) ListIdleActive(ctx context.Context, before time.Time, 
 	return out, nil
 }
 
-func (r *groupRepository) CompleteIfFinished(ctx context.Context, id string) error {
-	parsed, err := parseUUID(id)
+func (r *groupRepository) ListActiveStartedGroups(ctx context.Context, limit int) ([]GroupRecord, error) {
+	rows, err := generated.New(r.pool).ListActiveStartedGroups(ctx, int32(limit))
 	if err != nil {
-		return err
+		return nil, err
 	}
 
-	return generated.New(r.pool).CompleteKhatamGroupIfFinished(ctx, parsed)
+	out := make([]GroupRecord, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, mapGroupRecord(row))
+	}
+
+	return out, nil
+}
+
+func (r *groupRepository) CompleteIfFinished(ctx context.Context, id string) (bool, error) {
+	parsed, err := parseUUID(id)
+	if err != nil {
+		return false, err
+	}
+
+	rows, err := generated.New(r.pool).CompleteKhatamGroupIfFinished(ctx, parsed)
+	if err != nil {
+		return false, err
+	}
+
+	// rows == 1 berarti transisi active → completed benar-benar terjadi sekarang;
+	// 0 berarti grup bukan 'active' lagi atau masih ada porsi belum 'done'.
+	return rows > 0, nil
+}
+
+func (r *groupRepository) Delete(ctx context.Context, id string) (bool, error) {
+	parsed, err := parseUUID(id)
+	if err != nil {
+		return false, err
+	}
+
+	rows, err := generated.New(r.pool).DeleteKhatamGroup(ctx, parsed)
+	if err != nil {
+		return false, err
+	}
+
+	return rows > 0, nil
 }

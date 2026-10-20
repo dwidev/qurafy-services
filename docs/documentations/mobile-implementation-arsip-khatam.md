@@ -207,7 +207,8 @@ Respons sukses berbentuk paginated standard:
         "surah": 1,
         "verse": 1,
         "juz": 1,
-        "surahName": "Al-Fatihah"
+        "surahNameId": "Al-Fatihah",
+        "surahNameArabic": "الفاتحة"
       },
       "startSource": "manual",
       "startDate": "2026-09-06",
@@ -253,7 +254,7 @@ Gunakan `planId` dari item arsip. Satu response berisi ringkasan dan semua histo
     "archive": {
       "planId": "plan-1",
       "title": "Khatam Ramadhan",
-      "startPosition": { "page": 1, "surah": 1, "verse": 1, "juz": 1, "surahName": "Al-Fatihah" },
+      "startPosition": { "page": 1, "surah": 1, "verse": 1, "juz": 1, "surahNameId": "Al-Fatihah", "surahNameArabic": "الفاتحة" },
       "startSource": "manual",
       "startDate": "2026-09-06",
       "completedAt": "2026-10-06T12:30:00Z",
@@ -269,15 +270,15 @@ Gunakan `planId` dari item arsip. Satu response berisi ringkasan dan semua histo
           "scheduleId": "schedule-1",
           "dayNumber": 1,
           "scheduledDate": "2026-09-06",
-          "startPosition": { "page": 1, "surah": 1, "verse": 1, "juz": 1, "surahName": "Al-Fatihah" },
-          "endPosition": { "page": 21, "surah": 2, "verse": 141, "juz": 1, "surahName": "Al-Baqarah" },
+          "startPosition": { "page": 1, "surah": 1, "verse": 1, "juz": 1, "surahNameId": "Al-Fatihah", "surahNameArabic": "الفاتحة" },
+          "endPosition": { "page": 21, "surah": 2, "verse": 141, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
           "status": "completed",
           "sessions": [
             {
               "sessionId": "session-1",
               "sessionNumber": 1,
-              "startPosition": { "page": 1, "surah": 1, "verse": 1, "juz": 1, "surahName": "Al-Fatihah" },
-              "endPosition": { "page": 4, "surah": 2, "verse": 25, "juz": 1, "surahName": "Al-Baqarah" },
+              "startPosition": { "page": 1, "surah": 1, "verse": 1, "juz": 1, "surahNameId": "Al-Fatihah", "surahNameArabic": "الفاتحة" },
+              "endPosition": { "page": 4, "surah": 2, "verse": 25, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
               "startedAt": "2026-09-06T08:30:00Z",
               "endedAt": "2026-09-06T08:40:00Z",
               "durationSeconds": 600
@@ -288,8 +289,8 @@ Gunakan `planId` dari item arsip. Satu response berisi ringkasan dan semua histo
           "scheduleId": "schedule-2",
           "dayNumber": 2,
           "scheduledDate": "2026-09-07",
-          "startPosition": { "page": 22, "surah": 2, "verse": 142, "juz": 2, "surahName": "Al-Baqarah" },
-          "endPosition": { "page": 42, "surah": 3, "verse": 91, "juz": 3, "surahName": "Ali 'Imran" },
+          "startPosition": { "page": 22, "surah": 2, "verse": 142, "juz": 2, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
+          "endPosition": { "page": 42, "surah": 3, "verse": 91, "juz": 3, "surahNameId": "Ali 'Imran", "surahNameArabic": "آل عمران" },
           "status": null,
           "sessions": []
         }

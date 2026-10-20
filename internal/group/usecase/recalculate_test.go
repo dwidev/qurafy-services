@@ -32,6 +32,8 @@ func slot(groupID string, dayNum int, date time.Time, startS, startA, endS, endA
 
 // TestRecalculatePortions_KeepsDoneAndRedistributesRest mengunci BR-GROUP-10:
 // porsi tuntas tidak disentuh; ayat belum tersentuh dibagi ulang ke porsi sisa.
+// Sejak aturan "mulai dari porsi besok", porsi HARI INI dan sebelumnya juga
+// tidak disentuh — di sini hari ini = 2026-09-12 (lihat newTestService).
 func TestRecalculatePortions_KeepsDoneAndRedistributesRest(t *testing.T) {
 	svc, store := newTestService(entitlement.TierFree)
 	ctx := context.Background()
@@ -40,13 +42,17 @@ func TestRecalculatePortions_KeepsDoneAndRedistributesRest(t *testing.T) {
 	store.members[groupID] = append(store.members[groupID],
 		repository.MemberRow{UserID: "u-new", Role: grouventity.MemberRoleMember, MembershipStatus: grouventity.MembershipActive, JoinedAt: time.Now(), Name: "u-new"})
 
-	// 3 porsi: porsi 1 tuntas (ayat global 1..100), porsi 2 & 3 belum.
-	// Titik mulai rekalkulasi = awal porsi belum-selesai paling awal = 2:101.
-	startGlobal, _ := quranpkg.GlobalVerseIndex(2, 101)
+	// Empat porsi (hari ini = 2026-09-12):
+	//   slot 1: kemarin, tuntas  → tak disentuh
+	//   slot 2: HARI INI, belum  → tak disentuh (lindungi pembaca hari ini)
+	//   slot 3 & 4: BESOK+, belum → dibagi ulang mulai ayat awal slot 3.
+	startGlobal, _ := quranpkg.GlobalVerseIndex(3, 1)
+	todayStart, _ := quranpkg.GlobalVerseIndex(2, 101)
 	store.slots[groupID] = []repository.RelaySlotRecord{
-		slot(groupID, 1, day(2026, 9, 1), 1, 1, 1, 100, grouventity.RelaySlotDone, "u-host"),
-		slot(groupID, 2, day(2026, 9, 2), 2, 101, 5, 50, grouventity.RelaySlotScheduled, "u-host"),
-		slot(groupID, 3, day(2026, 9, 3), 5, 51, 114, 6, grouventity.RelaySlotScheduled, "u-host"),
+		slot(groupID, 1, day(2026, 9, 11), 1, 1, 2, 100, grouventity.RelaySlotDone, "u-host"),
+		slot(groupID, 2, day(2026, 9, 12), 2, 101, 2, 300, grouventity.RelaySlotScheduled, "u-host"),
+		slot(groupID, 3, day(2026, 9, 13), 3, 1, 5, 50, grouventity.RelaySlotScheduled, "u-host"),
+		slot(groupID, 4, day(2026, 9, 14), 5, 51, 114, 6, grouventity.RelaySlotScheduled, "u-host"),
 	}
 
 	record := store.groups[groupID]
@@ -66,22 +72,36 @@ func TestRecalculatePortions_KeepsDoneAndRedistributesRest(t *testing.T) {
 		t.Fatalf("porsi tuntas berubah: %+v", done)
 	}
 
-	// Dua porsi sisa harus menutupi ayat startGlobal..6236 tanpa celah.
-	rest := []repository.RelaySlotRecord{byID[groupID+"-slot-2"], byID[groupID+"-slot-3"]}
-	sortByTime(rest)
+	// Porsi HARI INI tidak berubah: pemegang & ayat tetap.
+	todaySlot := byID[groupID+"-slot-2"]
+	if todaySlot.StartAyah != 101 || todaySlot.EndAyah != 300 {
+		t.Fatalf("porsi hari ini berubah ayatnya: %+v", todaySlot)
+	}
+	if todaySlot.AssigneeID == nil || *todaySlot.AssigneeID != "u-host" {
+		t.Fatalf("porsi hari ini berubah pemegangnya: %+v", todaySlot)
+	}
+	if ts, _ := quranpkg.GlobalVerseIndex(todaySlot.StartSurah, todaySlot.StartAyah); ts != todayStart {
+		t.Fatalf("porsi hari ini mulai di %d, mau %d", ts, todayStart)
+	}
 
-	firstStart, _ := quranpkg.GlobalVerseIndex(rest[0].StartSurah, rest[0].StartAyah)
+	// Porsi besok+ harus menutupi ayat startGlobal..6236 tanpa celah. Grid dibangun
+	// ulang mengikuti komposisi anggota (host + u-new), jadi ID slot lama diganti;
+	// periksa per-tanggal lewat rangesByTime.
+	rest := rangesByTime(t, store, groupID, day(2026, 9, 13), false)
+	if len(rest) == 0 {
+		t.Fatal("harus ada porsi besok+ setelah recalc")
+	}
+
+	firstStart := rest[0].Start
 	if firstStart != startGlobal {
 		t.Fatalf("porsi sisa mulai di %d, mau %d", firstStart, startGlobal)
 	}
 	prevEnd := startGlobal - 1
 	for i, s := range rest {
-		st, _ := quranpkg.GlobalVerseIndex(s.StartSurah, s.StartAyah)
-		en, _ := quranpkg.GlobalVerseIndex(s.EndSurah, s.EndAyah)
-		if st != prevEnd+1 {
-			t.Fatalf("porsi sisa %d mulai %d, mau %d (celah/tumpang)", i, st, prevEnd+1)
+		if s.Start != prevEnd+1 {
+			t.Fatalf("porsi sisa %d mulai %d, mau %d (celah/tumpang)", i, s.Start, prevEnd+1)
 		}
-		prevEnd = en
+		prevEnd = s.End
 	}
 	if prevEnd != quranpkg.TotalVerses {
 		t.Fatalf("porsi sisa berakhir %d, mau %d", prevEnd, quranpkg.TotalVerses)
@@ -133,7 +153,9 @@ func TestRecalculatePortions_EmptyGroupIsNoop(t *testing.T) {
 }
 
 // TestAllocateRemaining_RoundRobinAndOrder memastikan pembagian round-robin atas
-// urutan anggota tetap dan tiap porsi mendapat pemegang.
+// urutan anggota tetap dan tiap porsi mendapat pemegang. UpdatedAt ikut diuji:
+// fungsi ini murni, jadi waktunya harus persis nilai yang diteruskan pemanggil,
+// bukan jam saat test berjalan.
 func TestAllocateRemaining_RoundRobinAndOrder(t *testing.T) {
 	remaining := []repository.RelaySlotRecord{
 		{ID: "s1", ScheduledDate: day(2026, 9, 1)},
@@ -141,8 +163,9 @@ func TestAllocateRemaining_RoundRobinAndOrder(t *testing.T) {
 		{ID: "s3", ScheduledDate: day(2026, 9, 3)},
 	}
 	members := []string{"a", "b"}
+	fixedNow := time.Date(2026, 9, 12, 8, 0, 0, 0, time.UTC)
 
-	updates := allocateRemaining(remaining, 1, members)
+	updates := allocateRemaining(remaining, 1, members, fixedNow)
 	if len(updates) != 3 {
 		t.Fatalf("updates = %d, mau 3", len(updates))
 	}
@@ -151,15 +174,21 @@ func TestAllocateRemaining_RoundRobinAndOrder(t *testing.T) {
 		if u.AssigneeID == nil || *u.AssigneeID != want[i] {
 			t.Fatalf("update %d pemegang = %v, mau %q", i, u.AssigneeID, want[i])
 		}
+		if !u.UpdatedAt.Equal(fixedNow) {
+			t.Fatalf("update %d UpdatedAt = %s, mau %s (nilai dari pemanggil)",
+				i, u.UpdatedAt, fixedNow)
+		}
 	}
 }
 
 // TestAllocateRemaining_EmptyInputsReturnNil memastikan input kosong aman.
 func TestAllocateRemaining_EmptyInputsReturnNil(t *testing.T) {
-	if got := allocateRemaining(nil, 1, []string{"a"}); got != nil {
+	now := time.Date(2026, 9, 12, 8, 0, 0, 0, time.UTC)
+
+	if got := allocateRemaining(nil, 1, []string{"a"}, now); got != nil {
 		t.Fatalf("remaining kosong harus nil, dapat %d", len(got))
 	}
-	if got := allocateRemaining([]repository.RelaySlotRecord{{ID: "s"}}, 1, nil); got != nil {
+	if got := allocateRemaining([]repository.RelaySlotRecord{{ID: "s"}}, 1, nil, now); got != nil {
 		t.Fatalf("member kosong harus nil, dapat %d", len(got))
 	}
 }

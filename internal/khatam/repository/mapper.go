@@ -28,9 +28,31 @@ func marshalPosition(value entity.ReadingPosition) []byte {
 	return raw
 }
 
+// legacyPosition menampung bentuk posisi LAMA yang tersimpan di JSONB sebelum
+// rename: `{"surahName":"Al-Baqarah"}`. Dipakai sebagai fallback baca agar data
+// historis (termasuk khatam UAT) tetap menampilkan nama surah meski belum
+// di-backfill migrasi 0033.
+type legacyPosition struct {
+	SurahName string `json:"surahName"`
+}
+
 func unmarshalPosition(raw []byte) entity.ReadingPosition {
 	var position entity.ReadingPosition
 	_ = json.Unmarshal(raw, &position)
+
+	// Fallback: posisi lama menyimpan nama di `surahName`, bukan `surahNameId`.
+	if position.SurahNameID == "" {
+		var legacy legacyPosition
+		if err := json.Unmarshal(raw, &legacy); err == nil && legacy.SurahName != "" {
+			position.SurahNameID = legacy.SurahName
+		}
+	}
+
+	// Nama Arab tak ada di data lama → hitung ulang dari metadata (idempoten).
+	if position.SurahNameArabic == "" && position.Surah > 0 {
+		position = position.WithSurahNames()
+	}
+
 	return position
 }
 
@@ -89,11 +111,13 @@ func mapPlan(id, userID pgtype.UUID, name pgtype.Text, startPosition []byte, sta
 		lastSmartRecoveryAt = &lastSmartRecoveryAtValue.Time
 	}
 
+	startPositionValue := unmarshalPosition(startPosition)
+
 	return entity.KhatamPlan{
 		ID:                  uuid.UUID(id.Bytes).String(),
 		UserID:              uuid.UUID(userID.Bytes).String(),
 		Name:                planName,
-		StartPosition:       unmarshalPosition(startPosition),
+		StartPosition:       startPositionValue,
 		StartSource:         entity.StartSource(startSource),
 		StartDate:           startDate.Time,
 		TargetDate:          targetDate.Time,
@@ -103,7 +127,15 @@ func mapPlan(id, userID pgtype.UUID, name pgtype.Text, startPosition []byte, sta
 		PausedUntil:         pausedUntil,
 		SmartRecoveryCount:  int(smartRecoveryCount),
 		LastSmartRecoveryAt: lastSmartRecoveryAt,
+		IsFullKhatam:        IsFullKhatamPosition(startPositionValue),
 	}
+}
+
+// IsFullKhatamPosition melaporkan apakah sebuah posisi menandai khatam penuh:
+// dimulai dari Al-Fatihah (surah 1) ayat 1. Posisi selain itu berarti rencana
+// melanjutkan dari surah/ayat tertentu.
+func IsFullKhatamPosition(pos entity.ReadingPosition) bool {
+	return pos.Surah == 1 && pos.Verse == 1
 }
 
 // withinPauseRange reports whether a schedule date falls inside one of the plan's

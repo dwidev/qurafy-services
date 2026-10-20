@@ -26,10 +26,33 @@ type ScheduleReader interface {
 	FindScheduleForUser(ctx context.Context, scheduleID, userID string) (ScheduleInfo, bool, error)
 }
 
+// RelaySlotInfo adalah boundary satu porsi estafet grup yang dibutuhkan domain
+// Quran: rentang ayatnya, plus penanda apakah rentang itu sudah terisi.
+//
+// HasRange false berarti porsi belum punya rentang ayat (mis. grup belum mulai),
+// sehingga tak ada ayat yang bisa disajikan.
+type RelaySlotInfo struct {
+	ID         string
+	GroupID    string
+	StartSurah int
+	StartAyah  int
+	EndSurah   int
+	EndAyah    int
+	HasRange   bool
+}
+
+// RelaySlotReader resolves a group relay slot to the boundary data the Quran
+// domain needs. Seperti ScheduleReader, hanya varian yang sudah menyaring
+// keanggotaan pemanggil yang diekspos — tidak ada lookup lintas grup di port ini.
+type RelaySlotReader interface {
+	FindSlotForMember(ctx context.Context, groupID, slotID, userID string) (RelaySlotInfo, bool, error)
+}
+
 type Service struct {
-	repo      repository.QuranRepository
-	cache     redispkg.Store
-	schedules ScheduleReader
+	repo       repository.QuranRepository
+	cache      redispkg.Store
+	schedules  ScheduleReader
+	relaySlots RelaySlotReader
 }
 
 const (
@@ -39,6 +62,14 @@ const (
 
 func New(repo repository.QuranRepository, cache redispkg.Store, schedules ScheduleReader) *Service {
 	return &Service{repo: repo, cache: cache, schedules: schedules}
+}
+
+// WithRelaySlotReader melengkapi Service dengan pembaca porsi estafet grup,
+// supaya jalur grup bisa menyajikan ayat dari rentang porsinya. Dipisah dari New
+// agar pemanggil yang hanya butuh jalur personal (termasuk test) tak berubah.
+func (s *Service) WithRelaySlotReader(relaySlots RelaySlotReader) *Service {
+	s.relaySlots = relaySlots
+	return s
 }
 
 func (s *Service) cached(ctx context.Context, key string, load func() (json.RawMessage, error)) (json.RawMessage, error) {

@@ -1703,7 +1703,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"startPosition\": {\n    \"page\": 1,\n    \"surah\": 1,\n    \"verse\": 1,\n    \"juz\": 1,\n    \"surahName\": \"Al-Fatihah\"\n  },\n  \"endPosition\": {\n    \"page\": 4,\n    \"surah\": 2,\n    \"verse\": 25,\n    \"juz\": 1,\n    \"surahName\": \"Al-Baqarah\"\n  },\n  \"startedAt\": \"2026-09-06T08:30:00Z\",\n  \"endedAt\": \"2026-09-06T08:40:00Z\",\n  \"durationSeconds\": 600,\n  \"requestId\": \"{{$guid}}\"\n}"
+              "raw": "{\n  \"startPosition\": {\n    \"page\": 1,\n    \"surah\": 1,\n    \"verse\": 1,\n    \"juz\": 1,\n    \"surahNameId\": \"Al-Fatihah\",\n    \"surahNameArabic\": \"الفاتحة\"\n  },\n  \"endPosition\": {\n    \"page\": 4,\n    \"surah\": 2,\n    \"verse\": 25,\n    \"juz\": 1,\n    \"surahNameId\": \"Al-Baqarah\",\n    \"surahNameArabic\": \"البقرة\"\n  },\n  \"startedAt\": \"2026-09-06T08:30:00Z\",\n  \"endedAt\": \"2026-09-06T08:40:00Z\",\n  \"durationSeconds\": 600,\n  \"requestId\": \"{{$guid}}\"\n}"
             },
             "url": {
               "raw": "{{base_url}}/api/v1/tracker/khatam/schedules/{{schedule_id}}/sessions",
@@ -3662,7 +3662,7 @@
                 }
               ]
             },
-            "description": "Mengambil rekap tilawah mingguan in-app untuk Senin pagi. Memerlukan Qurafy Pro — user Free ditolak dengan `422 WEEKLY_RECAP_PRO_REQUIRED`. `weekStart` harus hari Senin dan tidak boleh di masa depan. Payload memuat agregat numerik plus (saat ada jadwal) `planName`, `surahNameId`, `surahNameArabic`, dan `reflection` yang diteruskan sebagai ciphertext E2E (backend tidak mendekripsi). Pause reason dan timeDistribution tetap tidak disertakan."
+            "description": "Mengambil rekap tilawah mingguan in-app untuk Senin pagi. Memerlukan Qurafy Pro — user Free ditolak dengan `422 WEEKLY_RECAP_PRO_REQUIRED`. `weekStart` harus hari Senin dan tidak boleh di masa depan. Payload memuat agregat numerik, `planName` level pekan (plan yang dominan di pekan itu; kosong bila tidak ada jadwal), plus (saat ada jadwal) `planName` per hari dengan `dayNumber`/`totalDays`, `surahNameId`, `surahNameArabic`, dan `reflection` yang diteruskan sebagai ciphertext E2E (backend tidak mendekripsi). Pause reason dan timeDistribution tetap tidak disertakan."
           },
           "event": [
             {
@@ -3687,6 +3687,14 @@
                   "        pm.expect(data).to.have.property('isEmpty');",
                   "        pm.expect(data).to.have.property('missedDays');",
                   "        pm.expect(data).to.have.property('pausedDays');",
+                  "    });",
+                  "    pm.test('Day-level plan fields are consistent when present', function () {",
+                  "        data.dailyBreakdown.forEach(function (day) {",
+                  "            if (day.planName) {",
+                  "                pm.expect(day).to.have.property('dayNumber');",
+                  "                pm.expect(day).to.have.property('totalDays');",
+                  "            }",
+                  "        });",
                   "    });",
                   "    pm.test('Payload has no private plaintext fields (MR-21)', function () {",
                   "        var body = pm.response.text();",

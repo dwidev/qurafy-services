@@ -110,23 +110,17 @@ func (f *fakePlanReader) HasAnyPlan(context.Context, string) (bool, error) {
 	return true, nil
 }
 
-// fakeReadingReader reports no schedule for the day, so a daily reminder is a
-// candidate (nothing has been read). behindFn lets a test pin the "currently
-// behind" answer for the contextual reminder.
+// fakeReadingReader reports a configurable day reading. By default it reports no
+// schedule (hasSchedule=false), so a daily reminder is a candidate (nothing has
+// been read). Tests pin hasSchedule and hasRead to exercise the behind trigger,
+// which now keys on "today has a schedule and is unread".
 type fakeReadingReader struct {
-	behindFn func() (bool, error)
+	hasSchedule bool
+	hasRead     bool
 }
 
 func (f *fakeReadingReader) DayReading(context.Context, string, time.Time) (DayReading, bool, error) {
-	return DayReading{}, false, nil
-}
-
-func (f *fakeReadingReader) IsBehind(context.Context, string, time.Time) (bool, error) {
-	if f.behindFn != nil {
-		return f.behindFn()
-	}
-
-	return false, nil
+	return DayReading{HasRead: f.hasRead}, f.hasSchedule, nil
 }
 
 func dueRow(userID string, slot time.Time) entity.ScheduledReminder {
@@ -278,12 +272,12 @@ func TestProcessDue_DowngradedUserIsNotSentAtTheOldProHour(t *testing.T) {
 		t.Errorf("expected 0 dispatched, got %d", summary.Dispatched)
 	}
 
-	// The row's schedule must be moved to the default hour so it fires at 20:00.
+	// The row's schedule must be moved to the default hour.
 	if len(reminders.nextSendAtCalls) != 1 {
 		t.Fatalf("expected the row to be rescheduled once, got %d writes", len(reminders.nextSendAtCalls))
 	}
 
-	want := time.Date(2026, 9, 30, 20, 0, 0, 0, loc)
+	want := time.Date(2026, 9, 30, entity.DefaultSendHour, 0, 0, 0, loc)
 	got := reminders.nextSendAtCalls[0].value
 	if got == nil || !got.Equal(want) {
 		t.Errorf("expected reschedule to the default hour %s, got %v", want, got)
@@ -322,5 +316,43 @@ func TestProcessDue_ProUserStillSentAtCustomHour(t *testing.T) {
 
 	if dispatches[0].UserID != "user-a" {
 		t.Errorf("expected user-a's dispatch, got %s", dispatches[0].UserID)
+	}
+}
+
+// TestReconcileDormant_WeekendRevivesToFriday pins Task 2 on the revive path: a
+// dormant weekend row woken by a new plan must be scheduled to the coming Friday,
+// not to the ordinary next slot.
+func TestReconcileDormant_WeekendRevivesToFriday(t *testing.T) {
+	loc := jakartaLocation(t)
+	now := time.Date(2026, 9, 30, 15, 0, 0, 0, loc) // Wednesday
+
+	dormant := weekendRow("user-a", time.Time{})
+	dormant.Reminder.NextSendAt = nil
+
+	reminders := &fakeReminderRepo{dormant: []entity.ScheduledReminder{dormant}}
+	devices := &fakeDeviceRepo{}
+	logs := &fakeLogRepo{}
+
+	service := New(reminders, devices, logs, nil, &fakePlanReader{state: PlanState{PlanID: "plan-1"}, ok: true}, &fakeReadingReader{}).
+		WithClock(func() time.Time { return now }).
+		WithTierProvider(testTierProvider{tier: entitlement.TierPro})
+
+	revived, err := service.ReconcileDormant(context.Background(), now, 100)
+	if err != nil {
+		t.Fatalf("reconcile dormant: %v", err)
+	}
+
+	if revived != 1 {
+		t.Fatalf("expected 1 revived row, got %d", revived)
+	}
+
+	if len(reminders.nextSendAtCalls) != 1 {
+		t.Fatalf("expected 1 next-send-at write, got %d", len(reminders.nextSendAtCalls))
+	}
+
+	want := time.Date(2026, 10, 2, 20, 0, 0, 0, loc) // Friday
+	got := reminders.nextSendAtCalls[0].value
+	if got == nil || !got.Equal(want) {
+		t.Errorf("expected revived weekend slot %s, got %v", want, got)
 	}
 }

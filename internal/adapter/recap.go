@@ -2,6 +2,7 @@ package adapter
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	analyticsrepo "qurafy-services/internal/analytics/repository"
@@ -39,7 +40,7 @@ func (a *RecapDailyStats) FindDailyStatsRange(ctx context.Context, userID string
 
 		converted = append(converted, recapentity.DailyStat{
 			Date:            parsedDate,
-			DurationSeconds: stat.DurationSeconds,
+			DurationSeconds: stat.Duration.Seconds,
 			PagesRead:       stat.PagesRead,
 			VersesRead:      stat.VersesRead,
 			SessionCount:    stat.SessionCount,
@@ -95,7 +96,14 @@ type surahNameLookup interface {
 type RecapScheduleSource struct {
 	schedules khatamrepo.ScheduleRepository
 	surahs    surahNameLookup
-	cache     map[int]recapentity.RecapSchedule
+
+	// cache memoises surah names. It is read and written from every request that
+	// builds a recap, and this adapter is a singleton, so the map must be guarded:
+	// a concurrent read and write on a Go map aborts the process outright, and a
+	// panic cannot be recovered from. mu only ever guards cache, never the
+	// repository calls, so locking it does not serialise requests behind I/O.
+	mu    sync.RWMutex
+	cache map[int]recapentity.RecapSchedule
 }
 
 // NewRecapScheduleSource builds a RecapScheduleSource adapter.
@@ -121,7 +129,9 @@ func (a *RecapScheduleSource) FindSchedulesForRecap(ctx context.Context, userID 
 		item := recapentity.RecapSchedule{
 			Date:            timeutil.DateOnly(row.ScheduledDate),
 			DayNumber:       row.DayNumber,
+			TotalDays:       row.PlanTotalDays,
 			PlanName:        row.PlanName,
+			PlanOrder:       planOrderKey(row.PlanStartDate),
 			SurahNameID:     surahNameID,
 			SurahNameArabic: surahNameArabic,
 		}
@@ -161,6 +171,18 @@ func (a *RecapScheduleSource) FindSchedulesForRecap(ctx context.Context, userID 
 	return converted, nil
 }
 
+// planOrderKey turns a plan's start date into a monotonic key so the recap can
+// tell which of two plans sharing a week is older: the lower key wins. It is a
+// plain day count, not a business value, and a zero date (an unreadable row)
+// sorts first without panicking.
+func planOrderKey(startDate time.Time) int {
+	if startDate.IsZero() {
+		return 0
+	}
+
+	return int(timeutil.DateOnly(startDate).Unix() / 86400)
+}
+
 // sessionsByDate loads the week's sessions once and groups them by local
 // schedule date, preserving the query's started_at order so the first session
 // is the day's start and the last end is the day's end.
@@ -193,33 +215,19 @@ func (a *RecapScheduleSource) sessionsByDate(ctx context.Context, userID string,
 }
 
 // buildPosition maps a stored reading position into the recap shape, resolving
-// the surah's Indonesian and Arabic names.
+// the surah's Latin and Arabic names. Tipe recap kini sama dengan tipe posisi
+// bersama (quran.Position), jadi field-nya wajib dan tak perlu pointer.
 func (a *RecapScheduleSource) buildPosition(ctx context.Context, pos khatamentity.ReadingPosition) *recapentity.RecapPosition {
 	_, surahNameID, surahNameArabic := a.resolveSurah(ctx, pos.Surah)
 
-	position := &recapentity.RecapPosition{
-		SurahName:   surahNameID,
-		SurahNameAr: surahNameArabic,
+	return &recapentity.RecapPosition{
+		Page:            pos.Page,
+		Surah:           pos.Surah,
+		Verse:           pos.Verse,
+		Juz:             pos.Juz,
+		SurahNameID:     surahNameID,
+		SurahNameArabic: surahNameArabic,
 	}
-
-	if pos.Page > 0 {
-		page := pos.Page
-		position.Page = &page
-	}
-	if pos.Surah > 0 {
-		surah := pos.Surah
-		position.Surah = &surah
-	}
-	if pos.Verse > 0 {
-		verse := pos.Verse
-		position.Verse = &verse
-	}
-	if pos.Juz > 0 {
-		juz := pos.Juz
-		position.Juz = &juz
-	}
-
-	return position
 }
 
 // resolveSurah returns the surah id, Indonesian name, and Arabic name. Names are
@@ -233,7 +241,11 @@ func (a *RecapScheduleSource) resolveSurah(ctx context.Context, surah int) (int,
 		return surah, "", ""
 	}
 
-	if cached, ok := a.cache[surah]; ok {
+	a.mu.RLock()
+	cached, ok := a.cache[surah]
+	a.mu.RUnlock()
+
+	if ok {
 		return surah, cached.SurahNameID, cached.SurahNameArabic
 	}
 
@@ -246,7 +258,14 @@ func (a *RecapScheduleSource) resolveSurah(ctx context.Context, surah int) (int,
 
 	nameArabic := quranpkg.SurahByNumber(surah).NameAr
 
-	a.cache[surah] = recapentity.RecapSchedule{SurahNameID: nameID, SurahNameArabic: nameArabic}
+	// Store without the I/O above held under the lock, then re-check so two
+	// requests racing on a cold surah resolve the same value rather than one
+	// overwriting the other's entry.
+	a.mu.Lock()
+	if _, exists := a.cache[surah]; !exists {
+		a.cache[surah] = recapentity.RecapSchedule{SurahNameID: nameID, SurahNameArabic: nameArabic}
+	}
+	a.mu.Unlock()
 
 	return surah, nameID, nameArabic
 }

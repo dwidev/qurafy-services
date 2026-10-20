@@ -94,6 +94,56 @@ func TestLeave_NonHostDoesNotTransferHost(t *testing.T) {
 	}
 }
 
+// TestLeave_OpensLeavingMembersUnfinishedSlots mengunci §3.A.4: porsi anggota
+// keluar yang BELUM selesai dibuka (open_for_relay=true, assignee dilepas) agar
+// bisa diambil anggota lain — bukan tersisa terikat dan tampil "tersembunyi".
+// Termasuk porsi 'missed' (lewat tenggat). Porsi 'done' tetap utuh (kontribusi
+// historis), porsi anggota lain tak tersentuh.
+func TestLeave_OpensLeavingMembersUnfinishedSlots(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
+	store.members[groupID] = append(store.members[groupID], repository.MemberRow{
+		UserID: "u-leaver", Role: grouventity.MemberRoleMember, ProgressVisible: true,
+		MembershipStatus: grouventity.MembershipActive, JoinedAt: time.Now(), Name: "u-leaver",
+	})
+
+	// Porsi milik u-leaver: scheduled, taken, missed, dan satu done.
+	scheduled := slot(groupID, 1, day(2026, 9, 12), 1, 1, 1, 100, grouventity.RelaySlotScheduled, "u-leaver")
+	running := slot(groupID, 2, day(2026, 9, 13), 1, 101, 1, 200, grouventity.RelaySlotTaken, "u-leaver")
+	missed := slot(groupID, 3, day(2026, 9, 11), 1, 201, 1, 300, grouventity.RelaySlotMissed, "u-leaver")
+	done := slot(groupID, 4, day(2026, 9, 14), 1, 301, 1, 400, grouventity.RelaySlotDone, "u-leaver")
+	// Porsi anggota lain harus tak tersentuh.
+	other := slot(groupID, 5, day(2026, 9, 15), 1, 401, 1, 500, grouventity.RelaySlotScheduled, "u-host")
+	store.slots[groupID] = []repository.RelaySlotRecord{scheduled, running, missed, done, other}
+
+	if err := svc.Leave(ctx, groupID, "u-leaver"); err != nil {
+		t.Fatalf("Leave: %v", err)
+	}
+
+	byID := map[string]repository.RelaySlotRecord{}
+	for _, s := range store.slots[groupID] {
+		byID[s.ID] = s
+	}
+
+	for _, id := range []string{scheduled.ID, running.ID, missed.ID} {
+		s := byID[id]
+		if !s.OpenForRelay {
+			t.Fatalf("porsi %s (belum selesai) harus open_for_relay", id)
+		}
+		if s.AssigneeID != nil {
+			t.Fatalf("porsi %s harus lepas assignee, dapat %v", id, *s.AssigneeID)
+		}
+	}
+
+	if d := byID[done.ID]; d.OpenForRelay || d.AssigneeID == nil {
+		t.Fatalf("porsi done harus utuh (tetap terikat & tidak terbuka), dapat %+v", d)
+	}
+	if o := byID[other.ID]; o.OpenForRelay || o.AssigneeID == nil {
+		t.Fatalf("porsi anggota lain tak boleh disentuh, dapat %+v", o)
+	}
+}
+
 // TestRestore_HappyPath memastikan restore membuka grup arsip kembali aktif.
 func TestRestore_HappyPath(t *testing.T) {
 	svc, store := newTestService(entitlement.TierFree)

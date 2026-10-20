@@ -269,29 +269,6 @@ func parseUUID(value string) (pgtype.UUID, error) {
 	return pgtype.UUID{Bytes: id, Valid: true}, nil
 }
 
-func mapSavedVerse(row generated.UserSavedVerse) entity.SavedVerse {
-	var notePtr *string
-	if row.Note.Valid {
-		n := row.Note.String
-		notePtr = &n
-	}
-
-	return entity.SavedVerse{
-		ID:          uuid.UUID(row.ID.Bytes).String(),
-		UserID:      uuid.UUID(row.UserID.Bytes).String(),
-		SurahNumber: int(row.SurahNumber),
-		VerseNumber: int(row.VerseNumber),
-		VerseKey:    row.VerseKey,
-		PageNumber:  int(row.PageNumber),
-		JuzNumber:   int(row.JuzNumber),
-		SurahName:   row.SurahName,
-		Type:        entity.SavedVerseType(row.Type),
-		Note:        notePtr,
-		CreatedAt:   row.CreatedAt.Time,
-		UpdatedAt:   row.UpdatedAt.Time,
-	}
-}
-
 func mapGetSavedVerseByIDRow(row generated.GetSavedVerseByIDRow) entity.SavedVerse {
 	var notePtr *string
 	if row.Note.Valid {

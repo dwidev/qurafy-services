@@ -169,7 +169,7 @@ func (q *Queries) FindActiveUserDevices(ctx context.Context, userID pgtype.UUID)
 }
 
 const findReminderSettingsByUserID = `-- name: FindReminderSettingsByUserID :one
-SELECT user_id, timezone, send_hour, quiet_hours_enabled, quiet_hours_start_minutes, quiet_hours_end_minutes, created_at, updated_at FROM user_reminder_settings WHERE user_id = $1
+SELECT user_id, timezone, send_hour, behind_send_hour, quiet_hours_enabled, quiet_hours_start_minutes, quiet_hours_end_minutes, created_at, updated_at FROM user_reminder_settings WHERE user_id = $1
 `
 
 func (q *Queries) FindReminderSettingsByUserID(ctx context.Context, userID pgtype.UUID) (UserReminderSetting, error) {
@@ -179,6 +179,7 @@ func (q *Queries) FindReminderSettingsByUserID(ctx context.Context, userID pgtyp
 		&i.UserID,
 		&i.Timezone,
 		&i.SendHour,
+		&i.BehindSendHour,
 		&i.QuietHoursEnabled,
 		&i.QuietHoursStartMinutes,
 		&i.QuietHoursEndMinutes,
@@ -254,6 +255,7 @@ SELECT
     r.last_reconciled_at,
     s.timezone,
     s.send_hour,
+    s.behind_send_hour,
     s.quiet_hours_enabled,
     s.quiet_hours_start_minutes,
     s.quiet_hours_end_minutes
@@ -274,6 +276,7 @@ type ListDormantUserRemindersRow struct {
 	LastReconciledAt       pgtype.Timestamptz
 	Timezone               string
 	SendHour               int16
+	BehindSendHour         pgtype.Int2
 	QuietHoursEnabled      bool
 	QuietHoursStartMinutes int16
 	QuietHoursEndMinutes   int16
@@ -297,6 +300,7 @@ func (q *Queries) ListDormantUserReminders(ctx context.Context, limit int32) ([]
 			&i.LastReconciledAt,
 			&i.Timezone,
 			&i.SendHour,
+			&i.BehindSendHour,
 			&i.QuietHoursEnabled,
 			&i.QuietHoursStartMinutes,
 			&i.QuietHoursEndMinutes,
@@ -321,6 +325,7 @@ SELECT
     r.last_reconciled_at,
     s.timezone,
     s.send_hour,
+    s.behind_send_hour,
     s.quiet_hours_enabled,
     s.quiet_hours_start_minutes,
     s.quiet_hours_end_minutes
@@ -347,6 +352,7 @@ type ListDueUserRemindersRow struct {
 	LastReconciledAt       pgtype.Timestamptz
 	Timezone               string
 	SendHour               int16
+	BehindSendHour         pgtype.Int2
 	QuietHoursEnabled      bool
 	QuietHoursStartMinutes int16
 	QuietHoursEndMinutes   int16
@@ -370,6 +376,7 @@ func (q *Queries) ListDueUserReminders(ctx context.Context, arg ListDueUserRemin
 			&i.LastReconciledAt,
 			&i.Timezone,
 			&i.SendHour,
+			&i.BehindSendHour,
 			&i.QuietHoursEnabled,
 			&i.QuietHoursStartMinutes,
 			&i.QuietHoursEndMinutes,
@@ -385,7 +392,7 @@ func (q *Queries) ListDueUserReminders(ctx context.Context, arg ListDueUserRemin
 }
 
 const listReminderSettingsByUserIDs = `-- name: ListReminderSettingsByUserIDs :many
-SELECT user_id, timezone, send_hour, quiet_hours_enabled, quiet_hours_start_minutes, quiet_hours_end_minutes, created_at, updated_at FROM user_reminder_settings WHERE user_id = ANY($1::uuid[])
+SELECT user_id, timezone, send_hour, behind_send_hour, quiet_hours_enabled, quiet_hours_start_minutes, quiet_hours_end_minutes, created_at, updated_at FROM user_reminder_settings WHERE user_id = ANY($1::uuid[])
 `
 
 func (q *Queries) ListReminderSettingsByUserIDs(ctx context.Context, dollar_1 []pgtype.UUID) ([]UserReminderSetting, error) {
@@ -401,6 +408,7 @@ func (q *Queries) ListReminderSettingsByUserIDs(ctx context.Context, dollar_1 []
 			&i.UserID,
 			&i.Timezone,
 			&i.SendHour,
+			&i.BehindSendHour,
 			&i.QuietHoursEnabled,
 			&i.QuietHoursStartMinutes,
 			&i.QuietHoursEndMinutes,
@@ -608,24 +616,27 @@ INSERT INTO user_reminder_settings (
     user_id,
     timezone,
     send_hour,
+    behind_send_hour,
     quiet_hours_enabled,
     quiet_hours_start_minutes,
     quiet_hours_end_minutes
-) VALUES ($1, $2, $3, $4, $5, $6)
+) VALUES ($1, $2, $3, $4, $5, $6, $7)
 ON CONFLICT (user_id) DO UPDATE SET
     timezone = EXCLUDED.timezone,
     send_hour = EXCLUDED.send_hour,
+    behind_send_hour = EXCLUDED.behind_send_hour,
     quiet_hours_enabled = EXCLUDED.quiet_hours_enabled,
     quiet_hours_start_minutes = EXCLUDED.quiet_hours_start_minutes,
     quiet_hours_end_minutes = EXCLUDED.quiet_hours_end_minutes,
     updated_at = NOW()
-RETURNING user_id, timezone, send_hour, quiet_hours_enabled, quiet_hours_start_minutes, quiet_hours_end_minutes, created_at, updated_at
+RETURNING user_id, timezone, send_hour, behind_send_hour, quiet_hours_enabled, quiet_hours_start_minutes, quiet_hours_end_minutes, created_at, updated_at
 `
 
 type UpsertReminderSettingsParams struct {
 	UserID                 pgtype.UUID
 	Timezone               string
 	SendHour               int16
+	BehindSendHour         pgtype.Int2
 	QuietHoursEnabled      bool
 	QuietHoursStartMinutes int16
 	QuietHoursEndMinutes   int16
@@ -636,6 +647,7 @@ func (q *Queries) UpsertReminderSettings(ctx context.Context, arg UpsertReminder
 		arg.UserID,
 		arg.Timezone,
 		arg.SendHour,
+		arg.BehindSendHour,
 		arg.QuietHoursEnabled,
 		arg.QuietHoursStartMinutes,
 		arg.QuietHoursEndMinutes,
@@ -645,6 +657,7 @@ func (q *Queries) UpsertReminderSettings(ctx context.Context, arg UpsertReminder
 		&i.UserID,
 		&i.Timezone,
 		&i.SendHour,
+		&i.BehindSendHour,
 		&i.QuietHoursEnabled,
 		&i.QuietHoursStartMinutes,
 		&i.QuietHoursEndMinutes,

@@ -536,3 +536,102 @@ func TestRegenerate_InvalidOperationIsRejected(t *testing.T) {
 		t.Fatalf("expected invalid request for unknown operation, got %v", err)
 	}
 }
+
+// TestRegenerate_UpcomingPlanStartsAtPlanStartDate pins that a plan whose start
+// date is still in the future (status "upcoming") is rebuilt from its start
+// date, never from today.
+func TestRegenerate_UpcomingPlanStartsAtPlanStartDate(t *testing.T) {
+	today := timeutil.Today()
+	startDate := today.AddDate(0, 0, 5)
+	newTarget := startDate.AddDate(0, 0, 10)
+
+	plan := entity.KhatamPlan{
+		ID:            "plan-1",
+		UserID:        "user-1",
+		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
+		StartDate:     startDate,
+		TargetDate:    startDate.AddDate(0, 0, 20),
+		Status:        entity.PlanStatusUpcoming,
+	}
+
+	var deletedFutureDate time.Time
+	var createdNewSchedules []entity.PlanSchedule
+	var updatedTargetDate time.Time
+
+	planRepo := &mockPlanRepo{
+		findByIDFn: func(ctx context.Context, id string) (entity.KhatamPlan, bool, error) {
+			return plan, true, nil
+		},
+		updateDateFn: func(ctx context.Context, id string, targetDate time.Time) error {
+			updatedTargetDate = targetDate
+			return nil
+		},
+	}
+
+	scheduleRepo := &mockScheduleRepo{
+		findLastCompFn: func(ctx context.Context, planID string) (entity.PlanSchedule, bool, error) {
+			return entity.PlanSchedule{}, false, nil
+		},
+		findTodayFn: func(ctx context.Context, planID string, date time.Time) (entity.PlanSchedule, bool, error) {
+			return entity.PlanSchedule{}, false, nil
+		},
+		lastKeptFn: func(ctx context.Context, planID string) (time.Time, bool, error) {
+			return time.Time{}, false, nil
+		},
+		deleteFutureFn: func(ctx context.Context, id string, scheduledDate time.Time) error {
+			deletedFutureDate = scheduledDate
+			return nil
+		},
+		findByPlanIDFn: func(ctx context.Context, planID string) ([]entity.PlanSchedule, error) {
+			return nil, nil
+		},
+		createManyFn: func(ctx context.Context, schedules []entity.PlanSchedule) error {
+			createdNewSchedules = schedules
+			return nil
+		},
+	}
+
+	ktx := &mockKhatamTx{
+		maxDayNumberFn: func(ctx context.Context, planID string) int { return 0 },
+		deleteFutureFn: func(ctx context.Context, id string, from time.Time) error {
+			deletedFutureDate = from
+			return nil
+		},
+		updateTargetDateFn: func(ctx context.Context, id string, targetDate time.Time) error {
+			updatedTargetDate = targetDate
+			return nil
+		},
+		createSchedulesFn: func(ctx context.Context, schedules []entity.PlanSchedule) error {
+			createdNewSchedules = schedules
+			return nil
+		},
+		incrementAdjustmentFn: func(context.Context, string) error { return nil },
+	}
+
+	svc := New(planRepo, scheduleRepo, nil, &mockTxBeginner{}, nil)
+	svc.newTx = func(tx database.Tx) repository.KhatamTx { return ktx }
+
+	_, _, err := svc.Regenerate(context.Background(), "plan-1", "user-1", newTarget, entity.RegenerateOperationTargetChange)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	// Target date must still be advanced to the requested date.
+	if !updatedTargetDate.Equal(newTarget) {
+		t.Errorf("expected plan target date %v, got %v", newTarget, updatedTargetDate)
+	}
+
+	// DeleteFuture must start from the plan's future start date, not today.
+	if !deletedFutureDate.Equal(startDate) {
+		t.Errorf("expected DeleteFuture to start at plan start date %v, got %v", startDate, deletedFutureDate)
+	}
+
+	if len(createdNewSchedules) == 0 {
+		t.Fatal("expected new schedules to be created")
+	}
+
+	firstNew := createdNewSchedules[0]
+	if !firstNew.ScheduledDate.Equal(startDate) {
+		t.Errorf("expected first new schedule date %v, got %v", startDate, firstNew.ScheduledDate)
+	}
+}

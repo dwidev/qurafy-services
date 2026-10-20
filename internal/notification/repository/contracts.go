@@ -44,11 +44,17 @@ type ItemRepository interface {
 	CreateDailyVerseRows(ctx context.Context, userIDs []string, verse entity.DailyVerse, localDate time.Time, payload map[string]string, dedupKey string) (int, error)
 
 	// CountSystemPushesByUserAndDate counts, per reader and local date, the pushes
-	// of the system class that reached them from the given date onward. Reminder
-	// projections are excluded by their push status, not by a category filter
-	// (BR-NOTIF-8). It is one query for a whole batch, so the flusher does not
-	// count per item.
+	// of the system class (pencapaian, hikmah, recap) that reached them from the
+	// given date onward. Reminder projections are excluded by their push status,
+	// and the kelompok category is excluded by category so it has its own
+	// allowance (BR-NOTIF-8). It is one query for a whole batch, so the flusher
+	// does not count per item.
 	CountSystemPushesByUserAndDate(ctx context.Context, userIDs []string, from time.Time) (map[string]map[string]int, error)
+
+	// CountGroupPushesByUserAndDate counts, per reader and local date, the
+	// kelompok pushes that reached them from the given date onward. It is the
+	// group class's own ceiling, separate from the system class (BR-NOTIF-14).
+	CountGroupPushesByUserAndDate(ctx context.Context, userIDs []string, from time.Time) (map[string]map[string]int, error)
 
 	MarkPushed(ctx context.Context, id string, providerMessageID string, deviceCount int, at time.Time) error
 	MarkPushFailed(ctx context.Context, id string) error

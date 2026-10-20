@@ -47,6 +47,7 @@ CREATE TABLE user_daily_reading_stats (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     activity_date DATE NOT NULL,
+    scope TEXT NOT NULL DEFAULT 'personal' CHECK (scope IN ('personal', 'group')),
     total_duration_seconds INT NOT NULL DEFAULT 0,
     total_pages_read INT NOT NULL DEFAULT 0,
     total_verses_read INT NOT NULL DEFAULT 0,
@@ -56,12 +57,14 @@ CREATE TABLE user_daily_reading_stats (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 
-    CONSTRAINT uq_user_activity_date UNIQUE (user_id, activity_date)
+    CONSTRAINT uq_user_activity_date_scope UNIQUE (user_id, activity_date, scope)
 );
 
 CREATE INDEX idx_user_daily_stats_lookup ON user_daily_reading_stats(user_id, activity_date DESC);
 CREATE INDEX idx_user_daily_stats_range ON user_daily_reading_stats(user_id, activity_date);
 ```
+
+> **Segmen scope (`personal` vs `group`).** Satu hari kini bisa punya **dua baris** rollup: `scope='personal'` (khatam pribadi) dan `scope='group'` (Khatam Bareng, `BR-GROUP-12`). `UNIQUE (user_id, activity_date, scope)` menjaga keduanya berdampingan. **Bar bertumpuk** (`weeklyOverview.bars`, `monthlyOverview.calendar`) memisahkan `durationMinutes`/`pagesRead` (personal) vs `groupDurationMinutes`/`groupPagesRead` (grup). **Total** (`weeklyOverview.totalDuration`, `monthlyOverview.totalDuration`/`totalPagesRead`, `weeksBreakdown`, `summary` total baca, `comparison`, `yearly`) **menjumlahkan kedua scope jadi satu angka**. `isTargetMet` hanya dari segmen personal; **`user_reading_streaks` tidak dipengaruhi bacaan grup** (streak & active days adalah disiplin pribadi). Sesi grup ditulis lewat `POST /khatam/groups/{groupId}/sessions` (api-contract §3.20.20). Migrasi: `0031_group_reading_sessions.sql`, `0032_reading_stats_scope.sql`.
 
 ---
 
@@ -234,6 +237,7 @@ GET /api/v1/analytics?month=3&year=2025&weekOffset=1&days=60
     "recentSessions": [
       {
         "id": "c1f729b8-18e9-4e5a-9092-75d3154be201",
+        "scope": "personal",
         "planId": "e44d3209-4081-424b-b27b-fb3eefcf2301",
         "scheduleId": "s1234567-1234-5678-90ab-cdef12345678",
         "title": "Target Khatam Ramadhan #1",
@@ -246,14 +250,16 @@ GET /api/v1/analytics?month=3&year=2025&weekOffset=1&days=60
           "surah": 5,
           "verse": 82,
           "juz": 7,
-          "surahName": "Al-Ma'idah"
+          "surahNameId": "Al-Ma'idah",
+          "surahNameArabic": "المائدة"
         },
         "endPosition": {
           "page": 130,
           "surah": 6,
           "verse": 35,
           "juz": 7,
-          "surahName": "Al-An'am"
+          "surahNameId": "Al-An'am",
+          "surahNameArabic": "الأنعام"
         },
         "pagesRead": 10,
         "versesRead": 55,
@@ -273,14 +279,16 @@ GET /api/v1/analytics?month=3&year=2025&weekOffset=1&days=60
           "surah": 5,
           "verse": 20,
           "juz": 6,
-          "surahName": "Al-Ma'idah"
+          "surahNameId": "Al-Ma'idah",
+          "surahNameArabic": "المائدة"
         },
         "endPosition": {
           "page": 120,
           "surah": 5,
           "verse": 81,
           "juz": 7,
-          "surahName": "Al-Ma'idah"
+          "surahNameId": "Al-Ma'idah",
+          "surahNameArabic": "المائدة"
         },
         "pagesRead": 10,
         "versesRead": 61,

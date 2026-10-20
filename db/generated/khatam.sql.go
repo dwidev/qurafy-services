@@ -206,9 +206,9 @@ func (q *Queries) CreateKhatamSchedule(ctx context.Context, arg CreateKhatamSche
 }
 
 const createKhatamSession = `-- name: CreateKhatamSession :one
-INSERT INTO reading_sessions (id, schedule_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now())
-RETURNING id, schedule_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at
+INSERT INTO reading_sessions (id, schedule_id, scope, group_id, relay_slot_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at)
+VALUES ($1, $2, 'personal', NULL, NULL, $3, $4, $5, $6, $7, $8, now())
+RETURNING id, schedule_id, scope, group_id, relay_slot_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at
 `
 
 type CreateKhatamSessionParams struct {
@@ -237,6 +237,9 @@ func (q *Queries) CreateKhatamSession(ctx context.Context, arg CreateKhatamSessi
 	err := row.Scan(
 		&i.ID,
 		&i.ScheduleID,
+		&i.Scope,
+		&i.GroupID,
+		&i.RelaySlotID,
 		&i.StartPosition,
 		&i.EndPosition,
 		&i.StartedAt,
@@ -370,6 +373,32 @@ type DeleteFutureKhatamSchedulesParams struct {
 
 func (q *Queries) DeleteFutureKhatamSchedules(ctx context.Context, arg DeleteFutureKhatamSchedulesParams) error {
 	_, err := q.db.Exec(ctx, deleteFutureKhatamSchedules, arg.PlanID, arg.ScheduledDate)
+	return err
+}
+
+const deletePlanPause = `-- name: DeletePlanPause :exec
+DELETE FROM plan_pauses
+WHERE id = $1
+`
+
+func (q *Queries) DeletePlanPause(ctx context.Context, id pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, deletePlanPause, id)
+	return err
+}
+
+const deleteRunningPausesByPlanID = `-- name: DeleteRunningPausesByPlanID :exec
+DELETE FROM plan_pauses
+WHERE plan_id = $1
+  AND shift_days = 0
+`
+
+// Removes every pause of a plan that has not been closed yet (shift_days = 0).
+// A finished pause always carries shift_days > 0: resume truncation and plan
+// cancellation both record the days actually paused, so zero-shift rows are
+// exactly the ones a same-day resume must discard — including every segment
+// created by extending a running pause.
+func (q *Queries) DeleteRunningPausesByPlanID(ctx context.Context, planID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, deleteRunningPausesByPlanID, planID)
 	return err
 }
 
@@ -862,6 +891,8 @@ SELECT
     ps.id AS schedule_id,
     ps.plan_id,
     kp.name AS plan_name,
+    kp.total_days AS plan_total_days,
+    kp.start_date AS plan_start_date,
     ps.day_number,
     ps.scheduled_date,
     ps.start_position,
@@ -887,6 +918,8 @@ type FindKhatamSchedulesForRecapRow struct {
 	ScheduleID       pgtype.UUID
 	PlanID           pgtype.UUID
 	PlanName         pgtype.Text
+	PlanTotalDays    int32
+	PlanStartDate    pgtype.Date
 	DayNumber        int32
 	ScheduledDate    pgtype.Date
 	StartPosition    []byte
@@ -909,6 +942,8 @@ func (q *Queries) FindKhatamSchedulesForRecap(ctx context.Context, arg FindKhata
 			&i.ScheduleID,
 			&i.PlanID,
 			&i.PlanName,
+			&i.PlanTotalDays,
+			&i.PlanStartDate,
 			&i.DayNumber,
 			&i.ScheduledDate,
 			&i.StartPosition,
@@ -928,7 +963,7 @@ func (q *Queries) FindKhatamSchedulesForRecap(ctx context.Context, arg FindKhata
 }
 
 const findKhatamSessionByID = `-- name: FindKhatamSessionByID :one
-SELECT id, schedule_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at
+SELECT id, schedule_id, scope, group_id, relay_slot_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at
 FROM reading_sessions
 WHERE id = $1
 LIMIT 1
@@ -940,6 +975,9 @@ func (q *Queries) FindKhatamSessionByID(ctx context.Context, id pgtype.UUID) (Re
 	err := row.Scan(
 		&i.ID,
 		&i.ScheduleID,
+		&i.Scope,
+		&i.GroupID,
+		&i.RelaySlotID,
 		&i.StartPosition,
 		&i.EndPosition,
 		&i.StartedAt,
@@ -952,7 +990,7 @@ func (q *Queries) FindKhatamSessionByID(ctx context.Context, id pgtype.UUID) (Re
 }
 
 const findKhatamSessionsByPlanID = `-- name: FindKhatamSessionsByPlanID :many
-SELECT rs.id, rs.schedule_id, rs.start_position, rs.end_position, rs.started_at, rs.ended_at, rs.duration_seconds, rs.request_id, rs.created_at
+SELECT rs.id, rs.schedule_id, rs.scope, rs.group_id, rs.relay_slot_id, rs.start_position, rs.end_position, rs.started_at, rs.ended_at, rs.duration_seconds, rs.request_id, rs.created_at
 FROM reading_sessions rs
 JOIN plan_schedules ps ON rs.schedule_id = ps.id
 WHERE ps.plan_id = $1
@@ -971,6 +1009,9 @@ func (q *Queries) FindKhatamSessionsByPlanID(ctx context.Context, planID pgtype.
 		if err := rows.Scan(
 			&i.ID,
 			&i.ScheduleID,
+			&i.Scope,
+			&i.GroupID,
+			&i.RelaySlotID,
 			&i.StartPosition,
 			&i.EndPosition,
 			&i.StartedAt,
@@ -990,7 +1031,7 @@ func (q *Queries) FindKhatamSessionsByPlanID(ctx context.Context, planID pgtype.
 }
 
 const findKhatamSessionsByScheduleID = `-- name: FindKhatamSessionsByScheduleID :many
-SELECT id, schedule_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at
+SELECT id, schedule_id, scope, group_id, relay_slot_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at
 FROM reading_sessions
 WHERE schedule_id = $1
 ORDER BY started_at ASC, created_at ASC
@@ -1008,6 +1049,9 @@ func (q *Queries) FindKhatamSessionsByScheduleID(ctx context.Context, scheduleID
 		if err := rows.Scan(
 			&i.ID,
 			&i.ScheduleID,
+			&i.Scope,
+			&i.GroupID,
+			&i.RelaySlotID,
 			&i.StartPosition,
 			&i.EndPosition,
 			&i.StartedAt,
@@ -1027,7 +1071,7 @@ func (q *Queries) FindKhatamSessionsByScheduleID(ctx context.Context, scheduleID
 }
 
 const findKhatamSessionsByScheduleIDs = `-- name: FindKhatamSessionsByScheduleIDs :many
-SELECT id, schedule_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at
+SELECT id, schedule_id, scope, group_id, relay_slot_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at
 FROM reading_sessions
 WHERE schedule_id = ANY($1::uuid[])
 ORDER BY started_at ASC, created_at ASC
@@ -1045,6 +1089,9 @@ func (q *Queries) FindKhatamSessionsByScheduleIDs(ctx context.Context, dollar_1 
 		if err := rows.Scan(
 			&i.ID,
 			&i.ScheduleID,
+			&i.Scope,
+			&i.GroupID,
+			&i.RelaySlotID,
 			&i.StartPosition,
 			&i.EndPosition,
 			&i.StartedAt,

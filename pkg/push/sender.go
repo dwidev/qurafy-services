@@ -14,7 +14,7 @@ type Message struct {
 	Body   string
 	Data   map[string]string
 	Tokens []string
-	// ChannelID names the Android notification channejl to post to. It must match
+	// ChannelID names the Android notification channel to post to. It must match
 	// a channel the app registers; an empty value falls back to the provider's own
 	// channel, which the app does not control.
 	ChannelID string

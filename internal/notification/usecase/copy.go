@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"strconv"
+	"strings"
 
 	"qurafy-services/internal/notification/entity"
 )
@@ -74,6 +75,36 @@ const (
 	// reader in for the detail. It never names a day missed and never compares the
 	// week with a target, so it stays inside BR-NOTIF-3.
 	recapTitle = "Rekap mingguanmu siap"
+
+	// Group copy (Khatam Bareng). {groupName} is the free-text group name, which
+	// is allowed on the lock screen (BR-NOTIF-4 exception, same as a khatam plan
+	// name). No member is ever named, no one is singled out for falling behind,
+	// and there is no ranking or comparison between members (BR-GROUP-3,
+	// BR-NOTIF-14).
+	groupTurnTitle = "Giliranmu di {groupName}"
+	groupTurnBody  = "Hari ini porsi estafetmu. Baca kapan saja hari ini — yang penting selesai sebelum hari berganti."
+
+	groupRelayOpenedTitle = "Porsi terbuka di {groupName}"
+	// {count} adalah jumlah porsi yang terbuka sekaligus; diganti angka lewat
+	// RenderRelayOpened. Satu event "N porsi terbuka" cukup satu notif per
+	// anggota, bukan satu notif per porsi (§10.2).
+	groupRelayOpenedBody = "Ada {count} porsi estafet yang siap diambil alih. Bila kamu sempat, ambillah — bantu kelompokmu melangkah."
+
+	groupMemberJoinedTitle = "Anggota baru di {groupName}"
+	groupMemberJoinedBody  = "Seseorang telah bergabung. Porsi bacaan kelompokmu sudah diperbarui — cek porsi terbarumu, ya."
+
+	// Invite-accepted is the host-only sibling of member-joined, used when someone
+	// joins a group that has NOT started yet (accepting an invitation or using the
+	// invite code). The member-joined body ("porsi bacaan sudah diperbarui") would
+	// be false here — there are no portions yet — so the wording stays about the
+	// group filling up, not about portions. It is neutral ("seseorang bergabung")
+	// because the door is the invite code, which may be a personal invitation or a
+	// shared link; the host is the only one who needs to know the roster grew.
+	groupInviteAcceptedTitle = "Undanganmu diterima"
+	groupInviteAcceptedBody  = "Seseorang bergabung ke {groupName}. Kelompokmu bertambah satu anggota — saat waktunya tiba, perjalanan akan dibagi bersama."
+
+	groupCompletedTitle = "Khatam Bareng tuntas!"
+	groupCompletedBody  = "Kelompokmu menuntaskan bacaan bersama. Terima kasih sudah menempuh perjalanan ini selangkah demi selangkah."
 )
 
 // Icons mark the category before the title is read. A collapsed push on the lock
@@ -96,6 +127,13 @@ const (
 	iconParty        = "🎉"
 	iconMoon         = "🌙"
 	iconCalendarRise = "📈"
+	// Group icons are collective, not personal: a people symbol for the shared
+	// turn, a handoff for the relay, a door for a new member, and the existing
+	// confetti reused for a group completion (the moment is collective, but the
+	// celebration is the same shape as a personal khatam).
+	iconPeople  = "👥"
+	iconHandoff = "🤝"
+	iconDoor    = "🚪"
 )
 
 var achievementIcons = map[entity.Kind]string{
@@ -107,6 +145,17 @@ var achievementIcons = map[entity.Kind]string{
 	entity.KindJuz10:           iconBook,
 	entity.KindJuz15:           iconMedal,
 	entity.KindKhatamCompleted: iconParty,
+}
+
+// groupIcons mirrors achievementIcons for the group kinds. The completed kind
+// reuses the confetti already reserved for a khatam: the celebration reads the
+// same even though the journey was shared.
+var groupIcons = map[entity.Kind]string{
+	entity.KindGroupTurnToday:      iconPeople,
+	entity.KindGroupRelayOpened:    iconHandoff,
+	entity.KindGroupMemberJoined:   iconDoor,
+	entity.KindGroupInviteAccepted: iconDoor,
+	entity.KindGroupCompleted:      iconParty,
 }
 
 // RenderHikmah composes the daily verse message. It is rendered once per date,
@@ -248,6 +297,98 @@ func AchievementKinds() []entity.Kind {
 	}
 }
 
+// GroupKinds is every group kind the catalogue can render, for the wording lint
+// and the group copy tests.
+func GroupKinds() []entity.Kind {
+	return []entity.Kind{
+		entity.KindGroupTurnToday,
+		entity.KindGroupRelayOpened,
+		entity.KindGroupMemberJoined,
+		entity.KindGroupInviteAccepted,
+		entity.KindGroupCompleted,
+	}
+}
+
+// RenderGroup composes a group notification. groupName is the free-text group
+// name, substituted for {groupName}. It must never name a member, single out
+// anyone who fell behind, or rank members against one another (BR-GROUP-3).
+func RenderGroup(kind entity.Kind, groupName string) Message {
+	message := groupCopy(kind, groupName)
+
+	if icon := groupIcons[kind]; icon != "" {
+		message.Title = icon + " " + message.Title
+	}
+
+	return message
+}
+
+// RenderRelayOpened composes the "porsi terbuka" notification with the count of
+// portions that just opened, so a batch of N openings is one notification with
+// "N porsi" rather than N identical notifications (one per portion).
+func RenderRelayOpened(groupName string, count int) Message {
+	if count < 1 {
+		count = 1
+	}
+
+	title := strings.ReplaceAll(groupRelayOpenedTitle, "{groupName}", truncateGroupName(groupName))
+	body := strings.ReplaceAll(groupRelayOpenedBody, "{count}", strconv.Itoa(count))
+
+	if icon := groupIcons[entity.KindGroupRelayOpened]; icon != "" {
+		title = icon + " " + title
+	}
+
+	return Message{Title: title, Body: body}
+}
+
+// groupCopy holds the wording without its icon, mirroring achievementCopy so the
+// voice and the icon ladder stay reviewable apart.
+func groupCopy(kind entity.Kind, groupName string) Message {
+	title := func(template string) string {
+		return strings.ReplaceAll(template, "{groupName}", truncateGroupName(groupName))
+	}
+
+	switch kind {
+	case entity.KindGroupTurnToday:
+		return Message{Title: title(groupTurnTitle), Body: groupTurnBody}
+
+	case entity.KindGroupRelayOpened:
+		return Message{Title: title(groupRelayOpenedTitle), Body: strings.ReplaceAll(groupRelayOpenedBody, "{count}", "1")}
+
+	case entity.KindGroupMemberJoined:
+		return Message{Title: title(groupMemberJoinedTitle), Body: groupMemberJoinedBody}
+
+	case entity.KindGroupInviteAccepted:
+		// Body menyebut {groupName}; judulnya tidak (sudah "Undanganmu diterima").
+		return Message{Title: title(groupInviteAcceptedTitle), Body: title(groupInviteAcceptedBody)}
+
+	case entity.KindGroupCompleted:
+		return Message{Title: groupCompletedTitle, Body: groupCompletedBody}
+
+	default:
+		// Unreachable: the storage constraint rejects an unknown kind at insert.
+		return Message{Title: groupTurnTitle, Body: groupTurnBody}
+	}
+}
+
+// maxGroupNameLen is the ceiling on the free-text group name when it appears in a
+// push title. The full name is never truncated anywhere else — the payload and the
+// body carry it verbatim — but the title competes with the icon and the prefix for
+// the lock screen's short line, and a name with no bound would push the title past
+// the point where iOS and Android ellipsize it mid-word.
+const maxGroupNameLen = 40
+
+// truncateGroupName bounds a group name for the push title. A name at or under the
+// ceiling is returned unchanged; a longer one is cut at a rune boundary and marked
+// with an ellipsis so the truncation is visible rather than a silent hard cut.
+func truncateGroupName(name string) string {
+	runes := []rune(name)
+	if len(runes) <= maxGroupNameLen {
+		return name
+	}
+
+	return string(runes[:maxGroupNameLen]) + "…"
+}
+
 // AllCopy returns every string in the catalogue, for the wording lint.
 func AllCopy() []string {
 	copy := []string{
@@ -286,6 +427,14 @@ func AllCopy() []string {
 		TotalDurationMinutes: 90,
 	})
 	copy = append(copy, sample.Title, sample.Body)
+
+	// The group bodies are assembled at run time with the group name substituted,
+	// so a sample with a dummy name is rendered here and linted alongside the
+	// constants: a banned word slipped into a renderer would otherwise be missed.
+	for _, kind := range GroupKinds() {
+		message := RenderGroup(kind, "Grup Khatam Ramadhan")
+		copy = append(copy, message.Title, message.Body)
+	}
 
 	return copy
 }

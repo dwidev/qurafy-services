@@ -26,6 +26,11 @@ type PlanRepository interface {
 	CountPausesByPlanID(context.Context, string) (int, error)
 	SumPauseShiftDaysByPlanID(context.Context, string) (int, error)
 	UpdatePause(ctx context.Context, pauseID string, endDate time.Time, shiftDays int) error
+	// DeletePause removes a pause that never took effect. Resuming on the day a
+	// pause starts means no day was actually skipped, so the row is dropped
+	// instead of being kept as a zero-length pause: it must not spend the pause
+	// quota, freeze the streak, or shift the target.
+	DeletePause(ctx context.Context, pauseID string) error
 	FindPauseRangesByUserID(context.Context, string) ([]entity.PauseRange, error)
 	// HasAnyPlan reports whether the user has ever created a plan, including
 	// ones since completed. Reminders use it to hold back their offer until the
@@ -65,14 +70,6 @@ type ScheduleRepository interface {
 	// range (keyed by the schedule's date), for the weekly recap's per-day
 	// positions and session list.
 	FindSessionsForRecap(ctx context.Context, userID string, startDate, endDate time.Time) ([]entity.RecapSessionRow, error)
-	// IsBehind reports whether the reader is currently behind: the most recent
-	// schedule day before the given date is still unread. Only the latest past
-	// day matters, so a reader who missed days and then resumed is no longer
-	// behind — the contextual reminder means "you are behind now", not "you were
-	// once behind". Historical missed rows stay untouched (BR-PAUSE-9,
-	// BR-ARCH-1); this only changes how they are read. A plan with no past
-	// schedule day is not behind.
-	IsBehind(ctx context.Context, planID string, before time.Time) (bool, error)
 }
 
 type SessionRepository interface {
@@ -95,6 +92,10 @@ type KhatamTx interface {
 	LockPlan(context.Context, string) error
 	CreatePause(context.Context, entity.PlanPause) (entity.PlanPause, error)
 	UpdatePause(context.Context, string, time.Time, int) error
+	DeletePause(context.Context, string) error
+	// DeleteRunningPauses removes every unclosed pause (shift_days = 0) of the
+	// plan, including all segments a running pause accumulated by extension.
+	DeleteRunningPauses(context.Context, string) error
 	SetPausedUntil(ctx context.Context, planID string, pausedUntil *time.Time) error
 	UpdateTargetDate(context.Context, string, time.Time) error
 	IncrementAdjustmentCount(context.Context, string) error

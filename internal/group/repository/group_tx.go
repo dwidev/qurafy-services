@@ -50,7 +50,7 @@ func newGroupTx(conn pgx.Tx) GroupTx {
 	return &groupTx{q: generated.New(conn)}
 }
 
-func (t *groupTx) CreateGroup(ctx context.Context, hostUserID, name string, mode grouventity.GroupMode, timezone string, startDate, targetDate time.Time) (GroupRecord, error) {
+func (t *groupTx) CreateGroup(ctx context.Context, hostUserID, name string, mode grouventity.GroupMode, timezone string, startDate, targetDate time.Time, isScheduled bool) (GroupRecord, error) {
 	host, err := parseUUID(hostUserID)
 	if err != nil {
 		return GroupRecord{}, err
@@ -63,6 +63,7 @@ func (t *groupTx) CreateGroup(ctx context.Context, hostUserID, name string, mode
 		HostTimezone: timezone,
 		StartDate:    date(startDate),
 		TargetDate:   date(targetDate),
+		IsScheduled:  isScheduled,
 	})
 	if err != nil {
 		return GroupRecord{}, err
@@ -164,6 +165,96 @@ func (t *groupTx) CountActiveTx(ctx context.Context, groupID string) (int, error
 	}
 
 	return int(count), nil
+}
+
+func (t *groupTx) FindMembershipTx(ctx context.Context, groupID, userID string) (MemberRecord, bool, error) {
+	group, err := parseUUID(groupID)
+	if err != nil {
+		return MemberRecord{}, false, err
+	}
+	user, err := parseUUID(userID)
+	if err != nil {
+		return MemberRecord{}, false, err
+	}
+
+	row, err := t.q.FindMembership(ctx, generated.FindMembershipParams{
+		GroupID: group,
+		UserID:  user,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return MemberRecord{}, false, nil
+		}
+		return MemberRecord{}, false, err
+	}
+
+	return mapMemberRecord(row), true, nil
+}
+
+func (t *groupTx) AcceptPendingTx(ctx context.Context, groupID, userID string) (MemberRecord, bool, error) {
+	group, err := parseUUID(groupID)
+	if err != nil {
+		return MemberRecord{}, false, err
+	}
+	user, err := parseUUID(userID)
+	if err != nil {
+		return MemberRecord{}, false, err
+	}
+
+	row, err := t.q.AcceptMembership(ctx, generated.AcceptMembershipParams{
+		GroupID: group,
+		UserID:  user,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return MemberRecord{}, false, nil
+		}
+		return MemberRecord{}, false, err
+	}
+
+	return mapMemberRecord(row), true, nil
+}
+
+// ReactivateLeftTx mengangkat keanggotaan 'left' kembali jadi 'active' memakai
+// baris yang sama. Dipakai join via kode saat pengguna pernah keluar, agar
+// tidak menabrak UNIQUE(group_id, user_id).
+func (t *groupTx) ReactivateLeftTx(ctx context.Context, groupID, userID string) (MemberRecord, bool, error) {
+	group, err := parseUUID(groupID)
+	if err != nil {
+		return MemberRecord{}, false, err
+	}
+	user, err := parseUUID(userID)
+	if err != nil {
+		return MemberRecord{}, false, err
+	}
+
+	row, err := t.q.ReactivateMembership(ctx, generated.ReactivateMembershipParams{
+		GroupID: group,
+		UserID:  user,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return MemberRecord{}, false, nil
+		}
+		return MemberRecord{}, false, err
+	}
+
+	return mapMemberRecord(row), true, nil
+}
+
+// DeletePendingTx menghapus permanen baris pending (belum ACC) sebuah grup di
+// dalam transaksi. Dipakai force start: mereka yang tak menyatakan terima.
+func (t *groupTx) DeletePendingTx(ctx context.Context, groupID string) (int, error) {
+	group, err := parseUUID(groupID)
+	if err != nil {
+		return 0, err
+	}
+
+	affected, err := t.q.DeletePendingMembers(ctx, group)
+	if err != nil {
+		return 0, err
+	}
+	return int(affected), nil
 }
 
 // slotJSON adalah bentuk JSON per porsi yang dibaca CreateRelaySlots.

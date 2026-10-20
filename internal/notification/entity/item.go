@@ -19,18 +19,22 @@ const (
 	// silence achievements and still want the recap, and the filter needs to tell
 	// the two apart.
 	CategoryRecap Category = "recap"
+	// CategoryKelompok is a Khatam Bareng group event. It is a category of its
+	// own so a reader can silence the whole group without silencing personal
+	// reading reminders (BR-NOTIF-14).
+	CategoryKelompok Category = "kelompok"
 )
 
 // FilterableCategories lists the categories the app offers as filters, in the
 // order it presents them.
 func FilterableCategories() []Category {
-	return []Category{CategoryReminder, CategoryPencapaian, CategoryHikmah, CategoryRecap}
+	return []Category{CategoryReminder, CategoryPencapaian, CategoryHikmah, CategoryRecap, CategoryKelompok}
 }
 
 // IsValidCategory reports whether the value is one of the known categories.
 func IsValidCategory(value string) bool {
 	switch Category(value) {
-	case CategoryReminder, CategoryPencapaian, CategoryHikmah, CategoryRecap:
+	case CategoryReminder, CategoryPencapaian, CategoryHikmah, CategoryRecap, CategoryKelompok:
 		return true
 	default:
 		return false
@@ -43,20 +47,25 @@ func IsValidCategory(value string) bool {
 type Kind string
 
 const (
-	KindDaily           Kind = "daily"
-	KindWeekend         Kind = "weekend"
-	KindBehind          Kind = "behind"
-	KindResume          Kind = "resume"
-	KindFirstPlan       Kind = "first_plan"
-	KindKhatamCompleted Kind = "khatam_completed"
-	KindStreak7         Kind = "streak_7"
-	KindStreak30        Kind = "streak_30"
-	KindStreak100       Kind = "streak_100"
-	KindJuz5            Kind = "juz_5"
-	KindJuz10           Kind = "juz_10"
-	KindJuz15           Kind = "juz_15"
-	KindDailyVerse      Kind = "daily_verse"
-	KindWeeklyRecap     Kind = "weekly_recap"
+	KindDaily               Kind = "daily"
+	KindWeekend             Kind = "weekend"
+	KindBehind              Kind = "behind"
+	KindResume              Kind = "resume"
+	KindFirstPlan           Kind = "first_plan"
+	KindKhatamCompleted     Kind = "khatam_completed"
+	KindStreak7             Kind = "streak_7"
+	KindStreak30            Kind = "streak_30"
+	KindStreak100           Kind = "streak_100"
+	KindJuz5                Kind = "juz_5"
+	KindJuz10               Kind = "juz_10"
+	KindJuz15               Kind = "juz_15"
+	KindDailyVerse          Kind = "daily_verse"
+	KindWeeklyRecap         Kind = "weekly_recap"
+	KindGroupTurnToday      Kind = "group_turn_today"
+	KindGroupRelayOpened    Kind = "group_relay_opened"
+	KindGroupMemberJoined   Kind = "group_member_joined"
+	KindGroupInviteAccepted Kind = "group_invite_accepted"
+	KindGroupCompleted      Kind = "group_completed"
 )
 
 // CategoryOf reports the category a kind belongs to. An unknown kind falls to
@@ -70,6 +79,8 @@ func CategoryOf(kind Kind) Category {
 		return CategoryHikmah
 	case KindWeeklyRecap:
 		return CategoryRecap
+	case KindGroupTurnToday, KindGroupRelayOpened, KindGroupMemberJoined, KindGroupInviteAccepted, KindGroupCompleted:
+		return CategoryKelompok
 	default:
 		return CategoryPencapaian
 	}
@@ -84,7 +95,8 @@ func IsValidKind(value string) bool {
 		KindStreak7, KindStreak30, KindStreak100,
 		KindJuz5, KindJuz10, KindJuz15,
 		KindDailyVerse,
-		KindWeeklyRecap:
+		KindWeeklyRecap,
+		KindGroupTurnToday, KindGroupRelayOpened, KindGroupMemberJoined, KindGroupInviteAccepted, KindGroupCompleted:
 		return true
 	default:
 		return false
@@ -110,9 +122,9 @@ const (
 	PushFailed PushStatus = "failed"
 	// PushSkipped means there was no device to deliver to.
 	PushSkipped PushStatus = "skipped"
-	// PushSuppressed means quiet hours or the system daily cap stopped it. It is
-	// never retried: a push landing at a random later hour is exactly what the
-	// quiet hours rule exists to prevent.
+	// PushSuppressed means quiet hours or a daily ceiling (the system cap or the
+	// group cap) stopped it. It is never retried: a push landing at a random
+	// later hour is exactly what the quiet hours rule exists to prevent.
 	PushSuppressed PushStatus = "suppressed"
 )
 
@@ -148,6 +160,34 @@ func (i Item) IsRead() bool {
 // MaxListLimit bounds how many items one page may carry, matching the shared
 // pagination ceiling.
 const MaxListLimit = 50
+
+// MaxSystemPushesPerDay is the ceiling on pushes outside the reminder class, on
+// one local day (BR-NOTIF-8). It exists because exempting system notifications
+// from the reminder quota without a ceiling of their own would let a day hold
+// three reminders plus a verse plus an achievement burst — exactly the
+// over-notification problem the reminder quota was built to prevent.
+//
+// It covers the "system" class only: pencapaian, hikmah, and recap. The
+// kelompok category is a separate frequency class with its own ceiling
+// (MaxGroupPushesPerDay), so a group turn is never starved by an achievement
+// or verse that landed first (BR-NOTIF-14).
+const MaxSystemPushesPerDay = 1
+
+// MaxGroupPushesPerDay is the ceiling on kelompok pushes on one local day,
+// separate from the system class (BR-NOTIF-14). Group events — a turn today,
+// a relay opened, members joining, a group completing — can legitimately stack
+// in one day, so they are given their own allowance instead of competing with
+// achievements and the daily verse for the single system slot. The ceiling is
+// deliberately higher than the system class because several distinct events may
+// fire for one reader on the same day; the per-event dedup keys still prevent
+// the same event from being announced twice.
+//
+// Raised from 5 to 10: a busy day could already spend the whole budget before
+// "porsi terbuka" (relay-opened) landed — a run of members joining plus the
+// day's turn, all FIFO ahead of it, left relay-opened suppressed even though it
+// is the one event a member can still act on. Ten leaves headroom for the
+// actionable relay-opened push without opening the door to an unbounded day.
+const MaxGroupPushesPerDay = 10
 
 // RetentionDays is how long a notification row is kept before pruning. It never
 // touches reminder_logs, reading history, or reflections (BR-NOTIF-12).

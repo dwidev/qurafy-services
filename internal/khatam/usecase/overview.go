@@ -113,14 +113,15 @@ func (s *Service) Overview(ctx context.Context, planID, userID string) (entity.P
 
 	overview := entity.PlanOverview{
 		Plan: entity.PlanSummary{
-			ID:          plan.ID,
-			Name:        plan.Name,
-			StartDate:   plan.StartDate,
-			TargetDate:  plan.TargetDate,
-			Status:      plan.Status,
-			IsPaused:    plan.IsPaused,
-			PausedUntil: plan.PausedUntil,
-			Pauses:      plan.Pauses,
+			ID:           plan.ID,
+			Name:         plan.Name,
+			StartDate:    plan.StartDate,
+			TargetDate:   plan.TargetDate,
+			Status:       plan.Status,
+			IsPaused:     plan.IsPaused,
+			PausedUntil:  plan.PausedUntil,
+			Pauses:       plan.Pauses,
+			IsFullKhatam: plan.IsFullKhatam,
 		},
 		Progress: entity.OverviewProgress{
 			DayNumber:         progress.dayNumber,

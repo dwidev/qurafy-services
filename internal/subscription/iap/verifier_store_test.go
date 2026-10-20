@@ -44,7 +44,7 @@ func TestMultiVerifier_RoutesByProvider(t *testing.T) {
 }
 
 func TestPlayOIDCVerifier_RejectsMissingBearer(t *testing.T) {
-	verifier := iap.NewPlayOIDCVerifier("https://example.com/webhook")
+	verifier := iap.NewPlayOIDCVerifier("https://example.com/webhook", "")
 
 	req := httptest.NewRequest(http.MethodPost, "/", nil)
 	if err := verifier.Verify(iap.ProviderPlayStore, req, nil); !errors.Is(err, iap.ErrUnsigned) {
@@ -53,7 +53,7 @@ func TestPlayOIDCVerifier_RejectsMissingBearer(t *testing.T) {
 }
 
 func TestPlayOIDCVerifier_EmptyAudienceIsUnconfigured(t *testing.T) {
-	verifier := iap.NewPlayOIDCVerifier("")
+	verifier := iap.NewPlayOIDCVerifier("", "")
 
 	req := httptest.NewRequest(http.MethodPost, "/", nil)
 	req.Header.Set("Authorization", "Bearer whatever")
@@ -64,7 +64,7 @@ func TestPlayOIDCVerifier_EmptyAudienceIsUnconfigured(t *testing.T) {
 }
 
 func TestPlayOIDCVerifier_AcceptsValidatedToken(t *testing.T) {
-	verifier := iap.NewPlayOIDCVerifier("https://example.com/webhook")
+	verifier := iap.NewPlayOIDCVerifier("https://example.com/webhook", "")
 	verifier.SetValidatorForTest(func(_ context.Context, token, audience string) error {
 		if token != "good-token" || audience != "https://example.com/webhook" {
 			return errors.New("unexpected token or audience")
@@ -81,7 +81,7 @@ func TestPlayOIDCVerifier_AcceptsValidatedToken(t *testing.T) {
 }
 
 func TestAppleNotificationVerifier_RejectsWithoutRoots(t *testing.T) {
-	verifier, err := iap.NewAppleNotificationVerifier(nil)
+	verifier, err := iap.NewAppleNotificationVerifier(nil, "")
 	if err != nil {
 		t.Fatalf("build verifier: %v", err)
 	}
@@ -94,7 +94,7 @@ func TestAppleNotificationVerifier_RejectsWithoutRoots(t *testing.T) {
 func TestAppleNotificationVerifier_VerifiesSignedPayload(t *testing.T) {
 	rootPEM, leafKey := makeAppleTestChain(t)
 
-	verifier, err := iap.NewAppleNotificationVerifier(rootPEM)
+	verifier, err := iap.NewAppleNotificationVerifier(rootPEM, "")
 	if err != nil {
 		t.Fatalf("build verifier: %v", err)
 	}
@@ -113,7 +113,7 @@ func TestAppleNotificationVerifier_VerifiesSignedPayload(t *testing.T) {
 func TestAppleNotificationVerifier_RejectsTamperedPayload(t *testing.T) {
 	rootPEM, leafKey := makeAppleTestChain(t)
 
-	verifier, _ := iap.NewAppleNotificationVerifier(rootPEM)
+	verifier, _ := iap.NewAppleNotificationVerifier(rootPEM, "")
 	verifier.SetChainVerifierForTest(func(*x509.Certificate, []*x509.Certificate) error { return nil })
 
 	// Sign one payload, then present a different one with the same signature.
@@ -130,6 +130,114 @@ func TestAppleNotificationVerifier_RejectsTamperedPayload(t *testing.T) {
 type stubVerifier struct{ err error }
 
 func (s *stubVerifier) Verify(string, *http.Request, []byte) error { return s.err }
+
+// TestAppleNotificationVerifier_BindsBundleID guards that a validly signed
+// notification is only accepted when its payload names this app's bundle. The
+// signature and chain are genuine here; only the bundleId differs, which is
+// exactly the case a signature check alone would let through.
+func TestAppleNotificationVerifier_BindsBundleID(t *testing.T) {
+	rootPEM, leafKey := makeAppleTestChain(t)
+
+	cases := []struct {
+		name     string
+		bundleID string
+		payload  string
+		wantErr  bool
+	}{
+		{
+			name:     "matching bundle is accepted",
+			bundleID: "com.qurafy.app",
+			payload:  `{"notificationType":"DID_RENEW","data":{"bundleId":"com.qurafy.app"}}`,
+		},
+		{
+			name:     "another app's bundle is rejected",
+			bundleID: "com.qurafy.app",
+			payload:  `{"notificationType":"DID_RENEW","data":{"bundleId":"com.other.app"}}`,
+			wantErr:  true,
+		},
+		{
+			name:     "missing bundle is rejected when a bundle is required",
+			bundleID: "com.qurafy.app",
+			payload:  `{"notificationType":"DID_RENEW"}`,
+			wantErr:  true,
+		},
+		{
+			name:     "empty configured bundle disables the check",
+			bundleID: "",
+			payload:  `{"notificationType":"DID_RENEW","data":{"bundleId":"anything"}}`,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			verifier, err := iap.NewAppleNotificationVerifier(rootPEM, tc.bundleID)
+			if err != nil {
+				t.Fatalf("build verifier: %v", err)
+			}
+			verifier.SetChainVerifierForTest(func(*x509.Certificate, []*x509.Certificate) error { return nil })
+
+			signed := signAppleJWS(t, leafKey, tc.payload)
+
+			body, _ := json.Marshal(map[string]string{"signedPayload": signed})
+			err = verifier.Verify(iap.ProviderAppStore, nil, body)
+
+			if tc.wantErr && err == nil {
+				t.Fatal("expected the notification to be rejected, got nil")
+			}
+			if !tc.wantErr && err != nil {
+				t.Fatalf("expected the notification to be accepted, got %v", err)
+			}
+		})
+	}
+}
+
+// TestPlayOIDCVerifier_BindsPackageName guards that a Google-signed push is only
+// accepted when its developer notification names this app's package. The OIDC
+// token is stubbed to pass, so only the package binding decides the outcome.
+func TestPlayOIDCVerifier_BindsPackageName(t *testing.T) {
+	envelope := func(packageName string) []byte {
+		inner := `{"packageName":"` + packageName + `","subscriptionNotification":{"version":"1.0","notificationType":2,"purchaseToken":"tok"}}`
+		wrapped, _ := json.Marshal(map[string]any{
+			"message": map[string]string{
+				"messageId": "msg-1",
+				"data":      base64.StdEncoding.EncodeToString([]byte(inner)),
+			},
+		})
+
+		return wrapped
+	}
+
+	cases := []struct {
+		name        string
+		packageName string
+		body        []byte
+		wantErr     bool
+	}{
+		{"matching package is accepted", "com.qurafy.app", envelope("com.qurafy.app"), false},
+		{"another package is rejected", "com.qurafy.app", envelope("com.other.app"), true},
+		{"missing package is rejected when required", "com.qurafy.app", []byte(`{"message":{"data":""}}`), true},
+		{"empty configured package disables the check", "", envelope("com.other.app"), false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			verifier := iap.NewPlayOIDCVerifier("https://example.com/webhook", tc.packageName)
+			verifier.SetValidatorForTest(func(context.Context, string, string) error { return nil })
+
+			req := httptest.NewRequest(http.MethodPost, "/", nil)
+			req.Header.Set("Authorization", "Bearer good-token")
+
+			err := verifier.Verify(iap.ProviderPlayStore, req, tc.body)
+
+			if tc.wantErr && err == nil {
+				t.Fatal("expected the notification to be rejected, got nil")
+			}
+			if !tc.wantErr && err != nil {
+				t.Fatalf("expected the notification to be accepted, got %v", err)
+			}
+		})
+	}
+}
 
 func splitJWS(signed string) [3]string {
 	var out [3]string

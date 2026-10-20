@@ -21,6 +21,7 @@ import (
 	settingshandler "qurafy-services/internal/settings/handler"
 	subscriptionhandler "qurafy-services/internal/subscription/handler"
 	"qurafy-services/internal/subscription/iap"
+	userhandler "qurafy-services/internal/user/handler"
 )
 
 type handlers struct {
@@ -35,21 +36,23 @@ type handlers struct {
 	reminder     *reminderhandler.Handler
 	notification *notificationhandler.Handler
 	subscription *subscriptionhandler.Handler
+	user         *userhandler.Handler
 }
 
 func buildHandlers(svc *services, verifier iap.Verifier, logger *slog.Logger) *handlers {
 	return &handlers{
 		auth:         authhandler.New(svc.auth),
 		khatam:       khatamhandler.New(svc.khatam),
-		group:        grouphandler.New(svc.group),
+		group:        grouphandler.New(svc.group).WithLogger(logger),
 		quran:        quranhandler.New(svc.quran),
 		settings:     settingshandler.New(svc.settings),
 		savedVerse:   savedversehandler.New(svc.savedVerse),
 		analytics:    analyticshandler.New(svc.analytics),
 		recap:        recaphandler.New(svc.recap),
 		reminder:     reminderhandler.New(svc.reminder),
-		notification: notificationhandler.New(svc.notification),
+		notification: notificationhandler.New(svc.notification).WithLogger(logger),
 		subscription: subscriptionhandler.New(svc.subscription, verifier, logger),
+		user:         userhandler.New(svc.user),
 	}
 }
 
@@ -96,11 +99,11 @@ func buildIAPVerifier(cfg appconfig.Config) iap.Verifier {
 	verifiers := make(map[string]iap.Verifier)
 
 	if cfg.PlayPubSubAudience != "" {
-		verifiers[iap.ProviderPlayStore] = iap.NewPlayOIDCVerifier(cfg.PlayPubSubAudience)
+		verifiers[iap.ProviderPlayStore] = iap.NewPlayOIDCVerifier(cfg.PlayPubSubAudience, cfg.PlayPackageName)
 	}
 
 	if cfg.AppleRootCAsPEM != "" {
-		if appleVerifier, err := iap.NewAppleNotificationVerifier([]byte(cfg.AppleRootCAsPEM)); err == nil {
+		if appleVerifier, err := iap.NewAppleNotificationVerifier([]byte(cfg.AppleRootCAsPEM), cfg.AppleBundleID); err == nil {
 			verifiers[iap.ProviderAppStore] = appleVerifier
 		}
 	}
@@ -122,6 +125,13 @@ func buildIAPVerifier(cfg appconfig.Config) iap.Verifier {
 }
 
 func (c *Container) Router(logger *slog.Logger) http.Handler {
+	// Tag everything the HTTP surface logs with its component, mirroring the job
+	// loggers. One field then separates request traffic from background work in
+	// the shared stream.
+	if logger != nil {
+		logger = logger.With("component", "http")
+	}
+
 	return httpserver.NewRouter(logger, httpserver.Dependencies{
 		DB:             c.DB,
 		AuthReady:      c.authReady,
@@ -129,16 +139,20 @@ func (c *Container) Router(logger *slog.Logger) http.Handler {
 		Auth:           c.handlers.auth,
 		AuthMiddleware: appmiddleware.JWTAuth(c.svc.auth),
 		RateLimiter:    appmiddleware.RateLimit(c.Redis, 60, time.Minute),
-		BasicAuth:      appmiddleware.BasicAuth(c.cfg.BasicAuthUser, c.cfg.BasicAuthPassword),
-		Khatam:         c.handlers.khatam,
-		Group:          c.handlers.group,
-		Quran:          c.handlers.quran,
-		Settings:       c.handlers.settings,
-		SavedVerse:     c.handlers.savedVerse,
-		Analytics:      c.handlers.analytics,
-		Recaps:         c.handlers.recap,
-		Reminders:      c.handlers.reminder,
-		Notifications:  c.handlers.notification,
-		Subscriptions:  c.handlers.subscription,
+		// Limiter khusus /join: kode undangan 6 karakter (30 bit) harus dijaga
+		// ketat dari brute-force, jauh di bawah batas umum 60/menit.
+		JoinRateLimiter: appmiddleware.RateLimit(c.Redis, 10, time.Minute),
+		BasicAuth:       appmiddleware.BasicAuth(c.cfg.BasicAuthUser, c.cfg.BasicAuthPassword),
+		Khatam:          c.handlers.khatam,
+		Group:           c.handlers.group,
+		Quran:           c.handlers.quran,
+		Settings:        c.handlers.settings,
+		SavedVerse:      c.handlers.savedVerse,
+		Analytics:       c.handlers.analytics,
+		Recaps:          c.handlers.recap,
+		Reminders:       c.handlers.reminder,
+		Notifications:   c.handlers.notification,
+		Subscriptions:   c.handlers.subscription,
+		User:            c.handlers.user,
 	})
 }

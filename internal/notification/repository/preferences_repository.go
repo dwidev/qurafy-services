@@ -59,6 +59,7 @@ func (r *preferencesRepository) Upsert(ctx context.Context, preferences entity.P
 		UserID:            parsed,
 		HikmahEnabled:     preferences.HikmahEnabled,
 		PencapaianEnabled: preferences.PencapaianEnabled,
+		GroupEnabled:      preferences.GroupEnabled,
 	})
 	if err != nil {
 		return entity.Preferences{}, err

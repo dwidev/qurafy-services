@@ -50,8 +50,9 @@ Kode berikut **belum** masuk review dan tidak boleh diasumsikan bersih:
 | **SEC-INF-1** | `sslmode=disable` di semua koneksi DB + Redis tanpa auth/TLS | **Medium** | Open | Tinggi |
 | **SEC-AUTH-1** | Blacklist token: Redis error → fail-closed → seluruh API terautentikasi bisa Down (DoS) | **Medium** | Open | Sedang |
 | **SEC-VAL-1** | Query param numerik di beberapa handler mengabaikan error parse (`strconv.Atoi`) | **Low** | Open | Tinggi |
+| **SEC-RL-2** | Route `/khatam/groups/*` tanpa rate limit; kode undangan 6 karakter (30 bit) → brute-force `/join` | **Medium** | Fixed | Tinggi |
 
-**Skor prioritas perbaikan (urutan di roadmap):** `SEC-AC-1` → `SEC-AC-2` + `SEC-SEC-1` → `SEC-RL-1` → `SEC-WHK-1` → `SEC-INF-1` → `SEC-AUTH-1` → `SEC-VAL-1`.
+**Skor prioritas perbaikan (urutan di roadmap):** `SEC-AC-1` → `SEC-AC-2` + `SEC-SEC-1` → `SEC-RL-1` → `SEC-WHK-1` → `SEC-INF-1` → `SEC-AUTH-1` → `SEC-VAL-1` → `SEC-RL-2`.
 
 ---
 
@@ -221,6 +222,39 @@ if err != nil {
 **Resolusi — Fase S3 (✅ selesai).** `RateLimit` sekarang memiliki in-memory fallback (`memoryLimiter`) yang aktif saat Redis error. `Store.Incr` error → fallback increment → jika melebihi limit, tetap 429. Fallback ini terbatas per proses, tetapi menjaga rate limiter tetap fail-closed. Test `TestRateLimit_RedisError_FallsBackToMemory` ditambahkan.
 
 **Sisa risiko (diterima / dipindahkan ke backlog).** Masalah `r.RemoteAddr` di belakang reverse proxy belum diperbaiki karena memerlukan setup `RealIP` yang mengenal proxy tepercaya. Ini bukan kelemahan rate-limit saat ini, tapi membuat limiter anonim kurang akurat. Catat sebagai hardening S4.
+
+---
+
+### SEC-RL-2 — Route groups tanpa rate limit + kode undangan 6 karakter {#sec-rl-2}
+
+| Field | Nilai |
+|---|---|
+| **Severity** | **Medium** |
+| **Status** | **Fixed** |
+| **Keyakinan** | Tinggi |
+| **Kelas** | OWASP A04 — Insecure Design / A07 — Auth Failures |
+| **Pemilik** | Group + Router |
+
+**Deskripsi.** Route `/api/v1/khatam/groups/*` dipasang hanya dengan `AuthMiddleware`, tanpa `RateLimiter` (beda dari `/auth`, `/subscriptions`, dan `/khatam` yang memasangnya eksplisit). Endpoint `POST /join` menerima kode undangan, dan kode tampil sengaja dipendekkan menjadi **6 karakter** base32 (32⁶ ≈ 1,07 miliar, **30 bit**). Gabungan keduanya membuat `/join` bisa disapu brute-force tanpa hambatan: pada 8 karakter (40 bit) risikonya kecil, tetapi pada 6 karakter tanpa throttle jendela serangan terbuka lebar.
+
+**Bukti.** `internal/httpserver/router.go` — sebelumnya:
+
+```go
+api.Route("/khatam/groups", func(groups chi.Router) {
+    groups.Use(dependencies.AuthMiddleware)   // ⚠️ tanpa RateLimiter
+    ...
+    groups.Post("/join", dependencies.Group.Join)
+})
+```
+
+**Perbaikan.**
+
+1. Pasang `RateLimiter` (60/menit) sebagai baseline di seluruh route `/khatam/groups`.
+2. Pasang limiter **khusus** `JoinRateLimiter` (10/menit, per user) pada `POST /join`, karena kode 6 karakter menuntut batas jauh di bawah batas umum.
+3. `generateInviteCode` menghasilkan kode 6 karakter base32 tanpa prefix, dengan rejection-sampling agar pemilihan simbol bebas bias bila alfabet kelak berubah.
+4. Test `TestGenerateInviteCode_Format` mengunci panjang 6 + alfabet valid.
+
+**Sisa risiko (diterima).** Ruang kode 30 bit tetap jauh lebih kecil dari 40 bit sebelumnya. Risiko dikelola berlapis: (a) limiter 10/menit per user pada `/join`, (b) `/join` butuh JWT sehingga penyerang harus punya akun, (c) undangan berumur 7 hari dan bisa ditutup host. Bila kelak `/join` dibuka lebih longgar atau kode dibuat sekali-pakai, tinjau ulang panjang kode.
 
 ---
 

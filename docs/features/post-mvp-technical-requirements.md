@@ -76,10 +76,12 @@ Catatan desain:
 
 1. **Mulai.** Bila jadwal hari ini **belum** `completed`, `start_date` = hari ini. Bila hari ini sudah `completed`, `start_date` = besok — pengguna tidak menerima pergeseran target untuk hari yang sudah ia baca. Perilaku ini sama dengan regenerate yang sudah ada (`internal/khatam/usecase/regenerate.go`, yang memulai dari besok bila hari ini selesai).
 2. **Selesai.** `end_date` wajib diisi (`BR-PAUSE-4`) dan harus `>= start_date`. Jeda tanpa tanggal selesai ditolak.
-3. **Perpanjangan.** `POST pause` saat rencana sedang dijeda (`paused_until IS NOT NULL`) membuat baris baru dengan `sequence + 1` dan `start_date = end_date baris sebelumnya + 1 hari`, sehingga gabungan rentangnya bersambung tanpa celah dan tanpa tumpang tindih. Dihitung sebagai jeda baru terhadap batas `BR-PAUSE-5` (`BR-PAUSE-6`). Pause yang dinyatakan setelah jeda sebelumnya berakhir adalah jeda baru yang mulai hari ini, bukan perpanjangan.
+3. **Perpanjangan.** `POST pause` saat rencana sedang dijeda (`paused_until IS NOT NULL`) membuat baris baru dengan `sequence + 1` dan `start_date = end_date baris sebelumnya + 1 hari`, sehingga gabungan rentangnya bersambung tanpa celah dan tanpa tumpang tindih. Dihitung sebagai jeda baru terhadap batas `BR-PAUSE-5` (`BR-PAUSE-6`). Pause yang dinyatakan setelah jeda sebelumnya berakhir adalah jeda baru yang mulai hari ini, bukan perpanjangan. Perpanjangan **hanya** berlaku bila baris terakhir benar-benar sedang berjalan: `shift_days = 0` (belum di-resume) dan `start_date <= hari ini`. Baris yang sudah di-resume adalah riwayat, dan baris yang mulai di masa depan belum berjalan; menyambung ke salah satunya akan melahirkan jeda yang mulai di masa depan, yang tidak dapat di-resume tanpa melanggar `ck_plan_pauses_range`.
 4. **Resume lebih awal.** Bila resume dipanggil sebelum `end_date`, baris jeda **dipotong**: `end_date` diisi tanggal resume dan `shift_days` diisi lama aktual. Tanpa pemotongan, hari setelah resume tetap dianggap beku — pengguna kehilangan rentetan dan kalender menandai hari yang seharusnya ia baca sebagai `paused`. Ini metadata jeda, bukan data pengguna, jadi tidak menyentuh §2.3 PRD.
-5. **Akhir jeda tanpa resume.** Bila `paused_until` sudah lewat dan pengguna belum memanggil resume, resume dijalankan **malas** pada request berikutnya (lihat §1.7). Tidak ada scheduler.
-6. **Batas paket** dibaca lewat `pkg/entitlement` (`Resolver`, bawaan Gratis). Gratis: 3 hari per jeda, 2 kali per rencana (total pergeseran maksimal 6 hari). Pro: 30 hari per jeda, 6 kali per rencana, total pergeseran maksimal 90 hari. Pembekuan rentetan berlaku untuk semua paket.
+5. **Resume pada hari jeda mulai.** Bila resume dipanggil pada hari yang sama dengan `start_date`, **tidak ada hari yang terlewat**, sehingga jeda **dibatalkan**, bukan dicatat sebagai jeda berdurasi nol: baris `plan_pauses` dihapus, `paused_until` dikosongkan, `target_date` tidak bergeser, kuota jeda dan kuota total pergeseran tidak terpakai, rentetan tidak dibekukan, dan jadwal tidak disusun ulang. Mencatatnya sebagai jeda satu hari akan membebani pengguna untuk hari yang tidak pernah hilang, dan ini cerminan aturan §1.3 butir 1 ("pengguna tidak menerima pergeseran target untuk hari yang sudah ia baca").
+6. **Resume sebelum jeda mulai.** `resume_date < start_date` tidak pernah sah pada rencana yang sehat, karena `start_date` selalu hari ini atau besok dan tidak boleh berada di masa depan. Bila keadaan tersimpan tidak konsisten sampai kondisi ini terjadi, resume ditolak `PAUSE_NOT_STARTED` (409) dan tidak menulis apa pun — memotongnya akan menulis `end_date < start_date` dan melanggar `ck_plan_pauses_range`. Resume malas (§1.7) memperlakukan keadaan ini sebagai no-op agar jalur baca tidak gagal.
+7. **Akhir jeda tanpa resume.** Bila `paused_until` sudah lewat dan pengguna belum memanggil resume, resume dijalankan **malas** pada request berikutnya (lihat §1.7). Tidak ada scheduler.
+8. **Batas paket** dibaca lewat `pkg/entitlement` (`Resolver`, bawaan Gratis). Gratis: 3 hari per jeda, 2 kali per rencana (total pergeseran maksimal 6 hari). Pro: 30 hari per jeda, 6 kali per rencana, total pergeseran maksimal 90 hari. Pembekuan rentetan berlaku untuk semua paket.
 
 ### 1.3.1 Alasan Jeda
 
@@ -159,10 +161,12 @@ Batas total pergeseran diperiksa saat pause memakai **proyeksi** (`SUM(shift_day
 | `400` | `PAUSE_END_DATE_REQUIRED` | `endDate` kosong atau bukan format `YYYY-MM-DD`. |
 | `400` | `PAUSE_REASON_INVALID` | `reasonCode` tidak dikenal, atau `reasonNote` diisi tanpa `reasonCode`. |
 | `400` | `PAUSE_REASON_NOTE_TOO_LONG` | `reasonNote` melampaui 280 karakter. |
-| `400` | `INVALID_REQUEST` | `endDate` sebelum tanggal mulai jeda, atau payload tidak valid. |
+| `400` | `PAUSE_RANGE_INVALID` | `endDate` sebelum tanggal mulai jeda. |
+| `400` | `INVALID_REQUEST` | Payload tidak valid. |
 | `404` | `KHATAM_PLAN_NOT_FOUND` | Rencana tidak ada atau bukan milik pengguna. |
 | `409` | `KHATAM_PLAN_NOT_ACTIVE` | Rencana sudah `completed`/`cancelled`; jeda dan resume tidak berlaku. |
 | `409` | `PLAN_NOT_PAUSED` | Resume diminta pada rencana yang tidak sedang dijeda. |
+| `409` | `PAUSE_NOT_STARTED` | Resume diminta sebelum tanggal mulai jeda; keadaan tidak konsisten, tidak ada yang ditulis. |
 | `422` | `PAUSE_DURATION_EXCEEDED` | Panjang jeda melampaui batas paket. |
 | `422` | `PAUSE_COUNT_EXCEEDED` | Jumlah jeda per rencana melampaui batas paket. |
 | `422` | `PAUSE_TOTAL_SHIFT_EXCEEDED` | Total pergeseran target melampaui batas paket. |
@@ -182,6 +186,9 @@ Semua pesan penolakan menyebut batas yang dilampaui beserta angkanya, tanpa baha
 - [ ] Baris dalam rentang jeda yang `completed`, punya sesi, atau punya refleksi tidak ikut dibersihkan saat resume; regenerasi tidak menghapus baris yang punya sesi/refleksi.
 - [ ] Resume melanjutkan dari posisi bacaan terakhir yang terekam, bukan dari posisi menurut jadwal (`BR-PAUSE-3`).
 - [ ] Resume lebih awal memotong baris jeda sehingga rentetan tidak beku pada hari yang seharusnya dibaca.
+- [ ] Resume pada hari jeda mulai membatalkan jeda: baris dihapus, target tidak bergeser, kuota tidak terpakai, jadwal tidak disusun ulang.
+- [ ] Resume sebelum tanggal mulai jeda ditolak `PAUSE_NOT_STARTED` (409) tanpa menulis apa pun; resume malas melewatinya tanpa menggagalkan jalur baca.
+- [ ] Perpanjangan jeda tidak menyambung ke baris yang sudah di-resume atau yang mulai di masa depan.
 - [ ] Resume di dekat akhir rencana tidak gagal: target dijepit ke tanggal yang masih layak.
 - [ ] Bacaan selama jeda tetap tercatat, menggeser posisi lanjutan, dan tetap `completed` (`BR-PAUSE-8`).
 - [ ] Rentetan hari tidak berkurang karena jeda, pada keempat permukaan.
@@ -320,7 +327,7 @@ Catatan desain:
 - **Empat tabel, bukan tiga.** `docs/core/backend-roadmap.md` §10.1 menyebut `user_reminders` memuat "jam kirim, zona waktu, jam tenang, jenis pengingat, aktif". Kolom tingkat-pengguna dipisah ke `user_reminder_settings` karena menaruhnya di tiap baris jenis berarti satu nilai yang sama hidup di sampai tiga baris, dan penulisan yang hanya menyasar satu baris akan membuatnya melenceng tanpa error. Pemisahan ini juga memberi setiap field tepat satu rumah. Baris roadmap itu ikut diperbarui.
 - `kind` pada `user_reminders` sengaja tidak memuat `resume`. Pesan saat jeda berakhir bersifat sistem: ia tidak pernah punya baris pengaturan, sehingga tidak dapat dimatikan dan tidak dapat dinyalakan keliru (§2.9).
 - `send_hour` bertipe menit-dari-tengah-malam pada jam tenang, tetapi jam bulat pada jam kirim. Jam kirim sengaja hanya jam bulat: pengguna memilih "jam 8 malam", dan menit tidak menambah kemampuan apa pun yang diminta PRD.
-- `next_send_at` adalah **waktu kirim berikutnya yang sudah memperhitungkan jam tenang** (§2.4) dan **penanda dorman** ketika `NULL` (§2.6).
+- `next_send_at` adalah **waktu kirim berikutnya yang sudah memperhitungkan jam tenang** (§2.4) dan **penanda dorman** ketika `NULL` (§2.6). Untuk `weekend`, nilainya menunjuk **Jumat berikutnya** pada jam kirim (bukan slot berikutnya), karena pengingat akhir pekan hanya terpicu pada hari Jumat; `daily` dan `behind` memakai slot jam kirim berikutnya.
 - `last_reconciled_at` adalah kursor bergilir untuk menghidupkan kembali baris dorman. Ia tidak memakai `updated_at` karena kolom itu harus tetap berarti "pengguna mengubah ini".
 - `reminder_logs.plan_id` nullable dengan `ON DELETE SET NULL`. `BR-REM-8` menuntut pengingat terikat pada rencana yang berjalan **saat kirim**, tetapi catatan pengukuran harus bertahan kalau rencana dihapus. Ikatan ditegakkan saat kirim, bukan lewat `NOT NULL`.
 - `reminder_logs.pause_ended_on` hanya terisi pada baris `resume`, dijaga constraint `ck_reminder_logs_resume`. Indeks unik parsial `uq_reminder_logs_resume_pause` menjamin satu pesan kembali per jeda (`BR-PAUSE-11`). Dua rentang jeda tidak mungkin berbagi `end_date` karena `plan_pauses.sequence` unik dan perpanjangan wajib mulai sehari setelah `end_date` sebelumnya (`plan_pauses` §1.3).
@@ -333,7 +340,7 @@ Catatan desain:
 | Batas | Di mana | Mekanisme |
 | --- | --- | --- |
 | Satu pengingat per (pengguna, tanggal lokal, jenis) | **DB** | `uq_reminder_logs_slot`. Jalur kirim mengklaim slot dengan `INSERT … ON CONFLICT (user_id, local_date, kind) DO NOTHING RETURNING id`. Tidak ada baris yang kembali berarti slot sudah diambil. Aman dari balapan. |
-| Satu pengingat per pengguna per hari lokal | **Service** | Prioritas `resume` > `behind` > `weekend` > `daily` (§2.3); yang kalah dicatat `skipped` dengan `skip_reason = 'higher_priority_sent'`. |
+| Satu pengingat per pengguna per hari lokal | **Service** | Langit-langit paket (`BR-REM-2`) dihitung kumulatif dari `reminder_logs` berstatus sent ditambah yang disetujui pass berjalan; jenis kontekstual (`weekend`/`behind`) tidak lagi saling meniadakan lewat prioritas (§2.3). |
 | Satu pesan kembali per jeda | **DB** | `uq_reminder_logs_resume_pause` (parsial). |
 | Satu baris pengaturan per (pengguna, jenis) | **DB** | `uq_user_reminders_user_kind`. |
 | Langit-langit frekuensi paket (`BR-REM-2`) | **Service** | `entitlement.Limits.ReminderMaxPerDay`. Indeks unik tidak dapat menyatakan angka yang berbeda per paket. Dihitung dari `reminder_logs` dengan `status IN ('sent', 'pending')` — baris `failed`/`skipped`/`cancelled` tidak sampai ke pengguna, jadi tidak memakan jatah. |
@@ -348,16 +355,16 @@ Empat jenis, tiga di antaranya dapat dimatikan pengguna:
 | --- | --- | --- | --- |
 | `daily` | Gratis (`MR-7`) | Ada | Jatuh tempo setiap hari lokal, kecuali pengguna sudah membaca hari itu (`BR-REM-10`). |
 | `weekend` | Pro | Ada | Jatuh tempo pada hari **Jumat** lokal, yaitu sehari sebelum akhir pekan (Sabtu–Minggu). |
-| `behind` | Pro | Ada | Jatuh tempo bila ada minimal **satu** hari lampau yang belum dibaca. |
+| `behind` | Pro | Ada | Jatuh tempo setelah jam kirim harian lewat, bila hari ini ada jadwal dan belum dibaca — pengingat "jaring pengaman". |
 | `resume` | Semua | **Tidak ada** | Rencana yang dijeda selesai masa jedanya, dalam jendela 72 jam (`BR-PAUSE-11`). |
 
-**Satu kiriman per pengguna per hari lokal.** Bila lebih dari satu jenis jatuh tempo pada hari yang sama, hanya satu yang dikirim, dipilih menurut prioritas `resume` > `behind` > `weekend` > `daily`. Jenis yang kalah dicatat `skipped` dengan `skip_reason = 'higher_priority_sent'`.
+**Jenis kontekstual tidak saling meniadakan.** `daily`, `weekend`, dan `behind` yang jatuh tempo pada hari yang sama **semuanya dikirim** selama masih muat di langit-langit paket (`BR-REM-2`: Free 1, Pro 3). Prioritas `resume` > `behind` > `weekend` > `daily` hanya menentukan **urutan siapa yang memakai jatah lebih dulu** ketika jatah hari itu ketat; ia tidak pernah membungkam jenis yang masih punya sisa jatah. Jenis yang melewati langit-langit dicatat `skipped` dengan `skip_reason = 'tier_limit'`.
 
-Alasannya kutipan PRD §5.4 sendiri: *"Yang dibeli Pro adalah pengingat yang tepat sasaran, **bukan pengingat yang lebih banyak**."* Tanpa aturan ini, hari Jumat di mana pengguna juga tertinggal akan memicu tiga notifikasi pada jam yang sama — persis risiko yang PRD §5.7 sebut sebagai risiko utama. Batas tiga per hari (`BR-REM-2`, `subscription-feature-spec.md` §2) tetap dijaga sebagai **langit-langit**, bukan target; membatasi diri pada satu per hari tidak pernah melanggar langit-langit.
+Ini menggantikan aturan lama "satu kiriman per hari" yang memakai `higher_priority_sent`. Alasan perubahan: membiarkan `weekend` kalah dari `behind` di hari Jumat berarti pengguna Pro membayar pengingat kontekstual yang bisa diam-diam tidak pernah terkirim — persis kebalikan dari janji "pengingat tepat sasaran". Dedah ini tetap tunduk langit-langit, jadi risiko notifikasi berlebihan yang dulu dikhawatirkan tetap dijaga oleh `BR-REM-2`, bukan oleh prioritas yang saling meniadakan.
 
-**Ambang `behind` adalah satu hari lampau.** Angka ini tidak ada di PRD dan ditetapkan di sini. Perhitungannya **diturunkan dari jadwal, bukan dibaca dari kolom `status`**: baris dihitung tertinggal bila `scheduled_date < hari ini` dan `status IS NULL OR status = 'missed'`. Sebabnya `MarkPastSchedulesAsMissed` hanya berjalan di jalur baca aplikasi (`internal/khatam/usecase/schedule.go`, `overview.go`, `plan.go`), sehingga pengguna yang belum membuka aplikasi akan selamanya terlihat tidak tertinggal kalau kita membaca kolom `status` saja.
+**Ambang `behind` adalah "hari ini belum dibaca".** Pemicunya bukan "hari lampau yang tertinggal", melainkan: hari ini punya jadwal (`hasSchedule`) dan jadwal itu belum selesai dibaca (`!HasRead`) setelah jam kirim lewat. Ini menjadikannya pengingat jaring pengaman, bukan pengingat ketertinggalan historis. Perhitungannya memakai `DayReading` yang sama dengan `daily` (`BR-REM-10`), bukan kolom `status` yang dibaca terpisah.
 
-**Konsekuensi yang perlu diketahui:** karena `behind` berprioritas di atas `daily`, pengguna yang melewatkan satu hari akan menerima pesan `behind`, bukan `daily`. Itu memang tujuannya — `behind` lebih informatif daripada `daily` — tetapi berarti isi `daily` tidak selalu tiba setiap hari.
+**Konsekuensi yang perlu diketahui:** karena `behind` dan `daily` kini dapat tiba di hari yang sama (dalam batas langit-langit), pengguna yang melewatkan satu hari dapat menerima keduanya. Prioritas hanya memengaruhi urutan pengiriman saat jatah ketat, bukan membatalkan salah satunya.
 
 ## 2.4 Jam Tenang dan Waktu Kirim Terdekat (`BR-REM-4`)
 
@@ -725,7 +732,7 @@ Lima kategori (`BR-NOTIF-1`):
 
 `recap` menjadi kategori sendiri, bukan bagian dari `pencapaian`, karena dua alasan. Pertama, hanya Pro yang menerimanya, dan memisahkannya membuat filter di aplikasi dapat menyembunyikannya untuk pengguna Gratis tanpa menyembunyikan pencapaian. Kedua, pengguna Pro dapat mematikan pencapaian dan tetap ingin recap; keduanya berbagi satu sakelar hari ini, tetapi kategorinya tetap berbeda agar pemisahan itu mungkin tanpa migrasi.
 
-`kelompok` menjadi kategori sendiri karena ia menyangkut kegiatan bersama: pengguna harus dapat mematikannya tanpa mematikan pengingat bacaan pribadinya. Seluruh pemberitahuan kelompok tunduk jam tenang (`BR-NOTIF-9`) dan batas atas push sistem (`BR-NOTIF-8`), serta tidak pernah menyoroti anggota yang tertinggal (`BR-GROUP-3`). Rincian ada di `docs/features/khatam-group.md` §5.1.
+`kelompok` menjadi kategori sendiri karena ia menyangkut kegiatan bersama: pengguna harus dapat mematikannya tanpa mematikan pengingat bacaan pribadinya. Seluruh pemberitahuan kelompok tunduk jam tenang (`BR-NOTIF-9`) dan kuota kelompok tersendiri (`BR-NOTIF-14`, max 10/hari), serta tidak pernah menyoroti anggota yang tertinggal (`BR-GROUP-3`). Rincian ada di `docs/features/khatam-group.md` §5.1.
 
 ### Tiga tabel, bukan satu
 
@@ -853,9 +860,9 @@ Catatan desain:
 
 - **`dedup_key` adalah otoritas idempotensi**, dan sengaja dapat dibaca manusia. `UNIQUE (user_id, dedup_key)` membuat primitifnya menjadi `INSERT … ON CONFLICT (user_id, dedup_key) DO NOTHING RETURNING *` — bentuk yang sama persis dengan `ClaimReminderLogSlot`. Baris yang kembali berarti emisinya baru dan push-nya boleh diantrekan; tidak ada baris berarti emisinya sudah pernah terjadi dan push-nya tidak boleh diulang.
 - **`source_id` adalah rujukan lunak tanpa foreign key.** Ia polimorfik (hari ini `reminder_logs.id`, kelak mungkin `khatam_plans.id`), dan foreign key polimorfik menuntut trigger atau check constraint per kategori yang tidak dapat dimodelkan sqlc. Jaminan integritas yang benar-benar penting — tidak ada emisi ganda — dibawa `dedup_key`, bukan foreign key.
-- **`local_date`** adalah tanggal lokal pengguna saat baris dibuat, mencerminkan `reminder_logs.local_date`. Ia ada untuk batas atas push sistem (`BR-NOTIF-8`); tanpa itu query batas harus memakai rentang `created_at` dan kehilangan indeks kesetaraan.
+- **`local_date`** adalah tanggal lokal pengguna saat baris dibuat, mencerminkan `reminder_logs.local_date`. Ia ada untuk batas atas push sistem (`BR-NOTIF-8`) dan kuota kelompok (`BR-NOTIF-14`); tanpa itu query batas harus memakai rentang `created_at` dan kehilangan indeks kesetaraan.
 - **`payload`** memuat peta `data` yang sama dengan yang dibawa FCM, sehingga aplikasi memiliki satu kontrak tautan dalam untuk daftar dan push sekaligus. Isinya hanya pengenal (`BR-NOTIF-4`).
-- **`push_status = 'not_applicable'`** untuk kategori `reminder` membuat indeks `idx_notification_items_pushed_cap` murni indeks push sistem, sehingga query batas tidak memerlukan predikat kategori.
+- **`push_status = 'not_applicable'`** untuk kategori `reminder` membuat indeks `idx_notification_items_pushed_cap` bebas dari pengingat; query batas kini memakai predikat kategori (`<> 'kelompok'` untuk sistem, `= 'kelompok'` untuk kelompok) untuk memisahkan dua kelas frekuensi.
 - **Jam kirim mutiara ayat tetap pukul 05:00 waktu lokal untuk semua pengguna.** Ia **bukan** pengaturan per pengguna, jadi `hikmah_send_hour` sudah dihapus (migrasi `0019`). Jam tenang **dibaca dari `user_reminder_settings`, tidak pernah diduplikasi** — jendela tenang yang disalin dijamin akan melenceng — dan tetap dapat menggeser kiriman keluar jendela.
 
 ### Garis merah pada `ck_reminder_logs_kind`
@@ -871,7 +878,8 @@ Konsekuensi yang perlu diketahui: `ck_notification_items_kind` menduplikasi daft
 | Satu emisi per (pengguna, kunci) | **DB** | `uq_notification_items_dedup`. Jalur emisi memakai `ON CONFLICT DO NOTHING RETURNING *`; tidak ada baris yang kembali berarti sudah pernah terjadi. |
 | Satu ayat per tanggal | **DB** | `daily_verses.verse_date` sebagai primary key. |
 | Satu baris preferensi per pengguna | **DB** | `notification_preferences.user_id` sebagai primary key. |
-| Batas atas push sistem (`BR-NOTIF-8`) | **Service** | Dihitung dari `notification_items` dengan `push_status = 'sent'`. Angka ini tidak dapat dinyatakan indeks unik. |
+| Batas atas push sistem (`BR-NOTIF-8`) | **Service** | Dihitung dari `notification_items` dengan `push_status = 'sent'` dan `category <> 'kelompok'`. Angka ini tidak dapat dinyatakan indeks unik. |
+| Kuota push kelompok (`BR-NOTIF-14`) | **Service** | Dihitung dari `notification_items` dengan `push_status = 'sent'` dan `category = 'kelompok'`. |
 | Jam tenang (`BR-NOTIF-9`) | **Service** | `ResolveSendSlot`/`NextSendSlot` untuk hikmah; penahanan untuk pencapaian. |
 | Larangan tawaran dan perbandingan (`BR-NOTIF-11`) | **Service** | Katalog teks tertutup ditambah lint bahasa (lihat §4.11). |
 
@@ -1031,7 +1039,7 @@ Kegagalan menempatkan slot hikmah tidak boleh meninggalkan barisnya `pending` se
 
 Itu risiko produk yang nyata, dan risiko yang sama persis dengan yang `BR-REM-2` ada untuk mencegah. Dibiarkan tanpa batas, `pencapaian` diam-diam menghadirkan kembali masalah notifikasi berlebihan yang sudah dipecahkan.
 
-Karena itu `BR-NOTIF-8` memberi kelas ini batasnya sendiri: **paling banyak satu push sistem per hari lokal**, di luar pengingat. Artinya paling banyak satu mutiara ayat ditambah satu pencapaian dalam sehari.
+Karena itu `BR-NOTIF-8` memberi kelas ini batasnya sendiri: **paling banyak satu push sistem per hari lokal**, di luar pengingat. Artinya paling banyak satu mutiara ayat ditambah satu pencapaian dalam sehari. Kategori **kelompok** tidak ikut batas ini — ia punya kuota tersendiri (`BR-NOTIF-14`, max 10/hari lokal), karena beberapa kejadian kelompok yang berbeda (giliran, porsi dibuka, anggota bergabung) dapat sah mendarat di hari yang sama tanpa bersaing dengan pencapaian/mutiara ayat.
 
 Pencapaian yang melewati batas **tetap membuat baris daftarnya**, dicatat dengan `push_status = 'suppressed'`, dan tidak pernah di-push. Daftar bersifat pasif dan tidak berbiaya; push-lah yang mengganggu.
 
@@ -1039,16 +1047,21 @@ Urutan prioritas ketika beberapa pencapaian jatuh pada hari yang sama, meniru `e
 
     khatam_completed 4  >  streak_100 3  >  streak_30 3  >  streak_7 2  >  juz_* 2  >  first_plan 1
 
-Query batasnya kini satu query batch untuk seluruh pembaca dalam satu tick, bukan satu query per pembaca, dan tetap memakai `idx_notification_items_pushed_cap`:
+Query batasnya kini dua query batch untuk seluruh pembaca dalam satu tick — satu untuk kelas sistem, satu untuk kelas kelompok — bukan satu query per pembaca, dan tetap memakai `idx_notification_items_pushed_cap`:
 
 ```sql
 -- name: CountSystemPushesByUserAndDate :many
 SELECT user_id, local_date, count(*) FROM notification_items
-WHERE push_status = 'sent' AND user_id = ANY($1::uuid[]) AND local_date >= $2
+WHERE push_status = 'sent' AND category <> 'kelompok' AND user_id = ANY($1::uuid[]) AND local_date >= $2
+GROUP BY user_id, local_date;
+
+-- name: CountGroupPushesByUserAndDate :many
+SELECT user_id, local_date, count(*) FROM notification_items
+WHERE push_status = 'sent' AND category = 'kelompok' AND user_id = ANY($1::uuid[]) AND local_date >= $2
 GROUP BY user_id, local_date;
 ```
 
-Karena baris pengingat berstatus `not_applicable`, tidak diperlukan predikat kategori.
+Baris pengingat berstatus `not_applicable` sehingga tidak masuk hitungan mana pun; predikat kategori kini diperlukan untuk memisahkan kelas sistem dari kelas kelompok.
 
 ## 4.7 Penjadwalan: Job Sendiri, Dua Irama, Dua Kunci
 

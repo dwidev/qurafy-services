@@ -236,7 +236,7 @@ func (a *NotificationAchievement) RecordKhatamCompleted(ctx context.Context, use
 	return a.notifications.RecordKhatamCompleted(ctx, userID, planID, notificationentity.KhatamStart{
 		Surah:     start.Surah,
 		Verse:     start.Verse,
-		SurahName: start.SurahName,
+		SurahName: start.SurahNameID,
 	})
 }
 

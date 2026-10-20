@@ -76,6 +76,7 @@ Business rule lengkap dan cara enforce-nya ada di `docs/core/backend-requirement
 - [x] `GET /api/v1/quran/chapters/:chapter/verses`
 - [x] `GET /api/v1/quran/juz/:juz/verses`
 - [x] `GET /api/v1/quran/schedules/:id/verses` (aggregator ayat schedule via VersesByRange — single call range query, cached di Redis `quran:range:<from>:<to>` TTL 6 jam)
+- [x] `GET /api/v1/quran/groups/:groupId/relay-slots/:slotId/verses` (versi grup dari endpoint di atas, berbagi inti `versesForRange` yang sama; bentuk response identik, identitas `groupId`+`slotId`. Otorisasi: anggota aktif grup saja, non-anggota → 404)
 - [x] Redis cache layer (cache-aside pattern) untuk semua endpoint di atas, sesuai TTL di `docs/core/backend-requirements.md` §5
 - [x] Fallback behavior kalau Quran API eksternal down (return cached data kalau ada, error jelas kalau tidak ada cache)
 
@@ -266,7 +267,7 @@ Aturan: `BR-GROUP-1` … `BR-GROUP-14` (`docs/core/business-rules.md` §5.5).
 **Fondasi & algoritma:**
 - [ ] Migration: `khatam_groups` (kolom `mode` disiapkan, default `estafet`; kolom `is_started` untuk lobby; kolom rentang target nullable untuk persiapan Mode Bersama), `group_members` (partial unique index **satu grup aktif per pengguna**), `group_relay_slots` (porsi estafet per ayat), `group_invites` (kode + token hash; skema lengkap: `khatam-group.md` §8). Tabel khusus Mode Bersama (`group_daily_goals`, `group_daily_completions`) **belum dibuat** di tahap ini
 - [ ] Algoritma **mode estafet**: bagi rata 6.236 ayat ke semua anggota; giliran **hari → slot jam → porsi**; rekalkulasi bagian tersisa saat komposisi berubah (`BR-GROUP-10`)
-- [ ] Endpoint estafet (wire shape: `khatam-group.md` §6): `GET /groups/me`, buat kelompok (mode estafet), `start` dari lobby, detail (potongan `relaySlots` + `openRelaySlots` + `openRelayCount`), papan giliran berpaginasi `GET /groups/:id/relay-slots`, ambil porsi `POST .../relay-slots/:slotId/take`, kelola undangan (`invite`/`close`/`reopen`), gabung (`POST /groups/join`), ubah identitas (`PATCH`), privasi (`PUT .../privacy`), keluar (`DELETE .../membership`), pulihkan arsip (`POST .../restore`), analitik `GET .../analytics`, riwayat `GET /groups/history` + `GET /groups/history/:id`, cari pengguna `GET /groups/user-search`
+- [ ] Endpoint estafet (wire shape: `khatam-group.md` §6): `GET /groups/me`, buat kelompok (mode estafet), `start` dari lobby, detail (potongan `relaySlots` + `openRelayCount`; daftar bagian terbuka lewat endpoint berpaginasi), papan giliran berpaginasi `GET /groups/:id/relay-slots`, ambil porsi `POST .../relay-slots/:slotId/take`, kelola undangan (`invite`/`close`/`reopen`), gabung (`POST /groups/join`), ubah identitas (`PATCH`), privasi (`PUT .../privacy`), keluar (`DELETE .../membership`), pulihkan arsip (`POST .../restore`), analitik `GET .../analytics`, riwayat `GET /groups/history` + `GET /groups/history/:id`, cari pengguna `GET /groups/user-search`
 - [ ] Persetujuan keterlihatan per anggota, **bawaan tertutup** (`BR-GROUP-1`)
 - [ ] Tidak ada query yang menghasilkan urutan atau peringkat anggota; larangan dibuktikan dengan test (`BR-GROUP-3`)
 - [ ] Batas jumlah kelompok dan kapasitas anggota per paket (`BR-GROUP-6`, `BR-GROUP-7`)
@@ -300,7 +301,7 @@ Aturan: `BR-GROUP-1` … `BR-GROUP-14` (`docs/core/business-rules.md` §5.5).
 - [ ] Kategori pemberitahuan **`kelompok`** (kategori ke-5): tambah ke enum kategori server + Flutter (`reminder`/`pencapaian`/`hikmah`/`recap`/`kelompok`), update `api-contract.md` §5 filter/unread-count
 - [ ] Config jenis notifikasi grup (`khatam-group.md` §5.1): **giliran hari ini** (pakai jam kirim pengingat user), **porsi dibuka untuk relay** (broadcast ke semua tanpa sebut nama), **anggota baru bergabung**, **undangan diterima**, **kelompok selesai**
 - [ ] Sakelar preferensi **`groupEnabled`** (satu sakelar kategori, menyala bawaan, semua tier) di `GET`/`PATCH /api/v1/notifications/preferences` — bentuk field final di `khatam-group.md` §5.1
-- [ ] Tunduk **jam tenang** (`BR-NOTIF-9`) & **batas push sistem 1/hari** (`BR-NOTIF-8`); rekalkulasi porsi **tanpa push** (cukup tampil di halaman grup)
+- [ ] Tunduk **jam tenang** (`BR-NOTIF-9`) & **kuota kelompok 10/hari** (`BR-NOTIF-14`); rekalkulasi porsi **tanpa push** (cukup tampil di halaman grup)
 - [ ] Tidak ada notifikasi yang menyoroti anggota tertinggal (`BR-GROUP-3`)
 - [ ] Unit test kanal notifikasi grup
 
@@ -370,6 +371,7 @@ Aturan: `BR-NOTIF-1` … `BR-NOTIF-12` (`docs/core/business-rules.md` §7). **Ke
 - [x] Pencapaian: emisi inline setelah commit untuk khatam selesai dan rencana pertama, lewat adapter di `cmd/api` (`BR-NOTIF-7`)
 - [x] Pencapaian: pass rekonsiliasi untuk ambang rentetan hari dan juz, dibaca dari keadaan yang sudah commit (`BR-NOTIF-7`)
 - [x] Batas atas push sistem satu per hari lokal, dengan pencapaian yang melewatinya tetap tercatat di daftar (`BR-NOTIF-8`)
+- [x] Kuota push kelompok terpisah lima per hari lokal, tidak bersaing dengan kelas sistem (`BR-NOTIF-14`)
 - [x] Jam tenang berlaku untuk seluruh push; mutiara ayat dijadwalkan ulang, pencapaian ditahan lalu dikirim (`BR-NOTIF-9`)
 - [x] Job pengirim sendiri dengan dua irama dan dua kunci, diluncurkan setelah `shutdownCtx` ada (`BR-NOTIF-8`, `BR-NOTIF-9`) — `internal/notification/job/job.go`
 - [x] Sakelar mutiara ayat aktif bawaan, dapat dimatikan satu langkah dari dalam pemberitahuannya sendiri (`BR-NOTIF-10`)
@@ -486,7 +488,7 @@ CREATE TABLE subscription_events (
 ### 15.4 Phase 4 — Fitur Baru: Analytics Tahunan & Weekly Recap
 
 1. **Analytics Tahunan (`internal/analytics`):** `GET /api/v1/analytics/yearly?year=YYYY` (Header `X-Timezone`); agregasi sqlc per bulan kalender 1–12; `totalPagesRead`, `totalDurationSeconds`, `totalSessionsCount`, `activeDays`; bulan masa depan `isAvailable: false`.
-2. **Weekly Recap In-App (`internal/recap`):** `GET /api/v1/recaps/weekly?weekStart=YYYY-MM-DD` (Header `X-Timezone`); read-model Senin pagi, dedup per `user + local week`, explicit empty state. Setiap hari dilengkapi `planName`, `surahNameId`, `surahNameArabic`, `startPosition`/`endPosition` (dari sesi baca aktual), dan daftar `sessions`; refleksi diteruskan sebagai ciphertext E2E (`encryptedContent`/`encryptionIv`) tanpa dekripsi — backend tetap buta. Alasan jeda (`pauseReason`) tetap tidak disertakan.
+2. **Weekly Recap In-App (`internal/recap`):** `GET /api/v1/recaps/weekly?weekStart=YYYY-MM-DD` (Header `X-Timezone`); read-model Senin pagi, dedup per `user + local week`, explicit empty state. Setiap hari dilengkapi `planName` (plus `dayNumber`/`totalDays`), `surahNameId`, `surahNameArabic`, `startPosition`/`endPosition` (dari sesi baca aktual), dan daftar `sessions`; level pekan menyertakan `planName` plan yang dominan di pekan itu. Refleksi diteruskan sebagai ciphertext E2E (`encryptedContent`/`encryptionIv`) tanpa dekripsi — backend tetap buta. Alasan jeda (`pauseReason`) tetap tidak disertakan.
 
 **DoD Phase 4:** endpoint terdaftar di chi router `httpserver/router.go`; unit test agregasi tahunan & mingguan coverage penuh. — **Selesai** (`GET /api/v1/analytics/yearly`, `GET /api/v1/recaps/weekly`).
 

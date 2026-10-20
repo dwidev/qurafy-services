@@ -51,6 +51,7 @@ SELECT
     id,
     user_id,
     activity_date,
+    scope,
     total_duration_seconds,
     total_pages_read,
     total_verses_read,
@@ -63,11 +64,30 @@ FROM user_daily_reading_stats
 WHERE user_id = $1 AND activity_date = $2
 LIMIT 1;
 
+-- name: FindUserDailyReadingStatsByDateAndScope :one
+SELECT
+    id,
+    user_id,
+    activity_date,
+    scope,
+    total_duration_seconds,
+    total_pages_read,
+    total_verses_read,
+    session_count,
+    is_target_met,
+    time_distribution,
+    created_at,
+    updated_at
+FROM user_daily_reading_stats
+WHERE user_id = $1 AND activity_date = $2 AND scope = $3
+LIMIT 1;
+
 -- name: FindUserDailyReadingStatsRange :many
 SELECT
     id,
     user_id,
     activity_date,
+    scope,
     total_duration_seconds,
     total_pages_read,
     total_verses_read,
@@ -84,6 +104,7 @@ ORDER BY activity_date DESC;
 INSERT INTO user_daily_reading_stats (
     user_id,
     activity_date,
+    scope,
     total_duration_seconds,
     total_pages_read,
     total_verses_read,
@@ -93,34 +114,53 @@ INSERT INTO user_daily_reading_stats (
     created_at,
     updated_at
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8, now(), now()
+    $1, $2, $3, $4, $5, $6, $7, $8, $9, now(), now()
 )
-ON CONFLICT (user_id, activity_date) DO UPDATE SET
+ON CONFLICT (user_id, activity_date, scope) DO UPDATE SET
     total_duration_seconds = user_daily_reading_stats.total_duration_seconds + EXCLUDED.total_duration_seconds,
     total_pages_read = user_daily_reading_stats.total_pages_read + EXCLUDED.total_pages_read,
     total_verses_read = user_daily_reading_stats.total_verses_read + EXCLUDED.total_verses_read,
     session_count = user_daily_reading_stats.session_count + EXCLUDED.session_count,
     is_target_met = CASE WHEN EXCLUDED.is_target_met THEN TRUE ELSE user_daily_reading_stats.is_target_met END,
-    time_distribution = $9,
+    time_distribution = $10,
     updated_at = now()
-RETURNING id, user_id, activity_date, total_duration_seconds, total_pages_read, total_verses_read, session_count, is_target_met, time_distribution, created_at, updated_at;
+RETURNING id, user_id, activity_date, scope, total_duration_seconds, total_pages_read, total_verses_read, session_count, is_target_met, time_distribution, created_at, updated_at;
 
 -- name: SetDailyTargetMet :exec
 INSERT INTO user_daily_reading_stats (
     user_id,
     activity_date,
+    scope,
     is_target_met,
     time_distribution,
     created_at,
     updated_at
 ) VALUES (
-    $1, $2, true, '{"subuh":0,"dhuha":0,"dzuhur":0,"ashar":0,"maghrib":0,"isya":0,"night":0}'::jsonb, now(), now()
+    $1, $2, $3, true, '{"subuh":0,"dhuha":0,"dzuhur":0,"ashar":0,"maghrib":0,"isya":0,"night":0}'::jsonb, now(), now()
 )
-ON CONFLICT (user_id, activity_date) DO UPDATE SET
+ON CONFLICT (user_id, activity_date, scope) DO UPDATE SET
     is_target_met = true,
     updated_at = now();
 
+-- name: GetUserDailyStatsTotals :one
+-- Total baca SEUMUR HIDUP pengguna (personal + Khatam Bareng/group), dibaca
+-- langsung dari user_daily_reading_stats (bukan user_reading_streaks) supaya
+-- summary.totalReading/pages/verses/sessions konsisten dengan monthly/yearly/
+-- comparison yang sudah menjumlahkan kedua scope. Streak & active days tetap
+-- dari user_reading_streaks (BR-GROUP-12).
+SELECT
+    COALESCE(SUM(total_duration_seconds), 0)::bigint AS total_duration_seconds,
+    COALESCE(SUM(total_pages_read), 0)::bigint AS total_pages_read,
+    COALESCE(SUM(total_verses_read), 0)::bigint AS total_verses_read,
+    COALESCE(SUM(session_count), 0)::bigint AS total_sessions_count
+FROM user_daily_reading_stats
+WHERE user_id = $1;
+
 -- name: GetDailyStatsComparisonAggregates :one
+-- Total komparasi menjumlahkan bacaan personal + Khatam Bareng (group),
+-- konsisten dengan monthlyOverview.totalDuration dan yearly.totals.totalDuration.
+-- Sebelumnya hanya scope='personal', sehingga "total baca" di komparasi lebih
+-- kecil dari total bulanan/tahunan untuk periode yang sama.
 SELECT
     COALESCE(SUM(total_duration_seconds), 0)::bigint AS duration_seconds,
     COALESCE(SUM(total_pages_read), 0)::bigint AS pages_read,
@@ -129,7 +169,11 @@ FROM user_daily_reading_stats
 WHERE user_id = $1 AND activity_date >= $2 AND activity_date <= $3;
 
 -- name: FindRecentReadingSessionsByUserID :many
+-- Menggabungkan sesi PRIBADI (lewat plan_schedules) dan sesi GRUP (lewat
+-- group_relay_slots.assignee_id). Sesi grup TIDAK punya schedule_id, jadi
+-- plan/schedule/title/day_number NULL dan diisi placeholder di lapisan repo.
 SELECT
+    rs.scope,
     rs.id AS session_id,
     kp.id AS plan_id,
     ps.id AS schedule_id,
@@ -144,8 +188,30 @@ SELECT
 FROM reading_sessions rs
 JOIN plan_schedules ps ON rs.schedule_id = ps.id
 JOIN khatam_plans kp ON ps.plan_id = kp.id
-WHERE kp.user_id = $1
-ORDER BY rs.started_at DESC, rs.created_at DESC
+WHERE rs.scope = 'personal'
+  AND kp.user_id = $1
+
+UNION ALL
+
+SELECT
+    rs.scope,
+    rs.id AS session_id,
+    NULL::uuid AS plan_id,
+    NULL::uuid AS schedule_id,
+    NULL::text AS title,
+    0 AS day_number,
+    rs.started_at,
+    rs.ended_at,
+    rs.duration_seconds,
+    rs.start_position,
+    rs.end_position,
+    COALESCE(gsl.status = 'done', false)::bool AS is_completed
+FROM reading_sessions rs
+JOIN group_relay_slots gsl ON gsl.id = rs.relay_slot_id
+WHERE rs.scope = 'group'
+  AND gsl.assignee_id = $1
+
+ORDER BY started_at DESC, session_id DESC
 LIMIT $2;
 
 -- name: FindCompletedKhatamPlansByUserID :many
@@ -196,5 +262,6 @@ SELECT s.user_id,
 FROM user_reading_streaks s
 LEFT JOIN user_daily_reading_stats d
     ON d.user_id = s.user_id AND d.activity_date = s.last_active_date
+   AND d.scope = 'personal'
 WHERE s.last_active_date >= $1::date - 1
   AND s.last_active_date <= $1::date + 1;

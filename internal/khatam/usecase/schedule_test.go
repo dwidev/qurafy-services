@@ -1,7 +1,11 @@
 package usecase
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -96,6 +100,103 @@ func TestCompleteSchedule_Success(t *testing.T) {
 
 	if updatedScheduleID != "sch-1" || updatedScheduleStatus != entity.ScheduleStatusCompleted {
 		t.Errorf("expected schedule status update to completed, got %s -> %s", updatedScheduleID, updatedScheduleStatus)
+	}
+}
+
+// TestCompleteSchedule_AnalyticsFailureIsLoggedAndNonFatal menutup kontrak
+// best-effort: bila rollup analytics gagal di dalam transaksi, penyelesaian
+// jadwal tetap sukses (perilaku lama tidak berubah), tetapi kegagalannya tidak
+// lagi hilang tanpa jejak -- ia harus muncul di log.
+func TestCompleteSchedule_AnalyticsFailureIsLoggedAndNonFatal(t *testing.T) {
+	schedule := entity.PlanSchedule{
+		ID:            "sch-1",
+		PlanID:        "plan-1",
+		DayNumber:     1,
+		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
+		EndPosition:   entity.ReadingPosition{Surah: 2, Verse: 25},
+	}
+
+	completedStatus := entity.ScheduleStatusCompleted
+	scheduleRepo := &mockScheduleRepo{
+		findByIDFn: func(ctx context.Context, id string) (entity.PlanSchedule, bool, error) {
+			return schedule, true, nil
+		},
+		getProgressStatsFn: func(ctx context.Context, planID string) (int, int, error) {
+			return 30, 1, nil
+		},
+		findConsistencyFn: func(ctx context.Context, planID string) ([]entity.ScheduleConsistency, error) {
+			return []entity.ScheduleConsistency{
+				{DayNumber: 1, ScheduledDate: time.Now(), Status: &completedStatus},
+			}, nil
+		},
+	}
+
+	// Plan terisi supaya jalur rollup analytics benar-benar dieksekusi.
+	planRepo := &mockPlanRepo{
+		findByIDFn: func(ctx context.Context, id string) (entity.KhatamPlan, bool, error) {
+			return entity.KhatamPlan{ID: "plan-1", UserID: "user-1"}, true, nil
+		},
+	}
+
+	rollupErr := errors.New("analytics rollup down")
+	mockKtx := &mockKhatamTx{
+		createSessionFn: func(ctx context.Context, session entity.ReadingSession) (entity.ReadingSession, error) {
+			return session, nil
+		},
+		updateStatusFn: func(ctx context.Context, id string, status entity.ScheduleStatus) error {
+			return nil
+		},
+		recordRollupFn: func(ctx context.Context, userID string, activityDate time.Time, durationSeconds, pagesRead, versesRead int, windowKey string) error {
+			return rollupErr
+		},
+		recordTargetMetFn: func(ctx context.Context, userID string, activityDate time.Time) error {
+			return rollupErr
+		},
+	}
+
+	mockTx := &mockTx{}
+	txBeginner := &mockTxBeginner{
+		beginTxFn: func(ctx context.Context) (database.Tx, error) {
+			return mockTx, nil
+		},
+	}
+
+	var logBuf bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logBuf, nil))
+
+	svc := New(planRepo, scheduleRepo, nil, txBeginner, nil).WithLogger(logger)
+	svc.newTx = func(tx database.Tx) repository.KhatamTx {
+		return mockKtx
+	}
+
+	reqID := "req-123"
+	result, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
+		ScheduleID:      "sch-1",
+		UserID:          "user-1",
+		EndPosition:     entity.ReadingPosition{Surah: 2, Verse: 20},
+		EndedAt:         time.Now(),
+		DurationSeconds: 600,
+		RequestID:       &reqID,
+	})
+
+	// Kontrak lama tetap: kegagalan analytics tidak menggagalkan penyelesaian.
+	if err != nil {
+		t.Fatalf("analytics failure must not fail completion, got: %v", err)
+	}
+	if result.Status != string(entity.ScheduleStatusCompleted) {
+		t.Errorf("expected status completed, got %s", result.Status)
+	}
+	if !mockTx.committed {
+		t.Error("expected transaction to be committed despite analytics failure")
+	}
+
+	// Kontrak baru: kegagalan itu tercatat, bukan ditelan diam-diam.
+	logged := logBuf.String()
+	if !strings.Contains(logged, "record session rollup failed") {
+		t.Errorf("expected rollup failure to be logged, log was: %q", logged)
+	}
+	if !strings.Contains(logged, "record target met failed") {
+		t.Errorf("expected target-met failure to be logged, log was: %q", logged)
 	}
 }
 
@@ -266,7 +367,7 @@ func TestCompleteSchedule_PassesStartPositionToTheRecorder(t *testing.T) {
 		StartPosition: entity.ReadingPosition{Surah: 114, Verse: 1},
 		EndPosition:   entity.ReadingPosition{Surah: 114, Verse: 6},
 	}
-	start := entity.ReadingPosition{Surah: 114, Verse: 1, SurahName: "An-Nas"}
+	start := entity.ReadingPosition{Surah: 114, Verse: 1, SurahNameID: "An-Nas"}
 	plan := entity.KhatamPlan{ID: "plan-1", UserID: "user-1", Status: entity.PlanStatusActive, StartPosition: start}
 
 	recorder := &fakeAchievementRecorder{}
@@ -782,5 +883,161 @@ func TestCompleteSchedule_ActivityDateTimezoneAware(t *testing.T) {
 	}
 	if !recordedTargetMetDate.Equal(expectedDate) {
 		t.Errorf("expected targetMet date %v (WIB next day), got %v", expectedDate, recordedTargetMetDate)
+	}
+}
+
+// A failure to read the existing sessions must abort the completion. Falling
+// back to the schedule start would record a closing session spanning verses the
+// reader already finished (overlapping an existing session).
+func TestCompleteSchedule_SessionLookupErrorFailsFast(t *testing.T) {
+	schedule := entity.PlanSchedule{
+		ID:            "sch-1",
+		PlanID:        "plan-1",
+		DayNumber:     1,
+		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
+		EndPosition:   entity.ReadingPosition{Surah: 2, Verse: 56},
+	}
+
+	scheduleRepo := &mockScheduleRepo{
+		findByIDFn: func(ctx context.Context, id string) (entity.PlanSchedule, bool, error) {
+			return schedule, true, nil
+		},
+	}
+	sessionRepo := &mockSessionRepo{
+		findByScheduleIDFn: func(ctx context.Context, scheduleID string) ([]entity.ReadingSession, error) {
+			return nil, errors.New("db unavailable")
+		},
+	}
+
+	var createdSession bool
+	mockKtx := &mockKhatamTx{
+		createSessionFn: func(ctx context.Context, session entity.ReadingSession) (entity.ReadingSession, error) {
+			createdSession = true
+			return session, nil
+		},
+		updateStatusFn: func(ctx context.Context, id string, status entity.ScheduleStatus) error {
+			return nil
+		},
+	}
+
+	svc := New(nil, scheduleRepo, sessionRepo, &mockTxBeginner{
+		beginTxFn: func(ctx context.Context) (database.Tx, error) {
+			return &mockTx{}, nil
+		},
+	}, nil)
+	svc.newTx = func(tx database.Tx) repository.KhatamTx {
+		return mockKtx
+	}
+
+	_, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
+		ScheduleID:      "sch-1",
+		UserID:          "user-1",
+		EndPosition:     entity.ReadingPosition{Surah: 2, Verse: 56},
+		EndedAt:         time.Now(),
+		DurationSeconds: 400,
+	})
+	if err == nil {
+		t.Fatal("expected completion to fail when session lookup fails, got nil")
+	}
+
+	if createdSession {
+		t.Error("expected no closing session to be written when session lookup fails")
+	}
+}
+
+// A closing duration past a day means the client sent the wrong unit or clock.
+// Reject it rather than writing a bogus row and inflating the daily rollup.
+func TestCompleteSchedule_RejectsUnreasonableDuration(t *testing.T) {
+	schedule := entity.PlanSchedule{
+		ID:            "sch-1",
+		PlanID:        "plan-1",
+		DayNumber:     1,
+		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
+		EndPosition:   entity.ReadingPosition{Surah: 2, Verse: 56},
+	}
+
+	scheduleRepo := &mockScheduleRepo{
+		findByIDFn: func(ctx context.Context, id string) (entity.PlanSchedule, bool, error) {
+			return schedule, true, nil
+		},
+	}
+
+	svc := New(nil, scheduleRepo, nil, nil, nil)
+
+	_, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
+		ScheduleID:      "sch-1",
+		UserID:          "user-1",
+		EndPosition:     entity.ReadingPosition{Surah: 2, Verse: 56},
+		EndedAt:         time.Now(),
+		DurationSeconds: 25 * 60 * 60, // 25 hours
+	})
+	if err == nil {
+		t.Fatal("expected error when durationSeconds exceeds 24 hours, got nil")
+	}
+}
+
+// Klien boleh mengirim endPosition dengan surahNameId/surahNameArabic kosong —
+// BE mengisinya dari metadata. Sesi penutup yang tersimpan harus punya nama
+// surah yang benar di start maupun end, bukan string kosong.
+func TestCompleteSchedule_EnrichesClientPositionNames(t *testing.T) {
+	schedule := entity.PlanSchedule{
+		ID:            "sch-1",
+		PlanID:        "plan-1",
+		DayNumber:     1,
+		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
+		EndPosition:   entity.ReadingPosition{Surah: 2, Verse: 56},
+	}
+
+	scheduleRepo := &mockScheduleRepo{
+		findByIDFn: func(ctx context.Context, id string) (entity.PlanSchedule, bool, error) {
+			return schedule, true, nil
+		},
+	}
+	sessionRepo := &mockSessionRepo{
+		findByScheduleIDFn: func(ctx context.Context, scheduleID string) ([]entity.ReadingSession, error) {
+			return nil, nil
+		},
+	}
+
+	var createdSession entity.ReadingSession
+	mockKtx := &mockKhatamTx{
+		createSessionFn: func(ctx context.Context, session entity.ReadingSession) (entity.ReadingSession, error) {
+			createdSession = session
+			return session, nil
+		},
+		updateStatusFn: func(ctx context.Context, id string, status entity.ScheduleStatus) error {
+			return nil
+		},
+	}
+
+	svc := New(nil, scheduleRepo, sessionRepo, &mockTxBeginner{
+		beginTxFn: func(ctx context.Context) (database.Tx, error) {
+			return &mockTx{}, nil
+		},
+	}, nil)
+	svc.newTx = func(tx database.Tx) repository.KhatamTx {
+		return mockKtx
+	}
+
+	_, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
+		ScheduleID: "sch-1",
+		UserID:     "user-1",
+		// Nama sengaja dikosongkan, meniru klien yang tak mengirimkannya.
+		EndPosition:     entity.ReadingPosition{Surah: 2, Verse: 56},
+		EndedAt:         time.Now(),
+		DurationSeconds: 400,
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if createdSession.StartPosition.SurahNameID != "Al-Fatihah" {
+		t.Errorf("start surahNameId = %q, mau Al-Fatihah", createdSession.StartPosition.SurahNameID)
+	}
+	if createdSession.EndPosition == nil || createdSession.EndPosition.SurahNameID != "Al-Baqarah" {
+		t.Errorf("end surahNameId = %+v, mau Al-Baqarah", createdSession.EndPosition)
+	}
+	if createdSession.EndPosition == nil || createdSession.EndPosition.SurahNameArabic != "البقرة" {
+		t.Errorf("end surahNameArabic = %+v, mau البقرة", createdSession.EndPosition)
 	}
 }

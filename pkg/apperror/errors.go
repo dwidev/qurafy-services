@@ -42,6 +42,7 @@ var (
 
 	ErrReminderKindInvalid               = New("REMINDER_KIND_INVALID", "reminder kind is not recognised", 400)
 	ErrReminderSendHourInvalid           = New("REMINDER_SEND_HOUR_INVALID", "sendHour must be a whole hour between 0 and 23", 400)
+	ErrReminderBehindHourInvalid         = New("REMINDER_BEHIND_HOUR_INVALID", "behindSendHour must be a whole hour between 0 and 23 and later than sendHour", 400)
 	ErrReminderTimezoneInvalid           = New("REMINDER_TIMEZONE_INVALID", "timezone must be a valid IANA name", 400)
 	ErrReminderQuietHoursInvalid         = New("REMINDER_QUIET_HOURS_INVALID", "quiet hours are invalid", 400)
 	ErrReminderQuietHoursTooLong         = New("REMINDER_QUIET_HOURS_TOO_LONG", "quiet hours must leave at least 4 hours free each day", 422)
@@ -69,17 +70,54 @@ var (
 	ErrGroupNotArchived       = New("GROUP_NOT_ARCHIVED", "group is not archived", 409)
 	ErrGroupNameRequired      = New("GROUP_NAME_REQUIRED", "group name is required", 422)
 	ErrGroupTargetDateInvalid = New("GROUP_TARGET_DATE_INVALID", "target date must be in the future", 422)
-	ErrGroupModeUnsupported   = New("GROUP_MODE_UNSUPPORTED", "only the estafet mode is supported", 422)
+	// ErrGroupStartDateInvalid: startDate yang dipilih di masa lampau, atau tidak
+	// lebih awal dari targetDate.
+	ErrGroupStartDateInvalid = New("GROUP_START_DATE_INVALID", "start date must be today or later and before the target date", 422)
+	// ErrGroupStartLocked: grup dijadwalkan mulai otomatis pada startDate yang
+	// masih di depan, jadi host tak boleh memulai manual — kecuali mengirim
+	// `startNow:true` untuk membatalkan jadwal itu (§6.5).
+	ErrGroupStartLocked     = New("GROUP_START_LOCKED", "group is scheduled to start at a future date; send startNow:true to start it now", 409)
+	ErrGroupModeUnsupported = New("GROUP_MODE_UNSUPPORTED", "only the estafet mode is supported", 422)
+	// ErrGroupTimezoneInvalid: timezone wajib nama IANA (mis. "Asia/Jakarta").
+	// Singkatan seperti "WIB"/"WIT" atau offset "GMT+7" ditolak — dulu diterima
+	// lalu DIAM-DIAM jadi UTC, menggeser seluruh jadwal grup tanpa peringatan.
+	ErrGroupTimezoneInvalid   = New("GROUP_TIMEZONE_INVALID", "timezone must be an IANA name such as Asia/Jakarta", 422)
 	ErrGroupEmpty             = New("GROUP_EMPTY", "a group needs at least one member before it can start", 422)
 	ErrGroupHostLimitExceeded = New("GROUP_HOST_LIMIT_EXCEEDED", "your package limits how many groups you can host", 422)
 	ErrGroupFull              = New("GROUP_FULL", "group has reached its member capacity", 409)
 	ErrInviteCodeNotFound     = New("INVITE_CODE_NOT_FOUND", "invitation code is invalid or has expired", 404)
 	ErrInviteClosed           = New("INVITE_CLOSED", "invitations for this group are closed", 409)
 	ErrInviteWindowExpired    = New("INVITE_WINDOW_EXPIRED", "the join window for this group has expired", 409)
-	ErrPauseQuotaExceeded     = New("PAUSE_QUOTA_EXCEEDED", "pausing your personal plan would exceed your package's pause quota", 422)
-	ErrInviteAlreadyClosed    = New("INVITE_ALREADY_CLOSED", "invitations are already closed", 409)
-	ErrRelaySlotAlreadyTaken  = New("RELAY_SLOT_ALREADY_TAKEN", "this portion has already been taken", 409)
-	ErrRelaySlotNotOpen       = New("RELAY_SLOT_NOT_OPEN", "this portion is not open for relay", 409)
+	// ErrInvitationNotFound: tak ada undangan pending untuk pemanggil di grup
+	// itu (belum pernah diundang, sudah diterima/ditolak, atau kedaluwarsa).
+	ErrInvitationNotFound    = New("INVITATION_NOT_FOUND", "no pending invitation for this group", 404)
+	ErrAlreadyInActiveGroup  = New("ALREADY_IN_ACTIVE_GROUP", "you are already an active member of another group", 409)
+	ErrPauseQuotaExceeded    = New("PAUSE_QUOTA_EXCEEDED", "pausing your personal plan would exceed your package's pause quota", 422)
+	ErrInviteAlreadyClosed   = New("INVITE_ALREADY_CLOSED", "invitations are already closed", 409)
+	ErrRelaySlotAlreadyTaken = New("RELAY_SLOT_ALREADY_TAKEN", "this portion has already been taken", 409)
+	ErrRelaySlotNotOpen      = New("RELAY_SLOT_NOT_OPEN", "this portion is not open for relay", 409)
+	ErrRelaySlotNotFound     = New("RELAY_SLOT_NOT_FOUND", "portion not found", 404)
+	// ErrNotYourSlot: pemanggil mencoba mencatat sesi pada porsi milik anggota
+	// lain. Sesi baca grup hanya boleh ditulis pemegang porsinya.
+	ErrNotYourSlot = New("NOT_YOUR_SLOT", "this portion belongs to another member", 403)
+	// ErrRelaySlotAlreadyDone: porsi sudah tuntas; tak ada ayat tersisa untuk
+	// dicatat. Klien sebaiknya memuat ulang papan.
+	ErrRelaySlotAlreadyDone = New("RELAY_SLOT_ALREADY_DONE", "this portion is already complete", 409)
+	// ErrGroupNotStarted: grup masih di ruang tunggu (isStarted:false), belum ada
+	// porsi untuk dibaca.
+	ErrGroupNotStarted = New("GROUP_NOT_STARTED", "group has not started yet", 409)
+	// ErrMaxSessionsExceeded: terlalu banyak sesi pada satu porsi.
+	ErrMaxSessionsExceeded = New("GROUP_MAX_SESSIONS_EXCEEDED", "maximum reading sessions reached for this portion", 422)
+	// ErrGroupMembersPending: masih ada anggota yang diundang tapi belum menekan
+	// Terima (ACC) saat host memulai grup. Data memuat daftar `pendingMembers`.
+	// Host dapat mengulang dengan force=true untuk menjatuhkan (hapus permanen)
+	// mereka lalu tetap memulai.
+	ErrGroupMembersPending = New("GROUP_MEMBERS_PENDING", "some invited members have not accepted yet", 409)
+	// ErrRelaySlotRangeUnavailable: porsi ada dan boleh dibaca pemanggil, tapi
+	// rentang ayatnya belum terisi (grup belum mulai / porsi belum dibagi), jadi
+	// tak ada ayat yang bisa disajikan. Dibedakan dari 404 supaya klien bisa
+	// menampilkan "belum waktunya" alih-alih "tidak ditemukan".
+	ErrRelaySlotRangeUnavailable = New("RELAY_SLOT_RANGE_UNAVAILABLE", "this portion has no verse range yet", 409)
 
 	// Deprecated legacy group sentinels, superseded by the codes above.
 	ErrGroupKhatamHostProRequired = New("GROUP_KHATAM_HOST_PRO_REQUIRED", "hosting a khatam group requires Qurafy Pro", 422)

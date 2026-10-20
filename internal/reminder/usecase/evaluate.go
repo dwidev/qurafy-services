@@ -96,8 +96,7 @@ func (s *Service) evaluateReminder(ctx context.Context, row entity.ScheduledRemi
 
 	scheduled := s.effectiveSharedSettings(row.Shared, tier)
 
-	nextSendAt := nextSlotAfter(now, scheduled, loc)
-	decision.NextSendAt = nextSendAt
+	decision.NextSendAt = slotForKind(row.Reminder.Kind, now, scheduled, loc)
 
 	plan, ok, err := s.activePlanState(ctx, row.Reminder.UserID)
 	if err != nil {
@@ -170,7 +169,16 @@ func (s *Service) evaluateReminder(ctx context.Context, row entity.ScheduledRemi
 		EndVerse:   reading.EndVerse,
 	}
 
-	if applies, err := s.triggerApplies(ctx, row.Reminder.Kind, row.Reminder.UserID, localDate, &decision.Facts); err != nil {
+	// behind is the safety-net reminder: today has a schedule and the reader has
+	// not completed it yet. It applies only after the send hour has passed (the
+	// row is due), which is why "already read" cancels it just like the daily —
+	// but unlike the daily, it means "today is still unread", not "a past day is
+	// unread".
+	if row.Reminder.Kind == entity.ReminderKindBehind {
+		if !hasSchedule || reading.HasRead {
+			return decision, nil
+		}
+	} else if applies, err := s.triggerApplies(row.Reminder.Kind, localDate, &decision.Facts); err != nil {
 		return Decision{}, err
 	} else if !applies {
 		return decision, nil
@@ -223,19 +231,16 @@ func todaySlotStillAhead(shared entity.ReminderSharedSettings, localDate time.Ti
 
 // triggerApplies reports whether the contextual condition for a kind holds on
 // the given local date, filling in the facts the message needs when it does.
+// The behind kind is handled inline in evaluateReminder because it depends on the
+// day's reading state (hasSchedule, HasRead), which is resolved there.
 func (s *Service) triggerApplies(
-	ctx context.Context,
 	kind entity.ReminderKind,
-	userID string,
 	localDate time.Time,
 	facts *ReminderFacts,
 ) (bool, error) {
 	switch kind {
 	case entity.ReminderKindWeekend:
 		return localDate.Weekday() == entity.WeekendEveWeekday, nil
-
-	case entity.ReminderKindBehind:
-		return s.isBehind(ctx, userID, localDate)
 
 	default:
 		return true, nil
@@ -305,15 +310,4 @@ func (s *Service) dayReading(ctx context.Context, userID string, localDate time.
 	}
 
 	return s.reading.DayReading(ctx, userID, localDate)
-}
-
-// isBehind reports whether the reader is currently behind: the most recent
-// schedule day before today is still unread. A reader who fell behind and then
-// resumed is no longer behind, because only the latest past day is examined.
-func (s *Service) isBehind(ctx context.Context, userID string, before time.Time) (bool, error) {
-	if s.reading == nil {
-		return false, nil
-	}
-
-	return s.reading.IsBehind(ctx, userID, before)
 }

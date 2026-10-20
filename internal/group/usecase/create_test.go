@@ -12,7 +12,7 @@ import (
 )
 
 // TestCreateGroup_DefaultsModeAndTimezone memastikan mode kosong → estafet dan
-// timezone kosong → UTC.
+// timezone kosong → Asia/Jakarta (default lokasi app, timeutil.DefaultLocation).
 func TestCreateGroup_DefaultsModeAndTimezone(t *testing.T) {
 	svc, store := newTestService(entitlement.TierFree)
 
@@ -26,8 +26,51 @@ func TestCreateGroup_DefaultsModeAndTimezone(t *testing.T) {
 		t.Fatalf("mode = %q, mau estafet", group.Mode)
 	}
 	record := store.groups[group.ID]
-	if record.HostTimezone != "UTC" {
-		t.Fatalf("timezone = %q, mau UTC", record.HostTimezone)
+	if record.HostTimezone != "Asia/Jakarta" {
+		t.Fatalf("timezone = %q, mau Asia/Jakarta", record.HostTimezone)
+	}
+}
+
+// TestCreateGroup_RejectsNonIANATimezone memastikan singkatan/offset yang bukan
+// nama IANA ditolak, bukannya diam-diam jatuh ke UTC. Kasus nyata: mobile
+// mengirim "WIB" — dulu diterima sebagai UTC sehingga jadwal grup bergeser 7 jam.
+func TestCreateGroup_RejectsNonIANATimezone(t *testing.T) {
+	for _, bad := range []string{"WIB", "WIT", "WITA", "GMT+7", "Jakarta"} {
+		t.Run(bad, func(t *testing.T) {
+			svc, store := newTestService(entitlement.TierFree)
+
+			_, err := svc.CreateGroup(context.Background(), CreateGroupInput{
+				HostUserID: "u-host", Name: "G", TargetDate: day(2026, 10, 6), Timezone: bad,
+			})
+			if err == nil {
+				t.Fatalf("timezone %q diterima; mau ditolak", bad)
+			}
+			if got := apperror.As(err).Code; got != "GROUP_TIMEZONE_INVALID" {
+				t.Fatalf("code = %q, mau GROUP_TIMEZONE_INVALID", got)
+			}
+			if len(store.groups) != 0 {
+				t.Fatalf("grup terbuat meski timezone tak valid: %d", len(store.groups))
+			}
+		})
+	}
+}
+
+// TestCreateGroup_AcceptsIANATimezone memastikan nama IANA sah tersimpan apa adanya.
+func TestCreateGroup_AcceptsIANATimezone(t *testing.T) {
+	for _, good := range []string{"Asia/Jakarta", "Asia/Makassar", "Asia/Jayapura", "UTC"} {
+		t.Run(good, func(t *testing.T) {
+			svc, store := newTestService(entitlement.TierFree)
+
+			group, err := svc.CreateGroup(context.Background(), CreateGroupInput{
+				HostUserID: "u-host", Name: "G", TargetDate: day(2026, 10, 6), Timezone: good,
+			})
+			if err != nil {
+				t.Fatalf("CreateGroup(%q): %v", good, err)
+			}
+			if got := store.groups[group.ID].HostTimezone; got != good {
+				t.Fatalf("HostTimezone = %q, mau %q", got, good)
+			}
+		})
 	}
 }
 
@@ -52,9 +95,10 @@ func TestCreateGroup_TargetMustBeStrictlyFuture(t *testing.T) {
 	}
 }
 
-// TestCreateGroup_InvitesInitialMembersAndDedupes memastikan undangan awal
-// menambah anggota, membuang duplikat & host.
-func TestCreateGroup_InvitesInitialMembersAndDedupes(t *testing.T) {
+// TestCreateGroup_InvitesInitialMembersAsPending memastikan undangan awal saat
+// buat grup masuk sebagai PENDING (bukan anggota aktif), membuang duplikat &
+// host. Yang diundang menunggu ACC sendiri (§6.17).
+func TestCreateGroup_InvitesInitialMembersAsPending(t *testing.T) {
 	svc, store := newTestService(entitlement.TierFree)
 
 	group, err := svc.CreateGroup(context.Background(), CreateGroupInput{
@@ -64,10 +108,22 @@ func TestCreateGroup_InvitesInitialMembersAndDedupes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateGroup: %v", err)
 	}
-	// host + a + b + c = 4 (duplikat & kosong & host dibuang, cap Free 5 cukup).
+
+	// Hanya host yang aktif. Undangan awal tidak dihitung sebagai anggota aktif.
 	count, _ := store.CountActive(context.Background(), group.ID)
-	if count != 4 {
-		t.Fatalf("anggota = %d, mau 4 (dedupe)", count)
+	if count != 1 {
+		t.Fatalf("anggota aktif = %d, mau 1 (hanya host)", count)
+	}
+
+	// Tiga undangan pending: a, b, c (duplikat, kosong, dan host dibuang).
+	pending := 0
+	for _, row := range store.members[group.ID] {
+		if row.MembershipStatus == grouventity.MembershipPending {
+			pending++
+		}
+	}
+	if pending != 3 {
+		t.Fatalf("undangan pending = %d, mau 3 (a, b, c)", pending)
 	}
 }
 
@@ -146,6 +202,70 @@ func TestJoinWindowExpired_Boundaries(t *testing.T) {
 	}
 }
 
+// TestInviteWindowEnd_MatchesJoinExpiry mengunci invarian yang pernah bocor:
+// validUntil (expires_at) dan joinWindowExpired HARUS menyatakan batas yang sama.
+//
+// Bug lama: expires_at = start_date + 7 hari "apa adanya" dan dipakai sebagai
+// jam, sementara validUntil ditampilkan seolah batasnya jam itu — padahal join
+// masih menerima sepanjang hari ke-7. Akibatnya validUntil bilang "sudah lewat"
+// lebih awal daripada kenyataan. Tes ini memastikan keduanya sejalan.
+//
+// Invarian yang diuji bersifat properti terhadap joinWindowExpired (sumber
+// kebenaran perilaku), bukan angka yang di-hard-code: validUntil harus jatuh di
+// AKHIR hari terakhir yang masih diterima join — sesaat sebelum validUntil masih
+// diterima, sesaat sesudahnya sudah ditolak.
+func TestInviteWindowEnd_MatchesJoinExpiry(t *testing.T) {
+	svc, _ := newTestService(entitlement.TierFree)
+
+	// Start di tengah hari (17:00) — justru kasus yang dulu menipu, karena
+	// validUntil mewarisi jam 17:00 dari start_date.
+	starts := []time.Time{
+		time.Date(2026, 10, 4, 17, 0, 0, 0, time.UTC),
+		day(2026, 9, 5),
+		time.Date(2026, 1, 31, 9, 30, 0, 0, time.UTC), // lintas bulan
+	}
+
+	for _, tz := range []string{"UTC", "Asia/Jakarta", "America/New_York"} {
+		for _, start := range starts {
+			record := repository.GroupRecord{StartDate: start, HostTimezone: tz}
+			end := svc.inviteWindowEnd(record)
+
+			// (1) Sesaat SEBELUM validUntil: masih dalam window.
+			svc.clock = func() time.Time { return end.Add(-1 * time.Second) }
+			if svc.joinWindowExpired(record) {
+				t.Errorf("[%s start=%s] sesaat sebelum validUntil (%v) harus masih dalam window",
+					tz, start, end)
+			}
+
+			// (2) Sesaat SETELAH validUntil: sudah lewat window.
+			svc.clock = func() time.Time { return end.Add(1 * time.Second) }
+			if !svc.joinWindowExpired(record) {
+				t.Errorf("[%s start=%s] sesaat setelah validUntil (%v) harus lewat window",
+					tz, start, end)
+			}
+
+			// (3) validUntil adalah AKHIR HARI di TZ host: bila dipetakan kembali
+			//     ke TZ host, jamnya harus 23:59:59 (bukan jam start_date).
+			loc := loadTimezone(tz)
+			local := end.In(loc)
+			if local.Hour() != 23 || local.Minute() != 59 || local.Second() != 59 {
+				t.Errorf("[%s start=%s] validUntil %v = %v lokal, bukan akhir hari (23:59:59)",
+					tz, start, end, local)
+			}
+		}
+	}
+
+	// (4) Kontrol konkret UTC: 2026-10-04 + 7 hari = 2026-10-11, akhir hari itu.
+	svc.clock = func() time.Time { return day(2026, 10, 11) }
+	got := svc.inviteWindowEnd(repository.GroupRecord{
+		StartDate: time.Date(2026, 10, 4, 17, 0, 0, 0, time.UTC), HostTimezone: "UTC",
+	})
+	want := time.Date(2026, 10, 11, 23, 59, 59, 0, time.UTC)
+	if !got.Equal(want) {
+		t.Fatalf("inviteWindowEnd(UTC) = %v, mau %v", got, want)
+	}
+}
+
 // TestMe_ReturnsNilWhenMembershipPointsToMissingGroup memastikan Me aman bila
 // keanggotaan menunjuk grup yang tak ada.
 func TestMe_ReturnsNilWhenMembershipPointsToMissingGroup(t *testing.T) {
@@ -182,7 +302,7 @@ func TestStart_LobbyStartDateClampedToTarget(t *testing.T) {
 		MembershipStatus: grouventity.MembershipActive, JoinedAt: time.Now(), Name: "u-host",
 	}}
 
-	started, err := svc.Start(ctx, groupID, "u-host")
+	started, err := svc.Start(ctx, groupID, "u-host", StartOptions{})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -210,7 +330,7 @@ func TestStart_RejectsWhenHostNotActive(t *testing.T) {
 		MembershipStatus: grouventity.MembershipLeft, JoinedAt: time.Now(), Name: "u-host",
 	}}
 
-	if _, err := svc.Start(context.Background(), groupID, "u-host"); err == nil {
+	if _, err := svc.Start(context.Background(), groupID, "u-host", StartOptions{}); err == nil {
 		t.Fatal("host tanpa keanggotaan aktif harus ditolak")
 	}
 }

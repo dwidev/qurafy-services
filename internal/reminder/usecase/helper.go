@@ -141,6 +141,14 @@ func (s *Service) effectiveSendHour(shared entity.ReminderSharedSettings, tier e
 func (s *Service) effectiveSharedSettings(shared entity.ReminderSharedSettings, tier entitlement.Tier) entity.ReminderSharedSettings {
 	shared.SendHour = s.effectiveSendHour(shared, tier)
 
+	// A separate behind hour is a Pro choice, exactly like a custom send hour. A
+	// Free user (including one who chose a behind hour while Pro and then
+	// downgraded) falls back to the default behind hour, so the stored custom
+	// value must not leak into the effective settings or any delivery slot.
+	if tier != entitlement.TierPro {
+		shared.BehindSendHour = nil
+	}
+
 	return shared
 }
 
@@ -158,4 +166,73 @@ func defaultKindReminder(userID string, kind entity.ReminderKind) entity.UserRem
 func localDateOf(value time.Time, loc *time.Location) time.Time {
 	local := value.In(loc)
 	return time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, time.UTC)
+}
+
+// slotForKind returns the next send instant for one kind, or nil when no usable
+// slot exists. The daily reminder uses the ordinary send hour; the weekend
+// reminder is anchored to the next Friday; the behind reminder fires at the
+// user's behind hour (defaulting to the send hour plus an offset), so it lands
+// after the daily nudge as a safety net.
+func slotForKind(kind entity.ReminderKind, now time.Time, scheduled entity.ReminderSharedSettings, loc *time.Location) *time.Time {
+	switch kind {
+	case entity.ReminderKindWeekend:
+		return nextWeekendSlot(now, scheduled, loc)
+
+	case entity.ReminderKindBehind:
+		return nextBehindSlot(now, scheduled, loc)
+
+	default:
+		return nextSlotAfter(now, scheduled, loc)
+	}
+}
+
+// effectiveBehindSendHour returns the hour the behind reminder fires at: the
+// user's chosen behind_send_hour, or the daily send hour plus the default offset
+// (clamped to MaxSendHour) when none was set.
+func effectiveBehindSendHour(shared entity.ReminderSharedSettings) int {
+	if shared.BehindSendHour != nil {
+		return *shared.BehindSendHour
+	}
+
+	return min(shared.SendHour+entity.DefaultBehindSendHourOffset, entity.MaxSendHour)
+}
+
+// behindHourChanged reports whether the effective behind hour moved between two
+// settings states, so a change to the behind hour reschedules the behind kind.
+func behindHourChanged(previous, next entity.ReminderSharedSettings) bool {
+	return effectiveBehindSendHour(previous) != effectiveBehindSendHour(next)
+}
+
+// nextBehindSlot returns the next send instant for the behind reminder, at the
+// user's behind hour rather than the daily send hour.
+func nextBehindSlot(now time.Time, scheduled entity.ReminderSharedSettings, loc *time.Location) *time.Time {
+	hour := effectiveBehindSendHour(scheduled)
+
+	return nextSlotAfter(now, entity.ReminderSharedSettings{
+		SendHour:   hour,
+		QuietHours: scheduled.QuietHours,
+	}, loc)
+}
+
+// nextWeekendSlot returns the send instant on the coming Friday (the day before
+// the weekend), or nil when no usable slot exists. If today is Friday but its
+// slot has already passed, it advances to the following week, so the weekend
+// reminder is never scheduled in the past.
+func nextWeekendSlot(now time.Time, scheduled entity.ReminderSharedSettings, loc *time.Location) *time.Time {
+	day := localDateOf(now, loc)
+
+	for day.Weekday() != entity.WeekendEveWeekday {
+		day = day.AddDate(0, 0, 1)
+	}
+
+	if slot, ok := quiethours.ResolveSendSlot(day, scheduled.SendHour, scheduled.QuietHours, loc); ok && slot.After(now) {
+		return &slot
+	}
+
+	slot, ok := quiethours.ResolveSendSlot(day.AddDate(0, 0, 7), scheduled.SendHour, scheduled.QuietHours, loc)
+	if !ok {
+		return nil
+	}
+
+	return &slot
 }

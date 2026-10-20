@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -18,6 +19,10 @@ import (
 var (
 	errPlanNotActive = apperror.New("KHATAM_PLAN_NOT_ACTIVE", "khatam plan is not active", 409)
 	errPlanNotPaused = apperror.New("PLAN_NOT_PAUSED", "khatam plan is not paused", 409)
+	// errPauseNotStarted marks a stored pause that has not begun yet. A resume
+	// cannot act on it, and truncating it would break the pause range check, so
+	// the call is refused. The lazy resume treats it as a no-op instead.
+	errPauseNotStarted = apperror.New("PAUSE_NOT_STARTED", "this pause has not started yet", 409)
 )
 
 type PauseInput struct {
@@ -69,8 +74,15 @@ func (s *Service) Pause(ctx context.Context, input PauseInput) (entity.PauseResu
 
 	if plan.IsPaused && hasLatest {
 		// Extending a running pause counts as a new pause (BR-PAUSE-6): the range
-		// continues from the previous end so coverage stays contiguous.
-		startDate = timeutil.DateOnly(latest.EndDate).AddDate(0, 0, 1)
+		// continues from the previous end so coverage stays contiguous. Only a
+		// pause that is genuinely running may be extended: one already resumed
+		// (shift_days > 0) is history, and chaining onto it would create a pause
+		// starting behind the reader. A running pause may start today or tomorrow
+		// (today's reading already done); either way the extension simply appends
+		// after its end date, so it never begins before the reader is.
+		if latest.ShiftDays == 0 {
+			startDate = timeutil.DateOnly(latest.EndDate).AddDate(0, 0, 1)
+		}
 	}
 
 	reasonCode, reasonNote, err := normalizePauseReason(input.ReasonCode, input.ReasonNote)
@@ -101,7 +113,12 @@ func (s *Service) Pause(ctx context.Context, input PauseInput) (entity.PauseResu
 	}
 
 	if timeutil.BeforeDate(endDate, startDate) {
-		return entity.PauseResult{}, apperror.WithMessage(apperror.ErrInvalidRequest, "endDate must be on or after the pause start date")
+		return entity.PauseResult{}, apperror.New(
+			"PAUSE_RANGE_INVALID",
+			fmt.Sprintf("endDate (%s) must be on or after the pause start date (%s)",
+				timeutil.FormatDate(endDate), timeutil.FormatDate(startDate)),
+			400,
+		)
 	}
 
 	limits, err := s.pauseLimits(ctx, input.UserID)
@@ -241,6 +258,16 @@ func (s *Service) Resume(ctx context.Context, planID, userID, requestID string) 
 	}
 
 	if !plan.IsPaused {
+		// A cancelled pause leaves no row behind, so a retry cannot rebuild the key
+		// from the pause it closed. The per-plan marker remembers that this plan was
+		// just resumed, so the retry still answers with the snapshot instead of a
+		// spurious "not paused".
+		if requestID == "" && s.cache != nil {
+			if exists, cacheErr := s.cache.Exists(ctx, lastResumeKey(userID, planID)); cacheErr == nil && exists {
+				return s.resumeSnapshot(ctx, plan)
+			}
+		}
+
 		return entity.ResumeResult{}, errPlanNotPaused
 	}
 
@@ -255,6 +282,7 @@ func (s *Service) Resume(ctx context.Context, planID, userID, requestID string) 
 
 	if s.cache != nil {
 		_ = s.cache.Set(ctx, idempotencyKey, "1", idempotencyTTL)
+		_ = s.cache.Set(ctx, lastResumeKey(userID, planID), "1", idempotencyTTL)
 	}
 
 	s.invalidateAnalytics(ctx, userID)
@@ -265,6 +293,11 @@ func (s *Service) Resume(ctx context.Context, planID, userID, requestID string) 
 // ResumeIfExpired runs the pending resume for a plan whose pause end date has
 // passed, the same lazy way missed days are marked on read paths. It returns the
 // refreshed plan so callers do not keep serving the paused snapshot.
+//
+// A lazy resume is a self-heal on a read path, so it must never fail the request.
+// When the stored pause has not started yet — inconsistent state that a resume
+// cannot act on — the plan is served as it is and the error is swallowed rather
+// than turning a readable plan into an error page.
 func (s *Service) ResumeIfExpired(ctx context.Context, plan entity.KhatamPlan) (entity.KhatamPlan, bool, error) {
 	if !plan.IsPaused || plan.PausedUntil == nil {
 		return plan, false, nil
@@ -276,6 +309,11 @@ func (s *Service) ResumeIfExpired(ctx context.Context, plan entity.KhatamPlan) (
 	}
 
 	if _, err := s.resumePlan(ctx, plan, today); err != nil {
+		var appErr *apperror.Error
+		if errors.As(err, &appErr) && appErr.Code == errPauseNotStarted.Code {
+			return plan, false, nil
+		}
+
 		return plan, false, err
 	}
 
@@ -296,6 +334,22 @@ func (s *Service) ResumeIfExpired(ctx context.Context, plan entity.KhatamPlan) (
 // resumePlan performs the resume write sequence: truncate the running pause to the
 // resumed date, drop untouched rows inside pause windows, shift the target, and
 // rebuild the schedule from the last recorded position.
+//
+// The resume date decides which of three things happens, and the boundary matters:
+//
+//   - resume on the day the pause starts: no day was skipped, so the pause is
+//     cancelled and nothing moves. Recording it as a one-day pause would spend a
+//     pause from the package quota and shift the target for a day the reader
+//     never lost.
+//   - resume before the pause starts: impossible in a healthy plan, because a
+//     pause starts today or tomorrow and cannot start in the future. Reaching
+//     here means the stored pause is inconsistent, and truncating it would write
+//     end_date < start_date and violate ck_plan_pauses_range, so it is refused
+//     instead of silently repaired.
+//   - resume after the pause starts: the normal case. The pause row is truncated
+//     to the day BEFORE the resume date, because the resume day is a reading day,
+//     not a paused one: it must render "today"/"upcoming" again, and the target
+//     only moves by the days the reader actually lost.
 func (s *Service) resumePlan(ctx context.Context, plan entity.KhatamPlan, today time.Time) (entity.ResumeResult, error) {
 	latest, found, err := s.plans.FindLatestPauseByPlanID(ctx, plan.ID)
 	if err != nil {
@@ -307,14 +361,68 @@ func (s *Service) resumePlan(ctx context.Context, plan entity.KhatamPlan, today 
 	}
 
 	resumeDate := timeutil.DateOnly(today)
-	actualEnd := resumeDate
-	if timeutil.BeforeDate(timeutil.DateOnly(latest.EndDate), resumeDate) {
-		actualEnd = timeutil.DateOnly(latest.EndDate)
+	startDate := timeutil.DateOnly(latest.StartDate)
+
+	// The running pause is the row we truncate or cancel. By default it is the
+	// latest row, but when a break was extended, several zero-shift rows chain
+	// together and the earliest one is the real start of the break. The earliest
+	// row also decides whether the pause has begun, because the tail of an
+	// extension can start in the future even though the break already ran.
+	runningPause := latest
+	if latest.ShiftDays == 0 {
+		pauses, pausesErr := s.plans.FindPausesByPlanID(ctx, plan.ID)
+		if pausesErr != nil {
+			return entity.ResumeResult{}, pausesErr
+		}
+
+		for _, pause := range pauses {
+			if pause.ShiftDays != 0 {
+				continue
+			}
+
+			chainStart := timeutil.DateOnly(pause.StartDate)
+			if timeutil.BeforeDate(chainStart, startDate) {
+				startDate = chainStart
+				runningPause = pause
+			}
+		}
+	}
+
+	if timeutil.BeforeDate(resumeDate, startDate) {
+		if timeutil.EqualDate(startDate, resumeDate.AddDate(0, 0, 1)) {
+			return s.cancelPause(ctx, plan)
+		}
+
+		return entity.ResumeResult{}, apperror.WithMessage(
+			errPauseNotStarted,
+			fmt.Sprintf("this pause starts on %s and cannot be resumed before that date",
+				timeutil.FormatDate(startDate)),
+		)
+	}
+
+	if timeutil.EqualDate(resumeDate, startDate) {
+		return s.cancelPause(ctx, plan)
+	}
+
+	// The resume day is a reading day, so the pause ends the day before it. The
+	// truncated end_date never includes the resume day, which keeps that day out
+	// of the derived "paused" range and shifts the target only by the days the
+	// reader actually lost.
+	actualEnd := resumeDate.AddDate(0, 0, -1)
+	if timeutil.BeforeDate(timeutil.DateOnly(runningPause.EndDate), actualEnd) {
+		actualEnd = timeutil.DateOnly(runningPause.EndDate)
+	}
+
+	// Belt and braces: the range check above already guarantees actualEnd is on or
+	// after startDate, but the write must never be able to break the check
+	// constraint even if the guard is refactored away.
+	if timeutil.BeforeDate(actualEnd, startDate) {
+		actualEnd = startDate
 	}
 
 	shiftDays := 0
-	if !timeutil.BeforeDate(actualEnd, latest.StartDate) {
-		shiftDays = timeutil.DaysInclusive(latest.StartDate, actualEnd)
+	if !timeutil.BeforeDate(actualEnd, startDate) {
+		shiftDays = timeutil.DaysInclusive(startDate, actualEnd)
 	}
 
 	anchor, err := s.resolveRebuildAnchor(ctx, plan, today)
@@ -334,7 +442,18 @@ func (s *Service) resumePlan(ctx context.Context, plan entity.KhatamPlan, today 
 		_ = txn.Rollback(ctx)
 	}()
 
-	if err := ktx.UpdatePause(ctx, latest.ID, actualEnd, shiftDays); err != nil {
+	// Truncate the earliest running row: it spans the days actually lost and keeps
+	// the whole break's history. Its end_date is clamped to the day before the
+	// resume day, so the resume day falls back outside the derived "paused" range.
+	if err := ktx.UpdatePause(ctx, runningPause.ID, actualEnd, shiftDays); err != nil {
+		return entity.ResumeResult{}, err
+	}
+
+	// Any other zero-shift row is a tail segment an extension chained on. The
+	// truncated row above now carries shift_days > 0, so this sweep removes only
+	// the leftover segments — otherwise their covered days keep rendering "paused"
+	// after the resume. For a single-segment pause this deletes nothing.
+	if err := ktx.DeleteRunningPauses(ctx, plan.ID); err != nil {
 		return entity.ResumeResult{}, err
 	}
 
@@ -373,6 +492,71 @@ func (s *Service) resumePlan(ctx context.Context, plan entity.KhatamPlan, today 
 			ResumedFrom:   anchor.ResumePos,
 		},
 		Schedules: enrichSchedules(created),
+	}, nil
+}
+
+// cancelPause drops a pause that never took effect because the reader resumed on
+// the day it started. No day was skipped, so the rows are deleted rather than kept
+// as a zero-length pause: the pause quota (which counts rows), the total-shift
+// quota, the frozen streak, and the target date all stay untouched. Every
+// unclosed segment is removed, because extending a running pause chains several
+// zero-shift rows that all belong to the same never-taken break. The plan is
+// simply unpaused and the schedule is left exactly as it is, because no scheduled
+// day inside the pause was ever out of reach.
+func (s *Service) cancelPause(ctx context.Context, plan entity.KhatamPlan) (entity.ResumeResult, error) {
+	ktx, txn, err := s.beginLockedTx(ctx, plan.ID)
+	if err != nil {
+		return entity.ResumeResult{}, err
+	}
+
+	defer func() {
+		_ = txn.Rollback(ctx)
+	}()
+
+	if err := ktx.DeleteRunningPauses(ctx, plan.ID); err != nil {
+		return entity.ResumeResult{}, err
+	}
+
+	if err := ktx.SetPausedUntil(ctx, plan.ID, nil); err != nil {
+		return entity.ResumeResult{}, err
+	}
+
+	if err := txn.Commit(ctx); err != nil {
+		return entity.ResumeResult{}, err
+	}
+
+	refreshed, ok, err := s.plans.FindByID(ctx, plan.ID)
+	if err != nil {
+		return entity.ResumeResult{}, err
+	}
+
+	if !ok {
+		return entity.ResumeResult{}, errPlanNotFound
+	}
+
+	schedules, err := s.schedules.FindByPlanID(ctx, plan.ID)
+	if err != nil {
+		return entity.ResumeResult{}, err
+	}
+
+	// The schedule is not rebuilt, but the response still reports where reading
+	// stands, so the client sees the same shape as a normal resume.
+	anchor, err := s.resolveRebuildAnchor(ctx, plan, timeutil.Today(ctx))
+	if err != nil {
+		return entity.ResumeResult{}, err
+	}
+
+	target := timeutil.DateOnly(refreshed.TargetDate)
+
+	return entity.ResumeResult{
+		Plan: refreshed,
+		Shift: entity.ResumeShift{
+			OldTargetDate: target,
+			NewTargetDate: target,
+			ShiftDays:     0,
+			ResumedFrom:   anchor.ResumePos,
+		},
+		Schedules: enrichSchedules(schedules),
 	}, nil
 }
 
@@ -587,6 +771,13 @@ func derivedResumeKey(userID, planID, pauseID string) string {
 	digest := uuid.NewSHA1(uuid.NameSpaceOID, []byte(planID+"|"+pauseID)).String()
 
 	return "idempotency:khatam:resume:" + userID + ":" + digest
+}
+
+// lastResumeKey marks that a plan was just resumed, without naming the pause. It
+// exists for the cancel case, where the pause row is deleted and a retry can no
+// longer derive the key from it.
+func lastResumeKey(userID, planID string) string {
+	return "idempotency:khatam:resume:" + userID + ":plan:" + planID
 }
 
 // analyticsPauseRanges converts the plan's pause windows into the analytics view,

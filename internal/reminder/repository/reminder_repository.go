@@ -69,6 +69,7 @@ func (r *reminderRepository) UpsertSettings(ctx context.Context, settings entity
 		UserID:                 parsed,
 		Timezone:               settings.Timezone,
 		SendHour:               int16(settings.SendHour),
+		BehindSendHour:         optionalInt2(settings.BehindSendHour),
 		QuietHoursEnabled:      settings.QuietHours.Enabled,
 		QuietHoursStartMinutes: int16(settings.QuietHours.StartMinutes),
 		QuietHoursEndMinutes:   int16(settings.QuietHours.EndMinutes),

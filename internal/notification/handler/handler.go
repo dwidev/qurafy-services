@@ -3,6 +3,7 @@ package handler
 import (
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -22,10 +23,22 @@ import (
 // shape, call the usecase, format. All rules live in the usecase.
 type Handler struct {
 	notifications *usecase.Service
+	logger        *slog.Logger
 }
 
 func New(notifications *usecase.Service) *Handler {
-	return &Handler{notifications: notifications}
+	return &Handler{notifications: notifications, logger: slog.Default()}
+}
+
+// WithLogger swaps the logger used for best-effort side effects whose failure is
+// deliberately not fatal, such as the lazy verse backfill. The default is the
+// process logger, so a swallowed backfill is not silent.
+func (h *Handler) WithLogger(logger *slog.Logger) *Handler {
+	if logger != nil {
+		h.logger = logger
+	}
+
+	return h
 }
 
 type itemResponse struct {
@@ -58,6 +71,7 @@ type preferencesResponse struct {
 	HikmahEffectiveSendTime string             `json:"hikmahEffectiveSendTime"`
 	Shifted                 bool               `json:"shifted"`
 	PencapaianEnabled       bool               `json:"pencapaianEnabled"`
+	GroupEnabled            bool               `json:"groupEnabled"`
 	QuietHours              quietHoursResponse `json:"quietHours"`
 }
 
@@ -77,6 +91,7 @@ type readAllRequest struct {
 type updatePreferencesRequest struct {
 	HikmahEnabled     *bool `json:"hikmahEnabled"`
 	PencapaianEnabled *bool `json:"pencapaianEnabled"`
+	GroupEnabled      *bool `json:"groupEnabled"`
 }
 
 func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
@@ -99,7 +114,12 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 	// best-effort: the list is the product, and a verse that could not be prepared
 	// must not take the whole notification centre down with it. The push is never
 	// sent from here anyway; the scheduler owns it.
-	_ = h.notifications.BackfillTodayHikmah(r.Context(), userID)
+	if backfillErr := h.notifications.BackfillTodayHikmah(r.Context(), userID); backfillErr != nil {
+		h.logger.WarnContext(r.Context(), "backfill today's hikmah failed",
+			"user_id", userID,
+			"error", backfillErr,
+		)
+	}
 
 	result, err := h.notifications.List(r.Context(), query)
 	if err != nil {
@@ -181,7 +201,12 @@ func (h *Handler) UnreadCount(w http.ResponseWriter, r *http.Request) {
 
 	// Best-effort, same reason as the list: the count must render even when the
 	// verse cannot be prepared.
-	_ = h.notifications.BackfillTodayHikmah(r.Context(), userID)
+	if backfillErr := h.notifications.BackfillTodayHikmah(r.Context(), userID); backfillErr != nil {
+		h.logger.WarnContext(r.Context(), "backfill today's hikmah failed",
+			"user_id", userID,
+			"error", backfillErr,
+		)
+	}
 
 	summary, err := h.notifications.UnreadCount(r.Context(), userID)
 	if err != nil {
@@ -234,6 +259,7 @@ func (h *Handler) UpdatePreferences(w http.ResponseWriter, r *http.Request) {
 		UserID:            userID,
 		HikmahEnabled:     request.HikmahEnabled,
 		PencapaianEnabled: request.PencapaianEnabled,
+		GroupEnabled:      request.GroupEnabled,
 	})
 	if err != nil {
 		httpresponse.AppError(w, err)
@@ -317,6 +343,7 @@ func toPreferencesResponse(view usecase.PreferencesView) preferencesResponse {
 		HikmahEffectiveSendTime: view.EffectiveSendTime,
 		Shifted:                 view.Shifted,
 		PencapaianEnabled:       view.PencapaianEnabled,
+		GroupEnabled:            view.GroupEnabled,
 		QuietHours: quietHoursResponse{
 			Enabled:      view.QuietHours.Enabled,
 			StartMinutes: view.QuietHours.StartMinutes,
