@@ -65,10 +65,10 @@ func (s *Service) GetYearlyAnalytics(ctx context.Context, userID string, year in
 			continue
 		}
 		idx := int(parsed.Month()) - 1
-		buckets[idx].durationSeconds += ds.DurationSeconds
+		buckets[idx].durationSeconds += ds.Duration.Seconds
 		buckets[idx].pagesRead += ds.PagesRead
 		buckets[idx].sessionsCount += ds.SessionCount
-		if ds.DurationSeconds > 0 || ds.PagesRead > 0 {
+		if ds.Duration.Seconds > 0 || ds.PagesRead > 0 {
 			buckets[idx].activeDays++
 		}
 	}
@@ -83,16 +83,16 @@ func (s *Service) GetYearlyAnalytics(ctx context.Context, userID string, year in
 			IsAvailable: available,
 		}
 		if available {
-			duration := bucket.durationSeconds
+			duration := entity.NewDuration(bucket.durationSeconds)
 			pages := bucket.pagesRead
 			sessions := bucket.sessionsCount
 			active := bucket.activeDays
-			monthEntity.TotalDurationSeconds = &duration
+			monthEntity.TotalDuration = &duration
 			monthEntity.TotalPagesRead = &pages
 			monthEntity.TotalSessionsCount = &sessions
 			monthEntity.ActiveDays = &active
 
-			result.Totals.TotalDurationSeconds += bucket.durationSeconds
+			result.Totals.TotalDuration = entity.NewDuration(result.Totals.TotalDuration.Seconds + bucket.durationSeconds)
 			result.Totals.TotalPagesRead += bucket.pagesRead
 			result.Totals.TotalSessionsCount += bucket.sessionsCount
 			result.Totals.ActiveDays += bucket.activeDays

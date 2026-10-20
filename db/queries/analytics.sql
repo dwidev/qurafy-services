@@ -142,14 +142,31 @@ ON CONFLICT (user_id, activity_date, scope) DO UPDATE SET
     is_target_met = true,
     updated_at = now();
 
+-- name: GetUserDailyStatsTotals :one
+-- Total baca SEUMUR HIDUP pengguna (personal + Khatam Bareng/group), dibaca
+-- langsung dari user_daily_reading_stats (bukan user_reading_streaks) supaya
+-- summary.totalReading/pages/verses/sessions konsisten dengan monthly/yearly/
+-- comparison yang sudah menjumlahkan kedua scope. Streak & active days tetap
+-- dari user_reading_streaks (BR-GROUP-12).
+SELECT
+    COALESCE(SUM(total_duration_seconds), 0)::bigint AS total_duration_seconds,
+    COALESCE(SUM(total_pages_read), 0)::bigint AS total_pages_read,
+    COALESCE(SUM(total_verses_read), 0)::bigint AS total_verses_read,
+    COALESCE(SUM(session_count), 0)::bigint AS total_sessions_count
+FROM user_daily_reading_stats
+WHERE user_id = $1;
+
 -- name: GetDailyStatsComparisonAggregates :one
+-- Total komparasi menjumlahkan bacaan personal + Khatam Bareng (group),
+-- konsisten dengan monthlyOverview.totalDuration dan yearly.totals.totalDuration.
+-- Sebelumnya hanya scope='personal', sehingga "total baca" di komparasi lebih
+-- kecil dari total bulanan/tahunan untuk periode yang sama.
 SELECT
     COALESCE(SUM(total_duration_seconds), 0)::bigint AS duration_seconds,
     COALESCE(SUM(total_pages_read), 0)::bigint AS pages_read,
     COALESCE(SUM(session_count), 0)::bigint AS session_count
 FROM user_daily_reading_stats
-WHERE user_id = $1 AND activity_date >= $2 AND activity_date <= $3
-  AND scope = 'personal';
+WHERE user_id = $1 AND activity_date >= $2 AND activity_date <= $3;
 
 -- name: FindRecentReadingSessionsByUserID :many
 -- Menggabungkan sesi PRIBADI (lewat plan_schedules) dan sesi GRUP (lewat

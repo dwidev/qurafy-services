@@ -108,6 +108,63 @@ func TestRecentSessionsIncludeGroupScope(t *testing.T) {
 	}
 }
 
+// TestComparisonAggregatesSumsBothScopes mengunci bahwa query komparasi
+// (thisWeek/lastWeek/thisMonth/lastMonth) menjumlahkan bacaan personal + group,
+// konsisten dengan monthlyOverview.totalDuration & yearly.totals.totalDuration.
+// Kalau filter `scope = 'personal'` kembali muncul, total komparasi akan lebih
+// kecil dari total bulanan/tahunan untuk periode yang sama.
+func TestComparisonAggregatesSumsBothScopes(t *testing.T) {
+	t.Parallel()
+
+	path := "../../../db/queries/analytics.sql"
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("gagal membaca %s: %v", path, err)
+	}
+	source := string(data)
+
+	idx := strings.Index(source, "GetDailyStatsComparisonAggregates")
+	if idx < 0 {
+		t.Fatal("query GetDailyStatsComparisonAggregates tidak ditemukan — apakah berganti nama?")
+	}
+	rest := source[idx:]
+	if next := strings.Index(rest, "-- name:"); next >= 0 {
+		rest = rest[:next]
+	}
+
+	if strings.Contains(rest, "scope = 'personal'") {
+		t.Error("query komparasi masih memfilter scope='personal' — harus menjumlahkan personal + group")
+	}
+}
+
+// TestSummaryTotalsSumsBothScopes mengunci bahwa total baca summary (durasi/
+// halaman/ayat/sesi) dibaca dari user_daily_reading_stats yang menjumlahkan
+// personal + group — bukan hanya personal. Kalau filter scope='personal' muncul
+// lagi, summary akan lebih kecil dari monthly/yearly/comparison.
+func TestSummaryTotalsSumsBothScopes(t *testing.T) {
+	t.Parallel()
+
+	path := "../../../db/queries/analytics.sql"
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("gagal membaca %s: %v", path, err)
+	}
+	source := string(data)
+
+	idx := strings.Index(source, "GetUserDailyStatsTotals")
+	if idx < 0 {
+		t.Fatal("query GetUserDailyStatsTotals tidak ditemukan — apakah berganti nama?")
+	}
+	rest := source[idx:]
+	if next := strings.Index(rest, "-- name:"); next >= 0 {
+		rest = rest[:next]
+	}
+
+	if strings.Contains(rest, "scope = 'personal'") {
+		t.Error("query total summary masih memfilter scope='personal' — harus menjumlahkan personal + group")
+	}
+}
+
 // readRepositorySource memuat berkas analitik_repository.go.
 func readRepositorySource(t *testing.T) string {
 	t.Helper()

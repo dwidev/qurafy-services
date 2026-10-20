@@ -145,16 +145,21 @@ func TestResumeFromFor_UsesFarthestEnd(t *testing.T) {
 	}
 }
 
-// Porsi tuntas/terlewat tak punya lanjutan.
+// Porsi tuntas tak punya lanjutan; porsi 'missed' MASIH punya lanjutan karena
+// pemilik aslinya masih boleh menuntaskannya lewat POST sesi.
 func TestResumeFromFor_TerminalStatusesAreNil(t *testing.T) {
 	t.Parallel()
 
 	sessions := []repository.SessionRecord{{Start: ptrVerse(verse(2, 1)), End: ptrVerse(verse(2, 10))}}
 
-	for _, status := range []grouventity.RelaySlotStatus{grouventity.RelaySlotDone, grouventity.RelaySlotMissed} {
-		if got := resumeFromFor(status, sessions); got != nil {
-			t.Fatalf("resumeFrom status %q = %+v, mau nil", status, got)
-		}
+	// 'done' benar-benar selesai → nil.
+	if got := resumeFromFor(grouventity.RelaySlotDone, sessions); got != nil {
+		t.Fatalf("resumeFrom status done = %+v, mau nil", got)
+	}
+
+	// 'missed' masih bisa dituntaskan → harus mengembalikan lanjutan (2:11).
+	if got := resumeFromFor(grouventity.RelaySlotMissed, sessions); got == nil || got.Surah != 2 || got.Verse != 11 {
+		t.Fatalf("resumeFrom status missed = %+v, mau Al-Baqarah 11", got)
 	}
 }
 
@@ -240,6 +245,41 @@ func TestCreateGroupSession_AlreadyDone(t *testing.T) {
 	})
 	if !errors.Is(err, apperror.ErrRelaySlotAlreadyDone) {
 		t.Fatalf("err = %v, mau RELAY_SLOT_ALREADY_DONE", err)
+	}
+}
+
+// Porsi lewat tenggat ('missed') yang masih dipegang pemilik aslinya TETAP bisa
+// dituntaskan menjadi 'done'. Sebelumnya MarkRelaySlotDone mengecualikan 'missed',
+// sehingga porsi lewat tenggat yang dibaca sampai akhir tak pernah berubah status
+// — mobile terus menyajikannya "bisa dibaca" dan menyimpan ulang memicu validasi
+// kelanjutan posisi.
+func TestCreateGroupSession_MissedSlotCanBeCompleted(t *testing.T) {
+	svc, store, groupID, slotID := seedStartedGroup(t, "u-host")
+	ctx := context.Background()
+
+	// Porsi sudah settle jadi 'missed' (lewat tenggat), masih milik u-host.
+	store.slots[groupID][0].Status = grouventity.RelaySlotMissed
+	store.slots[groupID][0].OpenForRelay = true
+
+	res, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
+		GroupID: groupID, UserID: "u-host", SlotID: slotID,
+		Start: verse(2, 1), End: ptrVerse(verse(2, 20)),
+		StartedAt: startedAtFixed(), DurationSeconds: ptrInt(600),
+	})
+	if err != nil {
+		t.Fatalf("CreateGroupSession: %v", err)
+	}
+
+	if res.Slot.Status != grouventity.RelaySlotDone {
+		t.Fatalf("porsi = %q, mau done", res.Slot.Status)
+	}
+
+	rec, ok, _ := store.findRelaySlot(ctx, groupID, slotID)
+	if !ok || rec.Status != grouventity.RelaySlotDone {
+		t.Fatalf("porsi di store = %q (ok=%v), mau done", rec.Status, ok)
+	}
+	if rec.OpenForRelay {
+		t.Fatalf("porsi done harus open_for_relay=false, dapat %v", rec.OpenForRelay)
 	}
 }
 

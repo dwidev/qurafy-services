@@ -34,6 +34,16 @@ type RelaySlotListFilter struct {
 	// NewestFirst membalik urutan menjadi terbaru → terlama. false (bawaan) =
 	// terlama → terbaru, sesuai urutan papan sejak awal.
 	NewestFirst bool
+	// ViewerID + ExcludePastMineBefore bekerja berpasangan: bila keduanya diset,
+	// porsi LAMPAU (scheduled_date < ExcludePastMineBefore) yang MASIH dipegang
+	// ViewerID disembunyikan dari hasil & total. Dipakai papan "terbuka"
+	// (?status=open): porsi lampau milik pemanggil sudah tampil di Giliranku,
+	// jadi tak perlu "dibantu sendiri". Porsi lampau TANPA pemegang atau milik
+	// orang lain TETAP tampil — merekalah yang bisa membantunya. Karena aturannya
+	// bergantung pemanggil, pengecualian dikerjakan DI QUERY (bukan setelah fetch)
+	// agar pagination.totalItems tetap akurat. nol-value = tanpa pengecualian.
+	ViewerID              string
+	ExcludePastMineBefore *time.Time
 }
 
 // RelaySlotUpdate adalah satu perubahan porsi saat rekalkulasi komposisi.
@@ -183,6 +193,16 @@ type RelaySlotRepository interface {
 	// (group-notifications.md §10.2).
 	ListOverdueSlotsBefore(ctx context.Context, groupID string, before time.Time) ([]RelaySlotRecord, error)
 	CountOpen(ctx context.Context, groupID string) (int, error)
+	// CountOpenForViewer menghitung porsi terbuka yang "bisa DIBANTU" viewer:
+	// porsi terbuka, KECUALI porsi lampau (scheduled_date < before) yang masih
+	// dipegang viewer sendiri. `before` = hari ini di zona host. Cermin persis
+	// papan ?status=open, jadi badge (openRelayCount) & daftar tak pernah beda.
+	// Untuk angka total grup (analitik/notifikasi) pakai CountOpen.
+	CountOpenForViewer(ctx context.Context, groupID, viewerID string, before time.Time) (int, error)
+	// ExistsOpenAfter melaporkan apakah ada porsi terbuka (open_for_relay) pada
+	// tanggal > after — cermin hasOpenFutureSlot (§6.6b), sumber flag
+	// canRegenerateRelay. Satu boolean lewat EXISTS, bukan tarikan papan.
+	ExistsOpenAfter(ctx context.Context, groupID string, after time.Time) (bool, error)
 	// SettleRelayDeadlines menandai porsi lewat hari giliran sebagai 'missed'
 	// sekaligus membukanya untuk relay (BR-GROUP-9), dalam SATU statement atomik.
 	// Idempoten: porsi done/taken dan yang sudah settle tak disentuh. Menutup
@@ -190,7 +210,8 @@ type RelaySlotRepository interface {
 	// porsi 'missed' bisa belum sempat di-open.
 	SettleRelayDeadlines(ctx context.Context, groupID string, before time.Time) error
 	// OpenSlotsByAssignee melepas & membuka porsi yang belum selesai milik satu
-	// anggota (mis. anggota keluar, §3.A.4). Porsi 'done' tak disentuh.
+	// anggota (mis. anggota keluar, §3.A.4). Porsi 'done' tak disentuh (historis);
+	// porsi 'scheduled'/'taken'/'missed' dilepas assignee-nya dan dibuka untuk relay.
 	OpenSlotsByAssignee(ctx context.Context, groupID, assigneeID string) error
 	// ReassignRemaining menulis ulang porsi yang belum selesai setelah komposisi
 	// grup berubah (BR-GROUP-10). Atomik: seluruh update dalam satu transaksi
@@ -235,9 +256,12 @@ type RelaySlotRepository interface {
 	CountDoneAndEarliest(ctx context.Context, groupID string) (done int, earliest time.Time, err error)
 	ListReadingsByAssignees(ctx context.Context, groupID string, assignees []string) ([]RelaySlotRecord, error)
 	ListProgressPoints(ctx context.Context, groupID string, from, to time.Time) ([]ProgressPointRecord, error)
-	// MarkDone menandai porsi tuntas (BR-GROUP-11). Atomik & idempoten: hanya
-	// porsi berstatus scheduled|taken yang diubah; bool false bila porsi tak
-	// ada atau sudah tuntas/terlewat (pemanggilan ulang aman).
+	// MarkDone menandai porsi tuntas (BR-GROUP-11). Atomik & idempoten: porsi
+	// berstatus scheduled|taken|missed yang diubah; bool false bila porsi tak
+	// ada atau sudah tuntas (pemanggilan ulang aman). 'missed' disertakan karena
+	// porsi lewat tenggat masih dipegang pemilik aslinya dan boleh dituntaskan
+	// lewat POST sesi sampai ada yang men-take. open_for_relay ikut di-set false:
+	// porsi tuntas tak pernah bisa diambil lagi.
 	MarkDone(ctx context.Context, groupID, slotID string) (RelaySlotRecord, bool, error)
 	// FindByIDForUpdate membaca porsi dengan row lock, dipakai saat menutup.
 	FindByIDForUpdate(ctx context.Context, groupID, slotID string) (RelaySlotRecord, bool, error)

@@ -90,12 +90,30 @@ func (s *Service) Detail(ctx context.Context, groupID, userID string) (grouventi
 	detail.RelaySlots = slots
 	detail.MySlots = mySlots
 
-	// Angka badge dihitung di database; dulu len(openSlots(all)).
-	openCount, err := s.relaySlots.CountOpen(ctx, groupID)
+	// Badge "Bagian terbuka" dihitung di database. Angkanya = porsi terbuka yang
+	// BISA DIBANTU pemanggil (bukan total grup): porsi lampau yang masih dipegang
+	// pemanggil tak dihitung — sudah ada di mySlots. Dengan begitu badge selalu
+	// sama dengan daftar §6.4 ?status=open. (Analitik tetap pakai CountOpen.)
+	today := s.todayIn(loc)
+
+	openCount, err := s.relaySlots.CountOpenForViewer(ctx, groupID, userID, today)
 	if err != nil {
 		return grouventity.GroupDetail{}, err
 	}
 	detail.OpenRelayCount = openCount
+
+	// Tombol "Susun ulang" (§6.6b) hanya relevan bagi HOST saat ada porsi terbuka
+	// di hari-hari mendatang — tanpa itu RegenerateRelay no-op. Sengaja TIDAK
+	// menarik papan penuh: satu EXISTS lewat agregat, dan hanya untuk host, agar
+	// biaya Detail tetap datar. Anggota biasa selalu false (mereka tak boleh
+	// regenerate), jadi klien bisa langsung memakai flag ini untuk show/hide.
+	if record.HostUserID == userID {
+		hasOpenFuture, err := s.relaySlots.ExistsOpenAfter(ctx, groupID, today)
+		if err != nil {
+			return grouventity.GroupDetail{}, err
+		}
+		detail.CanRegenerateRelay = hasOpenFuture
+	}
 
 	return detail, nil
 }
@@ -153,6 +171,18 @@ func (s *Service) RelaySlots(ctx context.Context, groupID, userID string, params
 		filter.MineUserID = userID
 	}
 
+	// Papan "terbuka" = daftar bagian yang bisa DIBANTU orang lain. Porsi lampau
+	// yang masih dipegang pemanggil sendiri tak perlu tampil di sini (ia sudah ada
+	// di "Giliranku"): menyembunyikannya mencegah "membantu diri sendiri". Porsi
+	// lampau tanpa pemegang / milik anggota lain TETAP tampil — merekalah yang
+	// bisa membantunya. Karena ini bergantung pemanggil, pengecualian dikerjakan
+	// DI QUERY (lihat filter) agar totalItems ikut akurat. Hanya untuk `open`.
+	if openOnly {
+		today := s.todayIn(loc)
+		filter.ViewerID = userID
+		filter.ExcludePastMineBefore = &today
+	}
+
 	// Limit & offset datang dari handler (bawaan 20/halaman, §3.20.4).
 	limit := params.Limit
 	records, total, err := s.relaySlots.ListPaged(ctx, groupID, filter, limit, params.Offset())
@@ -161,11 +191,20 @@ func (s *Service) RelaySlots(ctx context.Context, groupID, userID string, params
 	}
 
 	// Ringkasan seluruh grup (agregat DB), dipakai header "X bagian · Y selesai".
-	// Tak mengikuti filter papan — satu query, terpisah dari halaman.
+	// totalSlots/doneSlots = angka GRUP. openSlots = angka "bisa kubantu" (viewer-
+	// aware): porsi lampau milik pemanggil tak dihitung, sama seperti openRelayCount
+	// & daftar ?status=open. Selalu dihitung (bukan hanya saat status=open) agar
+	// arti field konsisten di semua kombinasi filter.
 	summary, err := s.relaySlots.CountSummary(ctx, groupID)
 	if err != nil {
 		return nil, pagination.Meta{}, grouventity.RelaySlotsSummary{}, err
 	}
+
+	openForViewer, err := s.relaySlots.CountOpenForViewer(ctx, groupID, userID, s.todayIn(loc))
+	if err != nil {
+		return nil, pagination.Meta{}, grouventity.RelaySlotsSummary{}, err
+	}
+	summary.OpenSlots = openForViewer
 
 	// Nama & foto tiap pemegang SUDAH menempel di record porsi (ListPaged men-JOIN
 	// users — satu query per halaman, bukan N+1). Roster di bawah hanya diambil

@@ -50,7 +50,12 @@ func (s *Service) analyticsActivity(ctx context.Context, groupID string, loc *ti
 			startedAt = sess.CreatedAt
 		}
 
-		secondsByDate[dateString(startedAt)] += sess.DurationSeconds
+		// Tanggal dihitung di ZONA HOST: sesi dini hari lokal (mis. 00:30 WIB =
+		// 17:30 UTC hari sebelumnya) harus masuk hari lokalnya, bukan hari UTC.
+		// Sebelumnya memakai startedAt apa adanya (UTC) — bar mingguan & calendar
+		// bisa salah hari dibanding distribusi sholat yang sudah memakai loc.
+		local := startedAt.In(loc)
+		secondsByDate[dateString(local)] += sess.DurationSeconds
 
 		key := timeutil.PrayerWindowKey(startedAt, loc)
 		switch key {
@@ -71,7 +76,10 @@ func (s *Service) analyticsActivity(ctx context.Context, groupID string, loc *ti
 		}
 	}
 
-	dist.TotalSeconds = dist.Subuh + dist.Dhuha + dist.Dzuhur + dist.Ashar + dist.Maghrib + dist.Isya + dist.Night
+	totalSeconds := dist.Subuh + dist.Dhuha + dist.Dzuhur + dist.Ashar + dist.Maghrib + dist.Isya + dist.Night
+	// Total memakai pembulatan yang SAMA dengan bar mingguan/calendar (lewat
+	// NewDuration), supaya "Durasi baca" dan bar tak pernah berbeda.
+	dist.Total = grouventity.NewDuration(totalSeconds)
 	dist.PrimeTimeWindow = primeWindow(dist)
 
 	weekly := weeklyActivity(today, secondsByDate)
@@ -122,17 +130,17 @@ func weeklyActivity(today time.Time, secondsByDate map[string]int) grouventity.W
 		sec := secondsByDate[dateString(d)]
 		total += sec
 		bars[i] = grouventity.WeeklyBarGroup{
-			Day:             indonesianDaysShort[i],
-			Date:            dateString(d),
-			DurationMinutes: timeutil.SecondsToMinutes(sec),
-			IsToday:         dateString(d) == dateString(today),
+			Day:      indonesianDaysShort[i],
+			Date:     dateString(d),
+			Duration: grouventity.NewDuration(sec),
+			IsToday:  dateString(d) == dateString(today),
 		}
 	}
 
 	return grouventity.WeeklyActivityGroup{
-		WeekRange:            weekRange,
-		TotalDurationMinutes: timeutil.SecondsToMinutes(total),
-		Bars:                 bars,
+		WeekRange:     weekRange,
+		TotalDuration: grouventity.NewDuration(total),
+		Bars:          bars,
 	}
 }
 
@@ -208,7 +216,10 @@ func (s *Service) calendarActivity(ctx context.Context, groupID string, loc *tim
 		}
 		d := startedAt.In(loc)
 		if d.Year() == year && int(d.Month()) == month {
-			secondsByDate[dateString(startedAt)] += sess.DurationSeconds
+			// Kunci map HARUS tanggal lokal `d`, bukan startedAt (UTC): sesi dini
+			// hari lokal bisa ber-UTC hari sebelumnya (bahkan bulan sebelumnya),
+			// sehingga kalah disaring di atas tapi dibuang dari grid di sini.
+			secondsByDate[dateString(d)] += sess.DurationSeconds
 		}
 	}
 
@@ -237,20 +248,20 @@ func (s *Service) calendarActivity(ctx context.Context, groupID string, loc *tim
 		}
 
 		calendar[d-1] = grouventity.GroupCalendarDay{
-			Date:            dateStr,
-			DayNumber:       d,
-			Status:          status,
-			DurationMinutes: timeutil.SecondsToMinutes(sec),
+			Date:      dateStr,
+			DayNumber: d,
+			Status:    status,
+			Duration:  grouventity.NewDuration(sec),
 		}
 	}
 
 	return grouventity.GroupCalendar{
-		Month:                month,
-		Year:                 year,
-		MonthLabel:           indonesianFullMonths[month] + " " + formatInt(year),
-		TotalDurationMinutes: timeutil.SecondsToMinutes(totalSeconds),
-		ActiveDays:           activeDays,
-		Calendar:             calendar,
+		Month:         month,
+		Year:          year,
+		MonthLabel:    indonesianFullMonths[month] + " " + formatInt(year),
+		TotalDuration: grouventity.NewDuration(totalSeconds),
+		ActiveDays:    activeDays,
+		Calendar:      calendar,
 	}, nil
 }
 

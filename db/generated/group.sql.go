@@ -185,6 +185,35 @@ func (q *Queries) CountOpenRelaySlots(ctx context.Context, groupID pgtype.UUID) 
 	return count, err
 }
 
+const countOpenRelaySlotsForViewer = `-- name: CountOpenRelaySlotsForViewer :one
+SELECT count(*) FROM group_relay_slots
+WHERE group_id = $1
+  AND open_for_relay
+  AND (
+      $2::date IS NULL
+      OR assignee_id IS DISTINCT FROM $3::uuid
+      OR scheduled_date >= $2::date
+  )
+`
+
+type CountOpenRelaySlotsForViewerParams struct {
+	GroupID               pgtype.UUID
+	ExcludePastMineBefore pgtype.Date
+	ViewerID              pgtype.UUID
+}
+
+// Porsi terbuka yang "bisa DIBANTU" pemanggil: porsi terbuka, KECUALI porsi lampau
+// (scheduled_date < cut-off) yang masih dipegang pemanggil sendiri — ia sudah
+// tampil di Giliranku, jadi tak perlu dibantu sendiri. Predikat ini CERMIN PERSIS
+// papan ?status=open (ListRelaySlotsPaged), supaya badge (openRelayCount) dan
+// daftar tak pernah berbeda. Porsi tanpa pemegang / milik orang lain tetap dihitung.
+func (q *Queries) CountOpenRelaySlotsForViewer(ctx context.Context, arg CountOpenRelaySlotsForViewerParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countOpenRelaySlotsForViewer, arg.GroupID, arg.ExcludePastMineBefore, arg.ViewerID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countRelaySlots = `-- name: CountRelaySlots :one
 SELECT count(*) FROM group_relay_slots
 WHERE group_id = $1
@@ -192,16 +221,26 @@ WHERE group_id = $1
   AND ($3::date IS NULL OR scheduled_date = $3)
   AND (NOT $4::boolean OR open_for_relay)
   AND ($5::uuid IS NULL OR assignee_id = $5)
+  AND (
+      $6::date IS NULL
+      OR assignee_id IS DISTINCT FROM $7::uuid
+      OR scheduled_date >= $6::date
+  )
 `
 
 type CountRelaySlotsParams struct {
-	GroupID    pgtype.UUID
-	Status     pgtype.Text
-	Date       pgtype.Date
-	OpenOnly   bool
-	MineUserID pgtype.UUID
+	GroupID               pgtype.UUID
+	Status                pgtype.Text
+	Date                  pgtype.Date
+	OpenOnly              bool
+	MineUserID            pgtype.UUID
+	ExcludePastMineBefore pgtype.Date
+	ViewerID              pgtype.UUID
 }
 
+// Cermin persis predikat ListRelaySlotsPaged (jumlah filter di query, supaya
+// pagination.totalItems cocok dengan halaman). Lihat catatan di sana soal
+// exclude_past_mine_before/viewer_id.
 func (q *Queries) CountRelaySlots(ctx context.Context, arg CountRelaySlotsParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countRelaySlots,
 		arg.GroupID,
@@ -209,6 +248,8 @@ func (q *Queries) CountRelaySlots(ctx context.Context, arg CountRelaySlotsParams
 		arg.Date,
 		arg.OpenOnly,
 		arg.MineUserID,
+		arg.ExcludePastMineBefore,
+		arg.ViewerID,
 	)
 	var count int64
 	err := row.Scan(&count)
@@ -656,6 +697,30 @@ func (q *Queries) DeletePendingMembers(ctx context.Context, groupID pgtype.UUID)
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const existsOpenRelaySlotAfter = `-- name: ExistsOpenRelaySlotAfter :one
+SELECT EXISTS (
+    SELECT 1 FROM group_relay_slots
+    WHERE group_id = $1
+      AND open_for_relay
+      AND scheduled_date > $2::date
+)
+`
+
+type ExistsOpenRelaySlotAfterParams struct {
+	GroupID pgtype.UUID
+	After   pgtype.Date
+}
+
+// Ada-tidaknya porsi terbuka (open_for_relay) yang jatuh SETELAH tanggal tertentu.
+// Cermin hasOpenFutureSlot (regenerate, §6.6b): sumber flag canRegenerateRelay di
+// Detail. EXISTS, bukan count/list — satu boolean, tak menarik papan.
+func (q *Queries) ExistsOpenRelaySlotAfter(ctx context.Context, arg ExistsOpenRelaySlotAfterParams) (bool, error) {
+	row := q.db.QueryRow(ctx, existsOpenRelaySlotAfter, arg.GroupID, arg.After)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const expirePendingInvitations = `-- name: ExpirePendingInvitations :exec
@@ -2449,26 +2514,38 @@ WHERE s.group_id = $1
   AND ($3::date IS NULL OR s.scheduled_date = $3)
   AND (NOT $4::boolean OR s.open_for_relay)
   AND ($5::uuid IS NULL OR s.assignee_id = $5)
+  -- Papan "terbuka": sembunyikan porsi LAMPAU milik pemanggil sendiri
+  -- (scheduled_date < cut-off) — ia sudah tampil di Giliranku, dan "membantu
+  -- diri sendiri" tak masuk akal. Porsi lampau TANPA pemegang (assignee NULL)
+  -- maupun milik orang lain TETAP tampil: merekalah yang bisa membantunya.
+  -- IS DISTINCT FROM dipakai agar assignee_id NULL tetap lolos predikat ini.
+  AND (
+      $6::date IS NULL
+      OR s.assignee_id IS DISTINCT FROM $7::uuid
+      OR s.scheduled_date >= $6::date
+  )
 ORDER BY
-  CASE WHEN $6::boolean THEN s.day_number END DESC,
-  CASE WHEN $6::boolean THEN s.slot_start END DESC NULLS LAST,
-  CASE WHEN $6::boolean THEN s.start_surah END DESC,
-  CASE WHEN $6::boolean THEN s.start_ayah END DESC,
+  CASE WHEN $8::boolean THEN s.day_number END DESC,
+  CASE WHEN $8::boolean THEN s.slot_start END DESC NULLS LAST,
+  CASE WHEN $8::boolean THEN s.start_surah END DESC,
+  CASE WHEN $8::boolean THEN s.start_ayah END DESC,
   s.day_number ASC,
   s.slot_start ASC NULLS FIRST,
   s.start_surah, s.start_ayah
-LIMIT $8 OFFSET $7
+LIMIT $10 OFFSET $9
 `
 
 type ListRelaySlotsPagedParams struct {
-	GroupID     pgtype.UUID
-	Status      pgtype.Text
-	Date        pgtype.Date
-	OpenOnly    bool
-	MineUserID  pgtype.UUID
-	NewestFirst bool
-	Offset      int32
-	Limit       int32
+	GroupID               pgtype.UUID
+	Status                pgtype.Text
+	Date                  pgtype.Date
+	OpenOnly              bool
+	MineUserID            pgtype.UUID
+	ExcludePastMineBefore pgtype.Date
+	ViewerID              pgtype.UUID
+	NewestFirst           bool
+	Offset                int32
+	Limit                 int32
 }
 
 type ListRelaySlotsPagedRow struct {
@@ -2516,6 +2593,8 @@ func (q *Queries) ListRelaySlotsPaged(ctx context.Context, arg ListRelaySlotsPag
 		arg.Date,
 		arg.OpenOnly,
 		arg.MineUserID,
+		arg.ExcludePastMineBefore,
+		arg.ViewerID,
 		arg.NewestFirst,
 		arg.Offset,
 		arg.Limit,
@@ -2701,8 +2780,8 @@ func (q *Queries) ListUserIDsWithActiveMembership(ctx context.Context, userIds [
 
 const markRelaySlotDone = `-- name: MarkRelaySlotDone :one
 UPDATE group_relay_slots
-SET status = 'done', completed_at = now(), updated_at = now()
-WHERE id = $1 AND group_id = $2 AND status IN ('scheduled', 'taken')
+SET status = 'done', completed_at = now(), open_for_relay = false, updated_at = now()
+WHERE id = $1 AND group_id = $2 AND status IN ('scheduled', 'taken', 'missed')
 RETURNING id, group_id, assignee_id, day_number, scheduled_date, slot_start, slot_end, start_surah, start_ayah, end_surah, end_ayah, status, open_for_relay, completed_at, created_at, updated_at
 `
 
@@ -2713,7 +2792,19 @@ type MarkRelaySlotDoneParams struct {
 
 // Penulis status 'done' satu-satunya (BR-GROUP-11): porsi baru tuntas bila
 // sesi baca tervalidasi menutup SELURUH ayat porsi. Atomik & idempoten —
-// porsi yang sudah 'done'/'missed' tak disentuh, jadi pemanggilan ulang aman.
+// porsi yang sudah 'done' tak disentuh, jadi pemanggilan ulang aman.
+//
+// 'missed' ikut disertakan: porsi lewat tenggat masih dipegang pemilik aslinya
+// (open_for_relay tak melepas assignee) dan pemilik itu TETAP boleh menuntaskan
+// lewat POST sesi — sampai ada yang men-take. Tanpa 'missed' di sini, porsi
+// lewat tenggat yang berhasil dibaca sampai akhir tak pernah berubah jadi
+// 'done', sehingga mobile terus menyajikannya sebagai "bisa dibaca" dan
+// menyimpan ulang memicu validasi kelanjutan posisi.
+//
+// open_for_relay ikut di-set false: porsi 'done' tak pernah bisa diambil lagi.
+// Tanpa ini, porsi 'missed' yang sudah open lalu dituntaskan akan tertinggal
+// open_for_relay=true (status done + open) — bocor ke response relay-slots
+// ?status=open dan tombol "Ambil" pada porsi yang sudah selesai.
 func (q *Queries) MarkRelaySlotDone(ctx context.Context, arg MarkRelaySlotDoneParams) (GroupRelaySlot, error) {
 	row := q.db.QueryRow(ctx, markRelaySlotDone, arg.ID, arg.GroupID)
 	var i GroupRelaySlot
@@ -2742,7 +2833,7 @@ const openSlotsByAssignee = `-- name: OpenSlotsByAssignee :exec
 UPDATE group_relay_slots
 SET open_for_relay = true, assignee_id = NULL, updated_at = now()
 WHERE group_id = $1 AND assignee_id = $2
-  AND status IN ('scheduled', 'taken')
+  AND status IN ('scheduled', 'taken', 'missed')
 `
 
 type OpenSlotsByAssigneeParams struct {
@@ -2752,6 +2843,11 @@ type OpenSlotsByAssigneeParams struct {
 
 // Membuka porsi yang belum selesai milik satu anggota (mis. anggota keluar,
 // §3.A.4). Porsi 'done' tidak disentuh: kontribusi historis tetap tercatat.
+//
+// 'missed' ikut disertakan: porsi lewat tenggat milik anggota keluar juga harus
+// dilepas assignee-nya. Tanpa ini, porsi sudah open_for_relay tapi assignee-nya
+// tetap menunjuk orang yang sudah bukan anggota — tampil seolah "masih milik"
+// orang yang sudah keluar, padahal seharusnya murni terbuka untuk relay.
 func (q *Queries) OpenSlotsByAssignee(ctx context.Context, arg OpenSlotsByAssigneeParams) error {
 	_, err := q.db.Exec(ctx, openSlotsByAssignee, arg.GroupID, arg.AssigneeID)
 	return err

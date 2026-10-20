@@ -118,6 +118,17 @@ func SecondsToMinutes(seconds int) int {
 - [ ] Mobile menggunakan `durationMinutes` dari response BE (bukan menghitung sendiri dari `durationSeconds`) di semua tampilan analytics.
 - [ ] Pastikan mobile tetap bisa menggunakan `durationSeconds` untuk tampilan detail `"7m 12s"` jika dibutuhkan.
 
+> **Tambahan (insiden kedua — analytics grup):** gejala serupa muncul di Analitik
+> grup: "Durasi baca" (kartu Waktu Tilawah) menampilkan **4 menit** sementara bar
+> "Aktivitas mingguan" menampilkan **3 menit** untuk 202 detik yang sama.
+> Penyebabnya sama: `prayerDistribution` hanya mengirim `totalSeconds`, sehingga
+> mobile menghitung sendiri (ceil → 4) sementara `weeklyActivity` memakai
+> `timeutil.SecondsToMinutes` dari BE (round → 3).
+>
+> Fix: `PrayerDistribution` kini **juga mengirim `totalMinutes`** (memakai helper
+> `timeutil.SecondsToMinutes` yang sama). Mobile harus memakai `totalMinutes` itu,
+> bukan menghitung dari `totalSeconds`.
+
 ### Phase 3: Verifikasi & QA
 - [ ] Verifikasi di analytics screen: weekly bar dan recent history menampilkan angka menit yang sama untuk sesi yang sama.
 - [ ] Verifikasi monthly calendar day dan week breakdown tidak memiliki compound rounding error.

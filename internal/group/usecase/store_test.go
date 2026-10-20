@@ -633,6 +633,15 @@ func (m *memStore) ListPaged(ctx context.Context, groupID string, filter reposit
 				continue
 			}
 		}
+		// Papan "terbuka": porsi LAMPAU yang masih dipegang pemanggil sendiri
+		// disembunyikan (cermin predikat exclude_past_mine_before/viewer_id).
+		// Porsi tanpa pemegang / milik orang lain tetap lolos.
+		if filter.ExcludePastMineBefore != nil && filter.ViewerID != "" {
+			if rec.AssigneeID != nil && *rec.AssigneeID == filter.ViewerID &&
+				rec.ScheduledDate.Before(startOfDay(*filter.ExcludePastMineBefore)) {
+				continue
+			}
+		}
 		filtered = append(filtered, rec)
 	}
 
@@ -782,6 +791,37 @@ func (m *memStore) CountOpen(ctx context.Context, groupID string) (int, error) {
 	return count, nil
 }
 
+// CountOpenForViewer mencerminkan agregat CountOpenRelaySlotsForViewer: porsi
+// terbuka "yang bisa dibantu" viewer — porsi terbuka, kecuali lampau yang masih
+// dipegang viewer sendiri. Mencatat pemanggilannya seperti CountOpen.
+func (m *memStore) CountOpenForViewer(ctx context.Context, groupID, viewerID string, before time.Time) (int, error) {
+	m.recordCall("CountOpenForViewer")
+	count := 0
+	for _, rec := range m.slots[groupID] {
+		if !rec.OpenForRelay {
+			continue
+		}
+		if rec.AssigneeID != nil && *rec.AssigneeID == viewerID &&
+			rec.ScheduledDate.Before(startOfDay(before)) {
+			continue
+		}
+		count++
+	}
+	return count, nil
+}
+
+// ExistsOpenAfter mencerminkan query EXISTS ExistsOpenRelaySlotAfter: ada porsi
+// terbuka (open_for_relay) pada tanggal > after. Sumber flag canRegenerateRelay.
+func (m *memStore) ExistsOpenAfter(ctx context.Context, groupID string, after time.Time) (bool, error) {
+	m.recordCall("ExistsOpenAfter")
+	for _, rec := range m.slots[groupID] {
+		if rec.OpenForRelay && rec.ScheduledDate.After(startOfDay(after)) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // CountSummary mencerminkan agregat CountRelaySlotsSummary: satu baris hitung
 // atas SELURUH porsi grup (total/done/open). Mencatat CountSummary supaya tes
 // bisa memastikan ringkasan dihitung di DB, bukan di memori dari satu halaman.
@@ -825,7 +865,9 @@ func (m *memStore) OpenSlotsByAssignee(ctx context.Context, groupID, assigneeID 
 		if slots[i].AssigneeID == nil || *slots[i].AssigneeID != assigneeID {
 			continue
 		}
-		if slots[i].Status == grouventity.RelaySlotScheduled || slots[i].Status == grouventity.RelaySlotTaken {
+		if slots[i].Status == grouventity.RelaySlotScheduled ||
+			slots[i].Status == grouventity.RelaySlotTaken ||
+			slots[i].Status == grouventity.RelaySlotMissed {
 			slots[i].OpenForRelay = true
 			slots[i].AssigneeID = nil
 		}
@@ -1408,17 +1450,21 @@ func (r memRelayRepo) FindByIDForUpdate(ctx context.Context, groupID, slotID str
 	return r.findRelaySlot(ctx, groupID, slotID)
 }
 
-// MarkDone meniru MarkRelaySlotDone: hanya scheduled|taken → done.
+// MarkDone meniru MarkRelaySlotDone: scheduled|taken|missed → done, dan
+// open_for_relay ikut di-set false (porsi tuntas tak bisa diambil lagi).
 func (m *memStore) MarkDone(ctx context.Context, groupID, slotID string) (repository.RelaySlotRecord, bool, error) {
 	slots := m.slots[groupID]
 	for i := range slots {
 		if slots[i].ID != slotID {
 			continue
 		}
-		if slots[i].Status != grouventity.RelaySlotScheduled && slots[i].Status != grouventity.RelaySlotTaken {
+		if slots[i].Status != grouventity.RelaySlotScheduled &&
+			slots[i].Status != grouventity.RelaySlotTaken &&
+			slots[i].Status != grouventity.RelaySlotMissed {
 			return repository.RelaySlotRecord{}, false, nil
 		}
 		slots[i].Status = grouventity.RelaySlotDone
+		slots[i].OpenForRelay = false
 		now := time.Now()
 		slots[i].CompletedAt = &now
 		m.slots[groupID] = slots

@@ -123,26 +123,46 @@ func (r *relaySlotRepository) ListPaged(ctx context.Context, groupID string, fil
 		}
 	}
 
+	// ViewerID hanya bermakna bersama cut-off lampau: keduanya diset oleh
+	// pemanggil papan "terbuka" (§3.20.4). Bila salah satu kosong, predikat
+	// pengecualian tak aktif (narg NULL) sehingga perilaku lama utuh.
+	var viewerParam pgtype.UUID
+	if filter.ViewerID != "" {
+		viewerParam, err = parseUUID(filter.ViewerID)
+		if err != nil {
+			return nil, 0, err
+		}
+	}
+
+	var excludePastParam pgtype.Date
+	if filter.ExcludePastMineBefore != nil {
+		excludePastParam = date(*filter.ExcludePastMineBefore)
+	}
+
 	rows, err := generated.New(r.pool).ListRelaySlotsPaged(ctx, generated.ListRelaySlotsPagedParams{
-		GroupID:     parsed,
-		Status:      text(filter.Status),
-		Date:        dateParam,
-		OpenOnly:    filter.OpenOnly,
-		MineUserID:  mineParam,
-		NewestFirst: filter.NewestFirst,
-		Limit:       int32(limit),
-		Offset:      int32(offset),
+		GroupID:               parsed,
+		Status:                text(filter.Status),
+		Date:                  dateParam,
+		OpenOnly:              filter.OpenOnly,
+		MineUserID:            mineParam,
+		NewestFirst:           filter.NewestFirst,
+		Limit:                 int32(limit),
+		Offset:                int32(offset),
+		ViewerID:              viewerParam,
+		ExcludePastMineBefore: excludePastParam,
 	})
 	if err != nil {
 		return nil, 0, err
 	}
 
 	total, err := generated.New(r.pool).CountRelaySlots(ctx, generated.CountRelaySlotsParams{
-		GroupID:    parsed,
-		Status:     text(filter.Status),
-		Date:       dateParam,
-		OpenOnly:   filter.OpenOnly,
-		MineUserID: mineParam,
+		GroupID:               parsed,
+		Status:                text(filter.Status),
+		Date:                  dateParam,
+		OpenOnly:              filter.OpenOnly,
+		MineUserID:            mineParam,
+		ViewerID:              viewerParam,
+		ExcludePastMineBefore: excludePastParam,
 	})
 	if err != nil {
 		return nil, 0, err
@@ -222,7 +242,7 @@ func (r *relaySlotRepository) MarkDone(ctx context.Context, groupID, slotID stri
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			// Tak berstatus scheduled|taken: sudah done/missed atau tak ada.
+			// Tak berstatus scheduled|taken|missed: sudah done atau tak ada.
 			return RelaySlotRecord{}, false, nil
 		}
 		return RelaySlotRecord{}, false, err
@@ -343,6 +363,51 @@ func (r *relaySlotRepository) CountOpen(ctx context.Context, groupID string) (in
 	}
 
 	return int(count), nil
+}
+
+// CountOpenForViewer menghitung porsi terbuka "yang bisa dibantu" viewer: porsi
+// terbuka, kecuali lampau (scheduled_date < before) yang masih dipegang viewer
+// sendiri. Cermin persis papan ?status=open — lihat query-nya.
+func (r *relaySlotRepository) CountOpenForViewer(ctx context.Context, groupID, viewerID string, before time.Time) (int, error) {
+	parsedGroup, err := parseUUID(groupID)
+	if err != nil {
+		return 0, err
+	}
+
+	parsedViewer, err := parseUUID(viewerID)
+	if err != nil {
+		return 0, err
+	}
+
+	count, err := generated.New(r.pool).CountOpenRelaySlotsForViewer(ctx, generated.CountOpenRelaySlotsForViewerParams{
+		GroupID:               parsedGroup,
+		ExcludePastMineBefore: date(before),
+		ViewerID:              parsedViewer,
+	})
+	if err != nil {
+		return 0, err
+	}
+
+	return int(count), nil
+}
+
+// ExistsOpenAfter melaporkan apakah ada porsi terbuka pada tanggal > after —
+// cermin hasOpenFutureSlot (§6.6b). Satu boolean lewat EXISTS.
+func (r *relaySlotRepository) ExistsOpenAfter(ctx context.Context, groupID string, after time.Time) (bool, error) {
+	parsed, err := parseUUID(groupID)
+	if err != nil {
+		return false, err
+	}
+
+	exists, err := generated.New(r.pool).ExistsOpenRelaySlotAfter(ctx, generated.ExistsOpenRelaySlotAfterParams{
+		GroupID: parsed,
+		After:   date(after),
+	})
+	if err != nil {
+		return false, err
+	}
+
+	return exists, nil
 }
 
 // CountSummary menghitung agregat SELURUH grup dalam satu query (total porsi,

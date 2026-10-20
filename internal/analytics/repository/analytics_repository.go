@@ -39,11 +39,20 @@ func (r *analyticsRepository) FindSummary(ctx context.Context, userID string, to
 		return entity.Summary{}, err
 	}
 
+	// Total baca (durasi/halaman/ayat/sesi) diambil dari user_daily_reading_stats
+	// yang menjumlahkan personal + group — konsisten dengan monthly/yearly/
+	// comparison. Streak, active days, khatam completed, dan lastActiveDate tetap
+	// dari user_reading_streaks (personal; BR-GROUP-12).
+	totals, tErr := queries.GetUserDailyStatsTotals(ctx, parsedUUID)
+	if tErr != nil {
+		return entity.Summary{}, tErr
+	}
+
 	summary := entity.Summary{
-		TotalReadingSeconds:  int(streak.TotalReadingSeconds),
-		TotalPagesRead:       int(streak.TotalPagesRead),
-		TotalVersesRead:      int(streak.TotalVersesRead),
-		TotalSessionsCount:   int(streak.TotalSessionsCount),
+		TotalReading:         entity.NewDuration(int(totals.TotalDurationSeconds)),
+		TotalPagesRead:       int(totals.TotalPagesRead),
+		TotalVersesRead:      int(totals.TotalVersesRead),
+		TotalSessionsCount:   int(totals.TotalSessionsCount),
 		TotalKhatamCompleted: int(streak.TotalKhatamCompleted),
 		TotalActiveDays:      int(streak.TotalActiveDays),
 		CurrentStreak:        int(streak.CurrentStreak),
@@ -79,13 +88,13 @@ func (r *analyticsRepository) FindDailyStatsRange(ctx context.Context, userID st
 
 	for _, row := range rows {
 		stat := entity.DailyStat{
-			Date:            row.ActivityDate.Time.Format("2006-01-02"),
-			Scope:           row.Scope,
-			DurationSeconds: int(row.TotalDurationSeconds),
-			PagesRead:       int(row.TotalPagesRead),
-			VersesRead:      int(row.TotalVersesRead),
-			SessionCount:    int(row.SessionCount),
-			IsTargetMet:     row.IsTargetMet,
+			Date:         row.ActivityDate.Time.Format("2006-01-02"),
+			Scope:        row.Scope,
+			Duration:     entity.NewDuration(int(row.TotalDurationSeconds)),
+			PagesRead:    int(row.TotalPagesRead),
+			VersesRead:   int(row.TotalVersesRead),
+			SessionCount: int(row.SessionCount),
+			IsTargetMet:  row.IsTargetMet,
 		}
 		dailyStats = append(dailyStats, stat)
 
@@ -159,24 +168,24 @@ func (r *analyticsRepository) GetComparison(
 
 	return entity.Comparison{
 		ThisWeek: entity.PeriodStats{
-			DurationSeconds: tw.DurationSeconds,
-			PagesRead:       tw.PagesRead,
-			SessionCount:    tw.SessionCount,
+			Duration:     entity.NewDuration(int(tw.DurationSeconds)),
+			PagesRead:    tw.PagesRead,
+			SessionCount: tw.SessionCount,
 		},
 		LastWeek: entity.PeriodStats{
-			DurationSeconds: lw.DurationSeconds,
-			PagesRead:       lw.PagesRead,
-			SessionCount:    lw.SessionCount,
+			Duration:     entity.NewDuration(int(lw.DurationSeconds)),
+			PagesRead:    lw.PagesRead,
+			SessionCount: lw.SessionCount,
 		},
 		ThisMonth: entity.PeriodStats{
-			DurationSeconds: tm.DurationSeconds,
-			PagesRead:       tm.PagesRead,
-			SessionCount:    tm.SessionCount,
+			Duration:     entity.NewDuration(int(tm.DurationSeconds)),
+			PagesRead:    tm.PagesRead,
+			SessionCount: tm.SessionCount,
 		},
 		LastMonth: entity.PeriodStats{
-			DurationSeconds: lm.DurationSeconds,
-			PagesRead:       lm.PagesRead,
-			SessionCount:    lm.SessionCount,
+			Duration:     entity.NewDuration(int(lm.DurationSeconds)),
+			PagesRead:    lm.PagesRead,
+			SessionCount: lm.SessionCount,
 		},
 	}, nil
 }
@@ -245,21 +254,20 @@ func (r *analyticsRepository) FindRecentSessions(ctx context.Context, userID str
 		}
 
 		sessions = append(sessions, entity.RecentSession{
-			ID:              formatUUID(row.SessionID),
-			Scope:           row.Scope,
-			PlanID:          formatUUID(row.PlanID),
-			ScheduleID:      formatUUID(row.ScheduleID),
-			Title:           titleStr,
-			DayNumber:       int(row.DayNumber),
-			StartedAt:       row.StartedAt.Time,
-			EndedAt:         endedAt,
-			DurationSeconds: dur,
-			DurationMinutes: timeutil.SecondsToMinutes(dur),
-			StartPosition:   startPos,
-			EndPosition:     endPos,
-			PagesRead:       pagesRead,
-			VersesRead:      versesRead,
-			IsCompleted:     row.IsCompleted,
+			ID:            formatUUID(row.SessionID),
+			Scope:         row.Scope,
+			PlanID:        formatUUID(row.PlanID),
+			ScheduleID:    formatUUID(row.ScheduleID),
+			Title:         titleStr,
+			DayNumber:     int(row.DayNumber),
+			StartedAt:     row.StartedAt.Time,
+			EndedAt:       endedAt,
+			Duration:      entity.NewDuration(dur),
+			StartPosition: startPos,
+			EndPosition:   endPos,
+			PagesRead:     pagesRead,
+			VersesRead:    versesRead,
+			IsCompleted:   row.IsCompleted,
 		})
 	}
 
@@ -291,11 +299,11 @@ func (r *analyticsRepository) FindCompletedPlans(ctx context.Context, userID str
 		}
 
 		plans = append(plans, entity.CompletedPlan{
-			ID:                  formatUUID(row.ID),
-			Title:               name,
-			TotalDays:           int(row.TotalDays),
-			TotalReadingMinutes: timeutil.SecondsToMinutes(int(row.TotalReadingSeconds)),
-			CompletedAt:         completedAt,
+			ID:           formatUUID(row.ID),
+			Title:        name,
+			TotalDays:    int(row.TotalDays),
+			TotalReading: entity.NewDuration(int(row.TotalReadingSeconds)),
+			CompletedAt:  completedAt,
 		})
 	}
 

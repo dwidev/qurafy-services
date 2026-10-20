@@ -97,7 +97,8 @@ func TestLeave_NonHostDoesNotTransferHost(t *testing.T) {
 // TestLeave_OpensLeavingMembersUnfinishedSlots mengunci §3.A.4: porsi anggota
 // keluar yang BELUM selesai dibuka (open_for_relay=true, assignee dilepas) agar
 // bisa diambil anggota lain — bukan tersisa terikat dan tampil "tersembunyi".
-// Porsi 'done' tetap utuh (kontribusi historis), porsi anggota lain tak tersentuh.
+// Termasuk porsi 'missed' (lewat tenggat). Porsi 'done' tetap utuh (kontribusi
+// historis), porsi anggota lain tak tersentuh.
 func TestLeave_OpensLeavingMembersUnfinishedSlots(t *testing.T) {
 	svc, store := newTestService(entitlement.TierFree)
 	ctx := context.Background()
@@ -107,13 +108,14 @@ func TestLeave_OpensLeavingMembersUnfinishedSlots(t *testing.T) {
 		MembershipStatus: grouventity.MembershipActive, JoinedAt: time.Now(), Name: "u-leaver",
 	})
 
-	// Porsi milik u-leaver: satu scheduled, satu taken, satu done.
+	// Porsi milik u-leaver: scheduled, taken, missed, dan satu done.
 	scheduled := slot(groupID, 1, day(2026, 9, 12), 1, 1, 1, 100, grouventity.RelaySlotScheduled, "u-leaver")
 	running := slot(groupID, 2, day(2026, 9, 13), 1, 101, 1, 200, grouventity.RelaySlotTaken, "u-leaver")
-	done := slot(groupID, 3, day(2026, 9, 14), 1, 201, 1, 300, grouventity.RelaySlotDone, "u-leaver")
+	missed := slot(groupID, 3, day(2026, 9, 11), 1, 201, 1, 300, grouventity.RelaySlotMissed, "u-leaver")
+	done := slot(groupID, 4, day(2026, 9, 14), 1, 301, 1, 400, grouventity.RelaySlotDone, "u-leaver")
 	// Porsi anggota lain harus tak tersentuh.
-	other := slot(groupID, 4, day(2026, 9, 15), 1, 301, 1, 400, grouventity.RelaySlotScheduled, "u-host")
-	store.slots[groupID] = []repository.RelaySlotRecord{scheduled, running, done, other}
+	other := slot(groupID, 5, day(2026, 9, 15), 1, 401, 1, 500, grouventity.RelaySlotScheduled, "u-host")
+	store.slots[groupID] = []repository.RelaySlotRecord{scheduled, running, missed, done, other}
 
 	if err := svc.Leave(ctx, groupID, "u-leaver"); err != nil {
 		t.Fatalf("Leave: %v", err)
@@ -124,7 +126,7 @@ func TestLeave_OpensLeavingMembersUnfinishedSlots(t *testing.T) {
 		byID[s.ID] = s
 	}
 
-	for _, id := range []string{scheduled.ID, running.ID} {
+	for _, id := range []string{scheduled.ID, running.ID, missed.ID} {
 		s := byID[id]
 		if !s.OpenForRelay {
 			t.Fatalf("porsi %s (belum selesai) harus open_for_relay", id)

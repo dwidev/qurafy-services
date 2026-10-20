@@ -348,6 +348,16 @@ WHERE s.group_id = sqlc.arg('group_id')
   AND (sqlc.narg('date')::date IS NULL OR s.scheduled_date = sqlc.narg('date'))
   AND (NOT sqlc.arg('open_only')::boolean OR s.open_for_relay)
   AND (sqlc.narg('mine_user_id')::uuid IS NULL OR s.assignee_id = sqlc.narg('mine_user_id'))
+  -- Papan "terbuka": sembunyikan porsi LAMPAU milik pemanggil sendiri
+  -- (scheduled_date < cut-off) — ia sudah tampil di Giliranku, dan "membantu
+  -- diri sendiri" tak masuk akal. Porsi lampau TANPA pemegang (assignee NULL)
+  -- maupun milik orang lain TETAP tampil: merekalah yang bisa membantunya.
+  -- IS DISTINCT FROM dipakai agar assignee_id NULL tetap lolos predikat ini.
+  AND (
+      sqlc.narg('exclude_past_mine_before')::date IS NULL
+      OR s.assignee_id IS DISTINCT FROM sqlc.narg('viewer_id')::uuid
+      OR s.scheduled_date >= sqlc.narg('exclude_past_mine_before')::date
+  )
 ORDER BY
   CASE WHEN sqlc.arg('newest_first')::boolean THEN s.day_number END DESC,
   CASE WHEN sqlc.arg('newest_first')::boolean THEN s.slot_start END DESC NULLS LAST,
@@ -359,12 +369,20 @@ ORDER BY
 LIMIT sqlc.arg('limit') OFFSET sqlc.arg('offset');
 
 -- name: CountRelaySlots :one
+-- Cermin persis predikat ListRelaySlotsPaged (jumlah filter di query, supaya
+-- pagination.totalItems cocok dengan halaman). Lihat catatan di sana soal
+-- exclude_past_mine_before/viewer_id.
 SELECT count(*) FROM group_relay_slots
 WHERE group_id = sqlc.arg('group_id')
   AND (sqlc.narg('status')::text IS NULL OR status = sqlc.narg('status'))
   AND (sqlc.narg('date')::date IS NULL OR scheduled_date = sqlc.narg('date'))
   AND (NOT sqlc.arg('open_only')::boolean OR open_for_relay)
-  AND (sqlc.narg('mine_user_id')::uuid IS NULL OR assignee_id = sqlc.narg('mine_user_id'));
+  AND (sqlc.narg('mine_user_id')::uuid IS NULL OR assignee_id = sqlc.narg('mine_user_id'))
+  AND (
+      sqlc.narg('exclude_past_mine_before')::date IS NULL
+      OR assignee_id IS DISTINCT FROM sqlc.narg('viewer_id')::uuid
+      OR scheduled_date >= sqlc.narg('exclude_past_mine_before')::date
+  );
 
 -- name: FindRelaySlotByID :one
 SELECT * FROM group_relay_slots WHERE id = $1 AND group_id = $2;
@@ -403,6 +421,32 @@ ORDER BY day_number ASC, slot_start ASC NULLS FIRST;
 SELECT count(*) FROM group_relay_slots
 WHERE group_id = $1 AND open_for_relay;
 
+-- name: CountOpenRelaySlotsForViewer :one
+-- Porsi terbuka yang "bisa DIBANTU" pemanggil: porsi terbuka, KECUALI porsi lampau
+-- (scheduled_date < cut-off) yang masih dipegang pemanggil sendiri — ia sudah
+-- tampil di Giliranku, jadi tak perlu dibantu sendiri. Predikat ini CERMIN PERSIS
+-- papan ?status=open (ListRelaySlotsPaged), supaya badge (openRelayCount) dan
+-- daftar tak pernah berbeda. Porsi tanpa pemegang / milik orang lain tetap dihitung.
+SELECT count(*) FROM group_relay_slots
+WHERE group_id = sqlc.arg('group_id')
+  AND open_for_relay
+  AND (
+      sqlc.narg('exclude_past_mine_before')::date IS NULL
+      OR assignee_id IS DISTINCT FROM sqlc.narg('viewer_id')::uuid
+      OR scheduled_date >= sqlc.narg('exclude_past_mine_before')::date
+  );
+
+-- name: ExistsOpenRelaySlotAfter :one
+-- Ada-tidaknya porsi terbuka (open_for_relay) yang jatuh SETELAH tanggal tertentu.
+-- Cermin hasOpenFutureSlot (regenerate, §6.6b): sumber flag canRegenerateRelay di
+-- Detail. EXISTS, bukan count/list — satu boolean, tak menarik papan.
+SELECT EXISTS (
+    SELECT 1 FROM group_relay_slots
+    WHERE group_id = sqlc.arg('group_id')
+      AND open_for_relay
+      AND scheduled_date > sqlc.arg('after')::date
+);
+
 -- name: TakeRelaySlot :one
 -- Ambil porsi terbuka. `open_for_relay` menandai boleh-diambil siapa saja; porsi
 -- lewat tenggat tetap memegang assignee aslinya, jadi predikatnya TIDAK menuntut
@@ -431,10 +475,15 @@ WHERE group_id = $1 AND scheduled_date < $2
 -- name: OpenSlotsByAssignee :exec
 -- Membuka porsi yang belum selesai milik satu anggota (mis. anggota keluar,
 -- §3.A.4). Porsi 'done' tidak disentuh: kontribusi historis tetap tercatat.
+--
+-- 'missed' ikut disertakan: porsi lewat tenggat milik anggota keluar juga harus
+-- dilepas assignee-nya. Tanpa ini, porsi sudah open_for_relay tapi assignee-nya
+-- tetap menunjuk orang yang sudah bukan anggota — tampil seolah "masih milik"
+-- orang yang sudah keluar, padahal seharusnya murni terbuka untuk relay.
 UPDATE group_relay_slots
 SET open_for_relay = true, assignee_id = NULL, updated_at = now()
 WHERE group_id = $1 AND assignee_id = $2
-  AND status IN ('scheduled', 'taken');
+  AND status IN ('scheduled', 'taken', 'missed');
 
 -- name: CountRelaySlotsByStatus :many
 SELECT status, count(*) AS total FROM group_relay_slots
@@ -600,10 +649,22 @@ SELECT * FROM group_relay_slots WHERE id = $1 AND group_id = $2 FOR UPDATE;
 -- name: MarkRelaySlotDone :one
 -- Penulis status 'done' satu-satunya (BR-GROUP-11): porsi baru tuntas bila
 -- sesi baca tervalidasi menutup SELURUH ayat porsi. Atomik & idempoten —
--- porsi yang sudah 'done'/'missed' tak disentuh, jadi pemanggilan ulang aman.
+-- porsi yang sudah 'done' tak disentuh, jadi pemanggilan ulang aman.
+--
+-- 'missed' ikut disertakan: porsi lewat tenggat masih dipegang pemilik aslinya
+-- (open_for_relay tak melepas assignee) dan pemilik itu TETAP boleh menuntaskan
+-- lewat POST sesi — sampai ada yang men-take. Tanpa 'missed' di sini, porsi
+-- lewat tenggat yang berhasil dibaca sampai akhir tak pernah berubah jadi
+-- 'done', sehingga mobile terus menyajikannya sebagai "bisa dibaca" dan
+-- menyimpan ulang memicu validasi kelanjutan posisi.
+--
+-- open_for_relay ikut di-set false: porsi 'done' tak pernah bisa diambil lagi.
+-- Tanpa ini, porsi 'missed' yang sudah open lalu dituntaskan akan tertinggal
+-- open_for_relay=true (status done + open) — bocor ke response relay-slots
+-- ?status=open dan tombol "Ambil" pada porsi yang sudah selesai.
 UPDATE group_relay_slots
-SET status = 'done', completed_at = now(), updated_at = now()
-WHERE id = $1 AND group_id = $2 AND status IN ('scheduled', 'taken')
+SET status = 'done', completed_at = now(), open_for_relay = false, updated_at = now()
+WHERE id = $1 AND group_id = $2 AND status IN ('scheduled', 'taken', 'missed')
 RETURNING *;
 
 -- name: InsertGroupReadingSession :one

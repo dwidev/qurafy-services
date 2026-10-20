@@ -38,8 +38,8 @@ func TestGetYearlyAnalytics_PastYearFullyAvailable(t *testing.T) {
 	const pastYear = 2020
 	repo := &mockAnalyticsRepo{
 		dailyStats: []entity.DailyStat{
-			{Date: statsDate(pastYear, 1, 10), DurationSeconds: 1200, PagesRead: 10, SessionCount: 2},
-			{Date: statsDate(pastYear, 6, 5), DurationSeconds: 600, PagesRead: 3, SessionCount: 1},
+			{Date: statsDate(pastYear, 1, 10), Duration: entity.NewDuration(1200), PagesRead: 10, SessionCount: 2},
+			{Date: statsDate(pastYear, 6, 5), Duration: entity.NewDuration(600), PagesRead: 3, SessionCount: 1},
 		},
 	}
 	svc := usecase.New(repo, newMockRedis()).WithTierProvider(mockTierProvider{tier: entitlement.TierPro})
@@ -55,12 +55,12 @@ func TestGetYearlyAnalytics_PastYearFullyAvailable(t *testing.T) {
 		if !m.IsAvailable {
 			t.Fatalf("past-year month %d should be available", i+1)
 		}
-		if m.TotalDurationSeconds == nil || m.TotalPagesRead == nil {
+		if m.TotalDuration == nil || m.TotalPagesRead == nil {
 			t.Fatalf("available month %d has nil metrics", i+1)
 		}
 	}
-	if res.Totals.TotalDurationSeconds != 1800 {
-		t.Errorf("totals duration: expected 1800, got %d", res.Totals.TotalDurationSeconds)
+	if res.Totals.TotalDuration.Seconds != 1800 {
+		t.Errorf("totals duration: expected 1800, got %d", res.Totals.TotalDuration.Seconds)
 	}
 	if res.Totals.TotalPagesRead != 13 {
 		t.Errorf("totals pages: expected 13, got %d", res.Totals.TotalPagesRead)
@@ -99,10 +99,10 @@ func TestGetYearlyAnalytics_CurrentYearFutureMonthsUnavailable(t *testing.T) {
 		if m.IsAvailable != available {
 			t.Fatalf("month %d: isAvailable=%v, want %v", month, m.IsAvailable, available)
 		}
-		if !available && (m.TotalDurationSeconds != nil || m.TotalPagesRead != nil) {
+		if !available && (m.TotalDuration != nil || m.TotalPagesRead != nil) {
 			t.Fatalf("future month %d must have nil metrics", month)
 		}
-		if available && (m.TotalDurationSeconds == nil || m.TotalPagesRead == nil) {
+		if available && (m.TotalDuration == nil || m.TotalPagesRead == nil) {
 			t.Fatalf("available month %d must have metrics (even if zero)", month)
 		}
 	}

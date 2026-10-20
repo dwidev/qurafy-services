@@ -40,7 +40,7 @@ func (a *RecapDailyStats) FindDailyStatsRange(ctx context.Context, userID string
 
 		converted = append(converted, recapentity.DailyStat{
 			Date:            parsedDate,
-			DurationSeconds: stat.DurationSeconds,
+			DurationSeconds: stat.Duration.Seconds,
 			PagesRead:       stat.PagesRead,
 			VersesRead:      stat.VersesRead,
 			SessionCount:    stat.SessionCount,
