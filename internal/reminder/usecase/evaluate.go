@@ -132,6 +132,19 @@ func (s *Service) evaluateReminder(ctx context.Context, row entity.ScheduledRemi
 		}
 
 		if !already {
+			// A pause ends on a date boundary, so the row comes due at local
+			// midnight. Sending then would break quiet hours with a push about
+			// starting again; ResumeSendHour lands it after the night instead.
+			slot := localDayAt(localDate, entity.ResumeSendHour, loc)
+
+			if now.Before(slot) {
+				// Too early: hold the row. The next tick past the hour is due
+				// again and takes the branch below.
+				decision.NextSendAt = &slot
+
+				return decision, nil
+			}
+
 			decision.Kind = entity.ReminderKindResume
 			decision.PauseEndedOn = pauseEndedOn
 			decision.Send = true
