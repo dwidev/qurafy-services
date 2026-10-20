@@ -229,20 +229,16 @@ func (s GroupSlot) ShouldEmit(userID string) bool {
 	return s.OpenForRelay
 }
 
-// JuzLabelFor menegakkan BR-CAL-7: strip juz hanya muncul bila slot dimulai
-// tepat di ayat pertama sebuah juz. Slot di tengah juz tetap tampil sebagai
-// jadwal, hanya tanpa strip.
+// JuzLabelFor menegakkan BR-CAL-7: strip juz menandai ayat itu berada di juz
+// berapa — bukan hanya saat slot kebetulan dimulai tepat di ayat pertama juz.
+// Slot yang mulai di tengah juz tetap mendapat strip, karena pembaca justru
+// perlu tahu posisinya di juz mana.
 func JuzLabelFor(surah, ayah int) *JuzLabel {
-	for juz := 1; juz <= 30; juz++ {
-		s, a, err := quranpkg.JuzStart(juz)
-		if err != nil {
-			continue
-		}
-		if s == surah && a == ayah {
-			return &JuzLabel{Label: fmt.Sprintf("Juz %d", juz), Juz: juz}
-		}
+	juz, err := quranpkg.JuzForVerse(surah, ayah)
+	if err != nil {
+		return nil
 	}
-	return nil
+	return &JuzLabel{Label: fmt.Sprintf("Juz %d", juz), Juz: juz}
 }
 
 // PersonalDayStatus menegakkan BR-CAL-3 dan BR-CAL-5. Status tersimpan dipakai

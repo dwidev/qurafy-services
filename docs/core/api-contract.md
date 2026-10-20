@@ -4303,7 +4303,7 @@ Berlaku di ketiga endpoint.
 | Status personal | `completed`/`missed` tersimpan dipakai apa adanya; sisanya diturunkan dari tanggal — lampau → `missed`, hari ini → `today`, depan → `upcoming` |
 | Status grup | Belum mulai → `paused`; semua `done` → `completed`; sebagian → `partial`; lampau → `missed`; hari ini → `today`; depan → `upcoming` |
 | Jeda (`plan_pauses`) | Tanggal dalam rentang jeda → `paused`, **menimpa** `missed` |
-| Strip juz | Hanya bila slot dimulai tepat di ayat pertama sebuah juz; selain itu `juz: null` |
+| Strip juz | Menunjuk juz yang memuat **ayat awal** slot, untuk ayat mana pun (bukan hanya batas juz). `null` hanya bila posisi tidak diketahui (porsi grup belum dibagi) |
 | Jam slot personal | Selalu `null`. Hanya `prayerWindow` (key saja, tanpa label) |
 | Zona waktu | Header `X-Timezone` → `users.timezone` → `Asia/Jakarta`. Header invalid **diabaikan**, bukan `400` |
 | Tulis | Kalender tidak pernah menulis; `Idempotency-Key` tidak berefek |

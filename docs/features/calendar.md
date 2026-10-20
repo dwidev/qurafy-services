@@ -100,16 +100,23 @@ Grup: belum `is_started` → `paused`; semua porsi hari itu `done` → `complete
 
 ### 3.3 Strip juz
 
-Strip hanya dipancarkan bila slot **dimulai tepat di ayat pertama sebuah juz**
-(`quran.JuzStart(juz)`):
+Strip menunjuk **juz yang memuat ayat awal slot** (`quran.JuzForVerse`), untuk ayat mana pun —
+tidak harus ayat pertama sebuah juz:
 
 ```json
 { "label": "Juz 2", "juz": 2 }
 ```
 
 Berlaku untuk personal (`plan_schedules.start_position`) dan grup
-(`group_relay_slots.start_surah/start_ayah`) — keputusan #1. Slot yang mulai di tengah juz tetap
-ada di `schedules`, hanya tanpa strip.
+(`group_relay_slots.start_surah/start_ayah`) — keputusan #1.
+
+`juz` bernilai `null` **hanya** bila posisi tidak diketahui: porsi grup yang belum dibagi ayat
+(`start_surah = 0`), atau ayat di luar mushaf.
+
+> **Catatan riwayat:** semula strip hanya muncul bila slot dimulai *tepat* di ayat pertama sebuah
+> juz (`quran.JuzStart`). Aturan itu dilepas karena plan yang dibagi per halaman/ayat hampir tidak
+> pernah memulai hari di batas juz — pada satu plan nyata, 20 hari pertama semuanya menghasilkan
+> `juz: null`, termasuk hari yang jelas-jelas berada di Juz 28 (66:1).
 
 ### 3.4 Timezone
 
@@ -370,7 +377,7 @@ termasuk dengan menebak id. Porsi milik anggota lain hanya muncul bila `open_for
 | `startedAt` / `endedAt` / `completedAt` | dari sesi baca | dari porsi | |
 | `start` / `end` | `Position` | `Position` | `surah: 0` bila porsi belum dibagi |
 | `verseCount` / `estimatedReading` | dari rentang | dari rentang | `0` / `""` bila belum dibagi |
-| `juz` | strip atau `null` | strip atau `null` | §3.3 |
+| `juz` | juz dari ayat awal, atau `null` bila posisi tak diketahui | idem | §3.3 |
 | `isMine` | `true` | `assignee_id == aku` | Klien wajib memakai ini untuk "giliranmu", bukan `status` |
 | `isOpenForRelay` | `false` | `open_for_relay` | Bisa `true` bersamaan `isMine` |
 | `isOverdue` | `false` | tanggal < hari ini & belum `done` | cermin §3.20 |
@@ -502,7 +509,7 @@ kalender memfilter `scheduled_date` lintas plan. `group_relay_slots` sudah punya
 | **BR-CAL-4** | Status grup: belum mulai → `paused`; semua `done` → `completed`; sebagian → `partial`; lampau → `missed` |
 | **BR-CAL-5** | Tanggal dalam `plan_pauses` → `paused`, menimpa `missed` |
 | **BR-CAL-6** | `isMine` = `assignee_id == user`. Porsi tampil bila milik pembaca atau `open_for_relay` |
-| **BR-CAL-7** | Strip juz hanya bila slot mulai tepat di ayat pertama juz; selain itu `juz: null` |
+| **BR-CAL-7** | Strip juz menunjuk juz yang memuat ayat awal slot, untuk ayat mana pun; `null` hanya bila posisi tidak diketahui |
 | **BR-CAL-8** | Kalender tidak mengirim jam untuk slot personal dan tidak mengirim label interval; `prayerWindow` hanya key |
 | **BR-CAL-9** | Kalender tidak pernah menulis. `Idempotency-Key` tidak diberi efek |
 | **BR-CAL-10** | Zona waktu dari header → profil → default; header invalid tidak menghasilkan error |
@@ -638,7 +645,7 @@ M4 hijau — `Month` dan `Week` memakai ulang perakit `Day`, jadi bug M3 akan me
 - [x] **M2.8** Batas hari: kemarin → `missed`, hari ini → `today`, besok → `upcoming` (tanggal tetap, tanpa `time.Now()`)
 - [x] **M2.9** `paused` menimpa `missed`
 - [x] **M2.10** Grup belum mulai → `paused` walau tanggal lampau
-- [x] **M2.11** Slot mulai di tengah juz → `nil`; tepat di `quran.JuzStart` → label terisi
+- [x] **M2.11** Slot di tengah juz tetap dapat strip juz yang benar; ayat di luar mushaf → `nil`
 - [x] **M2.12** `GroupSlot.ShouldEmit`: milikku / terbuka / milik orang lain / sudah keluar grup
 
 **DoD M2**

@@ -224,22 +224,25 @@ func TestJuzLabelFor(t *testing.T) {
 		ayah  int
 		want  int
 	}{
+		// Awal juz tetap benar.
 		{name: "awal juz 1", surah: 1, ayah: 1, want: 1},
 		{name: "awal juz 2", surah: 2, ayah: 142, want: 2},
+		{name: "awal juz 29", surah: 67, ayah: 1, want: 29},
 		{name: "awal juz 30", surah: 78, ayah: 1, want: 30},
-		{name: "tengah juz tanpa strip", surah: 2, ayah: 150, want: 0},
-		{name: "ayat biasa tanpa strip", surah: 2, ayah: 3, want: 0},
+		// BR-CAL-7: ayat di tengah juz tetap menunjuk juz-nya.
+		{name: "tengah juz 2", surah: 2, ayah: 150, want: 2},
+		{name: "ayat kedua juz 1", surah: 1, ayah: 2, want: 1},
+		// Data nyata plan "Khatam ke 2 - 2026".
+		{name: "66:1 masuk juz 28", surah: 66, ayah: 1, want: 28},
+		{name: "48:24 masuk juz 26", surah: 48, ayah: 24, want: 26},
+		{name: "69:31 masuk juz 29", surah: 69, ayah: 31, want: 29},
+		// Ayat terakhir mushaf.
+		{name: "114:6 masuk juz 30", surah: 114, ayah: 6, want: 30},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := JuzLabelFor(tt.surah, tt.ayah)
-			if tt.want == 0 {
-				if got != nil {
-					t.Errorf("JuzLabelFor(%d, %d) = %+v, want nil", tt.surah, tt.ayah, got)
-				}
-				return
-			}
 			if got == nil {
 				t.Fatalf("JuzLabelFor(%d, %d) = nil, want juz %d", tt.surah, tt.ayah, tt.want)
 			}
@@ -247,5 +250,16 @@ func TestJuzLabelFor(t *testing.T) {
 				t.Errorf("juz = %d, want %d", got.Juz, tt.want)
 			}
 		})
+	}
+}
+
+// Ayat di luar mushaf tidak boleh menghasilkan strip palsu.
+func TestJuzLabelFor_OutOfRange(t *testing.T) {
+	for _, c := range []struct{ surah, ayah int }{
+		{0, 1}, {115, 1}, {2, 0}, {2, 300}, {1, 8},
+	} {
+		if got := JuzLabelFor(c.surah, c.ayah); got != nil {
+			t.Errorf("JuzLabelFor(%d, %d) = %+v, want nil", c.surah, c.ayah, got)
+		}
 	}
 }

@@ -164,7 +164,9 @@ func TestCalendar_TodayNotRead_StatusToday(t *testing.T) {
 	}
 }
 
-func TestCalendar_ScheduleMidJuz_NoStrip(t *testing.T) {
+func TestCalendar_ScheduleMidJuz_StillHasStrip(t *testing.T) {
+	// BR-CAL-7 (revisi): strip juz menandai "ayat ini di juz berapa", bukan
+	// hanya saat slot kebetulan dimulai tepat di ayat pertama juz.
 	today := testToday()
 	src := &fakeSource{
 		plan: &entity.ActivePlan{ID: "p1", Name: "Khatam"},
@@ -180,11 +182,11 @@ func TestCalendar_ScheduleMidJuz_NoStrip(t *testing.T) {
 		t.Fatalf("Day() error = %v", err)
 	}
 
-	if resp.Schedules[0].Juz != nil {
-		t.Errorf("juz must be nil mid-juz, got %+v", resp.Schedules[0].Juz)
+	if resp.Schedules[0].Juz == nil {
+		t.Fatal("mid-juz slot must still carry a juz strip")
 	}
-	if len(resp.Schedules) != 1 {
-		t.Error("schedule must still appear without a strip")
+	if resp.Schedules[0].Juz.Juz != 2 {
+		t.Errorf("juz = %d, want 2", resp.Schedules[0].Juz.Juz)
 	}
 }
 
