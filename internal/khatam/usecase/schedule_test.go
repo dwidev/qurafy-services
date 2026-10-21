@@ -671,7 +671,7 @@ func TestSchedules_WithFilter(t *testing.T) {
 		markPastMissedFn: func(ctx context.Context, planID string, today time.Time) error {
 			return nil
 		},
-		findPaginatedFn: func(ctx context.Context, planID string, limit, offset int, status string) ([]entity.PlanSchedule, int, error) {
+		findPaginatedFn: func(ctx context.Context, planID string, limit, offset int, status string, fromDate *time.Time) ([]entity.PlanSchedule, int, error) {
 			capturedStatus = status
 			return []entity.PlanSchedule{}, 0, nil
 		},
@@ -687,7 +687,7 @@ func TestSchedules_WithFilter(t *testing.T) {
 	params := pagination.Params{Page: 1, Limit: 10}
 
 	// Default / empty status -> "all"
-	_, _, err := svc.Schedules(context.Background(), "plan-1", "user-1", params, "")
+	_, _, err := svc.Schedules(context.Background(), "plan-1", "user-1", params, "", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -696,7 +696,7 @@ func TestSchedules_WithFilter(t *testing.T) {
 	}
 
 	// Filter "upcoming"
-	_, _, err = svc.Schedules(context.Background(), "plan-1", "user-1", params, "upcoming")
+	_, _, err = svc.Schedules(context.Background(), "plan-1", "user-1", params, "upcoming", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -705,7 +705,7 @@ func TestSchedules_WithFilter(t *testing.T) {
 	}
 
 	// Filter "completed"
-	_, _, err = svc.Schedules(context.Background(), "plan-1", "user-1", params, "completed")
+	_, _, err = svc.Schedules(context.Background(), "plan-1", "user-1", params, "completed", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -714,10 +714,70 @@ func TestSchedules_WithFilter(t *testing.T) {
 	}
 
 	// Invalid filter
-	_, _, err = svc.Schedules(context.Background(), "plan-1", "user-1", params, "invalid_status")
+	_, _, err = svc.Schedules(context.Background(), "plan-1", "user-1", params, "invalid_status", "")
 	if err == nil {
 		t.Fatal("expected error for invalid status filter, got nil")
 	}
+}
+
+// from=today hides the days already behind the reader and returns the rest of
+// the journey up to the target date.
+func TestSchedules_FromTodayCutsHistory(t *testing.T) {
+	var capturedFrom *time.Time
+
+	scheduleRepo := &mockScheduleRepo{
+		markPastMissedFn: func(ctx context.Context, planID string, today time.Time) error {
+			return nil
+		},
+		findPaginatedFn: func(ctx context.Context, planID string, limit, offset int, status string, fromDate *time.Time) ([]entity.PlanSchedule, int, error) {
+			capturedFrom = fromDate
+			return []entity.PlanSchedule{}, 0, nil
+		},
+	}
+
+	planRepo := &mockPlanRepo{
+		findByIDFn: func(ctx context.Context, id string) (entity.KhatamPlan, bool, error) {
+			return entity.KhatamPlan{ID: id, UserID: "user-1", Status: entity.PlanStatusActive}, true, nil
+		},
+	}
+
+	svc := New(planRepo, scheduleRepo, nil, nil, nil)
+	params := pagination.Params{Page: 1, Limit: 10}
+
+	t.Run("today forwards the current date", func(t *testing.T) {
+		capturedFrom = nil
+
+		if _, _, err := svc.Schedules(context.Background(), "plan-1", "user-1", params, "all", "today"); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		if capturedFrom == nil {
+			t.Fatal("fromDate was not passed: history would not be cut")
+		}
+
+		want := timeutil.Today(context.Background()).Format("2006-01-02")
+		if got := capturedFrom.Format("2006-01-02"); got != want {
+			t.Errorf("fromDate = %s, want today (%s)", got, want)
+		}
+	})
+
+	t.Run("empty leaves the whole plan visible", func(t *testing.T) {
+		capturedFrom = nil
+
+		if _, _, err := svc.Schedules(context.Background(), "plan-1", "user-1", params, "all", ""); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		if capturedFrom != nil {
+			t.Errorf("fromDate = %s, want nil so existing clients are unaffected", capturedFrom.Format("2006-01-02"))
+		}
+	})
+
+	t.Run("unknown value is rejected", func(t *testing.T) {
+		if _, _, err := svc.Schedules(context.Background(), "plan-1", "user-1", params, "all", "yesterday"); err == nil {
+			t.Fatal("expected error for unsupported from value, got nil")
+		}
+	})
 }
 
 func TestCompleteSchedule_WithReflection(t *testing.T) {

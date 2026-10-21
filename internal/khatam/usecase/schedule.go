@@ -17,7 +17,7 @@ import (
 	"github.com/google/uuid"
 )
 
-func (s *Service) Schedules(ctx context.Context, planID, userID string, params pagination.Params, status string) ([]entity.PlanSchedule, pagination.Meta, error) {
+func (s *Service) Schedules(ctx context.Context, planID, userID string, params pagination.Params, status string, from string) ([]entity.PlanSchedule, pagination.Meta, error) {
 	switch status {
 	case "", "all":
 		status = "all"
@@ -42,7 +42,19 @@ func (s *Service) Schedules(ctx context.Context, planID, userID string, params p
 		return nil, pagination.Meta{}, err
 	}
 
-	schedules, total, err := s.schedules.FindByPlanIDPaginated(ctx, planID, params.Limit, params.Offset(), status)
+	// from=today trims the history and returns the remaining journey, which is
+	// what the plan screen needs. Anything else (including empty) leaves the
+	// full plan visible so existing clients keep their behaviour.
+	var fromDate *time.Time
+	switch from {
+	case "":
+	case "today":
+		fromDate = &today
+	default:
+		return nil, pagination.Meta{}, apperror.WithMessage(apperror.ErrInvalidRequest, "from must be: today")
+	}
+
+	schedules, total, err := s.schedules.FindByPlanIDPaginated(ctx, planID, params.Limit, params.Offset(), status, fromDate)
 	if err != nil {
 		return nil, pagination.Meta{}, err
 	}

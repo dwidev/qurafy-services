@@ -82,7 +82,7 @@ func (r *scheduleRepository) FindByPlanID(ctx context.Context, id string) ([]ent
 	return items, nil
 }
 
-func (r *scheduleRepository) FindByPlanIDPaginated(ctx context.Context, id string, limit, offset int, status string) ([]entity.PlanSchedule, int, error) {
+func (r *scheduleRepository) FindByPlanIDPaginated(ctx context.Context, id string, limit, offset int, status string, fromDate *time.Time) ([]entity.PlanSchedule, int, error) {
 	parsed, err := parseUUID(id)
 	if err != nil {
 		return nil, 0, err
@@ -92,19 +92,25 @@ func (r *scheduleRepository) FindByPlanIDPaginated(ctx context.Context, id strin
 		status = "all"
 	}
 
+	// A nil fromDate keeps the filter off, so callers that want the whole plan
+	// are unaffected by the "start from today" view.
+	from := optionalDate(fromDate)
+
 	total, err := generated.New(r.pool).CountKhatamSchedulesByPlanID(ctx, generated.CountKhatamSchedulesByPlanIDParams{
-		PlanID: parsed,
-		Status: status,
+		PlanID:   parsed,
+		Status:   status,
+		FromDate: from,
 	})
 	if err != nil {
 		return nil, 0, err
 	}
 
 	rows, err := generated.New(r.pool).FindKhatamSchedulesByPlanIDPaginated(ctx, generated.FindKhatamSchedulesByPlanIDPaginatedParams{
-		PlanID: parsed,
-		Limit:  int32(limit),
-		Offset: int32(offset),
-		Status: status,
+		PlanID:   parsed,
+		Limit:    int32(limit),
+		Offset:   int32(offset),
+		Status:   status,
+		FromDate: from,
 	})
 	if err != nil {
 		return nil, 0, err

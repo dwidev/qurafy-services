@@ -1109,6 +1109,11 @@ _(Catatan: `plan.status` pada response create mengikuti aturan status turunan ya
   - `page` (optional, default: `1`, min: `1`)
   - `limit` (optional, default: `10`, max: `50`)
   - `status` (optional string, enum: `all`, `upcoming`, `completed`, default: `all`)
+  - `from` (optional string, enum: `today`, default: kosong = tanpa filter). `from=today` menyaring `scheduled_date >= hari ini`, sehingga response hanya berisi sisa perjalanan mulai hari ini sampai `targetDate`. `meta.totalItems` ikut menyesuaikan, jadi pagination dihitung ulang terhadap himpunan yang sudah tersaring. Hari yang sudah lewat (termasuk `missed`) tidak ikut dikembalikan.
+
+**Contoh:** `GET /api/v1/tracker/khatam/plans/:id/schedules?from=today&status=upcoming&limit=20`
+
+**Catatan:** `from` hanya menerima `today`. Nilai lain menghasilkan `400` (`from must be: today`). Tanpa `from`, perilaku identik dengan sebelumnya sehingga client lama tidak terpengaruh.
 
 **Response `200 OK`:**
 

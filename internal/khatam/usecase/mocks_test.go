@@ -171,7 +171,7 @@ func (m *mockPlanRepo) HasAnyPlan(ctx context.Context, userID string) (bool, err
 type mockScheduleRepo struct {
 	createManyFn          func(ctx context.Context, schedules []entity.PlanSchedule) error
 	findByPlanIDFn        func(ctx context.Context, planID string) ([]entity.PlanSchedule, error)
-	findPaginatedFn       func(ctx context.Context, planID string, limit, offset int, status string) ([]entity.PlanSchedule, int, error)
+	findPaginatedFn       func(ctx context.Context, planID string, limit, offset int, status string, fromDate *time.Time) ([]entity.PlanSchedule, int, error)
 	findByIDFn            func(ctx context.Context, id string) (entity.PlanSchedule, bool, error)
 	findByIDForUserFn     func(ctx context.Context, id, userID string) (entity.PlanSchedule, bool, error)
 	ownerOfPlanFn         func(ctx context.Context, planID string) (string, bool, error)
@@ -204,9 +204,9 @@ func (m *mockScheduleRepo) FindByPlanID(ctx context.Context, planID string) ([]e
 	return nil, nil
 }
 
-func (m *mockScheduleRepo) FindByPlanIDPaginated(ctx context.Context, planID string, limit, offset int, status string) ([]entity.PlanSchedule, int, error) {
+func (m *mockScheduleRepo) FindByPlanIDPaginated(ctx context.Context, planID string, limit, offset int, status string, fromDate *time.Time) ([]entity.PlanSchedule, int, error) {
 	if m.findPaginatedFn != nil {
-		return m.findPaginatedFn(ctx, planID, limit, offset, status)
+		return m.findPaginatedFn(ctx, planID, limit, offset, status, fromDate)
 	}
 	return nil, 0, nil
 }

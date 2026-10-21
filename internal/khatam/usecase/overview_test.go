@@ -55,7 +55,7 @@ func TestOverview_MetricsAndLimits(t *testing.T) {
 		findConsistencyFn: func(ctx context.Context, planID string) ([]entity.ScheduleConsistency, error) {
 			return consistencyRows, nil
 		},
-		findPaginatedFn: func(ctx context.Context, planID string, limit, offset int, status string) ([]entity.PlanSchedule, int, error) {
+		findPaginatedFn: func(ctx context.Context, planID string, limit, offset int, status string, fromDate *time.Time) ([]entity.PlanSchedule, int, error) {
 			return top10Schedules, 30, nil
 		},
 		findTodayFn: func(ctx context.Context, planID string, date time.Time) (entity.PlanSchedule, bool, error) {
@@ -152,7 +152,7 @@ func TestOverview_WithSessionSummaries(t *testing.T) {
 		findConsistencyFn: func(ctx context.Context, planID string) ([]entity.ScheduleConsistency, error) {
 			return []entity.ScheduleConsistency{}, nil
 		},
-		findPaginatedFn: func(ctx context.Context, planID string, limit, offset int, status string) ([]entity.PlanSchedule, int, error) {
+		findPaginatedFn: func(ctx context.Context, planID string, limit, offset int, status string, fromDate *time.Time) ([]entity.PlanSchedule, int, error) {
 			return []entity.PlanSchedule{sch1}, 1, nil
 		},
 		findTodayFn: func(ctx context.Context, planID string, date time.Time) (entity.PlanSchedule, bool, error) {
@@ -236,7 +236,7 @@ func TestOverview_WithMissedScheduleLock(t *testing.T) {
 		findConsistencyFn: func(ctx context.Context, planID string) ([]entity.ScheduleConsistency, error) {
 			return consistencyRows, nil
 		},
-		findPaginatedFn: func(ctx context.Context, planID string, limit, offset int, status string) ([]entity.PlanSchedule, int, error) {
+		findPaginatedFn: func(ctx context.Context, planID string, limit, offset int, status string, fromDate *time.Time) ([]entity.PlanSchedule, int, error) {
 			return []entity.PlanSchedule{todaySchedule}, 1, nil
 		},
 		findTodayFn: func(ctx context.Context, planID string, date time.Time) (entity.PlanSchedule, bool, error) {
@@ -312,7 +312,7 @@ func TestOverview_MissedAfterRegenerate_LocksTodayAndSchedules(t *testing.T) {
 		findConsistencyFn: func(ctx context.Context, planID string) ([]entity.ScheduleConsistency, error) {
 			return consistencyRows, nil
 		},
-		findPaginatedFn: func(ctx context.Context, planID string, limit, offset int, status string) ([]entity.PlanSchedule, int, error) {
+		findPaginatedFn: func(ctx context.Context, planID string, limit, offset int, status string, fromDate *time.Time) ([]entity.PlanSchedule, int, error) {
 			return []entity.PlanSchedule{todaySchedule}, 1, nil
 		},
 		findTodayFn: func(ctx context.Context, planID string, date time.Time) (entity.PlanSchedule, bool, error) {

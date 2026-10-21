@@ -35,15 +35,20 @@ WHERE plan_id = $1
     OR ($2::text = 'completed' AND status = 'completed')
     OR ($2::text = 'upcoming' AND (status IS NULL OR status != 'completed'))
   )
+  AND (
+    $3::date IS NULL
+    OR scheduled_date >= $3::date
+  )
 `
 
 type CountKhatamSchedulesByPlanIDParams struct {
-	PlanID pgtype.UUID
-	Status string
+	PlanID   pgtype.UUID
+	Status   string
+	FromDate pgtype.Date
 }
 
 func (q *Queries) CountKhatamSchedulesByPlanID(ctx context.Context, arg CountKhatamSchedulesByPlanIDParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countKhatamSchedulesByPlanID, arg.PlanID, arg.Status)
+	row := q.db.QueryRow(ctx, countKhatamSchedulesByPlanID, arg.PlanID, arg.Status, arg.FromDate)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -840,15 +845,20 @@ WHERE plan_id = $1
     OR ($4::text = 'completed' AND status = 'completed')
     OR ($4::text = 'upcoming' AND (status IS NULL OR status != 'completed'))
   )
+  AND (
+    $5::date IS NULL
+    OR scheduled_date >= $5::date
+  )
 ORDER BY day_number
 LIMIT $2 OFFSET $3
 `
 
 type FindKhatamSchedulesByPlanIDPaginatedParams struct {
-	PlanID pgtype.UUID
-	Limit  int32
-	Offset int32
-	Status string
+	PlanID   pgtype.UUID
+	Limit    int32
+	Offset   int32
+	Status   string
+	FromDate pgtype.Date
 }
 
 func (q *Queries) FindKhatamSchedulesByPlanIDPaginated(ctx context.Context, arg FindKhatamSchedulesByPlanIDPaginatedParams) ([]PlanSchedule, error) {
@@ -857,6 +867,7 @@ func (q *Queries) FindKhatamSchedulesByPlanIDPaginated(ctx context.Context, arg 
 		arg.Limit,
 		arg.Offset,
 		arg.Status,
+		arg.FromDate,
 	)
 	if err != nil {
 		return nil, err

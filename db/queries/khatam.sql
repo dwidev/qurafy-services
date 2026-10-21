@@ -39,6 +39,10 @@ WHERE plan_id = $1
     OR (sqlc.arg(status)::text = 'completed' AND status = 'completed')
     OR (sqlc.arg(status)::text = 'upcoming' AND (status IS NULL OR status != 'completed'))
   )
+  AND (
+    sqlc.narg(from_date)::date IS NULL
+    OR scheduled_date >= sqlc.narg(from_date)::date
+  )
 ORDER BY day_number
 LIMIT $2 OFFSET $3;
 
@@ -50,6 +54,10 @@ WHERE plan_id = $1
     sqlc.arg(status)::text = 'all'
     OR (sqlc.arg(status)::text = 'completed' AND status = 'completed')
     OR (sqlc.arg(status)::text = 'upcoming' AND (status IS NULL OR status != 'completed'))
+  )
+  AND (
+    sqlc.narg(from_date)::date IS NULL
+    OR scheduled_date >= sqlc.narg(from_date)::date
   );
 
 -- name: GetKhatamPlanSchedulesSummary :one

@@ -41,7 +41,7 @@ type PlanRepository interface {
 type ScheduleRepository interface {
 	CreateMany(context.Context, []entity.PlanSchedule) error
 	FindByPlanID(context.Context, string) ([]entity.PlanSchedule, error)
-	FindByPlanIDPaginated(ctx context.Context, planID string, limit, offset int, status string) ([]entity.PlanSchedule, int, error)
+	FindByPlanIDPaginated(ctx context.Context, planID string, limit, offset int, status string, fromDate *time.Time) ([]entity.PlanSchedule, int, error)
 	FindByID(context.Context, string) (entity.PlanSchedule, bool, error)
 	// FindByIDForUser is the owner-scoped schedule lookup. Ownership lives on
 	// the plan, so the query joins to it and returns not-found when the plan
