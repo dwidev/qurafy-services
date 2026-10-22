@@ -62,7 +62,11 @@ func (s *Service) Overview(ctx context.Context, planID, userID string) (entity.P
 		return entity.PlanOverview{}, err
 	}
 
-	topSchedules, _, err := s.schedules.FindByPlanIDPaginated(ctx, planID, overviewSchedulesLimit, 0, "all", nil)
+	// The detail screen lists the remaining journey, not the history: days
+	// already behind the reader are trimmed so the first row is never a stale
+	// `missed` day. Mobile paginates the rest through the schedules endpoint
+	// with the same `from=today` filter, so both views stay aligned.
+	topSchedules, _, err := s.schedules.FindByPlanIDPaginated(ctx, planID, overviewSchedulesLimit, 0, "all", &today)
 	if err != nil {
 		return entity.PlanOverview{}, err
 	}

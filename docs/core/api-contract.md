@@ -885,6 +885,13 @@ _(Catatan: `plan.status` pada response create mengikuti aturan status turunan ya
 - **Endpoint:** `GET /api/v1/tracker/khatam/plans/:id/overview`
 - **Description:** Aggregate read model khusus untuk screen Plan Detail Flutter (progress card, today card, full journey list, consistency calendar). Mencakup `sessionSummary` pada objek `today` dan elemen `schedules[]`. `plan.status` pada response ini mengikuti aturan status turunan yang sama dengan §3.3–§3.4: `upcoming` saat `startDate` masih di masa depan (lihat **Catatan status plan** di §3.2).
 
+**Catatan `schedules[]` (sejak filter `from=today`):** `schedules[]` memuat maksimal **10 hari mulai hari ini** (`scheduled_date >= today`), bukan 10 hari pertama plan. Hari yang sudah lewat — termasuk yang berstatus `missed` — tidak dikirim, sehingga baris pertama selalu hari ini atau hari terjadwal berikutnya. Konsekuensinya:
+
+- Untuk plan yang baru dimulai, `schedules[]` setara dengan hari 1..10.
+- Untuk plan yang sudah berjalan lebih dari 10 hari, `schedules[]` **hanya berisi 10 hari ke depan**. Sisa perjalanan diambil lewat §3.9 dengan filter yang sama.
+- Pagination klien **wajib** memakai `from=today` di §3.9 agar offset sejajar dengan himpunan yang sama. Memanggil §3.9 tanpa `from` akan menghitung offset terhadap seluruh plan, sehingga barisnya bergeser.
+- `progress.totalDays`, `schedulesSummary`, dan `consistency` tetap dihitung atas **seluruh** plan, bukan hanya 10 baris yang dikirim.
+
 **Response `200 OK`:**
 
 ```json
