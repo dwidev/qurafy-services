@@ -780,6 +780,86 @@ func TestSchedules_FromTodayCutsHistory(t *testing.T) {
 	})
 }
 
+// meta.totalItems adalah satu-satunya angka yang memberi mobile batas atas
+// pagination "sisa hari": schedulesSummary di overview menghitung SELURUH plan,
+// termasuk hari yang sudah lewat, jadi tidak bisa dipakai.
+//
+// Kontrak yang dikunci: total yang ditampilkan di meta harus berasal dari
+// hitungan yang sudah tersaring from=today, bukan dari jumlah seluruh plan.
+func TestSchedules_FromTodayTotalItemsCountsRemainingDays(t *testing.T) {
+	const (
+		allPlanDays   = 40
+		remainingDays = 27
+	)
+
+	var countFrom *time.Time
+
+	scheduleRepo := &mockScheduleRepo{
+		markPastMissedFn: func(ctx context.Context, planID string, today time.Time) error {
+			return nil
+		},
+		findPaginatedFn: func(ctx context.Context, planID string, limit, offset int, status string, fromDate *time.Time) ([]entity.PlanSchedule, int, error) {
+			countFrom = fromDate
+
+			// Repo meniru CountKhatamSchedulesByPlanID: filter ikut menentukan total.
+			if fromDate == nil {
+				return []entity.PlanSchedule{{ID: "sch-1", DayNumber: 1}}, allPlanDays, nil
+			}
+
+			return []entity.PlanSchedule{{ID: "sch-14", DayNumber: 14}}, remainingDays, nil
+		},
+	}
+
+	planRepo := &mockPlanRepo{
+		findByIDFn: func(ctx context.Context, id string) (entity.KhatamPlan, bool, error) {
+			return entity.KhatamPlan{ID: id, UserID: "user-1", Status: entity.PlanStatusActive}, true, nil
+		},
+	}
+
+	svc := New(planRepo, scheduleRepo, nil, nil, nil)
+	params := pagination.Params{Page: 1, Limit: 10}
+
+	t.Run("from=today menghitung sisa hari", func(t *testing.T) {
+		countFrom = nil
+
+		_, meta, err := svc.Schedules(context.Background(), "plan-1", "user-1", params, "all", "today")
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		if countFrom == nil {
+			t.Fatal("fromDate nil: total akan menghitung seluruh plan, bukan sisa hari")
+		}
+
+		if meta.TotalItems != remainingDays {
+			t.Errorf("totalItems = %d, want %d (sisa hari, bukan %d hari seluruh plan)",
+				meta.TotalItems, remainingDays, allPlanDays)
+		}
+
+		// 27 sisa hari dengan limit 10 -> 3 halaman.
+		if meta.TotalPages != 3 {
+			t.Errorf("totalPages = %d, want 3", meta.TotalPages)
+		}
+
+		if !meta.HasNextPage {
+			t.Error("hasNextPage = false, want true")
+		}
+	})
+
+	t.Run("tanpa from menghitung seluruh plan", func(t *testing.T) {
+		countFrom = nil
+
+		_, meta, err := svc.Schedules(context.Background(), "plan-1", "user-1", params, "all", "")
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		if meta.TotalItems != allPlanDays {
+			t.Errorf("totalItems = %d, want %d untuk tampilan tanpa filter", meta.TotalItems, allPlanDays)
+		}
+	})
+}
+
 func TestCompleteSchedule_WithReflection(t *testing.T) {
 	schedule := entity.PlanSchedule{
 		ID:            "sch-1",

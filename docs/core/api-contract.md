@@ -1122,6 +1122,13 @@ _(Catatan: `plan.status` pada response create mengikuti aturan status turunan ya
 
 **Catatan:** `from` hanya menerima `today`. Nilai lain menghasilkan `400` (`from must be: today`). Tanpa `from`, perilaku identik dengan sebelumnya sehingga client lama tidak terpengaruh.
 
+**Batas atas pagination "sisa hari":** pakai `meta.totalItems` **dengan** `from=today`. Nilainya dihitung oleh query yang sama dengan pengambilan data, jadi benar-benar jumlah hari tersisa (bukan seluruh plan).
+
+- `meta.totalItems` → jumlah sisa hari; `meta.totalPages` → jumlah halaman sisa. Keduanya bisa langsung dipakai untuk menghentikan pagination di halaman terakhir (`meta.hasNextPage == false`).
+- **Jangan** memakai `schedulesSummary.total` (§3.5) sebagai batas: field itu menghitung **seluruh** plan termasuk hari yang sudah lewat.
+- **Jangan** memakai `progress.daysRemaining` (§3.5) sebagai jumlah item: itu selisih hari kalender ke `targetDate`, sehingga berbeda dengan jumlah baris saat plan punya jeda/pause.
+- `limit` harus tetap sama di sepanjang satu sesi pagination. Mengubah `limit` di tengah jalan membuat `totalPages` dan `offset` bergeser.
+
 **Response `200 OK`:**
 
 ```json
