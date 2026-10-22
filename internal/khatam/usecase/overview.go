@@ -66,7 +66,11 @@ func (s *Service) Overview(ctx context.Context, planID, userID string) (entity.P
 	// already behind the reader are trimmed so the first row is never a stale
 	// `missed` day. Mobile paginates the rest through the schedules endpoint
 	// with the same `from=today` filter, so both views stay aligned.
-	topSchedules, _, err := s.schedules.FindByPlanIDPaginated(ctx, planID, overviewSchedulesLimit, 0, "all", &today)
+	//
+	// The same call returns the filtered count, which is the number of days left
+	// from today - exactly what the client needs to drive pagination without
+	// recomputing it from schedulesSummary (that one covers the whole plan).
+	topSchedules, schedulesRemaining, err := s.schedules.FindByPlanIDPaginated(ctx, planID, overviewSchedulesLimit, 0, "all", &today)
 	if err != nil {
 		return entity.PlanOverview{}, err
 	}
@@ -137,9 +141,19 @@ func (s *Service) Overview(ctx context.Context, planID, userID string) (entity.P
 			HasMissedSchedule: progress.hasMissedSchedule,
 			MissedDaysCount:   progress.missedDaysCount,
 		},
-		SchedulesSummary: schedulesSummary,
-		Schedules:        scheduleItems,
-		Consistency:      consistency,
+		// remaining/hasNext derive from the filtered count, so they describe the
+		// journey from today onwards. hasNext compares the rows actually returned
+		// against that count rather than assuming the limit was filled, because
+		// the last page is usually shorter.
+		SchedulesSummary: entity.PlanSchedulesSummary{
+			Total:     schedulesSummary.Total,
+			Upcoming:  schedulesSummary.Upcoming,
+			Completed: schedulesSummary.Completed,
+			Remaining: schedulesRemaining,
+			HasNext:   len(scheduleItems) < schedulesRemaining,
+		},
+		Schedules:   scheduleItems,
+		Consistency: consistency,
 	}
 
 	if hasTodaySchedule {

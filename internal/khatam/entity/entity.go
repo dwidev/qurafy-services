@@ -382,6 +382,12 @@ type PlanSchedulesSummary struct {
 	Total     int `json:"total"`
 	Upcoming  int `json:"upcoming"`
 	Completed int `json:"completed"`
+	// Remaining counts the days from today onwards, unlike Total which covers
+	// the whole plan including days already behind the reader. HasNext is true
+	// while the overview's schedules[] does not yet hold every remaining day, so
+	// the client can drive pagination without recomputing anything.
+	Remaining int  `json:"remaining"`
+	HasNext   bool `json:"hasNext"`
 }
 
 // RecapScheduleRow is the narrow slice of a schedule the weekly recap needs:
