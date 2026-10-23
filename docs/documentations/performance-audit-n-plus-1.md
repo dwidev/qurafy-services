@@ -171,6 +171,8 @@ for _, group := range groups {
 
 ### 2.6 [Prioritas 6] `savedverse` — write lalu read-back (extra round-trip)
 
+> ✅ **Selesai** — lihat §6.6.
+
 **Lokasi:** `internal/savedverse/repository/saved_verse_repository.go`
 
 `UpsertBookmark` (baris 125-152), `InsertFavorite` (154-175), `UpdateNote` (215-236) semuanya menulis lalu membaca ulang:
@@ -247,7 +249,7 @@ Saat mengimplementasikan perbaikan, ikuti konvensi berikut agar konsisten dengan
 - [x] §2.3 — Hoist tier/plan/reading state di `evaluateReminder`
 - [x] §2.4 — Batch tier/plan di `ReconcileDormant` (reminder + hikmah)
 - [x] §2.5 — Batch insert `RecordGroupTurn`
-- [ ] §2.6 — `RETURNING` di `savedverse`
+- [x] §2.6 — `RETURNING` di `savedverse`
 - [ ] §2.7 — Hoist `filterSlotsByDate` di calendar `Month`
 
 ---
@@ -365,3 +367,21 @@ Saat mengimplementasikan perbaikan, ikuti konvensi berikut agar konsisten dengan
 - `internal/group/job/job_test.go` — `TestTurnTodayScanBatchesHolders` (N slot → 1 `RecordGroupTurns`).
 
 **Catatan desain:** `RecordGroupTurns` tetap menghormati BR-NOTIF-14 (per-member `groupEnabled`) dan per-member timezone (local date dihitung dari `schedules[userID].Timezone`), sama persis dengan jalur single — hanya round-trip storage yang menyatu.
+
+### 6.6 §2.6 — `RETURNING` + join di `savedverse` (hapus read-back)
+
+**Penyebab:** Tiga operasi tulis (`UpsertBookmark`, `InsertFavorite`, `UpdateNote`) memakai `RETURNING *` yang hanya mengembalikan kolom `user_saved_verses`, bukan kolom ayat (`text_uthmani`, `translation`, dst). Kode lalu `FindByID` lagi untuk melengkapi entity — satu round-trip ekstra per operasi. `UpdateNote` bahkan melakukannya dua kali (`FindByID` di usecase untuk validasi tipe + `FindByID` di repo untuk return entity).
+
+**Perbaikan (Opsi A — CTE + join):**
+1. `db/queries/saved_verses.sql` — ubah ketiga query menjadi `WITH <write> AS (INSERT/UPDATE ... RETURNING *) SELECT sv.*, v.<kolom ayat> FROM <write> sv LEFT JOIN verses v ON v.verse_key = sv.verse_key`. Lalu `sqlc generate`.
+2. `internal/savedverse/repository/saved_verse_repository.go` — pakai row hasil CTE langsung, hapus panggilan `FindByID` sesudah tulis. Tiga mapper (`savedVerseFromUpsertBookmarkRow`, `savedVerseFromInsertFavoriteRow`, `savedVerseFromUpdateNoteRow`) memusat ke `assembleSavedVerse`. `UpdateNote` menangani `pgx.ErrNoRows` (CTE kosong) sebagai entity kosong — setara `found=false` lama.
+
+**Hasil:** 2 query per operasi tulis → **1 query**. Kontrak `SavedVerseRepository` tidak berubah (return `entity.SavedVerse`), sehingga usecase/mock tidak tersentuh.
+
+**Verifikasi:** Ketiga CTE dijalankan langsung terhadap Postgres lokal (`qurafy-postgres`) dalam transaksi yang di-rollback:
+- upsert bookmark → 1 baris, `text_uthmani` & `translation_id` terisi (`has_text=t, has_trans=t`).
+- insert favorite → 1 baris, verse text terisi.
+- update note happy-path → note baru + verse text terisi.
+- update note not-found → 0 baris (dipetakan ke `pgx.ErrNoRows`).
+
+**Test:** regression guard ditambahkan di `TestSavedVerse_BookmarkUpsertAndUpdate` (entity update tetap membawa `VerseKey`/`SurahName`).

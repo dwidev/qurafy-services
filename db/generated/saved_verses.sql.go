@@ -243,19 +243,44 @@ func (q *Queries) GetSavedVerseByTypeAndVerse(ctx context.Context, arg GetSavedV
 }
 
 const insertSavedVerseFavorite = `-- name: InsertSavedVerseFavorite :one
-INSERT INTO user_saved_verses (
-    user_id,
-    surah_number,
-    verse_number,
-    verse_key,
-    page_number,
-    juz_number,
-    surah_name,
-    type
-) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, 'favorite'
+WITH inserted AS (
+    INSERT INTO user_saved_verses (
+        user_id,
+        surah_number,
+        verse_number,
+        verse_key,
+        page_number,
+        juz_number,
+        surah_name,
+        type
+    ) VALUES (
+        $1, $2, $3, $4, $5, $6, $7, 'favorite'
+    )
+    RETURNING id, user_id, surah_number, verse_number, verse_key, page_number, juz_number, surah_name, type, note, created_at, updated_at
 )
-RETURNING id, user_id, surah_number, verse_number, verse_key, page_number, juz_number, surah_name, type, note, created_at, updated_at
+SELECT
+    sv.id,
+    sv.user_id,
+    sv.surah_number,
+    sv.verse_number,
+    sv.verse_key,
+    sv.page_number,
+    sv.juz_number,
+    sv.surah_name,
+    sv.type,
+    sv.note,
+    sv.created_at,
+    sv.updated_at,
+    v.text_uthmani,
+    v.text_indopak,
+    v.text_imlaei,
+    v.text_uthmani_simple,
+    v.text_uthmani_tajweed,
+    v.translation_id,
+    v.translation_en,
+    v.transliteration
+FROM inserted sv
+LEFT JOIN verses v ON v.verse_key = sv.verse_key
 `
 
 type InsertSavedVerseFavoriteParams struct {
@@ -268,7 +293,30 @@ type InsertSavedVerseFavoriteParams struct {
 	SurahName   string
 }
 
-func (q *Queries) InsertSavedVerseFavorite(ctx context.Context, arg InsertSavedVerseFavoriteParams) (UserSavedVerse, error) {
+type InsertSavedVerseFavoriteRow struct {
+	ID                 pgtype.UUID
+	UserID             pgtype.UUID
+	SurahNumber        int32
+	VerseNumber        int32
+	VerseKey           string
+	PageNumber         int32
+	JuzNumber          int32
+	SurahName          string
+	Type               SavedVerseType
+	Note               pgtype.Text
+	CreatedAt          pgtype.Timestamptz
+	UpdatedAt          pgtype.Timestamptz
+	TextUthmani        pgtype.Text
+	TextIndopak        pgtype.Text
+	TextImlaei         pgtype.Text
+	TextUthmaniSimple  pgtype.Text
+	TextUthmaniTajweed pgtype.Text
+	TranslationID      pgtype.Text
+	TranslationEn      pgtype.Text
+	Transliteration    pgtype.Text
+}
+
+func (q *Queries) InsertSavedVerseFavorite(ctx context.Context, arg InsertSavedVerseFavoriteParams) (InsertSavedVerseFavoriteRow, error) {
 	row := q.db.QueryRow(ctx, insertSavedVerseFavorite,
 		arg.UserID,
 		arg.SurahNumber,
@@ -278,7 +326,7 @@ func (q *Queries) InsertSavedVerseFavorite(ctx context.Context, arg InsertSavedV
 		arg.JuzNumber,
 		arg.SurahName,
 	)
-	var i UserSavedVerse
+	var i InsertSavedVerseFavoriteRow
 	err := row.Scan(
 		&i.ID,
 		&i.UserID,
@@ -292,6 +340,14 @@ func (q *Queries) InsertSavedVerseFavorite(ctx context.Context, arg InsertSavedV
 		&i.Note,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TextUthmani,
+		&i.TextIndopak,
+		&i.TextImlaei,
+		&i.TextUthmaniSimple,
+		&i.TextUthmaniTajweed,
+		&i.TranslationID,
+		&i.TranslationEn,
+		&i.Transliteration,
 	)
 	return i, err
 }
@@ -439,10 +495,35 @@ func (q *Queries) ListSavedVersesStatusBySurah(ctx context.Context, arg ListSave
 }
 
 const updateSavedVerseNote = `-- name: UpdateSavedVerseNote :one
-UPDATE user_saved_verses
-SET note = $3, updated_at = NOW()
-WHERE id = $1 AND user_id = $2 AND type = 'bookmark'
-RETURNING id, user_id, surah_number, verse_number, verse_key, page_number, juz_number, surah_name, type, note, created_at, updated_at
+WITH updated AS (
+    UPDATE user_saved_verses target
+    SET note = $3, updated_at = NOW()
+    WHERE target.id = $1 AND target.user_id = $2 AND target.type = 'bookmark'
+    RETURNING target.id, target.user_id, target.surah_number, target.verse_number, target.verse_key, target.page_number, target.juz_number, target.surah_name, target.type, target.note, target.created_at, target.updated_at
+)
+SELECT
+    sv.id,
+    sv.user_id,
+    sv.surah_number,
+    sv.verse_number,
+    sv.verse_key,
+    sv.page_number,
+    sv.juz_number,
+    sv.surah_name,
+    sv.type,
+    sv.note,
+    sv.created_at,
+    sv.updated_at,
+    v.text_uthmani,
+    v.text_indopak,
+    v.text_imlaei,
+    v.text_uthmani_simple,
+    v.text_uthmani_tajweed,
+    v.translation_id,
+    v.translation_en,
+    v.transliteration
+FROM updated sv
+LEFT JOIN verses v ON v.verse_key = sv.verse_key
 `
 
 type UpdateSavedVerseNoteParams struct {
@@ -451,9 +532,32 @@ type UpdateSavedVerseNoteParams struct {
 	Note   pgtype.Text
 }
 
-func (q *Queries) UpdateSavedVerseNote(ctx context.Context, arg UpdateSavedVerseNoteParams) (UserSavedVerse, error) {
+type UpdateSavedVerseNoteRow struct {
+	ID                 pgtype.UUID
+	UserID             pgtype.UUID
+	SurahNumber        int32
+	VerseNumber        int32
+	VerseKey           string
+	PageNumber         int32
+	JuzNumber          int32
+	SurahName          string
+	Type               SavedVerseType
+	Note               pgtype.Text
+	CreatedAt          pgtype.Timestamptz
+	UpdatedAt          pgtype.Timestamptz
+	TextUthmani        pgtype.Text
+	TextIndopak        pgtype.Text
+	TextImlaei         pgtype.Text
+	TextUthmaniSimple  pgtype.Text
+	TextUthmaniTajweed pgtype.Text
+	TranslationID      pgtype.Text
+	TranslationEn      pgtype.Text
+	Transliteration    pgtype.Text
+}
+
+func (q *Queries) UpdateSavedVerseNote(ctx context.Context, arg UpdateSavedVerseNoteParams) (UpdateSavedVerseNoteRow, error) {
 	row := q.db.QueryRow(ctx, updateSavedVerseNote, arg.ID, arg.UserID, arg.Note)
-	var i UserSavedVerse
+	var i UpdateSavedVerseNoteRow
 	err := row.Scan(
 		&i.ID,
 		&i.UserID,
@@ -467,32 +571,65 @@ func (q *Queries) UpdateSavedVerseNote(ctx context.Context, arg UpdateSavedVerse
 		&i.Note,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TextUthmani,
+		&i.TextIndopak,
+		&i.TextImlaei,
+		&i.TextUthmaniSimple,
+		&i.TextUthmaniTajweed,
+		&i.TranslationID,
+		&i.TranslationEn,
+		&i.Transliteration,
 	)
 	return i, err
 }
 
 const upsertSavedVerseBookmark = `-- name: UpsertSavedVerseBookmark :one
-INSERT INTO user_saved_verses (
-    user_id,
-    surah_number,
-    verse_number,
-    verse_key,
-    page_number,
-    juz_number,
-    surah_name,
-    type,
-    note
-) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, 'bookmark', $8
+WITH upserted AS (
+    INSERT INTO user_saved_verses (
+        user_id,
+        surah_number,
+        verse_number,
+        verse_key,
+        page_number,
+        juz_number,
+        surah_name,
+        type,
+        note
+    ) VALUES (
+        $1, $2, $3, $4, $5, $6, $7, 'bookmark', $8
+    )
+    ON CONFLICT (user_id, surah_number, verse_number, type)
+    DO UPDATE SET
+        note = EXCLUDED.note,
+        page_number = EXCLUDED.page_number,
+        juz_number = EXCLUDED.juz_number,
+        surah_name = EXCLUDED.surah_name,
+        updated_at = NOW()
+    RETURNING id, user_id, surah_number, verse_number, verse_key, page_number, juz_number, surah_name, type, note, created_at, updated_at
 )
-ON CONFLICT (user_id, surah_number, verse_number, type)
-DO UPDATE SET
-    note = EXCLUDED.note,
-    page_number = EXCLUDED.page_number,
-    juz_number = EXCLUDED.juz_number,
-    surah_name = EXCLUDED.surah_name,
-    updated_at = NOW()
-RETURNING id, user_id, surah_number, verse_number, verse_key, page_number, juz_number, surah_name, type, note, created_at, updated_at
+SELECT
+    sv.id,
+    sv.user_id,
+    sv.surah_number,
+    sv.verse_number,
+    sv.verse_key,
+    sv.page_number,
+    sv.juz_number,
+    sv.surah_name,
+    sv.type,
+    sv.note,
+    sv.created_at,
+    sv.updated_at,
+    v.text_uthmani,
+    v.text_indopak,
+    v.text_imlaei,
+    v.text_uthmani_simple,
+    v.text_uthmani_tajweed,
+    v.translation_id,
+    v.translation_en,
+    v.transliteration
+FROM upserted sv
+LEFT JOIN verses v ON v.verse_key = sv.verse_key
 `
 
 type UpsertSavedVerseBookmarkParams struct {
@@ -506,7 +643,33 @@ type UpsertSavedVerseBookmarkParams struct {
 	Note        pgtype.Text
 }
 
-func (q *Queries) UpsertSavedVerseBookmark(ctx context.Context, arg UpsertSavedVerseBookmarkParams) (UserSavedVerse, error) {
+type UpsertSavedVerseBookmarkRow struct {
+	ID                 pgtype.UUID
+	UserID             pgtype.UUID
+	SurahNumber        int32
+	VerseNumber        int32
+	VerseKey           string
+	PageNumber         int32
+	JuzNumber          int32
+	SurahName          string
+	Type               SavedVerseType
+	Note               pgtype.Text
+	CreatedAt          pgtype.Timestamptz
+	UpdatedAt          pgtype.Timestamptz
+	TextUthmani        pgtype.Text
+	TextIndopak        pgtype.Text
+	TextImlaei         pgtype.Text
+	TextUthmaniSimple  pgtype.Text
+	TextUthmaniTajweed pgtype.Text
+	TranslationID      pgtype.Text
+	TranslationEn      pgtype.Text
+	Transliteration    pgtype.Text
+}
+
+// The write is wrapped in a CTE so the row can be joined to its verse text in
+// the same statement. A bare RETURNING only sees the saved row, which would
+// force a second read-back to fill the verse columns.
+func (q *Queries) UpsertSavedVerseBookmark(ctx context.Context, arg UpsertSavedVerseBookmarkParams) (UpsertSavedVerseBookmarkRow, error) {
 	row := q.db.QueryRow(ctx, upsertSavedVerseBookmark,
 		arg.UserID,
 		arg.SurahNumber,
@@ -517,7 +680,7 @@ func (q *Queries) UpsertSavedVerseBookmark(ctx context.Context, arg UpsertSavedV
 		arg.SurahName,
 		arg.Note,
 	)
-	var i UserSavedVerse
+	var i UpsertSavedVerseBookmarkRow
 	err := row.Scan(
 		&i.ID,
 		&i.UserID,
@@ -531,6 +694,14 @@ func (q *Queries) UpsertSavedVerseBookmark(ctx context.Context, arg UpsertSavedV
 		&i.Note,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TextUthmani,
+		&i.TextIndopak,
+		&i.TextImlaei,
+		&i.TextUthmaniSimple,
+		&i.TextUthmaniTajweed,
+		&i.TranslationID,
+		&i.TranslationEn,
+		&i.Transliteration,
 	)
 	return i, err
 }
