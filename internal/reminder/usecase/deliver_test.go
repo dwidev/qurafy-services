@@ -100,9 +100,15 @@ func (f *fakeLogRepo) ReclaimStalePending(context.Context, time.Time) (int, erro
 type fakePlanReader struct {
 	state PlanState
 	ok    bool
+
+	// calls counts ActivePlanState invocations, so a test can prove the plan is
+	// read once per reader even when several kinds are due at once.
+	calls int
 }
 
 func (f *fakePlanReader) ActivePlanState(context.Context, string) (PlanState, bool, error) {
+	f.calls++
+
 	return f.state, f.ok, nil
 }
 
@@ -117,10 +123,30 @@ func (f *fakePlanReader) HasAnyPlan(context.Context, string) (bool, error) {
 type fakeReadingReader struct {
 	hasSchedule bool
 	hasRead     bool
+
+	// calls counts DayReading invocations, so a test can prove the reading is
+	// read at most once per reader even when several kinds are due at once.
+	calls int
 }
 
 func (f *fakeReadingReader) DayReading(context.Context, string, time.Time) (DayReading, bool, error) {
+	f.calls++
+
 	return DayReading{HasRead: f.hasRead}, f.hasSchedule, nil
+}
+
+// countingTierProvider reports a fixed tier and counts how many times Tier was
+// resolved, so a test can prove the tier is read once per reader rather than once
+// per due kind.
+type countingTierProvider struct {
+	tier      entitlement.Tier
+	tierCalls int
+}
+
+func (p *countingTierProvider) Tier(context.Context, string) (entitlement.Tier, error) {
+	p.tierCalls++
+
+	return p.tier, nil
 }
 
 func dueRow(userID string, slot time.Time) entity.ScheduledReminder {

@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"qurafy-services/internal/reminder/entity"
+	"qurafy-services/pkg/entitlement"
 )
 
 // Dispatch is one reminder the caller must deliver. It carries the log id so
@@ -110,9 +111,26 @@ func (s *Service) processUserGroup(
 	loc := locationFor(group[0].Shared.Timezone)
 	localDate := localDateOf(now, loc)
 
-	limits, err := s.reminderLimits(ctx, userID)
+	// Resolve the per-reader state once, not once per due kind. tier and plan are
+	// identical for every kind in the group, and the day's reading is resolved
+	// lazily on first use, so a reader with three due kinds costs one tier read,
+	// one plan read and at most one reading read — not three of each.
+	state := &reminderUserState{}
+
+	tier, err := s.tierFor(ctx, userID)
 	if err != nil {
 		return nil, summary, err
+	}
+	state.tier = tier
+	limits := entitlement.LimitsFor(tier)
+
+	state.plan, state.hasPlan, err = s.activePlanState(ctx, userID)
+	if err != nil {
+		return nil, summary, err
+	}
+
+	resolveReading := func() (DayReading, bool, error) {
+		return s.resolveReading(state, ctx, userID, localDate)
 	}
 
 	sentToday, err := s.logs.CountSentOnDate(ctx, userID, localDate)
@@ -123,7 +141,7 @@ func (s *Service) processUserGroup(
 	decisions := make([]Decision, 0, len(group))
 
 	for _, row := range group {
-		decision, err := s.evaluateReminder(ctx, row, now)
+		decision, err := s.evaluateReminder(ctx, row, now, state, resolveReading)
 		if err != nil {
 			return nil, summary, err
 		}

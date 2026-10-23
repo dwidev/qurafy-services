@@ -101,6 +101,8 @@ for _, preference := range due {
 
 ### 2.3 [Prioritas 3] `evaluateReminder` — query diulang per-kind (bukan per-user)
 
+> ✅ **Selesai** — lihat §6.3.
+
 **Lokasi:** `internal/reminder/usecase/evaluate.go:92-171`
 
 Reminder sudah dikelompokkan per-user (`groupByUser` → `processUserGroup`), tapi `evaluateReminder` dipanggil **per baris reminder (per kind)**, dan di dalamnya:
@@ -238,7 +240,7 @@ Saat mengimplementasikan perbaikan, ikuti konvensi berikut agar konsisten dengan
 
 - [x] §2.1 — Batch preferences + schedules di `ReconcileAchievements`
 - [x] §2.2 — Batch tier + hapus redundansi tier di `FanOutWeeklyRecap` (Mitigasi 1+2; Mitigasi 3 tertunda)
-- [ ] §2.3 — Hoist tier/plan state di `evaluateReminder`
+- [x] §2.3 — Hoist tier/plan/reading state di `evaluateReminder`
 - [ ] §2.4 — Batch tier/plan di `ReconcileDormant` (reminder + hikmah)
 - [ ] §2.5 — Batch insert `RecordGroupTurn`
 - [ ] §2.6 — `RETURNING` di `savedverse`
@@ -294,3 +296,21 @@ Saat mengimplementasikan perbaikan, ikuti konvensi berikut agar konsisten dengan
 - `internal/recap/usecase/recap_test.go` — `TestWeeklyRecapForPro_SkipsTierRead` (Mitigasi 2: `WeeklyRecapForPro` 0× `Tier`, `GetWeeklyRecap` tetap 1× `Tier`, empty user tetap ditolak).
 
 **Belum dikerjakan (Mitigasi 3):** batch `FindDailyStatsRange` + `FindSchedulesForRecap` + `FindPauseRanges` di dalam `GetWeeklyRecap` — ini yang benar-benar menghilangkan N+1 bertingkat, tapi kompleks (harus compose recap per-user dari data batch) dan berisiko, jadi dipisah.
+
+### 6.3 §2.3 — Hoist tier/plan/reading di `evaluateReminder`
+
+**Perubahan:**
+
+1. `internal/reminder/usecase/evaluate.go` — tambah struct `reminderUserState` (tier + plan + lazy reading) dan method `resolveReading` (lazy, cache-once). Ubah `evaluateReminder` menjadi menerima `state *reminderUserState` + closure `resolveReading`, sehingga tidak lagi memanggil `tierFor`/`activePlanState`/`dayReading` per baris.
+2. `internal/reminder/usecase/deliver.go` — `processUserGroup` kini:
+   - resolve `tier` sekali (`s.tierFor`), hitung `limits` dari `entitlement.LimitsFor(tier)` (menggantikan `reminderLimits` yang tadinya resolve tier lagi),
+   - resolve `plan`/`hasPlan` sekali (`s.activePlanState`),
+   - membangun `resolveReading` closure yang me-resolve reading **lazily** sekali per user.
+
+**Hasil:** satu reader dengan 3 kind (daily/weekend/behind) berubah dari **~4 tier read (1 limits + 3 per-kind) + 3 plan read + 3 reading read** menjadi **1 tier + 1 plan + ≤1 reading** per user.
+
+**Test baru (`internal/reminder/usecase/hoist_test.go`):**
+- `TestProcessDue_ReadsPerReaderStateOncePerUser` — 3 kind due → `ActivePlanState` 1×, `DayReading` 1×, `Tier` 1×.
+- `TestProcessDue_ReadingIsResolvedLazily` — paused plan → `DayReading` 0× (reading tidak dibaca jika tidak pernah dibutuhkan).
+
+**Catatan korektness:** `entitlement.LimitsFor(tier)` identik dengan `Resolver.Limits` (yang sama-sama `LimitsFor(Tier(userID))`), jadi tidak ada perubahan perilaku pada ceiling harian.
