@@ -13,6 +13,10 @@ type PlanRepository interface {
 	FindArchiveDetail(context.Context, string, string) (entity.KhatamArchiveDetail, bool, error)
 	ExportArchiveHistory(context.Context, string) ([]entity.KhatamArchiveExportRow, error)
 	FindActiveByUserID(context.Context, string) (entity.KhatamPlan, bool, error)
+	// FindActiveByUserIDs resolves the running plan for many readers in one
+	// statement, keyed by reader. Readers with no active plan are absent from
+	// the map, matching the single-reader "found=false".
+	FindActiveByUserIDs(ctx context.Context, userIDs []string) (map[string]entity.KhatamPlan, error)
 	FindByID(context.Context, string) (entity.KhatamPlan, bool, error)
 	// FindByIDForUser is the owner-scoped lookup every client-facing entry
 	// point must use. It returns not-found when the plan belongs to another

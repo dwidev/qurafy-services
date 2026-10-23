@@ -9,6 +9,11 @@ FROM khatam_plans
 WHERE user_id = $1 AND status = 'active'
 LIMIT 1;
 
+-- name: FindActiveKhatamPlansByUserIDs :many
+SELECT id, user_id, name, start_position, start_source, start_date, target_date, status, completed_at, total_reading_seconds, total_days, last_regenerated_at, paused_until, smart_recovery_count, last_smart_recovery_at, created_at, updated_at
+FROM khatam_plans
+WHERE user_id = ANY($1::uuid[]) AND status = 'active';
+
 -- name: FindKhatamPlanByID :one
 SELECT id, user_id, name, start_position, start_source, start_date, target_date, status, completed_at, total_reading_seconds, total_days, last_regenerated_at, paused_until, smart_recovery_count, last_smart_recovery_at, created_at, updated_at
 FROM khatam_plans

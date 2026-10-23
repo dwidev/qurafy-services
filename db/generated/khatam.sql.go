@@ -598,6 +598,70 @@ func (q *Queries) FindActiveKhatamPlanByUserID(ctx context.Context, userID pgtyp
 	return i, err
 }
 
+const findActiveKhatamPlansByUserIDs = `-- name: FindActiveKhatamPlansByUserIDs :many
+SELECT id, user_id, name, start_position, start_source, start_date, target_date, status, completed_at, total_reading_seconds, total_days, last_regenerated_at, paused_until, smart_recovery_count, last_smart_recovery_at, created_at, updated_at
+FROM khatam_plans
+WHERE user_id = ANY($1::uuid[]) AND status = 'active'
+`
+
+type FindActiveKhatamPlansByUserIDsRow struct {
+	ID                  pgtype.UUID
+	UserID              pgtype.UUID
+	Name                pgtype.Text
+	StartPosition       []byte
+	StartSource         string
+	StartDate           pgtype.Date
+	TargetDate          pgtype.Date
+	Status              string
+	CompletedAt         pgtype.Timestamptz
+	TotalReadingSeconds int32
+	TotalDays           int32
+	LastRegeneratedAt   pgtype.Timestamptz
+	PausedUntil         pgtype.Date
+	SmartRecoveryCount  int32
+	LastSmartRecoveryAt pgtype.Timestamptz
+	CreatedAt           pgtype.Timestamptz
+	UpdatedAt           pgtype.Timestamptz
+}
+
+func (q *Queries) FindActiveKhatamPlansByUserIDs(ctx context.Context, dollar_1 []pgtype.UUID) ([]FindActiveKhatamPlansByUserIDsRow, error) {
+	rows, err := q.db.Query(ctx, findActiveKhatamPlansByUserIDs, dollar_1)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FindActiveKhatamPlansByUserIDsRow
+	for rows.Next() {
+		var i FindActiveKhatamPlansByUserIDsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.Name,
+			&i.StartPosition,
+			&i.StartSource,
+			&i.StartDate,
+			&i.TargetDate,
+			&i.Status,
+			&i.CompletedAt,
+			&i.TotalReadingSeconds,
+			&i.TotalDays,
+			&i.LastRegeneratedAt,
+			&i.PausedUntil,
+			&i.SmartRecoveryCount,
+			&i.LastSmartRecoveryAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const findKhatamConsistencyByPlanID = `-- name: FindKhatamConsistencyByPlanID :many
 SELECT day_number, scheduled_date, status
 FROM plan_schedules

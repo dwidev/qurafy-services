@@ -259,6 +259,33 @@ func (r *planRepository) FindActiveByUserID(ctx context.Context, userID string) 
 	return withDerivedStatus(ctx, plan), true, nil
 }
 
+func (r *planRepository) FindActiveByUserIDs(ctx context.Context, userIDs []string) (map[string]entity.KhatamPlan, error) {
+	if len(userIDs) == 0 {
+		return map[string]entity.KhatamPlan{}, nil
+	}
+
+	parsed, err := parseUUIDs(userIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := generated.New(r.pool).FindActiveKhatamPlansByUserIDs(ctx, parsed)
+	if err != nil {
+		return nil, err
+	}
+
+	plans := make(map[string]entity.KhatamPlan, len(rows))
+
+	for _, row := range rows {
+		userID := uuid.UUID(row.UserID.Bytes).String()
+		plan := mapPlan(row.ID, row.UserID, row.Name, row.StartPosition, row.StartSource, row.StartDate, row.TargetDate, row.Status, row.LastRegeneratedAt, row.PausedUntil, row.SmartRecoveryCount, row.LastSmartRecoveryAt)
+
+		plans[userID] = withDerivedStatus(ctx, plan)
+	}
+
+	return plans, nil
+}
+
 func (r *planRepository) FindByID(ctx context.Context, id string) (entity.KhatamPlan, bool, error) {
 	parsed, err := parseUUID(id)
 	if err != nil {

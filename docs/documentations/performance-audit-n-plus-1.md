@@ -123,6 +123,8 @@ reading, hasSchedule, err := s.dayReading(ctx, ...)         // diulang per kind
 
 ### 2.4 [Prioritas 4] `ReconcileDormant` — query per-reader
 
+> ✅ **Selesai** — lihat §6.4.
+
 **Lokasi:**
 - `internal/reminder/usecase/deliver.go:360-386` (reminder)
 - `internal/notification/usecase/hikmah.go:298-336` (hikmah verse)
@@ -241,7 +243,7 @@ Saat mengimplementasikan perbaikan, ikuti konvensi berikut agar konsisten dengan
 - [x] §2.1 — Batch preferences + schedules di `ReconcileAchievements`
 - [x] §2.2 — Batch tier + hapus redundansi tier di `FanOutWeeklyRecap` (Mitigasi 1+2; Mitigasi 3 tertunda)
 - [x] §2.3 — Hoist tier/plan/reading state di `evaluateReminder`
-- [ ] §2.4 — Batch tier/plan di `ReconcileDormant` (reminder + hikmah)
+- [x] §2.4 — Batch tier/plan di `ReconcileDormant` (reminder + hikmah)
 - [ ] §2.5 — Batch insert `RecordGroupTurn`
 - [ ] §2.6 — `RETURNING` di `savedverse`
 - [ ] §2.7 — Hoist `filterSlotsByDate` di calendar `Month`
@@ -314,3 +316,27 @@ Saat mengimplementasikan perbaikan, ikuti konvensi berikut agar konsisten dengan
 - `TestProcessDue_ReadingIsResolvedLazily` — paused plan → `DayReading` 0× (reading tidak dibaca jika tidak pernah dibutuhkan).
 
 **Catatan korektness:** `entitlement.LimitsFor(tier)` identik dengan `Resolver.Limits` (yang sama-sama `LimitsFor(Tier(userID))`), jadi tidak ada perubahan perilaku pada ceiling harian.
+
+### 6.4 §2.4 — Batch tier/plan di `ReconcileDormant` + batch write di hikmah
+
+**Bagian (a) hikmah — batch write:**
+1. `internal/notification/usecase/hikmah.go` — `ReconcileHikmahDormant` kini mengumpulkan `[]repository.NextSendAt` lalu memanggil `UpdateNextSendAtBatch` sekali (method sudah ada, sebelumnya tidak dipakai), bukan `UpdateNextSendAt` per reader.
+
+**Bagian (b+c) reminder — batch read tier + plan:**
+1. `db/queries/khatam.sql` — tambah query `FindActiveKhatamPlansByUserIDs :many` (`WHERE user_id = ANY($1::uuid[]) AND status = 'active'`), lalu `sqlc generate`.
+2. `internal/khatam/repository/contracts.go` — tambah `FindActiveByUserIDs` ke `PlanRepository`.
+3. `internal/khatam/repository/plan_repository.go` — implementasi `FindActiveByUserIDs` (1 statement, keyed by reader).
+4. `internal/reminder/usecase/service.go` — tambah `HasActivePlans` ke `PlanStateReader` (hanya boolean "punya plan aktif", tanpa pause lookup).
+5. `internal/adapter/reminder.go` — implementasi `HasActivePlans` (map userID → bool).
+6. `internal/reminder/usecase/evaluate.go` — tambah helper nil-safe `hasActivePlans`.
+7. `internal/reminder/usecase/deliver.go` — `ReconcileDormant` resolve tier (`s.tiers.Tiers`) dan plan (`s.hasActivePlans`) sekali untuk seluruh batch, bukan per row.
+
+**Hasil:**
+- Hikmah: N write → 1 batch write.
+- Reminder: N tier read + N plan read → 1 `Tiers` + 1 `HasActivePlans`.
+
+**Test baru:**
+- `internal/reminder/usecase/dormant_batch_test.go` — `TestReconcileDormant_ReadsOncePerBatch` (N dormant → 1 `Tiers` + 1 `HasActivePlans`, 0 `Tier`), `TestReconcileDormant_NoPlanKeepsRowDormant`.
+- `internal/notification/usecase/hikmah_dormant_test.go` — `TestReconcileHikmahDormant_WritesOncePerBatch` (N dormant → 1 `UpdateNextSendAtBatch`).
+
+**Catatan desain:** `HasActivePlans` sengaja mengembalikan `map[string]bool` (bukan `PlanState` penuh) karena `ReconcileDormant` hanya butuh tahu apakah ada plan aktif — ini menghindari `FindLatestPauseByPlanID` per plan yang tidak dibutuhkan di jalur ini (interface segregation + best performance).

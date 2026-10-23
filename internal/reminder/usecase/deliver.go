@@ -375,24 +375,42 @@ func (s *Service) ReconcileDormant(ctx context.Context, now time.Time, limit int
 	revived := 0
 	touched := make([]string, 0, len(dormant))
 
+	// Resolve the per-reader reads once for the whole batch, not once per row:
+	// every dormant row belongs to a distinct reader, so a pass over N rows used
+	// to cost N tier reads and N plan reads. Batch them into one each.
+	userIDs := make([]string, 0, len(dormant))
+
+	for _, row := range dormant {
+		userIDs = append(userIDs, row.Reminder.UserID)
+	}
+
+	tiers, tierErr := s.tiers.Tiers(ctx, userIDs)
+	if tierErr != nil {
+		return revived, tierErr
+	}
+
+	activePlans, planErr := s.hasActivePlans(ctx, userIDs)
+	if planErr != nil {
+		return revived, planErr
+	}
+
 	for _, row := range dormant {
 		loc := locationFor(row.Shared.Timezone)
+		userID := row.Reminder.UserID
 
-		tier, tierErr := s.tierFor(ctx, row.Reminder.UserID)
-		if tierErr != nil {
-			return revived, tierErr
-		}
-
-		if _, ok, stateErr := s.activePlanState(ctx, row.Reminder.UserID); stateErr != nil {
-			return revived, stateErr
-		} else if !ok {
+		// A reader with no active plan keeps their row dormant; the switch stays
+		// on so a future plan revives it through a later reconcile pass.
+		if !activePlans[userID] {
 			touched = append(touched, row.Reminder.ID)
 			continue
 		}
 
 		// Reviving a dormant row schedules its next send, so it must resolve the
 		// effective hour: a downgraded user's stale custom hour must not become
-		// the slot a revived reminder wakes at.
+		// the slot a revived reminder wakes at. An absent tier in the batch map is
+		// the same as Free — the batch resolver leaves unanswered readers out.
+		tier := tiers[userID]
+
 		scheduled := s.effectiveSharedSettings(row.Shared, tier)
 
 		if err := s.reminders.UpdateNextSendAt(ctx, row.Reminder.ID, slotForKind(row.Reminder.Kind, now, scheduled, loc)); err != nil {

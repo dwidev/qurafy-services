@@ -359,6 +359,16 @@ func (s *Service) activePlanState(ctx context.Context, userID string) (PlanState
 	return s.plans.ActivePlanState(ctx, userID)
 }
 
+// hasActivePlans resolves which readers have a running plan in one batch. A nil
+// reader degrades to "nobody has a plan", matching activePlanState's found=false.
+func (s *Service) hasActivePlans(ctx context.Context, userIDs []string) (map[string]bool, error) {
+	if s.plans == nil {
+		return map[string]bool{}, nil
+	}
+
+	return s.plans.HasActivePlans(ctx, userIDs)
+}
+
 func (s *Service) dayReading(ctx context.Context, userID string, localDate time.Time) (DayReading, bool, error) {
 	if s.reading == nil {
 		return DayReading{}, false, nil

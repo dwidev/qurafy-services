@@ -60,6 +60,22 @@ func (m *mockPlanRepo) FindActiveByUserID(ctx context.Context, userID string) (e
 	return entity.KhatamPlan{}, false, nil
 }
 
+func (m *mockPlanRepo) FindActiveByUserIDs(ctx context.Context, userIDs []string) (map[string]entity.KhatamPlan, error) {
+	plans := make(map[string]entity.KhatamPlan, len(userIDs))
+
+	for _, userID := range userIDs {
+		plan, found, err := m.FindActiveByUserID(ctx, userID)
+		if err != nil {
+			return nil, err
+		}
+		if found {
+			plans[userID] = plan
+		}
+	}
+
+	return plans, nil
+}
+
 func (m *mockPlanRepo) FindByID(ctx context.Context, id string) (entity.KhatamPlan, bool, error) {
 	if m.findByIDFn != nil {
 		return m.findByIDFn(ctx, id)
