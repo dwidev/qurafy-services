@@ -151,9 +151,10 @@ func (s *Service) WithSender(sender push.Sender) *Service {
 	return s
 }
 
-// tierFor resolves a reader's tier, used to keep the recap inside the Pro plan.
-func (s *Service) tierFor(ctx context.Context, userID string) (entitlement.Tier, error) {
-	return s.tiers.Tier(ctx, userID)
+// tiersFor resolves a whole batch of readers' tiers in one pass, keyed by
+// reader, so a loop over due readers does not issue one tier read per reader.
+func (s *Service) tiersFor(ctx context.Context, userIDs []string) (map[string]entitlement.Tier, error) {
+	return s.tiers.Tiers(ctx, userIDs)
 }
 
 // locationFor resolves a stored timezone. A value that no longer resolves falls
@@ -193,6 +194,30 @@ func (s *Service) preferencesOrDefaults(ctx context.Context, userID string) (ent
 	}
 
 	return defaultPreferences(userID), nil
+}
+
+// preferencesOrDefaultsBatch resolves a whole batch of readers' switches in one
+// read, keyed by reader, falling back to the documented defaults for readers who
+// have no row yet. It is the fan-out counterpart of preferencesOrDefaults: the
+// single reader is only used on the request path, the batch is only used where a
+// loop would otherwise issue one read per reader.
+func (s *Service) preferencesOrDefaultsBatch(ctx context.Context, userIDs []string) (map[string]entity.Preferences, error) {
+	preferences := make(map[string]entity.Preferences, len(userIDs))
+
+	for _, userID := range userIDs {
+		preferences[userID] = defaultPreferences(userID)
+	}
+
+	stored, err := s.preferences.FindMany(ctx, userIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	for userID, pref := range stored {
+		preferences[userID] = pref
+	}
+
+	return preferences, nil
 }
 
 // defaultPreferences is what a reader gets before touching anything.

@@ -22,6 +22,13 @@ type Store interface {
 	DelPattern(context.Context, string) error
 }
 
+// MGetter is the optional batched read a store may offer on top of Store. A
+// fan-out that would otherwise issue one Get per reader type-asserts to it, so a
+// store without the capability still works, just with a Get loop.
+type MGetter interface {
+	MGet(context.Context, ...string) ([]string, error)
+}
+
 type Client struct {
 	client *redisv9.Client
 }
@@ -54,6 +61,28 @@ func (client *Client) Get(ctx context.Context, key string) (string, bool, error)
 
 func (client *Client) Set(ctx context.Context, key string, value any, expiration time.Duration) error {
 	return client.client.Set(ctx, key, value, expiration).Err()
+}
+
+// MGet reads many keys in one round-trip. A missing key yields an empty string
+// at its index, matching Get's "not found" as an empty value rather than an
+// error, so a caller pairs values back to its own key slice by position.
+func (client *Client) MGet(ctx context.Context, keys ...string) ([]string, error) {
+	values, err := client.client.MGet(ctx, keys...).Result()
+	if err != nil {
+		return nil, err
+	}
+
+	result := make([]string, len(values))
+	for index, value := range values {
+		if value == nil {
+			result[index] = ""
+			continue
+		}
+
+		result[index] = value.(string)
+	}
+
+	return result, nil
 }
 
 func (client *Client) Exists(ctx context.Context, key string) (bool, error) {

@@ -381,6 +381,40 @@ func (q *Queries) FindDailyVerse(ctx context.Context, verseDate pgtype.Date) (Da
 	return i, err
 }
 
+const findManyNotificationPreferences = `-- name: FindManyNotificationPreferences :many
+SELECT user_id, hikmah_enabled, pencapaian_enabled, group_enabled, hikmah_next_send_at, recap_next_send_at, last_reconciled_at, created_at, updated_at FROM notification_preferences WHERE user_id = ANY($1::uuid[])
+`
+
+func (q *Queries) FindManyNotificationPreferences(ctx context.Context, dollar_1 []pgtype.UUID) ([]NotificationPreference, error) {
+	rows, err := q.db.Query(ctx, findManyNotificationPreferences, dollar_1)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []NotificationPreference
+	for rows.Next() {
+		var i NotificationPreference
+		if err := rows.Scan(
+			&i.UserID,
+			&i.HikmahEnabled,
+			&i.PencapaianEnabled,
+			&i.GroupEnabled,
+			&i.HikmahNextSendAt,
+			&i.RecapNextSendAt,
+			&i.LastReconciledAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const findNotificationPreferences = `-- name: FindNotificationPreferences :one
 SELECT user_id, hikmah_enabled, pencapaian_enabled, group_enabled, hikmah_next_send_at, recap_next_send_at, last_reconciled_at, created_at, updated_at FROM notification_preferences WHERE user_id = $1
 `

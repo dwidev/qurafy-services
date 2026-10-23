@@ -34,6 +34,23 @@ func (s *Service) GetWeeklyRecap(ctx context.Context, userID string, weekStartRa
 		return entity.WeeklyRecap{}, apperror.ErrWeeklyRecapProRequired
 	}
 
+	return s.buildWeeklyRecap(ctx, userID, weekStartRaw)
+}
+
+// WeeklyRecapForPro builds the recap for a reader whose Pro tier has already
+// been established by the caller. It is the fan-out path's entry point: the
+// notification domain gates on tier once before emitting, so re-reading the tier
+// here would be a redundant point-read. It must never be exposed over HTTP,
+// where the tier check is the only guard.
+func (s *Service) WeeklyRecapForPro(ctx context.Context, userID string, weekStartRaw string) (entity.WeeklyRecap, error) {
+	if strings.TrimSpace(userID) == "" {
+		return entity.WeeklyRecap{}, apperror.ErrUnauthorized
+	}
+
+	return s.buildWeeklyRecap(ctx, userID, weekStartRaw)
+}
+
+func (s *Service) buildWeeklyRecap(ctx context.Context, userID string, weekStartRaw string) (entity.WeeklyRecap, error) {
 	weekStart, err := timeutil.ParseDate(strings.TrimSpace(weekStartRaw))
 	if err != nil {
 		return entity.WeeklyRecap{}, apperror.WithMessage(

@@ -22,6 +22,20 @@ func (m mockTierProvider) Tier(context.Context, string) (entitlement.Tier, error
 	return m.tier, nil
 }
 
+// countingTierProvider records how many times Tier was called, so a test can
+// prove WeeklyRecapForPro skips the redundant tier read while GetWeeklyRecap
+// still performs it.
+type countingTierProvider struct {
+	tier      entitlement.Tier
+	tierCalls int
+}
+
+func (m *countingTierProvider) Tier(context.Context, string) (entitlement.Tier, error) {
+	m.tierCalls++
+
+	return m.tier, nil
+}
+
 type mockStatsReader struct {
 	stats []entity.DailyStat
 	err   error
@@ -129,6 +143,47 @@ func TestGetWeeklyRecap_EmptyWeek(t *testing.T) {
 			t.Errorf("expected status 'missed', got %q for date %s", day.Status, day.Date)
 		}
 	}
+}
+
+// TestWeeklyRecapForPro_SkipsTierRead guards the Mitigasi 2 change: the fan-out
+// path already gated the reader on tier, so WeeklyRecapForPro must not read the
+// tier again. GetWeeklyRecap, by contrast, is the HTTP entry point and must keep
+// its tier check.
+func TestWeeklyRecapForPro_SkipsTierRead(t *testing.T) {
+	t.Run("WeeklyRecapForPro does not read tier", func(t *testing.T) {
+		tiers := &countingTierProvider{tier: entitlement.TierPro}
+		svc := usecase.New(&mockStatsReader{}).WithTierProvider(tiers)
+
+		if _, err := svc.WeeklyRecapForPro(context.Background(), "user-1", "2020-01-06"); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		if tiers.tierCalls != 0 {
+			t.Errorf("expected WeeklyRecapForPro to skip the tier read, got %d calls", tiers.tierCalls)
+		}
+	})
+
+	t.Run("GetWeeklyRecap still reads tier", func(t *testing.T) {
+		tiers := &countingTierProvider{tier: entitlement.TierPro}
+		svc := usecase.New(&mockStatsReader{}).WithTierProvider(tiers)
+
+		if _, err := svc.GetWeeklyRecap(context.Background(), "user-1", "2020-01-06"); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		if tiers.tierCalls != 1 {
+			t.Errorf("expected GetWeeklyRecap to read tier once, got %d calls", tiers.tierCalls)
+		}
+	})
+
+	t.Run("WeeklyRecapForPro still rejects an empty user", func(t *testing.T) {
+		svc := usecase.New(&mockStatsReader{}).WithTierProvider(&countingTierProvider{tier: entitlement.TierPro})
+
+		_, err := svc.WeeklyRecapForPro(context.Background(), "", "2020-01-06")
+		if err == nil || apperror.As(err).Code != apperror.ErrUnauthorized.Code {
+			t.Fatalf("expected ErrUnauthorized, got %v", err)
+		}
+	})
 }
 
 func TestGetWeeklyRecap_MixedWeekWithPauseAndReading(t *testing.T) {

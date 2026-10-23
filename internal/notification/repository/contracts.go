@@ -86,6 +86,12 @@ type PreferencesRepository interface {
 	// reaches them.
 	Find(ctx context.Context, userID string) (entity.Preferences, bool, error)
 
+	// FindMany resolves a whole batch of readers' switches in one statement,
+	// keyed by reader, so a fan-out does not read one row per reader. Readers
+	// with no row yet are simply absent from the map, matching the single
+	// reader's "found=false" state.
+	FindMany(ctx context.Context, userIDs []string) (map[string]entity.Preferences, error)
+
 	// BackfillMissing creates the default row for readers who do not have one
 	// yet, so the daily verse can be scheduled for them. It returns how many
 	// rows it created.

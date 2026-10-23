@@ -79,18 +79,26 @@ func (s *Service) ReconcileAchievements(ctx context.Context, now time.Time, limi
 		candidates = candidates[:limit]
 	}
 
+	// Resolve the per-reader state once for the whole batch, rather than issuing
+	// two point-reads (preferences + schedule) per candidate inside the loop.
+	// Only the candidate query itself is allowed to fail the pass; the batch
+	// reads fall back to defaults when a reader has no row yet.
+	preferences, err := s.preferencesOrDefaultsBatch(ctx, candidateUserIDs(candidates))
+	if err != nil {
+		return 0, err
+	}
+
+	schedules, err := s.scheduleForUsers(ctx, candidateUserIDs(candidates))
+	if err != nil {
+		return 0, err
+	}
+
 	recorded := 0
 
 	for _, progress := range candidates {
 		// A reader whose counters cannot be read is skipped, not fatal: the scan
-		// is idempotent and runs again on the next tick. Only the candidate query
-		// itself is allowed to fail the pass.
-		enabled, err := s.pencapaianEnabled(ctx, progress.UserID)
-		if err != nil {
-			continue
-		}
-
-		if !enabled {
+		// is idempotent and runs again on the next tick.
+		if !preferences[progress.UserID].PencapaianEnabled {
 			continue
 		}
 
@@ -98,10 +106,7 @@ func (s *Service) ReconcileAchievements(ctx context.Context, now time.Time, limi
 			continue
 		}
 
-		localDate, err := s.localDateFor(ctx, progress.UserID, now)
-		if err != nil {
-			continue
-		}
+		localDate := localDateOf(now, locationFor(schedules[progress.UserID].Timezone))
 
 		milestones := entity.StreakMilestones(progress.CurrentStreak, *progress.LastActiveDate)
 
@@ -125,6 +130,24 @@ func (s *Service) ReconcileAchievements(ctx context.Context, now time.Time, limi
 	}
 
 	return recorded, nil
+}
+
+// candidateUserIDs extracts the readers from a candidate batch, each once and in
+// order, so the batched reads are deterministic.
+func candidateUserIDs(candidates []entity.Progress) []string {
+	seen := make(map[string]struct{}, len(candidates))
+	userIDs := make([]string, 0, len(candidates))
+
+	for _, candidate := range candidates {
+		if _, ok := seen[candidate.UserID]; ok {
+			continue
+		}
+
+		seen[candidate.UserID] = struct{}{}
+		userIDs = append(userIDs, candidate.UserID)
+	}
+
+	return userIDs
 }
 
 // emitMilestone records one milestone, ignoring whether it was new.
@@ -185,16 +208,4 @@ func (s *Service) emitMilestoneItem(
 	}
 
 	return item, created, nil
-}
-
-// pencapaianEnabled reports whether the reader still wants achievement
-// notifications. The switch exists so the feature can be silenced without
-// silencing the daily verse.
-func (s *Service) pencapaianEnabled(ctx context.Context, userID string) (bool, error) {
-	preferences, err := s.preferencesOrDefaults(ctx, userID)
-	if err != nil {
-		return false, err
-	}
-
-	return preferences.PencapaianEnabled, nil
 }

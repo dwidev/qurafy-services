@@ -158,6 +158,9 @@ RETURNING *;
 -- name: FindNotificationPreferences :one
 SELECT * FROM notification_preferences WHERE user_id = $1;
 
+-- name: FindManyNotificationPreferences :many
+SELECT * FROM notification_preferences WHERE user_id = ANY($1::uuid[]);
+
 -- name: UpsertNotificationPreferences :one
 INSERT INTO notification_preferences (
     user_id,

@@ -200,6 +200,10 @@ func discardLogger() *slog.Logger {
 type memoryCache struct {
 	store   map[string]string
 	deleted []string
+	// getCalls and mgetCalls count the single vs batched reads, so a test can
+	// prove ResolveTiers used the batched path rather than one Get per reader.
+	getCalls  int
+	mgetCalls int
 }
 
 func newMemoryCache() *memoryCache {
@@ -209,8 +213,22 @@ func newMemoryCache() *memoryCache {
 func (m *memoryCache) Ping(context.Context) error { return nil }
 
 func (m *memoryCache) Get(_ context.Context, key string) (string, bool, error) {
+	m.getCalls++
+
 	v, ok := m.store[key]
 	return v, ok, nil
+}
+
+func (m *memoryCache) MGet(_ context.Context, keys ...string) ([]string, error) {
+	m.mgetCalls++
+
+	values := make([]string, len(keys))
+
+	for index, key := range keys {
+		values[index] = m.store[key]
+	}
+
+	return values, nil
 }
 
 func (m *memoryCache) Set(_ context.Context, key string, val any, _ time.Duration) error {
@@ -357,6 +375,65 @@ func TestService_ResolveTier(t *testing.T) {
 		tier, err := svc.ResolveTier(ctx, "user-pro-blip")
 		if err != nil || tier != entitlement.TierPro {
 			t.Fatalf("expected Pro despite cache outage, got %v, err %v", tier, err)
+		}
+	})
+}
+
+func TestService_ResolveTiers(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("batched read uses one MGet, not one Get per reader", func(t *testing.T) {
+		cache := newMemoryCache()
+		cache.store["entitlement:user:pro-1"] = "pro"
+		cache.store["entitlement:user:free-1"] = "free"
+		cache.store["entitlement:user:pro-2"] = "pro"
+
+		svc := usecase.New(nil, nil, cache)
+
+		tiers, err := svc.ResolveTiers(ctx, []string{"pro-1", "free-1", "pro-2"})
+		if err != nil {
+			t.Fatalf("resolve tiers: %v", err)
+		}
+
+		if tiers["pro-1"] != entitlement.TierPro || tiers["free-1"] != entitlement.TierFree || tiers["pro-2"] != entitlement.TierPro {
+			t.Errorf("unexpected tiers: %v", tiers)
+		}
+
+		if cache.mgetCalls != 1 {
+			t.Errorf("expected one MGet, got %d", cache.mgetCalls)
+		}
+
+		if cache.getCalls != 0 {
+			t.Errorf("expected no per-reader Get calls, got %d", cache.getCalls)
+		}
+	})
+
+	t.Run("cache miss falls through to the database and warms the cache", func(t *testing.T) {
+		now := time.Date(2026, 10, 2, 8, 0, 0, 0, time.UTC)
+		future := now.Add(30 * 24 * time.Hour)
+
+		repo := newMemorySubRepo()
+		repo.activeSubs["user-miss"] = entity.Subscription{
+			UserID:    "user-miss",
+			Tier:      entity.TierPro,
+			Status:    entity.StatusActive,
+			ExpiresAt: &future,
+		}
+
+		cache := newMemoryCache()
+		svc := usecase.New(repo, nil, cache).WithClock(func() time.Time { return now })
+
+		tiers, err := svc.ResolveTiers(ctx, []string{"user-miss"})
+		if err != nil {
+			t.Fatalf("resolve tiers: %v", err)
+		}
+
+		if tiers["user-miss"] != entitlement.TierPro {
+			t.Errorf("expected Pro from DB, got %v", tiers["user-miss"])
+		}
+
+		if cached := cache.store["entitlement:user:user-miss"]; cached != "pro" {
+			t.Errorf("expected the miss to warm the cache, got %q", cached)
 		}
 	})
 }

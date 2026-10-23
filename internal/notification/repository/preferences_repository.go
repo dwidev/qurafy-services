@@ -40,6 +40,31 @@ func (r *preferencesRepository) Find(ctx context.Context, userID string) (entity
 	return mapPreferences(row), true, nil
 }
 
+func (r *preferencesRepository) FindMany(ctx context.Context, userIDs []string) (map[string]entity.Preferences, error) {
+	if len(userIDs) == 0 {
+		return map[string]entity.Preferences{}, nil
+	}
+
+	parsed, err := parseUUIDs(userIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := generated.New(r.pool).FindManyNotificationPreferences(ctx, parsed)
+	if err != nil {
+		return nil, err
+	}
+
+	preferences := make(map[string]entity.Preferences, len(rows))
+
+	for _, row := range rows {
+		mapped := mapPreferences(row)
+		preferences[mapped.UserID] = mapped
+	}
+
+	return preferences, nil
+}
+
 func (r *preferencesRepository) BackfillMissing(ctx context.Context, limit int) (int, error) {
 	affected, err := generated.New(r.pool).BackfillMissingNotificationPreferences(ctx, int32(limit))
 	if err != nil {
