@@ -30,27 +30,32 @@ func (s *Service) Month(ctx context.Context, userID string, from, to time.Time, 
 	groupMap := buildGroupMap(groupInfos)
 	statsByDate := groupStats(stats)
 
+	// Bucket the flat slices by local date once, so the day loop is a series of
+	// O(1) lookups instead of scanning (and re-scanning) the whole slice for
+	// every day — and, for the group block, for every slot. FormatDate keys by
+	// DateOnly, the same comparison EqualDate makes, so the buckets are exactly
+	// the rows the old per-day scan selected.
+	schedulesByDate := groupSchedulesByDate(schedules)
+	slotsByDate := groupSlotsByDate(slots)
+
+	planName := ""
+	if plan != nil {
+		planName = plan.Name
+	}
+
 	monthDays := make([]entity.MonthDay, 0, days)
 	d := from
 	for !d.After(to) {
 		dateKey := timeutil.FormatDate(d)
 		isToday := timeutil.EqualDate(d, today)
 
+		paused := pauseSet[dateKey]
+
 		daySchedules := make([]entity.MonthSchedule, 0)
 
-		for _, sch := range schedules {
-			if !timeutil.EqualDate(sch.ScheduledDate, d) {
-				continue
-			}
-
-			paused := pauseSet[dateKey]
+		for _, sch := range schedulesByDate[dateKey] {
 			status := entity.PersonalDayStatus(sch.Status, sch.ScheduledDate, today, paused)
 			juz := entity.JuzLabelFor(sch.StartPosition.Surah, sch.StartPosition.Verse)
-
-			planName := ""
-			if plan != nil {
-				planName = plan.Name
-			}
 
 			daySchedules = append(daySchedules, entity.MonthSchedule{
 				System:     "personalPlan",
@@ -62,17 +67,18 @@ func (s *Service) Month(ctx context.Context, userID string, from, to time.Time, 
 			})
 		}
 
-		for _, slot := range slots {
-			if !timeutil.EqualDate(slot.ScheduledDate, d) {
-				continue
-			}
+		// Every group slot on this date, across groups. GroupDayStatus needs the
+		// whole day's set, so it is resolved once per day rather than once per
+		// slot.
+		slotsForDay := slotsByDate[dateKey]
+
+		for _, slot := range slotsForDay {
 			if !slot.ShouldEmit(userID) {
 				continue
 			}
 
 			gi := groupMap[slot.GroupID]
 			isStarted := gi != nil && gi.IsStarted
-			slotsForDay := filterSlotsByDate(slots, d)
 			groupStatus := entity.GroupDayStatus(isStarted, slotsForDay, d, today)
 
 			juz := entity.JuzLabelFor(slot.StartSurah, slot.StartAyah)

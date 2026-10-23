@@ -194,6 +194,8 @@ return v, err
 
 ### 2.7 [Prioritas 7] Calendar `Month` — O(days × slots²) in-memory
 
+> ✅ **Selesai** — lihat §6.7.
+
 **Lokasi:** `internal/calendar/usecase/month.go:41-93`
 
 Di dalam loop `for _, slot := range slots` ada panggilan:
@@ -250,7 +252,7 @@ Saat mengimplementasikan perbaikan, ikuti konvensi berikut agar konsisten dengan
 - [x] §2.4 — Batch tier/plan di `ReconcileDormant` (reminder + hikmah)
 - [x] §2.5 — Batch insert `RecordGroupTurn`
 - [x] §2.6 — `RETURNING` di `savedverse`
-- [ ] §2.7 — Hoist `filterSlotsByDate` di calendar `Month`
+- [x] §2.7 — Hoist/pre-index `filterSlotsByDate` di calendar `Month`
 
 ---
 
@@ -385,3 +387,15 @@ Saat mengimplementasikan perbaikan, ikuti konvensi berikut agar konsisten dengan
 - update note not-found → 0 baris (dipetakan ke `pgx.ErrNoRows`).
 
 **Test:** regression guard ditambahkan di `TestSavedVerse_BookmarkUpsertAndUpdate` (entity update tetap membawa `VerseKey`/`SurahName`).
+
+### 6.7 §2.7 — Pre-index per tanggal di calendar `Month` (hapus O(days×slots²))
+
+**Penyebab:** `filterSlotsByDate(slots, d)` dipanggil di dalam loop slot yang sudah di dalam loop hari, sehingga seluruh `slots` dipindai ulang per slot → **O(days × slots²)**. Nilai `slotsForDay` konstan per hari.
+
+**Perbaikan (pre-index + hoist):**
+1. `internal/calendar/usecase/day.go` — tambah `groupSlotsByDate` dan `groupSchedulesByDate`: bucket `slots`/`schedules` ke `map[YYYY-MM-DD][]…` sekali di awal. Key memakai `timeutil.FormatDate` (berbasis `DateOnly`), yaitu pembanding yang **sama** dengan `EqualDate` lama, sehingga isi bucket identik dengan hasil scan per-hari sebelumnya.
+2. `internal/calendar/usecase/month.go` — `Month` membangun kedua bucket sekali, lalu tiap hari tinggal `O(1)` lookup. `slotsForDay` (dipakai `GroupDayStatus`) diambil sekali per hari, bukan per slot. `planName` juga di-hoist keluar loop.
+
+**Hasil:** **O(days × slots²) → O(days + slots + schedules)**. Murni in-memory; tidak ada perubahan SQL, signature, atau kontrak entity. `filterSlotsByDate` tetap ada karena masih dipakai `Day`.
+
+**Test:** `internal/calendar/usecase/month_index_test.go` — `TestMonth_MultiSlotPerDay_BucketsByIdentity`: 3 hari, beberapa slot grup per hari lintas assignee + multi-hari; memverifikasi (a) tiap hari hanya melihat slotnya sendiri, (b) `GroupDayStatus` menerima set lengkap sehari (status `completed`/`partial`/`upcoming` benar), (c) hanya slot `ShouldEmit` yang tampil. Mutation-check: mengubah `GroupDayStatus` agar menerima satu slot (bukan `slotsForDay`) membuat test gagal — jadi test benar-benar menjaga semantik.
