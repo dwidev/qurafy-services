@@ -270,6 +270,66 @@ func (q *Queries) CreateDailyVerseRows(ctx context.Context, arg CreateDailyVerse
 	return result.RowsAffected(), nil
 }
 
+const createGroupTurnRows = `-- name: CreateGroupTurnRows :execrows
+INSERT INTO notification_items (
+    user_id,
+    category,
+    kind,
+    local_date,
+    title,
+    body,
+    payload,
+    source_id,
+    dedup_key,
+    push_status
+)
+SELECT
+    u.user_id,
+    $1,
+    $2,
+    d.local_date,
+    $3,
+    $4,
+    $5,
+    $6,
+    k.dedup_key,
+    'pending'
+FROM unnest($7::uuid[]) WITH ORDINALITY AS u(user_id, ord)
+JOIN unnest($8::date[]) WITH ORDINALITY AS d(local_date, ord) USING (ord)
+JOIN unnest($9::text[]) WITH ORDINALITY AS k(dedup_key, ord) USING (ord)
+ON CONFLICT (user_id, dedup_key) DO NOTHING
+`
+
+type CreateGroupTurnRowsParams struct {
+	Category   string
+	Kind       string
+	Title      string
+	Body       string
+	Payload    []byte
+	SourceID   pgtype.UUID
+	UserIds    []pgtype.UUID
+	LocalDates []pgtype.Date
+	DedupKeys  []string
+}
+
+func (q *Queries) CreateGroupTurnRows(ctx context.Context, arg CreateGroupTurnRowsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, createGroupTurnRows,
+		arg.Category,
+		arg.Kind,
+		arg.Title,
+		arg.Body,
+		arg.Payload,
+		arg.SourceID,
+		arg.UserIds,
+		arg.LocalDates,
+		arg.DedupKeys,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const createNotificationItem = `-- name: CreateNotificationItem :one
 INSERT INTO notification_items (
     user_id,

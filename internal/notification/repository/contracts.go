@@ -43,6 +43,14 @@ type ItemRepository interface {
 	// rows were newly created; a repeated fan-out conflicts and inserts nothing.
 	CreateDailyVerseRows(ctx context.Context, userIDs []string, verse entity.DailyVerse, localDate time.Time, payload map[string]string, dedupKey string) (int, error)
 
+	// CreateGroupTurnRows writes one "giliran hari ini" row per member in a
+	// single statement, so a group with several portions due the same day does
+	// not issue one insert per member. Unlike the daily verse, each member has
+	// their own local date and dedup key, so the rows are passed through as a
+	// per-member set rather than as a shared value. It returns how many rows
+	// were newly created.
+	CreateGroupTurnRows(ctx context.Context, params CreateGroupTurnRowsParams) (int, error)
+
 	// CountSystemPushesByUserAndDate counts, per reader and local date, the pushes
 	// of the system class (pencapaian, hikmah, recap) that reached them from the
 	// given date onward. Reminder projections are excluded by their push status,
@@ -76,6 +84,28 @@ type DailyVerseRepository interface {
 type NextSendAt struct {
 	UserID     string
 	NextSendAt *time.Time
+}
+
+// GroupTurnRow is one member's "giliran hari ini" fact, already stamped with the
+// member's own local date and dedup key. The shared fields (category, kind,
+// title, body, payload, source) live on CreateGroupTurnRowsParams because they
+// are identical across the whole group.
+type GroupTurnRow struct {
+	UserID    string
+	LocalDate time.Time
+	DedupKey  string
+}
+
+// CreateGroupTurnRowsParams carries one group's batch of turn rows plus the
+// fields every row shares.
+type CreateGroupTurnRowsParams struct {
+	Rows     []GroupTurnRow
+	Category entity.Category
+	Kind     entity.Kind
+	Title    string
+	Body     string
+	Payload  map[string]string
+	SourceID string
 }
 
 // PreferencesRepository stores the system notification switches and the

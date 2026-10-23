@@ -148,6 +148,8 @@ for _, row := range dormant {
 
 ### 2.5 [Prioritas 5] Group job `scanTurnToday` — write per-slot
 
+> ✅ **Selesai** — lihat §6.5.
+
 **Lokasi:** `internal/group/job/job.go:227-257`
 
 ```go
@@ -244,7 +246,7 @@ Saat mengimplementasikan perbaikan, ikuti konvensi berikut agar konsisten dengan
 - [x] §2.2 — Batch tier + hapus redundansi tier di `FanOutWeeklyRecap` (Mitigasi 1+2; Mitigasi 3 tertunda)
 - [x] §2.3 — Hoist tier/plan/reading state di `evaluateReminder`
 - [x] §2.4 — Batch tier/plan di `ReconcileDormant` (reminder + hikmah)
-- [ ] §2.5 — Batch insert `RecordGroupTurn`
+- [x] §2.5 — Batch insert `RecordGroupTurn`
 - [ ] §2.6 — `RETURNING` di `savedverse`
 - [ ] §2.7 — Hoist `filterSlotsByDate` di calendar `Month`
 
@@ -340,3 +342,26 @@ Saat mengimplementasikan perbaikan, ikuti konvensi berikut agar konsisten dengan
 - `internal/notification/usecase/hikmah_dormant_test.go` — `TestReconcileHikmahDormant_WritesOncePerBatch` (N dormant → 1 `UpdateNextSendAtBatch`).
 
 **Catatan desain:** `HasActivePlans` sengaja mengembalikan `map[string]bool` (bukan `PlanState` penuh) karena `ReconcileDormant` hanya butuh tahu apakah ada plan aktif — ini menghindari `FindLatestPauseByPlanID` per plan yang tidak dibutuhkan di jalur ini (interface segregation + best performance).
+
+### 6.5 §2.5 — Batch insert `RecordGroupTurn`
+
+**Penyebab:** `scanTurnToday` memanggil `RecordGroupTurn` sekali per slot; group dengan N porsi pada tanggal yang sama = N insert.
+
+**Perbaikan:**
+1. `db/queries/notifications.sql` — tambah `CreateGroupTurnRows :execrows` dengan `unnest` tiga array paralel (`user_ids`, `local_dates`, `dedup_keys`) pakai `WITH ORDINALITY`, sama seperti `UpdateHikmahNextSendAtBatch`. Lalu `sqlc generate`.
+2. `internal/notification/repository/contracts.go` — tambah `CreateGroupTurnRows` + tipe `GroupTurnRow` & `CreateGroupTurnRowsParams`.
+3. `internal/notification/repository/item_repository.go` — implementasi `CreateGroupTurnRows`.
+4. `internal/notification/usecase/group.go` — tambah `RecordGroupTurns`: resolve preferences (`preferencesOrDefaultsBatch`) + schedules (`scheduleForUsers`) sekali, hitung local date per member, lalu satu `CreateGroupTurnRows`.
+5. `internal/group/usecase/service.go` — tambah `RecordGroupTurns` ke `GroupNotifier`.
+6. `internal/group/job/job.go` — `scanTurnToday` kumpulkan holder lalu panggil `RecordGroupTurns` sekali per group.
+7. `internal/adapter/notification_group.go` — delegasi `RecordGroupTurns`.
+
+**Pembersihan dead parameter:** `dayNumber` pada `RecordGroupTurn` tidak pernah dipakai (tidak disimpan, tidak dirender) — dihapus dari seluruh stack (`GroupNotifier`, notification `Service`, adapter, dan semua fake/test), karena batch method tidak meneruskannya.
+
+**Hasil:** N insert per group → 1 `INSERT ... SELECT ... unnest(...)`, plus 2 batch read (preferences + schedules).
+
+**Test baru:**
+- `internal/notification/usecase/group_test.go` — `TestRecordGroupTurnsWritesOneBatch` (N member → 1 `CreateGroupTurnRows`), `TestRecordGroupTurnsSkipsDisabledAndStampsLocalDate` (disabled skip + per-member timezone).
+- `internal/group/job/job_test.go` — `TestTurnTodayScanBatchesHolders` (N slot → 1 `RecordGroupTurns`).
+
+**Catatan desain:** `RecordGroupTurns` tetap menghormati BR-NOTIF-14 (per-member `groupEnabled`) dan per-member timezone (local date dihitung dari `schedules[userID].Timezone`), sama persis dengan jalur single — hanya round-trip storage yang menyatu.

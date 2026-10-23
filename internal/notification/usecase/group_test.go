@@ -67,7 +67,7 @@ func TestRecordGroupTurnWritesAPendingRow(t *testing.T) {
 	items := &fakeItemRepo{}
 	preferences := newFakePreferencesRepo()
 
-	err := groupService(items, preferences).RecordGroupTurn(context.Background(), "user-1", "group-1", "Grup Keluarga", 3)
+	err := groupService(items, preferences).RecordGroupTurn(context.Background(), "user-1", "group-1", "Grup Keluarga")
 	if err != nil {
 		t.Fatalf("record group turn: %v", err)
 	}
@@ -102,7 +102,7 @@ func TestRecordGroupTurnSkipsWhenDisabled(t *testing.T) {
 	preferences := newFakePreferencesRepo()
 	disableGroup(preferences, "user-1")
 
-	err := groupService(items, preferences).RecordGroupTurn(context.Background(), "user-1", "group-1", "Grup Keluarga", 3)
+	err := groupService(items, preferences).RecordGroupTurn(context.Background(), "user-1", "group-1", "Grup Keluarga")
 	if err != nil {
 		t.Fatalf("record group turn: %v", err)
 	}
@@ -120,7 +120,7 @@ func TestRecordGroupTurnIsIdempotent(t *testing.T) {
 	service := groupService(items, preferences)
 
 	for range 2 {
-		if err := service.RecordGroupTurn(context.Background(), "user-1", "group-1", "Grup Keluarga", 3); err != nil {
+		if err := service.RecordGroupTurn(context.Background(), "user-1", "group-1", "Grup Keluarga"); err != nil {
 			t.Fatalf("record group turn: %v", err)
 		}
 	}
@@ -471,7 +471,7 @@ func TestGroupPayloadCarriesTheDeepLink(t *testing.T) {
 	items := &fakeItemRepo{}
 	preferences := newFakePreferencesRepo()
 
-	err := groupService(items, preferences).RecordGroupTurn(context.Background(), "user-1", "group-1", "Grup Keluarga", 3)
+	err := groupService(items, preferences).RecordGroupTurn(context.Background(), "user-1", "group-1", "Grup Keluarga")
 	if err != nil {
 		t.Fatalf("record group turn: %v", err)
 	}
@@ -535,7 +535,7 @@ func TestRecordGroupTurnStampsMemberLocalDateNotHostDate(t *testing.T) {
 	}}
 
 	err := groupServiceWithSchedule(items, preferences, schedule, now).
-		RecordGroupTurn(context.Background(), "user-1", "group-1", "Grup Keluarga", 3)
+		RecordGroupTurn(context.Background(), "user-1", "group-1", "Grup Keluarga")
 	if err != nil {
 		t.Fatalf("record group turn: %v", err)
 	}
@@ -564,12 +564,12 @@ func TestRecordGroupTurnTurnDedupIsDayScopedPerMemberLocalDate(t *testing.T) {
 	schedule := &perUserSchedule{byUser: map[string]string{"user-1": "UTC"}}
 	service := groupServiceWithSchedule(items, preferences, schedule, day1)
 
-	if err := service.RecordGroupTurn(context.Background(), "user-1", "group-1", "G", 3); err != nil {
+	if err := service.RecordGroupTurn(context.Background(), "user-1", "group-1", "G"); err != nil {
 		t.Fatalf("day 1: %v", err)
 	}
 
 	// Same day again: deduped.
-	if err := service.RecordGroupTurn(context.Background(), "user-1", "group-1", "G", 3); err != nil {
+	if err := service.RecordGroupTurn(context.Background(), "user-1", "group-1", "G"); err != nil {
 		t.Fatalf("day 1 repeat: %v", err)
 	}
 
@@ -579,7 +579,7 @@ func TestRecordGroupTurnTurnDedupIsDayScopedPerMemberLocalDate(t *testing.T) {
 
 	// Advance to the next member-date: a new turn.
 	service = groupServiceWithSchedule(items, preferences, schedule, day2)
-	if err := service.RecordGroupTurn(context.Background(), "user-1", "group-1", "G", 4); err != nil {
+	if err := service.RecordGroupTurn(context.Background(), "user-1", "group-1", "G"); err != nil {
 		t.Fatalf("day 2: %v", err)
 	}
 
@@ -751,7 +751,7 @@ func TestRecordGroupTurnTruncatesLongGroupNameInTitle(t *testing.T) {
 
 	longName := strings.Repeat("Grup Keluarga Sangat Panjang ", 20)
 
-	err := groupService(items, preferences).RecordGroupTurn(context.Background(), "user-1", "group-1", longName, 3)
+	err := groupService(items, preferences).RecordGroupTurn(context.Background(), "user-1", "group-1", longName)
 	if err != nil {
 		t.Fatalf("record group turn: %v", err)
 	}
@@ -829,5 +829,77 @@ func TestGroupNotificationDispatchTargetsTheRightUserTokens(t *testing.T) {
 
 	if got := tokensByUser["user-2"]; len(got) != 1 || got[0] != "token-b" {
 		t.Errorf("user-2 tokens = %v, want [token-b]", got)
+	}
+}
+
+// TestRecordGroupTurnsWritesOneBatch proves the Prioritas 5 batch write: many
+// members of one group are written through a single CreateGroupTurnRows call,
+// not one Create per member.
+func TestRecordGroupTurnsWritesOneBatch(t *testing.T) {
+	items := &fakeItemRepo{}
+	preferences := newFakePreferencesRepo()
+
+	created, err := groupService(items, preferences).
+		RecordGroupTurns(context.Background(), "group-1", "Grup Keluarga", []string{"user-1", "user-2", "user-3"})
+	if err != nil {
+		t.Fatalf("record group turns: %v", err)
+	}
+
+	if created != 3 {
+		t.Errorf("expected 3 created, got %d", created)
+	}
+
+	if items.groupTurnRowCalls != 1 {
+		t.Errorf("expected one batch insert, got %d", items.groupTurnRowCalls)
+	}
+
+	if len(items.items) != 3 {
+		t.Errorf("expected 3 rows, got %d", len(items.items))
+	}
+}
+
+// TestRecordGroupTurnsSkipsDisabledAndStampsLocalDate proves the batch path keeps
+// the single-member semantics: a disabled member is skipped, and each row carries
+// the member's own local date rather than the host's.
+func TestRecordGroupTurnsSkipsDisabledAndStampsLocalDate(t *testing.T) {
+	items := &fakeItemRepo{}
+	preferences := newFakePreferencesRepo()
+	disableGroup(preferences, "user-2")
+
+	// 17:30 UTC = 00:30 (+1 day) Jakarta, 13:30 (same day) New York.
+	now := time.Date(2026, 9, 29, 17, 30, 0, 0, time.UTC)
+
+	schedule := &perUserSchedule{byUser: map[string]string{
+		"user-1": "America/New_York",
+		"user-3": "Asia/Jakarta",
+	}}
+
+	created, err := groupServiceWithSchedule(items, preferences, schedule, now).
+		RecordGroupTurns(context.Background(), "group-1", "Grup Keluarga", []string{"user-1", "user-2", "user-3"})
+	if err != nil {
+		t.Fatalf("record group turns: %v", err)
+	}
+
+	if created != 2 {
+		t.Errorf("expected 2 created (user-2 disabled), got %d", created)
+	}
+
+	if len(items.items) != 2 {
+		t.Fatalf("expected 2 rows, got %d", len(items.items))
+	}
+
+	dates := map[string]string{}
+	for _, item := range items.items {
+		dates[item.UserID] = item.LocalDate.Format("2006-01-02")
+	}
+
+	if dates["user-1"] != "2026-09-29" {
+		t.Errorf("user-1 local date = %q, want 2026-09-29 (New York)", dates["user-1"])
+	}
+	if dates["user-3"] != "2026-09-30" {
+		t.Errorf("user-3 local date = %q, want 2026-09-30 (Jakarta)", dates["user-3"])
+	}
+	if _, ok := dates["user-2"]; ok {
+		t.Errorf("disabled user-2 must not have a row")
 	}
 }

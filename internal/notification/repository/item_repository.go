@@ -76,6 +76,38 @@ func (r *itemRepository) CreateDailyVerseRows(ctx context.Context, userIDs []str
 	return int(affected), nil
 }
 
+func (r *itemRepository) CreateGroupTurnRows(ctx context.Context, params CreateGroupTurnRowsParams) (int, error) {
+	userIDs, err := parseUUIDs(groupTurnUserIDs(params.Rows))
+	if err != nil {
+		return 0, err
+	}
+
+	localDates := make([]pgtype.Date, 0, len(params.Rows))
+	dedupKeys := make([]string, 0, len(params.Rows))
+
+	for _, row := range params.Rows {
+		localDates = append(localDates, date(row.LocalDate))
+		dedupKeys = append(dedupKeys, row.DedupKey)
+	}
+
+	affected, err := generated.New(r.pool).CreateGroupTurnRows(ctx, generated.CreateGroupTurnRowsParams{
+		Category:   string(params.Category),
+		Kind:       string(params.Kind),
+		Title:      params.Title,
+		Body:       params.Body,
+		Payload:    encodePayload(params.Payload),
+		SourceID:   optionalUUID(&params.SourceID),
+		UserIds:    userIDs,
+		LocalDates: localDates,
+		DedupKeys:  dedupKeys,
+	})
+	if err != nil {
+		return 0, err
+	}
+
+	return int(affected), nil
+}
+
 func (r *itemRepository) List(ctx context.Context, userID string, filter ListFilter) ([]entity.Item, error) {
 	parsed, err := parseUUID(userID)
 	if err != nil {
@@ -372,4 +404,15 @@ func optionalUUID(value *string) pgtype.UUID {
 	}
 
 	return parsed
+}
+
+// groupTurnUserIDs extracts the readers from a batch of turn rows, in order.
+func groupTurnUserIDs(rows []GroupTurnRow) []string {
+	userIDs := make([]string, 0, len(rows))
+
+	for _, row := range rows {
+		userIDs = append(userIDs, row.UserID)
+	}
+
+	return userIDs
 }

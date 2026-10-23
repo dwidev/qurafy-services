@@ -68,7 +68,6 @@ func (f *fakeSlots) ListOverdueSlotsBefore(_ context.Context, groupID string, be
 
 type turnCall struct {
 	userID, groupID, groupName string
-	dayNumber                  int
 }
 
 type relayCall struct {
@@ -78,16 +77,27 @@ type relayCall struct {
 }
 
 type fakeNotifier struct {
-	mu     sync.Mutex
-	turns  []turnCall
-	relays []relayCall
+	mu         sync.Mutex
+	turns      []turnCall
+	relays     []relayCall
+	turnsCalls int
 }
 
-func (f *fakeNotifier) RecordGroupTurn(_ context.Context, userID, groupID, groupName string, dayNumber int) error {
+func (f *fakeNotifier) RecordGroupTurn(_ context.Context, userID, groupID, groupName string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.turns = append(f.turns, turnCall{userID, groupID, groupName, dayNumber})
+	f.turns = append(f.turns, turnCall{userID, groupID, groupName})
 	return nil
+}
+
+func (f *fakeNotifier) RecordGroupTurns(_ context.Context, groupID, groupName string, userIDs []string) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.turnsCalls++
+	for _, userID := range userIDs {
+		f.turns = append(f.turns, turnCall{userID, groupID, groupName})
+	}
+	return len(userIDs), nil
 }
 
 func (f *fakeNotifier) RecordRelayOpened(_ context.Context, groupID, groupName string, openedCount int, memberIDs []string) (int, error) {
@@ -189,8 +199,44 @@ func TestTurnTodayScanRecordsHolder(t *testing.T) {
 	if call.groupID != groupID {
 		t.Errorf("groupID = %q, mau %q", call.groupID, groupID)
 	}
-	if call.dayNumber != 3 {
-		t.Errorf("dayNumber = %d, mau 3", call.dayNumber)
+}
+
+// TestTurnTodayScanBatchesHolders proves the Prioritas 5 hoist: a group with
+// several portions due the same day hands the notification domain one batch
+// call, not one call per slot.
+func TestTurnTodayScanBatchesHolders(t *testing.T) {
+	groupID := "grp-1"
+	now := dayStr(2026, 9, 12)
+
+	holders := []string{"u-1", "u-2", "u-3"}
+
+	groups := &fakeGroups{groups: []repository.GroupRecord{{
+		ID: groupID, Name: "Grup Keluarga", HostTimezone: "UTC",
+		Status: entity.GroupStatusActive, IsStarted: true,
+	}}}
+
+	slots := &fakeSlots{byGroup: map[string][]repository.RelaySlotRecord{groupID: {
+		{ID: "slot-1", GroupID: groupID, AssigneeID: &holders[0], DayNumber: 1, ScheduledDate: dayStr(2026, 9, 12), Status: entity.RelaySlotScheduled},
+		{ID: "slot-2", GroupID: groupID, AssigneeID: &holders[1], DayNumber: 2, ScheduledDate: dayStr(2026, 9, 12), Status: entity.RelaySlotScheduled},
+		{ID: "slot-3", GroupID: groupID, AssigneeID: &holders[2], DayNumber: 3, ScheduledDate: dayStr(2026, 9, 12), Status: entity.RelaySlotScheduled},
+	}}}
+
+	notifier := &fakeNotifier{}
+
+	job := newTestJob(now, groups, &fakeMembers{}, slots, notifier, nil)
+	if err := job.RunOnce(context.Background(), now); err != nil {
+		t.Fatalf("RunOnce: %v", err)
+	}
+
+	notifier.mu.Lock()
+	defer notifier.mu.Unlock()
+
+	if notifier.turnsCalls != 1 {
+		t.Errorf("expected one batch RecordGroupTurns call, got %d", notifier.turnsCalls)
+	}
+
+	if len(notifier.turns) != 3 {
+		t.Errorf("expected 3 turns, got %d", len(notifier.turns))
 	}
 }
 

@@ -66,6 +66,8 @@ type fakeItemRepo struct {
 	countCalls int
 	// verseRowCalls records how many bulk verse inserts happened.
 	verseRowCalls int
+	// groupTurnRowCalls records how many bulk group-turn inserts happened.
+	groupTurnRowCalls int
 }
 
 func (f *fakeItemRepo) Create(_ context.Context, item entity.Item) (entity.Item, bool, error) {
@@ -135,6 +137,54 @@ func (f *fakeItemRepo) CreateDailyVerseRows(_ context.Context, userIDs []string,
 			Body:       verse.PushBody,
 			Payload:    payload,
 			DedupKey:   dedupKey,
+			PushStatus: entity.PushPending,
+			CreatedAt:  time.Date(2026, 9, 29, 12, 0, 0, 0, time.UTC),
+		})
+
+		created++
+	}
+
+	return created, nil
+}
+
+func (f *fakeItemRepo) CreateGroupTurnRows(_ context.Context, params repository.CreateGroupTurnRowsParams) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.groupTurnRowCalls++
+
+	if f.err != nil {
+		return 0, f.err
+	}
+
+	created := 0
+
+	for _, row := range params.Rows {
+		exists := false
+
+		for _, item := range f.items {
+			if item.UserID == row.UserID && item.DedupKey == row.DedupKey {
+				exists = true
+				break
+			}
+		}
+
+		if exists {
+			continue
+		}
+
+		sourceID := params.SourceID
+		f.items = append(f.items, entity.Item{
+			ID:         "item-" + row.DedupKey,
+			UserID:     row.UserID,
+			Category:   params.Category,
+			Kind:       params.Kind,
+			LocalDate:  row.LocalDate,
+			Title:      params.Title,
+			Body:       params.Body,
+			Payload:    params.Payload,
+			SourceID:   &sourceID,
+			DedupKey:   row.DedupKey,
 			PushStatus: entity.PushPending,
 			CreatedAt:  time.Date(2026, 9, 29, 12, 0, 0, 0, time.UTC),
 		})
