@@ -94,6 +94,67 @@ func TestGetAnalytics_PeriodScopesAggregate(t *testing.T) {
 	}
 }
 
+// TestGetAnalytics_MonthPeriodDiffersPerMonth proves that period=month with a
+// different month (or year) scopes the aggregate to that calendar month, so
+// January and February never share a range.
+func TestGetAnalytics_MonthPeriodDiffersPerMonth(t *testing.T) {
+	cases := []struct {
+		name      string
+		month     int
+		year      int
+		wantStart time.Time
+		wantEnd   time.Time
+	}{
+		{"jan-2026", 1, 2026, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC)},
+		{"feb-2026", 2, 2026, time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 2, 28, 0, 0, 0, 0, time.UTC)},
+		// Non-leap vs leap February: the range length must follow the calendar.
+		{"feb-2024-leap", 2, 2024, time.Date(2024, 2, 1, 0, 0, 0, 0, time.UTC), time.Date(2024, 2, 29, 0, 0, 0, 0, time.UTC)},
+		{"feb-2025", 2, 2025, time.Date(2025, 2, 1, 0, 0, 0, 0, time.UTC), time.Date(2025, 2, 28, 0, 0, 0, 0, time.UTC)},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := &mockAnalyticsRepo{aggregateSet: true}
+			svc := usecase.New(repo, newMockRedis()).WithTierProvider(mockTierProvider{tier: entitlement.TierPro})
+
+			if _, err := svc.GetAnalytics(context.Background(), "user-1", usecase.AnalyticsParams{
+				Period: "month", Month: tc.month, Year: tc.year,
+			}); err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+
+			if !repo.lastAggregateStart.Equal(tc.wantStart) || !repo.lastAggregateEnd.Equal(tc.wantEnd) {
+				t.Fatalf("aggregate range = [%s, %s], want [%s, %s]",
+					repo.lastAggregateStart.Format("2006-01-02"), repo.lastAggregateEnd.Format("2006-01-02"),
+					tc.wantStart.Format("2006-01-02"), tc.wantEnd.Format("2006-01-02"))
+			}
+		})
+	}
+}
+
+// TestGetAnalytics_YearPeriodDiffersPerYear proves period=year scopes to the
+// requested calendar year, not the current one.
+func TestGetAnalytics_YearPeriodDiffersPerYear(t *testing.T) {
+	for _, year := range []int{2024, 2025} {
+		repo := &mockAnalyticsRepo{aggregateSet: true}
+		svc := usecase.New(repo, newMockRedis()).WithTierProvider(mockTierProvider{tier: entitlement.TierPro})
+
+		if _, err := svc.GetAnalytics(context.Background(), "user-1", usecase.AnalyticsParams{
+			Period: "year", Year: year,
+		}); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		wantStart := time.Date(year, 1, 1, 0, 0, 0, 0, time.UTC)
+		wantEnd := time.Date(year, 12, 31, 0, 0, 0, 0, time.UTC)
+		if !repo.lastAggregateStart.Equal(wantStart) || !repo.lastAggregateEnd.Equal(wantEnd) {
+			t.Fatalf("year %d range = [%s, %s], want [%s, %s]", year,
+				repo.lastAggregateStart.Format("2006-01-02"), repo.lastAggregateEnd.Format("2006-01-02"),
+				wantStart.Format("2006-01-02"), wantEnd.Format("2006-01-02"))
+		}
+	}
+}
+
 // TestGetAnalytics_WeekOffsetPeriodUsesThatWeek proves period=week follows
 // weekOffset: the aggregate is scoped to the requested past week, not the
 // current one.
