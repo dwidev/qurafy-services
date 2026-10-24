@@ -3846,7 +3846,7 @@ Mengambil seluruh nomor ayat yang difavoritkan & dibookmark pada 1 surah tertent
 
 ### 8.1 Get Global Analytics
 
-Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly overview dengan kalender dan breakdown mingguan, speed insight, komparasi periode, sesi terbaru, dan plan khatam).
+Satu endpoint untuk keempat tab statistik. `period` wajib dan menentukan tab sekaligus bentuk `overview` yang dikirim: `weekly` (grafik 7 hari), `monthly` (kalender + breakdown mingguan), `yearly` (12 bucket bulan), atau `allTime` (tanpa rincian rentang). Setiap respons juga membawa `summary`, `speedInsight` (rentangnya sama dengan `overview`), dan `range` tanggal yang diwakili. Field yang tidak relevan untuk tab itu **tidak dikirim**.
 
 - **Endpoint:** `GET /api/v1/analytics`
 - **Auth:** Bearer Token
@@ -4101,6 +4101,125 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
 }
 ```
 
+**Response `200 OK` — tab bulan (`?period=month&month=9&year=2026`):**
+
+```json
+{
+  "code": "200",
+  "message": "success",
+  "data": {
+    "period": "month",
+    "range": { "start": "2026-09-01", "end": "2026-09-30" },
+    "summary": {
+      "totalReading": { "seconds": 259200, "minutes": 4320, "hours": 72 },
+      "totalPagesRead": 1812,
+      "totalVersesRead": 15400,
+      "totalSessionsCount": 148,
+      "totalKhatamCompleted": 3,
+      "totalActiveDays": 104,
+      "currentStreak": 7,
+      "longestStreak": 14,
+      "lastActiveDate": "2026-09-18"
+    },
+    "overview": {
+      "type": "monthly",
+      "monthly": {
+        "month": "September",
+        "year": 2026,
+        "monthLabel": "1 - 30 September 2026",
+        "totalDuration": { "seconds": 66600, "minutes": 1110, "hours": 18.5 },
+        "totalPagesRead": 255,
+        "totalVersesRead": 1820,
+        "juzEstimate": 12.8,
+        "completionPercentage": 42,
+        "weeksBreakdown": [
+          { "weekNumber": 1, "label": "1 - 7 Sep", "pagesRead": 62, "duration": { "seconds": 16200, "minutes": 270, "hours": 4.5 }, "activeDays": 6 }
+        ],
+        "calendar": [
+          {
+            "date": "2026-09-15",
+            "dayNumber": 15,
+            "status": "completed",
+            "duration": { "seconds": 1500, "minutes": 25, "hours": 0.4 },
+            "groupDuration": { "seconds": 600, "minutes": 10, "hours": 0.2 },
+            "pagesRead": 10,
+            "groupPagesRead": 4
+          }
+        ]
+      }
+    },
+    "speedInsight": {
+      "averageMinutesPerPage": 4.4,
+      "primeTimeWindow": "Ba'da Subuh",
+      "timeDistribution": { "subuh": 40, "dhuha": 10, "dzuhur": 15, "ashar": 10, "maghrib": 20, "isya": 5, "night": 0 }
+    },
+    "comparison": {
+      "thisWeek": { "duration": { "seconds": 15480, "minutes": 258, "hours": 4.3 }, "pagesRead": 86, "sessionCount": 12 },
+      "lastWeek": { "duration": { "seconds": 12000, "minutes": 200, "hours": 3.3 }, "pagesRead": 70, "sessionCount": 10 },
+      "thisMonth": { "duration": { "seconds": 66600, "minutes": 1110, "hours": 18.5 }, "pagesRead": 255, "sessionCount": 30 },
+      "lastMonth": { "duration": { "seconds": 54000, "minutes": 900, "hours": 15 }, "pagesRead": 210, "sessionCount": 26 }
+    }
+  }
+}
+```
+
+**Response `200 OK` — tab sepanjang waktu (`?period=all`):**
+
+```json
+{
+  "code": "200",
+  "message": "success",
+  "data": {
+    "period": "all",
+    "range": { "start": "0001-01-01", "end": "9999-12-31" },
+    "summary": {
+      "totalReading": { "seconds": 259200, "minutes": 4320, "hours": 72 },
+      "totalPagesRead": 1812,
+      "totalVersesRead": 15400,
+      "totalSessionsCount": 148,
+      "totalKhatamCompleted": 3,
+      "totalActiveDays": 104,
+      "currentStreak": 7,
+      "longestStreak": 14,
+      "lastActiveDate": "2026-09-18"
+    },
+    "overview": { "type": "allTime" },
+    "speedInsight": {
+      "averageMinutesPerPage": 3.5,
+      "primeTimeWindow": "Ba'da Subuh",
+      "timeDistribution": { "subuh": 40, "dhuha": 15, "dzuhur": 10, "ashar": 5, "maghrib": 25, "isya": 5, "night": 0 }
+    },
+    "completedPlans": [
+      {
+        "id": "plan-completed-001",
+        "title": "Khatam Ramadhan 1447H",
+        "totalDays": 30,
+        "totalReading": { "seconds": 45000, "minutes": 750, "hours": 12.5 },
+        "completedAt": "2026-03-20T18:00:00+07:00"
+      }
+    ]
+  }
+}
+```
+
+**Field per tab:**
+
+| Field | `week` | `month` | `year` | `all` | Keterangan |
+| --- | --- | --- | --- | --- | --- |
+| `period` | ✓ | ✓ | ✓ | ✓ | Periode efektif (setelah normalisasi). |
+| `range.start` / `range.end` | ✓ | ✓ | ✓ | ✓ | Rentang tanggal inklusif yang diwakili payload (`YYYY-MM-DD`). `all` memakai batas terbuka. |
+| `summary` | ✓ | ✓ | ✓ | ✓ | Akumulasi personal + group; streak/hari aktif tetap personal. |
+| `speedInsight` | ✓ | ✓ | ✓ | ✓ | Dihitung dari rentang `period` itu saja (satu query agregat terindex). |
+| `overview.type` | `weekly` | `monthly` | `yearly` | `allTime` | Diskriminator bentuk `overview`. |
+| `overview.weekly` | ✓ | — | — | — | `weekRange`, `totalDuration`, `totalPagesRead`, `dailyTargetMinutes`, `bars[]`. |
+| `overview.monthly` | — | ✓ | — | — | `month`, `year`, `monthLabel`, `totalDuration`, `totalPagesRead`, `totalVersesRead`, `juzEstimate`, `completionPercentage`, `weeksBreakdown[]`, `calendar[]`. |
+| `overview.yearly` | — | — | ✓ | — | `year`, `totals`, `months[]` (tepat 12). Lihat §8.2. |
+| `comparison` | ✓ | ✓ | — | — | `thisWeek`/`lastWeek`/`thisMonth`/`lastMonth`. |
+| `recentSessions` | ✓ | — | — | — | Maksimum `recentLimit` sesi terakhir. |
+| `completedPlans` | — | — | — | ✓ | Riwayat khatam selesai. |
+
+_(Tanda `—` berarti key **tidak dikirim sama sekali**, bukan `null`. `overview.monthly.calendar[].status` dapat bernilai `completed`, `partial`, `missed`, atau `paused`; `paused` menandai hari dalam rentang jeda rencana khatam.)_
+
 ### 8.2 Analytics Tahunan (`overview.type = "yearly"`)
 
 Tab tahunan **tidak lagi memakai endpoint terpisah**. `GET /api/v1/analytics/yearly` **dihapus**; gunakan endpoint yang sama dengan `period=year`:
@@ -4112,7 +4231,7 @@ Tab tahunan **tidak lagi memakai endpoint terpisah**. `GET /api/v1/analytics/yea
   - `period=year` (**wajib** untuk tab tahunan)
   - `year` (integer, opsional, default: tahun berjalan menurut `X-Timezone`; tahun masa depan ditolak `422 INVALID_REQUEST`)
 
-**Response `200 OK` (dipotong pada bagian `overview`):**
+**Response `200 OK` (lengkap):**
 
 ```json
 {
@@ -4121,35 +4240,143 @@ Tab tahunan **tidak lagi memakai endpoint terpisah**. `GET /api/v1/analytics/yea
   "data": {
     "period": "year",
     "range": { "start": "2026-01-01", "end": "2026-12-31" },
-    "summary": { "totalReading": { "seconds": 86400, "minutes": 1440, "hours": 24 }, "totalPagesRead": 240 },
+    "summary": {
+      "totalReading": { "seconds": 259200, "minutes": 4320, "hours": 72 },
+      "totalPagesRead": 1812,
+      "totalVersesRead": 15400,
+      "totalSessionsCount": 148,
+      "totalKhatamCompleted": 3,
+      "totalActiveDays": 104,
+      "currentStreak": 7,
+      "longestStreak": 14,
+      "lastActiveDate": "2026-10-21"
+    },
     "speedInsight": {
-      "averageMinutesPerPage": 0.4,
+      "averageMinutesPerPage": 2.4,
       "primeTimeWindow": "Ba'da Subuh",
-      "timeDistribution": { "subuh": 40, "dhuha": 5, "dzuhur": 15, "ashar": 15, "maghrib": 20, "isya": 5, "night": 0 }
+      "timeDistribution": {
+        "subuh": 40,
+        "dhuha": 10,
+        "dzuhur": 15,
+        "ashar": 10,
+        "maghrib": 20,
+        "isya": 5,
+        "night": 0
+      }
     },
     "overview": {
       "type": "yearly",
       "yearly": {
         "year": 2026,
         "totals": {
-          "totalDuration": { "seconds": 86400, "minutes": 1440, "hours": 24 },
-          "totalPagesRead": 240,
-          "totalSessionsCount": 120,
-          "activeDays": 96
+          "totalDuration": { "seconds": 43200, "minutes": 720, "hours": 12 },
+          "totalPagesRead": 288,
+          "totalSessionsCount": 72,
+          "activeDays": 49
         },
         "months": [
+          {
+            "monthNumber": 1,
+            "month": "Januari",
+            "isAvailable": true,
+            "totalDuration": { "seconds": 3900, "minutes": 65, "hours": 1.1 },
+            "totalPagesRead": 26,
+            "totalSessionsCount": 6,
+            "activeDays": 4
+          },
+          {
+            "monthNumber": 2,
+            "month": "Februari",
+            "isAvailable": true,
+            "totalDuration": { "seconds": 4200, "minutes": 70, "hours": 1.2 },
+            "totalPagesRead": 28,
+            "totalSessionsCount": 7,
+            "activeDays": 5
+          },
+          {
+            "monthNumber": 3,
+            "month": "Maret",
+            "isAvailable": true,
+            "totalDuration": { "seconds": 5100, "minutes": 85, "hours": 1.4 },
+            "totalPagesRead": 34,
+            "totalSessionsCount": 9,
+            "activeDays": 6
+          },
+          {
+            "monthNumber": 4,
+            "month": "April",
+            "isAvailable": true,
+            "totalDuration": { "seconds": 4650, "minutes": 78, "hours": 1.3 },
+            "totalPagesRead": 31,
+            "totalSessionsCount": 8,
+            "activeDays": 5
+          },
+          {
+            "monthNumber": 5,
+            "month": "Mei",
+            "isAvailable": true,
+            "totalDuration": { "seconds": 3900, "minutes": 65, "hours": 1.1 },
+            "totalPagesRead": 26,
+            "totalSessionsCount": 6,
+            "activeDays": 4
+          },
+          {
+            "monthNumber": 6,
+            "month": "Juni",
+            "isAvailable": true,
+            "totalDuration": { "seconds": 4350, "minutes": 72, "hours": 1.2 },
+            "totalPagesRead": 29,
+            "totalSessionsCount": 7,
+            "activeDays": 5
+          },
+          {
+            "monthNumber": 7,
+            "month": "Juli",
+            "isAvailable": true,
+            "totalDuration": { "seconds": 4200, "minutes": 70, "hours": 1.2 },
+            "totalPagesRead": 28,
+            "totalSessionsCount": 7,
+            "activeDays": 5
+          },
+          {
+            "monthNumber": 8,
+            "month": "Agustus",
+            "isAvailable": true,
+            "totalDuration": { "seconds": 4800, "minutes": 80, "hours": 1.3 },
+            "totalPagesRead": 32,
+            "totalSessionsCount": 8,
+            "activeDays": 6
+          },
+          {
+            "monthNumber": 9,
+            "month": "September",
+            "isAvailable": true,
+            "totalDuration": { "seconds": 4500, "minutes": 75, "hours": 1.2 },
+            "totalPagesRead": 30,
+            "totalSessionsCount": 8,
+            "activeDays": 5
+          },
           {
             "monthNumber": 10,
             "month": "Oktober",
             "isAvailable": true,
             "totalDuration": { "seconds": 3600, "minutes": 60, "hours": 1 },
-            "totalPagesRead": 20,
-            "totalSessionsCount": 5,
+            "totalPagesRead": 24,
+            "totalSessionsCount": 6,
             "activeDays": 4
           },
           {
             "monthNumber": 11,
             "month": "November",
+            "isAvailable": false,
+            "totalDuration": null,
+            "totalPagesRead": null,
+            "totalSessionsCount": null,
+            "activeDays": null
+          },
+          {
+            "monthNumber": 12,
+            "month": "Desember",
             "isAvailable": false,
             "totalDuration": null,
             "totalPagesRead": null,
@@ -4163,7 +4390,24 @@ Tab tahunan **tidak lagi memakai endpoint terpisah**. `GET /api/v1/analytics/yea
 }
 ```
 
-_(Catatan: `overview.yearly.months` selalu berisi tepat 12 entri (`1`–`12`). Saat `isAvailable` bernilai `false` — bulan yang belum berjalan — seluruh field metriknya bernilai `null`, sehingga bulan depan tidak pernah dihitung sebagai terlewat. Pada tab tahunan, `comparison`, `recentSessions`, dan `completedPlans` **tidak dikirim** karena tidak relevan.)_
+_(Catatan: `overview.yearly.months` selalu berisi tepat 12 entri (`1`–`12`). Saat `isAvailable` bernilai `false` — bulan yang belum berjalan — seluruh field metriknya bernilai `null`, sehingga bulan depan tidak pernah dihitung sebagai terlewat. `totals` hanya menjumlahkan bulan yang `isAvailable: true`, jadi angkanya sama dengan penjumlahan manual seluruh bulan tersedia pada contoh di atas. Pada tab tahunan, `comparison`, `recentSessions`, dan `completedPlans` **tidak dikirim** karena tidak relevan — `period`, `range`, `summary`, `speedInsight`, dan `overview` selalu ada.)_
+
+**Field `overview.yearly`:**
+
+| Field | Tipe | Keterangan |
+| --- | --- | --- |
+| `year` | integer | Tahun kalender yang dirangkum. |
+| `totals.totalDuration` | `Duration` | Total durasi bulan-bulan yang sudah berjalan (personal + group). |
+| `totals.totalPagesRead` | integer | Total halaman bulan-bulan yang sudah berjalan. |
+| `totals.totalSessionsCount` | integer | Total sesi bulan-bulan yang sudah berjalan. |
+| `totals.activeDays` | integer | Hari dengan bacaan (`duration > 0` atau `pagesRead > 0`). |
+| `months[].monthNumber` | integer | `1`–`12`, urut menaik dan selalu lengkap. |
+| `months[].month` | string | Nama bulan Bahasa Indonesia (mis. `"Oktober"`). |
+| `months[].isAvailable` | boolean | `false` untuk bulan yang belum berjalan di tahun berjalan. |
+| `months[].totalDuration` | `Duration \| null` | `null` bila `isAvailable:false`. |
+| `months[].totalPagesRead` | integer `\| null` | `null` bila `isAvailable:false`. |
+| `months[].totalSessionsCount` | integer `\| null` | `null` bila `isAvailable:false`. |
+| `months[].activeDays` | integer `\| null` | `null` bila `isAvailable:false`. |
 
 **Error:**
 
@@ -4658,9 +4902,11 @@ DELETE /api/v1/saved-verses?surahNumber=:surahNumber&verseNumber=:verseNumber&ty
 GET    /api/v1/saved-verses/status?surahNumber=:surahNumber
 
 # Analytics & Statistics
-GET    /api/v1/analytics?days=:days&recentLimit=:recentLimit&month=:month&year=:year&weekOffset=:weekOffset
+GET    /api/v1/analytics?period=:period&days=:days&recentLimit=:recentLimit&month=:month&year=:year&weekOffset=:weekOffset
 GET    /api/v1/recaps/weekly?weekStart=:weekStart
-# Bentuk tahunan ada di §8.2, rekap mingguan di §8.3. Keduanya dibatasi ke Pro
+# Satu endpoint untuk semua tab: period=week|month|year|all (§8.1). Tab tahunan
+# = period=year → overview.type "yearly" (§8.2); endpoint /analytics/yearly sudah
+# dihapus. Rekap mingguan di §8.3. Semuanya dibatasi ke Pro
 # (422 ANALYTICS_PRO_REQUIRED / 422 WEEKLY_RECAP_PRO_REQUIRED).
 
 # Calendar (jadwal berjalan: personal + Khatam Bareng, read-only)
@@ -5018,7 +5264,8 @@ Respons error dapat memuat field `data` (opsional) untuk konteks mesin yang dibu
 | `422`       | `REMINDER_CUSTOM_SEND_HOUR_PRO_REQUIRED` | Jam kirim custom (`sendHour` bukan default server) memerlukan Qurafy Pro |
 | `422`       | `ARCHIVE_EXPORT_PRO_REQUIRED` | Ekspor archive CSV memerlukan Qurafy Pro                   |
 | `422`       | `ARCHIVE_SHARE_PRO_REQUIRED` | Ringkasan khatam untuk dibagikan memerlukan Qurafy Pro      |
-| `422`       | `ANALYTICS_PRO_REQUIRED`    | Historical analytics (weekly/monthly/yearly) memerlukan Qurafy Pro |
+| `422`       | `ANALYTICS_PRO_REQUIRED`    | Analytics (`GET /analytics`, semua `period`) memerlukan Qurafy Pro |
+| `422`       | `INVALID_REQUEST`           | `GET /analytics?period=year` dengan `year` tahun masa depan |
 | `422`       | `WEEKLY_RECAP_PRO_REQUIRED` | Weekly recap memerlukan Qurafy Pro                         |
 | `404`       | `GROUP_NOT_FOUND`           | Group khatam tidak ditemukan                               |
 | `403`       | `GROUP_NOT_MEMBER`          | Pemanggil bukan anggota group                              |
