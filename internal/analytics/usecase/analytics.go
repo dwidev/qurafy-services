@@ -288,9 +288,17 @@ func computeSpeedInsight(totalSeconds, totalPages int, distSeconds entity.TimeDi
 		}
 	}
 
+	// No reading in the range: leave the prime window empty rather than naming a
+	// default window that never occurred, so a client does not show "Ba'da Subuh"
+	// over an empty distribution.
+	primeLabel := ""
+	if sumSeconds > 0 {
+		primeLabel = timeutil.PrayerWindowLabel(primeKey)
+	}
+
 	return entity.SpeedInsight{
 		AverageMinutesPerPage: avgMinutes,
-		PrimeTimeWindow:       timeutil.PrayerWindowLabel(primeKey),
+		PrimeTimeWindow:       primeLabel,
 		TimeDistribution:      pctDist,
 	}
 }

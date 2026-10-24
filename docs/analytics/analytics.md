@@ -107,8 +107,9 @@ CREATE INDEX idx_user_daily_stats_range ON user_daily_reading_stats(user_id, act
    - Penugasan interval dihitung berdasarkan waktu mulai sesi (`started_at`).
    - `time_distribution` di tabel `user_daily_reading_stats` mencatat jumlah durasi detik per interval.
    - `speedInsight.timeDistribution` pada API response mengembalikan **persentase integer (0–100%)** dari total durasi membaca, dengan total kumulatif 100%. Fallback semua 0 jika belum ada durasi.
-   - **Rentang mengikuti query param `period`** (`week` | `month` | `year` | `all`): `week` = minggu aktif, `month` = bulan `month`/`year`, `year` = tahun `year`, `all` = seluruh sesi. Tanpa `period` berlaku perilaku lama (seluruh jendela `dailyStats`). Dihitung dengan satu query agregat terindex (`FindUserTimeDistributionAggregate`, `jsonb_each_text` + `SUM`), bukan menarik tiap baris harian. Bentuk respons tidak berubah.
-   - `primeTimeWindow` mengembalikan label deskriptif interval dengan durasi/frekuensi tertinggi (contoh: `"Ba'da Subuh"`) untuk rentang yang sama dengan `timeDistribution`.
+   - **Rentang mengikuti query param `period`** (`week` | `month` | `year` | `all`): `week` = minggu aktif (mengikuti `weekOffset`, jadi `weekOffset=1` → minggu lalu), `month` = bulan `month`/`year`, `year` = tahun `year`, `all` = seluruh sesi. Dihitung dengan satu query agregat terindex (`FindUserTimeDistributionAggregate`, `jsonb_each_text` + `SUM`), bukan menarik tiap baris harian. Bentuk respons tidak berubah.
+   - **`period` wajib dikirim untuk scoping.** Tanpa `period` (atau nilai tak dikenal) berlaku perilaku lama: insight mem-folding seluruh jendela `dailyStats` (gabungan bulan berjalan + minggu lalu + minggu terpilih), sehingga distribusi tetap terisi walau minggu yang dipilih kosong. Kirim `period` agar distribusi benar-benar mencerminkan rentang itu.
+   - `primeTimeWindow` mengembalikan label deskriptif interval dengan durasi/frekuensi tertinggi (contoh: `"Ba'da Subuh"`) untuk rentang yang sama dengan `timeDistribution`. Bila rentang tidak punya bacaan (`sumSeconds == 0`), `primeTimeWindow` dikembalikan **string kosong** dan `timeDistribution` semua 0 — bukan label default yang menyesatkan.
 
 6. **Agregat Komparasi (`comparison`)**:
    - `thisWeek`: Akumulasi Senin s.d hari ini minggu berjalan.

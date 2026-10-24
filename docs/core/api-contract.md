@@ -3861,7 +3861,7 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
 
 > **Backdate:** kirim `month` + `year` untuk melihat bulan lampau (mis. `?month=3&year=2025`) dan/atau `weekOffset` untuk melihat minggu lampau (mis. `?weekOffset=1`). Bulan/minggu lampau dirender sebagai periode penuh (bulan penuh / Senin–Minggu penuh), dan objek `comparison` mengikuti periode yang dipilih.
 
-> **Prayer distribution per periode:** kirim `period` agar `speedInsight.timeDistribution` mewakili "waktu favorit membaca" untuk rentang yang sedang dilihat (mis. `?period=week` → dominan baca di window apa **minggu ini**, `?period=month` → bulan ini, `?period=year` → tahun ini, `?period=all` → sepanjang waktu). Dihitung dari rollup harian dalam rentang itu dengan satu query agregat terindex.
+> **Prayer distribution per periode:** kirim `period` agar `speedInsight.timeDistribution` mewakili "waktu favorit membaca" untuk rentang yang sedang dilihat (mis. `?period=week&weekOffset=1` → minggu lalu, `?period=month` → bulan ini, `?period=year` → tahun ini, `?period=all` → sepanjang waktu). `week` mengikuti `weekOffset`, jadi minggu kosong menghasilkan distribusi semua 0 dan `primeTimeWindow` kosong. **Tanpa `period`** distribusi memakai gabungan (perilaku lama) dan akan tetap terisi walau minggu terpilih kosong. Dihitung dari rollup harian dalam rentang itu dengan satu query agregat terindex.
 
 > **Catatan Durasi untuk Klien Mobile:**
 >

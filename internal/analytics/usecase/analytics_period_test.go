@@ -94,8 +94,62 @@ func TestGetAnalytics_PeriodScopesAggregate(t *testing.T) {
 	}
 }
 
-// TestGetAnalytics_UnknownPeriodFallsBackToLegacy proves a bad period value
-// degrades to the legacy payload instead of failing the request.
+// TestGetAnalytics_WeekOffsetPeriodUsesThatWeek proves period=week follows
+// weekOffset: the aggregate is scoped to the requested past week, not the
+// current one.
+func TestGetAnalytics_WeekOffsetPeriodUsesThatWeek(t *testing.T) {
+	today := timeutil.Today()
+	lastMonday, lastSunday := timeutil.WeekRangeOffset(today, 1)
+
+	repo := &mockAnalyticsRepo{aggregateSet: true}
+	svc := usecase.New(repo, newMockRedis()).WithTierProvider(mockTierProvider{tier: entitlement.TierPro})
+
+	if _, err := svc.GetAnalytics(context.Background(), "user-1", usecase.AnalyticsParams{
+		Period: "week", WeekOffset: 1,
+	}); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if !repo.lastAggregateStart.Equal(lastMonday) || !repo.lastAggregateEnd.Equal(lastSunday) {
+		t.Fatalf("aggregate range = [%s, %s], want last week [%s, %s]",
+			repo.lastAggregateStart.Format("2006-01-02"), repo.lastAggregateEnd.Format("2006-01-02"),
+			lastMonday.Format("2006-01-02"), lastSunday.Format("2006-01-02"))
+	}
+}
+
+// TestGetAnalytics_EmptyPeriodReturnsZeroDistribution proves an empty range
+// (e.g. a past week with no reading) yields an all-zero distribution, not
+// values leaked from another period.
+func TestGetAnalytics_EmptyPeriodReturnsZeroDistribution(t *testing.T) {
+	// Legacy dist is large and non-zero; the scoped aggregate is empty. If the
+	// period path leaked the legacy values, this test would catch it.
+	repo := &mockAnalyticsRepo{
+		distSeconds:  entity.TimeDistribution{Subuh: 9999},
+		aggregateSet: true,
+		periodAggregate: entity.TimeDistributionAggregate{
+			TotalSeconds: 0, TotalPages: 0,
+			Distribution: entity.TimeDistribution{},
+		},
+		summary: entity.Summary{TotalPagesRead: 100, TotalReading: entity.NewDuration(60000)},
+	}
+	svc := usecase.New(repo, newMockRedis()).WithTierProvider(mockTierProvider{tier: entitlement.TierPro})
+
+	res, err := svc.GetAnalytics(context.Background(), "user-1", usecase.AnalyticsParams{Period: "week", WeekOffset: 1})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if res.SpeedInsight.TimeDistribution != (entity.TimeDistribution{}) {
+		t.Fatalf("empty period must have zero distribution, got %+v", res.SpeedInsight.TimeDistribution)
+	}
+	if res.SpeedInsight.AverageMinutesPerPage != 0 {
+		t.Fatalf("empty period avg = %v, want 0", res.SpeedInsight.AverageMinutesPerPage)
+	}
+	if res.SpeedInsight.PrimeTimeWindow != "" {
+		t.Fatalf("empty period prime window = %q, want empty", res.SpeedInsight.PrimeTimeWindow)
+	}
+}
+
 func TestGetAnalytics_UnknownPeriodFallsBackToLegacy(t *testing.T) {
 	repo := &mockAnalyticsRepo{}
 	svc := usecase.New(repo, newMockRedis()).WithTierProvider(mockTierProvider{tier: entitlement.TierPro})
