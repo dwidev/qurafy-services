@@ -23,7 +23,19 @@ const (
 	maxRecentLimit     = 20
 	maxWeekOffset      = 260
 	cacheTTL           = 1 * time.Hour
+	// analyticsCachePrefix adalah satu-satunya sumber kebenaran bentuk key cache
+	// analytics. Writer (GetAnalytics) dan semua invalidator (GlobalCachePattern
+	// serta domain khatam) wajib merujuk konstanta ini, supaya mengganti skema
+	// key tidak diam-diam membuat invalidasi berhenti bekerja.
+	analyticsCachePrefix = "analytics"
 )
+
+// AnalyticsCachePrefix mengembalikan prefix key cache analytics yang dipakai
+// bersama lintas domain. Domain lain memberantas cache lewat
+// GlobalCachePattern(userID), bukan dengan menulis ulang string key di sini.
+func AnalyticsCachePrefix() string {
+	return analyticsCachePrefix
+}
 
 type AnalyticsParams struct {
 	Month       int
@@ -120,7 +132,7 @@ func (s *Service) GetAnalytics(ctx context.Context, userID string, params Analyt
 	// karena tidak mengklaim satu rentang yang tidak diminta klien.
 	period := normalizePeriod(params.Period)
 
-	cacheKey := fmt.Sprintf("analytics:v2:%s:%s:%d:%d:%d:%d:%d:%s", userID, today.Format(timeutil.DateFormat), targetMonth, targetYear, weekOffset, days, recentLimit, period)
+	cacheKey := fmt.Sprintf("%s:%s:%s:%d:%d:%d:%d:%d:%s", analyticsCachePrefix, userID, today.Format(timeutil.DateFormat), targetMonth, targetYear, weekOffset, days, recentLimit, period)
 	if s.cache != nil {
 		if cached, found, err := s.cache.Get(ctx, cacheKey); err == nil && found && cached != "" {
 			var data entity.AnalyticsData
@@ -702,7 +714,8 @@ func applyStreakStaleness(summary *entity.Summary, today time.Time, pauseRanges 
 }
 
 // GlobalCachePattern is the owner of the analytics cache key shape. Other domains
-// invalidate through this helper instead of hardcoding the format.
+// invalidate through this helper instead of hardcoding the format: the health of
+// cache invalidation depends on this pattern matching what GetAnalytics writes.
 func GlobalCachePattern(userID string) string {
-	return "analytics:global:" + userID + ":*"
+	return analyticsCachePrefix + ":" + userID + ":*"
 }

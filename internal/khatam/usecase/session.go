@@ -12,6 +12,7 @@ import (
 	"qurafy-services/pkg/timeutil"
 
 	analyticsentity "qurafy-services/internal/analytics/entity"
+	analyticsusecase "qurafy-services/internal/analytics/usecase"
 
 	"github.com/google/uuid"
 )
@@ -261,7 +262,7 @@ func (s *Service) CreateSession(ctx context.Context, input CreateSessionInput) (
 	}
 
 	if s.cache != nil && planFound && plan.UserID != "" {
-		_ = s.cache.DelPattern(ctx, fmt.Sprintf("analytics:global:%s:*", plan.UserID))
+		_ = s.cache.DelPattern(ctx, analyticsusecase.GlobalCachePattern(plan.UserID))
 	}
 
 	return entity.CreateSessionResult{

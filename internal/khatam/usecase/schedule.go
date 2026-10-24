@@ -7,6 +7,7 @@ import (
 	"time"
 
 	analyticsentity "qurafy-services/internal/analytics/entity"
+	analyticsusecase "qurafy-services/internal/analytics/usecase"
 	"qurafy-services/internal/khatam/entity"
 	"qurafy-services/internal/khatam/repository"
 	"qurafy-services/pkg/apperror"
@@ -422,7 +423,7 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 	}
 
 	if s.cache != nil && planFound && plan.UserID != "" {
-		_ = s.cache.DelPattern(ctx, fmt.Sprintf("analytics:global:%s:*", plan.UserID))
+		_ = s.cache.DelPattern(ctx, analyticsusecase.GlobalCachePattern(plan.UserID))
 	}
 
 	// The celebration is recorded after the commit, never inside it: a push can

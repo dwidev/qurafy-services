@@ -250,7 +250,7 @@ func TestGetAnalytics_CacheHit(t *testing.T) {
 	raw, _ := json.Marshal(cachedData)
 	// The cache key carries the normalised period; an empty request period
 	// normalises to "all", so the key must use that suffix.
-	_ = cache.Set(context.Background(), fmt.Sprintf("analytics:v2:user-cached:%s:%d:%d:0:35:5:all", timeutil.Today().Format(timeutil.DateFormat), int(timeutil.Today().Month()), timeutil.Today().Year()), string(raw), time.Hour)
+	_ = cache.Set(context.Background(), fmt.Sprintf("analytics:user-cached:%s:%d:%d:0:35:5:all", timeutil.Today().Format(timeutil.DateFormat), int(timeutil.Today().Month()), timeutil.Today().Year()), string(raw), time.Hour)
 
 	repo := &mockAnalyticsRepo{err: apperror.ErrDatabaseUnavailable}
 	svc := usecase.New(repo, cache).WithTierProvider(mockTierProvider{tier: entitlement.TierPro})
