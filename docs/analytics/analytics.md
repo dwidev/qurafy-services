@@ -8,12 +8,14 @@
 
 ## 1. Arsitektur Data: Normalized Analytical Model
 
-Satu endpoint global `GET /api/v1/analytics` mengembalikan data mentah (angka & ISO timestamp). Sesi tilawah sepenuhnya terikat pada jadwal khatam (`plan_schedules`), tidak ada pencatatan baca mandiri di luar khatam. Mobile client mengolah dan memformat presentasi untuk ketiga tab:
+Satu endpoint global `GET /api/v1/analytics` melayani **semua** tab. `period` wajib dan menentukan tab sekaligus bentuk `overview` yang dikirim; field yang tidak relevan **tidak dikirim** (bukan `null`). Sesi tilawah sepenuhnya terikat pada jadwal khatam (`plan_schedules`), tidak ada pencatatan baca mandiri di luar khatam.
 
-- **Minggu Ini (`week`)**: Mengambil 7 hari terakhir dari `dailyStats`, kalkulasi delta dari `comparison.thisWeek` vs `lastWeek`, menampilkan `recentSessions`.
-- **Bulan Ini (`month`)**: Mengambil tanggal beraktivitas dari `dailyStats` untuk kalender konsistensi & breakdown mingguan, kalkulasi delta dari `comparison.thisMonth` vs `lastMonth`.
-- **Sepanjang Waktu (`allTime`)**: Menggunakan metrik agregat `summary` dan list `completedPlans`.
-- **Global**: `speedInsight` dipakai bersama di semua tab tanpa duplikasi payload. Rentangnya mengikuti query param `period` (`week`/`month`/`year`/`all`): mobile mengirim `period` sesuai tab aktif agar `timeDistribution`/`primeTimeWindow` mewakili periode itu. Tanpa `period` berlaku perilaku lama.
+- **Minggu Ini (`period=week`)**: `overview.type="weekly"` → `overview.weekly.bars` (7 kolom hari, stacked personal + grup). Plus `comparison` (thisWeek vs lastWeek) dan `recentSessions`. Mengikuti `weekOffset` (`1` = minggu lalu).
+- **Bulan Ini (`period=month`)**: `overview.type="monthly"` → `overview.monthly` (kalender konsistensi + `weeksBreakdown`). Plus `comparison` (thisMonth vs lastMonth). Mengikuti `month`/`year` untuk bulan lampau.
+- **Tahun Ini (`period=year`)**: `overview.type="yearly"` → `overview.yearly.months` (tepat 12 bucket). Menggantikan endpoint lama `GET /api/v1/analytics/yearly` yang **dihapus**. Bulan belum berjalan `isAvailable:false` dengan metrik `null`.
+- **Sepanjang Waktu (`period=all`)**: `overview.type="allTime"` → tanpa rincian rentang; memakai `summary` dan `completedPlans`.
+- **Global (`speedInsight`)**: `averageMinutesPerPage`, `primeTimeWindow`, dan `timeDistribution` **selalu** dihitung untuk rentang `period` yang diminta — satu query agregat terindex (`FindUserTimeDistributionAggregate`) per request, bukan menarik tiap baris harian. Tidak ada mode gabungan: `period` kosong/tak dikenal dinormalisasi ke `all`.
+- **Biaya query per tab**: hanya cabang yang dipilih yang di-query. Tab `week` tidak menghitung 12 bucket tahunan maupun kalender bulanan; tab `year` tidak memuat `comparison`/`recentSessions`/`completedPlans`.
 
 ---
 

@@ -11,9 +11,8 @@ import (
 	"qurafy-services/pkg/timeutil"
 )
 
-// TestGetAnalytics_PeriodScopesAggregate proves each period reads its own range
-// and drives speedInsight from the period aggregate, while the legacy (empty)
-// period never touches the aggregate query.
+// TestGetAnalytics_PeriodScopesAggregate proves each period reads the aggregate
+// for its own range, so speedInsight never folds another period's data.
 func TestGetAnalytics_PeriodScopesAggregate(t *testing.T) {
 	today := timeutil.Today()
 
@@ -25,19 +24,22 @@ func TestGetAnalytics_PeriodScopesAggregate(t *testing.T) {
 	monthEnd := monthStart.AddDate(0, 1, -1)
 	yearStart := time.Date(today.Year(), time.January, 1, 0, 0, 0, 0, time.UTC)
 	yearEnd := time.Date(today.Year(), time.December, 31, 0, 0, 0, 0, time.UTC)
+	allStart := time.Date(1, time.January, 1, 0, 0, 0, 0, time.UTC)
+	allEnd := time.Date(9999, time.December, 31, 0, 0, 0, 0, time.UTC)
 
 	cases := []struct {
 		name      string
 		period    string
 		wantStart time.Time
 		wantEnd   time.Time
-		wantCalls int
+		wantType  entity.OverviewType
 	}{
-		{"week", "week", thisMonday, thisWeekEnd, 1},
-		{"month", "month", monthStart, monthEnd, 1},
-		{"year", "year", yearStart, yearEnd, 1},
-		{"all", "all", time.Date(1, time.January, 1, 0, 0, 0, 0, time.UTC), time.Date(9999, time.December, 31, 0, 0, 0, 0, time.UTC), 1},
-		{"legacy-empty", "", time.Time{}, time.Time{}, 0},
+		{"week", "week", thisMonday, thisWeekEnd, entity.OverviewWeekly},
+		{"month", "month", monthStart, monthEnd, entity.OverviewMonthly},
+		{"year", "year", yearStart, yearEnd, entity.OverviewYearly},
+		{"all", "all", allStart, allEnd, entity.OverviewAllTime},
+		// An unknown period normalises to "all" rather than reading nothing.
+		{"unknown", "fortnight", allStart, allEnd, entity.OverviewAllTime},
 	}
 
 	for _, tc := range cases {
@@ -50,7 +52,7 @@ func TestGetAnalytics_PeriodScopesAggregate(t *testing.T) {
 				aggregateSet: true,
 				periodAggregate: entity.TimeDistributionAggregate{
 					TotalSeconds: 600,
-					TotalPages:   10,
+					TotalPages:   2,
 					Distribution: entity.TimeDistribution{Subuh: 600},
 				},
 			}
@@ -61,34 +63,81 @@ func TestGetAnalytics_PeriodScopesAggregate(t *testing.T) {
 				t.Fatalf("unexpected error: %v", err)
 			}
 
-			if repo.aggregateCalls != tc.wantCalls {
-				t.Fatalf("aggregate calls = %d, want %d", repo.aggregateCalls, tc.wantCalls)
+			if repo.aggregateCalls != 1 {
+				t.Fatalf("aggregate calls = %d, want 1", repo.aggregateCalls)
 			}
-
-			if tc.wantCalls == 0 {
-				// Legacy path: the aggregate query is never consulted.
-				if res.SpeedInsight.TimeDistribution.Subuh != 0 {
-					t.Fatalf("legacy period should not read the aggregate, got subuh %d", res.SpeedInsight.TimeDistribution.Subuh)
-				}
-				return
-			}
-
 			if !repo.lastAggregateStart.Equal(tc.wantStart) || !repo.lastAggregateEnd.Equal(tc.wantEnd) {
 				t.Fatalf("aggregate range = [%s, %s], want [%s, %s]",
-					repo.lastAggregateStart.Format("2006-01-02"), repo.lastAggregateEnd.Format("2006-01-02"),
-					tc.wantStart.Format("2006-01-02"), tc.wantEnd.Format("2006-01-02"))
+					repo.lastAggregateStart.Format(timeutil.DateFormat), repo.lastAggregateEnd.Format(timeutil.DateFormat),
+					tc.wantStart.Format(timeutil.DateFormat), tc.wantEnd.Format(timeutil.DateFormat))
+			}
+			if res.Overview.Type != tc.wantType {
+				t.Fatalf("overview type = %q, want %q", res.Overview.Type, tc.wantType)
 			}
 
-			// Scoped aggregate: 600s all in subuh => 100% subuh, prime = subuh.
+			// 600s all in subuh over 2 pages => 100% subuh, 5.0 min/page.
 			if res.SpeedInsight.TimeDistribution.Subuh != 100 {
 				t.Fatalf("subuh pct = %d, want 100", res.SpeedInsight.TimeDistribution.Subuh)
 			}
 			if res.SpeedInsight.PrimeTimeWindow != timeutil.PrayerWindowLabel("subuh") {
 				t.Fatalf("prime window = %q, want subuh label", res.SpeedInsight.PrimeTimeWindow)
 			}
-			// averageMinutesPerPage from scoped 600s/10 pages = 1.0
-			if res.SpeedInsight.AverageMinutesPerPage != 1.0 {
-				t.Fatalf("avg minutes per page = %v, want 1.0 (scoped aggregate)", res.SpeedInsight.AverageMinutesPerPage)
+			if res.SpeedInsight.AverageMinutesPerPage != 5.0 {
+				t.Fatalf("avg minutes per page = %v, want 5.0 (scoped aggregate)", res.SpeedInsight.AverageMinutesPerPage)
+			}
+		})
+	}
+}
+
+// TestGetAnalytics_OverviewDiscriminated proves exactly one overview branch is
+// populated per period, so a week request never carries 12 month buckets and a
+// year request never carries the monthly calendar.
+func TestGetAnalytics_OverviewDiscriminated(t *testing.T) {
+	cases := []struct {
+		period       string
+		wantWeekly   bool
+		wantMonthly  bool
+		wantYearly   bool
+		wantCompare  bool
+		wantSessions bool
+		wantPlans    bool
+	}{
+		{"week", true, false, false, true, true, false},
+		{"month", false, true, false, true, false, false},
+		{"year", false, false, true, false, false, false},
+		{"all", false, false, false, false, false, true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.period, func(t *testing.T) {
+			repo := &mockAnalyticsRepo{
+				recentSessions: []entity.RecentSession{{ID: "s1"}},
+				completedPlans: []entity.CompletedPlan{{ID: "p1"}},
+			}
+			svc := usecase.New(repo, newMockRedis()).WithTierProvider(mockTierProvider{tier: entitlement.TierPro})
+
+			res, err := svc.GetAnalytics(context.Background(), "user-1", usecase.AnalyticsParams{Period: tc.period})
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+
+			if got := res.Overview.Weekly != nil; got != tc.wantWeekly {
+				t.Errorf("weekly present = %v, want %v", got, tc.wantWeekly)
+			}
+			if got := res.Overview.Monthly != nil; got != tc.wantMonthly {
+				t.Errorf("monthly present = %v, want %v", got, tc.wantMonthly)
+			}
+			if got := res.Overview.Yearly != nil; got != tc.wantYearly {
+				t.Errorf("yearly present = %v, want %v", got, tc.wantYearly)
+			}
+			if got := res.Comparison != nil; got != tc.wantCompare {
+				t.Errorf("comparison present = %v, want %v", got, tc.wantCompare)
+			}
+			if got := res.RecentSessions != nil; got != tc.wantSessions {
+				t.Errorf("recentSessions present = %v, want %v", got, tc.wantSessions)
+			}
+			if got := res.CompletedPlans != nil; got != tc.wantPlans {
+				t.Errorf("completedPlans present = %v, want %v", got, tc.wantPlans)
 			}
 		})
 	}
@@ -135,7 +184,7 @@ func TestGetAnalytics_MonthPeriodDiffersPerMonth(t *testing.T) {
 // TestGetAnalytics_YearPeriodDiffersPerYear proves period=year scopes to the
 // requested calendar year, not the current one.
 func TestGetAnalytics_YearPeriodDiffersPerYear(t *testing.T) {
-	for _, year := range []int{2024, 2025} {
+	for _, year := range []int{2020, 2021} {
 		repo := &mockAnalyticsRepo{aggregateSet: true}
 		svc := usecase.New(repo, newMockRedis()).WithTierProvider(mockTierProvider{tier: entitlement.TierPro})
 
@@ -182,16 +231,15 @@ func TestGetAnalytics_WeekOffsetPeriodUsesThatWeek(t *testing.T) {
 // (e.g. a past week with no reading) yields an all-zero distribution, not
 // values leaked from another period.
 func TestGetAnalytics_EmptyPeriodReturnsZeroDistribution(t *testing.T) {
-	// Legacy dist is large and non-zero; the scoped aggregate is empty. If the
-	// period path leaked the legacy values, this test would catch it.
+	// Summary totals are large; the scoped aggregate is empty. If the period
+	// path leaked the summary values, this test would catch it.
 	repo := &mockAnalyticsRepo{
-		distSeconds:  entity.TimeDistribution{Subuh: 9999},
+		summary:      entity.Summary{TotalPagesRead: 100, TotalReading: entity.NewDuration(60000)},
 		aggregateSet: true,
 		periodAggregate: entity.TimeDistributionAggregate{
 			TotalSeconds: 0, TotalPages: 0,
 			Distribution: entity.TimeDistribution{},
 		},
-		summary: entity.Summary{TotalPagesRead: 100, TotalReading: entity.NewDuration(60000)},
 	}
 	svc := usecase.New(repo, newMockRedis()).WithTierProvider(mockTierProvider{tier: entitlement.TierPro})
 
@@ -211,14 +259,25 @@ func TestGetAnalytics_EmptyPeriodReturnsZeroDistribution(t *testing.T) {
 	}
 }
 
-func TestGetAnalytics_UnknownPeriodFallsBackToLegacy(t *testing.T) {
+// TestGetAnalytics_EmptyPeriodOmitsComparisonAndSessions proves the week
+// overview still renders an empty week without inventing data elsewhere.
+func TestGetAnalytics_EmptyPeriodOmitsComparisonAndSessions(t *testing.T) {
 	repo := &mockAnalyticsRepo{}
 	svc := usecase.New(repo, newMockRedis()).WithTierProvider(mockTierProvider{tier: entitlement.TierPro})
 
-	if _, err := svc.GetAnalytics(context.Background(), "user-1", usecase.AnalyticsParams{Period: "fortnight"}); err != nil {
+	res, err := svc.GetAnalytics(context.Background(), "user-1", usecase.AnalyticsParams{Period: "week", WeekOffset: 1})
+	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if repo.aggregateCalls != 0 {
-		t.Fatalf("unknown period must not query the aggregate, got %d calls", repo.aggregateCalls)
+	if res.Overview.Weekly == nil {
+		t.Fatal("week period must still render a weekly overview")
+	}
+	if len(res.Overview.Weekly.Bars) != 7 {
+		t.Fatalf("expected 7 bars for an empty week, got %d", len(res.Overview.Weekly.Bars))
+	}
+	for _, bar := range res.Overview.Weekly.Bars {
+		if bar.Duration.Seconds != 0 || bar.PagesRead != 0 {
+			t.Fatalf("empty week bar %s must be zero, got %+v", bar.Date, bar)
+		}
 	}
 }

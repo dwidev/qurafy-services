@@ -178,14 +178,63 @@ type MonthlyOverview struct {
 	Calendar             []MonthlyCalendarDay   `json:"calendar"`
 }
 
+// OverviewType menandai bentuk AnalyticsOverview yang dikirim. Klien memilih
+// decoder berdasarkan nilai ini, sehingga satu endpoint dapat melayani tab
+// minggu, bulan, tahun, dan sepanjang waktu tanpa field null yang menumpuk.
+type OverviewType string
+
+const (
+	// OverviewWeekly membawa tujuh kolom hari (WeeklyOverview).
+	OverviewWeekly OverviewType = "weekly"
+	// OverviewMonthly membawa satu bulan kalender (MonthlyOverview).
+	OverviewMonthly OverviewType = "monthly"
+	// OverviewYearly membawa 12 bucket bulan kalender (YearlyOverview).
+	OverviewYearly OverviewType = "yearly"
+	// OverviewAllTime membawa akumulasi seluruh waktu; rangkuman sudah ada di
+	// Summary, jadi overview ini hanya menandai tidak ada rincian rentang.
+	OverviewAllTime OverviewType = "allTime"
+)
+
+// AnalyticsOverview adalah satu-satunya objek yang bentuknya berbeda per tab.
+// Hanya satu field yang terisi, sesuai OverviewType; sisanya dibiarkan nil dan
+// dihilangkan dari JSON lewat omitempty. Dengan begitu sebuah request tab
+// minggu tidak ikut membawa 12 bucket bulanan atau kalender 31 sel.
+type AnalyticsOverview struct {
+	Type    OverviewType     `json:"type"`
+	Weekly  *WeeklyOverview  `json:"weekly,omitempty"`
+	Monthly *MonthlyOverview `json:"monthly,omitempty"`
+	Yearly  *YearlyOverview  `json:"yearly,omitempty"`
+}
+
+// AnalyticsData adalah payload tunggal GET /api/v1/analytics. Field yang tidak
+// relevan untuk periode yang diminta tidak dikirim sama sekali (omitempty),
+// bukan disetel null: klien hanya perlu men-decode apa yang benar-benar ada,
+// dan server tidak membayar query/komputasi untuk cabang yang tidak dipakai.
 type AnalyticsData struct {
-	Summary         Summary         `json:"summary"`
-	WeeklyOverview  WeeklyOverview  `json:"weeklyOverview"`
-	MonthlyOverview MonthlyOverview `json:"monthlyOverview"`
-	SpeedInsight    SpeedInsight    `json:"speedInsight"`
-	Comparison      Comparison      `json:"comparison"`
-	RecentSessions  []RecentSession `json:"recentSessions"`
-	CompletedPlans  []CompletedPlan `json:"completedPlans"`
+	// Period adalah periode efektif yang dilayani ("week", "month", "year",
+	// "all"), sudah dinormalisasi dari query string.
+	Period string `json:"period"`
+	// Range adalah rentang tanggal yang diwakili payload ini.
+	Range Range `json:"range"`
+
+	Summary      Summary           `json:"summary"`
+	SpeedInsight SpeedInsight      `json:"speedInsight"`
+	Overview     AnalyticsOverview `json:"overview"`
+
+	// Comparison hanya dikirim untuk periode week dan month, karena hanya kedua
+	// tab itu yang menampilkan delta terhadap periode sebelumnya.
+	Comparison *Comparison `json:"comparison,omitempty"`
+	// RecentSessions hanya dikirim pada periode week (daftar sesi terakhir).
+	RecentSessions []RecentSession `json:"recentSessions,omitempty"`
+	// CompletedPlans hanya dikirim pada periode all (riwayat khatam selesai).
+	CompletedPlans []CompletedPlan `json:"completedPlans,omitempty"`
+}
+
+// Range adalah rentang tanggal inklusif yang dicakup sebuah payload analitik,
+// sehingga klien tidak perlu menyimpulkan sendiri batas periode dari period.
+type Range struct {
+	Start string `json:"start"`
+	End   string `json:"end"`
 }
 
 // MilestoneCandidate is the slice of reading state achievement detection reads.

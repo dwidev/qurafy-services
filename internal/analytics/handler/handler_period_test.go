@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 	"time"
 
@@ -13,16 +14,18 @@ import (
 	"qurafy-services/internal/analytics/usecase"
 	appmiddleware "qurafy-services/internal/middleware"
 	"qurafy-services/pkg/entitlement"
+	"qurafy-services/pkg/timeutil"
 )
 
-// periodRepo is a minimal AnalyticsRepository whose legacy distribution carries
-// data while its scoped aggregate is empty. If the handler failed to pass
-// ?period through, the response would fall back to the populated legacy
-// distribution and the assertions below would fail.
+// periodRepo is a minimal AnalyticsRepository that records how the scoped range
+// was asked for. Daily stats always return a populated distribution, so if any
+// branch ever folded it instead of the scoped aggregate the tests would catch it.
 type periodRepo struct {
-	legacy   entity.TimeDistribution
-	scoped   entity.TimeDistributionAggregate
-	aggCalls int
+	dist      entity.TimeDistribution
+	scoped    entity.TimeDistributionAggregate
+	aggCalls  int
+	rangeFrom time.Time
+	rangeTo   time.Time
 }
 
 func (r *periodRepo) FindSummary(context.Context, string, time.Time) (entity.Summary, error) {
@@ -30,11 +33,12 @@ func (r *periodRepo) FindSummary(context.Context, string, time.Time) (entity.Sum
 }
 
 func (r *periodRepo) FindDailyStatsRange(context.Context, string, time.Time, time.Time) ([]entity.DailyStat, entity.TimeDistribution, error) {
-	return nil, r.legacy, nil
+	return nil, r.dist, nil
 }
 
-func (r *periodRepo) FindTimeDistributionAggregate(context.Context, string, time.Time, time.Time) (entity.TimeDistributionAggregate, error) {
+func (r *periodRepo) FindTimeDistributionAggregate(_ context.Context, _ string, start, end time.Time) (entity.TimeDistributionAggregate, error) {
 	r.aggCalls++
+	r.rangeFrom, r.rangeTo = start, end
 	return r.scoped, nil
 }
 
@@ -47,7 +51,7 @@ func (r *periodRepo) FindRecentSessions(context.Context, string, int) ([]entity.
 }
 
 func (r *periodRepo) FindCompletedPlans(context.Context, string) ([]entity.CompletedPlan, error) {
-	return nil, nil
+	return []entity.CompletedPlan{{ID: "plan-1"}}, nil
 }
 
 func (r *periodRepo) RecordSessionRollup(context.Context, string, time.Time, int, int, int, string, entity.PauseRanges) error {
@@ -74,6 +78,8 @@ func (proTier) Tier(context.Context, string) (entitlement.Tier, error) {
 	return entitlement.TierPro, nil
 }
 
+// serveAnalytics drives the real handler and decodes the wire payload, so the
+// assertions see exactly what a client receives.
 func serveAnalytics(t *testing.T, repo *periodRepo, target string) (int, entity.AnalyticsData) {
 	t.Helper()
 
@@ -95,14 +101,10 @@ func serveAnalytics(t *testing.T, repo *periodRepo, target string) (int, entity.
 	return rec.Code, body.Data
 }
 
-// TestGetAnalyticsHandler_PassesPeriodThrough proves the HTTP layer forwards
-// ?period and that an empty scoped range yields a zero distribution even when
-// the legacy distribution is populated.
+// TestGetAnalyticsHandler_PassesPeriodThrough proves ?period reaches the scoped
+// aggregate and drives the overview branch.
 func TestGetAnalyticsHandler_PassesPeriodThrough(t *testing.T) {
-	repo := &periodRepo{
-		legacy: entity.TimeDistribution{Subuh: 9000},
-		scoped: entity.TimeDistributionAggregate{},
-	}
+	repo := &periodRepo{scoped: entity.TimeDistributionAggregate{}}
 
 	code, data := serveAnalytics(t, repo, "/analytics?period=week&weekOffset=1")
 
@@ -112,6 +114,12 @@ func TestGetAnalyticsHandler_PassesPeriodThrough(t *testing.T) {
 	if repo.aggCalls != 1 {
 		t.Fatalf("period=week must read the scoped aggregate exactly once, got %d", repo.aggCalls)
 	}
+	if data.Period != "week" {
+		t.Fatalf("period echoed = %q, want week", data.Period)
+	}
+	if data.Overview.Type != entity.OverviewWeekly || data.Overview.Weekly == nil {
+		t.Fatalf("overview = %+v, want weekly branch", data.Overview)
+	}
 	if data.SpeedInsight.TimeDistribution != (entity.TimeDistribution{}) {
 		t.Fatalf("empty scoped range must yield an all-zero distribution, got %+v", data.SpeedInsight.TimeDistribution)
 	}
@@ -120,11 +128,11 @@ func TestGetAnalyticsHandler_PassesPeriodThrough(t *testing.T) {
 	}
 }
 
-// TestGetAnalyticsHandler_NonEmptyPeriodWins proves a non-empty scoped aggregate
-// overrides the legacy distribution for the selected period.
-func TestGetAnalyticsHandler_NonEmptyPeriodWins(t *testing.T) {
+// TestGetAnalyticsHandler_ScopedAggregateWins proves the tab's own range is what
+// feeds speedInsight, not the daily-stats distribution.
+func TestGetAnalyticsHandler_ScopedAggregateWins(t *testing.T) {
 	repo := &periodRepo{
-		legacy: entity.TimeDistribution{Subuh: 9000},
+		dist: entity.TimeDistribution{Subuh: 9000},
 		scoped: entity.TimeDistributionAggregate{
 			TotalSeconds: 300,
 			TotalPages:   3,
@@ -141,24 +149,63 @@ func TestGetAnalyticsHandler_NonEmptyPeriodWins(t *testing.T) {
 		t.Fatalf("scoped distribution should be isya 100%%, got %+v", data.SpeedInsight.TimeDistribution)
 	}
 	if data.SpeedInsight.TimeDistribution.Subuh != 0 {
-		t.Fatalf("legacy subuh must not leak into a scoped period, got %d", data.SpeedInsight.TimeDistribution.Subuh)
+		t.Fatalf("daily-stats subuh must not leak into a scoped period, got %d", data.SpeedInsight.TimeDistribution.Subuh)
 	}
 }
 
-// TestGetAnalyticsHandler_WithoutPeriodKeepsLegacy proves that omitting period
-// keeps the legacy fold and never consults the scoped aggregate.
-func TestGetAnalyticsHandler_WithoutPeriodKeepsLegacy(t *testing.T) {
-	repo := &periodRepo{legacy: entity.TimeDistribution{Subuh: 9000}}
+// TestGetAnalyticsHandler_YearPeriodRendersTwelveMonths proves the yearly tab is
+// served by the same endpoint via ?period=year.
+func TestGetAnalyticsHandler_YearPeriodRendersTwelveMonths(t *testing.T) {
+	repo := &periodRepo{}
 
-	code, data := serveAnalytics(t, repo, "/analytics?weekOffset=1")
+	year := timeutil.Today().Year() - 1
+	code, data := serveAnalytics(t, repo, "/analytics?period=year&year="+strconv.Itoa(year))
 
 	if code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", code)
 	}
-	if repo.aggCalls != 0 {
-		t.Fatalf("no period must not read the scoped aggregate, got %d calls", repo.aggCalls)
+	if data.Overview.Type != entity.OverviewYearly || data.Overview.Yearly == nil {
+		t.Fatalf("overview = %+v, want yearly branch", data.Overview)
 	}
-	if data.SpeedInsight.TimeDistribution.Subuh != 100 {
-		t.Fatalf("legacy fold expected subuh 100%%, got %+v", data.SpeedInsight.TimeDistribution)
+	if len(data.Overview.Yearly.Months) != 12 {
+		t.Fatalf("months = %d, want 12", len(data.Overview.Yearly.Months))
+	}
+	wantStart := time.Date(year, 1, 1, 0, 0, 0, 0, time.UTC)
+	wantEnd := time.Date(year, 12, 31, 0, 0, 0, 0, time.UTC)
+	if !repo.rangeFrom.Equal(wantStart) || !repo.rangeTo.Equal(wantEnd) {
+		t.Fatalf("aggregate range = %s..%s, want full year", repo.rangeFrom, repo.rangeTo)
+	}
+}
+
+// TestGetAnalyticsHandler_YearPeriodRejectsFutureYear proves the future-year
+// guard survived the merge into the single endpoint.
+func TestGetAnalyticsHandler_YearPeriodRejectsFutureYear(t *testing.T) {
+	repo := &periodRepo{}
+
+	code, _ := serveAnalytics(t, repo, "/analytics?period=year&year=9999")
+
+	if code == http.StatusOK {
+		t.Fatal("future year must not return 200")
+	}
+}
+
+// TestGetAnalyticsHandler_MissingPeriodDefaultsToAll proves an absent period is
+// treated as the all-time tab instead of guessing a range.
+func TestGetAnalyticsHandler_MissingPeriodDefaultsToAll(t *testing.T) {
+	repo := &periodRepo{}
+
+	code, data := serveAnalytics(t, repo, "/analytics")
+
+	if code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", code)
+	}
+	if data.Period != "all" {
+		t.Fatalf("period = %q, want all", data.Period)
+	}
+	if data.Overview.Type != entity.OverviewAllTime {
+		t.Fatalf("overview type = %q, want allTime", data.Overview.Type)
+	}
+	if len(data.CompletedPlans) != 1 {
+		t.Fatalf("all tab must carry completedPlans, got %d", len(data.CompletedPlans))
 	}
 }

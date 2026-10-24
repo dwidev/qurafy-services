@@ -72,6 +72,15 @@ func (s *Service) GetAnalytics(ctx context.Context, userID string, params Analyt
 	if targetYear <= 0 {
 		targetYear = today.Year()
 	}
+	// Tab tahun menjanjikan 12 bucket untuk tahun kalender yang sudah berjalan,
+	// jadi tahun masa depan ditolak alih-alih dirender sebagai 12 bulan kosong.
+	// Tahun lampau tetap boleh (retrospektif Pro).
+	if params.Period == periodYear && targetYear > today.Year() {
+		return entity.AnalyticsData{}, apperror.WithMessage(
+			apperror.ErrInvalidRequest,
+			"year cannot be in the future",
+		)
+	}
 
 	days := params.Days
 	if days <= 0 {
@@ -106,12 +115,12 @@ func (s *Service) GetAnalytics(ctx context.Context, userID string, params Analyt
 		weekOffset = maxWeekOffset
 	}
 
-	// period scopes the speed insight. An unknown value falls back to the legacy
-	// behaviour (empty) rather than erroring, so a bad query string can never
-	// break the whole analytics payload.
+	// period memilih tab sekaligus bentuk overview yang dikirim. Nilai kosong
+	// atau tak dikenal diperlakukan sebagai "all": itu perilaku paling aman
+	// karena tidak mengklaim satu rentang yang tidak diminta klien.
 	period := normalizePeriod(params.Period)
 
-	cacheKey := fmt.Sprintf("analytics:global:%s:%s:%d:%d:%d:%d:%d:%s", userID, today.Format(timeutil.DateFormat), targetMonth, targetYear, weekOffset, days, recentLimit, period)
+	cacheKey := fmt.Sprintf("analytics:v2:%s:%s:%d:%d:%d:%d:%d:%s", userID, today.Format(timeutil.DateFormat), targetMonth, targetYear, weekOffset, days, recentLimit, period)
 	if s.cache != nil {
 		if cached, found, err := s.cache.Get(ctx, cacheKey); err == nil && found && cached != "" {
 			var data entity.AnalyticsData
@@ -123,16 +132,6 @@ func (s *Service) GetAnalytics(ctx context.Context, userID string, params Analyt
 	monthStart := time.Date(targetYear, time.Month(targetMonth), 1, 0, 0, 0, 0, time.UTC)
 	monthEnd := monthStart.AddDate(0, 1, -1)
 
-	daysStart := today.AddDate(0, 0, -(days - 1))
-	queryStart := daysStart
-	if monthStart.Before(queryStart) {
-		queryStart = monthStart
-	}
-	queryEnd := today
-	if monthEnd.After(queryEnd) {
-		queryEnd = monthEnd
-	}
-
 	// Weekly view follows weekOffset; when weekOffset > 0 the range is the full
 	// Monday-Sunday of that past week, otherwise it runs up to today like before.
 	thisWeekStart, thisWeekEnd := timeutil.ThisWeekRange(today)
@@ -142,14 +141,6 @@ func (s *Service) GetAnalytics(ctx context.Context, userID string, params Analyt
 		prevStart, prevEnd := timeutil.WeekRangeOffset(today, weekOffset+1)
 		thisWeekStart, thisWeekEnd = weekStart, weekEnd
 		lastWeekStart, lastWeekEnd = prevStart, prevEnd
-	}
-
-	// widen the dailyStats window so a back-dated week is always covered
-	if thisWeekStart.Before(queryStart) {
-		queryStart = thisWeekStart
-	}
-	if lastWeekStart.Before(queryStart) {
-		queryStart = lastWeekStart
 	}
 
 	// Monthly comparison follows the selected month. The current month keeps the
@@ -163,6 +154,19 @@ func (s *Service) GetAnalytics(ctx context.Context, userID string, params Analyt
 		lastMonthStart, lastMonthEnd = prevStart, prevEnd
 	}
 
+	// Satu rentang per periode: seluruh query dan komputasi memakai rentang ini,
+	// sehingga tab yang dipilih tidak pernah membaca atau menghitung periode lain.
+	window := resolvePeriodWindow(period, periodWindowInput{
+		today:        today,
+		year:         targetYear,
+		monthStart:   monthStart,
+		monthEnd:     monthEnd,
+		thisWeekFrom: thisWeekStart,
+		thisWeekTo:   thisWeekEnd,
+		lastWeekFrom: lastWeekStart,
+		days:         days,
+	})
+
 	summary, err := s.repo.FindSummary(ctx, userID, today)
 	if err != nil {
 		return entity.AnalyticsData{}, err
@@ -171,58 +175,78 @@ func (s *Service) GetAnalytics(ctx context.Context, userID string, params Analyt
 	pauseRanges := s.pauseRanges(ctx, userID)
 	applyStreakStaleness(&summary, today, pauseRanges)
 
-	dailyStats, totalDistSeconds, err := s.repo.FindDailyStatsRange(ctx, userID, queryStart, queryEnd)
+	dailyStats, _, err := s.repo.FindDailyStatsRange(ctx, userID, window.queryStart, window.queryEnd)
 	if err != nil {
 		return entity.AnalyticsData{}, err
 	}
 
-	comparison, err := s.repo.GetComparison(
-		ctx,
-		userID,
-		thisWeekStart, thisWeekEnd,
-		lastWeekStart, lastWeekEnd,
-		thisMonthStart, thisMonthEnd,
-		lastMonthStart, lastMonthEnd,
-	)
+	speedInsight, err := s.speedInsightForRange(ctx, userID, window.insightStart, window.insightEnd)
 	if err != nil {
 		return entity.AnalyticsData{}, err
 	}
-
-	recentSessions, err := s.repo.FindRecentSessions(ctx, userID, recentLimit)
-	if err != nil {
-		return entity.AnalyticsData{}, err
-	}
-
-	completedPlans, err := s.repo.FindCompletedPlans(ctx, userID)
-	if err != nil {
-		return entity.AnalyticsData{}, err
-	}
-
-	speedInsight, err := s.speedInsightForPeriod(ctx, userID, period, periodContext{
-		today:                     today,
-		targetYear:                targetYear,
-		monthStart:                monthStart,
-		monthEnd:                  monthEnd,
-		thisWeekStart:             thisWeekStart,
-		thisWeekEnd:               thisWeekEnd,
-		summaryReadingSeconds:     summary.TotalReading.Seconds,
-		summaryPagesRead:          summary.TotalPagesRead,
-		legacyDistributionSeconds: totalDistSeconds,
-	})
-	if err != nil {
-		return entity.AnalyticsData{}, err
-	}
-	weeklyOverview := computeWeeklyOverview(thisWeekStart, today, dailyStats)
-	monthlyOverview := computeMonthlyOverview(monthStart, monthEnd, today, dailyStats, pauseRanges)
 
 	result := entity.AnalyticsData{
-		Summary:         summary,
-		WeeklyOverview:  weeklyOverview,
-		MonthlyOverview: monthlyOverview,
-		SpeedInsight:    speedInsight,
-		Comparison:      comparison,
-		RecentSessions:  recentSessions,
-		CompletedPlans:  completedPlans,
+		Period:       period,
+		Range:        entity.Range{Start: window.insightStart.Format(timeutil.DateFormat), End: window.insightEnd.Format(timeutil.DateFormat)},
+		Summary:      summary,
+		SpeedInsight: speedInsight,
+	}
+
+	// Hanya cabang yang dipilih yang di-query dan dihitung. Tab minggu tidak
+	// membayar 12 bucket tahunan, dan tab tahun tidak membayar kalender bulanan.
+	switch period {
+	case periodWeek:
+		comparison, cmpErr := s.repo.GetComparison(
+			ctx,
+			userID,
+			thisWeekStart, thisWeekEnd,
+			lastWeekStart, lastWeekEnd,
+			thisMonthStart, thisMonthEnd,
+			lastMonthStart, lastMonthEnd,
+		)
+		if cmpErr != nil {
+			return entity.AnalyticsData{}, cmpErr
+		}
+
+		recentSessions, sessErr := s.repo.FindRecentSessions(ctx, userID, recentLimit)
+		if sessErr != nil {
+			return entity.AnalyticsData{}, sessErr
+		}
+
+		weekly := computeWeeklyOverview(thisWeekStart, today, dailyStats)
+		result.Overview = entity.AnalyticsOverview{Type: entity.OverviewWeekly, Weekly: &weekly}
+		result.Comparison = &comparison
+		result.RecentSessions = recentSessions
+
+	case periodMonth:
+		comparison, cmpErr := s.repo.GetComparison(
+			ctx,
+			userID,
+			thisWeekStart, thisWeekEnd,
+			lastWeekStart, lastWeekEnd,
+			thisMonthStart, thisMonthEnd,
+			lastMonthStart, lastMonthEnd,
+		)
+		if cmpErr != nil {
+			return entity.AnalyticsData{}, cmpErr
+		}
+
+		monthly := computeMonthlyOverview(monthStart, monthEnd, today, dailyStats, pauseRanges)
+		result.Overview = entity.AnalyticsOverview{Type: entity.OverviewMonthly, Monthly: &monthly}
+		result.Comparison = &comparison
+
+	case periodYear:
+		yearly := computeYearlyOverview(targetYear, today, dailyStats)
+		result.Overview = entity.AnalyticsOverview{Type: entity.OverviewYearly, Yearly: &yearly}
+
+	default: // periodAll
+		completedPlans, plansErr := s.repo.FindCompletedPlans(ctx, userID)
+		if plansErr != nil {
+			return entity.AnalyticsData{}, plansErr
+		}
+
+		result.Overview = entity.AnalyticsOverview{Type: entity.OverviewAllTime}
+		result.CompletedPlans = completedPlans
 	}
 
 	if s.cache != nil {
@@ -232,6 +256,78 @@ func (s *Service) GetAnalytics(ctx context.Context, userID string, params Analyt
 	}
 
 	return result, nil
+}
+
+// periodWindowInput membawa tanggal yang sudah diresolusi GetAnalytics agar
+// resolver rentang tetap fungsi murni dan mudah dites.
+type periodWindowInput struct {
+	today        time.Time
+	year         int
+	monthStart   time.Time
+	monthEnd     time.Time
+	thisWeekFrom time.Time
+	thisWeekTo   time.Time
+	lastWeekFrom time.Time
+	days         int
+}
+
+// periodWindow adalah rentang efektif satu periode. queryStart/queryEnd adalah
+// jendela yang ditarik dari dailyStats (cukup lebar untuk grafik dan
+// perbandingan), sedangkan insightStart/insightEnd adalah rentang yang benar-
+// benar diwakili speedInsight — keduanya sering sama, kecuali pada tab minggu
+// yang juga perlu minggu sebelumnya untuk delta.
+type periodWindow struct {
+	queryStart   time.Time
+	queryEnd     time.Time
+	insightStart time.Time
+	insightEnd   time.Time
+}
+
+func resolvePeriodWindow(period string, in periodWindowInput) periodWindow {
+	switch period {
+	case periodWeek:
+		// Grafik mingguan butuh minggu berjalan plus minggu sebelumnya untuk
+		// delta; insight hanya memakai minggu berjalan.
+		queryStart := in.lastWeekFrom
+		if in.thisWeekFrom.Before(queryStart) {
+			queryStart = in.thisWeekFrom
+		}
+		return periodWindow{
+			queryStart:   queryStart,
+			queryEnd:     in.thisWeekTo,
+			insightStart: in.thisWeekFrom,
+			insightEnd:   in.thisWeekTo,
+		}
+
+	case periodMonth:
+		queryStart := in.monthStart
+		if in.lastWeekFrom.Before(queryStart) {
+			queryStart = in.lastWeekFrom
+		}
+		if in.thisWeekFrom.Before(queryStart) {
+			queryStart = in.thisWeekFrom
+		}
+		return periodWindow{
+			queryStart:   queryStart,
+			queryEnd:     in.monthEnd,
+			insightStart: in.monthStart,
+			insightEnd:   in.monthEnd,
+		}
+
+	case periodYear:
+		start := time.Date(in.year, time.January, 1, 0, 0, 0, 0, time.UTC)
+		end := time.Date(in.year, time.December, 31, 0, 0, 0, 0, time.UTC)
+		return periodWindow{queryStart: start, queryEnd: end, insightStart: start, insightEnd: end}
+
+	default: // periodAll
+		start := time.Date(1, time.January, 1, 0, 0, 0, 0, time.UTC)
+		return periodWindow{
+			queryStart:   start,
+			queryEnd:     in.today,
+			insightStart: start,
+			insightEnd:   time.Date(9999, time.December, 31, 0, 0, 0, 0, time.UTC),
+		}
+	}
 }
 
 func computeSpeedInsight(totalSeconds, totalPages int, distSeconds entity.TimeDistribution) entity.SpeedInsight {
@@ -303,9 +399,10 @@ func computeSpeedInsight(totalSeconds, totalPages int, distSeconds entity.TimeDi
 	}
 }
 
-// normalizePeriod maps a raw period query value to one of the accepted periods,
-// or "" for the legacy (whole-window) behaviour. Unknown values fall back to ""
-// so a typo degrades to the old payload instead of failing the request.
+// normalizePeriod maps a raw period query value to one of the accepted periods.
+// An unknown or empty value becomes "all", the only period that does not claim a
+// range the client never asked for; a typo therefore degrades to a valid tab
+// instead of failing the whole payload.
 func normalizePeriod(raw string) string {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case periodWeek:
@@ -314,57 +411,15 @@ func normalizePeriod(raw string) string {
 		return periodMonth
 	case periodYear:
 		return periodYear
-	case periodAll:
+	default:
 		return periodAll
-	default:
-		return ""
 	}
 }
 
-// periodContext carries the already-resolved dates and totals the period-scoped
-// speed insight needs, so the range resolver stays a pure function.
-type periodContext struct {
-	today                     time.Time
-	targetYear                int
-	monthStart                time.Time
-	monthEnd                  time.Time
-	thisWeekStart             time.Time
-	thisWeekEnd               time.Time
-	summaryReadingSeconds     int
-	summaryPagesRead          int
-	legacyDistributionSeconds entity.TimeDistribution
-}
-
-// periodRange resolves the inclusive date range a period covers. The second
-// return is false for the legacy "" period, which keeps folding the whole
-// dailyStats window instead of a single range.
-func periodRange(period string, rc periodContext) (start, end time.Time, ok bool) {
-	switch period {
-	case periodWeek:
-		return rc.thisWeekStart, rc.thisWeekEnd, true
-	case periodMonth:
-		return rc.monthStart, rc.monthEnd, true
-	case periodYear:
-		return time.Date(rc.targetYear, time.January, 1, 0, 0, 0, 0, time.UTC),
-			time.Date(rc.targetYear, time.December, 31, 0, 0, 0, 0, time.UTC), true
-	case periodAll:
-		return time.Date(1, time.January, 1, 0, 0, 0, 0, time.UTC),
-			time.Date(9999, time.December, 31, 0, 0, 0, 0, time.UTC), true
-	default:
-		return time.Time{}, time.Time{}, false
-	}
-}
-
-// speedInsightForPeriod builds the speed insight scoped to the selected period.
-// With period "" it keeps the legacy fold of the whole dailyStats window; with a
-// period it reads one indexed aggregate for that range, so a week/month/year/all
-// view never loads rows outside it.
-func (s *Service) speedInsightForPeriod(ctx context.Context, userID, period string, rc periodContext) (entity.SpeedInsight, error) {
-	start, end, scoped := periodRange(period, rc)
-	if !scoped {
-		return computeSpeedInsight(rc.summaryReadingSeconds, rc.summaryPagesRead, rc.legacyDistributionSeconds), nil
-	}
-
+// speedInsightForRange reads one indexed aggregate for the given range, so a
+// week/month/year/all view never loads rows outside it. The range always comes
+// from periodWindow, so there is no legacy whole-window fallback any more.
+func (s *Service) speedInsightForRange(ctx context.Context, userID string, start, end time.Time) (entity.SpeedInsight, error) {
 	aggregate, err := s.repo.FindTimeDistributionAggregate(ctx, userID, start, end)
 	if err != nil {
 		return entity.SpeedInsight{}, err
@@ -528,7 +583,7 @@ func computeMonthlyOverview(monthStart, monthEnd, today time.Time, dailyStats []
 		}
 
 		// Total harian (durasi & halaman) = gabungan personal + grup, konsisten
-		// dengan yearly (GetYearlyAnalytics) yang menjumlahkan seluruh dailyStats
+		// dengan overview tahunan yang menjumlahkan seluruh dailyStats
 		// tanpa memilah scope. dailyDurSec menyimpan gabungan untuk weeksBreakdown.
 		totalDaySec := durSec + groupSec
 		totalDayPages := pages + groupPages

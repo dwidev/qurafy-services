@@ -234,7 +234,6 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 			analytics.Use(dependencies.AuthMiddleware)
 
 			analytics.Get("/", dependencies.Analytics.GetAnalytics)
-			analytics.Get("/yearly", dependencies.Analytics.GetYearlyAnalytics)
 		})
 
 		api.Route("/calendar", func(calendar chi.Router) {

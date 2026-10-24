@@ -99,7 +99,7 @@ Business rule di balik tiap endpoint (kenapa suatu validasi ada, bagaimana cara 
   - [7.6 Batch Verse Status Check](#76-batch-verse-status-check)
 - [8. Analytics (`/api/v1/analytics`)](#8-analytics-apiv1analytics)
   - [8.1 Get Global Analytics](#81-get-global-analytics)
-  - [8.2 Get Yearly Analytics](#82-get-yearly-analytics)
+  - [8.2 Analytics Tahunan (`overview.type = "yearly"`)](#82-analytics-tahunan-overviewtype--yearly)
   - [8.3 Get Weekly Recap](#83-get-weekly-recap)
 - [11. Calendar (`/api/v1/calendar`)](#11-calendar-apiv1calendar)
   - [11.0 Aturan data bersama](#110-aturan-data-bersama)
@@ -3857,11 +3857,20 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
   - `weekOffset` (integer, opsional, default: 0; `0` = minggu ini, `1` = minggu lalu, dst. Nilai negatif di-clamp ke 0)
   - `days` (integer, opsional, default: 35, min: 7, max: 90)
   - `recentLimit` (integer, opsional, default: 5, max: 20)
-  - `period` (string, opsional: `week` | `month` | `year` | `all`). Membatasi rentang hitung `speedInsight` (`timeDistribution`, `primeTimeWindow`, `averageMinutesPerPage`) ke periode itu saja — `week` = minggu aktif (Senin–hari ini, atau Senin–Minggu penuh bila `weekOffset > 0`), `month` = bulan `month`/`year` terpilih, `year` = 1 Jan–31 Des tahun `year`, `all` = seluruh sesi. Tanpa `period` (atau nilai tak dikenal) berlaku perilaku lama: seluruh jendela `dailyStats`. Bentuk respons **tidak berubah**; hanya nilai insight yang berbeda sesuai rentang.
+  - `period` (string, **wajib**: `week` | `month` | `year` | `all`). Memilih tab **dan** bentuk `overview` yang dikirim. `week` = minggu aktif (Senin–hari ini, atau Senin–Minggu penuh bila `weekOffset > 0`); `month` = bulan `month`/`year` terpilih; `year` = tahun kalender `year` sebagai **12 bucket bulan**; `all` = sepanjang waktu. Nilai kosong/tak dikenal dinormalisasi ke `all`. Rentang yang dipakai `speedInsight` **selalu sama** dengan rentang `overview`, jadi tab kosong menghasilkan distribusi semua `0`.
 
 > **Backdate:** kirim `month` + `year` untuk melihat bulan lampau (mis. `?month=3&year=2025`) dan/atau `weekOffset` untuk melihat minggu lampau (mis. `?weekOffset=1`). Bulan/minggu lampau dirender sebagai periode penuh (bulan penuh / Senin–Minggu penuh), dan objek `comparison` mengikuti periode yang dipilih.
 
-> **Prayer distribution per periode:** kirim `period` agar `speedInsight.timeDistribution` mewakili "waktu favorit membaca" untuk rentang yang sedang dilihat (mis. `?period=week&weekOffset=1` → minggu lalu, `?period=month` → bulan ini, `?period=year` → tahun ini, `?period=all` → sepanjang waktu). `week` mengikuti `weekOffset`, jadi minggu kosong menghasilkan distribusi semua 0 dan `primeTimeWindow` kosong. **Tanpa `period`** distribusi memakai gabungan (perilaku lama) dan akan tetap terisi walau minggu terpilih kosong. Dihitung dari rollup harian dalam rentang itu dengan satu query agregat terindex.
+> **Prayer distribution per periode:** `speedInsight.timeDistribution` selalu mewakili rentang `period` yang diminta (mis. `?period=week&weekOffset=1` → minggu lalu, `?period=month` → bulan ini, `?period=year` → tahun ini, `?period=all` → sepanjang waktu). `week` mengikuti `weekOffset`, jadi minggu kosong menghasilkan distribusi semua 0 dan `primeTimeWindow` kosong. Tidak ada lagi mode "gabungan": periode selalu eksplisit. Dihitung dari rollup harian dalam rentang itu dengan satu query agregat terindex.
+
+> **Bentuk respons per tab (`overview`):** `overview.type` menentukan cabang yang terisi — `weekly` (`overview.weekly`: 7 bar), `monthly` (`overview.monthly`: kalender + `weeksBreakdown`), `yearly` (`overview.yearly`: 12 bucket bulan), atau `allTime` (tanpa rincian rentang). **Field yang tidak relevan tidak dikirim sama sekali (bukan `null`)**, jadi:
+>
+> - `comparison` hanya ada pada `week` dan `month`.
+> - `recentSessions` hanya ada pada `week`.
+> - `completedPlans` hanya ada pada `all`.
+> - `overview.weekly` / `overview.monthly` / `overview.yearly` hanya salah satu yang hadir.
+>
+> Top-level selalu berisi `period`, `range` (`{ start, end }`), `summary`, `speedInsight`, dan `overview`. Server hanya meng-query dan menghitung cabang yang dipilih, sehingga tab `week` tidak membayar 12 bucket tahunan.
 
 > **Catatan Durasi untuk Klien Mobile:**
 >
@@ -3889,6 +3898,8 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
   "code": "200",
   "message": "success",
   "data": {
+    "period": "week",
+    "range": { "start": "2026-09-15", "end": "2026-09-21" },
     "summary": {
       "totalReading": {
         "seconds": 259200,
@@ -3904,7 +3915,9 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
       "longestStreak": 14,
       "lastActiveDate": "2026-09-18"
     },
-    "weeklyOverview": {
+    "overview": {
+      "type": "weekly",
+      "weekly": {
       "weekRange": "15 - 21 Sep 2026",
       "totalDuration": {
         "seconds": 15480,
@@ -3985,97 +3998,7 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
           "isToday": true
         }
       ]
-    },
-    "monthlyOverview": {
-      "month": "September",
-      "year": 2026,
-      "monthLabel": "1 - 30 September 2026",
-      "totalDuration": {
-        "seconds": 66600,
-        "minutes": 1110,
-        "hours": 18.5
-      },
-      "totalPagesRead": 255,
-      "totalVersesRead": 1820,
-      "juzEstimate": 12.8,
-      "completionPercentage": 42,
-      "weeksBreakdown": [
-        {
-          "weekNumber": 1,
-          "label": "1 - 7 Sep",
-          "pagesRead": 66,
-          "duration": { "seconds": 12600, "minutes": 210, "hours": 3.5 },
-          "activeDays": 7
-        },
-        {
-          "weekNumber": 2,
-          "label": "8 - 14 Sep",
-          "pagesRead": 65,
-          "duration": { "seconds": 12600, "minutes": 210, "hours": 3.5 },
-          "activeDays": 6
-        },
-        {
-          "weekNumber": 3,
-          "label": "15 - 21 Sep",
-          "pagesRead": 70,
-          "duration": { "seconds": 12600, "minutes": 210, "hours": 3.5 },
-          "activeDays": 6
-        },
-        {
-          "weekNumber": 4,
-          "label": "22 - 30 Sep",
-          "pagesRead": 70,
-          "duration": { "seconds": 12600, "minutes": 210, "hours": 3.5 },
-          "activeDays": 5
-        }
-      ],
-      "calendar": [
-        {
-          "date": "2026-09-01",
-          "dayNumber": 1,
-          "status": "completed",
-          "duration": { "seconds": 1500, "minutes": 25, "hours": 0.4 },
-          "groupDuration": { "seconds": 300, "minutes": 5, "hours": 0.1 },
-          "pagesRead": 8,
-          "groupPagesRead": 2
-        },
-        {
-          "date": "2026-09-02",
-          "dayNumber": 2,
-          "status": "missed",
-          "duration": { "seconds": 0, "minutes": 0, "hours": 0 },
-          "groupDuration": { "seconds": 0, "minutes": 0, "hours": 0 },
-          "pagesRead": 0,
-          "groupPagesRead": 0
-        },
-        {
-          "date": "2026-09-21",
-          "dayNumber": 21,
-          "status": "today",
-          "duration": { "seconds": 1200, "minutes": 20, "hours": 0.3 },
-          "groupDuration": { "seconds": 0, "minutes": 0, "hours": 0 },
-          "pagesRead": 8,
-          "groupPagesRead": 0
-        },
-        {
-          "date": "2026-09-22",
-          "dayNumber": 22,
-          "status": "upcoming",
-          "duration": { "seconds": 0, "minutes": 0, "hours": 0 },
-          "groupDuration": { "seconds": 0, "minutes": 0, "hours": 0 },
-          "pagesRead": 0,
-          "groupPagesRead": 0
-        },
-        {
-          "date": "2026-09-23",
-          "dayNumber": 23,
-          "status": "paused",
-          "duration": { "seconds": 0, "minutes": 0, "hours": 0 },
-          "groupDuration": { "seconds": 0, "minutes": 0, "hours": 0 },
-          "pagesRead": 0,
-          "groupPagesRead": 0
-        }
-      ]
+      }
     },
     "speedInsight": {
       "averageMinutesPerPage": 3.5,
@@ -4173,75 +4096,81 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
         "versesRead": 46,
         "isCompleted": true
       }
-    ],
-    "completedPlans": [
-      {
-        "id": "plan-completed-001",
-        "title": "Khatam Ramadhan 1447H",
-        "totalDays": 30,
-        "totalReading": { "seconds": 45000, "minutes": 750, "hours": 12.5 },
-        "completedAt": "2026-03-20T18:00:00+07:00"
-      }
     ]
   }
 }
 ```
 
-### 8.2 Get Yearly Analytics
+### 8.2 Analytics Tahunan (`overview.type = "yearly"`)
 
-Mengembalikan agregasi tilawah per bulan kalender untuk satu tahun. Dibatasi ke Pro.
+Tab tahunan **tidak lagi memakai endpoint terpisah**. `GET /api/v1/analytics/yearly` **dihapus**; gunakan endpoint yang sama dengan `period=year`:
 
-- **Endpoint:** `GET /api/v1/analytics/yearly`
+- **Endpoint:** `GET /api/v1/analytics?period=year&year=YYYY`
 - **Auth:** Bearer Token
 - **Headers:** `X-Timezone: Asia/Jakarta` (opsional, default: Asia/Jakarta)
 - **Query Parameters:**
-  - `year` (integer, opsional, default: tahun berjalan menurut `X-Timezone`)
+  - `period=year` (**wajib** untuk tab tahunan)
+  - `year` (integer, opsional, default: tahun berjalan menurut `X-Timezone`; tahun masa depan ditolak `422 INVALID_REQUEST`)
 
-**Response `200 OK`:**
+**Response `200 OK` (dipotong pada bagian `overview`):**
 
 ```json
 {
   "code": "200",
   "message": "success",
   "data": {
-    "year": 2026,
-    "totals": {
-      "totalDuration": { "seconds": 86400, "minutes": 1440, "hours": 24 },
-      "totalPagesRead": 240,
-      "totalSessionsCount": 120,
-      "activeDays": 96
+    "period": "year",
+    "range": { "start": "2026-01-01", "end": "2026-12-31" },
+    "summary": { "totalReading": { "seconds": 86400, "minutes": 1440, "hours": 24 }, "totalPagesRead": 240 },
+    "speedInsight": {
+      "averageMinutesPerPage": 0.4,
+      "primeTimeWindow": "Ba'da Subuh",
+      "timeDistribution": { "subuh": 40, "dhuha": 5, "dzuhur": 15, "ashar": 15, "maghrib": 20, "isya": 5, "night": 0 }
     },
-    "months": [
-      {
-        "monthNumber": 10,
-        "month": "Oktober",
-        "isAvailable": true,
-        "totalDuration": { "seconds": 3600, "minutes": 60, "hours": 1 },
-        "totalPagesRead": 20,
-        "totalSessionsCount": 5,
-        "activeDays": 4
-      },
-      {
-        "monthNumber": 11,
-        "month": "November",
-        "isAvailable": false,
-        "totalDuration": null,
-        "totalPagesRead": null,
-        "totalSessionsCount": null,
-        "activeDays": null
+    "overview": {
+      "type": "yearly",
+      "yearly": {
+        "year": 2026,
+        "totals": {
+          "totalDuration": { "seconds": 86400, "minutes": 1440, "hours": 24 },
+          "totalPagesRead": 240,
+          "totalSessionsCount": 120,
+          "activeDays": 96
+        },
+        "months": [
+          {
+            "monthNumber": 10,
+            "month": "Oktober",
+            "isAvailable": true,
+            "totalDuration": { "seconds": 3600, "minutes": 60, "hours": 1 },
+            "totalPagesRead": 20,
+            "totalSessionsCount": 5,
+            "activeDays": 4
+          },
+          {
+            "monthNumber": 11,
+            "month": "November",
+            "isAvailable": false,
+            "totalDuration": null,
+            "totalPagesRead": null,
+            "totalSessionsCount": null,
+            "activeDays": null
+          }
+        ]
       }
-    ]
+    }
   }
 }
 ```
 
-_(Catatan: `months` selalu berisi tepat 12 entri (`1`–`12`). Saat `isAvailable` bernilai `false` — bulan yang belum berjalan — seluruh field metriknya bernilai `null`, sehingga bulan depan tidak pernah dihitung sebagai terlewat. `?year` yang dihilangkan berdefault tahun berjalan menurut `X-Timezone`.)_
+_(Catatan: `overview.yearly.months` selalu berisi tepat 12 entri (`1`–`12`). Saat `isAvailable` bernilai `false` — bulan yang belum berjalan — seluruh field metriknya bernilai `null`, sehingga bulan depan tidak pernah dihitung sebagai terlewat. Pada tab tahunan, `comparison`, `recentSessions`, dan `completedPlans` **tidak dikirim** karena tidak relevan.)_
 
 **Error:**
 
 | HTTP | Code | Kapan |
 | --- | --- | --- |
 | `422` | `ANALYTICS_PRO_REQUIRED` | Pengguna bukan Pro atau entitlement belum tersedia |
+| `422` | `INVALID_REQUEST` | `year` adalah tahun masa depan |
 
 ### 8.3 Get Weekly Recap
 
@@ -4730,7 +4659,6 @@ GET    /api/v1/saved-verses/status?surahNumber=:surahNumber
 
 # Analytics & Statistics
 GET    /api/v1/analytics?days=:days&recentLimit=:recentLimit&month=:month&year=:year&weekOffset=:weekOffset
-GET    /api/v1/analytics/yearly?year=:year
 GET    /api/v1/recaps/weekly?weekStart=:weekStart
 # Bentuk tahunan ada di §8.2, rekap mingguan di §8.3. Keduanya dibatasi ke Pro
 # (422 ANALYTICS_PRO_REQUIRED / 422 WEEKLY_RECAP_PRO_REQUIRED).
