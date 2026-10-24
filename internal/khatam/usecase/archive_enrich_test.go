@@ -84,12 +84,14 @@ func TestArchive_EnrichesPrayerReflectionAndTotals(t *testing.T) {
 		t.Fatalf("expected the dawn and evening sessions in different windows, both %q", s1.PrayerWindow)
 	}
 
-	// The reflection is attached to the sessions of its day, ciphertext intact.
-	if s1.Reflection == nil || s1.Reflection.EncryptedContent != "cipher" || s1.Reflection.EncryptionIv == nil {
-		t.Fatalf("expected reflection attached to day-1 session, got %+v", s1.Reflection)
+	// The reflection is attached to the day, ciphertext intact, and shows up
+	// once per day rather than duplicated on every session.
+	day1 := got.ReadingHistory.Days[0]
+	if day1.Reflection == nil || day1.Reflection.EncryptedContent != "cipher" || day1.Reflection.EncryptionIv == nil {
+		t.Fatalf("expected reflection attached to day-1, got %+v", day1.Reflection)
 	}
-	if got.ReadingHistory.Days[0].Sessions[1].Reflection == nil {
-		t.Fatal("expected the day's reflection on every session of that day")
+	if got.ReadingHistory.Days[1].Reflection != nil {
+		t.Fatal("day without a reflection must have a nil reflection")
 	}
 	if got.ReadingHistory.Days[1].Sessions != nil && len(got.ReadingHistory.Days[1].Sessions) != 0 {
 		t.Fatalf("day without sessions must keep an empty sessions list")
@@ -116,8 +118,8 @@ func TestArchive_EnrichesPrayerReflectionAndTotals(t *testing.T) {
 	if totals.Sessions != 2 || totals.ReadingSeconds != 900 {
 		t.Errorf("session totals wrong: %+v", totals)
 	}
-	if totals.Reflections != 2 {
-		t.Errorf("reflections counted per session = %d, want 2", totals.Reflections)
+	if totals.Reflections != 1 {
+		t.Errorf("reflections counted per day = %d, want 1", totals.Reflections)
 	}
 	if totals.AvgSessionSeconds != 450 || totals.LongestSessionSecs != 600 {
 		t.Errorf("duration totals wrong: %+v", totals)

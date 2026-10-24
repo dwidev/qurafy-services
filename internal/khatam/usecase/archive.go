@@ -94,25 +94,19 @@ func (s *Service) archiveReflections(ctx context.Context, days []entity.KhatamAr
 }
 
 // decorateArchiveDays stamps each session with the prayer window it started in
-// and attaches the reflection of the day it belongs to. Reflections are unique
-// per schedule day, so every session of that day carries the same one.
+// and attaches the day's reflection. A reflection is unique per schedule day, so
+// it is set once on the day rather than copied onto every session.
 func decorateArchiveDays(days []entity.KhatamArchiveDay, reflections map[string]entity.ScheduleReflection, loc *time.Location) []entity.KhatamArchiveDay {
 	for i := range days {
 		day := &days[i]
 
-		var reflection *entity.ScheduleReflection
 		if stored, ok := reflections[day.ScheduleID]; ok {
 			value := stored
-			reflection = &value
+			day.Reflection = &value
 		}
 
 		for j := range day.Sessions {
-			session := &day.Sessions[j]
-			session.PrayerWindow = timeutil.PrayerWindowKey(session.StartedAt, loc)
-
-			if reflection != nil && session.Reflection == nil {
-				session.Reflection = reflection
-			}
+			day.Sessions[j].PrayerWindow = timeutil.PrayerWindowKey(day.Sessions[j].StartedAt, loc)
 		}
 	}
 
@@ -200,6 +194,12 @@ func buildArchiveTotals(days []entity.KhatamArchiveDay) entity.KhatamArchiveTota
 			totals.UnrecordedDays++
 		}
 
+		// A reflection is one per day, so it counts once here rather than once
+		// per session of the day.
+		if day.Reflection != nil {
+			totals.Reflections++
+		}
+
 		for _, session := range day.Sessions {
 			totals.Sessions++
 
@@ -215,10 +215,6 @@ func buildArchiveTotals(days []entity.KhatamArchiveDay) entity.KhatamArchiveTota
 			}
 
 			totals.PagesRead += sessionPages(session)
-
-			if session.Reflection != nil {
-				totals.Reflections++
-			}
 		}
 	}
 

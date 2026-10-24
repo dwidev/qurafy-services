@@ -1623,6 +1623,18 @@ _(Catatan: `schedules` berisi deretan jadwal baru dari hari resume sampai `targe
           "startPosition": { "page": 1, "surah": 1, "verse": 1, "juz": 1, "surahNameId": "Al-Fatihah", "surahNameArabic": "الفاتحة" },
           "endPosition": { "page": 21, "surah": 2, "verse": 141, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
           "status": "completed",
+          "reflection": {
+            "id": "r1234567-1234-5678-90ab-cdef12345678",
+            "scheduleId": "s1234567-1234-5678-90ab-cdef12345678",
+            "planId": "f8c3b2a1-1234-5678-90ab-cdef12345678",
+            "userId": "u1234567-1234-5678-90ab-cdef12345678",
+            "feelingEmoji": "😊",
+            "feelingLabel": "Tenang",
+            "encryptedContent": "base64-ciphertext...",
+            "encryptionIv": "base64-iv...",
+            "createdAt": "2026-09-06T08:45:00Z",
+            "updatedAt": "2026-09-06T08:45:00Z"
+          },
           "sessions": [
             {
               "sessionId": "ses-1234567-1234-5678-90ab-cdef12345678",
@@ -1632,19 +1644,7 @@ _(Catatan: `schedules` berisi deretan jadwal baru dari hari resume sampai `targe
               "startedAt": "2026-09-06T08:30:00Z",
               "endedAt": "2026-09-06T08:40:00Z",
               "durationSeconds": 600,
-              "prayerWindow": "subuh",
-              "reflection": {
-                "id": "r1234567-1234-5678-90ab-cdef12345678",
-                "scheduleId": "s1234567-1234-5678-90ab-cdef12345678",
-                "planId": "f8c3b2a1-1234-5678-90ab-cdef12345678",
-                "userId": "u1234567-1234-5678-90ab-cdef12345678",
-                "feelingEmoji": "😊",
-                "feelingLabel": "Tenang",
-                "encryptedContent": "base64-ciphertext...",
-                "encryptionIv": "base64-iv...",
-                "createdAt": "2026-09-06T08:45:00Z",
-                "updatedAt": "2026-09-06T08:45:00Z"
-              }
+              "prayerWindow": "subuh"
             }
           ]
         },
@@ -1683,10 +1683,10 @@ _(Catatan: `schedules` berisi deretan jadwal baru dari hari resume sampai `targe
 
 `days` diurutkan `scheduledDate` lalu `dayNumber`; `sessions` diurutkan `startedAt` lalu waktu pembuatan. Semua schedule yang masih tersimpan untuk plan disertakan, termasuk yang tidak memiliki sesi. `status` hanya mencerminkan nilai persisted (`completed`, `missed`, atau `null`); status turunan `paused` tidak ditambahkan pada arsip historis. `endedAt`, `durationSeconds`, `endPosition`, `prayerWindow`, dan `reflection` dapat `null`/kosong bila tidak tercatat.
 
+- `reflection` adalah tadabbur milik **hari** (schedule) dan berada di level `day`, bukan di tiap sesi — reflection unik per hari, jadi muncul sekali per hari. `encryptedContent` dan `encryptionIv` dikirim **apa adanya** (end-to-end terenkripsi); server tidak pernah mendekripsi. Bila tidak ada, field `reflection` dihilangkan (`omitempty`).
 - `prayerWindow` pada tiap sesi adalah window sholat saat sesi dimulai (dihitung dari `startedAt` pada timezone pengguna): `subuh`, `dhuha`, `dzuhur`, `ashar`, `maghrib`, `isya`, atau `night`.
-- `reflection` adalah tadabbur milik **hari** (schedule) sesi tersebut dan disertakan pada tiap sesi di hari yang sama. `encryptedContent` dan `encryptionIv` dikirim **apa adanya** (end-to-end terenkripsi); server tidak pernah mendekripsi.
 - `prayerDistribution` adalah objek ber-key window sholat, hanya memuat window yang benar-benar ada bacaan. `sessionsPct`/`secondsPct` dihitung dari total plan (dibulatkan ke bawah).
-- `totals.pagesRead` adalah jumlah halaman sesi (dihitung dari posisi), berbeda dari `archive.pagesRead` yang menghitung halaman unik pada rentang plan.
+- `totals.pagesRead` adalah jumlah halaman sesi (dihitung dari posisi), berbeda dari `archive.pagesRead` yang menghitung halaman unik pada rentang plan. `totals.reflections` menghitung reflection sekali per hari.
 - Data dirakit dengan 2 query konstan (header+history, lalu satu query batch reflection), berapa pun jumlah hari/sesi.
 
 - **Error:** `404 KHATAM_ARCHIVE_NOT_FOUND` bila plan tidak ada, bukan milik pengguna, belum completed, atau tidak memiliki waktu completion yang valid. Semua kondisi tersebut menggunakan respons sama.

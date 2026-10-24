@@ -109,6 +109,11 @@ type KhatamArchiveDay struct {
 	EndPosition   ReadingPosition        `json:"endPosition"`
 	Status        *ScheduleStatus        `json:"status"`
 	Sessions      []KhatamArchiveSession `json:"sessions"`
+	// Reflection is the tadabbur for this day, when one exists. Reflections are
+	// unique per schedule day, so it belongs to the day rather than to any one
+	// session — the client shows it once per day. The archive carries the
+	// ciphertext untouched: the server never decrypts.
+	Reflection *ScheduleReflection `json:"reflection,omitempty"`
 }
 
 type KhatamArchiveSession struct {
@@ -122,10 +127,6 @@ type KhatamArchiveSession struct {
 	// PrayerWindow is the prayer window the session started in, resolved from
 	// StartedAt so the client can show when the reading happened.
 	PrayerWindow string `json:"prayerWindow"`
-	// Reflection is the tadabbur attached to this session's schedule day, when
-	// one exists. Reflections are unique per schedule, and the archive carries
-	// the ciphertext untouched — the server never decrypts.
-	Reflection *ScheduleReflection `json:"reflection,omitempty"`
 }
 
 type KhatamArchiveExportRow struct {
