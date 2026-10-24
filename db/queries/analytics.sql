@@ -100,6 +100,49 @@ FROM user_daily_reading_stats
 WHERE user_id = $1 AND activity_date >= $2 AND activity_date <= $3
 ORDER BY activity_date DESC;
 
+-- name: FindUserTimeDistributionAggregate :one
+-- Satu baris agregat untuk satu rentang tanggal: total detik, total halaman, dan
+-- jumlah detik per window sholat. Dijumlahkan di SQL, sehingga tidak perlu
+-- menarik setiap baris harian ke aplikasi hanya untuk di-fold. Rentang memakai
+-- index (user_id, activity_date). Scope tidak difilter agar sama persis dengan
+-- FindUserDailyReadingStatsRange yang lama (personal + group).
+--
+-- Per-window SUM memakai jsonb_each_text sehingga menggandakan baris per key;
+-- total detik/halaman dihitung di CTE terpisah supaya tidak ikut tergandakan.
+WITH totals AS (
+    SELECT
+        COALESCE(SUM(ds.total_duration_seconds), 0)::bigint AS total_seconds,
+        COALESCE(SUM(ds.total_pages_read), 0)::bigint AS total_pages
+    FROM user_daily_reading_stats ds
+    WHERE ds.user_id = $1
+      AND ds.activity_date >= $2
+      AND ds.activity_date <= $3
+),
+windows AS (
+    SELECT
+        kv.key AS window_key,
+        SUM((kv.value)::bigint) AS seconds
+    FROM user_daily_reading_stats ds
+    CROSS JOIN LATERAL jsonb_each_text(ds.time_distribution) AS kv(key, value)
+    WHERE ds.user_id = $1
+      AND ds.activity_date >= $2
+      AND ds.activity_date <= $3
+    GROUP BY kv.key
+)
+SELECT
+    totals.total_seconds,
+    totals.total_pages,
+    COALESCE(SUM(CASE WHEN windows.window_key = 'subuh'   THEN windows.seconds ELSE 0 END), 0)::bigint AS subuh,
+    COALESCE(SUM(CASE WHEN windows.window_key = 'dhuha'   THEN windows.seconds ELSE 0 END), 0)::bigint AS dhuha,
+    COALESCE(SUM(CASE WHEN windows.window_key = 'dzuhur'  THEN windows.seconds ELSE 0 END), 0)::bigint AS dzuhur,
+    COALESCE(SUM(CASE WHEN windows.window_key = 'ashar'   THEN windows.seconds ELSE 0 END), 0)::bigint AS ashar,
+    COALESCE(SUM(CASE WHEN windows.window_key = 'maghrib' THEN windows.seconds ELSE 0 END), 0)::bigint AS maghrib,
+    COALESCE(SUM(CASE WHEN windows.window_key = 'isya'    THEN windows.seconds ELSE 0 END), 0)::bigint AS isya,
+    COALESCE(SUM(CASE WHEN windows.window_key = 'night'   THEN windows.seconds ELSE 0 END), 0)::bigint AS night
+FROM totals
+LEFT JOIN windows ON true
+GROUP BY totals.total_seconds, totals.total_pages;
+
 -- name: UpsertUserDailyReadingStats :one
 INSERT INTO user_daily_reading_stats (
     user_id,

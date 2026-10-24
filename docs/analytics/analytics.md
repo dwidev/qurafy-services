@@ -13,7 +13,7 @@ Satu endpoint global `GET /api/v1/analytics` mengembalikan data mentah (angka & 
 - **Minggu Ini (`week`)**: Mengambil 7 hari terakhir dari `dailyStats`, kalkulasi delta dari `comparison.thisWeek` vs `lastWeek`, menampilkan `recentSessions`.
 - **Bulan Ini (`month`)**: Mengambil tanggal beraktivitas dari `dailyStats` untuk kalender konsistensi & breakdown mingguan, kalkulasi delta dari `comparison.thisMonth` vs `lastMonth`.
 - **Sepanjang Waktu (`allTime`)**: Menggunakan metrik agregat `summary` dan list `completedPlans`.
-- **Global**: `speedInsight` dipakai bersama di semua tab tanpa duplikasi payload.
+- **Global**: `speedInsight` dipakai bersama di semua tab tanpa duplikasi payload. Rentangnya mengikuti query param `period` (`week`/`month`/`year`/`all`): mobile mengirim `period` sesuai tab aktif agar `timeDistribution`/`primeTimeWindow` mewakili periode itu. Tanpa `period` berlaku perilaku lama.
 
 ---
 
@@ -105,9 +105,10 @@ CREATE INDEX idx_user_daily_stats_range ON user_daily_reading_stats(user_id, act
      - `19:30 - 22:30` → `"isya"` (`"Isya / Malam"`)
      - `22:30 - 04:30` → `"night"` (`"Dini Hari / Tahajjud"`)
    - Penugasan interval dihitung berdasarkan waktu mulai sesi (`started_at`).
-   - `timeDistribution` di tabel `user_daily_reading_stats` mencatat jumlah durasi detik per interval.
+   - `time_distribution` di tabel `user_daily_reading_stats` mencatat jumlah durasi detik per interval.
    - `speedInsight.timeDistribution` pada API response mengembalikan **persentase integer (0–100%)** dari total durasi membaca, dengan total kumulatif 100%. Fallback semua 0 jika belum ada durasi.
-   - `primeTimeWindow` mengembalikan label deskriptif interval dengan durasi/frekuensi tertinggi (contoh: `"Ba'da Subuh"`).
+   - **Rentang mengikuti query param `period`** (`week` | `month` | `year` | `all`): `week` = minggu aktif, `month` = bulan `month`/`year`, `year` = tahun `year`, `all` = seluruh sesi. Tanpa `period` berlaku perilaku lama (seluruh jendela `dailyStats`). Dihitung dengan satu query agregat terindex (`FindUserTimeDistributionAggregate`, `jsonb_each_text` + `SUM`), bukan menarik tiap baris harian. Bentuk respons tidak berubah.
+   - `primeTimeWindow` mengembalikan label deskriptif interval dengan durasi/frekuensi tertinggi (contoh: `"Ba'da Subuh"`) untuk rentang yang sama dengan `timeDistribution`.
 
 6. **Agregat Komparasi (`comparison`)**:
    - `thisWeek`: Akumulasi Senin s.d hari ini minggu berjalan.

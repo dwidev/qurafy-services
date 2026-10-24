@@ -31,6 +31,14 @@ type mockAnalyticsRepo struct {
 	recentSessions []entity.RecentSession
 	completedPlans []entity.CompletedPlan
 	err            error
+	// periodAggregate backs FindTimeDistributionAggregate. When aggregateSet is
+	// true the returned aggregate is used as-is (so a test can assert the
+	// scoped range is honoured); otherwise the legacy distSeconds is folded.
+	periodAggregate    entity.TimeDistributionAggregate
+	aggregateSet       bool
+	lastAggregateStart time.Time
+	lastAggregateEnd   time.Time
+	aggregateCalls     int
 }
 
 func (m *mockAnalyticsRepo) FindSummary(ctx context.Context, userID string, today time.Time) (entity.Summary, error) {
@@ -45,6 +53,19 @@ func (m *mockAnalyticsRepo) FindDailyStatsRange(ctx context.Context, userID stri
 		return nil, entity.TimeDistribution{}, m.err
 	}
 	return m.dailyStats, m.distSeconds, nil
+}
+
+func (m *mockAnalyticsRepo) FindTimeDistributionAggregate(ctx context.Context, userID string, startDate, endDate time.Time) (entity.TimeDistributionAggregate, error) {
+	m.aggregateCalls++
+	m.lastAggregateStart = startDate
+	m.lastAggregateEnd = endDate
+	if m.err != nil {
+		return entity.TimeDistributionAggregate{}, m.err
+	}
+	if m.aggregateSet {
+		return m.periodAggregate, nil
+	}
+	return entity.TimeDistributionAggregate{Distribution: m.distSeconds}, nil
 }
 
 func (m *mockAnalyticsRepo) GetComparison(
@@ -223,7 +244,9 @@ func TestGetAnalytics_CacheHit(t *testing.T) {
 		Summary: entity.Summary{TotalPagesRead: 999},
 	}
 	raw, _ := json.Marshal(cachedData)
-	_ = cache.Set(context.Background(), fmt.Sprintf("analytics:global:user-cached:%s:%d:%d:0:35:5", timeutil.Today().Format(timeutil.DateFormat), int(timeutil.Today().Month()), timeutil.Today().Year()), string(raw), time.Hour)
+	// The cache key now carries the period suffix; an empty period keeps the
+	// legacy (whole-window) behaviour and its own key.
+	_ = cache.Set(context.Background(), fmt.Sprintf("analytics:global:user-cached:%s:%d:%d:0:35:5:", timeutil.Today().Format(timeutil.DateFormat), int(timeutil.Today().Month()), timeutil.Today().Year()), string(raw), time.Hour)
 
 	repo := &mockAnalyticsRepo{err: apperror.ErrDatabaseUnavailable}
 	svc := usecase.New(repo, cache).WithTierProvider(mockTierProvider{tier: entitlement.TierPro})
@@ -313,7 +336,7 @@ func TestGetAnalytics_BackdatedMonth(t *testing.T) {
 func TestGetAnalytics_ZeroPagesSpeedInsight(t *testing.T) {
 	repo := &mockAnalyticsRepo{
 		summary: entity.Summary{
-			TotalReading:  entity.NewDuration(0),
+			TotalReading:   entity.NewDuration(0),
 			TotalPagesRead: 0,
 		},
 	}

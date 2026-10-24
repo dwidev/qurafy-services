@@ -70,6 +70,7 @@ func (h *Handler) GetAnalytics(w http.ResponseWriter, r *http.Request) {
 		WeekOffset:  weekOffset,
 		Days:        days,
 		RecentLimit: recentLimit,
+		Period:      r.URL.Query().Get("period"),
 	})
 	if err != nil {
 		httpresponse.AppError(w, err)

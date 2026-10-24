@@ -37,15 +37,15 @@ func NewDuration(seconds int) Duration {
 }
 
 type Summary struct {
-	TotalReading       Duration `json:"totalReading"`
-	TotalPagesRead     int      `json:"totalPagesRead"`
-	TotalVersesRead    int      `json:"totalVersesRead"`
-	TotalSessionsCount int      `json:"totalSessionsCount"`
-	TotalKhatamCompleted int    `json:"totalKhatamCompleted"`
-	TotalActiveDays    int      `json:"totalActiveDays"`
-	CurrentStreak      int      `json:"currentStreak"`
-	LongestStreak      int      `json:"longestStreak"`
-	LastActiveDate     *string  `json:"lastActiveDate"`
+	TotalReading         Duration `json:"totalReading"`
+	TotalPagesRead       int      `json:"totalPagesRead"`
+	TotalVersesRead      int      `json:"totalVersesRead"`
+	TotalSessionsCount   int      `json:"totalSessionsCount"`
+	TotalKhatamCompleted int      `json:"totalKhatamCompleted"`
+	TotalActiveDays      int      `json:"totalActiveDays"`
+	CurrentStreak        int      `json:"currentStreak"`
+	LongestStreak        int      `json:"longestStreak"`
+	LastActiveDate       *string  `json:"lastActiveDate"`
 }
 
 type TimeDistribution struct {
@@ -56,6 +56,16 @@ type TimeDistribution struct {
 	Maghrib int `json:"maghrib"`
 	Isya    int `json:"isya"`
 	Night   int `json:"night"`
+}
+
+// TimeDistributionAggregate is the folded rollup of a date range: how many
+// seconds and pages were read, and how those seconds split across the prayer
+// windows. It backs the period-scoped speed insight so a week/month/year/all
+// view only reads its own range.
+type TimeDistributionAggregate struct {
+	TotalSeconds int
+	TotalPages   int
+	Distribution TimeDistribution
 }
 
 type SpeedInsight struct {
@@ -88,20 +98,20 @@ type DailyStat struct {
 }
 
 type RecentSession struct {
-	ID              string           `json:"id"`
-	Scope           string           `json:"scope"`
-	PlanID          string           `json:"planId"`
-	ScheduleID      string           `json:"scheduleId"`
-	Title           string           `json:"title"`
-	DayNumber       int              `json:"dayNumber"`
-	StartedAt       time.Time        `json:"startedAt"`
-	EndedAt         *time.Time       `json:"endedAt"`
-	Duration        Duration         `json:"duration"`
-	StartPosition   ReadingPosition  `json:"startPosition"`
-	EndPosition     *ReadingPosition `json:"endPosition"`
-	PagesRead       int              `json:"pagesRead"`
-	VersesRead      int              `json:"versesRead"`
-	IsCompleted     bool             `json:"isCompleted"`
+	ID            string           `json:"id"`
+	Scope         string           `json:"scope"`
+	PlanID        string           `json:"planId"`
+	ScheduleID    string           `json:"scheduleId"`
+	Title         string           `json:"title"`
+	DayNumber     int              `json:"dayNumber"`
+	StartedAt     time.Time        `json:"startedAt"`
+	EndedAt       *time.Time       `json:"endedAt"`
+	Duration      Duration         `json:"duration"`
+	StartPosition ReadingPosition  `json:"startPosition"`
+	EndPosition   *ReadingPosition `json:"endPosition"`
+	PagesRead     int              `json:"pagesRead"`
+	VersesRead    int              `json:"versesRead"`
+	IsCompleted   bool             `json:"isCompleted"`
 }
 
 type CompletedPlan struct {

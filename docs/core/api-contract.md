@@ -3857,8 +3857,11 @@ Mengembalikan ringkasan statistik tilawah teragregasi (weekly overview, monthly 
   - `weekOffset` (integer, opsional, default: 0; `0` = minggu ini, `1` = minggu lalu, dst. Nilai negatif di-clamp ke 0)
   - `days` (integer, opsional, default: 35, min: 7, max: 90)
   - `recentLimit` (integer, opsional, default: 5, max: 20)
+  - `period` (string, opsional: `week` | `month` | `year` | `all`). Membatasi rentang hitung `speedInsight` (`timeDistribution`, `primeTimeWindow`, `averageMinutesPerPage`) ke periode itu saja — `week` = minggu aktif (Senin–hari ini, atau Senin–Minggu penuh bila `weekOffset > 0`), `month` = bulan `month`/`year` terpilih, `year` = 1 Jan–31 Des tahun `year`, `all` = seluruh sesi. Tanpa `period` (atau nilai tak dikenal) berlaku perilaku lama: seluruh jendela `dailyStats`. Bentuk respons **tidak berubah**; hanya nilai insight yang berbeda sesuai rentang.
 
 > **Backdate:** kirim `month` + `year` untuk melihat bulan lampau (mis. `?month=3&year=2025`) dan/atau `weekOffset` untuk melihat minggu lampau (mis. `?weekOffset=1`). Bulan/minggu lampau dirender sebagai periode penuh (bulan penuh / Senin–Minggu penuh), dan objek `comparison` mengikuti periode yang dipilih.
+
+> **Prayer distribution per periode:** kirim `period` agar `speedInsight.timeDistribution` mewakili "waktu favorit membaca" untuk rentang yang sedang dilihat (mis. `?period=week` → dominan baca di window apa **minggu ini**, `?period=month` → bulan ini, `?period=year` → tahun ini, `?period=all` → sepanjang waktu). Dihitung dari rollup harian dalam rentang itu dengan satu query agregat terindex.
 
 > **Catatan Durasi untuk Klien Mobile:**
 >

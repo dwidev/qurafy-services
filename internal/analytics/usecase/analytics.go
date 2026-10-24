@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"strings"
 	"time"
 
 	"qurafy-services/internal/analytics/entity"
@@ -30,7 +31,21 @@ type AnalyticsParams struct {
 	WeekOffset  int
 	Days        int
 	RecentLimit int
+	// Period scopes speedInsight.timeDistribution/primeTimeWindow (and the
+	// average minutes per page) to one range: "week", "month", "year" or "all".
+	// Empty keeps the legacy behaviour — the insight folds the whole dailyStats
+	// window — so older clients are untouched.
+	Period string
 }
+
+// periodWeek, periodMonth, periodYear and periodAll are the accepted values of
+// AnalyticsParams.Period.
+const (
+	periodWeek  = "week"
+	periodMonth = "month"
+	periodYear  = "year"
+	periodAll   = "all"
+)
 
 func (s *Service) GetAnalytics(ctx context.Context, userID string, params AnalyticsParams) (entity.AnalyticsData, error) {
 	if userID == "" {
@@ -91,7 +106,12 @@ func (s *Service) GetAnalytics(ctx context.Context, userID string, params Analyt
 		weekOffset = maxWeekOffset
 	}
 
-	cacheKey := fmt.Sprintf("analytics:global:%s:%s:%d:%d:%d:%d:%d", userID, today.Format(timeutil.DateFormat), targetMonth, targetYear, weekOffset, days, recentLimit)
+	// period scopes the speed insight. An unknown value falls back to the legacy
+	// behaviour (empty) rather than erroring, so a bad query string can never
+	// break the whole analytics payload.
+	period := normalizePeriod(params.Period)
+
+	cacheKey := fmt.Sprintf("analytics:global:%s:%s:%d:%d:%d:%d:%d:%s", userID, today.Format(timeutil.DateFormat), targetMonth, targetYear, weekOffset, days, recentLimit, period)
 	if s.cache != nil {
 		if cached, found, err := s.cache.Get(ctx, cacheKey); err == nil && found && cached != "" {
 			var data entity.AnalyticsData
@@ -100,7 +120,6 @@ func (s *Service) GetAnalytics(ctx context.Context, userID string, params Analyt
 			}
 		}
 	}
-
 	monthStart := time.Date(targetYear, time.Month(targetMonth), 1, 0, 0, 0, 0, time.UTC)
 	monthEnd := monthStart.AddDate(0, 1, -1)
 
@@ -179,7 +198,20 @@ func (s *Service) GetAnalytics(ctx context.Context, userID string, params Analyt
 		return entity.AnalyticsData{}, err
 	}
 
-	speedInsight := computeSpeedInsight(summary.TotalReading.Seconds, summary.TotalPagesRead, totalDistSeconds)
+	speedInsight, err := s.speedInsightForPeriod(ctx, userID, period, periodContext{
+		today:                     today,
+		targetYear:                targetYear,
+		monthStart:                monthStart,
+		monthEnd:                  monthEnd,
+		thisWeekStart:             thisWeekStart,
+		thisWeekEnd:               thisWeekEnd,
+		summaryReadingSeconds:     summary.TotalReading.Seconds,
+		summaryPagesRead:          summary.TotalPagesRead,
+		legacyDistributionSeconds: totalDistSeconds,
+	})
+	if err != nil {
+		return entity.AnalyticsData{}, err
+	}
 	weeklyOverview := computeWeeklyOverview(thisWeekStart, today, dailyStats)
 	monthlyOverview := computeMonthlyOverview(monthStart, monthEnd, today, dailyStats, pauseRanges)
 
@@ -261,6 +293,76 @@ func computeSpeedInsight(totalSeconds, totalPages int, distSeconds entity.TimeDi
 		PrimeTimeWindow:       timeutil.PrayerWindowLabel(primeKey),
 		TimeDistribution:      pctDist,
 	}
+}
+
+// normalizePeriod maps a raw period query value to one of the accepted periods,
+// or "" for the legacy (whole-window) behaviour. Unknown values fall back to ""
+// so a typo degrades to the old payload instead of failing the request.
+func normalizePeriod(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case periodWeek:
+		return periodWeek
+	case periodMonth:
+		return periodMonth
+	case periodYear:
+		return periodYear
+	case periodAll:
+		return periodAll
+	default:
+		return ""
+	}
+}
+
+// periodContext carries the already-resolved dates and totals the period-scoped
+// speed insight needs, so the range resolver stays a pure function.
+type periodContext struct {
+	today                     time.Time
+	targetYear                int
+	monthStart                time.Time
+	monthEnd                  time.Time
+	thisWeekStart             time.Time
+	thisWeekEnd               time.Time
+	summaryReadingSeconds     int
+	summaryPagesRead          int
+	legacyDistributionSeconds entity.TimeDistribution
+}
+
+// periodRange resolves the inclusive date range a period covers. The second
+// return is false for the legacy "" period, which keeps folding the whole
+// dailyStats window instead of a single range.
+func periodRange(period string, rc periodContext) (start, end time.Time, ok bool) {
+	switch period {
+	case periodWeek:
+		return rc.thisWeekStart, rc.thisWeekEnd, true
+	case periodMonth:
+		return rc.monthStart, rc.monthEnd, true
+	case periodYear:
+		return time.Date(rc.targetYear, time.January, 1, 0, 0, 0, 0, time.UTC),
+			time.Date(rc.targetYear, time.December, 31, 0, 0, 0, 0, time.UTC), true
+	case periodAll:
+		return time.Date(1, time.January, 1, 0, 0, 0, 0, time.UTC),
+			time.Date(9999, time.December, 31, 0, 0, 0, 0, time.UTC), true
+	default:
+		return time.Time{}, time.Time{}, false
+	}
+}
+
+// speedInsightForPeriod builds the speed insight scoped to the selected period.
+// With period "" it keeps the legacy fold of the whole dailyStats window; with a
+// period it reads one indexed aggregate for that range, so a week/month/year/all
+// view never loads rows outside it.
+func (s *Service) speedInsightForPeriod(ctx context.Context, userID, period string, rc periodContext) (entity.SpeedInsight, error) {
+	start, end, scoped := periodRange(period, rc)
+	if !scoped {
+		return computeSpeedInsight(rc.summaryReadingSeconds, rc.summaryPagesRead, rc.legacyDistributionSeconds), nil
+	}
+
+	aggregate, err := s.repo.FindTimeDistributionAggregate(ctx, userID, start, end)
+	if err != nil {
+		return entity.SpeedInsight{}, err
+	}
+
+	return computeSpeedInsight(aggregate.TotalSeconds, aggregate.TotalPages, aggregate.Distribution), nil
 }
 
 var indonesianDays = []string{"Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"}
