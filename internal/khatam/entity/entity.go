@@ -58,6 +58,43 @@ func IsValidRegenerateOperation(value RegenerateOperation) bool {
 type KhatamArchiveDetail struct {
 	Archive        KhatamArchive        `json:"archive"`
 	ReadingHistory KhatamArchiveHistory `json:"readingHistory"`
+	// PrayerDistribution breaks the archive's reading time down by prayer
+	// window (subuh, dhuha, dzuhur, ashar, maghrib, isya, night). It is keyed by
+	// window so the client renders a single object, and is derived in memory
+	// from the already-loaded sessions — no extra query per its windows.
+	PrayerDistribution map[string]PrayerWindowStat `json:"prayerDistribution"`
+	// Totals summarises the archive in one object so a client does not have to
+	// fold the day list to show a headline.
+	Totals KhatamArchiveTotals `json:"totals"`
+}
+
+// PrayerWindowStat is the reading a plan saw inside one prayer window. Both the
+// session count and the time are reported so a client can show either.
+type PrayerWindowStat struct {
+	Key         string `json:"key"`
+	Label       string `json:"label"`
+	Sessions    int    `json:"sessions"`
+	Seconds     int    `json:"seconds"`
+	Pages       int    `json:"pages"`
+	SessionsPct int    `json:"sessionsPct"`
+	SecondsPct  int    `json:"secondsPct"`
+}
+
+// KhatamArchiveTotals is the headline summary of a finished plan.
+type KhatamArchiveTotals struct {
+	Days               int `json:"days"`
+	CompletedDays      int `json:"completedDays"`
+	MissedDays         int `json:"missedDays"`
+	UnrecordedDays     int `json:"unrecordedDays"`
+	Sessions           int `json:"sessions"`
+	ReadingSeconds     int `json:"readingSeconds"`
+	PagesRead          int `json:"pagesRead"`
+	Reflections        int `json:"reflections"`
+	AvgSessionSeconds  int `json:"avgSessionSeconds"`
+	LongestSessionSecs int `json:"longestSessionSeconds"`
+	// MostReadWindow is the prayer window with the most seconds, empty when the
+	// plan recorded no reading.
+	MostReadWindow string `json:"mostReadWindow"`
 }
 
 type KhatamArchiveHistory struct {
@@ -82,6 +119,13 @@ type KhatamArchiveSession struct {
 	StartedAt       time.Time        `json:"startedAt"`
 	EndedAt         *time.Time       `json:"endedAt"`
 	DurationSeconds *int             `json:"durationSeconds"`
+	// PrayerWindow is the prayer window the session started in, resolved from
+	// StartedAt so the client can show when the reading happened.
+	PrayerWindow string `json:"prayerWindow"`
+	// Reflection is the tadabbur attached to this session's schedule day, when
+	// one exists. Reflections are unique per schedule, and the archive carries
+	// the ciphertext untouched — the server never decrypts.
+	Reflection *ScheduleReflection `json:"reflection,omitempty"`
 }
 
 type KhatamArchiveExportRow struct {

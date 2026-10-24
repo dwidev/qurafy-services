@@ -1585,7 +1585,7 @@ _(Catatan: `schedules` berisi deretan jadwal baru dari hari resume sampai `targe
 
 - **Endpoint:** `GET /api/v1/tracker/khatam/plans/:id/archive`
 - **Auth:** API Security Headers + Bearer Token.
-- **Description:** Ringkasan dasar dan history bacaan satu plan completed milik pengguna. Gratis.
+- **Description:** Ringkasan lengkap satu plan completed milik pengguna: ringkasan archive, history bacaan per hari (beserta sesi dan reflection-nya), distribusi waktu per window sholat, dan total agregat. Gratis.
 
 **Response `200 OK`:**
 
@@ -1631,7 +1631,20 @@ _(Catatan: `schedules` berisi deretan jadwal baru dari hari resume sampai `targe
               "endPosition": { "page": 4, "surah": 2, "verse": 25, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
               "startedAt": "2026-09-06T08:30:00Z",
               "endedAt": "2026-09-06T08:40:00Z",
-              "durationSeconds": 600
+              "durationSeconds": 600,
+              "prayerWindow": "subuh",
+              "reflection": {
+                "id": "r1234567-1234-5678-90ab-cdef12345678",
+                "scheduleId": "s1234567-1234-5678-90ab-cdef12345678",
+                "planId": "f8c3b2a1-1234-5678-90ab-cdef12345678",
+                "userId": "u1234567-1234-5678-90ab-cdef12345678",
+                "feelingEmoji": "😊",
+                "feelingLabel": "Tenang",
+                "encryptedContent": "base64-ciphertext...",
+                "encryptionIv": "base64-iv...",
+                "createdAt": "2026-09-06T08:45:00Z",
+                "updatedAt": "2026-09-06T08:45:00Z"
+              }
             }
           ]
         },
@@ -1645,12 +1658,36 @@ _(Catatan: `schedules` berisi deretan jadwal baru dari hari resume sampai `targe
           "sessions": []
         }
       ]
+    },
+    "prayerDistribution": {
+      "subuh": { "key": "subuh", "label": "Ba'da Subuh", "sessions": 12, "seconds": 5400, "pages": 180, "sessionsPct": 40, "secondsPct": 38 },
+      "dzuhur": { "key": "dzuhur", "label": "Dzuhur / Siang", "sessions": 8, "seconds": 4200, "pages": 140, "sessionsPct": 26, "secondsPct": 29 },
+      "isya": { "key": "isya", "label": "Isya / Malam", "sessions": 10, "seconds": 4800, "pages": 152, "sessionsPct": 33, "secondsPct": 33 }
+    },
+    "totals": {
+      "days": 30,
+      "completedDays": 28,
+      "missedDays": 2,
+      "unrecordedDays": 0,
+      "sessions": 30,
+      "readingSeconds": 14400,
+      "pagesRead": 472,
+      "reflections": 18,
+      "avgSessionSeconds": 480,
+      "longestSessionSeconds": 1500,
+      "mostReadWindow": "subuh"
     }
   }
 }
 ```
 
-`days` diurutkan `scheduledDate` lalu `dayNumber`; `sessions` diurutkan `startedAt` lalu waktu pembuatan. Semua schedule yang masih tersimpan untuk plan disertakan, termasuk yang tidak memiliki sesi. `status` hanya mencerminkan nilai persisted (`completed`, `missed`, atau `null`); status turunan `paused` tidak ditambahkan pada arsip historis. `endedAt`, `durationSeconds`, dan `endPosition` dapat `null` bila tidak tercatat. History hanya berisi jadwal dan sesi, tanpa reflection, catatan, atau alasan pause.
+`days` diurutkan `scheduledDate` lalu `dayNumber`; `sessions` diurutkan `startedAt` lalu waktu pembuatan. Semua schedule yang masih tersimpan untuk plan disertakan, termasuk yang tidak memiliki sesi. `status` hanya mencerminkan nilai persisted (`completed`, `missed`, atau `null`); status turunan `paused` tidak ditambahkan pada arsip historis. `endedAt`, `durationSeconds`, `endPosition`, `prayerWindow`, dan `reflection` dapat `null`/kosong bila tidak tercatat.
+
+- `prayerWindow` pada tiap sesi adalah window sholat saat sesi dimulai (dihitung dari `startedAt` pada timezone pengguna): `subuh`, `dhuha`, `dzuhur`, `ashar`, `maghrib`, `isya`, atau `night`.
+- `reflection` adalah tadabbur milik **hari** (schedule) sesi tersebut dan disertakan pada tiap sesi di hari yang sama. `encryptedContent` dan `encryptionIv` dikirim **apa adanya** (end-to-end terenkripsi); server tidak pernah mendekripsi.
+- `prayerDistribution` adalah objek ber-key window sholat, hanya memuat window yang benar-benar ada bacaan. `sessionsPct`/`secondsPct` dihitung dari total plan (dibulatkan ke bawah).
+- `totals.pagesRead` adalah jumlah halaman sesi (dihitung dari posisi), berbeda dari `archive.pagesRead` yang menghitung halaman unik pada rentang plan.
+- Data dirakit dengan 2 query konstan (header+history, lalu satu query batch reflection), berapa pun jumlah hari/sesi.
 
 - **Error:** `404 KHATAM_ARCHIVE_NOT_FOUND` bila plan tidak ada, bukan milik pengguna, belum completed, atau tidak memiliki waktu completion yang valid. Semua kondisi tersebut menggunakan respons sama.
 

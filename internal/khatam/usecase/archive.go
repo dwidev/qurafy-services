@@ -13,6 +13,7 @@ import (
 	"qurafy-services/pkg/entitlement"
 	"qurafy-services/pkg/pagination"
 	quranpkg "qurafy-services/pkg/quran"
+	"qurafy-services/pkg/timeutil"
 )
 
 var errKhatamArchiveNotFound = apperror.New("KHATAM_ARCHIVE_NOT_FOUND", "khatam archive was not found", 404)
@@ -41,7 +42,234 @@ func (s *Service) Archive(ctx context.Context, userID, planID string) (entity.Kh
 	}
 
 	detail.Archive = enrichArchive(detail.Archive)
+
+	// One batched reflection read for every schedule day in the plan, keyed by
+	// schedule. It replaces a per-day lookup: the archive loads reflections in a
+	// single statement no matter how many days or sessions it carries.
+	reflections, err := s.archiveReflections(ctx, detail.ReadingHistory.Days)
+	if err != nil {
+		return entity.KhatamArchiveDetail{}, err
+	}
+
+	loc := timeutil.LocationFromContext(ctx)
+	detail.ReadingHistory.Days = decorateArchiveDays(detail.ReadingHistory.Days, reflections, loc)
+	detail.PrayerDistribution = buildPrayerDistribution(detail.ReadingHistory.Days)
+	detail.Totals = buildArchiveTotals(detail.ReadingHistory.Days)
+
 	return detail, nil
+}
+
+// archiveReflections resolves every reflection for the plan's schedule days in a
+// single read, keyed by schedule id. A plan with no days or no reflections costs
+// nothing — the empty slice short-circuits before touching the database.
+func (s *Service) archiveReflections(ctx context.Context, days []entity.KhatamArchiveDay) (map[string]entity.ScheduleReflection, error) {
+	if s.schedules == nil || len(days) == 0 {
+		return nil, nil
+	}
+
+	scheduleIDs := make([]string, 0, len(days))
+
+	for _, day := range days {
+		if day.ScheduleID != "" {
+			scheduleIDs = append(scheduleIDs, day.ScheduleID)
+		}
+	}
+
+	if len(scheduleIDs) == 0 {
+		return nil, nil
+	}
+
+	reflections, err := s.schedules.FindReflectionsByScheduleIDs(ctx, scheduleIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	bySchedule := make(map[string]entity.ScheduleReflection, len(reflections))
+
+	for _, reflection := range reflections {
+		bySchedule[reflection.ScheduleID] = reflection
+	}
+
+	return bySchedule, nil
+}
+
+// decorateArchiveDays stamps each session with the prayer window it started in
+// and attaches the reflection of the day it belongs to. Reflections are unique
+// per schedule day, so every session of that day carries the same one.
+func decorateArchiveDays(days []entity.KhatamArchiveDay, reflections map[string]entity.ScheduleReflection, loc *time.Location) []entity.KhatamArchiveDay {
+	for i := range days {
+		day := &days[i]
+
+		var reflection *entity.ScheduleReflection
+		if stored, ok := reflections[day.ScheduleID]; ok {
+			value := stored
+			reflection = &value
+		}
+
+		for j := range day.Sessions {
+			session := &day.Sessions[j]
+			session.PrayerWindow = timeutil.PrayerWindowKey(session.StartedAt, loc)
+
+			if reflection != nil && session.Reflection == nil {
+				session.Reflection = reflection
+			}
+		}
+	}
+
+	return days
+}
+
+// prayerWindowOrder is the display order of the prayer windows, from dawn to the
+// small hours. A fixed order keeps the object the client renders stable.
+var prayerWindowOrder = []string{"subuh", "dhuha", "dzuhur", "ashar", "maghrib", "isya", "night"}
+
+// buildPrayerDistribution folds every session's time into its prayer window. It
+// runs over the already-loaded sessions, so it costs no query. Percentages are
+// of the plan's total, rounded down, and sum to at most 100.
+func buildPrayerDistribution(days []entity.KhatamArchiveDay) map[string]entity.PrayerWindowStat {
+	type accumulator struct {
+		sessions int
+		seconds  int
+		pages    int
+	}
+
+	counts := make(map[string]*accumulator, len(prayerWindowOrder))
+	totalSeconds := 0
+	totalSessions := 0
+
+	for _, day := range days {
+		for _, session := range day.Sessions {
+			stat, ok := counts[session.PrayerWindow]
+			if !ok {
+				stat = &accumulator{}
+				counts[session.PrayerWindow] = stat
+			}
+
+			stat.sessions++
+
+			if session.DurationSeconds != nil {
+				stat.seconds += *session.DurationSeconds
+				totalSeconds += *session.DurationSeconds
+			}
+
+			stat.pages += sessionPages(session)
+			totalSessions++
+		}
+	}
+
+	// Only windows that actually saw reading are returned, so the object stays
+	// small and the client does not render empty slices.
+	distribution := make(map[string]entity.PrayerWindowStat, len(counts))
+
+	for _, key := range prayerWindowOrder {
+		stat, ok := counts[key]
+		if !ok {
+			continue
+		}
+
+		distribution[key] = entity.PrayerWindowStat{
+			Key:         key,
+			Label:       timeutil.PrayerWindowLabel(key),
+			Sessions:    stat.sessions,
+			Seconds:     stat.seconds,
+			Pages:       stat.pages,
+			SessionsPct: percentOf(stat.sessions, totalSessions),
+			SecondsPct:  percentOf(stat.seconds, totalSeconds),
+		}
+	}
+
+	return distribution
+}
+
+// buildArchiveTotals summarises the already-loaded days and sessions in one
+// object, without a query.
+func buildArchiveTotals(days []entity.KhatamArchiveDay) entity.KhatamArchiveTotals {
+	totals := entity.KhatamArchiveTotals{Days: len(days)}
+
+	secondsByWindow := make(map[string]int)
+
+	for _, day := range days {
+		if day.Status != nil {
+			switch *day.Status {
+			case entity.ScheduleStatusCompleted:
+				totals.CompletedDays++
+			case entity.ScheduleStatusMissed:
+				totals.MissedDays++
+			}
+		} else {
+			totals.UnrecordedDays++
+		}
+
+		for _, session := range day.Sessions {
+			totals.Sessions++
+
+			if session.DurationSeconds != nil {
+				duration := *session.DurationSeconds
+				totals.ReadingSeconds += duration
+
+				if duration > totals.LongestSessionSecs {
+					totals.LongestSessionSecs = duration
+				}
+
+				secondsByWindow[session.PrayerWindow] += duration
+			}
+
+			totals.PagesRead += sessionPages(session)
+
+			if session.Reflection != nil {
+				totals.Reflections++
+			}
+		}
+	}
+
+	if totals.Sessions > 0 {
+		totals.AvgSessionSeconds = totals.ReadingSeconds / totals.Sessions
+	}
+
+	best := 0
+
+	for _, key := range prayerWindowOrder {
+		seconds, ok := secondsByWindow[key]
+		if ok && seconds > best {
+			best = seconds
+			totals.MostReadWindow = key
+		}
+	}
+
+	return totals
+}
+
+// sessionPages counts the pages a session covered, using the same page arithmetic
+// the overview uses so totals line up across the app.
+func sessionPages(session entity.KhatamArchiveSession) int {
+	end := session.StartPosition
+
+	if session.EndPosition != nil {
+		end = *session.EndPosition
+	}
+
+	startIdx, startErr := quranpkg.GlobalVerseIndex(session.StartPosition.Surah, session.StartPosition.Verse)
+	endIdx, endErr := quranpkg.GlobalVerseIndex(end.Surah, end.Verse)
+
+	if startErr != nil || endErr != nil || endIdx < startIdx {
+		return 0
+	}
+
+	pages := quranpkg.PageForGlobalIndex(endIdx) - quranpkg.PageForGlobalIndex(startIdx) + 1
+	if pages < 1 {
+		pages = 1
+	}
+
+	return pages
+}
+
+// percentOf returns part/whole as a floored percentage, and 0 when whole is 0.
+func percentOf(part, whole int) int {
+	if whole <= 0 {
+		return 0
+	}
+
+	return part * 100 / whole
 }
 
 func (s *Service) ExportArchives(ctx context.Context, userID string) ([]byte, error) {

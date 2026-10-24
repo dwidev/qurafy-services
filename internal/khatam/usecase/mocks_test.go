@@ -204,6 +204,7 @@ type mockScheduleRepo struct {
 	pauseRangesFn         func(ctx context.Context, planID string) ([]entity.PauseRange, error)
 	maxDayNumberFn        func(ctx context.Context, planID string) (int, error)
 	lastKeptFn            func(ctx context.Context, planID string) (time.Time, bool, error)
+	findReflectionsFn     func(ctx context.Context, scheduleIDs []string) ([]entity.ScheduleReflection, error)
 }
 
 func (m *mockScheduleRepo) CreateMany(ctx context.Context, schedules []entity.PlanSchedule) error {
@@ -675,6 +676,9 @@ func (m *mockScheduleRepo) FindReflectionByScheduleID(ctx context.Context, sched
 }
 
 func (m *mockScheduleRepo) FindReflectionsByScheduleIDs(ctx context.Context, scheduleIDs []string) ([]entity.ScheduleReflection, error) {
+	if m.findReflectionsFn != nil {
+		return m.findReflectionsFn(ctx, scheduleIDs)
+	}
 	return nil, nil
 }
 

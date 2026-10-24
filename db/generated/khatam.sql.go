@@ -1631,34 +1631,54 @@ func (q *Queries) GetKhatamArchiveByUserID(ctx context.Context, arg GetKhatamArc
 }
 
 const getKhatamArchiveDetailRowsByUserID = `-- name: GetKhatamArchiveDetailRowsByUserID :many
+WITH archive AS (
+    SELECT
+        kp.id,
+        kp.name,
+        kp.start_position,
+        kp.start_source,
+        kp.start_date,
+        kp.completed_at,
+        kp.total_days,
+        kp.total_reading_seconds,
+        kp.adjustment_count,
+        COALESCE(s.name_simple, '') AS starting_surah_name,
+        (
+            SELECT count(DISTINCT page_number)::int
+            FROM plan_schedules archive_schedule
+            JOIN reading_sessions archive_session ON archive_session.schedule_id = archive_schedule.id
+            CROSS JOIN LATERAL generate_series(
+                LEAST(
+                    (archive_session.start_position->>'page')::int,
+                    COALESCE((archive_session.end_position->>'page')::int, (archive_session.start_position->>'page')::int)
+                ),
+                GREATEST(
+                    (archive_session.start_position->>'page')::int,
+                    COALESCE((archive_session.end_position->>'page')::int, (archive_session.start_position->>'page')::int)
+                )
+            ) AS page_series(page_number)
+            WHERE archive_schedule.plan_id = kp.id
+              AND page_number BETWEEN 1 AND 604
+        ) AS pages_read
+    FROM khatam_plans kp
+    LEFT JOIN surahs s ON s.id = (kp.start_position->>'surah')::smallint
+    WHERE kp.id = $1
+      AND kp.user_id = $2
+      AND kp.status = 'completed'
+      AND kp.completed_at IS NOT NULL
+)
 SELECT
-    kp.id AS archive_id,
-    kp.name AS archive_name,
-    kp.start_position AS archive_start_position,
-    kp.start_source AS archive_start_source,
-    kp.start_date AS archive_start_date,
-    kp.completed_at AS archive_completed_at,
-    kp.total_days AS archive_total_days,
-    kp.total_reading_seconds AS archive_total_reading_seconds,
-    kp.adjustment_count AS archive_adjustment_count,
-    COALESCE(s.name_simple, '') AS archive_starting_surah_name,
-    (
-        SELECT count(DISTINCT page_number)::int
-        FROM plan_schedules archive_schedule
-        JOIN reading_sessions archive_session ON archive_session.schedule_id = archive_schedule.id
-        CROSS JOIN LATERAL generate_series(
-            LEAST(
-                (archive_session.start_position->>'page')::int,
-                COALESCE((archive_session.end_position->>'page')::int, (archive_session.start_position->>'page')::int)
-            ),
-            GREATEST(
-                (archive_session.start_position->>'page')::int,
-                COALESCE((archive_session.end_position->>'page')::int, (archive_session.start_position->>'page')::int)
-            )
-        ) AS page_series(page_number)
-        WHERE archive_schedule.plan_id = kp.id
-          AND page_number BETWEEN 1 AND 604
-    ) AS archive_pages_read,
+    a.id AS archive_id,
+    a.name AS archive_name,
+    a.start_position AS archive_start_position,
+    a.start_source AS archive_start_source,
+    a.start_date AS archive_start_date,
+    a.completed_at AS archive_completed_at,
+    a.total_days AS archive_total_days,
+    a.total_reading_seconds AS archive_total_reading_seconds,
+    a.adjustment_count AS archive_adjustment_count,
+    a.starting_surah_name AS archive_starting_surah_name,
+    a.pages_read AS archive_pages_read,
     ps.id AS schedule_id,
     ps.day_number,
     ps.scheduled_date,
@@ -1671,14 +1691,9 @@ SELECT
     rs.started_at AS session_started_at,
     rs.ended_at AS session_ended_at,
     rs.duration_seconds AS session_duration_seconds
-FROM khatam_plans kp
-LEFT JOIN surahs s ON s.id = (kp.start_position->>'surah')::smallint
-LEFT JOIN plan_schedules ps ON ps.plan_id = kp.id
+FROM archive a
+LEFT JOIN plan_schedules ps ON ps.plan_id = a.id
 LEFT JOIN reading_sessions rs ON rs.schedule_id = ps.id
-WHERE kp.id = $1
-  AND kp.user_id = $2
-  AND kp.status = 'completed'
-  AND kp.completed_at IS NOT NULL
 ORDER BY ps.scheduled_date ASC NULLS LAST, ps.day_number ASC NULLS LAST, rs.started_at ASC NULLS LAST, rs.created_at ASC NULLS LAST
 `
 
@@ -1713,6 +1728,9 @@ type GetKhatamArchiveDetailRowsByUserIDRow struct {
 	SessionDurationSeconds     pgtype.Int4
 }
 
+// pages_read is a per-plan scalar, so it is computed once in the archive CTE and
+// carried on every row, instead of re-running the correlated page-series
+// subquery once per (schedule × session) row the way the old shape did.
 func (q *Queries) GetKhatamArchiveDetailRowsByUserID(ctx context.Context, arg GetKhatamArchiveDetailRowsByUserIDParams) ([]GetKhatamArchiveDetailRowsByUserIDRow, error) {
 	rows, err := q.db.Query(ctx, getKhatamArchiveDetailRowsByUserID, arg.ID, arg.UserID)
 	if err != nil {
