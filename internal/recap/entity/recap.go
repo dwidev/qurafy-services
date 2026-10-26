@@ -10,14 +10,24 @@ import (
 // DailyStat captures the per-date aggregate stats needed to build a weekly recap.
 // Deliberately contains only numbers and flags — no reflection, note, or pauseReason
 // (MR-21 allowlist).
+//
+// One day may carry TWO rows: one per scope ("personal" and "group"). The
+// analytics store keeps them apart, so recap must too — folding them into a
+// single row per date silently drops whichever scope loses the overwrite.
 type DailyStat struct {
 	Date            time.Time
+	Scope           string
 	DurationSeconds int
 	PagesRead       int
 	VersesRead      int
 	SessionCount    int
 	IsTargetMet     bool
 }
+
+// ScopeGroup identifies the Khatam Bareng segment of a day. Any other value
+// (including empty, from older callers) is treated as personal, matching the
+// analytics week view.
+const ScopeGroup = "group"
 
 // PauseRange is an inclusive window during which a khatam plan was paused.
 type PauseRange struct {
@@ -41,12 +51,20 @@ func (ranges PauseRanges) Covers(day time.Time) bool {
 // DailyRecap is a single day in the weekly recap breakdown (always 7 items).
 // Plan/surah/reflection/position fields are optional: days with no schedule or
 // no session leave them empty so the recap never invents data for a blank day.
+//
+// Split by scope, exactly like analytics WeeklyBar: Duration & PagesRead are
+// the PERSONAL segment, GroupDuration & GroupPagesRead the Khatam Bareng
+// segment. The day's combined total is Duration + GroupDuration; clients render
+// the two stacked. Keeping them apart is what makes the recap agree with the
+// analytics week tab — a day read alone and in a group reports both.
 type DailyRecap struct {
 	Date            string                   `json:"date"`
 	DayName         string                   `json:"dayName"`
 	Status          string                   `json:"status"` // "completed" | "paused" | "missed" | "today" | "upcoming"
 	Duration        analyticsentity.Duration `json:"duration"`
+	GroupDuration   analyticsentity.Duration `json:"groupDuration"`
 	PagesRead       int                      `json:"pagesRead"`
+	GroupPagesRead  int                      `json:"groupPagesRead"`
 	IsTargetMet     bool                     `json:"isTargetMet"`
 	PlanName        string                   `json:"planName,omitempty"`
 	DayNumber       int                      `json:"dayNumber,omitempty"`
@@ -117,21 +135,31 @@ type RecapSchedule struct {
 // activity (MR-21, BR-RECAP). Reflections are included only as client-encrypted
 // ciphertext; the backend does not hold the plaintext.
 //
+// Scope split mirrors analytics WeeklyOverview: TotalReading & TotalPagesRead
+// are combined (personal + group), while TotalPersonalReading/TotalGroupReading
+// keep the two visible so the app can show the same stacked breakdown. Summing
+// the two scoped totals always equals TotalReading exactly, because both are
+// accumulated from raw seconds.
+//
 // PlanName is the name of the khatam plan that covered the week — the plan with
 // the most days inside the week, oldest plan winning a tie — so the app can
 // title the recap ("Rekap pekan ini: Khatam Ramadhan"). It is empty when the
 // week has no schedule at all.
 type WeeklyRecap struct {
-	WeekStart      string                   `json:"weekStart"`
-	WeekEnd        string                   `json:"weekEnd"`
-	WeekLabel      string                   `json:"weekLabel"`
-	PlanName       string                   `json:"planName,omitempty"`
-	IsEmpty        bool                     `json:"isEmpty"`
-	TotalReading   analyticsentity.Duration `json:"totalReading"`
-	TotalPagesRead int                      `json:"totalPagesRead"`
-	ActiveDays     int                      `json:"activeDays"`
-	TargetMetDays  int                      `json:"targetMetDays"`
-	MissedDays     int                      `json:"missedDays"`
-	PausedDays     int                      `json:"pausedDays"`
-	DailyBreakdown []DailyRecap             `json:"dailyBreakdown"`
+	WeekStart            string                   `json:"weekStart"`
+	WeekEnd              string                   `json:"weekEnd"`
+	WeekLabel            string                   `json:"weekLabel"`
+	PlanName             string                   `json:"planName,omitempty"`
+	IsEmpty              bool                     `json:"isEmpty"`
+	TotalReading         analyticsentity.Duration `json:"totalReading"`
+	TotalPersonalReading analyticsentity.Duration `json:"totalPersonalReading"`
+	TotalGroupReading    analyticsentity.Duration `json:"totalGroupReading"`
+	TotalPagesRead       int                      `json:"totalPagesRead"`
+	TotalPersonalPages   int                      `json:"totalPersonalPages"`
+	TotalGroupPages      int                      `json:"totalGroupPages"`
+	ActiveDays           int                      `json:"activeDays"`
+	TargetMetDays        int                      `json:"targetMetDays"`
+	MissedDays           int                      `json:"missedDays"`
+	PausedDays           int                      `json:"pausedDays"`
+	DailyBreakdown       []DailyRecap             `json:"dailyBreakdown"`
 }

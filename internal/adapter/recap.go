@@ -32,6 +32,9 @@ func (a *RecapDailyStats) FindDailyStatsRange(ctx context.Context, userID string
 		return nil, err
 	}
 
+	// One source row per (date, scope) is preserved as-is: the recap service
+	// splits personal and group the same way the analytics week view does.
+	// Collapsing them here would drop a day's other scope.
 	converted := make([]recapentity.DailyStat, 0, len(stats))
 	for _, stat := range stats {
 		parsedDate, pErr := timeutil.ParseDate(stat.Date)
@@ -41,6 +44,7 @@ func (a *RecapDailyStats) FindDailyStatsRange(ctx context.Context, userID string
 
 		converted = append(converted, recapentity.DailyStat{
 			Date:            parsedDate,
+			Scope:           stat.Scope,
 			DurationSeconds: stat.Duration.Seconds,
 			PagesRead:       stat.PagesRead,
 			VersesRead:      stat.VersesRead,

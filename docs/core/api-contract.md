@@ -4484,7 +4484,11 @@ Read-model rekap mingguan untuk ditampilkan Senin pagi. Dibatasi ke Pro.
     "planName": "Khatam Ramadhan #1",
     "isEmpty": false,
     "totalReading": { "seconds": 1500, "minutes": 25, "hours": 0.4 },
+    "totalPersonalReading": { "seconds": 1200, "minutes": 20, "hours": 0.3 },
+    "totalGroupReading": { "seconds": 300, "minutes": 5, "hours": 0.1 },
     "totalPagesRead": 30,
+    "totalPersonalPages": 24,
+    "totalGroupPages": 6,
     "activeDays": 5,
     "targetMetDays": 4,
     "missedDays": 1,
@@ -4494,8 +4498,10 @@ Read-model rekap mingguan untuk ditampilkan Senin pagi. Dibatasi ke Pro.
         "date": "2026-09-28",
         "dayName": "Sen",
         "status": "completed",
-        "duration": { "seconds": 1500, "minutes": 25, "hours": 0.4 },
-        "pagesRead": 6,
+        "duration": { "seconds": 1200, "minutes": 20, "hours": 0.3 },
+        "groupDuration": { "seconds": 300, "minutes": 5, "hours": 0.1 },
+        "pagesRead": 24,
+        "groupPagesRead": 6,
         "isTargetMet": true,
         "planName": "Khatam Ramadhan #1",
         "dayNumber": 1,
@@ -4582,10 +4588,28 @@ Aturan pembulatan:
 
 - `minutes` **tidak** memakai aturan "minimum 1 menit". Bacaan 6 detik menghasilkan `{"seconds":6,"minutes":0,"hours":0}`. Untuk mendeteksi "ada aktivitas", klien memakai `seconds > 0`, bukan `minutes > 0`.
 - `hours` dibulatkan dari `minutes`, bukan dari `seconds`, agar tidak bertentangan dengan `minutes` (mis. 3540 detik tidak boleh tampil `59 menit` sekaligus `1.0 jam`). Karena hanya 1 desimal, rentang 57–62 menit tampil sebagai `1.0`.
-- **`seconds` adalah satu-satunya nilai yang dijamin akurat.** `totalReading.seconds` selalu sama persis dengan jumlah `dailyBreakdown[].duration.seconds`. Membulatkan tiap hari lalu menjumlahkannya bisa berbeda kurang dari 1 menit dari pembulatan total — itu konsekuensi pembulatan, bukan data hilang. Klien yang butuh presisi memakai `seconds`.
+- **`seconds` adalah satu-satunya nilai yang dijamin akurat.** `totalReading.seconds` selalu sama persis dengan jumlah `dailyBreakdown[].duration.seconds` **+ `groupDuration.seconds`**. Membulatkan tiap hari lalu menjumlahkannya bisa berbeda kurang dari 1 menit dari pembulatan total — itu konsekuensi pembulatan, bukan data hilang. Klien yang butuh presisi memakai `seconds`.
 - Durasi 0 (hari tanpa bacaan) mengirim `duration` dengan ketiga nilai 0, sehingga klien dapat merender "belum ada bacaan".
 
 _`reflection` adalah refleksi hari itu, muncul hanya kalau hari itu punya jadwal dengan refleksi tersimpan. Isinya dua bagian dengan sifat privasi berbeda: `feelingEmoji` + `feelingLabel` adalah **mood plaintext** — disimpan terbuka sesuai `docs/khatam/schedule-reflections.md` §1 nomor 3 supaya app bisa memvisualisasikan dan memfilternya — sedangkan `encryptedContent` + `encryptionIv` adalah ciphertext badan refleksi apa adanya, yang backend **tidak pernah mendekripsi** (E2E, lihat `docs/khatam/schedule-reflections.md`). Klien yang bertanggung jawab mendekripsi badan tersebut. Alasan jeda (`pauseReason`) dan distribusi waktu tetap tidak pernah disertakan.)_
+
+**Pemisahan personal vs grup (sama dengan tab Week analytics):**
+
+Satu hari bisa berisi bacaan **personal** dan **Khatam Bareng** sekaligus. Keduanya dilaporkan terpisah, mengikuti bentuk `WeeklyBar` pada §9:
+
+| Field | Arti |
+| --- | --- |
+| `duration`, `pagesRead` | segmen **personal** hari itu |
+| `groupDuration`, `groupPagesRead` | segmen **Khatam Bareng** hari itu |
+| `totalReading`, `totalPagesRead` | **gabungan** personal + grup |
+| `totalPersonalReading`, `totalPersonalPages` | total personal sepekan |
+| `totalGroupReading`, `totalGroupPages` | total grup sepekan |
+
+Aturannya:
+
+- `totalPersonalReading.seconds + totalGroupReading.seconds` **selalu sama persis** dengan `totalReading.seconds`, karena semuanya dijumlah dari detik mentah lalu dibulatkan sekali.
+- `totalReading.seconds` juga sama dengan jumlah `dailyBreakdown[].duration.seconds + groupDuration.seconds`.
+- `status` dan `isTargetMet` mengikuti **disiplin personal**: hari yang hanya berisi bacaan grup tidak dihitung "missed" (grup tetap aktivitas), tetapi tidak bisa memenuhi target harian.
 
 **Error:**
 

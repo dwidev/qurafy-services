@@ -237,3 +237,41 @@ satu angka dari klien — tidak ada objek yang perlu diuangkan balik.
 
 - `timeutil.SecondsToMinutes` **dihapus**. Semua jalur memakai
   `timeutil.NewDuration` (analytics, calendar, group, recap, khatam).
+
+### §6. Recap mingguan kini sepakat dengan tab Week analytics
+
+Sebelum perbaikan ini, keduanya **berbeda** untuk data yang sama — bukan karena
+pembulatan, tapi karena pemilihan baris.
+
+Sumber datanya `user_daily_reading_stats`, yang menyimpan **satu baris per
+`(activity_date, scope)`**. Jadi satu hari yang diisi bacaan personal *dan*
+Khatam Bareng menghasilkan **dua baris dengan tanggal sama**.
+
+| | Sebelum | Sesudah |
+| --- | --- | --- |
+| Analytics week | pisahkan `personal`/`group`, jumlahkan keduanya | tidak berubah (sudah benar) |
+| Recap weekly | map `date → stat`, baris kedua **menimpa** pertama | pisahkan `personal`/`group` seperti analytics |
+
+Akibatnya, user yang membaca sendiri *dan* ikut grup di hari yang sama kehilangan
+salah satu porsi durasinya di recap: 300s personal + 300s grup dilaporkan **300s**
+oleh recap, sementara analytics melaporkan **600s**.
+
+Perbaikannya:
+
+- `internal/recap/entity.DailyStat` membawa `Scope`; adapter analytics meneruskannya
+  (sebelumnya dibuang).
+- Recap memakai dua map (`personalByDate`, `groupByDate`) alih-alih satu map
+  per tanggal.
+- `DailyRecap` mendapat `groupDuration` + `groupPagesRead`, `WeeklyRecap` mendapat
+  `totalPersonalReading`/`totalGroupReading` + total halaman per scope.
+- Total gabungan tetap dijumlah dari **detik mentah** lalu dibulatkan sekali,
+  sehingga `totalPersonalReading + totalGroupReading == totalReading` persis.
+
+Klasifikasi hari mengikuti disiplin personal: hari yang hanya berisi bacaan grup
+**tidak** dihitung `missed` (grup tetap aktivitas), tetapi `isTargetMet` tetap
+`false` karena target harian adalah disiplin pribadi.
+
+Dikunci oleh test di `internal/recap/usecase/parity_test.go`:
+`TestWeeklyRecap_KeepsPersonalAndGroupOnSameDay`,
+`TestWeeklyRecap_DayOnlyInGroupIsNotMissed`, dan
+`TestWeeklyRecap_ScopeTotalsReaddToCombined`.

@@ -87,9 +87,19 @@ func (s *Service) buildWeeklyRecap(ctx context.Context, userID string, weekStart
 		return entity.WeeklyRecap{}, err
 	}
 
-	statByDate := make(map[string]entity.DailyStat, len(stats))
+	// Satu tanggal bisa punya DUA baris: satu personal, satu grup. Keduanya
+	// disimpan terpisah, persis seperti analytics computeWeeklyOverview —
+	// menaruhnya di map per tanggal akan membuat salah satunya menimpa yang lain
+	// dan hari itu kehilangan durasi scope lainnya.
+	personalByDate := make(map[string]entity.DailyStat, len(stats))
+	groupByDate := make(map[string]entity.DailyStat, len(stats))
 	for _, st := range stats {
-		statByDate[timeutil.FormatDate(st.Date)] = st
+		key := timeutil.FormatDate(st.Date)
+		if st.Scope == entity.ScopeGroup {
+			groupByDate[key] = st
+		} else {
+			personalByDate[key] = st
+		}
 	}
 
 	scheduleByDate := s.scheduleByDate(ctx, userID, weekStart, weekEnd)
@@ -101,8 +111,10 @@ func (s *Service) buildWeeklyRecap(ctx context.Context, userID string, weekStart
 		DailyBreakdown: make([]entity.DailyRecap, 7),
 	}
 
-	totalDurationSeconds := 0
-	totalPagesRead := 0
+	totalPersonalSeconds := 0
+	totalGroupSeconds := 0
+	totalPersonalPages := 0
+	totalGroupPages := 0
 
 	var dominantPlan dominantPlanPicker
 
@@ -110,25 +122,40 @@ func (s *Service) buildWeeklyRecap(ctx context.Context, userID string, weekStart
 		day := weekStart.AddDate(0, 0, i)
 		dateStr := day.Format(timeutil.DateFormat)
 
-		durationSeconds := 0
-		pagesRead := 0
+		personalSeconds := 0
+		personalPages := 0
+		groupSeconds := 0
+		groupPages := 0
 		isTargetMet := false
 
-		if st, ok := statByDate[dateStr]; ok {
-			durationSeconds = st.DurationSeconds
-			pagesRead = st.PagesRead
+		if st, ok := personalByDate[dateStr]; ok {
+			personalSeconds = st.DurationSeconds
+			personalPages = st.PagesRead
 			isTargetMet = st.IsTargetMet
 		}
+		if st, ok := groupByDate[dateStr]; ok {
+			groupSeconds = st.DurationSeconds
+			groupPages = st.PagesRead
+		}
+
+		// Status & target mengikuti disiplin PRIBADI, sama seperti analytics yang
+		// hanya menandai IsTargetMet dari segmen personal. Bacaan grup tetap
+		// dihitung sebagai aktivitas supaya hari yang hanya-baca-grup tidak
+		// terbaca "missed".
+		durationSeconds := personalSeconds + groupSeconds
+		pagesRead := personalPages + groupPages
 
 		status := resolveDailyStatus(day, today, pauseRanges, durationSeconds, pagesRead)
 
 		recap := entity.DailyRecap{
-			Date:        dateStr,
-			DayName:     dayNames[i],
-			Status:      status,
-			Duration:    analyticsentity.NewDuration(durationSeconds),
-			PagesRead:   pagesRead,
-			IsTargetMet: isTargetMet,
+			Date:           dateStr,
+			DayName:        dayNames[i],
+			Status:         status,
+			Duration:       analyticsentity.NewDuration(personalSeconds),
+			GroupDuration:  analyticsentity.NewDuration(groupSeconds),
+			PagesRead:      personalPages,
+			GroupPagesRead: groupPages,
+			IsTargetMet:    isTargetMet,
 		}
 
 		if sched, ok := scheduleByDate[dateStr]; ok {
@@ -147,8 +174,10 @@ func (s *Service) buildWeeklyRecap(ctx context.Context, userID string, weekStart
 
 		result.DailyBreakdown[i] = recap
 
-		totalDurationSeconds += durationSeconds
-		totalPagesRead += pagesRead
+		totalPersonalSeconds += personalSeconds
+		totalGroupSeconds += groupSeconds
+		totalPersonalPages += personalPages
+		totalGroupPages += groupPages
 
 		switch status {
 		case "completed":
@@ -163,8 +192,15 @@ func (s *Service) buildWeeklyRecap(ctx context.Context, userID string, weekStart
 		}
 	}
 
-	result.TotalReading = analyticsentity.NewDuration(totalDurationSeconds)
-	result.TotalPagesRead = totalPagesRead
+	// Total gabungan dijumlah dalam DETIK lalu dibulatkan sekali, sehingga
+	// TotalPersonalReading + TotalGroupReading selalu sama persis dengan
+	// TotalReading — menjumlahkan menit yang sudah dibulatkan tidak.
+	result.TotalReading = analyticsentity.NewDuration(totalPersonalSeconds + totalGroupSeconds)
+	result.TotalPersonalReading = analyticsentity.NewDuration(totalPersonalSeconds)
+	result.TotalGroupReading = analyticsentity.NewDuration(totalGroupSeconds)
+	result.TotalPagesRead = totalPersonalPages + totalGroupPages
+	result.TotalPersonalPages = totalPersonalPages
+	result.TotalGroupPages = totalGroupPages
 	result.IsEmpty = result.ActiveDays == 0
 	result.PlanName = dominantPlan.Name()
 
