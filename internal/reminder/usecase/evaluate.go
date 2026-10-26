@@ -313,6 +313,16 @@ func (s *Service) triggerApplies(
 // explicit resume clears PausedUntil, so the end date has to come from the plan
 // the adapter recorded instead — without that, the reader who resumes by hand
 // would never get the comeback message at all.
+// A pause covers end_date inclusively: the reader named the last day they are
+// away, so that day is still a paused day and nothing is sent on it. The
+// comeback message therefore belongs to the day AFTER end_date, which is the
+// first day the reader is expected back. Treating end_date itself as the return
+// day would send "welcome back" while the reader is still on their last paused
+// day, and would disagree with the recap, which renders end_date as paused.
+//
+// The date returned is still end_date, not the day back: it names the pause, it
+// is what pause_ended_on stores, and it is the key that keeps one pause to one
+// message. stillPaused is what holds the message until the next day.
 func planPauseState(plan PlanState, localDate time.Time, loc *time.Location) (*time.Time, bool) {
 	if plan.IsPaused && plan.PausedUntil != nil {
 		lastPauseDay := localDateOf(*plan.PausedUntil, loc)
@@ -326,6 +336,15 @@ func planPauseState(plan PlanState, localDate time.Time, loc *time.Location) (*t
 
 	if !plan.IsPaused && plan.LastPauseEndedOn != nil {
 		ended := localDateOf(*plan.LastPauseEndedOn, loc)
+
+		// The resume may happen on end_date itself: ResumeIfExpired resumes as
+		// soon as the pause is no longer in force, and the plan is genuinely
+		// readable that day. The comeback message still waits, because the
+		// reader is away until the day ends — so end_date stays paused here.
+		if !localDate.After(ended) {
+			return nil, true
+		}
+
 		return &ended, false
 	}
 
