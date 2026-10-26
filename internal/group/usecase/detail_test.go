@@ -1220,7 +1220,7 @@ func TestDetail_SessionSummaryForAllSlots(t *testing.T) {
 
 	// Porsi sendiri (hari ini) ada di mySlots: ringkasan terisi.
 	own := byID[ownID]
-	if own.SessionSummary == nil || own.SessionSummary.SessionCount != 1 || own.SessionSummary.TotalDurationSeconds != 300 {
+	if own.SessionSummary == nil || own.SessionSummary.SessionCount != 1 || own.SessionSummary.TotalDuration.Seconds != 300 {
 		t.Fatalf("ringkasan porsi sendiri salah: %+v", own.SessionSummary)
 	}
 
@@ -1282,7 +1282,7 @@ func TestDetail_SessionSummaryAggregatesAcrossHolders(t *testing.T) {
 	if target.SessionSummary == nil {
 		t.Fatal("ringkasan harus terisi")
 	}
-	if target.SessionSummary.SessionCount != 3 || target.SessionSummary.TotalDurationSeconds != 500 {
+	if target.SessionSummary.SessionCount != 3 || target.SessionSummary.TotalDuration.Seconds != 500 {
 		t.Fatalf("ringkasan = %+v, mau 3 sesi / 500 detik (A2 + B1)", target.SessionSummary)
 	}
 	if target.SessionSummary.LastReadPosition == nil || target.SessionSummary.LastReadPosition.Verse != 15 {

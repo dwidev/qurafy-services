@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	analyticsentity "qurafy-services/internal/analytics/entity"
 	"qurafy-services/internal/recap/entity"
 	"qurafy-services/pkg/apperror"
 	"qurafy-services/pkg/entitlement"
@@ -122,12 +123,12 @@ func (s *Service) buildWeeklyRecap(ctx context.Context, userID string, weekStart
 		status := resolveDailyStatus(day, today, pauseRanges, durationSeconds, pagesRead)
 
 		recap := entity.DailyRecap{
-			Date:            dateStr,
-			DayName:         dayNames[i],
-			Status:          status,
-			DurationMinutes: timeutil.SecondsToMinutes(durationSeconds),
-			PagesRead:       pagesRead,
-			IsTargetMet:     isTargetMet,
+			Date:        dateStr,
+			DayName:     dayNames[i],
+			Status:      status,
+			Duration:    analyticsentity.NewDuration(durationSeconds),
+			PagesRead:   pagesRead,
+			IsTargetMet: isTargetMet,
 		}
 
 		if sched, ok := scheduleByDate[dateStr]; ok {
@@ -162,7 +163,7 @@ func (s *Service) buildWeeklyRecap(ctx context.Context, userID string, weekStart
 		}
 	}
 
-	result.TotalDurationMinutes = timeutil.SecondsToMinutes(totalDurationSeconds)
+	result.TotalReading = analyticsentity.NewDuration(totalDurationSeconds)
 	result.TotalPagesRead = totalPagesRead
 	result.IsEmpty = result.ActiveDays == 0
 	result.PlanName = dominantPlan.Name()

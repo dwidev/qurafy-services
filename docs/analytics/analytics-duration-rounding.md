@@ -78,11 +78,16 @@ Di dalam BE sendiri sudah ada 2 rumus berbeda:
 
 ## 3. Proposed Fix
 
+> **SUPERSEDED (lihat §5).** Aturan "minimum 1 menit" di bawah sudah **dicabut**.
+> Objek `Duration { seconds, minutes, hours }` kini menyertakan `seconds`, jadi
+> klien bisa membedakan "tidak ada bacaan" dari "baca beberapa detik" tanpa
+> memaksa menit menjadi 1. Lihat §5 untuk aturan yang berlaku sekarang.
+
 ### Prinsip
 1. **Single rounding rule:** Semua konversi detik → menit menggunakan **math.Round (nearest)** — pembulatan standar matematika (< 30 detik tetap, ≥ 30 detik naik).
-2. **Minimum 1 menit** jika `durationSeconds > 0`, agar bar/grafik tidak menampilkan 0 padahal user sudah membaca.
-3. **Single helper function** di `pkg/timeutil` agar tidak ada duplikasi rumus.
-4. **BE menyediakan `durationMinutes`** di `RecentSession` agar mobile tidak perlu menghitung sendiri.
+2. ~~**Minimum 1 menit** jika `durationSeconds > 0`, agar bar/grafik tidak menampilkan 0 padahal user sudah membaca.~~ **(dicabut — lihat §5)**
+3. **Single helper function** di `pkg/timeutil` agar tidak ada duplikasi rumus. **(helper `SecondsToMinutes` kini dihapus; aturan hidup di `entity.NewDuration`)**
+4. **BE menyediakan `durationMinutes`** di `RecentSession` agar mobile tidak perlu menghitung sendiri. **(diganti objek `Duration`)**
 5. **`MonthlyWeekBreakdown` dihitung dari raw seconds**, bukan dari `DurationMinutes * 60` (menghilangkan compound rounding).
 
 ### Proposed Helper
@@ -132,3 +137,103 @@ func SecondsToMinutes(seconds int) int {
 ### Phase 3: Verifikasi & QA
 - [ ] Verifikasi di analytics screen: weekly bar dan recent history menampilkan angka menit yang sama untuk sesi yang sama.
 - [ ] Verifikasi monthly calendar day dan week breakdown tidak memiliki compound rounding error.
+
+---
+
+## 5. Aturan Berlaku Sekarang (menggantikan §3)
+
+Seluruh metrik durasi di API memakai **satu objek yang sama**:
+
+```json
+{ "seconds": 1500, "minutes": 25, "hours": 0.4 }
+```
+
+### Satu tipe, satu fungsi
+
+Tipe dan konstruktornya hidup di **satu tempat**: `pkg/timeutil/duration.go`.
+
+```go
+// pkg/timeutil/duration.go — satu-satunya definisi
+type Duration struct {
+    Seconds int     `json:"seconds"`
+    Minutes int     `json:"minutes"`
+    Hours   float64 `json:"hours"`
+}
+
+func NewDuration(seconds int) Duration
+```
+
+Domain lain memakai **alias**, bukan salinan:
+
+```go
+// internal/{analytics,group,calendar}/entity
+type Duration = timeutil.Duration
+var NewDuration = timeutil.NewDuration
+```
+
+> **Jangan** menambah `type Duration struct` atau `func NewDuration` di package
+> lain. Sebelumnya ada 3 salinan identik; begitu satu salinan diubah, analytics
+> personal, grup, dan kalender bisa melaporkan angka berbeda untuk sesi yang sama.
+> Aturan ini dikunci oleh `TestNoDuplicateDurationDefinition` di
+> `pkg/timeutil/duration_test.go`, yang memindai seluruh modul dan gagal bila
+> menemukan duplikat.
+
+| Satuan | Cara hitung | Jaminan |
+| --- | --- | --- |
+| `seconds` | nilai mentah dari DB | **selalu akurat**; `total.seconds` = jumlah `daily[].seconds` |
+| `minutes` | `round(seconds / 60)` | tanpa minimum 1 menit |
+| `hours` | `round(minutes / 60, 1 desimal)` | diturunkan dari `minutes`, bukan `seconds` |
+
+### Kenapa "minimum 1 menit" dicabut
+
+Aturan lama ada karena grafik akan menampilkan 0 padahal user sudah membaca. Dengan
+`seconds` tersedia, klien tidak perlu lagi menebak: `seconds > 0` menandakan ada
+aktivitas. Sebaliknya, aturan minimum justru menciptakan angka palsu:
+
+| Kasus | Aturan lama | Aturan sekarang |
+| --- | --- | --- |
+| 1 sesi 6 detik | 1 menit | 0 menit (6 detik) |
+| 7 hari × 6 detik (42s) | **7 menit** | 1 menit (42 detik) |
+| 7 hari × 29 detik (203s) | 7 menit | 3 menit |
+| 30 hari × 29 detik (870s) | **30 menit** | 14 menit |
+
+Baris kedua adalah alasan utama: 42 detik dilaporkan sebagai 7 menit — tujuh kali
+lipat. Angka itu juga membuat `total` pekan tidak bisa dijumlah ulang oleh klien.
+Perhatikan bahwa aturan lama **tidak** salah untuk satu sesi; ia hanya salah saat
+dijumlahkan lintas hari, karena kesalahan pembulatan ikut terakumulasi.
+
+### Implikasi untuk mobile
+
+- Pakai `minutes` untuk label ringkas, `seconds` untuk presisi ("7m 12s").
+- **Jangan** menjumlahkan `minutes` harian lalu membandingkannya dengan `total.minutes`
+  dan menganggapnya bug: membulatkan per baris lalu menjumlahkan bisa berbeda
+  kurang dari 1 menit dari pembulatan total. Itu aritmetika, bukan data hilang.
+  Bandingkan `seconds` bila butuh pemeriksaan silang.
+- Karena `hours` hanya 1 desimal, rentang 57–62 menit tampil sebagai `1.0`. Jangan
+  memakai `hours` untuk nilai di bawah ~3 menit (akan tampil `0`).
+
+### Perubahan pada objek yang sudah ada
+
+**Analytics & recap:**
+
+- `WeeklyRecap`: `totalDurationMinutes` → `totalReading`; `DailyRecap.durationMinutes` → `duration`; `RecapSession.durationSeconds` → `duration` (blok dihilangkan bila sesi tidak punya durasi).
+
+**Khatam (BREAKING, belum rilis):**
+
+- `KhatamArchiveSession.durationSeconds` → `duration` (objek; `null` bila sesi tak bertimer).
+- `SessionSummary.totalDurationSeconds` → `totalDuration`.
+- `CreateSessionResult.durationSeconds` → `duration`.
+- `SessionHistoryItem.durationSeconds` → `duration`.
+- `ScheduleSessionHistory.totalDurationSeconds` → `totalDuration`.
+
+**Group (BREAKING, belum rilis):**
+
+- `GroupSession.durationSeconds` → `duration`.
+- `RelaySlotSessionSummary.totalDurationSeconds` → `totalDuration`.
+
+**Yang sengaja TIDAK berubah:** field `durationSeconds` pada *request body*
+(`POST /khatam/sessions`, `POST /groups/{id}/sessions`) tetap `int`. Input adalah
+satu angka dari klien — tidak ada objek yang perlu diuangkan balik.
+
+- `timeutil.SecondsToMinutes` **dihapus**. Semua jalur memakai
+  `timeutil.NewDuration` (analytics, calendar, group, recap, khatam).

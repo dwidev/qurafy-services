@@ -6,9 +6,13 @@ import (
 	"time"
 
 	"qurafy-services/internal/khatam/entity"
+	"qurafy-services/pkg/timeutil"
 )
 
-func mustDuration(value int) *int { return &value }
+func mustDuration(value int) *timeutil.Duration {
+	d := timeutil.NewDuration(value)
+	return &d
+}
 
 // TestArchive_EnrichesPrayerReflectionAndTotals proves the enriched archive:
 // every session is stamped with its prayer window, reflections are attached per
@@ -31,10 +35,10 @@ func TestArchive_EnrichesPrayerReflectionAndTotals(t *testing.T) {
 				EndPosition:   entity.ReadingPosition{Surah: 1, Verse: 7},
 				Sessions: []entity.KhatamArchiveSession{
 					// dawn session, 600s
-					{SessionID: "s1", StartedAt: time.Date(2026, 9, 6, 5, 0, 0, 0, time.UTC), DurationSeconds: mustDuration(600),
+					{SessionID: "s1", StartedAt: time.Date(2026, 9, 6, 5, 0, 0, 0, time.UTC), Duration: mustDuration(600),
 						StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1}, EndPosition: &entity.ReadingPosition{Surah: 1, Verse: 7}},
 					// evening session, 300s
-					{SessionID: "s2", StartedAt: time.Date(2026, 9, 6, 18, 30, 0, 0, time.UTC), DurationSeconds: mustDuration(300),
+					{SessionID: "s2", StartedAt: time.Date(2026, 9, 6, 18, 30, 0, 0, time.UTC), Duration: mustDuration(300),
 						StartPosition: entity.ReadingPosition{Surah: 2, Verse: 1}, EndPosition: &entity.ReadingPosition{Surah: 2, Verse: 5}},
 				},
 			},

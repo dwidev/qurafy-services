@@ -141,9 +141,9 @@ func buildPrayerDistribution(days []entity.KhatamArchiveDay) map[string]entity.P
 
 			stat.sessions++
 
-			if session.DurationSeconds != nil {
-				stat.seconds += *session.DurationSeconds
-				totalSeconds += *session.DurationSeconds
+			if session.Duration != nil {
+				stat.seconds += session.Duration.Seconds
+				totalSeconds += session.Duration.Seconds
 			}
 
 			stat.pages += sessionPages(session)
@@ -203,8 +203,8 @@ func buildArchiveTotals(days []entity.KhatamArchiveDay) entity.KhatamArchiveTota
 		for _, session := range day.Sessions {
 			totals.Sessions++
 
-			if session.DurationSeconds != nil {
-				duration := *session.DurationSeconds
+			if session.Duration != nil {
+				duration := session.Duration.Seconds
 				totals.ReadingSeconds += duration
 
 				if duration > totals.LongestSessionSecs {
@@ -341,8 +341,8 @@ func appendArchiveSessionCSV(row []string, session *entity.KhatamArchiveSession)
 		endedAt = session.EndedAt.Format(time.RFC3339)
 	}
 	duration := ""
-	if session.DurationSeconds != nil {
-		duration = strconv.Itoa(*session.DurationSeconds)
+	if session.Duration != nil {
+		duration = strconv.Itoa(session.Duration.Seconds)
 	}
 	var endPosition entity.ReadingPosition
 	if session.EndPosition != nil {

@@ -189,8 +189,8 @@ func TestOverview_WithSessionSummaries(t *testing.T) {
 		t.Fatal("expected today schedule with sessionSummary")
 	}
 
-	if overview.Today.SessionSummary.TotalDurationSeconds != 300 {
-		t.Errorf("expected today totalDurationSeconds 300, got %d", overview.Today.SessionSummary.TotalDurationSeconds)
+	if overview.Today.SessionSummary.TotalDuration.Seconds != 300 {
+		t.Errorf("expected today totalDurationSeconds 300, got %d", overview.Today.SessionSummary.TotalDuration.Seconds)
 	}
 }
 

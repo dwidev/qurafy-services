@@ -13,6 +13,7 @@ import (
 	"qurafy-services/pkg/apperror"
 	"qurafy-services/pkg/entitlement"
 	"qurafy-services/pkg/pagination"
+	"qurafy-services/pkg/timeutil"
 )
 
 type failingTierProvider struct{}
@@ -130,10 +131,10 @@ func TestArchive_ReturnsSummaryAndReadingHistoryInOneLookup(t *testing.T) {
 func TestExportArchives_FlattensSessionsAndKeepsEmptyScheduleRows(t *testing.T) {
 	archive := sampleArchive()
 	day := &entity.KhatamArchiveDay{ScheduleID: "schedule-1", DayNumber: 3, ScheduledDate: "2026-09-08", StartPosition: entity.ReadingPosition{Page: 3}, EndPosition: entity.ReadingPosition{Page: 5}}
-	duration := 90
+	dur := timeutil.NewDuration(90)
 	rows := []entity.KhatamArchiveExportRow{
-		{Archive: archive, Day: day, Session: &entity.KhatamArchiveSession{SessionID: "session-1", SessionNumber: 1, StartedAt: time.Date(2026, 9, 8, 8, 0, 0, 0, time.UTC), DurationSeconds: &duration}},
-		{Archive: archive, Day: day, Session: &entity.KhatamArchiveSession{SessionID: "session-2", SessionNumber: 2, StartedAt: time.Date(2026, 9, 8, 9, 0, 0, 0, time.UTC), DurationSeconds: &duration}},
+		{Archive: archive, Day: day, Session: &entity.KhatamArchiveSession{SessionID: "session-1", SessionNumber: 1, StartedAt: time.Date(2026, 9, 8, 8, 0, 0, 0, time.UTC), Duration: &dur}},
+		{Archive: archive, Day: day, Session: &entity.KhatamArchiveSession{SessionID: "session-2", SessionNumber: 2, StartedAt: time.Date(2026, 9, 8, 9, 0, 0, 0, time.UTC), Duration: &dur}},
 		{Archive: archive, Day: &entity.KhatamArchiveDay{ScheduleID: "schedule-2", DayNumber: 4, ScheduledDate: "2026-09-09"}},
 	}
 	service := New(&mockPlanRepo{

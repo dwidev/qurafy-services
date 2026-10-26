@@ -48,7 +48,7 @@ func (a *NotificationRecap) WeeklyRecapSummary(ctx context.Context, userID strin
 		WeekLabel:            recap.WeekLabel,
 		ActiveDays:           recap.ActiveDays,
 		TotalPagesRead:       recap.TotalPagesRead,
-		TotalDurationMinutes: recap.TotalDurationMinutes,
+		TotalDurationMinutes: recap.TotalReading.Minutes,
 		TargetMetDays:        recap.TargetMetDays,
 	}, true, nil
 }

@@ -656,8 +656,8 @@ func TestTodaySchedule_WithSessionSummary(t *testing.T) {
 		t.Errorf("expected sessionCount 1, got %d", todaySch.SessionSummary.SessionCount)
 	}
 
-	if todaySch.SessionSummary.TotalDurationSeconds != 600 {
-		t.Errorf("expected totalDurationSeconds 600, got %d", todaySch.SessionSummary.TotalDurationSeconds)
+	if todaySch.SessionSummary.TotalDuration.Seconds != 600 {
+		t.Errorf("expected totalDurationSeconds 600, got %d", todaySch.SessionSummary.TotalDuration.Seconds)
 	}
 
 	if todaySch.SessionSummary.LastReadPosition == nil || todaySch.SessionSummary.LastReadPosition.Verse != 25 {

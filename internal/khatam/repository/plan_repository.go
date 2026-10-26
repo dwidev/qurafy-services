@@ -188,19 +188,19 @@ func mapArchiveSession(id pgtype.UUID, startPosition, endPosition []byte, starte
 		value := endedAt.Time
 		ended = &value
 	}
-	var durationSeconds *int
+	var sessionDuration *timeutil.Duration
 	if duration.Valid {
-		value := int(duration.Int32)
-		durationSeconds = &value
+		converted := timeutil.NewDuration(int(duration.Int32))
+		sessionDuration = &converted
 	}
 	return entity.KhatamArchiveSession{
-		SessionID:       uuid.UUID(id.Bytes).String(),
-		SessionNumber:   sessionNumber,
-		StartPosition:   unmarshalPosition(startPosition),
-		EndPosition:     end,
-		StartedAt:       startedAt.Time,
-		EndedAt:         ended,
-		DurationSeconds: durationSeconds,
+		SessionID:     uuid.UUID(id.Bytes).String(),
+		SessionNumber: sessionNumber,
+		StartPosition: unmarshalPosition(startPosition),
+		EndPosition:   end,
+		StartedAt:     startedAt.Time,
+		EndedAt:       ended,
+		Duration:      sessionDuration,
 	}
 }
 

@@ -153,12 +153,12 @@ func (s *Service) CreateSession(ctx context.Context, input CreateSessionInput) (
 		idempotencyKey := "idempotency:" + *input.RequestID
 		if exists, exErr := s.cache.Exists(ctx, idempotencyKey); exErr == nil && exists {
 			return entity.CreateSessionResult{
-				ScheduleID:      input.ScheduleID,
-				SessionNumber:   sessionNumber,
-				StartPosition:   startPos,
-				EndPosition:     endPos,
-				DurationSeconds: duration,
-				CreatedAt:       time.Now(),
+				ScheduleID:    input.ScheduleID,
+				SessionNumber: sessionNumber,
+				StartPosition: startPos,
+				EndPosition:   endPos,
+				Duration:      timeutil.NewDuration(duration),
+				CreatedAt:     time.Now(),
 			}, nil
 		}
 	}
@@ -266,13 +266,13 @@ func (s *Service) CreateSession(ctx context.Context, input CreateSessionInput) (
 	}
 
 	return entity.CreateSessionResult{
-		SessionID:       created.ID,
-		ScheduleID:      created.ScheduleID,
-		SessionNumber:   sessionNumber,
-		StartPosition:   created.StartPosition,
-		EndPosition:     created.EndPosition,
-		DurationSeconds: duration,
-		CreatedAt:       created.CreatedAt,
+		SessionID:     created.ID,
+		ScheduleID:    created.ScheduleID,
+		SessionNumber: sessionNumber,
+		StartPosition: created.StartPosition,
+		EndPosition:   created.EndPosition,
+		Duration:      timeutil.NewDuration(duration),
+		CreatedAt:     created.CreatedAt,
 	}, nil
 }
 
@@ -301,20 +301,20 @@ func (s *Service) GetSessionHistory(ctx context.Context, scheduleID, userID stri
 		totalDuration += duration
 
 		items = append(items, entity.SessionHistoryItem{
-			ID:              sess.ID,
-			SessionNumber:   i + 1,
-			StartPosition:   sess.StartPosition,
-			EndPosition:     sess.EndPosition,
-			StartedAt:       sess.StartedAt,
-			EndedAt:         sess.EndedAt,
-			DurationSeconds: duration,
+			ID:            sess.ID,
+			SessionNumber: i + 1,
+			StartPosition: sess.StartPosition,
+			EndPosition:   sess.EndPosition,
+			StartedAt:     sess.StartedAt,
+			EndedAt:       sess.EndedAt,
+			Duration:      timeutil.NewDuration(duration),
 		})
 	}
 
 	return entity.ScheduleSessionHistory{
-		ScheduleID:           scheduleID,
-		TotalSessions:        len(sessions),
-		TotalDurationSeconds: totalDuration,
-		Sessions:             items,
+		ScheduleID:    scheduleID,
+		TotalSessions: len(sessions),
+		TotalDuration: timeutil.NewDuration(totalDuration),
+		Sessions:      items,
 	}, nil
 }

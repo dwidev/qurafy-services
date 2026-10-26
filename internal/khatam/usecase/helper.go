@@ -329,9 +329,9 @@ func ComputeSessionSummary(sessions []entity.ReadingSession) *entity.SessionSumm
 	}
 
 	return &entity.SessionSummary{
-		SessionCount:         len(sessions),
-		TotalDurationSeconds: totalDuration,
-		LastReadPosition:     lastReadPos,
+		SessionCount:     len(sessions),
+		TotalDuration:    timeutil.NewDuration(totalDuration),
+		LastReadPosition: lastReadPos,
 	}
 }
 

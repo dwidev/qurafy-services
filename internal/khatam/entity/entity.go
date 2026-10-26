@@ -4,6 +4,7 @@ import (
 	"time"
 
 	quranpkg "qurafy-services/pkg/quran"
+	"qurafy-services/pkg/timeutil"
 )
 
 // ReadingPosition adalah alias dari tipe posisi bersama (quran.Position).
@@ -117,13 +118,15 @@ type KhatamArchiveDay struct {
 }
 
 type KhatamArchiveSession struct {
-	SessionID       string           `json:"sessionId"`
-	SessionNumber   int              `json:"sessionNumber"`
-	StartPosition   ReadingPosition  `json:"startPosition"`
-	EndPosition     *ReadingPosition `json:"endPosition"`
-	StartedAt       time.Time        `json:"startedAt"`
-	EndedAt         *time.Time       `json:"endedAt"`
-	DurationSeconds *int             `json:"durationSeconds"`
+	SessionID     string           `json:"sessionId"`
+	SessionNumber int              `json:"sessionNumber"`
+	StartPosition ReadingPosition  `json:"startPosition"`
+	EndPosition   *ReadingPosition `json:"endPosition"`
+	StartedAt     time.Time        `json:"startedAt"`
+	EndedAt       *time.Time       `json:"endedAt"`
+	// Duration is nil when the store never timed the session, so the client can
+	// render "tidak tercatat" instead of "0 detik".
+	Duration *timeutil.Duration `json:"duration,omitempty"`
 	// PrayerWindow is the prayer window the session started in, resolved from
 	// StartedAt so the client can show when the reading happened.
 	PrayerWindow string `json:"prayerWindow"`
@@ -282,9 +285,9 @@ type ResumeResult struct {
 }
 
 type SessionSummary struct {
-	SessionCount         int              `json:"sessionCount"`
-	TotalDurationSeconds int              `json:"totalDurationSeconds"`
-	LastReadPosition     *ReadingPosition `json:"lastReadPosition"`
+	SessionCount     int               `json:"sessionCount"`
+	TotalDuration    timeutil.Duration `json:"totalDuration"`
+	LastReadPosition *ReadingPosition  `json:"lastReadPosition"`
 }
 
 type PlanSchedule struct {
@@ -316,30 +319,30 @@ type ReadingSession struct {
 }
 
 type CreateSessionResult struct {
-	SessionID       string           `json:"sessionId"`
-	ScheduleID      string           `json:"scheduleId"`
-	SessionNumber   int              `json:"sessionNumber"`
-	StartPosition   ReadingPosition  `json:"startPosition"`
-	EndPosition     *ReadingPosition `json:"endPosition,omitempty"`
-	DurationSeconds int              `json:"durationSeconds"`
-	CreatedAt       time.Time        `json:"createdAt"`
+	SessionID     string            `json:"sessionId"`
+	ScheduleID    string            `json:"scheduleId"`
+	SessionNumber int               `json:"sessionNumber"`
+	StartPosition ReadingPosition   `json:"startPosition"`
+	EndPosition   *ReadingPosition  `json:"endPosition,omitempty"`
+	Duration      timeutil.Duration `json:"duration"`
+	CreatedAt     time.Time         `json:"createdAt"`
 }
 
 type SessionHistoryItem struct {
-	ID              string           `json:"id"`
-	SessionNumber   int              `json:"sessionNumber"`
-	StartPosition   ReadingPosition  `json:"startPosition"`
-	EndPosition     *ReadingPosition `json:"endPosition,omitempty"`
-	StartedAt       time.Time        `json:"startedAt"`
-	EndedAt         *time.Time       `json:"endedAt,omitempty"`
-	DurationSeconds int              `json:"durationSeconds"`
+	ID            string            `json:"id"`
+	SessionNumber int               `json:"sessionNumber"`
+	StartPosition ReadingPosition   `json:"startPosition"`
+	EndPosition   *ReadingPosition  `json:"endPosition,omitempty"`
+	StartedAt     time.Time         `json:"startedAt"`
+	EndedAt       *time.Time        `json:"endedAt,omitempty"`
+	Duration      timeutil.Duration `json:"duration"`
 }
 
 type ScheduleSessionHistory struct {
-	ScheduleID           string               `json:"scheduleId"`
-	TotalSessions        int                  `json:"totalSessions"`
-	TotalDurationSeconds int                  `json:"totalDurationSeconds"`
-	Sessions             []SessionHistoryItem `json:"sessions"`
+	ScheduleID    string               `json:"scheduleId"`
+	TotalSessions int                  `json:"totalSessions"`
+	TotalDuration timeutil.Duration    `json:"totalDuration"`
+	Sessions      []SessionHistoryItem `json:"sessions"`
 }
 
 type PlanSummary struct {

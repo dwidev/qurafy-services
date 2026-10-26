@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	analyticsentity "qurafy-services/internal/analytics/entity"
 	analyticsrepo "qurafy-services/internal/analytics/repository"
 	khatamentity "qurafy-services/internal/khatam/entity"
 	khatamrepo "qurafy-services/internal/khatam/repository"
@@ -195,8 +196,8 @@ func (a *RecapScheduleSource) sessionsByDate(ctx context.Context, userID string,
 	grouped := make(map[string][]recapentity.RecapSession, len(rows))
 	for _, row := range rows {
 		session := recapentity.RecapSession{
-			StartPosition:   a.buildPosition(ctx, row.StartPosition),
-			DurationSeconds: row.DurationSeconds,
+			StartPosition: a.buildPosition(ctx, row.StartPosition),
+			Duration:      buildSessionDuration(row.DurationSeconds),
 		}
 		if row.EndPosition != nil {
 			session.EndPosition = a.buildPosition(ctx, *row.EndPosition)
@@ -212,6 +213,18 @@ func (a *RecapScheduleSource) sessionsByDate(ctx context.Context, userID string,
 	}
 
 	return grouped, nil
+}
+
+// buildSessionDuration folds the stored seconds into the wire Duration. A
+// session the store never timed returns nil so the JSON block is omitted
+// entirely rather than sent as zeros — the client then shows "tidak tercatat".
+func buildSessionDuration(seconds *int) *analyticsentity.Duration {
+	if seconds == nil {
+		return nil
+	}
+	duration := analyticsentity.NewDuration(*seconds)
+
+	return &duration
 }
 
 // buildPosition maps a stored reading position into the recap shape, resolving

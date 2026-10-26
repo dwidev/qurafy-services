@@ -1,7 +1,6 @@
 package entity
 
 import (
-	"math"
 	"time"
 
 	quranpkg "qurafy-services/pkg/quran"
@@ -15,26 +14,14 @@ import (
 // BREAKING (belum rilis): `surahName` → `surahNameId` + `surahNameArabic`.
 type ReadingPosition = quranpkg.Position
 
-// Duration membawa satu durasi dalam tiga satuan sekaligus: detik (sumber
-// kebenaran), menit (round ke menit terdekat, minimal 1 — sama dengan
-// timeutil.SecondsToMinutes), dan jam (float 1 desimal). Klien menampilkan
-// apa pun satuan yang dibutuhkan tanpa kalkulasi ulang.
-type Duration struct {
-	Seconds int     `json:"seconds"`
-	Minutes int     `json:"minutes"`
-	Hours   float64 `json:"hours"`
-}
+// Duration adalah alias tipe durasi bersama (pkg/timeutil.Duration). Satu
+// definisi untuk seluruh API: analytics, grup, kalender, dan recap. Jangan
+// menambah salinan di package ini — lihat docs/analytics/analytics-duration-rounding.md §5.
+type Duration = timeutil.Duration
 
-// NewDuration membangun Duration dari total detik: minutes = round + minimal 1
-// (timeutil.SecondsToMinutes), hours = float 1 desimal. Detik negatif/0 → semua 0.
-func NewDuration(seconds int) Duration {
-	if seconds <= 0 {
-		return Duration{}
-	}
-	minutes := timeutil.SecondsToMinutes(seconds)
-	hours := math.Round(float64(seconds)/3600.0*10) / 10
-	return Duration{Seconds: seconds, Minutes: minutes, Hours: hours}
-}
+// NewDuration adalah konstruktor bersama; lihat timeutil.NewDuration untuk
+// aturan pembulatannya (dari total detik, tanpa minimum 1 menit).
+var NewDuration = timeutil.NewDuration
 
 type Summary struct {
 	TotalReading         Duration `json:"totalReading"`

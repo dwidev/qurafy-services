@@ -3,7 +3,6 @@ package entity
 import (
 	"context"
 	"fmt"
-	"math"
 	"time"
 
 	quranpkg "qurafy-services/pkg/quran"
@@ -12,20 +11,14 @@ import (
 
 type Position = quranpkg.Position
 
-type Duration struct {
-	Seconds int     `json:"seconds"`
-	Minutes int     `json:"minutes"`
-	Hours   float64 `json:"hours"`
-}
+// Duration adalah alias tipe durasi bersama (pkg/timeutil.Duration) agar
+// kalender, analytics, dan grup melaporkan angka yang sama untuk sesi yang
+// sama. Satu definisi untuk seluruh API — jangan menambah salinan di sini.
+type Duration = timeutil.Duration
 
-func NewDuration(seconds int) Duration {
-	if seconds <= 0 {
-		return Duration{}
-	}
-	minutes := timeutil.SecondsToMinutes(seconds)
-	hours := math.Round(float64(seconds)/3600.0*10) / 10
-	return Duration{Seconds: seconds, Minutes: minutes, Hours: hours}
-}
+// NewDuration adalah konstruktor bersama; aturan pembulatan hidup di
+// timeutil.NewDuration (dari total detik, tanpa minimum 1 menit).
+var NewDuration = timeutil.NewDuration
 
 type JuzLabel struct {
 	Label string `json:"label"`

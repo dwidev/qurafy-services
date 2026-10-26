@@ -629,7 +629,7 @@ func TestCreateGroupSession_IncludesSlotSummary(t *testing.T) {
 	if sum == nil {
 		t.Fatal("sessionSummary harus terisi setelah sesi disimpan")
 	}
-	if sum.SessionCount != 1 || sum.TotalDurationSeconds != 300 {
+	if sum.SessionCount != 1 || sum.TotalDuration.Seconds != 300 {
 		t.Fatalf("ringkasan = %+v, mau 1 sesi / 300 detik", sum)
 	}
 	if sum.LastReadPosition == nil || sum.LastReadPosition.Verse != 10 {

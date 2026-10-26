@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	analyticsentity "qurafy-services/internal/analytics/entity"
 	"qurafy-services/internal/recap/entity"
 	"qurafy-services/internal/recap/usecase"
 	"qurafy-services/pkg/apperror"
@@ -128,7 +129,7 @@ func TestGetWeeklyRecap_EmptyWeek(t *testing.T) {
 	if !res.IsEmpty {
 		t.Errorf("expected IsEmpty=true, got false")
 	}
-	if res.ActiveDays != 0 || res.TotalPagesRead != 0 || res.TotalDurationMinutes != 0 {
+	if res.ActiveDays != 0 || res.TotalPagesRead != 0 || res.TotalReading != (analyticsentity.Duration{}) {
 		t.Errorf("expected zero metrics, got %+v", res)
 	}
 	if len(res.DailyBreakdown) != 7 {
@@ -235,9 +236,15 @@ func TestGetWeeklyRecap_MixedWeekWithPauseAndReading(t *testing.T) {
 	if res.TotalPagesRead != 17 {
 		t.Errorf("expected 17 total pages, got %d", res.TotalPagesRead)
 	}
-	// Total seconds: 600 + 1200 + 180 = 1980s => 33 minutes.
-	if res.TotalDurationMinutes != 33 {
-		t.Errorf("expected 33 minutes, got %d", res.TotalDurationMinutes)
+	// Total seconds: 600 + 1200 + 180 = 1980s => 33 minutes => 0.6 hours.
+	if res.TotalReading.Seconds != 1980 {
+		t.Errorf("expected 1980 total seconds, got %d", res.TotalReading.Seconds)
+	}
+	if res.TotalReading.Minutes != 33 {
+		t.Errorf("expected 33 minutes, got %d", res.TotalReading.Minutes)
+	}
+	if res.TotalReading.Hours != 0.6 {
+		t.Errorf("expected 0.6 hours, got %v", res.TotalReading.Hours)
 	}
 
 	// Verify day-by-day status:
@@ -390,16 +397,16 @@ func TestGetWeeklyRecap_IncludesPositionsAndSessions(t *testing.T) {
 			},
 			Sessions: []entity.RecapSession{
 				{
-					StartPosition:   &entity.RecapPosition{Page: 1, Surah: 1},
-					EndPosition:     &entity.RecapPosition{Page: 1, Surah: 1},
-					DurationSeconds: intPtr(300),
-					StartedAt:       &startedAt,
+					StartPosition: &entity.RecapPosition{Page: 1, Surah: 1},
+					EndPosition:   &entity.RecapPosition{Page: 1, Surah: 1},
+					Duration:      durationPtr(300),
+					StartedAt:     &startedAt,
 				},
 				{
-					StartPosition:   &entity.RecapPosition{Page: 2, Surah: 2},
-					EndPosition:     &entity.RecapPosition{Page: 2, Surah: 2},
-					DurationSeconds: intPtr(600),
-					StartedAt:       &startedAt,
+					StartPosition: &entity.RecapPosition{Page: 2, Surah: 2},
+					EndPosition:   &entity.RecapPosition{Page: 2, Surah: 2},
+					Duration:      durationPtr(600),
+					StartedAt:     &startedAt,
 				},
 			},
 		},
@@ -427,8 +434,8 @@ func TestGetWeeklyRecap_IncludesPositionsAndSessions(t *testing.T) {
 	if len(monday.Sessions) != 2 {
 		t.Fatalf("expected 2 sessions, got %d", len(monday.Sessions))
 	}
-	if monday.Sessions[0].DurationSeconds == nil || *monday.Sessions[0].DurationSeconds != 300 {
-		t.Errorf("expected first session 300s, got %+v", monday.Sessions[0].DurationSeconds)
+	if monday.Sessions[0].Duration == nil || monday.Sessions[0].Duration.Seconds != 300 {
+		t.Errorf("expected first session 300s, got %+v", monday.Sessions[0].Duration)
 	}
 	if monday.Sessions[1].StartedAt == nil {
 		t.Errorf("expected second session startedAt, got nil")

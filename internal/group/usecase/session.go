@@ -378,15 +378,15 @@ func (s *Service) toGroupSessionView(rec repository.SessionRecord, ownerID strin
 	}
 
 	view := grouventity.GroupSession{
-		ID:              rec.ID,
-		GroupID:         rec.GroupID,
-		SlotID:          rec.SlotID,
-		UserID:          ownerID,
-		Start:           start,
-		End:             rec.End,
-		StartedAt:       formatTimestamp(rec.StartedAt),
-		DurationSeconds: rec.DurationSeconds,
-		CreatedAt:       formatTimestamp(rec.CreatedAt),
+		ID:        rec.ID,
+		GroupID:   rec.GroupID,
+		SlotID:    rec.SlotID,
+		UserID:    ownerID,
+		Start:     start,
+		End:       rec.End,
+		StartedAt: formatTimestamp(rec.StartedAt),
+		Duration:  grouventity.NewDuration(rec.DurationSeconds),
+		CreatedAt: formatTimestamp(rec.CreatedAt),
 	}
 	if rec.EndedAt != nil {
 		ended := formatTimestamp(*rec.EndedAt)

@@ -3,6 +3,7 @@ package entity
 import (
 	"time"
 
+	analyticsentity "qurafy-services/internal/analytics/entity"
 	quranpkg "qurafy-services/pkg/quran"
 )
 
@@ -41,21 +42,21 @@ func (ranges PauseRanges) Covers(day time.Time) bool {
 // Plan/surah/reflection/position fields are optional: days with no schedule or
 // no session leave them empty so the recap never invents data for a blank day.
 type DailyRecap struct {
-	Date            string             `json:"date"`
-	DayName         string             `json:"dayName"`
-	Status          string             `json:"status"` // "completed" | "paused" | "missed" | "today" | "upcoming"
-	DurationMinutes int                `json:"durationMinutes"`
-	PagesRead       int                `json:"pagesRead"`
-	IsTargetMet     bool               `json:"isTargetMet"`
-	PlanName        string             `json:"planName,omitempty"`
-	DayNumber       int                `json:"dayNumber,omitempty"`
-	TotalDays       int                `json:"totalDays,omitempty"`
-	SurahNameID     string             `json:"surahNameId,omitempty"`
-	SurahNameArabic string             `json:"surahNameArabic,omitempty"`
-	StartPosition   *RecapPosition     `json:"startPosition,omitempty"`
-	EndPosition     *RecapPosition     `json:"endPosition,omitempty"`
-	Sessions        []RecapSession     `json:"sessions,omitempty"`
-	Reflection      *ReflectionPayload `json:"reflection,omitempty"`
+	Date            string                   `json:"date"`
+	DayName         string                   `json:"dayName"`
+	Status          string                   `json:"status"` // "completed" | "paused" | "missed" | "today" | "upcoming"
+	Duration        analyticsentity.Duration `json:"duration"`
+	PagesRead       int                      `json:"pagesRead"`
+	IsTargetMet     bool                     `json:"isTargetMet"`
+	PlanName        string                   `json:"planName,omitempty"`
+	DayNumber       int                      `json:"dayNumber,omitempty"`
+	TotalDays       int                      `json:"totalDays,omitempty"`
+	SurahNameID     string                   `json:"surahNameId,omitempty"`
+	SurahNameArabic string                   `json:"surahNameArabic,omitempty"`
+	StartPosition   *RecapPosition           `json:"startPosition,omitempty"`
+	EndPosition     *RecapPosition           `json:"endPosition,omitempty"`
+	Sessions        []RecapSession           `json:"sessions,omitempty"`
+	Reflection      *ReflectionPayload       `json:"reflection,omitempty"`
 }
 
 // RecapPosition adalah alias dari tipe posisi bersama (quran.Position).
@@ -69,11 +70,14 @@ type RecapPosition = quranpkg.Position
 // RecapSession is one reading session on a recap day. Reported only when the
 // reader ran one or more sessions that day.
 type RecapSession struct {
-	StartPosition   *RecapPosition `json:"startPosition,omitempty"`
-	EndPosition     *RecapPosition `json:"endPosition,omitempty"`
-	DurationSeconds *int           `json:"durationSeconds,omitempty"`
-	StartedAt       *time.Time     `json:"startedAt,omitempty"`
-	EndedAt         *time.Time     `json:"endedAt,omitempty"`
+	StartPosition *RecapPosition `json:"startPosition,omitempty"`
+	EndPosition   *RecapPosition `json:"endPosition,omitempty"`
+	// Duration is the wire format: seconds, minutes and hours together. A
+	// pointer keeps the block out of JSON when the store never timed the
+	// session, so the client renders "tidak tercatat" instead of "0 detik".
+	Duration  *analyticsentity.Duration `json:"duration,omitempty"`
+	StartedAt *time.Time                `json:"startedAt,omitempty"`
+	EndedAt   *time.Time                `json:"endedAt,omitempty"`
 }
 
 // ReflectionPayload carries the day's reflection. The body stays client-encrypted
@@ -118,16 +122,16 @@ type RecapSchedule struct {
 // title the recap ("Rekap pekan ini: Khatam Ramadhan"). It is empty when the
 // week has no schedule at all.
 type WeeklyRecap struct {
-	WeekStart            string       `json:"weekStart"`
-	WeekEnd              string       `json:"weekEnd"`
-	WeekLabel            string       `json:"weekLabel"`
-	PlanName             string       `json:"planName,omitempty"`
-	IsEmpty              bool         `json:"isEmpty"`
-	TotalDurationMinutes int          `json:"totalDurationMinutes"`
-	TotalPagesRead       int          `json:"totalPagesRead"`
-	ActiveDays           int          `json:"activeDays"`
-	TargetMetDays        int          `json:"targetMetDays"`
-	MissedDays           int          `json:"missedDays"`
-	PausedDays           int          `json:"pausedDays"`
-	DailyBreakdown       []DailyRecap `json:"dailyBreakdown"`
+	WeekStart      string                   `json:"weekStart"`
+	WeekEnd        string                   `json:"weekEnd"`
+	WeekLabel      string                   `json:"weekLabel"`
+	PlanName       string                   `json:"planName,omitempty"`
+	IsEmpty        bool                     `json:"isEmpty"`
+	TotalReading   analyticsentity.Duration `json:"totalReading"`
+	TotalPagesRead int                      `json:"totalPagesRead"`
+	ActiveDays     int                      `json:"activeDays"`
+	TargetMetDays  int                      `json:"targetMetDays"`
+	MissedDays     int                      `json:"missedDays"`
+	PausedDays     int                      `json:"pausedDays"`
+	DailyBreakdown []DailyRecap             `json:"dailyBreakdown"`
 }

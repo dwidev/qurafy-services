@@ -60,8 +60,8 @@ func TestCreateSession_Success(t *testing.T) {
 		t.Errorf("expected sessionNumber 1, got %d", result.SessionNumber)
 	}
 
-	if result.DurationSeconds != 600 {
-		t.Errorf("expected durationSeconds 600, got %d", result.DurationSeconds)
+	if result.Duration.Seconds != 600 || result.Duration.Minutes != 10 {
+		t.Errorf("expected duration 600s/10min, got %+v", result.Duration)
 	}
 
 	if result.StartPosition.SurahNameID != "Al-Fatihah" {
@@ -269,8 +269,8 @@ func TestGetSessionHistory_Success(t *testing.T) {
 		t.Errorf("expected totalSessions 2, got %d", history.TotalSessions)
 	}
 
-	if history.TotalDurationSeconds != 1080 {
-		t.Errorf("expected totalDurationSeconds 1080, got %d", history.TotalDurationSeconds)
+	if history.TotalDuration.Seconds != 1080 {
+		t.Errorf("expected totalDurationSeconds 1080, got %d", history.TotalDuration.Seconds)
 	}
 
 	if len(history.Sessions) != 2 {
