@@ -109,11 +109,17 @@ func TestWeeklyRecap_SessionDurationBlock(t *testing.T) {
 	}
 
 	monday := res.DailyBreakdown[0]
-	if len(monday.Sessions) != 2 {
-		t.Fatalf("expected 2 sessions, got %d", len(monday.Sessions))
+	// Sessions now live inside each schedule, so read them from there.
+	if len(monday.Schedules) != 1 {
+		t.Fatalf("expected 1 schedule, got %d", len(monday.Schedules))
 	}
 
-	timed := monday.Sessions[0]
+	sessions := monday.Schedules[0].Sessions
+	if len(sessions) != 2 {
+		t.Fatalf("expected 2 sessions, got %d", len(sessions))
+	}
+
+	timed := sessions[0]
 	if timed.Duration == nil {
 		t.Fatalf("timed session lost its duration block")
 	}
@@ -121,8 +127,8 @@ func TestWeeklyRecap_SessionDurationBlock(t *testing.T) {
 		t.Errorf("session duration = %+v, want 300s/5m/0.1h", *timed.Duration)
 	}
 
-	if monday.Sessions[1].Duration != nil {
-		t.Errorf("untimed session should omit duration, got %+v", *monday.Sessions[1].Duration)
+	if sessions[1].Duration != nil {
+		t.Errorf("untimed session should omit duration, got %+v", *sessions[1].Duration)
 	}
 }
 

@@ -4528,54 +4528,75 @@ Read-model rekap mingguan untuk ditampilkan Senin pagi. Dibatasi ke Pro.
         "pagesRead": 24,
         "groupPagesRead": 6,
         "isTargetMet": true,
-        "planName": "Khatam Ramadhan #1",
-        "dayNumber": 1,
-        "totalDays": 30,
-        "surahNameId": "Al-Ma'idah",
-        "surahNameArabic": "المائدة",
-        "startPosition": {
-          "page": 106,
-          "surah": 5,
-          "verse": 1,
-          "juz": 6,
-          "surahNameId": "Al-Ma'idah",
-          "surahNameArabic": "المائدة"
-        },
-        "endPosition": {
-          "page": 112,
-          "surah": 5,
-          "verse": 40,
-          "juz": 6,
-          "surahNameId": "Al-Ma'idah",
-          "surahNameArabic": "المائدة"
-        },
-        "sessions": [
+        "schedules": [
           {
-            "sessionId": "8f14e45f-ceea-467f-a1f0-4b1d1f0f0001",
             "scope": "personal",
-            "startPosition": { "page": 106, "surah": 5, "verse": 1, "juz": 6, "surahNameId": "Al-Ma'idah", "surahNameArabic": "المائدة" },
-            "endPosition": { "page": 109, "surah": 5, "verse": 20, "juz": 6, "surahNameId": "Al-Ma'idah", "surahNameArabic": "المائدة" },
-            "duration": { "seconds": 600, "minutes": 10, "hours": 0.2 },
-            "startedAt": "2026-09-28T05:10:00+07:00",
-            "endedAt": "2026-09-28T05:20:00+07:00"
+            "planName": "Khatam Ramadhan #1",
+            "dayNumber": 1,
+            "totalDays": 30,
+            "surahNameId": "Al-Ma'idah",
+            "surahNameArabic": "المائدة",
+            "startPosition": {
+              "page": 106,
+              "surah": 5,
+              "verse": 1,
+              "juz": 6,
+              "surahNameId": "Al-Ma'idah",
+              "surahNameArabic": "المائدة"
+            },
+            "endPosition": {
+              "page": 112,
+              "surah": 5,
+              "verse": 40,
+              "juz": 6,
+              "surahNameId": "Al-Ma'idah",
+              "surahNameArabic": "المائدة"
+            },
+            "duration": { "seconds": 1200, "minutes": 20, "hours": 0.3 },
+            "pagesRead": 24,
+            "sessionCount": 2,
+            "sessions": [
+              {
+                "sessionId": "8f14e45f-ceea-467f-a1f0-4b1d1f0f0001",
+                "scope": "personal",
+                "startPosition": { "page": 106, "surah": 5, "verse": 1, "juz": 6, "surahNameId": "Al-Ma'idah", "surahNameArabic": "المائدة" },
+                "endPosition": { "page": 109, "surah": 5, "verse": 20, "juz": 6, "surahNameId": "Al-Ma'idah", "surahNameArabic": "المائدة" },
+                "duration": { "seconds": 600, "minutes": 10, "hours": 0.2 },
+                "startedAt": "2026-09-28T05:10:00+07:00",
+                "endedAt": "2026-09-28T05:20:00+07:00"
+              },
+              {
+                "sessionId": "8f14e45f-ceea-467f-a1f0-4b1d1f0f0002",
+                "scope": "personal",
+                "startPosition": { "page": 109, "surah": 5, "verse": 20, "juz": 6, "surahNameId": "Al-Ma'idah", "surahNameArabic": "المائدة" },
+                "endPosition": { "page": 112, "surah": 5, "verse": 40, "juz": 6, "surahNameId": "Al-Ma'idah", "surahNameArabic": "المائدة" },
+                "duration": { "seconds": 600, "minutes": 10, "hours": 0.2 },
+                "startedAt": "2026-09-28T12:05:00+07:00",
+                "endedAt": "2026-09-28T12:15:00+07:00"
+              }
+            ]
           },
           {
-            "sessionId": "8f14e45f-ceea-467f-a1f0-4b1d1f0f0002",
-            "scope": "personal",
-            "startPosition": { "page": 109, "surah": 5, "verse": 20, "juz": 6, "surahNameId": "Al-Ma'idah", "surahNameArabic": "المائدة" },
-            "endPosition": { "page": 112, "surah": 5, "verse": 40, "juz": 6, "surahNameId": "Al-Ma'idah", "surahNameArabic": "المائدة" },
-            "duration": { "seconds": 600, "minutes": 10, "hours": 0.2 },
-            "startedAt": "2026-09-28T12:05:00+07:00",
-            "endedAt": "2026-09-28T12:15:00+07:00"
-          },
-          {
-            "sessionId": "8f14e45f-ceea-467f-a1f0-4b1d1f0f0003",
             "scope": "group",
+            "planName": "Khatam Bareng Keluarga",
+            "surahNameId": "Al-Ma'idah",
+            "surahNameArabic": "المائدة",
             "startPosition": { "page": 112, "surah": 5, "verse": 41, "juz": 6, "surahNameId": "Al-Ma'idah", "surahNameArabic": "المائدة" },
             "endPosition": { "page": 115, "surah": 5, "verse": 60, "juz": 6, "surahNameId": "Al-Ma'idah", "surahNameArabic": "المائدة" },
             "duration": { "seconds": 300, "minutes": 5, "hours": 0.1 },
-            "startedAt": "2026-09-28T20:05:00+07:00",
-            "endedAt": "2026-09-28T20:10:00+07:00"
+            "pagesRead": 6,
+            "sessionCount": 1,
+            "sessions": [
+              {
+                "sessionId": "8f14e45f-ceea-467f-a1f0-4b1d1f0f0003",
+                "scope": "group",
+                "startPosition": { "page": 112, "surah": 5, "verse": 41, "juz": 6, "surahNameId": "Al-Ma'idah", "surahNameArabic": "المائدة" },
+                "endPosition": { "page": 115, "surah": 5, "verse": 60, "juz": 6, "surahNameId": "Al-Ma'idah", "surahNameArabic": "المائدة" },
+                "duration": { "seconds": 300, "minutes": 5, "hours": 0.1 },
+                "startedAt": "2026-09-28T20:05:00+07:00",
+                "endedAt": "2026-09-28T20:10:00+07:00"
+              }
+            ]
           }
         ],
         "reflection": {
@@ -4600,32 +4621,29 @@ Read-model rekap mingguan untuk ditampilkan Senin pagi. Dibatasi ke Pro.
 
 _(Catatan: `dailyBreakdown` berisi tepat 7 item dari `weekStart` sampai `weekStart+6`. `status` bernilai salah satu dari `completed`, `incomplete`, `paused`, `missed`, `today`, `upcoming`. Read-model ini dideduplikasi per `user + pekan lokal`. `isEmpty` bernilai `true` saat pekan itu tidak punya aktivitas sama sekali._
 
-_Field `planName`, `dayNumber`, `totalDays`, `surahNameId`, `surahNameArabic` bersifat opsional dan hanya muncul saat hari itu punya jadwal khatam; hari tanpa jadwal menghilangkannya (`omitempty`). Saat satu tanggal punya lebih dari satu jadwal, jadwal dengan `dayNumber` terkecil yang dipakai. `surahNameId` adalah nama surah versi Indonesia dan `surahNameArabic` versi Arab._
+_`schedules` berisi **satu entri per jadwal** yang berlaku hari itu — bukan per sesi mentah. Hari yang dibaca personal **dan** grup menghasilkan dua entri terpisah (`scope: "personal"` dan `scope: "group"`); semua sesi pada jadwal yang sama digabung menjadi satu ringkasan di entri itu, jadi dua sesi personal pada plan day yang sama menjadi satu entri dengan `sessionCount: 2` dan `duration` hasil penjumlahan kedua sesi._
+
+_Tiap entri berisi `scope`, `planName`, `dayNumber`/`totalDays`, `surahNameId`/`surahNameArabic`, `startPosition`/`endPosition`, `duration`, `pagesRead`, `sessionCount`, dan `sessions`. Untuk entri grup, `planName` berisi **nama grup** (porsi estafet tidak punya plan personal), `dayNumber` adalah nomor hari porsi tersebut, dan rentang surah/ayat berasal dari porsi estafet yang dilengkapi `page`, `juz`, serta nama surah._
+
+_`startPosition`/`endPosition` di tiap entri adalah rentang yang **dijadwalkan** untuk jadwal itu, sedangkan `startPosition`/`endPosition` pada tiap item `sessions[]` adalah rentang **aktual** sesi tersebut._
+
+_Identitas plan sengaja berada di dalam entri jadwal, bukan di level hari: hari yang memuat personal dan grup tidak boleh meminjam judul plan personal untuk aktivitas grup._
 
 _`planName` di level atas (`data.planName`) adalah nama plan yang menandai pekan itu — plan dengan jumlah hari terbanyak di pekan tersebut, dan plan yang lebih tua yang menang bila jumlahnya sama. Field ini memudahkan app memberi judul rekap (mis. "Rekap pekan ini: Khatam Ramadhan #1"). Nilainya kosong (`omitempty`) bila tidak ada jadwal sama sekali di pekan itu. Bila pekan menyeberangi dua plan (satu khatam tutup Kamis, plan berikutnya mulai Jumat), `planName` per hari tetap menyebut plan yang berlaku pada hari itu, sedangkan `planName` level atas menyebut plan yang dominan._
 
-_`dayNumber` dan `totalDays` adalah nomor hari jadwal tersebut di dalam plan-nya dan total hari plan itu — dipakai app untuk menampilkan progres hari (mis. "Hari 1 dari 30"). Keduanya ikut `omitempty` seperti `planName`, jadi tidak muncul pada hari tanpa jadwal._
+_`dayNumber` dan `totalDays` adalah nomor hari jadwal tersebut di dalam plan-nya dan total hari plan itu — dipakai app untuk menampilkan progres hari (mis. "Hari 1 dari 30"). Keduanya ikut `omitempty` seperti `planName`, jadi tidak muncul pada entri yang tidak memilikinya._
 
-_`startPosition` dan `endPosition` adalah rentang **sesi baca aktual** hari itu (bukan yang dijadwalkan): `startPosition` = sesi paling awal, `endPosition` = sesi paling akhir. Keduanya hanya muncul kalau ada sesi baca. Setiap posisi berisi `page`, `surah`, `verse`, `juz` (nullable — field hilang bila tidak diketahui) plus `surahNameId` (Indonesia) dan `surahNameArabic` (Arab)._
+_Setiap objek posisi berisi `page`, `surah`, `verse`, `juz` (nullable — field hilang bila tidak diketahui) plus `surahNameId` (Indonesia) dan `surahNameArabic` (Arab). Nama surah selalu terisi tanpa query tambahan: katalog 114 surah adalah tabel tetap di dalam layanan._
 
 > **Perubahan kontrak (posisi terpadu):** seluruh objek posisi (`startPosition`, `endPosition`, `resumeFrom`, `lastReadPosition`, `start`, `end` pada `RelaySlot`/`MemberReading`, `resumedFrom`, `mySlots`) memakai **satu bentuk yang sama**: `page`, `surah`, `verse`, `juz`, `surahNameId`, `surahNameArabic` — keenam field selalu hadir (tanpa `omitempty`). Bentuk lama yang memakai `surahName` (dan `surahNameAr` pada recap) sudah tidak dipakai lagi.
 
-_`sessions` berisi seluruh sesi baca hari itu, **dipisah per scope**: sesi personal dan sesi grup 
-muncul sebagai item terpisah, tidak pernah digabung menjadi satu. Tiap item berisi `sessionId`, 
-`scope`, `startPosition`, `endPosition`, `duration`, `startedAt`, dan `endedAt`. Urutannya 
-kronologis (`startedAt` naik), sehingga satu hari bisa tampil sebagai dua baris — mis. sesi 
-personal pagi dan sesi grup malam._
+_`sessions[]` di dalam satu entri berisi sesi-sesi jadwal itu saja, urut kronologis (`startedAt` naik). Tiap item berisi `sessionId`, `scope`, `startPosition`, `endPosition`, `duration`, `startedAt`, dan `endedAt`. `scope` selalu ada, jadi klien tidak perlu menebak jenis sesi dari ada/tidaknya field lain. `duration` pada tiap item adalah durasi sesi itu sendiri — bukan total jadwal; total per jadwal ada di `duration` entri, dan total per scope tetap tersedia di `duration` dan `groupDuration` level hari._
 
-_`scope` bernilai `personal` atau `group` dan **selalu ada**, jadi klien tidak perlu menebak jenis 
-sesi dari ada/tidaknya field lain. `duration` pada tiap item adalah durasi sesi itu sendiri — 
-bukan total harian; total per scope tetap tersedia di `duration` dan `groupDuration` level hari._
+_Sesi grup yang ditampilkan adalah **porsi milik user itu sendiri** (pemegang porsi estafet), bukan aktivitas anggota lain. Tanggalnya mengikuti tanggal porsi yang dijadwalkan, sehingga sesi yang dikerjakan lewat tengah malam tetap menempel ke hari porsinya._
 
-_Sesi grup yang ditampilkan adalah **porsi milik user itu sendiri** (pemegang porsi estafet), 
-bukan aktivitas anggota lain. Tanggalnya mengikuti tanggal porsi yang dijadwalkan, sehingga sesi 
-yang dikerjakan lewat tengah malam tetap menempel ke hari porsinya._
+_Bila sebuah scope punya total di level hari tetapi baris sesinya tidak tersedia, entri tetap muncul dengan ringkasan dari total tersimpan — bacaan yang dilaporkan hari itu tidak pernah hilang dari daftar. Hari yang benar-benar tanpa jadwal menghilangkan `schedules` seluruhnya (`omitempty`). Sesi yang durasinya tidak tercatat menghilangkan blok `duration` (`omitempty`), bukan mengirim nol._
 
-_Bila hari itu tanpa sesi, `startPosition`/`endPosition`/`sessions` tidak disertakan. Sesi yang 
-durasinya tidak tercatat menghilangkan blok `duration` (`omitempty`), bukan mengirim nol._
+_`reflection` tetap berada di level hari, bukan per jadwal: satu refleksi ditulis per hari._
 
 **Objek durasi (`duration`, `totalReading`):**
 

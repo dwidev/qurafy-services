@@ -2,14 +2,12 @@ package adapter
 
 import (
 	"context"
-	"sync"
 	"time"
 
 	analyticsentity "qurafy-services/internal/analytics/entity"
 	analyticsrepo "qurafy-services/internal/analytics/repository"
 	khatamentity "qurafy-services/internal/khatam/entity"
 	khatamrepo "qurafy-services/internal/khatam/repository"
-	quranentity "qurafy-services/internal/quran/entity"
 	recapentity "qurafy-services/internal/recap/entity"
 	quranpkg "qurafy-services/pkg/quran"
 	"qurafy-services/pkg/timeutil"
@@ -88,32 +86,19 @@ func (a *RecapPauseRange) FindPauseRanges(ctx context.Context, userID string) (r
 	return converted, nil
 }
 
-// surahNameLookup resolves a surah number to its Indonesian display name. The
-// quran repository satisfies it; a narrow interface keeps the adapter testable.
-type surahNameLookup interface {
-	GetSurahByID(ctx context.Context, id int) (quranentity.Surah, bool, error)
-}
-
 // RecapScheduleSource exposes the per-date schedule slice (plan name + surah +
 // reflection ciphertext) to the recap domain without letting recap touch khatam
-// tables. Surah names are resolved here: Indonesian from the quran repository,
-// Arabic from the static mushaf metadata.
+// tables. Both surah names come from the static mushaf metadata in pkg/quran,
+// so no per-surah query is needed.
 type RecapScheduleSource struct {
 	schedules khatamrepo.ScheduleRepository
-	surahs    surahNameLookup
-
-	// cache memoises surah names. It is read and written from every request that
-	// builds a recap, and this adapter is a singleton, so the map must be guarded:
-	// a concurrent read and write on a Go map aborts the process outright, and a
-	// panic cannot be recovered from. mu only ever guards cache, never the
-	// repository calls, so locking it does not serialise requests behind I/O.
-	mu    sync.RWMutex
-	cache map[int]recapentity.RecapSchedule
+	// No surah lookup is held here on purpose: names come from the static mushaf
+	// table in pkg/quran, so building a recap never queries per surah.
 }
 
 // NewRecapScheduleSource builds a RecapScheduleSource adapter.
-func NewRecapScheduleSource(schedules khatamrepo.ScheduleRepository, surahs surahNameLookup) *RecapScheduleSource {
-	return &RecapScheduleSource{schedules: schedules, surahs: surahs, cache: make(map[int]recapentity.RecapSchedule)}
+func NewRecapScheduleSource(schedules khatamrepo.ScheduleRepository) *RecapScheduleSource {
+	return &RecapScheduleSource{schedules: schedules}
 }
 
 func (a *RecapScheduleSource) FindSchedulesForRecap(ctx context.Context, userID string, startDate, endDate time.Time) ([]recapentity.RecapSchedule, error) {
@@ -200,10 +185,20 @@ func (a *RecapScheduleSource) sessionsByDate(ctx context.Context, userID string,
 	grouped := make(map[string][]recapentity.RecapSession, len(rows))
 	for _, row := range rows {
 		session := recapentity.RecapSession{
-			SessionID:     row.SessionID,
-			Scope:         row.Scope,
-			StartPosition: a.buildPosition(ctx, row.StartPosition),
-			Duration:      buildSessionDuration(row.DurationSeconds),
+			SessionID:         row.SessionID,
+			Scope:             row.Scope,
+			StartPosition:     a.buildPosition(ctx, row.StartPosition),
+			Duration:          buildSessionDuration(row.DurationSeconds),
+			ScheduleID:        row.ScheduleID,
+			ScheduleDayNumber: row.ScheduleDayNumber,
+			GroupName:         row.GroupName,
+			SlotStartSurah:    row.SlotStartSurah,
+			SlotStartAyah:     row.SlotStartAyah,
+			SlotEndSurah:      row.SlotEndSurah,
+			SlotEndAyah:       row.SlotEndAyah,
+		}
+		if row.DurationSeconds != nil {
+			session.Seconds = *row.DurationSeconds
 		}
 		if row.EndPosition != nil {
 			session.EndPosition = a.buildPosition(ctx, *row.EndPosition)
@@ -249,42 +244,26 @@ func (a *RecapScheduleSource) buildPosition(ctx context.Context, pos khatamentit
 	}
 }
 
-// resolveSurah returns the surah id, Indonesian name, and Arabic name. Names are
-// memoised per surah number because a week's schedules repeat the same surah.
+// resolveSurah returns the surah id and both names (Indonesian transliteration
+// and Arabic).
+//
+// It reads the static mushaf table in pkg/quran and therefore performs NO I/O.
+// The surah catalogue is a fixed 114-entry table, identical to the `surahs`
+// table in the database (name_simple / name_arabic), so there is nothing to gain
+// from asking Postgres — only a query to lose. The previous implementation
+// looked the name up per surah through a repository with no cache, which made a
+// week with many distinct surahs issue one query per surah (an N+1 that grew
+// with every session added to the day).
 //
 // The Latin transliteration (name_simple, e.g. "Al-Baqarah") is used, not the
 // translated meaning (name_id, e.g. "Sapi Betina"): the recap names the surah,
 // not its meaning. Same rule as the notification copy — see quranentity.Surah.
-func (a *RecapScheduleSource) resolveSurah(ctx context.Context, surah int) (int, string, string) {
+func (a *RecapScheduleSource) resolveSurah(_ context.Context, surah int) (int, string, string) {
 	if surah <= 0 {
 		return surah, "", ""
 	}
 
-	a.mu.RLock()
-	cached, ok := a.cache[surah]
-	a.mu.RUnlock()
+	meta := quranpkg.SurahByNumber(surah)
 
-	if ok {
-		return surah, cached.SurahNameID, cached.SurahNameArabic
-	}
-
-	nameID := ""
-	if a.surahs != nil {
-		if s, found, err := a.surahs.GetSurahByID(ctx, surah); err == nil && found {
-			nameID = s.NameSimple
-		}
-	}
-
-	nameArabic := quranpkg.SurahByNumber(surah).NameAr
-
-	// Store without the I/O above held under the lock, then re-check so two
-	// requests racing on a cold surah resolve the same value rather than one
-	// overwriting the other's entry.
-	a.mu.Lock()
-	if _, exists := a.cache[surah]; !exists {
-		a.cache[surah] = recapentity.RecapSchedule{SurahNameID: nameID, SurahNameArabic: nameArabic}
-	}
-	a.mu.Unlock()
-
-	return surah, nameID, nameArabic
+	return surah, meta.NameEn, meta.NameAr
 }

@@ -335,14 +335,20 @@ func TestGetWeeklyRecap_EnrichesDaysWithPlanSurahAndReflection(t *testing.T) {
 	}
 
 	monday := res.DailyBreakdown[0]
-	if monday.PlanName != "Khatam Ramadhan" {
-		t.Errorf("expected planName on Monday, got %q", monday.PlanName)
+	// Plan identity moved into the day's schedule entry, so a day with a group
+	// share can describe each schedule instead of borrowing the plan's title.
+	if len(monday.Schedules) != 1 {
+		t.Fatalf("expected 1 schedule on Monday, got %d", len(monday.Schedules))
 	}
-	if monday.SurahNameID != "Al-Ma'idah" {
-		t.Errorf("expected surahNameId 'Al-Ma'idah', got %q", monday.SurahNameID)
+	entry := monday.Schedules[0]
+	if entry.PlanName != "Khatam Ramadhan" {
+		t.Errorf("expected planName on Monday schedule, got %q", entry.PlanName)
 	}
-	if monday.SurahNameArabic != "المائدة" {
-		t.Errorf("expected surahNameArabic 'المائدة', got %q", monday.SurahNameArabic)
+	if entry.SurahNameID != "Al-Ma'idah" {
+		t.Errorf("expected surahNameId 'Al-Ma'idah', got %q", entry.SurahNameID)
+	}
+	if entry.SurahNameArabic != "المائدة" {
+		t.Errorf("expected surahNameArabic 'المائدة', got %q", entry.SurahNameArabic)
 	}
 	if monday.Reflection == nil || monday.Reflection.EncryptedContent != "ciphertext-base64" {
 		t.Fatalf("expected reflection ciphertext passed through, got %+v", monday.Reflection)
@@ -359,8 +365,8 @@ func TestGetWeeklyRecap_EnrichesDaysWithPlanSurahAndReflection(t *testing.T) {
 	}
 
 	friday := res.DailyBreakdown[4]
-	if friday.SurahNameID != "Al-An'am" {
-		t.Errorf("expected Friday surahNameId 'Al-An'am', got %q", friday.SurahNameID)
+	if len(friday.Schedules) != 1 || friday.Schedules[0].SurahNameID != "Al-An'am" {
+		t.Errorf("expected Friday surahNameId 'Al-An'am', got %+v", friday.Schedules)
 	}
 	if friday.Reflection != nil {
 		t.Errorf("expected no reflection on Friday, got %+v", friday.Reflection)
@@ -368,8 +374,8 @@ func TestGetWeeklyRecap_EnrichesDaysWithPlanSurahAndReflection(t *testing.T) {
 
 	// A day without a schedule stays bare (omitempty).
 	tuesday := res.DailyBreakdown[1]
-	if tuesday.PlanName != "" || tuesday.SurahNameID != "" || tuesday.Reflection != nil {
-		t.Errorf("expected Tuesday to have no plan/surah/reflection, got %+v", tuesday)
+	if len(tuesday.Schedules) != 0 || tuesday.Reflection != nil {
+		t.Errorf("expected Tuesday to have no schedules/reflection, got %+v", tuesday)
 	}
 }
 
@@ -421,30 +427,36 @@ func TestGetWeeklyRecap_IncludesPositionsAndSessions(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
+	// Positions and sessions now live on the schedule entry, so a day carrying
+	// both a personal plan day and a group share can describe each one.
 	monday := res.DailyBreakdown[0]
-	if monday.StartPosition == nil || monday.StartPosition.SurahNameID != "Al-Fatihah" {
-		t.Fatalf("expected startPosition with surahNameId, got %+v", monday.StartPosition)
+	if len(monday.Schedules) != 1 {
+		t.Fatalf("expected 1 schedule on Monday, got %d", len(monday.Schedules))
 	}
-	if monday.StartPosition.SurahNameArabic != "الفاتحة" {
-		t.Errorf("expected startPosition surahNameArabic, got %q", monday.StartPosition.SurahNameArabic)
+	entry := monday.Schedules[0]
+	if entry.StartPosition == nil || entry.StartPosition.SurahNameID != "Al-Fatihah" {
+		t.Fatalf("expected startPosition with surahNameId, got %+v", entry.StartPosition)
 	}
-	if monday.EndPosition == nil || monday.EndPosition.SurahNameID != "Al-Baqarah" {
-		t.Fatalf("expected endPosition with surahNameId, got %+v", monday.EndPosition)
+	if entry.StartPosition.SurahNameArabic != "الفاتحة" {
+		t.Errorf("expected startPosition surahNameArabic, got %q", entry.StartPosition.SurahNameArabic)
 	}
-	if len(monday.Sessions) != 2 {
-		t.Fatalf("expected 2 sessions, got %d", len(monday.Sessions))
+	if entry.EndPosition == nil || entry.EndPosition.SurahNameID != "Al-Baqarah" {
+		t.Fatalf("expected endPosition with surahNameId, got %+v", entry.EndPosition)
 	}
-	if monday.Sessions[0].Duration == nil || monday.Sessions[0].Duration.Seconds != 300 {
-		t.Errorf("expected first session 300s, got %+v", monday.Sessions[0].Duration)
+	if len(entry.Sessions) != 2 {
+		t.Fatalf("expected 2 sessions, got %d", len(entry.Sessions))
 	}
-	if monday.Sessions[1].StartedAt == nil {
+	if entry.Sessions[0].Duration == nil || entry.Sessions[0].Duration.Seconds != 300 {
+		t.Errorf("expected first session 300s, got %+v", entry.Sessions[0].Duration)
+	}
+	if entry.Sessions[1].StartedAt == nil {
 		t.Errorf("expected second session startedAt, got nil")
 	}
 
-	// A day without sessions omits positions and sessions entirely.
+	// A day without a schedule omits schedules entirely.
 	tuesday := res.DailyBreakdown[1]
-	if tuesday.StartPosition != nil || tuesday.EndPosition != nil || tuesday.Sessions != nil {
-		t.Errorf("expected bare day without sessions, got %+v", tuesday)
+	if len(tuesday.Schedules) != 0 {
+		t.Errorf("expected bare day without schedules, got %+v", tuesday)
 	}
 }
 
@@ -541,11 +553,15 @@ func TestGetWeeklyRecap_LowestDayNumberWinsOnDateCollision(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if res.DailyBreakdown[0].PlanName != "Earlier Plan" {
-		t.Errorf("expected lowest day number to win, got %q", res.DailyBreakdown[0].PlanName)
+	first := res.DailyBreakdown[0].Schedules
+	if len(first) != 1 {
+		t.Fatalf("expected 1 schedule, got %d", len(first))
 	}
-	if res.DailyBreakdown[0].SurahNameID != "Al-Fatihah" {
-		t.Errorf("expected surah from lowest day number, got %q", res.DailyBreakdown[0].SurahNameID)
+	if first[0].PlanName != "Earlier Plan" {
+		t.Errorf("expected lowest day number to win, got %q", first[0].PlanName)
+	}
+	if first[0].SurahNameID != "Al-Fatihah" {
+		t.Errorf("expected surah from lowest day number, got %q", first[0].SurahNameID)
 	}
 }
 
@@ -573,20 +589,22 @@ func TestGetWeeklyRecap_PicksDominantPlanForTheWeek(t *testing.T) {
 		t.Errorf("expected week planName 'Khatam Ramadhan', got %q", res.PlanName)
 	}
 
-	// Per-day plan name, day number, and total days still describe that day.
-	monday := res.DailyBreakdown[0]
-	if monday.PlanName != "Khatam Ramadhan" || monday.DayNumber != 1 || monday.TotalDays != 30 {
+	// Per-day plan name, day number, and total days describe the day's schedule.
+	monday := res.DailyBreakdown[0].Schedules
+	if len(monday) != 1 || monday[0].PlanName != "Khatam Ramadhan" ||
+		monday[0].DayNumber != 1 || monday[0].TotalDays != 30 {
 		t.Errorf("unexpected Monday plan fields: %+v", monday)
 	}
 
-	friday := res.DailyBreakdown[4]
-	if friday.PlanName != "Khatam Syawal" || friday.DayNumber != 1 || friday.TotalDays != 30 {
+	friday := res.DailyBreakdown[4].Schedules
+	if len(friday) != 1 || friday[0].PlanName != "Khatam Syawal" ||
+		friday[0].DayNumber != 1 || friday[0].TotalDays != 30 {
 		t.Errorf("unexpected Friday plan fields: %+v", friday)
 	}
 
-	// A day with no schedule carries no plan fields.
-	wednesday := res.DailyBreakdown[2]
-	if wednesday.PlanName == "" || wednesday.DayNumber == 0 {
+	// A day with a schedule carries its plan fields.
+	wednesday := res.DailyBreakdown[2].Schedules
+	if len(wednesday) != 1 || wednesday[0].PlanName == "" || wednesday[0].DayNumber == 0 {
 		t.Errorf("expected Wednesday plan fields, got %+v", wednesday)
 	}
 }
@@ -688,8 +706,8 @@ func TestGetWeeklyRecap_ScheduleReaderErrorDegradesGracefully(t *testing.T) {
 	if res.ActiveDays != 1 {
 		t.Errorf("expected recap metrics intact, got ActiveDays=%d", res.ActiveDays)
 	}
-	if res.DailyBreakdown[0].PlanName != "" {
-		t.Errorf("expected no plan name on degraded read, got %q", res.DailyBreakdown[0].PlanName)
+	if len(res.DailyBreakdown[0].Schedules) != 0 {
+		t.Errorf("expected no schedules on degraded read, got %+v", res.DailyBreakdown[0].Schedules)
 	}
 }
 

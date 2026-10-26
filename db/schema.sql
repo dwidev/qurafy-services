@@ -594,6 +594,8 @@ CREATE INDEX IF NOT EXISTS idx_group_relay_slots_open ON group_relay_slots(group
 CREATE INDEX IF NOT EXISTS idx_group_relay_slots_assignee ON group_relay_slots(assignee_id);
 -- Progres pribadi anggota (myProgressPercent): WHERE group_id = ? AND assignee_id = ?
 CREATE INDEX IF NOT EXISTS idx_group_relay_slots_group_assignee ON group_relay_slots(group_id, assignee_id) WHERE assignee_id IS NOT NULL;
+-- Recap mingguan: porsi grup milik satu user dalam rentang tanggal.
+CREATE INDEX IF NOT EXISTS idx_group_relay_slots_assignee_date ON group_relay_slots(assignee_id, scheduled_date) WHERE assignee_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS group_invites (
     id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),

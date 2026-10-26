@@ -478,6 +478,24 @@ type RecapSessionRow struct {
 	StartedAt       time.Time
 	EndedAt         *time.Time
 	DurationSeconds *int
+
+	// Schedule identity, so sessions can be folded into per-schedule summaries
+	// instead of being listed raw.
+	//
+	// ScheduleID is the plan schedule for a personal session; for a group
+	// session it is the relay slot id (group rows never reference plan_schedules,
+	// the scope CHECK constraint forbids it).
+	ScheduleID        string
+	ScheduleDayNumber int
+	// GroupName is only set for group sessions — a relay slot always belongs to
+	// a group, while a personal schedule has no group.
+	GroupName string
+	// Slot range comes from group_relay_slots and is only set for group
+	// sessions; a personal session's range lives in StartPosition/EndPosition.
+	SlotStartSurah *int
+	SlotStartAyah  *int
+	SlotEndSurah   *int
+	SlotEndAyah    *int
 }
 
 type PlanOverview struct {

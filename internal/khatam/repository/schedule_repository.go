@@ -545,12 +545,24 @@ func (r *scheduleRepository) FindSessionsForRecap(ctx context.Context, userID st
 	items := make([]entity.RecapSessionRow, 0, len(rows))
 	for _, row := range rows {
 		item := entity.RecapSessionRow{
-			SessionID:     uuid.UUID(row.SessionID.Bytes).String(),
-			Scope:         row.Scope,
-			ScheduledDate: row.ScheduledDate.Time,
-			StartPosition: unmarshalPosition(row.StartPosition),
-			StartedAt:     row.StartedAt.Time,
+			SessionID:         uuid.UUID(row.SessionID.Bytes).String(),
+			Scope:             row.Scope,
+			ScheduledDate:     row.ScheduledDate.Time,
+			StartPosition:     unmarshalPosition(row.StartPosition),
+			StartedAt:         row.StartedAt.Time,
+			ScheduleDayNumber: int(row.ScheduleDayNumber),
 		}
+
+		// The union returns the plan schedule for personal rows and the relay
+		// slot for group rows, so only one of the two is ever present.
+		if row.ScheduleID.Valid {
+			item.ScheduleID = uuid.UUID(row.ScheduleID.Bytes).String()
+		}
+		if row.GroupName.Valid {
+			item.GroupName = row.GroupName.String
+		}
+		item.SlotStartSurah, item.SlotStartAyah = intPtr(row.SlotStartSurah), intPtr(row.SlotStartAyah)
+		item.SlotEndSurah, item.SlotEndAyah = intPtr(row.SlotEndSurah), intPtr(row.SlotEndAyah)
 
 		if len(row.EndPosition) > 0 {
 			end := unmarshalPosition(row.EndPosition)
@@ -569,4 +581,15 @@ func (r *scheduleRepository) FindSessionsForRecap(ctx context.Context, userID st
 	}
 
 	return items, nil
+}
+
+// intPtr widens a nullable pgtype.Int4 into *int, nil when the column is NULL.
+func intPtr(value pgtype.Int4) *int {
+	if !value.Valid {
+		return nil
+	}
+
+	converted := int(value.Int32)
+
+	return &converted
 }

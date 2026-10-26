@@ -6,7 +6,6 @@ import (
 	"time"
 
 	khatamentity "qurafy-services/internal/khatam/entity"
-	quranentity "qurafy-services/internal/quran/entity"
 )
 
 // sessionsFakeRepo serves session rows so the adapter's row-to-entity mapping
@@ -55,7 +54,6 @@ func TestFindSchedulesForRecap_KeepsScopeAndSessionIDPerRow(t *testing.T) {
 				},
 			},
 		},
-		fakeSurahLookup{surah: quranentity.Surah{ID: 1, NameSimple: "Al-Fatihah"}},
 	)
 
 	rows, err := source.FindSchedulesForRecap(context.Background(), "user-1", day, day)

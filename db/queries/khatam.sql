@@ -604,10 +604,25 @@ ORDER BY ps.scheduled_date ASC, ps.day_number ASC;
 -- porsi. Aktivitas anggota lain tidak ikut terkirim.
 --
 -- scope dikembalikan sebagai teks agar adapter bisa menandai tiap sesi.
+--
+-- Kolom schedule_* membawa identitas jadwal yang menaungi sesi, supaya recap
+-- bisa mengelompokkan sesi per JADWAL (bukan per sesi mentah):
+--   * personal: schedule_day_number dari plan_schedules; nama plan & surah
+--     tetap diambil lewat query schedule terpisah (FindKhatamSchedulesForRecap).
+--   * grup: relay_slot_id, day_number, grup, dan rentang surah/ayat dari
+--     group_relay_slots — porsi grup memang tidak punya plan_schedules.
 SELECT
     rs.id AS session_id,
     rs.scope,
     ps.scheduled_date,
+    ps.id AS schedule_id,
+    ps.day_number AS schedule_day_number,
+    NULL::uuid AS relay_slot_id,
+    NULL::text AS group_name,
+    NULL::int AS slot_start_surah,
+    NULL::int AS slot_start_ayah,
+    NULL::int AS slot_end_surah,
+    NULL::int AS slot_end_ayah,
     rs.start_position,
     rs.end_position,
     rs.started_at,
@@ -626,15 +641,24 @@ SELECT
     rs.id AS session_id,
     rs.scope,
     grs.scheduled_date,
+    NULL::uuid AS schedule_id,
+    grs.day_number AS schedule_day_number,
+    grs.id AS relay_slot_id,
+    kg.name AS group_name,
+    grs.start_surah AS slot_start_surah,
+    grs.start_ayah AS slot_start_ayah,
+    grs.end_surah AS slot_end_surah,
+    grs.end_ayah AS slot_end_ayah,
     rs.start_position,
     rs.end_position,
     rs.started_at,
     rs.ended_at,
     rs.duration_seconds
-FROM reading_sessions rs
-JOIN group_relay_slots grs ON grs.id = rs.relay_slot_id
-WHERE rs.scope = 'group'
-  AND grs.assignee_id = $1
+FROM group_relay_slots grs
+JOIN reading_sessions rs ON rs.relay_slot_id = grs.id
+JOIN khatam_groups kg ON kg.id = grs.group_id
+WHERE grs.assignee_id = $1
   AND grs.scheduled_date BETWEEN $2 AND $3
+  AND rs.scope = 'group'
 
 ORDER BY scheduled_date ASC, started_at ASC;

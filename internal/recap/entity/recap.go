@@ -66,21 +66,51 @@ type DailyRecap struct {
 	//   "paused" | "today" | "upcoming" | "missed" — no reading at all
 	// A day with only personal reading (or only group) can be "completed" on its
 	// own; a day with both needs both to qualify.
-	Status          string                   `json:"status"`
-	Duration        analyticsentity.Duration `json:"duration"`
-	GroupDuration   analyticsentity.Duration `json:"groupDuration"`
-	PagesRead       int                      `json:"pagesRead"`
-	GroupPagesRead  int                      `json:"groupPagesRead"`
-	IsTargetMet     bool                     `json:"isTargetMet"`
-	PlanName        string                   `json:"planName,omitempty"`
-	DayNumber       int                      `json:"dayNumber,omitempty"`
-	TotalDays       int                      `json:"totalDays,omitempty"`
-	SurahNameID     string                   `json:"surahNameId,omitempty"`
-	SurahNameArabic string                   `json:"surahNameArabic,omitempty"`
-	StartPosition   *RecapPosition           `json:"startPosition,omitempty"`
-	EndPosition     *RecapPosition           `json:"endPosition,omitempty"`
-	Sessions        []RecapSession           `json:"sessions,omitempty"`
-	Reflection      *ReflectionPayload       `json:"reflection,omitempty"`
+	Status         string                   `json:"status"`
+	Duration       analyticsentity.Duration `json:"duration"`
+	GroupDuration  analyticsentity.Duration `json:"groupDuration"`
+	PagesRead      int                      `json:"pagesRead"`
+	GroupPagesRead int                      `json:"groupPagesRead"`
+	IsTargetMet    bool                     `json:"isTargetMet"`
+	// Schedules lists the day's schedules, one per scope: the personal plan day
+	// and/or the group relay share. Everything that describes WHAT was read
+	// (plan, surah, planned range) lives here rather than on the day, so a day
+	// with two schedules can describe each one truthfully instead of borrowing
+	// the personal plan's title for group reading.
+	Schedules []RecapScheduleEntry `json:"schedules,omitempty"`
+	// Reflection is the day's reflection when one exists. It belongs to the day,
+	// not to a single schedule: a reader writes one reflection per day.
+	Reflection *ReflectionPayload `json:"reflection,omitempty"`
+}
+
+// RecapScheduleEntry summarises ONE schedule of a day: a personal plan day, or
+// the reader's share of a group relay.
+//
+// It is a summary, not a session list: every session that belongs to the
+// schedule is folded into Duration, PagesRead and SessionCount. Sessions keeps
+// the raw entries for screens that need to drill in.
+type RecapScheduleEntry struct {
+	// Scope is "personal" or "group".
+	Scope string `json:"scope"`
+	// PlanName and DayNumber describe a personal plan day. They are absent for a
+	// group share, which has no plan of its own — TotalDays likewise.
+	PlanName  string `json:"planName,omitempty"`
+	DayNumber int    `json:"dayNumber,omitempty"`
+	TotalDays int    `json:"totalDays,omitempty"`
+	// SurahNameID/SurahNameArabic name the surah this schedule covers.
+	SurahNameID     string `json:"surahNameId,omitempty"`
+	SurahNameArabic string `json:"surahNameArabic,omitempty"`
+	// StartPosition/EndPosition are the range the schedule planned to cover.
+	// They may be absent for a group share whose range the client does not need.
+	StartPosition *RecapPosition `json:"startPosition,omitempty"`
+	EndPosition   *RecapPosition `json:"endPosition,omitempty"`
+	// Duration is the total time spent on this schedule, summed from its
+	// sessions and rounded once.
+	Duration     analyticsentity.Duration `json:"duration"`
+	PagesRead    int                      `json:"pagesRead"`
+	SessionCount int                      `json:"sessionCount"`
+	// Sessions are the raw sessions behind the summary, oldest first.
+	Sessions []RecapSession `json:"sessions,omitempty"`
 }
 
 // RecapPosition adalah alias dari tipe posisi bersama (quran.Position).
@@ -111,6 +141,23 @@ type RecapSession struct {
 	Duration  *analyticsentity.Duration `json:"duration,omitempty"`
 	StartedAt *time.Time                `json:"startedAt,omitempty"`
 	EndedAt   *time.Time                `json:"endedAt,omitempty"`
+
+	// ScheduleID ties the session to the schedule it belongs to, so the recap can
+	// fold sessions into one summary per schedule. It is internal: the wire form
+	// exposes the schedule summary, not this key.
+	ScheduleID string `json:"-"`
+	// ScheduleDayNumber and GroupName describe that schedule; both internal for
+	// the same reason.
+	ScheduleDayNumber int    `json:"-"`
+	GroupName         string `json:"-"`
+	// Slot range of a group share, internal: it feeds the schedule summary.
+	SlotStartSurah *int `json:"-"`
+	SlotStartAyah  *int `json:"-"`
+	SlotEndSurah   *int `json:"-"`
+	SlotEndAyah    *int `json:"-"`
+	// Seconds is the raw session duration used to sum a schedule. Kept beside
+	// Duration so summaries add SECONDS and round once, never add minutes.
+	Seconds int `json:"-"`
 }
 
 // Session scope values, in sync with the reading_sessions.scope CHECK constraint.
