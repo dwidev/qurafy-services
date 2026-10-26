@@ -350,32 +350,36 @@ func TestGetWeeklyRecap_EnrichesDaysWithPlanSurahAndReflection(t *testing.T) {
 	if entry.SurahNameArabic != "المائدة" {
 		t.Errorf("expected surahNameArabic 'المائدة', got %q", entry.SurahNameArabic)
 	}
-	if monday.Reflection == nil || monday.Reflection.EncryptedContent != "ciphertext-base64" {
-		t.Fatalf("expected reflection ciphertext passed through, got %+v", monday.Reflection)
+	// The reflection hangs off the personal schedule, because that is the row it
+	// is stored against.
+	if entry.Reflection == nil || entry.Reflection.EncryptedContent != "ciphertext-base64" {
+		t.Fatalf("expected reflection ciphertext on the personal schedule, got %+v", entry.Reflection)
 	}
-	if monday.Reflection.EncryptionIv == nil || *monday.Reflection.EncryptionIv != "test-iv" {
-		t.Errorf("expected encryptionIv passthrough, got %+v", monday.Reflection.EncryptionIv)
+	if entry.Reflection.EncryptionIv == nil || *entry.Reflection.EncryptionIv != "test-iv" {
+		t.Errorf("expected encryptionIv passthrough, got %+v", entry.Reflection.EncryptionIv)
 	}
 	// The mood is plaintext by design and travels alongside the ciphertext.
-	if monday.Reflection.FeelingEmoji != "🤲" {
-		t.Errorf("expected feelingEmoji '🤲', got %q", monday.Reflection.FeelingEmoji)
+	if entry.Reflection.FeelingEmoji != "🤲" {
+		t.Errorf("expected feelingEmoji '🤲', got %q", entry.Reflection.FeelingEmoji)
 	}
-	if monday.Reflection.FeelingLabel != "Tenang & Bersyukur" {
-		t.Errorf("expected feelingLabel 'Tenang & Bersyukur', got %q", monday.Reflection.FeelingLabel)
+	if entry.Reflection.FeelingLabel != "Tenang & Bersyukur" {
+		t.Errorf("expected feelingLabel 'Tenang & Bersyukur', got %q", entry.Reflection.FeelingLabel)
 	}
 
 	friday := res.DailyBreakdown[4]
 	if len(friday.Schedules) != 1 || friday.Schedules[0].SurahNameID != "Al-An'am" {
 		t.Errorf("expected Friday surahNameId 'Al-An'am', got %+v", friday.Schedules)
 	}
-	if friday.Reflection != nil {
-		t.Errorf("expected no reflection on Friday, got %+v", friday.Reflection)
+	for _, schedule := range friday.Schedules {
+		if schedule.Reflection != nil {
+			t.Errorf("expected no reflection on Friday, got %+v", schedule.Reflection)
+		}
 	}
 
 	// A day without a schedule stays bare (omitempty).
 	tuesday := res.DailyBreakdown[1]
-	if len(tuesday.Schedules) != 0 || tuesday.Reflection != nil {
-		t.Errorf("expected Tuesday to have no schedules/reflection, got %+v", tuesday)
+	if len(tuesday.Schedules) != 0 {
+		t.Errorf("expected Tuesday to have no schedules, got %+v", tuesday)
 	}
 }
 
@@ -523,9 +527,19 @@ func TestGetWeeklyRecap_ReflectionCiphertextPassthrough(t *testing.T) {
 	days := payload["dailyBreakdown"].([]any)
 	day0 := days[0].(map[string]any)
 
-	reflection, ok := day0["reflection"].(map[string]any)
+	// The reflection travels inside the personal schedule entry, not on the day.
+	if _, onDay := day0["reflection"]; onDay {
+		t.Error("reflection must not sit at day level; it belongs to the personal schedule")
+	}
+	rawSchedules, hasSchedules := day0["schedules"].([]any)
+	if !hasSchedules || len(rawSchedules) == 0 {
+		t.Fatalf("expected schedules on the day, got %T", day0["schedules"])
+	}
+	entry0 := rawSchedules[0].(map[string]any)
+
+	reflection, ok := entry0["reflection"].(map[string]any)
 	if !ok {
-		t.Fatalf("expected reflection object, got %T", day0["reflection"])
+		t.Fatalf("expected reflection object on the schedule entry, got %T", entry0["reflection"])
 	}
 	if reflection["encryptedContent"] != "U2FsdGVkX1+abc==" {
 		t.Errorf("expected ciphertext passed through verbatim, got %v", reflection["encryptedContent"])

@@ -4555,6 +4555,12 @@ Read-model rekap mingguan untuk ditampilkan Senin pagi. Dibatasi ke Pro.
             "duration": { "seconds": 1200, "minutes": 20, "hours": 0.3 },
             "pagesRead": 24,
             "sessionCount": 2,
+            "reflection": {
+              "feelingEmoji": "🤲",
+              "feelingLabel": "Tenang & Bersyukur",
+              "encryptedContent": "U2FsdGVkX1+vupppZksvRf5pq5g5XjFRIipRkw++0019uqYsXIPL...",
+              "encryptionIv": "dGVzdC1pdi12aXZ2YWx1ZQ=="
+            },
             "sessions": [
               {
                 "sessionId": "8f14e45f-ceea-467f-a1f0-4b1d1f0f0001",
@@ -4598,13 +4604,7 @@ Read-model rekap mingguan untuk ditampilkan Senin pagi. Dibatasi ke Pro.
               }
             ]
           }
-        ],
-        "reflection": {
-          "feelingEmoji": "🤲",
-          "feelingLabel": "Tenang & Bersyukur",
-          "encryptedContent": "U2FsdGVkX1+vupppZksvRf5pq5g5XjFRIipRkw++0019uqYsXIPL...",
-          "encryptionIv": "dGVzdC1pdi12aXZ2YWx1ZQ=="
-        }
+        ]
       },
       {
         "date": "2026-09-29",
@@ -4623,7 +4623,7 @@ _(Catatan: `dailyBreakdown` berisi tepat 7 item dari `weekStart` sampai `weekSta
 
 _`schedules` berisi **satu entri per jadwal** yang berlaku hari itu — bukan per sesi mentah. Hari yang dibaca personal **dan** grup menghasilkan dua entri terpisah (`scope: "personal"` dan `scope: "group"`); semua sesi pada jadwal yang sama digabung menjadi satu ringkasan di entri itu, jadi dua sesi personal pada plan day yang sama menjadi satu entri dengan `sessionCount: 2` dan `duration` hasil penjumlahan kedua sesi._
 
-_Tiap entri berisi `scope`, `planName`, `dayNumber`/`totalDays`, `surahNameId`/`surahNameArabic`, `startPosition`/`endPosition`, `duration`, `pagesRead`, `sessionCount`, dan `sessions`. Untuk entri grup, `planName` berisi **nama grup** (porsi estafet tidak punya plan personal), `dayNumber` adalah nomor hari porsi tersebut, dan rentang surah/ayat berasal dari porsi estafet yang dilengkapi `page`, `juz`, serta nama surah._
+_Tiap entri berisi `scope`, `planName`, `dayNumber`/`totalDays`, `surahNameId`/`surahNameArabic`, `startPosition`/`endPosition`, `duration`, `pagesRead`, `sessionCount`, `sessions`, dan `reflection` (khusus entri personal). Untuk entri grup, `planName` berisi **nama grup** (porsi estafet tidak punya plan personal), `dayNumber` adalah nomor hari porsi tersebut, dan rentang surah/ayat berasal dari porsi estafet yang dilengkapi `page`, `juz`, serta nama surah._
 
 _`startPosition`/`endPosition` di tiap entri adalah rentang yang **dijadwalkan** untuk jadwal itu, sedangkan `startPosition`/`endPosition` pada tiap item `sessions[]` adalah rentang **aktual** sesi tersebut._
 
@@ -4643,7 +4643,7 @@ _Sesi grup yang ditampilkan adalah **porsi milik user itu sendiri** (pemegang po
 
 _Bila sebuah scope punya total di level hari tetapi baris sesinya tidak tersedia, entri tetap muncul dengan ringkasan dari total tersimpan — bacaan yang dilaporkan hari itu tidak pernah hilang dari daftar. Hari yang benar-benar tanpa jadwal menghilangkan `schedules` seluruhnya (`omitempty`). Sesi yang durasinya tidak tercatat menghilangkan blok `duration` (`omitempty`), bukan mengirim nol._
 
-_`reflection` tetap berada di level hari, bukan per jadwal: satu refleksi ditulis per hari._
+_`reflection` berada di dalam **entri personal**, bukan di level hari. Refleksi tersimpan pada `plan_schedules` (satu baris `schedule_reflections` per schedule personal), jadi ia milik bacaan personal itu. Menaruhnya di level hari akan membuat refleksi tampak mencakup entri grup yang ada di sebelahnya. Konsekuensinya: entri `scope: "group"` **tidak pernah** membawa `reflection`, dan pada hari yang hanya dibaca grup tidak ada `reflection` sama sekali. Body tetap terenkripsi di klien; backend tidak memegang plaintext._
 
 **Objek durasi (`duration`, `totalReading`):**
 

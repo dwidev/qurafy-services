@@ -78,9 +78,6 @@ type DailyRecap struct {
 	// with two schedules can describe each one truthfully instead of borrowing
 	// the personal plan's title for group reading.
 	Schedules []RecapScheduleEntry `json:"schedules,omitempty"`
-	// Reflection is the day's reflection when one exists. It belongs to the day,
-	// not to a single schedule: a reader writes one reflection per day.
-	Reflection *ReflectionPayload `json:"reflection,omitempty"`
 }
 
 // RecapScheduleEntry summarises ONE schedule of a day: a personal plan day, or
@@ -111,6 +108,12 @@ type RecapScheduleEntry struct {
 	SessionCount int                      `json:"sessionCount"`
 	// Sessions are the raw sessions behind the summary, oldest first.
 	Sessions []RecapSession `json:"sessions,omitempty"`
+	// Reflection is the reflection written for THIS schedule. It is stored on
+	// plan_schedules, so only a personal schedule can carry one — a group relay
+	// share has no schedule row and therefore never does. It lives on the entry
+	// rather than on the day so the payload never suggests a group share was
+	// reflected on.
+	Reflection *ReflectionPayload `json:"reflection,omitempty"`
 }
 
 // RecapPosition adalah alias dari tipe posisi bersama (quran.Position).

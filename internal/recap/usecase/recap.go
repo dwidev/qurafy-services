@@ -160,7 +160,6 @@ func (s *Service) buildWeeklyRecap(ctx context.Context, userID string, weekStart
 		}
 
 		if sched, ok := scheduleByDate[dateStr]; ok {
-			recap.Reflection = sched.Reflection
 			recap.Schedules = buildDaySchedules(sched, personalSeconds, personalPages, groupSeconds, groupPages)
 
 			dominantPlan.Observe(sched)
@@ -451,6 +450,18 @@ func buildDaySchedules(
 			entries[i].PagesRead = groupPages
 		} else {
 			entries[i].PagesRead = personalPages
+		}
+	}
+
+	// The reflection is stored on plan_schedules, so it belongs to the personal
+	// schedule and to nothing else. Attaching it last — once every entry exists,
+	// including the fallbacks above — means it lands there regardless of whether
+	// that entry came from real sessions or from stored totals.
+	for i := range entries {
+		if entries[i].Scope == entity.RecapSessionScopePersonal {
+			entries[i].Reflection = sched.Reflection
+
+			break
 		}
 	}
 
