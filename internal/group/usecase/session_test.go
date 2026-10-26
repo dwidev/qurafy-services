@@ -209,7 +209,7 @@ func TestCreateGroupSession_NotYourSlot(t *testing.T) {
 
 	_, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
 		GroupID: groupID, UserID: "u-other", SlotID: slotID,
-		Start: verse(2, 1), End: ptrVerse(verse(2, 20)), StartedAt: startedAtFixed(),
+		Start: verse(2, 1), End: ptrVerse(verse(2, 20)), StartedAt: startedAtFixed(), DurationSeconds: ptrInt(600),
 	})
 	if !errors.Is(err, apperror.ErrNotYourSlot) {
 		t.Fatalf("err = %v, mau NOT_YOUR_SLOT", err)
@@ -223,7 +223,7 @@ func TestCreateGroupSession_OutOfBounds(t *testing.T) {
 
 	_, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
 		GroupID: groupID, UserID: "u-host", SlotID: slotID,
-		Start: verse(2, 1), End: ptrVerse(verse(2, 21)), StartedAt: startedAtFixed(),
+		Start: verse(2, 1), End: ptrVerse(verse(2, 21)), StartedAt: startedAtFixed(), DurationSeconds: ptrInt(600),
 	})
 	if !hasCode(err, apperror.ErrInvalidRequest) {
 		t.Fatalf("err = %v, mau INVALID_REQUEST", err)
@@ -241,7 +241,7 @@ func TestCreateGroupSession_AlreadyDone(t *testing.T) {
 
 	_, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
 		GroupID: groupID, UserID: "u-host", SlotID: slotID,
-		Start: verse(2, 1), End: ptrVerse(verse(2, 20)), StartedAt: startedAtFixed(),
+		Start: verse(2, 1), End: ptrVerse(verse(2, 20)), StartedAt: startedAtFixed(), DurationSeconds: ptrInt(600),
 	})
 	if !errors.Is(err, apperror.ErrRelaySlotAlreadyDone) {
 		t.Fatalf("err = %v, mau RELAY_SLOT_ALREADY_DONE", err)
@@ -294,7 +294,7 @@ func TestCreateGroupSession_GroupNotStarted(t *testing.T) {
 
 	_, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
 		GroupID: groupID, UserID: "u-host", SlotID: rec.ID,
-		Start: verse(2, 1), End: ptrVerse(verse(2, 20)), StartedAt: startedAtFixed(),
+		Start: verse(2, 1), End: ptrVerse(verse(2, 20)), StartedAt: startedAtFixed(), DurationSeconds: ptrInt(600),
 	})
 	if !errors.Is(err, apperror.ErrGroupNotStarted) {
 		t.Fatalf("err = %v, mau GROUP_NOT_STARTED", err)
@@ -309,7 +309,7 @@ func TestCreateGroupSession_ContinuationEnforced(t *testing.T) {
 	// Sesi pertama 2:1..2:10.
 	if _, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
 		GroupID: groupID, UserID: "u-host", SlotID: slotID,
-		Start: verse(2, 1), End: ptrVerse(verse(2, 10)), StartedAt: startedAtFixed(),
+		Start: verse(2, 1), End: ptrVerse(verse(2, 10)), StartedAt: startedAtFixed(), DurationSeconds: ptrInt(600),
 	}); err != nil {
 		t.Fatalf("sesi pertama: %v", err)
 	}
@@ -317,7 +317,7 @@ func TestCreateGroupSession_ContinuationEnforced(t *testing.T) {
 	// Mundur ke 2:5 → ditolak.
 	_, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
 		GroupID: groupID, UserID: "u-host", SlotID: slotID,
-		Start: verse(2, 5), End: ptrVerse(verse(2, 12)), StartedAt: startedAtFixed(),
+		Start: verse(2, 5), End: ptrVerse(verse(2, 12)), StartedAt: startedAtFixed(), DurationSeconds: ptrInt(600),
 	})
 	if !hasCode(err, apperror.ErrInvalidRequest) {
 		t.Fatalf("err = %v, mau INVALID_REQUEST (mundur)", err)
@@ -326,7 +326,7 @@ func TestCreateGroupSession_ContinuationEnforced(t *testing.T) {
 	// Lanjut di 2:11 → diterima.
 	if _, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
 		GroupID: groupID, UserID: "u-host", SlotID: slotID,
-		Start: verse(2, 11), End: ptrVerse(verse(2, 20)), StartedAt: startedAtFixed(),
+		Start: verse(2, 11), End: ptrVerse(verse(2, 20)), StartedAt: startedAtFixed(), DurationSeconds: ptrInt(600),
 	}); err != nil {
 		t.Fatalf("sesi lanjutan: %v", err)
 	}
@@ -389,13 +389,13 @@ func TestGroupSessionHistory_RespectsConsent(t *testing.T) {
 
 	if _, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
 		GroupID: groupID, UserID: "u-host", SlotID: hostSlot.ID,
-		Start: verse(2, 1), End: ptrVerse(verse(2, 5)), StartedAt: startedAtFixed(),
+		Start: verse(2, 1), End: ptrVerse(verse(2, 5)), StartedAt: startedAtFixed(), DurationSeconds: ptrInt(600),
 	}); err != nil {
 		t.Fatalf("sesi host: %v", err)
 	}
 	if _, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
 		GroupID: groupID, UserID: "u-shy", SlotID: shySlot.ID,
-		Start: verse(1, 1), End: ptrVerse(verse(1, 3)), StartedAt: startedAtFixed(),
+		Start: verse(1, 1), End: ptrVerse(verse(1, 3)), StartedAt: startedAtFixed(), DurationSeconds: ptrInt(600),
 	}); err != nil {
 		t.Fatalf("sesi shy: %v", err)
 	}

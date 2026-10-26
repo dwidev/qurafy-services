@@ -1273,6 +1273,14 @@ _(Catatan: `plan.status` pada response create mengikuti aturan status turunan ya
 }
 ```
 
+_(Catatan: `durationSeconds` **minimal 60 detik**. Sesi di bawah satu menit ditolak — bukan diterima lalu dibulatkan — karena baris seperti itu tetap menandai hari sebagai aktif padahal tampil sebagai "0 menit" di riwayat dan rekap. Bila `durationSeconds` tidak dikirim, durasi dihitung dari `startedAt`–`endedAt` dan tunduk pada ambang yang sama. Batas atas tetap 24 jam.)_
+
+**Error tambahan:**
+
+| HTTP | Code | Kapan |
+| --- | --- | --- |
+| `422` | `INVALID_REQUEST` | `durationSeconds` kurang dari 60 atau melebihi 24 jam; `endedAt` sebelum `startedAt`; `startPosition` tidak melanjutkan posisi akhir sesi sebelumnya |
+
 ### 3.11 Get Reading Session History
 
 - **Endpoint:** `GET /api/v1/tracker/khatam/schedules/:id/sessions`
@@ -1375,7 +1383,9 @@ _(Catatan: `plan.status` pada response create mengikuti aturan status turunan ya
 }
 ```
 
-_(Catatan: Field `reflection` bersifat opsional)_
+_(Catatan: `reflection` bersifat opsional — schedule tetap bisa diselesaikan tanpa refleksi. Bila `reflection` dikirim, `encryptedContent`, `feelingEmoji`, dan `feelingLabel` wajib terisi ketiganya.)_
+
+_(Catatan: `durationSeconds` **minimal 60 detik**, sama seperti `POST /schedules/:id/sessions`, karena endpoint ini juga menulis sesi penutup. Nilai di bawah 60 detik ditolak dengan `INVALID_REQUEST`.)_
 
 **Response `200 OK`:**
 
@@ -2899,6 +2909,9 @@ penulis status `done`, dan yang membuat `collectiveProgressPercent` bergerak.
 - Posisi harus **di dalam** rentang ayat porsi, dan `start` **tidak boleh mundur**
   dari akhir sesi sebelumnya pada porsi itu (`422 INVALID_REQUEST`).
 - `startedAt`/`endedAt` RFC3339. `requestId` opsional untuk idempotensi.
+- `durationSeconds` **minimal 60 detik** (`422 INVALID_REQUEST` bila kurang), sama
+  seperti sesi personal: porsi grup dan sesi personal menulis jenis baris yang sama
+  dan keduanya dijumlahkan ke rekap, jadi keduanya memakai satu ambang.
 - `startedAt` **sebaiknya selalu dikirim**: ia menentukan `activityDate` sesi —
   hari yang dipakai untuk streak dan bar analytics. Saat ini `startedAt` kosong
   masih diterima dan jatuh ke waktu sekarang, tetapi dicatat `Warn` di server:

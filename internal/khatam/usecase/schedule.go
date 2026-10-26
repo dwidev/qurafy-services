@@ -223,6 +223,17 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 		return entity.CompleteScheduleResult{}, apperror.WithMessage(apperror.ErrInvalidRequest, "durationSeconds cannot be negative")
 	}
 
+	// Same one-minute floor as CreateSession: completing a schedule also closes a
+	// reading session, so a sub-minute value would record the same useless row —
+	// a day that reads "0 menit" while still counting as activity.
+	const minClosingSessionDurationSeconds = 60
+	if input.DurationSeconds < minClosingSessionDurationSeconds {
+		return entity.CompleteScheduleResult{}, apperror.WithMessage(
+			apperror.ErrInvalidRequest,
+			"durationSeconds must be at least 60 seconds to end a session",
+		)
+	}
+
 	// Same ceiling as CreateSession: a closing session that claims to run for
 	// more than a day carries the wrong unit or clock, and would both record a
 	// bogus reading_sessions row and inflate the daily analytics rollup.

@@ -139,6 +139,20 @@ func (s *Service) CreateSession(ctx context.Context, input CreateSessionInput) (
 		}
 	}
 
+	// A reading session shorter than a minute is not a reading session. Such a
+	// row is noise: it shows up in history as "0 menit", still counts as a day of
+	// activity, and makes the recap report minutes the reader never spent. The
+	// floor is a full minute rather than the 30-second status threshold so the
+	// stored duration can never round down to zero minutes — every saved session
+	// is at least one whole minute.
+	const minSessionDurationSeconds = 60
+	if duration < minSessionDurationSeconds {
+		return entity.CreateSessionResult{}, apperror.WithMessage(
+			apperror.ErrInvalidRequest,
+			"durationSeconds must be at least 60 seconds to end a session",
+		)
+	}
+
 	// No single reading session can plausibly last a day. A duration past this
 	// ceiling means the payload carried the wrong unit (minutes, millis) or the
 	// wrong clock, and would poison the daily rollup with a huge value.

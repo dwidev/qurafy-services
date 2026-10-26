@@ -188,13 +188,16 @@ func TestCreateSession_ContinuityValidation(t *testing.T) {
 		t.Fatal("expected continuity validation error when startPosition <= last session endPosition")
 	}
 
-	// Attempt to start session 2 at 2:11 (next verse after 2:10) -> valid
+	// Attempt to start session 2 at 2:11 (next verse after 2:10) -> valid.
+	// A saved session must last at least a minute, so the fixture carries 2m.
+	validDuration := 120
 	result, err := svc.CreateSession(context.Background(), CreateSessionInput{
-		ScheduleID:    "sch-1",
-		UserID:        "user-1",
-		StartPosition: entity.ReadingPosition{Surah: 2, Verse: 11},
-		EndPosition:   &entity.ReadingPosition{Surah: 2, Verse: 20},
-		StartedAt:     time.Now(),
+		ScheduleID:      "sch-1",
+		UserID:          "user-1",
+		StartPosition:   entity.ReadingPosition{Surah: 2, Verse: 11},
+		EndPosition:     &entity.ReadingPosition{Surah: 2, Verse: 20},
+		StartedAt:       time.Now(),
+		DurationSeconds: &validDuration,
 	})
 	if err != nil {
 		t.Fatalf("unexpected error for valid continuity: %v", err)
@@ -513,12 +516,14 @@ func TestCreateSession_EnrichesClientPositionNames(t *testing.T) {
 	svc := New(nil, scheduleRepo, sessionRepo, nil, nil)
 
 	// Nama sengaja dikosongkan, meniru klien yang tak mengirimkannya.
+	validDuration := 120
 	_, err := svc.CreateSession(context.Background(), CreateSessionInput{
-		ScheduleID:    "sch-1",
-		UserID:        "user-1",
-		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
-		EndPosition:   &entity.ReadingPosition{Surah: 2, Verse: 20},
-		StartedAt:     time.Now(),
+		ScheduleID:      "sch-1",
+		UserID:          "user-1",
+		StartPosition:   entity.ReadingPosition{Surah: 1, Verse: 1},
+		EndPosition:     &entity.ReadingPosition{Surah: 2, Verse: 20},
+		StartedAt:       time.Now(),
+		DurationSeconds: &validDuration,
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
