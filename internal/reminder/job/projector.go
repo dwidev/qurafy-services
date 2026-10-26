@@ -41,10 +41,23 @@ func (j *Job) WithProjector(projector ListProjector) *Job {
 // Swallowing is deliberate. The push has already reached the reader; a missing
 // list row is a soft failure, and letting it fail the delivery would mark a
 // successful send as failed and lose the record of it.
+//
+// It is swallowed but not silent. The reader was told something that the list
+// will not show, and that gap is invisible from the outside: without this line
+// the only trace of it is a reader reporting a notification they cannot find.
+// Only identifiers are logged — the title and body are the message itself and
+// never belong in a log.
 func (j *Job) project(ctx context.Context, projection Projection) {
 	if j.projector == nil {
 		return
 	}
 
-	_ = j.projector.ProjectReminder(ctx, projection)
+	if err := j.projector.ProjectReminder(ctx, projection); err != nil {
+		j.logger.Error("record reminder in the notification list",
+			"log_id", projection.ReminderLogID,
+			"kind", projection.Kind,
+			"user_id", projection.UserID,
+			"error", err,
+		)
+	}
 }
