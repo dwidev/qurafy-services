@@ -225,11 +225,22 @@ dijumlahkan lintas hari, karena kesalahan pembulatan ikut terakumulasi.
 - `CreateSessionResult.durationSeconds` → `duration`.
 - `SessionHistoryItem.durationSeconds` → `duration`.
 - `ScheduleSessionHistory.totalDurationSeconds` → `totalDuration`.
+- `KhatamArchive.totalReadingSeconds` → `totalReading`.
+- `KhatamArchiveShareSummary.totalReadingSeconds` → `totalReading`.
+- `KhatamArchiveTotals.readingSeconds` → `totalReading`.
+- `KhatamArchiveTotals.avgSessionSeconds` → `avgSession`.
+- `KhatamArchiveTotals.longestSessionSeconds` → `longestSession`.
 
 **Group (BREAKING, belum rilis):**
 
 - `GroupSession.durationSeconds` → `duration`.
 - `RelaySlotSessionSummary.totalDurationSeconds` → `totalDuration`.
+
+**Khatam — sengaja dibiarkan `int`:** `PrayerWindowStat.seconds` (+ `secondsPct`)
+pada `totals.prayerDistribution` tetap detik mentah karena grafik memakainya
+untuk menghitung porsi dan mengurutkan window. Membungkusnya menjadi objek tidak
+menambah informasi apa pun dan memaksa klien mengekstrak `seconds` lagi.
+`totals.totalReading` sudah menyediakan bentuk objek bila butuh minutes/hours.
 
 **Yang sengaja TIDAK berubah:** field `durationSeconds` pada *request body*
 (`POST /khatam/sessions`, `POST /groups/{id}/sessions`) tetap `int`. Input adalah

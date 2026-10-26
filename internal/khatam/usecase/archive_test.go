@@ -207,16 +207,16 @@ func TestExportArchives_FreeTierRejected(t *testing.T) {
 func sampleArchive() entity.KhatamArchive {
 	adjustments := 0
 	return entity.KhatamArchive{
-		PlanID:              "plan-1",
-		Title:               "Khatam Ramadhan",
-		StartPosition:       entity.ReadingPosition{Page: 1, Surah: 1, Verse: 1, Juz: 1},
-		StartSource:         entity.StartSourceManual,
-		StartDate:           "2026-09-06",
-		CompletedAt:         time.Date(2026, 10, 6, 12, 30, 0, 0, time.UTC),
-		TotalDays:           30,
-		TotalReadingSeconds: 45000,
-		PagesRead:           604,
-		StartingSurah:       entity.StartingSurah{Number: 1},
-		AdjustmentCount:     &adjustments,
+		PlanID:          "plan-1",
+		Title:           "Khatam Ramadhan",
+		StartPosition:   entity.ReadingPosition{Page: 1, Surah: 1, Verse: 1, Juz: 1},
+		StartSource:     entity.StartSourceManual,
+		StartDate:       "2026-09-06",
+		CompletedAt:     time.Date(2026, 10, 6, 12, 30, 0, 0, time.UTC),
+		TotalDays:       30,
+		TotalReading:    timeutil.NewDuration(45000),
+		PagesRead:       604,
+		StartingSurah:   entity.StartingSurah{Number: 1},
+		AdjustmentCount: &adjustments,
 	}
 }

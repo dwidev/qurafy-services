@@ -182,6 +182,11 @@ func buildArchiveTotals(days []entity.KhatamArchiveDay) entity.KhatamArchiveTota
 
 	secondsByWindow := make(map[string]int)
 
+	// Akumulator detik mentah. Field Duration dibangun sekali di akhir, bukan
+	// dijumlahkan sebagai menit yang sudah dibulatkan.
+	readingSeconds := 0
+	longestSessionSeconds := 0
+
 	for _, day := range days {
 		if day.Status != nil {
 			switch *day.Status {
@@ -205,10 +210,10 @@ func buildArchiveTotals(days []entity.KhatamArchiveDay) entity.KhatamArchiveTota
 
 			if session.Duration != nil {
 				duration := session.Duration.Seconds
-				totals.ReadingSeconds += duration
+				readingSeconds += duration
 
-				if duration > totals.LongestSessionSecs {
-					totals.LongestSessionSecs = duration
+				if duration > longestSessionSeconds {
+					longestSessionSeconds = duration
 				}
 
 				secondsByWindow[session.PrayerWindow] += duration
@@ -218,8 +223,13 @@ func buildArchiveTotals(days []entity.KhatamArchiveDay) entity.KhatamArchiveTota
 		}
 	}
 
+	// Durasi dijumlah dalam detik mentah lalu dibulatkan sekali, supaya
+	// totalReading.seconds selalu sama dengan jumlah durasi sesi harian.
+	totals.TotalReading = timeutil.NewDuration(readingSeconds)
+	totals.LongestSession = timeutil.NewDuration(longestSessionSeconds)
+
 	if totals.Sessions > 0 {
-		totals.AvgSessionSeconds = totals.ReadingSeconds / totals.Sessions
+		totals.AvgSession = timeutil.NewDuration(readingSeconds / totals.Sessions)
 	}
 
 	best := 0
@@ -300,7 +310,7 @@ func (s *Service) ExportArchives(ctx context.Context, userID string) ([]byte, er
 			adjustmentCount = strconv.Itoa(*archive.AdjustmentCount)
 		}
 		row := []string{
-			archive.PlanID, safeCSVText(archive.Title), strconv.Itoa(archive.StartPosition.Page), strconv.Itoa(archive.StartPosition.Surah), strconv.Itoa(archive.StartPosition.Verse), strconv.Itoa(archive.StartPosition.Juz), string(archive.StartSource), archive.StartDate, archive.CompletedAt.Format(time.RFC3339), strconv.Itoa(archive.TotalDays), strconv.Itoa(archive.TotalReadingSeconds), strconv.Itoa(archive.PagesRead), strconv.Itoa(archive.StartingSurah.Number), safeCSVText(archive.StartingSurah.Name), adjustmentCount,
+			archive.PlanID, safeCSVText(archive.Title), strconv.Itoa(archive.StartPosition.Page), strconv.Itoa(archive.StartPosition.Surah), strconv.Itoa(archive.StartPosition.Verse), strconv.Itoa(archive.StartPosition.Juz), string(archive.StartSource), archive.StartDate, archive.CompletedAt.Format(time.RFC3339), strconv.Itoa(archive.TotalDays), strconv.Itoa(archive.TotalReading.Seconds), strconv.Itoa(archive.PagesRead), strconv.Itoa(archive.StartingSurah.Number), safeCSVText(archive.StartingSurah.Name), adjustmentCount,
 		}
 		row = appendArchiveDayCSV(row, item.Day)
 		row = appendArchiveSessionCSV(row, item.Session)
@@ -378,12 +388,12 @@ func (s *Service) ArchiveShareSummary(ctx context.Context, userID, planID string
 	archive := detail.Archive
 
 	return entity.KhatamArchiveShareSummary{
-		StartDate:           archive.StartDate,
-		CompletedAt:         archive.CompletedAt,
-		TotalDays:           archive.TotalDays,
-		TotalReadingSeconds: archive.TotalReadingSeconds,
-		PagesRead:           archive.PagesRead,
-		StartingSurah:       archive.StartingSurah,
+		StartDate:     archive.StartDate,
+		CompletedAt:   archive.CompletedAt,
+		TotalDays:     archive.TotalDays,
+		TotalReading:  archive.TotalReading,
+		PagesRead:     archive.PagesRead,
+		StartingSurah: archive.StartingSurah,
 	}, nil
 }
 

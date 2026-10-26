@@ -218,17 +218,17 @@ func mapArchive(id pgtype.UUID, name pgtype.Text, startPosition []byte, startSou
 	}
 
 	return entity.KhatamArchive{
-		PlanID:              uuid.UUID(id.Bytes).String(),
-		Title:               title,
-		StartPosition:       position,
-		StartSource:         entity.StartSource(startSource),
-		StartDate:           startDate.Time.Format("2006-01-02"),
-		CompletedAt:         completedAt.Time,
-		TotalDays:           int(totalDays),
-		TotalReadingSeconds: int(totalReadingSeconds),
-		PagesRead:           int(pagesRead),
-		StartingSurah:       entity.StartingSurah{Number: position.Surah},
-		AdjustmentCount:     adjustments,
+		PlanID:          uuid.UUID(id.Bytes).String(),
+		Title:           title,
+		StartPosition:   position,
+		StartSource:     entity.StartSource(startSource),
+		StartDate:       startDate.Time.Format("2006-01-02"),
+		CompletedAt:     completedAt.Time,
+		TotalDays:       int(totalDays),
+		TotalReading:    timeutil.NewDuration(int(totalReadingSeconds)),
+		PagesRead:       int(pagesRead),
+		StartingSurah:   entity.StartingSurah{Number: position.Surah},
+		AdjustmentCount: adjustments,
 	}
 }
 

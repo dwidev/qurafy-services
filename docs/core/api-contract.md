@@ -1590,7 +1590,11 @@ _(Catatan: `schedules` berisi deretan jadwal baru dari hari resume sampai `targe
       "startDate": "2026-09-06",
       "completedAt": "2026-10-06T12:30:00Z",
       "totalDays": 30,
-      "totalReadingSeconds": 45000,
+      "totalReading": {
+        "seconds": 45000,
+        "minutes": 750,
+        "hours": 12.5
+      },
       "pagesRead": 604,
       "startingSurah": {
         "number": 1,
@@ -1641,7 +1645,11 @@ _(Catatan: `schedules` berisi deretan jadwal baru dari hari resume sampai `targe
       "startDate": "2026-09-06",
       "completedAt": "2026-10-06T12:30:00Z",
       "totalDays": 30,
-      "totalReadingSeconds": 45000,
+      "totalReading": {
+        "seconds": 45000,
+        "minutes": 750,
+        "hours": 12.5
+      },
       "pagesRead": 604,
       "startingSurah": { "number": 1, "name": "Al-Fatihah" },
       "adjustmentCount": null
@@ -1706,11 +1714,23 @@ _(Catatan: `schedules` berisi deretan jadwal baru dari hari resume sampai `targe
       "missedDays": 2,
       "unrecordedDays": 0,
       "sessions": 30,
-      "readingSeconds": 14400,
+      "totalReading": {
+        "seconds": 14400,
+        "minutes": 240,
+        "hours": 4.0
+      },
       "pagesRead": 472,
       "reflections": 18,
-      "avgSessionSeconds": 480,
-      "longestSessionSeconds": 1500,
+      "avgSession": {
+        "seconds": 480,
+        "minutes": 8,
+        "hours": 0.1
+      },
+      "longestSession": {
+        "seconds": 1500,
+        "minutes": 25,
+        "hours": 0.4
+      },
       "mostReadWindow": "subuh"
     }
   }
@@ -1759,7 +1779,11 @@ _(Catatan: `schedules` berisi deretan jadwal baru dari hari resume sampai `targe
     "startDate": "2026-09-06",
     "completedAt": "2026-10-06T12:30:00Z",
     "totalDays": 30,
-    "totalReadingSeconds": 45000,
+    "totalReading": {
+      "seconds": 45000,
+      "minutes": 750,
+      "hours": 12.5
+    },
     "pagesRead": 604,
     "startingSurah": {
       "number": 1,

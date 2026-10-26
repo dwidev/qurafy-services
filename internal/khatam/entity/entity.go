@@ -83,16 +83,16 @@ type PrayerWindowStat struct {
 
 // KhatamArchiveTotals is the headline summary of a finished plan.
 type KhatamArchiveTotals struct {
-	Days               int `json:"days"`
-	CompletedDays      int `json:"completedDays"`
-	MissedDays         int `json:"missedDays"`
-	UnrecordedDays     int `json:"unrecordedDays"`
-	Sessions           int `json:"sessions"`
-	ReadingSeconds     int `json:"readingSeconds"`
-	PagesRead          int `json:"pagesRead"`
-	Reflections        int `json:"reflections"`
-	AvgSessionSeconds  int `json:"avgSessionSeconds"`
-	LongestSessionSecs int `json:"longestSessionSeconds"`
+	Days           int               `json:"days"`
+	CompletedDays  int               `json:"completedDays"`
+	MissedDays     int               `json:"missedDays"`
+	UnrecordedDays int               `json:"unrecordedDays"`
+	Sessions       int               `json:"sessions"`
+	TotalReading   timeutil.Duration `json:"totalReading"`
+	PagesRead      int               `json:"pagesRead"`
+	Reflections    int               `json:"reflections"`
+	AvgSession     timeutil.Duration `json:"avgSession"`
+	LongestSession timeutil.Duration `json:"longestSession"`
 	// MostReadWindow is the prayer window with the most seconds, empty when the
 	// plan recorded no reading.
 	MostReadWindow string `json:"mostReadWindow"`
@@ -139,17 +139,17 @@ type KhatamArchiveExportRow struct {
 }
 
 type KhatamArchive struct {
-	PlanID              string          `json:"planId"`
-	Title               string          `json:"title"`
-	StartPosition       ReadingPosition `json:"startPosition"`
-	StartSource         StartSource     `json:"startSource"`
-	StartDate           string          `json:"startDate"`
-	CompletedAt         time.Time       `json:"completedAt"`
-	TotalDays           int             `json:"totalDays"`
-	TotalReadingSeconds int             `json:"totalReadingSeconds"`
-	PagesRead           int             `json:"pagesRead"`
-	StartingSurah       StartingSurah   `json:"startingSurah"`
-	AdjustmentCount     *int            `json:"adjustmentCount"`
+	PlanID          string            `json:"planId"`
+	Title           string            `json:"title"`
+	StartPosition   ReadingPosition   `json:"startPosition"`
+	StartSource     StartSource       `json:"startSource"`
+	StartDate       string            `json:"startDate"`
+	CompletedAt     time.Time         `json:"completedAt"`
+	TotalDays       int               `json:"totalDays"`
+	TotalReading    timeutil.Duration `json:"totalReading"`
+	PagesRead       int               `json:"pagesRead"`
+	StartingSurah   StartingSurah     `json:"startingSurah"`
+	AdjustmentCount *int              `json:"adjustmentCount"`
 }
 
 type StartingSurah struct {
@@ -158,12 +158,12 @@ type StartingSurah struct {
 }
 
 type KhatamArchiveShareSummary struct {
-	StartDate           string        `json:"startDate"`
-	CompletedAt         time.Time     `json:"completedAt"`
-	TotalDays           int           `json:"totalDays"`
-	TotalReadingSeconds int           `json:"totalReadingSeconds"`
-	PagesRead           int           `json:"pagesRead"`
-	StartingSurah       StartingSurah `json:"startingSurah"`
+	StartDate     string            `json:"startDate"`
+	CompletedAt   time.Time         `json:"completedAt"`
+	TotalDays     int               `json:"totalDays"`
+	TotalReading  timeutil.Duration `json:"totalReading"`
+	PagesRead     int               `json:"pagesRead"`
+	StartingSurah StartingSurah     `json:"startingSurah"`
 }
 
 type KhatamPlan struct {

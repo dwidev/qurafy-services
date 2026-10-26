@@ -119,13 +119,13 @@ func TestArchive_EnrichesPrayerReflectionAndTotals(t *testing.T) {
 	if totals.Days != 2 || totals.CompletedDays != 1 || totals.MissedDays != 1 {
 		t.Errorf("day totals wrong: %+v", totals)
 	}
-	if totals.Sessions != 2 || totals.ReadingSeconds != 900 {
+	if totals.Sessions != 2 || totals.TotalReading.Seconds != 900 {
 		t.Errorf("session totals wrong: %+v", totals)
 	}
 	if totals.Reflections != 1 {
 		t.Errorf("reflections counted per day = %d, want 1", totals.Reflections)
 	}
-	if totals.AvgSessionSeconds != 450 || totals.LongestSessionSecs != 600 {
+	if totals.AvgSession.Seconds != 450 || totals.LongestSession.Seconds != 600 {
 		t.Errorf("duration totals wrong: %+v", totals)
 	}
 	if totals.MostReadWindow != s1.PrayerWindow {
