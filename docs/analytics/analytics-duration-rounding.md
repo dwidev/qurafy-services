@@ -286,3 +286,43 @@ Dikunci oleh test di `internal/recap/usecase/parity_test.go`:
 `TestWeeklyRecap_KeepsPersonalAndGroupOnSameDay`,
 `TestWeeklyRecap_DayOnlyInGroupIsNotMissed`, dan
 `TestWeeklyRecap_ScopeTotalsReaddToCombined`.
+### §7. Status harian diperiksa per scope (bukan dari total gabungan)
+
+Setelah §6, `status` masih dihitung dari **total gabungan** detik personal +
+grup. Akibatnya bacaan 25 detik dari grup membuat hari berstatus `completed`,
+padahal angka itu tampil sebagai `minutes: 0` dan grafik tidak menggambar
+bar-nya sama sekali. Grafik "benar" (tidak ada bar), daftar sesi "salah"
+(hari terlihat selesai) — keduanya membaca data yang sama.
+
+Sekarang `status` diperiksa **per scope**:
+
+| Kondisi | `status` |
+| --- | --- |
+| Semua scope beraktivitas & memenuhi ambang | `completed` |
+| Ada aktivitas, tapi ada scope di bawah ambang | `incomplete` |
+| Tidak ada aktivitas, hari lampau | `missed` |
+| Tidak ada aktivitas, hari ini / mendatang / pause | `today` / `upcoming` / `paused` |
+
+- Scope **tanpa** aktivitas tidak dianggap gagal: user yang hanya membaca
+  personal, atau hanya ikut grup, tetap bisa `completed` dari satu scope saja.
+  Hari yang memuat keduanya baru `completed` bila keduanya memenuhi ambang.
+- **Ambang: `seconds >= 30`** — angka pertama yang dibulatkan menjadi
+  `minutes: 1`. Jadi ambang ini tidak bisa lepas dari aturan tampilan:
+  selama klien melihat "0 menit", status tidak boleh bilang "selesai".
+- Sesi dengan `pagesRead > 0` tapi `seconds == 0` (timer tak tercatat) tetap
+  dianggap memenuhi ambang.
+
+`activeDays` sengaja tetap menghitung aktivitas apa pun (termasuk 25 detik),
+karena headline notifikasi "X hari membaca" mengukur keterlibatan, bukan
+penyelesaian. Hari yang benar-benar `completed` dihitung terpisah di field
+baru `completedDays`.
+
+Biaya query **tidak bertambah**: pemisahan scope tetap dikerjakan di memori
+dari satu query rentang (`FindUserDailyReadingStatsRange`, memakai index
+`idx_user_daily_stats_range`), bukan satu query per hari atau per scope.
+
+Dikunci oleh `internal/recap/usecase/status_test.go`
+(`TestWeeklyRecap_StatusIsDecidedPerScope` mencakup 9 kombinasi scope,
+termasuk kasus 25 detik dan batas tepat 30 detik) dan
+`perf_test.go` (`TestWeeklyRecap_UsesConstantNumberOfQueries` menolak
+regresi N+1).

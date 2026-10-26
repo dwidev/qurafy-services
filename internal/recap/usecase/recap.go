@@ -138,14 +138,14 @@ func (s *Service) buildWeeklyRecap(ctx context.Context, userID string, weekStart
 			groupPages = st.PagesRead
 		}
 
-		// Status & target mengikuti disiplin PRIBADI, sama seperti analytics yang
-		// hanya menandai IsTargetMet dari segmen personal. Bacaan grup tetap
-		// dihitung sebagai aktivitas supaya hari yang hanya-baca-grup tidak
-		// terbaca "missed".
-		durationSeconds := personalSeconds + groupSeconds
-		pagesRead := personalPages + groupPages
-
-		status := resolveDailyStatus(day, today, pauseRanges, durationSeconds, pagesRead)
+		// Status diperiksa PER SCOPE: hari baru "completed" kalau setiap scope
+		// yang punya aktivitas memenuhi ambang. User yang hanya membaca personal
+		// (atau hanya grup) tetap bisa completed; yang membaca keduanya harus
+		// memenuhi keduanya. isTargetMet tetap disiplin personal.
+		status, hasActivity, completed := resolveDailyStatus(
+			day, today, pauseRanges,
+			personalSeconds, personalPages, groupSeconds, groupPages,
+		)
 
 		recap := entity.DailyRecap{
 			Date:           dateStr,
@@ -179,12 +179,20 @@ func (s *Service) buildWeeklyRecap(ctx context.Context, userID string, weekStart
 		totalPersonalPages += personalPages
 		totalGroupPages += groupPages
 
-		switch status {
-		case "completed":
+		// ActiveDays menghitung hari yang benar-benar ada bacaan (termasuk yang
+		// belum memenuhi ambang), karena headline "X hari membaca" mengukur
+		// keterlibatan, bukan penyelesaian target. CompletedDays terpisah.
+		if hasActivity {
 			result.ActiveDays++
+		}
+		if completed {
+			result.CompletedDays++
 			if isTargetMet {
 				result.TargetMetDays++
 			}
+		}
+
+		switch status {
 		case "paused":
 			result.PausedDays++
 		case "missed":
@@ -249,25 +257,89 @@ func (p *dominantPlanPicker) Name() string {
 	return p.name
 }
 
+// completedThresholdSeconds is the shortest reading that counts as "selesai"
+// for a scope. It mirrors the display rule: a Duration only reaches
+// minutes >= 1 at 30 seconds (math.Round), so 25 detik tampil "0 menit" dan
+// tidak boleh membuat hari berstatus completed.
+const completedThresholdSeconds = 30
+
+// scopeCompleted reports whether one scope carried enough reading to count.
+//
+// A scope with NO activity (zero seconds and zero pages) is not a failure: a
+// user may read alone today, in a group tomorrow, or both. Only scopes that
+// saw activity are held to the threshold.
+func scopeCompleted(durationSeconds, pagesRead int) bool {
+	if durationSeconds <= 0 && pagesRead <= 0 {
+		return false // no activity in this scope at all
+	}
+	if pagesRead > 0 && durationSeconds == 0 {
+		return true // pages recorded without a timer still count
+	}
+
+	return durationSeconds >= completedThresholdSeconds
+}
+
+// scopePresent reports whether a scope had any activity, regardless of amount.
+func scopePresent(durationSeconds, pagesRead int) bool {
+	return durationSeconds > 0 || pagesRead > 0
+}
+
+// resolveDailyStatus derives a day's status from BOTH scopes.
+//
+// Rules (agreed with the client):
+//   - completed: every scope that saw activity met the threshold. A day with
+//     only personal reading, or only group reading, can be completed on its own;
+//     a day with both needs both to qualify.
+//   - paused / today / upcoming / missed: unchanged, decided only when the day
+//     did not qualify.
+//
+// hasActivity is true when either scope saw anything. It is what counts as an
+// "active day" for the weekly headline, so a 25-second reading still means the
+// user opened the app and read — it simply is not "completed".
 func resolveDailyStatus(
 	day time.Time,
 	today time.Time,
 	pauseRanges entity.PauseRanges,
-	durationSeconds, pagesRead int,
-) string {
-	if durationSeconds > 0 || pagesRead > 0 {
-		return "completed"
+	personalSeconds, personalPages, groupSeconds, groupPages int,
+) (status string, hasActivity, completed bool) {
+	personalDone := scopeCompleted(personalSeconds, personalPages)
+	groupDone := scopeCompleted(groupSeconds, groupPages)
+	personalSeen := scopePresent(personalSeconds, personalPages)
+	groupSeen := scopePresent(groupSeconds, groupPages)
+
+	hasActivity = personalSeen || groupSeen
+	completed = (personalSeen || groupSeen) && (!personalSeen || personalDone) && (!groupSeen || groupDone)
+
+	if completed {
+		return "completed", true, true
+	}
+	if hasActivity {
+		// Read something, just not enough to count as done. Treated like a day
+		// that was touched but not completed: never "missed", and the day's own
+		// status stays "today" while it is still today.
+		if timeutil.EqualDate(day, today) {
+			return "today", true, false
+		}
+		if timeutil.AfterDate(day, today) {
+			return "upcoming", true, false
+		}
+		if pauseRanges.Covers(day) {
+			return "paused", true, false
+		}
+
+		return "incomplete", true, false
 	}
 	if pauseRanges.Covers(day) {
-		return "paused"
+		return "paused", false, false
 	}
 	if timeutil.EqualDate(day, today) {
-		return "today"
+		return "today", false, false
 	}
 	if timeutil.AfterDate(day, today) {
-		return "upcoming"
+		return "upcoming", false, false
 	}
-	return "missed"
+
+	return "missed", false, false
 }
 
 func weekLabel(start, end time.Time) string {

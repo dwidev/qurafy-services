@@ -58,9 +58,15 @@ func (ranges PauseRanges) Covers(day time.Time) bool {
 // the two stacked. Keeping them apart is what makes the recap agree with the
 // analytics week tab — a day read alone and in a group reports both.
 type DailyRecap struct {
-	Date            string                   `json:"date"`
-	DayName         string                   `json:"dayName"`
-	Status          string                   `json:"status"` // "completed" | "paused" | "missed" | "today" | "upcoming"
+	Date    string `json:"date"`
+	DayName string `json:"dayName"`
+	// Status is decided PER SCOPE and reports one of:
+	//   "completed"  — every scope that saw activity met the threshold
+	//   "incomplete" — read something, but at least one scope fell short
+	//   "paused" | "today" | "upcoming" | "missed" — no reading at all
+	// A day with only personal reading (or only group) can be "completed" on its
+	// own; a day with both needs both to qualify.
+	Status          string                   `json:"status"`
 	Duration        analyticsentity.Duration `json:"duration"`
 	GroupDuration   analyticsentity.Duration `json:"groupDuration"`
 	PagesRead       int                      `json:"pagesRead"`
@@ -157,9 +163,13 @@ type WeeklyRecap struct {
 	TotalPagesRead       int                      `json:"totalPagesRead"`
 	TotalPersonalPages   int                      `json:"totalPersonalPages"`
 	TotalGroupPages      int                      `json:"totalGroupPages"`
-	ActiveDays           int                      `json:"activeDays"`
-	TargetMetDays        int                      `json:"targetMetDays"`
-	MissedDays           int                      `json:"missedDays"`
-	PausedDays           int                      `json:"pausedDays"`
-	DailyBreakdown       []DailyRecap             `json:"dailyBreakdown"`
+	// ActiveDays counts days with ANY reading (even below the threshold), so the
+	// "X hari membaca" headline measures engagement. CompletedDays counts days
+	// where every scope that saw activity met the threshold.
+	ActiveDays     int          `json:"activeDays"`
+	CompletedDays  int          `json:"completedDays"`
+	TargetMetDays  int          `json:"targetMetDays"`
+	MissedDays     int          `json:"missedDays"`
+	PausedDays     int          `json:"pausedDays"`
+	DailyBreakdown []DailyRecap `json:"dailyBreakdown"`
 }

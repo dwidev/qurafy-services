@@ -4514,6 +4514,7 @@ Read-model rekap mingguan untuk ditampilkan Senin pagi. Dibatasi ke Pro.
     "totalPersonalPages": 24,
     "totalGroupPages": 6,
     "activeDays": 5,
+    "completedDays": 4,
     "targetMetDays": 4,
     "missedDays": 1,
     "pausedDays": 1,
@@ -4584,7 +4585,7 @@ Read-model rekap mingguan untuk ditampilkan Senin pagi. Dibatasi ke Pro.
 }
 ```
 
-_(Catatan: `dailyBreakdown` berisi tepat 7 item dari `weekStart` sampai `weekStart+6`. `status` bernilai salah satu dari `completed`, `paused`, `missed`, `today`, `upcoming`. Read-model ini dideduplikasi per `user + pekan lokal`. `isEmpty` bernilai `true` saat pekan itu tidak punya aktivitas sama sekali._
+_(Catatan: `dailyBreakdown` berisi tepat 7 item dari `weekStart` sampai `weekStart+6`. `status` bernilai salah satu dari `completed`, `incomplete`, `paused`, `missed`, `today`, `upcoming`. Read-model ini dideduplikasi per `user + pekan lokal`. `isEmpty` bernilai `true` saat pekan itu tidak punya aktivitas sama sekali._
 
 _Field `planName`, `dayNumber`, `totalDays`, `surahNameId`, `surahNameArabic` bersifat opsional dan hanya muncul saat hari itu punya jadwal khatam; hari tanpa jadwal menghilangkannya (`omitempty`). Saat satu tanggal punya lebih dari satu jadwal, jadwal dengan `dayNumber` terkecil yang dipakai. `surahNameId` adalah nama surah versi Indonesia dan `surahNameArabic` versi Arab._
 
@@ -4633,7 +4634,21 @@ Aturannya:
 
 - `totalPersonalReading.seconds + totalGroupReading.seconds` **selalu sama persis** dengan `totalReading.seconds`, karena semuanya dijumlah dari detik mentah lalu dibulatkan sekali.
 - `totalReading.seconds` juga sama dengan jumlah `dailyBreakdown[].duration.seconds + groupDuration.seconds`.
-- `status` dan `isTargetMet` mengikuti **disiplin personal**: hari yang hanya berisi bacaan grup tidak dihitung "missed" (grup tetap aktivitas), tetapi tidak bisa memenuhi target harian.
+- `status` diperiksa **per scope** dan hanya `completed` bila **setiap scope yang punya aktivitas memenuhi ambang**:
+
+  | Kondisi | `status` |
+  | --- | --- |
+  | Semua scope beraktivitas & memenuhi ambang | `completed` |
+  | Ada aktivitas, tapi ada scope di bawah ambang | `incomplete` |
+  | Tidak ada aktivitas sama sekali, hari lampau | `missed` |
+  | Tidak ada aktivitas, hari ini / mendatang / dalam pause | `today` / `upcoming` / `paused` |
+
+  - Scope **tanpa** aktivitas tidak dianggap gagal. User yang hanya membaca personal, atau hanya ikut grup, tetap bisa `completed` dari satu scope itu saja. Hari yang memuat keduanya baru `completed` bila **keduanya** memenuhi ambang.
+  - **Ambang per scope: `seconds >= 30`** (setara `minutes >= 1`, karena pembulatan baru mencapai 1 menit tepat di 30 detik). Bacaan 25 detik tampil `minutes: 0`, jadi berstatus `incomplete` — bukan `completed`. Inilah yang menyamakan grafik (yang tidak menggambar bar 0 menit) dengan daftar sesi.
+  - Sesi dengan `pagesRead > 0` tetapi `seconds == 0` (timer tidak tercatat) dianggap memenuhi ambang.
+
+- `isTargetMet` tetap mengikuti **disiplin personal** saja (sama seperti analytics): hari yang hanya berisi bacaan grup tidak bisa memenuhi target harian.
+- `activeDays` menghitung hari dengan **aktivitas apa pun**, termasuk yang belum memenuhi ambang (mis. 25 detik), sehingga headline "X hari membaca" tetap mengukur keterlibatan. `completedDays` menghitung hari berstatus `completed`.
 
 **Error:**
 
