@@ -40,7 +40,13 @@ ON CONFLICT (user_id) DO UPDATE SET
     total_pages_read = EXCLUDED.total_pages_read,
     total_verses_read = EXCLUDED.total_verses_read,
     total_sessions_count = EXCLUDED.total_sessions_count,
-    total_khatam_completed = EXCLUDED.total_khatam_completed,
+    -- total_khatam_completed is deliberately not updated here.
+    --
+    -- This upsert runs on every reading session, and it has no idea how many
+    -- khatam the reader has finished. Writing EXCLUDED here reset the counter
+    -- to whatever the caller passed, so one reading session after a khatam
+    -- erased it from the analytics. The counter only ever moves through
+    -- IncrementUserKhatamCompleted, which owns it; this statement must not.
     total_active_days = EXCLUDED.total_active_days,
     last_active_date = EXCLUDED.last_active_date,
     updated_at = now()

@@ -443,6 +443,11 @@ func (r *analyticsRepository) RecordSessionRollup(
 		}
 	}
 
+	// TotalKhatamCompleted is carried only because the insert needs every
+	// column; on conflict the query keeps the stored value. This upsert runs on
+	// every reading session and cannot know how many khatam the reader has
+	// finished, so it must never decide that number. The counter belongs to
+	// IncrementUserKhatamCompleted alone.
 	_, err = queries.UpsertUserReadingStreak(ctx, generated.UpsertUserReadingStreakParams{
 		UserID:               parsedUUID,
 		CurrentStreak:        int32(currentStreak),
