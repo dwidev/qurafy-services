@@ -200,6 +200,8 @@ func (a *RecapScheduleSource) sessionsByDate(ctx context.Context, userID string,
 	grouped := make(map[string][]recapentity.RecapSession, len(rows))
 	for _, row := range rows {
 		session := recapentity.RecapSession{
+			SessionID:     row.SessionID,
+			Scope:         row.Scope,
 			StartPosition: a.buildPosition(ctx, row.StartPosition),
 			Duration:      buildSessionDuration(row.DurationSeconds),
 		}

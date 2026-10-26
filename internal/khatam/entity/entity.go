@@ -464,9 +464,14 @@ type RecapScheduleRow struct {
 // RecapSessionRow is one reading session on a recap day, used to build the
 // per-day start/end positions and the session list. EndPosition may be nil for
 // a session that was never closed.
+//
+// Scope separates what the reader did alone ("personal") from their share of a
+// group relay ("group"). The two are distinct rows in reading_sessions and are
+// never merged; a day can carry both.
 type RecapSessionRow struct {
-	SessionID       string
-	ScheduleID      string
+	SessionID string
+	// Scope is "personal" or "group", mirroring reading_sessions.scope.
+	Scope           string
 	ScheduledDate   time.Time
 	StartPosition   ReadingPosition
 	EndPosition     *ReadingPosition

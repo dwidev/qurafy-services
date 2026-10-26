@@ -546,7 +546,7 @@ func (r *scheduleRepository) FindSessionsForRecap(ctx context.Context, userID st
 	for _, row := range rows {
 		item := entity.RecapSessionRow{
 			SessionID:     uuid.UUID(row.SessionID.Bytes).String(),
-			ScheduleID:    uuid.UUID(row.ScheduleID.Bytes).String(),
+			Scope:         row.Scope,
 			ScheduledDate: row.ScheduledDate.Time,
 			StartPosition: unmarshalPosition(row.StartPosition),
 			StartedAt:     row.StartedAt.Time,

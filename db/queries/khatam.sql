@@ -587,9 +587,26 @@ WHERE kp.user_id = $1
 ORDER BY ps.scheduled_date ASC, ps.day_number ASC;
 
 -- name: FindKhatamSessionsForRecap :many
+-- Sesi baca pekan itu untuk recap, DIPISAH PER SCOPE.
+--
+-- Sesi personal dan grup hidup di baris yang berbeda dan tidak bisa disatukan
+-- lewat satu JOIN: constraint chk_reading_sessions_scope_target memaksa sesi
+-- personal punya schedule_id (dan relay_slot_id NULL), sedangkan sesi grup
+-- punya relay_slot_id (dan schedule_id NULL). Karena itu dipakai UNION ALL —
+-- hasilnya tetap SATU query, bukan dua round-trip, dan cabang grup hanya
+-- dijalankan untuk rentang tanggal yang diminta.
+--
+-- Tanggal sesi grup diambil dari group_relay_slots.scheduled_date (porsi yang
+-- dijadwalkan), bukan dari started_at, supaya sesi yang dikerjakan lewat tengah
+-- malam tetap menempel ke hari porsi itu.
+--
+-- Hanya porsi MILIK USER ($1) yang diambil: `assignee_id` adalah pemegang
+-- porsi. Aktivitas anggota lain tidak ikut terkirim.
+--
+-- scope dikembalikan sebagai teks agar adapter bisa menandai tiap sesi.
 SELECT
     rs.id AS session_id,
-    rs.schedule_id,
+    rs.scope,
     ps.scheduled_date,
     rs.start_position,
     rs.end_position,
@@ -600,5 +617,24 @@ FROM reading_sessions rs
 JOIN plan_schedules ps ON ps.id = rs.schedule_id
 JOIN khatam_plans kp ON kp.id = ps.plan_id
 WHERE kp.user_id = $1
+  AND rs.scope = 'personal'
   AND ps.scheduled_date BETWEEN $2 AND $3
-ORDER BY ps.scheduled_date ASC, rs.started_at ASC, rs.created_at ASC;
+
+UNION ALL
+
+SELECT
+    rs.id AS session_id,
+    rs.scope,
+    grs.scheduled_date,
+    rs.start_position,
+    rs.end_position,
+    rs.started_at,
+    rs.ended_at,
+    rs.duration_seconds
+FROM reading_sessions rs
+JOIN group_relay_slots grs ON grs.id = rs.relay_slot_id
+WHERE rs.scope = 'group'
+  AND grs.assignee_id = $1
+  AND grs.scheduled_date BETWEEN $2 AND $3
+
+ORDER BY scheduled_date ASC, started_at ASC;

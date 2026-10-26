@@ -12,11 +12,13 @@ import (
 	"qurafy-services/pkg/timeutil"
 )
 
-// recapStatsRepo is the minimal recap repository for parity tests: daily stats
-// only. Schedules, sessions, and pauses stay empty so the weekly recap can be
-// built from durations alone.
+// recapStatsRepo is the minimal recap repository for parity tests: daily stats,
+// plus optional schedules so tests can assert on the per-day session list.
 type recapStatsRepo struct {
 	stats []recapentity.DailyStat
+	// schedules, when set, is returned as the week's schedules — this is where
+	// the per-day sessions live.
+	schedules []recapentity.RecapSchedule
 }
 
 func (r *recapStatsRepo) FindDailyStatsRange(context.Context, string, time.Time, time.Time) ([]recapentity.DailyStat, error) {
@@ -28,11 +30,13 @@ func (r *recapStatsRepo) FindPauseRanges(context.Context, string) (recapentity.P
 }
 
 func (r *recapStatsRepo) FindSchedulesForRecap(context.Context, string, time.Time, time.Time) ([]recapentity.RecapSchedule, error) {
-	return nil, nil
+	return r.schedules, nil
 }
 
 func newRecapService(repo *recapStatsRepo) *usecase.Service {
-	return usecase.New(repo).WithTierProvider(mockTierProvider{tier: entitlement.TierPro})
+	return usecase.New(repo).
+		WithTierProvider(mockTierProvider{tier: entitlement.TierPro}).
+		WithScheduleReader(repo)
 }
 
 // TestWeeklyRecap_KeepsPersonalAndGroupOnSameDay is the regression test for the

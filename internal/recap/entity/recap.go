@@ -91,9 +91,18 @@ type DailyRecap struct {
 // `surahNameId`.
 type RecapPosition = quranpkg.Position
 
-// RecapSession is one reading session on a recap day. Reported only when the
-// reader ran one or more sessions that day.
+// RecapSession is one reading session on a recap day.
+//
+// A day can hold BOTH kinds: what the reader did alone and what they read as
+// their share of a group relay. They are reported as separate items, never
+// merged, so the app can list "sesi personal" and "sesi grup" side by side for
+// the same date. Scope tells the two apart.
 type RecapSession struct {
+	// SessionID lets the app key the list without relying on array position.
+	SessionID string `json:"sessionId"`
+	// Scope is "personal" or "group". Always present, so the client never has to
+	// infer the kind of a session from a missing field.
+	Scope         string         `json:"scope"`
 	StartPosition *RecapPosition `json:"startPosition,omitempty"`
 	EndPosition   *RecapPosition `json:"endPosition,omitempty"`
 	// Duration is the wire format: seconds, minutes and hours together. A
@@ -103,6 +112,12 @@ type RecapSession struct {
 	StartedAt *time.Time                `json:"startedAt,omitempty"`
 	EndedAt   *time.Time                `json:"endedAt,omitempty"`
 }
+
+// Session scope values, in sync with the reading_sessions.scope CHECK constraint.
+const (
+	RecapSessionScopePersonal = "personal"
+	RecapSessionScopeGroup    = "group"
+)
 
 // ReflectionPayload carries the day's reflection. The body stays client-encrypted
 // and the backend never decrypts it (E2E, docs/khatam/schedule-reflections.md);

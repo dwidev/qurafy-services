@@ -4551,6 +4551,8 @@ Read-model rekap mingguan untuk ditampilkan Senin pagi. Dibatasi ke Pro.
         },
         "sessions": [
           {
+            "sessionId": "8f14e45f-ceea-467f-a1f0-4b1d1f0f0001",
+            "scope": "personal",
             "startPosition": { "page": 106, "surah": 5, "verse": 1, "juz": 6, "surahNameId": "Al-Ma'idah", "surahNameArabic": "المائدة" },
             "endPosition": { "page": 109, "surah": 5, "verse": 20, "juz": 6, "surahNameId": "Al-Ma'idah", "surahNameArabic": "المائدة" },
             "duration": { "seconds": 600, "minutes": 10, "hours": 0.2 },
@@ -4558,11 +4560,22 @@ Read-model rekap mingguan untuk ditampilkan Senin pagi. Dibatasi ke Pro.
             "endedAt": "2026-09-28T05:20:00+07:00"
           },
           {
+            "sessionId": "8f14e45f-ceea-467f-a1f0-4b1d1f0f0002",
+            "scope": "personal",
             "startPosition": { "page": 109, "surah": 5, "verse": 20, "juz": 6, "surahNameId": "Al-Ma'idah", "surahNameArabic": "المائدة" },
             "endPosition": { "page": 112, "surah": 5, "verse": 40, "juz": 6, "surahNameId": "Al-Ma'idah", "surahNameArabic": "المائدة" },
-            "duration": { "seconds": 900, "minutes": 15, "hours": 0.2 },
+            "duration": { "seconds": 600, "minutes": 10, "hours": 0.2 },
+            "startedAt": "2026-09-28T12:05:00+07:00",
+            "endedAt": "2026-09-28T12:15:00+07:00"
+          },
+          {
+            "sessionId": "8f14e45f-ceea-467f-a1f0-4b1d1f0f0003",
+            "scope": "group",
+            "startPosition": { "page": 112, "surah": 5, "verse": 41, "juz": 6, "surahNameId": "Al-Ma'idah", "surahNameArabic": "المائدة" },
+            "endPosition": { "page": 115, "surah": 5, "verse": 60, "juz": 6, "surahNameId": "Al-Ma'idah", "surahNameArabic": "المائدة" },
+            "duration": { "seconds": 300, "minutes": 5, "hours": 0.1 },
             "startedAt": "2026-09-28T20:05:00+07:00",
-            "endedAt": "2026-09-28T20:20:00+07:00"
+            "endedAt": "2026-09-28T20:10:00+07:00"
           }
         ],
         "reflection": {
@@ -4597,7 +4610,22 @@ _`startPosition` dan `endPosition` adalah rentang **sesi baca aktual** hari itu 
 
 > **Perubahan kontrak (posisi terpadu):** seluruh objek posisi (`startPosition`, `endPosition`, `resumeFrom`, `lastReadPosition`, `start`, `end` pada `RelaySlot`/`MemberReading`, `resumedFrom`, `mySlots`) memakai **satu bentuk yang sama**: `page`, `surah`, `verse`, `juz`, `surahNameId`, `surahNameArabic` — keenam field selalu hadir (tanpa `omitempty`). Bentuk lama yang memakai `surahName` (dan `surahNameAr` pada recap) sudah tidak dipakai lagi.
 
-_`sessions` berisi seluruh sesi baca hari itu (muncul saat user membaca satu sesi atau lebih), masing-masing `startPosition`, `endPosition`, `duration`, `startedAt`, dan `endedAt`. Bila hari itu tanpa sesi, `startPosition`/`endPosition`/`sessions` tidak disertakan. Sesi yang durasinya tidak tercatat menghilangkan blok `duration` (`omitempty`), bukan mengirim nol._
+_`sessions` berisi seluruh sesi baca hari itu, **dipisah per scope**: sesi personal dan sesi grup 
+muncul sebagai item terpisah, tidak pernah digabung menjadi satu. Tiap item berisi `sessionId`, 
+`scope`, `startPosition`, `endPosition`, `duration`, `startedAt`, dan `endedAt`. Urutannya 
+kronologis (`startedAt` naik), sehingga satu hari bisa tampil sebagai dua baris — mis. sesi 
+personal pagi dan sesi grup malam._
+
+_`scope` bernilai `personal` atau `group` dan **selalu ada**, jadi klien tidak perlu menebak jenis 
+sesi dari ada/tidaknya field lain. `duration` pada tiap item adalah durasi sesi itu sendiri — 
+bukan total harian; total per scope tetap tersedia di `duration` dan `groupDuration` level hari._
+
+_Sesi grup yang ditampilkan adalah **porsi milik user itu sendiri** (pemegang porsi estafet), 
+bukan aktivitas anggota lain. Tanggalnya mengikuti tanggal porsi yang dijadwalkan, sehingga sesi 
+yang dikerjakan lewat tengah malam tetap menempel ke hari porsinya._
+
+_Bila hari itu tanpa sesi, `startPosition`/`endPosition`/`sessions` tidak disertakan. Sesi yang 
+durasinya tidak tercatat menghilangkan blok `duration` (`omitempty`), bukan mengirim nol._
 
 **Objek durasi (`duration`, `totalReading`):**
 

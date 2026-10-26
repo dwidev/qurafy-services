@@ -326,3 +326,39 @@ Dikunci oleh `internal/recap/usecase/status_test.go`
 termasuk kasus 25 detik dan batas tepat 30 detik) dan
 `perf_test.go` (`TestWeeklyRecap_UsesConstantNumberOfQueries` menolak
 regresi N+1).
+### §8. `sessions[]` memuat personal DAN grup sebagai item terpisah
+
+Daftar sesi harian pada recap sebelumnya hanya berisi sesi personal. Query
+`FindKhatamSessionsForRecap` memakai `JOIN plan_schedules` lewat
+`rs.schedule_id`, sedangkan constraint `chk_reading_sessions_scope_target`
+memaksa sesi grup punya `schedule_id IS NULL`. Hasilnya sesi grup tidak pernah
+muncul — `groupDuration`/`groupPagesRead` berisi angkanya, tetapi daftar sesi
+kosong untuk scope itu.
+
+Sekarang query memakai `UNION ALL` dengan dua cabang:
+
+- personal: `plan_schedules.scheduled_date`, difilter ke plan milik user;
+- grup: `group_relay_slots.scheduled_date`, difilter `assignee_id = user`
+  sehingga hanya porsi milik user itu yang terkirim (aktivitas anggota lain
+  tidak bocor).
+
+Tetap **satu query**, bukan dua round-trip. Tanggal sesi grup diambil dari
+tanggal porsi (`scheduled_date`), bukan `started_at`, supaya sesi yang
+dikerjakan lewat tengah malam tetap menempel ke hari porsinya.
+
+Tiap `RecapSession` kini membawa `sessionId` dan `scope` (`personal`/`group`).
+`scope` selalu ada agar klien tidak perlu menebak jenis sesi dari field yang
+hilang, dan `sessionId` memberi kunci list yang stabil. `duration` pada tiap
+item adalah durasi sesi itu sendiri, bukan total harian.
+
+Urutan hasil kronologis (`started_at` naik), sehingga satu hari bisa tampil
+sebagai beberapa baris: personal pagi, personal siang, grup malam.
+
+Dikunci oleh test di `internal/adapter/recap_sessions_test.go`
+(`TestFindSchedulesForRecap_KeepsScopeAndSessionIDPerRow` — membuktikan
+adapter tidak membuang `scope`/`sessionId`) dan
+`internal/recap/usecase/sessions_test.go`
+(`TestWeeklyRecap_DayListsPersonalAndGroupSessionsSeparately` menolak kedua
+scope digabung, serta `TestWeeklyRecap_GroupOnlyDayStillListsItsSession` untuk
+pembaca yang hanya ikut grup). Sabotase — menghapus `Scope` atau `SessionID`
+dari adapter — membuat kedua test gagal.
