@@ -793,21 +793,31 @@ func TestResumeIfExpired_ResumesWhenEndDatePassed(t *testing.T) {
 
 func TestResumeIfExpired_SkipsWhileStillPaused(t *testing.T) {
 	today := timeutil.Today()
-	future := today.AddDate(0, 0, 3)
 
-	plan := activePlan()
-	plan.IsPaused = true
-	plan.PausedUntil = &future
+	for _, tc := range []struct {
+		name        string
+		pausedUntil time.Time
+	}{
+		{name: "future end date", pausedUntil: today.AddDate(0, 0, 3)},
+		{name: "today is the last paused day", pausedUntil: today},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			plan := activePlan()
+			plan.IsPaused = true
+			until := tc.pausedUntil
+			plan.PausedUntil = &until
 
-	fixture := newPauseFixture(t, plan, nil)
+			fixture := newPauseFixture(t, plan, nil)
 
-	_, resumed, err := fixture.svc.ResumeIfExpired(context.Background(), plan)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+			_, resumed, err := fixture.svc.ResumeIfExpired(context.Background(), plan)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
 
-	if resumed {
-		t.Error("expected a running pause to be left alone")
+			if resumed {
+				t.Errorf("%s: expected a running pause to be left alone", tc.name)
+			}
+		})
 	}
 }
 
