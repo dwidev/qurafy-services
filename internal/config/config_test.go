@@ -165,3 +165,101 @@ func TestValidateNoHMACInProduction(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateQuranEndpoints(t *testing.T) {
+	cases := []struct {
+		name    string
+		baseURL string
+		authURL string
+		wantErr bool
+	}{
+		{
+			name:    "production base with production auth passes",
+			baseURL: "https://apis.quran.foundation/content/api/v4",
+			authURL: "https://oauth2.quran.foundation",
+		},
+		{
+			name:    "prelive base with prelive auth passes",
+			baseURL: "https://apis-prelive.quran.foundation/content/api/v4",
+			authURL: "https://prelive-oauth2.quran.foundation",
+		},
+		{
+			name:    "production base with prelive auth is rejected",
+			baseURL: "https://apis.quran.foundation/content/api/v4",
+			authURL: "https://prelive-oauth2.quran.foundation",
+			wantErr: true,
+		},
+		{
+			name:    "prelive base with production auth is rejected",
+			baseURL: "https://apis-prelive.quran.foundation/content/api/v4",
+			authURL: "https://oauth2.quran.foundation",
+			wantErr: true,
+		},
+		{
+			name:    "base URL without the content path is rejected",
+			baseURL: "https://apis.quran.foundation",
+			authURL: "https://oauth2.quran.foundation",
+			wantErr: true,
+		},
+		{
+			name:    "an unknown base host is rejected",
+			baseURL: "https://api.quran.com/content/api/v4",
+			authURL: "https://oauth2.quran.foundation",
+			wantErr: true,
+		},
+		{
+			name:    "an unknown auth host is rejected",
+			baseURL: "https://apis.quran.foundation/content/api/v4",
+			authURL: "https://example.com",
+			wantErr: true,
+		},
+		{
+			name:    "unparsed values are left to the required-env check",
+			baseURL: "",
+			authURL: "",
+		},
+	}
+
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			err := validateQuranEndpoints(testCase.baseURL, testCase.authURL)
+
+			if testCase.wantErr && err == nil {
+				t.Fatal("expected an error")
+			}
+
+			if !testCase.wantErr && err != nil {
+				t.Fatalf("expected no error, got %v", err)
+			}
+		})
+	}
+}
+
+func TestQuranEnvironment(t *testing.T) {
+	cases := []struct {
+		host string
+		want string
+		ok   bool
+	}{
+		{host: "apis.quran.foundation", want: "production", ok: true},
+		{host: "oauth2.quran.foundation", want: "production", ok: true},
+		{host: "apis-prelive.quran.foundation", want: "prelive", ok: true},
+		{host: "prelive-oauth2.quran.foundation", want: "prelive", ok: true},
+		{host: "api.quran.com", ok: false},
+		{host: "quran.foundation", ok: false},
+	}
+
+	for _, testCase := range cases {
+		t.Run(testCase.host, func(t *testing.T) {
+			got, ok := quranEnvironment(testCase.host)
+
+			if ok != testCase.ok {
+				t.Fatalf("ok = %v, want %v", ok, testCase.ok)
+			}
+
+			if ok && got != testCase.want {
+				t.Fatalf("environment = %q, want %q", got, testCase.want)
+			}
+		})
+	}
+}

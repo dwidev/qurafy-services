@@ -6,6 +6,7 @@ package foundation
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -27,6 +28,11 @@ type Config struct {
 	ClientSecret string
 	AuthURL      string
 	BaseURL      string
+
+	// MinInterval memberi jeda minimum antar request ke QF. Nol berarti tanpa
+	// jeda. Worker sync memakai ini supaya tidak diblokir rate limit saat
+	// menarik puluhan ribu record.
+	MinInterval time.Duration
 }
 
 // Client adalah klien QF dengan cache token di memori.
@@ -37,6 +43,11 @@ type Client struct {
 	mu       sync.Mutex
 	token    string
 	expireAt time.Time
+
+	// throttle menjaga jeda minimum antar request. Dipisah dari mu supaya
+	// menunggu jeda tidak menahan pemegang token.
+	throttleMu sync.Mutex
+	lastCall   time.Time
 }
 
 // New membuat klien baru. Endpoint kosong akan diisi default production.
@@ -128,15 +139,35 @@ func (c *Client) Token() (string, error) {
 
 // GetRaw melakukan GET dan mengembalikan body mentah. URL boleh relatif
 // terhadap BaseURL (mis. "/resources/snapshots/quran_core/1").
+//
+// Token QF bisa kedaluwarsa di tengah sync panjang walaupun cache kita belum
+// melewati expireAt — jam server, rotasi key, atau token yang dicabut. Satu
+// retry saat 401 dengan token baru menghindari kegagalan yang tidak perlu,
+// tanpa menyembunyikan kredensial yang memang salah: percobaan kedua memakai
+// token yang baru diambil, dan 401 kedua diteruskan sebagai error.
 func (c *Client) GetRaw(path string) ([]byte, error) {
-	token, err := c.Token()
-	if err != nil {
-		return nil, err
-	}
-
 	full := path
 	if !strings.HasPrefix(path, "http") {
 		full = c.cfg.BaseURL + "/" + strings.TrimPrefix(path, "/")
+	}
+
+	body, err := c.doGet(full)
+	var statusErr *HTTPStatusError
+	if errors.As(err, &statusErr) && statusErr.Status == http.StatusUnauthorized {
+		c.invalidateToken()
+		body, err = c.doGet(full)
+	}
+
+	return body, err
+}
+
+// doGet menjalankan satu request GET lengkap dengan throttle.
+func (c *Client) doGet(full string) ([]byte, error) {
+	c.throttle()
+
+	token, err := c.Token()
+	if err != nil {
+		return nil, err
 	}
 
 	req, err := http.NewRequest(http.MethodGet, full, nil)
@@ -161,6 +192,33 @@ func (c *Client) GetRaw(path string) ([]byte, error) {
 		return body, &HTTPStatusError{Status: res.StatusCode, URL: full, Body: string(body)}
 	}
 	return body, nil
+}
+
+// invalidateToken memaksa Token() mengambil token baru pada panggilan berikutnya.
+func (c *Client) invalidateToken() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	c.token = ""
+	c.expireAt = time.Time{}
+}
+
+// throttle menahan request sampai jeda minimum sejak request sebelumnya lewat.
+func (c *Client) throttle() {
+	if c.cfg.MinInterval <= 0 {
+		return
+	}
+
+	c.throttleMu.Lock()
+	defer c.throttleMu.Unlock()
+
+	if !c.lastCall.IsZero() {
+		if wait := c.cfg.MinInterval - time.Since(c.lastCall); wait > 0 {
+			time.Sleep(wait)
+		}
+	}
+
+	c.lastCall = time.Now()
 }
 
 // GetJSON melakukan GET lalu decode ke target.
