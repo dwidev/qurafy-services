@@ -60,6 +60,8 @@ func main() {
 		err = runJuz(client)
 	case "mushaf-compare":
 		err = runMushafCompare(client)
+	case "parity":
+		err = runParity(client)
 	default:
 		usage()
 		os.Exit(1)
@@ -78,6 +80,7 @@ Perintah:
   pages <mushafID>           daftar halaman + ayat awal tiap halaman
   juz                        ringkas 30 juz dari quran_core:1
   mushaf-compare             bandingkan tata letak semua mushaf
+  parity                     buktikan id ayat QF == verses.id lokal (Langkah 2)
 
 Kredensial dibaca dari .env.production:
   QURAN_CLIENT_ID, QURAN_CLIENT_SECRET

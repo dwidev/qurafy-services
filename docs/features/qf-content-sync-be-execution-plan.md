@@ -747,6 +747,39 @@ Snapshot production `quran_core:1` dibandingkan baris-per-baris dengan `public.v
 
 Konfirmasi tambahan: pengguna juga memverifikasi di DB UAT (`6236 | 1 | 6236 | true`) — hasil identik dengan lokal.
 
+#### 0.11b Verifikasi ulang paritas ayat — 2026-10-29
+
+§0.11 dibuktikan dengan skrip ad-hoc. Bagian ini mengulanginya lewat alat yang bisa dijalankan siapa pun, dan menambahkan uji bahwa alatnya memang bisa gagal.
+
+**Metode:** `go run ./cmd/qf-poc parity` — mengambil snapshot production `quran_core:1`, mengurutkan `(chapter_id, verse_number)`, join ke `public.verses` lewat `verse_key`, lalu menghitung selisih. Keluar dengan kode 1 kalau ada selisih, sehingga bisa dipakai sebagai gerbang otomatis.
+
+| Pemeriksaan | Hasil | Harapan | |
+| :-- | :-- | :-- | :-- |
+| `total ayat QF` | 6.236 | 6.236 | ✅ |
+| `total ayat lokal` | 6.236 | 6.236 | ✅ |
+| **`beda_id`** (inti Opsi A) | **0** | 0 | ✅ |
+| `beda_surah` | 0 | 0 | ✅ |
+| `beda_nomor_ayat` | 0 | 0 | ✅ |
+| Ayat QF tidak ada di lokal | 0 | 0 | ✅ |
+| Ayat lokal tidak ada di QF | 0 | 0 | ✅ |
+| `id` QF tidak kontigu 1..N | 0 | 0 | ✅ |
+
+Sampel titik tengah, sama dengan §0.11 dan hasilnya identik:
+
+| `verse_key` | QF `id` | Lokal `id` |
+| :-- | :-- | :-- |
+| 2:255 | 262 | 262 |
+| 18:10 | 2150 | 2150 |
+| 36:1 | 3706 | 3706 |
+| 55:1 | 4902 | 4902 |
+| 114:6 | 6236 | 6236 |
+
+**Uji negatif (memastikan alat bisa gagal):** di dalam satu transaksi, `verses.verse_number` untuk `id=262` diubah menjadi `256`. Query SQL yang sama melaporkan `selisih = 2`, lalu `ROLLBACK`. Setelah rollback, `2:255` kembali pada `id=262` dan selisih kembali 0. Tanpa uji ini, "selisih 0" tidak membedakan antara data yang benar dan query yang tidak membandingkan apa pun.
+
+**Metode kedua:** query SQL asli dari Langkah 2 dijalankan langsung ke database — hasil `0`. Dua jalur berbeda (Go dan SQL) sepakat.
+
+**Kesimpulan: gerbang 2 LULUS ulang. Opsi A tetap berlaku. Tidak ada perubahan pada `group.sql`, `scripts/refill_user_analytics.sql`, atau aritmetika `id` di `pkg/quran`.**
+
 #### 0.12 Paritas halaman — **SELESAI. Mushaf acuan = `mushafs:2` (QCF V1). `verses.page_number` lokal SALAH 56 ayat.**
 
 > **KOREKSI FINAL.** Bagian ini sempat menyimpulkan dua hal yang salah: (1) bahwa acuan adalah `mushafs:4`, (2) bahwa yang salah adalah `surahs.end_page`. **Keduanya tidak benar.** Akar masalah sebenarnya adalah **parameter `word_fields` di seeder lama**.
@@ -1524,32 +1557,43 @@ Grep manual: `grep -rn "client_secret\|clientSecret" --include=*.go internal/ pk
 
 ### Langkah 2 — Spike Paritas Identitas Ayat (BUKTI, bukan kode produksi)
 
+**Status: LULUS — diverifikasi ulang 2026-10-29.** Bukti awal ada di §0.11; lihat §0.11b untuk verifikasi ulang independen.
+
 **Tujuan:** membuktikan atau membatalkan Opsi A di 3.1. **Ini gerbang terpenting seluruh roadmap.** Kalau langkah ini gagal, Langkah 5 dan 6 harus dirancang ulang.
 
 **Tujuan teknis spesifik:** memastikan `quran_core:1` menghasilkan pemetaan `id` ayat yang **identik** dengan `public.verses.id` sekarang, sehingga data schedules, plans, group slots, dan analytics yang sudah tersimpan (banyak yang merujuk ke posisi surah/ayah atau `verse_id`) tetap valid tanpa perlu di-migrate ulang.
 
 **Aktivitas:**
 
-1. Tulis skrip sekali pakai (bukan bagian produk) yang mengambil snapshot `quran_core:1` dan mengekstrak verse, urut `(chapter, verse_number)`.
-2. Bandingkan dengan `public.verses` sekarang:
+1. ✅ Spike sekali pakai: `go run ./cmd/qf-poc parity` (bukan bagian produk). Mengambil snapshot `quran_core:1`, mengekstrak verse urut `(chapter, verse_number)`, join dengan `public.verses` lewat `verse_key`, lalu menghitung selisihnya. Keluar dengan kode 1 kalau ada selisih.
+2. ✅ Dibandingkan dengan `public.verses` sekarang (6.236 baris, id 1..6236).
+3. ✅ Diuji juga **kemampuan deteksinya**: satu baris dirusak di dalam transaksi, selisih terbaca 2, lalu `ROLLBACK`. Metode ini terbukti bisa gagal, bukan selalu melaporkan nol.
 
-   ```sql
-   -- Basis pembanding dari database
-   SELECT id, surah_id, verse_number, verse_key
-   FROM verses
-   ORDER BY id;
-   ```
+**Hasil (§0.11b):**
 
-3. Bandingkan per baris: apakah urutan `(surah_id, verse_number)` → `id` menghasilkan `id = row_number()` untuk semua 6236 baris?
+| Pemeriksaan | Hasil | Harapan |
+| :-- | :-- | :-- |
+| `beda_id` (inti Opsi A) | **0** | 0 ✅ |
+| `beda_surah` | 0 | 0 ✅ |
+| `beda_nomor_ayat` | 0 | 0 ✅ |
+| Ayat QF tidak ada di lokal | 0 | 0 ✅ |
+| Ayat lokal tidak ada di QF | 0 | 0 ✅ |
+| `id` QF tidak kontigu 1..N | 0 | 0 ✅ |
+
+Dua metode independen sepakat: spike Go dan query SQL asli di bawah ini, keduanya menghasilkan **0**.
 
 **Verifikasi:**
 
+```bash
+go run ./cmd/qf-poc parity
+```
+
+Query SQL yang sama, dijalankan langsung ke database:
+
 ```sql
--- Setelah snapshot dimuat ke tabel sementara qf_verse(chapter, verse_number)
 WITH expected AS (
     SELECT surah_id, verse_number, id
     FROM verses
-    ORDER BY id
 ),
 numbered AS (
     SELECT surah_id, verse_number,
@@ -1560,10 +1604,10 @@ SELECT count(*) AS selisih
 FROM expected e
 JOIN numbered n USING (surah_id, verse_number)
 WHERE e.id <> n.computed_id;
--- Harapan: 0
+-- Hasil: 0
 ```
 
-**Gerbang 2:** `selisih = 0`. Kalau tidak nol, **berhenti** dan revisi dokumen ini ke Opsi B (ganti seluruh aritmetika `id` ke `verse_key`), termasuk revisi `group.sql` dan `scripts/refill_user_analytics.sql`.
+**Gerbang 2:** `selisih = 0` → **LULUS**. Opsi A tetap berlaku. Kalau suatu saat berubah menjadi tidak nol, berhenti dan revisi dokumen ke Opsi B (ganti seluruh aritmetika `id` ke `verse_key`), termasuk revisi `group.sql` dan `scripts/refill_user_analytics.sql`.
 
 ---
 

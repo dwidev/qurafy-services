@@ -89,6 +89,22 @@ Ringkas satu snapshot: jumlah record per `record_type`.
 go run ./cmd/qf-poc snapshot quran_core 1
 ```
 
+### `parity` — bukti identitas ayat (Langkah 2)
+
+Membandingkan `id` ayat dari `quran_core:1` production dengan `public.verses.id`
+lokal, lewat `verse_key`. Keluar dengan kode 1 kalau ada selisih, jadi bisa dipakai
+sebagai gerbang otomatis.
+
+```bash
+go run ./cmd/qf-poc parity
+```
+
+Butuh `DATABASE_URL` di `.env.local` **dan** kredensial production di
+`.env.production`. Hasilnya tercatat di §0.11b rencana eksekusi.
+
+Kalau selisih ≠ 0, Opsi A (`id` = indeks global 1..6236) batal dan seluruh
+aritmetika `id` harus diganti ke `verse_key`.
+
 ## Aturan keamanan
 
 1. Token hanya di memori, di-cache sampai mendekati kedaluwarsa.
