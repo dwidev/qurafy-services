@@ -23,7 +23,7 @@
 --        -f scripts/grant_qf_raw_schema.sql
 --
 -- Kalau nama role berbeda di environment lain, ubah lewat variabel:
---   psql ... -v migrator_role=my_migrator -v app_role=my_app -f ...
+--   psql ... -v migrator_role=my_migrator -v app_user=my_app -f ...
 -- ============================================================================
 
 \if :{?migrator_role}
@@ -31,9 +31,9 @@
   \set migrator_role migrator
 \endif
 
-\if :{?app_role}
+\if :{?app_user}
 \else
-  \set app_role appuser
+  \set app_user appuser
 \endif
 
 -- ----------------------------------------------------------------------------
@@ -69,11 +69,11 @@ ALTER DEFAULT PRIVILEGES FOR ROLE :"migrator_role" IN SCHEMA qf_raw
 --    role worker sendiri. Aplikasi tidak boleh bisa mengubah Layer A: schema ini
 --    adalah cermin data pihak ketiga, bukan data yang boleh diedit aplikasi.
 -- ----------------------------------------------------------------------------
-GRANT USAGE ON SCHEMA qf_raw TO :"app_role";
-GRANT SELECT ON ALL TABLES IN SCHEMA qf_raw TO :"app_role";
+GRANT USAGE ON SCHEMA qf_raw TO :"app_user";
+GRANT SELECT ON ALL TABLES IN SCHEMA qf_raw TO :"app_user";
 
 ALTER DEFAULT PRIVILEGES FOR ROLE :"migrator_role" IN SCHEMA qf_raw
-    GRANT SELECT ON TABLES TO :"app_role";
+    GRANT SELECT ON TABLES TO :"app_user";
 
 -- ----------------------------------------------------------------------------
 -- 4. Verifikasi. Hasil yang diharapkan:
@@ -82,5 +82,5 @@ ALTER DEFAULT PRIVILEGES FOR ROLE :"migrator_role" IN SCHEMA qf_raw
 SELECT
     has_schema_privilege(:'migrator_role', 'qf_raw', 'USAGE')  AS migrator_usage,
     has_schema_privilege(:'migrator_role', 'qf_raw', 'CREATE') AS migrator_create,
-    has_schema_privilege(:'app_role',      'qf_raw', 'USAGE')  AS app_usage,
-    has_schema_privilege(:'app_role',      'qf_raw', 'CREATE') AS app_create;
+    has_schema_privilege(:'app_user',      'qf_raw', 'USAGE')  AS app_usage,
+    has_schema_privilege(:'app_user',      'qf_raw', 'CREATE') AS app_create;

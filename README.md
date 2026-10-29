@@ -139,7 +139,7 @@ boleh membaca. Tanpa langkah ini `make migrate-up` gagal dengan
 Kalau nama role berbeda di environment lain, lewatkan sebagai variabel:
 
 ```bash
-psql ... -v migrator_role=my_migrator -v app_role=my_app \
+psql ... -v migrator_role=my_migrator -v app_user=my_app \
      -f scripts/grant_qf_raw_schema.sql
 ```
 
