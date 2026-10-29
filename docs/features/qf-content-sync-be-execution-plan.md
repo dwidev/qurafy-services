@@ -187,7 +187,7 @@ Penting: semua keputusan di 3.1-3.4 berlaku **hanya untuk konten Quran**. Data s
 | 3.3 | Terjemahan | `quran.translations` + view `quran.v_verses`; **teks bersih tanpa markup `<sup>`**, footnote di tabel terpisah | ✅ **DIPUTUSKAN (D1)** — pool 5.161 vs 5.163, selisih 2 | Kode Go tidak berubah; pool hikmah stabil |
 | 3.4 | Salinan di data pengguna | `daily_verses` cukup `push_title`/`push_body` (teks bersih); `verse_id` tanpa FK setelah cutover | ✅ Diputuskan | Tidak memblokir cutover |
 | 3.5 | Kredensial | `internal/config` sebagai required env, secret diputar setelah sukses | ✅ Terverifikasi di production | Konsisten dengan pola `Config` yang ada |
-| 3.6 | Resource ID | `quran_core:1`, `mushafs:4`, `translations:33`+`:20`, `chapter_recitations:{2,3,4,6,7,9,12}`, `word_by_word_translations:59`+`:100`, `word_by_word_transliterations:60` | ✅ **TERVERIFIKASI** di production | Semua kandidat sudah diuji |
+| 3.6 | Resource ID | `quran_core:1`, **`mushafs:2`**, `translations:33`+`:20`, `chapter_recitations:{2,3,4,6,7,9,12}`, `word_by_word_translations:59`+`:100`, `word_by_word_transliterations:60` | ✅ **TERVERIFIKASI** di production | Semua kandidat sudah diuji |
 | 3.7 | Reciter mapping | Kolom eksplisit `reciters.qf_chapter_recitation_id` | ✅ **TERVERIFIKASI** 7/7 (§0.7) | Jangan andalkan kebetulan ID sama |
 | 3.8 | Resolve path relatif | `origin + "/content" + path` | ✅ Wajib | Salah → semua snapshot 404 (§0.8) |
 | 3.9 | Transliterasi | Pakai `word_by_word_transliterations:60` apa adanya | ✅ **DIPUTUSKAN (D2)** | Format berubah: diakritik + huruf kecil |
@@ -1613,33 +1613,81 @@ WHERE e.id <> n.computed_id;
 
 ### Langkah 3 — Migrasi Goose: Schema `qf_raw` (Layer A)
 
+**Status: SELESAI 2026-10-29.** `up` → `down` → `up` bersih di database lokal.
+
 **Tujuan:** tempat penampungan data QF ada, tapi masih kosong.
 
-**File baru:** `migrations/0042_qf_raw_schema.sql`
+**File baru:**
+
+| File | Isi |
+| :-- | :-- |
+| `migrations/0042_qf_raw_schema.sql` | 6 tabel Layer A + 2 index |
+| `migrations/0043_qf_raw_subscription.sql` | 14 baris langganan resource |
+| `scripts/grant_qf_raw_schema.sql` | **Prasyarat.** Dibuat admin, bukan goose — lihat di bawah |
 
 Isi mengikuti PRD §7: `sync_subscription`, `sync_state`, `sync_run`, `resource`, `record`, `change_log`.
 
 **Catatan implementasi:**
 
-- Semua `CREATE` pakai `IF NOT EXISTS`, dan `Down` memakai `DROP SCHEMA IF EXISTS qf_raw CASCADE` — aman karena schema ini belum punya konsumen.
-- Tambahkan index retensi `change_log`: `CREATE INDEX ON qf_raw.change_log (logged_at);`
+- Semua `CREATE TABLE` pakai `IF NOT EXISTS`.
+- Index retensi `change_log`: `CREATE INDEX IF NOT EXISTS change_log_logged_at_idx ON qf_raw.change_log (logged_at)`.
 - `sync_subscription` diisi lewat migrasi terpisah (`0043`), bukan dicampur DDL, supaya daftar resource bisa berubah tanpa migrasi skema.
+
+**Penyimpangan dari rencana awal — dan alasannya:**
+
+Rencana menulis `CREATE SCHEMA IF NOT EXISTS qf_raw` di dalam `0042`, dan `Down` memakai `DROP SCHEMA IF EXISTS qf_raw CASCADE`. **Keduanya tidak bisa dipakai.**
+
+Role `migrator` hanya punya `CONNECT` pada database, tanpa `CREATE`:
+
+```sql
+SELECT has_database_privilege('migrator','qurafy','CREATE');  -- f
+```
+
+Migrasi gagal dengan `permission denied for database qurafy (SQLSTATE 42501)`. Memberi `GRANT CREATE ON DATABASE` ke `migrator` akan membuka izin yang jauh lebih luas daripada kebutuhan — dia bisa membuat schema apa pun, selamanya — hanya untuk satu schema.
+
+**Keputusan (2026-10-29):** schema dibuat admin, `migrator` hanya membuat tabel di dalamnya.
+
+| Perubahan | Detail |
+| :-- | :-- |
+| `0042` tidak membuat schema | Hanya `CREATE TABLE IF NOT EXISTS qf_raw.*`. Diawali assertion `DO $$ ... RAISE EXCEPTION` yang menyebutkan script yang harus dijalankan, bukan error "relation does not exist" yang tidak menjelaskan apa pun |
+| `0042` `Down` tidak drop schema | Hanya `DROP TABLE` berurutan (change_log dulu, karena merujuk sync_run). Migrasi tidak boleh menghapus objek milik admin; kalau di-drop, `up` berikutnya gagal karena tidak berhak membuatnya lagi |
+| Prasyarat baru | `scripts/grant_qf_raw_schema.sql`, dijalankan sekali sebagai admin pada database baru. Idempoten, bisa diulang |
+| Hak akses | `migrator`: `USAGE, CREATE` pada schema + `ALL` pada tabel/sequence + `DEFAULT PRIVILEGES`. `appuser`: `USAGE` + `SELECT` saja |
+
+Konsekuensi: **database baru butuh satu langkah manual sebelum `make migrate-up`.** Sudah dicatat di `README.md` §2 dan di komentar `0042`.
+
+**Hasil verifikasi:**
+
+| Pemeriksaan | Hasil |
+| :-- | :-- |
+| `make migrate-up` | ✅ `0042` (37ms), `0043` (2ms) |
+| Tabel di `qf_raw` | ✅ 6: `sync_subscription`, `sync_state`, `sync_run`, `resource`, `record`, `change_log` |
+| Baris `sync_subscription` | ✅ 14, termasuk **`mushafs:2`** |
+| `make migrate-down` ×2 | ✅ Semua tabel hilang, schema tetap ada |
+| `make migrate-up` lagi | ✅ 6 tabel, 14 baris — bersih |
+| `appuser` SELECT | ✅ Berhasil (14 baris) |
+| `appuser` INSERT | ✅ Ditolak: `permission denied for table sync_subscription` |
 
 **Verifikasi:**
 
 ```bash
+# Database baru: sekali, sebagai admin
+psql "postgresql://admin:<password>@<host>:5432/qurafy" -f scripts/grant_qf_raw_schema.sql
+
 make migrate-up
 make migrate-status
-# Uji Down benar-benar jalan:
 make migrate-down && make migrate-up
 ```
 
 ```sql
 SELECT table_name FROM information_schema.tables WHERE table_schema = 'qf_raw';
--- Harapan: 6 tabel
+-- Hasil: 6 tabel
+
+SELECT count(*) FROM qf_raw.sync_subscription;
+-- Hasil: 14
 ```
 
-**Gerbang 3:** `up` → `down` → `up` bersih di database lokal, dan `down` tidak menyisakan schema.
+**Gerbang 3:** `up` → `down` → `up` bersih di database lokal → **LULUS**. `down` tidak menyisakan tabel, dan tidak menghapus schema milik admin.
 
 ---
 

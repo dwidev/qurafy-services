@@ -112,6 +112,40 @@ make dev
 
 API tersedia di `http://localhost:<PORT>` (`PORT` default contoh: `5000`).
 
+#### Prasyarat: schema `qf_raw`
+
+Mulai migrasi `0042`, tabel Layer A tinggal di schema `qf_raw`. Schema itu
+**dibuat admin, bukan oleh goose** — role `migrator` sengaja tidak punya izin
+`CREATE` pada database, hanya pada schema tersebut.
+
+Pada database **baru**, jalankan sekali sebagai admin sebelum `make migrate-up`:
+
+```bash
+psql "postgresql://admin:<password>@<host>:5432/qurafy" \
+     -f scripts/grant_qf_raw_schema.sql
+```
+
+Hasil yang diharapkan di akhir output:
+
+```
+migrator_usage | migrator_create | app_usage | app_create
+t              | t               | t         | f
+```
+
+`migrator` boleh membuat dan mengubah tabel di dalam `qf_raw`; `appuser` hanya
+boleh membaca. Tanpa langkah ini `make migrate-up` gagal dengan
+`permission denied for database`.
+
+Kalau nama role berbeda di environment lain, lewatkan sebagai variabel:
+
+```bash
+psql ... -v migrator_role=my_migrator -v app_role=my_app \
+     -f scripts/grant_qf_raw_schema.sql
+```
+
+`make migrate-down` menghapus tabel di dalam `qf_raw` tetapi **tidak** menghapus
+schema-nya, karena schema itu milik admin.
+
 ---
 
 ## Perintah Make
