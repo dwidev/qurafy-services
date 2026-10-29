@@ -1623,7 +1623,7 @@ WHERE e.id <> n.computed_id;
 | :-- | :-- |
 | `migrations/0042_qf_raw_schema.sql` | 6 tabel Layer A + 2 index |
 | `migrations/0043_qf_raw_subscription.sql` | 14 baris langganan resource |
-| `scripts/grant_qf_raw_schema.sql` | **Prasyarat.** Dibuat admin, bukan goose — lihat di bawah |
+| — (tidak ada file baru di repo) | Izin diatur di blok **2b** `../db-role-permission.sql`, di luar repo ini — lihat di bawah |
 
 Isi mengikuti PRD §7: `sync_subscription`, `sync_state`, `sync_run`, `resource`, `record`, `change_log`.
 
@@ -1651,7 +1651,7 @@ Migrasi gagal dengan `permission denied for database qurafy (SQLSTATE 42501)`. M
 | :-- | :-- |
 | `0042` tidak membuat schema | Hanya `CREATE TABLE IF NOT EXISTS qf_raw.*`. Diawali assertion `DO $$ ... RAISE EXCEPTION` yang menyebutkan script yang harus dijalankan, bukan error "relation does not exist" yang tidak menjelaskan apa pun |
 | `0042` `Down` tidak drop schema | Hanya `DROP TABLE` berurutan (change_log dulu, karena merujuk sync_run). Migrasi tidak boleh menghapus objek milik admin; kalau di-drop, `up` berikutnya gagal karena tidak berhak membuatnya lagi |
-| Prasyarat baru | `scripts/grant_qf_raw_schema.sql`, dijalankan sekali sebagai admin pada database baru. Idempoten, bisa diulang |
+| Prasyarat baru | Blok **2b** di `../db-role-permission.sql` (satu level di atas repo, file bersama untuk semua role project). Dijalankan sekali sebagai admin pada database baru. Idempoten, bisa diulang |
 | Hak akses | `migrator`: `USAGE, CREATE` pada schema + `ALL` pada tabel/sequence + `DEFAULT PRIVILEGES`. `appuser`: `USAGE` + `SELECT` saja |
 
 Konsekuensi: **database baru butuh satu langkah manual sebelum `make migrate-up`.** Sudah dicatat di `README.md` §2 dan di komentar `0042`.
@@ -1672,7 +1672,7 @@ Konsekuensi: **database baru butuh satu langkah manual sebelum `make migrate-up`
 
 ```bash
 # Database baru: sekali, sebagai admin
-psql "postgresql://admin:<password>@<host>:5432/qurafy" -f scripts/grant_qf_raw_schema.sql
+psql "postgresql://admin:<password>@<host>:5432/qurafy" -f ../db-role-permission.sql
 
 make migrate-up
 make migrate-status

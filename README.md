@@ -118,30 +118,28 @@ Mulai migrasi `0042`, tabel Layer A tinggal di schema `qf_raw`. Schema itu
 **dibuat admin, bukan oleh goose** — role `migrator` sengaja tidak punya izin
 `CREATE` pada database, hanya pada schema tersebut.
 
+Schema dan izinnya diatur di `db-role-permission.sql`, satu file bersama untuk
+semua role project (terletak di `qurafy-saas/`, satu level di atas repo ini).
 Pada database **baru**, jalankan sekali sebagai admin sebelum `make migrate-up`:
 
 ```bash
 psql "postgresql://admin:<password>@<host>:5432/qurafy" \
-     -f scripts/grant_qf_raw_schema.sql
+     -f ../db-role-permission.sql
 ```
 
-Hasil yang diharapkan di akhir output:
+Blok `2b` di file itu yang menangani `qf_raw`. Aman dijalankan ulang.
 
-```
-migrator_usage | migrator_create | app_usage | app_create
-t              | t               | t         | f
-```
+Hak akses yang dihasilkan:
 
-`migrator` boleh membuat dan mengubah tabel di dalam `qf_raw`; `appuser` hanya
-boleh membaca. Tanpa langkah ini `make migrate-up` gagal dengan
-`permission denied for database`.
+| Role | `public` | `qf_raw` |
+| :-- | :-- | :-- |
+| `migrator` | `USAGE`, `CREATE` + ALL pada tabel | `USAGE`, `CREATE` + ALL pada tabel |
+| `appuser` | baca + tulis | **hanya `SELECT`** |
 
-Kalau nama role berbeda di environment lain, lewatkan sebagai variabel:
+`appuser` sengaja tidak bisa menulis ke `qf_raw`: schema itu cermin data pihak
+ketiga, bukan data yang boleh diedit aplikasi.
 
-```bash
-psql ... -v migrator_role=my_migrator -v app_user=my_app \
-     -f scripts/grant_qf_raw_schema.sql
-```
+Tanpa langkah ini `make migrate-up` gagal dengan `permission denied for database`.
 
 `make migrate-down` menghapus tabel di dalam `qf_raw` tetapi **tidak** menghapus
 schema-nya, karena schema itu milik admin.

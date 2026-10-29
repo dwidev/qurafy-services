@@ -14,22 +14,23 @@
 --
 -- PENTING — SCHEMA TIDAK DIBUAT DI SINI.
 -- Role `migrator` sengaja tidak punya CREATE pada database, hanya pada schema
--- qf_raw. Schema dan izinnya disiapkan sekali oleh admin sebelum migrate:
+-- qf_raw. Schema dan izinnya disiapkan sekali oleh admin lewat blok 2b di
+-- ../db-role-permission.sql (satu level di atas repo ini), sebelum migrate:
 --
 --     psql "postgresql://admin:<password>@<host>:5432/qurafy" \
---          -f scripts/grant_qf_raw_schema.sql
+--          -f ../db-role-permission.sql
 --
 -- Tanpa langkah itu migrasi ini gagal dengan "permission denied for database".
--- Lihat komentar di script tersebut untuk alasannya.
+-- Lihat komentar blok 2b untuk alasannya.
 --
--- DO di atas hanya assertion: kalau schema belum ada, gagal dengan pesan yang
+-- DO di bawah hanya assertion: kalau schema belum ada, gagal dengan pesan yang
 -- menyebut apa yang harus dijalankan, bukan dengan "relation does not exist"
 -- yang tidak menjelaskan apa pun.
 DO $$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'qf_raw') THEN
         RAISE EXCEPTION
-            'schema qf_raw belum ada. Jalankan sebagai admin lebih dulu: psql ... -f scripts/grant_qf_raw_schema.sql';
+            'schema qf_raw belum ada. Jalankan sebagai admin lebih dulu: psql ... -f ../db-role-permission.sql';
     END IF;
 END
 $$;
@@ -147,7 +148,7 @@ CREATE INDEX IF NOT EXISTS change_log_logged_at_idx ON qf_raw.change_log (logged
 -- +goose StatementBegin
 -- Menghapus tabel saja, BUKAN schema.
 --
--- Schema dibuat dan dimiliki admin (lihat scripts/grant_qf_raw_schema.sql).
+-- Schema dibuat dan dimiliki admin (blok 2b di ../db-role-permission.sql).
 -- Migrasi tidak boleh menghapus objek yang bukan miliknya: `make migrate-down`
 -- tidak seharusnya mencabut wadah yang disiapkan operator, dan `up` berikutnya
 -- akan gagal karena tidak berhak membuatnya lagi.
