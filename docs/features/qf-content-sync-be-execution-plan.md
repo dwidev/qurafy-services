@@ -1484,20 +1484,29 @@ Tambah test: `juzStart` setiap juz harus = ayat pertama dengan `juz_number` ters
 
 ### Langkah 1 — Tambah Konfigurasi dan Klien QF (tanpa mengubah data)
 
+**Status: SELESAI 2026-10-29** (commit `822a5e0`). Tidak menulis apa pun ke database.
+
 **Tujuan:** kredensial dan HTTP klien siap dipakai, tapi belum menulis apa pun ke database.
 
 **File yang berubah:**
 
 | File | Perubahan |
 | :-- | :-- |
-| `internal/config/config.go` | Tambah field `QuranAPIBaseURL`, `QuranAuthURL`, `QuranClientID`, `QuranClientSecret`, `QuranDataEnabled`, `QuranSyncInterval`. Pakai `requireEnv` untuk 4 pertama. Ikuti pola `problems = collect(...)` yang sudah ada. |
-| `internal/config/config_test.go` | Test: env kosong menghasilkan error yang menyebut nama key |
-| `.env.example` | Sudah ada 4 key; tambah `QURAN_DATA_ENABLED`, `QURAN_SYNC_INTERVAL_SECONDS` |
-| `internal/quran/foundation/client.go` | **SUDAH ADA** (dibuat saat Langkah 0). HTTP klien terpusat + cache token di memori. Sudah mengirim `x-auth-token` dan `x-client-id`. **Yang perlu ditambah:** retry sekali saat 401, dan rate limit. |
-| `internal/quran/foundation/snapshot.go` | **SUDAH ADA.** Tipe `Snapshot`/`Record` + `FetchSnapshot`. |
-| `internal/quran/foundation/client_test.go` | **Baru.** Test dengan `httptest.Server`: token cache dipakai ulang, 401 memicu refresh sekali, header terkirim, base URL non-Content-Sync ditolak |
+| `internal/config/config.go` | ✅ Field `QuranAPIBaseURL`, `QuranAuthURL`, `QuranClientID`, `QuranClientSecret`, `QuranDataEnabled`, `QuranSyncInterval`. Keempat pertama wajib **hanya saat** `QURAN_DATA_ENABLED=true`, memakai pola `problems = collect(...)` yang sudah ada. Ditambah `validateQuranEndpoints`. |
+| `internal/config/config_test.go` | ✅ Test endpoint: pasangan production/prelive, campuran ditolak, path bukan `/content/api/v4` ditolak, host tak dikenal ditolak |
+| `.env.example` | ✅ Tambah `QURAN_DATA_ENABLED`, `QURAN_SYNC_INTERVAL_SECONDS` |
+| `internal/quran/foundation/client.go` | ✅ Retry sekali saat 401 (`invalidateToken` lalu `doGet`), `MinInterval` untuk rate limit |
+| `internal/quran/foundation/snapshot.go` | ✅ Sudah ada sejak Langkah 0 |
+| `internal/quran/foundation/client_test.go` | ✅ 8 test: cache token (1 panggilan untuk 5 request), 401 retry tepat sekali dengan token baru, 401 menetap diteruskan, throttle, body non-JSON ditolak, base URL non-Content-Sync ditolak |
 
-**Catatan:** paket ini sudah dipakai `cmd/qf-poc` (alat POC Langkah 0), jadi perubahan di Langkah 1 **tidak boleh** mematahkan perintah `verify`/`pages`/`juz`.
+**Keputusan yang diambil saat pelaksanaan:**
+
+1. **`QURAN_DATA_ENABLED` opsional, bawaan false.** Rencana awal menyebut 4 key wajib. Kalau dibuat wajib tanpa syarat, setiap deployment lokal harus punya kredensial QF hanya untuk start API — padahal worker sync belum ada. Kredensial baru diwajibkan saat flag itu true.
+2. **Nama key auth: `QURAN_API_AUTH_URL`**, bukan `QURAN_AUTH_URL`. Mengikuti yang sudah tertulis di `.env.example` dan dipakai `cmd/qf-poc`.
+3. **`QURAN_SYNC_INTERVAL_SECONDS` bawaan 6 jam** kalau kosong.
+4. **`validateQuranEndpoints` tidak ada di rencana awal.** Ditambahkan karena mencampur base URL production dengan auth prelive tidak gagal secara jelas: token prelive ditolak production sebagai 401 yang terlihat seperti kredensial salah. Ditolak saat start, dengan kedua environment disebut di pesan.
+
+**Catatan:** paket ini dipakai `cmd/qf-poc` (alat POC Langkah 0). Setelah perubahan ini `go run ./cmd/qf-poc verify` masih 19/19 resource berhasil.
 
 **Verifikasi:**
 
