@@ -137,21 +137,25 @@ jobs:
                 echo "No existing postgres container found — skipping backup (first deploy)"
             fi
 
-            echo "=== [3/6] Pulling New Docker Image ==="
+            echo "=== [3/7] Pulling New Docker Images ==="
             sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$NEW_TAG/" .env
-            docker compose pull api
+            # api dan quran-sync memakai image yang sama dengan tag yang sama.
+            # Keduanya harus di-pull eksplisit: `up -d` pada service yang
+            # image-nya belum ada di lokal akan gagal, bukan menariknya sendiri
+            # saat `--no-build` dipakai bersama tag baru.
+            docker compose pull api quran-sync
 
-            echo "=== [4/6] Running Database Migrations ==="
-            if ! docker compose run --rm api ./qurafy-migrator up; then
+            echo "=== [4/7] Running Database Migrations ==="
+            if ! docker compose run --rm --no-deps api ./qurafy-migrator up; then
                 echo "CRITICAL: Migration failed! Restoring .env to $PREV_TAG..."
                 sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$PREV_TAG/" .env
                 exit 1
             fi
 
-            echo "=== [5/6] Deploying New API Container ==="
+            echo "=== [5/7] Deploying New API Container ==="
             docker compose up -d --no-build api
 
-            echo "=== [6/6] Healthcheck Verification ==="
+            echo "=== [6/7] Healthcheck Verification (API) ==="
             HEALTHY=false
             for i in {1..20}; do
                 echo "Checking Docker health status ($i/20)..."
@@ -184,9 +188,69 @@ jobs:
                 docker logs --tail 100 qurafy-api || true
 
                 sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$PREV_TAG/" .env
-                docker compose up -d --no-build api
+                # Pull ulang: image PREV_TAG mungkin sudah tertimpa saat langkah
+                # 3/7 menarik tag baru. Tanpa ini `up --no-build` memakai image
+                # lokal yang salah, atau gagal karena tag-nya tidak ada.
+                docker compose pull api quran-sync
+                docker compose up -d --no-build api quran-sync
 
                 echo "Rollback completed to $PREV_TAG"
+                exit 1
+            fi
+
+            # === Worker sync quran ===
+            #
+            # Dijalankan SETELAH api sehat, bukan bersamaan. Kalau worker dinaikkan
+            # lebih dulu lalu api gagal dan rollback, worker sudah terlanjur
+            # memakai image baru dan menulis ke schema yang migrasinya ikut
+            # ter-rollback — kondisi yang tidak konsisten dan sulit dilacak.
+            #
+            # Smoke test memakai -status, bukan healthcheck Docker: worker
+            # memang TIDAK punya healthcheck karena ia tidak melayani port, dan
+            # tugasnya menunggu sampai jadwal. Yang perlu dibuktikan saat deploy
+            # hanyalah bahwa binary baru bisa start dan bisa membaca database.
+            echo "=== [7/7] Deploying Quran Sync Worker ==="
+            docker compose up -d --no-build quran-sync
+
+            SYNC_OK=false
+            for i in {1..6}; do
+                echo "Checking quran-sync smoke test ($i/6)..."
+
+                RUNNING=$(docker inspect --format='{{.State.Running}}' qurafy-quran-sync 2>/dev/null || echo "false")
+                if [ "$RUNNING" != "true" ]; then
+                    echo "Worker exited — likely a config or credential problem."
+                    break
+                fi
+
+                if docker compose exec -T quran-sync ./qurafy-quran-sync -status >/dev/null 2>&1; then
+                    SYNC_OK=true
+                    echo "quran-sync can start and read the database."
+                    break
+                fi
+
+                sleep 5
+            done
+
+            if [ "$SYNC_OK" != true ]; then
+                echo "CRITICAL: quran-sync smoke test failed! Rolling back worker to $PREV_TAG..."
+
+                docker logs --tail 100 qurafy-quran-sync || true
+
+                # Hanya worker yang dikembalikan. API sudah terbukti sehat, dan
+                # memutar balik API ikut-ikutan akan menambah gangguan yang
+                # tidak perlu.
+                #
+                # IMAGE_TAG dikembalikan ke NEW_TAG apa pun hasilnya: kalau
+                # tertinggal di PREV_TAG, deploy berikutnya akan mengira versi
+                # yang berjalan adalah versi lama dan riwayatnya jadi menyesatkan.
+                docker compose rm -sf quran-sync || true
+                sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$PREV_TAG/" .env
+                docker compose up -d --no-build quran-sync \
+                    && echo "Worker restored on $PREV_TAG." \
+                    || echo "WARNING: worker could not be restored on $PREV_TAG; check manually."
+                sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$NEW_TAG/" .env
+
+                echo "API stays on $NEW_TAG."
                 exit 1
             fi
 
