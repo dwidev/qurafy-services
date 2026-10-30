@@ -112,32 +112,39 @@ make dev
 
 API tersedia di `http://localhost:<PORT>` (`PORT` default contoh: `5000`).
 
-#### Prasyarat: schema `qf_raw`
+#### Prasyarat: schema `qf_raw` dan `quran`
 
-Mulai migrasi `0042`, tabel Layer A tinggal di schema `qf_raw`. Schema itu
-**dibuat admin, bukan oleh goose** — role `migrator` sengaja tidak punya izin
-`CREATE` pada database, hanya pada schema tersebut.
+Mulai migrasi `0042`, tabel Layer A tinggal di schema `qf_raw`, dan mulai
+`0045` read model tinggal di schema `quran`. Kedua schema itu **dibuat admin,
+bukan oleh goose** — role `migrator` sengaja tidak punya izin `CREATE` pada
+database, hanya pada schema tersebut.
 
-Schema dan izinnya diatur di `db-role-permission.sql`, satu file bersama untuk
-semua role project (terletak di `qurafy-saas/`, satu level di atas repo ini).
-Pada database **baru**, jalankan sekali sebagai admin sebelum `make migrate-up`:
+Keduanya diatur di `db-role-permission.sql`, satu file bersama untuk semua role
+project (terletak di `qurafy-saas/`, satu level di atas repo ini). Pada database
+**baru**, jalankan sekali sebagai admin sebelum `make migrate-up`:
 
 ```bash
 psql "postgresql://admin:<password>@<host>:5432/qurafy" \
      -f ../db-role-permission.sql
 ```
 
-Blok `2b` di file itu yang menangani `qf_raw`. Aman dijalankan ulang.
+Blok `2b` menangani `qf_raw`, blok `2c` menangani `quran`. Aman dijalankan ulang.
+
+**Di server, jalankan langkah ini sebelum `docker compose up`.** Container
+menjalankan migrasi saat start, dan migrasi `0045` akan gagal dengan
+`permission denied for database` kalau schema `quran` belum ada. Ini bukan
+langkah opsional.
 
 Hak akses yang dihasilkan:
 
-| Role | `public` | `qf_raw` |
-| :-- | :-- | :-- |
-| `migrator` | `USAGE`, `CREATE` + ALL pada tabel | `USAGE`, `CREATE` + ALL pada tabel |
-| `appuser` | baca + tulis | **hanya `SELECT`** |
+| Role | `public` | `qf_raw` | `quran` |
+| :-- | :-- | :-- | :-- |
+| `migrator` | `USAGE`, `CREATE` + ALL pada tabel | `USAGE`, `CREATE` + ALL | `USAGE`, `CREATE` + ALL |
+| `appuser` | baca + tulis | **hanya `SELECT`** | **hanya `SELECT`** |
 
-`appuser` sengaja tidak bisa menulis ke `qf_raw`: schema itu cermin data pihak
-ketiga, bukan data yang boleh diedit aplikasi.
+`appuser` sengaja tidak bisa menulis ke kedua schema itu: `qf_raw` adalah cermin
+data pihak ketiga, dan isi `quran` selalu dirakit ulang dari `qf_raw` — tulisan
+manual ke sana akan hilang pada rebuild berikutnya.
 
 Tanpa langkah ini `make migrate-up` gagal dengan `permission denied for database`.
 

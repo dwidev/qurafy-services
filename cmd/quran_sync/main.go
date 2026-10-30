@@ -28,6 +28,7 @@ import (
 	"github.com/joho/godotenv"
 
 	"qurafy-services/internal/config"
+	"qurafy-services/internal/quran/build"
 	"qurafy-services/internal/quran/foundation"
 	"qurafy-services/internal/quran/sync"
 )
@@ -100,6 +101,27 @@ func run(statusOnly bool, loop time.Duration) error {
 		BaseURL:     cfg.QuranAPIBaseURL,
 		PerPage:     100,
 	}, log)
+
+	// Builder dipasang ke worker, tidak dijalankan sebagai perintah terpisah.
+	//
+	// Data yang masuk ke qf_raw baru berguna setelah dirakit jadi schema quran.
+	// Kalau langkah itu harus dijalankan manual, ia mudah terlupa — dan
+	// aplikasi akan terus membaca data lama tanpa ada yang menyadarinya.
+	// Worker sudah tahu persis kapan datanya berubah, jadi dialah tempat yang
+	// tepat memicunya.
+	//
+	// Kalau pemetaan qari belum lengkap, builder TIDAK dipasang: build akan
+	// gagal di langkah audio, dan lebih baik sync tetap berjalan sambil
+	// melaporkan bahwa read model belum bisa dirakit.
+	mapped, err := build.MappedReciters(ctx, pool)
+	if err != nil {
+		return err
+	}
+	if len(mapped) == 7 {
+		worker.SetLayerBuilder(build.New(pool, build.NewClientChapterNamer(client), log))
+	} else {
+		log.Warn("pemetaan qari belum lengkap; build Layer B dimatikan", "terpetakan", len(mapped), "butuh", 7)
+	}
 
 	if loop <= 0 {
 		_, err := worker.Run(ctx)

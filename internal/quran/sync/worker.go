@@ -55,6 +55,10 @@ type Worker struct {
 	log      *slog.Logger
 	nowFunc  func() time.Time
 	dryRunFg bool
+
+	// layer dijalankan setelah siklus yang mengubah data. Boleh nil: sync tetap
+	// berjalan, hanya read model tidak ikut dirakit.
+	layer LayerBuilder
 }
 
 // NewWorker membuat worker.
@@ -153,21 +157,28 @@ func (w *Worker) runLocked(ctx context.Context) (Result, error) {
 	bootstrap := NeedsBootstrap(state, filter)
 
 	res, err := w.cycle(ctx, filter, state, bootstrap)
-	if err == nil {
-		return res, nil
-	}
+	if err != nil && !bootstrap && isResyncRequired(err) {
+		// QF membalas 410 resync_required kalau token tidak lagi dikenali: token
+		// terlalu lama, atau diterbitkan untuk filter berbeda. Itu bukan
+		// kegagalan permanen — satu-satunya jalan keluar adalah bootstrap ulang.
+		// Dicoba sekali, supaya token yang benar-benar rusak tidak berputar
+		// tanpa akhir.
+		w.log.Warn("token sync ditolak QF, bootstrap ulang", "environment", w.cfg.Environment)
 
-	// QF membalas 410 resync_required kalau token tidak lagi dikenali: token
-	// terlalu lama, atau diterbitkan untuk filter berbeda. Itu bukan kegagalan
-	// permanen — satu-satunya jalan keluar adalah bootstrap ulang. Dicoba sekali,
-	// supaya token yang benar-benar rusak tidak berputar tanpa akhir.
-	if bootstrap || !isResyncRequired(err) {
+		res, err = w.cycle(ctx, filter, state, true)
+	}
+	if err != nil {
 		return res, err
 	}
 
-	w.log.Warn("token sync ditolak QF, bootstrap ulang", "environment", w.cfg.Environment)
+	// Data berubah, jadi read model harus ikut dirakit. Kegagalan build
+	// dikembalikan sebagai error, tapi sync-nya sendiri sudah selesai dan token
+	// sudah tersimpan — siklus berikutnya tidak akan mengulanginya.
+	if buildErr := w.buildLayer(ctx, res); buildErr != nil {
+		return res, buildErr
+	}
 
-	return w.cycle(ctx, filter, state, true)
+	return res, nil
 }
 
 // isResyncRequired melaporkan apakah error berasal dari 410 QF.
@@ -297,6 +308,61 @@ func (w *Worker) cycle(ctx context.Context, filter Filter, state State, bootstra
 		"perubahan", res.ChangesCount, "snapshot", res.SnapshotsCount)
 
 	return res, nil
+}
+
+// LayerBuilder merakit read model schema quran dari qf_raw.
+//
+// Dipisah sebagai interface karena build bergantung pada sync (membaca
+// qf_raw), jadi memanggilnya langsung dari paket ini akan membuat impor
+// melingkar. Worker hanya perlu tahu "ada yang harus dijalankan setelah data
+// berubah".
+type LayerBuilder interface {
+	Build(ctx context.Context) error
+}
+
+// SetLayerBuilder memasang perakit Layer B yang dijalankan setelah sync.
+//
+// Kenapa build dipanggil dari sini, bukan sebagai perintah terpisah:
+//
+//   - Data yang berubah di qf_raw baru berguna setelah dirakit. Kalau langkah
+//     itu manual, mudah terlupa, dan aplikasi tetap membaca data lama tanpa ada
+//     yang menyadarinya.
+//   - Worker sudah tahu persis kapan datanya berubah: siklus yang membawa
+//     perubahan atau snapshot.
+//
+// Build TIDAK dijalankan kalau siklus tidak membawa perubahan. Incremental
+// yang bersih (perubahan=0, snapshot=0) berarti isi qf_raw sama persis, jadi
+// merakit ulang hanya membuang waktu dan mengunci tabel tanpa manfaat.
+func (w *Worker) SetLayerBuilder(b LayerBuilder) {
+	w.layer = b
+}
+
+// buildLayer menjalankan perakit Layer B bila siklus ini mengubah data.
+func (w *Worker) buildLayer(ctx context.Context, res Result) error {
+	if w.layer == nil {
+		return nil
+	}
+
+	// Tidak ada yang berubah, tidak ada yang perlu dirakit ulang.
+	if res.ChangesCount == 0 && res.SnapshotsCount == 0 {
+		w.log.Info("tidak ada perubahan; build Layer B dilewati", "run_id", res.RunID)
+		return nil
+	}
+
+	w.log.Info("mulai build Layer B", "run_id", res.RunID, "perubahan", res.ChangesCount, "snapshot", res.SnapshotsCount)
+
+	if err := w.layer.Build(ctx); err != nil {
+		// Sync-nya sendiri sudah berhasil dan token sudah tersimpan. Gagal
+		// build berarti read model tertinggal, bukan datanya rusak. Dicatat
+		// sebagai error supaya terlihat, tapi tidak membatalkan siklus —
+		// kalau dibatalkan, token akan dianggap belum maju padahal sudah.
+		w.log.Error("build Layer B gagal; read model tertinggal dari qf_raw", "run_id", res.RunID, "error", err)
+		return fmt.Errorf("build Layer B: %w", err)
+	}
+
+	w.log.Info("build Layer B selesai", "run_id", res.RunID)
+
+	return nil
 }
 
 // fail mencatat kegagalan ke sync_state dan sync_run.

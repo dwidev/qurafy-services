@@ -1994,6 +1994,36 @@ go test ./pkg/quran/... -run TestSurahEndPage -v
 SELECT md5(string_agg(id||verse_key||text_uthmani, '|' ORDER BY id)) FROM quran.verses;
 ```
 
+#### Hasil Gerbang 5 (terverifikasi)
+
+| Pemeriksaan | Harapan | Hasil |
+| :-- | :-- | :-- |
+| Jumlah baris | 114/6236/114/6236 | **sesuai** |
+| `beda_id` | 0 | **0** |
+| `beda_juz` | 0 | **0** |
+| `beda_uthmani` | 0 | **0** |
+| `beda_halaman` | 0 | **56** — lihat penjelasan di bawah |
+| `view_null` | 0 | **0** |
+| audio | 798 | **798** |
+| `salah_end_page` | 0 | **0** |
+| `name_en` / `name_id` vs `public.surahs` | 0 | **0 / 0** |
+| Rebuild idempoten (md5) | identik | **identik** |
+
+**Kenapa `beda_halaman` = 56, bukan 0:** ini justru perbaikan D5a, bukan regresi. `quran.verses.page_number` dirakit dari `mushafs:2` dan cocok **6236/6236** dengan turunan `verse_mapping`. Yang salah adalah `public.verses` pada 56 ayat itu. Contoh nyata: `5:77` tercatat halaman 120 di `public`, seharusnya **121**. Daftar lengkapnya sama dengan 56 ayat yang memicu koreksi `page_data.go`.
+
+**Selisih teks terjemahan (terdokumentasi):** `public` vs `quran` berbeda pada 935 ayat (resource 33) dan 311 ayat (resource 20). Dua penyebab, keduanya bukan bug parser:
+
+1. Penanda catatan kaki. QF menyisipkan `<sup foot_note=...>1</sup>` langsung di dalam teks. Builder membuangnya dari kolom `text` dan menyimpan isinya di kolom `footnotes` — 825 ayat (id) dan 1613 ayat (en) punya catatan kaki yang dulu **dibuang sama sekali** oleh `cleanTranslation`.
+2. Perubahan redaksi QF. Contoh nyata `2:2`: `public` menulis "Kitab (Alquran) ini…", QF menulis "Kitab (Al-Qur\`an) ini…". Contoh lain `74:3`: `public` "dan agungkanlah Tuhanmu," (huruf kecil), QF "Dan agungkanlah Tuhanmu,".
+
+**Pelajaran yang harus dibaca sebelum menyentuh bagian ini:**
+
+- **Schema `quran` dibuat admin, bukan goose.** Sama seperti `qf_raw`: `migrator` tidak punya `CREATE ON DATABASE`. Blok `2c` di `../db-role-permission.sql` yang menyiapkannya, dan **harus dijalankan sebelum `docker compose up` di server** — container menjalankan migrasi saat start, dan `0045` akan gagal tanpa schema itu.
+- **Build dijalankan dari dalam worker sync, bukan perintah terpisah.** Data di `qf_raw` baru berguna setelah dirakit. Kalau langkahnya manual, ia mudah terlupa dan aplikasi tetap membaca data lama tanpa ada yang tahu. Build dipicu setiap siklus yang membawa `perubahan > 0` atau `snapshot > 0`; incremental bersih melewatinya.
+- **Tiga kolom sengaja tidak dibuat** di `quran.verses`: `text_uthmani_simple`, `text_imlaei_simple`, `text_qpc_hafs`. Ketiganya tidak tersedia di Content Sync, dan penelusuran sampai ke widget Flutter `qurafy_app` menunjukkan tidak ada satu pun yang dibaca aplikasi — hanya dideklarasikan di model lalu dibuang. `saved_verse_card.dart` memakai `textUthmani` (selalu terisi), sehingga cabang `textIndopak`/`textImlaei` tidak pernah jalan.
+- **`name_en`/`name_id` datang dari API publik** `/chapters?language=en|id`, karena Content Sync tidak mengirim nama terjemahan sama sekali (record `chapter` hanya berisi `name_arabic`, `name_simple`, `name_complex`, `revelation_place`, `revelation_order`, `bismillah_pre`, `verses_count`). Ini satu-satunya data Layer B dari luar sync: 114 baris metadata katalog, sudah dicocokkan identik 114/114 dengan `public.surahs`.
+- **Pemetaan qari harus eksplisit.** `public.reciters.qf_chapter_recitation_id` diisi migrasi `0046`. ID qari internal dan ID resource QF kebetulan sama untuk tujuh qari sekarang, tapi itu **kebetulan** — menyamakan angka akan membuat audio menempel ke qari salah tanpa error kalau QF menambah qari.
+
 ---
 
 ### Langkah 6 — Validasi Integrasi dengan Schedule, Group, dan Analytics
