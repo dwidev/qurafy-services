@@ -346,6 +346,8 @@ Konfirmasi: prelive **tidak** memuat 114 surah. Semua uji paritas penuh (Langkah
 
 #### 0.4 Bukti awal Opsi A: `verse_id` QF vs `verses.id` lokal
 
+> **Catatan kebersihan (setelah Langkah 4).** Tabel staging `qf_staging_map`, `qf_core_verses`, `qf_tr33`, dan `qf_audio` adalah artefak POC di `public` — dibuat manual, **tidak** lewat migrasi goose, dan tidak dibaca kode mana pun. Semuanya sudah dihapus dari database lokal. Karena tidak pernah masuk migrasi, tabel itu memang tidak pernah ada di UAT/production. Isinya kini tercakup `qf_raw.record` (Layer A).
+
 Record `translations:33` membawa `verse_id` langsung dari QF. Karena 293 record itu mencakup surah 1 dan 2 lengkap, ia bisa dipakai membandingkan `verse_id` QF dengan `id` lokal **tanpa** menunggu snapshot `quran_core`.
 
 Prosedur yang dijalankan: ekspor `(verse_id, verse_key, chapter_id, verse_number, juz_number)` dari snapshot ke CSV, muat ke tabel staging, lalu bandingkan.
