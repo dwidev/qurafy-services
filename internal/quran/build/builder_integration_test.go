@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"qurafy-services/internal/quran/build"
@@ -18,6 +19,14 @@ import (
 // poolTest membuka koneksi ke database pengujian. Build seluruh Layer B
 // mengambil ~30 detik dan membutuhkan qf_raw yang sudah tersinkron, jadi test
 // ini dilewati kalau DATABASE_URL tidak diset.
+//
+// Ketujuh test di paket ini memakai namesFake(), yang MENGGANTI name_en/name_id
+// surah sungguhan dengan "Name EN 1"/"Nama ID 1". Karena database yang dipakai
+// sama dengan aplikasi, nama asli disimpan di sini dan dikembalikan setelah
+// tiap test selesai. Tanpa ini `go test` meninggalkan nama palsu di database —
+// pernah terjadi dan baru ketahuan saat membandingkan quran.surahs dengan
+// public.surahs. Ditaruh di poolTest, bukan di tiap test, supaya tidak ada test
+// baru yang lupa memasangnya.
 func poolTest(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 
@@ -43,7 +52,55 @@ func poolTest(t *testing.T) *pgxpool.Pool {
 		t.Skipf("qf_raw.record ayat = %d, mau 6236; jalankan sync ulang", n)
 	}
 
+	jagaNamaSurah(t, pool)
+
 	return pool
+}
+
+// jagaNamaSurah menyimpan name_en dan name_id seluruh surah, lalu
+// mengembalikannya saat test selesai.
+//
+// Hanya dua kolom ini yang perlu dijaga: test memakai namesFake() untuk
+// keduanya, sementara kolom lain di quran.surahs berasal dari qf_raw dan tidak
+// pernah diubah test.
+func jagaNamaSurah(t *testing.T, pool *pgxpool.Pool) {
+	t.Helper()
+
+	ctx := context.Background()
+
+	type namaSurah struct {
+		id             int16
+		nameEn, nameID pgtype.Text
+	}
+
+	rows, err := pool.Query(ctx, `SELECT id, name_en, name_id FROM quran.surahs ORDER BY id`)
+	if err != nil {
+		t.Fatalf("simpan nama surah: %v", err)
+	}
+	var asli []namaSurah
+	for rows.Next() {
+		var s namaSurah
+		if err := rows.Scan(&s.id, &s.nameEn, &s.nameID); err != nil {
+			rows.Close()
+			t.Fatalf("simpan nama surah: %v", err)
+		}
+		asli = append(asli, s)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		t.Fatalf("simpan nama surah: %v", err)
+	}
+
+	t.Cleanup(func() {
+		for _, s := range asli {
+			if _, err := pool.Exec(context.Background(),
+				`UPDATE quran.surahs SET name_en = $2, name_id = $3 WHERE id = $1`,
+				s.id, s.nameEn, s.nameID); err != nil {
+				t.Errorf("pulihkan nama surah %d: %v", s.id, err)
+				return
+			}
+		}
+	})
 }
 
 func testLogger() *slog.Logger {
@@ -238,6 +295,12 @@ func TestBuildStripsFootnoteMarkers(t *testing.T) {
 // Watermark dihapus dulu supaya build ini pasti penuh: pada build delta,
 // langkah surah dilewati kalau record chapter tidak berubah, sehingga nama
 // tidak ditimpa dan test akan memeriksa nilai dari build sebelumnya.
+//
+// Test ini MENGGANTI nama surah sungguhan di quran.surahs dengan nilai palsu.
+// Karena database yang dipakai sama dengan aplikasi, nama asli disimpan lebih
+// dulu dan dikembalikan di akhir test. Tanpa itu, menjalankan `go test` akan
+// meninggalkan "Name EN 1" di database — pernah terjadi dan baru ketahuan saat
+// membandingkan quran.surahs dengan public.surahs.
 func TestBuildNamesFromNamer(t *testing.T) {
 	pool := poolTest(t)
 	ctx := context.Background()
