@@ -3158,8 +3158,8 @@ SELECT
         END
     ), 0)::bigint AS verses_read
 FROM group_relay_slots s
-LEFT JOIN verses vs ON vs.surah_id = s.start_surah AND vs.verse_number = s.start_ayah
-LEFT JOIN verses ve ON ve.surah_id = s.end_surah AND ve.verse_number = s.end_ayah
+LEFT JOIN quran.verses vs ON vs.surah_id = s.start_surah AND vs.verse_number = s.start_ayah
+LEFT JOIN quran.verses ve ON ve.surah_id = s.end_surah AND ve.verse_number = s.end_ayah
 WHERE s.group_id = $1 AND s.assignee_id IS NOT NULL
 GROUP BY s.assignee_id
 `

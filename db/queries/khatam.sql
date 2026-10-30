@@ -380,7 +380,7 @@ SELECT
           AND page_number BETWEEN 1 AND 604
     ) AS pages_read
 FROM khatam_plans kp
-LEFT JOIN surahs s ON s.id = (kp.start_position->>'surah')::smallint
+LEFT JOIN quran.surahs s ON s.id = (kp.start_position->>'surah')::smallint
 WHERE kp.user_id = $1
   AND kp.status = 'completed'
   AND kp.completed_at IS NOT NULL
@@ -424,7 +424,7 @@ SELECT
           AND page_number BETWEEN 1 AND 604
     ) AS pages_read
 FROM khatam_plans kp
-LEFT JOIN surahs s ON s.id = (kp.start_position->>'surah')::smallint
+LEFT JOIN quran.surahs s ON s.id = (kp.start_position->>'surah')::smallint
 WHERE kp.id = $1
   AND kp.user_id = $2
   AND kp.status = 'completed'
@@ -464,7 +464,7 @@ WITH archive AS (
               AND page_number BETWEEN 1 AND 604
         ) AS pages_read
     FROM khatam_plans kp
-    LEFT JOIN surahs s ON s.id = (kp.start_position->>'surah')::smallint
+    LEFT JOIN quran.surahs s ON s.id = (kp.start_position->>'surah')::smallint
     WHERE kp.id = $1
       AND kp.user_id = $2
       AND kp.status = 'completed'
@@ -541,7 +541,7 @@ SELECT
     rs.ended_at AS session_ended_at,
     rs.duration_seconds AS session_duration_seconds
 FROM khatam_plans kp
-LEFT JOIN surahs s ON s.id = (kp.start_position->>'surah')::smallint
+LEFT JOIN quran.surahs s ON s.id = (kp.start_position->>'surah')::smallint
 LEFT JOIN plan_schedules ps ON ps.plan_id = kp.id
 LEFT JOIN reading_sessions rs ON rs.schedule_id = ps.id
 WHERE kp.user_id = $1
