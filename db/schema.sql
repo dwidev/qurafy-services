@@ -613,3 +613,129 @@ CREATE INDEX IF NOT EXISTS idx_group_invites_group ON group_invites(group_id);
 -- Calendar: plan_schedules difilter per scheduled_date lintas plan.
 CREATE INDEX IF NOT EXISTS idx_plan_schedules_scheduled_date ON plan_schedules(scheduled_date);
 
+-- =============================================================================
+-- Schema `quran` — read model dari Content Sync QF (Layer B).
+--
+-- Ini SALINAN dari migrations/0042 dan 0044, bukan hasil dump otomatis. Sesuai
+-- pola proyek (lihat docs/features/calendar.md M0.2): db/schema.sql disunting
+-- bersamaan dengan tiap migrasi, karena sqlc membaca file INI, bukan folder
+-- migrations/.
+--
+-- Kalau mengubah migrations/0044_quran_schema.sql, salin perubahannya ke sini
+-- juga — kalau tidak, sqlc akan menghasilkan kode yang tidak cocok dengan
+-- database sungguhan.
+--
+-- Isinya hanya yang dipakai query aplikasi. Index dan komentar panjang tidak
+-- disalin; yang menentukan sqlc adalah bentuk tabel dan view.
+-- =============================================================================
+
+CREATE SCHEMA IF NOT EXISTS quran;
+
+CREATE TABLE IF NOT EXISTS quran.surahs (
+    id               smallint PRIMARY KEY,
+    name_arabic      varchar(100) NOT NULL,
+    name_simple      varchar(100) NOT NULL,
+    name_complex     varchar(150),
+    name_en          varchar(150),
+    name_id          varchar(150),
+    revelation_place varchar(20),
+    revelation_order smallint,
+    bismillah_pre    boolean NOT NULL DEFAULT false,
+    verses_count     smallint NOT NULL,
+    start_page       smallint,
+    end_page         smallint,
+    synced_at        timestamptz NOT NULL DEFAULT now()
+);
+
+-- Tiga kolom public.verses TIDAK ada di sini dengan sengaja:
+-- text_uthmani_simple, text_imlaei_simple, text_qpc_hafs. Ketiganya tidak
+-- tersedia di Content Sync dan tidak dirender aplikasi. Lihat komentar panjang
+-- di migrations/0044_quran_schema.sql.
+CREATE TABLE IF NOT EXISTS quran.verses (
+    id                   smallint PRIMARY KEY,
+    surah_id             smallint NOT NULL REFERENCES quran.surahs(id) ON DELETE CASCADE,
+    verse_number         smallint NOT NULL,
+    verse_key            varchar(10) NOT NULL UNIQUE,
+    juz_number           smallint,
+    page_number          smallint,
+    text_uthmani         text NOT NULL,
+    text_uthmani_tajweed text,
+    text_indopak         text,
+    text_imlaei          text,
+    transliteration      text,
+    words                jsonb NOT NULL DEFAULT '[]'::jsonb,
+    synced_at            timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (surah_id, verse_number)
+);
+
+CREATE TABLE IF NOT EXISTS quran.translation_resources (
+    resource_id int PRIMARY KEY,
+    name        text NOT NULL,
+    language    text,
+    author      text,
+    attribution text,
+    enabled     boolean NOT NULL DEFAULT true
+);
+
+CREATE TABLE IF NOT EXISTS quran.translations (
+    resource_id int NOT NULL REFERENCES quran.translation_resources(resource_id) ON DELETE CASCADE,
+    verse_key   varchar(10) NOT NULL,
+    text        text NOT NULL,
+    footnotes   jsonb NOT NULL DEFAULT '[]'::jsonb,
+    synced_at   timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (resource_id, verse_key)
+);
+
+CREATE TABLE IF NOT EXISTS quran.surah_audio_timings (
+    reciter_id    smallint NOT NULL,
+    surah_id      smallint NOT NULL,
+    audio_url     text NOT NULL,
+    duration_ms   integer NOT NULL DEFAULT 0,
+    verse_timings jsonb NOT NULL DEFAULT '[]'::jsonb,
+    synced_at     timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (reciter_id, surah_id)
+);
+
+CREATE TABLE IF NOT EXISTS quran.build_log (
+    id               bigserial PRIMARY KEY,
+    resource_group   text NOT NULL,
+    resource_id      text NOT NULL,
+    built_at         timestamptz NOT NULL DEFAULT now(),
+    source_synced_at timestamptz,
+    row_count        int,
+    duration_ms      int,
+    error            text
+);
+
+CREATE TABLE IF NOT EXISTS quran.build_watermark (
+    resource_group text NOT NULL,
+    resource_id    text NOT NULL,
+    last_built_at  timestamptz NOT NULL,
+    row_count      integer NOT NULL DEFAULT 0,
+    updated_at     timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (resource_group, resource_id)
+);
+
+-- View kompatibilitas: bentuk kolomnya mengikuti public.verses, dikurangi tiga
+-- kolom yang dihapus. Query lama cukup mengganti `FROM verses` menjadi
+-- `FROM quran.v_verses`.
+CREATE OR REPLACE VIEW quran.v_verses AS
+SELECT v.id,
+       v.surah_id,
+       v.verse_number,
+       v.verse_key,
+       v.juz_number,
+       v.page_number,
+       v.text_uthmani,
+       v.text_uthmani_tajweed,
+       v.text_indopak,
+       v.text_imlaei,
+       tid.text AS translation_id,
+       ten.text AS translation_en,
+       v.transliteration,
+       v.words,
+       v.synced_at AS created_at
+FROM quran.verses v
+LEFT JOIN quran.translations tid ON tid.verse_key = v.verse_key AND tid.resource_id = 33
+LEFT JOIN quran.translations ten ON ten.verse_key = v.verse_key AND ten.resource_id = 20;
+

@@ -10,8 +10,8 @@ WHERE id = $1
 LIMIT 1;
 
 -- name: ListVersesBySurah :many
-SELECT id, surah_id, verse_number, verse_key, juz_number, page_number, text_uthmani, text_uthmani_simple, text_uthmani_tajweed, text_indopak, text_imlaei, text_imlaei_simple, text_qpc_hafs, translation_id, translation_en, transliteration, words, created_at
-FROM verses
+SELECT id, surah_id, verse_number, verse_key, juz_number, page_number, text_uthmani, text_uthmani_tajweed, text_indopak, text_imlaei, translation_id, translation_en, transliteration, words, created_at
+FROM quran.v_verses
 WHERE surah_id = $1
 ORDER BY verse_number ASC;
 

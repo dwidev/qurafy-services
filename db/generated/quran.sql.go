@@ -478,42 +478,21 @@ func (q *Queries) ListVersesByPage(ctx context.Context, pageNumber int16) ([]Lis
 }
 
 const listVersesBySurah = `-- name: ListVersesBySurah :many
-SELECT id, surah_id, verse_number, verse_key, juz_number, page_number, text_uthmani, text_uthmani_simple, text_uthmani_tajweed, text_indopak, text_imlaei, text_imlaei_simple, text_qpc_hafs, translation_id, translation_en, transliteration, words, created_at
-FROM verses
+SELECT id, surah_id, verse_number, verse_key, juz_number, page_number, text_uthmani, text_uthmani_tajweed, text_indopak, text_imlaei, translation_id, translation_en, transliteration, words, created_at
+FROM quran.v_verses
 WHERE surah_id = $1
 ORDER BY verse_number ASC
 `
 
-type ListVersesBySurahRow struct {
-	ID                 int16
-	SurahID            int16
-	VerseNumber        int16
-	VerseKey           string
-	JuzNumber          int16
-	PageNumber         int16
-	TextUthmani        string
-	TextUthmaniSimple  string
-	TextUthmaniTajweed string
-	TextIndopak        string
-	TextImlaei         string
-	TextImlaeiSimple   string
-	TextQpcHafs        string
-	TranslationID      string
-	TranslationEn      string
-	Transliteration    string
-	Words              []byte
-	CreatedAt          pgtype.Timestamptz
-}
-
-func (q *Queries) ListVersesBySurah(ctx context.Context, surahID int16) ([]ListVersesBySurahRow, error) {
+func (q *Queries) ListVersesBySurah(ctx context.Context, surahID int16) ([]QuranVVerse, error) {
 	rows, err := q.db.Query(ctx, listVersesBySurah, surahID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListVersesBySurahRow
+	var items []QuranVVerse
 	for rows.Next() {
-		var i ListVersesBySurahRow
+		var i QuranVVerse
 		if err := rows.Scan(
 			&i.ID,
 			&i.SurahID,
@@ -522,12 +501,9 @@ func (q *Queries) ListVersesBySurah(ctx context.Context, surahID int16) ([]ListV
 			&i.JuzNumber,
 			&i.PageNumber,
 			&i.TextUthmani,
-			&i.TextUthmaniSimple,
 			&i.TextUthmaniTajweed,
 			&i.TextIndopak,
 			&i.TextImlaei,
-			&i.TextImlaeiSimple,
-			&i.TextQpcHafs,
 			&i.TranslationID,
 			&i.TranslationEn,
 			&i.Transliteration,

@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"qurafy-services/db/generated"
@@ -190,25 +191,40 @@ func mapSurah(row generated.Surah) entity.Surah {
 	}
 }
 
-func mapVerseFromSurah(row generated.ListVersesBySurahRow) entity.Verse {
+// derefString mengubah kolom nullable hasil generate sqlc menjadi string biasa.
+// Nil diperlakukan sebagai string kosong, sama seperti perilaku kolom lama di
+// public.verses yang NOT NULL DEFAULT ”.
+func derefString(s pgtype.Text) string {
+	if !s.Valid {
+		return ""
+	}
+	return s.String
+}
+
+// derefInt2 mengubah kolom smallint nullable menjadi int, dengan 0 untuk NULL.
+func derefInt2(n pgtype.Int2) int {
+	if !n.Valid {
+		return 0
+	}
+	return int(n.Int16)
+}
+
+func mapVerseFromSurah(row generated.QuranVVerse) entity.Verse {
 	return entity.Verse{
 		ID:                 int(row.ID),
 		SurahID:            int(row.SurahID),
 		VerseNumber:        int(row.VerseNumber),
 		VerseKey:           row.VerseKey,
-		JuzNumber:          int(row.JuzNumber),
-		PageNumber:         int(row.PageNumber),
+		JuzNumber:          derefInt2(row.JuzNumber),
+		PageNumber:         derefInt2(row.PageNumber),
 		BismillahPre:       verseBismillahPre(int(row.SurahID), int(row.VerseNumber)),
 		TextUthmani:        row.TextUthmani,
-		TextUthmaniSimple:  row.TextUthmaniSimple,
-		TextUthmaniTajweed: row.TextUthmaniTajweed,
-		TextIndopak:        row.TextIndopak,
-		TextImlaei:         row.TextImlaei,
-		TextImlaeiSimple:   row.TextImlaeiSimple,
-		TextQpcHafs:        row.TextQpcHafs,
-		TranslationId:      row.TranslationID,
-		TranslationEn:      row.TranslationEn,
-		Transliteration:    row.Transliteration,
+		TextUthmaniTajweed: derefString(row.TextUthmaniTajweed),
+		TextIndopak:        derefString(row.TextIndopak),
+		TextImlaei:         derefString(row.TextImlaei),
+		TranslationId:      derefString(row.TranslationID),
+		TranslationEn:      derefString(row.TranslationEn),
+		Transliteration:    derefString(row.Transliteration),
 		Words:              row.Words,
 		CreatedAt:          row.CreatedAt.Time,
 	}
