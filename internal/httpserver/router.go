@@ -15,6 +15,7 @@ import (
 	appmiddleware "qurafy-services/internal/middleware"
 	notificationhandler "qurafy-services/internal/notification/handler"
 	quranhandler "qurafy-services/internal/quran/handler"
+	quranhealthhandler "qurafy-services/internal/quran/health/handler"
 	recaphandler "qurafy-services/internal/recap/handler"
 	reminderhandler "qurafy-services/internal/reminder/handler"
 	savedversehandler "qurafy-services/internal/savedverse/handler"
@@ -39,16 +40,19 @@ type Dependencies struct {
 	Khatam         *khatamhandler.Handler
 	Group          *grouphandler.Handler
 	Quran          *quranhandler.Handler
-	Settings       *settingshandler.Handler
-	SavedVerse     *savedversehandler.Handler
-	Analytics      *analyticshandler.Handler
-	Calendar       *calendarhandler.Handler
-	Recaps         *recaphandler.Handler
-	Reminders      *reminderhandler.Handler
-	Notifications  *notificationhandler.Handler
-	Subscriptions  *subscriptionhandler.Handler
-	User           *userhandler.Handler
-	RateLimiter    func(http.Handler) http.Handler
+	// QuranHealth melaporkan kesegaran data Content Sync. Boleh nil kalau
+	// sync tidak dijalankan di lingkungan ini; route-nya lalu tidak didaftarkan.
+	QuranHealth   *quranhealthhandler.Handler
+	Settings      *settingshandler.Handler
+	SavedVerse    *savedversehandler.Handler
+	Analytics     *analyticshandler.Handler
+	Calendar      *calendarhandler.Handler
+	Recaps        *recaphandler.Handler
+	Reminders     *reminderhandler.Handler
+	Notifications *notificationhandler.Handler
+	Subscriptions *subscriptionhandler.Handler
+	User          *userhandler.Handler
+	RateLimiter   func(http.Handler) http.Handler
 	// JoinRateLimiter is a stricter limiter on POST /khatam/groups/join. The
 	// display code is short (6 chars, 30 bits), so brute-forcing it must be
 	// throttled far below the general limit.
@@ -70,6 +74,13 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 	router.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		httpresponse.JSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
+
+	// Kesegaran data quran dipisah dari /healthz: /healthz dipakai load
+	// balancer dan harus tetap cepat serta sederhana, sedangkan endpoint ini
+	// menyentuh database dan kode statusnya dipakai untuk memicu alarm.
+	if dependencies.QuranHealth != nil {
+		router.Get("/healthz/quran", dependencies.QuranHealth.Status)
+	}
 
 	router.Get("/readyz", func(w http.ResponseWriter, request *http.Request) {
 		if err := dependencies.DB.Ping(request.Context()); err != nil {
