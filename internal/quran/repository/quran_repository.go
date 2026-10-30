@@ -36,7 +36,7 @@ func (r *quranRepository) ListSurahs(ctx context.Context) ([]entity.Surah, error
 
 	result := make([]entity.Surah, len(rows))
 	for i, row := range rows {
-		result[i] = mapSurah(row)
+		result[i] = mapSurahFromQuran(row)
 	}
 
 	return result, nil
@@ -51,7 +51,7 @@ func (r *quranRepository) GetSurahByID(ctx context.Context, id int) (entity.Sura
 		return entity.Surah{}, false, err
 	}
 
-	return mapSurah(row), true, nil
+	return mapSurahFromQuranOne(row), true, nil
 }
 
 func (r *quranRepository) ListVersesBySurah(ctx context.Context, surahID int) ([]entity.Verse, error) {
@@ -69,7 +69,7 @@ func (r *quranRepository) ListVersesBySurah(ctx context.Context, surahID int) ([
 }
 
 func (r *quranRepository) ListVersesByJuz(ctx context.Context, juz int) ([]entity.Verse, error) {
-	rows, err := generated.New(r.pool).ListVersesByJuz(ctx, int16(juz))
+	rows, err := generated.New(r.pool).ListVersesByJuz(ctx, pgtype.Int2{Int16: int16(juz), Valid: true})
 	if err != nil {
 		return nil, err
 	}
@@ -83,7 +83,7 @@ func (r *quranRepository) ListVersesByJuz(ctx context.Context, juz int) ([]entit
 }
 
 func (r *quranRepository) ListVersesByPage(ctx context.Context, page int) ([]entity.Verse, error) {
-	rows, err := generated.New(r.pool).ListVersesByPage(ctx, int16(page))
+	rows, err := generated.New(r.pool).ListVersesByPage(ctx, pgtype.Int2{Int16: int16(page), Valid: true})
 	if err != nil {
 		return nil, err
 	}
@@ -174,19 +174,42 @@ func (r *quranRepository) GetSurahAudioTiming(ctx context.Context, reciterID, su
 	}, true, nil
 }
 
-func mapSurah(row generated.Surah) entity.Surah {
+// mapSurahFromQuran memetakan baris quran.surahs. Bentuk kolomnya sebagian
+// nullable (name_en, name_id, revelation_place, revelation_order, start_page,
+// end_page) karena disinkronkan dari sumber luar, jadi nil diperlakukan
+// sebagai nilai kosong/0 — sama seperti tampilan sebelumnya.
+func mapSurahFromQuran(row generated.ListSurahsRow) entity.Surah {
 	return entity.Surah{
 		ID:              int(row.ID),
 		NameArabic:      row.NameArabic,
 		NameSimple:      row.NameSimple,
-		NameEn:          row.NameEn,
-		NameId:          row.NameID,
-		RevelationPlace: row.RevelationPlace,
-		RevelationOrder: int(row.RevelationOrder),
+		NameEn:          derefString(row.NameEn),
+		NameId:          derefString(row.NameID),
+		RevelationPlace: derefString(row.RevelationPlace),
+		RevelationOrder: derefInt2(row.RevelationOrder),
 		BismillahPre:    row.BismillahPre,
 		VersesCount:     int(row.VersesCount),
-		StartPage:       int(row.StartPage),
-		EndPage:         int(row.EndPage),
+		StartPage:       derefInt2(row.StartPage),
+		EndPage:         derefInt2(row.EndPage),
+		CreatedAt:       row.CreatedAt.Time,
+	}
+}
+
+// mapSurahFromQuranOne sama dengan mapSurahFromQuran, untuk GetSurahByID yang
+// menghasilkan tipe row tersendiri meski kolomnya identik.
+func mapSurahFromQuranOne(row generated.GetSurahByIDRow) entity.Surah {
+	return entity.Surah{
+		ID:              int(row.ID),
+		NameArabic:      row.NameArabic,
+		NameSimple:      row.NameSimple,
+		NameEn:          derefString(row.NameEn),
+		NameId:          derefString(row.NameID),
+		RevelationPlace: derefString(row.RevelationPlace),
+		RevelationOrder: derefInt2(row.RevelationOrder),
+		BismillahPre:    row.BismillahPre,
+		VersesCount:     int(row.VersesCount),
+		StartPage:       derefInt2(row.StartPage),
+		EndPage:         derefInt2(row.EndPage),
 		CreatedAt:       row.CreatedAt.Time,
 	}
 }
@@ -230,97 +253,85 @@ func mapVerseFromSurah(row generated.QuranVVerse) entity.Verse {
 	}
 }
 
-func mapVerseFromJuz(row generated.ListVersesByJuzRow) entity.Verse {
+func mapVerseFromJuz(row generated.QuranVVerse) entity.Verse {
 	return entity.Verse{
 		ID:                 int(row.ID),
 		SurahID:            int(row.SurahID),
 		VerseNumber:        int(row.VerseNumber),
 		VerseKey:           row.VerseKey,
-		JuzNumber:          int(row.JuzNumber),
-		PageNumber:         int(row.PageNumber),
+		JuzNumber:          derefInt2(row.JuzNumber),
+		PageNumber:         derefInt2(row.PageNumber),
 		BismillahPre:       verseBismillahPre(int(row.SurahID), int(row.VerseNumber)),
 		TextUthmani:        row.TextUthmani,
-		TextUthmaniSimple:  row.TextUthmaniSimple,
-		TextUthmaniTajweed: row.TextUthmaniTajweed,
-		TextIndopak:        row.TextIndopak,
-		TextImlaei:         row.TextImlaei,
-		TextImlaeiSimple:   row.TextImlaeiSimple,
-		TextQpcHafs:        row.TextQpcHafs,
-		TranslationId:      row.TranslationID,
-		TranslationEn:      row.TranslationEn,
-		Transliteration:    row.Transliteration,
+		TextUthmaniTajweed: derefString(row.TextUthmaniTajweed),
+		TextIndopak:        derefString(row.TextIndopak),
+		TextImlaei:         derefString(row.TextImlaei),
+		TranslationId:      derefString(row.TranslationID),
+		TranslationEn:      derefString(row.TranslationEn),
+		Transliteration:    derefString(row.Transliteration),
 		Words:              row.Words,
 		CreatedAt:          row.CreatedAt.Time,
 	}
 }
 
-func mapVerseFromPage(row generated.ListVersesByPageRow) entity.Verse {
+func mapVerseFromPage(row generated.QuranVVerse) entity.Verse {
 	return entity.Verse{
 		ID:                 int(row.ID),
 		SurahID:            int(row.SurahID),
 		VerseNumber:        int(row.VerseNumber),
 		VerseKey:           row.VerseKey,
-		JuzNumber:          int(row.JuzNumber),
-		PageNumber:         int(row.PageNumber),
+		JuzNumber:          derefInt2(row.JuzNumber),
+		PageNumber:         derefInt2(row.PageNumber),
 		BismillahPre:       verseBismillahPre(int(row.SurahID), int(row.VerseNumber)),
 		TextUthmani:        row.TextUthmani,
-		TextUthmaniSimple:  row.TextUthmaniSimple,
-		TextUthmaniTajweed: row.TextUthmaniTajweed,
-		TextIndopak:        row.TextIndopak,
-		TextImlaei:         row.TextImlaei,
-		TextImlaeiSimple:   row.TextImlaeiSimple,
-		TextQpcHafs:        row.TextQpcHafs,
-		TranslationId:      row.TranslationID,
-		TranslationEn:      row.TranslationEn,
-		Transliteration:    row.Transliteration,
+		TextUthmaniTajweed: derefString(row.TextUthmaniTajweed),
+		TextIndopak:        derefString(row.TextIndopak),
+		TextImlaei:         derefString(row.TextImlaei),
+		TranslationId:      derefString(row.TranslationID),
+		TranslationEn:      derefString(row.TranslationEn),
+		Transliteration:    derefString(row.Transliteration),
 		Words:              row.Words,
 		CreatedAt:          row.CreatedAt.Time,
 	}
 }
 
-func mapVerseFromRange(row generated.ListVersesByGlobalRangeRow) entity.Verse {
+func mapVerseFromRange(row generated.QuranVVerse) entity.Verse {
 	return entity.Verse{
 		ID:                 int(row.ID),
 		SurahID:            int(row.SurahID),
 		VerseNumber:        int(row.VerseNumber),
 		VerseKey:           row.VerseKey,
-		JuzNumber:          int(row.JuzNumber),
-		PageNumber:         int(row.PageNumber),
+		JuzNumber:          derefInt2(row.JuzNumber),
+		PageNumber:         derefInt2(row.PageNumber),
 		BismillahPre:       verseBismillahPre(int(row.SurahID), int(row.VerseNumber)),
 		TextUthmani:        row.TextUthmani,
-		TextUthmaniSimple:  row.TextUthmaniSimple,
-		TextUthmaniTajweed: row.TextUthmaniTajweed,
-		TextIndopak:        row.TextIndopak,
-		TextImlaei:         row.TextImlaei,
-		TextImlaeiSimple:   row.TextImlaeiSimple,
-		TextQpcHafs:        row.TextQpcHafs,
-		TranslationId:      row.TranslationID,
-		TranslationEn:      row.TranslationEn,
-		Transliteration:    row.Transliteration,
+		TextUthmaniTajweed: derefString(row.TextUthmaniTajweed),
+		TextIndopak:        derefString(row.TextIndopak),
+		TextImlaei:         derefString(row.TextImlaei),
+		TranslationId:      derefString(row.TranslationID),
+		TranslationEn:      derefString(row.TranslationEn),
+		Transliteration:    derefString(row.Transliteration),
 		Words:              row.Words,
 		CreatedAt:          row.CreatedAt.Time,
 	}
 }
 
-func mapVerseFromKey(row generated.GetVerseByKeyRow) entity.Verse {
+func mapVerseFromKey(row generated.QuranVVerse) entity.Verse {
 	return entity.Verse{
 		ID:                 int(row.ID),
 		SurahID:            int(row.SurahID),
 		VerseNumber:        int(row.VerseNumber),
 		VerseKey:           row.VerseKey,
-		JuzNumber:          int(row.JuzNumber),
-		PageNumber:         int(row.PageNumber),
+		JuzNumber:          derefInt2(row.JuzNumber),
+		PageNumber:         derefInt2(row.PageNumber),
 		BismillahPre:       verseBismillahPre(int(row.SurahID), int(row.VerseNumber)),
 		TextUthmani:        row.TextUthmani,
-		TextUthmaniSimple:  row.TextUthmaniSimple,
-		TextUthmaniTajweed: row.TextUthmaniTajweed,
-		TextIndopak:        row.TextIndopak,
-		TextImlaei:         row.TextImlaei,
-		TextImlaeiSimple:   row.TextImlaeiSimple,
-		TextQpcHafs:        row.TextQpcHafs,
-		TranslationId:      row.TranslationID,
-		TranslationEn:      row.TranslationEn,
-		Transliteration:    row.Transliteration,
+		TextUthmaniTajweed: derefString(row.TextUthmaniTajweed),
+		TextIndopak:        derefString(row.TextIndopak),
+		TextImlaei:         derefString(row.TextImlaei),
+		TranslationId:      derefString(row.TranslationID),
+		TranslationEn:      derefString(row.TranslationEn),
+		Transliteration:    derefString(row.Transliteration),
 		Words:              row.Words,
 		CreatedAt:          row.CreatedAt.Time,
 	}
@@ -371,7 +382,7 @@ func (r *quranRepository) GetHikmahVersePoolEntry(
 		VerseKey:      row.VerseKey,
 		SurahID:       int(row.SurahID),
 		VerseNumber:   int(row.VerseNumber),
-		TranslationID: row.TranslationID,
+		TranslationID: derefString(row.TranslationID),
 		SurahName:     row.NameSimple,
 	}, true, nil
 }
