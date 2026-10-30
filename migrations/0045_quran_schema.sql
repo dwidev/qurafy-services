@@ -162,6 +162,88 @@ CREATE INDEX IF NOT EXISTS build_log_recent_idx ON quran.build_log (built_at DES
 -- +goose StatementEnd
 
 -- +goose StatementBegin
+-- Watermark build delta: kapan terakhir sebuah resource group dirakit ulang.
+--
+-- Tanpa tabel ini, setiap perubahan sekecil apa pun memicu rebuild seluruh
+-- Layer B (~31 detik, 29 detik di antaranya untuk audio yang tidak berubah).
+-- Dengan watermark, incremental hanya memproses record qf_raw yang
+-- synced_at-nya lebih baru.
+--
+-- Baris tidak ada berarti "belum pernah dibangun" — build pertama selalu penuh.
+CREATE TABLE IF NOT EXISTS quran.build_watermark (
+    resource_group text NOT NULL,
+    resource_id    text NOT NULL,
+    -- Waktu MULAI build terakhir yang sukses, bukan waktu selesai. Lihat
+    -- komentar saveWatermark di internal/quran/build/watermark.go: memakai
+    -- waktu selesai akan membuat record yang masuk di tengah build hilang
+    -- untuk selamanya.
+    last_built_at  timestamptz NOT NULL,
+    row_count      integer NOT NULL DEFAULT 0,
+    updated_at     timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (resource_group, resource_id)
+);
+-- +goose StatementEnd
+
+-- +goose StatementBegin
+COMMENT ON TABLE quran.build_watermark IS
+    'Penanda build delta. last_built_at = waktu MULAI build sukses terakhir; record qf_raw dengan synced_at lebih baru akan diproses pada build berikutnya.';
+-- +goose StatementEnd
+
+-- +goose StatementBegin
+-- Index untuk pencarian delta build.
+--
+-- Build delta mencari "kata mana yang transliterasi/artinya berubah" lewat
+-- word_id, lalu menelusuri verse_key-nya di record word. Tanpa index ini,
+-- setiap build memindai seluruh 171.910 arti kata + 77.429 transliterasi,
+-- sehingga delta kehilangan gunanya.
+--
+-- Sebelumnya hanya ada (resource_group, resource_id, record_type) dan primary
+-- key — keduanya tidak membantu pencarian berdasarkan data->>'word_id'.
+CREATE INDEX IF NOT EXISTS record_word_id_idx
+    ON qf_raw.record (((data->>'word_id')::bigint))
+    WHERE record_type IN ('word_by_word_transliterations', 'word_by_word_translations');
+-- +goose StatementEnd
+
+-- +goose StatementBegin
+-- Dipakai changedVerseKeys untuk mencari record yang berubah berdasarkan
+-- record_type, serta olah mushaf_page.
+CREATE INDEX IF NOT EXISTS record_synced_at_idx
+    ON qf_raw.record (record_type, synced_at);
+-- +goose StatementEnd
+
+-- +goose StatementBegin
+-- Pemetaan qari internal ke resource QF chapter_recitations.
+--
+-- Untuk tujuh qari yang dipakai sekarang, ID qari internal KEBETULAN sama
+-- dengan ID resource chapter_recitations QF:
+--
+--   reciter 12 = chapter_recitations:12  Al-Husary Muallim
+--   reciter  2 = chapter_recitations:2   AbdulBaset Murattal
+--   ...
+--
+-- Tapi itu kebetulan, bukan jaminan. Kalau QF menambah qari di awal daftar,
+-- penyamaan ID akan membuat audio menempel ke qari yang salah tanpa error.
+-- Karena itu pemetaan ditulis eksplisit di sini, dan builder memakai kolom
+-- ini — bukan menyamakan angka.
+--
+-- Diverifikasi dari audio_url chapter 1 tiap resource saat sinkronisasi
+-- (dokumentasi lengkap: plan §0.3).
+UPDATE public.reciters AS r
+SET qf_chapter_recitation_id = m.recitation_id
+FROM (VALUES
+    (2,  2),   -- AbdulBaset AbdulSamad      / Murattal
+    (3,  3),   -- Abdur-Rahman as-Sudais     / Murattal
+    (4,  4),   -- Abu Bakr al-Shatri         / Murattal
+    (6,  6),   -- Mahmoud Khalil Al-Husary   / Murattal
+    (7,  7),   -- Mishari Rashid al-Afasy    / Murattal
+    (9,  9),   -- Mohamed Siddiq al-Minshawi / Murattal
+    (12, 12)   -- Mahmoud Khalil Al-Husary   / Muallim
+) AS m(reciter_id, recitation_id)
+WHERE r.id = m.reciter_id
+  AND r.qf_chapter_recitation_id IS DISTINCT FROM m.recitation_id;
+-- +goose StatementEnd
+
+-- +goose StatementBegin
 -- View kompatibilitas: bentuknya mengikuti public.verses supaya query lama bisa
 -- diarahkan ke sini dengan perubahan minimal.
 --
@@ -191,8 +273,14 @@ LEFT JOIN quran.translations ten ON ten.verse_key = v.verse_key AND ten.resource
 
 -- +goose Down
 -- +goose StatementBegin
+DROP INDEX IF EXISTS qf_raw.record_synced_at_idx;
+DROP INDEX IF EXISTS qf_raw.record_word_id_idx;
 DROP VIEW IF EXISTS quran.v_verses;
+DROP TABLE IF EXISTS quran.build_watermark;
 DROP TABLE IF EXISTS quran.build_log;
+UPDATE public.reciters
+SET qf_chapter_recitation_id = NULL
+WHERE id IN (2, 3, 4, 6, 7, 9, 12);
 ALTER TABLE public.reciters DROP COLUMN IF EXISTS qf_chapter_recitation_id;
 DROP TABLE IF EXISTS quran.surah_audio_timings;
 DROP TABLE IF EXISTS quran.translations;
