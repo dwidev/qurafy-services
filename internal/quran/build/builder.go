@@ -18,6 +18,7 @@ package build
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -139,20 +140,39 @@ func (b *Builder) Run(ctx context.Context) (Result, error) {
 	// Langkah yang tidak punya perubahan sama sekali dilewati tanpa transaksi:
 	// membuka transaksi dan DELETE untuk nol baris hanya membuang waktu dan
 	// mengunci tabel.
+	//
+	// Kegagalan satu langkah TIDAK menghentikan langkah lain. Tiap langkah
+	// memakai transaksinya sendiri, jadi kegagalan sudah terisolasi di level
+	// data — meneruskannya ke langkah berikutnya hanya memperbesar kerusakan:
+	// satu record audio cacat dari QF pernah membuat terjemahan dan view tidak
+	// pernah dibangun, padahal keduanya tidak ada hubungannya.
+	//
+	// Semua kegagalan dikumpulkan dan dikembalikan bersama, supaya pemanggil
+	// tetap tahu jumlah langkah yang gagal.
+	var failures []error
 	for _, s := range steps {
 		n, err := b.inTx(ctx, s.group, s.id, startedAt, s.run)
 		if err != nil {
-			return res, err
+			failures = append(failures, err)
+			continue
 		}
 		*s.count = n
 	}
 
 	// View dibuat ulang setiap kali: ini murah (beberapa milidetik) dan
 	// menjaga agar definisinya selalu mengikuti kode terbaru.
+	//
+	// Dibuat walau ada langkah yang gagal: view hanya membaca tabel, dan
+	// aplikasi lebih baik mendapat data sebagian daripada endpoint error
+	// total. Definisinya juga tidak bergantung pada isi tabel.
 	if _, err := b.inTx(ctx, "quran", "v_verses", startedAt, func(ctx context.Context, tx pgx.Tx) (int, error) {
 		return 0, b.ensureView(ctx, tx)
 	}); err != nil {
-		return res, err
+		failures = append(failures, err)
+	}
+
+	if len(failures) > 0 {
+		return res, errors.Join(failures...)
 	}
 
 	res.Duration = b.now().Sub(start)
@@ -278,6 +298,15 @@ func (b *Builder) inTx(
 
 // logBuild mencatat kegagalan di luar transaksi yang gagal.
 func (b *Builder) logBuild(group, id string, n int, d time.Duration, cause error) {
+	// Dicetak juga ke stdout, bukan hanya disimpan ke tabel.
+	//
+	// Tanpa ini, build yang gagal hanya meninggalkan baris di quran.build_log
+	// dan log proses berhenti begitu saja setelah langkah terakhir yang
+	// berhasil. Saat dijalankan manual lewat `docker exec`, gejalanya persis
+	// seperti "build berhenti tanpa alasan" — penyebabnya harus dicari dengan
+	// query SQL ke tabel yang bahkan tidak diketahui keberadaannya.
+	b.log.Error("build gagal", "group", group, "id", id, "durasi", d.String(), "error", cause)
+
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 

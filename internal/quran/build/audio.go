@@ -26,6 +26,16 @@ import (
 const audioUpsertSQL = `
 WITH berkas AS (
 	-- Satu berkas audio per (recitation, surah).
+	--
+	-- jsonb_typeof dipakai untuk membuang record yang field-nya berisi JSON
+	-- null. QF mengirim setidaknya satu record seperti itu:
+	--
+	--     {"file_name": "Dua.mp3", "audio_url": null, "chapter_id": null, ...}
+	--
+	-- Record itu tidak bisa dipetakan ke surah mana pun. Tanpa penyaringan ini
+	-- cast menghasilkan SQL NULL, INSERT gagal karena surah_id NOT NULL, dan
+	-- seluruh build audio — 798 baris yang sah — ikut batal hanya karena satu
+	-- baris sampah.
 	SELECT (data->>'audio_recitation_id')::int      AS recitation_id,
 	       (data->>'chapter_id')::int               AS surah_id,
 	       data->>'audio_url'                       AS audio_url,
@@ -33,6 +43,8 @@ WITH berkas AS (
 	FROM qf_raw.record
 	WHERE resource_group = 'chapter_recitations'
 	  AND record_type = 'chapter_audio_file'
+	  AND jsonb_typeof(data->'audio_recitation_id') = 'number'
+	  AND jsonb_typeof(data->'chapter_id') = 'number'
 	  AND ($2::int IS NULL OR (data->>'audio_recitation_id')::int = $2::int)
 	  AND ($3::int IS NULL OR (data->>'chapter_id')::int = $3::int)
 ),
@@ -47,6 +59,8 @@ segmen AS (
 	FROM qf_raw.record
 	WHERE resource_group = 'chapter_recitations'
 	  AND record_type = 'audio_segment'
+	  AND jsonb_typeof(data->'audio_recitation_id') = 'number'
+	  AND jsonb_typeof(data->'chapter_id') = 'number'
 	  AND ($2::int IS NULL OR (data->>'audio_recitation_id')::int = $2::int)
 	  AND ($3::int IS NULL OR (data->>'chapter_id')::int = $3::int)
 	GROUP BY 1, 2
@@ -86,6 +100,18 @@ func (b *Builder) buildAudioStep(ctx context.Context, tx pgx.Tx, wm map[string]t
 	}
 
 	// Pasangan qari/surah yang salah satu record-nya berubah.
+	//
+	// `data ? 'chapter_id'` hanya memeriksa KEY-nya ada, bukan nilainya terisi.
+	// QF mengirim sebagian record dengan nilai JSON `null`:
+	//
+	//     {"audio_recitation_id": 12, "chapter_id": null}
+	//
+	// Cast `(data->>'chapter_id')::int` atas nilai itu menghasilkan SQL NULL,
+	// dan rows.Scan ke int gagal dengan "cannot scan NULL into *int" — build
+	// audio berhenti total hanya karena satu record dari 44.451. Baris seperti
+	// ini tidak bisa dipasangkan ke surah mana pun, jadi disaring di SQL,
+	// bukan di Go: menyaring di Go setelah scan tidak mungkin, karena
+	// kegagalannya justru terjadi saat scan.
 	rows, err := tx.Query(ctx, `
 		SELECT DISTINCT (data->>'audio_recitation_id')::int, (data->>'chapter_id')::int
 		FROM qf_raw.record
@@ -93,6 +119,8 @@ func (b *Builder) buildAudioStep(ctx context.Context, tx pgx.Tx, wm map[string]t
 		  AND record_type IN ('chapter_audio_file', 'audio_segment')
 		  AND synced_at > $1
 		  AND data ? 'audio_recitation_id' AND data ? 'chapter_id'
+		  AND jsonb_typeof(data->'audio_recitation_id') = 'number'
+		  AND jsonb_typeof(data->'chapter_id') = 'number'
 	`, since)
 	if err != nil {
 		return 0, fmt.Errorf("kumpulkan audio berubah: %w", err)
