@@ -340,9 +340,9 @@ Konfirmasi: prelive **tidak** memuat 114 surah. Semua uji paritas penuh (Langkah
 
 | # | Keputusan | Status | Alasan |
 | :-- | :-- | :-- | :-- |
-| 3.1 | `id` = indeks global 1..6236 | **Terbukti pada 293 ayat pertama (4,7% cakupan)** | Lihat verifikasi 0.4. Sisa 5.943 ayat butuh snapshot `quran_core` atau akses production. |
-| 3.2 | Mushaf 604 halaman Madani | **Belum** | `mushafs:*` belum diuji; prelive 2 surah tidak cukup untuk membandingkan distribusi halaman. |
-| 3.3 | Terjemahan lewat `quran.translations` | **Sebagian** | Resource 33 ✓ snapshot ada. Resource 20 ✗ snapshot tidak ada — blocker. |
+| 3.1 | `id` = indeks global 1..6236 | **Terbukti penuh — 6236/6236 ayat (100%)** | Diverifikasi 2026-10-30 terhadap `qf_raw.record` `quran_core:1` setelah sync penuh: `id` dan `juz_number` cocok 100%, `quran.verses.id` berurutan 1..6236 tanpa lubang. Lihat `docs/quran/alur-data-quran.md` §5.3 untuk query pembuktian. |
+| 3.2 | Mushaf 604 halaman Madani | **Terbukti penuh** | Diverifikasi 2026-10-30: 6236 ayat, `page_number` tanpa NULL, rentang 1..604 dengan 604 halaman unik. Halaman awal juz sesuai acuan Madani (juz 1 = 1, juz 15 = 282, juz 30 = 582). |
+| 3.3 | Terjemahan lewat `quran.translations` | **Terbukti penuh** | Diverifikasi 2026-10-30: resource 33 (Kemenag, Indonesia) dan 20 (Saheeh International, Inggris) masing-masing **6236 baris**, tanpa teks kosong, dan tidak ada satu pun ayat yang kehilangan salah satunya. |
 
 #### 0.4 Bukti awal Opsi A: `verse_id` QF vs `verses.id` lokal
 

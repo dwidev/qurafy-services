@@ -18,9 +18,11 @@ INSERT INTO qf_raw.sync_subscription (resource_group, resource_id, enabled, note
     -- halaman, cocok dengan mushaf fisik produk.
     ('mushafs', '2', true, 'Acuan page_number; QCF V1 = Mushaf Madinah 1405 H'),
 
-    -- Terjemahan: Inggris (33) dan Indonesia (20), keduanya disimpan (D4).
-    ('translations', '33', true, 'Terjemahan Inggris — untuk pool hikmah & fallback'),
-    ('translations', '20', true, 'Terjemahan Indonesia'),
+    -- Terjemahan: Indonesia 33 = Kemenag, Inggris 20 = Saheeh International.
+    -- Keduanya disimpan (D4). Pemetaan ini harus sama dengan
+    -- build.translationResources dan definisi quran.v_verses.
+    ('translations', '33', true, 'Terjemahan Indonesia (Kemenag) — untuk pool hikmah & fallback'),
+    ('translations', '20', true, 'Terjemahan Inggris (Saheeh International)'),
 
     -- Audio per surah. Satu baris per qari; dipetakan lewat
     -- reciters.qf_chapter_recitation_id (3.7), bukan menebak ID sama.
