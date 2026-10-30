@@ -14,28 +14,40 @@ import (
 // translations:33. Karena itu bootstrap dipecah menjadi satu request per
 // resource. Tanpa ini hanya satu resource yang pernah tersinkron.
 //
+// Nilai kembalian ketiga `kosong` hanya terisi pada bootstrap: resource yang
+// tidak mengembalikan mutasi apa pun (di prelive memang ada beberapa).
+//
 // INCREMENTAL: satu request cukup. QF mengembalikan mutasi untuk semua resource
 // dalam filter, lengkap dengan next_page_url bila berhalaman. Token yang
 // disimpan adalah token halaman TERAKHIR — token halaman awal menunjuk ke
 // posisi di tengah siklus, dan menyimpannya berarti melewati sisa halaman.
-func (w *Worker) fetchAll(ctx context.Context, filter Filter, state State, bootstrap bool) ([]Mutation, int, string, error) {
+func (w *Worker) fetchAll(ctx context.Context, filter Filter, state State, bootstrap bool) ([]Mutation, int, string, []Subscription, error) {
 	if bootstrap {
 		return w.fetchBootstrap(ctx, filter)
 	}
 
-	return w.fetchPages(ctx, buildSyncPath(filter, false, derefToken(state.SyncToken), w.cfg.PerPage))
+	changes, pages, token, err := w.fetchPages(ctx, buildSyncPath(filter, false, derefToken(state.SyncToken), w.cfg.PerPage))
+
+	return changes, pages, token, nil, err
 }
 
 // fetchBootstrap mengambil satu resource per request.
-func (w *Worker) fetchBootstrap(ctx context.Context, filter Filter) ([]Mutation, int, string, error) {
+//
+// Mengembalikan juga daftar resource yang tidak menghasilkan mutasi apa pun.
+// Itu BUKAN kegagalan: prelive hanya punya 9 dari 14 resource yang kita
+// langganan, sisanya (quran_core:1, translations:20, word_by_word_*) memang
+// tidak ada di sana. Worker tetap harus melaporkannya, karena pada production
+// daftar yang kosong berarti ada yang salah.
+func (w *Worker) fetchBootstrap(ctx context.Context, filter Filter) ([]Mutation, int, string, []Subscription, error) {
 	var changes []Mutation
 	pages := 0
 	var lastToken string
+	var kosong []Subscription
 
 	for _, sub := range filter.Subscriptions {
 		select {
 		case <-ctx.Done():
-			return nil, pages, "", ctx.Err()
+			return nil, pages, "", nil, ctx.Err()
 		default:
 		}
 
@@ -43,7 +55,7 @@ func (w *Worker) fetchBootstrap(ctx context.Context, filter Filter) ([]Mutation,
 
 		mutasi, n, token, err := w.fetchPages(ctx, buildSyncPath(single, true, "", w.cfg.PerPage))
 		if err != nil {
-			return nil, pages, "", fmt.Errorf("bootstrap %s:%s: %w", sub.ResourceGroup, sub.ResourceID, err)
+			return nil, pages, "", nil, fmt.Errorf("bootstrap %s:%s: %w", sub.ResourceGroup, sub.ResourceID, err)
 		}
 
 		pages += n
@@ -51,13 +63,17 @@ func (w *Worker) fetchBootstrap(ctx context.Context, filter Filter) ([]Mutation,
 		if token != "" {
 			lastToken = token
 		}
+
+		if len(mutasi) == 0 {
+			kosong = append(kosong, sub)
+		}
 	}
 
 	if lastToken == "" {
-		return nil, pages, "", fmt.Errorf("QF tidak mengembalikan next_sync_token")
+		return nil, pages, "", kosong, fmt.Errorf("QF tidak mengembalikan next_sync_token")
 	}
 
-	return changes, pages, lastToken, nil
+	return changes, pages, lastToken, kosong, nil
 }
 
 // fetchPages mengikuti satu rantai halaman sampai habis.

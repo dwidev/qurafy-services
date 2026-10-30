@@ -1775,6 +1775,29 @@ Token kedaluwarsa juga diuji: QF membalas **`410 resync_required`**. Worker mena
 
 **Catatan izin:** worker **menulis** ke `qf_raw`, sedangkan `appuser` hanya boleh membaca schema itu. Karena itu `make sync-quran` memakai `DATABASE_URL_MIGRATOR`. Ini terkonfirmasi saat test integrasi pertama gagal dengan `permission denied for table record` ketika memakai kredensial `appuser`.
 
+#### Temuan tambahan: prelive hanya punya 9 dari 14 resource
+
+Diverifikasi langsung ke kedua environment, per resource:
+
+| Environment | Resource tersedia |
+| :-- | :-- |
+| production | **14/14** |
+| prelive | **9/14** |
+
+Yang **tidak ada di prelive**: `quran_core:1`, `translations:20`, `word_by_word_translations:59`, `word_by_word_translations:100`, `word_by_word_transliterations:60`.
+
+QF membalas `200` dengan `mutations: []` untuk resource yang tidak ada — **bukan error**. Akibatnya run terlihat berhasil (`status=ok`, `halaman=14`) padahal hanya 9 yang tersinkron. Ini yang membuat `perubahan=9, snapshot=9` muncul dua kali dan sempat dicurigai sebagai bug worker.
+
+Penanganan (migrasi `0044`):
+
+- `Result.MissingResources` dan kolom `qf_raw.sync_run.missing_resources` mencatat resource yang tidak menjawab.
+- Worker **tidak** menggagalkan siklus — kalau digagalkan, prelive tidak akan pernah bisa sync sama sekali.
+- Ditulis sebagai `WARN` di log dan tampil sebagai kolom `hilang` + daftar lengkap di `make sync-quran-status`.
+
+**Pada production kolom itu harus kosong.** Kalau tidak kosong, artinya ada resource yang hilang dari production dan itu perlu diselidiki.
+
+Konsekuensi untuk Langkah 5 dan seterusnya: pengujian Layer B yang butuh `quran_core:1` **tidak bisa memakai prelive**. Uji tersebut harus ke production.
+
 ---
 
 ### Langkah 5 — Layer B: `quran` Schema + Builder

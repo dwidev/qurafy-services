@@ -87,6 +87,22 @@ type Result struct {
 	ChangesCount   int
 	SnapshotsCount int
 	Skipped        bool
+
+	// MissingResources berisi resource langganan yang tidak mengembalikan
+	// mutasi apa pun saat bootstrap. Di prelive ini normal (hanya 9 dari 14
+	// resource yang ada); di production seharusnya kosong.
+	MissingResources []Subscription
+}
+
+// subscriptionStrings mengubah daftar langganan menjadi ["group:id", ...] untuk
+// log dan kolom teks.
+func subscriptionStrings(subs []Subscription) []string {
+	out := make([]string, 0, len(subs))
+	for _, s := range subs {
+		out = append(out, s.ResourceGroup+":"+s.ResourceID)
+	}
+
+	return out
 }
 
 // Run menjalankan satu siklus sync lengkap.
@@ -183,13 +199,28 @@ func (w *Worker) cycle(ctx context.Context, filter Filter, state State, bootstra
 	// Siklus berjalan dalam satu transaksi. Ada dua pengecualian yang disengaja:
 	// pengambilan halaman sync dan snapshot dilakukan di luar transaksi supaya
 	// tidak menahan koneksi selama panggilan HTTP; penerapannya tetap di dalam.
-	changes, pages, token, err := w.fetchAll(ctx, filter, state, bootstrap)
+	changes, pages, token, kosong, err := w.fetchAll(ctx, filter, state, bootstrap)
 	if err != nil {
 		w.fail(ctx, runID, err)
 		return res, err
 	}
 	res.PagesFetched = pages
 	res.ChangesCount = len(changes)
+	res.MissingResources = kosong
+
+	// Resource yang tidak mengembalikan mutasi saat bootstrap dilaporkan, tapi
+	// tidak menggagalkan siklus. Di prelive hanya 9 dari 14 resource yang ada,
+	// dan itu kondisi normal: yang tidak ada memang tidak ada. Kalau digagalkan,
+	// prelive tidak akan pernah bisa sync sama sekali.
+	//
+	// Pada production daftar ini seharusnya kosong. Kalau tidak, penyebabnya
+	// akan terlihat di log dan di kolom missing_resources pada sync_run.
+	if len(kosong) > 0 {
+		w.log.Warn("bootstrap: sebagian resource tidak ada di QF",
+			"environment", w.cfg.Environment,
+			"jumlah", len(kosong), "dari", len(filter.Subscriptions),
+			"resource", subscriptionStrings(kosong))
+	}
 
 	// Terapkan urut sequence. Halaman datang berurutan, tapi QF tidak menjamin
 	// itu — dan urutan yang salah menghasilkan data salah tanpa error.
@@ -250,7 +281,13 @@ func (w *Worker) cycle(ctx context.Context, filter Filter, state State, bootstra
 		return res, fmt.Errorf("commit: %w", err)
 	}
 
-	if err := w.runs.Finish(ctx, runID, StatusOK, res.PagesFetched, res.ChangesCount, res.SnapshotsCount, nil); err != nil {
+	if err := w.runs.Finish(ctx, runID, RunOutcome{
+		Status:    StatusOK,
+		Pages:     res.PagesFetched,
+		Changes:   res.ChangesCount,
+		Snapshots: res.SnapshotsCount,
+		Missing:   subscriptionStrings(res.MissingResources),
+	}); err != nil {
 		// Data sudah tersimpan; gagal menutup catatan run tidak membatalkannya.
 		w.log.Error("sync berhasil tapi gagal menutup sync_run", "run_id", runID, "error", err)
 	}
@@ -273,7 +310,7 @@ func (w *Worker) fail(ctx context.Context, runID int64, cause error) {
 	if err := w.states.SaveFailure(bg, w.cfg.Environment, msg, w.nowFunc()); err != nil {
 		w.log.Error("gagal mencatat kegagalan ke sync_state", "error", err)
 	}
-	if err := w.runs.Finish(bg, runID, StatusFailed, 0, 0, 0, &msg); err != nil {
+	if err := w.runs.Finish(bg, runID, RunOutcome{Status: StatusFailed, Error: &msg}); err != nil {
 		w.log.Error("gagal menutup sync_run", "error", err)
 	}
 

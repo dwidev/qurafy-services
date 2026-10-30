@@ -167,11 +167,29 @@ func printStatus(ctx context.Context, pool *pgxpool.Pool) error {
 	}
 
 	fmt.Println("\nrun terakhir:")
-	fmt.Printf("%-6s %-12s %-8s %-8s %-6s %-6s %-6s %s\n",
-		"id", "environment", "mode", "status", "hal", "ubah", "snap", "error")
+	fmt.Printf("%-6s %-11s %-11s %-7s %-4s %-5s %-5s %-8s %s\n",
+		"id", "environment", "mode", "status", "hal", "ubah", "snap", "hilang", "error")
 	for _, r := range recent {
-		fmt.Printf("%-6d %-12s %-8s %-8s %-6d %-6d %-6d %s\n",
-			r.ID, r.Environment, r.Mode, r.Status, r.PagesFetched, r.ChangesCount, r.SnapshotsCount, derefOr(r.Error, "-"))
+		hilang := "-"
+		if len(r.MissingResources) > 0 {
+			hilang = fmt.Sprintf("%d", len(r.MissingResources))
+		}
+		fmt.Printf("%-6d %-11s %-11s %-7s %-4d %-5d %-5d %-8s %s\n",
+			r.ID, r.Environment, r.Mode, r.Status, r.PagesFetched, r.ChangesCount,
+			r.SnapshotsCount, hilang, derefOr(r.Error, "-"))
+	}
+
+	// Resource yang tidak ada di environment ini ditampilkan lengkap: angka
+	// saja tidak cukup untuk tahu mana yang perlu dibereskan.
+	for _, r := range recent {
+		if len(r.MissingResources) == 0 {
+			continue
+		}
+		fmt.Printf("\nrun %d (%s): %d resource tidak ada di QF:\n",
+			r.ID, r.Environment, len(r.MissingResources))
+		for _, m := range r.MissingResources {
+			fmt.Printf("  - %s\n", m)
+		}
 	}
 
 	return nil
