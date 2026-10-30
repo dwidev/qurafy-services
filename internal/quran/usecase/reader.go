@@ -317,11 +317,10 @@ func formatVerseMap(v entity.Verse, recitationID int, segments [][]any) map[stri
 		audioMap["segments"] = segments
 	}
 
-	// Default text is Uthmani, with additional specialized script fields
-	qpcHafs := v.TextQpcHafs
-	if qpcHafs == "" {
-		qpcHafs = v.TextUthmani
-	}
+	// Default text is Uthmani. Script khusus (uthmani_simple, imlaei_simple,
+	// qpc_hafs) tidak lagi tersedia: ketiganya tidak ada di Content Sync QF dan
+	// tidak dirender aplikasi, jadi tidak dibuat di quran.verses.
+	// Lihat migrations/0044_quran_schema.sql.
 
 	resMap := map[string]any{
 		"id":              v.ID,
@@ -332,7 +331,7 @@ func formatVerseMap(v entity.Verse, recitationID int, segments [][]any) map[stri
 		"juzNumber":       v.JuzNumber,
 		"bismillahPre":    v.BismillahPre,
 		"textUthmani":     v.TextUthmani,
-		"qpcUthmaniHafs":  qpcHafs,
+		"qpcUthmaniHafs":  v.TextUthmani,
 		"transliteration": v.Transliteration,
 		"words":           wordsParsed,
 		"translations": []map[string]any{
@@ -342,9 +341,6 @@ func formatVerseMap(v entity.Verse, recitationID int, segments [][]any) map[stri
 		"audio": audioMap,
 	}
 
-	if v.TextUthmaniSimple != "" {
-		resMap["textUthmaniSimple"] = v.TextUthmaniSimple
-	}
 	if v.TextUthmaniTajweed != "" {
 		resMap["textUthmaniTajweed"] = v.TextUthmaniTajweed
 	}
@@ -353,9 +349,6 @@ func formatVerseMap(v entity.Verse, recitationID int, segments [][]any) map[stri
 	}
 	if v.TextImlaei != "" {
 		resMap["textImlaei"] = v.TextImlaei
-	}
-	if v.TextImlaeiSimple != "" {
-		resMap["textImlaeiSimple"] = v.TextImlaeiSimple
 	}
 
 	return resMap

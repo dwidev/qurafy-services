@@ -15,13 +15,12 @@ SELECT
     v.text_uthmani,
     v.text_indopak,
     v.text_imlaei,
-    v.text_uthmani_simple,
     v.text_uthmani_tajweed,
     v.translation_id,
     v.translation_en,
     v.transliteration
 FROM user_saved_verses sv
-LEFT JOIN verses v ON v.verse_key = sv.verse_key
+LEFT JOIN quran.v_verses v ON v.verse_key = sv.verse_key
 WHERE sv.id = $1 AND sv.user_id = $2;
 
 -- name: GetSavedVerseByTypeAndVerse :one
@@ -41,13 +40,12 @@ SELECT
     v.text_uthmani,
     v.text_indopak,
     v.text_imlaei,
-    v.text_uthmani_simple,
     v.text_uthmani_tajweed,
     v.translation_id,
     v.translation_en,
     v.transliteration
 FROM user_saved_verses sv
-LEFT JOIN verses v ON v.verse_key = sv.verse_key
+LEFT JOIN quran.v_verses v ON v.verse_key = sv.verse_key
 WHERE sv.user_id = $1 AND sv.surah_number = $2 AND sv.verse_number = $3 AND sv.type = $4;
 
 -- name: ListSavedVerses :many
@@ -67,13 +65,12 @@ SELECT
     v.text_uthmani,
     v.text_indopak,
     v.text_imlaei,
-    v.text_uthmani_simple,
     v.text_uthmani_tajweed,
     v.translation_id,
     v.translation_en,
     v.transliteration
 FROM user_saved_verses sv
-LEFT JOIN verses v ON v.verse_key = sv.verse_key
+LEFT JOIN quran.v_verses v ON v.verse_key = sv.verse_key
 WHERE sv.user_id = $1
   AND (sqlc.narg('type')::saved_verse_type IS NULL OR sv.type = sqlc.narg('type')::saved_verse_type)
 ORDER BY sv.created_at DESC
@@ -127,13 +124,12 @@ SELECT
     v.text_uthmani,
     v.text_indopak,
     v.text_imlaei,
-    v.text_uthmani_simple,
     v.text_uthmani_tajweed,
     v.translation_id,
     v.translation_en,
     v.transliteration
 FROM upserted sv
-LEFT JOIN verses v ON v.verse_key = sv.verse_key;
+LEFT JOIN quran.v_verses v ON v.verse_key = sv.verse_key;
 
 -- name: InsertSavedVerseFavorite :one
 WITH inserted AS (
@@ -167,13 +163,12 @@ SELECT
     v.text_uthmani,
     v.text_indopak,
     v.text_imlaei,
-    v.text_uthmani_simple,
     v.text_uthmani_tajweed,
     v.translation_id,
     v.translation_en,
     v.transliteration
 FROM inserted sv
-LEFT JOIN verses v ON v.verse_key = sv.verse_key;
+LEFT JOIN quran.v_verses v ON v.verse_key = sv.verse_key;
 
 -- name: DeleteSavedVerseByID :exec
 DELETE FROM user_saved_verses
@@ -209,13 +204,12 @@ SELECT
     v.text_uthmani,
     v.text_indopak,
     v.text_imlaei,
-    v.text_uthmani_simple,
     v.text_uthmani_tajweed,
     v.translation_id,
     v.translation_en,
     v.transliteration
 FROM updated sv
-LEFT JOIN verses v ON v.verse_key = sv.verse_key;
+LEFT JOIN quran.v_verses v ON v.verse_key = sv.verse_key;
 
 -- name: ListSavedVersesStatusBySurah :many
 SELECT verse_number, type

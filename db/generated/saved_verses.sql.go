@@ -86,13 +86,12 @@ SELECT
     v.text_uthmani,
     v.text_indopak,
     v.text_imlaei,
-    v.text_uthmani_simple,
     v.text_uthmani_tajweed,
     v.translation_id,
     v.translation_en,
     v.transliteration
 FROM user_saved_verses sv
-LEFT JOIN verses v ON v.verse_key = sv.verse_key
+LEFT JOIN quran.v_verses v ON v.verse_key = sv.verse_key
 WHERE sv.id = $1 AND sv.user_id = $2
 `
 
@@ -117,7 +116,6 @@ type GetSavedVerseByIDRow struct {
 	TextUthmani        pgtype.Text
 	TextIndopak        pgtype.Text
 	TextImlaei         pgtype.Text
-	TextUthmaniSimple  pgtype.Text
 	TextUthmaniTajweed pgtype.Text
 	TranslationID      pgtype.Text
 	TranslationEn      pgtype.Text
@@ -143,7 +141,6 @@ func (q *Queries) GetSavedVerseByID(ctx context.Context, arg GetSavedVerseByIDPa
 		&i.TextUthmani,
 		&i.TextIndopak,
 		&i.TextImlaei,
-		&i.TextUthmaniSimple,
 		&i.TextUthmaniTajweed,
 		&i.TranslationID,
 		&i.TranslationEn,
@@ -169,13 +166,12 @@ SELECT
     v.text_uthmani,
     v.text_indopak,
     v.text_imlaei,
-    v.text_uthmani_simple,
     v.text_uthmani_tajweed,
     v.translation_id,
     v.translation_en,
     v.transliteration
 FROM user_saved_verses sv
-LEFT JOIN verses v ON v.verse_key = sv.verse_key
+LEFT JOIN quran.v_verses v ON v.verse_key = sv.verse_key
 WHERE sv.user_id = $1 AND sv.surah_number = $2 AND sv.verse_number = $3 AND sv.type = $4
 `
 
@@ -202,7 +198,6 @@ type GetSavedVerseByTypeAndVerseRow struct {
 	TextUthmani        pgtype.Text
 	TextIndopak        pgtype.Text
 	TextImlaei         pgtype.Text
-	TextUthmaniSimple  pgtype.Text
 	TextUthmaniTajweed pgtype.Text
 	TranslationID      pgtype.Text
 	TranslationEn      pgtype.Text
@@ -233,7 +228,6 @@ func (q *Queries) GetSavedVerseByTypeAndVerse(ctx context.Context, arg GetSavedV
 		&i.TextUthmani,
 		&i.TextIndopak,
 		&i.TextImlaei,
-		&i.TextUthmaniSimple,
 		&i.TextUthmaniTajweed,
 		&i.TranslationID,
 		&i.TranslationEn,
@@ -274,13 +268,12 @@ SELECT
     v.text_uthmani,
     v.text_indopak,
     v.text_imlaei,
-    v.text_uthmani_simple,
     v.text_uthmani_tajweed,
     v.translation_id,
     v.translation_en,
     v.transliteration
 FROM inserted sv
-LEFT JOIN verses v ON v.verse_key = sv.verse_key
+LEFT JOIN quran.v_verses v ON v.verse_key = sv.verse_key
 `
 
 type InsertSavedVerseFavoriteParams struct {
@@ -309,7 +302,6 @@ type InsertSavedVerseFavoriteRow struct {
 	TextUthmani        pgtype.Text
 	TextIndopak        pgtype.Text
 	TextImlaei         pgtype.Text
-	TextUthmaniSimple  pgtype.Text
 	TextUthmaniTajweed pgtype.Text
 	TranslationID      pgtype.Text
 	TranslationEn      pgtype.Text
@@ -343,7 +335,6 @@ func (q *Queries) InsertSavedVerseFavorite(ctx context.Context, arg InsertSavedV
 		&i.TextUthmani,
 		&i.TextIndopak,
 		&i.TextImlaei,
-		&i.TextUthmaniSimple,
 		&i.TextUthmaniTajweed,
 		&i.TranslationID,
 		&i.TranslationEn,
@@ -369,13 +360,12 @@ SELECT
     v.text_uthmani,
     v.text_indopak,
     v.text_imlaei,
-    v.text_uthmani_simple,
     v.text_uthmani_tajweed,
     v.translation_id,
     v.translation_en,
     v.transliteration
 FROM user_saved_verses sv
-LEFT JOIN verses v ON v.verse_key = sv.verse_key
+LEFT JOIN quran.v_verses v ON v.verse_key = sv.verse_key
 WHERE sv.user_id = $1
   AND ($4::saved_verse_type IS NULL OR sv.type = $4::saved_verse_type)
 ORDER BY sv.created_at DESC
@@ -405,7 +395,6 @@ type ListSavedVersesRow struct {
 	TextUthmani        pgtype.Text
 	TextIndopak        pgtype.Text
 	TextImlaei         pgtype.Text
-	TextUthmaniSimple  pgtype.Text
 	TextUthmaniTajweed pgtype.Text
 	TranslationID      pgtype.Text
 	TranslationEn      pgtype.Text
@@ -442,7 +431,6 @@ func (q *Queries) ListSavedVerses(ctx context.Context, arg ListSavedVersesParams
 			&i.TextUthmani,
 			&i.TextIndopak,
 			&i.TextImlaei,
-			&i.TextUthmaniSimple,
 			&i.TextUthmaniTajweed,
 			&i.TranslationID,
 			&i.TranslationEn,
@@ -517,13 +505,12 @@ SELECT
     v.text_uthmani,
     v.text_indopak,
     v.text_imlaei,
-    v.text_uthmani_simple,
     v.text_uthmani_tajweed,
     v.translation_id,
     v.translation_en,
     v.transliteration
 FROM updated sv
-LEFT JOIN verses v ON v.verse_key = sv.verse_key
+LEFT JOIN quran.v_verses v ON v.verse_key = sv.verse_key
 `
 
 type UpdateSavedVerseNoteParams struct {
@@ -548,7 +535,6 @@ type UpdateSavedVerseNoteRow struct {
 	TextUthmani        pgtype.Text
 	TextIndopak        pgtype.Text
 	TextImlaei         pgtype.Text
-	TextUthmaniSimple  pgtype.Text
 	TextUthmaniTajweed pgtype.Text
 	TranslationID      pgtype.Text
 	TranslationEn      pgtype.Text
@@ -574,7 +560,6 @@ func (q *Queries) UpdateSavedVerseNote(ctx context.Context, arg UpdateSavedVerse
 		&i.TextUthmani,
 		&i.TextIndopak,
 		&i.TextImlaei,
-		&i.TextUthmaniSimple,
 		&i.TextUthmaniTajweed,
 		&i.TranslationID,
 		&i.TranslationEn,
@@ -623,13 +608,12 @@ SELECT
     v.text_uthmani,
     v.text_indopak,
     v.text_imlaei,
-    v.text_uthmani_simple,
     v.text_uthmani_tajweed,
     v.translation_id,
     v.translation_en,
     v.transliteration
 FROM upserted sv
-LEFT JOIN verses v ON v.verse_key = sv.verse_key
+LEFT JOIN quran.v_verses v ON v.verse_key = sv.verse_key
 `
 
 type UpsertSavedVerseBookmarkParams struct {
@@ -659,7 +643,6 @@ type UpsertSavedVerseBookmarkRow struct {
 	TextUthmani        pgtype.Text
 	TextIndopak        pgtype.Text
 	TextImlaei         pgtype.Text
-	TextUthmaniSimple  pgtype.Text
 	TextUthmaniTajweed pgtype.Text
 	TranslationID      pgtype.Text
 	TranslationEn      pgtype.Text
@@ -697,7 +680,6 @@ func (q *Queries) UpsertSavedVerseBookmark(ctx context.Context, arg UpsertSavedV
 		&i.TextUthmani,
 		&i.TextIndopak,
 		&i.TextImlaei,
-		&i.TextUthmaniSimple,
 		&i.TextUthmaniTajweed,
 		&i.TranslationID,
 		&i.TranslationEn,

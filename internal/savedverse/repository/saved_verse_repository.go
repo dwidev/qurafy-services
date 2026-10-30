@@ -296,7 +296,6 @@ func mapGetSavedVerseByIDRow(row generated.GetSavedVerseByIDRow) entity.SavedVer
 		TextUthmani:        row.TextUthmani.String,
 		TextIndopak:        row.TextIndopak.String,
 		TextImlaei:         row.TextImlaei.String,
-		TextUthmaniSimple:  row.TextUthmaniSimple.String,
 		TextUthmaniTajweed: row.TextUthmaniTajweed.String,
 		TranslationID:      row.TranslationID.String,
 		TranslationEn:      row.TranslationEn.String,
@@ -327,7 +326,6 @@ func mapGetSavedVerseByTypeAndVerseRow(row generated.GetSavedVerseByTypeAndVerse
 		TextUthmani:        row.TextUthmani.String,
 		TextIndopak:        row.TextIndopak.String,
 		TextImlaei:         row.TextImlaei.String,
-		TextUthmaniSimple:  row.TextUthmaniSimple.String,
 		TextUthmaniTajweed: row.TextUthmaniTajweed.String,
 		TranslationID:      row.TranslationID.String,
 		TranslationEn:      row.TranslationEn.String,
@@ -358,7 +356,6 @@ func mapListSavedVersesRow(row generated.ListSavedVersesRow) entity.SavedVerse {
 		TextUthmani:        row.TextUthmani.String,
 		TextIndopak:        row.TextIndopak.String,
 		TextImlaei:         row.TextImlaei.String,
-		TextUthmaniSimple:  row.TextUthmaniSimple.String,
 		TextUthmaniTajweed: row.TextUthmaniTajweed.String,
 		TranslationID:      row.TranslationID.String,
 		TranslationEn:      row.TranslationEn.String,
@@ -376,7 +373,7 @@ func savedVerseFromUpsertBookmarkRow(row generated.UpsertSavedVerseBookmarkRow) 
 		row.ID, row.UserID, row.SurahNumber, row.VerseNumber, row.VerseKey,
 		row.PageNumber, row.JuzNumber, row.SurahName, row.Type, row.Note,
 		row.CreatedAt, row.UpdatedAt,
-		row.TextUthmani, row.TextIndopak, row.TextImlaei, row.TextUthmaniSimple,
+		row.TextUthmani, row.TextIndopak, row.TextImlaei,
 		row.TextUthmaniTajweed, row.TranslationID, row.TranslationEn, row.Transliteration,
 	)
 }
@@ -386,7 +383,7 @@ func savedVerseFromInsertFavoriteRow(row generated.InsertSavedVerseFavoriteRow) 
 		row.ID, row.UserID, row.SurahNumber, row.VerseNumber, row.VerseKey,
 		row.PageNumber, row.JuzNumber, row.SurahName, row.Type, row.Note,
 		row.CreatedAt, row.UpdatedAt,
-		row.TextUthmani, row.TextIndopak, row.TextImlaei, row.TextUthmaniSimple,
+		row.TextUthmani, row.TextIndopak, row.TextImlaei,
 		row.TextUthmaniTajweed, row.TranslationID, row.TranslationEn, row.Transliteration,
 	)
 }
@@ -396,7 +393,7 @@ func savedVerseFromUpdateNoteRow(row generated.UpdateSavedVerseNoteRow) entity.S
 		row.ID, row.UserID, row.SurahNumber, row.VerseNumber, row.VerseKey,
 		row.PageNumber, row.JuzNumber, row.SurahName, row.Type, row.Note,
 		row.CreatedAt, row.UpdatedAt,
-		row.TextUthmani, row.TextIndopak, row.TextImlaei, row.TextUthmaniSimple,
+		row.TextUthmani, row.TextIndopak, row.TextImlaei,
 		row.TextUthmaniTajweed, row.TranslationID, row.TranslationEn, row.Transliteration,
 	)
 }
@@ -410,7 +407,7 @@ func assembleSavedVerse(
 	verseType generated.SavedVerseType,
 	note pgtype.Text,
 	createdAt, updatedAt pgtype.Timestamptz,
-	textUthmani, textIndopak, textImlaei, textUthmaniSimple, textUthmaniTajweed pgtype.Text,
+	textUthmani, textIndopak, textImlaei, textUthmaniTajweed pgtype.Text,
 	translationID, translationEn, transliteration pgtype.Text,
 ) entity.SavedVerse {
 	var notePtr *string
@@ -433,7 +430,6 @@ func assembleSavedVerse(
 		TextUthmani:        textUthmani.String,
 		TextIndopak:        textIndopak.String,
 		TextImlaei:         textImlaei.String,
-		TextUthmaniSimple:  textUthmaniSimple.String,
 		TextUthmaniTajweed: textUthmaniTajweed.String,
 		TranslationID:      translationID.String,
 		TranslationEn:      translationEn.String,

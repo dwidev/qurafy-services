@@ -27,7 +27,6 @@ type SavedVerse struct {
 	TextUthmani        string         `json:"textUthmani,omitempty"`
 	TextIndopak        string         `json:"textIndopak,omitempty"`
 	TextImlaei         string         `json:"textImlaei,omitempty"`
-	TextUthmaniSimple  string         `json:"textUthmaniSimple,omitempty"`
 	TextUthmaniTajweed string         `json:"textUthmaniTajweed,omitempty"`
 	TranslationID      string         `json:"translationId,omitempty"`
 	TranslationEn      string         `json:"translationEn,omitempty"`

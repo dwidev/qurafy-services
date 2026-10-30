@@ -32,12 +32,9 @@ type Verse struct {
 	// carries it, so a cross-surah list can tell where to print the line.
 	BismillahPre       bool            `json:"bismillahPre"`
 	TextUthmani        string          `json:"textUthmani"`
-	TextUthmaniSimple  string          `json:"textUthmaniSimple"`
 	TextUthmaniTajweed string          `json:"textUthmaniTajweed"`
 	TextIndopak        string          `json:"textIndopak"`
 	TextImlaei         string          `json:"textImlaei"`
-	TextImlaeiSimple   string          `json:"textImlaeiSimple"`
-	TextQpcHafs        string          `json:"textQpcHafs"`
 	TranslationId      string          `json:"translationId"`
 	TranslationEn      string          `json:"translationEn"`
 	Transliteration    string          `json:"transliteration"`
