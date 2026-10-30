@@ -36,11 +36,20 @@ var translationResources = []struct {
 // text dan isinya disimpan terstruktur di footnotes. Versi lama membuang
 // foot_notes sama sekali, sehingga 825 ayat (Indonesia) dan 1613 ayat
 // (Inggris) kehilangan catatan kaki tanpa jejak.
+//
+// PENTING — kenapa "<sup[^>]*>[^<]*</sup>" dan bukan "<sup[^>]*>.*?</sup>":
+// PostgreSQL TIDAK punya lazy quantifier. Menulis ".*?" di sana tidak berarti
+// "sesedikit mungkin"; tanda ? dibaca sebagai kuantifier opsional atas .*,
+// sehingga polanya jadi greedy. Akibatnya penggantian menghapus dari <sup>
+// PERTAMA sampai </sup> TERAKHIR — ikut membuang seluruh terjemahan di
+// antaranya. Ini bukan teori: dengan pola lama, 311 ayat Inggris terpotong,
+// mis. 10:106 dari 140 karakter menjadi "And do not invoke" (17 karakter).
+// [^<]* berhenti tepat di batas tag, jadi hanya penandanya yang dibuang.
 const translationsUpsertSQL = `
 INSERT INTO quran.translations (resource_id, verse_key, text, footnotes, synced_at)
 SELECT (data->>'resource_id')::int,
        data->>'verse_key',
-       btrim(regexp_replace(data->>'text', '<sup[^>]*>.*?</sup>', '', 'g')),
+       btrim(regexp_replace(data->>'text', '<sup[^>]*>[^<]*</sup>', '', 'g')),
        COALESCE(data->'foot_notes', '[]'::jsonb),
        $1
 FROM qf_raw.record

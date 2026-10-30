@@ -167,6 +167,15 @@ func TestBuildStripsFootnoteMarkers(t *testing.T) {
 	pool := poolTest(t)
 	ctx := context.Background()
 
+	// Watermark dihapus dulu supaya build ini PASTI penuh. Tanpa ini build
+	// berjalan sebagai delta: kalau tidak ada record qf_raw yang berubah,
+	// langkah translations dilewati dan tabel tetap berisi hasil build
+	// sebelumnya — sehingga kerusakan pada regex tidak akan terlihat, karena
+	// yang dibandingkan adalah data lama dengan dirinya sendiri.
+	if _, err := pool.Exec(ctx, `DELETE FROM quran.build_watermark`); err != nil {
+		t.Fatalf("hapus watermark: %v", err)
+	}
+
 	b := build.New(pool, namesFake(), testLogger())
 	if _, err := b.Run(ctx); err != nil {
 		t.Fatalf("build: %v", err)
@@ -190,6 +199,36 @@ func TestBuildStripsFootnoteMarkers(t *testing.T) {
 	}
 	if adaFootnote == 0 {
 		t.Error("tidak ada satu pun footnote tersimpan; seharusnya ada 825 ayat")
+	}
+
+	// Membuang penanda <sup> tidak boleh ikut membuang teks terjemahan.
+	//
+	// Ini regresi yang pernah lolos: pola "<sup[^>]*>.*?</sup>" dikira lazy
+	// padahal PostgreSQL membacanya greedy, sehingga dari <sup> pertama sampai
+	// </sup> terakhir terhapus — 311 ayat Inggris terpotong (10:106 tinggal
+	// "And do not invoke"). Test lama hanya memeriksa footnote tersimpan dan
+	// tidak adanya tag, jadi tidak menangkapnya. Yang dibandingkan di sini
+	// adalah panjang teks: setelah tag dibuang, sisanya harus tetap jauh lebih
+	// panjang daripada sekadar potongan sebelum <sup> pertama.
+	var terpotong int
+	if err := pool.QueryRow(ctx, `
+		SELECT count(*)
+		FROM quran.translations t
+		JOIN (
+			SELECT data->>'verse_key' AS verse_key,
+			       (data->>'resource_id')::int AS resource_id,
+			       -- teks asli tanpa SELURUH penanda <sup>, dihitung per tag
+			       btrim(regexp_replace(data->>'text', '<sup[^>]*>[^<]*</sup>', '', 'g')) AS seharusnya
+			FROM qf_raw.record
+			WHERE resource_group = 'translations' AND record_type = 'translations'
+		) r ON r.verse_key = t.verse_key AND r.resource_id = t.resource_id
+		WHERE t.text <> r.seharusnya
+	`).Scan(&terpotong); err != nil {
+		t.Fatalf("periksa keutuhan teks: %v", err)
+	}
+	if terpotong != 0 {
+		t.Errorf("%d terjemahan tidak sama dengan teks asli setelah tag dibuang "+
+			"(penanda <sup> mungkin dihapus terlalu banyak)", terpotong)
 	}
 }
 
