@@ -5,7 +5,7 @@ GO ?= go
 GO_CMD := GOCACHE=$(CURDIR)/tmp/go-build $(GO)
 TEST_PKGS := ./internal/... ./pkg/... ./cmd/api
 
-.PHONY: help sync-quran sync-quran-status sync-quran-reset up run dev build test cover cover-html vet fmt check down restart logs logs-db logs-redis ps config migrate-up migrate-down migrate-reset migrate-status seed-quran uat-down uat-up uat-up-api
+.PHONY: help sync-quran sync-quran-status sync-quran-reset up run dev build test cover cover-html vet fmt check down restart logs logs-db logs-redis ps config migrate-up migrate-down migrate-reset migrate-status uat-down uat-up uat-up-api
 
 help:
 	@echo "Qurafy backend commands:"
@@ -22,7 +22,6 @@ help:
 	@echo "  make migrate-down         Roll back the latest migration"
 	@echo "  make migrate-reset        Roll back ALL migrations to initial zero state"
 	@echo "  make migrate-status       Show migration status"
-	@echo "  make seed-quran           Seed Quran master data (surahs, verses, audio timings)"
 	@echo "  make sync-quran           Sync QF Content Sync into qf_raw (one run)"
 	@echo "  make sync-quran SYNC_ENV=.env.production"
 	@echo "                            Same, loading QF credentials from that env file"
@@ -142,9 +141,6 @@ sync-quran-status:
 # Kosongkan qf_raw supaya sync bisa diuji dari nol.
 sync-quran-reset:
 	@bash scripts/reset_qf_raw.sh
-
-seed-quran:
-	@$(GO_CMD) run ./cmd/seed_quran
 
 uat-down:
 	@docker compose --env-file .env.uat -f deploy/uat/docker-compose.yaml down

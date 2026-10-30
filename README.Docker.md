@@ -17,9 +17,10 @@ Binary yang dihasilkan:
 
 - `qurafy-app` — API (`./cmd/api`), ini yang jadi `CMD`
 - `qurafy-migrator` — runner migrasi (`./cmd/migrate`)
-- `qurafy-seeder` — seeder Quran (`./cmd/seed_quran`)
+- `qurafy-quran-sync` — worker Content Sync (`./cmd/quran_sync`), dijalankan
+  sebagai service terpisah `quran-sync` di UAT
 
-Image hanya membawa `qurafy-app` sebagai proses utama; dua binary lain tersedia untuk dijalankan sebagai one-off (mis. `docker compose run --rm api ./qurafy-migrator up`). Folder `migrations/` ikut disalin.
+Image hanya membawa `qurafy-app` sebagai proses utama; binary lain tersedia untuk dijalankan sebagai one-off (mis. `docker compose run --rm api ./qurafy-migrator up`) atau sebagai service tersendiri (`quran-sync`). Folder `migrations/` ikut disalin.
 
 Container berjalan sebagai **non-root** (`appuser`) dan listen di port `5000` (default `EXPOSE`).
 

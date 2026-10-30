@@ -119,6 +119,20 @@ jobs:
                 gzip -c "$DUMP_TMP" > "$BACKUP_FILE"
                 rm -f "$DUMP_TMP"
                 echo "Backup verified: $BACKUP_FILE"
+
+                # Retensi: simpan 10 backup terakhir saja.
+                #
+                # Tanpa ini backup menumpuk tanpa batas dan suatu saat memenuhi
+                # disk server. Angka 10 dipilih supaya masih ada beberapa
+                # restore point ke belakang kalau masalah baru ketahuan beberapa
+                # deploy kemudian, tanpa menyimpan versi yang sudah jauh usang.
+                #
+                # Berkas dihapus berdasarkan waktu modifikasi, bukan nama, karena
+                # nama memuat tag image yang bisa saja tidak berurutan.
+                ls -1t /opt/qurafy/backups/*.sql.gz 2>/dev/null \
+                    | tail -n +11 \
+                    | xargs -r rm -f
+                echo "Backups retained: $(ls -1 /opt/qurafy/backups/*.sql.gz 2>/dev/null | wc -l)"
             else
                 echo "No existing postgres container found — skipping backup (first deploy)"
             fi
