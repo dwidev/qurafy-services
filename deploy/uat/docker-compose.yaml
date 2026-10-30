@@ -96,6 +96,11 @@ services:
       - DATABASE_URL_MIGRATOR=${DATABASE_URL_MIGRATOR}
       # Flag ini yang menentukan worker mau jalan atau tidak: cmd/quran_sync
       # berhenti dengan galat kalau nilainya false.
+      #
+      # Daftar di bawah sengaja HANYA variabel yang dibaca worker. config.LoadSync
+      # memvalidasi sebatas ini; memakai config.Load (yang dipakai api) akan
+      # menuntut PORT, JWT_SECRET, dan variabel API lain yang tidak pernah
+      # disentuh worker.
       - QURAN_DATA_ENABLED=${QURAN_DATA_ENABLED}
       # Jam sync harian waktu WIB. Worker menunggu sampai jam ini, jadi jadwal
       # tidak bergeser walau container di-restart.
