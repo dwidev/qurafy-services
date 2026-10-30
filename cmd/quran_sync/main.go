@@ -9,7 +9,7 @@
 //
 //	quran_sync                 # satu siklus sync
 //	quran_sync -status         # tampilkan keadaan terakhir, tanpa sync
-//	quran_sync -loop 6h        # sync berulang (untuk container tanpa cron)
+//	quran_sync -at 00:00       # sync tiap hari pukul 00:00 WIB
 package main
 
 import (
@@ -33,6 +33,14 @@ import (
 	"qurafy-services/internal/quran/sync"
 )
 
+// WIBTimeZone adalah zona acuan untuk jadwal -at.
+//
+// Dipatok tetap UTC+7, bukan dimuat dari tzdata: WIB tidak pernah memakai
+// daylight saving, jadi offset-nya konstan sepanjang tahun. Memuat zona dari
+// tzdata akan membuat perilaku bergantung pada isi image, dan kesalahan tzdata
+// di container akan menggeser jam sync tanpa terlihat.
+var WIBTimeZone = time.FixedZone("WIB", 7*60*60)
+
 func main() {
 	_ = godotenv.Load(".env.local", ".env.uat", ".env")
 
@@ -49,16 +57,54 @@ func main() {
 	}
 
 	statusOnly := flag.Bool("status", false, "tampilkan keadaan sync terakhir lalu keluar")
-	loop := flag.Duration("loop", 0, "ulangi sync setiap durasi ini (0 = sekali jalan)")
+	at := flag.String("at", "", "jalankan sync tiap hari pada jam ini, format HH:MM waktu WIB (mis. 00:00)")
 	flag.Parse()
 
-	if err := run(*statusOnly, *loop); err != nil {
+	dailyAt, hasDailyAt, err := parseDailyAt(*at)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "quran_sync: %v\n", err)
+		os.Exit(2)
+	}
+
+	if err := run(*statusOnly, dailyAt, hasDailyAt); err != nil {
 		fmt.Fprintf(os.Stderr, "quran_sync: %v\n", err)
 		os.Exit(1)
 	}
 }
 
-func run(statusOnly bool, loop time.Duration) error {
+// parseDailyAt membaca jam harian dari string HH:MM.
+//
+// String kosong berarti tidak memakai jadwal harian: worker menjalankan satu
+// siklus lalu keluar. Jam 00:00 sengaja DITERIMA — tengah malam adalah jadwal
+// yang diinginkan, dan menolaknya sebagai "kosong" akan membuat fitur ini tidak
+// bisa dipakai untuk tujuan utamanya.
+func parseDailyAt(at string) (time.Duration, bool, error) {
+	if at == "" {
+		return 0, false, nil
+	}
+
+	hour, minute, err := parseHHMM(at)
+	if err != nil {
+		return 0, false, err
+	}
+
+	return time.Duration(hour)*time.Hour + time.Duration(minute)*time.Minute, true, nil
+}
+
+// parseHHMM memecah "HH:MM" menjadi jam dan menit, dengan validasi ketat.
+//
+// time.Parse("15:04") dipakai karena ia menolak nilai di luar rentang (25:00,
+// 00:99) tanpa perlu pemeriksaan manual.
+func parseHHMM(at string) (int, int, error) {
+	t, err := time.Parse("15:04", at)
+	if err != nil {
+		return 0, 0, fmt.Errorf("format -at harus HH:MM (mis. 00:00), diterima %q", at)
+	}
+
+	return t.Hour(), t.Minute(), nil
+}
+
+func run(statusOnly bool, dailyAt time.Duration, hasDailyAt bool) error {
 	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 
 	cfg, err := config.Load()
@@ -123,28 +169,101 @@ func run(statusOnly bool, loop time.Duration) error {
 		log.Warn("pemetaan qari belum lengkap; build Layer B dimatikan", "terpetakan", len(mapped), "butuh", 7)
 	}
 
-	if loop <= 0 {
-		_, err := worker.Run(ctx)
-		return err
+	if hasDailyAt {
+		return runDaily(ctx, worker, log, dailyAt)
 	}
 
-	log.Info("worker sync mulai", "interval", loop)
-	ticker := time.NewTicker(loop)
-	defer ticker.Stop()
+	// Tanpa -at: satu siklus lalu keluar. Ini jalur untuk dijalankan manual,
+	// misalnya saat perlu sync sekarang juga tanpa menunggu tengah malam.
+	_, err = worker.Run(ctx)
+	return err
+}
 
+// runDaily menjalankan sync sekali sehari pada jam tertentu waktu WIB.
+//
+// Siklus PERTAMA sengaja menunggu jadwal, tidak langsung jalan. Alasannya: kalau
+// container di-restart pukul 15:00, sync langsung di pukul 15:00 lalu juga pukul
+// 00:00 keesokan harinya — selang 9 jam, bukan 24. Akibatnya jadwal bergeser
+// setiap kali deploy, dan tujuan "selalu tengah malam" tidak tercapai.
+//
+// Data yang sudah ada tetap dipakai aplikasi selama menunggu, jadi menunggu
+// tidak membuat aplikasi kosong. Kalau memang perlu sync sekarang juga, jalankan
+// `./qurafy-quran-sync` tanpa flag — itu satu siklus lalu keluar.
+//
+// Sesi menunggu dipotong per menit supaya SIGTERM tidak tertahan sampai
+// tengah malam, dan supaya jam sistem yang berubah (NTP) cepat terdeteksi.
+func runDaily(ctx context.Context, worker *sync.Worker, log *slog.Logger, dailyAt time.Duration) error {
 	for {
+		now := time.Now().In(WIBTimeZone)
+		next := nextDailyRun(now, dailyAt)
+		wait := next.Sub(now)
+
+		log.Info("sync harian dijadwalkan",
+			"berikutnya", next.Format(time.RFC3339),
+			"menunggu", wait.Round(time.Minute).String())
+
+		if !sleepUntil(ctx, next) {
+			log.Info("worker sync berhenti")
+			return nil
+		}
+
 		if _, err := worker.Run(ctx); err != nil && !errors.Is(err, sync.ErrAlreadyRunning) {
-			// Kegagalan satu siklus tidak menghentikan worker: siklus berikutnya
-			// mencoba lagi dengan token yang masih menunjuk posisi terakhir yang
-			// data-datanya benar.
 			log.Error("siklus sync gagal", "error", err)
 		}
 
+		// Jeda kecil setelah sync selesai. Tanpa ini, kalau sync selesai tepat
+		// sebelum jam jadwal (mis. mulai 23:59:58 dan selesai 00:00:03), putaran
+		// berikutnya akan menghitung "jadwal hari ini" sebagai sudah lewat dan
+		// menjadwalkan besok — benar. Tapi kalau selisihnya hanya beberapa
+		// milidetik, ia bisa menghitung mundur ke detik yang sama dan sync dua
+		// kali berturut-turut. Jeda ini menutup kemungkinan itu.
 		select {
 		case <-ctx.Done():
 			log.Info("worker sync berhenti")
 			return nil
-		case <-ticker.C:
+		case <-time.After(time.Minute):
+		}
+	}
+}
+
+// nextDailyRun mengembalikan titik waktu berikutnya pada dailyAt WIB.
+//
+// Kalau jam jadwal hari ini belum lewat, ia mengembalikan hari ini. Kalau sudah
+// lewat (atau tepat sama), ia mengembalikan besok.
+func nextDailyRun(now time.Time, dailyAt time.Duration) time.Time {
+	hour, minute := int(dailyAt.Hours()), int(dailyAt.Minutes())%60
+
+	target := time.Date(now.Year(), now.Month(), now.Day(),
+		hour, minute, 0, 0, now.Location())
+
+	if !target.After(now) {
+		// AddDate, bukan Add(24*time.Hour): panjang hari bisa 23 atau 25 jam
+		// pada zona ber-DST, dan menambah 24 jam akan menggeser jam jadwal.
+		// WIB tidak ber-DST, tapi aturan ini tetap dipakai supaya kodenya benar
+		// kalau zona acuannya kelak berubah.
+		target = target.AddDate(0, 0, 1)
+	}
+
+	return target
+}
+
+// sleepUntil menunggu sampai target, mengembalikan false kalau context selesai.
+func sleepUntil(ctx context.Context, target time.Time) bool {
+	for {
+		remaining := time.Until(target)
+		if remaining <= 0 {
+			return true
+		}
+
+		step := remaining
+		if step > time.Minute {
+			step = time.Minute
+		}
+
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(step):
 		}
 	}
 }

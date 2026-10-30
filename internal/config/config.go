@@ -91,7 +91,6 @@ type Config struct {
 	QuranClientID     string
 	QuranClientSecret string
 	QuranDataEnabled  bool
-	QuranSyncInterval time.Duration
 }
 
 // Load reads the environment and reports every problem it finds at once, so a
@@ -186,7 +185,6 @@ func Load() (Config, error) {
 	// nilai lain wajib ada — kalau tidak, worker akan start lalu gagal di
 	// request pertama, jauh dari penyebabnya.
 	quranDataEnabled := optionalBool("QURAN_DATA_ENABLED")
-	quranSyncInterval := optionalSecondsDefault("QURAN_SYNC_INTERVAL_SECONDS", 6*time.Hour)
 
 	quranAPIBaseURL := optionalEnv("QURAN_API_BASE_URL")
 	quranAuthURL := optionalEnv("QURAN_API_AUTH_URL")
@@ -209,13 +207,6 @@ func Load() (Config, error) {
 		problems = collect(problems, err)
 
 		problems = collect(problems, validateQuranEndpoints(quranAPIBaseURL, quranAuthURL))
-	}
-
-	if quranDataEnabled && quranSyncInterval <= 0 {
-		problems = collect(problems, fmt.Errorf(
-			"QURAN_SYNC_INTERVAL_SECONDS must be positive when QURAN_DATA_ENABLED is true: %s",
-			quranSyncInterval,
-		))
 	}
 
 	// A catch-up window shorter than the tick can never observe a due reminder
@@ -300,7 +291,6 @@ func Load() (Config, error) {
 		QuranClientID:     quranClientID,
 		QuranClientSecret: quranClientSecret,
 		QuranDataEnabled:  quranDataEnabled,
-		QuranSyncInterval: quranSyncInterval,
 	}, nil
 }
 

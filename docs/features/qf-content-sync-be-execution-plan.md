@@ -1527,9 +1527,9 @@ Tambah test: `juzStart` setiap juz harus = ayat pertama dengan `juz_number` ters
 
 | File | Perubahan |
 | :-- | :-- |
-| `internal/config/config.go` | ✅ Field `QuranAPIBaseURL`, `QuranAuthURL`, `QuranClientID`, `QuranClientSecret`, `QuranDataEnabled`, `QuranSyncInterval`. Keempat pertama wajib **hanya saat** `QURAN_DATA_ENABLED=true`, memakai pola `problems = collect(...)` yang sudah ada. Ditambah `validateQuranEndpoints`. |
+| `internal/config/config.go` | ✅ Field `QuranAPIBaseURL`, `QuranAuthURL`, `QuranClientID`, `QuranClientSecret`, `QuranDataEnabled`. Keempat pertama wajib **hanya saat** `QURAN_DATA_ENABLED=true`, memakai pola `problems = collect(...)` yang sudah ada. Ditambah `validateQuranEndpoints`. |
 | `internal/config/config_test.go` | ✅ Test endpoint: pasangan production/prelive, campuran ditolak, path bukan `/content/api/v4` ditolak, host tak dikenal ditolak |
-| `.env.example` | ✅ Tambah `QURAN_DATA_ENABLED`, `QURAN_SYNC_INTERVAL_SECONDS` |
+| `.env.example` | ✅ Tambah `QURAN_DATA_ENABLED`, `QURAN_SYNC_DAILY_AT` |
 | `internal/quran/foundation/client.go` | ✅ Retry sekali saat 401 (`invalidateToken` lalu `doGet`), `MinInterval` untuk rate limit |
 | `internal/quran/foundation/snapshot.go` | ✅ Sudah ada sejak Langkah 0 |
 | `internal/quran/foundation/client_test.go` | ✅ 8 test: cache token (1 panggilan untuk 5 request), 401 retry tepat sekali dengan token baru, 401 menetap diteruskan, throttle, body non-JSON ditolak, base URL non-Content-Sync ditolak |
@@ -1538,7 +1538,7 @@ Tambah test: `juzStart` setiap juz harus = ayat pertama dengan `juz_number` ters
 
 1. **`QURAN_DATA_ENABLED` opsional, bawaan false.** Rencana awal menyebut 4 key wajib. Kalau dibuat wajib tanpa syarat, setiap deployment lokal harus punya kredensial QF hanya untuk start API — padahal worker sync belum ada. Kredensial baru diwajibkan saat flag itu true.
 2. **Nama key auth: `QURAN_API_AUTH_URL`**, bukan `QURAN_AUTH_URL`. Mengikuti yang sudah tertulis di `.env.example` dan dipakai `cmd/qf-poc`.
-3. **`QURAN_SYNC_INTERVAL_SECONDS` bawaan 6 jam** kalau kosong.
+3. **Jadwal sync harian, bukan interval.** Rencana awal memakai `QURAN_SYNC_INTERVAL_SECONDS` (bawaan 6 jam). Diganti `QURAN_SYNC_DAILY_AT=00:00` karena interval bergeser tiap restart container, sedangkan jadwal jam dinding tidak. `-loop` dihapus dari `cmd/quran_sync`; yang tersisa hanya `-at`. QF sendiri menyatakan frekuensi aman 24 jam (batas terms: 7 hari), jadi sekali sehari masih jauh di dalam batas.
 4. **`validateQuranEndpoints` tidak ada di rencana awal.** Ditambahkan karena mencampur base URL production dengan auth prelive tidak gagal secara jelas: token prelive ditolak production sebagai 401 yang terlihat seperti kredensial salah. Ditolak saat start, dengan kedua environment disebut di pesan.
 
 **Catatan:** paket ini dipakai `cmd/qf-poc` (alat POC Langkah 0). Setelah perubahan ini `go run ./cmd/qf-poc verify` masih 19/19 resource berhasil.

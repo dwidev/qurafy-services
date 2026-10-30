@@ -15,7 +15,7 @@ Data quran mengalir dalam tiga tahap. Gambar ini yang perlu Anda pegang sebelum 
 ```
         Quran Foundation (QF) API
                   │
-                  │  ① Content Sync (worker, tiap 6 jam)
+                  │  ① Content Sync (worker, tiap hari 00:00 WIB)
                   ▼
         ┌──────────────────┐
         │  qf_raw.*        │  Layer A — cermin mentah QF
@@ -94,7 +94,7 @@ Binary: `cmd/quran_sync` → service terpisah `quran-sync` di UAT.
 
 ### 3.1 Kenapa worker terpisah dari API
 
-Karena sync berjalan 6 jam sekali dan bisa memakan waktu menit-an. Kalau ia hidup di dalam proses API, setiap deploy API akan memutus sync yang sedang berjalan, dan setiap sync berat akan mengganggu latency request pengguna.
+Karena sync berjalan sekali sehari dan bisa memakan waktu menit-an. Kalau ia hidup di dalam proses API, setiap deploy API akan memutus sync yang sedang berjalan, dan setiap sync berat akan mengganggu latency request pengguna.
 
 Dengan dipisah: menyalakan ulang API **tidak** menghentikan sync, dan sebaliknya.
 
@@ -103,7 +103,7 @@ Dengan dipisah: menyalakan ulang API **tidak** menghentikan sync, dan sebaliknya
 ```
 1. godotenv.Load(".env.local", ".env.uat", ".env")
 2. Kalau DATABASE_URL_MIGRATOR ada → TIMPA DATABASE_URL
-3. Parse flag: -status, -loop
+3. Parse flag: -status, -at
 4. config.Load()  ← wajib sukses
 5. Buka koneksi pool
 6. Kalau -status → cetak status, keluar (tanpa menyentuh jaringan)
@@ -113,7 +113,7 @@ Dengan dipisah: menyalakan ulang API **tidak** menghentikan sync, dan sebaliknya
 10. Cek MappedReciters == 7
       ├─ ya   → pasang builder Layer B
       └─ tidak → log WARN, sync JALAN TANPA build
-11. Masuk loop (atau sekali jalan kalau -loop 0)
+11. Kalau -at diisi: tunggu sampai jam itu, sync, ulangi. Kalau tidak: satu siklus lalu keluar
 ```
 
 **Poin nomor 2 perlu dijelaskan.** `DATABASE_URL_MIGRATOR` sengaja menimpa `DATABASE_URL`. Alasannya: user `appuser` hanya diberi izin **membaca** `qf_raw`. Kalau memakai koneksi biasa, sync akan gagal dengan `permission denied for table record` — pesan yang menyesatkan, seolah-olah masalahnya hak akses tabel, padahal cuma salah koneksi.
@@ -125,15 +125,21 @@ Dengan dipisah: menyalakan ulang API **tidak** menghentikan sync, dan sebaliknya
 | Flag | Default | Arti |
 |---|---|---|
 | `-status` | `false` | Cetak status sync lalu keluar. Tidak memanggil QF sama sekali. |
-| `-loop` | `0` | Ulangi sync tiap durasi ini. `0` = sekali jalan lalu keluar. |
+| `-at` | `""` (kosong) | Jam sync harian waktu **WIB**, format `HH:MM`. Kosong = satu siklus lalu keluar. |
 
-Di UAT, `-loop` diisi dari `QURAN_SYNC_INTERVAL_SECONDS` (default `21600` = 6 jam) lewat compose:
+Di UAT, `-at` diisi dari `QURAN_SYNC_DAILY_AT` lewat compose:
 
 ```
-command: ["./qurafy-quran-sync", "-loop", "${QURAN_SYNC_INTERVAL_SECONDS}s"]
+command: ["./qurafy-quran-sync", "-at", "${QURAN_SYNC_DAILY_AT}"]
 ```
 
-> **Sering tertukar:** `QURAN_SYNC_INTERVAL_SECONDS` **tidak dibaca langsung** oleh `cmd/quran_sync`. Program hanya tahu dari flag `-loop`. Compose-lah yang menerjemahkannya. Kalau menjalankan binary secara manual tanpa `-loop`, ia hanya sync **sekali** lalu exit — bukan kesalahan, memang begitu desainnya.
+Dengan `QURAN_SYNC_DAILY_AT=00:00`, worker sync **tepat tengah malam WIB** setiap hari.
+
+> **Kenapa jadwal, bukan interval.** Dengan interval, sync jalan 24 jam setelah container start — bukan tengah malam. Setiap restart menggeser jadwalnya. Dengan `-at`, worker menghitung "kapan tengah malam berikutnya" dari jam dinding, jadi deploy pukul 15:00 tetap sync pukul 00:00.
+>
+> **Container berjalan di UTC**, bukan WIB. Karena itu konversi zona dilakukan di kode (`WIBTimeZone`), bukan mengandalkan `TZ` container. Tanpa konversi, `00:00` akan jatuh pukul 07:00 WIB.
+>
+> **Siklus pertama sengaja menunggu.** Kalau container di-restart pukul 15:00 dan worker langsung sync, jadwalnya bergeser. Data lama tetap dipakai aplikasi selama menunggu — tidak ada halaman kosong. Untuk sync sekarang juga, jalankan binary tanpa `-at`.
 
 ### 3.4 Bootstrap vs Incremental
 
@@ -244,7 +250,7 @@ Tiga keputusan di sini yang perlu Anda pahami:
 | Mutasi/snapshot/token gagal | Seluruh transaksi **rollback**. Tidak ada data parsial. `sync_state.last_error` diisi, **token tidak berubah**. `sync_run.status = 'failed'`. |
 | Proses mati (SIGKILL) | PostgreSQL rollback otomatis. Token tetap lama. Baris `sync_run` **tetap** `status='running'` dengan `finished_at` NULL. |
 | SIGTERM | Context dibatalkan, kegagalan tetap dicatat lewat `context.WithoutCancel`. |
-| Mode `-loop` | Error **tidak menghentikan** proses. Siklus berikutnya mencoba lagi. |
+| Mode jadwal harian | Error **tidak menghentikan** proses. Siklus berikutnya mencoba lagi besok. |
 | Siklus jalan saat siklus lain masih jalan | Advisory lock gagal → `ErrAlreadyRunning`. **Tidak dianggap kegagalan.** |
 
 **Soal baris `running` yang menggantung:** ini **tidak dibersihkan otomatis**, dan itu disengaja — ia adalah sinyal untuk alarm. Tapi ketahuilah bahwa `/healthz/quran` **tidak** menghitungnya sebagai kegagalan (health hanya menghitung baris `failed`). Jadi cron yang mati di tengah jalan bisa luput dari pemantauan sampai sync sukses berikutnya tidak pernah datang.
@@ -784,7 +790,7 @@ Kalau QF mengubah jumlah ayat (tidak akan terjadi untuk teks Al-Qur'an), nilai i
 | Variable | Default | Wajib? |
 |---|---|---|
 | `QURAN_DATA_ENABLED` | `false` | Harus `true` agar worker mau sync |
-| `QURAN_SYNC_INTERVAL_SECONDS` | `21600` (6 jam) | Harus positif kalau enabled. **Dibaca compose**, bukan worker |
+| `QURAN_SYNC_DAILY_AT` | `00:00` | Jam sync harian waktu WIB. **Dibaca compose** sebagai `-at`, bukan worker langsung |
 | `QURAN_API_BASE_URL` | — | **Wajib** kalau enabled |
 | `QURAN_API_AUTH_URL` | — | **Wajib** kalau enabled |
 | `QURAN_CLIENT_ID` | — | **Wajib** kalau enabled |
@@ -809,7 +815,7 @@ SHUTDOWN_TIMEOUT, ACCESS_TOKEN_TTL_SECONDS,
 REFRESH_TOKEN_TTL_SECONDS, REMINDER_*, NOTIFICATION_*
 ```
 
-Artinya worker sync **gagal start** kalau salah satunya tidak ada, walaupun ia tidak memakainya. Ini pernah menjadi penyebab masalah di UAT: `QURAN_DATA_ENABLED` dan `QURAN_SYNC_INTERVAL_SECONDS` tidak ada di `.env.uat`, sehingga `-loop` tidak bisa diurai.
+Artinya worker sync **gagal start** kalau salah satunya tidak ada, walaupun ia tidak memakainya. Ini pernah menjadi penyebab masalah di UAT: `QURAN_DATA_ENABLED` tidak ada di `.env.uat`, sehingga worker menolak start.
 
 ---
 
@@ -883,7 +889,7 @@ Kalau Anda hanya punya dua menit:
 
 2. **Tiga layer:** QF → `qf_raw.*` (JSON mentah) → `quran.*` (tabel bertipe) → HTTP API → app.
 
-3. **Worker** (`cmd/quran_sync`) jalan tiap 6 jam sebagai service terpisah. Bootstrap kalau token kosong atau daftar resource berubah; incremental kalau tidak.
+3. **Worker** (`cmd/quran_sync`) jalan tiap hari pukul 00:00 WIB sebagai service terpisah. Bootstrap kalau token kosong atau daftar resource berubah; incremental kalau tidak.
 
 4. **Bootstrap = 14 request terpisah**, karena QF hanya mengirim satu `RESOURCE_CREATE` per request.
 

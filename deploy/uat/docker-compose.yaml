@@ -88,8 +88,8 @@ services:
     command:
       [
         "./qurafy-quran-sync",
-        "-loop",
-        "${QURAN_SYNC_INTERVAL_SECONDS}s",
+        "-at",
+        "${QURAN_SYNC_DAILY_AT}",
       ]
     environment:
       - DATABASE_URL=${DATABASE_URL}
@@ -97,7 +97,9 @@ services:
       # Flag ini yang menentukan worker mau jalan atau tidak: cmd/quran_sync
       # berhenti dengan galat kalau nilainya false.
       - QURAN_DATA_ENABLED=${QURAN_DATA_ENABLED}
-      - QURAN_SYNC_INTERVAL_SECONDS=${QURAN_SYNC_INTERVAL_SECONDS}
+      # Jam sync harian waktu WIB. Worker menunggu sampai jam ini, jadi jadwal
+      # tidak bergeser walau container di-restart.
+      - QURAN_SYNC_DAILY_AT=${QURAN_SYNC_DAILY_AT}
       - QURAN_API_BASE_URL=${QURAN_API_BASE_URL}
       - QURAN_API_AUTH_URL=${QURAN_API_AUTH_URL}
       - QURAN_CLIENT_ID=${QURAN_CLIENT_ID}
