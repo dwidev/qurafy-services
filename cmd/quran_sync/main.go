@@ -35,6 +35,18 @@ import (
 func main() {
 	_ = godotenv.Load(".env.local", ".env.uat", ".env")
 
+	// Worker MENULIS ke qf_raw, sedangkan appuser hanya boleh membaca schema
+	// itu. DATABASE_URL biasa berisi appuser, jadi kalau kredensial penulis
+	// tersedia ia yang dipakai. Tanpa ini sync gagal dengan
+	// "permission denied for table record" — pesan yang menyesatkan, karena
+	// koneksinya sendiri berhasil.
+	if migratorURL := os.Getenv("DATABASE_URL_MIGRATOR"); migratorURL != "" {
+		if err := os.Setenv("DATABASE_URL", migratorURL); err != nil {
+			fmt.Fprintf(os.Stderr, "quran_sync: set DATABASE_URL: %v\n", err)
+			os.Exit(1)
+		}
+	}
+
 	statusOnly := flag.Bool("status", false, "tampilkan keadaan sync terakhir lalu keluar")
 	loop := flag.Duration("loop", 0, "ulangi sync setiap durasi ini (0 = sekali jalan)")
 	flag.Parse()

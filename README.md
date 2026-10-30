@@ -161,10 +161,32 @@ schema-nya, karena schema itu milik admin.
 | `make check` | `fmt` + `test` + `vet` + validasi compose |
 | `make migrate-up` / `-down` / `-reset` / `-status` | Operasi migrasi goose |
 | `make seed-quran` | Seed master data Quran |
+| `make sync-quran` | Sync QF Content Sync ke `qf_raw` (sekali jalan) |
+| `make sync-quran-prod` | Sama, tapi kredensial dari `.env.production` |
+| `make sync-quran-status` | Tampilkan checkpoint dan 5 run terakhir |
+| `make sync-quran-reset` | Kosongkan data hasil sync (untuk uji dari nol) |
 | `make logs` / `logs-db` / `logs-redis` | Ikuti log container |
 | `make config` | Validasi `docker compose config` |
 
 Jalankan **`make check`** sebelum membuka PR.
+
+### Menguji sync Quran dari nol
+
+```bash
+make sync-quran-reset     # kosongkan record/resource/change_log/sync_run/sync_state
+make sync-quran-prod      # bootstrap: 14 request, satu per resource
+make sync-quran-status    # cek hasil
+
+make sync-quran-prod      # incremental: harus changes=0, snapshots=0
+```
+
+Hasil bootstrap yang diharapkan: **480.877 record** dari 14 resource, dengan
+`quran_core:1` = 90.345 record. Kalau angkanya jauh di bawah itu, artinya
+bootstrap hanya menyinkronkan sebagian resource — lihat `halaman=` dan
+`perubahan=` di log (harus 14 dan 14).
+
+`sync-quran-reset` hanya mengosongkan data hasil sync. Tabel, migrasi, dan
+langganan tetap; data aplikasi di schema `public` tidak disentuh.
 
 ---
 

@@ -109,7 +109,25 @@ sync-quran:
 		$(GO_CMD) run ./cmd/quran_sync
 
 sync-quran-status:
-	@$(GO_CMD) run ./cmd/quran_sync -status
+	@DATABASE_URL="$${DATABASE_URL_MIGRATOR:-$$DATABASE_URL}" \
+		$(GO_CMD) run ./cmd/quran_sync -status
+
+# Sama seperti sync-quran, tapi kredensial dan flag diambil dari .env.production.
+#
+# QURAN_DATA_ENABLED di .env.local bawaannya false supaya deployment tanpa
+# kredensial tetap bisa start. Target ini mengaktifkannya hanya untuk satu
+# proses, jadi .env.local tidak perlu diubah.
+#
+# Pemakaian: make sync-quran-prod
+sync-quran-prod:
+	@set -a; . ./.env.production; set +a; \
+	QURAN_DATA_ENABLED=true \
+	DATABASE_URL="$${DATABASE_URL_MIGRATOR:-$$DATABASE_URL}" \
+		$(GO_CMD) run ./cmd/quran_sync
+
+# Kosongkan qf_raw supaya sync bisa diuji dari nol.
+sync-quran-reset:
+	@bash scripts/reset_qf_raw.sh
 
 seed-quran:
 	@$(GO_CMD) run ./cmd/seed_quran

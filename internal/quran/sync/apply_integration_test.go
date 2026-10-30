@@ -97,6 +97,11 @@ func TestApplyRowMutationsInSequenceOrder(t *testing.T) {
 	`).Scan(&runID); err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() {
+		// change_log merujuk sync_run lewat FK, jadi harus dihapus lebih dulu.
+		_, _ = pool.Exec(context.Background(), `DELETE FROM qf_raw.change_log WHERE run_id = $1`, runID)
+		_, _ = pool.Exec(context.Background(), `DELETE FROM qf_raw.sync_run WHERE id = $1`, runID)
+	})
 
 	tx, err := pool.Begin(ctx)
 	if err != nil {
@@ -148,6 +153,11 @@ func TestApplyRollbackLeavesNoRows(t *testing.T) {
 	`).Scan(&runID); err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() {
+		// change_log merujuk sync_run lewat FK, jadi harus dihapus lebih dulu.
+		_, _ = pool.Exec(context.Background(), `DELETE FROM qf_raw.change_log WHERE run_id = $1`, runID)
+		_, _ = pool.Exec(context.Background(), `DELETE FROM qf_raw.sync_run WHERE id = $1`, runID)
+	})
 
 	tx, err := pool.Begin(ctx)
 	if err != nil {
