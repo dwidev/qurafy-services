@@ -249,9 +249,9 @@ func (s *Service) getSurahTimingMap(ctx context.Context, recitationID, surahID i
 }
 
 type rawVerseTiming struct {
-	VerseKey      string  `json:"verse_key"`
-	TimestampFrom int     `json:"timestamp_from"`
-	TimestampTo   int     `json:"timestamp_to"`
+	VerseKey      string  `json:"verseKey"`
+	TimestampFrom int     `json:"timestampFrom"`
+	TimestampTo   int     `json:"timestampTo"`
 	Duration      int     `json:"duration"`
 	Segments      [][]any `json:"segments"`
 }

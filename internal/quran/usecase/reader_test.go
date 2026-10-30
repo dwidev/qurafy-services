@@ -221,7 +221,7 @@ func TestVersesByChapter_WithAudioSegments(t *testing.T) {
 				SurahID:      surahID,
 				AudioURL:     "https://example.com/001.mp3",
 				DurationMs:   6000,
-				VerseTimings: json.RawMessage(`[{"verse_key":"1:1","timestamp_from":100,"timestamp_to":600,"segments":[[1,100,300],[2,300,600]]}]`),
+				VerseTimings: json.RawMessage(`[{"verseKey":"1:1","timestampFrom":100,"timestampTo":600,"segments":[[1,100,300],[2,300,600]]}]`),
 			}, true, nil
 		},
 	}
