@@ -5,7 +5,7 @@ GO ?= go
 GO_CMD := GOCACHE=$(CURDIR)/tmp/go-build $(GO)
 TEST_PKGS := ./internal/... ./pkg/... ./cmd/api
 
-.PHONY: help up run dev build test cover cover-html vet fmt check down restart logs logs-db logs-redis ps config migrate-up migrate-down migrate-reset migrate-status seed-quran uat-down uat-up uat-up-api
+.PHONY: help sync-quran sync-quran-status sync-quran-reset up run dev build test cover cover-html vet fmt check down restart logs logs-db logs-redis ps config migrate-up migrate-down migrate-reset migrate-status seed-quran uat-down uat-up uat-up-api
 
 help:
 	@echo "Qurafy backend commands:"
@@ -23,6 +23,11 @@ help:
 	@echo "  make migrate-reset        Roll back ALL migrations to initial zero state"
 	@echo "  make migrate-status       Show migration status"
 	@echo "  make seed-quran           Seed Quran master data (surahs, verses, audio timings)"
+	@echo "  make sync-quran           Sync QF Content Sync into qf_raw (one run)"
+	@echo "  make sync-quran SYNC_ENV=.env.production"
+	@echo "                            Same, loading QF credentials from that env file"
+	@echo "  make sync-quran-status    Show sync checkpoint and the last 5 runs"
+	@echo "  make sync-quran-reset     Clear synced data so sync can be tested from zero"
 	@echo "  make uat-down             Stop UAT stack"
 	@echo "  make uat-up               Start UAT stack"
 	@echo "  make uat-up-api           Build/deploy UAT API"
@@ -100,30 +105,39 @@ migrate-status:
 
 # Sync Quran Foundation Content Sync ke schema qf_raw.
 #
-# Worker menulis ke qf_raw, dan appuser sengaja hanya boleh membaca schema itu.
-# Karena itu DATABASE_URL_MIGRATOR dipakai kalau ada di environment. Kalau tidak
-# ada, cmd/quran_sync memuat .env.local / .env.uat / .env sendiri dan memakai
-# DATABASE_URL dari sana — pastikan nilainya kredensial penulis.
+#   make sync-quran                              # pakai .env.local apa adanya
+#   make sync-quran SYNC_ENV=.env.production     # muat file env lain lebih dulu
+#
+# Pakai SYNC_ENV=..., BUKAN --env. Make tidak mengenal opsi --env: argumen itu
+# dibaca sebagai target tambahan ("Nothing to be done for `.env.production'")
+# dan perintahnya jalan tanpa file yang dimaksud.
+#
+# ENV sendiri tidak bisa dipakai: sudah bermakna lingkungan compose (local/uat).
+#
+# File SYNC_ENV hanya menambah/menimpa variabel; .env.local tetap dimuat lebih dulu
+# oleh cmd/quran_sync. Jadi .env.production cukup memuat kredensial QF.
+#
+# QURAN_DATA_ENABLED dipaksa true untuk proses ini, karena bawaannya false:
+# deployment tanpa kredensial QF tetap harus bisa start (lihat config.Load).
+# Dengan begitu file env tidak perlu diubah dan desain itu tetap utuh.
+#
+# Worker MENULIS ke qf_raw, sedangkan appuser hanya boleh membaca schema itu.
+# DATABASE_URL_MIGRATOR dipakai bila ada; cmd/quran_sync juga mengalihkannya
+# sendiri, jadi target ini tetap benar walau dijalankan tanpa make.
 sync-quran:
-	@DATABASE_URL="$${DATABASE_URL_MIGRATOR:-$$DATABASE_URL}" \
+	@if [ -n "$(SYNC_ENV)" ] && [ ! -f "$(SYNC_ENV)" ]; then \
+		echo "SYNC_ENV='$(SYNC_ENV)' tidak ditemukan" >&2; exit 1; \
+	fi; \
+	set -a; \
+	if [ -n "$(SYNC_ENV)" ]; then . "./$(SYNC_ENV)"; fi; \
+	set +a; \
+	QURAN_DATA_ENABLED=true \
+	DATABASE_URL="$${DATABASE_URL_MIGRATOR:-$$DATABASE_URL}" \
 		$(GO_CMD) run ./cmd/quran_sync
 
 sync-quran-status:
 	@DATABASE_URL="$${DATABASE_URL_MIGRATOR:-$$DATABASE_URL}" \
 		$(GO_CMD) run ./cmd/quran_sync -status
-
-# Sama seperti sync-quran, tapi kredensial dan flag diambil dari .env.production.
-#
-# QURAN_DATA_ENABLED di .env.local bawaannya false supaya deployment tanpa
-# kredensial tetap bisa start. Target ini mengaktifkannya hanya untuk satu
-# proses, jadi .env.local tidak perlu diubah.
-#
-# Pemakaian: make sync-quran-prod
-sync-quran-prod:
-	@set -a; . ./.env.production; set +a; \
-	QURAN_DATA_ENABLED=true \
-	DATABASE_URL="$${DATABASE_URL_MIGRATOR:-$$DATABASE_URL}" \
-		$(GO_CMD) run ./cmd/quran_sync
 
 # Kosongkan qf_raw supaya sync bisa diuji dari nol.
 sync-quran-reset:
