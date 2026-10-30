@@ -50,6 +50,8 @@ func New(pool *pgxpool.Pool, names ChapterNamer, log *slog.Logger) *Builder {
 
 // Result merangkum hasil satu build.
 type Result struct {
+	// Mode bernilai "penuh" atau "delta".
+	Mode         string
 	Surahs       int
 	Verses       int
 	Translations int
@@ -90,29 +92,64 @@ func (b *Builder) Run(ctx context.Context) (Result, error) {
 		}
 	}()
 
+	// Waktu mulai dicatat SEBELUM apa pun dibaca. Ini yang disimpan sebagai
+	// watermark: record yang masuk ke qf_raw selama build berjalan akan
+	// diproses pada build berikutnya, sehingga tidak ada yang terlewat.
+	startedAt := b.now()
+
+	// Watermark menentukan apakah build ini penuh atau delta. Tanpa watermark
+	// (pertama kali, atau setelah reset), semuanya dibangun penuh.
+	wm, err := loadWatermarks(ctx, conn.Conn())
+	if err != nil {
+		return res, err
+	}
+
+	// Ayat dihitung lebih dulu karena hampir semua langkah lain bergantung
+	// padanya: terjemahan hanya perlu diisi untuk ayat yang ada.
+	changed, err := b.changedVerses(ctx, conn.Conn(), wm)
+	if err != nil {
+		return res, err
+	}
+
+	res.Mode = "delta"
+	if changed == nil {
+		res.Mode = "penuh"
+	}
+
 	steps := []struct {
 		group string
 		id    string
 		run   func(context.Context, pgx.Tx) (int, error)
 		count *int
 	}{
-		{"quran_core", "1", b.buildSurahs, &res.Surahs},
-		{"quran_core", "1", b.buildVerses, &res.Verses},
-		{"translations", "33", b.buildTranslations, &res.Translations},
-		{"chapter_recitations", "*", b.buildAudioTimings, &res.AudioTimings},
+		{"quran_core", "1", func(ctx context.Context, tx pgx.Tx) (int, error) {
+			return b.buildSurahsStep(ctx, tx, wm)
+		}, &res.Surahs},
+		{"quran_core", "1", func(ctx context.Context, tx pgx.Tx) (int, error) {
+			return b.buildVersesStep(ctx, tx, wm, changed, startedAt)
+		}, &res.Verses},
+		{"translations", "33", func(ctx context.Context, tx pgx.Tx) (int, error) {
+			return b.buildTranslationsStep(ctx, tx, wm, changed, startedAt)
+		}, &res.Translations},
+		{"chapter_recitations", "*", func(ctx context.Context, tx pgx.Tx) (int, error) {
+			return b.buildAudioStep(ctx, tx, wm, startedAt)
+		}, &res.AudioTimings},
 	}
 
+	// Langkah yang tidak punya perubahan sama sekali dilewati tanpa transaksi:
+	// membuka transaksi dan DELETE untuk nol baris hanya membuang waktu dan
+	// mengunci tabel.
 	for _, s := range steps {
-		n, err := b.inTx(ctx, s.group, s.id, s.run)
+		n, err := b.inTx(ctx, s.group, s.id, startedAt, s.run)
 		if err != nil {
 			return res, err
 		}
 		*s.count = n
 	}
 
-	// View dibuat setelah semua tabel terisi, supaya tidak ada jendela waktu
-	// di mana view menunjuk tabel kosong.
-	if _, err := b.inTx(ctx, "quran", "v_verses", func(ctx context.Context, tx pgx.Tx) (int, error) {
+	// View dibuat ulang setiap kali: ini murah (beberapa milidetik) dan
+	// menjaga agar definisinya selalu mengikuti kode terbaru.
+	if _, err := b.inTx(ctx, "quran", "v_verses", startedAt, func(ctx context.Context, tx pgx.Tx) (int, error) {
 		return 0, b.ensureView(ctx, tx)
 	}); err != nil {
 		return res, err
@@ -121,6 +158,52 @@ func (b *Builder) Run(ctx context.Context) (Result, error) {
 	res.Duration = b.now().Sub(start)
 
 	return res, nil
+}
+
+// changedVerses mengembalikan verse_key yang perlu dibangun ulang, atau nil
+// bila build harus penuh.
+//
+// Build penuh dipilih kalau:
+//   - belum ada watermark sama sekali (pertama kali / setelah reset), atau
+//   - tabel quran.verses kosong, atau
+//   - query mengembalikan ayat yang belum ada di quran.verses jumlahnya besar
+//     (mis. setelah reset qf_raw tetapi quran.verses masih ada).
+func (b *Builder) changedVerses(ctx context.Context, conn *pgx.Conn, wm map[string]time.Time) (map[string]struct{}, error) {
+	// Belum pernah dibangun: tidak ada pembanding, harus penuh.
+	if _, ok := wm["quran_core:1"]; !ok {
+		return nil, nil
+	}
+
+	var total int
+	if err := conn.QueryRow(ctx, `SELECT count(*) FROM quran.verses`).Scan(&total); err != nil {
+		return nil, fmt.Errorf("hitung ayat tersimpan: %w", err)
+	}
+	if total == 0 {
+		return nil, nil
+	}
+
+	since := wm["quran_core:1"]
+	if since.Before(time.Now().AddDate(-10, 0, 0)) {
+		// Watermark yang sangat lama berarti jam server bermasalah atau data
+		// uji. Menjalankan delta dengan patokan seperti ini tidak berguna;
+		// build penuh jauh lebih aman.
+		return nil, nil
+	}
+
+	keys, err := changedVerseKeys(ctx, conn, since)
+	if err != nil {
+		return nil, err
+	}
+
+	// Jaring pengaman: kalau ternyata mayoritas ayat harus dibangun ulang,
+	// melakukannya satu per satu lebih lambat daripada sekalian. Ambang 30%
+	// dipilih supaya bootstrap-ulang (mis. setelah resync_required) tetap
+	// cepat, bukan 6236 kali UPDATE.
+	if len(keys) > 6236*3/10 {
+		return nil, nil
+	}
+
+	return keys, nil
 }
 
 // Build merakit seluruh Layer B. Ini bentuk yang dipakai worker sync lewat
@@ -151,6 +234,7 @@ const buildLockKey int64 = 7734219001
 func (b *Builder) inTx(
 	ctx context.Context,
 	group, id string,
+	startedAt time.Time,
 	fn func(context.Context, pgx.Tx) (int, error),
 ) (int, error) {
 	start := b.now()
@@ -174,6 +258,13 @@ func (b *Builder) inTx(
 		VALUES ($1, $2, $3, $4)
 	`, group, id, n, time.Since(start).Milliseconds()); err != nil {
 		return 0, fmt.Errorf("catat build_log %s:%s: %w", group, id, err)
+	}
+
+	// Watermark disimpan di transaksi yang sama dengan datanya. Kalau langkah
+	// ini di-rollback, watermark ikut batal dan record yang sama akan diproses
+	// lagi pada build berikutnya — lebih baik mengulang daripada melewatkan.
+	if err := saveWatermark(ctx, tx, group, id, startedAt, n); err != nil {
+		return 0, err
 	}
 
 	if err := tx.Commit(ctx); err != nil {

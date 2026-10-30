@@ -20,11 +20,46 @@ type surahRow struct {
 	VersesCount int
 }
 
+// buildSurahsStep memutuskan apakah surah perlu dibangun ulang.
+//
+// Daftar surah hanya 114 baris dan tidak pernah bergantung pada ayat, jadi
+// delta-nya sederhana: cukup periksa apakah ada record chapter yang berubah
+// sejak watermark. Kalau tidak ada, lewati sepenuhnya.
+func (b *Builder) buildSurahsStep(ctx context.Context, tx pgx.Tx, wm map[string]time.Time) (int, error) {
+	since, sudah := wm["quran_core:1"]
+	// Belum pernah dibangun, atau quran.surahs kosong: bangun penuh.
+	if !sudah {
+		return b.buildSurahs(ctx, tx)
+	}
+
+	var adaBaru bool
+	if err := tx.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM qf_raw.record
+			WHERE resource_group = 'quran_core' AND resource_id = '1'
+			  AND record_type = 'chapter' AND synced_at > $1
+		)
+	`, since).Scan(&adaBaru); err != nil {
+		return 0, fmt.Errorf("periksa perubahan chapter: %w", err)
+	}
+	if !adaBaru {
+		// Tidak berubah: kembalikan jumlah yang sudah ada, bukan 0, supaya
+		// ringkasan build tetap menunjukkan keadaan sebenarnya.
+		var n int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM quran.surahs`).Scan(&n); err != nil {
+			return 0, fmt.Errorf("hitung surah: %w", err)
+		}
+		return n, nil
+	}
+
+	return b.buildSurahs(ctx, tx)
+}
+
 // buildSurahs merakit quran.surahs dari quran_core:1 record_type=chapter.
 //
 // start_page dan end_page TIDAK diambil dari sini — keduanya dihitung dari
 // quran.verses setelah ayat selesai dibangun, karena hanya itu sumber yang
-// konsisten. Lihat buildVersePages.
+// konsisten. Lihat fillSurahPages.
 func (b *Builder) buildSurahs(ctx context.Context, tx pgx.Tx) (int, error) {
 	rows, err := tx.Query(ctx, `
 		SELECT (data->>'chapter_number')::int,

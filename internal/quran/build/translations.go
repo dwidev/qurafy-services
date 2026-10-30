@@ -27,13 +27,117 @@ var translationResources = []struct {
 		"Saheeh International, Quran Foundation (resource 20)"},
 }
 
-// buildTranslations merakit quran.translation_resources dan quran.translations.
+// translationsUpsertSQL merakit baris quran.translations dari qf_raw.
 //
-// Footnote QF dikirim sebagai array terstruktur di foot_notes, bukan tag <sup>
-// di dalam teks. Versi lama membuangnya lewat cleanTranslation, sehingga
-// catatan kaki 825 ayat hilang tanpa jejak. Di sini footnote disimpan di kolom
-// sendiri dan teksnya dibersihkan untuk tampilan.
-func (b *Builder) buildTranslations(ctx context.Context, tx pgx.Tx) (int, error) {
+//	$1 = waktu build
+//	$2 = daftar verse_key (nil = semua ayat)
+//
+// Penanda catatan kaki QF ("<sup foot_note=324246>1</sup>") dibuang dari kolom
+// text dan isinya disimpan terstruktur di footnotes. Versi lama membuang
+// foot_notes sama sekali, sehingga 825 ayat (Indonesia) dan 1613 ayat
+// (Inggris) kehilangan catatan kaki tanpa jejak.
+const translationsUpsertSQL = `
+INSERT INTO quran.translations (resource_id, verse_key, text, footnotes, synced_at)
+SELECT (data->>'resource_id')::int,
+       data->>'verse_key',
+       btrim(regexp_replace(data->>'text', '<sup[^>]*>.*?</sup>', '', 'g')),
+       COALESCE(data->'foot_notes', '[]'::jsonb),
+       $1
+FROM qf_raw.record
+WHERE resource_group = 'translations'
+  AND record_type = 'translations'
+  AND (data->>'resource_id')::int IN (33, 20)
+  AND COALESCE(data->>'verse_key', '') <> ''
+  AND ($2::text[] IS NULL OR data->>'verse_key' = ANY($2::text[]))
+ON CONFLICT (resource_id, verse_key) DO UPDATE SET
+	text      = EXCLUDED.text,
+	footnotes = EXCLUDED.footnotes,
+	synced_at = EXCLUDED.synced_at
+`
+
+// buildTranslationsStep memilih antara build penuh dan delta.
+//
+// Terjemahan bergantung pada verse_key yang sama dengan ayat: kalau tidak ada
+// ayat yang berubah, terjemahannya juga tidak perlu disentuh. Namun resource
+// terjemahan bisa berubah tanpa ayatnya berubah, jadi watermark-nya diperiksa
+// sendiri, bukan hanya mengikuti daftar ayat.
+func (b *Builder) buildTranslationsStep(
+	ctx context.Context,
+	tx pgx.Tx,
+	wm map[string]time.Time,
+	changed map[string]struct{},
+	startedAt time.Time,
+) (int, error) {
+	if changed == nil {
+		return b.buildTranslations(ctx, tx, startedAt)
+	}
+
+	// Ayat yang berubah dan record terjemahan yang berubah digabung.
+	sinceTr, adaTr := wm["translations:33"]
+
+	keys := make(map[string]struct{}, len(changed))
+	for k := range changed {
+		keys[k] = struct{}{}
+	}
+
+	if adaTr {
+		rows, err := tx.Query(ctx, `
+			SELECT DISTINCT data->>'verse_key'
+			FROM qf_raw.record
+			WHERE resource_group = 'translations'
+			  AND (data->>'resource_id')::int IN (33, 20)
+			  AND synced_at > $1
+			  AND COALESCE(data->>'verse_key', '') <> ''
+		`, sinceTr)
+		if err != nil {
+			return 0, fmt.Errorf("kumpulkan terjemahan berubah: %w", err)
+		}
+		for rows.Next() {
+			var k string
+			if err := rows.Scan(&k); err != nil {
+				rows.Close()
+				return 0, fmt.Errorf("pindai terjemahan berubah: %w", err)
+			}
+			keys[k] = struct{}{}
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return 0, err
+		}
+	} else {
+		// Belum pernah dibangun: penuh.
+		return b.buildTranslations(ctx, tx, startedAt)
+	}
+
+	// Tidak ada yang berubah: laporkan jumlah yang tersimpan.
+	if len(keys) == 0 {
+		return countTranslations(ctx, tx)
+	}
+
+	list := make([]string, 0, len(keys))
+	for k := range keys {
+		list = append(list, k)
+	}
+
+	if _, err := tx.Exec(ctx, translationsUpsertSQL, startedAt, list); err != nil {
+		return 0, fmt.Errorf("rakit terjemahan (delta): %w", err)
+	}
+
+	return countTranslations(ctx, tx)
+}
+
+// countTranslations mengembalikan jumlah baris terjemahan sekarang.
+func countTranslations(ctx context.Context, tx pgx.Tx) (int, error) {
+	var n int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM quran.translations`).Scan(&n); err != nil {
+		return 0, fmt.Errorf("hitung terjemahan: %w", err)
+	}
+
+	return n, nil
+}
+
+// buildTranslations merakit seluruh terjemahan. Jalur bootstrap.
+func (b *Builder) buildTranslations(ctx context.Context, tx pgx.Tx, startedAt time.Time) (int, error) {
 	for _, r := range translationResources {
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO quran.translation_resources (resource_id, name, language, author, attribution, enabled)
@@ -50,29 +154,7 @@ func (b *Builder) buildTranslations(ctx context.Context, tx pgx.Tx) (int, error)
 		return 0, fmt.Errorf("kosongkan translations: %w", err)
 	}
 
-	tag, err := tx.Exec(ctx, `
-		INSERT INTO quran.translations (resource_id, verse_key, text, footnotes, synced_at)
-		SELECT (data->>'resource_id')::int,
-		       data->>'verse_key',
-		       -- QF menyisipkan penanda catatan kaki langsung di dalam teks
-		       -- ("... melalaikan kamu,<sup foot_note=324246>1</sup>"). Penanda
-		       -- itu dibuang dari kolom text supaya yang dilihat pengguna bersih,
-		       -- sedangkan isi catatan kakinya sudah tersedia terstruktur di
-		       -- foot_notes dan disimpan di kolom sendiri.
-		       --
-		       -- Versi lama membuang foot_notes sama sekali, sehingga 825 ayat
-		       -- (Indonesia) dan 1613 ayat (Inggris) kehilangan catatan kaki
-		       -- tanpa jejak. Di sini keduanya disimpan, hanya tidak lagi
-		       -- bercampur dengan teks terjemahan.
-		       btrim(regexp_replace(data->>'text', '<sup[^>]*>.*?</sup>', '', 'g')),
-		       COALESCE(data->'foot_notes', '[]'::jsonb),
-		       $1
-		FROM qf_raw.record
-		WHERE resource_group = 'translations'
-		  AND record_type = 'translations'
-		  AND (data->>'resource_id')::int IN (33, 20)
-		  AND COALESCE(data->>'verse_key', '') <> ''
-	`, time.Now())
+	tag, err := tx.Exec(ctx, translationsUpsertSQL, startedAt, nil)
 	if err != nil {
 		return 0, fmt.Errorf("rakit terjemahan: %w", err)
 	}

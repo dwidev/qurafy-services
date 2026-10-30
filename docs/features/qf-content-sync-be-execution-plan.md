@@ -2018,11 +2018,26 @@ SELECT md5(string_agg(id||verse_key||text_uthmani, '|' ORDER BY id)) FROM quran.
 
 **Pelajaran yang harus dibaca sebelum menyentuh bagian ini:**
 
+- **Build penuh hanya terjadi saat bootstrap.** Selebihnya build **delta**: watermark di `quran.build_watermark` menyimpan waktu MULAI build sukses terakhir, dan hanya record `qf_raw` dengan `synced_at` lebih baru yang diproses. Waktu mulai (bukan selesai) dipakai supaya record yang masuk di tengah build pasti ikut pada siklus berikutnya — paling buruk memproses ulang, tidak pernah melewatkan.
+- **Delta harus melihat LIMA sumber ayat, bukan hanya `verse`.** `quran.verses` dibangun dari `verse`, `word`, `mushaf_page`, transliterasi, dan arti kata. Kalau hanya `verse.synced_at` yang diperiksa, perubahan harakat pada satu kata tidak akan merambat ke ayat — dan hasilnya bukan error, melainkan **data basi yang diam-diam tetap tampil**. Pemetaannya ada di `changedVerseKeys` (`internal/quran/build/watermark.go`), dan dijaga test `TestBuildDeltaOnlyTouchesChangedVerses` yang sudah diverifikasi gagal kalau ketergantungan `word` dihapus.
+- **`row_number()` harus dihitung atas SELURUH 6236 ayat, lalu difilter.** Kalau dihitung atas hasil filter, `1:2` akan mendapat id=1 dan bentrok dengan `1:1` (`duplicate key`). Filter `$2` diterapkan setelah nomor urut terbentuk.
+- **Ambang 30%.** Kalau lebih dari 30% ayat harus dibangun ulang (mis. setelah `resync_required`), builder beralih ke build penuh — lebih cepat daripada 1870 UPDATE terpisah.
 - **Schema `quran` dibuat admin, bukan goose.** Sama seperti `qf_raw`: `migrator` tidak punya `CREATE ON DATABASE`. Blok `2c` di `../db-role-permission.sql` yang menyiapkannya, dan **harus dijalankan sebelum `docker compose up` di server** — container menjalankan migrasi saat start, dan `0045` akan gagal tanpa schema itu.
 - **Build dijalankan dari dalam worker sync, bukan perintah terpisah.** Data di `qf_raw` baru berguna setelah dirakit. Kalau langkahnya manual, ia mudah terlupa dan aplikasi tetap membaca data lama tanpa ada yang tahu. Build dipicu setiap siklus yang membawa `perubahan > 0` atau `snapshot > 0`; incremental bersih melewatinya.
 - **Tiga kolom sengaja tidak dibuat** di `quran.verses`: `text_uthmani_simple`, `text_imlaei_simple`, `text_qpc_hafs`. Ketiganya tidak tersedia di Content Sync, dan penelusuran sampai ke widget Flutter `qurafy_app` menunjukkan tidak ada satu pun yang dibaca aplikasi — hanya dideklarasikan di model lalu dibuang. `saved_verse_card.dart` memakai `textUthmani` (selalu terisi), sehingga cabang `textIndopak`/`textImlaei` tidak pernah jalan.
 - **`name_en`/`name_id` datang dari API publik** `/chapters?language=en|id`, karena Content Sync tidak mengirim nama terjemahan sama sekali (record `chapter` hanya berisi `name_arabic`, `name_simple`, `name_complex`, `revelation_place`, `revelation_order`, `bismillah_pre`, `verses_count`). Ini satu-satunya data Layer B dari luar sync: 114 baris metadata katalog, sudah dicocokkan identik 114/114 dengan `public.surahs`.
 - **Pemetaan qari harus eksplisit.** `public.reciters.qf_chapter_recitation_id` diisi migrasi `0046`. ID qari internal dan ID resource QF kebetulan sama untuk tujuh qari sekarang, tapi itu **kebetulan** — menyamakan angka akan membuat audio menempel ke qari salah tanpa error kalau QF menambah qari.
+
+#### Hasil build delta (terukur)
+
+| Skenario | Waktu |
+| :-- | :-- |
+| Build penuh (bootstrap) | **31,2 s** — 29 s di antaranya agregasi 43.652 `audio_segment` |
+| 1 baris terjemahan berubah | **210 ms** |
+| 1 kata berubah (merambat ke ayat) | **1,25 s** |
+| Tidak ada perubahan | **128 ms** |
+
+Audio menjadi langkah termahal pada build penuh, dan justru langkah yang paling sering tidak berubah. Delta membuat perubahan teks tidak lagi menyentuhnya sama sekali.
 
 ---
 

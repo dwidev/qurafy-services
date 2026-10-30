@@ -8,59 +8,145 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// buildAudioTimings merakit quran.surah_audio_timings dari chapter_recitations.
+// audioUpsertSQL merakit baris quran.surah_audio_timings.
+//
+//	$1 = waktu build
+//	$2 = audio_recitation_id (nil = semua qari)
+//	$3 = chapter_id (nil = semua surah)
 //
 // Satu baris per (qari, surah): URL berkas audio dari chapter_audio_file, dan
 // verse_timings dirakit dari audio_segment dalam bentuk yang sama seperti
-// public.surah_audio_timings sekarang: [{verseKey, timestampFrom, timestampTo}, ...].
+// public.surah_audio_timings sekarang:
+// [{verseKey, timestampFrom, timestampTo}, ...].
 //
 // Pemetaan qari memakai public.reciters.qf_chapter_recitation_id, BUKAN
 // menyamakan ID. Untuk tujuh qari sekarang ID-nya kebetulan sama, tapi itu
 // kebetulan yang tidak boleh diandalkan — kalau QF menambah qari di awal
 // daftar, semua audio akan menempel ke qari yang salah tanpa error.
-func (b *Builder) buildAudioTimings(ctx context.Context, tx pgx.Tx) (int, error) {
+const audioUpsertSQL = `
+WITH berkas AS (
+	-- Satu berkas audio per (recitation, surah).
+	SELECT (data->>'audio_recitation_id')::int      AS recitation_id,
+	       (data->>'chapter_id')::int               AS surah_id,
+	       data->>'audio_url'                       AS audio_url,
+	       COALESCE((data->>'duration_ms')::int, 0) AS duration_ms
+	FROM qf_raw.record
+	WHERE resource_group = 'chapter_recitations'
+	  AND record_type = 'chapter_audio_file'
+	  AND ($2::int IS NULL OR (data->>'audio_recitation_id')::int = $2::int)
+	  AND ($3::int IS NULL OR (data->>'chapter_id')::int = $3::int)
+),
+segmen AS (
+	SELECT (data->>'audio_recitation_id')::int AS recitation_id,
+	       (data->>'chapter_id')::int          AS surah_id,
+	       jsonb_agg(jsonb_build_object(
+	           'verseKey',      data->>'verse_key',
+	           'timestampFrom', COALESCE((data->>'timestamp_from')::int, 0),
+	           'timestampTo',   COALESCE((data->>'timestamp_to')::int, 0)
+	       ) ORDER BY (data->>'verse_number')::int) AS verse_timings
+	FROM qf_raw.record
+	WHERE resource_group = 'chapter_recitations'
+	  AND record_type = 'audio_segment'
+	  AND ($2::int IS NULL OR (data->>'audio_recitation_id')::int = $2::int)
+	  AND ($3::int IS NULL OR (data->>'chapter_id')::int = $3::int)
+	GROUP BY 1, 2
+)
+INSERT INTO quran.surah_audio_timings (
+	reciter_id, surah_id, audio_url, duration_ms, verse_timings, synced_at
+)
+SELECT r.id,
+       b.surah_id,
+       b.audio_url,
+       b.duration_ms,
+       COALESCE(s.verse_timings, '[]'::jsonb),
+       $1
+FROM berkas b
+JOIN public.reciters r ON r.qf_chapter_recitation_id = b.recitation_id
+LEFT JOIN segmen s ON s.recitation_id = b.recitation_id AND s.surah_id = b.surah_id
+WHERE b.surah_id BETWEEN 1 AND 114
+ON CONFLICT (reciter_id, surah_id) DO UPDATE SET
+	audio_url     = EXCLUDED.audio_url,
+	duration_ms   = EXCLUDED.duration_ms,
+	verse_timings = EXCLUDED.verse_timings,
+	synced_at     = EXCLUDED.synced_at
+`
+
+// buildAudioStep memilih antara build penuh dan delta.
+//
+// Audio adalah langkah termahal (29 dari 31 detik pada build penuh) karena
+// mengagregasi 43.652 audio_segment. Delta di sini yang paling berdampak:
+// perubahan pada terjemahan tidak akan menyentuhnya sama sekali.
+//
+// Delta memakai pasangan (audio_recitation_id, chapter_id) yang record-nya
+// berubah, bukan verse_key — audio tidak dibangun per ayat.
+func (b *Builder) buildAudioStep(ctx context.Context, tx pgx.Tx, wm map[string]time.Time, startedAt time.Time) (int, error) {
+	since, sudah := wm["chapter_recitations:*"]
+	if !sudah {
+		return b.buildAudioTimings(ctx, tx, startedAt)
+	}
+
+	// Pasangan qari/surah yang salah satu record-nya berubah.
+	rows, err := tx.Query(ctx, `
+		SELECT DISTINCT (data->>'audio_recitation_id')::int, (data->>'chapter_id')::int
+		FROM qf_raw.record
+		WHERE resource_group = 'chapter_recitations'
+		  AND record_type IN ('chapter_audio_file', 'audio_segment')
+		  AND synced_at > $1
+		  AND data ? 'audio_recitation_id' AND data ? 'chapter_id'
+	`, since)
+	if err != nil {
+		return 0, fmt.Errorf("kumpulkan audio berubah: %w", err)
+	}
+
+	type pasangan struct {
+		recitation int
+		surah      int
+	}
+	var ubah []pasangan
+	for rows.Next() {
+		var p pasangan
+		if err := rows.Scan(&p.recitation, &p.surah); err != nil {
+			rows.Close()
+			return 0, fmt.Errorf("pindai audio berubah: %w", err)
+		}
+		ubah = append(ubah, p)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+
+	// Tidak ada perubahan audio: laporkan jumlah yang tersimpan.
+	if len(ubah) == 0 {
+		return countAudio(ctx, tx)
+	}
+
+	for _, p := range ubah {
+		if _, err := tx.Exec(ctx, audioUpsertSQL, startedAt, p.recitation, p.surah); err != nil {
+			return 0, fmt.Errorf("rakit audio %d/%d: %w", p.recitation, p.surah, err)
+		}
+	}
+
+	return countAudio(ctx, tx)
+}
+
+// countAudio mengembalikan jumlah baris audio sekarang.
+func countAudio(ctx context.Context, tx pgx.Tx) (int, error) {
+	var n int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM quran.surah_audio_timings`).Scan(&n); err != nil {
+		return 0, fmt.Errorf("hitung audio: %w", err)
+	}
+
+	return n, nil
+}
+
+// buildAudioTimings merakit seluruh audio. Jalur bootstrap.
+func (b *Builder) buildAudioTimings(ctx context.Context, tx pgx.Tx, startedAt time.Time) (int, error) {
 	if _, err := tx.Exec(ctx, `DELETE FROM quran.surah_audio_timings`); err != nil {
 		return 0, fmt.Errorf("kosongkan audio timings: %w", err)
 	}
 
-	tag, err := tx.Exec(ctx, `
-		WITH berkas AS (
-			-- Satu berkas audio per (recitation, surah).
-			SELECT (data->>'audio_recitation_id')::int           AS recitation_id,
-			       (data->>'chapter_id')::int                    AS surah_id,
-			       data->>'audio_url'                            AS audio_url,
-			       COALESCE((data->>'duration_ms')::int, 0)      AS duration_ms
-			FROM qf_raw.record
-			WHERE resource_group = 'chapter_recitations'
-			  AND record_type = 'chapter_audio_file'
-		),
-		segmen AS (
-			SELECT (data->>'audio_recitation_id')::int AS recitation_id,
-			       (data->>'chapter_id')::int          AS surah_id,
-			       jsonb_agg(jsonb_build_object(
-			           'verseKey',      data->>'verse_key',
-			           'timestampFrom', COALESCE((data->>'timestamp_from')::int, 0),
-			           'timestampTo',   COALESCE((data->>'timestamp_to')::int, 0)
-			       ) ORDER BY (data->>'verse_number')::int) AS verse_timings
-			FROM qf_raw.record
-			WHERE resource_group = 'chapter_recitations'
-			  AND record_type = 'audio_segment'
-			GROUP BY 1, 2
-		)
-		INSERT INTO quran.surah_audio_timings (
-			reciter_id, surah_id, audio_url, duration_ms, verse_timings, synced_at
-		)
-		SELECT r.id,
-		       b.surah_id,
-		       b.audio_url,
-		       b.duration_ms,
-		       COALESCE(s.verse_timings, '[]'::jsonb),
-		       $1
-		FROM berkas b
-		JOIN public.reciters r ON r.qf_chapter_recitation_id = b.recitation_id
-		LEFT JOIN segmen s ON s.recitation_id = b.recitation_id AND s.surah_id = b.surah_id
-		WHERE b.surah_id BETWEEN 1 AND 114
-	`, time.Now())
+	tag, err := tx.Exec(ctx, audioUpsertSQL, startedAt, nil, nil)
 	if err != nil {
 		return 0, fmt.Errorf("rakit audio timings: %w", err)
 	}

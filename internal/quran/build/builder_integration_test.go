@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -194,9 +195,17 @@ func TestBuildStripsFootnoteMarkers(t *testing.T) {
 
 // TestBuildNamesFromNamer memastikan name_en/name_id benar-benar berasal dari
 // pengambil nama, bukan tertinggal dari data sebelumnya.
+//
+// Watermark dihapus dulu supaya build ini pasti penuh: pada build delta,
+// langkah surah dilewati kalau record chapter tidak berubah, sehingga nama
+// tidak ditimpa dan test akan memeriksa nilai dari build sebelumnya.
 func TestBuildNamesFromNamer(t *testing.T) {
 	pool := poolTest(t)
 	ctx := context.Background()
+
+	if _, err := pool.Exec(ctx, `DELETE FROM quran.build_watermark`); err != nil {
+		t.Fatalf("hapus watermark: %v", err)
+	}
 
 	b := build.New(pool, namesFake(), testLogger())
 	if _, err := b.Run(ctx); err != nil {
@@ -243,5 +252,105 @@ func TestBuildIsIdempotent(t *testing.T) {
 
 	if h1 != h2 {
 		t.Errorf("isi berubah antar build:\n  %s\n  %s", h1, h2)
+	}
+}
+
+// TestBuildDeltaOnlyTouchesChangedVerses memastikan build kedua hanya
+// menyentuh ayat yang sumbernya berubah.
+//
+// Ini yang paling penting dari build delta: kalau ketergantungan terlewat,
+// hasilnya bukan error, melainkan data basi yang diam-diam tetap di aplikasi.
+func TestBuildDeltaOnlyTouchesChangedVerses(t *testing.T) {
+	pool := poolTest(t)
+	ctx := context.Background()
+
+	b := build.New(pool, namesFake(), testLogger())
+
+	// Build penuh lebih dulu supaya watermark terbentuk.
+	if _, err := b.Run(ctx); err != nil {
+		t.Fatalf("build penuh: %v", err)
+	}
+
+	// Tandai satu ayat, lalu ubah satu katanya di qf_raw — meniru QF yang
+	// memperbaiki harakat sebuah kata. verse.synced_at TIDAK ikut berubah,
+	// jadi kalau ketergantungan word -> ayat terlewat, ayat ini tidak akan
+	// dibangun ulang dan test gagal.
+	const verseKey = "1:2"
+	if _, err := pool.Exec(ctx, `
+		UPDATE qf_raw.record
+		SET data = jsonb_set(data, '{text_indopak}', '"KATA-UJI-DELTA"'), synced_at = now()
+		WHERE record_type = 'word'
+		  AND (data->>'verse_key') = $1
+		  AND (data->>'position') = '1'
+	`, verseKey); err != nil {
+		t.Fatalf("ubah kata: %v", err)
+	}
+	t.Cleanup(func() {
+		// Kembalikan isi qf_raw seperti semula supaya test lain tidak terpengaruh.
+		_, _ = pool.Exec(context.Background(), `
+			UPDATE qf_raw.record
+			SET data = jsonb_set(data, '{text_indopak}', '"بِسْمِ"'), synced_at = now()
+			WHERE record_type = 'word'
+			  AND (data->>'verse_key') = '1:2'
+			  AND (data->>'position') = '1'
+		`)
+	})
+
+	res, err := b.Run(ctx)
+	if err != nil {
+		t.Fatalf("build delta: %v", err)
+	}
+
+	if res.Mode != "delta" {
+		t.Errorf("mode = %q, mau \"delta\"", res.Mode)
+	}
+
+	var indopak string
+	if err := pool.QueryRow(ctx,
+		`SELECT text_indopak FROM quran.verses WHERE verse_key = $1`, verseKey).Scan(&indopak); err != nil {
+		t.Fatalf("baca ayat: %v", err)
+	}
+	if !strings.HasPrefix(indopak, "KATA-UJI-DELTA") {
+		t.Errorf("text_indopak = %q, perubahan kata tidak merambat ke ayat", indopak)
+	}
+
+	// id ayat tidak boleh bergeser: ini yang membuat group_relay_slots salah
+	// menghitung progres kalau row_number() dihitung atas hasil filter.
+	var id int
+	if err := pool.QueryRow(ctx, `SELECT id FROM quran.verses WHERE verse_key = $1`, verseKey).Scan(&id); err != nil {
+		t.Fatalf("baca id: %v", err)
+	}
+	if id != 2 {
+		t.Errorf("id ayat %s = %d, mau 2; id bergeser", verseKey, id)
+	}
+
+	// Jumlah tetap utuh.
+	if res.Verses != 6236 || res.Translations != 2*6236 {
+		t.Errorf("jumlah setelah delta: ayat=%d terjemahan=%d", res.Verses, res.Translations)
+	}
+}
+
+// TestBuildDeltaIsFast memastikan build tanpa perubahan tidak mengulang
+// pekerjaan berat. Batas 5 detik longgar terhadap angka sebenarnya (~150ms),
+// cukup untuk menangkap kalau build diam-diam kembali menjadi penuh.
+func TestBuildDeltaIsFast(t *testing.T) {
+	pool := poolTest(t)
+	ctx := context.Background()
+
+	b := build.New(pool, namesFake(), testLogger())
+	if _, err := b.Run(ctx); err != nil {
+		t.Fatalf("build penuh: %v", err)
+	}
+
+	// Tidak ada perubahan: build berikutnya harus nyaris instan.
+	res, err := b.Run(ctx)
+	if err != nil {
+		t.Fatalf("build delta: %v", err)
+	}
+	if res.Mode != "delta" {
+		t.Errorf("mode = %q, mau \"delta\"", res.Mode)
+	}
+	if res.Duration > 5*time.Second {
+		t.Errorf("build tanpa perubahan memakan %s; seharusnya di bawah 1 detik", res.Duration)
 	}
 }
