@@ -107,7 +107,7 @@ func parseHHMM(at string) (int, int, error) {
 func run(statusOnly bool, dailyAt time.Duration, hasDailyAt bool) error {
 	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 
-	cfg, err := config.Load()
+	cfg, err := config.LoadSync()
 	if err != nil {
 		return err
 	}

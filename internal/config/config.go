@@ -294,6 +294,77 @@ func Load() (Config, error) {
 	}, nil
 }
 
+// SyncConfig adalah konfigurasi minimal untuk worker quran_sync.
+//
+// Sengaja dipisah dari Config, bukan memakai Load() dengan beberapa field
+// diabaikan: worker adalah proses terpisah yang hanya butuh database dan
+// kredensial QF. Memakai Load() membuat worker menuntut PORT, JWT_SECRET,
+// FIREBASE_PROJECT_ID, dan belasan variabel API lain yang tidak pernah ia baca.
+//
+// Akibatnya worker menolak start di compose yang hanya memberi variabel yang
+// relevan — pesannya menyebut variabel yang sama sekali tidak berhubungan
+// dengan sync, sehingga penyebab sebenarnya tidak terlihat.
+type SyncConfig struct {
+	DatabaseURL string
+
+	QuranAPIBaseURL   string
+	QuranAuthURL      string
+	QuranClientID     string
+	QuranClientSecret string
+	QuranDataEnabled  bool
+}
+
+// LoadSync membaca hanya variabel yang dipakai worker quran_sync.
+//
+// Aturan wajibnya sama dengan Load(): kredensial QF hanya dituntut saat
+// QURAN_DATA_ENABLED true. Worker tanpa kredensial memang tidak bisa bekerja,
+// tapi menolak start saat sync sengaja dimatikan akan menghalangi perintah
+// -status yang tidak menyentuh jaringan.
+func LoadSync() (SyncConfig, error) {
+	var problems []error
+
+	databaseURL, err := requireEnv("DATABASE_URL")
+	problems = collect(problems, err)
+
+	quranDataEnabled := optionalBool("QURAN_DATA_ENABLED")
+
+	quranAPIBaseURL := optionalEnv("QURAN_API_BASE_URL")
+	quranAuthURL := optionalEnv("QURAN_API_AUTH_URL")
+	quranClientID := optionalEnv("QURAN_CLIENT_ID")
+	quranClientSecret := optionalEnv("QURAN_CLIENT_SECRET")
+
+	if quranDataEnabled {
+		var err error
+
+		quranAPIBaseURL, err = requireEnv("QURAN_API_BASE_URL")
+		problems = collect(problems, err)
+
+		quranAuthURL, err = requireEnv("QURAN_API_AUTH_URL")
+		problems = collect(problems, err)
+
+		quranClientID, err = requireEnv("QURAN_CLIENT_ID")
+		problems = collect(problems, err)
+
+		quranClientSecret, err = requireEnv("QURAN_CLIENT_SECRET")
+		problems = collect(problems, err)
+
+		problems = collect(problems, validateQuranEndpoints(quranAPIBaseURL, quranAuthURL))
+	}
+
+	if len(problems) > 0 {
+		return SyncConfig{}, errors.Join(problems...)
+	}
+
+	return SyncConfig{
+		DatabaseURL:       databaseURL,
+		QuranAPIBaseURL:   quranAPIBaseURL,
+		QuranAuthURL:      quranAuthURL,
+		QuranClientID:     quranClientID,
+		QuranClientSecret: quranClientSecret,
+		QuranDataEnabled:  quranDataEnabled,
+	}, nil
+}
+
 func collect(problems []error, err error) []error {
 	if err != nil {
 		return append(problems, err)
