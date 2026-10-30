@@ -213,15 +213,23 @@ Bisa **10–30 menit** untuk 14 resource. Semua dalam satu transaksi — kalau g
 
 > **Kalau keluarannya kosong lalu berhenti**, kemungkinan worker yang sedang berjalan sudah memegang advisory lock. Worker hanya memegang lock saat sync berjalan, bukan saat menunggu, jadi ini jarang terjadi — tapi kalau ada, tunggu siklus itu selesai lalu ulangi. Menjalankan manual saat worker sedang sync memang sengaja dilewati, bukan gagal.
 
-### 6.2 Jalankan sekali lagi untuk membangun Layer B
+### 6.2 Jalankan sekali lagi (biasanya TIDAK perlu)
 
-Bootstrap pertama mengisi `qf_raw`. Build `quran.*` baru jalan saat ada perubahan terdeteksi, jadi perlu satu siklus kedua:
+Bootstrap pertama **sudah** membangun Layer B di siklus yang sama. Lognya akan menunjukkan:
 
-```bash
-docker compose exec quran-sync ./qurafy-quran-sync
+```json
+{"msg":"sync selesai","mode":"bootstrap","perubahan":14,"snapshot":14}
+{"msg":"mulai build Layer B","perubahan":14,"snapshot":14}
+{"msg":"build Layer B selesai"}
 ```
 
-### 6.3 Pastikan kedua siklus benar-benar jalan
+Jadi **satu kali cukup**. Siklus kedua hanya perlu kalau Langkah 6.3 menunjukkan build tidak berjalan atau gagal.
+
+> **Kalau build gagal** dengan pesan seperti `chapters language=en berisi 2, mau 114`, berarti environment itu tidak lengkap — prelive hanya punya 9 dari 14 resource dan 2 chapter. Itu normal di prelive, bukan masalah kode. Di production, 114 chapter tersedia.
+>
+> Gagal build **tidak** membatalkan sync: token sudah tersimpan, jadi siklus berikutnya berjalan incremental dan tidak mengulang bootstrap. Yang perlu diulang hanya build-nya — jalankan sekali lagi setelah penyebabnya diperbaiki.
+
+### 6.3 Pastikan siklus dan build benar-benar jalan
 
 Karena siklus yang dilewati (advisory lock) juga keluar dengan kode 0, jangan hanya melihat exit code. Periksa riwayat:
 
@@ -229,18 +237,21 @@ Karena siklus yang dilewati (advisory lock) juga keluar dengan kode 0, jangan ha
 docker compose exec quran-sync ./qurafy-quran-sync -status
 ```
 
-Harus menampilkan **dua baris** `mode=bootstrap` berstatus `ok`, dengan `hal` (jumlah resource) = 14:
+Yang diharapkan:
 
 ```
 environment=production token=true last_success=... last_error=-
 
 run terakhir:
 id  environment  mode       status  hal  ubah  snap  hilang  error
-2   production   bootstrap  ok      14   14    14    -       -
 1   production   bootstrap  ok      14   14    14    -       -
 ```
 
-Kalau hanya ada satu, ulangi Langkah 6.2.
+- `hal` = 14 — semua resource terambil
+- `hilang` = `-` — tidak ada resource yang tidak tersedia (di prelive berisi daftar resource yang tidak ada)
+- **satu baris** sudah cukup kalau `ubah`/`snap` bukan 0, karena itu berarti build ikut jalan
+
+Kalau `mulai build Layer B` tidak muncul di log, itu tanda `ubah` dan `snap` sama-sama 0 — artinya `qf_raw` sudah terisi sebelumnya dan tidak ada yang berubah. Dalam kondisi itu Layer B memang tidak perlu dirakit ulang.
 
 ### 6.4 Verifikasi hasil
 
