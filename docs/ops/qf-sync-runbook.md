@@ -121,19 +121,40 @@ WHERE status = 'running'
 
 ### 5. Kalau ingin memaksa build ulang Layer B
 
-Kalau data di `quran.*` sudah terlanjur rusak sementara `qf_raw` masih utuh,
-build bisa dipaksa jalan penuh dengan menghapus watermark:
+Kalau data di `quran.*` terlanjur salah sementara `qf_raw` masih utuh, rakit
+ulang langsung dari `qf_raw`:
 
-```sql
-DELETE FROM quran.build_watermark;
+```bash
+docker compose exec quran-sync ./qurafy-quran-sync -build
 ```
 
-Putaran berikutnya akan membangun ulang seluruh Layer B dari `qf_raw` (sekitar
-satu menit, tanpa memanggil QF lagi).
+Perintah ini **tidak memanggil Content Sync** — ia hanya membaca `qf_raw` dan
+merakit ulang Layer B. Satu-satunya panggilan jaringan adalah `/chapters` untuk
+nama surah, yang memang tidak pernah dikirim Content Sync.
+
+Mode dipilih otomatis dari watermark: tanpa watermark → build penuh (beberapa
+detik), dengan watermark → hanya yang berubah.
+
+**Jangan pakai `DELETE FROM quran.build_watermark` untuk memicu build ulang.**
+
+Cara itu tidak bekerja. Worker memanggil builder hanya kalau siklus sync
+melaporkan perubahan:
+
+```
+sync incremental → QF jawab "tidak ada perubahan" (perubahan: 0)
+                 → build dilewati sebelum builder berjalan
+                 → watermark tidak pernah dibaca, tidak pernah diisi
+```
+
+Watermark dibaca **di dalam** builder. Selama builder tidak dipanggil, menghapus
+watermark tidak berpengaruh apa pun — gejalanya `DELETE 0` diikuti log
+`tidak ada perubahan; build Layer B dilewati`.
+
+Hapus watermark hanya kalau memang ingin build **penuh** pada `-build`
+berikutnya, bukan sebagai cara memicu build.
 
 **Ini tidak memperbaiki sync yang gagal.** Kalau masalahnya token atau jaringan,
-yang perlu diperbaiki tetap langkah 2 dan 3 — menghapus watermark hanya membuat
-build ulang gagal dengan cara yang sama.
+yang perlu diperbaiki tetap langkah 2 dan 3.
 
 ### 6. Kalau semua langkah di atas gagal
 
@@ -175,6 +196,6 @@ sempat berjalan bersamaan, data bisa tertulis ganda.
 "menghilangkan alarm".** Endpoint kesehatan membaca tabel itu, jadi mengubahnya
 hanya menyembunyikan gejala — sementara data di `quran.*` tetap usang.
 
-**Jangan menghapus `qf_raw.build_watermark` tanpa alasan.** Menghapusnya
-memaksa build penuh pada putaran berikutnya. Itu bukan cara memperbaiki sync
+**Jangan menghapus `quran.build_watermark` tanpa alasan.** Menghapusnya
+memaksa build penuh pada `-build` berikutnya. Itu bukan cara memperbaiki sync
 yang gagal; yang perlu diperbaiki adalah sync-nya sendiri.
