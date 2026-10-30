@@ -74,17 +74,28 @@ CREATE TABLE IF NOT EXISTS qf_raw.sync_state (
 -- finished_at NULL + status 'running' berarti proses mati di tengah jalan.
 -- Itu sinyal yang dipakai alarm (Langkah 8), bukan sesuatu yang dibersihkan
 -- otomatis: jejak crash lebih berguna daripada baris yang hilang.
+--
+-- missing_resources mencatat resource langganan yang TIDAK mengembalikan
+-- mutasi saat bootstrap. Alasannya: di prelive hanya 9 dari 14 resource yang
+-- ada, dan tanpa kolom ini sync_run terlihat berhasil penuh (status ok,
+-- halaman 14) padahal 5 resource tidak pernah masuk. Kegagalan seperti itu
+-- diam, dan pernah memakan dua kali investigasi hanya untuk menemukan bahwa
+-- datanya memang tidak tersedia di prelive.
+--
+-- NULL berarti semua resource tersinkron. Pada production kolom ini seharusnya
+-- selalu NULL; kalau tidak, ada resource yang hilang dan itu perlu diselidiki.
 CREATE TABLE IF NOT EXISTS qf_raw.sync_run (
-    id              bigserial PRIMARY KEY,
-    environment     text NOT NULL,
-    mode            text NOT NULL CHECK (mode IN ('bootstrap', 'incremental')),
-    started_at      timestamptz NOT NULL DEFAULT now(),
-    finished_at     timestamptz,
-    status          text NOT NULL CHECK (status IN ('running', 'ok', 'failed')),
-    pages_fetched   int NOT NULL DEFAULT 0,
-    changes_count   int NOT NULL DEFAULT 0,
-    snapshots_count int NOT NULL DEFAULT 0,
-    error           text
+    id                bigserial PRIMARY KEY,
+    environment       text NOT NULL,
+    mode              text NOT NULL CHECK (mode IN ('bootstrap', 'incremental')),
+    started_at        timestamptz NOT NULL DEFAULT now(),
+    finished_at       timestamptz,
+    status            text NOT NULL CHECK (status IN ('running', 'ok', 'failed')),
+    pages_fetched     int NOT NULL DEFAULT 0,
+    changes_count     int NOT NULL DEFAULT 0,
+    snapshots_count   int NOT NULL DEFAULT 0,
+    error             text,
+    missing_resources text[]
 );
 -- +goose StatementEnd
 
