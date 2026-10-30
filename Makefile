@@ -98,6 +98,19 @@ migrate-reset:
 migrate-status:
 	@$(GO_CMD) run ./cmd/migrate status
 
+# Sync Quran Foundation Content Sync ke schema qf_raw.
+#
+# Worker menulis ke qf_raw, dan appuser sengaja hanya boleh membaca schema itu.
+# Karena itu DATABASE_URL_MIGRATOR dipakai kalau ada di environment. Kalau tidak
+# ada, cmd/quran_sync memuat .env.local / .env.uat / .env sendiri dan memakai
+# DATABASE_URL dari sana — pastikan nilainya kredensial penulis.
+sync-quran:
+	@DATABASE_URL="$${DATABASE_URL_MIGRATOR:-$$DATABASE_URL}" \
+		$(GO_CMD) run ./cmd/quran_sync
+
+sync-quran-status:
+	@$(GO_CMD) run ./cmd/quran_sync -status
+
 seed-quran:
 	@$(GO_CMD) run ./cmd/seed_quran
 

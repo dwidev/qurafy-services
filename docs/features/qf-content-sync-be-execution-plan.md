@@ -1743,6 +1743,36 @@ Test ketahanan (wajib lulus sebelum gerbang):
 
 **Gerbang 4:** sync kedua tanpa perubahan menghasilkan `changes_count = 0` dan tidak mengubah `record`. Uji crash menghasilkan rollback bersih. `qf_raw.record` berisi jumlah baris yang masuk akal untuk `quran_core:1`.
 
+**Hasil: LULUS.** Bootstrap 14 resource → **480.877 record**, 14 halaman, 14 snapshot. Incremental tanpa perubahan → `changes_count = 0`, `snapshots_count = 0`, seluruh `record` utuh dalam **satu** transaksi (`xmin` tunggal, membuktikan tidak ada penulisan ulang).
+
+| Resource | Record |
+| :-- | --: |
+| `quran_core:1` | 90.345 |
+| `word_by_word_translations:59` | 88.244 |
+| `mushafs:2` | 84.270 |
+| `word_by_word_translations:100` | 83.666 |
+| `word_by_word_transliterations:60` | 77.429 |
+| `chapter_recitations:{2,3,4,6,7,9,12}` | 6.350–6.351 each |
+| `translations:{20,33}` | 6.236 each |
+
+`quran_core:1` = 114 chapter + 6.236 verse + 83.665 word + 30 juz + 60 hizb + 240 rub_el_hizb — **cocok persis** dengan angka PRD §0.5.
+
+#### Temuan produksi yang tidak ada di dokumentasi QF
+
+Empat hal ini ditemukan dengan menguji langsung ke production. Semuanya sudah ditangani kode dan dijaga test:
+
+1. **`resources` harus diulang sebagai parameter terpisah.** `?resources=quran_core%3A1&resources=mushafs%3A2` berhasil; `?resources=quran_core%3A1%2Cmushafs%3A2` (gabung koma) ditolak `422 invalid_resource_id`, walaupun tiap resource valid saat dikirim sendiri.
+
+2. **Bootstrap hanya mengembalikan SATU `RESOURCE_CREATE` per request** — resource terakhir dari daftar yang diminta — dan `has_more=false`. Meminta 14 resource sekaligus hanya menyinkronkan 1 resource, tanpa error apa pun. Karena itu `fetchBootstrap` mengirim **satu request per resource**.
+
+3. **`record_type` tidak selalu ada di baris snapshot.** `quran_core`, `mushafs`, dan `chapter_recitations` menyertakannya; `translations` dan `word_by_word_*` **tidak**. Untuk yang tidak punya, nama resource group dipakai sebagai `record_type`.
+
+4. **`record_key` selalu `null` di snapshot.** Kunci lokal diambil dari `id` baris.
+
+Token kedaluwarsa juga diuji: QF membalas **`410 resync_required`**. Worker menangkapnya, mencatat run `failed`, lalu otomatis bootstrap ulang — satu kali, supaya token yang benar-benar rusak tidak berputar tanpa akhir.
+
+**Catatan izin:** worker **menulis** ke `qf_raw`, sedangkan `appuser` hanya boleh membaca schema itu. Karena itu `make sync-quran` memakai `DATABASE_URL_MIGRATOR`. Ini terkonfirmasi saat test integrasi pertama gagal dengan `permission denied for table record` ketika memakai kredensial `appuser`.
+
 ---
 
 ### Langkah 5 — Layer B: `quran` Schema + Builder
