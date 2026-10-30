@@ -28,19 +28,29 @@ import (
 // query aplikasi memakai id global — misalnya group_relay_slots menghitung
 // "ve.id - vs.id + 1" sebagai jumlah ayat terbaca. Kalau urutannya bergeser,
 // angka progres kelompok jadi salah tanpa error apa pun.
+//
+// Dua catatan tentang isi kolom words:
+//
+//  1. char_type_name='end' adalah penanda nomor ayat (mis. "١"), bukan bagian
+//     teks. Ikut disertakan berarti setiap ayat berakhiran angka Arab.
+//
+//  2. Content Sync QF tidak mengirim text_uthmani pada record_type='word'
+//     (0 dari 77.429 record punya field itu), sehingga qpcUthmaniHafs keluar
+//     null untuk semua kata dan teks per kata tampil kosong di aplikasi.
+//     text_indopak dipakai sebagai gantinya: satu-satunya varian per kata yang
+//     berharakat lengkap dan bentuk hurufnya paling dekat dengan Uthmani.
+//     text_imlaei menghilangkan harakat, text_uthmani_tajweed masih bertanda
+//     <rule> sehingga belum siap dirender.
 const versesUpsertSQL = `
 WITH kata AS (
 	SELECT w.data->>'verse_key'       AS verse_key,
 	       (w.data->>'position')::int AS pos,
 	       (w.data->>'id')::bigint    AS word_id,
-	       w.data->>'text_uthmani'    AS text_uthmani
+	       w.data->>'text_indopak'    AS text_kata
 	FROM qf_raw.record w
 	WHERE w.resource_group = 'quran_core'
 	  AND w.resource_id = '1'
 	  AND w.record_type = 'word'
-	  -- char_type_name='end' adalah penanda nomor ayat (mis. "١"), bukan
-	  -- bagian teks. Ikut disertakan berarti setiap ayat berakhiran angka
-	  -- Arab, yang tidak terjadi di public.verses.
 	  AND w.data->>'char_type_name' = 'word'
 ),
 teks AS (
@@ -77,7 +87,7 @@ arti AS (
 	       jsonb_agg(jsonb_build_object(
 	           'position',       k.pos,
 	           'charTypeName',   'word',
-	           'qpcUthmaniHafs', k.text_uthmani,
+	           'qpcUthmaniHafs', k.text_kata,
 	           'translation',    jsonb_build_object('text', COALESCE(a.data->>'text', ''))
 	       ) ORDER BY k.pos) AS words
 	FROM kata k

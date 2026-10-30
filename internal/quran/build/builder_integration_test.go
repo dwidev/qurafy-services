@@ -215,6 +215,26 @@ func TestBuildKeepsVerseFieldsFilled(t *testing.T) {
 	if kosong != 0 {
 		t.Errorf("%d ayat kehilangan teks, halaman, atau kata", kosong)
 	}
+
+	// Jumlah kata tidak cukup: tiap kata harus benar-benar berisi teks.
+	//
+	// qpcUthmaniHafs pernah null untuk SELURUH 77.429 kata, sehingga teks per
+	// kata tampil kosong di aplikasi walaupun ayatnya sendiri punya teks.
+	// Pemeriksaan di atas lolos karena ia hanya menghitung panjang array words,
+	// bukan isi tiap elemennya.
+	var kataKosong int
+	if err := pool.QueryRow(ctx, `
+		SELECT count(*)
+		FROM quran.verses, jsonb_array_elements(words) w
+		WHERE w->>'qpcUthmaniHafs' IS NULL
+		   OR w->>'qpcUthmaniHafs' = ''
+		   OR w->>'qpcUthmaniHafs' = 'null'
+	`).Scan(&kataKosong); err != nil {
+		t.Fatalf("periksa teks per kata: %v", err)
+	}
+	if kataKosong != 0 {
+		t.Errorf("%d kata tanpa teks (qpcUthmaniHafs kosong)", kataKosong)
+	}
 }
 
 // TestBuildStripsFootnoteMarkers memastikan penanda <sup> tidak bocor ke teks
