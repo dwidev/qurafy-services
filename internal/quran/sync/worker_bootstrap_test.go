@@ -40,7 +40,7 @@ func (f *fakeSyncServer) GetRaw(path string) ([]byte, error) {
 
 	group, id, _ := strings.Cut(resources[len(resources)-1], ":")
 
-	return []byte(fmt.Sprintf(`{
+	return fmt.Appendf(nil, `{
 	  "sync": {
 	    "has_more": false,
 	    "mutations": [{
@@ -54,7 +54,7 @@ func (f *fakeSyncServer) GetRaw(path string) ([]byte, error) {
 	    "next_sync_token": "tok-%s",
 	    "sync_until_sequence": 1
 	  }
-	}`, group, id, group, id, id)), nil
+	}`, group, id, group, id, id), nil
 }
 
 // TestFetchBootstrapRequestsEachResourceSeparately menjaga bug yang pernah
