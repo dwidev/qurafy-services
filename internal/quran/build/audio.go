@@ -54,7 +54,8 @@ segmen AS (
 	       jsonb_agg(jsonb_build_object(
 	           'verseKey',      data->>'verse_key',
 	           'timestampFrom', COALESCE((data->>'timestamp_from')::int, 0),
-	           'timestampTo',   COALESCE((data->>'timestamp_to')::int, 0)
+	           'timestampTo',   COALESCE((data->>'timestamp_to')::int, 0),
+	           'segments',      COALESCE(data->'segments', '[]'::jsonb)
 	       ) ORDER BY (data->>'verse_number')::int) AS verse_timings
 	FROM qf_raw.record
 	WHERE resource_group = 'chapter_recitations'
