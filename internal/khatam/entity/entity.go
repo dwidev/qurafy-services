@@ -4,6 +4,7 @@ import (
 	"time"
 
 	quranpkg "qurafy-services/pkg/quran"
+	"qurafy-services/pkg/timeutil"
 )
 
 // ReadingPosition adalah alias dari tipe posisi bersama (quran.Position).
@@ -58,6 +59,43 @@ func IsValidRegenerateOperation(value RegenerateOperation) bool {
 type KhatamArchiveDetail struct {
 	Archive        KhatamArchive        `json:"archive"`
 	ReadingHistory KhatamArchiveHistory `json:"readingHistory"`
+	// PrayerDistribution breaks the archive's reading time down by prayer
+	// window (subuh, dhuha, dzuhur, ashar, maghrib, isya, night). It is keyed by
+	// window so the client renders a single object, and is derived in memory
+	// from the already-loaded sessions — no extra query per its windows.
+	PrayerDistribution map[string]PrayerWindowStat `json:"prayerDistribution"`
+	// Totals summarises the archive in one object so a client does not have to
+	// fold the day list to show a headline.
+	Totals KhatamArchiveTotals `json:"totals"`
+}
+
+// PrayerWindowStat is the reading a plan saw inside one prayer window. Both the
+// session count and the time are reported so a client can show either.
+type PrayerWindowStat struct {
+	Key         string `json:"key"`
+	Label       string `json:"label"`
+	Sessions    int    `json:"sessions"`
+	Seconds     int    `json:"seconds"`
+	Pages       int    `json:"pages"`
+	SessionsPct int    `json:"sessionsPct"`
+	SecondsPct  int    `json:"secondsPct"`
+}
+
+// KhatamArchiveTotals is the headline summary of a finished plan.
+type KhatamArchiveTotals struct {
+	Days           int               `json:"days"`
+	CompletedDays  int               `json:"completedDays"`
+	MissedDays     int               `json:"missedDays"`
+	UnrecordedDays int               `json:"unrecordedDays"`
+	Sessions       int               `json:"sessions"`
+	TotalReading   timeutil.Duration `json:"totalReading"`
+	PagesRead      int               `json:"pagesRead"`
+	Reflections    int               `json:"reflections"`
+	AvgSession     timeutil.Duration `json:"avgSession"`
+	LongestSession timeutil.Duration `json:"longestSession"`
+	// MostReadWindow is the prayer window with the most seconds, empty when the
+	// plan recorded no reading.
+	MostReadWindow string `json:"mostReadWindow"`
 }
 
 type KhatamArchiveHistory struct {
@@ -72,16 +110,26 @@ type KhatamArchiveDay struct {
 	EndPosition   ReadingPosition        `json:"endPosition"`
 	Status        *ScheduleStatus        `json:"status"`
 	Sessions      []KhatamArchiveSession `json:"sessions"`
+	// Reflection is the tadabbur for this day, when one exists. Reflections are
+	// unique per schedule day, so it belongs to the day rather than to any one
+	// session — the client shows it once per day. The archive carries the
+	// ciphertext untouched: the server never decrypts.
+	Reflection *ScheduleReflection `json:"reflection,omitempty"`
 }
 
 type KhatamArchiveSession struct {
-	SessionID       string           `json:"sessionId"`
-	SessionNumber   int              `json:"sessionNumber"`
-	StartPosition   ReadingPosition  `json:"startPosition"`
-	EndPosition     *ReadingPosition `json:"endPosition"`
-	StartedAt       time.Time        `json:"startedAt"`
-	EndedAt         *time.Time       `json:"endedAt"`
-	DurationSeconds *int             `json:"durationSeconds"`
+	SessionID     string           `json:"sessionId"`
+	SessionNumber int              `json:"sessionNumber"`
+	StartPosition ReadingPosition  `json:"startPosition"`
+	EndPosition   *ReadingPosition `json:"endPosition"`
+	StartedAt     time.Time        `json:"startedAt"`
+	EndedAt       *time.Time       `json:"endedAt"`
+	// Duration is nil when the store never timed the session, so the client can
+	// render "tidak tercatat" instead of "0 detik".
+	Duration *timeutil.Duration `json:"duration,omitempty"`
+	// PrayerWindow is the prayer window the session started in, resolved from
+	// StartedAt so the client can show when the reading happened.
+	PrayerWindow string `json:"prayerWindow"`
 }
 
 type KhatamArchiveExportRow struct {
@@ -91,17 +139,17 @@ type KhatamArchiveExportRow struct {
 }
 
 type KhatamArchive struct {
-	PlanID              string          `json:"planId"`
-	Title               string          `json:"title"`
-	StartPosition       ReadingPosition `json:"startPosition"`
-	StartSource         StartSource     `json:"startSource"`
-	StartDate           string          `json:"startDate"`
-	CompletedAt         time.Time       `json:"completedAt"`
-	TotalDays           int             `json:"totalDays"`
-	TotalReadingSeconds int             `json:"totalReadingSeconds"`
-	PagesRead           int             `json:"pagesRead"`
-	StartingSurah       StartingSurah   `json:"startingSurah"`
-	AdjustmentCount     *int            `json:"adjustmentCount"`
+	PlanID          string            `json:"planId"`
+	Title           string            `json:"title"`
+	StartPosition   ReadingPosition   `json:"startPosition"`
+	StartSource     StartSource       `json:"startSource"`
+	StartDate       string            `json:"startDate"`
+	CompletedAt     time.Time         `json:"completedAt"`
+	TotalDays       int               `json:"totalDays"`
+	TotalReading    timeutil.Duration `json:"totalReading"`
+	PagesRead       int               `json:"pagesRead"`
+	StartingSurah   StartingSurah     `json:"startingSurah"`
+	AdjustmentCount *int              `json:"adjustmentCount"`
 }
 
 type StartingSurah struct {
@@ -110,12 +158,12 @@ type StartingSurah struct {
 }
 
 type KhatamArchiveShareSummary struct {
-	StartDate           string        `json:"startDate"`
-	CompletedAt         time.Time     `json:"completedAt"`
-	TotalDays           int           `json:"totalDays"`
-	TotalReadingSeconds int           `json:"totalReadingSeconds"`
-	PagesRead           int           `json:"pagesRead"`
-	StartingSurah       StartingSurah `json:"startingSurah"`
+	StartDate     string            `json:"startDate"`
+	CompletedAt   time.Time         `json:"completedAt"`
+	TotalDays     int               `json:"totalDays"`
+	TotalReading  timeutil.Duration `json:"totalReading"`
+	PagesRead     int               `json:"pagesRead"`
+	StartingSurah StartingSurah     `json:"startingSurah"`
 }
 
 type KhatamPlan struct {
@@ -237,9 +285,9 @@ type ResumeResult struct {
 }
 
 type SessionSummary struct {
-	SessionCount         int              `json:"sessionCount"`
-	TotalDurationSeconds int              `json:"totalDurationSeconds"`
-	LastReadPosition     *ReadingPosition `json:"lastReadPosition"`
+	SessionCount     int               `json:"sessionCount"`
+	TotalDuration    timeutil.Duration `json:"totalDuration"`
+	LastReadPosition *ReadingPosition  `json:"lastReadPosition"`
 }
 
 type PlanSchedule struct {
@@ -271,30 +319,30 @@ type ReadingSession struct {
 }
 
 type CreateSessionResult struct {
-	SessionID       string           `json:"sessionId"`
-	ScheduleID      string           `json:"scheduleId"`
-	SessionNumber   int              `json:"sessionNumber"`
-	StartPosition   ReadingPosition  `json:"startPosition"`
-	EndPosition     *ReadingPosition `json:"endPosition,omitempty"`
-	DurationSeconds int              `json:"durationSeconds"`
-	CreatedAt       time.Time        `json:"createdAt"`
+	SessionID     string            `json:"sessionId"`
+	ScheduleID    string            `json:"scheduleId"`
+	SessionNumber int               `json:"sessionNumber"`
+	StartPosition ReadingPosition   `json:"startPosition"`
+	EndPosition   *ReadingPosition  `json:"endPosition,omitempty"`
+	Duration      timeutil.Duration `json:"duration"`
+	CreatedAt     time.Time         `json:"createdAt"`
 }
 
 type SessionHistoryItem struct {
-	ID              string           `json:"id"`
-	SessionNumber   int              `json:"sessionNumber"`
-	StartPosition   ReadingPosition  `json:"startPosition"`
-	EndPosition     *ReadingPosition `json:"endPosition,omitempty"`
-	StartedAt       time.Time        `json:"startedAt"`
-	EndedAt         *time.Time       `json:"endedAt,omitempty"`
-	DurationSeconds int              `json:"durationSeconds"`
+	ID            string            `json:"id"`
+	SessionNumber int               `json:"sessionNumber"`
+	StartPosition ReadingPosition   `json:"startPosition"`
+	EndPosition   *ReadingPosition  `json:"endPosition,omitempty"`
+	StartedAt     time.Time         `json:"startedAt"`
+	EndedAt       *time.Time        `json:"endedAt,omitempty"`
+	Duration      timeutil.Duration `json:"duration"`
 }
 
 type ScheduleSessionHistory struct {
-	ScheduleID           string               `json:"scheduleId"`
-	TotalSessions        int                  `json:"totalSessions"`
-	TotalDurationSeconds int                  `json:"totalDurationSeconds"`
-	Sessions             []SessionHistoryItem `json:"sessions"`
+	ScheduleID    string               `json:"scheduleId"`
+	TotalSessions int                  `json:"totalSessions"`
+	TotalDuration timeutil.Duration    `json:"totalDuration"`
+	Sessions      []SessionHistoryItem `json:"sessions"`
 }
 
 type PlanSummary struct {
@@ -382,6 +430,12 @@ type PlanSchedulesSummary struct {
 	Total     int `json:"total"`
 	Upcoming  int `json:"upcoming"`
 	Completed int `json:"completed"`
+	// Remaining counts the days from today onwards, unlike Total which covers
+	// the whole plan including days already behind the reader. HasNext is true
+	// while the overview's schedules[] does not yet hold every remaining day, so
+	// the client can drive pagination without recomputing anything.
+	Remaining int  `json:"remaining"`
+	HasNext   bool `json:"hasNext"`
 }
 
 // RecapScheduleRow is the narrow slice of a schedule the weekly recap needs:
@@ -410,15 +464,38 @@ type RecapScheduleRow struct {
 // RecapSessionRow is one reading session on a recap day, used to build the
 // per-day start/end positions and the session list. EndPosition may be nil for
 // a session that was never closed.
+//
+// Scope separates what the reader did alone ("personal") from their share of a
+// group relay ("group"). The two are distinct rows in reading_sessions and are
+// never merged; a day can carry both.
 type RecapSessionRow struct {
-	SessionID       string
-	ScheduleID      string
+	SessionID string
+	// Scope is "personal" or "group", mirroring reading_sessions.scope.
+	Scope           string
 	ScheduledDate   time.Time
 	StartPosition   ReadingPosition
 	EndPosition     *ReadingPosition
 	StartedAt       time.Time
 	EndedAt         *time.Time
 	DurationSeconds *int
+
+	// Schedule identity, so sessions can be folded into per-schedule summaries
+	// instead of being listed raw.
+	//
+	// ScheduleID is the plan schedule for a personal session; for a group
+	// session it is the relay slot id (group rows never reference plan_schedules,
+	// the scope CHECK constraint forbids it).
+	ScheduleID        string
+	ScheduleDayNumber int
+	// GroupName is only set for group sessions — a relay slot always belongs to
+	// a group, while a personal schedule has no group.
+	GroupName string
+	// Slot range comes from group_relay_slots and is only set for group
+	// sessions; a personal session's range lives in StartPosition/EndPosition.
+	SlotStartSurah *int
+	SlotStartAyah  *int
+	SlotEndSurah   *int
+	SlotEndAyah    *int
 }
 
 type PlanOverview struct {

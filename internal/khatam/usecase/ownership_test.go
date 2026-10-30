@@ -127,7 +127,7 @@ func TestSchedules_RejectsAnotherUsersPlan(t *testing.T) {
 
 	svc := New(planRepo, &mockScheduleRepo{}, nil, nil, nil)
 
-	_, _, err := svc.Schedules(context.Background(), plan.ID, attackerID, pagination.Params{Page: 1, Limit: 10}, "all")
+	_, _, err := svc.Schedules(context.Background(), plan.ID, attackerID, pagination.Params{Page: 1, Limit: 10}, "all", "")
 	assertNotFound(t, err)
 }
 

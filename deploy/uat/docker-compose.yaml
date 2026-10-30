@@ -35,6 +35,11 @@ services:
       - QURAN_API_AUTH_URL=${QURAN_API_AUTH_URL}
       - QURAN_CLIENT_ID=${QURAN_CLIENT_ID}
       - QURAN_CLIENT_SECRET=${QURAN_CLIENT_SECRET}
+      # API tidak menjalankan sync — itu tugas service quran-sync. Flag ini
+      # hanya dipakai untuk mendaftarkan /healthz/quran. Memakai variabel yang
+      # sama dengan worker supaya endpoint dan worker tidak pernah berbeda
+      # pendapat soal apakah sync aktif di lingkungan ini.
+      - QURAN_DATA_ENABLED=${QURAN_DATA_ENABLED}
       - REMINDER_ENABLED=${REMINDER_ENABLED}
       - REMINDER_TICK_SECONDS=${REMINDER_TICK_SECONDS}
       - REMINDER_CATCHUP_WINDOW_SECONDS=${REMINDER_CATCHUP_WINDOW_SECONDS}
@@ -70,6 +75,43 @@ services:
       timeout: 5s
       retries: 5
       start_period: 10s
+
+  # Worker Content Sync quran.com.
+  #
+  # Sengaja dipisah dari `api`: sync bisa berjalan puluhan menit, dan kalau
+  # ikut di dalam proses API, setiap deploy atau restart akan memotongnya di
+  # tengah jalan — bisa meninggalkan putaran berstatus `running` yang
+  # menghalangi putaran berikutnya.
+  quran-sync:
+    image: ghcr.io/dwidev/qurafy-services:${IMAGE_TAG}
+    container_name: qurafy-quran-sync
+    command:
+      [
+        "./qurafy-quran-sync",
+        "-at",
+        "${QURAN_SYNC_DAILY_AT}",
+      ]
+    environment:
+      - DATABASE_URL=${DATABASE_URL}
+      - DATABASE_URL_MIGRATOR=${DATABASE_URL_MIGRATOR}
+      # Flag ini yang menentukan worker mau jalan atau tidak: cmd/quran_sync
+      # berhenti dengan galat kalau nilainya false.
+      - QURAN_DATA_ENABLED=${QURAN_DATA_ENABLED}
+      # Jam sync harian waktu WIB. Worker menunggu sampai jam ini, jadi jadwal
+      # tidak bergeser walau container di-restart.
+      - QURAN_SYNC_DAILY_AT=${QURAN_SYNC_DAILY_AT}
+      - QURAN_API_BASE_URL=${QURAN_API_BASE_URL}
+      - QURAN_API_AUTH_URL=${QURAN_API_AUTH_URL}
+      - QURAN_CLIENT_ID=${QURAN_CLIENT_ID}
+      - QURAN_CLIENT_SECRET=${QURAN_CLIENT_SECRET}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    # Hanya internal-net: worker tidak perlu dijangkau dari luar, dan tidak
+    # punya port yang didengarkan.
+    networks:
+      - internal-net
 
   db:
     image: postgres:18-alpine

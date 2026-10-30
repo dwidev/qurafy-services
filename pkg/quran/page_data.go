@@ -1,6 +1,11 @@
 package quran
 
 // pageStart lists the starting (surah, ayah) for each mushaf page (1-604).
+//
+// Sumber: mushafs:2 (QCF V1), diturunkan dari verse_mapping setiap mushaf_page.
+// 25 baris dikoreksi dari versi lama; 6 di antaranya tadinya menunjuk surah
+// yang salah sama sekali (halaman 586, 590, 593, 595, 597, 598). Lihat
+// docs/features/qf-content-sync-be-execution-plan.md §0.16b.
 var pageStart = [604]juzBoundary{
 	{1, 1},    // Page 1
 	{2, 1},    // Page 2
@@ -122,9 +127,9 @@ var pageStart = [604]juzBoundary{
 	{5, 58},   // Page 118
 	{5, 65},   // Page 119
 	{5, 71},   // Page 120
-	{5, 78},   // Page 121
-	{5, 84},   // Page 122
-	{5, 91},   // Page 123
+	{5, 77},   // Page 121
+	{5, 83},   // Page 122
+	{5, 90},   // Page 123
 	{5, 96},   // Page 124
 	{5, 104},  // Page 125
 	{5, 109},  // Page 126
@@ -146,7 +151,7 @@ var pageStart = [604]juzBoundary{
 	{6, 111},  // Page 142
 	{6, 119},  // Page 143
 	{6, 125},  // Page 144
-	{6, 131},  // Page 145
+	{6, 132},  // Page 145
 	{6, 138},  // Page 146
 	{6, 143},  // Page 147
 	{6, 147},  // Page 148
@@ -533,9 +538,9 @@ var pageStart = [604]juzBoundary{
 	{54, 7},   // Page 529
 	{54, 28},  // Page 530
 	{54, 50},  // Page 531
-	{55, 19},  // Page 532
-	{55, 42},  // Page 533
-	{55, 70},  // Page 534
+	{55, 17},  // Page 532
+	{55, 41},  // Page 533
+	{55, 68},  // Page 534
 	{56, 17},  // Page 535
 	{56, 51},  // Page 536
 	{56, 77},  // Page 537
@@ -566,18 +571,18 @@ var pageStart = [604]juzBoundary{
 	{67, 1},   // Page 562
 	{67, 13},  // Page 563
 	{67, 27},  // Page 564
-	{68, 17},  // Page 565
+	{68, 16},  // Page 565
 	{68, 43},  // Page 566
 	{69, 9},   // Page 567
-	{69, 36},  // Page 568
+	{69, 35},  // Page 568
 	{70, 11},  // Page 569
-	{70, 41},  // Page 570
+	{70, 40},  // Page 570
 	{71, 11},  // Page 571
 	{72, 1},   // Page 572
 	{72, 14},  // Page 573
 	{73, 1},   // Page 574
 	{73, 20},  // Page 575
-	{74, 19},  // Page 576
+	{74, 18},  // Page 576
 	{74, 48},  // Page 577
 	{75, 20},  // Page 578
 	{76, 6},   // Page 579
@@ -585,23 +590,23 @@ var pageStart = [604]juzBoundary{
 	{77, 20},  // Page 581
 	{78, 1},   // Page 582
 	{78, 31},  // Page 583
-	{79, 17},  // Page 584
+	{79, 16},  // Page 584
 	{80, 1},   // Page 585
-	{80, 41},  // Page 586
+	{81, 1},   // Page 586
 	{82, 1},   // Page 587
-	{83, 5},   // Page 588
-	{83, 34},  // Page 589
-	{84, 25},  // Page 590
+	{83, 7},   // Page 588
+	{83, 35},  // Page 589
+	{85, 1},   // Page 590
 	{86, 1},   // Page 591
-	{87, 11},  // Page 592
-	{88, 23},  // Page 593
-	{89, 23},  // Page 594
-	{90, 19},  // Page 595
-	{92, 10},  // Page 596
-	{94, 3},   // Page 597
-	{96, 13},  // Page 598
-	{98, 6},   // Page 599
-	{100, 6},  // Page 600
+	{87, 16},  // Page 592
+	{89, 1},   // Page 593
+	{89, 24},  // Page 594
+	{91, 1},   // Page 595
+	{92, 15},  // Page 596
+	{95, 1},   // Page 597
+	{97, 1},   // Page 598
+	{98, 8},   // Page 599
+	{100, 10}, // Page 600
 	{103, 1},  // Page 601
 	{106, 1},  // Page 602
 	{109, 1},  // Page 603

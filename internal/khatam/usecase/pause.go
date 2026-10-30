@@ -304,7 +304,7 @@ func (s *Service) ResumeIfExpired(ctx context.Context, plan entity.KhatamPlan) (
 	}
 
 	today := timeutil.Today(ctx)
-	if timeutil.BeforeDate(today, *plan.PausedUntil) {
+	if !timeutil.AfterDate(today, *plan.PausedUntil) {
 		return plan, false, nil
 	}
 

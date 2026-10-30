@@ -8,7 +8,6 @@ import (
 
 	khatamentity "qurafy-services/internal/khatam/entity"
 	khatamrepo "qurafy-services/internal/khatam/repository"
-	quranentity "qurafy-services/internal/quran/entity"
 )
 
 // fakeScheduleRepo serves the recap query without a database, so the adapter's
@@ -16,6 +15,7 @@ import (
 type fakeScheduleRepo struct {
 	khatamrepo.ScheduleRepository
 	schedules []khatamentity.RecapScheduleRow
+	sessions  []khatamentity.RecapSessionRow
 }
 
 func (f fakeScheduleRepo) FindSchedulesForRecap(context.Context, string, time.Time, time.Time) ([]khatamentity.RecapScheduleRow, error) {
@@ -23,27 +23,7 @@ func (f fakeScheduleRepo) FindSchedulesForRecap(context.Context, string, time.Ti
 }
 
 func (f fakeScheduleRepo) FindSessionsForRecap(context.Context, string, time.Time, time.Time) ([]khatamentity.RecapSessionRow, error) {
-	return nil, nil
-}
-
-// fakeSurahLookup returns a surah whose transliteration and translated meaning
-// differ, which is exactly the shape that let the recap regress to "Sapi Betina".
-type fakeSurahLookup struct {
-	surah quranentity.Surah
-}
-
-func (f fakeSurahLookup) GetSurahByID(context.Context, int) (quranentity.Surah, bool, error) {
-	return f.surah, true, nil
-}
-
-func alBaqarah() quranentity.Surah {
-	return quranentity.Surah{
-		ID:         2,
-		NameArabic: "البقرة",
-		NameSimple: "Al-Baqarah",
-		NameEn:     "The Cow",
-		NameId:     "Sapi Betina",
-	}
+	return f.sessions, nil
 }
 
 // TestResolveSurahUsesTransliterationNotTranslatedMeaning guards the recap bug
@@ -51,7 +31,7 @@ func alBaqarah() quranentity.Surah {
 // ("Al-Baqarah"). The rule is shared with the notification copy; see the note on
 // quranentity.Surah.
 func TestResolveSurahUsesTransliterationNotTranslatedMeaning(t *testing.T) {
-	source := NewRecapScheduleSource(nil, fakeSurahLookup{surah: alBaqarah()})
+	source := NewRecapScheduleSource(nil)
 
 	_, nameID, nameArabic := source.resolveSurah(context.Background(), 2)
 
@@ -66,40 +46,46 @@ func TestResolveSurahUsesTransliterationNotTranslatedMeaning(t *testing.T) {
 	}
 }
 
-// TestResolveSurahMemoises guards the per-surah cache so a week's repeated surah
-// is resolved once, and that the cached value carries the transliteration.
-func TestResolveSurahMemoises(t *testing.T) {
-	source := NewRecapScheduleSource(nil, fakeSurahLookup{surah: alBaqarah()})
+// TestResolveSurahIsStableAndOffline guards that surah names come from the static
+// mushaf table: repeated calls agree (no cache needed) and every surah of the
+// catalogue resolves, which is what lets the recap avoid a query per surah.
+func TestResolveSurahIsStableAndOffline(t *testing.T) {
+	source := NewRecapScheduleSource(nil)
 	ctx := context.Background()
 
-	_, first, _ := source.resolveSurah(ctx, 2)
-	_, second, _ := source.resolveSurah(ctx, 2)
+	_, first, firstArabic := source.resolveSurah(ctx, 2)
+	_, second, secondArabic := source.resolveSurah(ctx, 2)
 
-	if first != second {
-		t.Errorf("cached name differs: %q vs %q", first, second)
+	if first != second || firstArabic != secondArabic {
+		t.Errorf("repeated resolution differs: %q/%q vs %q/%q",
+			first, firstArabic, second, secondArabic)
 	}
-	if cached, ok := source.cache[2]; !ok || cached.SurahNameID != "Al-Baqarah" {
-		t.Errorf("cache must hold the transliteration, got %+v", cached)
+
+	// The whole catalogue must resolve without touching a repository: an empty
+	// name would mean the recap silently lost the surah.
+	for surah := 1; surah <= 114; surah++ {
+		_, nameID, nameArabic := source.resolveSurah(ctx, surah)
+		if nameID == "" || nameArabic == "" {
+			t.Fatalf("surah %d resolved empty names (%q/%q)", surah, nameID, nameArabic)
+		}
 	}
 }
 
 // TestResolveSurahNonPositive covers the guard for sentinel surah numbers.
 func TestResolveSurahNonPositive(t *testing.T) {
-	source := NewRecapScheduleSource(nil, fakeSurahLookup{surah: alBaqarah()})
+	source := NewRecapScheduleSource(nil)
 
 	if _, name, arabic := source.resolveSurah(context.Background(), 0); name != "" || arabic != "" {
 		t.Errorf("surah 0 must resolve empty, got %q / %q", name, arabic)
 	}
 }
 
-// TestResolveSurahIsConcurrencySafe guards the memo map, which is a field on a
-// singleton adapter and therefore read and written by every recap request at
-// once. A bare Go map read racing a write aborts the process with an
-// unrecoverable fatal error, so this must fail under -race before the lock was
-// added. Many goroutines hit cold surahs so the first access writes while
-// others read.
+// TestResolveSurahIsConcurrencySafe runs resolution from many goroutines at once.
+// The adapter is a singleton, so this must stay race-free under -race. It used to
+// guard a memo map; now that names come from a read-only static table, it guards
+// that no shared mutable state crept back in.
 func TestResolveSurahIsConcurrencySafe(t *testing.T) {
-	source := NewRecapScheduleSource(nil, fakeSurahLookup{surah: alBaqarah()})
+	source := NewRecapScheduleSource(nil)
 	ctx := context.Background()
 
 	const (
@@ -157,7 +143,6 @@ func TestFindSchedulesForRecapCarriesFeelingMood(t *testing.T) {
 				FeelingLabel:     &label,
 			},
 		}},
-		fakeSurahLookup{surah: quranentity.Surah{ID: 5, NameSimple: "Al-Ma'idah", NameArabic: "المائدة"}},
 	)
 
 	rows, err := source.FindSchedulesForRecap(
@@ -220,7 +205,6 @@ func TestFindSchedulesForRecapCarriesPlanFields(t *testing.T) {
 				StartPosition: khatamentity.ReadingPosition{Page: 1, Surah: 1, Verse: 1, Juz: 1},
 			},
 		}},
-		fakeSurahLookup{surah: quranentity.Surah{ID: 5, NameSimple: "Al-Ma'idah"}},
 	)
 
 	rows, err := source.FindSchedulesForRecap(
@@ -270,7 +254,6 @@ func TestFindSchedulesForRecapOmitsMoodWhenAbsent(t *testing.T) {
 				StartPosition: khatamentity.ReadingPosition{Page: 106, Surah: 5, Verse: 1, Juz: 6},
 			},
 		}},
-		fakeSurahLookup{surah: quranentity.Surah{ID: 5, NameSimple: "Al-Ma'idah"}},
 	)
 
 	rows, err := source.FindSchedulesForRecap(

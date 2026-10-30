@@ -82,7 +82,7 @@ func (r *scheduleRepository) FindByPlanID(ctx context.Context, id string) ([]ent
 	return items, nil
 }
 
-func (r *scheduleRepository) FindByPlanIDPaginated(ctx context.Context, id string, limit, offset int, status string) ([]entity.PlanSchedule, int, error) {
+func (r *scheduleRepository) FindByPlanIDPaginated(ctx context.Context, id string, limit, offset int, status string, fromDate *time.Time) ([]entity.PlanSchedule, int, error) {
 	parsed, err := parseUUID(id)
 	if err != nil {
 		return nil, 0, err
@@ -92,19 +92,25 @@ func (r *scheduleRepository) FindByPlanIDPaginated(ctx context.Context, id strin
 		status = "all"
 	}
 
+	// A nil fromDate keeps the filter off, so callers that want the whole plan
+	// are unaffected by the "start from today" view.
+	from := optionalDate(fromDate)
+
 	total, err := generated.New(r.pool).CountKhatamSchedulesByPlanID(ctx, generated.CountKhatamSchedulesByPlanIDParams{
-		PlanID: parsed,
-		Status: status,
+		PlanID:   parsed,
+		Status:   status,
+		FromDate: from,
 	})
 	if err != nil {
 		return nil, 0, err
 	}
 
 	rows, err := generated.New(r.pool).FindKhatamSchedulesByPlanIDPaginated(ctx, generated.FindKhatamSchedulesByPlanIDPaginatedParams{
-		PlanID: parsed,
-		Limit:  int32(limit),
-		Offset: int32(offset),
-		Status: status,
+		PlanID:   parsed,
+		Limit:    int32(limit),
+		Offset:   int32(offset),
+		Status:   status,
+		FromDate: from,
 	})
 	if err != nil {
 		return nil, 0, err
@@ -539,12 +545,24 @@ func (r *scheduleRepository) FindSessionsForRecap(ctx context.Context, userID st
 	items := make([]entity.RecapSessionRow, 0, len(rows))
 	for _, row := range rows {
 		item := entity.RecapSessionRow{
-			SessionID:     uuid.UUID(row.SessionID.Bytes).String(),
-			ScheduleID:    uuid.UUID(row.ScheduleID.Bytes).String(),
-			ScheduledDate: row.ScheduledDate.Time,
-			StartPosition: unmarshalPosition(row.StartPosition),
-			StartedAt:     row.StartedAt.Time,
+			SessionID:         uuid.UUID(row.SessionID.Bytes).String(),
+			Scope:             row.Scope,
+			ScheduledDate:     row.ScheduledDate.Time,
+			StartPosition:     unmarshalPosition(row.StartPosition),
+			StartedAt:         row.StartedAt.Time,
+			ScheduleDayNumber: int(row.ScheduleDayNumber),
 		}
+
+		// The union returns the plan schedule for personal rows and the relay
+		// slot for group rows, so only one of the two is ever present.
+		if row.ScheduleID.Valid {
+			item.ScheduleID = uuid.UUID(row.ScheduleID.Bytes).String()
+		}
+		if row.GroupName.Valid {
+			item.GroupName = row.GroupName.String
+		}
+		item.SlotStartSurah, item.SlotStartAyah = intPtr(row.SlotStartSurah), intPtr(row.SlotStartAyah)
+		item.SlotEndSurah, item.SlotEndAyah = intPtr(row.SlotEndSurah), intPtr(row.SlotEndAyah)
 
 		if len(row.EndPosition) > 0 {
 			end := unmarshalPosition(row.EndPosition)
@@ -563,4 +581,15 @@ func (r *scheduleRepository) FindSessionsForRecap(ctx context.Context, userID st
 	}
 
 	return items, nil
+}
+
+// intPtr widens a nullable pgtype.Int4 into *int, nil when the column is NULL.
+func intPtr(value pgtype.Int4) *int {
+	if !value.Valid {
+		return nil
+	}
+
+	converted := int(value.Int32)
+
+	return &converted
 }

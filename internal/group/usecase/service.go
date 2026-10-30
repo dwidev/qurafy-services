@@ -57,7 +57,15 @@ type GroupNotifier interface {
 	// RecordGroupTurn records "giliran hari ini" for one member. Called by the
 	// group job, once per member per day. localDate is resolved in the member's
 	// own timezone by the notification domain, not here.
-	RecordGroupTurn(ctx context.Context, userID, groupID, groupName string, dayNumber int) error
+	RecordGroupTurn(ctx context.Context, userID, groupID, groupName string) error
+
+	// RecordGroupTurns records "giliran hari ini" for many members of one group
+	// in a single batch, so a group with several portions due the same day writes
+	// one statement instead of one per member. userIDs are the distinct holders;
+	// the notification domain resolves each member's switch and local date and
+	// writes the rows in one statement. It returns how many rows were newly
+	// created (dedup conflicts are not counted).
+	RecordGroupTurns(ctx context.Context, groupID, groupName string, userIDs []string) (int, error)
 
 	// RecordRelayOpened records the "porsi dibuka untuk relay" broadcast to every
 	// member. openedCount is how many portions opened at once; a batch of N is

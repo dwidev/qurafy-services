@@ -419,9 +419,9 @@ func TestInvariant_RecalcDoesNotTouchPastAndDone(t *testing.T) {
 	store.groups[groupID] = g
 
 	store.slots[groupID] = []repository.RelaySlotRecord{
-		slot(groupID, 1, day(2026, 9, 10), 1, 1, 2, 40, grouventity.RelaySlotDone, "u-host"),     // done lampau
-		slot(groupID, 2, day(2026, 9, 11), 2, 41, 3, 40, grouventity.RelaySlotMissed, "u-host"),  // missed lampau
-		slot(groupID, 3, day(2026, 9, 12), 3, 41, 5, 40, grouventity.RelaySlotTaken, "u-host"), // hari ini
+		slot(groupID, 1, day(2026, 9, 10), 1, 1, 2, 40, grouventity.RelaySlotDone, "u-host"),    // done lampau
+		slot(groupID, 2, day(2026, 9, 11), 2, 41, 3, 40, grouventity.RelaySlotMissed, "u-host"), // missed lampau
+		slot(groupID, 3, day(2026, 9, 12), 3, 41, 5, 40, grouventity.RelaySlotTaken, "u-host"),  // hari ini
 		slot(groupID, 4, day(2026, 9, 13), 5, 41, 15, 40, grouventity.RelaySlotScheduled, "u-host"),
 		slot(groupID, 5, day(2026, 9, 14), 15, 41, 114, 6, grouventity.RelaySlotScheduled, "u-host"),
 	}

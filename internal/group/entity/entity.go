@@ -1,8 +1,6 @@
 package entity
 
 import (
-	"math"
-
 	quranpkg "qurafy-services/pkg/quran"
 	"qurafy-services/pkg/timeutil"
 )
@@ -208,9 +206,9 @@ type RelaySlotMember struct {
 // adalah satu unit bacaan yang diselesaikan bersama, bukan milik satu orang
 // selamanya.
 type RelaySlotSessionSummary struct {
-	SessionCount         int            `json:"sessionCount"`
-	TotalDurationSeconds int            `json:"totalDurationSeconds"`
-	LastReadPosition     *VersePosition `json:"lastReadPosition"`
+	SessionCount     int            `json:"sessionCount"`
+	TotalDuration    Duration       `json:"totalDuration"`
+	LastReadPosition *VersePosition `json:"lastReadPosition"`
 }
 
 // RelaySlotsSummary adalah angka ringkas SELURUH papan giliran satu grup,
@@ -330,40 +328,28 @@ type MemberDetail struct {
 	VersesRead    int         `json:"versesRead"`
 }
 
-// Duration membawa satu durasi dalam tiga satuan sekaligus: detik (sumber
-// kebenaran), menit (round ke menit terdekat, minimal 1 — sama dengan
-// timeutil.SecondsToMinutes), dan jam (float 1 desimal). Klien menampilkan
-// apa pun satuan yang dibutuhkan tanpa kalkulasi ulang.
-type Duration struct {
-	Seconds int     `json:"seconds"`
-	Minutes int     `json:"minutes"`
-	Hours   float64 `json:"hours"`
-}
+// Duration adalah alias tipe durasi bersama (pkg/timeutil.Duration): seconds,
+// minutes, hours dalam satu objek. Satu definisi untuk seluruh API — jangan
+// menambah salinan di package ini.
+type Duration = timeutil.Duration
 
-// NewDuration membangun Duration dari total detik: minutes = round + minimal 1
-// (timeutil.SecondsToMinutes), hours = float 1 desimal. Detik negatif/0 → semua 0.
-func NewDuration(seconds int) Duration {
-	if seconds <= 0 {
-		return Duration{}
-	}
-	minutes := timeutil.SecondsToMinutes(seconds)
-	hours := math.Round(float64(seconds)/3600.0*10) / 10
-	return Duration{Seconds: seconds, Minutes: minutes, Hours: hours}
-}
+// NewDuration adalah konstruktor bersama; aturan pembulatan hidup di
+// timeutil.NewDuration (dari total detik, tanpa minimum 1 menit).
+var NewDuration = timeutil.NewDuration
 
 // PrayerDistribution adalah sebaran durasi baca kolektif grup per interval
 // sholat (detik). Key mengikuti timeutil.PrayerWindowKey: subuh, dhuha, dzuhur,
 // ashar, maghrib, isya, night. PrimeTimeWindow adalah label interval dengan
 // durasi terbesar ("Ba'da Subuh", dsb) — kosong bila belum ada sesi.
 type PrayerDistribution struct {
-	Subuh           int      `json:"subuh"`
-	Dhuha           int      `json:"dhuha"`
-	Dzuhur          int      `json:"dzuhur"`
-	Ashar           int      `json:"ashar"`
-	Maghrib         int      `json:"maghrib"`
-	Isya            int      `json:"isya"`
-	Night           int      `json:"night"`
-	PrimeTimeWindow string   `json:"primeTimeWindow"`
+	Subuh           int    `json:"subuh"`
+	Dhuha           int    `json:"dhuha"`
+	Dzuhur          int    `json:"dzuhur"`
+	Ashar           int    `json:"ashar"`
+	Maghrib         int    `json:"maghrib"`
+	Isya            int    `json:"isya"`
+	Night           int    `json:"night"`
+	PrimeTimeWindow string `json:"primeTimeWindow"`
 	// Total: durasi kolektif dalam tiga satuan sekaligus. Detik adalah sumber
 	// kebenaran; menit & jam memakai aturan yang sama dengan bar mingguan.
 	Total Duration `json:"total"`
@@ -446,16 +432,16 @@ type UserSearchResult struct {
 // GroupSession adalah satu sesi baca anggota grup (BR-GROUP-11/12). Ditulis
 // lewat POST /groups/{id}/sessions; menutup seluruh ayat porsi → porsi 'done'.
 type GroupSession struct {
-	ID              string         `json:"id"`
-	GroupID         string         `json:"groupId"`
-	SlotID          string         `json:"slotId"`
-	UserID          string         `json:"userId"`
-	Start           *VersePosition `json:"start"`
-	End             *VersePosition `json:"end"`
-	StartedAt       string         `json:"startedAt"`
-	EndedAt         *string        `json:"endedAt"`
-	DurationSeconds int            `json:"durationSeconds"`
-	CreatedAt       string         `json:"createdAt"`
+	ID        string         `json:"id"`
+	GroupID   string         `json:"groupId"`
+	SlotID    string         `json:"slotId"`
+	UserID    string         `json:"userId"`
+	Start     *VersePosition `json:"start"`
+	End       *VersePosition `json:"end"`
+	StartedAt string         `json:"startedAt"`
+	EndedAt   *string        `json:"endedAt"`
+	Duration  Duration       `json:"duration"`
+	CreatedAt string         `json:"createdAt"`
 }
 
 // CreateGroupSessionResult adalah hasil POST sesi baca grup: sesi yang dibuat

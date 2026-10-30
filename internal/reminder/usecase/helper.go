@@ -168,6 +168,11 @@ func localDateOf(value time.Time, loc *time.Location) time.Time {
 	return time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, time.UTC)
 }
 
+// localDayAt returns the given local date at the given hour.
+func localDayAt(localDate time.Time, hour int, loc *time.Location) time.Time {
+	return time.Date(localDate.Year(), localDate.Month(), localDate.Day(), hour, 0, 0, 0, loc)
+}
+
 // slotForKind returns the next send instant for one kind, or nil when no usable
 // slot exists. The daily reminder uses the ordinary send hour; the weekend
 // reminder is anchored to the next Friday; the behind reminder fires at the

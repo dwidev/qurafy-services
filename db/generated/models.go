@@ -223,6 +223,101 @@ type PlanSchedule struct {
 	UpdatedAt     pgtype.Timestamptz
 }
 
+type QuranBuildLog struct {
+	ID             int64
+	ResourceGroup  string
+	ResourceID     string
+	BuiltAt        pgtype.Timestamptz
+	SourceSyncedAt pgtype.Timestamptz
+	RowCount       pgtype.Int4
+	DurationMs     pgtype.Int4
+	Error          pgtype.Text
+}
+
+type QuranBuildWatermark struct {
+	ResourceGroup string
+	ResourceID    string
+	LastBuiltAt   pgtype.Timestamptz
+	RowCount      int32
+	UpdatedAt     pgtype.Timestamptz
+}
+
+type QuranSurah struct {
+	ID              int16
+	NameArabic      string
+	NameSimple      string
+	NameComplex     pgtype.Text
+	NameEn          pgtype.Text
+	NameID          pgtype.Text
+	RevelationPlace pgtype.Text
+	RevelationOrder pgtype.Int2
+	BismillahPre    bool
+	VersesCount     int16
+	StartPage       pgtype.Int2
+	EndPage         pgtype.Int2
+	SyncedAt        pgtype.Timestamptz
+}
+
+type QuranSurahAudioTiming struct {
+	ReciterID    int16
+	SurahID      int16
+	AudioUrl     string
+	DurationMs   int32
+	VerseTimings []byte
+	SyncedAt     pgtype.Timestamptz
+}
+
+type QuranTranslation struct {
+	ResourceID int32
+	VerseKey   string
+	Text       string
+	Footnotes  []byte
+	SyncedAt   pgtype.Timestamptz
+}
+
+type QuranTranslationResource struct {
+	ResourceID  int32
+	Name        string
+	Language    pgtype.Text
+	Author      pgtype.Text
+	Attribution pgtype.Text
+	Enabled     bool
+}
+
+type QuranVVerse struct {
+	ID                 int16
+	SurahID            int16
+	VerseNumber        int16
+	VerseKey           string
+	JuzNumber          pgtype.Int2
+	PageNumber         pgtype.Int2
+	TextUthmani        string
+	TextUthmaniTajweed pgtype.Text
+	TextIndopak        pgtype.Text
+	TextImlaei         pgtype.Text
+	TranslationID      pgtype.Text
+	TranslationEn      pgtype.Text
+	Transliteration    pgtype.Text
+	Words              []byte
+	CreatedAt          pgtype.Timestamptz
+}
+
+type QuranVerse struct {
+	ID                 int16
+	SurahID            int16
+	VerseNumber        int16
+	VerseKey           string
+	JuzNumber          pgtype.Int2
+	PageNumber         pgtype.Int2
+	TextUthmani        string
+	TextUthmaniTajweed pgtype.Text
+	TextIndopak        pgtype.Text
+	TextImlaei         pgtype.Text
+	Transliteration    pgtype.Text
+	Words              []byte
+	SyncedAt           pgtype.Timestamptz
+}
+
 type ReadingSession struct {
 	ID              pgtype.UUID
 	ScheduleID      pgtype.UUID

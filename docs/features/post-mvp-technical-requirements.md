@@ -388,6 +388,7 @@ Nilai bawaan: 22:00 sampai 04:30, aktif. Dipilih karena mencakup jam tidur lazim
 | Satu hari lokal yang sama | syarat keras | Menggeser melewati tengah malam akan merusak dedup `local_date`, pemeriksaan "sudah baca hari ini" (`BR-REM-10`), dan hitungan harian (`BR-REM-2`). Tidak pernah melewati tengah malam. |
 | `MinAllowedWindow` | 240 menit | Penjaga validasi: jam tenang tidak boleh menyisakan kurang dari empat jam bebas per hari. Ini menutup jendela patologis berdurasi hampir 24 jam yang membuat hampir semua jam kirim tak terpecahkan. |
 | `ResumeWindow` | 72 jam | Berapa lama setelah jeda berakhir pesan kembali masih relevan (§2.9). |
+| `ResumeSendHour` | 05:00 lokal | Jam kirim pesan kembali. Jeda berakhir di batas tanggal, jadi barisnya jatuh tempo tengah malam; ditahan sampai jam ini agar tidak melanggar jam tenang dan terbaca sebagai ajakan memulai. Tidak mengikuti `send_hour` pengguna. |
 
 ### Algoritma
 
@@ -543,7 +544,7 @@ Perlakuan tiap keadaan:
 
 Deteksi "jeda baru berakhir" tidak memerlukan scheduler atau kolom baru. Rencana yang `paused_until`-nya sudah lewat sementara `is_paused` masih benar persis berarti jedanya baru berakhir dan resume malasnya (§1.7) belum berjalan. Dari keadaan itu:
 
-1. Bila jeda berakhir dalam `ResumeWindow` (72 jam), jenis `resume` dikirim menggantikan pengingat harian, dan baris `reminder_logs` mencatat `pause_ended_on` = tanggal `paused_until`. Indeks unik parsial menjamin ini terjadi **tepat sekali per jeda**, walau job berjalan berkali-kali atau perangkatnya baru menyala belakangan.
+1. Bila jeda berakhir dalam `ResumeWindow` (72 jam), jenis `resume` dikirim menggantikan pengingat harian, dan baris `reminder_logs` mencatat `pause_ended_on` = tanggal `paused_until`. Indeks unik parsial menjamin ini terjadi **tepat sekali per jeda**, walau job berjalan berkali-kali atau perangkatnya baru menyala belakangan. Pengiriman ditahan sampai `ResumeSendHour` (05:00 lokal): sebelum jam itu barisnya hanya dijadwalkan ulang, bukan dikirim. Pesan yang tertunda karena proses mati menyusul pada tick pertama setelah pukul 05:00, selama masih di dalam jendela.
 2. Bila jeda sudah berakhir lebih dari 72 jam yang lalu, jenis `resume` **tidak** dikirim. Pesan "selamat datang kembali" yang tiba berhari-hari kemudian tidak lagi relevan, jadi tidak ada yang dikirim sampai rencananya benar-benar dilanjutkan.
 
 Jenis `resume` tidak punya baris di `user_reminders` dan tidak dapat dimatikan. Ia bukan pengingat yang bisa dipilih pengguna, melainkan pemberitahuan keadaan yang dijanjikan `BR-PAUSE-11`.

@@ -133,6 +133,8 @@ func (r *savedVerseRepository) UpsertBookmark(ctx context.Context, verse entity.
 		noteText = pgtype.Text{String: *verse.Note, Valid: true}
 	}
 
+	// The query joins the written row to its verse text, so the returned row is
+	// already complete: no read-back round-trip.
 	row, err := generated.New(r.pool).UpsertSavedVerseBookmark(ctx, generated.UpsertSavedVerseBookmarkParams{
 		UserID:      uid,
 		SurahNumber: int32(verse.SurahNumber),
@@ -147,8 +149,7 @@ func (r *savedVerseRepository) UpsertBookmark(ctx context.Context, verse entity.
 		return entity.SavedVerse{}, err
 	}
 
-	v, _, err := r.FindByID(ctx, verse.UserID, uuid.UUID(row.ID.Bytes).String())
-	return v, err
+	return savedVerseFromUpsertBookmarkRow(row), nil
 }
 
 func (r *savedVerseRepository) InsertFavorite(ctx context.Context, verse entity.SavedVerse) (entity.SavedVerse, error) {
@@ -170,8 +171,7 @@ func (r *savedVerseRepository) InsertFavorite(ctx context.Context, verse entity.
 		return entity.SavedVerse{}, err
 	}
 
-	v, _, err := r.FindByID(ctx, verse.UserID, uuid.UUID(row.ID.Bytes).String())
-	return v, err
+	return savedVerseFromInsertFavoriteRow(row), nil
 }
 
 func (r *savedVerseRepository) DeleteByID(ctx context.Context, userID, id string) error {
@@ -222,17 +222,23 @@ func (r *savedVerseRepository) UpdateNote(ctx context.Context, userID, id, note 
 		return entity.SavedVerse{}, err
 	}
 
-	_, err = generated.New(r.pool).UpdateSavedVerseNote(ctx, generated.UpdateSavedVerseNoteParams{
+	// The query joins the updated row to its verse text, so the returned row is
+	// already complete: no read-back round-trip. A row that no longer matches is
+	// a no-op CTE, which the SELECT reports as no rows.
+	row, err := generated.New(r.pool).UpdateSavedVerseNote(ctx, generated.UpdateSavedVerseNoteParams{
 		ID:     verseID,
 		UserID: uid,
 		Note:   pgtype.Text{String: note, Valid: true},
 	})
 	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return entity.SavedVerse{}, nil
+		}
+
 		return entity.SavedVerse{}, err
 	}
 
-	v, _, err := r.FindByID(ctx, userID, id)
-	return v, err
+	return savedVerseFromUpdateNoteRow(row), nil
 }
 
 func (r *savedVerseRepository) ListStatusBySurah(ctx context.Context, userID string, surahNumber int) (favorites []int, bookmarked []int, err error) {
@@ -290,7 +296,6 @@ func mapGetSavedVerseByIDRow(row generated.GetSavedVerseByIDRow) entity.SavedVer
 		TextUthmani:        row.TextUthmani.String,
 		TextIndopak:        row.TextIndopak.String,
 		TextImlaei:         row.TextImlaei.String,
-		TextUthmaniSimple:  row.TextUthmaniSimple.String,
 		TextUthmaniTajweed: row.TextUthmaniTajweed.String,
 		TranslationID:      row.TranslationID.String,
 		TranslationEn:      row.TranslationEn.String,
@@ -321,7 +326,6 @@ func mapGetSavedVerseByTypeAndVerseRow(row generated.GetSavedVerseByTypeAndVerse
 		TextUthmani:        row.TextUthmani.String,
 		TextIndopak:        row.TextIndopak.String,
 		TextImlaei:         row.TextImlaei.String,
-		TextUthmaniSimple:  row.TextUthmaniSimple.String,
 		TextUthmaniTajweed: row.TextUthmaniTajweed.String,
 		TranslationID:      row.TranslationID.String,
 		TranslationEn:      row.TranslationEn.String,
@@ -352,12 +356,85 @@ func mapListSavedVersesRow(row generated.ListSavedVersesRow) entity.SavedVerse {
 		TextUthmani:        row.TextUthmani.String,
 		TextIndopak:        row.TextIndopak.String,
 		TextImlaei:         row.TextImlaei.String,
-		TextUthmaniSimple:  row.TextUthmaniSimple.String,
 		TextUthmaniTajweed: row.TextUthmaniTajweed.String,
 		TranslationID:      row.TranslationID.String,
 		TranslationEn:      row.TranslationEn.String,
 		Transliteration:    row.Transliteration.String,
 		CreatedAt:          row.CreatedAt.Time,
 		UpdatedAt:          row.UpdatedAt.Time,
+	}
+}
+
+// The three write queries return the saved row joined with its verse text,
+// identical in shape to GetSavedVerseByIDRow. They funnel into one assembler so
+// the verse columns are mapped in one place.
+func savedVerseFromUpsertBookmarkRow(row generated.UpsertSavedVerseBookmarkRow) entity.SavedVerse {
+	return assembleSavedVerse(
+		row.ID, row.UserID, row.SurahNumber, row.VerseNumber, row.VerseKey,
+		row.PageNumber, row.JuzNumber, row.SurahName, row.Type, row.Note,
+		row.CreatedAt, row.UpdatedAt,
+		row.TextUthmani, row.TextIndopak, row.TextImlaei,
+		row.TextUthmaniTajweed, row.TranslationID, row.TranslationEn, row.Transliteration,
+	)
+}
+
+func savedVerseFromInsertFavoriteRow(row generated.InsertSavedVerseFavoriteRow) entity.SavedVerse {
+	return assembleSavedVerse(
+		row.ID, row.UserID, row.SurahNumber, row.VerseNumber, row.VerseKey,
+		row.PageNumber, row.JuzNumber, row.SurahName, row.Type, row.Note,
+		row.CreatedAt, row.UpdatedAt,
+		row.TextUthmani, row.TextIndopak, row.TextImlaei,
+		row.TextUthmaniTajweed, row.TranslationID, row.TranslationEn, row.Transliteration,
+	)
+}
+
+func savedVerseFromUpdateNoteRow(row generated.UpdateSavedVerseNoteRow) entity.SavedVerse {
+	return assembleSavedVerse(
+		row.ID, row.UserID, row.SurahNumber, row.VerseNumber, row.VerseKey,
+		row.PageNumber, row.JuzNumber, row.SurahName, row.Type, row.Note,
+		row.CreatedAt, row.UpdatedAt,
+		row.TextUthmani, row.TextIndopak, row.TextImlaei,
+		row.TextUthmaniTajweed, row.TranslationID, row.TranslationEn, row.Transliteration,
+	)
+}
+
+func assembleSavedVerse(
+	id, userID pgtype.UUID,
+	surahNumber, verseNumber int32,
+	verseKey string,
+	pageNumber, juzNumber int32,
+	surahName string,
+	verseType generated.SavedVerseType,
+	note pgtype.Text,
+	createdAt, updatedAt pgtype.Timestamptz,
+	textUthmani, textIndopak, textImlaei, textUthmaniTajweed pgtype.Text,
+	translationID, translationEn, transliteration pgtype.Text,
+) entity.SavedVerse {
+	var notePtr *string
+	if note.Valid {
+		n := note.String
+		notePtr = &n
+	}
+
+	return entity.SavedVerse{
+		ID:                 uuid.UUID(id.Bytes).String(),
+		UserID:             uuid.UUID(userID.Bytes).String(),
+		SurahNumber:        int(surahNumber),
+		VerseNumber:        int(verseNumber),
+		VerseKey:           verseKey,
+		PageNumber:         int(pageNumber),
+		JuzNumber:          int(juzNumber),
+		SurahName:          surahName,
+		Type:               entity.SavedVerseType(verseType),
+		Note:               notePtr,
+		TextUthmani:        textUthmani.String,
+		TextIndopak:        textIndopak.String,
+		TextImlaei:         textImlaei.String,
+		TextUthmaniTajweed: textUthmaniTajweed.String,
+		TranslationID:      translationID.String,
+		TranslationEn:      translationEn.String,
+		Transliteration:    transliteration.String,
+		CreatedAt:          createdAt.Time,
+		UpdatedAt:          updatedAt.Time,
 	}
 }

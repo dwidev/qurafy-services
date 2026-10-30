@@ -3525,7 +3525,7 @@
           "response": []
         },
         {
-          "name": "Get Yearly Analytics (Pro)",
+          "name": "Get Analytics - Yearly Tab (Pro)",
           "request": {
             "method": "GET",
             "header": [
@@ -3556,17 +3556,21 @@
               }
             ],
             "url": {
-              "raw": "{{base_url}}/api/v1/analytics/yearly?year={{analytics_year}}",
+              "raw": "{{base_url}}/api/v1/analytics?period=year&year={{analytics_year}}",
               "host": [
                 "{{base_url}}"
               ],
               "path": [
                 "api",
                 "v1",
-                "analytics",
-                "yearly"
+                "analytics"
               ],
               "query": [
+                {
+                  "key": "period",
+                  "value": "year",
+                  "description": "Wajib: memilih tab tahunan (overview.type = yearly)"
+                },
                 {
                   "key": "year",
                   "value": "{{analytics_year}}",
@@ -3574,7 +3578,7 @@
                 }
               ]
             },
-            "description": "Mengambil statistik tilawah tahunan kalender (Januari–Desember) dalam 12 bucket. Memerlukan Qurafy Pro — user Free ditolak dengan `422 ANALYTICS_PRO_REQUIRED`. Bulan yang belum berjalan dikembalikan dengan `isAvailable: false` dan metrik bernilai `null`."
+            "description": "Tab tahunan lewat endpoint terpadu: GET /api/v1/analytics?period=year mengembalikan overview.type=yearly berisi 12 bucket bulan kalender (Januari–Desember). Endpoint lama /analytics/yearly sudah dihapus. Memerlukan Qurafy Pro — user Free ditolak dengan `422 ANALYTICS_PRO_REQUIRED`. Bulan yang belum berjalan dikembalikan dengan `isAvailable: false` dan metrik bernilai `null`."
           },
           "event": [
             {

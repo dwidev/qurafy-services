@@ -115,6 +115,40 @@ func (r *analyticsRepository) FindDailyStatsRange(ctx context.Context, userID st
 	return dailyStats, totalDist, nil
 }
 
+// FindTimeDistributionAggregate folds a date range's daily rollups into a single
+// row in SQL. Unlike FindDailyStatsRange it never carries the per-day rows back,
+// so a wide period (month/year/all-time) costs one indexed aggregate rather than
+// one row per active day in the application.
+func (r *analyticsRepository) FindTimeDistributionAggregate(ctx context.Context, userID string, startDate, endDate time.Time) (entity.TimeDistributionAggregate, error) {
+	parsedUUID, err := parseUUID(userID)
+	if err != nil {
+		return entity.TimeDistributionAggregate{}, err
+	}
+
+	row, err := generated.New(r.db).FindUserTimeDistributionAggregate(ctx, generated.FindUserTimeDistributionAggregateParams{
+		UserID:         parsedUUID,
+		ActivityDate:   pgtype.Date{Time: startDate, Valid: true},
+		ActivityDate_2: pgtype.Date{Time: endDate, Valid: true},
+	})
+	if err != nil {
+		return entity.TimeDistributionAggregate{}, err
+	}
+
+	return entity.TimeDistributionAggregate{
+		TotalSeconds: int(row.TotalSeconds),
+		TotalPages:   int(row.TotalPages),
+		Distribution: entity.TimeDistribution{
+			Subuh:   int(row.Subuh),
+			Dhuha:   int(row.Dhuha),
+			Dzuhur:  int(row.Dzuhur),
+			Ashar:   int(row.Ashar),
+			Maghrib: int(row.Maghrib),
+			Isya:    int(row.Isya),
+			Night:   int(row.Night),
+		},
+	}, nil
+}
+
 func (r *analyticsRepository) GetComparison(
 	ctx context.Context,
 	userID string,
@@ -409,6 +443,11 @@ func (r *analyticsRepository) RecordSessionRollup(
 		}
 	}
 
+	// TotalKhatamCompleted is carried only because the insert needs every
+	// column; on conflict the query keeps the stored value. This upsert runs on
+	// every reading session and cannot know how many khatam the reader has
+	// finished, so it must never decide that number. The counter belongs to
+	// IncrementUserKhatamCompleted alone.
 	_, err = queries.UpsertUserReadingStreak(ctx, generated.UpsertUserReadingStreakParams{
 		UserID:               parsedUUID,
 		CurrentStreak:        int32(currentStreak),

@@ -23,6 +23,32 @@ func parseUUID(value string) (pgtype.UUID, error) {
 	return pgtype.UUID{Bytes: id, Valid: true}, nil
 }
 
+func parseUUIDs(values []string) ([]pgtype.UUID, error) {
+	parsed := make([]pgtype.UUID, 0, len(values))
+
+	for _, value := range values {
+		id, err := parseUUID(value)
+		if err != nil {
+			return nil, err
+		}
+
+		parsed = append(parsed, id)
+	}
+
+	return parsed, nil
+}
+
+// optionalDate memetakan tanggal opsional ke pgtype.Date. Nil berarti filter
+// tidak aktif, sehingga query mengembalikan seluruh plan; tanggal terisi
+// memotong semua baris sebelum hari itu.
+func optionalDate(value *time.Time) pgtype.Date {
+	if value == nil {
+		return pgtype.Date{}
+	}
+
+	return pgtype.Date{Time: *value, Valid: true}
+}
+
 func marshalPosition(value entity.ReadingPosition) []byte {
 	raw, _ := json.Marshal(value)
 	return raw

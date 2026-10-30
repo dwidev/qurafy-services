@@ -82,7 +82,7 @@ Business rule lengkap dan cara enforce-nya ada di `docs/core/backend-requirement
 
 **Exit criteria:** Reader page di Flutter bisa render konten Quran lewat backend, response kedua dst lebih cepat karena cache.
 
-> **Catatan perkembangan:** fase ini sudah **digantikan**. Konten Al-Qur'an kini disalin ke PostgreSQL lokal (migration `0008` dan `0009`, seeder `cmd/seed_quran`), sehingga tidak ada lagi ketergantungan ke API Quran Foundation saat runtime. Panggilan ke API eksternal hanya terjadi di dalam seeder, bukan di jalur pembaca. Lihat `docs/quran/quran-migration-roadmap.md`.
+> **Catatan perkembangan:** fase ini sudah **digantikan**. Konten Al-Qur'an kini disalin ke PostgreSQL lokal lewat Content Sync QF (worker `cmd/quran_sync`), sehingga tidak ada lagi ketergantungan ke API Quran Foundation saat pembaca membuka aplikasi. Panggilan ke API eksternal hanya dilakukan worker sync dan builder Layer B, bukan di jalur pembaca.
 
 ---
 

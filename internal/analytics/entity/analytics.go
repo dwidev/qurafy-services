@@ -1,7 +1,6 @@
 package entity
 
 import (
-	"math"
 	"time"
 
 	quranpkg "qurafy-services/pkg/quran"
@@ -15,37 +14,25 @@ import (
 // BREAKING (belum rilis): `surahName` → `surahNameId` + `surahNameArabic`.
 type ReadingPosition = quranpkg.Position
 
-// Duration membawa satu durasi dalam tiga satuan sekaligus: detik (sumber
-// kebenaran), menit (round ke menit terdekat, minimal 1 — sama dengan
-// timeutil.SecondsToMinutes), dan jam (float 1 desimal). Klien menampilkan
-// apa pun satuan yang dibutuhkan tanpa kalkulasi ulang.
-type Duration struct {
-	Seconds int     `json:"seconds"`
-	Minutes int     `json:"minutes"`
-	Hours   float64 `json:"hours"`
-}
+// Duration adalah alias tipe durasi bersama (pkg/timeutil.Duration). Satu
+// definisi untuk seluruh API: analytics, grup, kalender, dan recap. Jangan
+// menambah salinan di package ini — lihat docs/analytics/analytics-duration-rounding.md §5.
+type Duration = timeutil.Duration
 
-// NewDuration membangun Duration dari total detik: minutes = round + minimal 1
-// (timeutil.SecondsToMinutes), hours = float 1 desimal. Detik negatif/0 → semua 0.
-func NewDuration(seconds int) Duration {
-	if seconds <= 0 {
-		return Duration{}
-	}
-	minutes := timeutil.SecondsToMinutes(seconds)
-	hours := math.Round(float64(seconds)/3600.0*10) / 10
-	return Duration{Seconds: seconds, Minutes: minutes, Hours: hours}
-}
+// NewDuration adalah konstruktor bersama; lihat timeutil.NewDuration untuk
+// aturan pembulatannya (dari total detik, tanpa minimum 1 menit).
+var NewDuration = timeutil.NewDuration
 
 type Summary struct {
-	TotalReading       Duration `json:"totalReading"`
-	TotalPagesRead     int      `json:"totalPagesRead"`
-	TotalVersesRead    int      `json:"totalVersesRead"`
-	TotalSessionsCount int      `json:"totalSessionsCount"`
-	TotalKhatamCompleted int    `json:"totalKhatamCompleted"`
-	TotalActiveDays    int      `json:"totalActiveDays"`
-	CurrentStreak      int      `json:"currentStreak"`
-	LongestStreak      int      `json:"longestStreak"`
-	LastActiveDate     *string  `json:"lastActiveDate"`
+	TotalReading         Duration `json:"totalReading"`
+	TotalPagesRead       int      `json:"totalPagesRead"`
+	TotalVersesRead      int      `json:"totalVersesRead"`
+	TotalSessionsCount   int      `json:"totalSessionsCount"`
+	TotalKhatamCompleted int      `json:"totalKhatamCompleted"`
+	TotalActiveDays      int      `json:"totalActiveDays"`
+	CurrentStreak        int      `json:"currentStreak"`
+	LongestStreak        int      `json:"longestStreak"`
+	LastActiveDate       *string  `json:"lastActiveDate"`
 }
 
 type TimeDistribution struct {
@@ -56,6 +43,16 @@ type TimeDistribution struct {
 	Maghrib int `json:"maghrib"`
 	Isya    int `json:"isya"`
 	Night   int `json:"night"`
+}
+
+// TimeDistributionAggregate is the folded rollup of a date range: how many
+// seconds and pages were read, and how those seconds split across the prayer
+// windows. It backs the period-scoped speed insight so a week/month/year/all
+// view only reads its own range.
+type TimeDistributionAggregate struct {
+	TotalSeconds int
+	TotalPages   int
+	Distribution TimeDistribution
 }
 
 type SpeedInsight struct {
@@ -88,20 +85,20 @@ type DailyStat struct {
 }
 
 type RecentSession struct {
-	ID              string           `json:"id"`
-	Scope           string           `json:"scope"`
-	PlanID          string           `json:"planId"`
-	ScheduleID      string           `json:"scheduleId"`
-	Title           string           `json:"title"`
-	DayNumber       int              `json:"dayNumber"`
-	StartedAt       time.Time        `json:"startedAt"`
-	EndedAt         *time.Time       `json:"endedAt"`
-	Duration        Duration         `json:"duration"`
-	StartPosition   ReadingPosition  `json:"startPosition"`
-	EndPosition     *ReadingPosition `json:"endPosition"`
-	PagesRead       int              `json:"pagesRead"`
-	VersesRead      int              `json:"versesRead"`
-	IsCompleted     bool             `json:"isCompleted"`
+	ID            string           `json:"id"`
+	Scope         string           `json:"scope"`
+	PlanID        string           `json:"planId"`
+	ScheduleID    string           `json:"scheduleId"`
+	Title         string           `json:"title"`
+	DayNumber     int              `json:"dayNumber"`
+	StartedAt     time.Time        `json:"startedAt"`
+	EndedAt       *time.Time       `json:"endedAt"`
+	Duration      Duration         `json:"duration"`
+	StartPosition ReadingPosition  `json:"startPosition"`
+	EndPosition   *ReadingPosition `json:"endPosition"`
+	PagesRead     int              `json:"pagesRead"`
+	VersesRead    int              `json:"versesRead"`
+	IsCompleted   bool             `json:"isCompleted"`
 }
 
 type CompletedPlan struct {
@@ -168,14 +165,63 @@ type MonthlyOverview struct {
 	Calendar             []MonthlyCalendarDay   `json:"calendar"`
 }
 
+// OverviewType menandai bentuk AnalyticsOverview yang dikirim. Klien memilih
+// decoder berdasarkan nilai ini, sehingga satu endpoint dapat melayani tab
+// minggu, bulan, tahun, dan sepanjang waktu tanpa field null yang menumpuk.
+type OverviewType string
+
+const (
+	// OverviewWeekly membawa tujuh kolom hari (WeeklyOverview).
+	OverviewWeekly OverviewType = "weekly"
+	// OverviewMonthly membawa satu bulan kalender (MonthlyOverview).
+	OverviewMonthly OverviewType = "monthly"
+	// OverviewYearly membawa 12 bucket bulan kalender (YearlyOverview).
+	OverviewYearly OverviewType = "yearly"
+	// OverviewAllTime membawa akumulasi seluruh waktu; rangkuman sudah ada di
+	// Summary, jadi overview ini hanya menandai tidak ada rincian rentang.
+	OverviewAllTime OverviewType = "allTime"
+)
+
+// AnalyticsOverview adalah satu-satunya objek yang bentuknya berbeda per tab.
+// Hanya satu field yang terisi, sesuai OverviewType; sisanya dibiarkan nil dan
+// dihilangkan dari JSON lewat omitempty. Dengan begitu sebuah request tab
+// minggu tidak ikut membawa 12 bucket bulanan atau kalender 31 sel.
+type AnalyticsOverview struct {
+	Type    OverviewType     `json:"type"`
+	Weekly  *WeeklyOverview  `json:"weekly,omitempty"`
+	Monthly *MonthlyOverview `json:"monthly,omitempty"`
+	Yearly  *YearlyOverview  `json:"yearly,omitempty"`
+}
+
+// AnalyticsData adalah payload tunggal GET /api/v1/analytics. Field yang tidak
+// relevan untuk periode yang diminta tidak dikirim sama sekali (omitempty),
+// bukan disetel null: klien hanya perlu men-decode apa yang benar-benar ada,
+// dan server tidak membayar query/komputasi untuk cabang yang tidak dipakai.
 type AnalyticsData struct {
-	Summary         Summary         `json:"summary"`
-	WeeklyOverview  WeeklyOverview  `json:"weeklyOverview"`
-	MonthlyOverview MonthlyOverview `json:"monthlyOverview"`
-	SpeedInsight    SpeedInsight    `json:"speedInsight"`
-	Comparison      Comparison      `json:"comparison"`
-	RecentSessions  []RecentSession `json:"recentSessions"`
-	CompletedPlans  []CompletedPlan `json:"completedPlans"`
+	// Period adalah periode efektif yang dilayani ("week", "month", "year",
+	// "all"), sudah dinormalisasi dari query string.
+	Period string `json:"period"`
+	// Range adalah rentang tanggal yang diwakili payload ini.
+	Range Range `json:"range"`
+
+	Summary      Summary           `json:"summary"`
+	SpeedInsight SpeedInsight      `json:"speedInsight"`
+	Overview     AnalyticsOverview `json:"overview"`
+
+	// Comparison hanya dikirim untuk periode week dan month, karena hanya kedua
+	// tab itu yang menampilkan delta terhadap periode sebelumnya.
+	Comparison *Comparison `json:"comparison,omitempty"`
+	// RecentSessions hanya dikirim pada periode week (daftar sesi terakhir).
+	RecentSessions []RecentSession `json:"recentSessions,omitempty"`
+	// CompletedPlans hanya dikirim pada periode all (riwayat khatam selesai).
+	CompletedPlans []CompletedPlan `json:"completedPlans,omitempty"`
+}
+
+// Range adalah rentang tanggal inklusif yang dicakup sebuah payload analitik,
+// sehingga klien tidak perlu menyimpulkan sendiri batas periode dari period.
+type Range struct {
+	Start string `json:"start"`
+	End   string `json:"end"`
 }
 
 // MilestoneCandidate is the slice of reading state achievement detection reads.

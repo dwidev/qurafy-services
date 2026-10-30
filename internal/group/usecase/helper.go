@@ -478,9 +478,9 @@ func sessionSummaryFor(sessions []repository.SessionRecord) *grouventity.RelaySl
 	}
 
 	return &grouventity.RelaySlotSessionSummary{
-		SessionCount:         len(sessions),
-		TotalDurationSeconds: totalDuration,
-		LastReadPosition:     lastRead,
+		SessionCount:     len(sessions),
+		TotalDuration:    grouventity.NewDuration(totalDuration),
+		LastReadPosition: lastRead,
 	}
 }
 

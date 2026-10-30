@@ -357,7 +357,7 @@ func TestSessionSummaryFor(t *testing.T) {
 		got := sessionSummaryFor([]repository.SessionRecord{
 			{Start: ptrVerse(verse(2, 1)), End: ptrVerse(verse(2, 10)), DurationSeconds: 300},
 		})
-		if got == nil || got.SessionCount != 1 || got.TotalDurationSeconds != 300 {
+		if got == nil || got.SessionCount != 1 || got.TotalDuration.Seconds != 300 {
 			t.Fatalf("ringkasan salah: %+v", got)
 		}
 		if got.LastReadPosition == nil || got.LastReadPosition.Verse != 10 {
@@ -371,7 +371,7 @@ func TestSessionSummaryFor(t *testing.T) {
 			{Start: ptrVerse(verse(2, 6)), End: ptrVerse(verse(2, 1)), DurationSeconds: 0}, // durasi kosong
 			{Start: ptrVerse(verse(2, 7)), End: ptrVerse(verse(2, 9)), DurationSeconds: 480},
 		})
-		if got.SessionCount != 3 || got.TotalDurationSeconds != 600 {
+		if got.SessionCount != 3 || got.TotalDuration.Seconds != 600 {
 			t.Fatalf("ringkasan = %+v, mau 3 sesi / 600 detik", got)
 		}
 	})

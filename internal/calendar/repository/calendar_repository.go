@@ -88,15 +88,16 @@ func (r *Repository) ListPersonalSchedules(ctx context.Context, userID string, f
 		}
 
 		result = append(result, entity.PersonalSchedule{
-			ID:             uuid.UUID(row.ID.Bytes).String(),
-			PlanID:         uuid.UUID(row.PlanID.Bytes).String(),
-			DayNumber:      int(row.DayNumber),
-			ScheduledDate:  row.ScheduledDate.Time,
-			StartPosition:  unmarshalPosition(row.StartPosition),
-			EndPosition:    unmarshalPosition(row.EndPosition),
-			Status:         status,
-			FirstStartedAt: firstStartedAt,
-			LastEndedAt:    lastEndedAt,
+			ID:                   uuid.UUID(row.ID.Bytes).String(),
+			PlanID:               uuid.UUID(row.PlanID.Bytes).String(),
+			DayNumber:            int(row.DayNumber),
+			ScheduledDate:        row.ScheduledDate.Time,
+			StartPosition:        unmarshalPosition(row.StartPosition),
+			EndPosition:          unmarshalPosition(row.EndPosition),
+			Status:               status,
+			FirstStartedAt:       firstStartedAt,
+			LastEndedAt:          lastEndedAt,
+			TotalDurationSeconds: int(row.TotalDurationSeconds),
 		})
 	}
 

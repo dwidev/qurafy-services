@@ -133,6 +133,12 @@ const (
 	DefaultQuietEndMinutes   = 4*60 + 30
 )
 
+// ResumeSendHour is the hour the comeback message goes out (BR-PAUSE-11). A
+// pause ends on a date boundary, so the row is due at local midnight; held to
+// this hour instead, the message reads as an invitation to start again rather
+// than as a push that wakes the reader.
+const ResumeSendHour = 5
+
 // MaxSendHour bounds the chosen send hour, mirroring the database constraint.
 // The remaining bounds live in pkg/quiethours because the window arithmetic
 // that enforces them is shared with the notification scheduler.

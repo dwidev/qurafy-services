@@ -155,6 +155,18 @@ func (s *Service) CreateGroupSession(ctx context.Context, input CreateGroupSessi
 		}
 	}
 
+	// Same floor as a personal session: a group share shorter than a minute is
+	// not a reading session. Keeping both paths identical means the recap's
+	// per-schedule durations never carry a sub-minute row from either source, and
+	// a client that switches between personal and group logging sees one rule.
+	const minGroupSessionDurationSeconds = 60
+	if duration < minGroupSessionDurationSeconds {
+		return grouventity.CreateGroupSessionResult{}, apperror.WithMessage(
+			apperror.ErrInvalidRequest,
+			"durationSeconds must be at least 60 seconds to end a session",
+		)
+	}
+
 	startPos := versePosition(input.Start.Surah, input.Start.Verse)
 	var endPos *grouventity.VersePosition
 	if input.End != nil {
@@ -378,15 +390,15 @@ func (s *Service) toGroupSessionView(rec repository.SessionRecord, ownerID strin
 	}
 
 	view := grouventity.GroupSession{
-		ID:              rec.ID,
-		GroupID:         rec.GroupID,
-		SlotID:          rec.SlotID,
-		UserID:          ownerID,
-		Start:           start,
-		End:             rec.End,
-		StartedAt:       formatTimestamp(rec.StartedAt),
-		DurationSeconds: rec.DurationSeconds,
-		CreatedAt:       formatTimestamp(rec.CreatedAt),
+		ID:        rec.ID,
+		GroupID:   rec.GroupID,
+		SlotID:    rec.SlotID,
+		UserID:    ownerID,
+		Start:     start,
+		End:       rec.End,
+		StartedAt: formatTimestamp(rec.StartedAt),
+		Duration:  grouventity.NewDuration(rec.DurationSeconds),
+		CreatedAt: formatTimestamp(rec.CreatedAt),
 	}
 	if rec.EndedAt != nil {
 		ended := formatTimestamp(*rec.EndedAt)

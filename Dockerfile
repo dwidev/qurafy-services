@@ -10,7 +10,9 @@ COPY . .
 
 RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o qurafy-app ./cmd/api
 RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o qurafy-migrator ./cmd/migrate
-RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o qurafy-seeder ./cmd/seed_quran
+# Worker Content Sync dijalankan sebagai service terpisah di UAT, supaya
+# menyalakan ulang API tidak menghentikan sync yang sedang berjalan.
+RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o qurafy-quran-sync ./cmd/quran_sync
 
 FROM alpine:3.21.7 AS final
 
@@ -22,7 +24,7 @@ WORKDIR /app
 
 COPY --from=builder /app/qurafy-app .
 COPY --from=builder /app/qurafy-migrator .
-COPY --from=builder /app/qurafy-seeder .
+COPY --from=builder /app/qurafy-quran-sync .
 COPY --from=builder /app/migrations ./migrations
 
 RUN chown -R appuser:appgroup /app

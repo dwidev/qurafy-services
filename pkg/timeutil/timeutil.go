@@ -2,7 +2,6 @@ package timeutil
 
 import (
 	"context"
-	"math"
 	"strings"
 	"time"
 	_ "time/tzdata"
@@ -241,16 +240,4 @@ func LastMonthRange(today time.Time) (time.Time, time.Time) {
 	lastMonthEnd := thisMonthStart.AddDate(0, 0, -1)
 	lastMonthStart := time.Date(lastMonthEnd.Year(), lastMonthEnd.Month(), 1, 0, 0, 0, 0, time.UTC)
 	return lastMonthStart, lastMonthEnd
-}
-
-// / parse second to minutes
-func SecondsToMinutes(seconds int) int {
-	if seconds <= 0 {
-		return 0
-	}
-	m := int(math.Round(float64(seconds) / 60.0))
-	if m == 0 {
-		return 1
-	}
-	return m
 }

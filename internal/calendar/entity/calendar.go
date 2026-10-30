@@ -3,7 +3,6 @@ package entity
 import (
 	"context"
 	"fmt"
-	"math"
 	"time"
 
 	quranpkg "qurafy-services/pkg/quran"
@@ -12,20 +11,14 @@ import (
 
 type Position = quranpkg.Position
 
-type Duration struct {
-	Seconds int     `json:"seconds"`
-	Minutes int     `json:"minutes"`
-	Hours   float64 `json:"hours"`
-}
+// Duration adalah alias tipe durasi bersama (pkg/timeutil.Duration) agar
+// kalender, analytics, dan grup melaporkan angka yang sama untuk sesi yang
+// sama. Satu definisi untuk seluruh API — jangan menambah salinan di sini.
+type Duration = timeutil.Duration
 
-func NewDuration(seconds int) Duration {
-	if seconds <= 0 {
-		return Duration{}
-	}
-	minutes := timeutil.SecondsToMinutes(seconds)
-	hours := math.Round(float64(seconds)/3600.0*10) / 10
-	return Duration{Seconds: seconds, Minutes: minutes, Hours: hours}
-}
+// NewDuration adalah konstruktor bersama; aturan pembulatan hidup di
+// timeutil.NewDuration (dari total detik, tanpa minimum 1 menit).
+var NewDuration = timeutil.NewDuration
 
 type JuzLabel struct {
 	Label string `json:"label"`
@@ -46,31 +39,35 @@ type DeepLink struct {
 }
 
 type DaySchedule struct {
-	ID               string    `json:"id"`
-	System           string    `json:"system"`
-	SourceID         string    `json:"sourceId"`
-	SourceName       string    `json:"sourceName"`
-	Title            string    `json:"title"`
-	Subtitle         string    `json:"subtitle"`
-	Status           string    `json:"status"`
-	DayNumber        int       `json:"dayNumber"`
-	StartTime        *string   `json:"startTime"`
-	EndTime          *string   `json:"endTime"`
-	PrayerWindow     *string   `json:"prayerWindow"`
-	StartedAt        *string   `json:"startedAt"`
-	EndedAt          *string   `json:"endedAt"`
-	CompletedAt      *string   `json:"completedAt"`
-	Start            Position  `json:"start"`
-	End              Position  `json:"end"`
-	VerseCount       int       `json:"verseCount"`
-	EstimatedReading string    `json:"estimatedReading"`
-	Juz              *JuzLabel `json:"juz"`
-	IsMine           bool      `json:"isMine"`
-	IsOpenForRelay   bool      `json:"isOpenForRelay"`
-	IsOverdue        bool      `json:"isOverdue"`
-	Member           *Member   `json:"member"`
-	ResumeFrom       *Position `json:"resumeFrom"`
-	DeepLink         DeepLink  `json:"deepLink"`
+	ID               string   `json:"id"`
+	System           string   `json:"system"`
+	SourceID         string   `json:"sourceId"`
+	SourceName       string   `json:"sourceName"`
+	Title            string   `json:"title"`
+	Subtitle         string   `json:"subtitle"`
+	Status           string   `json:"status"`
+	DayNumber        int      `json:"dayNumber"`
+	StartTime        *string  `json:"startTime"`
+	EndTime          *string  `json:"endTime"`
+	PrayerWindow     *string  `json:"prayerWindow"`
+	StartedAt        *string  `json:"startedAt"`
+	EndedAt          *string  `json:"endedAt"`
+	CompletedAt      *string  `json:"completedAt"`
+	Start            Position `json:"start"`
+	End              Position `json:"end"`
+	VerseCount       int      `json:"verseCount"`
+	EstimatedReading string   `json:"estimatedReading"`
+	// ReadingDuration adalah menit baca AKTUAL item ini (endedAt - startedAt),
+	// bukan estimasi. Bernilai nol untuk item yang belum dibaca, dan untuk
+	// porsi grup (sesi baca grup tidak per-porsi).
+	ReadingDuration Duration  `json:"readingDuration"`
+	Juz             *JuzLabel `json:"juz"`
+	IsMine          bool      `json:"isMine"`
+	IsOpenForRelay  bool      `json:"isOpenForRelay"`
+	IsOverdue       bool      `json:"isOverdue"`
+	Member          *Member   `json:"member"`
+	ResumeFrom      *Position `json:"resumeFrom"`
+	DeepLink        DeepLink  `json:"deepLink"`
 
 	// SortKey dipakai internal untuk sorting deterministik, tidak di-serialize.
 	sortStartTime *string
@@ -195,6 +192,9 @@ type PersonalSchedule struct {
 	Status         *string
 	FirstStartedAt *time.Time
 	LastEndedAt    *time.Time
+	// TotalDurationSeconds adalah jumlah duration_seconds seluruh sesi baca
+	// untuk jadwal ini — angka nyata, bukan selisih timestamp.
+	TotalDurationSeconds int
 }
 
 type GroupSlot struct {

@@ -31,6 +31,14 @@ type mockAnalyticsRepo struct {
 	recentSessions []entity.RecentSession
 	completedPlans []entity.CompletedPlan
 	err            error
+	// periodAggregate backs FindTimeDistributionAggregate. When aggregateSet is
+	// true the returned aggregate is used as-is (so a test can assert the
+	// scoped range is honoured); otherwise the legacy distSeconds is folded.
+	periodAggregate    entity.TimeDistributionAggregate
+	aggregateSet       bool
+	lastAggregateStart time.Time
+	lastAggregateEnd   time.Time
+	aggregateCalls     int
 }
 
 func (m *mockAnalyticsRepo) FindSummary(ctx context.Context, userID string, today time.Time) (entity.Summary, error) {
@@ -45,6 +53,19 @@ func (m *mockAnalyticsRepo) FindDailyStatsRange(ctx context.Context, userID stri
 		return nil, entity.TimeDistribution{}, m.err
 	}
 	return m.dailyStats, m.distSeconds, nil
+}
+
+func (m *mockAnalyticsRepo) FindTimeDistributionAggregate(ctx context.Context, userID string, startDate, endDate time.Time) (entity.TimeDistributionAggregate, error) {
+	m.aggregateCalls++
+	m.lastAggregateStart = startDate
+	m.lastAggregateEnd = endDate
+	if m.err != nil {
+		return entity.TimeDistributionAggregate{}, m.err
+	}
+	if m.aggregateSet {
+		return m.periodAggregate, nil
+	}
+	return entity.TimeDistributionAggregate{Distribution: m.distSeconds}, nil
 }
 
 func (m *mockAnalyticsRepo) GetComparison(
@@ -164,6 +185,12 @@ func TestGetAnalytics_Success(t *testing.T) {
 			Subuh:   1200,
 			Maghrib: 600,
 		},
+		aggregateSet: true,
+		periodAggregate: entity.TimeDistributionAggregate{
+			TotalSeconds: 1800,
+			TotalPages:   10,
+			Distribution: entity.TimeDistribution{Subuh: 1200, Maghrib: 600},
+		},
 		comparison: entity.Comparison{
 			ThisWeek: entity.PeriodStats{Duration: entity.NewDuration(1800), PagesRead: 10, SessionCount: 2},
 		},
@@ -180,7 +207,7 @@ func TestGetAnalytics_Success(t *testing.T) {
 	cache := newMockRedis()
 	svc := usecase.New(repo, cache).WithTierProvider(mockTierProvider{tier: entitlement.TierPro})
 
-	res, err := svc.GetAnalytics(context.Background(), "user-123", usecase.AnalyticsParams{Days: 30, RecentLimit: 5})
+	res, err := svc.GetAnalytics(context.Background(), "user-123", usecase.AnalyticsParams{Days: 30, RecentLimit: 5, Period: "week"})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -200,20 +227,18 @@ func TestGetAnalytics_Success(t *testing.T) {
 	if len(res.RecentSessions) != 1 {
 		t.Errorf("expected 1 recent session, got %d", len(res.RecentSessions))
 	}
-	if len(res.CompletedPlans) != 1 {
-		t.Errorf("expected 1 completed plan, got %d", len(res.CompletedPlans))
+	if len(res.Overview.Weekly.Bars) != 7 {
+		t.Errorf("expected 7 weekly bars, got %d", len(res.Overview.Weekly.Bars))
 	}
-	if len(res.WeeklyOverview.Bars) != 7 {
-		t.Errorf("expected 7 weekly bars, got %d", len(res.WeeklyOverview.Bars))
-	}
-	if res.WeeklyOverview.WeekRange == "" {
+	if res.Overview.Weekly.WeekRange == "" {
 		t.Error("expected non-empty weekRange")
 	}
-	if len(res.MonthlyOverview.WeeksBreakdown) != 4 {
-		t.Errorf("expected 4 monthly week breakdowns, got %d", len(res.MonthlyOverview.WeeksBreakdown))
+	// The week tab must not carry the month calendar nor completed plans.
+	if res.Overview.Monthly != nil {
+		t.Error("period=week must not carry a monthly overview")
 	}
-	if len(res.MonthlyOverview.Calendar) < 28 {
-		t.Errorf("expected at least 28 calendar days, got %d", len(res.MonthlyOverview.Calendar))
+	if res.CompletedPlans != nil {
+		t.Error("period=week must not carry completedPlans")
 	}
 }
 
@@ -223,7 +248,9 @@ func TestGetAnalytics_CacheHit(t *testing.T) {
 		Summary: entity.Summary{TotalPagesRead: 999},
 	}
 	raw, _ := json.Marshal(cachedData)
-	_ = cache.Set(context.Background(), fmt.Sprintf("analytics:global:user-cached:%s:%d:%d:0:35:5", timeutil.Today().Format(timeutil.DateFormat), int(timeutil.Today().Month()), timeutil.Today().Year()), string(raw), time.Hour)
+	// The cache key carries the normalised period; an empty request period
+	// normalises to "all", so the key must use that suffix.
+	_ = cache.Set(context.Background(), fmt.Sprintf("analytics:user-cached:%s:%d:%d:0:35:5:all", timeutil.Today().Format(timeutil.DateFormat), int(timeutil.Today().Month()), timeutil.Today().Year()), string(raw), time.Hour)
 
 	repo := &mockAnalyticsRepo{err: apperror.ErrDatabaseUnavailable}
 	svc := usecase.New(repo, cache).WithTierProvider(mockTierProvider{tier: entitlement.TierPro})
@@ -246,35 +273,35 @@ func TestGetAnalytics_WeekOffset(t *testing.T) {
 	thisMonday, _ := timeutil.WeekRangeOffset(today, 0)
 	lastMonday, _ := timeutil.WeekRangeOffset(today, 1)
 
-	current, err := svc.GetAnalytics(context.Background(), "user-week", usecase.AnalyticsParams{WeekOffset: 0})
+	current, err := svc.GetAnalytics(context.Background(), "user-week", usecase.AnalyticsParams{WeekOffset: 0, Period: "week"})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if current.WeeklyOverview.Bars[0].Date != thisMonday.Format(timeutil.DateFormat) {
+	if current.Overview.Weekly.Bars[0].Date != thisMonday.Format(timeutil.DateFormat) {
 		t.Errorf("offset 0: expected first bar %s, got %s",
-			thisMonday.Format(timeutil.DateFormat), current.WeeklyOverview.Bars[0].Date)
+			thisMonday.Format(timeutil.DateFormat), current.Overview.Weekly.Bars[0].Date)
 	}
 
-	previous, err := svc.GetAnalytics(context.Background(), "user-week", usecase.AnalyticsParams{WeekOffset: 1})
+	previous, err := svc.GetAnalytics(context.Background(), "user-week", usecase.AnalyticsParams{WeekOffset: 1, Period: "week"})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if previous.WeeklyOverview.Bars[0].Date != lastMonday.Format(timeutil.DateFormat) {
+	if previous.Overview.Weekly.Bars[0].Date != lastMonday.Format(timeutil.DateFormat) {
 		t.Errorf("offset 1: expected first bar %s, got %s",
-			lastMonday.Format(timeutil.DateFormat), previous.WeeklyOverview.Bars[0].Date)
+			lastMonday.Format(timeutil.DateFormat), previous.Overview.Weekly.Bars[0].Date)
 	}
-	if previous.WeeklyOverview.WeekRange == current.WeeklyOverview.WeekRange {
-		t.Errorf("expected different weekRange between offset 0 and 1, both %q", current.WeeklyOverview.WeekRange)
+	if previous.Overview.Weekly.WeekRange == current.Overview.Weekly.WeekRange {
+		t.Errorf("expected different weekRange between offset 0 and 1, both %q", current.Overview.Weekly.WeekRange)
 	}
 
 	// negative offset clamps to the current week, so it must match offset 0
-	clamped, err := svc.GetAnalytics(context.Background(), "user-week-clamped", usecase.AnalyticsParams{WeekOffset: -5})
+	clamped, err := svc.GetAnalytics(context.Background(), "user-week-clamped", usecase.AnalyticsParams{WeekOffset: -5, Period: "week"})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if clamped.WeeklyOverview.Bars[0].Date != thisMonday.Format(timeutil.DateFormat) {
+	if clamped.Overview.Weekly.Bars[0].Date != thisMonday.Format(timeutil.DateFormat) {
 		t.Errorf("negative offset: expected clamp to current week %s, got %s",
-			thisMonday.Format(timeutil.DateFormat), clamped.WeeklyOverview.Bars[0].Date)
+			thisMonday.Format(timeutil.DateFormat), clamped.Overview.Weekly.Bars[0].Date)
 	}
 }
 
@@ -287,8 +314,9 @@ func TestGetAnalytics_BackdatedMonth(t *testing.T) {
 	prev := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, -1, 0)
 
 	res, err := svc.GetAnalytics(context.Background(), "user-month", usecase.AnalyticsParams{
-		Month: int(prev.Month()),
-		Year:  prev.Year(),
+		Month:  int(prev.Month()),
+		Year:   prev.Year(),
+		Period: "month",
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -298,14 +326,14 @@ func TestGetAnalytics_BackdatedMonth(t *testing.T) {
 		"", "Januari", "Februari", "Maret", "April", "Mei", "Juni",
 		"Juli", "Agustus", "September", "Oktober", "November", "Desember",
 	}
-	if res.MonthlyOverview.Year != prev.Year() || res.MonthlyOverview.Month != fullMonths[int(prev.Month())] {
+	if res.Overview.Monthly.Year != prev.Year() || res.Overview.Monthly.Month != fullMonths[int(prev.Month())] {
 		t.Errorf("expected monthly overview for %s %d, got %s %d",
-			prev.Format("Jan"), prev.Year(), res.MonthlyOverview.Month, res.MonthlyOverview.Year)
+			prev.Format("Jan"), prev.Year(), res.Overview.Monthly.Month, res.Overview.Monthly.Year)
 	}
-	if len(res.MonthlyOverview.Calendar) == 0 {
+	if len(res.Overview.Monthly.Calendar) == 0 {
 		t.Error("expected a non-empty calendar for the backdated month")
 	}
-	if got := res.MonthlyOverview.Calendar[0].Date; got != prev.Format(timeutil.DateFormat) {
+	if got := res.Overview.Monthly.Calendar[0].Date; got != prev.Format(timeutil.DateFormat) {
 		t.Errorf("expected first calendar day %s, got %s", prev.Format(timeutil.DateFormat), got)
 	}
 }
@@ -313,7 +341,7 @@ func TestGetAnalytics_BackdatedMonth(t *testing.T) {
 func TestGetAnalytics_ZeroPagesSpeedInsight(t *testing.T) {
 	repo := &mockAnalyticsRepo{
 		summary: entity.Summary{
-			TotalReading:  entity.NewDuration(0),
+			TotalReading:   entity.NewDuration(0),
 			TotalPagesRead: 0,
 		},
 	}
@@ -363,12 +391,12 @@ func TestGetAnalytics_WeeklyBarStacksPersonalAndGroup(t *testing.T) {
 	}
 	svc := usecase.New(repo, newMockRedis()).WithTierProvider(mockTierProvider{tier: entitlement.TierPro})
 
-	res, err := svc.GetAnalytics(context.Background(), "user-stack", usecase.AnalyticsParams{})
+	res, err := svc.GetAnalytics(context.Background(), "user-stack", usecase.AnalyticsParams{Period: "week"})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	bar, ok := findBar(res.WeeklyOverview.Bars, day1)
+	bar, ok := findBar(res.Overview.Weekly.Bars, day1)
 	if !ok {
 		t.Fatalf("bar untuk %s tak ditemukan", day1)
 	}
@@ -383,11 +411,11 @@ func TestGetAnalytics_WeeklyBarStacksPersonalAndGroup(t *testing.T) {
 	}
 
 	// Total mingguan = gabungan personal + group.
-	if res.WeeklyOverview.TotalDuration.Seconds != 900 {
-		t.Errorf("total gabungan = %d detik, mau 900 (personal 600 + group 300)", res.WeeklyOverview.TotalDuration.Seconds)
+	if res.Overview.Weekly.TotalDuration.Seconds != 900 {
+		t.Errorf("total gabungan = %d detik, mau 900 (personal 600 + group 300)", res.Overview.Weekly.TotalDuration.Seconds)
 	}
-	if res.WeeklyOverview.TotalPagesRead != 6 {
-		t.Errorf("total halaman = %d, mau 6", res.WeeklyOverview.TotalPagesRead)
+	if res.Overview.Weekly.TotalPagesRead != 6 {
+		t.Errorf("total halaman = %d, mau 6", res.Overview.Weekly.TotalPagesRead)
 	}
 }
 
@@ -404,8 +432,8 @@ func TestGetAnalytics_WeeklyBarPersonalOnly(t *testing.T) {
 	}
 	svc := usecase.New(repo, newMockRedis()).WithTierProvider(mockTierProvider{tier: entitlement.TierPro})
 
-	res, _ := svc.GetAnalytics(context.Background(), "user-p", usecase.AnalyticsParams{})
-	bar, _ := findBar(res.WeeklyOverview.Bars, day1)
+	res, _ := svc.GetAnalytics(context.Background(), "user-p", usecase.AnalyticsParams{Period: "week"})
+	bar, _ := findBar(res.Overview.Weekly.Bars, day1)
 	if bar.Duration.Minutes != 10 {
 		t.Errorf("personal = %d menit, mau 10", bar.Duration.Minutes)
 	}
@@ -431,8 +459,8 @@ func TestGetAnalytics_WeeklyBarGroupOnly(t *testing.T) {
 	}
 	svc := usecase.New(repo, newMockRedis()).WithTierProvider(mockTierProvider{tier: entitlement.TierPro})
 
-	res, _ := svc.GetAnalytics(context.Background(), "user-g", usecase.AnalyticsParams{})
-	bar, _ := findBar(res.WeeklyOverview.Bars, day1)
+	res, _ := svc.GetAnalytics(context.Background(), "user-g", usecase.AnalyticsParams{Period: "week"})
+	bar, _ := findBar(res.Overview.Weekly.Bars, day1)
 	if bar.Duration.Minutes != 0 || bar.PagesRead != 0 {
 		t.Errorf("segmen personal harus nol, dapat %d menit / %d halaman", bar.Duration.Minutes, bar.PagesRead)
 	}
@@ -462,12 +490,12 @@ func TestGetAnalytics_MonthlyCalendarSeparatesScope(t *testing.T) {
 	}
 	svc := usecase.New(repo, newMockRedis()).WithTierProvider(mockTierProvider{tier: entitlement.TierPro})
 
-	res, _ := svc.GetAnalytics(context.Background(), "user-m", usecase.AnalyticsParams{})
+	res, _ := svc.GetAnalytics(context.Background(), "user-m", usecase.AnalyticsParams{Period: "month"})
 
 	var found *entity.MonthlyCalendarDay
-	for i := range res.MonthlyOverview.Calendar {
-		if res.MonthlyOverview.Calendar[i].Date == dateStr {
-			found = &res.MonthlyOverview.Calendar[i]
+	for i := range res.Overview.Monthly.Calendar {
+		if res.Overview.Monthly.Calendar[i].Date == dateStr {
+			found = &res.Overview.Monthly.Calendar[i]
 			break
 		}
 	}
@@ -489,11 +517,11 @@ func TestGetAnalytics_MonthlyCalendarSeparatesScope(t *testing.T) {
 
 	// Total bulanan harus menggabungkan personal + group (konsisten dengan
 	// yearly), bukan hanya personal saja.
-	if res.MonthlyOverview.TotalDuration.Seconds != 900 {
-		t.Errorf("TotalDuration.Seconds = %d, mau 900 (personal 600 + group 300)", res.MonthlyOverview.TotalDuration.Seconds)
+	if res.Overview.Monthly.TotalDuration.Seconds != 900 {
+		t.Errorf("TotalDuration.Seconds = %d, mau 900 (personal 600 + group 300)", res.Overview.Monthly.TotalDuration.Seconds)
 	}
-	if res.MonthlyOverview.TotalPagesRead != 6 {
-		t.Errorf("TotalPagesRead = %d, mau 6 (personal 4 + group 2)", res.MonthlyOverview.TotalPagesRead)
+	if res.Overview.Monthly.TotalPagesRead != 6 {
+		t.Errorf("TotalPagesRead = %d, mau 6 (personal 4 + group 2)", res.Overview.Monthly.TotalPagesRead)
 	}
 }
 
@@ -514,7 +542,7 @@ func TestGetAnalytics_WeeksBreakdownSumsBothScopes(t *testing.T) {
 	}
 	svc := usecase.New(repo, newMockRedis()).WithTierProvider(mockTierProvider{tier: entitlement.TierPro})
 
-	res, _ := svc.GetAnalytics(context.Background(), "user-wb", usecase.AnalyticsParams{})
+	res, _ := svc.GetAnalytics(context.Background(), "user-wb", usecase.AnalyticsParams{Period: "month"})
 
 	// Cari minggu yang memuat today, lalu pastikan pagesRead = personal + group.
 	day := today.Day()
@@ -522,7 +550,7 @@ func TestGetAnalytics_WeeksBreakdownSumsBothScopes(t *testing.T) {
 	if weekIdx > 3 {
 		weekIdx = 3
 	}
-	wb := res.MonthlyOverview.WeeksBreakdown[weekIdx]
+	wb := res.Overview.Monthly.WeeksBreakdown[weekIdx]
 	if wb.PagesRead != 6 {
 		t.Errorf("weeksBreakdown[%d].PagesRead = %d, mau 6 (personal 4 + group 2)", weekIdx, wb.PagesRead)
 	}

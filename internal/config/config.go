@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"sort"
 	"strconv"
@@ -78,6 +79,18 @@ type Config struct {
 	// only so local development and tests can post a neutral envelope; a
 	// production deployment must leave it false (see validateNoHMACInProduction).
 	IAPAllowHMAC bool
+
+	// Quran Foundation Content Sync. Konten Quran hanya masuk database lewat
+	// Content Sync, tidak lewat endpoint reguler.
+	//
+	// Keempat nilai pertama wajib saat QURAN_DATA_ENABLED true. Kalau worker
+	// sync dimatikan, kredensial boleh kosong: worker tidak akan menyentuh
+	// jaringan sama sekali.
+	QuranAPIBaseURL   string
+	QuranAuthURL      string
+	QuranClientID     string
+	QuranClientSecret string
+	QuranDataEnabled  bool
 }
 
 // Load reads the environment and reports every problem it finds at once, so a
@@ -165,6 +178,37 @@ func Load() (Config, error) {
 	appleRootCAsPEM := optionalEnv("APPLE_ROOT_CA_PEM")
 	iapAllowHMAC := optionalBool("IAP_ALLOW_HMAC")
 
+	// Quran Foundation Content Sync.
+	//
+	// QURAN_DATA_ENABLED sengaja opsional dan bawaannya false: deployment yang
+	// belum menyiapkan kredensial tetap bisa start. Begitu diaktifkan, keempat
+	// nilai lain wajib ada — kalau tidak, worker akan start lalu gagal di
+	// request pertama, jauh dari penyebabnya.
+	quranDataEnabled := optionalBool("QURAN_DATA_ENABLED")
+
+	quranAPIBaseURL := optionalEnv("QURAN_API_BASE_URL")
+	quranAuthURL := optionalEnv("QURAN_API_AUTH_URL")
+	quranClientID := optionalEnv("QURAN_CLIENT_ID")
+	quranClientSecret := optionalEnv("QURAN_CLIENT_SECRET")
+
+	if quranDataEnabled {
+		var err error
+
+		quranAPIBaseURL, err = requireEnv("QURAN_API_BASE_URL")
+		problems = collect(problems, err)
+
+		quranAuthURL, err = requireEnv("QURAN_API_AUTH_URL")
+		problems = collect(problems, err)
+
+		quranClientID, err = requireEnv("QURAN_CLIENT_ID")
+		problems = collect(problems, err)
+
+		quranClientSecret, err = requireEnv("QURAN_CLIENT_SECRET")
+		problems = collect(problems, err)
+
+		problems = collect(problems, validateQuranEndpoints(quranAPIBaseURL, quranAuthURL))
+	}
+
 	// A catch-up window shorter than the tick can never observe a due reminder
 	// before it is stale, which would silently cancel every send. Fail at
 	// startup rather than at 03:00.
@@ -241,6 +285,12 @@ func Load() (Config, error) {
 		AppleRootCAsPEM:  appleRootCAsPEM,
 
 		IAPAllowHMAC: iapAllowHMAC,
+
+		QuranAPIBaseURL:   quranAPIBaseURL,
+		QuranAuthURL:      quranAuthURL,
+		QuranClientID:     quranClientID,
+		QuranClientSecret: quranClientSecret,
+		QuranDataEnabled:  quranDataEnabled,
 	}, nil
 }
 
@@ -250,6 +300,74 @@ func collect(problems []error, err error) []error {
 	}
 
 	return problems
+}
+
+// validateQuranEndpoints menolak pasangan endpoint yang tidak konsisten.
+//
+// Path snapshot dari QF bersifat relatif terhadap host yang mengembalikannya.
+// Mencampur base URL production dengan auth prelive (atau sebaliknya) tidak
+// langsung gagal: token prelive ditolak production dengan 401 yang terlihat
+// seperti kredensial salah. Menolak di startup membuat penyebabnya jelas.
+func validateQuranEndpoints(baseURL, authURL string) error {
+	// Parse sendiri gagal berarti requireEnv sudah melaporkannya; jangan
+	// menambah error kedua untuk key yang sama.
+	base, baseErr := url.Parse(baseURL)
+	auth, authErr := url.Parse(authURL)
+	if baseErr != nil || authErr != nil {
+		return nil
+	}
+	if base.Host == "" || auth.Host == "" {
+		return nil
+	}
+
+	if !strings.HasSuffix(base.Path, "/content/api/v4") {
+		return fmt.Errorf(
+			"QURAN_API_BASE_URL must end with /content/api/v4 (got %q); use the Content Sync base, not the regular API",
+			baseURL,
+		)
+	}
+
+	baseEnv, ok := quranEnvironment(base.Host)
+	if !ok {
+		return fmt.Errorf("QURAN_API_BASE_URL host %q is not a known Quran Foundation endpoint", base.Host)
+	}
+
+	authEnv, ok := quranEnvironment(auth.Host)
+	if !ok {
+		return fmt.Errorf("QURAN_API_AUTH_URL host %q is not a known Quran Foundation endpoint", auth.Host)
+	}
+
+	if baseEnv != authEnv {
+		return fmt.Errorf(
+			"QURAN_API_BASE_URL (%s) and QURAN_API_AUTH_URL (%s) point to different environments",
+			baseEnv, authEnv,
+		)
+	}
+
+	return nil
+}
+
+// quranEnvironment memetakan host QF ke nama environment-nya.
+//
+// Penanda prelive tidak punya posisi tetap: "apis-prelive.quran.foundation"
+// menaruhnya sebagai akhiran label, "prelive-oauth2.quran.foundation" sebagai
+// awalan. Keduanya diperiksa per label supaya tidak ada bentuk yang lolos
+// sebagai production.
+func quranEnvironment(host string) (string, bool) {
+	if !strings.HasSuffix(host, ".quran.foundation") {
+		return "", false
+	}
+
+	labels := strings.Split(host, ".")
+	for _, label := range labels[:len(labels)-2] {
+		if label == "prelive" ||
+			strings.HasPrefix(label, "prelive-") ||
+			strings.HasSuffix(label, "-prelive") {
+			return "prelive", true
+		}
+	}
+
+	return "production", true
 }
 
 // validateReminderWindow rejects a catch-up window shorter than the tick

@@ -70,33 +70,8 @@ func (h *Handler) GetAnalytics(w http.ResponseWriter, r *http.Request) {
 		WeekOffset:  weekOffset,
 		Days:        days,
 		RecentLimit: recentLimit,
+		Period:      r.URL.Query().Get("period"),
 	})
-	if err != nil {
-		httpresponse.AppError(w, err)
-		return
-	}
-
-	httpresponse.Respond(w, http.StatusOK, data, nil)
-}
-
-func (h *Handler) GetYearlyAnalytics(w http.ResponseWriter, r *http.Request) {
-	userID := appmiddleware.UserID(r.Context())
-	if strings.TrimSpace(userID) == "" {
-		httpresponse.AppError(w, apperror.ErrUnauthorized)
-		return
-	}
-
-	year := 0
-	if yStr := r.URL.Query().Get("year"); yStr != "" {
-		if parsed, err := strconv.Atoi(yStr); err == nil {
-			year = parsed
-		} else {
-			httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "year must be a valid number"))
-			return
-		}
-	}
-
-	data, err := h.analytics.GetYearlyAnalytics(r.Context(), userID, year)
 	if err != nil {
 		httpresponse.AppError(w, err)
 		return

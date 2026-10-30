@@ -19,8 +19,12 @@ func NewNotificationGroup(notifications *notificationusecase.Service) *Notificat
 	return &NotificationGroup{notifications: notifications}
 }
 
-func (a *NotificationGroup) RecordGroupTurn(ctx context.Context, userID, groupID, groupName string, dayNumber int) error {
-	return a.notifications.RecordGroupTurn(ctx, userID, groupID, groupName, dayNumber)
+func (a *NotificationGroup) RecordGroupTurn(ctx context.Context, userID, groupID, groupName string) error {
+	return a.notifications.RecordGroupTurn(ctx, userID, groupID, groupName)
+}
+
+func (a *NotificationGroup) RecordGroupTurns(ctx context.Context, groupID, groupName string, userIDs []string) (int, error) {
+	return a.notifications.RecordGroupTurns(ctx, groupID, groupName, userIDs)
 }
 
 func (a *NotificationGroup) RecordRelayOpened(ctx context.Context, groupID, groupName string, openedCount int, memberIDs []string) (int, error) {

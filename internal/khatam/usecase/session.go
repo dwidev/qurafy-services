@@ -12,6 +12,7 @@ import (
 	"qurafy-services/pkg/timeutil"
 
 	analyticsentity "qurafy-services/internal/analytics/entity"
+	analyticsusecase "qurafy-services/internal/analytics/usecase"
 
 	"github.com/google/uuid"
 )
@@ -138,6 +139,20 @@ func (s *Service) CreateSession(ctx context.Context, input CreateSessionInput) (
 		}
 	}
 
+	// A reading session shorter than a minute is not a reading session. Such a
+	// row is noise: it shows up in history as "0 menit", still counts as a day of
+	// activity, and makes the recap report minutes the reader never spent. The
+	// floor is a full minute rather than the 30-second status threshold so the
+	// stored duration can never round down to zero minutes — every saved session
+	// is at least one whole minute.
+	const minSessionDurationSeconds = 60
+	if duration < minSessionDurationSeconds {
+		return entity.CreateSessionResult{}, apperror.WithMessage(
+			apperror.ErrInvalidRequest,
+			"durationSeconds must be at least 60 seconds to end a session",
+		)
+	}
+
 	// No single reading session can plausibly last a day. A duration past this
 	// ceiling means the payload carried the wrong unit (minutes, millis) or the
 	// wrong clock, and would poison the daily rollup with a huge value.
@@ -152,12 +167,12 @@ func (s *Service) CreateSession(ctx context.Context, input CreateSessionInput) (
 		idempotencyKey := "idempotency:" + *input.RequestID
 		if exists, exErr := s.cache.Exists(ctx, idempotencyKey); exErr == nil && exists {
 			return entity.CreateSessionResult{
-				ScheduleID:      input.ScheduleID,
-				SessionNumber:   sessionNumber,
-				StartPosition:   startPos,
-				EndPosition:     endPos,
-				DurationSeconds: duration,
-				CreatedAt:       time.Now(),
+				ScheduleID:    input.ScheduleID,
+				SessionNumber: sessionNumber,
+				StartPosition: startPos,
+				EndPosition:   endPos,
+				Duration:      timeutil.NewDuration(duration),
+				CreatedAt:     time.Now(),
 			}, nil
 		}
 	}
@@ -261,17 +276,17 @@ func (s *Service) CreateSession(ctx context.Context, input CreateSessionInput) (
 	}
 
 	if s.cache != nil && planFound && plan.UserID != "" {
-		_ = s.cache.DelPattern(ctx, fmt.Sprintf("analytics:global:%s:*", plan.UserID))
+		_ = s.cache.DelPattern(ctx, analyticsusecase.GlobalCachePattern(plan.UserID))
 	}
 
 	return entity.CreateSessionResult{
-		SessionID:       created.ID,
-		ScheduleID:      created.ScheduleID,
-		SessionNumber:   sessionNumber,
-		StartPosition:   created.StartPosition,
-		EndPosition:     created.EndPosition,
-		DurationSeconds: duration,
-		CreatedAt:       created.CreatedAt,
+		SessionID:     created.ID,
+		ScheduleID:    created.ScheduleID,
+		SessionNumber: sessionNumber,
+		StartPosition: created.StartPosition,
+		EndPosition:   created.EndPosition,
+		Duration:      timeutil.NewDuration(duration),
+		CreatedAt:     created.CreatedAt,
 	}, nil
 }
 
@@ -300,20 +315,20 @@ func (s *Service) GetSessionHistory(ctx context.Context, scheduleID, userID stri
 		totalDuration += duration
 
 		items = append(items, entity.SessionHistoryItem{
-			ID:              sess.ID,
-			SessionNumber:   i + 1,
-			StartPosition:   sess.StartPosition,
-			EndPosition:     sess.EndPosition,
-			StartedAt:       sess.StartedAt,
-			EndedAt:         sess.EndedAt,
-			DurationSeconds: duration,
+			ID:            sess.ID,
+			SessionNumber: i + 1,
+			StartPosition: sess.StartPosition,
+			EndPosition:   sess.EndPosition,
+			StartedAt:     sess.StartedAt,
+			EndedAt:       sess.EndedAt,
+			Duration:      timeutil.NewDuration(duration),
 		})
 	}
 
 	return entity.ScheduleSessionHistory{
-		ScheduleID:           scheduleID,
-		TotalSessions:        len(sessions),
-		TotalDurationSeconds: totalDuration,
-		Sessions:             items,
+		ScheduleID:    scheduleID,
+		TotalSessions: len(sessions),
+		TotalDuration: timeutil.NewDuration(totalDuration),
+		Sessions:      items,
 	}, nil
 }

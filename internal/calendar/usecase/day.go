@@ -55,6 +55,8 @@ func (s *Service) Day(ctx context.Context, userID string, date time.Time, loc *t
 			endedAt = &s
 		}
 
+		readingDuration := entity.NewDuration(sch.TotalDurationSeconds)
+
 		var resumeFrom *entity.Position
 		if sch.LastEndedAt != nil && status != "completed" {
 			// ponytail: resume bisa lebih tepat dari end_position sesi terakhir,
@@ -88,6 +90,7 @@ func (s *Service) Day(ctx context.Context, userID string, date time.Time, loc *t
 			End:              endPos,
 			VerseCount:       verseCount,
 			EstimatedReading: estimated,
+			ReadingDuration:  readingDuration,
 			Juz:              juz,
 			IsMine:           true,
 			IsOpenForRelay:   false,
@@ -362,6 +365,33 @@ func filterSlotsByDate(slots []entity.GroupSlot, date time.Time) []entity.GroupS
 		}
 	}
 	return result
+}
+
+// groupSlotsByDate buckets group slots by their local date once, so a per-day
+// build can look them up in O(1) instead of scanning the whole slice for each
+// day and each slot. FormatDate keys by DateOnly, matching EqualDate.
+func groupSlotsByDate(slots []entity.GroupSlot) map[string][]entity.GroupSlot {
+	byDate := make(map[string][]entity.GroupSlot, len(slots))
+
+	for _, s := range slots {
+		key := timeutil.FormatDate(s.ScheduledDate)
+		byDate[key] = append(byDate[key], s)
+	}
+
+	return byDate
+}
+
+// groupSchedulesByDate buckets personal schedules by their local date once, the
+// same way groupSlotsByDate does for slots.
+func groupSchedulesByDate(schedules []entity.PersonalSchedule) map[string][]entity.PersonalSchedule {
+	byDate := make(map[string][]entity.PersonalSchedule, len(schedules))
+
+	for _, s := range schedules {
+		key := timeutil.FormatDate(s.ScheduledDate)
+		byDate[key] = append(byDate[key], s)
+	}
+
+	return byDate
 }
 
 func formatSubtitle(start, end entity.Position, juz *entity.JuzLabel) string {

@@ -148,7 +148,7 @@ func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Log
 	recapService := recapusecase.New(adapter.NewRecapDailyStats(analyticsRepo)).
 		WithTierProvider(tierProvider).
 		WithPauseRangeReader(adapter.NewRecapPauseRange(khatamPlanRepo)).
-		WithScheduleReader(adapter.NewRecapScheduleSource(khatamScheduleRepo, quranRepo))
+		WithScheduleReader(adapter.NewRecapScheduleSource(khatamScheduleRepo))
 
 	// Reminder
 	reminderPlanAdapter := adapter.NewReminderPlan(khatamPlanRepo, khatamScheduleRepo)

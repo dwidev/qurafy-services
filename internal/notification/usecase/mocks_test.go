@@ -66,6 +66,8 @@ type fakeItemRepo struct {
 	countCalls int
 	// verseRowCalls records how many bulk verse inserts happened.
 	verseRowCalls int
+	// groupTurnRowCalls records how many bulk group-turn inserts happened.
+	groupTurnRowCalls int
 }
 
 func (f *fakeItemRepo) Create(_ context.Context, item entity.Item) (entity.Item, bool, error) {
@@ -135,6 +137,54 @@ func (f *fakeItemRepo) CreateDailyVerseRows(_ context.Context, userIDs []string,
 			Body:       verse.PushBody,
 			Payload:    payload,
 			DedupKey:   dedupKey,
+			PushStatus: entity.PushPending,
+			CreatedAt:  time.Date(2026, 9, 29, 12, 0, 0, 0, time.UTC),
+		})
+
+		created++
+	}
+
+	return created, nil
+}
+
+func (f *fakeItemRepo) CreateGroupTurnRows(_ context.Context, params repository.CreateGroupTurnRowsParams) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.groupTurnRowCalls++
+
+	if f.err != nil {
+		return 0, f.err
+	}
+
+	created := 0
+
+	for _, row := range params.Rows {
+		exists := false
+
+		for _, item := range f.items {
+			if item.UserID == row.UserID && item.DedupKey == row.DedupKey {
+				exists = true
+				break
+			}
+		}
+
+		if exists {
+			continue
+		}
+
+		sourceID := params.SourceID
+		f.items = append(f.items, entity.Item{
+			ID:         "item-" + row.DedupKey,
+			UserID:     row.UserID,
+			Category:   params.Category,
+			Kind:       params.Kind,
+			LocalDate:  row.LocalDate,
+			Title:      params.Title,
+			Body:       params.Body,
+			Payload:    params.Payload,
+			SourceID:   &sourceID,
+			DedupKey:   row.DedupKey,
 			PushStatus: entity.PushPending,
 			CreatedAt:  time.Date(2026, 9, 29, 12, 0, 0, 0, time.UTC),
 		})
@@ -488,6 +538,10 @@ type fakePreferencesRepo struct {
 	backfilled int
 	// batchCalls records how many batched schedule updates happened.
 	batchCalls int
+	// findCalls counts single-reader Find calls; findManyCalls counts the
+	// batched FindMany. A loop that reads one row per reader inflates findCalls.
+	findCalls     int
+	findManyCalls int
 
 	// The recap cursor is a separate due/dormant set so the weekly pass can be
 	// exercised without the daily verse's rows interfering.
@@ -510,9 +564,28 @@ func (f *fakePreferencesRepo) Find(_ context.Context, userID string) (entity.Pre
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
+	f.findCalls++
+
 	preferences, found := f.byUser[userID]
 
 	return preferences, found, nil
+}
+
+func (f *fakePreferencesRepo) FindMany(_ context.Context, userIDs []string) (map[string]entity.Preferences, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.findManyCalls++
+
+	preferences := make(map[string]entity.Preferences, len(userIDs))
+
+	for _, userID := range userIDs {
+		if pref, found := f.byUser[userID]; found {
+			preferences[userID] = pref
+		}
+	}
+
+	return preferences, nil
 }
 
 func (f *fakePreferencesRepo) Upsert(_ context.Context, preferences entity.Preferences) (entity.Preferences, error) {
@@ -673,11 +746,16 @@ func (f *fakeProgress) ListMilestoneCandidates(_ context.Context, localDate time
 // fakeSchedule returns one schedule for every reader.
 type fakeSchedule struct {
 	schedule entity.Schedule
-	// schedulesCalls records how many times the batched read happened.
+	// schedulesCalls records how many times the batched read happened; scheduleCalls
+	// counts the single-reader Schedule. A loop that reads one row per reader
+	// inflates scheduleCalls.
 	schedulesCalls int
+	scheduleCalls  int
 }
 
 func (f *fakeSchedule) Schedule(context.Context, string) (entity.Schedule, error) {
+	f.scheduleCalls++
+
 	return f.schedule, nil
 }
 
@@ -723,6 +801,33 @@ type fakeTierProvider struct {
 
 func (p fakeTierProvider) Tier(context.Context, string) (entitlement.Tier, error) {
 	return p.tier, nil
+}
+
+// countingTierProvider reports a fixed tier and counts the batched vs
+// single-reader reads, so a test can prove a fan-out used the batch path rather
+// than one Tier call per reader.
+type countingTierProvider struct {
+	tier       entitlement.Tier
+	tierCalls  int
+	tiersCalls int
+}
+
+func (p *countingTierProvider) Tier(context.Context, string) (entitlement.Tier, error) {
+	p.tierCalls++
+
+	return p.tier, nil
+}
+
+func (p *countingTierProvider) Tiers(_ context.Context, userIDs []string) (map[string]entitlement.Tier, error) {
+	p.tiersCalls++
+
+	tiers := make(map[string]entitlement.Tier, len(userIDs))
+
+	for _, userID := range userIDs {
+		tiers[userID] = p.tier
+	}
+
+	return tiers, nil
 }
 
 // defaultScheduleFor returns a quiet-hours-free schedule in Jakarta, so a test

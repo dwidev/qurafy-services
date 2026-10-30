@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	analyticshandler "qurafy-services/internal/analytics/handler"
 	authhandler "qurafy-services/internal/auth/handler"
 	calendarhandler "qurafy-services/internal/calendar/handler"
@@ -16,6 +18,8 @@ import (
 	appmiddleware "qurafy-services/internal/middleware"
 	notificationhandler "qurafy-services/internal/notification/handler"
 	quranhandler "qurafy-services/internal/quran/handler"
+	quranhealth "qurafy-services/internal/quran/health"
+	quranhealthhandler "qurafy-services/internal/quran/health/handler"
 	recaphandler "qurafy-services/internal/recap/handler"
 	reminderhandler "qurafy-services/internal/reminder/handler"
 	savedversehandler "qurafy-services/internal/savedverse/handler"
@@ -127,6 +131,19 @@ func buildIAPVerifier(cfg appconfig.Config) iap.Verifier {
 	return iap.NewMultiVerifier(verifiers)
 }
 
+// quranHealthHandler menyiapkan endpoint /healthz/quran bila sync quran
+// diaktifkan di lingkungan ini. Kalau QURAN_DATA_ENABLED false, nil
+// dikembalikan dan route-nya tidak didaftarkan sama sekali — lebih jelas
+// daripada endpoint yang selalu menjawab "belum pernah sync" padahal sync
+// memang tidak dijalankan di sini.
+func quranHealthHandler(cfg appconfig.Config, pool *pgxpool.Pool) *quranhealthhandler.Handler {
+	if !cfg.QuranDataEnabled {
+		return nil
+	}
+
+	return quranhealthhandler.New(quranhealth.NewReader(pool, nil))
+}
+
 func (c *Container) Router(logger *slog.Logger) http.Handler {
 	// Tag everything the HTTP surface logs with its component, mirroring the job
 	// loggers. One field then separates request traffic from background work in
@@ -149,6 +166,7 @@ func (c *Container) Router(logger *slog.Logger) http.Handler {
 		Khatam:          c.handlers.khatam,
 		Group:           c.handlers.group,
 		Quran:           c.handlers.quran,
+		QuranHealth:     quranHealthHandler(c.cfg, c.DB),
 		Settings:        c.handlers.settings,
 		SavedVerse:      c.handlers.savedVerse,
 		Analytics:       c.handlers.analytics,

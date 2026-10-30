@@ -9,6 +9,11 @@ FROM khatam_plans
 WHERE user_id = $1 AND status = 'active'
 LIMIT 1;
 
+-- name: FindActiveKhatamPlansByUserIDs :many
+SELECT id, user_id, name, start_position, start_source, start_date, target_date, status, completed_at, total_reading_seconds, total_days, last_regenerated_at, paused_until, smart_recovery_count, last_smart_recovery_at, created_at, updated_at
+FROM khatam_plans
+WHERE user_id = ANY($1::uuid[]) AND status = 'active';
+
 -- name: FindKhatamPlanByID :one
 SELECT id, user_id, name, start_position, start_source, start_date, target_date, status, completed_at, total_reading_seconds, total_days, last_regenerated_at, paused_until, smart_recovery_count, last_smart_recovery_at, created_at, updated_at
 FROM khatam_plans
@@ -39,6 +44,10 @@ WHERE plan_id = $1
     OR (sqlc.arg(status)::text = 'completed' AND status = 'completed')
     OR (sqlc.arg(status)::text = 'upcoming' AND (status IS NULL OR status != 'completed'))
   )
+  AND (
+    sqlc.narg(from_date)::date IS NULL
+    OR scheduled_date >= sqlc.narg(from_date)::date
+  )
 ORDER BY day_number
 LIMIT $2 OFFSET $3;
 
@@ -50,6 +59,10 @@ WHERE plan_id = $1
     sqlc.arg(status)::text = 'all'
     OR (sqlc.arg(status)::text = 'completed' AND status = 'completed')
     OR (sqlc.arg(status)::text = 'upcoming' AND (status IS NULL OR status != 'completed'))
+  )
+  AND (
+    sqlc.narg(from_date)::date IS NULL
+    OR scheduled_date >= sqlc.narg(from_date)::date
   );
 
 -- name: GetKhatamPlanSchedulesSummary :one
@@ -367,7 +380,7 @@ SELECT
           AND page_number BETWEEN 1 AND 604
     ) AS pages_read
 FROM khatam_plans kp
-LEFT JOIN surahs s ON s.id = (kp.start_position->>'surah')::smallint
+LEFT JOIN quran.surahs s ON s.id = (kp.start_position->>'surah')::smallint
 WHERE kp.user_id = $1
   AND kp.status = 'completed'
   AND kp.completed_at IS NOT NULL
@@ -411,41 +424,64 @@ SELECT
           AND page_number BETWEEN 1 AND 604
     ) AS pages_read
 FROM khatam_plans kp
-LEFT JOIN surahs s ON s.id = (kp.start_position->>'surah')::smallint
+LEFT JOIN quran.surahs s ON s.id = (kp.start_position->>'surah')::smallint
 WHERE kp.id = $1
   AND kp.user_id = $2
   AND kp.status = 'completed'
   AND kp.completed_at IS NOT NULL;
 
 -- name: GetKhatamArchiveDetailRowsByUserID :many
+-- pages_read is a per-plan scalar, so it is computed once in the archive CTE and
+-- carried on every row, instead of re-running the correlated page-series
+-- subquery once per (schedule × session) row the way the old shape did.
+WITH archive AS (
+    SELECT
+        kp.id,
+        kp.name,
+        kp.start_position,
+        kp.start_source,
+        kp.start_date,
+        kp.completed_at,
+        kp.total_days,
+        kp.total_reading_seconds,
+        kp.adjustment_count,
+        COALESCE(s.name_simple, '') AS starting_surah_name,
+        (
+            SELECT count(DISTINCT page_number)::int
+            FROM plan_schedules archive_schedule
+            JOIN reading_sessions archive_session ON archive_session.schedule_id = archive_schedule.id
+            CROSS JOIN LATERAL generate_series(
+                LEAST(
+                    (archive_session.start_position->>'page')::int,
+                    COALESCE((archive_session.end_position->>'page')::int, (archive_session.start_position->>'page')::int)
+                ),
+                GREATEST(
+                    (archive_session.start_position->>'page')::int,
+                    COALESCE((archive_session.end_position->>'page')::int, (archive_session.start_position->>'page')::int)
+                )
+            ) AS page_series(page_number)
+            WHERE archive_schedule.plan_id = kp.id
+              AND page_number BETWEEN 1 AND 604
+        ) AS pages_read
+    FROM khatam_plans kp
+    LEFT JOIN quran.surahs s ON s.id = (kp.start_position->>'surah')::smallint
+    WHERE kp.id = $1
+      AND kp.user_id = $2
+      AND kp.status = 'completed'
+      AND kp.completed_at IS NOT NULL
+)
 SELECT
-    kp.id AS archive_id,
-    kp.name AS archive_name,
-    kp.start_position AS archive_start_position,
-    kp.start_source AS archive_start_source,
-    kp.start_date AS archive_start_date,
-    kp.completed_at AS archive_completed_at,
-    kp.total_days AS archive_total_days,
-    kp.total_reading_seconds AS archive_total_reading_seconds,
-    kp.adjustment_count AS archive_adjustment_count,
-    COALESCE(s.name_simple, '') AS archive_starting_surah_name,
-    (
-        SELECT count(DISTINCT page_number)::int
-        FROM plan_schedules archive_schedule
-        JOIN reading_sessions archive_session ON archive_session.schedule_id = archive_schedule.id
-        CROSS JOIN LATERAL generate_series(
-            LEAST(
-                (archive_session.start_position->>'page')::int,
-                COALESCE((archive_session.end_position->>'page')::int, (archive_session.start_position->>'page')::int)
-            ),
-            GREATEST(
-                (archive_session.start_position->>'page')::int,
-                COALESCE((archive_session.end_position->>'page')::int, (archive_session.start_position->>'page')::int)
-            )
-        ) AS page_series(page_number)
-        WHERE archive_schedule.plan_id = kp.id
-          AND page_number BETWEEN 1 AND 604
-    ) AS archive_pages_read,
+    a.id AS archive_id,
+    a.name AS archive_name,
+    a.start_position AS archive_start_position,
+    a.start_source AS archive_start_source,
+    a.start_date AS archive_start_date,
+    a.completed_at AS archive_completed_at,
+    a.total_days AS archive_total_days,
+    a.total_reading_seconds AS archive_total_reading_seconds,
+    a.adjustment_count AS archive_adjustment_count,
+    a.starting_surah_name AS archive_starting_surah_name,
+    a.pages_read AS archive_pages_read,
     ps.id AS schedule_id,
     ps.day_number,
     ps.scheduled_date,
@@ -458,14 +494,9 @@ SELECT
     rs.started_at AS session_started_at,
     rs.ended_at AS session_ended_at,
     rs.duration_seconds AS session_duration_seconds
-FROM khatam_plans kp
-LEFT JOIN surahs s ON s.id = (kp.start_position->>'surah')::smallint
-LEFT JOIN plan_schedules ps ON ps.plan_id = kp.id
+FROM archive a
+LEFT JOIN plan_schedules ps ON ps.plan_id = a.id
 LEFT JOIN reading_sessions rs ON rs.schedule_id = ps.id
-WHERE kp.id = $1
-  AND kp.user_id = $2
-  AND kp.status = 'completed'
-  AND kp.completed_at IS NOT NULL
 ORDER BY ps.scheduled_date ASC NULLS LAST, ps.day_number ASC NULLS LAST, rs.started_at ASC NULLS LAST, rs.created_at ASC NULLS LAST;
 
 -- name: ExportKhatamArchiveHistoryByUserID :many
@@ -510,7 +541,7 @@ SELECT
     rs.ended_at AS session_ended_at,
     rs.duration_seconds AS session_duration_seconds
 FROM khatam_plans kp
-LEFT JOIN surahs s ON s.id = (kp.start_position->>'surah')::smallint
+LEFT JOIN quran.surahs s ON s.id = (kp.start_position->>'surah')::smallint
 LEFT JOIN plan_schedules ps ON ps.plan_id = kp.id
 LEFT JOIN reading_sessions rs ON rs.schedule_id = ps.id
 WHERE kp.user_id = $1
@@ -556,10 +587,42 @@ WHERE kp.user_id = $1
 ORDER BY ps.scheduled_date ASC, ps.day_number ASC;
 
 -- name: FindKhatamSessionsForRecap :many
+-- Sesi baca pekan itu untuk recap, DIPISAH PER SCOPE.
+--
+-- Sesi personal dan grup hidup di baris yang berbeda dan tidak bisa disatukan
+-- lewat satu JOIN: constraint chk_reading_sessions_scope_target memaksa sesi
+-- personal punya schedule_id (dan relay_slot_id NULL), sedangkan sesi grup
+-- punya relay_slot_id (dan schedule_id NULL). Karena itu dipakai UNION ALL —
+-- hasilnya tetap SATU query, bukan dua round-trip, dan cabang grup hanya
+-- dijalankan untuk rentang tanggal yang diminta.
+--
+-- Tanggal sesi grup diambil dari group_relay_slots.scheduled_date (porsi yang
+-- dijadwalkan), bukan dari started_at, supaya sesi yang dikerjakan lewat tengah
+-- malam tetap menempel ke hari porsi itu.
+--
+-- Hanya porsi MILIK USER ($1) yang diambil: `assignee_id` adalah pemegang
+-- porsi. Aktivitas anggota lain tidak ikut terkirim.
+--
+-- scope dikembalikan sebagai teks agar adapter bisa menandai tiap sesi.
+--
+-- Kolom schedule_* membawa identitas jadwal yang menaungi sesi, supaya recap
+-- bisa mengelompokkan sesi per JADWAL (bukan per sesi mentah):
+--   * personal: schedule_day_number dari plan_schedules; nama plan & surah
+--     tetap diambil lewat query schedule terpisah (FindKhatamSchedulesForRecap).
+--   * grup: relay_slot_id, day_number, grup, dan rentang surah/ayat dari
+--     group_relay_slots — porsi grup memang tidak punya plan_schedules.
 SELECT
     rs.id AS session_id,
-    rs.schedule_id,
+    rs.scope,
     ps.scheduled_date,
+    ps.id AS schedule_id,
+    ps.day_number AS schedule_day_number,
+    NULL::uuid AS relay_slot_id,
+    NULL::text AS group_name,
+    NULL::int AS slot_start_surah,
+    NULL::int AS slot_start_ayah,
+    NULL::int AS slot_end_surah,
+    NULL::int AS slot_end_ayah,
     rs.start_position,
     rs.end_position,
     rs.started_at,
@@ -569,5 +632,33 @@ FROM reading_sessions rs
 JOIN plan_schedules ps ON ps.id = rs.schedule_id
 JOIN khatam_plans kp ON kp.id = ps.plan_id
 WHERE kp.user_id = $1
+  AND rs.scope = 'personal'
   AND ps.scheduled_date BETWEEN $2 AND $3
-ORDER BY ps.scheduled_date ASC, rs.started_at ASC, rs.created_at ASC;
+
+UNION ALL
+
+SELECT
+    rs.id AS session_id,
+    rs.scope,
+    grs.scheduled_date,
+    NULL::uuid AS schedule_id,
+    grs.day_number AS schedule_day_number,
+    grs.id AS relay_slot_id,
+    kg.name AS group_name,
+    grs.start_surah AS slot_start_surah,
+    grs.start_ayah AS slot_start_ayah,
+    grs.end_surah AS slot_end_surah,
+    grs.end_ayah AS slot_end_ayah,
+    rs.start_position,
+    rs.end_position,
+    rs.started_at,
+    rs.ended_at,
+    rs.duration_seconds
+FROM group_relay_slots grs
+JOIN reading_sessions rs ON rs.relay_slot_id = grs.id
+JOIN khatam_groups kg ON kg.id = grs.group_id
+WHERE grs.assignee_id = $1
+  AND grs.scheduled_date BETWEEN $2 AND $3
+  AND rs.scope = 'group'
+
+ORDER BY scheduled_date ASC, started_at ASC;

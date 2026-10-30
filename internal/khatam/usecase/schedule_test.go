@@ -656,8 +656,8 @@ func TestTodaySchedule_WithSessionSummary(t *testing.T) {
 		t.Errorf("expected sessionCount 1, got %d", todaySch.SessionSummary.SessionCount)
 	}
 
-	if todaySch.SessionSummary.TotalDurationSeconds != 600 {
-		t.Errorf("expected totalDurationSeconds 600, got %d", todaySch.SessionSummary.TotalDurationSeconds)
+	if todaySch.SessionSummary.TotalDuration.Seconds != 600 {
+		t.Errorf("expected totalDurationSeconds 600, got %d", todaySch.SessionSummary.TotalDuration.Seconds)
 	}
 
 	if todaySch.SessionSummary.LastReadPosition == nil || todaySch.SessionSummary.LastReadPosition.Verse != 25 {
@@ -671,7 +671,7 @@ func TestSchedules_WithFilter(t *testing.T) {
 		markPastMissedFn: func(ctx context.Context, planID string, today time.Time) error {
 			return nil
 		},
-		findPaginatedFn: func(ctx context.Context, planID string, limit, offset int, status string) ([]entity.PlanSchedule, int, error) {
+		findPaginatedFn: func(ctx context.Context, planID string, limit, offset int, status string, fromDate *time.Time) ([]entity.PlanSchedule, int, error) {
 			capturedStatus = status
 			return []entity.PlanSchedule{}, 0, nil
 		},
@@ -687,7 +687,7 @@ func TestSchedules_WithFilter(t *testing.T) {
 	params := pagination.Params{Page: 1, Limit: 10}
 
 	// Default / empty status -> "all"
-	_, _, err := svc.Schedules(context.Background(), "plan-1", "user-1", params, "")
+	_, _, err := svc.Schedules(context.Background(), "plan-1", "user-1", params, "", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -696,7 +696,7 @@ func TestSchedules_WithFilter(t *testing.T) {
 	}
 
 	// Filter "upcoming"
-	_, _, err = svc.Schedules(context.Background(), "plan-1", "user-1", params, "upcoming")
+	_, _, err = svc.Schedules(context.Background(), "plan-1", "user-1", params, "upcoming", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -705,7 +705,7 @@ func TestSchedules_WithFilter(t *testing.T) {
 	}
 
 	// Filter "completed"
-	_, _, err = svc.Schedules(context.Background(), "plan-1", "user-1", params, "completed")
+	_, _, err = svc.Schedules(context.Background(), "plan-1", "user-1", params, "completed", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -714,10 +714,150 @@ func TestSchedules_WithFilter(t *testing.T) {
 	}
 
 	// Invalid filter
-	_, _, err = svc.Schedules(context.Background(), "plan-1", "user-1", params, "invalid_status")
+	_, _, err = svc.Schedules(context.Background(), "plan-1", "user-1", params, "invalid_status", "")
 	if err == nil {
 		t.Fatal("expected error for invalid status filter, got nil")
 	}
+}
+
+// from=today hides the days already behind the reader and returns the rest of
+// the journey up to the target date.
+func TestSchedules_FromTodayCutsHistory(t *testing.T) {
+	var capturedFrom *time.Time
+
+	scheduleRepo := &mockScheduleRepo{
+		markPastMissedFn: func(ctx context.Context, planID string, today time.Time) error {
+			return nil
+		},
+		findPaginatedFn: func(ctx context.Context, planID string, limit, offset int, status string, fromDate *time.Time) ([]entity.PlanSchedule, int, error) {
+			capturedFrom = fromDate
+			return []entity.PlanSchedule{}, 0, nil
+		},
+	}
+
+	planRepo := &mockPlanRepo{
+		findByIDFn: func(ctx context.Context, id string) (entity.KhatamPlan, bool, error) {
+			return entity.KhatamPlan{ID: id, UserID: "user-1", Status: entity.PlanStatusActive}, true, nil
+		},
+	}
+
+	svc := New(planRepo, scheduleRepo, nil, nil, nil)
+	params := pagination.Params{Page: 1, Limit: 10}
+
+	t.Run("today forwards the current date", func(t *testing.T) {
+		capturedFrom = nil
+
+		if _, _, err := svc.Schedules(context.Background(), "plan-1", "user-1", params, "all", "today"); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		if capturedFrom == nil {
+			t.Fatal("fromDate was not passed: history would not be cut")
+		}
+
+		want := timeutil.Today(context.Background()).Format("2006-01-02")
+		if got := capturedFrom.Format("2006-01-02"); got != want {
+			t.Errorf("fromDate = %s, want today (%s)", got, want)
+		}
+	})
+
+	t.Run("empty leaves the whole plan visible", func(t *testing.T) {
+		capturedFrom = nil
+
+		if _, _, err := svc.Schedules(context.Background(), "plan-1", "user-1", params, "all", ""); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		if capturedFrom != nil {
+			t.Errorf("fromDate = %s, want nil so existing clients are unaffected", capturedFrom.Format("2006-01-02"))
+		}
+	})
+
+	t.Run("unknown value is rejected", func(t *testing.T) {
+		if _, _, err := svc.Schedules(context.Background(), "plan-1", "user-1", params, "all", "yesterday"); err == nil {
+			t.Fatal("expected error for unsupported from value, got nil")
+		}
+	})
+}
+
+// meta.totalItems adalah satu-satunya angka yang memberi mobile batas atas
+// pagination "sisa hari": schedulesSummary di overview menghitung SELURUH plan,
+// termasuk hari yang sudah lewat, jadi tidak bisa dipakai.
+//
+// Kontrak yang dikunci: total yang ditampilkan di meta harus berasal dari
+// hitungan yang sudah tersaring from=today, bukan dari jumlah seluruh plan.
+func TestSchedules_FromTodayTotalItemsCountsRemainingDays(t *testing.T) {
+	const (
+		allPlanDays   = 40
+		remainingDays = 27
+	)
+
+	var countFrom *time.Time
+
+	scheduleRepo := &mockScheduleRepo{
+		markPastMissedFn: func(ctx context.Context, planID string, today time.Time) error {
+			return nil
+		},
+		findPaginatedFn: func(ctx context.Context, planID string, limit, offset int, status string, fromDate *time.Time) ([]entity.PlanSchedule, int, error) {
+			countFrom = fromDate
+
+			// Repo meniru CountKhatamSchedulesByPlanID: filter ikut menentukan total.
+			if fromDate == nil {
+				return []entity.PlanSchedule{{ID: "sch-1", DayNumber: 1}}, allPlanDays, nil
+			}
+
+			return []entity.PlanSchedule{{ID: "sch-14", DayNumber: 14}}, remainingDays, nil
+		},
+	}
+
+	planRepo := &mockPlanRepo{
+		findByIDFn: func(ctx context.Context, id string) (entity.KhatamPlan, bool, error) {
+			return entity.KhatamPlan{ID: id, UserID: "user-1", Status: entity.PlanStatusActive}, true, nil
+		},
+	}
+
+	svc := New(planRepo, scheduleRepo, nil, nil, nil)
+	params := pagination.Params{Page: 1, Limit: 10}
+
+	t.Run("from=today menghitung sisa hari", func(t *testing.T) {
+		countFrom = nil
+
+		_, meta, err := svc.Schedules(context.Background(), "plan-1", "user-1", params, "all", "today")
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		if countFrom == nil {
+			t.Fatal("fromDate nil: total akan menghitung seluruh plan, bukan sisa hari")
+		}
+
+		if meta.TotalItems != remainingDays {
+			t.Errorf("totalItems = %d, want %d (sisa hari, bukan %d hari seluruh plan)",
+				meta.TotalItems, remainingDays, allPlanDays)
+		}
+
+		// 27 sisa hari dengan limit 10 -> 3 halaman.
+		if meta.TotalPages != 3 {
+			t.Errorf("totalPages = %d, want 3", meta.TotalPages)
+		}
+
+		if !meta.HasNextPage {
+			t.Error("hasNextPage = false, want true")
+		}
+	})
+
+	t.Run("tanpa from menghitung seluruh plan", func(t *testing.T) {
+		countFrom = nil
+
+		_, meta, err := svc.Schedules(context.Background(), "plan-1", "user-1", params, "all", "")
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		if meta.TotalItems != allPlanDays {
+			t.Errorf("totalItems = %d, want %d untuk tampilan tanpa filter", meta.TotalItems, allPlanDays)
+		}
+	})
 }
 
 func TestCompleteSchedule_WithReflection(t *testing.T) {

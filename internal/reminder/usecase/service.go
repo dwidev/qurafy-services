@@ -26,6 +26,12 @@ type PlanStateReader interface {
 	// HasAnyPlan reports whether the user has ever created a plan, including
 	// ones since completed. It backs the BR-REM-1 offer.
 	HasAnyPlan(ctx context.Context, userID string) (bool, error)
+
+	// HasActivePlans reports which readers have a running plan, keyed by reader,
+	// in one statement. Readers with no active plan are absent, matching
+	// ActivePlanState's found=false. It backs the dormant-reconcile fan-out,
+	// which only needs the presence of a plan, not its full state.
+	HasActivePlans(ctx context.Context, userIDs []string) (map[string]bool, error)
 }
 
 // PlanState is the slice of plan state a reminder decision depends on.

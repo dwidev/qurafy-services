@@ -238,19 +238,28 @@ func (j *Job) scanTurnToday(ctx context.Context, group repository.GroupRecord, n
 		return 0
 	}
 
-	recorded := 0
+	// Collect the distinct holders whose slot falls today, then hand the whole
+	// group over in one batch. The notification domain resolves each member's
+	// switch and local date and writes one statement, instead of one insert per
+	// slot.
+	userIDs := make([]string, 0, len(slots))
+
 	for _, slot := range slots {
 		if slot.AssigneeID == nil {
 			continue
 		}
 
-		if err := j.notifier.RecordGroupTurn(ctx, *slot.AssigneeID, group.ID, group.Name, slot.DayNumber); err != nil {
-			j.logger.Warn("record group turn failed",
-				"groupID", group.ID, "userID", *slot.AssigneeID, "error", err)
-			continue
-		}
+		userIDs = append(userIDs, *slot.AssigneeID)
+	}
 
-		recorded++
+	if len(userIDs) == 0 {
+		return 0
+	}
+
+	recorded, err := j.notifier.RecordGroupTurns(ctx, group.ID, group.Name, userIDs)
+	if err != nil {
+		j.logger.Warn("record group turns failed", "groupID", group.ID, "error", err)
+		return 0
 	}
 
 	return recorded

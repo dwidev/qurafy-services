@@ -7,6 +7,7 @@ import (
 	"time"
 
 	analyticsentity "qurafy-services/internal/analytics/entity"
+	analyticsusecase "qurafy-services/internal/analytics/usecase"
 	"qurafy-services/internal/khatam/entity"
 	"qurafy-services/internal/khatam/repository"
 	"qurafy-services/pkg/apperror"
@@ -17,7 +18,7 @@ import (
 	"github.com/google/uuid"
 )
 
-func (s *Service) Schedules(ctx context.Context, planID, userID string, params pagination.Params, status string) ([]entity.PlanSchedule, pagination.Meta, error) {
+func (s *Service) Schedules(ctx context.Context, planID, userID string, params pagination.Params, status string, from string) ([]entity.PlanSchedule, pagination.Meta, error) {
 	switch status {
 	case "", "all":
 		status = "all"
@@ -42,7 +43,19 @@ func (s *Service) Schedules(ctx context.Context, planID, userID string, params p
 		return nil, pagination.Meta{}, err
 	}
 
-	schedules, total, err := s.schedules.FindByPlanIDPaginated(ctx, planID, params.Limit, params.Offset(), status)
+	// from=today trims the history and returns the remaining journey, which is
+	// what the plan screen needs. Anything else (including empty) leaves the
+	// full plan visible so existing clients keep their behaviour.
+	var fromDate *time.Time
+	switch from {
+	case "":
+	case "today":
+		fromDate = &today
+	default:
+		return nil, pagination.Meta{}, apperror.WithMessage(apperror.ErrInvalidRequest, "from must be: today")
+	}
+
+	schedules, total, err := s.schedules.FindByPlanIDPaginated(ctx, planID, params.Limit, params.Offset(), status, fromDate)
 	if err != nil {
 		return nil, pagination.Meta{}, err
 	}
@@ -208,6 +221,17 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 
 	if input.DurationSeconds < 0 {
 		return entity.CompleteScheduleResult{}, apperror.WithMessage(apperror.ErrInvalidRequest, "durationSeconds cannot be negative")
+	}
+
+	// Same one-minute floor as CreateSession: completing a schedule also closes a
+	// reading session, so a sub-minute value would record the same useless row —
+	// a day that reads "0 menit" while still counting as activity.
+	const minClosingSessionDurationSeconds = 60
+	if input.DurationSeconds < minClosingSessionDurationSeconds {
+		return entity.CompleteScheduleResult{}, apperror.WithMessage(
+			apperror.ErrInvalidRequest,
+			"durationSeconds must be at least 60 seconds to end a session",
+		)
 	}
 
 	// Same ceiling as CreateSession: a closing session that claims to run for
@@ -410,7 +434,7 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 	}
 
 	if s.cache != nil && planFound && plan.UserID != "" {
-		_ = s.cache.DelPattern(ctx, fmt.Sprintf("analytics:global:%s:*", plan.UserID))
+		_ = s.cache.DelPattern(ctx, analyticsusecase.GlobalCachePattern(plan.UserID))
 	}
 
 	// The celebration is recorded after the commit, never inside it: a push can

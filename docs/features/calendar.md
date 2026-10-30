@@ -376,7 +376,8 @@ termasuk dengan menebak id. Porsi milik anggota lain hanya muncul bila `open_for
 | `prayerWindow` | key `subuh`…`night` atau `null` | sama | **Key saja**, tanpa label (#8) |
 | `startedAt` / `endedAt` / `completedAt` | dari sesi baca | dari porsi | |
 | `start` / `end` | `Position` | `Position` | `surah: 0` bila porsi belum dibagi |
-| `verseCount` / `estimatedReading` | dari rentang | dari rentang | `0` / `""` bila belum dibagi |
+| `verseCount` / `estimatedReading` | dari rentang | dari rentang | estimasi, `0` / `""` bila belum dibagi |
+| `readingDuration` | `{seconds,minutes,hours}` baca **aktual** | selalu nol | `SUM(duration_seconds)`, bukan selisih timestamp; nol bila belum dibaca |
 | `juz` | juz dari ayat awal, atau `null` bila posisi tak diketahui | idem | §3.3 |
 | `isMine` | `true` | `assignee_id == aku` | Klien wajib memakai ini untuk "giliranmu", bukan `status` |
 | `isOpenForRelay` | `false` | `open_for_relay` | Bisa `true` bersamaan `isMine` |
@@ -525,7 +526,7 @@ kalender memfilter `scheduled_date` lintas plan. `group_relay_slots` sudah punya
 | Jam sholat | Butuh falak + koordinat | Klien |
 | Label interval (`Ba'da Subuh`) | Keputusan #8 | Klien |
 | Hijriah (`Muharram 1448 H`) | Konversi | Klien |
-| Menit per kartu | Hanya ada rollup harian | `estimatedReading` untuk estimasi, `totals` untuk angka nyata |
+| Menit per kartu | Hanya ada rollup harian | `estimatedReading` = estimasi, `readingDuration` = menit baca aktual per kartu, `totals` = rollup harian |
 
 ---
 

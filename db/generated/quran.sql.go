@@ -13,7 +13,7 @@ import (
 
 const countHikmahVersePool = `-- name: CountHikmahVersePool :one
 SELECT count(*)
-FROM verses
+FROM quran.v_verses
 WHERE char_length(translation_id) BETWEEN $1::int AND $2::int
 `
 
@@ -32,8 +32,8 @@ func (q *Queries) CountHikmahVersePool(ctx context.Context, arg CountHikmahVerse
 const getHikmahVersePoolEntry = `-- name: GetHikmahVersePoolEntry :one
 SELECT v.id, v.verse_key, v.translation_id, v.surah_id, v.verse_number,
        s.name_simple
-FROM verses v
-JOIN surahs s ON s.id = v.surah_id
+FROM quran.v_verses v
+JOIN quran.surahs s ON s.id = v.surah_id
 WHERE char_length(v.translation_id) BETWEEN $1::int AND $2::int
 ORDER BY v.id ASC
 OFFSET $3
@@ -49,7 +49,7 @@ type GetHikmahVersePoolEntryParams struct {
 type GetHikmahVersePoolEntryRow struct {
 	ID            int16
 	VerseKey      string
-	TranslationID string
+	TranslationID pgtype.Text
 	SurahID       int16
 	VerseNumber   int16
 	NameSimple    string
@@ -91,8 +91,8 @@ func (q *Queries) GetReciterByID(ctx context.Context, id int16) (Reciter, error)
 }
 
 const getSurahAudioTiming = `-- name: GetSurahAudioTiming :one
-SELECT id, reciter_id, surah_id, audio_url, duration_ms, verse_timings, created_at
-FROM surah_audio_timings
+SELECT 0::int AS id, reciter_id, surah_id, audio_url, duration_ms, verse_timings, synced_at AS created_at
+FROM quran.surah_audio_timings
 WHERE reciter_id = $1 AND surah_id = $2
 LIMIT 1
 `
@@ -102,9 +102,24 @@ type GetSurahAudioTimingParams struct {
 	SurahID   int16
 }
 
-func (q *Queries) GetSurahAudioTiming(ctx context.Context, arg GetSurahAudioTimingParams) (SurahAudioTiming, error) {
+type GetSurahAudioTimingRow struct {
+	ID           int32
+	ReciterID    int16
+	SurahID      int16
+	AudioUrl     string
+	DurationMs   int32
+	VerseTimings []byte
+	CreatedAt    pgtype.Timestamptz
+}
+
+// quran.surah_audio_timings tidak punya id maupun created_at: kuncinya adalah
+// (reciter_id, surah_id), dan yang bermakna hanya isi timing-nya. Dua kolom
+// lama tetap diproyeksikan sebagai nilai tetap supaya bentuk row tidak berubah
+// dan mapper tidak perlu bercabang. id selalu 0 karena tidak ada yang membacanya
+// (reader.go hanya memakai VerseTimings).
+func (q *Queries) GetSurahAudioTiming(ctx context.Context, arg GetSurahAudioTimingParams) (GetSurahAudioTimingRow, error) {
 	row := q.db.QueryRow(ctx, getSurahAudioTiming, arg.ReciterID, arg.SurahID)
-	var i SurahAudioTiming
+	var i GetSurahAudioTimingRow
 	err := row.Scan(
 		&i.ID,
 		&i.ReciterID,
@@ -118,15 +133,30 @@ func (q *Queries) GetSurahAudioTiming(ctx context.Context, arg GetSurahAudioTimi
 }
 
 const getSurahByID = `-- name: GetSurahByID :one
-SELECT id, name_arabic, name_simple, name_en, name_id, revelation_place, revelation_order, bismillah_pre, verses_count, start_page, end_page, created_at
-FROM surahs
+SELECT id, name_arabic, name_simple, name_en, name_id, revelation_place, revelation_order, bismillah_pre, verses_count, start_page, end_page, synced_at AS created_at
+FROM quran.surahs
 WHERE id = $1
 LIMIT 1
 `
 
-func (q *Queries) GetSurahByID(ctx context.Context, id int16) (Surah, error) {
+type GetSurahByIDRow struct {
+	ID              int16
+	NameArabic      string
+	NameSimple      string
+	NameEn          pgtype.Text
+	NameID          pgtype.Text
+	RevelationPlace pgtype.Text
+	RevelationOrder pgtype.Int2
+	BismillahPre    bool
+	VersesCount     int16
+	StartPage       pgtype.Int2
+	EndPage         pgtype.Int2
+	CreatedAt       pgtype.Timestamptz
+}
+
+func (q *Queries) GetSurahByID(ctx context.Context, id int16) (GetSurahByIDRow, error) {
 	row := q.db.QueryRow(ctx, getSurahByID, id)
-	var i Surah
+	var i GetSurahByIDRow
 	err := row.Scan(
 		&i.ID,
 		&i.NameArabic,
@@ -145,36 +175,15 @@ func (q *Queries) GetSurahByID(ctx context.Context, id int16) (Surah, error) {
 }
 
 const getVerseByKey = `-- name: GetVerseByKey :one
-SELECT id, surah_id, verse_number, verse_key, juz_number, page_number, text_uthmani, text_uthmani_simple, text_uthmani_tajweed, text_indopak, text_imlaei, text_imlaei_simple, text_qpc_hafs, translation_id, translation_en, transliteration, words, created_at
-FROM verses
+SELECT id, surah_id, verse_number, verse_key, juz_number, page_number, text_uthmani, text_uthmani_tajweed, text_indopak, text_imlaei, translation_id, translation_en, transliteration, words, created_at
+FROM quran.v_verses
 WHERE verse_key = $1
 LIMIT 1
 `
 
-type GetVerseByKeyRow struct {
-	ID                 int16
-	SurahID            int16
-	VerseNumber        int16
-	VerseKey           string
-	JuzNumber          int16
-	PageNumber         int16
-	TextUthmani        string
-	TextUthmaniSimple  string
-	TextUthmaniTajweed string
-	TextIndopak        string
-	TextImlaei         string
-	TextImlaeiSimple   string
-	TextQpcHafs        string
-	TranslationID      string
-	TranslationEn      string
-	Transliteration    string
-	Words              []byte
-	CreatedAt          pgtype.Timestamptz
-}
-
-func (q *Queries) GetVerseByKey(ctx context.Context, verseKey string) (GetVerseByKeyRow, error) {
+func (q *Queries) GetVerseByKey(ctx context.Context, verseKey string) (QuranVVerse, error) {
 	row := q.db.QueryRow(ctx, getVerseByKey, verseKey)
-	var i GetVerseByKeyRow
+	var i QuranVVerse
 	err := row.Scan(
 		&i.ID,
 		&i.SurahID,
@@ -183,12 +192,9 @@ func (q *Queries) GetVerseByKey(ctx context.Context, verseKey string) (GetVerseB
 		&i.JuzNumber,
 		&i.PageNumber,
 		&i.TextUthmani,
-		&i.TextUthmaniSimple,
 		&i.TextUthmaniTajweed,
 		&i.TextIndopak,
 		&i.TextImlaei,
-		&i.TextImlaeiSimple,
-		&i.TextQpcHafs,
 		&i.TranslationID,
 		&i.TranslationEn,
 		&i.Transliteration,
@@ -233,20 +239,35 @@ func (q *Queries) ListActiveReciters(ctx context.Context) ([]Reciter, error) {
 }
 
 const listSurahs = `-- name: ListSurahs :many
-SELECT id, name_arabic, name_simple, name_en, name_id, revelation_place, revelation_order, bismillah_pre, verses_count, start_page, end_page, created_at
-FROM surahs
+SELECT id, name_arabic, name_simple, name_en, name_id, revelation_place, revelation_order, bismillah_pre, verses_count, start_page, end_page, synced_at AS created_at
+FROM quran.surahs
 ORDER BY id ASC
 `
 
-func (q *Queries) ListSurahs(ctx context.Context) ([]Surah, error) {
+type ListSurahsRow struct {
+	ID              int16
+	NameArabic      string
+	NameSimple      string
+	NameEn          pgtype.Text
+	NameID          pgtype.Text
+	RevelationPlace pgtype.Text
+	RevelationOrder pgtype.Int2
+	BismillahPre    bool
+	VersesCount     int16
+	StartPage       pgtype.Int2
+	EndPage         pgtype.Int2
+	CreatedAt       pgtype.Timestamptz
+}
+
+func (q *Queries) ListSurahs(ctx context.Context) ([]ListSurahsRow, error) {
 	rows, err := q.db.Query(ctx, listSurahs)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Surah
+	var items []ListSurahsRow
 	for rows.Next() {
-		var i Surah
+		var i ListSurahsRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.NameArabic,
@@ -272,8 +293,8 @@ func (q *Queries) ListSurahs(ctx context.Context) ([]Surah, error) {
 }
 
 const listVersesByGlobalRange = `-- name: ListVersesByGlobalRange :many
-SELECT id, surah_id, verse_number, verse_key, juz_number, page_number, text_uthmani, text_uthmani_simple, text_uthmani_tajweed, text_indopak, text_imlaei, text_imlaei_simple, text_qpc_hafs, translation_id, translation_en, transliteration, words, created_at
-FROM verses
+SELECT id, surah_id, verse_number, verse_key, juz_number, page_number, text_uthmani, text_uthmani_tajweed, text_indopak, text_imlaei, translation_id, translation_en, transliteration, words, created_at
+FROM quran.v_verses
 WHERE id >= $1 AND id <= $2
 ORDER BY id ASC
 `
@@ -283,36 +304,15 @@ type ListVersesByGlobalRangeParams struct {
 	ID_2 int16
 }
 
-type ListVersesByGlobalRangeRow struct {
-	ID                 int16
-	SurahID            int16
-	VerseNumber        int16
-	VerseKey           string
-	JuzNumber          int16
-	PageNumber         int16
-	TextUthmani        string
-	TextUthmaniSimple  string
-	TextUthmaniTajweed string
-	TextIndopak        string
-	TextImlaei         string
-	TextImlaeiSimple   string
-	TextQpcHafs        string
-	TranslationID      string
-	TranslationEn      string
-	Transliteration    string
-	Words              []byte
-	CreatedAt          pgtype.Timestamptz
-}
-
-func (q *Queries) ListVersesByGlobalRange(ctx context.Context, arg ListVersesByGlobalRangeParams) ([]ListVersesByGlobalRangeRow, error) {
+func (q *Queries) ListVersesByGlobalRange(ctx context.Context, arg ListVersesByGlobalRangeParams) ([]QuranVVerse, error) {
 	rows, err := q.db.Query(ctx, listVersesByGlobalRange, arg.ID, arg.ID_2)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListVersesByGlobalRangeRow
+	var items []QuranVVerse
 	for rows.Next() {
-		var i ListVersesByGlobalRangeRow
+		var i QuranVVerse
 		if err := rows.Scan(
 			&i.ID,
 			&i.SurahID,
@@ -321,12 +321,9 @@ func (q *Queries) ListVersesByGlobalRange(ctx context.Context, arg ListVersesByG
 			&i.JuzNumber,
 			&i.PageNumber,
 			&i.TextUthmani,
-			&i.TextUthmaniSimple,
 			&i.TextUthmaniTajweed,
 			&i.TextIndopak,
 			&i.TextImlaei,
-			&i.TextImlaeiSimple,
-			&i.TextQpcHafs,
 			&i.TranslationID,
 			&i.TranslationEn,
 			&i.Transliteration,
@@ -344,42 +341,21 @@ func (q *Queries) ListVersesByGlobalRange(ctx context.Context, arg ListVersesByG
 }
 
 const listVersesByJuz = `-- name: ListVersesByJuz :many
-SELECT id, surah_id, verse_number, verse_key, juz_number, page_number, text_uthmani, text_uthmani_simple, text_uthmani_tajweed, text_indopak, text_imlaei, text_imlaei_simple, text_qpc_hafs, translation_id, translation_en, transliteration, words, created_at
-FROM verses
+SELECT id, surah_id, verse_number, verse_key, juz_number, page_number, text_uthmani, text_uthmani_tajweed, text_indopak, text_imlaei, translation_id, translation_en, transliteration, words, created_at
+FROM quran.v_verses
 WHERE juz_number = $1
 ORDER BY id ASC
 `
 
-type ListVersesByJuzRow struct {
-	ID                 int16
-	SurahID            int16
-	VerseNumber        int16
-	VerseKey           string
-	JuzNumber          int16
-	PageNumber         int16
-	TextUthmani        string
-	TextUthmaniSimple  string
-	TextUthmaniTajweed string
-	TextIndopak        string
-	TextImlaei         string
-	TextImlaeiSimple   string
-	TextQpcHafs        string
-	TranslationID      string
-	TranslationEn      string
-	Transliteration    string
-	Words              []byte
-	CreatedAt          pgtype.Timestamptz
-}
-
-func (q *Queries) ListVersesByJuz(ctx context.Context, juzNumber int16) ([]ListVersesByJuzRow, error) {
+func (q *Queries) ListVersesByJuz(ctx context.Context, juzNumber pgtype.Int2) ([]QuranVVerse, error) {
 	rows, err := q.db.Query(ctx, listVersesByJuz, juzNumber)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListVersesByJuzRow
+	var items []QuranVVerse
 	for rows.Next() {
-		var i ListVersesByJuzRow
+		var i QuranVVerse
 		if err := rows.Scan(
 			&i.ID,
 			&i.SurahID,
@@ -388,12 +364,9 @@ func (q *Queries) ListVersesByJuz(ctx context.Context, juzNumber int16) ([]ListV
 			&i.JuzNumber,
 			&i.PageNumber,
 			&i.TextUthmani,
-			&i.TextUthmaniSimple,
 			&i.TextUthmaniTajweed,
 			&i.TextIndopak,
 			&i.TextImlaei,
-			&i.TextImlaeiSimple,
-			&i.TextQpcHafs,
 			&i.TranslationID,
 			&i.TranslationEn,
 			&i.Transliteration,
@@ -411,42 +384,21 @@ func (q *Queries) ListVersesByJuz(ctx context.Context, juzNumber int16) ([]ListV
 }
 
 const listVersesByPage = `-- name: ListVersesByPage :many
-SELECT id, surah_id, verse_number, verse_key, juz_number, page_number, text_uthmani, text_uthmani_simple, text_uthmani_tajweed, text_indopak, text_imlaei, text_imlaei_simple, text_qpc_hafs, translation_id, translation_en, transliteration, words, created_at
-FROM verses
+SELECT id, surah_id, verse_number, verse_key, juz_number, page_number, text_uthmani, text_uthmani_tajweed, text_indopak, text_imlaei, translation_id, translation_en, transliteration, words, created_at
+FROM quran.v_verses
 WHERE page_number = $1
 ORDER BY id ASC
 `
 
-type ListVersesByPageRow struct {
-	ID                 int16
-	SurahID            int16
-	VerseNumber        int16
-	VerseKey           string
-	JuzNumber          int16
-	PageNumber         int16
-	TextUthmani        string
-	TextUthmaniSimple  string
-	TextUthmaniTajweed string
-	TextIndopak        string
-	TextImlaei         string
-	TextImlaeiSimple   string
-	TextQpcHafs        string
-	TranslationID      string
-	TranslationEn      string
-	Transliteration    string
-	Words              []byte
-	CreatedAt          pgtype.Timestamptz
-}
-
-func (q *Queries) ListVersesByPage(ctx context.Context, pageNumber int16) ([]ListVersesByPageRow, error) {
+func (q *Queries) ListVersesByPage(ctx context.Context, pageNumber pgtype.Int2) ([]QuranVVerse, error) {
 	rows, err := q.db.Query(ctx, listVersesByPage, pageNumber)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListVersesByPageRow
+	var items []QuranVVerse
 	for rows.Next() {
-		var i ListVersesByPageRow
+		var i QuranVVerse
 		if err := rows.Scan(
 			&i.ID,
 			&i.SurahID,
@@ -455,12 +407,9 @@ func (q *Queries) ListVersesByPage(ctx context.Context, pageNumber int16) ([]Lis
 			&i.JuzNumber,
 			&i.PageNumber,
 			&i.TextUthmani,
-			&i.TextUthmaniSimple,
 			&i.TextUthmaniTajweed,
 			&i.TextIndopak,
 			&i.TextImlaei,
-			&i.TextImlaeiSimple,
-			&i.TextQpcHafs,
 			&i.TranslationID,
 			&i.TranslationEn,
 			&i.Transliteration,
@@ -478,42 +427,21 @@ func (q *Queries) ListVersesByPage(ctx context.Context, pageNumber int16) ([]Lis
 }
 
 const listVersesBySurah = `-- name: ListVersesBySurah :many
-SELECT id, surah_id, verse_number, verse_key, juz_number, page_number, text_uthmani, text_uthmani_simple, text_uthmani_tajweed, text_indopak, text_imlaei, text_imlaei_simple, text_qpc_hafs, translation_id, translation_en, transliteration, words, created_at
-FROM verses
+SELECT id, surah_id, verse_number, verse_key, juz_number, page_number, text_uthmani, text_uthmani_tajweed, text_indopak, text_imlaei, translation_id, translation_en, transliteration, words, created_at
+FROM quran.v_verses
 WHERE surah_id = $1
 ORDER BY verse_number ASC
 `
 
-type ListVersesBySurahRow struct {
-	ID                 int16
-	SurahID            int16
-	VerseNumber        int16
-	VerseKey           string
-	JuzNumber          int16
-	PageNumber         int16
-	TextUthmani        string
-	TextUthmaniSimple  string
-	TextUthmaniTajweed string
-	TextIndopak        string
-	TextImlaei         string
-	TextImlaeiSimple   string
-	TextQpcHafs        string
-	TranslationID      string
-	TranslationEn      string
-	Transliteration    string
-	Words              []byte
-	CreatedAt          pgtype.Timestamptz
-}
-
-func (q *Queries) ListVersesBySurah(ctx context.Context, surahID int16) ([]ListVersesBySurahRow, error) {
+func (q *Queries) ListVersesBySurah(ctx context.Context, surahID int16) ([]QuranVVerse, error) {
 	rows, err := q.db.Query(ctx, listVersesBySurah, surahID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListVersesBySurahRow
+	var items []QuranVVerse
 	for rows.Next() {
-		var i ListVersesBySurahRow
+		var i QuranVVerse
 		if err := rows.Scan(
 			&i.ID,
 			&i.SurahID,
@@ -522,12 +450,9 @@ func (q *Queries) ListVersesBySurah(ctx context.Context, surahID int16) ([]ListV
 			&i.JuzNumber,
 			&i.PageNumber,
 			&i.TextUthmani,
-			&i.TextUthmaniSimple,
 			&i.TextUthmaniTajweed,
 			&i.TextIndopak,
 			&i.TextImlaei,
-			&i.TextImlaeiSimple,
-			&i.TextQpcHafs,
 			&i.TranslationID,
 			&i.TranslationEn,
 			&i.Transliteration,

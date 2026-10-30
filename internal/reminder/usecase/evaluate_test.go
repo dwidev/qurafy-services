@@ -48,9 +48,11 @@ func TestProcessDue_PausedPlanIsSilent(t *testing.T) {
 
 // TestProcessDue_ResumeFiresWhenThePauseEnds is the other half of BR-PAUSE-11:
 // the comeback message still replaces the daily reminder once the pause is over.
+// end_date itself is the reader's last day away, so the message waits for the
+// next day: here the pause ends 30 Sep and the message lands on 1 Oct.
 func TestProcessDue_ResumeFiresWhenThePauseEnds(t *testing.T) {
 	loc := jakartaLocation(t)
-	now := time.Date(2026, 9, 30, 20, 5, 0, 0, loc)
+	now := time.Date(2026, 10, 1, 20, 5, 0, 0, loc)
 	slot := now.Add(-5 * time.Minute)
 	pauseEnded := time.Date(2026, 9, 30, 0, 0, 0, 0, time.UTC)
 
@@ -66,7 +68,7 @@ func TestProcessDue_ResumeFiresWhenThePauseEnds(t *testing.T) {
 // day: the resume is a state-change message, not a quota reminder.
 func TestProcessDue_ResumeIgnoresTheDailyCeiling(t *testing.T) {
 	loc := jakartaLocation(t)
-	now := time.Date(2026, 9, 30, 20, 5, 0, 0, loc)
+	now := time.Date(2026, 10, 1, 20, 5, 0, 0, loc)
 	slot := now.Add(-5 * time.Minute)
 	pauseEnded := time.Date(2026, 9, 30, 0, 0, 0, 0, time.UTC)
 

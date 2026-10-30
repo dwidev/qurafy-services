@@ -107,9 +107,13 @@ func TestEveryAPIPositionUsesUnifiedShape(t *testing.T) {
 		},
 
 		// --- Recap ---
+		// Posisi recap hidup di dalam schedules[] (satu entri per jadwal), bukan
+		// lagi di level hari.
 		"GET /recap/weekly (dailyBreakdown)": recapentity.DailyRecap{
-			StartPosition: &pos, EndPosition: &pos,
-			Sessions: []recapentity.RecapSession{{StartPosition: &pos, EndPosition: &pos}},
+			Schedules: []recapentity.RecapScheduleEntry{{
+				StartPosition: &pos, EndPosition: &pos,
+				Sessions: []recapentity.RecapSession{{StartPosition: &pos, EndPosition: &pos}},
+			}},
 		},
 
 		// --- Quran verses ---
@@ -178,11 +182,13 @@ func TestNoPositionSurahNameAnywhere(t *testing.T) {
 	}
 
 	body := marshalViaSuccess(t, map[string]any{
-		"plan":           khatamentity.KhatamPlan{StartPosition: samplePosition()},
-		"schedule":       khatamentity.PlanSchedule{StartPosition: samplePosition(), EndPosition: samplePosition()},
-		"group":          groupDetail,
-		"recentSession":  analyticsentity.RecentSession{StartPosition: samplePosition(), EndPosition: ptr(samplePosition())},
-		"recap":          recapentity.DailyRecap{StartPosition: ptr(samplePosition()), EndPosition: ptr(samplePosition())},
+		"plan":          khatamentity.KhatamPlan{StartPosition: samplePosition()},
+		"schedule":      khatamentity.PlanSchedule{StartPosition: samplePosition(), EndPosition: samplePosition()},
+		"group":         groupDetail,
+		"recentSession": analyticsentity.RecentSession{StartPosition: samplePosition(), EndPosition: ptr(samplePosition())},
+		"recap": recapentity.DailyRecap{Schedules: []recapentity.RecapScheduleEntry{
+			{StartPosition: ptr(samplePosition()), EndPosition: ptr(samplePosition())},
+		}},
 		"scheduleVerses": quranusecase.ScheduleVersesResponse{StartPosition: samplePosition(), EndPosition: samplePosition()},
 	})
 

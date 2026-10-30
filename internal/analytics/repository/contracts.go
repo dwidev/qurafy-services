@@ -10,6 +10,12 @@ import (
 type AnalyticsRepository interface {
 	FindSummary(ctx context.Context, userID string, today time.Time) (entity.Summary, error)
 	FindDailyStatsRange(ctx context.Context, userID string, startDate, endDate time.Time) ([]entity.DailyStat, entity.TimeDistribution, error)
+	// FindTimeDistributionAggregate folds the daily rollups of a date range in
+	// SQL into one row: total seconds, total pages, and seconds per prayer
+	// window. It is the period-scoped source for speedInsight.timeDistribution,
+	// so a week/month/year/all-time view reads only its own range instead of
+	// pulling every row into the application.
+	FindTimeDistributionAggregate(ctx context.Context, userID string, startDate, endDate time.Time) (entity.TimeDistributionAggregate, error)
 	GetComparison(ctx context.Context, userID string, thisWeekStart, thisWeekEnd, lastWeekStart, lastWeekEnd, thisMonthStart, thisMonthEnd, lastMonthStart, lastMonthEnd time.Time) (entity.Comparison, error)
 	FindRecentSessions(ctx context.Context, userID string, limit int) ([]entity.RecentSession, error)
 	FindCompletedPlans(ctx context.Context, userID string) ([]entity.CompletedPlan, error)
