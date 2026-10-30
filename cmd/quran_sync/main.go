@@ -58,6 +58,7 @@ func main() {
 
 	statusOnly := flag.Bool("status", false, "tampilkan keadaan sync terakhir lalu keluar")
 	at := flag.String("at", "", "jalankan sync tiap hari pada jam ini, format HH:MM waktu WIB (mis. 00:00)")
+	buildOnly := flag.Bool("build", false, "rakit ulang Layer B dari qf_raw tanpa menarik data dari QF, lalu keluar")
 	flag.Parse()
 
 	dailyAt, hasDailyAt, err := parseDailyAt(*at)
@@ -66,14 +67,51 @@ func main() {
 		os.Exit(2)
 	}
 
-	if err := run(*statusOnly, dailyAt, hasDailyAt); err != nil {
+	if err := run(*statusOnly, *buildOnly, dailyAt, hasDailyAt); err != nil {
 		fmt.Fprintf(os.Stderr, "quran_sync: %v\n", err)
 		os.Exit(1)
 	}
 }
 
-// parseDailyAt membaca jam harian dari string HH:MM.
-//
+func rebuildLayerB(ctx context.Context, pool *pgxpool.Pool, cfg config.SyncConfig, log *slog.Logger) error {
+	client, err := foundation.New(foundation.Config{
+		ClientID:     cfg.QuranClientID,
+		ClientSecret: cfg.QuranClientSecret,
+		AuthURL:      cfg.QuranAuthURL,
+		BaseURL:      cfg.QuranAPIBaseURL,
+		MinInterval:  50 * time.Millisecond,
+	})
+	if err != nil {
+		return err
+	}
+
+	mapped, err := build.MappedReciters(ctx, pool)
+	if err != nil {
+		return err
+	}
+	if len(mapped) != 7 {
+		return fmt.Errorf("pemetaan qari belum lengkap (%d dari 7); build Layer B tidak dijalankan", len(mapped))
+	}
+
+	b := build.New(pool, build.NewClientChapterNamer(client), log)
+
+	log.Info("mulai rakit ulang Layer B dari qf_raw")
+	start := time.Now()
+
+	res, err := b.Run(ctx)
+
+	log.Info("rakit ulang Layer B selesai",
+		"mode", res.Mode,
+		"surah", res.Surahs,
+		"ayat", res.Verses,
+		"terjemahan", res.Translations,
+		"audio", res.AudioTimings,
+		"durasi", time.Since(start).String(),
+	)
+
+	return err
+}
+
 // String kosong berarti tidak memakai jadwal harian: worker menjalankan satu
 // siklus lalu keluar. Jam 00:00 sengaja DITERIMA — tengah malam adalah jadwal
 // yang diinginkan, dan menolaknya sebagai "kosong" akan membuat fitur ini tidak
@@ -104,7 +142,7 @@ func parseHHMM(at string) (int, int, error) {
 	return t.Hour(), t.Minute(), nil
 }
 
-func run(statusOnly bool, dailyAt time.Duration, hasDailyAt bool) error {
+func run(statusOnly, buildOnly bool, dailyAt time.Duration, hasDailyAt bool) error {
 	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 
 	cfg, err := config.LoadSync()
@@ -123,6 +161,10 @@ func run(statusOnly bool, dailyAt time.Duration, hasDailyAt bool) error {
 
 	if statusOnly {
 		return printStatus(ctx, pool)
+	}
+
+	if buildOnly {
+		return rebuildLayerB(ctx, pool, cfg, log)
 	}
 
 	if !cfg.QuranDataEnabled {
