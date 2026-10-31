@@ -34,19 +34,32 @@ import (
 //  1. char_type_name='end' adalah penanda nomor ayat (mis. "١"), bukan bagian
 //     teks. Ikut disertakan berarti setiap ayat berakhiran angka Arab.
 //
-//  2. Content Sync QF tidak mengirim text_uthmani pada record_type='word'
-//     (0 dari 77.429 record punya field itu), sehingga qpcUthmaniHafs keluar
-//     null untuk semua kata dan teks per kata tampil kosong di aplikasi.
-//     text_indopak dipakai sebagai gantinya: satu-satunya varian per kata yang
-//     berharakat lengkap dan bentuk hurufnya paling dekat dengan Uthmani.
-//     text_imlaei menghilangkan harakat, text_uthmani_tajweed masih bertanda
-//     <rule> sehingga belum siap dirender.
+//  2. qpcUthmaniHafs diisi text_imlaei, bukan text_indopak. Alasan:
+//
+//     text_indopak mengandung penanda waqf pada Private Use Area (8 codepoint
+//     U+E003..U+E022, 1363 kata). Font Uthmani mana pun tidak punya glyph untuk
+//     itu, jadi mobile menampilkannya sebagai kotak. text_imlaei bebas PUA dan
+//     bebas U+0615, sehingga aman dirender font apa pun.
+//
+//     Ini juga satu-satunya pilihan yang patuh terms. text_uthmani per kata
+//     TIDAK ada di Content Sync (0 dari 77.429 record), dan mengambilnya dari
+//     API publik lalu menyimpannya permanen melanggar ketentuan QF: konten di
+//     luar Content Sync tidak boleh disimpan lebih dari 7 hari. Jadi kita pakai
+//     varian yang memang tersedia lewat Content Sync.
+//
+//     Konsekuensi: harakat text_imlaei lebih sedikit daripada Uthmani. Mobile
+//     yang memilih font Uthmani tetap mendapat teks bersih, hanya tidak
+//     sekaya varian Uthmani asli.
+//
+//     text_indopak tetap dikirim di words[].textIndopak apa adanya, untuk
+//     preferensi font IndoPak Nastaleeq yang memang mendukung PUA.
 const versesUpsertSQL = `
 WITH kata AS (
 	SELECT w.data->>'verse_key'       AS verse_key,
 	       (w.data->>'position')::int AS pos,
 	       (w.data->>'id')::bigint    AS word_id,
-	       w.data->>'text_indopak'    AS text_kata
+	       w.data->>'text_indopak'    AS text_kata,
+	       w.data->>'text_imlaei'     AS text_imlaei
 	FROM qf_raw.record w
 	WHERE w.resource_group = 'quran_core'
 	  AND w.resource_id = '1'
@@ -79,16 +92,34 @@ translit AS (
 	GROUP BY k.verse_key
 ),
 arti AS (
-	-- Bentuk kolom words mengikuti public.verses apa adanya
-	-- ({position, charTypeName, qpcUthmaniHafs, translation:{text}}), supaya
-	-- aplikasi tidak perlu diubah. Arti diambil dari resource 59 (english) —
-	-- sudah dicocokkan kata per kata dengan data lama.
+	-- Bentuk kolom words. Nama field teks sengaja disamakan dengan nama
+	-- sumbernya di Content Sync (text_imlaei, text_indopak) supaya tidak perlu
+	-- penerjemahan nama lagi di mana pun: apa yang ada di qf_raw itulah yang
+	-- keluar di API. Arti diambil dari resource 59 (english) — sudah dicocokkan
+	-- kata per kata dengan data lama.
+	--
+	-- Dua field teks per kata:
+	--
+	--   textImlaei  <- text_imlaei. Bebas PUA dan U+0615, jadi aman untuk font
+	--                  Uthmani/Amiri/Scheherazade. Lihat catatan 2 di atas.
+	--   textIndopak <- text_indopak apa adanya (mengandung PUA penanda waqf).
+	--                  Hanya untuk font IndoPak Nastaleeq.
+	--
+	-- Field lama qpcUthmaniHafs DIHAPUS, bukan dipertahankan sebagai alias.
+	-- Isinya dulu text_indopak, jadi nama itu tidak pernah berarti Uthmani
+	-- sungguhan. Menyimpannya berisi text_imlaei akan menambah byte dua kali
+	-- untuk nilai yang sama (terukur: 77.429 dari 77.429 kata identik).
+	--
+	-- COALESCE ke text_indopak hanya jaring pengaman: kalau QF suatu saat
+	-- mengosongkan text_imlaei untuk sebuah kata, kata itu tetap terisi
+	-- daripada jadi null. Nilai fallback itu masih mengandung PUA.
 	SELECT k.verse_key,
 	       jsonb_agg(jsonb_build_object(
-	           'position',       k.pos,
-	           'charTypeName',   'word',
-	           'qpcUthmaniHafs', k.text_kata,
-	           'translation',    jsonb_build_object('text', COALESCE(a.data->>'text', ''))
+	           'position',     k.pos,
+	           'charTypeName', 'word',
+	           'textImlaei',   COALESCE(k.text_imlaei, k.text_kata),
+	           'textIndopak',  k.text_kata,
+	           'translation',  jsonb_build_object('text', COALESCE(a.data->>'text', ''))
 	       ) ORDER BY k.pos) AS words
 	FROM kata k
 	LEFT JOIN qf_raw.record a

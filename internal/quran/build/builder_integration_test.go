@@ -218,22 +218,57 @@ func TestBuildKeepsVerseFieldsFilled(t *testing.T) {
 
 	// Jumlah kata tidak cukup: tiap kata harus benar-benar berisi teks.
 	//
-	// qpcUthmaniHafs pernah null untuk SELURUH 77.429 kata, sehingga teks per
-	// kata tampil kosong di aplikasi walaupun ayatnya sendiri punya teks.
-	// Pemeriksaan di atas lolos karena ia hanya menghitung panjang array words,
-	// bukan isi tiap elemennya.
+	// Teks per kata pernah null untuk SELURUH 77.429 kata, sehingga kata tampil
+	// kosong di aplikasi walaupun ayatnya sendiri punya teks. Pemeriksaan di
+	// atas lolos karena ia hanya menghitung panjang array words, bukan isi
+	// tiap elemennya.
 	var kataKosong int
 	if err := pool.QueryRow(ctx, `
 		SELECT count(*)
 		FROM quran.verses, jsonb_array_elements(words) w
-		WHERE w->>'qpcUthmaniHafs' IS NULL
-		   OR w->>'qpcUthmaniHafs' = ''
-		   OR w->>'qpcUthmaniHafs' = 'null'
+		WHERE w->>'textImlaei'  IS NULL
+		   OR w->>'textImlaei'  = ''
+		   OR w->>'textImlaei'  = 'null'
+		   OR w->>'textIndopak' IS NULL
+		   OR w->>'textIndopak' = ''
+		   OR w->>'textIndopak' = 'null'
 	`).Scan(&kataKosong); err != nil {
 		t.Fatalf("periksa teks per kata: %v", err)
 	}
 	if kataKosong != 0 {
-		t.Errorf("%d kata tanpa teks (qpcUthmaniHafs kosong)", kataKosong)
+		t.Errorf("%d kata tanpa teks (textImlaei atau textIndopak kosong)", kataKosong)
+	}
+
+	// textImlaei harus bebas Private Use Area dan U+0615. PUA adalah penanda
+	// waqf IndoPak (U+E003..U+E022) yang tidak punya glyph di font Uthmani mana
+	// pun, jadi mobile menampilkannya sebagai kotak. U+0615 adalah placeholder
+	// KFGQPC yang tampil sebagai bulatan hitam.
+	var pua int
+	if err := pool.QueryRow(ctx, `
+		SELECT count(*)
+		FROM quran.verses, jsonb_array_elements(words) w
+		WHERE w->>'textImlaei' ~ '[\ue000-\uf8ff]'
+		   OR w->>'textImlaei' ~ U&'\0615'
+	`).Scan(&pua); err != nil {
+		t.Fatalf("periksa PUA: %v", err)
+	}
+	if pua != 0 {
+		t.Errorf("%d kata dengan PUA/U+0615 di textImlaei; font Uthmani akan menampilkan kotak", pua)
+	}
+
+	// textIndopak SEBALIKNYA: harus tetap memuat penanda waqf PUA, kalau tidak
+	// pengguna preferensi IndoPak kehilangan tanda baca yang memang didukung
+	// font Nastaleeq.
+	var indopakPUA int
+	if err := pool.QueryRow(ctx, `
+		SELECT count(*)
+		FROM quran.verses, jsonb_array_elements(words) w
+		WHERE w->>'textIndopak' ~ '[\ue000-\uf8ff]'
+	`).Scan(&indopakPUA); err != nil {
+		t.Fatalf("periksa PUA Indopak: %v", err)
+	}
+	if indopakPUA == 0 {
+		t.Error("tidak ada PUA di textIndopak; penanda waqf IndoPak hilang dari sumber")
 	}
 }
 
