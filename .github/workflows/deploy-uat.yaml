@@ -56,22 +56,55 @@ jobs:
         uses: appleboy/ssh-action@v1
         env:
           NEW_TAG: "uat-${{ github.sha }}"
+          # Bukan github.actor: PAT dipakai untuk login atas nama PEMILIK token,
+          # bukan orang yang memicu workflow. Kalau aktornya kontributor lain,
+          # login dengan username aktor akan ditolak walau tokennya valid.
+          GHCR_USER: dwidev
+          GHCR_TOKEN: ${{ secrets.GHCR_READ_TOKEN }}
         with:
           host: ${{ secrets.QURAFY_UAT_SERVER_HOST }}
           port: ${{ secrets.QURAFY_UAT_SERVER_PORT }}
           username: ${{ secrets.QURAFY_UAT_SERVER_USER }}
           key: ${{ secrets.QURAFY_UAT_SERVER_SSH_RSA_KEY }}
-          envs: NEW_TAG
+          envs: "NEW_TAG,GHCR_USER,GHCR_TOKEN"
           script: |
             set -euo pipefail
             cd /opt/qurafy
 
-            echo "=== [1/6] Storing Previous Stable Version ==="
+            echo "=== [0/7] Authenticating to GHCR ==="
+            # Job `build` login di runner GitHub, bukan di server ini. Docker
+            # menyimpan kredensial per mesin (~/.docker/config.json), jadi
+            # login di runner TIDAK membuat server bisa menarik image private.
+            # Tanpa langkah ini `docker compose pull` gagal "denied" begitu
+            # server tidak lagi punya image itu di cache lokal.
+            #
+            # Token dikirim lewat stdin, bukan argumen: argumen muncul di `ps`
+            # dan tersimpan di shell history.
+            if [ -z "${GHCR_TOKEN:-}" ]; then
+                echo "ERROR: secret GHCR_READ_TOKEN kosong. Server tidak akan bisa menarik image private."
+                echo "Buat PAT dengan scope read:packages lalu simpan sebagai secret GHCR_READ_TOKEN."
+                exit 1
+            fi
+            echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+            echo "Login GHCR berhasil sebagai $GHCR_USER"
+
+            echo "=== [1/7] Storing Previous Stable Version ==="
             PREV_TAG=$(grep '^IMAGE_TAG=' .env | cut -d '=' -f2)
             echo "Previous Tag: $PREV_TAG"
             echo "Target New Tag: $NEW_TAG"
 
-            echo "=== [2/6] Automated Pre-Deploy Database Backup ==="
+            # Re-run pada commit yang sama membuat PREV_TAG == NEW_TAG. Dalam
+            # kondisi itu rollback tidak mengembalikan apa pun — ia memasang
+            # ulang versi yang sama, lalu dilaporkan sebagai "berhasil". Tandai
+            # supaya blok rollback bisa menjelaskan apa yang sebenarnya terjadi.
+            if [ "$PREV_TAG" = "$NEW_TAG" ]; then
+                SAME_AS_PREVIOUS=true
+                echo "Catatan: versi yang berjalan sudah $NEW_TAG (re-run). Rollback tidak akan mengubah versi."
+            else
+                SAME_AS_PREVIOUS=false
+            fi
+
+            echo "=== [2/7] Automated Pre-Deploy Database Backup ==="
             mkdir -p /opt/qurafy/backups
             BACKUP_FILE="/opt/qurafy/backups/backup_${PREV_TAG}_$(date +%Y%m%d_%H%M%S).sql.gz"
             if docker ps -q -f name=qurafy-postgres | grep -q .; then
@@ -116,7 +149,17 @@ jobs:
             # Keduanya harus di-pull eksplisit: `up -d` pada service yang
             # image-nya belum ada di lokal akan gagal, bukan menariknya sendiri
             # saat `--no-build` dipakai bersama tag baru.
-            docker compose pull api quran-sync
+            if ! docker compose pull api quran-sync; then
+                # Pull gagal hampir selalu berarti masalah kredensial atau tag
+                # belum ada di registry — bukan masalah di kode. Kembalikan .env
+                # supaya `docker compose ps` dan deploy berikutnya tidak
+                # menunjuk tag yang tidak pernah berhasil ditarik.
+                echo "CRITICAL: gagal menarik $NEW_TAG. Mengembalikan .env ke $PREV_TAG."
+                echo "Bila pesannya 'denied', periksa: (1) secret GHCR_READ_TOKEN valid"
+                echo "dan punya scope read:packages, (2) package ter-link ke repo ini."
+                sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$PREV_TAG/" .env
+                exit 1
+            fi
 
             echo "=== [4/7] Running Database Migrations ==="
             if ! docker compose run --rm --no-deps api ./qurafy-migrator up; then
@@ -152,6 +195,20 @@ jobs:
             done
 
             if [ "$HEALTHY" != true ]; then
+                if [ "$SAME_AS_PREVIOUS" = true ]; then
+                    # Rollback ke tag yang sama hanya memasang ulang image yang
+                    # barusan gagal. Itu menyesatkan: log akan berbunyi
+                    # "Rollback completed" padahal tidak ada versi lain yang
+                    # dipasang. Lebih jujur berhenti dan minta periksa manual.
+                    echo "CRITICAL: Healthcheck failed pada $NEW_TAG."
+                    echo "Tidak ada rollback: versi sebelumnya identik dengan versi ini (re-run)."
+                    echo "Container status:"
+                    docker compose ps
+                    echo "API logs:"
+                    docker logs --tail 100 qurafy-api || true
+                    exit 1
+                fi
+
                 echo "CRITICAL: Healthcheck failed! Initiating Automatic Rollback to $PREV_TAG..."
 
                 echo "Container status before rollback:"
