@@ -374,7 +374,8 @@ Semua endpoint di bawah ini: **Auth:** API Security Headers. Proxy read-only ke 
         {
           "position": 1,
           "charTypeName": "word",
-          "qpcUthmaniHafs": "بِسْمِ",
+          "textImlaei": "بِسْمِ",
+          "textIndopak": "بِسۡمِ",
           "translation": {
             "text": "In (the) name"
           }
@@ -391,6 +392,101 @@ Semua endpoint di bawah ini: **Auth:** API Security Headers. Proxy read-only ke 
   }
 }
 ```
+
+**`words[]` — dua varian teks per kata.** Setiap kata membawa teksnya sendiri
+dalam dua gaya, sehingga mobile cukup memilih field sesuai preferensi font
+pengguna. Backend tidak perlu tahu font yang dipakai.
+
+| Field | Isi | Aman untuk font | Jumlah kata terdampak |
+|---|---|---|---|
+| `textImlaei` | `text_imlaei`, tanpa PUA, tanpa `U+0615` | KFGQPC, Amiri, Scheherazade | 77.429 |
+| `textIndopak` | `text_indopak` apa adanya, **mengandung** PUA penanda waqf | IndoPak Nastaleeq saja | 1.363 memuat PUA |
+
+Nama field sengaja sama persis dengan nama sumbernya di Content Sync
+(`text_imlaei`, `text_indopak`), jadi tidak ada penerjemahan nama antara
+`qf_raw` dan API.
+
+#### Pemetaan `arabicFontFamily` → font → field
+
+Nilai preferensi disimpan di `user_settings.arabic_font_family` (kolom
+`NOT NULL DEFAULT 'indopak'`, `CHECK` membatasi ke empat nilai — lihat migrasi
+`0006`) dan dikirim kembali ke klien sebagai `arabicFontFamily`. BE memvalidasi
+nilai yang masuk (`PATCH /settings` menolak selain empat ini dengan
+`INVALID_REQUEST`), jadi tidak ada nilai tak dikenal yang bisa tersimpan.
+
+| `arabicFontFamily` | Nama family di `pubspec.yaml` | Asset font | Field yang dirender |
+|---|---|---|---|
+| `indopak` (default) | `IndoPak Nastaleeq` | `indopak_nastaleeq.ttf` | **`textIndopak`** |
+| `uthmanic` | `KFGQPC Uthmanic Hafs` | `kfgqpc_uthmanic_hafs_regular.otf` | **`textImlaei`** |
+| `amiri` | `Amiri Quran` | `Amiri-Regular.ttf` (+ Bold/Italic) | **`textImlaei`** |
+| `scheherazade` | `Scheherazade New` | `ScheherazadeNew-Regular.ttf` (+ Medium/SemiBold/Bold) | **`textImlaei`** |
+
+Aturan pemilihan sederhana: **hanya `indopak` yang memakai `textIndopak`**,
+tiga sisanya memakai `textImlaei`.
+
+```dart
+final text = arabicFontFamily == 'indopak'
+    ? word.textIndopak   // mengandung PUA — butuh font Nastaleeq
+    : word.textImlaei;   // bebas PUA — aman untuk font Uthmani/Naskh
+```
+
+Alasan pembagian itu: `textIndopak` memuat penanda waqf di Private Use Area
+(U+E003, U+E01A–U+E01C, U+E01E, U+E01F, U+E021, U+E022). Hanya
+`IndoPak Nastaleeq` yang punya glyph-nya; `KFGQPC`, `Amiri`, dan `Scheherazade`
+tidak, sehingga karakter itu tampil sebagai kotak. `textImlaei` tidak memuat
+PUA sama sekali.
+
+**Fallback chain.** Setiap preferensi punya rantai fallback di
+`QurafyTypography.getArabicTextStyle` (`lib/core/design_system/typography.dart`):
+
+| `arabicFontFamily` | Urutan fallback |
+|---|---|
+| `indopak` | IndoPak Nastaleeq → KFGQPC Uthmanic Hafs → Amiri Quran → Scheherazade New → Noto Naskh Arabic → serif |
+| `uthmanic` | KFGQPC Uthmanic Hafs → IndoPak Nastaleeq → Amiri Quran → Scheherazade New → Noto Naskh Arabic → serif |
+| `amiri` | Amiri Quran → IndoPak Nastaleeq → Scheherazade New → KFGQPC Uthmanic Hafs → Noto Naskh Arabic → serif |
+| `scheherazade` | Scheherazade New → IndoPak Nastaleeq → KFGQPC Uthmanic Hafs → Amiri Quran → Noto Naskh Arabic → serif |
+
+`textImlaei` sudah bebas PUA dan `U+0615`, jadi `normalizeArabicTextForFont`
+tidak lagi diperlukan untuk field itu. Untuk `textIndopak` fungsi itu juga tidak
+perlu dipanggil — teksnya dipakai apa adanya oleh font Nastaleeq.
+
+> **Kenapa `textImlaei`, bukan `textUthmani`.** Content Sync tidak menyimpan
+> `text_uthmani` pada level kata (0 dari 77.429 record). Mengambilnya dari API
+> publik lalu menyimpannya permanen melanggar ketentuan QF — konten di luar
+> Content Sync tidak boleh disimpan lebih dari 7 hari. Jadi yang dipakai adalah
+> `textImlaei`, varian yang memang tersedia lewat Content Sync dan bebas PUA.
+> Konsekuensinya harakat lebih sedikit daripada Uthmani asli; bentuk huruf dan
+> seluruh tanda baca tetap benar.
+
+#### Varian teks yang tersedia dari QF Content Sync
+
+Untuk konteks saat memilih field mana yang dipakai. Sumber: `quran_core:1`.
+
+| Varian | Level `verse` | Level `word` | PUA |
+|---|---|---|---|
+| `text_uthmani` | ✓ | **✗ tidak ada** | — |
+| `text_indopak` | ✗ | ✓ | 8 codepoint (U+E003–U+E022) — penanda waqf |
+| `text_indopak_nastaleeq` | ✗ | ✓ | 26 codepoint (U+F500–U+F697) — ligatur + waqf |
+| `text_imlaei` | ✗ | ✓ | **0 — bersih** |
+| `text_uthmani_tajweed` | ✓ | ✓ | 0, tapi bertanda `<rule class=...>` |
+
+Karena `text_uthmani` tidak ada di level kata, satu-satunya varian per kata yang
+bebas PUA dan bisa dirender font apa pun adalah `text_imlaei`. Itu sebabnya
+`words[].textImlaei` memakai sumber tersebut.
+
+> **⚠️ BREAKING — `words[].qpcUthmaniHafs` dihapus.**
+> Sebelumnya field itu berisi `text_indopak`: nama "Uthmani" tapi isinya IndoPak,
+> lengkap dengan PUA penanda waqf. Sekarang diganti dua field yang jujur soal
+> isinya. Klien yang masih membaca `qpcUthmaniHafs` di dalam `words[]` akan
+> mendapat `null`/kosong dan harus beralih ke `textIndopak` atau `textImlaei`.
+>
+> | Sebelum | Sesudah |
+> |---|---|
+> | `words[].qpcUthmaniHafs` (isi: IndoPak) | `words[].textIndopak` (isi sama) |
+> | — | `words[].textImlaei` (baru, bebas PUA) |
+>
+> Field `qpcUthmaniHafs` di **level ayat** (bukan di dalam `words[]`) tidak
+> berubah dan tetap dikirim.
 
 ### 2.4 Verses by Juz
 

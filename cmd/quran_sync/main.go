@@ -67,10 +67,24 @@ func main() {
 		os.Exit(2)
 	}
 
-	if err := run(*statusOnly, *buildOnly, dailyAt, hasDailyAt); err != nil {
+	if err := run(runOptions{
+		statusOnly: *statusOnly,
+		buildOnly:  *buildOnly,
+		dailyAt:    dailyAt,
+		hasDailyAt: hasDailyAt,
+	}); err != nil {
 		fmt.Fprintf(os.Stderr, "quran_sync: %v\n", err)
 		os.Exit(1)
 	}
+}
+
+// runOptions mengumpulkan flag supaya signature run() tidak membengkak setiap
+// kali ada mode baru.
+type runOptions struct {
+	statusOnly bool
+	buildOnly  bool
+	dailyAt    time.Duration
+	hasDailyAt bool
 }
 
 func rebuildLayerB(ctx context.Context, pool *pgxpool.Pool, cfg config.SyncConfig, log *slog.Logger) error {
@@ -142,7 +156,7 @@ func parseHHMM(at string) (int, int, error) {
 	return t.Hour(), t.Minute(), nil
 }
 
-func run(statusOnly, buildOnly bool, dailyAt time.Duration, hasDailyAt bool) error {
+func run(opts runOptions) error {
 	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 
 	cfg, err := config.LoadSync()
@@ -159,11 +173,11 @@ func run(statusOnly, buildOnly bool, dailyAt time.Duration, hasDailyAt bool) err
 	}
 	defer pool.Close()
 
-	if statusOnly {
+	if opts.statusOnly {
 		return printStatus(ctx, pool)
 	}
 
-	if buildOnly {
+	if opts.buildOnly {
 		return rebuildLayerB(ctx, pool, cfg, log)
 	}
 
@@ -211,8 +225,8 @@ func run(statusOnly, buildOnly bool, dailyAt time.Duration, hasDailyAt bool) err
 		log.Warn("pemetaan qari belum lengkap; build Layer B dimatikan", "terpetakan", len(mapped), "butuh", 7)
 	}
 
-	if hasDailyAt {
-		return runDaily(ctx, worker, log, dailyAt)
+	if opts.hasDailyAt {
+		return runDaily(ctx, worker, log, opts.dailyAt)
 	}
 
 	// Tanpa -at: satu siklus lalu keluar. Ini jalur untuk dijalankan manual,
