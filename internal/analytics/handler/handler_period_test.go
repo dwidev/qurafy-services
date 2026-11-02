@@ -32,6 +32,10 @@ func (r *periodRepo) FindSummary(context.Context, string, time.Time) (entity.Sum
 	return entity.Summary{}, nil
 }
 
+func (r *periodRepo) FindSummaryRange(context.Context, string, time.Time, time.Time, time.Time) (entity.Summary, error) {
+	return entity.Summary{}, nil
+}
+
 func (r *periodRepo) FindDailyStatsRange(context.Context, string, time.Time, time.Time) ([]entity.DailyStat, entity.TimeDistribution, error) {
 	return nil, r.dist, nil
 }

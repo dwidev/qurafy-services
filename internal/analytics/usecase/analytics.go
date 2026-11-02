@@ -179,7 +179,12 @@ func (s *Service) GetAnalytics(ctx context.Context, userID string, params Analyt
 		days:         days,
 	})
 
-	summary, err := s.repo.FindSummary(ctx, userID, today)
+	var summary entity.Summary
+	if period == periodAll {
+		summary, err = s.repo.FindSummary(ctx, userID, today)
+	} else {
+		summary, err = s.repo.FindSummaryRange(ctx, userID, today, window.insightStart, window.insightEnd)
+	}
 	if err != nil {
 		return entity.AnalyticsData{}, err
 	}

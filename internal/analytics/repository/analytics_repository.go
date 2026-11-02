@@ -67,6 +67,49 @@ func (r *analyticsRepository) FindSummary(ctx context.Context, userID string, to
 	return summary, nil
 }
 
+func (r *analyticsRepository) FindSummaryRange(ctx context.Context, userID string, today, startDate, endDate time.Time) (entity.Summary, error) {
+	parsedUUID, err := parseUUID(userID)
+	if err != nil {
+		return entity.Summary{}, err
+	}
+
+	queries := generated.New(r.db)
+	streak, err := queries.FindUserReadingStreak(ctx, parsedUUID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return entity.Summary{}, nil
+		}
+		return entity.Summary{}, err
+	}
+
+	totals, tErr := queries.GetUserDailyStatsTotalsRange(ctx, generated.GetUserDailyStatsTotalsRangeParams{
+		UserID:         parsedUUID,
+		ActivityDate:   pgtype.Date{Time: startDate, Valid: true},
+		ActivityDate_2: pgtype.Date{Time: endDate, Valid: true},
+	})
+	if tErr != nil {
+		return entity.Summary{}, tErr
+	}
+
+	summary := entity.Summary{
+		TotalReading:         entity.NewDuration(int(totals.TotalDurationSeconds)),
+		TotalPagesRead:       int(totals.TotalPagesRead),
+		TotalVersesRead:      int(totals.TotalVersesRead),
+		TotalSessionsCount:   int(totals.TotalSessionsCount),
+		TotalKhatamCompleted: int(streak.TotalKhatamCompleted),
+		TotalActiveDays:      int(streak.TotalActiveDays),
+		CurrentStreak:        int(streak.CurrentStreak),
+		LongestStreak:        int(streak.LongestStreak),
+	}
+
+	if streak.LastActiveDate.Valid {
+		dateStr := streak.LastActiveDate.Time.Format("2006-01-02")
+		summary.LastActiveDate = &dateStr
+	}
+
+	return summary, nil
+}
+
 func (r *analyticsRepository) FindDailyStatsRange(ctx context.Context, userID string, startDate, endDate time.Time) ([]entity.DailyStat, entity.TimeDistribution, error) {
 	parsedUUID, err := parseUUID(userID)
 	if err != nil {

@@ -9,6 +9,11 @@ import (
 
 type AnalyticsRepository interface {
 	FindSummary(ctx context.Context, userID string, today time.Time) (entity.Summary, error)
+	// FindSummaryRange menghitung total baca (durasi/halaman/ayat/sesi) hanya
+	// untuk rentang tanggal yang diberikan, sementara streak, active days,
+	// khatam completed, dan lastActiveDate tetap seumur hidup. Dipakai tab
+	// minggu supaya "total ayat" & "total sesi" mencerminkan minggu terpilih.
+	FindSummaryRange(ctx context.Context, userID string, today, startDate, endDate time.Time) (entity.Summary, error)
 	FindDailyStatsRange(ctx context.Context, userID string, startDate, endDate time.Time) ([]entity.DailyStat, entity.TimeDistribution, error)
 	// FindTimeDistributionAggregate folds the daily rollups of a date range in
 	// SQL into one row: total seconds, total pages, and seconds per prayer

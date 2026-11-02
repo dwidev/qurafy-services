@@ -48,6 +48,13 @@ func (m *mockAnalyticsRepo) FindSummary(ctx context.Context, userID string, toda
 	return m.summary, nil
 }
 
+func (m *mockAnalyticsRepo) FindSummaryRange(ctx context.Context, userID string, today, startDate, endDate time.Time) (entity.Summary, error) {
+	if m.err != nil {
+		return entity.Summary{}, m.err
+	}
+	return m.summary, nil
+}
+
 func (m *mockAnalyticsRepo) FindDailyStatsRange(ctx context.Context, userID string, startDate, endDate time.Time) ([]entity.DailyStat, entity.TimeDistribution, error) {
 	if m.err != nil {
 		return nil, entity.TimeDistribution{}, m.err

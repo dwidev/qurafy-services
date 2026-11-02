@@ -515,6 +515,46 @@ func (q *Queries) GetUserDailyStatsTotals(ctx context.Context, userID pgtype.UUI
 	return i, err
 }
 
+const getUserDailyStatsTotalsRange = `-- name: GetUserDailyStatsTotalsRange :one
+SELECT
+    COALESCE(SUM(total_duration_seconds), 0)::bigint AS total_duration_seconds,
+    COALESCE(SUM(total_pages_read), 0)::bigint AS total_pages_read,
+    COALESCE(SUM(total_verses_read), 0)::bigint AS total_verses_read,
+    COALESCE(SUM(session_count), 0)::bigint AS total_sessions_count
+FROM user_daily_reading_stats
+WHERE user_id = $1 AND activity_date >= $2 AND activity_date <= $3
+`
+
+type GetUserDailyStatsTotalsRangeParams struct {
+	UserID         pgtype.UUID
+	ActivityDate   pgtype.Date
+	ActivityDate_2 pgtype.Date
+}
+
+type GetUserDailyStatsTotalsRangeRow struct {
+	TotalDurationSeconds int64
+	TotalPagesRead       int64
+	TotalVersesRead      int64
+	TotalSessionsCount   int64
+}
+
+// Total baca satu rentang tanggal (personal + Khatam Bareng/group), dibaca dari
+// user_daily_reading_stats. Dipakai summary saat period=week supaya total ayat
+// dan sesi mencerminkan minggu yang dipilih, bukan angka seumur hidup. Rentang
+// memakai index (user_id, activity_date) dan scope tidak difilter agar sama
+// persis dengan GetUserDailyStatsTotals.
+func (q *Queries) GetUserDailyStatsTotalsRange(ctx context.Context, arg GetUserDailyStatsTotalsRangeParams) (GetUserDailyStatsTotalsRangeRow, error) {
+	row := q.db.QueryRow(ctx, getUserDailyStatsTotalsRange, arg.UserID, arg.ActivityDate, arg.ActivityDate_2)
+	var i GetUserDailyStatsTotalsRangeRow
+	err := row.Scan(
+		&i.TotalDurationSeconds,
+		&i.TotalPagesRead,
+		&i.TotalVersesRead,
+		&i.TotalSessionsCount,
+	)
+	return i, err
+}
+
 const incrementUserKhatamCompleted = `-- name: IncrementUserKhatamCompleted :exec
 INSERT INTO user_reading_streaks (
     user_id,

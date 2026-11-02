@@ -205,6 +205,20 @@ SELECT
 FROM user_daily_reading_stats
 WHERE user_id = $1;
 
+-- name: GetUserDailyStatsTotalsRange :one
+-- Total baca satu rentang tanggal (personal + Khatam Bareng/group), dibaca dari
+-- user_daily_reading_stats. Dipakai summary saat period=week supaya total ayat
+-- dan sesi mencerminkan minggu yang dipilih, bukan angka seumur hidup. Rentang
+-- memakai index (user_id, activity_date) dan scope tidak difilter agar sama
+-- persis dengan GetUserDailyStatsTotals.
+SELECT
+    COALESCE(SUM(total_duration_seconds), 0)::bigint AS total_duration_seconds,
+    COALESCE(SUM(total_pages_read), 0)::bigint AS total_pages_read,
+    COALESCE(SUM(total_verses_read), 0)::bigint AS total_verses_read,
+    COALESCE(SUM(session_count), 0)::bigint AS total_sessions_count
+FROM user_daily_reading_stats
+WHERE user_id = $1 AND activity_date >= $2 AND activity_date <= $3;
+
 -- name: GetDailyStatsComparisonAggregates :one
 -- Total komparasi menjumlahkan bacaan personal + Khatam Bareng (group),
 -- konsisten dengan monthlyOverview.totalDuration dan yearly.totals.totalDuration.
