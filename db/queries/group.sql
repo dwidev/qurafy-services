@@ -306,13 +306,22 @@ WHERE s.id = (a->>'id')::uuid
 -- name: DeleteFutureRelaySlots :execrows
 -- Menghapus porsi BELUM SELESAI yang jatuh SETELAH tanggal tertentu, dipakai
 -- saat grid porsi dibangun ulang ketika komposisi anggota berubah (BR-GROUP-10).
--- Porsi 'done' (kontribusi historis) TIDAK pernah dihapus. Porsi 'scheduled'
--- (belum diambil) dan 'taken' (sudah diambil, belum tentu dibaca) IKUT dihapus
--- karena slot masa depan belum punya bacaan berjalan.
-DELETE FROM group_relay_slots
-WHERE group_id = sqlc.arg('group_id')
-  AND scheduled_date > sqlc.arg('after_date')::date
-  AND status <> 'done';
+-- Porsi 'done' (kontribusi historis) TIDAK pernah dihapus.
+--
+-- Porsi yang SUDAH PUNYA sesi baca juga tidak pernah dihapus, apa pun statusnya.
+-- Status bukan penanda aman untuk dibuang: porsi hanya menjadi 'done' ketika
+-- sesi menutup SELURUH ayatnya, jadi pembacaan sebagian meninggalkan sesi
+-- sungguhan pada porsi yang masih 'scheduled'/'taken'. Menghapusnya dulu
+-- menghilangkan sesi itu lewat ON DELETE CASCADE sementara rollup harian tetap
+-- menyimpan detiknya — total analytics lalu menunjuk bacaan yang tak ada lagi.
+-- Keberadaan sesi, bukan status, yang menentukan porsi itu aman dibuang.
+DELETE FROM group_relay_slots s
+WHERE s.group_id = sqlc.arg('group_id')
+  AND s.scheduled_date > sqlc.arg('after_date')::date
+  AND s.status <> 'done'
+  AND NOT EXISTS (
+      SELECT 1 FROM reading_sessions rs WHERE rs.relay_slot_id = s.id
+  );
 
 -- name: ListRelaySlotsByGroup :many
 SELECT * FROM group_relay_slots

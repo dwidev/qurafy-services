@@ -904,17 +904,36 @@ func (m *memStore) ReassignRemaining(ctx context.Context, groupID string, update
 
 // ReplaceFutureSlots meniru DeleteFutureRelaySlots + CreateRelaySlots dalam satu
 // transaksi: buang porsi belum-selesai SETELAH afterDate, lalu sisipkan baru.
-// Porsi 'done' (historis) dipertahankan; 'scheduled' & 'taken' dihapus karena
-// slot masa depan belum punya bacaan berjalan.
+// Porsi 'done' (historis) dipertahankan, dan porsi yang sudah punya sesi baca
+// juga dipertahankan apa pun statusnya — membaca sebagian meninggalkan sesi
+// sungguhan pada porsi yang masih 'scheduled'/'taken', dan menghapusnya akan
+// membuang sesi itu lewat cascade.
 func (m *memStore) ReplaceFutureSlots(ctx context.Context, groupID string, afterDate time.Time, newSlots []repository.RelaySlotRecord) error {
 	after := startOfDay(afterDate)
 
+	hasSession := make(map[string]bool)
+	for _, rec := range m.sessions[groupID] {
+		hasSession[rec.SlotID] = true
+	}
+
 	kept := make([]repository.RelaySlotRecord, 0, len(m.slots[groupID]))
 	for _, rec := range m.slots[groupID] {
-		remove := rec.ScheduledDate.After(after) && rec.Status != grouventity.RelaySlotDone
+		remove := rec.ScheduledDate.After(after) &&
+			rec.Status != grouventity.RelaySlotDone &&
+			!hasSession[rec.ID]
 		if !remove {
 			kept = append(kept, rec)
+			continue
 		}
+
+		// Cascade: porsi yang benar-benar dibuang ikut membuang sesinya.
+		sessions := m.sessions[groupID][:0]
+		for _, session := range m.sessions[groupID] {
+			if session.SlotID != rec.ID {
+				sessions = append(sessions, session)
+			}
+		}
+		m.sessions[groupID] = sessions
 	}
 	m.slots[groupID] = kept
 

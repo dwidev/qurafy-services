@@ -644,10 +644,13 @@ func (q *Queries) CreateRelaySlots(ctx context.Context, arg CreateRelaySlotsPara
 }
 
 const deleteFutureRelaySlots = `-- name: DeleteFutureRelaySlots :execrows
-DELETE FROM group_relay_slots
-WHERE group_id = $1
-  AND scheduled_date > $2::date
-  AND status <> 'done'
+DELETE FROM group_relay_slots s
+WHERE s.group_id = $1
+  AND s.scheduled_date > $2::date
+  AND s.status <> 'done'
+  AND NOT EXISTS (
+      SELECT 1 FROM reading_sessions rs WHERE rs.relay_slot_id = s.id
+  )
 `
 
 type DeleteFutureRelaySlotsParams struct {
@@ -657,9 +660,15 @@ type DeleteFutureRelaySlotsParams struct {
 
 // Menghapus porsi BELUM SELESAI yang jatuh SETELAH tanggal tertentu, dipakai
 // saat grid porsi dibangun ulang ketika komposisi anggota berubah (BR-GROUP-10).
-// Porsi 'done' (kontribusi historis) TIDAK pernah dihapus. Porsi 'scheduled'
-// (belum diambil) dan 'taken' (sudah diambil, belum tentu dibaca) IKUT dihapus
-// karena slot masa depan belum punya bacaan berjalan.
+// Porsi 'done' (kontribusi historis) TIDAK pernah dihapus.
+//
+// Porsi yang SUDAH PUNYA sesi baca juga tidak pernah dihapus, apa pun statusnya.
+// Status bukan penanda aman untuk dibuang: porsi hanya menjadi 'done' ketika
+// sesi menutup SELURUH ayatnya, jadi pembacaan sebagian meninggalkan sesi
+// sungguhan pada porsi yang masih 'scheduled'/'taken'. Menghapusnya dulu
+// menghilangkan sesi itu lewat ON DELETE CASCADE sementara rollup harian tetap
+// menyimpan detiknya — total analytics lalu menunjuk bacaan yang tak ada lagi.
+// Keberadaan sesi, bukan status, yang menentukan porsi itu aman dibuang.
 func (q *Queries) DeleteFutureRelaySlots(ctx context.Context, arg DeleteFutureRelaySlotsParams) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteFutureRelaySlots, arg.GroupID, arg.AfterDate)
 	if err != nil {
