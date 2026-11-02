@@ -2,6 +2,7 @@ package adapter
 
 import (
 	"context"
+	"sort"
 	"time"
 
 	analyticsentity "qurafy-services/internal/analytics/entity"
@@ -113,6 +114,15 @@ func (a *RecapScheduleSource) FindSchedulesForRecap(ctx context.Context, userID 
 	}
 
 	converted := make([]recapentity.RecapSchedule, 0, len(rows))
+
+	// A day is described by its plan schedule, but a group-only day has no plan
+	// row at all: FindSchedulesForRecap reads plan_schedules, and a relay share
+	// never writes one. Without a carrier schedule those sessions would be
+	// dropped even though the day's totals counted them — the recap would show a
+	// group entry with sessionCount 0 while the sessions sit right there. Track
+	// which dates got a row so the leftovers can still be attached below.
+	described := make(map[string]bool, len(rows))
+
 	for _, row := range rows {
 		item := recapentity.RecapSchedule{
 			Date:      timeutil.DateOnly(row.ScheduledDate),
@@ -151,10 +161,40 @@ func (a *RecapScheduleSource) FindSchedulesForRecap(ctx context.Context, userID 
 			}
 		}
 
+		described[timeutil.FormatDate(row.ScheduledDate)] = true
 		converted = append(converted, item)
 	}
 
-	return converted, nil
+	// Days whose only reading was a group relay: carry their sessions on a bare
+	// schedule so the recap can still list what was read. The carrier names no
+	// plan, day number or surah, because none of those exist for a relay share.
+	//
+	// Carriers are emitted in date order and merged into the plan rows without
+	// reordering them: the query already sorted its rows, and the recap relies on
+	// that order (day_number within a date), so sorting everything here would
+	// rearrange rows the caller never asked to touch.
+	carriers := make([]recapentity.RecapSchedule, 0, len(sessionsByDate))
+	for dateKey, sessions := range sessionsByDate {
+		if described[dateKey] || len(sessions) == 0 {
+			continue
+		}
+
+		parsed, err := timeutil.ParseDate(dateKey)
+		if err != nil {
+			continue
+		}
+
+		carriers = append(carriers, recapentity.RecapSchedule{
+			Date:     parsed,
+			Sessions: sessions,
+		})
+	}
+
+	sort.SliceStable(carriers, func(i, j int) bool {
+		return carriers[i].Date.Before(carriers[j].Date)
+	})
+
+	return append(converted, carriers...), nil
 }
 
 // planOrderKey turns a plan's start date into a monotonic key so the recap can
@@ -192,6 +232,7 @@ func (a *RecapScheduleSource) sessionsByDate(ctx context.Context, userID string,
 			SlotStartAyah:     row.SlotStartAyah,
 			SlotEndSurah:      row.SlotEndSurah,
 			SlotEndAyah:       row.SlotEndAyah,
+			ScheduledDate:     timeutil.DateOnly(row.ScheduledDate),
 		}
 		if row.DurationSeconds != nil {
 			session.Seconds = *row.DurationSeconds

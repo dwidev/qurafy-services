@@ -159,6 +159,10 @@ type RecapSession struct {
 	// Seconds is the raw session duration used to sum a schedule. Kept beside
 	// Duration so summaries add SECONDS and round once, never add minutes.
 	Seconds int `json:"-"`
+	// ScheduledDate is the local day the session is filed under. Internal: it
+	// exists so a day with no plan row can still be carried into the recap by
+	// its sessions alone.
+	ScheduledDate time.Time `json:"-"`
 }
 
 // Session scope values, in sync with the reading_sessions.scope CHECK constraint.
