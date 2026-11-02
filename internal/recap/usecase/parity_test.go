@@ -84,17 +84,17 @@ func TestWeeklyRecap_KeepsPersonalAndGroupOnSameDay(t *testing.T) {
 	}
 
 	day := recap.DailyBreakdown[0]
-	if got, want := day.Duration.Seconds, 300; got != want {
+	if got, want := scheduleSeconds(day, recapentity.RecapSessionScopePersonal), 300; got != want {
 		t.Errorf("day personal duration = %ds, want %ds", got, want)
 	}
-	if got, want := day.GroupDuration.Seconds, 300; got != want {
+	if got, want := scheduleSeconds(day, recapentity.RecapSessionScopeGroup), 300; got != want {
 		t.Errorf("day group duration = %ds, want %ds", got, want)
 	}
-	if got, want := day.PagesRead, 2; got != want {
-		t.Errorf("day pagesRead = %d, want %d (personal only)", got, want)
+	if got, want := schedulePages(day, recapentity.RecapSessionScopePersonal), 2; got != want {
+		t.Errorf("day personal pagesRead = %d, want %d", got, want)
 	}
-	if got, want := day.GroupPagesRead, 3; got != want {
-		t.Errorf("day groupPagesRead = %d, want %d", got, want)
+	if got, want := schedulePages(day, recapentity.RecapSessionScopeGroup), 3; got != want {
+		t.Errorf("day group pagesRead = %d, want %d", got, want)
 	}
 
 	// The scoped totals must re-add to the combined total exactly. This holds
@@ -122,11 +122,11 @@ func TestWeeklyRecap_DayOnlyInGroupIsNotMissed(t *testing.T) {
 	}
 
 	monday := recap.DailyBreakdown[0]
-	if monday.Duration.Seconds != 0 {
-		t.Errorf("personal duration = %ds, want 0", monday.Duration.Seconds)
+	if got := scheduleSeconds(monday, recapentity.RecapSessionScopePersonal); got != 0 {
+		t.Errorf("personal duration = %ds, want 0", got)
 	}
-	if monday.GroupDuration.Seconds != 600 {
-		t.Errorf("group duration = %ds, want 600", monday.GroupDuration.Seconds)
+	if got := scheduleSeconds(monday, recapentity.RecapSessionScopeGroup); got != 600 {
+		t.Errorf("group duration = %ds, want 600", got)
 	}
 	if monday.Status == "missed" {
 		t.Errorf("status = missed, want an active status: group reading still counts as activity")
@@ -179,11 +179,18 @@ func TestWeeklyRecap_SingleScopeMatchesAnalytics(t *testing.T) {
 		t.Errorf("total = %+v, want %+v derived from seconds", recap.TotalReading, want)
 	}
 
-	// Verify every day carries the same Duration shape analytics emits.
+	// Verify every day reports its seconds through the schedule entry, in the
+	// same Duration shape analytics emits.
 	for i, day := range recap.DailyBreakdown {
 		secs := 100 + i*37
-		if day.Duration != analyticsentity.NewDuration(secs) {
-			t.Errorf("day %d duration = %+v, want %+v", i, day.Duration, analyticsentity.NewDuration(secs))
+		got := scheduleSeconds(day, recapentity.RecapSessionScopePersonal)
+		if got != secs {
+			t.Errorf("day %d duration = %ds, want %ds", i, got, secs)
+			continue
+		}
+
+		if day.Schedules[0].Duration != analyticsentity.NewDuration(secs) {
+			t.Errorf("day %d duration block = %+v, want %+v", i, day.Schedules[0].Duration, analyticsentity.NewDuration(secs))
 		}
 	}
 }
@@ -203,9 +210,10 @@ func TestWeeklyRecap_ScopeTotalsReaddToCombined(t *testing.T) {
 	monday, _ := timeutil.ParseDate("2026-09-07")
 
 	// Deliberately odd values that round differently per day, so any
-	// per-day-rounding implementation diverges.
-	personal := []int{29, 31, 7, 605, 0, 0, 89}
-	group := []int{13, 0, 47, 601, 0, 5, 0}
+	// per-day-rounding implementation diverges. Every non-zero value is at least
+	// a full minute, because the recap no longer reports sub-minute reading.
+	personal := []int{61, 131, 67, 605, 0, 0, 89}
+	group := []int{73, 0, 107, 601, 0, 65, 0}
 
 	var stats []recapentity.DailyStat
 	wantPersonal, wantGroup := 0, 0
@@ -241,13 +249,16 @@ func TestWeeklyRecap_ScopeTotalsReaddToCombined(t *testing.T) {
 		t.Errorf("totalReading = %ds, want %ds", got, want)
 	}
 
-	// Invariant 1: the daily seconds must add up to the week total exactly.
+	// Invariant 1: the seconds carried by every schedule must add up to the week
+	// total exactly, with nothing counted twice.
 	sumDays := 0
 	for _, day := range recap.DailyBreakdown {
-		sumDays += day.Duration.Seconds + day.GroupDuration.Seconds
+		for _, entry := range day.Schedules {
+			sumDays += entry.Duration.Seconds
+		}
 	}
 	if sumDays != recap.TotalReading.Seconds {
-		t.Errorf("sum of daily seconds = %d, want %d (totalReading)", sumDays, recap.TotalReading.Seconds)
+		t.Errorf("sum of schedule seconds = %d, want %d (totalReading)", sumDays, recap.TotalReading.Seconds)
 	}
 
 	// Invariant 2: the scoped Duration objects must re-add to the combined one.

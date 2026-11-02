@@ -101,7 +101,7 @@ func TestWeeklyRecap_GroupOnlyDayHasNoReflection(t *testing.T) {
 }
 
 // TestWeeklyRecap_ReflectionSurvivesFallbackSchedule guards the ordering inside
-// buildDaySchedules: the reflection is attached after the fallback entries are
+// buildSchedules: the reflection is attached after the fallback entries are
 // built, so a day whose totals exist without session rows still exposes it.
 func TestWeeklyRecap_ReflectionSurvivesFallbackSchedule(t *testing.T) {
 	monday, _ := timeutil.ParseDate("2020-01-06")

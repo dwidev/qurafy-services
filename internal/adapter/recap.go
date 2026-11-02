@@ -114,16 +114,12 @@ func (a *RecapScheduleSource) FindSchedulesForRecap(ctx context.Context, userID 
 
 	converted := make([]recapentity.RecapSchedule, 0, len(rows))
 	for _, row := range rows {
-		_, surahNameID, surahNameArabic := a.resolveSurah(ctx, row.StartPosition.Surah)
-
 		item := recapentity.RecapSchedule{
-			Date:            timeutil.DateOnly(row.ScheduledDate),
-			DayNumber:       row.DayNumber,
-			TotalDays:       row.PlanTotalDays,
-			PlanName:        row.PlanName,
-			PlanOrder:       planOrderKey(row.PlanStartDate),
-			SurahNameID:     surahNameID,
-			SurahNameArabic: surahNameArabic,
+			Date:      timeutil.DateOnly(row.ScheduledDate),
+			DayNumber: row.DayNumber,
+			TotalDays: row.PlanTotalDays,
+			PlanName:  row.PlanName,
+			PlanOrder: planOrderKey(row.PlanStartDate),
 		}
 
 		if row.EncryptedContent != nil {

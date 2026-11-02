@@ -8,149 +8,150 @@ import (
 	"qurafy-services/pkg/timeutil"
 )
 
-// TestWeeklyRecap_StatusIsDecidedPerScope locks how a day is classified when it
-// carries one or both scopes. This is the rule agreed with the client:
-//
-//   - a scope with NO activity imposes nothing, so a user who reads only alone
-//     (or only in a group) can still reach "completed";
-//   - a scope WITH activity must meet the threshold, so a day that mixed both
-//     needs both to qualify;
-//   - the threshold follows the display rule: 30 seconds is the first value that
-//     renders as 1 minute, so 25 seconds is never "completed".
-func TestWeeklyRecap_StatusIsDecidedPerScope(t *testing.T) {
-	// A fixed past Monday keeps "today"/"upcoming" out of the picture.
-	monday, _ := timeutil.ParseDate("2020-01-06")
+type statusCase struct {
+	name            string
+	personalSeconds int
+	personalPages   int
+	groupSeconds    int
+	groupPages      int
+	wantStatus      string
+	wantCompleted   bool
+	wantActive      bool
+}
 
-	tests := []struct {
-		name            string
-		personalSeconds int
-		personalPages   int
-		groupSeconds    int
-		groupPages      int
-		wantStatus      string
-		wantCompleted   bool
-		wantActive      bool
-	}{
+// TestWeeklyRecap_ReportsOnlyFullMinutes locks the reporting floor: a scope that
+// does not reach a full minute is not reported at all. It produces no activity,
+// no duration and no schedule entry — the day is classified as if that reading
+// never happened.
+func TestWeeklyRecap_ReportsOnlyFullMinutes(t *testing.T) {
+	tests := []statusCase{
 		{
-			name:            "personal only, above threshold -> completed",
-			personalSeconds: 600,
-			wantStatus:      "completed",
-			wantCompleted:   true,
-			wantActive:      true,
-		},
-		{
-			name:         "group only, above threshold -> completed",
-			groupSeconds: 600, groupPages: 4,
-			wantStatus:    "completed",
-			wantCompleted: true,
-			wantActive:    true,
-		},
-		{
-			name:            "both scopes above threshold -> completed",
-			personalSeconds: 600,
-			groupSeconds:    300, groupPages: 2,
-			wantStatus:    "completed",
-			wantCompleted: true,
-			wantActive:    true,
-		},
-		{
-			// The reported case: 25 seconds of group reading. It has activity, so
-			// it is not "missed", but it renders 0 minutes and must not be
-			// "completed" either.
-			name:         "group only, 25 seconds -> incomplete",
+			name:         "group 25 seconds -> dropped",
 			groupSeconds: 25, groupPages: 16,
-			wantStatus:    "incomplete",
-			wantCompleted: false,
-			wantActive:    true,
+			wantStatus: "missed",
 		},
 		{
-			name:            "personal only, 25 seconds -> incomplete",
+			name:            "personal 25 seconds -> dropped",
 			personalSeconds: 25,
-			wantStatus:      "incomplete",
-			wantCompleted:   false,
-			wantActive:      true,
+			wantStatus:      "missed",
 		},
 		{
-			name:            "both present, group falls short -> incomplete",
-			personalSeconds: 600,
-			groupSeconds:    25, groupPages: 16,
-			wantStatus:    "incomplete",
-			wantCompleted: false,
-			wantActive:    true,
+			name:            "personal 600s + group 25s -> group dropped, personal counts",
+			personalSeconds: 600, groupSeconds: 25, groupPages: 16,
+			wantStatus: "completed", wantCompleted: true, wantActive: true,
 		},
 		{
-			name:            "both present, personal falls short -> incomplete",
-			personalSeconds: 29,
-			groupSeconds:    600, groupPages: 4,
-			wantStatus:    "incomplete",
-			wantCompleted: false,
-			wantActive:    true,
+			name:            "personal 59 seconds -> dropped",
+			personalSeconds: 59,
+			wantStatus:      "missed",
 		},
 		{
-			// Exactly at the display boundary: 30s renders as 1 minute, so it counts.
-			name:          "group only, exactly 30 seconds -> completed",
-			groupSeconds:  30,
-			wantStatus:    "completed",
-			wantCompleted: true,
-			wantActive:    true,
+			name:         "group 59 seconds -> dropped",
+			groupSeconds: 59, groupPages: 4,
+			wantStatus: "missed",
 		},
 		{
-			name:          "no reading at all -> missed",
+			name:          "pages without a timer -> dropped",
+			personalPages: 16,
 			wantStatus:    "missed",
-			wantCompleted: false,
-			wantActive:    false,
+		},
+		{
+			name:            "personal exactly 60 seconds -> completed",
+			personalSeconds: 60,
+			wantStatus:      "completed", wantCompleted: true, wantActive: true,
+		},
+		{
+			name:         "group exactly 60 seconds -> completed",
+			groupSeconds: 60, groupPages: 2,
+			wantStatus: "completed", wantCompleted: true, wantActive: true,
 		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			var stats []recapentity.DailyStat
-			if tc.personalSeconds > 0 || tc.personalPages > 0 {
-				stats = append(stats, recapentity.DailyStat{
-					Date: monday, Scope: "personal",
-					DurationSeconds: tc.personalSeconds, PagesRead: tc.personalPages,
-				})
-			}
-			if tc.groupSeconds > 0 || tc.groupPages > 0 {
-				stats = append(stats, recapentity.DailyStat{
-					Date: monday, Scope: recapentity.ScopeGroup,
-					DurationSeconds: tc.groupSeconds, PagesRead: tc.groupPages,
-				})
-			}
-
-			recap, err := newRecapService(&recapStatsRepo{stats: stats}).
-				GetWeeklyRecap(context.Background(), "user-scope", monday.Format(timeutil.DateFormat))
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-
-			day := recap.DailyBreakdown[0]
-			if day.Status != tc.wantStatus {
-				t.Errorf("status = %q, want %q", day.Status, tc.wantStatus)
-			}
-
-			if got := recap.CompletedDays; (got == 1) != tc.wantCompleted {
-				t.Errorf("completedDays = %d, want completed=%v", got, tc.wantCompleted)
-			}
-			if got := recap.ActiveDays; (got == 1) != tc.wantActive {
-				t.Errorf("activeDays = %d, want active=%v", got, tc.wantActive)
-			}
-
-			// Reading below the threshold must still be reported truthfully.
-			if day.Duration.Seconds != tc.personalSeconds {
-				t.Errorf("day duration = %ds, want %ds", day.Duration.Seconds, tc.personalSeconds)
-			}
-			if day.GroupDuration.Seconds != tc.groupSeconds {
-				t.Errorf("day groupDuration = %ds, want %ds", day.GroupDuration.Seconds, tc.groupSeconds)
-			}
+			assertDayStatus(t, tc)
 		})
 	}
 }
 
-// TestWeeklyRecap_ShortReadingKeepsTotals proves the status change does not
-// discard data: a 25-second session is still counted in the week totals and in
-// activeDays, it simply does not make the day "completed".
-func TestWeeklyRecap_ShortReadingKeepsTotals(t *testing.T) {
+// TestWeeklyRecap_StatusIsDecidedPerScope locks how a day is classified when both
+// scopes clear the floor: a scope without activity imposes nothing, so reading
+// only alone (or only in a group) can still complete the day.
+func TestWeeklyRecap_StatusIsDecidedPerScope(t *testing.T) {
+	tests := []statusCase{
+		{
+			name:            "personal only -> completed",
+			personalSeconds: 600,
+			wantStatus:      "completed", wantCompleted: true, wantActive: true,
+		},
+		{
+			name:         "group only -> completed",
+			groupSeconds: 600, groupPages: 4,
+			wantStatus: "completed", wantCompleted: true, wantActive: true,
+		},
+		{
+			name:            "both scopes -> completed",
+			personalSeconds: 600,
+			groupSeconds:    300, groupPages: 2,
+			wantStatus: "completed", wantCompleted: true, wantActive: true,
+		},
+		{
+			name:       "no reading at all -> missed",
+			wantStatus: "missed",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			assertDayStatus(t, tc)
+		})
+	}
+}
+
+func assertDayStatus(t *testing.T, tc statusCase) {
+	t.Helper()
+
+	monday, _ := timeutil.ParseDate("2020-01-06")
+
+	var stats []recapentity.DailyStat
+	if tc.personalSeconds > 0 || tc.personalPages > 0 {
+		stats = append(stats, recapentity.DailyStat{
+			Date: monday, Scope: "personal",
+			DurationSeconds: tc.personalSeconds, PagesRead: tc.personalPages,
+		})
+	}
+
+	if tc.groupSeconds > 0 || tc.groupPages > 0 {
+		stats = append(stats, recapentity.DailyStat{
+			Date: monday, Scope: recapentity.ScopeGroup,
+			DurationSeconds: tc.groupSeconds, PagesRead: tc.groupPages,
+		})
+	}
+
+	recap, err := newRecapService(&recapStatsRepo{stats: stats}).
+		GetWeeklyRecap(context.Background(), "user-scope", monday.Format(timeutil.DateFormat))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	day := recap.DailyBreakdown[0]
+	if day.Status != tc.wantStatus {
+		t.Errorf("status = %q, want %q", day.Status, tc.wantStatus)
+	}
+
+	if got := recap.CompletedDays; (got == 1) != tc.wantCompleted {
+		t.Errorf("completedDays = %d, want completed=%v", got, tc.wantCompleted)
+	}
+
+	if got := recap.ActiveDays; (got == 1) != tc.wantActive {
+		t.Errorf("activeDays = %d, want active=%v", got, tc.wantActive)
+	}
+}
+
+// TestWeeklyRecap_BelowFloorIsHidden proves the dropped reading disappears from
+// every surface, not just from the status: the day total, the week total, the
+// page counts, and the empty-state flag all behave as if it never happened.
+func TestWeeklyRecap_BelowFloorIsHidden(t *testing.T) {
 	monday, _ := timeutil.ParseDate("2020-01-06")
 
 	recap, err := newRecapService(&recapStatsRepo{stats: []recapentity.DailyStat{
@@ -160,34 +161,43 @@ func TestWeeklyRecap_ShortReadingKeepsTotals(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if recap.TotalReading.Seconds != 25 {
-		t.Errorf("totalReading = %ds, want 25s (short reading must not be dropped)", recap.TotalReading.Seconds)
+	if recap.TotalReading.Seconds != 0 {
+		t.Errorf("totalReading = %ds, want 0s", recap.TotalReading.Seconds)
 	}
-	if recap.TotalGroupReading.Seconds != 25 {
-		t.Errorf("totalGroupReading = %ds, want 25s", recap.TotalGroupReading.Seconds)
+
+	if recap.TotalGroupReading.Seconds != 0 {
+		t.Errorf("totalGroupReading = %ds, want 0s", recap.TotalGroupReading.Seconds)
 	}
-	if recap.ActiveDays != 1 {
-		t.Errorf("activeDays = %d, want 1", recap.ActiveDays)
+
+	if recap.TotalPagesRead != 0 || recap.TotalGroupPages != 0 {
+		t.Errorf("pages = %d/%d, want 0/0", recap.TotalPagesRead, recap.TotalGroupPages)
 	}
-	if recap.CompletedDays != 0 {
-		t.Errorf("completedDays = %d, want 0", recap.CompletedDays)
+
+	if recap.ActiveDays != 0 {
+		t.Errorf("activeDays = %d, want 0", recap.ActiveDays)
 	}
-	if recap.IsEmpty {
-		t.Errorf("isEmpty = true, want false: the user did read")
+
+	day := recap.DailyBreakdown[0]
+	if len(day.Schedules) != 0 {
+		t.Errorf("day schedules = %d, want none for a dropped scope", len(day.Schedules))
 	}
-	if got := recap.DailyBreakdown[0].Status; got != "incomplete" {
-		t.Errorf("status = %q, want incomplete", got)
+
+	if day.Status != "missed" {
+		t.Errorf("status = %q, want missed", day.Status)
+	}
+
+	if !recap.IsEmpty {
+		t.Errorf("isEmpty = false, want true: no reportable reading")
 	}
 }
 
-// TestWeeklyRecap_TodayShortReadingStaysToday keeps the date-relative statuses
-// intact: a short reading today reads "today", not "incomplete", because the day
-// is still in progress.
-func TestWeeklyRecap_TodayShortReadingStaysToday(t *testing.T) {
+// TestWeeklyRecap_TodayBelowFloorStaysToday keeps the date-relative statuses
+// intact: a day still in progress reads "today", never "missed", even when its
+// only reading was filtered out.
+func TestWeeklyRecap_TodayBelowFloorStaysToday(t *testing.T) {
 	today := timeutil.Today()
 	monday, _ := timeutil.ThisWeekRange(today)
 
-	// Put the short reading on today itself.
 	recap, err := newRecapService(&recapStatsRepo{stats: []recapentity.DailyStat{
 		{Date: timeutil.DateOnly(today), Scope: "personal", DurationSeconds: 10},
 	}}).GetWeeklyRecap(context.Background(), "user-today", monday.Format(timeutil.DateFormat))
@@ -200,13 +210,12 @@ func TestWeeklyRecap_TodayShortReadingStaysToday(t *testing.T) {
 	if day.Date != today.Format(timeutil.DateFormat) {
 		t.Fatalf("looked at %s, want %s", day.Date, today.Format(timeutil.DateFormat))
 	}
+
 	if day.Status != "today" {
 		t.Errorf("status = %q, want today", day.Status)
 	}
-	if recap.ActiveDays != 1 {
-		t.Errorf("activeDays = %d, want 1", recap.ActiveDays)
-	}
-	if recap.CompletedDays != 0 {
-		t.Errorf("completedDays = %d, want 0", recap.CompletedDays)
+
+	if recap.ActiveDays != 0 {
+		t.Errorf("activeDays = %d, want 0", recap.ActiveDays)
 	}
 }

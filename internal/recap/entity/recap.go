@@ -49,14 +49,11 @@ func (ranges PauseRanges) Covers(day time.Time) bool {
 }
 
 // DailyRecap is a single day in the weekly recap breakdown (always 7 items).
-// Plan/surah/reflection/position fields are optional: days with no schedule or
-// no session leave them empty so the recap never invents data for a blank day.
 //
-// Split by scope, exactly like analytics WeeklyBar: Duration & PagesRead are
-// the PERSONAL segment, GroupDuration & GroupPagesRead the Khatam Bareng
-// segment. The day's combined total is Duration + GroupDuration; clients render
-// the two stacked. Keeping them apart is what makes the recap agree with the
-// analytics week tab — a day read alone and in a group reports both.
+// The day carries NO duration or page totals: everything it reports lives in
+// Schedules, one entry per scope (personal plan day and/or group relay share),
+// each with its own Duration and PagesRead. Sending the numbers in both places
+// made a day read twice by any client that summed them.
 type DailyRecap struct {
 	Date    string `json:"date"`
 	DayName string `json:"dayName"`
@@ -66,17 +63,14 @@ type DailyRecap struct {
 	//   "paused" | "today" | "upcoming" | "missed" — no reading at all
 	// A day with only personal reading (or only group) can be "completed" on its
 	// own; a day with both needs both to qualify.
-	Status         string                   `json:"status"`
-	Duration       analyticsentity.Duration `json:"duration"`
-	GroupDuration  analyticsentity.Duration `json:"groupDuration"`
-	PagesRead      int                      `json:"pagesRead"`
-	GroupPagesRead int                      `json:"groupPagesRead"`
-	IsTargetMet    bool                     `json:"isTargetMet"`
+	Status      string `json:"status"`
+	IsTargetMet bool   `json:"isTargetMet"`
 	// Schedules lists the day's schedules, one per scope: the personal plan day
 	// and/or the group relay share. Everything that describes WHAT was read
-	// (plan, surah, planned range) lives here rather than on the day, so a day
-	// with two schedules can describe each one truthfully instead of borrowing
-	// the personal plan's title for group reading.
+	// (plan, surah, planned range) and HOW MUCH (duration, pages) lives here
+	// rather than on the day, so a day with two schedules can describe each one
+	// truthfully instead of borrowing the personal plan's title for group
+	// reading. A day with no reading at all sends no schedules.
 	Schedules []RecapScheduleEntry `json:"schedules,omitempty"`
 }
 
@@ -89,14 +83,18 @@ type DailyRecap struct {
 type RecapScheduleEntry struct {
 	// Scope is "personal" or "group".
 	Scope string `json:"scope"`
-	// PlanName and DayNumber describe a personal plan day. They are absent for a
-	// group share, which has no plan of its own — TotalDays likewise.
-	PlanName  string `json:"planName,omitempty"`
-	DayNumber int    `json:"dayNumber,omitempty"`
-	TotalDays int    `json:"totalDays,omitempty"`
-	// SurahNameID/SurahNameArabic name the surah this schedule covers.
-	SurahNameID     string `json:"surahNameId,omitempty"`
-	SurahNameArabic string `json:"surahNameArabic,omitempty"`
+	// PlanName names this schedule: the khatam plan for a personal entry, the
+	// group name for a group entry. Both scopes fill it, so a client can label
+	// any entry without branching on Scope.
+	PlanName string `json:"planName,omitempty"`
+	// DayNumber is the plan day. Only a personal entry carries it: a group relay
+	// share has no plan day number, and TotalDays belongs to a plan alone, so a
+	// group entry omits both.
+	DayNumber int `json:"dayNumber,omitempty"`
+	TotalDays int `json:"totalDays,omitempty"`
+	// The surah identity of a schedule is NOT repeated here: it already lives in
+	// StartPosition/EndPosition, for both scopes. Keeping a copy at entry level
+	// let the two drift apart, and a client had to know which one to trust.
 	// StartPosition/EndPosition are the range the schedule planned to cover.
 	// They may be absent for a group share whose range the client does not need.
 	StartPosition *RecapPosition `json:"startPosition,omitempty"`
@@ -184,21 +182,23 @@ type ReflectionPayload struct {
 
 // RecapSchedule is the per-date slice of a plan schedule the recap needs: which
 // plan the day belonged to (name plus the plan's 0-based age, used only to pick
-// the week's dominant plan), the surah it covered, the reflection when one
-// exists (plaintext mood plus ciphertext body), and the day's actual reading
-// positions and sessions. Deliberately narrow — no ids, no status.
+// the week's dominant plan), the reflection when one exists (plaintext mood plus
+// ciphertext body), and the day's actual reading positions and sessions.
+// Deliberately narrow — no ids, no status.
+//
+// The surah a schedule covers is NOT a field here: it is read from
+// StartPosition/EndPosition, the same place the range lives. A separate copy
+// only created a second source of truth that could disagree with the position.
 type RecapSchedule struct {
-	Date            time.Time
-	DayNumber       int
-	TotalDays       int
-	PlanName        string
-	PlanOrder       int
-	SurahNameID     string
-	SurahNameArabic string
-	StartPosition   *RecapPosition
-	EndPosition     *RecapPosition
-	Sessions        []RecapSession
-	Reflection      *ReflectionPayload
+	Date          time.Time
+	DayNumber     int
+	TotalDays     int
+	PlanName      string
+	PlanOrder     int
+	StartPosition *RecapPosition
+	EndPosition   *RecapPosition
+	Sessions      []RecapSession
+	Reflection    *ReflectionPayload
 }
 
 // WeeklyRecap represents the in-app Monday morning recap. It exposes only

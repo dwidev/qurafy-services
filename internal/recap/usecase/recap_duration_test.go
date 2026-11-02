@@ -15,13 +15,13 @@ import (
 // the seconds carried by the total must equal the sum of the seconds carried by
 // every day, and both must equal the raw store values.
 //
-// The sample deliberately uses durations that round awkwardly (6s, 29s, 90s,
-// 179s, 3601s) because those are exactly the rows where the old
-// "minimum 1 minute" rule inflated the daily numbers.
+// The sample deliberately uses durations that round awkwardly (66s, 129s, 90s,
+// 179s, 3601s) because those are exactly the rows where a per-day rounding
+// implementation drifts from the single round applied to the week.
 func TestWeeklyRecap_TotalSecondsEqualsSumOfDays(t *testing.T) {
 	stats := []entity.DailyStat{
-		{Date: parseDate("2020-01-06"), DurationSeconds: 6},
-		{Date: parseDate("2020-01-07"), DurationSeconds: 29},
+		{Date: parseDate("2020-01-06"), DurationSeconds: 66},
+		{Date: parseDate("2020-01-07"), DurationSeconds: 129},
 		{Date: parseDate("2020-01-08"), DurationSeconds: 90},
 		{Date: parseDate("2020-01-09"), DurationSeconds: 179},
 		{Date: parseDate("2020-01-10"), DurationSeconds: 3601},
@@ -46,23 +46,23 @@ func TestWeeklyRecap_TotalSecondsEqualsSumOfDays(t *testing.T) {
 
 	sumOfDailySeconds := 0
 	for _, day := range res.DailyBreakdown {
-		sumOfDailySeconds += day.Duration.Seconds
+		sumOfDailySeconds += scheduleSeconds(day, entity.RecapSessionScopePersonal)
 	}
 	if sumOfDailySeconds != res.TotalReading.Seconds {
 		t.Fatalf("sum of daily seconds = %d, total = %d", sumOfDailySeconds, res.TotalReading.Seconds)
 	}
 }
 
-// TestWeeklyRecap_ShortSessionsDoNotInflateMinutes pins the specific regression
-// the duration rework fixed: five days of a few seconds each used to be reported
-// as several full minutes.
-func TestWeeklyRecap_ShortSessionsDoNotInflateMinutes(t *testing.T) {
+// TestWeeklyRecap_SubMinuteDaysAreDropped pins the reporting floor: days made
+// only of a few seconds contribute nothing to the week, instead of being
+// reported as an active day that renders "0 menit".
+func TestWeeklyRecap_SubMinuteDaysAreDropped(t *testing.T) {
 	stats := []entity.DailyStat{
 		{Date: parseDate("2020-01-06"), DurationSeconds: 6},
-		{Date: parseDate("2020-01-07"), DurationSeconds: 6},
-		{Date: parseDate("2020-01-08"), DurationSeconds: 6},
+		{Date: parseDate("2020-01-07"), DurationSeconds: 29},
+		{Date: parseDate("2020-01-08"), DurationSeconds: 59},
 	}
-	// 18 seconds total: the old rule reported 1 minute per day (3 total).
+
 	svc := usecase.New(&mockStatsReader{stats: stats}).
 		WithTierProvider(mockTierProvider{tier: entitlement.TierPro})
 
@@ -71,16 +71,25 @@ func TestWeeklyRecap_ShortSessionsDoNotInflateMinutes(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if res.TotalReading.Seconds != 18 {
-		t.Errorf("total seconds = %d, want 18", res.TotalReading.Seconds)
+	if res.TotalReading.Seconds != 0 {
+		t.Errorf("total seconds = %d, want 0", res.TotalReading.Seconds)
 	}
-	if res.TotalReading.Minutes != 0 {
-		t.Errorf("total minutes = %d, want 0 (18s is not a minute)", res.TotalReading.Minutes)
+
+	if res.ActiveDays != 0 {
+		t.Errorf("activeDays = %d, want 0", res.ActiveDays)
+	}
+
+	if !res.IsEmpty {
+		t.Errorf("isEmpty = false, want true")
 	}
 
 	for _, day := range res.DailyBreakdown {
-		if day.Duration.Seconds > 0 && day.Duration.Minutes != 0 {
-			t.Errorf("day %s: %ds reported as %d minutes", day.Date, day.Duration.Seconds, day.Duration.Minutes)
+		if len(day.Schedules) != 0 {
+			t.Errorf("day %s: %d schedules reported, want none", day.Date, len(day.Schedules))
+		}
+
+		if day.Status == "completed" || day.Status == "incomplete" {
+			t.Errorf("day %s: status = %q, want no reading status", day.Date, day.Status)
 		}
 	}
 }

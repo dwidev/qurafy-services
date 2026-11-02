@@ -4632,10 +4632,6 @@ Read-model rekap mingguan untuk ditampilkan Senin pagi. Dibatasi ke Pro.
         "date": "2026-09-28",
         "dayName": "Sen",
         "status": "completed",
-        "duration": { "seconds": 1200, "minutes": 20, "hours": 0.3 },
-        "groupDuration": { "seconds": 300, "minutes": 5, "hours": 0.1 },
-        "pagesRead": 24,
-        "groupPagesRead": 6,
         "isTargetMet": true,
         "schedules": [
           {
@@ -4643,8 +4639,6 @@ Read-model rekap mingguan untuk ditampilkan Senin pagi. Dibatasi ke Pro.
             "planName": "Khatam Ramadhan #1",
             "dayNumber": 1,
             "totalDays": 30,
-            "surahNameId": "Al-Ma'idah",
-            "surahNameArabic": "المائدة",
             "startPosition": {
               "page": 106,
               "surah": 5,
@@ -4694,8 +4688,6 @@ Read-model rekap mingguan untuk ditampilkan Senin pagi. Dibatasi ke Pro.
           {
             "scope": "group",
             "planName": "Khatam Bareng Keluarga",
-            "surahNameId": "Al-Ma'idah",
-            "surahNameArabic": "المائدة",
             "startPosition": { "page": 112, "surah": 5, "verse": 41, "juz": 6, "surahNameId": "Al-Ma'idah", "surahNameArabic": "المائدة" },
             "endPosition": { "page": 115, "surah": 5, "verse": 60, "juz": 6, "surahNameId": "Al-Ma'idah", "surahNameArabic": "المائدة" },
             "duration": { "seconds": 300, "minutes": 5, "hours": 0.1 },
@@ -4719,8 +4711,6 @@ Read-model rekap mingguan untuk ditampilkan Senin pagi. Dibatasi ke Pro.
         "date": "2026-09-29",
         "dayName": "Sel",
         "status": "missed",
-        "duration": { "seconds": 0, "minutes": 0, "hours": 0 },
-        "pagesRead": 0,
         "isTargetMet": false
       }
     ]
@@ -4730,9 +4720,13 @@ Read-model rekap mingguan untuk ditampilkan Senin pagi. Dibatasi ke Pro.
 
 _(Catatan: `dailyBreakdown` berisi tepat 7 item dari `weekStart` sampai `weekStart+6`. `status` bernilai salah satu dari `completed`, `incomplete`, `paused`, `missed`, `today`, `upcoming`. Read-model ini dideduplikasi per `user + pekan lokal`. `isEmpty` bernilai `true` saat pekan itu tidak punya aktivitas sama sekali._
 
-_`schedules` berisi **satu entri per jadwal** yang berlaku hari itu — bukan per sesi mentah. Hari yang dibaca personal **dan** grup menghasilkan dua entri terpisah (`scope: "personal"` dan `scope: "group"`); semua sesi pada jadwal yang sama digabung menjadi satu ringkasan di entri itu, jadi dua sesi personal pada plan day yang sama menjadi satu entri dengan `sessionCount: 2` dan `duration` hasil penjumlahan kedua sesi._
+_`schedules` berisi **paling banyak dua entri per hari**: satu `scope: "personal"` dan satu `scope: "group"`. Hari yang dibaca personal **dan** grup menghasilkan dua entri terpisah; hari yang hanya salah satu menghasilkan satu entri. Semua sesi pada scope yang sama digabung menjadi satu ringkasan di entri itu — dua sesi personal pada plan day yang sama menjadi `sessionCount: 2` dengan `duration` hasil penjumlahan._
 
-_Tiap entri berisi `scope`, `planName`, `dayNumber`/`totalDays`, `surahNameId`/`surahNameArabic`, `startPosition`/`endPosition`, `duration`, `pagesRead`, `sessionCount`, `sessions`, dan `reflection` (khusus entri personal). Untuk entri grup, `planName` berisi **nama grup** (porsi estafet tidak punya plan personal), `dayNumber` adalah nomor hari porsi tersebut, dan rentang surah/ayat berasal dari porsi estafet yang dilengkapi `page`, `juz`, serta nama surah._
+_Porsi estafet grup **tidak** memecah entri. Bila user memegang lebih dari satu porsi relay pada hari yang sama (mis. porsi sendiri ditambah porsi lewat tenggat yang ia ambil alih), seluruh sesinya masuk ke `sessions[]` pada entri grup yang sama, urut kronologis: dua sesi dari relay pertama lalu satu sesi dari relay kedua menjadi satu entri `sessionCount: 3`. Entri grup diberi label oleh **relay pertama** hari itu — `startPosition`/`endPosition` dan nama surahnya berasal dari relay tersebut — karena satu entri hanya dapat memuat satu rentang. Rentang aktual tiap relay tetap terbaca dari `startPosition`/`endPosition` pada masing-masing item `sessions[]`._
+
+_Tiap entri berisi `scope`, `planName`, `startPosition`/`endPosition`, `duration`, `pagesRead`, `sessionCount`, `sessions`, dan `reflection` (khusus entri personal). Bentuk ini **sama untuk kedua scope**: `planName` berisi **nama plan** pada entri `scope: "personal"` dan **nama grup** pada entri `scope: "group"` (porsi estafet tidak punya plan personal), sehingga klien dapat memberi label pada entri mana pun tanpa bercabang per `scope`. Nama surah **tidak** dikirim di level entri — baik personal maupun grup — melainkan di dalam `startPosition`/`endPosition` (lihat catatan posisi di bawah). `totalDays` dan `dayNumber` hanya milik plan personal — entri grup **tidak** mengirim keduanya, karena porsi estafet tidak punya nomor hari plan. Pada entri grup, `startPosition`/`endPosition` berasal dari porsi relay, dilengkapi `page`, `juz`, serta nama surah._
+
+_Entri personal muncul dalam dua keadaan. Pertama, hari itu punya jadwal plan — entri tetap dikirim **meski belum ada bacaan** (`duration` nol), karena app memerlukan `planName`, `dayNumber`, dan rentang surah untuk melabeli hari `missed`/`upcoming`. Kedua, hari itu punya total bacaan tersimpan tetapi baris jadwalnya tidak tersedia — entri dibangun dari total tersebut tanpa identitas plan. Hari yang tidak punya jadwal **dan** tidak punya bacaan tidak mengirim entri personal sama sekali._
 
 _`startPosition`/`endPosition` di tiap entri adalah rentang yang **dijadwalkan** untuk jadwal itu, sedangkan `startPosition`/`endPosition` pada tiap item `sessions[]` adalah rentang **aktual** sesi tersebut._
 
@@ -4740,17 +4734,21 @@ _Identitas plan sengaja berada di dalam entri jadwal, bukan di level hari: hari 
 
 _`planName` di level atas (`data.planName`) adalah nama plan yang menandai pekan itu — plan dengan jumlah hari terbanyak di pekan tersebut, dan plan yang lebih tua yang menang bila jumlahnya sama. Field ini memudahkan app memberi judul rekap (mis. "Rekap pekan ini: Khatam Ramadhan #1"). Nilainya kosong (`omitempty`) bila tidak ada jadwal sama sekali di pekan itu. Bila pekan menyeberangi dua plan (satu khatam tutup Kamis, plan berikutnya mulai Jumat), `planName` per hari tetap menyebut plan yang berlaku pada hari itu, sedangkan `planName` level atas menyebut plan yang dominan._
 
-_`dayNumber` dan `totalDays` adalah nomor hari jadwal tersebut di dalam plan-nya dan total hari plan itu — dipakai app untuk menampilkan progres hari (mis. "Hari 1 dari 30"). Keduanya ikut `omitempty` seperti `planName`, jadi tidak muncul pada entri yang tidak memilikinya._
+_`dayNumber` dan `totalDays` adalah nomor hari jadwal tersebut di dalam plan-nya dan total hari plan itu — dipakai app untuk menampilkan progres hari (mis. "Hari 1 dari 30"). Keduanya **hanya ada pada entri personal** dan ikut `omitempty`, jadi tidak muncul pada entri grup maupun entri personal fallback yang dibangun dari total tanpa baris jadwal._
 
-_Setiap objek posisi berisi `page`, `surah`, `verse`, `juz` (nullable — field hilang bila tidak diketahui) plus `surahNameId` (Indonesia) dan `surahNameArabic` (Arab). Nama surah selalu terisi tanpa query tambahan: katalog 114 surah adalah tabel tetap di dalam layanan._
+_Setiap objek posisi berisi `page`, `surah`, `verse`, `juz` (nullable — field hilang bila tidak diketahui) plus `surahNameId` (Indonesia) dan `surahNameArabic` (Arab). Nama surah selalu terisi tanpa query tambahan: katalog 114 surah adalah tabel tetap di dalam layanan. **Inilah satu-satunya tempat nama surah berada**: untuk membaca surah mana yang dicakup sebuah entri, klien membaca `startPosition.surahNameId`/`surahNameArabic` (atau `endPosition`), pada kedua scope._
+
+> **Perubahan kontrak (nama surah hanya di dalam posisi):** field `surahNameId` dan `surahNameArabic` **dihapus dari level entri** `schedules[]` — baik pada entri personal maupun grup. Sebelumnya keduanya dikirim di level entri **dan** di dalam `startPosition`/`endPosition`, sehingga satu entri memuat sumber kebenaran ganda yang bisa berbeda. Klien yang membaca `schedules[].surahNameId` harus beralih ke `schedules[].startPosition.surahNameId`; tidak ada perubahan pada bentuk objek posisi itu sendiri.
 
 > **Perubahan kontrak (posisi terpadu):** seluruh objek posisi (`startPosition`, `endPosition`, `resumeFrom`, `lastReadPosition`, `start`, `end` pada `RelaySlot`/`MemberReading`, `resumedFrom`, `mySlots`) memakai **satu bentuk yang sama**: `page`, `surah`, `verse`, `juz`, `surahNameId`, `surahNameArabic` — keenam field selalu hadir (tanpa `omitempty`). Bentuk lama yang memakai `surahName` (dan `surahNameAr` pada recap) sudah tidak dipakai lagi.
 
-_`sessions[]` di dalam satu entri berisi sesi-sesi jadwal itu saja, urut kronologis (`startedAt` naik). Tiap item berisi `sessionId`, `scope`, `startPosition`, `endPosition`, `duration`, `startedAt`, dan `endedAt`. `scope` selalu ada, jadi klien tidak perlu menebak jenis sesi dari ada/tidaknya field lain. `duration` pada tiap item adalah durasi sesi itu sendiri — bukan total jadwal; total per jadwal ada di `duration` entri, dan total per scope tetap tersedia di `duration` dan `groupDuration` level hari._
+_`sessions[]` di dalam entri personal berisi sesi-sesi jadwal itu saja; pada entri grup berisi **seluruh sesi scope grup hari itu**, termasuk dari porsi relay yang berbeda. Keduanya urut kronologis (`startedAt` naik). Tiap item berisi `sessionId`, `scope`, `startPosition`, `endPosition`, `duration`, `startedAt`, dan `endedAt` (posisi dan waktu hilang bila tidak tersimpan). `scope` selalu ada, jadi klien tidak perlu menebak jenis sesi dari ada/tidaknya field lain. `duration` pada tiap item adalah durasi sesi itu sendiri — bukan total jadwal; total per jadwal ada di `duration` entri._
 
 _Sesi grup yang ditampilkan adalah **porsi milik user itu sendiri** (pemegang porsi estafet), bukan aktivitas anggota lain. Tanggalnya mengikuti tanggal porsi yang dijadwalkan, sehingga sesi yang dikerjakan lewat tengah malam tetap menempel ke hari porsinya._
 
-_Bila sebuah scope punya total di level hari tetapi baris sesinya tidak tersedia, entri tetap muncul dengan ringkasan dari total tersimpan — bacaan yang dilaporkan hari itu tidak pernah hilang dari daftar. Hari yang benar-benar tanpa jadwal menghilangkan `schedules` seluruhnya (`omitempty`). Sesi yang durasinya tidak tercatat menghilangkan blok `duration` (`omitempty`), bukan mengirim nol._
+_Bila sebuah scope punya total di level hari tetapi baris sesinya tidak tersedia, entri tetap muncul dengan ringkasan dari total tersimpan — bacaan yang dilaporkan hari itu tidak pernah hilang dari daftar. Entri grup yang lahir dari jalur ini hanya membawa `scope`, `duration`, `pagesRead`, dan `sessionCount: 0`: nama grup dan surahnya memang tidak tersimpan di jalur total, jadi tidak dikarang. Hari yang benar-benar tanpa jadwal menghilangkan `schedules` seluruhnya (`omitempty`). Sesi yang durasinya tidak tercatat menghilangkan blok `duration` (`omitempty`), bukan mengirim nol._
+
+> **Perubahan kontrak (angka harian hanya di `schedules`):** `duration`, `groupDuration`, `pagesRead`, dan `groupPagesRead` **dihapus dari level hari** (`dailyBreakdown[]`). Sebelumnya durasi grup terkirim dua kali — sebagai `dailyBreakdown[].groupDuration` **dan** sebagai `schedules[].duration` pada entri grup — sehingga klien yang menjumlahkan keduanya melaporkan 61 detik sebagai 122 detik. Sekarang satu-satunya sumber angka per hari adalah `schedules[]`: jumlahkan `duration` pada seluruh entri untuk mendapat total hari itu, dan pisahkan per `scope` bila perlu. Field total pekan (`totalReading`, `totalPersonalReading`, `totalGroupReading`, `totalPagesRead`, `totalPersonalPages`, `totalGroupPages`) **tidak berubah**.
 
 _`reflection` berada di dalam **entri personal**, bukan di level hari. Refleksi tersimpan pada `plan_schedules` (satu baris `schedule_reflections` per schedule personal), jadi ia milik bacaan personal itu. Menaruhnya di level hari akan membuat refleksi tampak mencakup entri grup yang ada di sebelahnya. Konsekuensinya: entri `scope: "group"` **tidak pernah** membawa `reflection`, dan pada hari yang hanya dibaca grup tidak ada `reflection` sama sekali. Body tetap terenkripsi di klien; backend tidak memegang plaintext._
 
@@ -4766,29 +4764,29 @@ Seluruh durasi pada endpoint ini — per sesi, per hari, dan total pekan — mem
 
 Aturan pembulatan:
 
-- `minutes` **tidak** memakai aturan "minimum 1 menit". Bacaan 6 detik menghasilkan `{"seconds":6,"minutes":0,"hours":0}`. Untuk mendeteksi "ada aktivitas", klien memakai `seconds > 0`, bukan `minutes > 0`.
+- `minutes` **tidak** memakai aturan "minimum 1 menit". Bacaan 90 detik menghasilkan `{"seconds":90,"minutes":2,"hours":0}`.
 - `hours` dibulatkan dari `minutes`, bukan dari `seconds`, agar tidak bertentangan dengan `minutes` (mis. 3540 detik tidak boleh tampil `59 menit` sekaligus `1.0 jam`). Karena hanya 1 desimal, rentang 57–62 menit tampil sebagai `1.0`.
-- **`seconds` adalah satu-satunya nilai yang dijamin akurat.** `totalReading.seconds` selalu sama persis dengan jumlah `dailyBreakdown[].duration.seconds` **+ `groupDuration.seconds`**. Membulatkan tiap hari lalu menjumlahkannya bisa berbeda kurang dari 1 menit dari pembulatan total — itu konsekuensi pembulatan, bukan data hilang. Klien yang butuh presisi memakai `seconds`.
-- Durasi 0 (hari tanpa bacaan) mengirim `duration` dengan ketiga nilai 0, sehingga klien dapat merender "belum ada bacaan".
+- **`seconds` adalah satu-satunya nilai yang dijamin akurat.** `totalReading.seconds` selalu sama persis dengan jumlah **seluruh** `schedules[].duration.seconds` di pekan itu. Membulatkan tiap hari lalu menjumlahkannya bisa berbeda kurang dari 1 menit dari pembulatan total — itu konsekuensi pembulatan, bukan data hilang. Klien yang butuh presisi memakai `seconds`.
+- Hari tanpa bacaan tidak mengirim `schedules` sama sekali (`omitempty`), jadi klien merender "belum ada bacaan" dari ketiadaan entri, bukan dari objek durasi bernilai nol.
 
 _`reflection` adalah refleksi hari itu, muncul hanya kalau hari itu punya jadwal dengan refleksi tersimpan. Isinya dua bagian dengan sifat privasi berbeda: `feelingEmoji` + `feelingLabel` adalah **mood plaintext** — disimpan terbuka sesuai `docs/khatam/schedule-reflections.md` §1 nomor 3 supaya app bisa memvisualisasikan dan memfilternya — sedangkan `encryptedContent` + `encryptionIv` adalah ciphertext badan refleksi apa adanya, yang backend **tidak pernah mendekripsi** (E2E, lihat `docs/khatam/schedule-reflections.md`). Klien yang bertanggung jawab mendekripsi badan tersebut. Alasan jeda (`pauseReason`) dan distribusi waktu tetap tidak pernah disertakan.)_
 
 **Pemisahan personal vs grup (sama dengan tab Week analytics):**
 
-Satu hari bisa berisi bacaan **personal** dan **Khatam Bareng** sekaligus. Keduanya dilaporkan terpisah, mengikuti bentuk `WeeklyBar` pada §9:
+Satu hari bisa berisi bacaan **personal** dan **Khatam Bareng** sekaligus. Keduanya dilaporkan terpisah sebagai entri `schedules[]` dengan `scope` berbeda:
 
 | Field | Arti |
 | --- | --- |
-| `duration`, `pagesRead` | segmen **personal** hari itu |
-| `groupDuration`, `groupPagesRead` | segmen **Khatam Bareng** hari itu |
-| `totalReading`, `totalPagesRead` | **gabungan** personal + grup |
+| `schedules[].duration`, `schedules[].pagesRead` (scope `personal`) | segmen **personal** hari itu |
+| `schedules[].duration`, `schedules[].pagesRead` (scope `group`) | segmen **Khatam Bareng** hari itu |
+| `totalReading`, `totalPagesRead` | **gabungan** personal + grup sepekan |
 | `totalPersonalReading`, `totalPersonalPages` | total personal sepekan |
 | `totalGroupReading`, `totalGroupPages` | total grup sepekan |
 
 Aturannya:
 
 - `totalPersonalReading.seconds + totalGroupReading.seconds` **selalu sama persis** dengan `totalReading.seconds`, karena semuanya dijumlah dari detik mentah lalu dibulatkan sekali.
-- `totalReading.seconds` juga sama dengan jumlah `dailyBreakdown[].duration.seconds + groupDuration.seconds`.
+- `totalReading.seconds` juga sama dengan jumlah **seluruh** `schedules[].duration.seconds` di sepekan itu. Karena angka harian sudah tidak dikirim di level hari, tidak ada nilai yang bisa terhitung dua kali.
 - `status` diperiksa **per scope** dan hanya `completed` bila **setiap scope yang punya aktivitas memenuhi ambang**:
 
   | Kondisi | `status` |
@@ -4799,17 +4797,18 @@ Aturannya:
   | Tidak ada aktivitas, hari ini / mendatang / dalam pause | `today` / `upcoming` / `paused` |
 
   - Scope **tanpa** aktivitas tidak dianggap gagal. User yang hanya membaca personal, atau hanya ikut grup, tetap bisa `completed` dari satu scope itu saja. Hari yang memuat keduanya baru `completed` bila **keduanya** memenuhi ambang.
-  - **Ambang per scope: `seconds >= 30`** (setara `minutes >= 1`, karena pembulatan baru mencapai 1 menit tepat di 30 detik). Bacaan 25 detik tampil `minutes: 0`, jadi berstatus `incomplete` — bukan `completed`. Inilah yang menyamakan grafik (yang tidak menggambar bar 0 menit) dengan daftar sesi.
-  - Sesi dengan `pagesRead > 0` tetapi `seconds == 0` (timer tidak tercatat) dianggap memenuhi ambang.
-
-- `isTargetMet` tetap mengikuti **disiplin personal** saja (sama seperti analytics): hari yang hanya berisi bacaan grup tidak bisa memenuhi target harian.
-- `activeDays` menghitung hari dengan **aktivitas apa pun**, termasuk yang belum memenuhi ambang (mis. 25 detik), sehingga headline "X hari membaca" tetap mengukur keterlibatan. `completedDays` menghitung hari berstatus `completed`.
+  - **Ambang laporan per scope: `seconds >= 60`.** Scope yang totalnya di bawah satu menit penuh dianggap **tidak punya aktivitas**: entri `schedules`-nya hilang seluruhnya, halamannya tidak dihitung, dan sesinya tidak ikut dikirim. Bacaan tanpa timer (`seconds == 0`) juga gugur di ambang ini. Ini yang menjaga rekap tidak pernah menampilkan hari "0 menit" yang tetap dihitung sebagai aktivitas.
+  - `isTargetMet` tetap mengikuti **disiplin personal** saja (sama seperti analytics): hari yang hanya berisi bacaan grup tidak bisa memenuhi target harian.
+  - `activeDays` menghitung hari yang punya bacaan **yang lolos ambang**. Hari yang seluruhnya di bawah satu menit tidak menaikkan `activeDays`, tidak mengubah `status`, dan tidak masuk total pekan — perilakunya sama dengan hari tanpa bacaan sama sekali.
 
 **Error:**
 
 | HTTP | Code | Kapan |
 | --- | --- | --- |
 | `422` | `WEEKLY_RECAP_PRO_REQUIRED` | Pengguna bukan Pro atau entitlement belum tersedia |
+| `500` | `INTERNAL` | Gagal membaca data harian **atau** data jadwal pekan |
+
+> **Perubahan kontrak (jadwal gagal dibaca bukan lagi "degradasi diam-diam"):** sebelumnya kegagalan query jadwal ditelan dan endpoint tetap membalas `200` dengan `schedules` kosong. Karena angka harian kini hanya hidup di `schedules[]`, membalas `200` tanpa jadwal akan membuat semua durasi hari itu tampak nol — jadi kegagalan itu sekarang menjadi `500`.
 
 ---
 

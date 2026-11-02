@@ -31,7 +31,10 @@ func TestWeeklyRecap_SessionsFoldIntoOneEntryPerSchedule(t *testing.T) {
 		schedules: []recapentity.RecapSchedule{
 			{
 				Date: monday, PlanName: "Khatam Ramadhan", DayNumber: 1, TotalDays: 30,
-				SurahNameID: "Al-Baqarah", SurahNameArabic: "البقرة",
+				StartPosition: &recapentity.RecapPosition{
+					Surah: 2, Verse: 1,
+					SurahNameID: "Al-Baqarah", SurahNameArabic: "البقرة",
+				},
 				Sessions: []recapentity.RecapSession{
 					// Two personal sessions on the SAME plan schedule.
 					{SessionID: "p1", Scope: recapentity.RecapSessionScopePersonal,
@@ -73,8 +76,10 @@ func TestWeeklyRecap_SessionsFoldIntoOneEntryPerSchedule(t *testing.T) {
 	if personal.PlanName != "Khatam Ramadhan" || personal.DayNumber != 1 || personal.TotalDays != 30 {
 		t.Errorf("personal plan fields = %+v", personal)
 	}
-	if personal.SurahNameID != "Al-Baqarah" || personal.SurahNameArabic != "البقرة" {
-		t.Errorf("personal surah names = %q/%q", personal.SurahNameID, personal.SurahNameArabic)
+	if personal.StartPosition == nil ||
+		personal.StartPosition.SurahNameID != "Al-Baqarah" ||
+		personal.StartPosition.SurahNameArabic != "البقرة" {
+		t.Errorf("personal position surah names = %+v", personal.StartPosition)
 	}
 	if personal.PagesRead != 5 {
 		t.Errorf("personal pagesRead = %d, want 5", personal.PagesRead)
@@ -91,8 +96,11 @@ func TestWeeklyRecap_SessionsFoldIntoOneEntryPerSchedule(t *testing.T) {
 	if group.PlanName != "Khatam Bareng" {
 		t.Errorf("group planName = %q, want the group name", group.PlanName)
 	}
-	if group.DayNumber != 3 {
-		t.Errorf("group dayNumber = %d, want 3 (relay slot day)", group.DayNumber)
+	// A group entry carries no plan day number: a relay share has none, and
+	// totalDays belongs to a plan alone.
+	if group.DayNumber != 0 || group.TotalDays != 0 {
+		t.Errorf("group dayNumber/totalDays = %d/%d, want both omitted",
+			group.DayNumber, group.TotalDays)
 	}
 	if group.PagesRead != 2 {
 		t.Errorf("group pagesRead = %d, want 2", group.PagesRead)
@@ -131,29 +139,47 @@ func TestWeeklyRecap_GroupOnlyDayReportsGroupSchedule(t *testing.T) {
 	}
 
 	entries := recap.DailyBreakdown[0].Schedules
-	if len(entries) != 1 {
-		t.Fatalf("schedules = %d, want 1 (group only)", len(entries))
+	if len(entries) != 2 {
+		t.Fatalf("schedules = %d, want 2 (a plan row for the day, plus the group share)", len(entries))
 	}
-	if entries[0].Scope != recapentity.RecapSessionScopeGroup {
-		t.Errorf("scope = %q, want group", entries[0].Scope)
+
+	personal := entries[0]
+	if personal.Scope != recapentity.RecapSessionScopePersonal {
+		t.Fatalf("entries[0].scope = %q, want personal first", personal.Scope)
 	}
-	if entries[0].PlanName != "Khatam Bareng" {
-		t.Errorf("planName = %q, want the group name", entries[0].PlanName)
+	if personal.Duration.Seconds != 0 {
+		t.Errorf("personal duration = %ds, want 0: nothing was read alone that day", personal.Duration.Seconds)
+	}
+
+	group := entries[1]
+	if group.Scope != recapentity.RecapSessionScopeGroup {
+		t.Errorf("scope = %q, want group", group.Scope)
+	}
+	if group.PlanName != "Khatam Bareng" {
+		t.Errorf("planName = %q, want the group name", group.PlanName)
+	}
+	// A group entry names its surah exactly like a personal one — through its
+	// position — so a client can label any entry without branching on scope.
+	if group.StartPosition == nil ||
+		group.StartPosition.SurahNameID != "Al-Baqarah" ||
+		group.StartPosition.SurahNameArabic != "البقرة" {
+		t.Errorf("group position surah names = %+v, want Al-Baqarah/البقرة", group.StartPosition)
 	}
 	// The relay slot's verse range becomes the schedule's planned range, enriched
 	// from quran metadata rather than left as zeros.
-	if entries[0].StartPosition == nil || entries[0].StartPosition.Surah != 2 || entries[0].StartPosition.Verse != 1 {
-		t.Fatalf("startPosition = %+v, want surah 2 verse 1", entries[0].StartPosition)
+	if group.StartPosition == nil || group.StartPosition.Surah != 2 || group.StartPosition.Verse != 1 {
+		t.Fatalf("startPosition = %+v, want surah 2 verse 1", group.StartPosition)
 	}
-	if entries[0].StartPosition.Page == 0 || entries[0].StartPosition.Juz == 0 {
-		t.Errorf("startPosition not enriched: %+v", entries[0].StartPosition)
+	if group.StartPosition.Page == 0 || group.StartPosition.Juz == 0 {
+		t.Errorf("startPosition not enriched: %+v", group.StartPosition)
 	}
-	if entries[0].EndPosition == nil || entries[0].EndPosition.Verse != 5 {
-		t.Errorf("endPosition = %+v, want verse 5", entries[0].EndPosition)
+	if group.EndPosition == nil || group.EndPosition.Verse != 5 {
+		t.Errorf("endPosition = %+v, want verse 5", group.EndPosition)
 	}
+
 	// The personal segment stays empty; the group entry owns the reading.
-	if recap.DailyBreakdown[0].Duration.Seconds != 0 {
-		t.Errorf("personal duration = %ds, want 0", recap.DailyBreakdown[0].Duration.Seconds)
+	if got := scheduleSeconds(recap.DailyBreakdown[0], recapentity.RecapSessionScopePersonal); got != 0 {
+		t.Errorf("personal duration = %ds, want 0", got)
 	}
 }
 

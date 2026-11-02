@@ -103,7 +103,10 @@ func (s *Service) buildWeeklyRecap(ctx context.Context, userID string, weekStart
 		}
 	}
 
-	scheduleByDate := s.scheduleByDate(ctx, userID, weekStart, weekEnd)
+	scopes, err := s.weekScopes(ctx, userID, weekStart, weekEnd)
+	if err != nil {
+		return entity.WeeklyRecap{}, err
+	}
 
 	result := entity.WeeklyRecap{
 		WeekStart:      weekStart.Format(timeutil.DateFormat),
@@ -129,14 +132,28 @@ func (s *Service) buildWeeklyRecap(ctx context.Context, userID string, weekStart
 		groupPages := 0
 		isTargetMet := false
 
+		personalDiscarded := false
 		if st, ok := personalByDate[dateStr]; ok {
 			personalSeconds = st.DurationSeconds
 			personalPages = st.PagesRead
 			isTargetMet = st.IsTargetMet
+
+			if !readingReachedThreshold(st.DurationSeconds) {
+				personalSeconds, personalPages = 0, 0
+				isTargetMet = false
+				personalDiscarded = true
+			}
 		}
+
+		groupDiscarded := false
 		if st, ok := groupByDate[dateStr]; ok {
 			groupSeconds = st.DurationSeconds
 			groupPages = st.PagesRead
+
+			if !readingReachedThreshold(st.DurationSeconds) {
+				groupSeconds, groupPages = 0, 0
+				groupDiscarded = true
+			}
 		}
 
 		// Status diperiksa PER SCOPE: hari baru "completed" kalau setiap scope
@@ -149,20 +166,27 @@ func (s *Service) buildWeeklyRecap(ctx context.Context, userID string, weekStart
 		)
 
 		recap := entity.DailyRecap{
-			Date:           dateStr,
-			DayName:        dayNames[i],
-			Status:         status,
-			Duration:       analyticsentity.NewDuration(personalSeconds),
-			GroupDuration:  analyticsentity.NewDuration(groupSeconds),
-			PagesRead:      personalPages,
-			GroupPagesRead: groupPages,
-			IsTargetMet:    isTargetMet,
+			Date:        dateStr,
+			DayName:     dayNames[i],
+			Status:      status,
+			IsTargetMet: isTargetMet,
 		}
 
-		if sched, ok := scheduleByDate[dateStr]; ok {
-			recap.Schedules = buildDaySchedules(sched, personalSeconds, personalPages, groupSeconds, groupPages)
+		plan := scopes.personal[dateStr]
 
-			dominantPlan.Observe(sched)
+		recap.Schedules = buildSchedules(dayScope{
+			plan:            plan,
+			personalSeconds: personalSeconds,
+			personalPages:   personalPages,
+			personalDropped: personalDiscarded,
+			group:           scopes.group[dateStr],
+			groupSeconds:    groupSeconds,
+			groupPages:      groupPages,
+			groupDropped:    groupDiscarded,
+		})
+
+		if plan != nil {
+			dominantPlan.Observe(*plan)
 		}
 
 		result.DailyBreakdown[i] = recap
@@ -250,26 +274,18 @@ func (p *dominantPlanPicker) Name() string {
 	return p.name
 }
 
-// completedThresholdSeconds is the shortest reading that counts as "selesai"
-// for a scope. It mirrors the display rule: a Duration only reaches
-// minutes >= 1 at 30 seconds (math.Round), so 25 detik tampil "0 menit" dan
-// tidak boleh membuat hari berstatus completed.
-const completedThresholdSeconds = 30
+const minReportableReadingSeconds = 60
 
-// scopeCompleted reports whether one scope carried enough reading to count.
-//
-// A scope with NO activity (zero seconds and zero pages) is not a failure: a
-// user may read alone today, in a group tomorrow, or both. Only scopes that
-// saw activity are held to the threshold.
+func readingReachedThreshold(durationSeconds int) bool {
+	return durationSeconds >= minReportableReadingSeconds
+}
+
 func scopeCompleted(durationSeconds, pagesRead int) bool {
 	if durationSeconds <= 0 && pagesRead <= 0 {
-		return false // no activity in this scope at all
-	}
-	if pagesRead > 0 && durationSeconds == 0 {
-		return true // pages recorded without a timer still count
+		return false
 	}
 
-	return durationSeconds >= completedThresholdSeconds
+	return durationSeconds >= minReportableReadingSeconds
 }
 
 // scopePresent reports whether a scope had any activity, regardless of amount.
@@ -335,173 +351,177 @@ func resolveDailyStatus(
 	return "missed", false, false
 }
 
-// buildDaySchedules turns one day into its list of schedules: the personal plan
-// day and/or the reader's group share, each carrying a summary of the sessions
-// that belong to it.
-//
-// Sessions are folded by ScheduleID, so two personal sessions on the same plan
-// day become ONE entry with SessionCount 2 rather than two entries. Group
-// sessions never share the personal schedule id (the relay slot is their
-// schedule), so the two scopes stay apart.
-//
-// When a scope has no session rows — the stats table can hold a day whose
-// sessions were pruned — the entry still appears, summarised from the stored
-// per-scope totals, so the app never hides reading that the day reports.
-func buildDaySchedules(
-	sched entity.RecapSchedule,
-	personalSeconds, personalPages, groupSeconds, groupPages int,
-) []entity.RecapScheduleEntry {
-	entries := make([]entity.RecapScheduleEntry, 0, 2)
+type dayScope struct {
+	plan            *entity.RecapSchedule
+	personalSeconds int
+	personalPages   int
+	personalDropped bool
+	group           *entity.RecapSchedule
+	groupSeconds    int
+	groupPages      int
+	groupDropped    bool
+}
 
-	bySchedule := make(map[string][]entity.RecapSession, len(sched.Sessions))
-	order := make([]string, 0, len(sched.Sessions))
-	for _, session := range sched.Sessions {
-		if _, seen := bySchedule[session.ScheduleID]; !seen {
-			order = append(order, session.ScheduleID)
-		}
-		bySchedule[session.ScheduleID] = append(bySchedule[session.ScheduleID], session)
+func buildSchedules(scope dayScope) []entity.RecapScheduleEntry {
+	personal := buildPersonalSchedule(scope)
+	group := buildGroupSchedules(scope)
+
+	entries := make([]entity.RecapScheduleEntry, 0, len(personal)+len(group))
+	entries = append(entries, personal...)
+	entries = append(entries, group...)
+
+	return entries
+}
+
+func buildPersonalSchedule(scope dayScope) []entity.RecapScheduleEntry {
+	if scope.personalDropped {
+		return nil
 	}
 
-	for _, key := range order {
-		sessions := bySchedule[key]
+	var plan entity.RecapSchedule
+	if scope.plan != nil {
+		plan = *scope.plan
+	}
 
-		entry := entity.RecapScheduleEntry{Scope: sessions[0].Scope}
-		if entry.Scope == "" {
-			entry.Scope = entity.RecapSessionScopePersonal
+	entries := foldPersonalSessions(personalSessions(plan.Sessions), scope.plan)
+
+	if len(entries) == 0 {
+		// A day with a plan but no reading still describes that plan, so the app
+		// can label a missed or upcoming day. A day with stored totals but no
+		// plan row falls back to a bare entry carrying just those totals.
+		if scope.plan == nil && scope.personalSeconds <= 0 {
+			return nil
 		}
 
-		// Sum seconds, then round once — adding minutes would drift.
+		entries = append(entries, planEntry(plan, scope.personalSeconds, scope.personalPages))
+	}
+
+	if scope.plan != nil {
+		entries[0].Reflection = scope.plan.Reflection
+	}
+
+	entries[0].PagesRead = scope.personalPages
+
+	return entries
+}
+
+func buildGroupSchedules(scope dayScope) []entity.RecapScheduleEntry {
+	if scope.groupDropped || scope.groupSeconds <= 0 {
+		return nil
+	}
+
+	if scope.group == nil {
+		// No session rows left for the day: the group entry is rebuilt from the
+		// stored totals alone, so it carries no group name and no surah.
+		return []entity.RecapScheduleEntry{{
+			Scope:     entity.RecapSessionScopeGroup,
+			Duration:  analyticsentity.NewDuration(scope.groupSeconds),
+			PagesRead: scope.groupPages,
+		}}
+	}
+
+	seconds := 0
+	for _, session := range scope.group.Sessions {
+		seconds += session.Seconds
+	}
+
+	return []entity.RecapScheduleEntry{{
+		Scope:         entity.RecapSessionScopeGroup,
+		PlanName:      scope.group.PlanName,
+		StartPosition: scope.group.StartPosition,
+		EndPosition:   scope.group.EndPosition,
+		Duration:      analyticsentity.NewDuration(seconds),
+		PagesRead:     scope.groupPages,
+		SessionCount:  len(scope.group.Sessions),
+		Sessions:      scope.group.Sessions,
+	}}
+}
+
+// foldPersonalSessions folds the plan's personal sessions into one entry per
+// schedule. Group sessions never reach here: weekScopes already collects them
+// into the day's single group schedule.
+func foldPersonalSessions(sessions []entity.RecapSession, plan *entity.RecapSchedule) []entity.RecapScheduleEntry {
+	bySchedule := make(map[string][]entity.RecapSession, len(sessions))
+	order := make([]string, 0, len(sessions))
+
+	for _, session := range sessions {
+		key := sessionKey(session)
+
+		if _, seen := bySchedule[key]; !seen {
+			order = append(order, key)
+		}
+		bySchedule[key] = append(bySchedule[key], session)
+	}
+
+	entries := make([]entity.RecapScheduleEntry, 0, len(order))
+	for _, key := range order {
+		folded := bySchedule[key]
+
 		seconds := 0
-		for _, session := range sessions {
+		for _, session := range folded {
 			seconds += session.Seconds
 		}
 
-		entry.Duration = analyticsentity.NewDuration(seconds)
-		entry.SessionCount = len(sessions)
-		entry.Sessions = sessions
+		entry := entity.RecapScheduleEntry{
+			Scope:        entity.RecapSessionScopePersonal,
+			Duration:     analyticsentity.NewDuration(seconds),
+			SessionCount: len(folded),
+			Sessions:     folded,
+		}
 
-		if entry.Scope == entity.RecapSessionScopeGroup {
-			// A group share carries its own identity: the group name, its day
-			// number, and the planned verse range from the relay slot.
-			entry.PlanName = sessions[0].GroupName
-			entry.DayNumber = sessions[0].ScheduleDayNumber
-			entry.StartPosition = groupSlotPosition(sessions[0].SlotStartSurah, sessions[0].SlotStartAyah)
-			entry.EndPosition = groupSlotPosition(sessions[0].SlotEndSurah, sessions[0].SlotEndAyah)
-		} else {
-			entry.PlanName = sched.PlanName
-			entry.DayNumber = sched.DayNumber
-			entry.TotalDays = sched.TotalDays
-			entry.SurahNameID = sched.SurahNameID
-			entry.SurahNameArabic = sched.SurahNameArabic
-			entry.StartPosition = sched.StartPosition
-			entry.EndPosition = sched.EndPosition
+		if plan != nil {
+			entry.PlanName = plan.PlanName
+			entry.DayNumber = plan.DayNumber
+			entry.TotalDays = plan.TotalDays
+			entry.StartPosition = plan.StartPosition
+			entry.EndPosition = plan.EndPosition
 		}
 
 		entries = append(entries, entry)
 	}
 
-	// A day with a plan schedule always describes that schedule, even when
-	// nothing was read — the app still needs the plan name, day number and surah
-	// to label a missed or upcoming day.
-	//
-	// The guard is "no personal entry was produced", not "no personal seconds
-	// were summed": a session can exist while its duration is untimed, and that
-	// day must not gain a second, empty personal entry.
-	// A personal entry is added when the day's plan day carries reading, or when
-	// the day had no group activity at all (a missed/upcoming plan day is still
-	// worth labelling). A day read only in a group does not also invent an empty
-	// personal row: the group entry already says what was read.
-	if !hasScope(entries, entity.RecapSessionScopePersonal) && (personalSeconds > 0 || groupSeconds == 0) {
-		entries = insertScopeEntry(entries, sortedScopePosition(entity.RecapSessionScopePersonal), entity.RecapScheduleEntry{
-			Scope:           entity.RecapSessionScopePersonal,
-			PlanName:        sched.PlanName,
-			DayNumber:       sched.DayNumber,
-			TotalDays:       sched.TotalDays,
-			SurahNameID:     sched.SurahNameID,
-			SurahNameArabic: sched.SurahNameArabic,
-			StartPosition:   sched.StartPosition,
-			EndPosition:     sched.EndPosition,
-			Duration:        analyticsentity.NewDuration(personalSeconds),
-			PagesRead:       personalPages,
-		})
-	}
-	if !hasScope(entries, entity.RecapSessionScopeGroup) && groupSeconds > 0 {
-		entries = insertScopeEntry(entries, sortedScopePosition(entity.RecapSessionScopeGroup), entity.RecapScheduleEntry{
-			Scope:     entity.RecapSessionScopeGroup,
-			Duration:  analyticsentity.NewDuration(groupSeconds),
-			PagesRead: groupPages,
-		})
-	}
-
-	// Pages are not recorded per session, so they cannot be split when several
-	// sessions fold into one entry. The scope's stored total is therefore
-	// attributed to the FIRST entry of that scope, which is exact whenever a
-	// scope produces a single schedule — the normal case: one plan day, or one
-	// relay slot.
-	seenPages := make(map[string]bool, 2)
-	for i := range entries {
-		scope := entries[i].Scope
-		if seenPages[scope] {
-			continue
-		}
-		seenPages[scope] = true
-
-		if scope == entity.RecapSessionScopeGroup {
-			entries[i].PagesRead = groupPages
-		} else {
-			entries[i].PagesRead = personalPages
-		}
-	}
-
-	// The reflection is stored on plan_schedules, so it belongs to the personal
-	// schedule and to nothing else. Attaching it last — once every entry exists,
-	// including the fallbacks above — means it lands there regardless of whether
-	// that entry came from real sessions or from stored totals.
-	for i := range entries {
-		if entries[i].Scope == entity.RecapSessionScopePersonal {
-			entries[i].Reflection = sched.Reflection
-
-			break
-		}
-	}
-
 	return entries
 }
 
-// sortedScopePosition keeps personal first, matching the rest of the recap.
-func sortedScopePosition(scope string) int {
-	if scope == entity.RecapSessionScopeGroup {
-		return 1
-	}
+func personalSessions(sessions []entity.RecapSession) []entity.RecapSession {
+	picked := make([]entity.RecapSession, 0, len(sessions))
 
-	return 0
-}
-
-func hasScope(entries []entity.RecapScheduleEntry, scope string) bool {
-	for _, entry := range entries {
-		if entry.Scope == scope {
-			return true
+	for _, session := range sessions {
+		if scopeOf(session) == entity.RecapSessionScopePersonal {
+			picked = append(picked, session)
 		}
 	}
 
-	return false
+	return picked
 }
 
-// insertScopeEntry places entry at pos, keeping personal before group.
-func insertScopeEntry(
-	entries []entity.RecapScheduleEntry,
-	pos int,
-	entry entity.RecapScheduleEntry,
-) []entity.RecapScheduleEntry {
-	if pos >= len(entries) {
-		return append(entries, entry)
+func sessionKey(session entity.RecapSession) string {
+	if session.ScheduleID != "" {
+		return session.ScheduleID
 	}
 
-	entries = append(entries, entity.RecapScheduleEntry{})
-	copy(entries[pos+1:], entries[pos:])
-	entries[pos] = entry
+	return session.GroupName
+}
 
-	return entries
+func planEntry(plan entity.RecapSchedule, seconds, pages int) entity.RecapScheduleEntry {
+	return entity.RecapScheduleEntry{
+		Scope:         entity.RecapSessionScopePersonal,
+		PlanName:      plan.PlanName,
+		DayNumber:     plan.DayNumber,
+		TotalDays:     plan.TotalDays,
+		StartPosition: plan.StartPosition,
+		EndPosition:   plan.EndPosition,
+		Duration:      analyticsentity.NewDuration(seconds),
+		PagesRead:     pages,
+	}
+}
+
+func scopeOf(session entity.RecapSession) string {
+	if session.Scope == "" {
+		return entity.RecapSessionScopePersonal
+	}
+
+	return session.Scope
 }
 
 // groupSlotPosition builds a position from a relay slot's verse range. Page and
@@ -533,28 +553,76 @@ func weekLabel(start, end time.Time) string {
 	return fmt.Sprintf("%d %s - %d %s %d", start.Day(), abbr[start.Month()], end.Day(), abbr[end.Month()], end.Year())
 }
 
-// scheduleByDate loads the week's schedules once and indexes them by local date.
-// When more than one schedule lands on the same date, the lowest day number wins
-// so the recap is deterministic. A reader error degrades to an empty map: the
-// plan/surah/reflection enrichment is best-effort and must not fail the recap.
-func (s *Service) scheduleByDate(ctx context.Context, userID string, weekStart, weekEnd time.Time) map[string]entity.RecapSchedule {
+type weekScopeIndex struct {
+	personal map[string]*entity.RecapSchedule
+	group    map[string]*entity.RecapSchedule
+}
+
+func (s *Service) weekScopes(ctx context.Context, userID string, weekStart, weekEnd time.Time) (weekScopeIndex, error) {
 	if s.schedules == nil {
-		return nil
+		return weekScopeIndex{}, nil
 	}
 
 	schedules, err := s.schedules.FindSchedulesForRecap(ctx, userID, weekStart, weekEnd)
 	if err != nil {
-		return nil
+		return weekScopeIndex{}, err
 	}
 
-	byDate := make(map[string]entity.RecapSchedule, len(schedules))
+	scopes := weekScopeIndex{
+		personal: make(map[string]*entity.RecapSchedule, len(schedules)),
+		group:    make(map[string]*entity.RecapSchedule, len(schedules)),
+	}
+
 	for _, sched := range schedules {
+		sched := sched
 		key := timeutil.FormatDate(sched.Date)
-		if existing, ok := byDate[key]; ok && existing.DayNumber <= sched.DayNumber {
+
+		for _, session := range sched.Sessions {
+			if session.Scope != entity.RecapSessionScopeGroup {
+				continue
+			}
+
+			scopes.group[key] = appendGroupSession(scopes.group[key], session, sched.Date)
+		}
+
+		if existing, ok := scopes.personal[key]; ok && existing.DayNumber <= sched.DayNumber {
 			continue
 		}
-		byDate[key] = sched
+		scopes.personal[key] = &sched
 	}
 
-	return byDate
+	return scopes, nil
+}
+
+// appendGroupSession collects every group session of a day into ONE schedule,
+// however many relay slots the reader held that day. The day therefore always
+// yields a single group entry whose Sessions list every relay in order: two
+// sessions from the first relay followed by one from the second.
+//
+// The schedule is described by the FIRST relay seen — its group, day number,
+// surah and range — because a second relay on the same day would otherwise need
+// its own entry, which the response deliberately does not have. The first
+// relay's range is the honest label for a single entry: it is where the day's
+// group reading began.
+//
+// TotalDays, Reflection and PlanOrder belong to a khatam plan and are left zero.
+func appendGroupSession(
+	existing *entity.RecapSchedule,
+	session entity.RecapSession,
+	date time.Time,
+) *entity.RecapSchedule {
+	if existing == nil {
+		return &entity.RecapSchedule{
+			Date:          date,
+			DayNumber:     session.ScheduleDayNumber,
+			PlanName:      session.GroupName,
+			StartPosition: groupSlotPosition(session.SlotStartSurah, session.SlotStartAyah),
+			EndPosition:   groupSlotPosition(session.SlotEndSurah, session.SlotEndAyah),
+			Sessions:      []entity.RecapSession{session},
+		}
+	}
+
+	existing.Sessions = append(existing.Sessions, session)
+
+	return existing
 }
