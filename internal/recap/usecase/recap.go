@@ -405,14 +405,26 @@ func buildPersonalSchedule(scope dayScope) []entity.RecapScheduleEntry {
 	return entries
 }
 
+// buildGroupSchedules builds the day's single group entry from its stored total.
+//
+// Only sessions that clear the reporting floor may describe the entry: a day can
+// pass the floor on its total while holding a stray 2-second session, and left
+// in that session would make the entry report 2s next to a total of 61s.
+//
+// The duration reported is the day's stored total, not the sum of the sessions
+// kept here — the two are written by different paths, and the totals are what
+// status, activeDays and the week totals already use.
+//
+// When no session is left (none stored, or none above the floor) the entry is
+// rebuilt from the totals alone: no group name, no surah, sessionCount 0.
 func buildGroupSchedules(scope dayScope) []entity.RecapScheduleEntry {
 	if scope.groupDropped || scope.groupSeconds <= 0 {
 		return nil
 	}
 
-	if scope.group == nil {
-		// No session rows left for the day: the group entry is rebuilt from the
-		// stored totals alone, so it carries no group name and no surah.
+	sessions := reportableSessions(scope.group)
+
+	if len(sessions) == 0 {
 		return []entity.RecapScheduleEntry{{
 			Scope:     entity.RecapSessionScopeGroup,
 			Duration:  analyticsentity.NewDuration(scope.groupSeconds),
@@ -420,21 +432,36 @@ func buildGroupSchedules(scope dayScope) []entity.RecapScheduleEntry {
 		}}
 	}
 
-	seconds := 0
-	for _, session := range scope.group.Sessions {
-		seconds += session.Seconds
-	}
-
 	return []entity.RecapScheduleEntry{{
 		Scope:         entity.RecapSessionScopeGroup,
 		PlanName:      scope.group.PlanName,
 		StartPosition: scope.group.StartPosition,
 		EndPosition:   scope.group.EndPosition,
-		Duration:      analyticsentity.NewDuration(seconds),
+		Duration:      analyticsentity.NewDuration(scope.groupSeconds),
 		PagesRead:     scope.groupPages,
-		SessionCount:  len(scope.group.Sessions),
-		Sessions:      scope.group.Sessions,
+		SessionCount:  len(sessions),
+		Sessions:      sessions,
 	}}
+}
+
+// reportableSessions drops sessions that never cleared the reporting floor, so
+// an entry's session list can never contradict the day total it summarises.
+// Session order is preserved.
+func reportableSessions(sched *entity.RecapSchedule) []entity.RecapSession {
+	if sched == nil {
+		return nil
+	}
+
+	kept := make([]entity.RecapSession, 0, len(sched.Sessions))
+	for _, session := range sched.Sessions {
+		if session.Seconds < minReportableReadingSeconds {
+			continue
+		}
+
+		kept = append(kept, session)
+	}
+
+	return kept
 }
 
 // foldPersonalSessions folds the plan's personal sessions into one entry per
@@ -558,6 +585,15 @@ type weekScopeIndex struct {
 	group    map[string]*entity.RecapSchedule
 }
 
+// weekScopes splits the week's schedule rows into the two scopes the recap
+// reports. Each day ends up with at most one personal schedule and one group
+// schedule, whatever the rows looked like.
+//
+// A row describes a personal plan day whenever it actually is one — it names a
+// plan and a range. Only a row that is nothing but a vehicle for group sessions
+// is skipped: keeping it would emit a personal entry with zero duration for a
+// plan day the reader never had. A real plan row with no sessions must survive,
+// because the recap labels the day missed/upcoming from it.
 func (s *Service) weekScopes(ctx context.Context, userID string, weekStart, weekEnd time.Time) (weekScopeIndex, error) {
 	if s.schedules == nil {
 		return weekScopeIndex{}, nil
@@ -577,17 +613,28 @@ func (s *Service) weekScopes(ctx context.Context, userID string, weekStart, week
 		sched := sched
 		key := timeutil.FormatDate(sched.Date)
 
+		var personalSessions []entity.RecapSession
+
 		for _, session := range sched.Sessions {
-			if session.Scope != entity.RecapSessionScopeGroup {
+			if session.Scope == entity.RecapSessionScopeGroup {
+				scopes.group[key] = appendGroupSession(scopes.group[key], session, sched.Date)
+
 				continue
 			}
 
-			scopes.group[key] = appendGroupSession(scopes.group[key], session, sched.Date)
+			personalSessions = append(personalSessions, session)
+		}
+
+		describesPlan := sched.PlanName != "" || sched.TotalDays > 0 || sched.StartPosition != nil
+		if len(personalSessions) == 0 && !describesPlan {
+			continue
 		}
 
 		if existing, ok := scopes.personal[key]; ok && existing.DayNumber <= sched.DayNumber {
 			continue
 		}
+
+		sched.Sessions = personalSessions
 		scopes.personal[key] = &sched
 	}
 
