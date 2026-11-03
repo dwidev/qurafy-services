@@ -78,6 +78,7 @@ Business rule lengkap dan cara enforce-nya ada di `docs/core/backend-requirement
 - [x] `GET /api/v1/quran/schedules/:id/verses` (aggregator ayat schedule via VersesByRange — single call range query, cached di Redis `quran:range:<from>:<to>` TTL 6 jam)
 - [x] `GET /api/v1/quran/groups/:groupId/relay-slots/:slotId/verses` (versi grup dari endpoint di atas, berbagi inti `versesForRange` yang sama; bentuk response identik, identitas `groupId`+`slotId`. Otorisasi: anggota aktif grup saja, non-anggota → 404)
 - [x] Redis cache layer (cache-aside pattern) untuk semua endpoint di atas, sesuai TTL di `docs/core/backend-requirements.md` §5
+- [x] `GET /api/v1/quran/pages/:page` (Mushaf Madinah 15 baris per halaman, line-by-line glyph & text mode — detail: `docs/features/mushaf-page-roadmap.md`; tabel `quran.mushaf_pages` 604 baris, cache Redis 7 hari)
 - [x] Fallback behavior kalau Quran API eksternal down (return cached data kalau ada, error jelas kalau tidak ada cache)
 
 **Exit criteria:** Reader page di Flutter bisa render konten Quran lewat backend, response kedua dst lebih cepat karena cache.

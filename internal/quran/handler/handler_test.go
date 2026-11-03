@@ -1,9 +1,12 @@
 package handler
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/go-chi/chi/v5"
 )
 
 func TestVersePaginationParams(t *testing.T) {
@@ -89,6 +92,28 @@ func TestAudioParam(t *testing.T) {
 			got := audioParam(request)
 			if got != test.want {
 				t.Errorf("audioParam() = %d, want %d", got, test.want)
+			}
+		})
+	}
+}
+
+func TestMushafPage_RejectsInvalidPathVariable(t *testing.T) {
+	// Handler menolak sebelum menyentuh usecase, jadi service nil tetap aman.
+	h := &Handler{}
+
+	for _, page := range []string{"0", "abc", "-1"} {
+		t.Run(page, func(t *testing.T) {
+			routeCtx := chi.NewRouteContext()
+			routeCtx.URLParams.Add("page", page)
+
+			request := httptest.NewRequest(http.MethodGet, "/api/v1/quran/pages/"+page, nil)
+			request = request.WithContext(context.WithValue(request.Context(), chi.RouteCtxKey, routeCtx))
+
+			recorder := httptest.NewRecorder()
+			h.MushafPage(recorder, request)
+
+			if recorder.Code != http.StatusBadRequest {
+				t.Fatalf("status = %d, mau 400", recorder.Code)
 			}
 		})
 	}

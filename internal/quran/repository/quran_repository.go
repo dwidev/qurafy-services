@@ -386,3 +386,20 @@ func (r *quranRepository) GetHikmahVersePoolEntry(
 		SurahName:     row.NameSimple,
 	}, true, nil
 }
+
+func (r *quranRepository) GetMushafPage(ctx context.Context, page int) (entity.MushafPage, bool, error) {
+	row, err := generated.New(r.pool).GetMushafPage(ctx, int16(page))
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return entity.MushafPage{}, false, nil
+		}
+		return entity.MushafPage{}, false, err
+	}
+
+	return entity.MushafPage{
+		PageNumber:   int(row.PageNumber),
+		JuzNumber:    int(row.JuzNumber),
+		SurahsOnPage: row.SurahsOnPage,
+		Lines:        row.Lines,
+	}, true, nil
+}

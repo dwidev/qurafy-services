@@ -242,6 +242,14 @@ type QuranBuildWatermark struct {
 	UpdatedAt     pgtype.Timestamptz
 }
 
+type QuranMushafPage struct {
+	PageNumber   int16
+	JuzNumber    int16
+	SurahsOnPage []byte
+	Lines        []byte
+	SyncedAt     pgtype.Timestamptz
+}
+
 type QuranSurah struct {
 	ID              int16
 	NameArabic      string

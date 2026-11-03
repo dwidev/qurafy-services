@@ -75,3 +75,14 @@ type HikmahVerse struct {
 	// that says "Sapi Betina" names the surah's meaning, not the surah.
 	SurahName string
 }
+
+// MushafPage adalah satu halaman mushaf Madinah (15 baris) yang sudah
+// pra-kompilasi. Lines dan SurahsOnPage disimpan sebagai JSONB di database dan
+// diteruskan apa adanya ke response — tidak di-unmarshal di backend karena
+// mobile yang merender.
+type MushafPage struct {
+	PageNumber   int             `json:"pageNumber"`
+	JuzNumber    int             `json:"juzNumber"`
+	SurahsOnPage json.RawMessage `json:"surahsOnPage"`
+	Lines        json.RawMessage `json:"lines"`
+}

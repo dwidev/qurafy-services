@@ -69,6 +69,32 @@ func (q *Queries) GetHikmahVersePoolEntry(ctx context.Context, arg GetHikmahVers
 	return i, err
 }
 
+const getMushafPage = `-- name: GetMushafPage :one
+SELECT page_number, juz_number, surahs_on_page, lines
+FROM quran.mushaf_pages
+WHERE page_number = $1
+LIMIT 1
+`
+
+type GetMushafPageRow struct {
+	PageNumber   int16
+	JuzNumber    int16
+	SurahsOnPage []byte
+	Lines        []byte
+}
+
+func (q *Queries) GetMushafPage(ctx context.Context, pageNumber int16) (GetMushafPageRow, error) {
+	row := q.db.QueryRow(ctx, getMushafPage, pageNumber)
+	var i GetMushafPageRow
+	err := row.Scan(
+		&i.PageNumber,
+		&i.JuzNumber,
+		&i.SurahsOnPage,
+		&i.Lines,
+	)
+	return i, err
+}
+
 const getReciterByID = `-- name: GetReciterByID :one
 SELECT id, name, style, sample_audio_url, is_active, created_at
 FROM reciters

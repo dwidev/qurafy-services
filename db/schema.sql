@@ -739,3 +739,13 @@ FROM quran.verses v
 LEFT JOIN quran.translations tid ON tid.verse_key = v.verse_key AND tid.resource_id = 33
 LEFT JOIN quran.translations ten ON ten.verse_key = v.verse_key AND ten.resource_id = 20;
 
+
+-- Mushaf pages: pra-kompilasi per halaman mushaf Madinah (15 baris, KFGQPC).
+-- 604 baris, JSONB lines sudah siap saji. Dibangun oleh Layer B Builder.
+CREATE TABLE quran.mushaf_pages (
+    page_number     SMALLINT PRIMARY KEY CHECK (page_number BETWEEN 1 AND 604),
+    juz_number      SMALLINT NOT NULL CHECK (juz_number BETWEEN 1 AND 30),
+    surahs_on_page  JSONB NOT NULL,
+    lines           JSONB NOT NULL,
+    synced_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

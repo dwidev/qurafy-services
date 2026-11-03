@@ -76,3 +76,9 @@ WHERE char_length(v.translation_id) BETWEEN $1::int AND $2::int
 ORDER BY v.id ASC
 OFFSET $3
 LIMIT 1;
+
+-- name: GetMushafPage :one
+SELECT page_number, juz_number, surahs_on_page, lines
+FROM quran.mushaf_pages
+WHERE page_number = $1
+LIMIT 1;

@@ -26,4 +26,8 @@ type QuranRepository interface {
 	// GetHikmahVersePoolEntry returns the pool entry at a position, ordered by
 	// verse id so the ordering is stable across calls.
 	GetHikmahVersePoolEntry(ctx context.Context, minChars, maxChars, index int) (entity.HikmahVerse, bool, error)
+
+	// GetMushafPage returns the pre-compiled mushaf page (15 lines) for the
+	// given page number. Returns (zero, false, nil) if the page does not exist.
+	GetMushafPage(ctx context.Context, page int) (entity.MushafPage, bool, error)
 }

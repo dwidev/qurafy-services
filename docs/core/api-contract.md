@@ -764,6 +764,91 @@ bebas PUA dan bisa dirender font apa pun adalah `text_imlaei`. Itu sebabnya
 | 404 | `RELAY_SLOT_NOT_FOUND` | Pemanggil bukan anggota aktif, atau porsi tidak ada / bukan milik grup itu |
 | 409 | `RELAY_SLOT_RANGE_UNAVAILABLE` | Porsi ada & boleh dibaca, tapi rentang ayatnya belum terisi (mis. grup belum mulai) |
 
+### 2.10 Mushaf Page (Madani 15 Lines Layout)
+
+Mengembalikan data satu halaman Al-Qur'an (halaman 1–604) berformat 15 baris mushaf Madinah fisik (cetakan Kompleks Raja Fahd / KFGQPC) berisi hierarki baris dan kata per baris.
+
+- **Endpoint:** `GET /api/v1/quran/pages/{page}`
+- **Auth:** API Security Headers
+- **Cache-Control:** `public, max-age=604800, immutable`
+
+**Path Parameters:**
+
+| Parameter | Type | Keterangan |
+|---|---|---|
+| `page` | integer | Nomor halaman Al-Qur'an (`1` s.d. `604`) |
+
+**Response `200 OK`:**
+
+```json
+{
+  "code": "200",
+  "message": "success",
+  "data": {
+    "pageNumber": 3,
+    "totalPages": 604,
+    "juzNumber": 1,
+    "surahsOnPage": [
+      {
+        "id": 2,
+        "nameSimple": "Al-Baqarah",
+        "nameArabic": "البقرة",
+        "nameId": "Sapi Betina",
+        "startVerse": 6,
+        "endVerse": 16
+      }
+    ],
+    "lines": [
+      {
+        "lineNumber": 1,
+        "words": [
+          {
+            "wordId": 6905,
+            "codeV1": "ﭑ",
+            "text": "إِنَّ",
+            "verseKey": "2:6",
+            "surahId": 2,
+            "positionInLine": 1,
+            "positionInVerse": 1,
+            "charType": "word",
+            "pageNumber": 3,
+            "lineNumber": 1
+          },
+          {
+            "wordId": 6916,
+            "codeV1": "ﭜ",
+            "text": "٦",
+            "verseKey": "2:6",
+            "surahId": 2,
+            "positionInLine": 3,
+            "positionInVerse": 12,
+            "charType": "end",
+            "ayahNumber": 6,
+            "pageNumber": 3,
+            "lineNumber": 2
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+**Keterangan field kata (`words[]`):**
+- `codeV1`: Glyph kode QCF V1 (U+FB50+) untuk font ligatur mushaf Madinah. **Ini yang dirender di mode mushaf.**
+- `text`: Teks Arab per kata dari `text_imlaei` — sama persis dengan `quran.verses.words[].textImlaei`, jadi reader mushaf dan reader ayat menampilkan teks identik. Dipakai sebagai fallback bila font QCF belum termuat. Konsekuensi: ham wasl tampil `ا` (bukan `ٱ`) dan harakat lebih sedikit daripada varian Uthmani.
+- `charType`: `"word"` (kata ayat) atau `"end"` (nomor/lingkaran penutup ayat). Untuk `"end"`, `text` sudah berisi angka Arab (`"٦"`).
+- `ayahNumber`: Nomor ayat sebagai integer Latin (`6`), terpisah dari `text` yang berisi angka Arab. Hanya ada bila `charType == "end"`.
+- `positionInLine`: Nomor urut kata dalam baris, **selalu 1..n berurutan** (dihitung ulang saat build, bukan nilai mentah QF).
+- `positionInVerse`: Posisi kata dalam ayatnya (1..n).
+
+**Error:**
+
+| HTTP | Code | Kapan |
+|---|---|---|
+| 400 | `INVALID_REQUEST` | `page` bukan integer valid atau di luar rentang 1–604 |
+| 404 | `MUSHAF_PAGE_NOT_FOUND` | Halaman valid tapi belum ada di database (build belum jalan) |
+
 ---
 
 ## 3. Khatam Tracker (`/api/v1/tracker/khatam`)

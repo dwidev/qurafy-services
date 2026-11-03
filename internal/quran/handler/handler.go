@@ -168,6 +168,26 @@ func (h *Handler) AyahRecitation(w http.ResponseWriter, r *http.Request) {
 	httpresponse.Respond(w, http.StatusOK, payload, err)
 }
 
+// MushafPage — GET /quran/pages/{page}.
+// Mengembalikan data per halaman mushaf Madinah (15 baris) untuk render
+// vektor/glyph di mobile. Endpoint publik, tidak butuh Bearer token.
+func (h *Handler) MushafPage(w http.ResponseWriter, r *http.Request) {
+	page, ok := positiveInt(chi.URLParam(r, "page"))
+	if !ok {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "page must be a positive integer between 1 and 604"))
+		return
+	}
+
+	payload, err := h.quran.MushafPage(r.Context(), page)
+	if err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	w.Header().Set("Cache-Control", "public, max-age=604800, immutable")
+	httpresponse.Success(w, http.StatusOK, payload)
+}
+
 func positiveInt(value string) (int, bool) {
 	parsed, err := strconv.Atoi(value)
 	return parsed, err == nil && parsed > 0

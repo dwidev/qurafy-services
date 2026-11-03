@@ -218,6 +218,7 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 			quran.Get("/recitations", dependencies.Quran.Recitations)
 			quran.Get("/recitations/{recitationId}/chapters/{chapter}", dependencies.Quran.ChapterRecitation)
 			quran.Get("/recitations/{recitationId}/verses/{verseKey}", dependencies.Quran.AyahRecitation)
+			quran.Get("/pages/{page}", dependencies.Quran.MushafPage)
 		})
 
 		api.Route("/settings", func(settings chi.Router) {
