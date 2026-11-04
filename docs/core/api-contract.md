@@ -778,6 +778,12 @@ Mengembalikan data satu halaman Al-Qur'an (halaman 1–604) berformat 15 baris m
 |---|---|---|
 | `page` | integer | Nomor halaman Al-Qur'an (`1` s.d. `604`) |
 
+**Query Parameters:**
+
+| Parameter | Type | Default | Keterangan |
+|---|---|---|---|
+| `audio` | integer | `7` (Alafasy) | ID qari untuk mengisi `audioVerses`. Nilai tidak valid jatuh ke default. |
+
 **Response `200 OK`:**
 
 ```json
@@ -829,10 +835,43 @@ Mengembalikan data satu halaman Al-Qur'an (halaman 1–604) berformat 15 baris m
           }
         ]
       }
+    ],
+    "verses": [
+      {
+        "verseKey": "2:6",
+        "translations": [
+          {
+            "resourceId": 33,
+            "language": "id",
+            "name": "Kemenag RI",
+            "text": "Sesungguhnya orang-orang kafir ..."
+          },
+          {
+            "resourceId": 20,
+            "language": "en",
+            "name": "Saheeh International",
+            "text": "Indeed, those who disbelieve ..."
+          }
+        ],
+        "audio": {
+          "url": "https://verses.quran.com/Alafasy/mp3/002006.mp3",
+          "audioUrl": "https://verses.quran.com/Alafasy/mp3/002006.mp3",
+          "segments": [
+            [1, 0, 420],
+            [2, 420, 900]
+          ]
+        }
+      }
     ]
   }
 }
 ```
+
+**Keterangan `verses[]`:**
+- Berisi satu entri per ayat yang punya kata di halaman ini, urut sesuai kemunculan di `lines`. Satu halaman bisa mencakup sampai tiga surah.
+- `translations[]` memakai bentuk yang sama dengan verse list (§2.3): selalu dua entri (`resourceId` 33 Kemenag RI / `id`, dan 20 Saheeh International / `en`). Bila terjemahan tidak tersedia, entri tetap dikirim dengan `text` kosong.
+- `audio` memakai bentuk yang sama dengan `audio` di verse list (§2.3): `segments` adalah `[wordPosition, startMs, endMs]` **relatif terhadap awal audio ayat itu**. `wordPosition` cocok dengan `words[].positionInVerse`. Ayat tanpa timing tetap disertakan dengan `segments: []` supaya urutan putar di mobile tidak bolong.
+- Terjemahan berlaku untuk ayat utuh. Bila ayat terpotong di batas halaman, mobile tetap menerima terjemahan lengkapnya.
 
 **Keterangan field kata (`words[]`):**
 - `codeV1`: Glyph kode QCF V1 (U+FB50+) untuk font ligatur mushaf Madinah. **Ini yang dirender di mode mushaf.**

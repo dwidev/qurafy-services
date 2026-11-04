@@ -178,7 +178,9 @@ func (h *Handler) MushafPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	payload, err := h.quran.MushafPage(r.Context(), page)
+	audioRecitationID := audioParam(r)
+
+	payload, err := h.quran.MushafPage(r.Context(), page, audioRecitationID)
 	if err != nil {
 		httpresponse.AppError(w, err)
 		return

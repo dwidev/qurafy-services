@@ -30,4 +30,8 @@ type QuranRepository interface {
 	// GetMushafPage returns the pre-compiled mushaf page (15 lines) for the
 	// given page number. Returns (zero, false, nil) if the page does not exist.
 	GetMushafPage(ctx context.Context, page int) (entity.MushafPage, bool, error)
+
+	// ListVerseTranslationsByKeys returns the two reader translations (Kemenag
+	// RI id, Saheeh International en) for the given verse keys in one query.
+	ListVerseTranslationsByKeys(ctx context.Context, verseKeys []string) ([]entity.VerseTranslation, error)
 }

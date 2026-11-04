@@ -403,3 +403,21 @@ func (r *quranRepository) GetMushafPage(ctx context.Context, page int) (entity.M
 		Lines:        row.Lines,
 	}, true, nil
 }
+
+func (r *quranRepository) ListVerseTranslationsByKeys(ctx context.Context, verseKeys []string) ([]entity.VerseTranslation, error) {
+	rows, err := generated.New(r.pool).ListVerseTranslationsByKeys(ctx, verseKeys)
+	if err != nil {
+		return nil, err
+	}
+
+	result := make([]entity.VerseTranslation, len(rows))
+	for i, row := range rows {
+		result[i] = entity.VerseTranslation{
+			VerseKey:   row.VerseKey,
+			ResourceID: int(row.ResourceID),
+			Text:       row.Text,
+		}
+	}
+
+	return result, nil
+}

@@ -318,6 +318,42 @@ func (q *Queries) ListSurahs(ctx context.Context) ([]ListSurahsRow, error) {
 	return items, nil
 }
 
+const listVerseTranslationsByKeys = `-- name: ListVerseTranslationsByKeys :many
+SELECT verse_key, resource_id, text
+FROM quran.translations
+WHERE resource_id IN (20, 33)
+  AND verse_key = ANY($1::varchar[])
+`
+
+type ListVerseTranslationsByKeysRow struct {
+	VerseKey   string
+	ResourceID int32
+	Text       string
+}
+
+// Dua resource yang dipakai reader: 33 (Kemenag RI) dan 20 (Saheeh
+// International). Satu query untuk seluruh ayat halaman mushaf — halaman
+// biasanya memuat 7-17 ayat, jadi ini bukan N+1.
+func (q *Queries) ListVerseTranslationsByKeys(ctx context.Context, dollar_1 []string) ([]ListVerseTranslationsByKeysRow, error) {
+	rows, err := q.db.Query(ctx, listVerseTranslationsByKeys, dollar_1)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListVerseTranslationsByKeysRow
+	for rows.Next() {
+		var i ListVerseTranslationsByKeysRow
+		if err := rows.Scan(&i.VerseKey, &i.ResourceID, &i.Text); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listVersesByGlobalRange = `-- name: ListVersesByGlobalRange :many
 SELECT id, surah_id, verse_number, verse_key, juz_number, page_number, text_uthmani, text_uthmani_tajweed, text_indopak, text_imlaei, translation_id, translation_en, transliteration, words, created_at
 FROM quran.v_verses

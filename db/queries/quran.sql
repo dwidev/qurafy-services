@@ -82,3 +82,12 @@ SELECT page_number, juz_number, surahs_on_page, lines
 FROM quran.mushaf_pages
 WHERE page_number = $1
 LIMIT 1;
+
+-- name: ListVerseTranslationsByKeys :many
+-- Dua resource yang dipakai reader: 33 (Kemenag RI) dan 20 (Saheeh
+-- International). Satu query untuk seluruh ayat halaman mushaf — halaman
+-- biasanya memuat 7-17 ayat, jadi ini bukan N+1.
+SELECT verse_key, resource_id, text
+FROM quran.translations
+WHERE resource_id IN (20, 33)
+  AND verse_key = ANY($1::varchar[]);

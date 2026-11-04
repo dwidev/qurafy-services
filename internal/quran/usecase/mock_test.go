@@ -8,17 +8,18 @@ import (
 )
 
 type mockQuranRepository struct {
-	listSurahsFn              func(ctx context.Context) ([]entity.Surah, error)
-	getSurahByIDFn            func(ctx context.Context, id int) (entity.Surah, bool, error)
-	listVersesBySurahFn       func(ctx context.Context, surahID int) ([]entity.Verse, error)
-	listVersesByJuzFn         func(ctx context.Context, juz int) ([]entity.Verse, error)
-	listVersesByPageFn        func(ctx context.Context, page int) ([]entity.Verse, error)
-	listVersesByGlobalRangeFn func(ctx context.Context, fromID, toID int) ([]entity.Verse, error)
-	getVerseByKeyFn           func(ctx context.Context, verseKey string) (entity.Verse, bool, error)
-	listActiveRecitersFn      func(ctx context.Context) ([]entity.Reciter, error)
-	getReciterByIDFn          func(ctx context.Context, id int) (entity.Reciter, bool, error)
-	getSurahAudioTimingFn     func(ctx context.Context, reciterID, surahID int) (entity.SurahAudioTiming, bool, error)
-	getMushafPageFn           func(ctx context.Context, page int) (entity.MushafPage, bool, error)
+	listSurahsFn                  func(ctx context.Context) ([]entity.Surah, error)
+	getSurahByIDFn                func(ctx context.Context, id int) (entity.Surah, bool, error)
+	listVersesBySurahFn           func(ctx context.Context, surahID int) ([]entity.Verse, error)
+	listVersesByJuzFn             func(ctx context.Context, juz int) ([]entity.Verse, error)
+	listVersesByPageFn            func(ctx context.Context, page int) ([]entity.Verse, error)
+	listVersesByGlobalRangeFn     func(ctx context.Context, fromID, toID int) ([]entity.Verse, error)
+	getVerseByKeyFn               func(ctx context.Context, verseKey string) (entity.Verse, bool, error)
+	listActiveRecitersFn          func(ctx context.Context) ([]entity.Reciter, error)
+	getReciterByIDFn              func(ctx context.Context, id int) (entity.Reciter, bool, error)
+	getSurahAudioTimingFn         func(ctx context.Context, reciterID, surahID int) (entity.SurahAudioTiming, bool, error)
+	getMushafPageFn               func(ctx context.Context, page int) (entity.MushafPage, bool, error)
+	listVerseTranslationsByKeysFn func(ctx context.Context, verseKeys []string) ([]entity.VerseTranslation, error)
 }
 
 var _ repository.QuranRepository = (*mockQuranRepository)(nil)
@@ -109,4 +110,11 @@ func (m *mockQuranRepository) GetMushafPage(ctx context.Context, page int) (enti
 		return m.getMushafPageFn(ctx, page)
 	}
 	return entity.MushafPage{}, false, nil
+}
+
+func (m *mockQuranRepository) ListVerseTranslationsByKeys(ctx context.Context, verseKeys []string) ([]entity.VerseTranslation, error) {
+	if m.listVerseTranslationsByKeysFn != nil {
+		return m.listVerseTranslationsByKeysFn(ctx, verseKeys)
+	}
+	return nil, nil
 }

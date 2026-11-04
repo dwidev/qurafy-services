@@ -76,6 +76,14 @@ type HikmahVerse struct {
 	SurahName string
 }
 
+// VerseTranslation adalah satu terjemahan satu ayat. Dipakai halaman mushaf,
+// yang butuh terjemahan seluruh ayat di halaman sekaligus dalam satu query.
+type VerseTranslation struct {
+	VerseKey   string
+	ResourceID int
+	Text       string
+}
+
 // MushafPage adalah satu halaman mushaf Madinah (15 baris) yang sudah
 // pra-kompilasi. Lines dan SurahsOnPage disimpan sebagai JSONB di database dan
 // diteruskan apa adanya ke response — tidak di-unmarshal di backend karena
