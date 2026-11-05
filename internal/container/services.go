@@ -15,6 +15,8 @@ import (
 	appfirebase "qurafy-services/internal/firebase"
 	grouprepo "qurafy-services/internal/group/repository"
 	groupusecase "qurafy-services/internal/group/usecase"
+	habitrepo "qurafy-services/internal/habit/repository"
+	habitusecase "qurafy-services/internal/habit/usecase"
 	khatamrepo "qurafy-services/internal/khatam/repository"
 	khatamusecase "qurafy-services/internal/khatam/usecase"
 	notificationrepo "qurafy-services/internal/notification/repository"
@@ -44,6 +46,7 @@ type services struct {
 	quran        *quranusecase.Service
 	settings     *settingsusecase.Service
 	savedVerse   *savedverseusecase.Service
+	habit        *habitusecase.Service
 	analytics    *analyticsusecase.Service
 	calendar     *calendarusecase.Service
 	recap        *recapusecase.Service
@@ -111,11 +114,16 @@ func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Log
 	// Settings
 	settingsService := settingsusecase.New(settingsrepo.NewSettingsRepository(dbPool))
 
-	// User (timezone endpoint dedicated; kolom timezone ada di tabel users)
-	userService := userusecase.New(userrepo.NewTimezoneRepository(dbPool))
+	// User (timezone endpoint dedicated; kolom timezone ada di tabel users).
+	// The same repository feeds habit date resolution so it honours users.timezone.
+	timezoneRepo := userrepo.NewTimezoneRepository(dbPool)
+	userService := userusecase.New(timezoneRepo)
 
 	// Saved verses
 	savedVerseService := savedverseusecase.New(savedverserepo.NewSavedVerseRepository(dbPool), redis)
+
+	// Habit tracker (user habits + fixed 5-prayer checklist)
+	habitService := habitusecase.New(habitrepo.NewRepository(dbPool), timezoneRepo)
 
 	// Analytics
 	analyticsRepo := analyticsrepo.NewAnalyticsRepository(dbPool)
@@ -192,6 +200,7 @@ func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Log
 		quran:        quranService,
 		settings:     settingsService,
 		savedVerse:   savedVerseService,
+		habit:        habitService,
 		analytics:    analyticsService,
 		calendar:     calendarService,
 		recap:        recapService,

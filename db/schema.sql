@@ -749,3 +749,58 @@ CREATE TABLE quran.mushaf_pages (
     lines           JSONB NOT NULL,
     synced_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+
+-- ============================================
+-- HABIT TRACKER
+-- ============================================
+CREATE TABLE habits (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    request_id TEXT,
+    title TEXT NOT NULL CHECK (char_length(title) BETWEEN 1 AND 100),
+    icon_key TEXT NOT NULL DEFAULT 'star',
+    category TEXT NOT NULL DEFAULT 'other'
+        CHECK (category IN ('ibadah','quran','self_care','learning','other')),
+    mode TEXT NOT NULL DEFAULT 'done'
+        CHECK (mode IN ('done','increment')),
+    schedule_label TEXT NOT NULL DEFAULT '',
+    target INTEGER,
+    target_unit TEXT NOT NULL DEFAULT '',
+    is_pinned BOOLEAN NOT NULL DEFAULT false,
+    source TEXT NOT NULL DEFAULT 'manual'
+        CHECK (source IN ('manual','derived_tilawah')),
+    status TEXT NOT NULL DEFAULT 'active'
+        CHECK (status IN ('active','archived')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT chk_habit_target
+        CHECK (mode = 'increment' OR target IS NULL),
+    CONSTRAINT chk_habit_increment_target
+        CHECK (mode <> 'increment' OR (target IS NOT NULL AND target >= 1))
+);
+
+CREATE INDEX idx_habits_user_status ON habits(user_id, status);
+CREATE UNIQUE INDEX uq_habits_user_request ON habits(user_id, request_id) WHERE request_id IS NOT NULL;
+CREATE UNIQUE INDEX uq_habits_one_derived ON habits(user_id) WHERE source = 'derived_tilawah';
+
+CREATE TABLE habit_entries (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    habit_id UUID NOT NULL REFERENCES habits(id) ON DELETE CASCADE,
+    entry_date DATE NOT NULL,
+    value INTEGER NOT NULL CHECK (value >= 0),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_habit_entry UNIQUE (habit_id, entry_date)
+);
+
+CREATE INDEX idx_habit_entries_habit_date ON habit_entries(habit_id, entry_date);
+
+CREATE TABLE prayer_logs (
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    prayer_date DATE NOT NULL,
+    prayer_key TEXT NOT NULL
+        CHECK (prayer_key IN ('subuh','dzuhur','ashar','maghrib','isya')),
+    completed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (user_id, prayer_date, prayer_key)
+);

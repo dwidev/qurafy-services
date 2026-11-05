@@ -11,6 +11,7 @@ import (
 	authhandler "qurafy-services/internal/auth/handler"
 	calendarhandler "qurafy-services/internal/calendar/handler"
 	grouphandler "qurafy-services/internal/group/handler"
+	habithandler "qurafy-services/internal/habit/handler"
 	khatamhandler "qurafy-services/internal/khatam/handler"
 	appmiddleware "qurafy-services/internal/middleware"
 	notificationhandler "qurafy-services/internal/notification/handler"
@@ -45,6 +46,7 @@ type Dependencies struct {
 	QuranHealth   *quranhealthhandler.Handler
 	Settings      *settingshandler.Handler
 	SavedVerse    *savedversehandler.Handler
+	Habit         *habithandler.Handler
 	Analytics     *analyticshandler.Handler
 	Calendar      *calendarhandler.Handler
 	Recaps        *recaphandler.Handler
@@ -240,6 +242,20 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 			savedVerses.With(dependencies.RateLimiter).Patch("/bookmark/{id}", dependencies.SavedVerse.UpdateBookmarkNote)
 			savedVerses.With(dependencies.RateLimiter).Delete("/{id}", dependencies.SavedVerse.Delete)
 			savedVerses.Get("/status", dependencies.SavedVerse.Status)
+		})
+
+		api.Route("/habits", func(habits chi.Router) {
+			habits.Use(dependencies.AuthMiddleware)
+
+			// Literal "prayers" routes are registered before "/{id}" so chi does
+			// not read "prayers" as a habit id.
+			habits.Get("/", dependencies.Habit.Dashboard)
+			habits.With(dependencies.RateLimiter).Post("/", dependencies.Habit.Create)
+			habits.Get("/prayers", dependencies.Habit.ListPrayers)
+			habits.With(dependencies.RateLimiter).Put("/prayers/{prayerKey}/entries/{date}", dependencies.Habit.SetPrayerDone)
+			habits.With(dependencies.RateLimiter).Patch("/{id}", dependencies.Habit.Update)
+			habits.With(dependencies.RateLimiter).Put("/{id}/entries/{date}", dependencies.Habit.SetEntry)
+			habits.Get("/{id}/entries", dependencies.Habit.ListEntries)
 		})
 
 		api.Route("/analytics", func(analytics chi.Router) {

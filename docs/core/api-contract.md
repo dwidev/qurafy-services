@@ -106,6 +106,14 @@ Business rule di balik tiap endpoint (kenapa suatu validasi ada, bagaimana cara 
   - [11.1 `GET /api/v1/calendar` — Kalender Bulanan](#111-get-apiv1calendar--kalender-bulanan)
   - [11.2 `GET /api/v1/calendar/week` — Strip Mingguan](#112-get-apiv1calendarweek--strip-mingguan)
   - [11.3 `GET /api/v1/calendar/day` — Agenda Harian](#113-get-apiv1calendarday--agenda-harian)
+- [12. Habit Tracker (`/api/v1/habits`)](#12-habit-tracker-apiv1habits)
+  - [12.1 `GET /api/v1/habits` — Daftar habit + checklist sholat hari ini](#121-get-apiv1habits--daftar-habit--checklist-sholat-hari-ini)
+  - [12.2 `POST /api/v1/habits` — Buat habit](#122-post-apiv1habits--buat-habit)
+  - [12.3 `PATCH /api/v1/habits/:id` — Ubah / arsipkan habit](#123-patch-apiv1habitsid--ubah--arsipkan-habit)
+  - [12.4 `PUT /api/v1/habits/:id/entries/:date` — Set progres absolut](#124-put-apiv1habitsidentriesdate--set-progres-absolut)
+  - [12.5 `GET /api/v1/habits/:id/entries` — Riwayat per habit (berpaginasi)](#125-get-apiv1habitsidentries--riwayat-per-habit-berpaginasi)
+  - [12.6 `GET /api/v1/habits/prayers` — Checklist sholat 5 waktu](#126-get-apiv1habitprayers--checklist-sholat-5-waktu)
+  - [12.7 `PUT /api/v1/habits/prayers/:prayerKey/entries/:date` — Tandai/batalkan sholat](#127-put-apiv1habitprayersprayerkeyentriesdate--tandaibatalkan-sholat)
 - [9. Endpoint Summary](#9-endpoint-summary)
   - [9.1 Subscription Endpoints (detail)](#91-subscription-endpoints-detail)
 - [10. Standard Error Format](#10-standard-error-format)
@@ -5043,7 +5051,7 @@ Berlaku di ketiga endpoint.
 | Tulis | Kalender tidak pernah menulis; `Idempotency-Key` tidak berefek |
 
 **Nilai `system`:** `personalPlan` (plan khatam pribadi), `group` (Khatam Bareng).
-`habit` **dicadangkan** di kontrak tetapi belum pernah dipancarkan (belum ada sumber data habit).
+`habit` **dicadangkan** di kontrak tetapi belum pernah dipancarkan: Habit Tracker sudah punya endpoint sendiri (§12), tetapi marka habit di kalender (`system: "habit"`) belum dibangun.
 
 **Label interval sholat** (`Ba'da Subuh`) dan **jam sholat** tidak dikirim server — itu tanggung
 jawab klien. Server hanya mengirim key `prayerWindow`.
@@ -5305,6 +5313,295 @@ kosong.
 
 ---
 
+## 12. Habit Tracker (`/api/v1/habits`)
+
+**Auth (semua endpoint):** API Security Headers + `Authorization: Bearer <accessToken>`.
+
+**Fitur gratis** — tidak ada tier Free/Pro maupun gating entitlement. Semua pengguna mendapat seluruh kemampuan habit dan checklist sholat.
+
+**Zona waktu:** semua tanggal adalah tanggal lokal pengguna — header `X-Timezone` (§0.4) → `users.timezone` → `Asia/Jakarta`. Menulis tanggal masa depan ditolak.
+
+**Dua konsep yang dipisah:**
+
+| Konsep | Model | Dibuat oleh |
+| --- | --- | --- |
+| Habit | Tabel `habits` + `habit_entries` | Pengguna (`POST /habits`) |
+| Sholat fardhu | Katalog tetap 5 key di kode + tabel `prayer_logs` (sparse) | Tidak ada pembuatan; 5 key selalu ada |
+
+Katalog sholat tetap: `subuh`/`sunrise`, `dzuhur`/`sun`, `ashar`/`cloudSun`, `maghrib`/`sunset`, `isya`/`moon`. Tidak ada operasi buat/ubah/arsip sholat — pengguna hanya menandai selesai. Jaminan "tepat 5 per hari" berasal dari katalog, bukan baris database.
+
+**Domain `Habit`:**
+
+| Field | Tipe | Keterangan |
+| --- | --- | --- |
+| `id` | string (UUID) | PK |
+| `title` | string | 1–100 karakter |
+| `iconKey` | string | kunci ikon Lucide, tanpa prefiks |
+| `category` | enum | `ibadah` \| `quran` \| `selfCare` \| `learning` \| `other` (sholat **bukan** kategori habit) |
+| `mode` | enum | `done` \| `increment` |
+| `scheduleLabel` | string | teks bebas, boleh kosong |
+| `target` | int \| null | wajib `>= 1` untuk `increment`; `null` untuk `done` |
+| `targetUnit` | string | wajib terisi untuk `increment` |
+| `isPinned` | bool | habit prioritas, tampil paling atas |
+| `source` | enum | `manual` \| `derived_tilawah` |
+| `status` | enum | `active` \| `archived` |
+| `streak` | int | hari selesai beruntun berakhir kemarin; hari ini yang belum selesai **tidak** memutus streak (dihitung server sebagai agregasi SQL) |
+| `doneToday` | bool | selesai hari ini menurut `X-Timezone` |
+| `entries` | array | `{ "date": "YYYY-MM-DD", "value": int }`, urut menurun |
+
+### 12.1 `GET /api/v1/habits` — Daftar habit + checklist sholat hari ini
+
+- **Query Params:**
+  - `status` (optional, default `active`): `active` \| `archived`
+  - `from` (optional, `YYYY-MM-DD`, default hari pertama bulan sebelumnya)
+  - `to` (optional, `YYYY-MM-DD`, default hari ini)
+- Rentang `from`–`to` maksimal **366 hari**; rentang lebih panjang dibaca lewat §12.5.
+
+**Response `200 OK`:**
+
+```json
+{
+  "code": "200",
+  "message": "success",
+  "data": {
+    "prayers": {
+      "date": "2026-11-05",
+      "total": 5,
+      "doneCount": 2,
+      "items": [
+        { "prayerKey": "subuh", "title": "Subuh", "iconKey": "sunrise", "done": true },
+        { "prayerKey": "dzuhur", "title": "Dzuhur", "iconKey": "sun", "done": true },
+        { "prayerKey": "ashar", "title": "Ashar", "iconKey": "cloudSun", "done": false },
+        { "prayerKey": "maghrib", "title": "Maghrib", "iconKey": "sunset", "done": false },
+        { "prayerKey": "isya", "title": "Isya", "iconKey": "moon", "done": false }
+      ]
+    },
+    "habits": [
+      {
+        "id": "6d1a9c2e-1111-4a2b-8c3d-000000000001",
+        "title": "Tilawah Al-Qur'an",
+        "iconKey": "bookOpen",
+        "category": "quran",
+        "mode": "increment",
+        "scheduleLabel": "Setelah Subuh",
+        "target": 5,
+        "targetUnit": "halaman",
+        "isPinned": true,
+        "source": "manual",
+        "status": "active",
+        "streak": 12,
+        "doneToday": false,
+        "entries": [
+          { "date": "2026-11-05", "value": 3 },
+          { "date": "2026-11-04", "value": 5 }
+        ]
+      }
+    ]
+  }
+}
+```
+
+| Field | Keterangan |
+| --- | --- |
+| `prayers.date` | tanggal lokal yang dipakai untuk `done` |
+| `prayers.total` | selalu `5` (katalog) |
+| `prayers.doneCount` | jumlah `done=true` hari itu |
+| `prayers.items[]` | selalu 5 item, urut `subuh`→`isya` |
+| `habits[]` | urut `isPinned` desc, lalu `createdAt` |
+| `entries[]` | hanya tanggal dalam rentang `from`–`to`, urut menurun |
+
+Habit `derived_tilawah` menyintesis `entries` dari aktivitas bacaan (tanggal dengan setidaknya satu sesi baca).
+
+**Error:** `401 UNAUTHORIZED` · `400 INVALID_REQUEST` (`from`/`to` tidak sah, `from > to`, atau rentang melebihi 366 hari).
+
+### 12.2 `POST /api/v1/habits` — Buat habit
+
+- Idempoten bila `requestId` dikirim: dijamin atomik oleh unique index `(user_id, request_id)`, sehingga retry dengan `requestId` yang sama mengembalikan habit yang sama (tidak membuat duplikat).
+
+**Request Body:**
+
+```json
+{
+  "requestId": "f3b2c1a0-1111-2222-3333-444455556666",
+  "title": "Tadabbur 1 ayat",
+  "iconKey": "book",
+  "category": "quran",
+  "mode": "done",
+  "scheduleLabel": "Setelah Maghrib",
+  "target": null,
+  "targetUnit": "",
+  "isPinned": false,
+  "source": "manual"
+}
+```
+
+- `target`/`targetUnit` wajib bila `mode = "increment"`; harus `null`/kosong bila `mode = "done"`.
+- `iconKey` harus salah satu dari allowlist: `sunrise`, `sun`, `cloudSun`, `sunset`, `moon`, `star`, `bookOpen`, `book`, `heart`, `handHeart`, `activity`, `droplet`, `bed`. Nilai lain ditolak `400 INVALID_REQUEST`.
+- `scheduleLabel` maksimal 100 karakter; `targetUnit` maksimal 40 karakter.
+- `category = "prayer"` bukan kategori habit — ditolak `400 INVALID_REQUEST`. Sholat fardhu memakai §12.6/§12.7; sholat sunnah (Dhuha, Tahajud, dst.) memakai `ibadah`.
+- `source` opsional, default `manual`; hanya `manual` atau `derived_tilawah`. `derived_tilawah` dipaksa `mode = "done"`, `target = null`, `targetUnit = ""`, dan maksimal satu per user.
+
+**Response `201 Created`:** objek `Habit` (bentuk sama dengan elemen `habits[]` di §12.1, `entries` kosong).
+
+**Error:**
+
+| HTTP | Code | Kapan |
+| --- | --- | --- |
+| `400` | `INVALID_REQUEST` | `title`/`scheduleLabel` terlalu panjang, `category`/`mode`/`iconKey`/`source` tak dikenal, `target` tidak valid untuk mode |
+| `422` | `HABIT_DUPLICATE` | User sudah punya habit `source = "derived_tilawah"` |
+
+### 12.3 `PATCH /api/v1/habits/:id` — Ubah / arsipkan habit
+
+**Request Body** (semua field opsional, hanya yang dikirim yang berubah):
+
+```json
+{
+  "title": "Tadabbur 1 ayat",
+  "iconKey": "book",
+  "target": 3,
+  "targetUnit": "ayat",
+  "isPinned": true,
+  "status": "archived"
+}
+```
+
+- `status` hanya boleh berpindah `active` ↔ `archived` (arsip lunak; history `habit_entries` **tidak dihapus**).
+- `category` dan `mode` tidak dapat diubah.
+- Perubahan `target` tidak mengubah `habit_entries` masa lalu; hanya memengaruhi penilaian "done" ke depan.
+- Habit `source = "derived_tilawah"` hanya boleh diubah `status`/`isPinned`.
+
+**Response `200 OK`:** objek `Habit` terbaru.
+
+**Error:** `404 HABIT_NOT_FOUND` · `400 INVALID_REQUEST` · `422 HABIT_DERIVED_READ_ONLY`.
+
+### 12.4 `PUT /api/v1/habits/:id/entries/:date` — Set progres absolut (idempoten)
+
+- **Path:** `:date` = `YYYY-MM-DD` tanggal lokal user; tanggal masa depan ditolak.
+- **Semantik:** nilai **absolut**, bukan delta — retry/double-tap aman tanpa drift.
+
+**Request Body:**
+
+```json
+{ "value": 1 }
+```
+
+- Mode `done`: `value` hanya `0` (batalkan) atau `1` (selesai). `0` menghapus baris entry.
+- Mode `increment`: `value >= 0` = hitungan hari itu. `0` menghapus baris entry.
+
+**Response `200 OK`:**
+
+```json
+{
+  "code": "200",
+  "message": "success",
+  "data": {
+    "id": "6d1a9c2e-1111-4a2b-8c3d-000000000001",
+    "date": "2026-11-05",
+    "value": 1,
+    "done": true,
+    "streak": 12
+  }
+}
+```
+
+**Error:**
+
+| HTTP | Code | Kapan |
+| --- | --- | --- |
+| `400` | `INVALID_REQUEST` | `date` tidak valid/masa depan, `value` di luar aturan mode |
+| `404` | `HABIT_NOT_FOUND` | Habit tidak ada / bukan milik pemanggil / berstatus `archived` |
+| `422` | `HABIT_DERIVED_READ_ONLY` | Menulis entry pada habit `derived_tilawah` |
+
+### 12.5 `GET /api/v1/habits/:id/entries` — Riwayat per habit (berpaginasi)
+
+- **Query Params:** `from` (wajib), `to` (wajib), `page` (default `1`), `limit` (default `31`, max `366`)
+
+**Response `200 OK`:**
+
+```json
+{
+  "code": "200",
+  "message": "success",
+  "data": [
+    { "date": "2026-11-05", "value": 3 },
+    { "date": "2026-11-04", "value": 5 }
+  ],
+  "pagination": {
+    "page": 1,
+    "limit": 31,
+    "totalItems": 2,
+    "totalPages": 1,
+    "hasNextPage": false
+  }
+}
+```
+
+Habit `derived_tilawah` menyintesis `entries` dari aktivitas bacaan; pagination tetap dihitung di server.
+
+**Error:** `400 INVALID_REQUEST` · `404 HABIT_NOT_FOUND`.
+
+### 12.6 `GET /api/v1/habits/prayers` — Checklist sholat 5 waktu
+
+- **Query Params:** `date` (optional, `YYYY-MM-DD`, default hari ini)
+- **Response `200 OK`:** selalu tepat 5 item, urut `subuh` → `isya`, bentuk sama dengan `prayers` di §12.1.
+
+```json
+{
+  "code": "200",
+  "message": "success",
+  "data": {
+    "date": "2026-11-04",
+    "total": 5,
+    "doneCount": 5,
+    "items": [
+      { "prayerKey": "subuh", "title": "Subuh", "iconKey": "sunrise", "done": true },
+      { "prayerKey": "dzuhur", "title": "Dzuhur", "iconKey": "sun", "done": true },
+      { "prayerKey": "ashar", "title": "Ashar", "iconKey": "cloudSun", "done": true },
+      { "prayerKey": "maghrib", "title": "Maghrib", "iconKey": "sunset", "done": true },
+      { "prayerKey": "isya", "title": "Isya", "iconKey": "moon", "done": true }
+    ]
+  }
+}
+```
+
+**Error:** `401 UNAUTHORIZED` · `400 INVALID_REQUEST` (`date` tidak valid atau masa depan).
+
+### 12.7 `PUT /api/v1/habits/prayers/:prayerKey/entries/:date` — Tandai/batalkan sholat
+
+- **Path:** `:prayerKey` = `subuh` \| `dzuhur` \| `ashar` \| `maghrib` \| `isya`; `:date` = `YYYY-MM-DD` tanggal lokal user.
+- **Semantik:** status **absolut** `done` (idempoten) — `true` menandai, `false` membatalkan. Retry/double-tap aman.
+
+**Request Body:**
+
+```json
+{ "done": true }
+```
+
+**Response `200 OK`:**
+
+```json
+{
+  "code": "200",
+  "message": "success",
+  "data": {
+    "date": "2026-11-05",
+    "prayerKey": "subuh",
+    "done": true,
+    "doneCount": 3,
+    "total": 5
+  }
+}
+```
+
+**Error:**
+
+| HTTP | Code | Kapan |
+| --- | --- | --- |
+| `400` | `INVALID_REQUEST` | `prayerKey` tak dikenal, `date` tidak valid atau masa depan |
+| `401` | `UNAUTHORIZED` | Bearer token tidak ada/tidak sah |
+
+---
+
 ## 9. Endpoint Summary
 
 ```http
@@ -5385,6 +5682,16 @@ PATCH  /api/v1/saved-verses/bookmark/:id
 DELETE /api/v1/saved-verses/:id
 DELETE /api/v1/saved-verses?surahNumber=:surahNumber&verseNumber=:verseNumber&type=:type
 GET    /api/v1/saved-verses/status?surahNumber=:surahNumber
+
+# Habit Tracker (gratis, tanpa tier; wire shape lengkap §12)
+# Sholat fardhu = katalog tetap 5 key; tidak ada create/update/archive sholat.
+GET    /api/v1/habits
+POST   /api/v1/habits
+PATCH  /api/v1/habits/:id
+PUT    /api/v1/habits/:id/entries/:date
+GET    /api/v1/habits/:id/entries?from=:from&to=:to&page=:page&limit=:limit
+GET    /api/v1/habits/prayers?date=:date
+PUT    /api/v1/habits/prayers/:prayerKey/entries/:date
 
 # Analytics & Statistics
 GET    /api/v1/analytics?period=:period&days=:days&recentLimit=:recentLimit&month=:month&year=:year&weekOffset=:weekOffset
@@ -5734,12 +6041,15 @@ Respons error dapat memuat field `data` (opsional) untuk konteks mesin yang dibu
 | `422`       | `PURCHASE_RECEIPT_INVALID`   | Bukti pembelian ditolak toko |
 | `503`       | `PURCHASE_PROVIDER_UNAVAILABLE` | Kredensial provider IAP belum dikonfigurasi atau toko tidak dapat dihubungi |
 | `404`       | `SAVED_VERSE_NOT_FOUND`      | Resource not found                                         |
+| `404`       | `HABIT_NOT_FOUND`            | Habit tidak ada / bukan milik pemanggil / berstatus `archived` |
 | `404`       | `KHATAM_ARCHIVE_NOT_FOUND`   | Arsip tidak ada, bukan milik pengguna, belum completed, atau completion timestamp tidak valid |
 | `409`       | `KHATAM_PLAN_ALREADY_ACTIVE` | Active plan conflict                                       |
 | `409`       | `KHATAM_PLAN_NOT_ACTIVE`     | Rencana sudah selesai atau dibatalkan                      |
 | `409`       | `PLAN_NOT_PAUSED`            | Resume diminta pada rencana yang tidak dijeda              |
 | `409`       | `REMINDER_PLAN_REQUIRED`     | Pengingat dinyalakan sebelum ada rencana khatam            |
 | `422`       | `OUT_OF_BOUNDS_VERSE`        | Semantic validation error                                  |
+| `422`       | `HABIT_DERIVED_READ_ONLY`    | Habit `derived_tilawah` hanya boleh diubah `status`/`isPinned` |
+| `422`       | `HABIT_DUPLICATE`           | User sudah punya habit `source = "derived_tilawah"` |
 | `422`       | `PAUSE_DURATION_EXCEEDED`    | Panjang jeda melampaui batas paket                         |
 | `422`       | `PAUSE_COUNT_EXCEEDED`       | Jumlah jeda per rencana melampaui batas paket              |
 | `422`       | `PAUSE_TOTAL_SHIFT_EXCEEDED` | Total pergeseran target melampaui batas paket              |

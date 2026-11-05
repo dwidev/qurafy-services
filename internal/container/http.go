@@ -13,6 +13,7 @@ import (
 	calendarhandler "qurafy-services/internal/calendar/handler"
 	appconfig "qurafy-services/internal/config"
 	grouphandler "qurafy-services/internal/group/handler"
+	habithandler "qurafy-services/internal/habit/handler"
 	"qurafy-services/internal/httpserver"
 	khatamhandler "qurafy-services/internal/khatam/handler"
 	appmiddleware "qurafy-services/internal/middleware"
@@ -36,6 +37,7 @@ type handlers struct {
 	quran        *quranhandler.Handler
 	settings     *settingshandler.Handler
 	savedVerse   *savedversehandler.Handler
+	habit        *habithandler.Handler
 	analytics    *analyticshandler.Handler
 	calendar     *calendarhandler.Handler
 	recap        *recaphandler.Handler
@@ -53,6 +55,7 @@ func buildHandlers(svc *services, verifier iap.Verifier, logger *slog.Logger) *h
 		quran:        quranhandler.New(svc.quran),
 		settings:     settingshandler.New(svc.settings),
 		savedVerse:   savedversehandler.New(svc.savedVerse),
+		habit:        habithandler.New(svc.habit),
 		analytics:    analyticshandler.New(svc.analytics),
 		calendar:     calendarhandler.New(svc.calendar),
 		recap:        recaphandler.New(svc.recap),
@@ -169,6 +172,7 @@ func (c *Container) Router(logger *slog.Logger) http.Handler {
 		QuranHealth:     quranHealthHandler(c.cfg, c.DB),
 		Settings:        c.handlers.settings,
 		SavedVerse:      c.handlers.savedVerse,
+		Habit:           c.handlers.habit,
 		Analytics:       c.handlers.analytics,
 		Calendar:        c.handlers.calendar,
 		Recaps:          c.handlers.recap,

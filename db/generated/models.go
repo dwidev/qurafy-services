@@ -104,6 +104,33 @@ type GroupRelaySlot struct {
 	UpdatedAt     pgtype.Timestamptz
 }
 
+type Habit struct {
+	ID            pgtype.UUID
+	UserID        pgtype.UUID
+	RequestID     pgtype.Text
+	Title         string
+	IconKey       string
+	Category      string
+	Mode          string
+	ScheduleLabel string
+	Target        pgtype.Int4
+	TargetUnit    string
+	IsPinned      bool
+	Source        string
+	Status        string
+	CreatedAt     pgtype.Timestamptz
+	UpdatedAt     pgtype.Timestamptz
+}
+
+type HabitEntry struct {
+	ID        pgtype.UUID
+	HabitID   pgtype.UUID
+	EntryDate pgtype.Date
+	Value     int32
+	CreatedAt pgtype.Timestamptz
+	UpdatedAt pgtype.Timestamptz
+}
+
 type IapVerification struct {
 	ID            pgtype.UUID
 	UserID        pgtype.UUID
@@ -221,6 +248,13 @@ type PlanSchedule struct {
 	Status        pgtype.Text
 	CreatedAt     pgtype.Timestamptz
 	UpdatedAt     pgtype.Timestamptz
+}
+
+type PrayerLog struct {
+	UserID      pgtype.UUID
+	PrayerDate  pgtype.Date
+	PrayerKey   string
+	CompletedAt pgtype.Timestamptz
 }
 
 type QuranBuildLog struct {

@@ -125,6 +125,12 @@ var (
 	ErrGroupInvitationExpired     = New("GROUP_INVITATION_EXPIRED", "invitation token has expired or been revoked", 410)
 	ErrGroupInvitationInvalid     = New("GROUP_INVITATION_INVALID", "invitation token is invalid", 404)
 
+	// Habit Tracker (docs/features/habit.md). Prayer needs no not-found code:
+	// the catalogue is fixed, so an unknown prayer key is an invalid request.
+	ErrHabitNotFound        = New("HABIT_NOT_FOUND", "habit not found", 404)
+	ErrHabitDerivedReadOnly = New("HABIT_DERIVED_READ_ONLY", "derived habit can only be archived or pinned", 422)
+	ErrHabitDuplicate       = New("HABIT_DUPLICATE", "habit already exists", 422)
+
 	// Notification centre. There is deliberately no NOTIFICATION_NOT_FOUND:
 	// mark-read answers 204 unconditionally so the endpoint cannot be used to
 	// probe for another reader's notification ids.
