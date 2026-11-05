@@ -74,6 +74,21 @@ func TestCreateSession_Success(t *testing.T) {
 	if result.EndPosition == nil || result.EndPosition.SurahNameID != "Al-Baqarah" {
 		t.Errorf("expected endPosition surahNameId Al-Baqarah, got %+v", result.EndPosition)
 	}
+
+	if result.SessionSummary == nil {
+		t.Fatal("expected sessionSummary after saving, got nil")
+	}
+	if result.SessionSummary.SessionCount != 1 {
+		t.Errorf("expected sessionCount 1, got %d", result.SessionSummary.SessionCount)
+	}
+	if result.SessionSummary.LastReadPosition == nil || result.SessionSummary.LastReadPosition.Verse != 20 {
+		t.Errorf("expected lastReadPosition 2:20, got %+v", result.SessionSummary.LastReadPosition)
+	}
+	if result.SessionSummary.ResumePosition == nil ||
+		result.SessionSummary.ResumePosition.Surah != 2 ||
+		result.SessionSummary.ResumePosition.Verse != 21 {
+		t.Errorf("expected resumePosition 2:21, got %+v", result.SessionSummary.ResumePosition)
+	}
 }
 
 func TestCreateSession_HardBoundaryValidation(t *testing.T) {
@@ -278,6 +293,18 @@ func TestGetSessionHistory_Success(t *testing.T) {
 
 	if len(history.Sessions) != 2 {
 		t.Fatalf("expected 2 session items, got %d", len(history.Sessions))
+	}
+
+	if history.SessionSummary == nil {
+		t.Fatal("expected sessionSummary in history, got nil")
+	}
+	if history.SessionSummary.SessionCount != 2 {
+		t.Errorf("expected sessionSummary sessionCount 2, got %d", history.SessionSummary.SessionCount)
+	}
+	if history.SessionSummary.ResumePosition == nil ||
+		history.SessionSummary.ResumePosition.Surah != 2 ||
+		history.SessionSummary.ResumePosition.Verse != 26 {
+		t.Errorf("expected resumePosition 2:26, got %+v", history.SessionSummary.ResumePosition)
 	}
 
 	if history.Sessions[0].SessionNumber != 1 || history.Sessions[1].SessionNumber != 2 {

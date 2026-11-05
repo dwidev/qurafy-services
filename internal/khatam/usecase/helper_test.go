@@ -228,6 +228,50 @@ func TestIsFinalKhatamVerse(t *testing.T) {
 	}
 }
 
+func TestComputeSessionSummary_ResumePosition(t *testing.T) {
+	duration := 600
+
+	t.Run("mengikuti ujung terjauh, bukan sesi terakhir di slice", func(t *testing.T) {
+		sessions := []entity.ReadingSession{
+			{EndPosition: &entity.ReadingPosition{Surah: 2, Verse: 141}, DurationSeconds: &duration},
+			{EndPosition: &entity.ReadingPosition{Surah: 2, Verse: 140}, DurationSeconds: &duration},
+		}
+
+		summary := ComputeSessionSummary(sessions)
+		if summary == nil {
+			t.Fatal("summary nil, mau terisi")
+		}
+		if summary.LastReadPosition == nil || summary.LastReadPosition.Verse != 140 {
+			t.Fatalf("lastReadPosition = %+v, mau 2:140 (sesi terakhir)", summary.LastReadPosition)
+		}
+		if summary.ResumePosition == nil {
+			t.Fatal("resumePosition nil, mau 2:142")
+		}
+		if summary.ResumePosition.Surah != 2 || summary.ResumePosition.Verse != 142 {
+			t.Fatalf("resumePosition = %d:%d, mau 2:142", summary.ResumePosition.Surah, summary.ResumePosition.Verse)
+		}
+		if summary.ResumePosition.Juz != 2 || summary.ResumePosition.Page == 0 {
+			t.Fatalf("resumePosition juz/page tidak diisi: %+v", summary.ResumePosition)
+		}
+	})
+
+	t.Run("nil bila tidak ada sesi yang punya endPosition", func(t *testing.T) {
+		summary := ComputeSessionSummary([]entity.ReadingSession{{DurationSeconds: &duration}})
+		if summary == nil || summary.ResumePosition != nil {
+			t.Fatalf("resumePosition = %+v, mau nil", summary)
+		}
+	})
+
+	t.Run("nil di ayat terakhir Al-Qur'an", func(t *testing.T) {
+		summary := ComputeSessionSummary([]entity.ReadingSession{
+			{EndPosition: &entity.ReadingPosition{Surah: 114, Verse: 6}},
+		})
+		if summary == nil || summary.ResumePosition != nil {
+			t.Fatalf("resumePosition = %+v, mau nil di 114:6", summary)
+		}
+	})
+}
+
 func TestEstimatedReading(t *testing.T) {
 	tests := []struct {
 		verseCount int

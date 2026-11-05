@@ -318,13 +318,21 @@ func ComputeSessionSummary(sessions []entity.ReadingSession) *entity.SessionSumm
 
 	totalDuration := 0
 	var lastReadPos *entity.ReadingPosition
+	maxEndIdx := 0
 
 	for _, s := range sessions {
 		if s.DurationSeconds != nil {
 			totalDuration += *s.DurationSeconds
 		}
-		if s.EndPosition != nil {
-			lastReadPos = s.EndPosition
+		if s.EndPosition == nil {
+			continue
+		}
+
+		lastReadPos = s.EndPosition
+
+		idx, err := quranpkg.GlobalVerseIndex(s.EndPosition.Surah, s.EndPosition.Verse)
+		if err == nil && idx > maxEndIdx {
+			maxEndIdx = idx
 		}
 	}
 
@@ -332,7 +340,26 @@ func ComputeSessionSummary(sessions []entity.ReadingSession) *entity.SessionSumm
 		SessionCount:     len(sessions),
 		TotalDuration:    timeutil.NewDuration(totalDuration),
 		LastReadPosition: lastReadPos,
+		ResumePosition:   resumePositionAfter(maxEndIdx),
 	}
+}
+
+// resumePositionAfter mengembalikan ayat setelah indeks global terakhir yang
+// terbaca, dengan page/juz/nama surah sudah diisi. Memakai ujung TERJAUH (bukan
+// sesi terakhir) supaya definisinya sama dengan validasi kelanjutan di
+// CreateSession. nil bila belum ada bacaan atau sudah sampai ayat terakhir.
+func resumePositionAfter(lastReadGlobalIndex int) *entity.ReadingPosition {
+	if lastReadGlobalIndex < 1 || lastReadGlobalIndex >= quranpkg.TotalVerses {
+		return nil
+	}
+
+	surah, ayah, err := quranpkg.VerseFromGlobalIndex(lastReadGlobalIndex + 1)
+	if err != nil {
+		return nil
+	}
+
+	pos := EnrichPosition(entity.ReadingPosition{Surah: surah, Verse: ayah})
+	return &pos
 }
 
 func isFinalKhatamVerse(pos entity.ReadingPosition) bool {

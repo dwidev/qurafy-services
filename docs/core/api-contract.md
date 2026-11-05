@@ -1082,6 +1082,14 @@ _(Catatan: `plan.status` pada response create mengikuti aturan status turunan ya
           "juz": 1,
           "surahNameId": "Al-Baqarah",
           "surahNameArabic": "البقرة"
+        },
+        "resumePosition": {
+          "page": 4,
+          "surah": 2,
+          "verse": 26,
+          "juz": 1,
+          "surahNameId": "Al-Baqarah",
+          "surahNameArabic": "البقرة"
         }
       }
     },
@@ -1203,6 +1211,14 @@ _(Catatan: `plan.status` pada response create mengikuti aturan status turunan ya
           "juz": 1,
           "surahNameId": "Al-Baqarah",
           "surahNameArabic": "البقرة"
+        },
+        "resumePosition": {
+          "page": 4,
+          "surah": 2,
+          "verse": 26,
+          "juz": 1,
+          "surahNameId": "Al-Baqarah",
+          "surahNameArabic": "البقرة"
         }
       }
     },
@@ -1250,6 +1266,14 @@ _(Catatan: `plan.status` pada response create mengikuti aturan status turunan ya
             "page": 21,
             "surah": 2,
             "verse": 1,
+            "juz": 2,
+            "surahNameId": "Al-Baqarah",
+            "surahNameArabic": "البقرة"
+          },
+          "resumePosition": {
+            "page": 21,
+            "surah": 2,
+            "verse": 2,
             "juz": 2,
             "surahNameId": "Al-Baqarah",
             "surahNameArabic": "البقرة"
@@ -1352,6 +1376,14 @@ _(Catatan: `plan.status` pada response create mengikuti aturan status turunan ya
         "page": 4,
         "surah": 2,
         "verse": 25,
+        "juz": 1,
+        "surahNameId": "Al-Baqarah",
+        "surahNameArabic": "البقرة"
+      },
+      "resumePosition": {
+        "page": 4,
+        "surah": 2,
+        "verse": 26,
         "juz": 1,
         "surahNameId": "Al-Baqarah",
         "surahNameArabic": "البقرة"
@@ -1488,10 +1520,36 @@ _(Catatan: `plan.status` pada response create mengikuti aturan status turunan ya
       "minutes": 10,
       "hours": 0.2
     },
-    "createdAt": "2026-09-06T08:40:05Z"
+    "createdAt": "2026-09-06T08:40:05Z",
+    "sessionSummary": {
+      "sessionCount": 1,
+      "totalDuration": {
+        "seconds": 600,
+        "minutes": 10,
+        "hours": 0.2
+      },
+      "lastReadPosition": {
+        "page": 4,
+        "surah": 2,
+        "verse": 25,
+        "juz": 1,
+        "surahNameId": "Al-Baqarah",
+        "surahNameArabic": "البقرة"
+      },
+      "resumePosition": {
+        "page": 4,
+        "surah": 2,
+        "verse": 26,
+        "juz": 1,
+        "surahNameId": "Al-Baqarah",
+        "surahNameArabic": "البقرة"
+      }
+    }
   }
 }
 ```
+
+`sessionSummary` adalah ringkasan seluruh sesi schedule ini SETELAH sesi yang baru disimpan, sehingga mobile bisa langsung memperbarui posisi lanjut baca tanpa memanggil ulang endpoint riwayat. `resumePosition` menunjuk ayat setelah posisi akhir terjauh — `null` bila bacaan sudah sampai ayat terakhir Al-Qur'an.
 
 _(Catatan: `durationSeconds` **minimal 60 detik**. Sesi di bawah satu menit ditolak — bukan diterima lalu dibulatkan — karena baris seperti itu tetap menandai hari sebagai aktif padahal tampil sebagai "0 menit" di riwayat dan rekap. Bila `durationSeconds` tidak dikirim, durasi dihitung dari `startedAt`–`endedAt` dan tunduk pada ambang yang sama. Batas atas tetap 24 jam.)_
 
@@ -1504,7 +1562,7 @@ _(Catatan: `durationSeconds` **minimal 60 detik**. Sesi di bawah satu menit dito
 ### 3.11 Get Reading Session History
 
 - **Endpoint:** `GET /api/v1/tracker/khatam/schedules/:id/sessions`
-- **Description:** Mengambil seluruh daftar sesi membaca untuk schedule tertentu (digunakan pada modal riwayat sesi mobile).
+- **Description:** Mengambil seluruh daftar sesi membaca untuk schedule tertentu (digunakan pada modal riwayat sesi mobile). `sessionSummary` merangkum seluruh sesi dan membawa `resumePosition` — ayat yang harus dibaca untuk melanjutkan (`null` bila belum ada bacaan atau sudah sampai ayat terakhir Al-Qur'an).
 
 **Response `200 OK`:**
 
@@ -1519,6 +1577,30 @@ _(Catatan: `durationSeconds` **minimal 60 detik**. Sesi di bawah satu menit dito
       "seconds": 1080,
       "minutes": 18,
       "hours": 0.3
+    },
+    "sessionSummary": {
+      "sessionCount": 2,
+      "totalDuration": {
+        "seconds": 1080,
+        "minutes": 18,
+        "hours": 0.3
+      },
+      "lastReadPosition": {
+        "page": 4,
+        "surah": 2,
+        "verse": 25,
+        "juz": 1,
+        "surahNameId": "Al-Baqarah",
+        "surahNameArabic": "البقرة"
+      },
+      "resumePosition": {
+        "page": 4,
+        "surah": 2,
+        "verse": 26,
+        "juz": 1,
+        "surahNameId": "Al-Baqarah",
+        "surahNameArabic": "البقرة"
+      }
     },
     "sessions": [
       {

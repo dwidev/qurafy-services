@@ -167,12 +167,13 @@ func (s *Service) CreateSession(ctx context.Context, input CreateSessionInput) (
 		idempotencyKey := "idempotency:" + *input.RequestID
 		if exists, exErr := s.cache.Exists(ctx, idempotencyKey); exErr == nil && exists {
 			return entity.CreateSessionResult{
-				ScheduleID:    input.ScheduleID,
-				SessionNumber: sessionNumber,
-				StartPosition: startPos,
-				EndPosition:   endPos,
-				Duration:      timeutil.NewDuration(duration),
-				CreatedAt:     time.Now(),
+				ScheduleID:     input.ScheduleID,
+				SessionNumber:  sessionNumber,
+				StartPosition:  startPos,
+				EndPosition:    endPos,
+				Duration:       timeutil.NewDuration(duration),
+				CreatedAt:      time.Now(),
+				SessionSummary: ComputeSessionSummary(existingSessions),
 			}, nil
 		}
 	}
@@ -279,6 +280,10 @@ func (s *Service) CreateSession(ctx context.Context, input CreateSessionInput) (
 		_ = s.cache.DelPattern(ctx, analyticsusecase.GlobalCachePattern(plan.UserID))
 	}
 
+	allSessions := make([]entity.ReadingSession, 0, len(existingSessions)+1)
+	allSessions = append(allSessions, existingSessions...)
+	allSessions = append(allSessions, session)
+
 	return entity.CreateSessionResult{
 		SessionID:     created.ID,
 		ScheduleID:    created.ScheduleID,
@@ -287,6 +292,9 @@ func (s *Service) CreateSession(ctx context.Context, input CreateSessionInput) (
 		EndPosition:   created.EndPosition,
 		Duration:      timeutil.NewDuration(duration),
 		CreatedAt:     created.CreatedAt,
+		// Ringkasan dihitung dari sesi yang tersimpan SEBELUM sesi ini plus sesi
+		// yang baru dibuat, jadi resumePosition langsung menunjuk ayat berikutnya.
+		SessionSummary: ComputeSessionSummary(allSessions),
 	}, nil
 }
 
@@ -326,9 +334,10 @@ func (s *Service) GetSessionHistory(ctx context.Context, scheduleID, userID stri
 	}
 
 	return entity.ScheduleSessionHistory{
-		ScheduleID:    scheduleID,
-		TotalSessions: len(sessions),
-		TotalDuration: timeutil.NewDuration(totalDuration),
-		Sessions:      items,
+		ScheduleID:     scheduleID,
+		TotalSessions:  len(sessions),
+		TotalDuration:  timeutil.NewDuration(totalDuration),
+		SessionSummary: ComputeSessionSummary(sessions),
+		Sessions:       items,
 	}, nil
 }

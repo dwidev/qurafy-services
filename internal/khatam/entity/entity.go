@@ -288,6 +288,10 @@ type SessionSummary struct {
 	SessionCount     int               `json:"sessionCount"`
 	TotalDuration    timeutil.Duration `json:"totalDuration"`
 	LastReadPosition *ReadingPosition  `json:"lastReadPosition"`
+	// ResumePosition adalah ayat berikutnya setelah posisi akhir terjauh —
+	// posisi yang harus dibaca untuk melanjutkan. null bila belum ada sesi
+	// berakhir atau bila bacaan sudah sampai ayat terakhir Al-Qur'an.
+	ResumePosition *ReadingPosition `json:"resumePosition"`
 }
 
 type PlanSchedule struct {
@@ -319,13 +323,14 @@ type ReadingSession struct {
 }
 
 type CreateSessionResult struct {
-	SessionID     string            `json:"sessionId"`
-	ScheduleID    string            `json:"scheduleId"`
-	SessionNumber int               `json:"sessionNumber"`
-	StartPosition ReadingPosition   `json:"startPosition"`
-	EndPosition   *ReadingPosition  `json:"endPosition,omitempty"`
-	Duration      timeutil.Duration `json:"duration"`
-	CreatedAt     time.Time         `json:"createdAt"`
+	SessionID      string            `json:"sessionId"`
+	ScheduleID     string            `json:"scheduleId"`
+	SessionNumber  int               `json:"sessionNumber"`
+	StartPosition  ReadingPosition   `json:"startPosition"`
+	EndPosition    *ReadingPosition  `json:"endPosition,omitempty"`
+	Duration       timeutil.Duration `json:"duration"`
+	CreatedAt      time.Time         `json:"createdAt"`
+	SessionSummary *SessionSummary   `json:"sessionSummary"`
 }
 
 type SessionHistoryItem struct {
@@ -339,10 +344,11 @@ type SessionHistoryItem struct {
 }
 
 type ScheduleSessionHistory struct {
-	ScheduleID    string               `json:"scheduleId"`
-	TotalSessions int                  `json:"totalSessions"`
-	TotalDuration timeutil.Duration    `json:"totalDuration"`
-	Sessions      []SessionHistoryItem `json:"sessions"`
+	ScheduleID     string               `json:"scheduleId"`
+	TotalSessions  int                  `json:"totalSessions"`
+	TotalDuration  timeutil.Duration    `json:"totalDuration"`
+	SessionSummary *SessionSummary      `json:"sessionSummary"`
+	Sessions       []SessionHistoryItem `json:"sessions"`
 }
 
 type PlanSummary struct {
