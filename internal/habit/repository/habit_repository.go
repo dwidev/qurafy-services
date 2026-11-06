@@ -71,7 +71,7 @@ func (r *habitRepository) HabitTitleExists(ctx context.Context, userID, title, e
 		return false, err
 	}
 
-	var exclude pgtype.UUID
+	exclude := pgtype.UUID{Valid: true} // zero UUID: exclude no row
 	if excludeID != "" {
 		exclude, err = parseUUID(excludeID)
 		if err != nil {

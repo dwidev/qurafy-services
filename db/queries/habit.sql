@@ -132,7 +132,7 @@ SELECT EXISTS (
     WHERE user_id = sqlc.arg(user_id)
       AND status = 'active'
       AND lower(btrim(title)) = lower(btrim(sqlc.arg(title)::text))
-      AND id <> sqlc.arg(exclude_id)::uuid
+      AND id IS DISTINCT FROM sqlc.arg(exclude_id)::uuid
       AND (
         sqlc.arg(request_id)::text = ''
         OR request_id IS DISTINCT FROM sqlc.arg(request_id)::text

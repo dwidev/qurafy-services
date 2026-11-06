@@ -229,7 +229,7 @@ SELECT EXISTS (
     WHERE user_id = $1
       AND status = 'active'
       AND lower(btrim(title)) = lower(btrim($2::text))
-      AND id <> $3::uuid
+      AND id IS DISTINCT FROM $3::uuid
       AND (
         $4::text = ''
         OR request_id IS DISTINCT FROM $4::text
