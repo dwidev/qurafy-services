@@ -5,29 +5,41 @@ import "time"
 type Category string
 
 const (
-	CategoryPrayer    Category = "prayer"
-	CategoryIbadah    Category = "ibadah"
-	CategoryQuran     Category = "quran"
-	CategorySelfCare  Category = "selfCare"
-	CategoryLearning  Category = "learning"
-	CategoryOther     Category = "other"
-	CategoryOlahraga  Category = "olahraga"
-	CategoryKesehatan Category = "kesehatan"
-	CategoryTidur     Category = "tidur"
-	CategoryKeluarga  Category = "keluarga"
-	CategoryKerja     Category = "kerja"
-	CategorySosial    Category = "sosial"
-	CategoryPagi      Category = "pagi"
-	CategoryMalam     Category = "malam"
-	CategoryMakan     Category = "makan"
-	CategoryKeuangan  Category = "keuangan"
+	CategoryPrayer       Category = "prayer"
+	CategoryWorship      Category = "worship"
+	CategoryQuran        Category = "quran"
+	CategorySelfCare     Category = "selfCare"
+	CategoryLearning     Category = "learning"
+	CategoryOther        Category = "other"
+	CategoryExercise     Category = "exercise"
+	CategoryHealth       Category = "health"
+	CategorySleep        Category = "sleep"
+	CategoryFamily       Category = "family"
+	CategoryWork         Category = "work"
+	CategorySocial       Category = "social"
+	CategoryMorning      Category = "morning"
+	CategoryNight        Category = "night"
+	CategoryFood         Category = "food"
+	CategoryFinance      Category = "finance"
+	CategoryHobby        Category = "hobby"
+	CategoryHousehold    Category = "household"
+	CategoryCreativity   Category = "creativity"
+	CategoryWriting      Category = "writing"
+	CategoryMusic        Category = "music"
+	CategoryHygiene      Category = "hygiene"
+	CategoryReflection   Category = "reflection"
+	CategoryProductivity Category = "productivity"
+	CategoryCooking      Category = "cooking"
+	CategoryLanguage     Category = "language"
 )
 
 func (c Category) IsValid() bool {
 	switch c {
-	case CategoryPrayer, CategoryIbadah, CategoryQuran, CategorySelfCare, CategoryLearning, CategoryOther,
-		CategoryOlahraga, CategoryKesehatan, CategoryTidur, CategoryKeluarga, CategoryKerja, CategorySosial,
-		CategoryPagi, CategoryMalam, CategoryMakan, CategoryKeuangan:
+	case CategoryPrayer, CategoryWorship, CategoryQuran, CategorySelfCare, CategoryLearning, CategoryOther,
+		CategoryExercise, CategoryHealth, CategorySleep, CategoryFamily, CategoryWork, CategorySocial,
+		CategoryMorning, CategoryNight, CategoryFood, CategoryFinance,
+		CategoryHobby, CategoryHousehold, CategoryCreativity, CategoryWriting, CategoryMusic, CategoryHygiene,
+		CategoryReflection, CategoryProductivity, CategoryCooking, CategoryLanguage:
 		return true
 	default:
 		return false

@@ -315,9 +315,11 @@ func newService(repo *fakeRepo) *usecase.Service {
 
 func TestCreateHabit_AcceptsExtendedCategories(t *testing.T) {
 	categories := []string{
-		"prayer", "ibadah", "quran", "selfCare", "learning", "other",
-		"olahraga", "kesehatan", "tidur", "keluarga", "kerja", "sosial",
-		"pagi", "malam", "makan", "keuangan",
+		"prayer", "worship", "quran", "selfCare", "learning", "other",
+		"exercise", "health", "sleep", "family", "work", "social",
+		"morning", "night", "food", "finance",
+		"hobby", "household", "creativity", "writing", "music", "hygiene",
+		"reflection", "productivity", "cooking", "language",
 	}
 
 	for _, category := range categories {

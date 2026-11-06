@@ -762,9 +762,11 @@ CREATE TABLE habits (
     icon_key TEXT NOT NULL DEFAULT 'star',
     category TEXT NOT NULL DEFAULT 'other'
         CHECK (category IN (
-            'prayer','ibadah','quran','self_care','learning','other',
-            'olahraga','kesehatan','tidur','keluarga','kerja','sosial',
-            'pagi','malam','makan','keuangan'
+            'prayer','worship','quran','self_care','learning','other',
+            'exercise','health','sleep','family','work','social',
+            'morning','night','food','finance',
+            'hobby','household','creativity','writing','music','hygiene',
+            'reflection','productivity','cooking','language'
         )),
     mode TEXT NOT NULL DEFAULT 'done'
         CHECK (mode IN ('done','increment')),
