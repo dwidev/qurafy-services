@@ -579,7 +579,7 @@ Harus diselesaikan sebelum implementasi; spesifikasi ini sengaja tidak mengarang
 - ~~**Katalog `iconKey` habit final**~~ — **selesai**: allowlist 13 ikon ditegakkan di server (§3.2).
 - **Definisi streak sholat** — hari "lengkap" = 5/5, atau streak per `prayerKey`? Belum ditambahkan ke response v1; tentukan sebelum menambah field `streak` di §3.6.
 - **Reminder habit** — apakah jenis reminder baru `habit` butuh payload/endpoint terpisah, atau cukup menumpang `/reminders` dengan `kind` baru. Penjadwalannya.
-- ~~**Integrasi kalender**~~ — **selesai**: habit dipancarkan lewat array `habits[]` (wire: `docs/core/api-contract.md` §11.3; perilaku: `docs/features/calendar.md` §6.2). Satu query agregat `CalendarListHabitEntries` — filter rentang, status, dan penentuan `done` semuanya di SQL, tanpa N+1 atau agregasi di memori. Hanya habit `source = 'manual'`; `derived_tilawah` tidak dipancarkan karena sudah tercermin sebagai jadwal baca/statistik.
+- ~~**Integrasi kalender**~~ — **selesai**: habit dipancarkan lewat array `habits[]` (wire: `docs/core/api-contract.md` §11.3; perilaku: `docs/features/calendar.md` §6.2). Setiap habit aktif muncul di setiap tanggal; yang belum disentuh tampil `value: 0` / `status: "pending"`. Satu query agregat `CalendarListHabitEntries` — `generate_series` tanggal × habit, `LEFT JOIN` entry, dan penentuan `done` semuanya di SQL, tanpa N+1 atau agregasi di memori. Hanya habit `source = 'manual'`; `derived_tilawah` tidak dipancarkan karena sudah tercermin sebagai jadwal baca/statistik.
 - **Apakah `GET /plans/active` menambah ringkasan habit/sholat** untuk kartu Home, atau kartu Home membaca `GET /habits` terpisah.
 
 ---

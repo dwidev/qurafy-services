@@ -31,9 +31,10 @@ func TestCalendar_HabitDay_EmitsPerDate(t *testing.T) {
 
 	src := &fakeSource{
 		habits: []entity.HabitEntryRow{
-			habitRow("h1", d, "increment", &target, 5, true),
-			habitRow("h2", d, "increment", &target, 2, false),
-			habitRow("h3", d.AddDate(0, 0, 1), "done", nil, 1, true), // hari lain
+			habitRow("h1", d, "increment", &target, 5, true),  // target met
+			habitRow("h2", d, "increment", &target, 2, false), // in progress
+			habitRow("h3", d, "done", nil, 0, false),          // untouched -> pending
+			habitRow("h4", d.AddDate(0, 0, 1), "done", nil, 1, true),
 		},
 	}
 	svc := New(src).WithToday(func(*time.Location) time.Time { return d })
@@ -43,14 +44,17 @@ func TestCalendar_HabitDay_EmitsPerDate(t *testing.T) {
 		t.Fatalf("Day() error = %v", err)
 	}
 
-	if len(resp.Habits) != 2 {
-		t.Fatalf("expected 2 habits on the date, got %d", len(resp.Habits))
+	if len(resp.Habits) != 3 {
+		t.Fatalf("expected 3 habits on the date, got %d", len(resp.Habits))
 	}
 	if resp.Habits[0].Status != "done" {
 		t.Errorf("habits[0].status = %q, want done", resp.Habits[0].Status)
 	}
 	if resp.Habits[1].Status != "inProgress" {
 		t.Errorf("habits[1].status = %q, want inProgress", resp.Habits[1].Status)
+	}
+	if resp.Habits[2].Status != "pending" {
+		t.Errorf("habits[2].status = %q, want pending (untouched habit still shown)", resp.Habits[2].Status)
 	}
 	if resp.Habits[1].Value != 2 || resp.Habits[1].Target == nil || *resp.Habits[1].Target != 5 {
 		t.Errorf("increment progress not carried: %+v", resp.Habits[1])

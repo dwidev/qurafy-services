@@ -141,10 +141,10 @@ type MonthDay struct {
 	Totals    DayTotals       `json:"totals"`
 }
 
-// HabitItem is one habit's completion/increment row on a single date. Unlike a
-// schedule it carries no Quran position: only identity and progress. Anti-guilt
-// (habit.md §9): there is no "missed" — a habit simply has no row on dates it
-// was not touched.
+// HabitItem is one habit's completion/increment row on a single date. Every
+// active manual habit appears on every date, so a habit with no entry shows
+// value 0 / status "pending". Unlike a schedule it carries no Quran position.
+// Anti-guilt (habit.md §9): there is no "missed".
 type HabitItem struct {
 	ID      string `json:"id"`
 	Title   string `json:"title"`
@@ -152,7 +152,7 @@ type HabitItem struct {
 	Mode    string `json:"mode"` // "done" | "increment"
 	Value   int    `json:"value"`
 	Target  *int   `json:"target"` // null for "done" mode
-	Status  string `json:"status"` // "done" | "inProgress"
+	Status  string `json:"status"` // "done" | "inProgress" | "pending"
 }
 
 type MonthSchedule struct {

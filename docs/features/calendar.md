@@ -80,11 +80,12 @@ Porsi yang dipancarkan per grup:
 | `open_for_relay = true` (porsi terbuka, siapa pun pemegangnya) | ya — cermin `openRelayCount` §3.20.3 |
 | porsi milik anggota lain, tidak terbuka | tidak |
 
-**Habit** diikutkan bila `habits.status = 'active'` dan `source = 'manual'`, dan hanya pada tanggal
-yang punya `habit_entries`. Satu baris per habit per tanggal. Habit `derived_tilawah` tidak
-dipancarkan: nilainya disintesis dari sesi baca, dan sesi baca sudah tampil sebagai jadwal /
-statistik harian. Tidak ada status `missed` untuk habit — hari tanpa entry hanya tidak muncul.
-Agregasi (filter + penentuan `done`) dilakukan di SQL, bukan di memori.
+**Habit** diikutkan bila `habits.status = 'active'` dan `source = 'manual'`, dan muncul di **setiap**
+tanggal dalam rentang — satu baris per habit per tanggal. Habit tanpa entry tetap tampil dengan
+`value: 0`, `status: "pending"`. Habit `derived_tilawah` tidak dipancarkan: nilainya disintesis dari
+sesi baca, dan sesi baca sudah tampil sebagai jadwal / statistik harian. Tidak ada status `missed`
+untuk habit. Agregasi (`generate_series` tanggal × habit, `LEFT JOIN` entry, penentuan `done`) dilakukan
+di SQL, bukan di memori.
 
 ### 3.2 Status harian (turunan, tidak dipersist)
 
@@ -412,8 +413,9 @@ kosong.
 ### 6.2 Field `habits[]`
 
 Habit harian dipancarkan terpisah dari `schedules[]` — bentuknya bukan posisi ayat, jadi ia punya
-array sendiri. Satu baris per habit aktif (`source = "manual"`) yang punya entry pada tanggal itu;
-`derived_tilawah` tidak muncul (sudah tercermin sebagai jadwal baca / statistik harian).
+array sendiri. **Setiap** habit aktif (`source = "manual"`) muncul di **setiap** tanggal dalam
+rentang; habit tanpa entry tampil dengan `value: 0`, `status: "pending"`. Habit `derived_tilawah`
+tidak muncul (sudah tercermin sebagai jadwal baca / statistik harian).
 
 | Field | Tipe | Keterangan |
 | --- | --- | --- |
@@ -421,14 +423,15 @@ array sendiri. Satu baris per habit aktif (`source = "manual"`) yang punya entry
 | `title` | string | Nama habit |
 | `iconKey` | string | Kunci ikon katalog habit |
 | `mode` | string | `done` \| `increment` |
-| `value` | int | Hitungan hari itu |
+| `value` | int | Hitungan hari itu; `0` bila belum disentuh |
 | `target` | int \| null | Kuota mode `increment`; `null` untuk mode `done` |
-| `status` | string | `done` \| `inProgress`. **Tidak ada `missed`** — hari tanpa entry tidak menghasilkan baris |
+| `status` | string | `done` \| `inProgress` \| `pending`. **Tidak ada `missed`** |
 
-Agregasi dilakukan **di SQL** (`CalendarListHabitEntries`): filter rentang tanggal, status habit,
-dan penentuan `done` semua di database. Server hanya membentuk response — tidak ada N+1 atau
-penghitungan status di memori. `status` = `done` bila `mode done` dan `value >= 1`, atau `mode
-increment` dan `value >= target` (atau `value > 0` bila `target` null); selain itu `inProgress`.
+Agregasi dilakukan **di SQL** (`CalendarListHabitEntries`): `generate_series` tanggal × habit aktif
+di-`LEFT JOIN` ke `habit_entries`, dan penentuan `done` ada di `CASE` SQL. Server hanya membentuk
+response — tidak ada N+1 atau penghitungan status di memori. `status` = `done` bila target tercapai
+(`mode done` dan `value >= 1`, atau `mode increment` dan `value >= target`); `inProgress` bila
+`0 < value < target`; `pending` bila `value = 0`.
 
 Di `/calendar` (bulanan) dan `/calendar/week`, habit hanya menandai hari: `days[].habits[]` per
 tanggal, `systems` memuat `"habit"`, dan `hasContent` menjadi `true`. Habit tidak menyumbang strip

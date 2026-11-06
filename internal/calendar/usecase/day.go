@@ -416,13 +416,16 @@ func groupHabitEntriesByDate(entries []entity.HabitEntryRow) map[string][]entity
 	return byDate
 }
 
-// buildHabitItems maps source rows to the wire shape. A row always exists when
-// the habit was touched that date, so the only non-done state is "inProgress".
+// buildHabitItems maps source rows to the wire shape. Every active habit yields
+// a row for every date, so value 0 is "pending", 0<value<target is
+// "inProgress", and a met target is "done". There is no "missed".
 func buildHabitItems(entries []entity.HabitEntryRow) []entity.HabitItem {
 	items := make([]entity.HabitItem, 0, len(entries))
 	for _, e := range entries {
-		status := "done"
-		if !e.IsDone {
+		status := "pending"
+		if e.IsDone {
+			status = "done"
+		} else if e.Value > 0 {
 			status = "inProgress"
 		}
 		items = append(items, entity.HabitItem{

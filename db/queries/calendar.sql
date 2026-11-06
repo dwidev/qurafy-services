@@ -90,30 +90,35 @@ WHERE user_id = $1 AND activity_date >= $2 AND activity_date <= $3
 ORDER BY activity_date;
 
 -- name: CalendarListHabitEntries :many
--- Habit completion/increment rows per date, scoped to the user's active manual
--- habits. The done flag is decided in SQL (same rule as ListHabitStreaks) so the
--- calendar never re-derives it in Go. derived_tilawah is excluded: its "entries"
--- are synthesized from reading sessions, already shown as plan schedules / stats.
+-- Every active manual habit for every date in the range, left-joined to that
+-- date's entry. A date with no entry still yields a row (value 0) so the
+-- calendar shows the full habit checklist, not only touched habits. The done
+-- flag is decided in SQL (same rule as ListHabitStreaks) so the calendar never
+-- re-derives it in Go. derived_tilawah is excluded: its "entries" are
+-- synthesized from reading sessions, already shown as plan schedules / stats.
 SELECT
-    e.habit_id,
-    e.entry_date,
+    h.id AS habit_id,
+    d.entry_date::date AS entry_date,
     h.title,
     h.icon_key,
     h.mode,
     h.target,
-    e.value,
-    (h.mode = 'done' AND e.value >= 1)
-        OR (h.mode = 'increment' AND (
-            (h.target IS NOT NULL AND e.value >= h.target)
-            OR (h.target IS NULL AND e.value > 0)
-        )) AS is_done
-FROM habit_entries e
-JOIN habits h ON h.id = e.habit_id
-WHERE h.user_id = $1
-  AND h.status = 'active'
-  AND h.source = 'manual'
-  AND e.entry_date BETWEEN $2 AND $3
-ORDER BY e.entry_date, h.is_pinned DESC, h.created_at ASC;
+    COALESCE(e.value, 0)::int AS value,
+    CASE
+        WHEN h.mode = 'done' THEN COALESCE(e.value, 0) >= 1
+        WHEN h.mode = 'increment' AND h.target IS NOT NULL THEN COALESCE(e.value, 0) >= h.target
+        WHEN h.mode = 'increment' AND h.target IS NULL THEN COALESCE(e.value, 0) > 0
+        ELSE false
+    END AS is_done
+FROM generate_series(sqlc.arg(from_date)::date, sqlc.arg(to_date)::date, '1 day') AS d(entry_date)
+JOIN habits h
+    ON h.user_id = $1
+   AND h.status = 'active'
+   AND h.source = 'manual'
+LEFT JOIN habit_entries e
+    ON e.habit_id = h.id
+   AND e.entry_date = d.entry_date::date
+ORDER BY d.entry_date, h.is_pinned DESC, h.created_at ASC;
 
 -- name: CalendarListGroupInfos :many
 -- Info grup aktif yang user ikuti (aktif atau punya porsi done).

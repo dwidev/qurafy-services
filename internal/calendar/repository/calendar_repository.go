@@ -237,9 +237,9 @@ func (r *Repository) ListHabitEntries(ctx context.Context, userID string, from, 
 
 	q := generated.New(r.db)
 	rows, err := q.CalendarListHabitEntries(ctx, generated.CalendarListHabitEntriesParams{
-		UserID:      uid,
-		EntryDate:   date(from),
-		EntryDate_2: date(to),
+		UserID:   uid,
+		FromDate: date(from),
+		ToDate:   date(to),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("calendar list habit entries: %w", err)
@@ -255,7 +255,7 @@ func (r *Repository) ListHabitEntries(ctx context.Context, userID string, from, 
 			Mode:      row.Mode,
 			Target:    int4(row.Target),
 			Value:     int(row.Value),
-			IsDone:    row.IsDone.Bool,
+			IsDone:    row.IsDone,
 		})
 	}
 
