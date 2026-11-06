@@ -579,7 +579,7 @@ Harus diselesaikan sebelum implementasi; spesifikasi ini sengaja tidak mengarang
 - ~~**Katalog `iconKey` habit final**~~ — **selesai**: allowlist 13 ikon ditegakkan di server (§3.2).
 - **Definisi streak sholat** — hari "lengkap" = 5/5, atau streak per `prayerKey`? Belum ditambahkan ke response v1; tentukan sebelum menambah field `streak` di §3.6.
 - **Reminder habit** — apakah jenis reminder baru `habit` butuh payload/endpoint terpisah, atau cukup menumpang `/reminders` dengan `kind` baru. Penjadwalannya.
-- **Integrasi kalender** — bentuk `system: "habit"` pada `/calendar` (§11): field apa yang dipancarkan, dan apakah memakai agregat terpisah untuk menghindari N+1.
+- ~~**Integrasi kalender**~~ — **selesai**: habit dipancarkan lewat array `habits[]` (wire: `docs/core/api-contract.md` §11.3; perilaku: `docs/features/calendar.md` §6.2). Satu query agregat `CalendarListHabitEntries` — filter rentang, status, dan penentuan `done` semuanya di SQL, tanpa N+1 atau agregasi di memori. Hanya habit `source = 'manual'`; `derived_tilawah` tidak dipancarkan karena sudah tercermin sebagai jadwal baca/statistik.
 - **Apakah `GET /plans/active` menambah ringkasan habit/sholat** untuk kartu Home, atau kartu Home membaca `GET /habits` terpisah.
 
 ---
@@ -630,7 +630,7 @@ Urutan fase disusun supaya tiap fase bisa diverifikasi sebelum lanjut. Centang s
 - [x] Derivasi tilawah dibaca dari read model `user_daily_reading_stats` (`session_count > 0`) via query sendiri — tidak perlu adapter lintas domain dan tidak ada import domain lain.
 - [x] Timezone: `X-Timezone` → context `timeutil` (`Asia/Jakarta` fallback), konsisten dengan kalender.
 - [ ] Putuskan & implementasi sumber jam sholat (server menyuplai, atau tegaskan habit tidak menyimpan jam sama sekali).
-- [ ] (Opsional, sesuai keputusan §11) integrasi `/calendar` `system:"habit"` dan ringkasan di `/plans/active`.
+- [x] Integrasi `/calendar`: habit dipancarkan lewat `habits[]` (day/month), `systems: "habit"` (week), satu query agregat SQL. Ringkasan di `/plans/active` tetap opsional.
 
 ### Fase 6 — Observability & dokumentasi
 

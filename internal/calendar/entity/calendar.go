@@ -126,6 +126,7 @@ type DayResponse struct {
 	WeekStart string        `json:"weekStart"`
 	Timezone  string        `json:"timezone"`
 	Schedules []DaySchedule `json:"schedules"`
+	Habits    []HabitItem   `json:"habits"`
 	Counts    Counts        `json:"counts"`
 	GroupInfo *GroupInfo    `json:"groupInfo"`
 	Plans     []PlanInfo    `json:"plans"`
@@ -136,7 +137,22 @@ type MonthDay struct {
 	Date      string          `json:"date"`
 	IsToday   bool            `json:"isToday"`
 	Schedules []MonthSchedule `json:"schedules"`
+	Habits    []HabitItem     `json:"habits"`
 	Totals    DayTotals       `json:"totals"`
+}
+
+// HabitItem is one habit's completion/increment row on a single date. Unlike a
+// schedule it carries no Quran position: only identity and progress. Anti-guilt
+// (habit.md §9): there is no "missed" — a habit simply has no row on dates it
+// was not touched.
+type HabitItem struct {
+	ID      string `json:"id"`
+	Title   string `json:"title"`
+	IconKey string `json:"iconKey"`
+	Mode    string `json:"mode"` // "done" | "increment"
+	Value   int    `json:"value"`
+	Target  *int   `json:"target"` // null for "done" mode
+	Status  string `json:"status"` // "done" | "inProgress"
 }
 
 type MonthSchedule struct {
@@ -321,6 +337,19 @@ type DailyStatRow struct {
 	IsTargetMet          bool
 }
 
+// HabitEntryRow is one source row: a habit's entry on one local date, with the
+// done flag already decided in SQL.
+type HabitEntryRow struct {
+	HabitID   string
+	EntryDate time.Time
+	Title     string
+	IconKey   string
+	Mode      string
+	Target    *int
+	Value     int
+	IsDone    bool
+}
+
 type GroupInfoRow struct {
 	GroupID      string
 	Name         string
@@ -369,5 +398,6 @@ type Source interface {
 	ListGroupSlots(ctx context.Context, userID string, from, to time.Time) ([]GroupSlot, error)
 	ListPauses(ctx context.Context, userID string, from, to time.Time) ([]PauseRange, error)
 	ListDailyStats(ctx context.Context, userID string, from, to time.Time) ([]DailyStatRow, error)
+	ListHabitEntries(ctx context.Context, userID string, from, to time.Time) ([]HabitEntryRow, error)
 	ListGroupInfos(ctx context.Context, userID string) ([]GroupInfoRow, error)
 }

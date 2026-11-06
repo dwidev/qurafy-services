@@ -89,6 +89,32 @@ FROM user_daily_reading_stats
 WHERE user_id = $1 AND activity_date >= $2 AND activity_date <= $3
 ORDER BY activity_date;
 
+-- name: CalendarListHabitEntries :many
+-- Habit completion/increment rows per date, scoped to the user's active manual
+-- habits. The done flag is decided in SQL (same rule as ListHabitStreaks) so the
+-- calendar never re-derives it in Go. derived_tilawah is excluded: its "entries"
+-- are synthesized from reading sessions, already shown as plan schedules / stats.
+SELECT
+    e.habit_id,
+    e.entry_date,
+    h.title,
+    h.icon_key,
+    h.mode,
+    h.target,
+    e.value,
+    (h.mode = 'done' AND e.value >= 1)
+        OR (h.mode = 'increment' AND (
+            (h.target IS NOT NULL AND e.value >= h.target)
+            OR (h.target IS NULL AND e.value > 0)
+        )) AS is_done
+FROM habit_entries e
+JOIN habits h ON h.id = e.habit_id
+WHERE h.user_id = $1
+  AND h.status = 'active'
+  AND h.source = 'manual'
+  AND e.entry_date BETWEEN $2 AND $3
+ORDER BY e.entry_date, h.is_pinned DESC, h.created_at ASC;
+
 -- name: CalendarListGroupInfos :many
 -- Info grup aktif yang user ikuti (aktif atau punya porsi done).
 -- target_start_*/target_end_* nullable (mode bersama belum dipakai) — dipakai

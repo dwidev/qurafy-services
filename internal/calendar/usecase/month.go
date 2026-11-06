@@ -21,7 +21,7 @@ func (s *Service) Month(ctx context.Context, userID string, from, to time.Time, 
 
 	today := s.today(loc)
 
-	plan, schedules, slots, pauses, stats, groupInfos, err := s.fetchAll(ctx, userID, from, to)
+	plan, schedules, slots, pauses, stats, habits, groupInfos, err := s.fetchAll(ctx, userID, from, to)
 	if err != nil {
 		return entity.MonthResponse{}, err
 	}
@@ -37,6 +37,7 @@ func (s *Service) Month(ctx context.Context, userID string, from, to time.Time, 
 	// the rows the old per-day scan selected.
 	schedulesByDate := groupSchedulesByDate(schedules)
 	slotsByDate := groupSlotsByDate(slots)
+	habitsByDate := groupHabitEntriesByDate(habits)
 
 	planName := ""
 	if plan != nil {
@@ -104,6 +105,7 @@ func (s *Service) Month(ctx context.Context, userID string, from, to time.Time, 
 			Date:      dateKey,
 			IsToday:   isToday,
 			Schedules: daySchedules,
+			Habits:    buildHabitItems(habitsByDate[dateKey]),
 			Totals:    totals,
 		})
 

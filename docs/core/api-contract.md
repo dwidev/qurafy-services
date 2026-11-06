@@ -5050,9 +5050,12 @@ Berlaku di ketiga endpoint.
 | Jam slot personal | Selalu `null`. Hanya `prayerWindow` (key saja, tanpa label) |
 | Zona waktu | Header `X-Timezone` → `users.timezone` → `Asia/Jakarta`. Header invalid **diabaikan**, bukan `400` |
 | Tulis | Kalender tidak pernah menulis; `Idempotency-Key` tidak berefek |
+| Habit | Satu baris per habit aktif `source = 'manual'` yang punya `habit_entries` pada tanggal itu. Diagregasi di SQL; `done` ditentukan server (`mode done`: `value >= 1`; `mode increment`: `value >= target`, atau `value > 0` bila tanpa target) |
 
-**Nilai `system`:** `personalPlan` (plan khatam pribadi), `group` (Khatam Bareng).
-`habit` **dicadangkan** di kontrak tetapi belum pernah dipancarkan: Habit Tracker sudah punya endpoint sendiri (§12), tetapi marka habit di kalender (`system: "habit"`) belum dibangun.
+**Nilai `system`:** `personalPlan` (plan khatam pribadi), `group` (Khatam Bareng),
+`habit` (habit harian). Habit `derived_tilawah` tidak dipancarkan — nilainya sudah tercermin
+sebagai jadwal baca / statistik harian. Habit tidak punya status `missed`: hanya `done` dan
+`inProgress` (hari tanpa entry tidak menghasilkan baris).
 
 **Label interval sholat** (`Ba'da Subuh`) dan **jam sholat** tidak dikirim server — itu tanggung
 jawab klien. Server hanya mengirim key `prayerWindow`.
@@ -5100,12 +5103,24 @@ jawab klien. Server hanya mengirim key `prayerWindow`.
             "juz": null
           }
         ],
+        "habits": [
+          {
+            "id": "6d1a9c2e-1111-4a2b-8c3d-000000000001",
+            "title": "Tilawah Al-Qur'an",
+            "iconKey": "bookOpen",
+            "mode": "increment",
+            "value": 5,
+            "target": 5,
+            "status": "done"
+          }
+        ],
         "totals": { "seconds": 900, "minutes": 15, "hours": 0.2, "pagesRead": 4, "isTargetMet": true }
       },
       {
         "date": "2026-10-13",
         "isToday": false,
         "schedules": [],
+        "habits": [],
         "totals": { "seconds": 0, "minutes": 0, "hours": 0, "pagesRead": 0, "isTargetMet": false }
       }
     ]
@@ -5118,6 +5133,7 @@ jawab klien. Server hanya mengirim key `prayerWindow`.
 | `days` | array | **Selalu lengkap** `from`…`to`, tanpa lubang, urut naik |
 | `days[].schedules` | array | **Tidak pernah `null`**; kosong = `[]` |
 | `days[].schedules[].juz` | object \| null | `null` bila slot tidak mulai di awal juz |
+| `days[].habits` | array | **Tidak pernah `null`**; kosong = `[]`. Satu baris per habit yang punya entry di tanggal itu |
 | `days[].totals` | object | Rollup `user_daily_reading_stats` (personal + group). Hari tanpa rollup → nol |
 
 `schedules` di sini hanya **penanda hari** — tanpa posisi ayat, `startTime`, `member`, atau
@@ -5158,7 +5174,7 @@ jawab klien. Server hanya mengirim key `prayerWindow`.
         "dayName": "Sen",
         "isToday": true,
         "hasContent": true,
-        "systems": ["personalPlan", "group"],
+        "systems": ["personalPlan", "group", "habit"],
         "juz": { "label": "Juz 2", "juz": 2 }
       },
       {
@@ -5178,8 +5194,8 @@ jawab klien. Server hanya mengirim key `prayerWindow`.
 | --- | --- |
 | `days` | **Tepat 7 entri**; `weekStart` selalu Senin, `weekEnd` selalu Minggu |
 | `dayName` | Teks siap tampil `Sen`…`Min`; server yang menentukan indeks Senin |
-| `systems` | Unik per hari; `[]` bila tidak ada jadwal |
-| `juz` | Strip **pertama** hari itu (personal diutamakan, lalu grup) |
+| `systems` | Unik per hari; `[]` bila tidak ada jadwal. `habit` muncul bila ada habit entry hari itu |
+| `juz` | Strip **pertama** hari itu (personal diutamakan, lalu grup); habit tidak menyumbang strip |
 | `hasContent` | `true` bila `systems` tidak kosong |
 
 **Error:** sama dengan §11.1 (`INVALID_DATE_RANGE` untuk `date`/`weekOffset` tidak sah).
@@ -5260,6 +5276,26 @@ jawab klien. Server hanya mengirim key `prayerWindow`.
         "deepLink": { "kind": "groupSlot", "groupId": "9a3e5c2d-2222-4b3c-9d4e-000000000002", "slotId": "c1a2f3b4-4444-4d6a-9e7c-000000000004" }
       }
     ],
+    "habits": [
+      {
+        "id": "6d1a9c2e-1111-4a2b-8c3d-000000000001",
+        "title": "Tilawah Al-Qur'an",
+        "iconKey": "bookOpen",
+        "mode": "increment",
+        "value": 5,
+        "target": 5,
+        "status": "done"
+      },
+      {
+        "id": "6d1a9c2e-2222-4a2b-8c3d-000000000002",
+        "title": "Minum air",
+        "iconKey": "droplet",
+        "mode": "increment",
+        "value": 2,
+        "target": 8,
+        "status": "inProgress"
+      }
+    ],
     "counts": { "total": 2, "completed": 0, "remaining": 2, "missed": 0 },
     "groupInfo": { "groupId": "9a3e5c2d-2222-4b3c-9d4e-000000000002", "memberCount": 30, "dailyTargetPages": 4 },
     "plans": [
@@ -5275,7 +5311,7 @@ jawab klien. Server hanya mengirim key `prayerWindow`.
 | Field | personal | group | Keterangan |
 | --- | --- | --- | --- |
 | `id` | `scheduleId` | `slotId` | |
-| `system` | `personalPlan` | `group` | `habit` dicadangkan |
+| `system` | `personalPlan` | `group` | Habit punya array sendiri, lihat `habits[]` |
 | `sourceId` / `sourceName` | `planId` / nama plan | `groupId` / nama grup | |
 | `title` | `Hal. 29–32` | `Porsi 3` | Diturunkan, bukan teks bebas |
 | `status` | `completed`/`missed`/`today`/`upcoming`/`paused` | `scheduled`/`taken`/`done`/`missed`, plus `paused` bila grup belum mulai | |
@@ -5293,6 +5329,20 @@ jawab klien. Server hanya mengirim key `prayerWindow`.
 
 **Urutan `schedules[]`:** yang punya `startTime` dulu (naik), lalu personal menurut `startedAt`,
 lalu `sourceId` + `id` naik. Deterministik.
+
+**Field `habits[]`:** satu baris per habit aktif (`source = "manual"`) yang punya entry pada
+tanggal itu, urut `isPinned` desc lalu `createdAt`. Terpisah dari `schedules[]` dan **tidak**
+dihitung ke `counts`. `derived_tilawah` tidak pernah muncul.
+
+| Field | Tipe | Keterangan |
+| --- | --- | --- |
+| `id` | string | ID habit |
+| `title` | string | Nama habit |
+| `iconKey` | string | Kunci ikon katalog habit |
+| `mode` | string | `done` \| `increment` |
+| `value` | int | Hitungan hari itu |
+| `target` | int \| null | Kuota harian mode `increment`; `null` untuk mode `done` |
+| `status` | string | `done` (tuntas) \| `inProgress` (mode `increment`, belum mencapai target). Tidak ada `missed` |
 
 **`groupInfo.dailyTargetPages`** diturunkan dari rentang ayat target grup ÷ jumlah porsi ÷ 10 ayat
 per halaman, dibulatkan ke atas (minimal 1). Bernilai `0` bila grup belum punya target ayat.

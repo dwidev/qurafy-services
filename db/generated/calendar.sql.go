@@ -273,6 +273,79 @@ func (q *Queries) CalendarListGroupSlots(ctx context.Context, arg CalendarListGr
 	return items, nil
 }
 
+const calendarListHabitEntries = `-- name: CalendarListHabitEntries :many
+SELECT
+    e.habit_id,
+    e.entry_date,
+    h.title,
+    h.icon_key,
+    h.mode,
+    h.target,
+    e.value,
+    (h.mode = 'done' AND e.value >= 1)
+        OR (h.mode = 'increment' AND (
+            (h.target IS NOT NULL AND e.value >= h.target)
+            OR (h.target IS NULL AND e.value > 0)
+        )) AS is_done
+FROM habit_entries e
+JOIN habits h ON h.id = e.habit_id
+WHERE h.user_id = $1
+  AND h.status = 'active'
+  AND h.source = 'manual'
+  AND e.entry_date BETWEEN $2 AND $3
+ORDER BY e.entry_date, h.is_pinned DESC, h.created_at ASC
+`
+
+type CalendarListHabitEntriesParams struct {
+	UserID      pgtype.UUID
+	EntryDate   pgtype.Date
+	EntryDate_2 pgtype.Date
+}
+
+type CalendarListHabitEntriesRow struct {
+	HabitID   pgtype.UUID
+	EntryDate pgtype.Date
+	Title     string
+	IconKey   string
+	Mode      string
+	Target    pgtype.Int4
+	Value     int32
+	IsDone    pgtype.Bool
+}
+
+// Habit completion/increment rows per date, scoped to the user's active manual
+// habits. The done flag is decided in SQL (same rule as ListHabitStreaks) so the
+// calendar never re-derives it in Go. derived_tilawah is excluded: its "entries"
+// are synthesized from reading sessions, already shown as plan schedules / stats.
+func (q *Queries) CalendarListHabitEntries(ctx context.Context, arg CalendarListHabitEntriesParams) ([]CalendarListHabitEntriesRow, error) {
+	rows, err := q.db.Query(ctx, calendarListHabitEntries, arg.UserID, arg.EntryDate, arg.EntryDate_2)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CalendarListHabitEntriesRow
+	for rows.Next() {
+		var i CalendarListHabitEntriesRow
+		if err := rows.Scan(
+			&i.HabitID,
+			&i.EntryDate,
+			&i.Title,
+			&i.IconKey,
+			&i.Mode,
+			&i.Target,
+			&i.Value,
+			&i.IsDone,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const calendarListPauses = `-- name: CalendarListPauses :many
 SELECT pp.id, pp.plan_id, pp.sequence, pp.start_date, pp.end_date
 FROM plan_pauses pp

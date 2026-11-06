@@ -229,6 +229,39 @@ func (r *Repository) ListDailyStats(ctx context.Context, userID string, from, to
 	return result, nil
 }
 
+func (r *Repository) ListHabitEntries(ctx context.Context, userID string, from, to time.Time) ([]entity.HabitEntryRow, error) {
+	uid, err := parseUUID(userID)
+	if err != nil {
+		return nil, nil
+	}
+
+	q := generated.New(r.db)
+	rows, err := q.CalendarListHabitEntries(ctx, generated.CalendarListHabitEntriesParams{
+		UserID:      uid,
+		EntryDate:   date(from),
+		EntryDate_2: date(to),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("calendar list habit entries: %w", err)
+	}
+
+	result := make([]entity.HabitEntryRow, 0, len(rows))
+	for _, row := range rows {
+		result = append(result, entity.HabitEntryRow{
+			HabitID:   uuid.UUID(row.HabitID.Bytes).String(),
+			EntryDate: row.EntryDate.Time,
+			Title:     row.Title,
+			IconKey:   row.IconKey,
+			Mode:      row.Mode,
+			Target:    int4(row.Target),
+			Value:     int(row.Value),
+			IsDone:    row.IsDone.Bool,
+		})
+	}
+
+	return result, nil
+}
+
 func (r *Repository) ListGroupInfos(ctx context.Context, userID string) ([]entity.GroupInfoRow, error) {
 	uid, err := parseUUID(userID)
 	if err != nil {

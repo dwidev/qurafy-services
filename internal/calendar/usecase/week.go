@@ -22,13 +22,14 @@ func (s *Service) Week(ctx context.Context, userID string, refDate time.Time, we
 	}
 	from, to := weekStart, weekStart.AddDate(0, 0, 6)
 
-	_, schedules, slots, pauses, _, groupInfos, err := s.fetchAll(ctx, userID, from, to)
+	_, schedules, slots, pauses, _, habits, groupInfos, err := s.fetchAll(ctx, userID, from, to)
 	if err != nil {
 		return entity.WeekResponse{}, err
 	}
 
 	pauseSet := buildPauseSet(pauses, from, to)
 	groupMap := buildGroupMap(groupInfos)
+	habitsByDate := groupHabitEntriesByDate(habits)
 
 	weekDays := make([]entity.WeekDay, 0, 7)
 	d := from
@@ -62,6 +63,10 @@ func (s *Service) Week(ctx context.Context, userID string, refDate time.Time, we
 			}
 		}
 
+		if len(habitsByDate[dateKey]) > 0 {
+			systemSet["habit"] = true
+		}
+
 		_ = pauseSet
 		_ = groupMap
 
@@ -71,6 +76,9 @@ func (s *Service) Week(ctx context.Context, userID string, refDate time.Time, we
 		}
 		if systemSet["group"] {
 			systems = append(systems, "group")
+		}
+		if systemSet["habit"] {
+			systems = append(systems, "habit")
 		}
 
 		weekDays = append(weekDays, entity.WeekDay{

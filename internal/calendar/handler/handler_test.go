@@ -37,6 +37,10 @@ func (stubSource) ListDailyStats(context.Context, string, time.Time, time.Time) 
 	return nil, nil
 }
 
+func (stubSource) ListHabitEntries(context.Context, string, time.Time, time.Time) ([]entity.HabitEntryRow, error) {
+	return nil, nil
+}
+
 func (stubSource) ListGroupInfos(context.Context, string) ([]entity.GroupInfoRow, error) {
 	return nil, nil
 }

@@ -80,6 +80,12 @@ Porsi yang dipancarkan per grup:
 | `open_for_relay = true` (porsi terbuka, siapa pun pemegangnya) | ya — cermin `openRelayCount` §3.20.3 |
 | porsi milik anggota lain, tidak terbuka | tidak |
 
+**Habit** diikutkan bila `habits.status = 'active'` dan `source = 'manual'`, dan hanya pada tanggal
+yang punya `habit_entries`. Satu baris per habit per tanggal. Habit `derived_tilawah` tidak
+dipancarkan: nilainya disintesis dari sesi baca, dan sesi baca sudah tampil sebagai jadwal /
+statistik harian. Tidak ada status `missed` untuk habit — hari tanpa entry hanya tidak muncul.
+Agregasi (filter + penentuan `done`) dilakukan di SQL, bukan di memori.
+
 ### 3.2 Status harian (turunan, tidak dipersist)
 
 | Nilai | Arti |
@@ -198,6 +204,8 @@ termasuk dengan menebak id. Porsi milik anggota lain hanya muncul bila `open_for
 - `totals` memakai bentuk `Duration` analitik (§8.1). Diambil dari `user_daily_reading_stats`
   scope `personal` + `group`; hari tanpa rollup → nol. `isTargetMet` hanya dari segmen personal
   (§8.1, BR-GROUP-12).
+- `days[].habits` berisi baris habit pada tanggal itu (lihat §6.2); selalu `[]` bila tidak ada,
+  tidak pernah `null`. Habit tidak memengaruhi `totals` maupun `schedules`.
 
 **Error:**
 
@@ -266,10 +274,12 @@ termasuk dengan menebak id. Porsi milik anggota lain hanya muncul bila `open_for
 
 - `days` **selalu tepat 7 entri**; `weekStart` selalu Senin, `weekEnd` selalu Minggu.
 - `dayName` teks siap tampil (`Sen`…`Min`) — server yang menentukan indeks Senin, bukan locale klien.
-- `systems` unik dari sistem yang punya jadwal hari itu; `[]` bila tidak ada.
+- `systems` unik dari sistem yang punya jadwal hari itu; `[]` bila tidak ada. `habit` ikut bila
+  ada habit entry pada hari itu.
 - `juz` adalah strip **pertama** hari itu (personal diutamakan, lalu grup) karena strip hanya
   punya satu baris. Daftar strip lengkap ada di `/calendar`.
-- `hasContent` = `len(systems) > 0` — pengganti `bulletCount` yang dihapus (#1).
+- `hasContent` = `len(systems) > 0` — pengganti `bulletCount` yang dihapus (#1). Habit ikut
+  membuat `hasContent` menjadi `true`.
 
 **Error:** sama dengan §4 (`INVALID_DATE_RANGE` untuk `date`/`weekOffset` tidak sah).
 
@@ -366,7 +376,7 @@ termasuk dengan menebak id. Porsi milik anggota lain hanya muncul bila `open_for
 | Field | personal | group | Keterangan |
 | --- | --- | --- | --- |
 | `id` | `scheduleId` | `slotId` | |
-| `system` | `personalPlan` | `group` | `habit` dicadangkan, belum pernah dipancarkan |
+| `system` | `personalPlan` | `group` | `habit` dipancarkan lewat array `habits[]` (§6.2), bukan `schedules[]` |
 | `sourceId` / `sourceName` | `planId` / nama plan | `groupId` / nama grup | |
 | `title` | `Hal. 25–28` | `Porsi 3` | Diturunkan, bukan teks bebas |
 | `subtitle` | `QS. Al-Baqarah: 142–176 · Juz 2` | sama | |
@@ -397,7 +407,32 @@ termasuk dengan menebak id. Porsi milik anggota lain hanya muncul bila `open_for
 kosong.
 
 **`counts`:** `total` = `len(schedules)`; `completed` = status `done`/`completed`;
-`missed` = `missed`; `remaining` = `total − completed − missed`.
+`missed` = `missed`; `remaining` = `total − completed − missed`. Habit **tidak** ikut dihitung.
+
+### 6.2 Field `habits[]`
+
+Habit harian dipancarkan terpisah dari `schedules[]` — bentuknya bukan posisi ayat, jadi ia punya
+array sendiri. Satu baris per habit aktif (`source = "manual"`) yang punya entry pada tanggal itu;
+`derived_tilawah` tidak muncul (sudah tercermin sebagai jadwal baca / statistik harian).
+
+| Field | Tipe | Keterangan |
+| --- | --- | --- |
+| `id` | string | ID habit |
+| `title` | string | Nama habit |
+| `iconKey` | string | Kunci ikon katalog habit |
+| `mode` | string | `done` \| `increment` |
+| `value` | int | Hitungan hari itu |
+| `target` | int \| null | Kuota mode `increment`; `null` untuk mode `done` |
+| `status` | string | `done` \| `inProgress`. **Tidak ada `missed`** — hari tanpa entry tidak menghasilkan baris |
+
+Agregasi dilakukan **di SQL** (`CalendarListHabitEntries`): filter rentang tanggal, status habit,
+dan penentuan `done` semua di database. Server hanya membentuk response — tidak ada N+1 atau
+penghitungan status di memori. `status` = `done` bila `mode done` dan `value >= 1`, atau `mode
+increment` dan `value >= target` (atau `value > 0` bila `target` null); selain itu `inProgress`.
+
+Di `/calendar` (bulanan) dan `/calendar/week`, habit hanya menandai hari: `days[].habits[]` per
+tanggal, `systems` memuat `"habit"`, dan `hasContent` menjadi `true`. Habit tidak menyumbang strip
+`juz`.
 
 **Error:** `400 INVALID_DATE_RANGE`, `401 UNAUTHORIZED`, `429 TOO_MANY_REQUESTS`,
 `500 INTERNAL_SERVER_ERROR`.
@@ -521,7 +556,6 @@ kalender memfilter `scheduled_date` lintas plan. `group_relay_slots` sudah punya
 
 | Elemen | Alasan | Keputusan |
 | --- | --- | --- |
-| `system: "habit"` | Belum ada sumber data habit | Nilai dicadangkan di kontrak, tidak pernah dipancarkan |
 | Judul kustom (`Al-Kahfi`, `Juz 4 Bareng`) | Tidak ada kolom nama per jadwal/porsi | v1 turunan; kolom baru = keputusan terpisah |
 | Jam sholat | Butuh falak + koordinat | Klien |
 | Label interval (`Ba'da Subuh`) | Keputusan #8 | Klien |
