@@ -36,6 +36,38 @@ CREATE TABLE IF NOT EXISTS habits (
         CHECK (mode <> 'increment' OR (target IS NOT NULL AND target >= 1))
 );
 
+-- Re-apply the category constraint so an already-created table gets the new
+-- enum when this migration is re-run (goose does not re-run edited migrations).
+ALTER TABLE habits DROP CONSTRAINT IF EXISTS habits_category_check;
+
+UPDATE habits SET category = CASE category
+    WHEN 'ibadah' THEN 'worship'
+    WHEN 'olahraga' THEN 'exercise'
+    WHEN 'kesehatan' THEN 'health'
+    WHEN 'tidur' THEN 'sleep'
+    WHEN 'keluarga' THEN 'family'
+    WHEN 'kerja' THEN 'work'
+    WHEN 'sosial' THEN 'social'
+    WHEN 'pagi' THEN 'morning'
+    WHEN 'malam' THEN 'night'
+    WHEN 'makan' THEN 'food'
+    WHEN 'keuangan' THEN 'finance'
+    ELSE category
+END
+WHERE category IN (
+    'ibadah','olahraga','kesehatan','tidur','keluarga','kerja','sosial',
+    'pagi','malam','makan','keuangan'
+);
+
+ALTER TABLE habits ADD CONSTRAINT habits_category_check
+    CHECK (category IN (
+        'prayer','worship','quran','self_care','learning','other',
+        'exercise','health','sleep','family','work','social',
+        'morning','night','food','finance',
+        'hobby','household','creativity','writing','music','hygiene',
+        'reflection','productivity','cooking','language'
+    ));
+
 CREATE INDEX IF NOT EXISTS idx_habits_user_status ON habits(user_id, status);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_habits_user_request
     ON habits(user_id, request_id) WHERE request_id IS NOT NULL;
