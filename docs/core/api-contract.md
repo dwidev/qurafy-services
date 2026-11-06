@@ -114,6 +114,7 @@ Business rule di balik tiap endpoint (kenapa suatu validasi ada, bagaimana cara 
   - [12.5 `GET /api/v1/habits/:id/entries` — Riwayat per habit (berpaginasi)](#125-get-apiv1habitsidentries--riwayat-per-habit-berpaginasi)
   - [12.6 `GET /api/v1/habits/prayers` — Checklist sholat 5 waktu](#126-get-apiv1habitprayers--checklist-sholat-5-waktu)
   - [12.7 `PUT /api/v1/habits/prayers/:prayerKey/entries/:date` — Tandai/batalkan sholat](#127-put-apiv1habitprayersprayerkeyentriesdate--tandaibatalkan-sholat)
+  - [12.8 `DELETE /api/v1/habits/:id` — Hapus permanen habit](#128-delete-apiv1habitsid--hapus-permanen-habit)
 - [9. Endpoint Summary](#9-endpoint-summary)
   - [9.1 Subscription Endpoints (detail)](#91-subscription-endpoints-detail)
 - [10. Standard Error Format](#10-standard-error-format)
@@ -5600,6 +5601,20 @@ Habit `derived_tilawah` menyintesis `entries` dari aktivitas bacaan; pagination 
 | `400` | `INVALID_REQUEST` | `prayerKey` tak dikenal, `date` tidak valid atau masa depan |
 | `401` | `UNAUTHORIZED` | Bearer token tidak ada/tidak sah |
 
+### 12.8 `DELETE /api/v1/habits/:id` — Hapus permanen habit
+
+- **Auth:** API Security Headers + Bearer Token.
+- **Description:** Menghapus habit **permanen**, termasuk seluruh `habit_entries`-nya (cascade). Berbeda dari arsip (`PATCH status:"archived"`) yang mempertahankan history. Menghapus habit `derived_tilawah` membebaskan slot sehingga pengguna bisa membuat habit turunan baru.
+
+**Response `204 No Content`** (tanpa body).
+
+**Error:**
+
+| HTTP | Code | Kapan |
+| --- | --- | --- |
+| `401` | `UNAUTHORIZED` | Bearer token tidak ada/tidak sah |
+| `404` | `HABIT_NOT_FOUND` | Habit tidak ada / bukan milik pemanggil |
+
 ---
 
 ## 9. Endpoint Summary
@@ -5692,6 +5707,7 @@ PUT    /api/v1/habits/:id/entries/:date
 GET    /api/v1/habits/:id/entries?from=:from&to=:to&page=:page&limit=:limit
 GET    /api/v1/habits/prayers?date=:date
 PUT    /api/v1/habits/prayers/:prayerKey/entries/:date
+DELETE /api/v1/habits/:id
 
 # Analytics & Statistics
 GET    /api/v1/analytics?period=:period&days=:days&recentLimit=:recentLimit&month=:month&year=:year&weekOffset=:weekOffset

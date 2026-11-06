@@ -229,6 +229,12 @@ SELECT
     COALESCE(MAX(CASE WHEN last_date >= $2::date - 1 THEN len ELSE 0 END), 0)::int AS streak,
     COALESCE(BOOL_OR(last_date = $2::date), false)::boolean AS done_today;
 
+-- name: DeleteHabit :execrows
+-- Hard delete; habit_entries cascade. Returns rows affected so the usecase can
+-- answer 404 without a separate ownership read.
+DELETE FROM habits
+WHERE id = $1 AND user_id = $2;
+
 -- name: ListPrayerLogsByDate :many
 SELECT prayer_key
 FROM prayer_logs

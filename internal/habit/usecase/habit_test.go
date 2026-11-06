@@ -83,6 +83,18 @@ func (f *fakeRepo) UpdateHabit(_ context.Context, habit entity.Habit) (entity.Ha
 	return habit, nil
 }
 
+func (f *fakeRepo) DeleteHabit(_ context.Context, userID, id string) (bool, error) {
+	habit, ok := f.habits[id]
+	if !ok || habit.UserID != userID {
+		return false, nil
+	}
+
+	delete(f.habits, id)
+	delete(f.entries, id)
+
+	return true, nil
+}
+
 func (f *fakeRepo) ListEntriesForUser(_ context.Context, userID string, status entity.Status, from, to time.Time, limit, offset int) ([]entity.Entry, error) {
 	var out []entity.Entry
 	for id, habit := range f.habits {
@@ -610,6 +622,43 @@ func TestCreateHabit_IdempotentRequestID(t *testing.T) {
 	if first.ID != second.ID {
 		t.Fatalf("expected same habit on retry, got %s and %s", first.ID, second.ID)
 	}
+}
+
+func TestDeleteHabit_HardDeletes(t *testing.T) {
+	repo := newFakeRepo()
+	svc := newService(repo)
+	view, _ := svc.CreateHabit(context.Background(), usecase.CreateHabitInput{
+		UserID: "user-1", Title: "T", IconKey: "book", Category: "quran", Mode: "done",
+	})
+	repo.entries[view.ID] = []entity.Entry{{HabitID: view.ID, Date: date("2026-11-05"), Value: 1}}
+
+	if err := svc.DeleteHabit(context.Background(), "user-1", view.ID); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	if _, ok := repo.habits[view.ID]; ok {
+		t.Fatalf("habit should be gone")
+	}
+	if len(repo.entries[view.ID]) != 0 {
+		t.Fatalf("entries should be gone")
+	}
+}
+
+func TestDeleteHabit_Ownership(t *testing.T) {
+	repo := newFakeRepo()
+	svc := newService(repo)
+	view, _ := svc.CreateHabit(context.Background(), usecase.CreateHabitInput{
+		UserID: "user-1", Title: "T", IconKey: "book", Category: "quran", Mode: "done",
+	})
+
+	err := svc.DeleteHabit(context.Background(), "user-2", view.ID)
+	assertCode(t, err, "HABIT_NOT_FOUND")
+}
+
+func TestDeleteHabit_RejectsEmptyID(t *testing.T) {
+	svc := newService(newFakeRepo())
+
+	err := svc.DeleteHabit(context.Background(), "user-1", " ")
+	assertCode(t, err, "INVALID_REQUEST")
 }
 
 func TestUpdateHabit_DerivedReadOnly(t *testing.T) {

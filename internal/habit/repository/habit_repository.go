@@ -139,6 +139,27 @@ func (r *habitRepository) UpdateHabit(ctx context.Context, habit entity.Habit) (
 	return mapHabit(row), nil
 }
 
+func (r *habitRepository) DeleteHabit(ctx context.Context, userID, id string) (bool, error) {
+	uid, err := parseUUID(userID)
+	if err != nil {
+		return false, err
+	}
+	habitID, err := parseUUID(id)
+	if err != nil {
+		return false, err
+	}
+
+	deleted, err := generated.New(r.pool).DeleteHabit(ctx, generated.DeleteHabitParams{
+		ID:     habitID,
+		UserID: uid,
+	})
+	if err != nil {
+		return false, err
+	}
+
+	return deleted > 0, nil
+}
+
 func (r *habitRepository) ListEntriesForUser(ctx context.Context, userID string, status entity.Status, from, to time.Time, limit, offset int) ([]entity.Entry, error) {
 	uid, err := parseUUID(userID)
 	if err != nil {

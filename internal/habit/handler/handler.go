@@ -158,6 +158,21 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	httpresponse.Success(w, http.StatusOK, view)
 }
 
+func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
+	userID := appmiddleware.UserID(r.Context())
+	if strings.TrimSpace(userID) == "" {
+		httpresponse.AppError(w, apperror.ErrUnauthorized)
+		return
+	}
+
+	if err := h.habits.DeleteHabit(r.Context(), userID, chi.URLParam(r, "id")); err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	httpresponse.NoContent(w)
+}
+
 func (h *Handler) SetEntry(w http.ResponseWriter, r *http.Request) {
 	userID := appmiddleware.UserID(r.Context())
 	if strings.TrimSpace(userID) == "" {

@@ -18,6 +18,9 @@ type Repository interface {
 	GetHabit(ctx context.Context, userID, id string) (entity.Habit, bool, error)
 	InsertHabit(ctx context.Context, habit entity.Habit) (entity.Habit, error)
 	UpdateHabit(ctx context.Context, habit entity.Habit) (entity.Habit, error)
+	// DeleteHabit hard-deletes the habit and its entries; false means no row
+	// matched the owner.
+	DeleteHabit(ctx context.Context, userID, id string) (bool, error)
 
 	ListEntriesForUser(ctx context.Context, userID string, status entity.Status, from, to time.Time, limit, offset int) ([]entity.Entry, error)
 	ListEntries(ctx context.Context, habitID string, from, to time.Time, limit, offset int) ([]entity.Entry, int, error)

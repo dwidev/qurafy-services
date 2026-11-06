@@ -274,7 +274,7 @@ Base path: `/api/v1/habits`. Semua endpoint: **Auth:** API Security Headers + Be
 }
 ```
 
-- `status` hanya boleh berpindah `active ↔ archived` (arsip lunak; history `habit_entries` **tidak dihapus**).
+- `status` hanya boleh berpindah `active ↔ archived` (arsip lunak; history `habit_entries` **tidak dihapus**). Untuk menghapus permanen, gunakan §3.8.
 - Perubahan `target` tidak mengubah `habit_entries` masa lalu; hanya memengaruhi penilaian "done" ke depan.
 - `category` tidak dapat diubah lewat PATCH.
 
@@ -392,6 +392,20 @@ Base path: `/api/v1/habits`. Semua endpoint: **Auth:** API Security Headers + Be
 | `400` | `INVALID_REQUEST` | `prayerKey` tak dikenal, `date` bukan `YYYY-MM-DD` atau di masa depan |
 | `401` | `UNAUTHORIZED`    | Tak ada Bearer token                                                  |
 
+### 3.8 `DELETE /api/v1/habits/:id` — Hapus permanen habit
+
+- **Description:** Menghapus habit **permanen** beserta seluruh `habit_entries`-nya (cascade). Berbeda dari arsip (`PATCH status:"archived"`) yang mempertahankan history. Menghapus habit `derived_tilawah` membebaskan slot sehingga habit turunan baru bisa dibuat.
+- **Auth:** Bearer Token.
+
+**Response `204 No Content`** (tanpa body).
+
+**Error:**
+
+| HTTP  | Code              | Kapan                                             |
+| ----- | ----------------- | ------------------------------------------------- |
+| `401` | `UNAUTHORIZED`    | Tak ada Bearer token                              |
+| `404` | `HABIT_NOT_FOUND` | Habit tidak ada / bukan milik pemanggil           |
+
 ---
 
 ## 4. Business rules & validations
@@ -403,6 +417,7 @@ Base path: `/api/v1/habits`. Semua endpoint: **Auth:** API Security Headers + Be
 5. **Arsip lunak:** `archived` menyembunyikan habit dari daftar aktif tanpa menghapus history. Restore = `PATCH status: "active"`.
 6. **Backend source of truth:** status "done" dan `streak` dihitung server; completion tidak pernah dipercaya dari input request tanpa validasi (konsisten dengan PRD rule 10).
 7. **Sholat adalah katalog tetap, bukan habit:** tidak ada `POST`/`PATCH`/`DELETE` sholat; pengguna hanya menandai selesai. Jatah 5/hari dijamin katalog, bukan baris database (`prayer_logs` sparse).
+8. **Hard delete hanya untuk habit:** `DELETE /habits/:id` menghapus habit + entries permanen. Tidak ada hard delete untuk sholat (katalog tetap).
 
 ---
 

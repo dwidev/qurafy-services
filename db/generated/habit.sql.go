@@ -88,6 +88,26 @@ func (q *Queries) DeleteEntry(ctx context.Context, arg DeleteEntryParams) error 
 	return err
 }
 
+const deleteHabit = `-- name: DeleteHabit :execrows
+DELETE FROM habits
+WHERE id = $1 AND user_id = $2
+`
+
+type DeleteHabitParams struct {
+	ID     pgtype.UUID
+	UserID pgtype.UUID
+}
+
+// Hard delete; habit_entries cascade. Returns rows affected so the usecase can
+// answer 404 without a separate ownership read.
+func (q *Queries) DeleteHabit(ctx context.Context, arg DeleteHabitParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteHabit, arg.ID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deletePrayerLog = `-- name: DeletePrayerLog :exec
 DELETE FROM prayer_logs
 WHERE user_id = $1 AND prayer_date = $2 AND prayer_key = $3

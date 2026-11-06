@@ -254,6 +254,7 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 			habits.Get("/prayers", dependencies.Habit.ListPrayers)
 			habits.With(dependencies.RateLimiter).Put("/prayers/{prayerKey}/entries/{date}", dependencies.Habit.SetPrayerDone)
 			habits.With(dependencies.RateLimiter).Patch("/{id}", dependencies.Habit.Update)
+			habits.With(dependencies.RateLimiter).Delete("/{id}", dependencies.Habit.Delete)
 			habits.With(dependencies.RateLimiter).Put("/{id}/entries/{date}", dependencies.Habit.SetEntry)
 			habits.Get("/{id}/entries", dependencies.Habit.ListEntries)
 		})
