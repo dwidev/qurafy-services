@@ -122,6 +122,23 @@ SELECT
 FROM habits
 WHERE user_id = $1 AND request_id = $2;
 
+-- name: HabitTitleExists :one
+-- Case-insensitive duplicate check among active habits. The id exclusion keeps
+-- PATCH allowed to keep its own title; request_id exclusion keeps create retries
+-- idempotent. Zero UUID and empty request_id exclude nothing.
+SELECT EXISTS (
+    SELECT 1
+    FROM habits
+    WHERE user_id = sqlc.arg(user_id)
+      AND status = 'active'
+      AND lower(btrim(title)) = lower(btrim(sqlc.arg(title)::text))
+      AND id <> sqlc.arg(exclude_id)::uuid
+      AND (
+        sqlc.arg(request_id)::text = ''
+        OR request_id IS DISTINCT FROM sqlc.arg(request_id)::text
+      )
+);
+
 -- name: ListEntriesForUser :many
 SELECT
     e.habit_id,

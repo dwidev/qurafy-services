@@ -50,6 +50,22 @@ func (f *fakeRepo) GetHabit(_ context.Context, userID, id string) (entity.Habit,
 	return habit, true, nil
 }
 
+func (f *fakeRepo) HabitTitleExists(_ context.Context, userID, title, excludeID, requestID string) (bool, error) {
+	for _, habit := range f.habits {
+		if habit.UserID != userID || habit.Status != entity.StatusActive || habit.ID == excludeID {
+			continue
+		}
+		if requestID != "" && habit.RequestID == requestID {
+			continue
+		}
+		if strings.EqualFold(strings.TrimSpace(habit.Title), strings.TrimSpace(title)) {
+			return true, nil
+		}
+	}
+
+	return false, nil
+}
+
 func (f *fakeRepo) InsertHabit(_ context.Context, habit entity.Habit) (entity.Habit, error) {
 	if habit.RequestID != "" {
 		for _, existing := range f.habits {
@@ -380,6 +396,84 @@ func TestCreateHabit_Valid(t *testing.T) {
 	}
 	if view.Title != "Tadabbur" || view.Status != entity.StatusActive {
 		t.Fatalf("unexpected view: %+v", view)
+	}
+}
+
+func TestCreateHabit_DuplicateTitle(t *testing.T) {
+	svc := newService(newFakeRepo())
+	first := usecase.CreateHabitInput{
+		UserID: "user-1", Title: "Tadabbur", IconKey: "book", Category: "quran", Mode: "done",
+	}
+	if _, err := svc.CreateHabit(context.Background(), first); err != nil {
+		t.Fatalf("first create: %v", err)
+	}
+
+	second := first
+	second.Title = "  tadabbur  "
+	_, err := svc.CreateHabit(context.Background(), second)
+	assertCode(t, err, "HABIT_DUPLICATE")
+}
+
+func TestCreateHabit_SameTitleAllowedForDifferentUser(t *testing.T) {
+	svc := newService(newFakeRepo())
+	input := usecase.CreateHabitInput{
+		UserID: "user-1", Title: "Tadabbur", IconKey: "book", Category: "quran", Mode: "done",
+	}
+	if _, err := svc.CreateHabit(context.Background(), input); err != nil {
+		t.Fatalf("first create: %v", err)
+	}
+
+	input.UserID = "user-2"
+	if _, err := svc.CreateHabit(context.Background(), input); err != nil {
+		t.Fatalf("same title for another user should be allowed: %v", err)
+	}
+}
+
+func TestCreateHabit_ArchivedTitleCanBeReused(t *testing.T) {
+	svc := newService(newFakeRepo())
+	input := usecase.CreateHabitInput{
+		UserID: "user-1", Title: "Tadabbur", IconKey: "book", Category: "quran", Mode: "done",
+	}
+	view, err := svc.CreateHabit(context.Background(), input)
+	if err != nil {
+		t.Fatalf("first create: %v", err)
+	}
+
+	status := "archived"
+	if _, err := svc.UpdateHabit(context.Background(), usecase.UpdateHabitInput{
+		UserID: "user-1", HabitID: view.ID, Status: &status, Today: date("2026-11-05"),
+	}); err != nil {
+		t.Fatalf("archive: %v", err)
+	}
+
+	if _, err := svc.CreateHabit(context.Background(), input); err != nil {
+		t.Fatalf("archived title should be reusable: %v", err)
+	}
+}
+
+func TestUpdateHabit_DuplicateTitleRejected(t *testing.T) {
+	svc := newService(newFakeRepo())
+	first, err := svc.CreateHabit(context.Background(), usecase.CreateHabitInput{
+		UserID: "user-1", Title: "Tadabbur", IconKey: "book", Category: "quran", Mode: "done",
+	})
+	if err != nil {
+		t.Fatalf("first create: %v", err)
+	}
+	second, err := svc.CreateHabit(context.Background(), usecase.CreateHabitInput{
+		UserID: "user-1", Title: "Tilawah", IconKey: "bookOpen", Category: "quran", Mode: "done",
+	})
+	if err != nil {
+		t.Fatalf("second create: %v", err)
+	}
+
+	title := "tadabbur"
+	_, err = svc.UpdateHabit(context.Background(), usecase.UpdateHabitInput{
+		UserID: "user-1", HabitID: second.ID, Title: &title, Today: date("2026-11-05"),
+	})
+	assertCode(t, err, "HABIT_DUPLICATE")
+
+	if first.Title != "Tadabbur" {
+		t.Fatalf("first habit should be unchanged")
 	}
 }
 

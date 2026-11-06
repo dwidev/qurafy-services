@@ -87,6 +87,12 @@ func (s *Service) UpdateHabit(ctx context.Context, input UpdateHabitInput) (enti
 	}
 	habit.TargetUnit = targetUnit
 
+	if (input.Title != nil || input.Status != nil) && habit.Status == entity.StatusActive {
+		if err := s.ensureTitleAvailable(ctx, input.UserID, habit.Title, habit.ID, ""); err != nil {
+			return entity.HabitView{}, err
+		}
+	}
+
 	updated, err := s.repo.UpdateHabit(ctx, habit)
 	if err != nil {
 		return entity.HabitView{}, apperror.Wrap(apperror.ErrInternal, err)

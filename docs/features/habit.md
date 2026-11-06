@@ -255,6 +255,7 @@ Base path: `/api/v1/habits`. Semua endpoint: **Auth:** API Security Headers + Be
 - `scheduleLabel` maksimal 100 karakter; `targetUnit` maksimal 40 karakter.
 - `category` harus salah satu dari 26 nilai: `prayer`, `worship`, `quran`, `selfCare`, `learning`, `other`, `exercise`, `health`, `sleep`, `family`, `work`, `social`, `morning`, `night`, `food`, `finance`, `hobby`, `household`, `creativity`, `writing`, `music`, `hygiene`, `reflection`, `productivity`, `cooking`, `language`. Checklist sholat fardhu tetap memakai katalog `prayers` (§3.6/§3.7); `category: "prayer"` pada habit hanyalah label, bukan checklist sholat.
 - `source` opsional, default `manual`. Hanya `manual` dan `derived_tilawah` yang diterima. Habit `derived_tilawah` (mis. "Tilawah hari ini") dipaksa `mode = "done"`, `target = null`, `targetUnit = ""`; maksimal **satu per user**.
+- Judul harus unik di antara habit aktif pengguna (tanpa membedakan huruf besar/kecil). Habit yang sudah diarsipkan atau dihapus membebaskan judulnya.
 
 **Response `201 Created`:** objek habit (bentuk sama dengan elemen `habits[]` di §3.1, `entries` kosong).
 
@@ -263,7 +264,7 @@ Base path: `/api/v1/habits`. Semua endpoint: **Auth:** API Security Headers + Be
 | HTTP  | Code              | Kapan                                                                                                |
 | ----- | ----------------- | ---------------------------------------------------------------------------------------------------- |
 | `400` | `INVALID_REQUEST` | `title`/`scheduleLabel` terlalu panjang, `category`/`mode`/`iconKey`/`source` tak dikenal, `target` invalid untuk mode |
-| `422` | `HABIT_DUPLICATE` | User sudah punya habit `source = "derived_tilawah"`                                                  |
+| `422` | `HABIT_DUPLICATE` | User sudah punya habit aktif dengan judul yang sama (tanpa membedakan huruf besar/kecil), atau sudah punya habit `source = "derived_tilawah"` |
 
 ### 3.3 `PATCH /api/v1/habits/:id` — Ubah / arsipkan habit
 
@@ -286,7 +287,7 @@ Base path: `/api/v1/habits`. Semua endpoint: **Auth:** API Security Headers + Be
 
 **Response `200 OK`:** objek habit terbaru.
 
-**Error:** `404 HABIT_NOT_FOUND` · `400 INVALID_REQUEST` · `422 HABIT_DERIVED_READ_ONLY` (mengubah habit `derived_tilawah` selain `status`/`isPinned`).
+**Error:** `404 HABIT_NOT_FOUND` · `400 INVALID_REQUEST` · `422 HABIT_DUPLICATE` (judul bertabrakan dengan habit aktif lain) · `422 HABIT_DERIVED_READ_ONLY` (mengubah habit `derived_tilawah` selain `status`/`isPinned`).
 
 ### 3.4 `PUT /api/v1/habits/:id/entries/:date` — Set progres absolut (idempoten)
 

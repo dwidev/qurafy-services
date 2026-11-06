@@ -222,6 +222,43 @@ func (q *Queries) GetHabitByRequestID(ctx context.Context, arg GetHabitByRequest
 	return i, err
 }
 
+const habitTitleExists = `-- name: HabitTitleExists :one
+SELECT EXISTS (
+    SELECT 1
+    FROM habits
+    WHERE user_id = $1
+      AND status = 'active'
+      AND lower(btrim(title)) = lower(btrim($2::text))
+      AND id <> $3::uuid
+      AND (
+        $4::text = ''
+        OR request_id IS DISTINCT FROM $4::text
+      )
+)
+`
+
+type HabitTitleExistsParams struct {
+	UserID    pgtype.UUID
+	Title     string
+	ExcludeID pgtype.UUID
+	RequestID string
+}
+
+// Case-insensitive duplicate check among active habits. The id exclusion keeps
+// PATCH allowed to keep its own title; request_id exclusion keeps create retries
+// idempotent. Zero UUID and empty request_id exclude nothing.
+func (q *Queries) HabitTitleExists(ctx context.Context, arg HabitTitleExistsParams) (bool, error) {
+	row := q.db.QueryRow(ctx, habitTitleExists,
+		arg.UserID,
+		arg.Title,
+		arg.ExcludeID,
+		arg.RequestID,
+	)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const insertHabit = `-- name: InsertHabit :one
 INSERT INTO habits (
     user_id,

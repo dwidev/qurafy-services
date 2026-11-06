@@ -16,6 +16,10 @@ var ErrDuplicate = errors.New("habit already exists")
 type Repository interface {
 	ListHabits(ctx context.Context, userID string, status entity.Status) ([]entity.Habit, error)
 	GetHabit(ctx context.Context, userID, id string) (entity.Habit, bool, error)
+	// HabitTitleExists reports whether another active habit already uses the
+	// same title (case-insensitive). excludeID and requestID may be empty; they
+	// keep PATCH on its own title and create retries idempotent.
+	HabitTitleExists(ctx context.Context, userID, title, excludeID, requestID string) (bool, error)
 	InsertHabit(ctx context.Context, habit entity.Habit) (entity.Habit, error)
 	UpdateHabit(ctx context.Context, habit entity.Habit) (entity.Habit, error)
 	// DeleteHabit hard-deletes the habit and its entries; false means no row

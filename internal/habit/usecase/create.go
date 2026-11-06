@@ -74,6 +74,10 @@ func (s *Service) CreateHabit(ctx context.Context, input CreateHabitInput) (enti
 		target = input.Target
 	}
 
+	if err := s.ensureTitleAvailable(ctx, input.UserID, title, "", strings.TrimSpace(input.RequestID)); err != nil {
+		return entity.HabitView{}, err
+	}
+
 	habit := entity.Habit{
 		UserID:        input.UserID,
 		RequestID:     strings.TrimSpace(input.RequestID),

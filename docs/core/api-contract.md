@@ -5441,6 +5441,7 @@ Habit `derived_tilawah` menyintesis `entries` dari aktivitas bacaan (tanggal den
 - `scheduleLabel` maksimal 100 karakter; `targetUnit` maksimal 40 karakter.
 - `category` harus salah satu dari 26 nilai: `prayer`, `worship`, `quran`, `selfCare`, `learning`, `other`, `exercise`, `health`, `sleep`, `family`, `work`, `social`, `morning`, `night`, `food`, `finance`, `hobby`, `household`, `creativity`, `writing`, `music`, `hygiene`, `reflection`, `productivity`, `cooking`, `language`. Checklist sholat fardhu tetap terpisah di §12.6/§12.7; `category: "prayer"` pada habit hanyalah label.
 - `source` opsional, default `manual`; hanya `manual` atau `derived_tilawah`. `derived_tilawah` dipaksa `mode = "done"`, `target = null`, `targetUnit = ""`, dan maksimal satu per user.
+- Judul harus unik di antara habit aktif pengguna (tanpa membedakan huruf besar/kecil). Habit yang sudah diarsipkan atau dihapus membebaskan judulnya.
 
 **Response `201 Created`:** objek `Habit` (bentuk sama dengan elemen `habits[]` di §12.1, `entries` kosong).
 
@@ -5449,7 +5450,7 @@ Habit `derived_tilawah` menyintesis `entries` dari aktivitas bacaan (tanggal den
 | HTTP | Code | Kapan |
 | --- | --- | --- |
 | `400` | `INVALID_REQUEST` | `title`/`scheduleLabel` terlalu panjang, `category`/`mode`/`iconKey`/`source` tak dikenal, `target` tidak valid untuk mode |
-| `422` | `HABIT_DUPLICATE` | User sudah punya habit `source = "derived_tilawah"` |
+| `422` | `HABIT_DUPLICATE` | User sudah punya habit aktif dengan judul yang sama (tanpa membedakan huruf besar/kecil), atau sudah punya habit `source = "derived_tilawah"` |
 
 ### 12.3 `PATCH /api/v1/habits/:id` — Ubah / arsipkan habit
 
@@ -5473,7 +5474,7 @@ Habit `derived_tilawah` menyintesis `entries` dari aktivitas bacaan (tanggal den
 
 **Response `200 OK`:** objek `Habit` terbaru.
 
-**Error:** `404 HABIT_NOT_FOUND` · `400 INVALID_REQUEST` · `422 HABIT_DERIVED_READ_ONLY`.
+**Error:** `404 HABIT_NOT_FOUND` · `400 INVALID_REQUEST` · `422 HABIT_DUPLICATE` (judul bertabrakan dengan habit aktif lain) · `422 HABIT_DERIVED_READ_ONLY`.
 
 ### 12.4 `PUT /api/v1/habits/:id/entries/:date` — Set progres absolut (idempoten)
 
@@ -6065,7 +6066,7 @@ Respons error dapat memuat field `data` (opsional) untuk konteks mesin yang dibu
 | `409`       | `REMINDER_PLAN_REQUIRED`     | Pengingat dinyalakan sebelum ada rencana khatam            |
 | `422`       | `OUT_OF_BOUNDS_VERSE`        | Semantic validation error                                  |
 | `422`       | `HABIT_DERIVED_READ_ONLY`    | Habit `derived_tilawah` hanya boleh diubah `status`/`isPinned` |
-| `422`       | `HABIT_DUPLICATE`           | User sudah punya habit `source = "derived_tilawah"` |
+| `422`       | `HABIT_DUPLICATE`           | User sudah punya habit aktif dengan judul yang sama (tanpa membedakan huruf besar/kecil), atau sudah punya habit `source = "derived_tilawah"` |
 | `422`       | `PAUSE_DURATION_EXCEEDED`    | Panjang jeda melampaui batas paket                         |
 | `422`       | `PAUSE_COUNT_EXCEEDED`       | Jumlah jeda per rencana melampaui batas paket              |
 | `422`       | `PAUSE_TOTAL_SHIFT_EXCEEDED` | Total pergeseran target melampaui batas paket              |

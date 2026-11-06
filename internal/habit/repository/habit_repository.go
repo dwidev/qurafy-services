@@ -65,6 +65,28 @@ func (r *habitRepository) GetHabit(ctx context.Context, userID, id string) (enti
 	return mapHabit(row), true, nil
 }
 
+func (r *habitRepository) HabitTitleExists(ctx context.Context, userID, title, excludeID, requestID string) (bool, error) {
+	uid, err := parseUUID(userID)
+	if err != nil {
+		return false, err
+	}
+
+	var exclude pgtype.UUID
+	if excludeID != "" {
+		exclude, err = parseUUID(excludeID)
+		if err != nil {
+			return false, err
+		}
+	}
+
+	return generated.New(r.pool).HabitTitleExists(ctx, generated.HabitTitleExistsParams{
+		UserID:    uid,
+		Title:     title,
+		ExcludeID: exclude,
+		RequestID: requestID,
+	})
+}
+
 func (r *habitRepository) InsertHabit(ctx context.Context, habit entity.Habit) (entity.Habit, error) {
 	uid, err := parseUUID(habit.UserID)
 	if err != nil {
