@@ -761,7 +761,11 @@ CREATE TABLE habits (
     title TEXT NOT NULL CHECK (char_length(title) BETWEEN 1 AND 100),
     icon_key TEXT NOT NULL DEFAULT 'star',
     category TEXT NOT NULL DEFAULT 'other'
-        CHECK (category IN ('ibadah','quran','self_care','learning','other')),
+        CHECK (category IN (
+            'prayer','ibadah','quran','self_care','learning','other',
+            'olahraga','kesehatan','tidur','keluarga','kerja','sosial',
+            'pagi','malam','makan','keuangan'
+        )),
     mode TEXT NOT NULL DEFAULT 'done'
         CHECK (mode IN ('done','increment')),
     schedule_label TEXT NOT NULL DEFAULT '',

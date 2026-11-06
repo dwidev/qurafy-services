@@ -40,7 +40,7 @@ Entitas `Habit` memakai field berikut. Wire schema backend harus mengembalikan f
 | `id`             | string (UUID)          | PK                                                                                                    |
 | `title`          | string                 | nama habit                                                                                            |
 | `iconKey`        | string                 | kunci ikon Lucide **tanpa prefiks** (`sunrise`, `bookOpen`, dst.)                                     |
-| `category`       | enum                   | `ibadah` \| `quran` \| `selfCare` \| `learning` \| `other` (sholat **bukan** kategori habit)          |
+| `category`       | enum                   | `prayer` \| `ibadah` \| `quran` \| `selfCare` \| `learning` \| `other` \| `olahraga` \| `kesehatan` \| `tidur` \| `keluarga` \| `kerja` \| `sosial` \| `pagi` \| `malam` \| `makan` \| `keuangan` |
 | `mode`           | enum                   | `done` \| `increment`                                                                                 |
 | `scheduleLabel`  | string                 | teks bebas waktu (`"Setelah Subuh"`, `"04:30"`), boleh kosong                                         |
 | `target`         | int \| null            | kuota harian untuk mode `increment`; `null` untuk mode `done`                                         |
@@ -247,7 +247,7 @@ Base path: `/api/v1/habits`. Semua endpoint: **Auth:** API Security Headers + Be
 - `target`/`targetUnit` wajib bila `mode = "increment"` (`target >= 1`), ditolak bila `mode = "done"`.
 - `iconKey` harus salah satu dari katalog tetap: `sunrise`, `sun`, `cloudSun`, `sunset`, `moon`, `star`, `bookOpen`, `book`, `heart`, `handHeart`, `activity`, `droplet`, `bed`. Nilai lain ditolak `400 INVALID_REQUEST`.
 - `scheduleLabel` maksimal 100 karakter; `targetUnit` maksimal 40 karakter.
-- `category = "prayer"` **bukan** kategori habit — ditolak `400 INVALID_REQUEST`. Sholat fardhu memakai endpoint §3.6/§3.7; sholat sunnah (Dhuha, Tahajud, dst.) memakai `ibadah`.
+- `category` harus salah satu dari 16 nilai: `prayer`, `ibadah`, `quran`, `selfCare`, `learning`, `other`, `olahraga`, `kesehatan`, `tidur`, `keluarga`, `kerja`, `sosial`, `pagi`, `malam`, `makan`, `keuangan`. Checklist sholat fardhu tetap memakai katalog `prayers` (§3.6/§3.7); `category: "prayer"` pada habit hanyalah label, bukan checklist sholat.
 - `source` opsional, default `manual`. Hanya `manual` dan `derived_tilawah` yang diterima. Habit `derived_tilawah` (mis. "Tilawah hari ini") dipaksa `mode = "done"`, `target = null`, `targetUnit = ""`; maksimal **satu per user**.
 
 **Response `201 Created`:** objek habit (bentuk sama dengan elemen `habits[]` di §3.1, `entries` kosong).

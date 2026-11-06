@@ -5,16 +5,29 @@ import "time"
 type Category string
 
 const (
-	CategoryIbadah   Category = "ibadah"
-	CategoryQuran    Category = "quran"
-	CategorySelfCare Category = "selfCare"
-	CategoryLearning Category = "learning"
-	CategoryOther    Category = "other"
+	CategoryPrayer    Category = "prayer"
+	CategoryIbadah    Category = "ibadah"
+	CategoryQuran     Category = "quran"
+	CategorySelfCare  Category = "selfCare"
+	CategoryLearning  Category = "learning"
+	CategoryOther     Category = "other"
+	CategoryOlahraga  Category = "olahraga"
+	CategoryKesehatan Category = "kesehatan"
+	CategoryTidur     Category = "tidur"
+	CategoryKeluarga  Category = "keluarga"
+	CategoryKerja     Category = "kerja"
+	CategorySosial    Category = "sosial"
+	CategoryPagi      Category = "pagi"
+	CategoryMalam     Category = "malam"
+	CategoryMakan     Category = "makan"
+	CategoryKeuangan  Category = "keuangan"
 )
 
 func (c Category) IsValid() bool {
 	switch c {
-	case CategoryIbadah, CategoryQuran, CategorySelfCare, CategoryLearning, CategoryOther:
+	case CategoryPrayer, CategoryIbadah, CategoryQuran, CategorySelfCare, CategoryLearning, CategoryOther,
+		CategoryOlahraga, CategoryKesehatan, CategoryTidur, CategoryKeluarga, CategoryKerja, CategorySosial,
+		CategoryPagi, CategoryMalam, CategoryMakan, CategoryKeuangan:
 		return true
 	default:
 		return false

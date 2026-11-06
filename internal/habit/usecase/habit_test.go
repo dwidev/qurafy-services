@@ -301,17 +301,27 @@ func newService(repo *fakeRepo) *usecase.Service {
 	return usecase.New(repo, nil)
 }
 
-func TestCreateHabit_RejectsPrayerCategory(t *testing.T) {
-	svc := newService(newFakeRepo())
+func TestCreateHabit_AcceptsExtendedCategories(t *testing.T) {
+	categories := []string{
+		"prayer", "ibadah", "quran", "selfCare", "learning", "other",
+		"olahraga", "kesehatan", "tidur", "keluarga", "kerja", "sosial",
+		"pagi", "malam", "makan", "keuangan",
+	}
 
-	_, err := svc.CreateHabit(context.Background(), usecase.CreateHabitInput{
-		UserID:   "user-1",
-		Title:    "Subuh",
-		IconKey:  "sunrise",
-		Category: "prayer",
-		Mode:     "done",
-	})
-	assertCode(t, err, "INVALID_REQUEST")
+	for _, category := range categories {
+		svc := newService(newFakeRepo())
+
+		_, err := svc.CreateHabit(context.Background(), usecase.CreateHabitInput{
+			UserID:   "user-1",
+			Title:    "Coba",
+			IconKey:  "star",
+			Category: category,
+			Mode:     "done",
+		})
+		if err != nil {
+			t.Fatalf("category %q should be accepted: %v", category, err)
+		}
+	}
 }
 
 func TestCreateHabit_IncrementRequiresTarget(t *testing.T) {

@@ -5337,7 +5337,7 @@ Katalog sholat tetap: `subuh`/`sunrise`, `dzuhur`/`sun`, `ashar`/`cloudSun`, `ma
 | `id` | string (UUID) | PK |
 | `title` | string | 1–100 karakter |
 | `iconKey` | string | kunci ikon Lucide, tanpa prefiks |
-| `category` | enum | `ibadah` \| `quran` \| `selfCare` \| `learning` \| `other` (sholat **bukan** kategori habit) |
+| `category` | enum | `prayer` \| `ibadah` \| `quran` \| `selfCare` \| `learning` \| `other` \| `olahraga` \| `kesehatan` \| `tidur` \| `keluarga` \| `kerja` \| `sosial` \| `pagi` \| `malam` \| `makan` \| `keuangan` |
 | `mode` | enum | `done` \| `increment` |
 | `scheduleLabel` | string | teks bebas, boleh kosong |
 | `target` | int \| null | wajib `>= 1` untuk `increment`; `null` untuk `done` |
@@ -5438,7 +5438,7 @@ Habit `derived_tilawah` menyintesis `entries` dari aktivitas bacaan (tanggal den
 - `target`/`targetUnit` wajib bila `mode = "increment"`; harus `null`/kosong bila `mode = "done"`.
 - `iconKey` harus salah satu dari allowlist: `sunrise`, `sun`, `cloudSun`, `sunset`, `moon`, `star`, `bookOpen`, `book`, `heart`, `handHeart`, `activity`, `droplet`, `bed`. Nilai lain ditolak `400 INVALID_REQUEST`.
 - `scheduleLabel` maksimal 100 karakter; `targetUnit` maksimal 40 karakter.
-- `category = "prayer"` bukan kategori habit — ditolak `400 INVALID_REQUEST`. Sholat fardhu memakai §12.6/§12.7; sholat sunnah (Dhuha, Tahajud, dst.) memakai `ibadah`.
+- `category` harus salah satu dari 16 nilai: `prayer`, `ibadah`, `quran`, `selfCare`, `learning`, `other`, `olahraga`, `kesehatan`, `tidur`, `keluarga`, `kerja`, `sosial`, `pagi`, `malam`, `makan`, `keuangan`. Checklist sholat fardhu tetap terpisah di §12.6/§12.7; `category: "prayer"` pada habit hanyalah label.
 - `source` opsional, default `manual`; hanya `manual` atau `derived_tilawah`. `derived_tilawah` dipaksa `mode = "done"`, `target = null`, `targetUnit = ""`, dan maksimal satu per user.
 
 **Response `201 Created`:** objek `Habit` (bentuk sama dengan elemen `habits[]` di §12.1, `entries` kosong).
