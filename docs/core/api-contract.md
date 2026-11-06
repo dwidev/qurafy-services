@@ -5050,12 +5050,12 @@ Berlaku di ketiga endpoint.
 | Jam slot personal | Selalu `null`. Hanya `prayerWindow` (key saja, tanpa label) |
 | Zona waktu | Header `X-Timezone` → `users.timezone` → `Asia/Jakarta`. Header invalid **diabaikan**, bukan `400` |
 | Tulis | Kalender tidak pernah menulis; `Idempotency-Key` tidak berefek |
-| Habit | **Setiap** habit aktif `source = 'manual'` muncul di **setiap** tanggal dalam rentang; habit tanpa entry tetap tampil dengan `value: 0` / `status: "pending"`. Diagregasi di SQL (`generate_series` tanggal × habit, `LEFT JOIN` entry); `done` ditentukan server (`mode done`: `value >= 1`; `mode increment`: `value >= target`, atau `value > 0` bila tanpa target) |
+| Habit | **Setiap** habit aktif `source = 'manual'` muncul sejak tanggal `created_at`-nya (waktu lokal user; tanggal sebelum habit dibuat tidak dibawa) di setiap tanggal rentang; habit tanpa entry tetap tampil dengan `value: 0`. Diagregasi di SQL (`generate_series` tanggal × habit, `LEFT JOIN` entry); `done` ditentukan server (`mode done`: `value >= 1`; `mode increment`: `value >= target`, atau `value > 0` bila tanpa target). Tanggal lampau yang belum tuntas → `status: "missed"` |
 
 **Nilai `system`:** `personalPlan` (plan khatam pribadi), `group` (Khatam Bareng),
 `habit` (habit harian). Habit `derived_tilawah` tidak dipancarkan — nilainya sudah tercermin
-sebagai jadwal baca / statistik harian. Habit tidak punya status `missed`: hanya `done`,
-`inProgress`, dan `pending` (belum disentuh, `value: 0`).
+sebagai jadwal baca / statistik harian. Status habit: `done`, `inProgress`, `pending`
+(belum disentuh, hari ini/depan), dan `missed` (tanggal lampau yang belum tuntas).
 
 **Label interval sholat** (`Ba'da Subuh`) dan **jam sholat** tidak dikirim server — itu tanggung
 jawab klien. Server hanya mengirim key `prayerWindow`.
@@ -5340,8 +5340,9 @@ jawab klien. Server hanya mengirim key `prayerWindow`.
 lalu `sourceId` + `id` naik. Deterministik.
 
 **Field `habits[]`:** satu baris untuk **setiap** habit aktif (`source = "manual"`) pada tanggal
-itu — termasuk habit yang belum disentuh (`value: 0`, `status: "pending"`). Urut `isPinned` desc
-lalu `createdAt`. Terpisah dari `schedules[]` dan **tidak** dihitung ke `counts`.
+itu, sejak tanggal pembuatannya — tanggal sebelum `createdAt` tidak dibawa. Habit yang belum
+disentuh tampil `value: 0`; tanggal lampau yang belum tuntas berstatus `"missed"`. Urut `isPinned`
+desc lalu `createdAt`. Terpisah dari `schedules[]` dan **tidak** dihitung ke `counts`.
 `derived_tilawah` tidak pernah muncul.
 
 | Field | Tipe | Keterangan |
@@ -5352,7 +5353,7 @@ lalu `createdAt`. Terpisah dari `schedules[]` dan **tidak** dihitung ke `counts`
 | `mode` | string | `done` \| `increment` |
 | `value` | int | Hitungan hari itu; `0` bila belum disentuh |
 | `target` | int \| null | Kuota harian mode `increment`; `null` untuk mode `done` |
-| `status` | string | `done` (target tercapai) \| `inProgress` (mode `increment`, `value > 0` tapi belum target) \| `pending` (`value: 0`). Tidak ada `missed` |
+| `status` | string | `done` (target tercapai) \| `inProgress` (mode `increment`, `value > 0` belum target, hari ini/depan) \| `pending` (`value: 0`, hari ini/depan) \| `missed` (tanggal lampau belum tuntas) |
 
 **`groupInfo.dailyTargetPages`** diturunkan dari rentang ayat target grup ÷ jumlah porsi ÷ 10 ayat
 per halaman, dibulatkan ke atas (minimal 1). Bernilai `0` bila grup belum punya target ayat.

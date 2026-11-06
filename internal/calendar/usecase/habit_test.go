@@ -25,6 +25,36 @@ func habitRow(id string, date time.Time, mode string, target *int, value int, do
 	}
 }
 
+func TestCalendar_HabitDay_PastUndoneIsMissed(t *testing.T) {
+	today := testToday()
+	yesterday := today.AddDate(0, 0, -1)
+	target := 5
+
+	src := &fakeSource{
+		habits: []entity.HabitEntryRow{
+			habitRow("h1", yesterday, "done", nil, 0, false),          // untouched -> missed
+			habitRow("h2", yesterday, "increment", &target, 2, false), // partial but past -> missed
+			habitRow("h3", yesterday, "done", nil, 1, true),           // completed -> done
+		},
+	}
+	svc := New(src).WithToday(func(*time.Location) time.Time { return today })
+
+	resp, err := svc.Day(context.Background(), "u1", yesterday, utc)
+	if err != nil {
+		t.Fatalf("Day() error = %v", err)
+	}
+
+	want := []string{"missed", "missed", "done"}
+	if len(resp.Habits) != len(want) {
+		t.Fatalf("expected %d habits, got %d", len(want), len(resp.Habits))
+	}
+	for i, w := range want {
+		if resp.Habits[i].Status != w {
+			t.Errorf("habits[%d].status = %q, want %q", i, resp.Habits[i].Status, w)
+		}
+	}
+}
+
 func TestCalendar_HabitDay_EmitsPerDate(t *testing.T) {
 	d := testToday()
 	target := 5

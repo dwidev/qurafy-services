@@ -90,12 +90,12 @@ WHERE user_id = $1 AND activity_date >= $2 AND activity_date <= $3
 ORDER BY activity_date;
 
 -- name: CalendarListHabitEntries :many
--- Every active manual habit for every date in the range, left-joined to that
--- date's entry. A date with no entry still yields a row (value 0) so the
--- calendar shows the full habit checklist, not only touched habits. The done
--- flag is decided in SQL (same rule as ListHabitStreaks) so the calendar never
--- re-derives it in Go. derived_tilawah is excluded: its "entries" are
--- synthesized from reading sessions, already shown as plan schedules / stats.
+-- Every active manual habit for every date from its local creation date onward,
+-- left-joined to that date's entry. Dates before the habit existed are skipped,
+-- and a date with no entry still yields a row (value 0). The done flag is decided
+-- in SQL (same rule as ListHabitStreaks); the usecase only labels missed/pending
+-- from the date. derived_tilawah is excluded: its "entries" are synthesized from
+-- reading sessions, already shown as plan schedules / stats.
 SELECT
     h.id AS habit_id,
     d.entry_date::date AS entry_date,
@@ -115,6 +115,7 @@ JOIN habits h
     ON h.user_id = $1
    AND h.status = 'active'
    AND h.source = 'manual'
+   AND (h.created_at AT TIME ZONE sqlc.arg(tz)::text)::date <= d.entry_date::date
 LEFT JOIN habit_entries e
     ON e.habit_id = h.id
    AND e.entry_date = d.entry_date::date

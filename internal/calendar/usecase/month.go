@@ -21,7 +21,7 @@ func (s *Service) Month(ctx context.Context, userID string, from, to time.Time, 
 
 	today := s.today(loc)
 
-	plan, schedules, slots, pauses, stats, habits, groupInfos, err := s.fetchAll(ctx, userID, from, to)
+	plan, schedules, slots, pauses, stats, habits, groupInfos, err := s.fetchAll(ctx, userID, from, to, loc.String())
 	if err != nil {
 		return entity.MonthResponse{}, err
 	}
@@ -105,7 +105,7 @@ func (s *Service) Month(ctx context.Context, userID string, from, to time.Time, 
 			Date:      dateKey,
 			IsToday:   isToday,
 			Schedules: daySchedules,
-			Habits:    buildHabitItems(habitsByDate[dateKey]),
+			Habits:    buildHabitItems(habitsByDate[dateKey], today),
 			Totals:    totals,
 		})
 

@@ -39,7 +39,7 @@ func (f *fakeSource) ListDailyStats(_ context.Context, _ string, _, _ time.Time)
 	return f.stats, nil
 }
 
-func (f *fakeSource) ListHabitEntries(_ context.Context, _ string, _, _ time.Time) ([]entity.HabitEntryRow, error) {
+func (f *fakeSource) ListHabitEntries(_ context.Context, _ string, _, _ time.Time, _ string) ([]entity.HabitEntryRow, error) {
 	return f.habits, nil
 }
 

@@ -15,7 +15,7 @@ func (s *Service) Day(ctx context.Context, userID string, date time.Time, loc *t
 	today := s.today(loc)
 	dateNorm := timeutil.DateOnly(date)
 
-	plan, schedules, slots, pauses, stats, habits, groupInfos, err := s.fetchAll(ctx, userID, dateNorm, dateNorm)
+	plan, schedules, slots, pauses, stats, habits, groupInfos, err := s.fetchAll(ctx, userID, dateNorm, dateNorm, loc.String())
 	if err != nil {
 		return entity.DayResponse{}, err
 	}
@@ -246,7 +246,7 @@ func (s *Service) Day(ctx context.Context, userID string, date time.Time, loc *t
 		WeekStart: timeutil.FormatDate(weekStart),
 		Timezone:  loc.String(),
 		Schedules: daySchedules,
-		Habits:    buildHabitItems(habitsByDate[timeutil.FormatDate(dateNorm)]),
+		Habits:    buildHabitItems(habitsByDate[timeutil.FormatDate(dateNorm)], today),
 		Counts:    counts,
 		GroupInfo: groupInfo,
 		Plans:     plans,
@@ -254,7 +254,7 @@ func (s *Service) Day(ctx context.Context, userID string, date time.Time, loc *t
 	}, nil
 }
 
-func (s *Service) fetchAll(ctx context.Context, userID string, from, to time.Time) (
+func (s *Service) fetchAll(ctx context.Context, userID string, from, to time.Time, tz string) (
 	*entity.ActivePlan,
 	[]entity.PersonalSchedule,
 	[]entity.GroupSlot,
@@ -289,7 +289,7 @@ func (s *Service) fetchAll(ctx context.Context, userID string, from, to time.Tim
 		return nil, nil, nil, nil, nil, nil, nil, err
 	}
 
-	habits, err := s.source.ListHabitEntries(ctx, userID, from, to)
+	habits, err := s.source.ListHabitEntries(ctx, userID, from, to, tz)
 	if err != nil {
 		return nil, nil, nil, nil, nil, nil, nil, err
 	}
@@ -417,15 +417,19 @@ func groupHabitEntriesByDate(entries []entity.HabitEntryRow) map[string][]entity
 }
 
 // buildHabitItems maps source rows to the wire shape. Every active habit yields
-// a row for every date, so value 0 is "pending", 0<value<target is
-// "inProgress", and a met target is "done". There is no "missed".
-func buildHabitItems(entries []entity.HabitEntryRow) []entity.HabitItem {
+// a row from its creation date onward. A date before today that did not meet the
+// target is "missed"; today/future untouched is "pending", partial is
+// "inProgress", and a met target is "done".
+func buildHabitItems(entries []entity.HabitEntryRow, today time.Time) []entity.HabitItem {
 	items := make([]entity.HabitItem, 0, len(entries))
 	for _, e := range entries {
 		status := "pending"
-		if e.IsDone {
+		switch {
+		case e.IsDone:
 			status = "done"
-		} else if e.Value > 0 {
+		case e.EntryDate.Before(today):
+			status = "missed"
+		case e.Value > 0:
 			status = "inProgress"
 		}
 		items = append(items, entity.HabitItem{

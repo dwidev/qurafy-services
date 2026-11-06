@@ -142,9 +142,9 @@ type MonthDay struct {
 }
 
 // HabitItem is one habit's completion/increment row on a single date. Every
-// active manual habit appears on every date, so a habit with no entry shows
-// value 0 / status "pending". Unlike a schedule it carries no Quran position.
-// Anti-guilt (habit.md §9): there is no "missed".
+// active manual habit appears from its creation date onward; a habit with no
+// entry shows value 0. Past dates that did not meet the target are "missed".
+// Unlike a schedule it carries no Quran position.
 type HabitItem struct {
 	ID      string `json:"id"`
 	Title   string `json:"title"`
@@ -398,6 +398,6 @@ type Source interface {
 	ListGroupSlots(ctx context.Context, userID string, from, to time.Time) ([]GroupSlot, error)
 	ListPauses(ctx context.Context, userID string, from, to time.Time) ([]PauseRange, error)
 	ListDailyStats(ctx context.Context, userID string, from, to time.Time) ([]DailyStatRow, error)
-	ListHabitEntries(ctx context.Context, userID string, from, to time.Time) ([]HabitEntryRow, error)
+	ListHabitEntries(ctx context.Context, userID string, from, to time.Time, tz string) ([]HabitEntryRow, error)
 	ListGroupInfos(ctx context.Context, userID string) ([]GroupInfoRow, error)
 }

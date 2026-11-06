@@ -229,7 +229,7 @@ func (r *Repository) ListDailyStats(ctx context.Context, userID string, from, to
 	return result, nil
 }
 
-func (r *Repository) ListHabitEntries(ctx context.Context, userID string, from, to time.Time) ([]entity.HabitEntryRow, error) {
+func (r *Repository) ListHabitEntries(ctx context.Context, userID string, from, to time.Time, tz string) ([]entity.HabitEntryRow, error) {
 	uid, err := parseUUID(userID)
 	if err != nil {
 		return nil, nil
@@ -240,6 +240,7 @@ func (r *Repository) ListHabitEntries(ctx context.Context, userID string, from, 
 		UserID:   uid,
 		FromDate: date(from),
 		ToDate:   date(to),
+		Tz:       tz,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("calendar list habit entries: %w", err)

@@ -37,7 +37,7 @@ func (stubSource) ListDailyStats(context.Context, string, time.Time, time.Time) 
 	return nil, nil
 }
 
-func (stubSource) ListHabitEntries(context.Context, string, time.Time, time.Time) ([]entity.HabitEntryRow, error) {
+func (stubSource) ListHabitEntries(context.Context, string, time.Time, time.Time, string) ([]entity.HabitEntryRow, error) {
 	return nil, nil
 }
 

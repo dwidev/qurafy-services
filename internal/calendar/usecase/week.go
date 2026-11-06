@@ -22,7 +22,7 @@ func (s *Service) Week(ctx context.Context, userID string, refDate time.Time, we
 	}
 	from, to := weekStart, weekStart.AddDate(0, 0, 6)
 
-	_, schedules, slots, pauses, _, habits, groupInfos, err := s.fetchAll(ctx, userID, from, to)
+	_, schedules, slots, pauses, _, habits, groupInfos, err := s.fetchAll(ctx, userID, from, to, loc.String())
 	if err != nil {
 		return entity.WeekResponse{}, err
 	}

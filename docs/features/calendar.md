@@ -81,11 +81,12 @@ Porsi yang dipancarkan per grup:
 | porsi milik anggota lain, tidak terbuka | tidak |
 
 **Habit** diikutkan bila `habits.status = 'active'` dan `source = 'manual'`, dan muncul di **setiap**
-tanggal dalam rentang — satu baris per habit per tanggal. Habit tanpa entry tetap tampil dengan
-`value: 0`, `status: "pending"`. Habit `derived_tilawah` tidak dipancarkan: nilainya disintesis dari
-sesi baca, dan sesi baca sudah tampil sebagai jadwal / statistik harian. Tidak ada status `missed`
-untuk habit. Agregasi (`generate_series` tanggal × habit, `LEFT JOIN` entry, penentuan `done`) dilakukan
-di SQL, bukan di memori.
+tanggal sejak `created_at`-nya (tanggal lokal user; tanggal sebelum habit dibuat tidak dibawa) — satu
+baris per habit per tanggal. Habit tanpa entry tetap tampil dengan `value: 0`. Tanggal lampau yang
+belum tuntas berstatus `missed`; hari ini/depan yang belum disentuh `pending`, sebagian `inProgress`.
+Habit `derived_tilawah` tidak dipancarkan: nilainya disintesis dari sesi baca, dan sesi baca sudah
+tampil sebagai jadwal / statistik harian. Agregasi (`generate_series` tanggal × habit, `LEFT JOIN`
+entry, penentuan `done`) dilakukan di SQL, bukan di memori.
 
 ### 3.2 Status harian (turunan, tidak dipersist)
 
@@ -413,9 +414,10 @@ kosong.
 ### 6.2 Field `habits[]`
 
 Habit harian dipancarkan terpisah dari `schedules[]` — bentuknya bukan posisi ayat, jadi ia punya
-array sendiri. **Setiap** habit aktif (`source = "manual"`) muncul di **setiap** tanggal dalam
-rentang; habit tanpa entry tampil dengan `value: 0`, `status: "pending"`. Habit `derived_tilawah`
-tidak muncul (sudah tercermin sebagai jadwal baca / statistik harian).
+array sendiri. **Setiap** habit aktif (`source = "manual"`) muncul di **setiap** tanggal sejak
+`created_at`-nya (tanggal lokal user); tanggal sebelum habit dibuat tidak dibawa. Habit tanpa entry
+tampil dengan `value: 0`. Habit `derived_tilawah` tidak muncul (sudah tercermin sebagai jadwal baca /
+statistik harian).
 
 | Field | Tipe | Keterangan |
 | --- | --- | --- |
@@ -425,13 +427,15 @@ tidak muncul (sudah tercermin sebagai jadwal baca / statistik harian).
 | `mode` | string | `done` \| `increment` |
 | `value` | int | Hitungan hari itu; `0` bila belum disentuh |
 | `target` | int \| null | Kuota mode `increment`; `null` untuk mode `done` |
-| `status` | string | `done` \| `inProgress` \| `pending`. **Tidak ada `missed`** |
+| `status` | string | `done` \| `inProgress` \| `pending` \| `missed` |
 
 Agregasi dilakukan **di SQL** (`CalendarListHabitEntries`): `generate_series` tanggal × habit aktif
-di-`LEFT JOIN` ke `habit_entries`, dan penentuan `done` ada di `CASE` SQL. Server hanya membentuk
-response — tidak ada N+1 atau penghitungan status di memori. `status` = `done` bila target tercapai
-(`mode done` dan `value >= 1`, atau `mode increment` dan `value >= target`); `inProgress` bila
-`0 < value < target`; `pending` bila `value = 0`.
+di-`LEFT JOIN` ke `habit_entries`, dan penentuan `done` ada di `CASE` SQL. Habit hanya ikut sejak
+`created_at`-nya (dikonversi ke zona waktu user). Server hanya membentuk response — tidak ada N+1
+atau penghitungan status di memori. `status` = `done` bila target tercapai (`mode done` dan
+`value >= 1`, atau `mode increment` dan `value >= target`); `missed` bila tanggal sudah lewat dan
+target tidak tercapai; `inProgress` bila hari ini/depan dan `0 < value < target`; `pending` bila
+hari ini/depan dan `value = 0`.
 
 Di `/calendar` (bulanan) dan `/calendar/week`, habit hanya menandai hari: `days[].habits[]` per
 tanggal, `systems` memuat `"habit"`, dan `hasContent` menjadi `true`. Habit tidak menyumbang strip
