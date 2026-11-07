@@ -579,6 +579,7 @@ type UserSetting struct {
 	RecitationID        int32
 	ShowTranslation     bool
 	ShowTransliteration bool
+	ShowTajweed         bool
 	UpdatedAt           pgtype.Timestamptz
 }
 

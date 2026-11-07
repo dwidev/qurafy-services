@@ -71,6 +71,7 @@ func TestUpdateSettings_ValidatesAndUpdates(t *testing.T) {
 	fontFamily := "uthmanic"
 	recitationID := 2
 	showTrans := true
+	showTajweed := false
 
 	updated, err := svc.UpdateSettings(context.Background(), UpdateSettingsInput{
 		UserID:           "user-1",
@@ -80,12 +81,13 @@ func TestUpdateSettings_ValidatesAndUpdates(t *testing.T) {
 		ArabicFontFamily: &fontFamily,
 		RecitationID:     &recitationID,
 		ShowTranslation:  &showTrans,
+		ShowTajweed:     &showTajweed,
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if updated.Theme != "dark" || updated.ReaderMode != "mushaf" || updated.ArabicFontSize != 28 || updated.ArabicFontFamily != "uthmanic" || updated.RecitationID != 2 {
+	if updated.Theme != "dark" || updated.ReaderMode != "mushaf" || updated.ArabicFontSize != 28 || updated.ArabicFontFamily != "uthmanic" || updated.RecitationID != 2 || updated.ShowTajweed != false {
 		t.Errorf("expected updated fields, got %+v", updated)
 	}
 

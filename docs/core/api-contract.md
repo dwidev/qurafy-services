@@ -3909,6 +3909,7 @@ _(Catatan Android: server memposting lewat channel notifikasi `qurafy_reminders`
     "recitationId": 7,
     "showTranslation": true,
     "showTransliteration": true,
+    "showTajweed": false,
     "updatedAt": "2026-09-06T15:00:00Z"
   }
 }
@@ -3928,7 +3929,8 @@ _(Catatan Android: server memposting lewat channel notifikasi `qurafy_reminders`
   "arabicFontFamily": "uthmanic",
   "recitationId": 7,
   "showTranslation": true,
-  "showTransliteration": false
+  "showTransliteration": false,
+  "showTajweed": true
 }
 ```
 
@@ -3940,6 +3942,16 @@ _(Catatan Android: server memposting lewat channel notifikasi `qurafy_reminders`
   "message": "Success update user settings"
 }
 ```
+
+**Validasi Nilai (camelCase):**
+- `theme`: `"light"`, `"dark"`, atau `"system"`
+- `readerMode`: `"verse"` atau `"mushaf"`
+- `arabicFontSize`: integer dalam rentang **`24` s/d `52`**
+- `arabicFontFamily`: `"scheherazade"`, `"uthmanic"`, `"indopak"`, atau `"amiri"`
+- `recitationId`: integer positif
+- `showTranslation`: boolean
+- `showTransliteration`: boolean
+- `showTajweed`: boolean
 
 ### 6.3 User Timezone (`/api/v1/me/timezone`)
 

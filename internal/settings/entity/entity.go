@@ -11,6 +11,7 @@ type UserSettings struct {
 	RecitationID        int       `json:"recitationId"`
 	ShowTranslation     bool      `json:"showTranslation"`
 	ShowTransliteration bool      `json:"showTransliteration"`
+	ShowTajweed         bool      `json:"showTajweed"`
 	UpdatedAt           time.Time `json:"updatedAt"`
 }
 
@@ -24,5 +25,6 @@ func DefaultSettings(userID string) UserSettings {
 		RecitationID:        7,
 		ShowTranslation:     true,
 		ShowTransliteration: true,
+		ShowTajweed:         false,
 	}
 }

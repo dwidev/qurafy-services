@@ -27,6 +27,7 @@ type updateSettingsRequest struct {
 	RecitationID        *int    `json:"recitationId"`
 	ShowTranslation     *bool   `json:"showTranslation"`
 	ShowTransliteration *bool   `json:"showTransliteration"`
+	ShowTajweed         *bool   `json:"showTajweed"`
 }
 
 func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
@@ -62,6 +63,7 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		RecitationID:        request.RecitationID,
 		ShowTranslation:     request.ShowTranslation,
 		ShowTransliteration: request.ShowTransliteration,
+		ShowTajweed:         request.ShowTajweed,
 	})
 	if err != nil {
 		httpresponse.AppError(w, err)

@@ -25,6 +25,7 @@ Menyimpan preferensi tampilan dan qari pilihan user. Seluruh key JSON menggunaka
       "recitationId": 7,
       "showTranslation": true,
       "showTransliteration": true,
+      "showTajweed": false,
       "updatedAt": "2026-09-15T15:00:00Z"
     }
   }
@@ -35,7 +36,8 @@ Menyimpan preferensi tampilan dan qari pilihan user. Seluruh key JSON menggunaka
   {
     "arabicFontSize": 36,
     "arabicFontFamily": "uthmanic",
-    "recitationId": 7
+    "recitationId": 7,
+    "showTajweed": true
   }
   ```
 
@@ -45,6 +47,7 @@ Menyimpan preferensi tampilan dan qari pilihan user. Seluruh key JSON menggunaka
   - `recitationId`: Integer ID qari (Default: `7` - *Mishary Rashid al-Afasy*).
   - `readerMode`: `"verse"`, `"mushaf"`.
   - `theme`: `"light"`, `"dark"`, `"system"`.
+  - `showTajweed`: Boolean (Default: `false`).
 
 ---
 
@@ -159,6 +162,7 @@ class UserSettingsModel {
   final int recitationId;
   final bool showTranslation;
   final bool showTransliteration;
+  final bool showTajweed;
   final DateTime updatedAt;
 
   UserSettingsModel({
@@ -183,6 +187,7 @@ class UserSettingsModel {
       recitationId: json['recitationId'] as int? ?? 7,
       showTranslation: json['showTranslation'] as bool? ?? true,
       showTransliteration: json['showTransliteration'] as bool? ?? true,
+      showTajweed: json['showTajweed'] as bool? ?? false,
       updatedAt: DateTime.parse(json['updatedAt'] as String),
     );
   }
@@ -195,6 +200,7 @@ class UserSettingsModel {
     'recitationId': recitationId,
     'showTranslation': showTranslation,
     'showTransliteration': showTransliteration,
+    'showTajweed': showTajweed,
   };
 }
 ```

@@ -125,6 +125,7 @@ CREATE TABLE user_settings (
     recitation_id INTEGER NOT NULL DEFAULT 7 CHECK (recitation_id > 0),
     show_translation BOOLEAN NOT NULL DEFAULT true,
     show_transliteration BOOLEAN NOT NULL DEFAULT true,
+    show_tajweed BOOLEAN NOT NULL DEFAULT false,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 

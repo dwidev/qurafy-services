@@ -16,6 +16,7 @@ type UpdateSettingsInput struct {
 	RecitationID        *int
 	ShowTranslation     *bool
 	ShowTransliteration *bool
+	ShowTajweed         *bool
 }
 
 func (s *Service) UpdateSettings(ctx context.Context, input UpdateSettingsInput) (entity.UserSettings, error) {
@@ -72,6 +73,10 @@ func (s *Service) UpdateSettings(ctx context.Context, input UpdateSettingsInput)
 
 	if input.ShowTransliteration != nil {
 		current.ShowTransliteration = *input.ShowTransliteration
+	}
+
+	if input.ShowTajweed != nil {
+		current.ShowTajweed = *input.ShowTajweed
 	}
 
 	return s.repo.Upsert(ctx, current)
