@@ -83,21 +83,21 @@ func (h *Handler) CreateSession(w http.ResponseWriter, r *http.Request) {
 	httpresponse.Success(w, http.StatusCreated, result)
 }
 
-// SessionHistory — GET /groups/{groupId}/sessions. Riwayat sesi baca grup,
-// menghormati consent anggota (BR-GROUP-1).
-func (h *Handler) SessionHistory(w http.ResponseWriter, r *http.Request) {
+// SlotSessionHistory — GET /groups/{groupId}/relay-slots/{slotId}/sessions.
+// Meniru GET /tracker/khatam/schedules/:id/sessions: riwayat sesi SATU porsi.
+func (h *Handler) SlotSessionHistory(w http.ResponseWriter, r *http.Request) {
 	userID, ok := h.userID(w, r)
 	if !ok {
 		return
 	}
 
-	sessions, err := h.groups.GroupSessionHistory(r.Context(), chi.URLParam(r, "groupId"), userID)
+	history, err := h.groups.SlotSessionHistory(r.Context(), chi.URLParam(r, "groupId"), chi.URLParam(r, "slotId"), userID)
 	if err != nil {
 		httpresponse.AppError(w, err)
 		return
 	}
 
-	httpresponse.Success(w, http.StatusOK, map[string]any{"sessions": sessions})
+	httpresponse.Success(w, http.StatusOK, history)
 }
 
 // resolveStartedAt mengurai startedAt sesi grup.

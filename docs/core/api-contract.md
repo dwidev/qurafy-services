@@ -69,7 +69,7 @@ Business rule di balik tiap endpoint (kenapa suatu validasi ada, bagaimana cara 
   - [3.20.18 Error register (Khatam Bareng)](#32018-error-register-khatam-bareng)
   - [3.20.19 Undangan pending (diundang → Terima/Tolak)](#32019-undangan-pending-diundang--terimatolak)
   - [3.20.20 `POST /groups/{groupId}/sessions` — Catat sesi baca grup](#3220-post-groupsgroupidsessions--catat-sesi-baca-grup)
-  - [3.20.21 `GET /groups/{groupId}/sessions` — Riwayat sesi baca grup](#3221-get-groupsgroupidsessions--riwayat-sesi-baca-grup)
+  - [3.20.22 `GET /groups/{groupId}/relay-slots/{slotId}/sessions` — Riwayat sesi satu porsi](#3222-get-groupsgroupidrelay-slotsslotidsessions--riwayat-sesi-satu-porsi)
 - [4. Reminders (`/api/v1/reminders`)](#4-reminders-apiv1reminders)
   - [4.1 Get Reminders](#41-get-reminders)
   - [4.2 Update Reminders](#42-update-reminders)
@@ -3801,10 +3801,14 @@ penulis status `done`, dan yang membuat `collectiveProgressPercent` bergerak.
 mingguan/bulanan menampilkan segmen **personal** dan **grup** terpisah (bertumpuk)
 pada hari yang sama; **streak pribadi tidak tersentuh** (`BR-GROUP-12`).
 
-### 3.20.21 `GET /groups/{groupId}/sessions` — Riwayat sesi baca grup
+### 3.20.22 `GET /groups/{groupId}/relay-slots/{slotId}/sessions` — Riwayat sesi satu porsi
 
-- **Endpoint:** `GET /api/v1/khatam/groups/{groupId}/sessions`
+- **Endpoint:** `GET /api/v1/khatam/groups/{groupId}/relay-slots/{slotId}/sessions`
 - **Auth:** Bearer Token.
+
+Riwayat sesi **satu porsi** estafet, meniru `GET /tracker/khatam/schedules/{id}/sessions`
+(§3.x): `slotId` berperan sebagai `scheduleId`. Sesinya dibaca dalam satu query lalu
+dirangkum di memori — tanpa perulangan per porsi.
 
 **Response `200 OK`:**
 
@@ -3813,26 +3817,49 @@ pada hari yang sama; **streak pribadi tidak tersentuh** (`BR-GROUP-12`).
   "code": "200",
   "message": "success",
   "data": {
+    "slotId": "uuid-porsi",
+    "totalSessions": 2,
+    "totalDuration": { "seconds": 900, "minutes": 15, "hours": 0.3 },
+    "sessionSummary": {
+      "sessionCount": 2,
+      "totalDuration": { "seconds": 900, "minutes": 15, "hours": 0.3 },
+      "lastReadPosition": {
+        "page": 2, "surah": 2, "verse": 10, "juz": 1,
+        "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة"
+      },
+      "resumePosition": {
+        "page": 2, "surah": 2, "verse": 11, "juz": 1,
+        "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة"
+      }
+    },
     "sessions": [
       {
         "id": "uuid-sesi",
-        "groupId": "uuid-grup",
-        "slotId": "uuid-porsi",
-        "userId": "uuid-user",
-        "start": { "...": "" },
-        "end": { "...": "" },
+        "sessionNumber": 1,
+        "startPosition": {
+          "page": 2, "surah": 2, "verse": 1, "juz": 1,
+          "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة"
+        },
+        "endPosition": {
+          "page": 2, "surah": 2, "verse": 5, "juz": 1,
+          "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة"
+        },
         "startedAt": "2026-09-12T08:00:00Z",
         "endedAt": "2026-09-12T08:10:00Z",
-        "duration": { "seconds": 600, "minutes": 10, "hours": 0.2 },
-        "createdAt": "2026-09-12T08:10:01Z"
+        "duration": { "seconds": 600, "minutes": 10, "hours": 0.2 }
       }
     ]
   }
 }
 ```
 
-**Privasi (`BR-GROUP-1`):** sesi anggota tanpa `progressVisible` **disembunyikan**
-dari anggota lain; host melihat semua; setiap anggota selalu melihat sesinya sendiri.
+**Privasi (`BR-GROUP-1`):** `sessionSummary.resumePosition` hanya diisi bila porsi
+milik pemanggil (sama seperti `resumeFrom` di level porsi); anggota lain mendapat
+`null`. `lastReadPosition` dan daftar `sessions` mengikuti perilaku papan — menggambarkan
+porsi (unit bacaan bersama), bukan aktivitas pribadi pemanggil.
+
+**Error:** `GROUP_NOT_FOUND` / `GROUP_NOT_MEMBER` / `RELAY_SLOT_NOT_FOUND`
+(lihat §3.20.18).
 
 ### 3.20.18 Error register (Khatam Bareng)
 

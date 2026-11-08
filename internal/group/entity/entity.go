@@ -474,3 +474,25 @@ type CreateGroupSessionResult struct {
 	// (BR-GROUP-1): nil bila pemanggil belum pernah memegang porsi, bukan 0.
 	MyProgressPercent *int `json:"myProgressPercent"`
 }
+
+// RelaySlotSessionHistory meniru ScheduleSessionHistory khatam personal
+// (internal/khatam/entity): riwayat sesi SATU porsi, dikunci relay slot id
+// (analog schedule id). Dipakai GET /groups/{groupId}/relay-slots/{slotId}/sessions.
+type RelaySlotSessionHistory struct {
+	SlotID         string                   `json:"slotId"`
+	TotalSessions  int                      `json:"totalSessions"`
+	TotalDuration  Duration                 `json:"totalDuration"`
+	SessionSummary *RelaySlotSessionSummary `json:"sessionSummary"`
+	Sessions       []RelaySlotSessionItem   `json:"sessions"`
+}
+
+// RelaySlotSessionItem meniru SessionHistoryItem khatam personal.
+type RelaySlotSessionItem struct {
+	ID            string         `json:"id"`
+	SessionNumber int            `json:"sessionNumber"`
+	StartPosition VersePosition  `json:"startPosition"`
+	EndPosition   *VersePosition `json:"endPosition,omitempty"`
+	StartedAt     string         `json:"startedAt"`
+	EndedAt       *string        `json:"endedAt,omitempty"`
+	Duration      Duration       `json:"duration"`
+}

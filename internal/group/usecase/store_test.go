@@ -753,16 +753,6 @@ func (m *memStore) ListOpen(ctx context.Context, groupID string, limit int) ([]r
 	return out, nil
 }
 
-func (m *memStore) ListSlotHoldersByGroup(ctx context.Context, groupID string) (map[string]string, error) {
-	out := make(map[string]string)
-	for _, rec := range m.slots[groupID] {
-		if rec.AssigneeID != nil {
-			out[rec.ID] = *rec.AssigneeID
-		}
-	}
-	return out, nil
-}
-
 func (m *memStore) ListSlotsScheduledOnDate(ctx context.Context, groupID string, onDate time.Time) ([]repository.RelaySlotRecord, error) {
 	out := make([]repository.RelaySlotRecord, 0)
 	day := startOfDay(onDate)

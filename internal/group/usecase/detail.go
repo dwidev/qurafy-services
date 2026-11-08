@@ -463,19 +463,11 @@ func sortByTime(records []repository.RelaySlotRecord) {
 	})
 }
 
-// nameMap & consentMap meringkas roster untuk lookup nama/consent.
+// nameMap meringkas roster untuk lookup nama.
 func nameMap(rows []repository.MemberRow) map[string]string {
 	out := make(map[string]string, len(rows))
 	for _, row := range rows {
 		out[row.UserID] = row.Name
-	}
-	return out
-}
-
-func consentMap(rows []repository.MemberRow) map[string]bool {
-	out := make(map[string]bool, len(rows))
-	for _, row := range rows {
-		out[row.UserID] = row.ProgressVisible
 	}
 	return out
 }

@@ -166,11 +166,6 @@ type RelaySlotRepository interface {
 	// Take mengklaim porsi secara atomik. bool false = sudah diambil orang lain.
 	Take(ctx context.Context, groupID, slotID, userID string) (RelaySlotRecord, bool, error)
 	ListOpen(ctx context.Context, groupID string, limit int) ([]RelaySlotRecord, error)
-	// ListSlotHoldersByGroup mengembalikan peta slotID → assigneeID untuk porsi
-	// satu grup yang PUNYA pemegang. Dipakai GroupSessionHistory untuk
-	// mengatribusikan sesi ke anggotanya tanpa menarik seluruh kolom porsi —
-	// hanya id + assignee, dan filter assignee_id IS NOT NULL di database.
-	ListSlotHoldersByGroup(ctx context.Context, groupID string) (map[string]string, error)
 	// ListMyPendingOnOrBefore mengembalikan porsi MILIK satu anggota yang belum
 	// 'done' dan tanggalnya <= before (hari ini), urut paling terlambat dulu.
 	// Sumber MySlots; filter assignee dikerjakan di query.

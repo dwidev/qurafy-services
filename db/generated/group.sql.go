@@ -2387,41 +2387,6 @@ func (q *Queries) ListPendingMemberRows(ctx context.Context, groupID pgtype.UUID
 	return items, nil
 }
 
-const listRelaySlotHoldersByGroup = `-- name: ListRelaySlotHoldersByGroup :many
-SELECT id, assignee_id
-FROM group_relay_slots
-WHERE group_id = $1 AND assignee_id IS NOT NULL
-`
-
-type ListRelaySlotHoldersByGroupRow struct {
-	ID         pgtype.UUID
-	AssigneeID pgtype.UUID
-}
-
-// Pasangan (slot_id, assignee_id) untuk seluruh porsi satu grup yang PUNYA
-// pemegang. Dipakai GroupSessionHistory untuk mengatribusikan sesi ke anggotanya
-// tanpa menarik seluruh kolom porsi — hanya id + assignee, dan filter
-// assignee_id IS NOT NULL dilakukan di database, bukan di memori.
-func (q *Queries) ListRelaySlotHoldersByGroup(ctx context.Context, groupID pgtype.UUID) ([]ListRelaySlotHoldersByGroupRow, error) {
-	rows, err := q.db.Query(ctx, listRelaySlotHoldersByGroup, groupID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListRelaySlotHoldersByGroupRow
-	for rows.Next() {
-		var i ListRelaySlotHoldersByGroupRow
-		if err := rows.Scan(&i.ID, &i.AssigneeID); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listRelaySlotsByGroup = `-- name: ListRelaySlotsByGroup :many
 SELECT id, group_id, assignee_id, day_number, scheduled_date, slot_start, slot_end, start_surah, start_ayah, end_surah, end_ayah, status, open_for_relay, completed_at, created_at, updated_at FROM group_relay_slots
 WHERE group_id = $1

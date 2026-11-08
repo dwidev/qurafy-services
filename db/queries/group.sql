@@ -694,15 +694,6 @@ FROM reading_sessions
 WHERE group_id = $1
 ORDER BY started_at ASC, created_at ASC;
 
--- name: ListRelaySlotHoldersByGroup :many
--- Pasangan (slot_id, assignee_id) untuk seluruh porsi satu grup yang PUNYA
--- pemegang. Dipakai GroupSessionHistory untuk mengatribusikan sesi ke anggotanya
--- tanpa menarik seluruh kolom porsi — hanya id + assignee, dan filter
--- assignee_id IS NOT NULL dilakukan di database, bukan di memori.
-SELECT id, assignee_id
-FROM group_relay_slots
-WHERE group_id = $1 AND assignee_id IS NOT NULL;
-
 -- name: FindGroupReadingSessionsByGroupRange :many
 -- Sesi baca grup dalam rentang waktu [started_at), dipakai analitik grup
 -- (prayer distribution, aktivitas mingguan, calendar) supaya tidak menarik

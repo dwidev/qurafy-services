@@ -341,50 +341,66 @@ func (s *Service) myProgressPercent(ctx context.Context, groupID, userID string)
 	return &percent
 }
 
-// GroupSessionHistory mengembalikan riwayat sesi baca grup. Hormati consent
-// (BR-GROUP-1): sesi anggota tanpa progress_visible disembunyikan dari anggota
-// lain; host melihat semua; pemanggil selalu melihat sesinya sendiri.
-func (s *Service) GroupSessionHistory(ctx context.Context, groupID, userID string) ([]grouventity.GroupSession, error) {
-	record, err := s.memberGroup(ctx, groupID, userID)
-	if err != nil {
-		return nil, err
+// SlotSessionHistory meniru GetSessionHistory khatam personal: riwayat sesi
+// SATU porsi dikunci relay slot id. Sesi dibaca lewat satu query (FindBySlot),
+// lalu dirangkum di memori dengan sessionSummaryFor — tanpa perulangan per porsi,
+// jadi tak ada N+1.
+func (s *Service) SlotSessionHistory(ctx context.Context, groupID, slotID, userID string) (grouventity.RelaySlotSessionHistory, error) {
+	if groupID == "" || slotID == "" {
+		return grouventity.RelaySlotSessionHistory{}, apperror.ErrInvalidRequest
 	}
 
-	rows, err := s.sessions.FindByGroup(ctx, groupID)
-	if err != nil {
-		return nil, err
+	if _, err := s.memberGroup(ctx, groupID, userID); err != nil {
+		return grouventity.RelaySlotSessionHistory{}, err
 	}
 
-	members, err := s.members.ListActive(ctx, groupID)
+	slot, found, err := s.relaySlots.FindByID(ctx, groupID, slotID)
 	if err != nil {
-		return nil, err
+		return grouventity.RelaySlotSessionHistory{}, err
+	}
+	if !found {
+		return grouventity.RelaySlotSessionHistory{}, apperror.ErrRelaySlotNotFound
 	}
 
-	isHost := record.HostUserID == userID
-	consent := consentMap(members)
-
-	// Map slotID→pemegang, agar tiap sesi bisa diatribusikan ke anggotanya
-	// (sesi hanya menyimpan group_id + relay_slot_id). Hanya id + assignee yang
-	// diambil (filter assignee_id IS NOT NULL di database), bukan seluruh kolom
-	// porsi lalu memfilter di memori.
-	holderBySlot, err := s.relaySlots.ListSlotHoldersByGroup(ctx, groupID)
+	sessions, err := s.sessions.FindBySlot(ctx, groupID, slotID)
 	if err != nil {
-		return nil, err
+		return grouventity.RelaySlotSessionHistory{}, err
 	}
 
-	out := make([]grouventity.GroupSession, 0, len(rows))
-	for _, row := range rows {
-		owner := holderBySlot[row.SlotID]
+	isOwner := slot.AssigneeID != nil && *slot.AssigneeID == userID
 
-		// Privasi: anggota lain hanya melihat sesi yang consent-nya terbuka.
-		if owner != "" && owner != userID && !isHost && !consent[owner] {
-			continue
+	items := make([]grouventity.RelaySlotSessionItem, 0, len(sessions))
+	totalDuration := 0
+	for i, sess := range sessions {
+		totalDuration += sess.DurationSeconds
+
+		start := grouventity.VersePosition{}
+		if sess.Start != nil {
+			start = *sess.Start
 		}
 
-		out = append(out, s.toGroupSessionView(row, owner, row.Start))
+		item := grouventity.RelaySlotSessionItem{
+			ID:            sess.ID,
+			SessionNumber: i + 1,
+			StartPosition: start,
+			EndPosition:   sess.End,
+			StartedAt:     formatTimestamp(sess.StartedAt),
+			Duration:      grouventity.NewDuration(sess.DurationSeconds),
+		}
+		if sess.EndedAt != nil {
+			ended := formatTimestamp(*sess.EndedAt)
+			item.EndedAt = &ended
+		}
+		items = append(items, item)
 	}
 
-	return out, nil
+	return grouventity.RelaySlotSessionHistory{
+		SlotID:         slotID,
+		TotalSessions:  len(sessions),
+		TotalDuration:  grouventity.NewDuration(totalDuration),
+		SessionSummary: sessionSummaryFor(slot.Status, isOwner, sessions),
+		Sessions:       items,
+	}, nil
 }
 
 // toGroupSessionView merakit payload satu sesi grup.

@@ -188,6 +188,7 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 			groups.Get("/{groupId}/relay-slots", dependencies.Group.RelaySlots)
 			groups.Post("/{groupId}/start", dependencies.Group.Start)
 			groups.Post("/{groupId}/relay-slots/{slotId}/take", dependencies.Group.TakeSlot)
+			groups.Get("/{groupId}/relay-slots/{slotId}/sessions", dependencies.Group.SlotSessionHistory)
 			groups.Post("/{groupId}/relay-slots/regenerate", dependencies.Group.RegenerateRelay)
 			groups.Get("/{groupId}/invite", dependencies.Group.InviteInfo)
 			groups.Post("/{groupId}/invite/close", dependencies.Group.CloseInvite)
@@ -202,7 +203,6 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 			groups.Get("/{groupId}/analytics", dependencies.Group.Analytics)
 			groups.Get("/{groupId}/analytics/relay/{userId}", dependencies.Group.MemberRelayAnalytics)
 			groups.Post("/{groupId}/sessions", dependencies.Group.CreateSession)
-			groups.Get("/{groupId}/sessions", dependencies.Group.SessionHistory)
 		})
 
 		api.Route("/quran", func(quran chi.Router) {
