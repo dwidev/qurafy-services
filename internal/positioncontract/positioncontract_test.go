@@ -89,7 +89,7 @@ func TestEveryAPIPositionUsesUnifiedShape(t *testing.T) {
 			Group: grouventity.Group{},
 			RelaySlots: []grouventity.RelaySlot{{
 				Start: &pos, End: &pos, ResumeFrom: &pos,
-				SessionSummary: &grouventity.RelaySlotSessionSummary{LastReadPosition: &pos},
+				SessionSummary: &grouventity.RelaySlotSessionSummary{LastReadPosition: &pos, ResumePosition: &pos},
 			}},
 		},
 		"GET /khatam/groups/{groupId}/relay-slots": []grouventity.RelaySlot{{
@@ -177,7 +177,7 @@ func TestNoPositionSurahNameAnywhere(t *testing.T) {
 	groupDetail := grouventity.GroupDetail{
 		RelaySlots: []grouventity.RelaySlot{{
 			Start: ptr(samplePosition()), End: ptr(samplePosition()), ResumeFrom: ptr(samplePosition()),
-			SessionSummary: &grouventity.RelaySlotSessionSummary{LastReadPosition: ptr(samplePosition())},
+			SessionSummary: &grouventity.RelaySlotSessionSummary{LastReadPosition: ptr(samplePosition()), ResumePosition: ptr(samplePosition())},
 		}},
 	}
 
@@ -214,7 +214,7 @@ func TestPaginatedPositionUsesUnifiedShape(t *testing.T) {
 	recorder := httptest.NewRecorder()
 	httpresponse.Paginated(recorder, http.StatusOK, []grouventity.RelaySlot{{
 		Start: &pos, End: &pos, ResumeFrom: &pos,
-		SessionSummary: &grouventity.RelaySlotSessionSummary{LastReadPosition: &pos},
+		SessionSummary: &grouventity.RelaySlotSessionSummary{LastReadPosition: &pos, ResumePosition: &pos},
 	}}, pagination.Meta{Page: 1, Limit: 20, TotalItems: 1, TotalPages: 1, HasNextPage: false})
 
 	var doc any

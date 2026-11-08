@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -1218,16 +1219,25 @@ func TestDetail_SessionSummaryForAllSlots(t *testing.T) {
 		byID[s.ID] = s
 	}
 
-	// Porsi sendiri (hari ini) ada di mySlots: ringkasan terisi.
+	// Porsi sendiri (hari ini) ada di mySlots: ringkasan terisi, dan
+	// resumePosition ikut terisi karena porsi ini milik pemanggil.
 	own := byID[ownID]
 	if own.SessionSummary == nil || own.SessionSummary.SessionCount != 1 || own.SessionSummary.TotalDuration.Seconds != 300 {
 		t.Fatalf("ringkasan porsi sendiri salah: %+v", own.SessionSummary)
 	}
+	if own.SessionSummary.ResumePosition == nil || own.SessionSummary.ResumePosition.Verse != 11 {
+		t.Fatalf("resumePosition porsi sendiri = %+v, mau Al-Baqarah 11", own.SessionSummary.ResumePosition)
+	}
 
-	// Porsi ORANG LAIN: ringkasan harus tetap terisi (inilah bedanya dari resumeFrom).
+	// Porsi ORANG LAIN: ringkasan harus tetap terisi (inilah bedanya dari resumeFrom),
+	// tetapi resumePosition-nya null — posisi lanjut bacaan orang lain tak boleh bocor
+	// (BR-GROUP-1), sepola dengan resumeFrom.
 	other := byID[otherID]
 	if other.SessionSummary == nil || other.SessionSummary.SessionCount != 1 {
 		t.Fatalf("ringkasan porsi orang lain harus terisi: %+v", other.SessionSummary)
+	}
+	if other.SessionSummary.ResumePosition != nil {
+		t.Fatalf("resumePosition porsi orang lain harus null, dapat %+v", other.SessionSummary.ResumePosition)
 	}
 	if other.ResumeFrom != nil {
 		t.Fatalf("resumeFrom porsi orang lain harus tetap null: %+v", other.ResumeFrom)
@@ -1287,6 +1297,98 @@ func TestDetail_SessionSummaryAggregatesAcrossHolders(t *testing.T) {
 	}
 	if target.SessionSummary.LastReadPosition == nil || target.SessionSummary.LastReadPosition.Verse != 15 {
 		t.Fatalf("posisi terakhir = %+v, mau Al-Baqarah 15", target.SessionSummary.LastReadPosition)
+	}
+}
+
+// TestDetail_SessionSummaryNoNPlusOne mengunci pola batching sessionReader:
+// ringkasan sesi dikumpulkan dengan SATU query per request (FindByGroup), lalu
+// dibagi per porsi di memori — bukan satu query per porsi.
+//
+// Ini penting karena sessionSummary kini diisi untuk SEMUA porsi di papan. Kalau
+// suatu saat ada yang "mengoptimalkan" dengan FindBySlot per porsi, biayanya
+// tumbuh mengikuti jumlah baris per halaman dan test ini gagal.
+func TestDetail_SessionSummaryNoNPlusOne(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
+
+	const slotCount = 20
+
+	slots := make([]repository.RelaySlotRecord, 0, slotCount)
+	sessions := make([]repository.SessionRecord, 0, slotCount*3)
+	for i := 0; i < slotCount; i++ {
+		// Ayat bergeser per porsi agar rentangnya sah & tak bertumpuk.
+		startAyah := 1 + i*2
+		rec := slot(groupID, i+1, day(2026, 10, 6).AddDate(0, 0, i), 2, startAyah, 2, startAyah+1,
+			grouventity.RelaySlotTaken, "u-host")
+		slots = append(slots, rec)
+
+		// Tiga sesi per porsi: 60 baris total. Kalau ada N+1, count-nya meledak.
+		for j := 0; j < 3; j++ {
+			sessions = append(sessions, repository.SessionRecord{
+				ID: fmt.Sprintf("s-%d-%d", i, j), GroupID: groupID, SlotID: rec.ID,
+				Start: ptrVerse(verse(2, startAyah)), End: ptrVerse(verse(2, startAyah+1)),
+				DurationSeconds: 60,
+			})
+		}
+	}
+	store.slots[groupID] = slots
+	store.sessions[groupID] = sessions
+	g := store.groups[groupID]
+	g.IsStarted = true
+	store.groups[groupID] = g
+
+	store.resetReadCalls()
+
+	if _, err := svc.Detail(ctx, groupID, "u-host"); err != nil {
+		t.Fatalf("Detail: %v", err)
+	}
+
+	// TEPAT satu, berapa pun jumlah porsi & sesinya. Detail memanggil reader
+	// dari beberapa jalur (relaySlots, mySlots, …), tetapi semuanya berbagi satu
+	// sessionReader sehingga sesi grup hanya ditarik sekali.
+	if got := store.readCall("FindByGroup"); got != 1 {
+		t.Fatalf("FindByGroup dipanggil %d kali untuk %d porsi, mau tepat 1 — ada N+1", got, slotCount)
+	}
+}
+
+// TestRelaySlotsPaged_SessionSummaryNoNPlusOne mengunci hal yang sama untuk
+// papan giliran berpaginasi (§3.20.4): biaya ringkasan sesi tetap datar terhadap
+// jumlah baris per halaman.
+func TestRelaySlotsPaged_SessionSummaryNoNPlusOne(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
+
+	const slotCount = 20
+
+	slots := make([]repository.RelaySlotRecord, 0, slotCount)
+	sessions := make([]repository.SessionRecord, 0, slotCount)
+	for i := 0; i < slotCount; i++ {
+		startAyah := 1 + i*2
+		rec := slot(groupID, i+1, day(2026, 10, 6), 2, startAyah, 2, startAyah+1,
+			grouventity.RelaySlotTaken, "u-host")
+		slots = append(slots, rec)
+		sessions = append(sessions, repository.SessionRecord{
+			ID: fmt.Sprintf("p-%d", i), GroupID: groupID, SlotID: rec.ID,
+			Start: ptrVerse(verse(2, startAyah)), End: ptrVerse(verse(2, startAyah+1)),
+			DurationSeconds: 120,
+		})
+	}
+	store.slots[groupID] = slots
+	store.sessions[groupID] = sessions
+	g := store.groups[groupID]
+	g.IsStarted = true
+	store.groups[groupID] = g
+
+	store.resetReadCalls()
+
+	if _, _, _, err := svc.RelaySlots(ctx, groupID, "u-host", pagination.Params{Page: 1, Limit: slotCount}, RelaySlotsOptions{}); err != nil {
+		t.Fatalf("RelaySlots: %v", err)
+	}
+
+	if got := store.readCall("FindByGroup"); got != 1 {
+		t.Fatalf("FindByGroup dipanggil %d kali untuk halaman %d porsi, mau tepat 1 — ada N+1", got, slotCount)
 	}
 }
 

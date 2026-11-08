@@ -443,9 +443,14 @@ func (r *sessionReader) resumeFor(rec repository.RelaySlotRecord) *grouventity.V
 // summaryFor merangkum sesi porsi ini — untuk SEMUA porsi, termasuk milik orang
 // lain, karena ringkasan menggambarkan porsi (unit bacaan bersama), bukan
 // aktivitas pribadi pemanggil.
+//
+// Satu pengecualian: ResumePosition di dalamnya hanya diisi bila porsi milik
+// pemanggil — ia menyatakan seberapa jauh pembaca berhenti, sehingga tak boleh
+// bocor ke anggota lain (BR-GROUP-1), sama seperti resumeFrom di level porsi.
 func (r *sessionReader) summaryFor(rec repository.RelaySlotRecord) *grouventity.RelaySlotSessionSummary {
 	r.load()
-	return sessionSummaryFor(r.bySlot[rec.ID])
+	isOwner := rec.AssigneeID != nil && *rec.AssigneeID == r.userID
+	return sessionSummaryFor(rec.Status, isOwner, r.bySlot[rec.ID])
 }
 
 // sortByTime mengurutkan porsi menurut hari lalu jam (papan selalu urut waktu).

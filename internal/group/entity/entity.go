@@ -209,6 +209,23 @@ type RelaySlotSessionSummary struct {
 	SessionCount     int            `json:"sessionCount"`
 	TotalDuration    Duration       `json:"totalDuration"`
 	LastReadPosition *VersePosition `json:"lastReadPosition"`
+	// ResumePosition: ayat SETELAH ujung sesi TERJAUH porsi ini — rumus yang
+	// sama persis dengan RelaySlot.ResumeFrom dan sessionSummary khatam
+	// personal, sehingga klien boleh memakai satu model SessionSummary untuk
+	// keduanya.
+	//
+	// null bila: porsi BUKAN milik pemanggil (isMe:false), porsi sudah done,
+	// belum ada sesi yang berakhir, atau bacaan sudah sampai ayat terakhir
+	// Al-Qur'an.
+	//
+	// Perhatikan bedanya dengan LastReadPosition: yang itu End sesi
+	// TERAKHIR (posisi terakhir yang disentuh), sedangkan ini ujung TERJAUH
+	// + 1 (posisi lanjut baca). Dua field ini sengaja berbeda maksud.
+	//
+	// Berbeda dari LastReadPosition yang terisi untuk SEMUA porsi, field ini
+	// lebih ketat: posisi lanjut bacaan anggota lain tak boleh bocor
+	// (BR-GROUP-1), sama seperti ResumeFrom di level porsi.
+	ResumePosition *VersePosition `json:"resumePosition"`
 }
 
 // RelaySlotsSummary adalah angka ringkas SELURUH papan giliran satu grup,

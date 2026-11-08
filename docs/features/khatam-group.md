@@ -1261,7 +1261,15 @@ CREATE TABLE group_invites (
 > - **Hanya diisi untuk porsi MILIK pemanggil (`isMe:true`)**, dan hanya saat `status` `scheduled`/`taken`/`missed`. Nilai `null` untuk porsi orang lain, porsi yang belum pernah dibaca, dan porsi `done` — supaya progres bacaan anggota tak bocor ke anggota lain (papan giliran hanya membawa *siapa* memegang porsi, bukan seberapa jauh ia membaca). `missed` disertakan karena porsi lewat tenggat masih dipegang pemilik aslinya dan boleh dituntaskan lewat POST sesi.
 > - **Definisi "sudah sampai mana" dipakai bersama:** ujung **terjauh** (bukan sesi terakhir), persis pola validasi kelanjutan di `CreateGroupSession`; jadi `resumeFrom` yang dipakai sebagai `start` **selalu diterima** server.
 > - Muncul di semua respons yang memuat `RelaySlot`: §3.20.3 Detail, §3.20.4 papan, §3.20.6 take (`null` — porsi baru, belum ada sesi), §3.20.20 catat sesi.
-> - **Tanpa migrasi DB:** dihitung dari `reading_sessions` yang sudah ada (`FindBySlot`), hanya di-query untuk porsi pemanggil sehingga tak ada N+1 di papan berpaginasi.
+> - **Tanpa migrasi DB:** dihitung dari `reading_sessions` yang sudah ada, lewat `sessionReader` yang memuat sesi grup **sekali** per request (`FindByGroup`) lalu membaginya per porsi di memori — bukan `FindBySlot` per porsi, jadi tak ada N+1 di papan berpaginasi.
+
+> **`RelaySlot.sessionSummary` — TERIMPLEMENTASI.** Setiap `RelaySlot` (§3.20.3 Detail, §3.20.4 papan, §3.20.20 catat sesi) membawa ringkasan sesi **PORSI** berbentuk `{sessionCount, totalDuration, lastReadPosition, resumePosition}` — sengaja meniru `sessionSummary` khatam personal agar klien memakai satu tipe & parser.
+> - **`lastReadPosition`** = `end` sesi **terakhir** yang berakhir (posisi terakhir yang disentuh).
+> - **`resumePosition`** = ayat setelah ujung **TERJAUH** — rumus yang **sama** dengan `resumeFrom` (keduanya memanggil `resumeFromFor`, satu definisi untuk seluruh sistem). Kedua field ini sengaja berbeda maksud; jangan disamakan.
+> - **Nullability `resumePosition`:** `null` bila porsi **bukan milik pemanggil**, porsi `done`, belum ada sesi berakhir, atau sudah sampai ayat terakhir Al-Qur'an.
+> - **Privasi (`BR-GROUP-1`):** angka agregat sesi (`sessionCount`, `totalDuration`, `lastReadPosition`) diisi untuk **SEMUA** porsi — porsi adalah unit bacaan bersama, dan inilah bedanya dari `resumeFrom`. Namun `resumePosition` mengikuti aturan `resumeFrom` yang lebih ketat: hanya porsi pemanggil, karena ia membocorkan seberapa jauh pembaca berhenti.
+> - **Tanpa query tambahan:** dihitung dari sesi yang sudah dimuat `sessionReader` (satu `FindByGroup` per request, dibagi per porsi di memori). Dikunci dua tes regresi N+1 (`TestDetail_SessionSummaryNoNPlusOne`, `TestRelaySlotsPaged_SessionSummaryNoNPlusOne`) — biaya tetap datar terhadap jumlah porsi per halaman.
+> - Untuk porsi sendiri, `sessionSummary.resumePosition` **selalu sama** dengan `resumeFrom`; keduanya sah dipakai sebagai `start` sesi berikutnya.
 
 - **Nomor migration:** `0021`–`0026` sudah terpakai. Grup memakai **nomor berikutnya yang bebas** saat eksekusi (mis. `0027_khatam_groups.sql`).
 - Group membership cap dicek & di-insert dalam **satu transaksi** dengan `SELECT ... FOR UPDATE` pada baris `khatam_groups` untuk mencegah race (anggota ke-(cap+1) ditolak `GROUP_FULL`).

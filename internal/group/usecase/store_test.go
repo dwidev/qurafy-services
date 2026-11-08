@@ -82,6 +82,16 @@ func (m *memStore) resetReadCalls() {
 	m.readCalls = map[string]int{}
 }
 
+// readCall mengembalikan berapa kali satu method baca dipanggil. Dipakai tes
+// regresi N+1 yang menargetkan satu method tertentu (mis. FindByGroup sesi),
+// bukan total seluruh round-trip. Diambil di bawah mutex karena recordCall
+// menulis dari goroutine yang sama dengan pembacaan.
+func (m *memStore) readCall(method string) int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.readCalls[method]
+}
+
 func newMemStore() *memStore {
 	return &memStore{
 		groups:   map[string]repository.GroupRecord{},
@@ -1501,6 +1511,7 @@ func (r memSessionRepo) Create(ctx context.Context, session repository.SessionRe
 }
 
 func (r memSessionRepo) FindByGroup(ctx context.Context, groupID string) ([]repository.SessionRecord, error) {
+	r.recordCall("FindByGroup")
 	return r.sessions[groupID], nil
 }
 

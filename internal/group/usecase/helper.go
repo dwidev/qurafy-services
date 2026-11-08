@@ -454,15 +454,24 @@ func resumeFromFor(status grouventity.RelaySlotStatus, sessions []repository.Ses
 	return versePosition(surah, ayah)
 }
 
-// sessionSummaryFor merangkum sesi sebuah PORSI: jumlah sesi, total durasi, dan
-// posisi terakhir yang dibaca. nil bila porsi belum punya sesi.
+// sessionSummaryFor merangkum sesi sebuah PORSI: jumlah sesi, total durasi,
+// posisi terakhir yang dibaca, dan posisi lanjut bacanya. nil bila porsi belum
+// punya sesi.
 //
 // Mencerminkan ComputeSessionSummary khatam individu (khatam/usecase/helper.go)
 // supaya bentuknya seragam:
 //   - durasi dijumlahkan; sesi tanpa durasi (0) tak merusak total.
 //   - posisi diambil dari End sesi TERAKHIR yang punya End — bukan Start, bukan
 //     yang terjauh. Sesi tanpa End (masih berjalan) tak menggeser posisi.
-func sessionSummaryFor(sessions []repository.SessionRecord) *grouventity.RelaySlotSessionSummary {
+//   - ResumePosition memakai ujung TERJAUH + 1 (bukan sesi terakhir) agar
+//     definisinya sama persis dengan ResumeFrom & sessionSummary personal.
+//
+// isOwner menentukan boleh-tidaknya ResumePosition diisi: ia menyatakan seberapa
+// jauh PEMBACA berhenti, jadi hanya pemegang porsi sendiri yang boleh membacanya
+// (BR-GROUP-1) — sepola dengan RelaySlot.ResumeFrom. Sesi porsi tetap dihitung
+// untuk semua porsi karena ringkasan menggambarkan porsi (unit bacaan bersama),
+// bukan aktivitas pribadi pemanggil.
+func sessionSummaryFor(status grouventity.RelaySlotStatus, isOwner bool, sessions []repository.SessionRecord) *grouventity.RelaySlotSessionSummary {
 	if len(sessions) == 0 {
 		return nil
 	}
@@ -477,10 +486,19 @@ func sessionSummaryFor(sessions []repository.SessionRecord) *grouventity.RelaySl
 		}
 	}
 
+	// Delegasikan ke resumeFromFor, bukan menyalin ulang perhitungan ujung
+	// terjauh: satu definisi "sudah sampai mana" untuk seluruh sistem. Ini
+	// sekaligus mewarisi aturan status done → nil dan "sudah ayat terakhir" → nil.
+	var resume *grouventity.VersePosition
+	if isOwner {
+		resume = resumeFromFor(status, sessions)
+	}
+
 	return &grouventity.RelaySlotSessionSummary{
 		SessionCount:     len(sessions),
 		TotalDuration:    grouventity.NewDuration(totalDuration),
 		LastReadPosition: lastRead,
+		ResumePosition:   resume,
 	}
 }
 

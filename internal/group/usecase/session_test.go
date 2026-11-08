@@ -635,10 +635,19 @@ func TestCreateGroupSession_IncludesSlotSummary(t *testing.T) {
 	if sum.LastReadPosition == nil || sum.LastReadPosition.Verse != 10 {
 		t.Fatalf("posisi terakhir = %+v, mau Al-Baqarah 10", sum.LastReadPosition)
 	}
+	// Porsi ini milik pemanggil dan belum tuntas → posisi lanjutnya terisi, dan
+	// harus sama persis dengan resumeFrom di level porsi.
+	if sum.ResumePosition == nil || sum.ResumePosition.Surah != 2 || sum.ResumePosition.Verse != 11 {
+		t.Fatalf("resumePosition = %+v, mau Al-Baqarah 11", sum.ResumePosition)
+	}
+	if res.Slot.ResumeFrom == nil || res.Slot.ResumeFrom.Verse != sum.ResumePosition.Verse {
+		t.Fatalf("resumePosition (%+v) harus sama dengan resumeFrom (%+v)", sum.ResumePosition, res.Slot.ResumeFrom)
+	}
 }
 
 // Ringkasan tetap terisi walau sesi ini menuntaskan porsi: riwayatnya nyata.
-// Yang menjadi null pada porsi tuntas hanyalah resumeFrom.
+// Yang menjadi null pada porsi tuntas hanyalah resumeFrom — dan
+// sessionSummary.resumePosition yang memakai aturan yang sama.
 func TestCreateGroupSession_DoneKeepsSummary(t *testing.T) {
 	svc, _, groupID, slotID := seedStartedGroup(t, "u-host")
 	ctx := context.Background()
@@ -660,6 +669,11 @@ func TestCreateGroupSession_DoneKeepsSummary(t *testing.T) {
 	}
 	if res.Slot.ResumeFrom != nil {
 		t.Fatalf("resumeFrom porsi tuntas harus null: %+v", res.Slot.ResumeFrom)
+	}
+	// Porsi tuntas tak punya lanjutan — sama seperti resumeFrom di atas, supaya
+	// klien yang membaca posisi lanjut dari sessionSummary tak disesatkan.
+	if res.Slot.SessionSummary.ResumePosition != nil {
+		t.Fatalf("resumePosition porsi tuntas harus null: %+v", res.Slot.SessionSummary.ResumePosition)
 	}
 }
 

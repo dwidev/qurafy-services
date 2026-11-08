@@ -279,7 +279,12 @@ func (s *Service) CreateGroupSession(ctx context.Context, input CreateGroupSessi
 	// Ringkasan sesi porsi: gabungkan riwayat yang sudah dimuat di awal dengan
 	// sesi yang baru dibuat — `previous` sudah ada di memori, jadi nol query
 	// tambahan. Ringkasan tetap terisi walau porsi kini tuntas (riwayatnya nyata).
-	slotView.SessionSummary = sessionSummaryFor(append(previous, created))
+	//
+	// isOwner selalu true di sini: endpoint menolak sesi pada porsi orang lain
+	// (NOT_YOUR_SLOT). `finalSlot.Status` adalah status SETELAH MarkDone, sehingga
+	// sesi yang tepat menuntaskan porsi menghasilkan resumePosition null —
+	// konsisten dengan ResumeFrom yang juga di-null-kan di bawah.
+	slotView.SessionSummary = sessionSummaryFor(finalSlot.Status, true, append(previous, created))
 	// Petunjuk lanjut: ujung sesi TERJAUH dari porsi ini + 1. `endIdx` sudah
 	// dihitung di atas, jadi tak perlu query ulang. Porsi yang baru saja tuntas
 	// tak punya lanjutan — jaga konsisten dengan resumeFromFor.
