@@ -821,6 +821,7 @@ Mengembalikan data satu halaman Al-Qur'an (halaman 1–604) berformat 15 baris m
             "wordId": 6905,
             "codeV1": "ﭑ",
             "text": "إِنَّ",
+            "textUthmaniTajweed": "إِ<rule class=ghunnah>نّ</rule>َ",
             "verseKey": "2:6",
             "surahId": 2,
             "positionInLine": 1,
@@ -833,6 +834,7 @@ Mengembalikan data satu halaman Al-Qur'an (halaman 1–604) berformat 15 baris m
             "wordId": 6916,
             "codeV1": "ﭜ",
             "text": "٦",
+            "textUthmaniTajweed": "٦",
             "verseKey": "2:6",
             "surahId": 2,
             "positionInLine": 3,
@@ -885,6 +887,10 @@ Mengembalikan data satu halaman Al-Qur'an (halaman 1–604) berformat 15 baris m
 **Keterangan field kata (`words[]`):**
 - `codeV1`: Glyph kode QCF V1 (U+FB50+) untuk font ligatur mushaf Madinah. **Ini yang dirender di mode mushaf.**
 - `text`: Teks Arab per kata dari `text_imlaei` — sama persis dengan `quran.verses.words[].textImlaei`, jadi reader mushaf dan reader ayat menampilkan teks identik. Dipakai sebagai fallback bila font QCF belum termuat. Konsekuensi: ham wasl tampil `ا` (bukan `ٱ`) dan harakat lebih sedikit daripada varian Uthmani.
+- `textUthmaniTajweed`: Teks Arab **per kata** dalam skrip **Uthmani** dengan markup tajwid inline, bentuknya `<rule class=ham_wasl>ٱ</rule>` — nama hukum ada di atribut `class` (**tanpa kutip**, **tanpa atribut `rule`**). Ditambahkan saat Content Sync (Layer B), bukan saat request, jadi tidak ada overhead runtime. Selalu terisi (fallback ke `text` bila sumber tajwid kosong). Tiga hal yang wajib diperhatikan mobile:
+  - **Ini pengganti penuh `text`, bukan pelengkap.** Skripnya Uthmani, jadi karakter-per-karakternya **tidak identik** dengan `text` (Imlaei) — mis. `text` = `فَاسْتَجَابَ` sedangkan `textUthmaniTajweed` = `فَ<rule class=ham_wasl>ٱ</rule>سۡتَجَابَ`. Jangan merender keduanya bersebelahan.
+  - **Tidak setiap kata memuat tag.** Kata tanpa hukum tajwid hanya berisi teksnya, mis. `"لَهُمۡ"`. Untuk `charType:"end"`, isinya angka Arab penanda ayat tanpa markup (`"٦"`).
+  - **Nama `class` tidak berdaftar tetap.** Contoh terverifikasi dari data riil: `ham_wasl`, `ghunnah`, `madda_normal`, `madda_obligatory_monfasel`, `madda_obligatory_mottasel`, `madda_permissible`, `idgham_ghunnah`, `idgham_shafawi`, `ikhafa`, `iqlab`, `qalaqah`, `slnt`, `laam_shamsiyah`. Mobile sebaiknya memetakan CSS per `class` dari nilai yang benar-benar muncul, bukan dari daftar statis.
 - `charType`: `"word"` (kata ayat) atau `"end"` (nomor/lingkaran penutup ayat). Untuk `"end"`, `text` sudah berisi angka Arab (`"٦"`).
 - `ayahNumber`: Nomor ayat sebagai integer Latin (`6`), terpisah dari `text` yang berisi angka Arab. Hanya ada bila `charType == "end"`.
 - `positionInLine`: Nomor urut kata dalam baris, **selalu 1..n berurutan** (dihitung ulang saat build, bukan nilai mentah QF).

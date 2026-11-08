@@ -33,6 +33,12 @@ import (
 //     Untuk char_type_name='end' text_imlaei berisi angka Arab ("٦") — persis
 //     yang dibutuhkan penanda nomor ayat, tanpa cabang tambahan.
 //
+//  3. textUthmaniTajweed diambil dari quran_core/word text_uthmani_tajweed —
+//     sudah PER KATA dengan markup <rule class=ham_wasl>ٱ</rule> (tanpa kutip,
+//     tanpa atribut rule; nama hukum ada di class). Bukan dari quran.verses,
+//     yang cuma punya agregasi seluruh ayat. Skripnya Uthmani, beda dari text
+//     yang Imlaei. Fallback ke text_imlaei kalau kata tak punya tajweed.
+//
 // $1 = waktu build (disimpan sebagai synced_at)
 const mushafPagesUpsertSQL = `
 WITH word_nodes AS (
@@ -44,6 +50,7 @@ WITH word_nodes AS (
             'wordId',         (mw.data->>'word_id')::bigint,
             'codeV1',         mw.data->>'text',
             'text',           COALESCE(w.data->>'text_imlaei', mw.data->>'text'),
+            'textUthmaniTajweed', COALESCE(w.data->>'text_uthmani_tajweed', w.data->>'text_imlaei'),
             'verseKey',       v.data->>'verse_key',
             'surahId',        (w.data->>'chapter_id')::smallint,
             'positionInVerse',(mw.data->>'position_in_verse')::smallint,
