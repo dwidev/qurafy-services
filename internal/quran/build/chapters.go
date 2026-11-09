@@ -82,7 +82,7 @@ type ReciterMapping struct {
 //
 // Dipakai untuk memeriksa kelengkapan sebelum build audio: lebih baik tahu
 // "3 qari belum dipetakan" di awal daripada menemukan audio timings kurang
-// dari 798 tanpa penjelasan.
+// dari yang diharapkan tanpa penjelasan.
 func MappedReciters(ctx context.Context, q *pgxpool.Pool) ([]ReciterMapping, error) {
 	rows, err := q.Query(ctx, `
 		SELECT id, qf_chapter_recitation_id, name

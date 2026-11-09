@@ -34,8 +34,8 @@ WITH berkas AS (
 	--
 	-- Record itu tidak bisa dipetakan ke surah mana pun. Tanpa penyaringan ini
 	-- cast menghasilkan SQL NULL, INSERT gagal karena surah_id NOT NULL, dan
-	-- seluruh build audio — 798 baris yang sah — ikut batal hanya karena satu
-	-- baris sampah.
+	-- seluruh build audio — ratusan baris yang sah — ikut batal hanya karena
+	-- satu baris sampah.
 	SELECT (data->>'audio_recitation_id')::int      AS recitation_id,
 	       (data->>'chapter_id')::int               AS surah_id,
 	       data->>'audio_url'                       AS audio_url,
@@ -182,14 +182,19 @@ func (b *Builder) buildAudioTimings(ctx context.Context, tx pgx.Tx, startedAt ti
 
 	n := int(tag.RowsAffected())
 
-	// Tujuh qari x 114 surah = 798. Lebih sedikit berarti pemetaan qari belum
-	// lengkap — dan itu kegagalan diam yang mudah terlewat, karena aplikasi
+	// Satu qari x 114 surah. Jumlah qari mengikuti pemetaan di public.reciters,
+	// bukan angka tetap: menambah qari berarti menambah baris yang diharapkan.
+	// Selisihnya adalah kegagalan diam yang mudah terlewat, karena aplikasi
 	// hanya akan menampilkan pemutar audio tanpa hasil.
-	if n != 798 {
-		var terpetakan int
-		_ = tx.QueryRow(ctx, `SELECT count(*) FROM public.reciters WHERE qf_chapter_recitation_id IS NOT NULL`).Scan(&terpetakan)
-		return 0, fmt.Errorf("audio timings yang dirakit %d, mau 798 "+
-			"(reciter dengan qf_chapter_recitation_id: %d, seharusnya 7)", n, terpetakan)
+	var terpetakan int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM public.reciters WHERE qf_chapter_recitation_id IS NOT NULL`).Scan(&terpetakan); err != nil {
+		return 0, fmt.Errorf("hitung qari terpetakan: %w", err)
+	}
+
+	expected := terpetakan * 114
+	if n != expected {
+		return 0, fmt.Errorf("audio timings yang dirakit %d, mau %d "+
+			"(%d qari x 114 surah)", n, expected, terpetakan)
 	}
 
 	return n, nil

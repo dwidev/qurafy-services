@@ -77,18 +77,20 @@ func TestBuildIgnoresAudioRecordsWithNullChapter(t *testing.T) {
 			}
 
 			// Pada jalur penuh seluruh audio dirakit ulang, jadi hasil langkah
-			// audio harus 798. Pada jalur delta hanya pasangan qari/surah yang
-			// berubah yang dirakit, tapi tabel akhirnya tetap harus lengkap.
-			if c.full && res.AudioTimings != 798 {
-				t.Errorf("audio dirakit = %d, mau 798 (7 qari x 114 surah)", res.AudioTimings)
+			// audio harus lengkap sesuai jumlah qari terpetakan. Pada jalur
+			// delta hanya pasangan qari/surah yang berubah yang dirakit, tapi
+			// tabel akhirnya tetap harus lengkap.
+			wantAudio := expectedAudioRows(t, pool)
+			if c.full && res.AudioTimings != wantAudio {
+				t.Errorf("audio dirakit = %d, mau %d", res.AudioTimings, wantAudio)
 			}
 
 			var total int
 			if err := pool.QueryRow(ctx, `SELECT count(*) FROM quran.surah_audio_timings`).Scan(&total); err != nil {
 				t.Fatalf("hitung audio: %v", err)
 			}
-			if total != 798 {
-				t.Errorf("audio tersimpan = %d, mau 798 (7 qari x 114 surah)", total)
+			if total != wantAudio {
+				t.Errorf("audio tersimpan = %d, mau %d", total, wantAudio)
 			}
 		})
 	}

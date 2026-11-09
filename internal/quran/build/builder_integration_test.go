@@ -107,6 +107,20 @@ func testLogger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
 }
 
+// expectedAudioRows mengikuti jumlah qari yang dipetakan, supaya menambah qari
+// tidak menuntut test ini diubah lagi.
+func expectedAudioRows(t *testing.T, pool *pgxpool.Pool) int {
+	t.Helper()
+
+	var mapped int
+	if err := pool.QueryRow(context.Background(),
+		`SELECT count(*) FROM public.reciters WHERE qf_chapter_recitation_id IS NOT NULL`).Scan(&mapped); err != nil {
+		t.Fatalf("hitung qari terpetakan: %v", err)
+	}
+
+	return mapped * 114
+}
+
 // fakeNamer meniru /chapters tanpa memanggil jaringan.
 type fakeNamer struct {
 	en map[int]string
@@ -157,8 +171,8 @@ func TestBuildProducesCompleteLayerB(t *testing.T) {
 	if res.Translations != 2*6236 {
 		t.Errorf("terjemahan = %d, mau %d", res.Translations, 2*6236)
 	}
-	if res.AudioTimings != 798 {
-		t.Errorf("audio = %d, mau 798 (7 qari x 114 surah)", res.AudioTimings)
+	if res.AudioTimings != expectedAudioRows(t, pool) {
+		t.Errorf("audio = %d, mau %d", res.AudioTimings, expectedAudioRows(t, pool))
 	}
 
 	// Invarian yang dijaga Gerbang 5: end_page setiap surah harus sama dengan

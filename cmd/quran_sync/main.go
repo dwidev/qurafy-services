@@ -103,8 +103,8 @@ func rebuildLayerB(ctx context.Context, pool *pgxpool.Pool, cfg config.SyncConfi
 	if err != nil {
 		return err
 	}
-	if len(mapped) != 7 {
-		return fmt.Errorf("pemetaan qari belum lengkap (%d dari 7); build Layer B tidak dijalankan", len(mapped))
+	if len(mapped) == 0 {
+		return fmt.Errorf("belum ada qari yang dipetakan ke chapter_recitations; build Layer B tidak dijalankan")
 	}
 
 	b := build.New(pool, build.NewClientChapterNamer(client), log)
@@ -219,10 +219,10 @@ func run(opts runOptions) error {
 	if err != nil {
 		return err
 	}
-	if len(mapped) == 7 {
+	if len(mapped) > 0 {
 		worker.SetLayerBuilder(build.New(pool, build.NewClientChapterNamer(client), log))
 	} else {
-		log.Warn("pemetaan qari belum lengkap; build Layer B dimatikan", "terpetakan", len(mapped), "butuh", 7)
+		log.Warn("belum ada qari yang dipetakan; build Layer B dimatikan")
 	}
 
 	if opts.hasDailyAt {
