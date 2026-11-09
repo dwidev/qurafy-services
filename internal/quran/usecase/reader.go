@@ -354,18 +354,22 @@ func formatVerseMap(v entity.Verse, recitationID int, segments [][]any) map[stri
 	return resMap
 }
 
+// Path berkas per ayat mengikuti respons QDC `recitations/{id}/by_ayah`.
+// Husary (6, 12) ada di mirrors.quranicaudio.com, bukan verses.quran.com;
+// nama folder Minshawi juga tanpa "y". Path yang salah menghasilkan 404 dan
+// pemutar audio diam saja.
 func defaultAyahAudioURL(recitationID, surah, verse int) string {
 	switch recitationID {
 	case 7:
 		return fmt.Sprintf("https://verses.quran.com/Alafasy/mp3/%03d%03d.mp3", surah, verse)
 	case 6:
-		return fmt.Sprintf("https://verses.quran.com/Husary/mp3/%03d%03d.mp3", surah, verse)
+		return fmt.Sprintf("https://mirrors.quranicaudio.com/everyayah/Husary_64kbps/%03d%03d.mp3", surah, verse)
 	case 12:
-		return fmt.Sprintf("https://verses.quran.com/Husary/Muallim/mp3/%03d%03d.mp3", surah, verse)
+		return fmt.Sprintf("https://mirrors.quranicaudio.com/everyayah/Husary_Muallim_128kbps/%03d%03d.mp3", surah, verse)
 	case 2:
 		return fmt.Sprintf("https://verses.quran.com/AbdulBaset/Murattal/mp3/%03d%03d.mp3", surah, verse)
 	case 9:
-		return fmt.Sprintf("https://verses.quran.com/Minshawy/Murattal/mp3/%03d%03d.mp3", surah, verse)
+		return fmt.Sprintf("https://verses.quran.com/Minshawi/Murattal/mp3/%03d%03d.mp3", surah, verse)
 	case 4:
 		return fmt.Sprintf("https://verses.quran.com/Shatri/mp3/%03d%03d.mp3", surah, verse)
 	case 3:

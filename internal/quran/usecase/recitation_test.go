@@ -90,6 +90,36 @@ func TestChapterRecitation_FromRepository(t *testing.T) {
 	}
 }
 
+// Path per ayat untuk tiap qari harus persis sama dengan respons QDC
+// `recitations/{id}/by_ayah`; path yang salah 404 dan audio diam.
+func TestAyahRecitation_AllReciterAudioPaths(t *testing.T) {
+	want := map[int]string{
+		2:  "https://verses.quran.com/AbdulBaset/Murattal/mp3/001001.mp3",
+		3:  "https://verses.quran.com/Sudais/mp3/001001.mp3",
+		4:  "https://verses.quran.com/Shatri/mp3/001001.mp3",
+		6:  "https://mirrors.quranicaudio.com/everyayah/Husary_64kbps/001001.mp3",
+		7:  "https://verses.quran.com/Alafasy/mp3/001001.mp3",
+		9:  "https://verses.quran.com/Minshawi/Murattal/mp3/001001.mp3",
+		12: "https://mirrors.quranicaudio.com/everyayah/Husary_Muallim_128kbps/001001.mp3",
+	}
+
+	svc := usecase.New(nil, nil, nil)
+	for recitationID, wantURL := range want {
+		payload, err := svc.AyahRecitation(context.Background(), recitationID, "1:1")
+		if err != nil {
+			t.Fatalf("recitation %d: unexpected error: %v", recitationID, err)
+		}
+
+		var parsed []usecase.AyahAudioItem
+		if err := json.Unmarshal(payload, &parsed); err != nil {
+			t.Fatalf("recitation %d: unmarshal error: %v", recitationID, err)
+		}
+		if len(parsed) != 1 || parsed[0].AudioURL != wantURL {
+			t.Errorf("recitation %d: expected %q, got %+v", recitationID, wantURL, parsed)
+		}
+	}
+}
+
 func TestAyahRecitation_Success(t *testing.T) {
 	svc := usecase.New(nil, nil, nil)
 	payload, err := svc.AyahRecitation(context.Background(), 7, "1:1")

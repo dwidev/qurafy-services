@@ -83,7 +83,7 @@ func (s *Service) Recitations(ctx context.Context, language string) (json.RawMes
 
 		items := make([]RecitationItem, len(reciters))
 		for i, r := range reciters {
-			sampleURL := r.SampleAudioURL
+			sampleURL := formatAudioURL(r.SampleAudioURL)
 			if sampleURL == "" {
 				sampleURL = defaultAyahAudioURL(r.ID, 1, 1)
 			}
