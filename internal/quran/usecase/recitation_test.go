@@ -94,12 +94,17 @@ func TestChapterRecitation_FromRepository(t *testing.T) {
 // `recitations/{id}/by_ayah`; path yang salah 404 dan audio diam.
 func TestAyahRecitation_AllReciterAudioPaths(t *testing.T) {
 	want := map[int]string{
+		1:  "https://verses.quran.com/AbdulBaset/Mujawwad/mp3/001001.mp3",
 		2:  "https://verses.quran.com/AbdulBaset/Murattal/mp3/001001.mp3",
 		3:  "https://verses.quran.com/Sudais/mp3/001001.mp3",
 		4:  "https://verses.quran.com/Shatri/mp3/001001.mp3",
+		5:  "https://verses.quran.com/Rifai/mp3/001001.mp3",
 		6:  "https://mirrors.quranicaudio.com/everyayah/Husary_64kbps/001001.mp3",
 		7:  "https://verses.quran.com/Alafasy/mp3/001001.mp3",
+		8:  "https://verses.quran.com/Minshawi/Mujawwad/mp3/001001.mp3",
 		9:  "https://verses.quran.com/Minshawi/Murattal/mp3/001001.mp3",
+		10: "https://verses.quran.com/Shuraym/mp3/001001.mp3",
+		11: "https://mirrors.quranicaudio.com/everyayah/Mohammad_al_Tablaway_128kbps/001001.mp3",
 		12: "https://mirrors.quranicaudio.com/everyayah/Husary_Muallim_128kbps/001001.mp3",
 	}
 

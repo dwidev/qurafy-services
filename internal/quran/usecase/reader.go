@@ -360,20 +360,30 @@ func formatVerseMap(v entity.Verse, recitationID int, segments [][]any) map[stri
 // pemutar audio diam saja.
 func defaultAyahAudioURL(recitationID, surah, verse int) string {
 	switch recitationID {
-	case 7:
-		return fmt.Sprintf("https://verses.quran.com/Alafasy/mp3/%03d%03d.mp3", surah, verse)
-	case 6:
-		return fmt.Sprintf("https://mirrors.quranicaudio.com/everyayah/Husary_64kbps/%03d%03d.mp3", surah, verse)
-	case 12:
-		return fmt.Sprintf("https://mirrors.quranicaudio.com/everyayah/Husary_Muallim_128kbps/%03d%03d.mp3", surah, verse)
+	case 1:
+		return fmt.Sprintf("https://verses.quran.com/AbdulBaset/Mujawwad/mp3/%03d%03d.mp3", surah, verse)
 	case 2:
 		return fmt.Sprintf("https://verses.quran.com/AbdulBaset/Murattal/mp3/%03d%03d.mp3", surah, verse)
-	case 9:
-		return fmt.Sprintf("https://verses.quran.com/Minshawi/Murattal/mp3/%03d%03d.mp3", surah, verse)
-	case 4:
-		return fmt.Sprintf("https://verses.quran.com/Shatri/mp3/%03d%03d.mp3", surah, verse)
 	case 3:
 		return fmt.Sprintf("https://verses.quran.com/Sudais/mp3/%03d%03d.mp3", surah, verse)
+	case 4:
+		return fmt.Sprintf("https://verses.quran.com/Shatri/mp3/%03d%03d.mp3", surah, verse)
+	case 5:
+		return fmt.Sprintf("https://verses.quran.com/Rifai/mp3/%03d%03d.mp3", surah, verse)
+	case 6:
+		return fmt.Sprintf("https://mirrors.quranicaudio.com/everyayah/Husary_64kbps/%03d%03d.mp3", surah, verse)
+	case 7:
+		return fmt.Sprintf("https://verses.quran.com/Alafasy/mp3/%03d%03d.mp3", surah, verse)
+	case 8:
+		return fmt.Sprintf("https://verses.quran.com/Minshawi/Mujawwad/mp3/%03d%03d.mp3", surah, verse)
+	case 9:
+		return fmt.Sprintf("https://verses.quran.com/Minshawi/Murattal/mp3/%03d%03d.mp3", surah, verse)
+	case 10:
+		return fmt.Sprintf("https://verses.quran.com/Shuraym/mp3/%03d%03d.mp3", surah, verse)
+	case 11:
+		return fmt.Sprintf("https://mirrors.quranicaudio.com/everyayah/Mohammad_al_Tablaway_128kbps/%03d%03d.mp3", surah, verse)
+	case 12:
+		return fmt.Sprintf("https://mirrors.quranicaudio.com/everyayah/Husary_Muallim_128kbps/%03d%03d.mp3", surah, verse)
 	default:
 		return fmt.Sprintf("https://verses.quran.com/Alafasy/mp3/%03d%03d.mp3", surah, verse)
 	}
