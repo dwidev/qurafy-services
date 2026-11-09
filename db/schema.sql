@@ -387,7 +387,7 @@ CREATE TABLE IF NOT EXISTS notification_items (
         'daily', 'weekend', 'behind', 'resume',
         'first_plan', 'khatam_completed',
         'streak_7', 'streak_30', 'streak_100',
-        'juz_5', 'juz_10', 'juz_15',
+        'juz_5', 'juz_10', 'juz_15', 'juz_20', 'juz_25', 'juz_29',
         'daily_verse',
         'weekly_recap',
         'group_turn_today', 'group_relay_opened',

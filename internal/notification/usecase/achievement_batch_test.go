@@ -21,6 +21,7 @@ func TestReconcileAchievementsReadsOncePerBatch(t *testing.T) {
 	preferences := newFakePreferencesRepo()
 	pool := poolOf(5)
 	schedule := &fakeSchedule{schedule: defaultScheduleFor()}
+	activePlan := &fakeActivePlan{plans: map[string]entity.ActivePlanProgress{}}
 
 	service := newTestService(
 		items,
@@ -30,7 +31,7 @@ func TestReconcileAchievementsReadsOncePerBatch(t *testing.T) {
 		&fakeDevices{tokens: map[string][]string{}},
 		&fakeProgress{candidates: threeMilestoneCandidates()},
 		schedule,
-	)
+	).WithActivePlanReader(activePlan)
 
 	ctx := context.Background()
 	now := time.Date(2026, 9, 29, 12, 0, 0, 0, time.UTC)
@@ -54,6 +55,14 @@ func TestReconcileAchievementsReadsOncePerBatch(t *testing.T) {
 	if got := schedule.scheduleCalls; got != 0 {
 		t.Errorf("expected no per-reader Schedule calls, got %d", got)
 	}
+
+	if got := activePlan.batchCalls; got != 1 {
+		t.Errorf("expected active plans read once via ActivePlanLastPagesByUserIDs, got %d calls", got)
+	}
+
+	if got := activePlan.singleCalls; got != 0 {
+		t.Errorf("expected no per-reader ActivePlanLastPageByUserID calls, got %d", got)
+	}
 }
 
 // TestReconcileAchievementsBatchReadIsIndependentOfCandidateCount proves the read
@@ -65,6 +74,7 @@ func TestReconcileAchievementsBatchReadIsIndependentOfCandidateCount(t *testing.
 		t.Run(strconv.Itoa(count), func(t *testing.T) {
 			preferences := newFakePreferencesRepo()
 			schedule := &fakeSchedule{schedule: defaultScheduleFor()}
+			activePlan := &fakeActivePlan{plans: map[string]entity.ActivePlanProgress{}}
 
 			service := newTestService(
 				&fakeItemRepo{},
@@ -74,7 +84,7 @@ func TestReconcileAchievementsBatchReadIsIndependentOfCandidateCount(t *testing.
 				&fakeDevices{tokens: map[string][]string{}},
 				&fakeProgress{candidates: milestoneCandidatesOf(count)},
 				schedule,
-			)
+			).WithActivePlanReader(activePlan)
 
 			ctx := context.Background()
 			now := time.Date(2026, 9, 29, 12, 0, 0, 0, time.UTC)
@@ -97,6 +107,14 @@ func TestReconcileAchievementsBatchReadIsIndependentOfCandidateCount(t *testing.
 
 			if schedule.scheduleCalls != 0 {
 				t.Errorf("expected zero Schedule for %d candidates, got %d", count, schedule.scheduleCalls)
+			}
+
+			if activePlan.batchCalls != 1 {
+				t.Errorf("expected one batch read for %d candidates, got %d", count, activePlan.batchCalls)
+			}
+
+			if activePlan.singleCalls != 0 {
+				t.Errorf("expected zero single read for %d candidates, got %d", count, activePlan.singleCalls)
 			}
 		})
 	}

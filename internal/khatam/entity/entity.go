@@ -15,6 +15,12 @@ import (
 // `surahNameArabic`, dan juz/page kini wajib (int, bukan pointer/nol-implicit).
 type ReadingPosition = quranpkg.Position
 
+// ActivePlanLastPage membawa ID rencana khatam aktif dan halaman terakhir yang dibaca.
+type ActivePlanLastPage struct {
+	PlanID   string `json:"planId"`
+	LastPage int    `json:"lastPage"`
+}
+
 type PlanStatus string
 
 const (

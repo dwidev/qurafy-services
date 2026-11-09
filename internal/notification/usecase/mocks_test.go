@@ -743,6 +743,42 @@ func (f *fakeProgress) ListMilestoneCandidates(_ context.Context, localDate time
 	return f.candidates, nil
 }
 
+type fakeActivePlan struct {
+	plans       map[string]entity.ActivePlanProgress
+	singleCalls int
+	batchCalls  int
+}
+
+func (f *fakeActivePlan) ActivePlanLastPageByUserID(_ context.Context, userID string) (entity.ActivePlanProgress, bool, error) {
+	if f != nil {
+		f.singleCalls++
+	}
+	if f == nil || f.plans == nil {
+		return entity.ActivePlanProgress{}, false, nil
+	}
+
+	plan, ok := f.plans[userID]
+	return plan, ok, nil
+}
+
+func (f *fakeActivePlan) ActivePlanLastPagesByUserIDs(_ context.Context, userIDs []string) (map[string]entity.ActivePlanProgress, error) {
+	if f != nil {
+		f.batchCalls++
+	}
+	if f == nil || f.plans == nil {
+		return map[string]entity.ActivePlanProgress{}, nil
+	}
+
+	res := make(map[string]entity.ActivePlanProgress, len(userIDs))
+	for _, uid := range userIDs {
+		if plan, ok := f.plans[uid]; ok {
+			res[uid] = plan
+		}
+	}
+
+	return res, nil
+}
+
 // fakeSchedule returns one schedule for every reader.
 type fakeSchedule struct {
 	schedule entity.Schedule

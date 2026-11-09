@@ -7,8 +7,8 @@ import "time"
 var (
 	// StreakThresholds are consecutive-day counts worth celebrating.
 	StreakThresholds = []int{7, 30, 100}
-	// JuzThresholds are whole-juz counts worth celebrating.
-	JuzThresholds = []int{5, 10, 15}
+	// JuzThresholds are whole-juz counts worth celebrating. 29 is the peak milestone.
+	JuzThresholds = []int{5, 10, 15, 20, 25, 29}
 )
 
 // PagesInKhatam is the length of one full reading, used to convert a page count
@@ -103,14 +103,19 @@ func StreakMilestones(streak int, lastActiveDate time.Time) []Milestone {
 	return milestones
 }
 
-// JuzMilestones returns every juz threshold crossed by the pages read today.
+// ActivePlanProgress represents the active plan's ID and highest page read.
+type ActivePlanProgress struct {
+	PlanID   string
+	LastPage int
+}
+
+// JuzMilestones returns every juz threshold reached by the active plan's last page.
 //
-// It fires only on the day the boundary is crossed, not every day afterwards,
-// by checking the boundary against the interval the day's reading moved the
-// total through. The key carries no date because the page total only ever
-// grows: crossing five juz happens once and never un-happens.
-func JuzMilestones(pagesBefore, pagesAfter int) []Milestone {
-	if pagesAfter <= pagesBefore {
+// A threshold is included when lastPage is at or past it. Repeat emissions
+// are absorbed by the dedup key ("achievement:juz_N:<planID>"), which ensures
+// each milestone is celebrated once per plan.
+func JuzMilestones(lastPage int, planID string) []Milestone {
+	if lastPage <= 0 || planID == "" {
 		return nil
 	}
 
@@ -118,13 +123,15 @@ func JuzMilestones(pagesBefore, pagesAfter int) []Milestone {
 
 	for _, juz := range JuzThresholds {
 		boundary := JuzBoundaryPages(juz)
-		if pagesBefore < boundary && boundary <= pagesAfter {
-			milestones = append(milestones, Milestone{
-				Kind:     juzKind(juz),
-				DedupKey: "achievement:juz_" + itoa(juz),
-				Value:    juz,
-			})
+		if lastPage < boundary {
+			continue
 		}
+
+		milestones = append(milestones, Milestone{
+			Kind:     juzKind(juz),
+			DedupKey: "achievement:juz_" + itoa(juz) + ":" + planID,
+			Value:    juz,
+		})
 	}
 
 	return milestones
@@ -164,11 +171,11 @@ func Priority(kind Kind) int {
 	switch kind {
 	case KindDailyVerse:
 		return 5
-	case KindKhatamCompleted:
+	case KindKhatamCompleted, KindJuz29:
 		return 4
 	case KindStreak100, KindStreak30:
 		return 3
-	case KindStreak7, KindJuz5, KindJuz10, KindJuz15:
+	case KindStreak7, KindJuz5, KindJuz10, KindJuz15, KindJuz20, KindJuz25:
 		return 2
 	case KindFirstPlan:
 		return 1
@@ -198,6 +205,12 @@ func juzKind(juz int) Kind {
 		return KindJuz10
 	case 15:
 		return KindJuz15
+	case 20:
+		return KindJuz20
+	case 25:
+		return KindJuz25
+	case 29:
+		return KindJuz29
 	default:
 		return KindJuz5
 	}
@@ -217,4 +230,21 @@ func itoa(value int) string {
 	}
 
 	return string(digits)
+}
+
+// AchievementKinds is every kind the catalogue can render, for the wording lint.
+func AchievementKinds() []Kind {
+	return []Kind{
+		KindFirstPlan,
+		KindKhatamCompleted,
+		KindStreak7,
+		KindStreak30,
+		KindStreak100,
+		KindJuz5,
+		KindJuz10,
+		KindJuz15,
+		KindJuz20,
+		KindJuz25,
+		KindJuz29,
+	}
 }

@@ -76,6 +76,30 @@ func (m *mockPlanRepo) FindActiveByUserIDs(ctx context.Context, userIDs []string
 	return plans, nil
 }
 
+func (m *mockPlanRepo) FindActivePlanLastPageByUserID(ctx context.Context, userID string) (entity.ActivePlanLastPage, bool, error) {
+	plan, found, err := m.FindActiveByUserID(ctx, userID)
+	if err != nil || !found {
+		return entity.ActivePlanLastPage{}, false, err
+	}
+	return entity.ActivePlanLastPage{
+		PlanID: plan.ID,
+	}, true, nil
+}
+
+func (m *mockPlanRepo) FindActivePlanLastPagesByUserIDs(ctx context.Context, userIDs []string) (map[string]entity.ActivePlanLastPage, error) {
+	results := make(map[string]entity.ActivePlanLastPage, len(userIDs))
+	for _, userID := range userIDs {
+		plan, found, err := m.FindActivePlanLastPageByUserID(ctx, userID)
+		if err != nil {
+			return nil, err
+		}
+		if found {
+			results[userID] = plan
+		}
+	}
+	return results, nil
+}
+
 func (m *mockPlanRepo) FindByID(ctx context.Context, id string) (entity.KhatamPlan, bool, error) {
 	if m.findByIDFn != nil {
 		return m.findByIDFn(ctx, id)

@@ -24,6 +24,9 @@ func TestJuzBoundaryPages(t *testing.T) {
 		{juz: 5, want: 101},
 		{juz: 10, want: 202},
 		{juz: 15, want: 302},
+		{juz: 20, want: 403},
+		{juz: 25, want: 504},
+		{juz: 29, want: 584},
 	}
 
 	for _, testCase := range cases {
@@ -33,26 +36,26 @@ func TestJuzBoundaryPages(t *testing.T) {
 	}
 }
 
-// TestJuzMilestonesFiresOnlyOnTheCrossingDay is the rule that keeps a threshold
-// from re-firing every day after it is passed.
-func TestJuzMilestonesFiresOnlyOnTheCrossingDay(t *testing.T) {
+// TestJuzMilestonesForActivePlan verifies juz milestone detection based on active plan progress.
+func TestJuzMilestonesForActivePlan(t *testing.T) {
 	cases := []struct {
 		name      string
-		before    int
-		after     int
+		lastPage  int
+		planID    string
 		wantKinds []Kind
 	}{
-		{name: "crossing five juz fires once", before: 95, after: 105, wantKinds: []Kind{KindJuz5}},
-		{name: "already past five juz fires nothing", before: 105, after: 110, wantKinds: nil},
-		{name: "landing exactly on the boundary fires", before: 100, after: 101, wantKinds: []Kind{KindJuz5}},
-		{name: "stopping one page short fires nothing", before: 95, after: 100, wantKinds: nil},
-		{name: "crossing ten juz fires ten", before: 200, after: 205, wantKinds: []Kind{KindJuz10}},
-		{name: "no reading fires nothing", before: 150, after: 150, wantKinds: nil},
+		{name: "empty plan ID fires nothing", lastPage: 105, planID: "", wantKinds: nil},
+		{name: "stopping one page short fires nothing", lastPage: 100, planID: "plan-1", wantKinds: nil},
+		{name: "landing exactly on five juz boundary fires juz 5", lastPage: 101, planID: "plan-1", wantKinds: []Kind{KindJuz5}},
+		{name: "past five juz fires juz 5", lastPage: 105, planID: "plan-1", wantKinds: []Kind{KindJuz5}},
+		{name: "crossing ten juz fires five and ten", lastPage: 205, planID: "plan-1", wantKinds: []Kind{KindJuz5, KindJuz10}},
+		{name: "crossing fifteen juz fires five, ten, and fifteen", lastPage: 305, planID: "plan-1", wantKinds: []Kind{KindJuz5, KindJuz10, KindJuz15}},
+		{name: "crossing peak 29 juz fires all milestones up to 29", lastPage: 590, planID: "plan-1", wantKinds: []Kind{KindJuz5, KindJuz10, KindJuz15, KindJuz20, KindJuz25, KindJuz29}},
 	}
 
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
-			milestones := JuzMilestones(testCase.before, testCase.after)
+			milestones := JuzMilestones(testCase.lastPage, testCase.planID)
 
 			if len(milestones) != len(testCase.wantKinds) {
 				t.Fatalf("expected %d milestones, got %d", len(testCase.wantKinds), len(milestones))
@@ -67,14 +70,14 @@ func TestJuzMilestonesFiresOnlyOnTheCrossingDay(t *testing.T) {
 	}
 }
 
-func TestJuzMilestoneKeyCarriesNoDate(t *testing.T) {
-	milestones := JuzMilestones(95, 105)
+func TestJuzMilestoneKeyCarriesPlanID(t *testing.T) {
+	milestones := JuzMilestones(105, "plan-123")
 	if len(milestones) != 1 {
 		t.Fatalf("expected one milestone, got %d", len(milestones))
 	}
 
-	if got := milestones[0].DedupKey; got != "achievement:juz_5" {
-		t.Errorf("expected a once-ever key, got %s", got)
+	if got := milestones[0].DedupKey; got != "achievement:juz_5:plan-123" {
+		t.Errorf("expected plan-scoped key, got %s", got)
 	}
 }
 

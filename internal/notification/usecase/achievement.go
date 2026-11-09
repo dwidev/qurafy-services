@@ -93,6 +93,14 @@ func (s *Service) ReconcileAchievements(ctx context.Context, now time.Time, limi
 		return 0, err
 	}
 
+	var activePlans map[string]entity.ActivePlanProgress
+	if s.activePlan != nil {
+		activePlans, err = s.activePlan.ActivePlanLastPagesByUserIDs(ctx, candidateUserIDs(candidates))
+		if err != nil {
+			return 0, err
+		}
+	}
+
 	recorded := 0
 
 	for _, progress := range candidates {
@@ -110,10 +118,9 @@ func (s *Service) ReconcileAchievements(ctx context.Context, now time.Time, limi
 
 		milestones := entity.StreakMilestones(progress.CurrentStreak, *progress.LastActiveDate)
 
-		// The page total only ever grows, so the day's reading is the interval
-		// [total - today, total].
-		pagesBefore := progress.TotalPagesRead - progress.PagesReadToday
-		milestones = append(milestones, entity.JuzMilestones(pagesBefore, progress.TotalPagesRead)...)
+		if activePlan, ok := activePlans[progress.UserID]; ok {
+			milestones = append(milestones, entity.JuzMilestones(activePlan.LastPage, activePlan.PlanID)...)
+		}
 
 		for _, milestone := range milestones {
 			_, created, err := s.emitMilestoneItem(ctx, progress.UserID, milestone, localDate, entity.PushPending)

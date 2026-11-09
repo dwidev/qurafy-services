@@ -662,3 +662,37 @@ WHERE grs.assignee_id = $1
   AND rs.scope = 'group'
 
 ORDER BY scheduled_date ASC, started_at ASC;
+
+-- name: FindActivePlanLastPageByUserID :one
+SELECT
+    kp.id AS plan_id,
+    COALESCE(
+        GREATEST(
+            MAX((ps.end_position->>'page')::int) FILTER (WHERE ps.status = 'completed'),
+            MAX((rs.end_position->>'page')::int)
+        ),
+        0
+    )::int AS last_page
+FROM khatam_plans kp
+LEFT JOIN plan_schedules ps ON ps.plan_id = kp.id
+LEFT JOIN reading_sessions rs ON rs.schedule_id = ps.id
+WHERE kp.user_id = $1 AND kp.status = 'active'
+GROUP BY kp.id;
+
+-- name: FindActivePlanLastPagesByUserIDs :many
+SELECT
+    kp.user_id,
+    kp.id AS plan_id,
+    COALESCE(
+        GREATEST(
+            MAX((ps.end_position->>'page')::int) FILTER (WHERE ps.status = 'completed'),
+            MAX((rs.end_position->>'page')::int)
+        ),
+        0
+    )::int AS last_page
+FROM khatam_plans kp
+LEFT JOIN plan_schedules ps ON ps.plan_id = kp.id
+LEFT JOIN reading_sessions rs ON rs.schedule_id = ps.id
+WHERE kp.user_id = ANY($1::uuid[]) AND kp.status = 'active'
+GROUP BY kp.user_id, kp.id;
+

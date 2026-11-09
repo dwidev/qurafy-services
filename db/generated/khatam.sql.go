@@ -662,6 +662,79 @@ func (q *Queries) FindActiveKhatamPlansByUserIDs(ctx context.Context, dollar_1 [
 	return items, nil
 }
 
+const findActivePlanLastPageByUserID = `-- name: FindActivePlanLastPageByUserID :one
+SELECT
+    kp.id AS plan_id,
+    COALESCE(
+        GREATEST(
+            MAX((ps.end_position->>'page')::int) FILTER (WHERE ps.status = 'completed'),
+            MAX((rs.end_position->>'page')::int)
+        ),
+        0
+    )::int AS last_page
+FROM khatam_plans kp
+LEFT JOIN plan_schedules ps ON ps.plan_id = kp.id
+LEFT JOIN reading_sessions rs ON rs.schedule_id = ps.id
+WHERE kp.user_id = $1 AND kp.status = 'active'
+GROUP BY kp.id
+`
+
+type FindActivePlanLastPageByUserIDRow struct {
+	PlanID   pgtype.UUID
+	LastPage int32
+}
+
+func (q *Queries) FindActivePlanLastPageByUserID(ctx context.Context, userID pgtype.UUID) (FindActivePlanLastPageByUserIDRow, error) {
+	row := q.db.QueryRow(ctx, findActivePlanLastPageByUserID, userID)
+	var i FindActivePlanLastPageByUserIDRow
+	err := row.Scan(&i.PlanID, &i.LastPage)
+	return i, err
+}
+
+const findActivePlanLastPagesByUserIDs = `-- name: FindActivePlanLastPagesByUserIDs :many
+SELECT
+    kp.user_id,
+    kp.id AS plan_id,
+    COALESCE(
+        GREATEST(
+            MAX((ps.end_position->>'page')::int) FILTER (WHERE ps.status = 'completed'),
+            MAX((rs.end_position->>'page')::int)
+        ),
+        0
+    )::int AS last_page
+FROM khatam_plans kp
+LEFT JOIN plan_schedules ps ON ps.plan_id = kp.id
+LEFT JOIN reading_sessions rs ON rs.schedule_id = ps.id
+WHERE kp.user_id = ANY($1::uuid[]) AND kp.status = 'active'
+GROUP BY kp.user_id, kp.id
+`
+
+type FindActivePlanLastPagesByUserIDsRow struct {
+	UserID   pgtype.UUID
+	PlanID   pgtype.UUID
+	LastPage int32
+}
+
+func (q *Queries) FindActivePlanLastPagesByUserIDs(ctx context.Context, dollar_1 []pgtype.UUID) ([]FindActivePlanLastPagesByUserIDsRow, error) {
+	rows, err := q.db.Query(ctx, findActivePlanLastPagesByUserIDs, dollar_1)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FindActivePlanLastPagesByUserIDsRow
+	for rows.Next() {
+		var i FindActivePlanLastPagesByUserIDsRow
+		if err := rows.Scan(&i.UserID, &i.PlanID, &i.LastPage); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const findKhatamConsistencyByPlanID = `-- name: FindKhatamConsistencyByPlanID :many
 SELECT day_number, scheduled_date, status
 FROM plan_schedules

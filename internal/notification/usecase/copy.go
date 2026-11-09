@@ -57,19 +57,25 @@ const (
 	streak100Title = "Seratus hari, tanpa putus"
 	streak100Body  = "Seratus hari kamu membaca tanpa putus. Satu hari demi satu hari, kamu membuktikan bahwa konsistensi memang bisa dibangun — dan kamu yang membangunnya."
 
-	juz5Title  = "Lima juz sudah selesai"
-	juz5Body   = "Lima juz kamu tuntaskan, satu bagian demi satu bagian. Perjalananmu sudah berjalan lebih jauh dari yang mungkin kamu sadari — terus melangkah."
-	juz10Title = "Sepuluh juz sudah selesai"
-	juz10Body  = "Sepuluh juz sudah kamu tuntaskan. Setiap halaman yang kamu baca menumpuk menjadi sesuatu yang besar, dan kamu sedang membangunnya."
-	juz15Title = "Separuh perjalanan sudah terlewati"
-	juz15Body  = "Lima belas juz selesai — separuh perjalananmu sudah terlewati. Separuh sisanya menunggu dengan tenang, dan kamu sudah tahu cara menjalaninya."
+	// Plan-specific juz achievement copy
+	juz5Title  = "Lima juz telah selesai"
+	juz5Body   = "Alhamdulillah, lima juz sudah tuntas kamu baca. Langkah awalmu kini semakin kokoh dan bermakna. Teruslah melangkah dengan tenang setiap harinya."
+	juz10Title = "Sepuluh juz telah selesai"
+	juz10Body  = "Alhamdulillah, Sepuluh juz telah selesai kamu baca di rencana ini. Sepertiga perjalanan khatammu sudah terlewati dengan indah. Jaga ritme bacaan ini dengan konsisten."
+	juz15Title = "Separuh perjalanan telah tuntas"
+	juz15Body  = "Alhamdulillah, Lima belas juz telah selesai, menandai separuh perjalanan rencanamu. Kamu sudah membuktikan komitmenmu sejauh ini. Lanjutkan sisa perjalanan dengan tenang."
+	juz20Title = "Dua puluh juz telah terlewati"
+	juz20Body  = "Alhamdulillah, Dua puluh juz sudah berhasil kamu tuntaskan. Dua pertiga Al-Qur'an kini telah kamu arungi bersama rencanamu. Semangatmu semakin dekat menuju garis akhir."
+	juz25Title = "Dua puluh lima juz telah selesai"
+	juz25Body  = "Alhamdulillah, Luar biasa, dua puluh lima juz telah kamu baca. Hanya tersisa sedikit langkah lagi menuju akhir perjalanan rencanamu. Nikmati setiap ayat yang kamu lantunkan."
+	juz29Title = "Puncak perjalanan, juz 29 tuntas"
+	juz29Body  = "Alhamdulillah, Satu juz lagi menuju khatam. Dua puluh sembilan juz telah kamu daki hingga puncaknya. Bersiaplah menuntaskan langkah terakhir dalam rencanamu dengan penuh syukur."
 
 	// The verse body is assembled by RenderHikmah, not written here: it is the
 	// translation plus its reference. A closing line is deliberately not appended,
 	// because the verse already fills the push body budget on its own
 	// (entity.HikmahMaxTranslationChars).
 	hikmahTitle = "Mutiara Ayat Hari Ini"
-
 	// The recap body is assembled by RenderWeeklyRecap from the week's numbers.
 	// It states the week plainly — days read, pages, minutes — and invites the
 	// reader in for the detail. It never names a day missed and never compares the
@@ -124,6 +130,8 @@ const (
 	iconTree         = "🌳"
 	iconBook         = "📖"
 	iconMedal        = "🏅"
+	iconStar         = "🌟"
+	iconMountain     = "🏔️"
 	iconParty        = "🎉"
 	iconMoon         = "🌙"
 	iconCalendarRise = "📈"
@@ -144,6 +152,9 @@ var achievementIcons = map[entity.Kind]string{
 	entity.KindJuz5:            iconBook,
 	entity.KindJuz10:           iconBook,
 	entity.KindJuz15:           iconMedal,
+	entity.KindJuz20:           iconMedal,
+	entity.KindJuz25:           iconStar,
+	entity.KindJuz29:           iconMountain,
 	entity.KindKhatamCompleted: iconParty,
 }
 
@@ -244,6 +255,7 @@ func achievementCopy(milestone entity.Milestone) Message {
 	case entity.KindStreak100:
 		return Message{Title: streak100Title, Body: streak100Body}
 
+	// Plan-specific juz achievements
 	case entity.KindJuz5:
 		return Message{Title: juz5Title, Body: juz5Body}
 
@@ -252,6 +264,15 @@ func achievementCopy(milestone entity.Milestone) Message {
 
 	case entity.KindJuz15:
 		return Message{Title: juz15Title, Body: juz15Body}
+
+	case entity.KindJuz20:
+		return Message{Title: juz20Title, Body: juz20Body}
+
+	case entity.KindJuz25:
+		return Message{Title: juz25Title, Body: juz25Body}
+
+	case entity.KindJuz29:
+		return Message{Title: juz29Title, Body: juz29Body}
 
 	default:
 		return Message{Title: firstPlanTitle, Body: firstPlanBody}
@@ -401,6 +422,9 @@ func AllCopy() []string {
 		juz5Title, juz5Body,
 		juz10Title, juz10Body,
 		juz15Title, juz15Body,
+		juz20Title, juz20Body,
+		juz25Title, juz25Body,
+		juz29Title, juz29Body,
 		hikmahTitle,
 		recapTitle,
 	}

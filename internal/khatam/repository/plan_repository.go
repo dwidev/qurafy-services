@@ -286,6 +286,52 @@ func (r *planRepository) FindActiveByUserIDs(ctx context.Context, userIDs []stri
 	return plans, nil
 }
 
+func (r *planRepository) FindActivePlanLastPageByUserID(ctx context.Context, userID string) (entity.ActivePlanLastPage, bool, error) {
+	parsed, err := parseUUID(userID)
+	if err != nil {
+		return entity.ActivePlanLastPage{}, false, err
+	}
+
+	row, err := generated.New(r.pool).FindActivePlanLastPageByUserID(ctx, parsed)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return entity.ActivePlanLastPage{}, false, nil
+		}
+		return entity.ActivePlanLastPage{}, false, err
+	}
+
+	return entity.ActivePlanLastPage{
+		PlanID:   uuid.UUID(row.PlanID.Bytes).String(),
+		LastPage: int(row.LastPage),
+	}, true, nil
+}
+
+func (r *planRepository) FindActivePlanLastPagesByUserIDs(ctx context.Context, userIDs []string) (map[string]entity.ActivePlanLastPage, error) {
+	if len(userIDs) == 0 {
+		return map[string]entity.ActivePlanLastPage{}, nil
+	}
+
+	parsed, err := parseUUIDs(userIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := generated.New(r.pool).FindActivePlanLastPagesByUserIDs(ctx, parsed)
+	if err != nil {
+		return nil, err
+	}
+
+	results := make(map[string]entity.ActivePlanLastPage, len(rows))
+	for _, row := range rows {
+		results[uuid.UUID(row.UserID.Bytes).String()] = entity.ActivePlanLastPage{
+			PlanID:   uuid.UUID(row.PlanID.Bytes).String(),
+			LastPage: int(row.LastPage),
+		}
+	}
+
+	return results, nil
+}
+
 func (r *planRepository) FindByID(ctx context.Context, id string) (entity.KhatamPlan, bool, error) {
 	parsed, err := parseUUID(id)
 	if err != nil {

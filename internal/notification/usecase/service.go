@@ -46,6 +46,12 @@ type ProgressReader interface {
 	ListMilestoneCandidates(ctx context.Context, localDate time.Time) ([]entity.Progress, error)
 }
 
+// ActivePlanReader resolves the active plan and its progress for milestone detection.
+type ActivePlanReader interface {
+	ActivePlanLastPageByUserID(ctx context.Context, userID string) (entity.ActivePlanProgress, bool, error)
+	ActivePlanLastPagesByUserIDs(ctx context.Context, userIDs []string) (map[string]entity.ActivePlanProgress, error)
+}
+
 // RecapReader hands over the weekly recap a message is built from. It is
 // implemented by an adapter in cmd/api over the recap domain, so the
 // notification domain never reads recap tables. The summary is numbers-only
@@ -72,6 +78,7 @@ type Service struct {
 	pool        repository.VersePoolRepository
 	devices     DeviceRegistry
 	progress    ProgressReader
+	activePlan  ActivePlanReader
 	schedule    ScheduleReader
 	recap       RecapReader
 	tiers       entitlement.Resolver
@@ -107,6 +114,15 @@ func New(
 		tiers:       entitlement.NewResolver(nil),
 		now:         time.Now,
 	}
+}
+
+// WithActivePlanReader wires the active plan milestone source.
+func (s *Service) WithActivePlanReader(reader ActivePlanReader) *Service {
+	if reader != nil {
+		s.activePlan = reader
+	}
+
+	return s
 }
 
 // WithRecapReader wires the weekly recap source. Without it the recap fan-out

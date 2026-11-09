@@ -181,6 +181,7 @@ func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Log
 		adapter.NewNotificationProgress(analyticsRepo),
 		adapter.NewNotificationSchedule(reminderRepo),
 	).
+		WithActivePlanReader(adapter.NewNotificationPlan(khatamPlanRepo)).
 		WithRecapReader(adapter.NewNotificationRecap(recapService)).
 		WithTierProvider(tierProvider).
 		WithSender(sender)

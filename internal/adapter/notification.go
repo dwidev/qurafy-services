@@ -6,6 +6,7 @@ import (
 
 	analyticsrepo "qurafy-services/internal/analytics/repository"
 	khatamentity "qurafy-services/internal/khatam/entity"
+	khatamrepo "qurafy-services/internal/khatam/repository"
 	notificationentity "qurafy-services/internal/notification/entity"
 	notificationusecase "qurafy-services/internal/notification/usecase"
 	quranentity "qurafy-services/internal/quran/entity"
@@ -280,4 +281,43 @@ func (a *NotificationReminderProjection) ProjectReminder(ctx context.Context, pr
 		Body:          projection.Body,
 		LocalDate:     projection.LocalDate,
 	})
+}
+
+// NotificationPlan resolves active plan progress for achievement milestones.
+type NotificationPlan struct {
+	plans khatamrepo.PlanRepository
+}
+
+// NewNotificationPlan builds a NotificationPlan adapter.
+func NewNotificationPlan(plans khatamrepo.PlanRepository) *NotificationPlan {
+	return &NotificationPlan{plans: plans}
+}
+
+func (a *NotificationPlan) ActivePlanLastPageByUserID(ctx context.Context, userID string) (notificationentity.ActivePlanProgress, bool, error) {
+	plan, found, err := a.plans.FindActivePlanLastPageByUserID(ctx, userID)
+	if err != nil || !found {
+		return notificationentity.ActivePlanProgress{}, found, err
+	}
+
+	return notificationentity.ActivePlanProgress{
+		PlanID:   plan.PlanID,
+		LastPage: plan.LastPage,
+	}, true, nil
+}
+
+func (a *NotificationPlan) ActivePlanLastPagesByUserIDs(ctx context.Context, userIDs []string) (map[string]notificationentity.ActivePlanProgress, error) {
+	plans, err := a.plans.FindActivePlanLastPagesByUserIDs(ctx, userIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	results := make(map[string]notificationentity.ActivePlanProgress, len(plans))
+	for userID, plan := range plans {
+		results[userID] = notificationentity.ActivePlanProgress{
+			PlanID:   plan.PlanID,
+			LastPage: plan.LastPage,
+		}
+	}
+
+	return results, nil
 }

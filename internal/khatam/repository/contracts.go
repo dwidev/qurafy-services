@@ -17,6 +17,8 @@ type PlanRepository interface {
 	// statement, keyed by reader. Readers with no active plan are absent from
 	// the map, matching the single-reader "found=false".
 	FindActiveByUserIDs(ctx context.Context, userIDs []string) (map[string]entity.KhatamPlan, error)
+	FindActivePlanLastPageByUserID(ctx context.Context, userID string) (entity.ActivePlanLastPage, bool, error)
+	FindActivePlanLastPagesByUserIDs(ctx context.Context, userIDs []string) (map[string]entity.ActivePlanLastPage, error)
 	FindByID(context.Context, string) (entity.KhatamPlan, bool, error)
 	// FindByIDForUser is the owner-scoped lookup every client-facing entry
 	// point must use. It returns not-found when the plan belongs to another

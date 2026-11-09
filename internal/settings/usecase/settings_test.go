@@ -81,7 +81,7 @@ func TestUpdateSettings_ValidatesAndUpdates(t *testing.T) {
 		ArabicFontFamily: &fontFamily,
 		RecitationID:     &recitationID,
 		ShowTranslation:  &showTrans,
-		ShowTajweed:     &showTajweed,
+		ShowTajweed:      &showTajweed,
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)

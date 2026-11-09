@@ -59,6 +59,9 @@ const (
 	KindJuz5                Kind = "juz_5"
 	KindJuz10               Kind = "juz_10"
 	KindJuz15               Kind = "juz_15"
+	KindJuz20               Kind = "juz_20"
+	KindJuz25               Kind = "juz_25"
+	KindJuz29               Kind = "juz_29"
 	KindDailyVerse          Kind = "daily_verse"
 	KindWeeklyRecap         Kind = "weekly_recap"
 	KindGroupTurnToday      Kind = "group_turn_today"
@@ -93,7 +96,7 @@ func IsValidKind(value string) bool {
 	case KindDaily, KindWeekend, KindBehind, KindResume,
 		KindFirstPlan, KindKhatamCompleted,
 		KindStreak7, KindStreak30, KindStreak100,
-		KindJuz5, KindJuz10, KindJuz15,
+		KindJuz5, KindJuz10, KindJuz15, KindJuz20, KindJuz25, KindJuz29,
 		KindDailyVerse,
 		KindWeeklyRecap,
 		KindGroupTurnToday, KindGroupRelayOpened, KindGroupMemberJoined, KindGroupInviteAccepted, KindGroupCompleted:
