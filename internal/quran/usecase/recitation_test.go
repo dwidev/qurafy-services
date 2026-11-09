@@ -104,7 +104,6 @@ func TestAyahRecitation_AllReciterAudioPaths(t *testing.T) {
 		8:  "https://verses.quran.com/Minshawi/Mujawwad/mp3/001001.mp3",
 		9:  "https://verses.quran.com/Minshawi/Murattal/mp3/001001.mp3",
 		10: "https://verses.quran.com/Shuraym/mp3/001001.mp3",
-		11: "https://mirrors.quranicaudio.com/everyayah/Mohammad_al_Tablaway_128kbps/001001.mp3",
 		12: "https://mirrors.quranicaudio.com/everyayah/Husary_Muallim_128kbps/001001.mp3",
 	}
 

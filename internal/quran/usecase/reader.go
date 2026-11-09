@@ -380,8 +380,6 @@ func defaultAyahAudioURL(recitationID, surah, verse int) string {
 		return fmt.Sprintf("https://verses.quran.com/Minshawi/Murattal/mp3/%03d%03d.mp3", surah, verse)
 	case 10:
 		return fmt.Sprintf("https://verses.quran.com/Shuraym/mp3/%03d%03d.mp3", surah, verse)
-	case 11:
-		return fmt.Sprintf("https://mirrors.quranicaudio.com/everyayah/Mohammad_al_Tablaway_128kbps/%03d%03d.mp3", surah, verse)
 	case 12:
 		return fmt.Sprintf("https://mirrors.quranicaudio.com/everyayah/Husary_Muallim_128kbps/%03d%03d.mp3", surah, verse)
 	default:
