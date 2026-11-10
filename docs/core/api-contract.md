@@ -233,6 +233,7 @@ Semua endpoint di bawah ini: **Auth:** API Security Headers. Proxy read-only ke 
 | `GET /api/v1/quran/juz/:juz/verses`                            | Ayat per juz                                                |
 | `GET /api/v1/quran/schedules/:id/verses`                       | List ayat sesuai rentang schedule (Focus/Reader mode)       |
 | `GET /api/v1/quran/groups/:groupId/relay-slots/:slotId/verses` | List ayat sesuai rentang porsi grup (Khatam Bareng)         |
+| `GET /api/v1/quran/tafsirs/:verseKey`                          | Tafsir ayat (QF + sumber Indonesia on-demand)               |
 
 ### 2.1 Quran Metadata (Master Data)
 
@@ -917,6 +918,66 @@ Mengembalikan data satu halaman Al-Qur'an (halaman 1–604) berformat 15 baris m
 | ---- | ----------------------- | ------------------------------------------------------------ |
 | 400  | `INVALID_REQUEST`       | `page` bukan integer valid atau di luar rentang 1–604        |
 | 404  | `MUSHAF_PAGE_NOT_FOUND` | Halaman valid tapi belum ada di database (build belum jalan) |
+
+---
+
+### 2.11 Tafsir Ayat
+
+Mengembalikan tafsir untuk satu ayat. Tafsir QF (Ibn Kathir) dibaca dari hasil Content Sync; tiga sumber Indonesia diambil on-demand dari sumber masing-masing dan di-cache per ayat selama 24 jam.
+
+- **Endpoint:** `GET /api/v1/quran/tafsirs/{verseKey}`
+- **Auth:** API Security Headers
+- **Cache-Control:** `public, max-age=86400`
+
+**Path Parameters:**
+
+| Parameter  | Type   | Keterangan                  |
+| ---------- | ------ | --------------------------- |
+| `verseKey` | string | Kunci ayat, format `surah:ayah` (mis. `2:255`) |
+
+**Query Parameters:**
+
+| Parameter | Type   | Default | Keterangan                                                                 |
+| --------- | ------ | ------- | -------------------------------------------------------------------------- |
+| `source`  | string | semua   | `qf`, `kemenag`, `mukhtasar`, atau `saadi`. Kosong berarti semua sumber.   |
+
+**Response `200 OK`:**
+
+```json
+{
+  "code": "200",
+  "message": "success",
+  "data": [
+    {
+      "source": "qf",
+      "name": "Ibn Kathir (Abridged)",
+      "language": "en",
+      "author": "Hafiz Ibn Kathir",
+      "attribution": "Tafsir Ibn Kathir (Abridged), Quran Foundation (resource 169)",
+      "verseKey": "100:5",
+      "verseKeyFrom": "100:1",
+      "verseKeyTo": "100:11",
+      "versesCount": 11,
+      "text": "<h2>...</h2><p>...</p>"
+    }
+  ]
+}
+```
+
+**Keterangan:**
+
+- Tafsir QF dikelompokkan per rentang ayat: `verseKeyFrom`/`verseKeyTo` menunjukkan ayat yang dijelaskan `text`, sementara `verseKey` tetap ayat yang diminta.
+- `data` selalu berupa array, walau `source` hanya satu. Sumber yang tidak punya tafsir untuk ayat itu tidak disertakan.
+- `text` QF berupa HTML dari sumbernya; mobile yang merender.
+- Atribusi wajib ditampilkan di UI.
+
+**Error:**
+
+| HTTP | Code                   | Kapan                                                        |
+| ---- | ---------------------- | ------------------------------------------------------------ |
+| 400  | `INVALID_REQUEST`      | `verseKey` bukan format `surah:ayah` atau surah di luar 1–114 |
+| 400  | `TAFSIR_SOURCE_INVALID`| `source` tidak dikenal                                       |
+| 404  | `TAFSIR_NOT_FOUND`     | Tidak ada sumber yang menyediakan tafsir untuk ayat itu      |
 
 ---
 
@@ -6492,6 +6553,7 @@ GET /api/v1/quran/schedules/:id/verses
 GET /api/v1/quran/recitations
 GET /api/v1/quran/recitations/:recitationId/chapters/:chapter
 GET /api/v1/quran/recitations/:recitationId/verses/:verseKey
+GET /api/v1/quran/tafsirs/:verseKey
 
 # Khatam Plan
 POST   /api/v1/tracker/khatam/plans

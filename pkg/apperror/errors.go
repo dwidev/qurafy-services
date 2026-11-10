@@ -136,6 +136,11 @@ var (
 	// probe for another reader's notification ids.
 	ErrNotificationCategoryInvalid = New("NOTIFICATION_CATEGORY_INVALID", "notification category is not recognised", 400)
 
+	// Tafsir. Sumber yang tidak dikenal ditolak sebelum menyentuh jaringan;
+	// sumber luar yang tidak punya tafsir untuk ayat tertentu bukan error server.
+	ErrTafsirSourceInvalid = New("TAFSIR_SOURCE_INVALID", "tafsir source is not recognised", 400)
+	ErrTafsirNotFound      = New("TAFSIR_NOT_FOUND", "tafsir is not available for this verse", 404)
+
 	// Calendar.
 	ErrInvalidDateRange     = New("INVALID_DATE_RANGE", "date range is invalid", 400)
 	ErrCalendarRangeTooWide = New("CALENDAR_RANGE_TOO_WIDE", "calendar range must not exceed 42 days", 400)

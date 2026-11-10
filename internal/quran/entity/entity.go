@@ -84,6 +84,21 @@ type VerseTranslation struct {
 	Text       string
 }
 
+// Tafsir adalah satu tafsir QF untuk sebuah ayat. Ayat yang diminta bisa berada
+// di tengah grup, jadi VerseKeyFrom/To menyatakan rentang yang dijelaskan teks
+// ini (QF mengelompokkan tafsir beberapa ayat sekaligus).
+type Tafsir struct {
+	ResourceID   int    `json:"resourceId"`
+	Name         string `json:"name"`
+	Language     string `json:"language"`
+	Author       string `json:"author"`
+	Attribution  string `json:"attribution"`
+	VerseKeyFrom string `json:"verseKeyFrom"`
+	VerseKeyTo   string `json:"verseKeyTo"`
+	VersesCount  int    `json:"versesCount"`
+	Text         string `json:"text"`
+}
+
 // MushafPage adalah satu halaman mushaf Madinah (15 baris) yang sudah
 // pra-kompilasi. Lines dan SurahsOnPage disimpan sebagai JSONB di database dan
 // diteruskan apa adanya ke response — tidak di-unmarshal di backend karena

@@ -34,4 +34,8 @@ type QuranRepository interface {
 	// ListVerseTranslationsByKeys returns the two reader translations (Kemenag
 	// RI id, Saheeh International en) for the given verse keys in one query.
 	ListVerseTranslationsByKeys(ctx context.Context, verseKeys []string) ([]entity.VerseTranslation, error)
+
+	// GetTafsirByVerseKey returns the QF tafsir (Ibn Kathir) that covers the
+	// verse, resolved to the group start that carries the text.
+	GetTafsirByVerseKey(ctx context.Context, verseKey string) (entity.Tafsir, bool, error)
 }

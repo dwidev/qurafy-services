@@ -200,6 +200,58 @@ func (q *Queries) GetSurahByID(ctx context.Context, id int16) (GetSurahByIDRow, 
 	return i, err
 }
 
+const getTafsirByVerseKey = `-- name: GetTafsirByVerseKey :one
+SELECT r.resource_id,
+       r.name,
+       COALESCE(r.author, '') AS author,
+       COALESCE(r.language, '') AS language,
+       COALESCE(r.attribution, '') AS attribution,
+       s.group_verse_key_from,
+       s.group_verse_key_to,
+       COALESCE(s.group_verses_count, 1)::int AS group_verses_count,
+       s.text
+FROM quran.tafsirs t
+JOIN quran.tafsirs s
+  ON s.resource_id = t.resource_id
+ AND s.verse_key = t.group_verse_key_from
+JOIN quran.tafsir_resources r ON r.resource_id = t.resource_id
+WHERE t.resource_id = 169
+  AND t.verse_key = $1
+LIMIT 1
+`
+
+type GetTafsirByVerseKeyRow struct {
+	ResourceID        int32
+	Name              string
+	Author            string
+	Language          string
+	Attribution       string
+	GroupVerseKeyFrom pgtype.Text
+	GroupVerseKeyTo   pgtype.Text
+	GroupVersesCount  int32
+	Text              string
+}
+
+// Tafsir QF dikelompokkan per rentang ayat. Baris yang diminta bisa jadi baris
+// tanpa teks; teks sebenarnya ada di awal grup (group_verse_key_from), jadi
+// join itu yang menyediakan isi tafsir.
+func (q *Queries) GetTafsirByVerseKey(ctx context.Context, verseKey string) (GetTafsirByVerseKeyRow, error) {
+	row := q.db.QueryRow(ctx, getTafsirByVerseKey, verseKey)
+	var i GetTafsirByVerseKeyRow
+	err := row.Scan(
+		&i.ResourceID,
+		&i.Name,
+		&i.Author,
+		&i.Language,
+		&i.Attribution,
+		&i.GroupVerseKeyFrom,
+		&i.GroupVerseKeyTo,
+		&i.GroupVersesCount,
+		&i.Text,
+	)
+	return i, err
+}
+
 const getVerseByKey = `-- name: GetVerseByKey :one
 SELECT id, surah_id, verse_number, verse_key, juz_number, page_number, text_uthmani, text_uthmani_tajweed, text_indopak, text_imlaei, translation_id, translation_en, transliteration, words, created_at
 FROM quran.v_verses

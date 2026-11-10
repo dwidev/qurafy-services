@@ -91,3 +91,25 @@ SELECT verse_key, resource_id, text
 FROM quran.translations
 WHERE resource_id IN (20, 33)
   AND verse_key = ANY($1::varchar[]);
+
+-- name: GetTafsirByVerseKey :one
+-- Tafsir QF dikelompokkan per rentang ayat. Baris yang diminta bisa jadi baris
+-- tanpa teks; teks sebenarnya ada di awal grup (group_verse_key_from), jadi
+-- join itu yang menyediakan isi tafsir.
+SELECT r.resource_id,
+       r.name,
+       COALESCE(r.author, '') AS author,
+       COALESCE(r.language, '') AS language,
+       COALESCE(r.attribution, '') AS attribution,
+       s.group_verse_key_from,
+       s.group_verse_key_to,
+       COALESCE(s.group_verses_count, 1)::int AS group_verses_count,
+       s.text
+FROM quran.tafsirs t
+JOIN quran.tafsirs s
+  ON s.resource_id = t.resource_id
+ AND s.verse_key = t.group_verse_key_from
+JOIN quran.tafsir_resources r ON r.resource_id = t.resource_id
+WHERE t.resource_id = 169
+  AND t.verse_key = $1
+LIMIT 1;

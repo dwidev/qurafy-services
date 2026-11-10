@@ -309,6 +309,26 @@ type QuranSurahAudioTiming struct {
 	SyncedAt     pgtype.Timestamptz
 }
 
+type QuranTafsir struct {
+	ResourceID        int32
+	VerseKey          string
+	Text              string
+	GroupVerseKeyFrom pgtype.Text
+	GroupVerseKeyTo   pgtype.Text
+	GroupVersesCount  pgtype.Int2
+	SourceUpdatedAt   pgtype.Timestamptz
+	SyncedAt          pgtype.Timestamptz
+}
+
+type QuranTafsirResource struct {
+	ResourceID  int32
+	Name        string
+	Language    pgtype.Text
+	Author      pgtype.Text
+	Attribution pgtype.Text
+	Enabled     bool
+}
+
 type QuranTranslation struct {
 	ResourceID int32
 	VerseKey   string

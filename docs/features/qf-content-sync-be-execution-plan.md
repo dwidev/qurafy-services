@@ -665,7 +665,7 @@ Bentuk record `verse` nyata:
 | `translations:19`, `translations:20`, `translations:33`, `translations:84` | **`translations:20` tersedia di production** (tidak di prelive) |
 | `chapter_recitations:2,3,4,6,7,9,12` | Tujuh qari Qurafy |
 | `word_by_word_transliterations:60` | 77.429 record per docs |
-| `tafsirs:169` | Ditunda ke fase berikutnya |
+| `tafsirs:169` | Sudah disinkronkan (migrasi 0052) |
 
 **Resource yang TIDAK tersedia** (ID belum ditemukan): `mushafs:3`, `translations:131`, `word_by_word_translations:1/2/3/57`.
 

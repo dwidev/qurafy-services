@@ -687,6 +687,27 @@ CREATE TABLE IF NOT EXISTS quran.translations (
     PRIMARY KEY (resource_id, verse_key)
 );
 
+CREATE TABLE IF NOT EXISTS quran.tafsir_resources (
+    resource_id int PRIMARY KEY,
+    name        text NOT NULL,
+    language    text,
+    author      text,
+    attribution text,
+    enabled     boolean NOT NULL DEFAULT true
+);
+
+CREATE TABLE IF NOT EXISTS quran.tafsirs (
+    resource_id          int NOT NULL REFERENCES quran.tafsir_resources(resource_id) ON DELETE CASCADE,
+    verse_key            varchar(10) NOT NULL,
+    text                 text NOT NULL DEFAULT '',
+    group_verse_key_from varchar(10),
+    group_verse_key_to   varchar(10),
+    group_verses_count   smallint,
+    source_updated_at    timestamptz,
+    synced_at            timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (resource_id, verse_key)
+);
+
 CREATE TABLE IF NOT EXISTS quran.surah_audio_timings (
     reciter_id    smallint NOT NULL,
     surah_id      smallint NOT NULL,

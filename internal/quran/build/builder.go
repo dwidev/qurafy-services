@@ -58,6 +58,7 @@ type Result struct {
 	Translations int
 	AudioTimings int
 	MushafPages  int
+	Tafsirs      int
 	Duration     time.Duration
 }
 
@@ -139,6 +140,9 @@ func (b *Builder) Run(ctx context.Context) (Result, error) {
 		{"mushafs", "2", func(ctx context.Context, tx pgx.Tx) (int, error) {
 			return b.buildMushafPagesStep(ctx, tx, wm, startedAt)
 		}, &res.MushafPages},
+		{"tafsirs", "169", func(ctx context.Context, tx pgx.Tx) (int, error) {
+			return b.buildTafsirsStep(ctx, tx, wm, startedAt)
+		}, &res.Tafsirs},
 	}
 
 	// Langkah yang tidak punya perubahan sama sekali dilewati tanpa transaksi:

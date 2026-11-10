@@ -22,6 +22,7 @@ import (
 	notificationrepo "qurafy-services/internal/notification/repository"
 	notificationusecase "qurafy-services/internal/notification/usecase"
 	quranrepo "qurafy-services/internal/quran/repository"
+	"qurafy-services/internal/quran/tafsirfetch"
 	quranusecase "qurafy-services/internal/quran/usecase"
 	recapusecase "qurafy-services/internal/recap/usecase"
 	reminderrepo "qurafy-services/internal/reminder/repository"
@@ -96,7 +97,8 @@ func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Log
 	groupMemberRepo := grouprepo.NewMemberRepository(dbPool)
 	groupRelaySlotRepo := grouprepo.NewRelaySlotRepository(dbPool)
 	quranService := quranusecase.New(quranRepo, redis, adapter.NewQuranSchedule(khatamScheduleRepo)).
-		WithRelaySlotReader(adapter.NewQuranRelaySlot(groupRelaySlotRepo, groupMemberRepo))
+		WithRelaySlotReader(adapter.NewQuranRelaySlot(groupRelaySlotRepo, groupMemberRepo)).
+		WithTafsirFetcher(tafsirfetch.New())
 
 	// Auth
 	userRepo := authrepo.NewUserRepository(dbPool)

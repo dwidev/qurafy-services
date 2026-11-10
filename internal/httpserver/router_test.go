@@ -134,6 +134,7 @@ func TestPublicRoutesAreRateLimited(t *testing.T) {
 		{"webhook", http.MethodPost, "/api/v1/subscriptions/webhook/app_store"},
 		{"quran metadata", http.MethodGet, "/api/v1/quran/metadata"},
 		{"quran chapters", http.MethodGet, "/api/v1/quran/chapters"},
+		{"quran tafsirs", http.MethodGet, "/api/v1/quran/tafsirs/1:1"},
 	}
 
 	for _, tc := range cases {

@@ -115,7 +115,7 @@ Ringkasan aturan dari dokumentasi QF yang kami baca (Developer Terms, Content Sy
 | `verses.transliteration` | `word_by_word_transliterations:{id}` | Dirakit dari transliterasi per kata. Cek kecocokan dengan teks sekarang. |
 | `surah_audio_timings`: audio\_url, duration\_ms, verse\_timings | `chapter_recitations:{id}` | `audio_url` dari chapter\_audio\_file, `verse_timings` dari audio\_segment. Asal `duration_ms` belum jelas. ID qari QDC belum tentu sama dengan ID resource sync. |
 | `reciters` | Bukan konten QF | Katalog Qurafy, tetap di `public`. |
-| Tafsir (belum ada di skema) | `tafsirs:169` dan sumber non-QF | Ditunda ke fase berikutnya. |
+| Tafsir | `tafsirs:169` + sumber non-QF on-demand | QF Ibn Kathir disinkronkan ke `quran.tafsirs` (migrasi 0052). Non-QF (Kemenag, Al-Mukhtasar, As-Sa'di) **tidak dibulk**: diambil per surah saat diminta lewat `GET /quran/tafsirs/{verseKey}` dan di-cache per ayat 24 jam. Lisensi non-QF masih perlu diverifikasi. |
 | Audio kata per kata | Tidak ada di sync | Streaming dari URL, tidak di-mirror. Cek terms. |
 
 ## 6. Arsitektur
@@ -328,24 +328,11 @@ LEFT JOIN quran.translations ten ON ten.verse_key = v.verse_key AND ten.resource
 ALTER TABLE public.reciters ADD COLUMN qf_recitation_id int;
 ```
 
-### 8.1 Sumber non-QF (schema `ext`)
+### 8.1 Sumber non-QF (on-demand, bukan bulk)
 
-```sql
-CREATE SCHEMA IF NOT EXISTS ext;
+Sumber non-QF tidak punya aliran perubahan dan hanya menyajikan satu file per surah, jadi isinya **tidak dibulk ke database**. `usecase.Tafsir` mengambil satu surah dari sumber saat ada request, lalu menyimpan hasilnya di Redis dengan kunci `quran:tafsir:{source}:{verseKey}` selama 24 jam. Satu request pertama mengisi cache semua ayat dalam surah itu, jadi ayat berikutnya tidak memicu request baru.
 
-CREATE TABLE ext.tafsir (
-  source      text NOT NULL,      -- 'equran.id' | 'spa5k/id-tafsir-as-saadi' | ...
-  license     text,               -- hasil verifikasi lisensi
-  surah_id    smallint NOT NULL,
-  verse_from  smallint NOT NULL,
-  verse_to    smallint NOT NULL,
-  text        text NOT NULL,
-  fetched_at  timestamptz NOT NULL DEFAULT now(),
-  PRIMARY KEY (source, surah_id, verse_from)
-);
-```
-
-Schema `ext` dibuat pada fase berikutnya, saat tafsir ditambahkan, karena skema saat ini belum memiliki tafsir. Jika satu sumber bermasalah, seluruh datanya dapat dihapus per `source` tanpa menyentuh data QF.
+Tidak ada tabel maupun migration untuk data ini — hanya cache Redis. Kalau kelak ada konten non-QF lain yang perlu disimpan permanen, buat schema/tabelnya saat itu.
 
 ### 8.2 Data milik aplikasi (tetap di schema `public`)
 

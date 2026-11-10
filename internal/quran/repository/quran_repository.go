@@ -421,3 +421,34 @@ func (r *quranRepository) ListVerseTranslationsByKeys(ctx context.Context, verse
 
 	return result, nil
 }
+
+func (r *quranRepository) GetTafsirByVerseKey(ctx context.Context, verseKey string) (entity.Tafsir, bool, error) {
+	row, err := generated.New(r.pool).GetTafsirByVerseKey(ctx, verseKey)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return entity.Tafsir{}, false, nil
+		}
+		return entity.Tafsir{}, false, err
+	}
+
+	from := verseKey
+	if row.GroupVerseKeyFrom.Valid {
+		from = row.GroupVerseKeyFrom.String
+	}
+	to := from
+	if row.GroupVerseKeyTo.Valid {
+		to = row.GroupVerseKeyTo.String
+	}
+
+	return entity.Tafsir{
+		ResourceID:   int(row.ResourceID),
+		Name:         row.Name,
+		Language:     row.Language,
+		Author:       row.Author,
+		Attribution:  row.Attribution,
+		VerseKeyFrom: from,
+		VerseKeyTo:   to,
+		VersesCount:  int(row.GroupVersesCount),
+		Text:         row.Text,
+	}, true, nil
+}

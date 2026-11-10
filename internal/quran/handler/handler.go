@@ -190,6 +190,28 @@ func (h *Handler) MushafPage(w http.ResponseWriter, r *http.Request) {
 	httpresponse.Success(w, http.StatusOK, payload)
 }
 
+// Tafsir — GET /quran/tafsirs/{verseKey}?source=kemenag.
+// Tafsir QF dibaca dari hasil sync; sumber non-QF diambil on-demand dan
+// di-cache per ayat 24 jam.
+func (h *Handler) Tafsir(w http.ResponseWriter, r *http.Request) {
+	verseKey := strings.TrimSpace(chi.URLParam(r, "verseKey"))
+	if verseKey == "" {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "verseKey is required"))
+		return
+	}
+
+	source := strings.TrimSpace(r.URL.Query().Get("source"))
+
+	payload, err := h.quran.Tafsir(r.Context(), verseKey, source)
+	if err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	httpresponse.Success(w, http.StatusOK, payload)
+}
+
 func positiveInt(value string) (int, bool) {
 	parsed, err := strconv.Atoi(value)
 	return parsed, err == nil && parsed > 0
