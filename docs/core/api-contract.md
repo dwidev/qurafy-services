@@ -842,7 +842,11 @@ Mengembalikan data satu halaman Al-Qur'an (halaman 1–604) berformat 15 baris m
             "positionInVerse": 1,
             "charType": "word",
             "pageNumber": 3,
-            "lineNumber": 1
+            "lineNumber": 1,
+            "translation": {
+              "text": "Indeed",
+              "textId": "sesungguhnya"
+            }
           },
           {
             "wordId": 6916,
@@ -856,7 +860,11 @@ Mengembalikan data satu halaman Al-Qur'an (halaman 1–604) berformat 15 baris m
             "charType": "end",
             "ayahNumber": 6,
             "pageNumber": 3,
-            "lineNumber": 2
+            "lineNumber": 2,
+            "translation": {
+              "text": "(6)",
+              "textId": "(6)"
+            }
           }
         ]
       }
@@ -908,6 +916,7 @@ Mengembalikan data satu halaman Al-Qur'an (halaman 1–604) berformat 15 baris m
   - **Tidak setiap kata memuat tag.** Kata tanpa hukum tajwid hanya berisi teksnya, mis. `"لَهُمۡ"`. Untuk `charType:"end"`, isinya angka Arab penanda ayat tanpa markup (`"٦"`).
   - **Nama `class` tidak berdaftar tetap.** Contoh terverifikasi dari data riil: `ham_wasl`, `ghunnah`, `madda_normal`, `madda_obligatory_monfasel`, `madda_obligatory_mottasel`, `madda_permissible`, `idgham_ghunnah`, `idgham_shafawi`, `ikhafa`, `iqlab`, `qalaqah`, `slnt`, `laam_shamsiyah`. Mobile sebaiknya memetakan CSS per `class` dari nilai yang benar-benar muncul, bukan dari daftar statis.
 - `charType`: `"word"` (kata ayat) atau `"end"` (nomor/lingkaran penutup ayat). Untuk `"end"`, `text` sudah berisi angka Arab (`"٦"`).
+- `translation`: Arti per kata, bentuknya sama dengan `words[].translation` di verse list (§2.3): `text` = Inggris (resource 59), `textId` = Indonesia (resource 100). Sumbernya identik dengan `quran.verses.words[].translation`, jadi arti kata di reader mushaf dan reader ayat sama persis. Untuk `charType:"end"` isinya penanda dari sumber QF (mis. `"(10)"`), bukan arti kata — jangan dirender. Field selalu ada; bila sumber kosong nilainya `""`.
 - `ayahNumber`: Nomor ayat sebagai integer Latin (`6`), terpisah dari `text` yang berisi angka Arab. Hanya ada bila `charType == "end"`.
 - `positionInLine`: Nomor urut kata dalam baris, **selalu 1..n berurutan** (dihitung ulang saat build, bukan nilai mentah QF).
 - `positionInVerse`: Posisi kata dalam ayatnya (1..n).

@@ -200,6 +200,24 @@ func TestBuildProducesCompleteLayerB(t *testing.T) {
 	if minID != 1 || maxID != 6236 || unik != 6236 {
 		t.Errorf("id ayat = %d..%d (%d unik), mau 1..6236 tanpa lubang", minID, maxID, unik)
 	}
+
+	// Arti per kata harus menempel di kata halaman mushaf, dengan sumber yang
+	// sama seperti verse list. Join yang gagal tampil sebagai kata tanpa arti.
+	var kataTanpaArti int
+	if err := pool.QueryRow(ctx, `
+		SELECT count(*)
+		FROM quran.mushaf_pages mp,
+		     LATERAL jsonb_array_elements(mp.lines) l,
+		     LATERAL jsonb_array_elements(l->'words') w
+		WHERE w->>'charType' = 'word'
+		  AND (COALESCE(w->'translation'->>'text', '') = ''
+		       OR COALESCE(w->'translation'->>'textId', '') = '')
+	`).Scan(&kataTanpaArti); err != nil {
+		t.Fatalf("periksa arti kata mushaf: %v", err)
+	}
+	if kataTanpaArti != 0 {
+		t.Errorf("%d kata mushaf tanpa arti", kataTanpaArti)
+	}
 }
 
 // TestBuildKeepsVerseFieldsFilled menjaga agar tidak ada ayat yang kehilangan

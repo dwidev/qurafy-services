@@ -39,9 +39,27 @@ import (
 //     yang cuma punya agregasi seluruh ayat. Skripnya Uthmani, beda dari text
 //     yang Imlaei. Fallback ke text_imlaei kalau kata tak punya tajweed.
 //
+//  4. Arti per kata memakai sumber yang sama dengan quran.verses.words[].translation:
+//     resource 59 (Inggris) dan 100 (Indonesia). Bedanya, di mushaf arti ini
+//     menempel langsung di kata halaman, jadi mobile tidak perlu mencocokkan
+//     kata mushaf dengan words[] ayat.
+//
 // $1 = waktu build (disimpan sebagai synced_at)
 const mushafPagesUpsertSQL = `
-WITH word_nodes AS (
+WITH terjemahan_kata AS (
+    -- Pivot arti per kata jadi satu baris per word_id, supaya join-nya satu
+    -- hash join. Lookup per kata (lateral/subquery) juga lambat: planner salah
+    -- menaksir filter qf_raw (3 kolom dianggap saling bebas) sehingga memilih
+    -- nested loop untuk 83 ribu kata.
+    SELECT (data->>'word_id')::bigint AS word_id,
+           max(data->>'text') FILTER (WHERE resource_id = '59')  AS text_en,
+           max(data->>'text') FILTER (WHERE resource_id = '100') AS text_id
+    FROM qf_raw.record
+    WHERE resource_group = 'word_by_word_translations'
+      AND resource_id IN ('59', '100')
+    GROUP BY 1
+),
+word_nodes AS (
     SELECT
         (mw.data->>'page_number')::smallint AS page_number,
         (mw.data->>'line_number')::smallint AS line_number,
@@ -56,7 +74,11 @@ WITH word_nodes AS (
             'positionInVerse',(mw.data->>'position_in_verse')::smallint,
             'charType',       mw.data->>'char_type_name',
             'pageNumber',     (mw.data->>'page_number')::smallint,
-            'lineNumber',     (mw.data->>'line_number')::smallint
+            'lineNumber',     (mw.data->>'line_number')::smallint,
+            'translation',    jsonb_build_object(
+                'text',   COALESCE(tk.text_en, ''),
+                'textId', COALESCE(tk.text_id, '')
+            )
         ) || CASE
             WHEN mw.data->>'char_type_name' = 'end'
             THEN jsonb_build_object('ayahNumber', (v.data->>'verse_number')::smallint)
@@ -76,6 +98,8 @@ WITH word_nodes AS (
      AND v.resource_id = '1'
      AND v.record_type = 'verse'
      AND v.record_key = (mw.data->>'verse_id')
+    LEFT JOIN terjemahan_kata tk
+      ON tk.word_id = (w.data->>'id')::bigint
     WHERE mw.resource_group = 'mushafs'
       AND mw.resource_id = '2'
       AND mw.record_type = 'mushaf_word'
@@ -184,6 +208,15 @@ func (b *Builder) buildMushafPagesStep(ctx context.Context, tx pgx.Tx, wm map[st
 
 // buildMushafPages merakit seluruh 604 halaman dari qf_raw.record.
 func (b *Builder) buildMushafPages(ctx context.Context, tx pgx.Tx, startedAt time.Time) (int, error) {
+	// Planner salah menaksir filter qf_raw (resource_group/resource_id/
+	// record_type dianggap saling bebas) sehingga memilih nested loop untuk
+	// join arti kata: 83 ribu kata x 88 ribu terjemahan, build berjalan
+	// belasan menit. Semua join di statement ini besar, hash join selalu lebih
+	// baik. SET LOCAL hanya berlaku untuk transaksi langkah ini.
+	if _, err := tx.Exec(ctx, `SET LOCAL enable_nestloop = off`); err != nil {
+		return 0, fmt.Errorf("matikan nested loop: %w", err)
+	}
+
 	if _, err := tx.Exec(ctx, mushafPagesUpsertSQL, startedAt); err != nil {
 		return 0, fmt.Errorf("build mushaf_pages: %w", err)
 	}
