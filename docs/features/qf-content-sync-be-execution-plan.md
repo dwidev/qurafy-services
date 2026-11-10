@@ -1109,7 +1109,10 @@ Total word lokal: **83.665** — **identik** dengan `quran_core` word count. Tid
 | `charTypeName` | `quran_core` word `char_type_name` | ✅ |
 | `qpcUthmaniHafs` | `mushafs:4` `mushaf_word` `text` | ✅ docs: "text_uthmani per kata" |
 
-Catatan: `words.translation.text` sekarang berisi **Inggris** ("In (the) name"), jadi pemetaannya ke `word_by_word_translations:59` (english), bukan 100. **Perlu keputusan pemilik produk: pertahankan Inggris, atau ganti ke Indonesia (ID 100)?**
+Catatan: **SUDAH DIPUTUSKAN (D4)** — `words[].translation.text` tetap **Inggris**
+(resource 59) demi kompatibilitas klien, dan `words[].translation.textId`
+ditambahkan berisi **Indonesia** (resource 100). Diterapkan di
+`internal/quran/build/verses.go`.
 
 #### 0.16 Paritas audio `surah_audio_timings` — LULUS SEMPURNA
 

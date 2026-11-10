@@ -95,8 +95,14 @@ arti AS (
 	-- Bentuk kolom words. Nama field teks sengaja disamakan dengan nama
 	-- sumbernya di Content Sync (text_imlaei, text_indopak) supaya tidak perlu
 	-- penerjemahan nama lagi di mana pun: apa yang ada di qf_raw itulah yang
-	-- keluar di API. Arti diambil dari resource 59 (english) — sudah dicocokkan
-	-- kata per kata dengan data lama.
+	-- keluar di API.
+	--
+	-- Arti per kata dikirim dalam dua bahasa (keputusan D4):
+	--   translation.text   <- resource 59 (Inggris). Dipertahankan apa adanya
+	--                         supaya klien lama tidak rusak.
+	--   translation.textId <- resource 100 (Indonesia). Field baru.
+	-- Keduanya LEFT JOIN dari sisi kata: 100 meninggalkan 1 kata tanpa arti,
+	-- dan INNER JOIN akan menghilangkan kata itu dari ayat.
 	--
 	-- Dua field teks per kata:
 	--
@@ -119,13 +125,20 @@ arti AS (
 	           'charTypeName', 'word',
 	           'textImlaei',   COALESCE(k.text_imlaei, k.text_kata),
 	           'textIndopak',  k.text_kata,
-	           'translation',  jsonb_build_object('text', COALESCE(a.data->>'text', ''))
+	           'translation',  jsonb_build_object(
+	               'text',   COALESCE(en.data->>'text', ''),
+	               'textId', COALESCE(idn.data->>'text', '')
+	           )
 	       ) ORDER BY k.pos) AS words
 	FROM kata k
-	LEFT JOIN qf_raw.record a
-	  ON a.resource_group = 'word_by_word_translations'
-	 AND a.resource_id = '59'
-	 AND (a.data->>'word_id')::bigint = k.word_id
+	LEFT JOIN qf_raw.record en
+	  ON en.resource_group = 'word_by_word_translations'
+	 AND en.resource_id = '59'
+	 AND (en.data->>'word_id')::bigint = k.word_id
+	LEFT JOIN qf_raw.record idn
+	  ON idn.resource_group = 'word_by_word_translations'
+	 AND idn.resource_id = '100'
+	 AND (idn.data->>'word_id')::bigint = k.word_id
 	GROUP BY k.verse_key
 ),
 halaman AS (

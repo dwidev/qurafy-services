@@ -284,6 +284,23 @@ func TestBuildKeepsVerseFieldsFilled(t *testing.T) {
 	if indopakPUA == 0 {
 		t.Error("tidak ada PUA di textIndopak; penanda waqf IndoPak hilang dari sumber")
 	}
+
+	// Arti per kata harus tersedia dalam dua bahasa (keputusan D4): Inggris di
+	// translation.text (wajib terisi untuk semua kata) dan Indonesia di
+	// translation.textId. Sumber Indonesia meninggalkan 1 kata tanpa arti, jadi
+	// textId hanya diperiksa keberadaannya, bukan isinya.
+	var artiHilang int
+	if err := pool.QueryRow(ctx, `
+		SELECT count(*)
+		FROM quran.verses, jsonb_array_elements(words) w
+		WHERE COALESCE(w->'translation'->>'text', '') = ''
+		   OR NOT (w->'translation' ? 'textId')
+	`).Scan(&artiHilang); err != nil {
+		t.Fatalf("periksa arti per kata: %v", err)
+	}
+	if artiHilang != 0 {
+		t.Errorf("%d kata tanpa arti Inggris atau tanpa field translation.textId", artiHilang)
+	}
 }
 
 // TestBuildStripsFootnoteMarkers memastikan penanda <sup> tidak bocor ke teks

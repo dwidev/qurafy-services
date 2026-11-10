@@ -386,7 +386,8 @@ Semua endpoint di bawah ini: **Auth:** API Security Headers. Proxy read-only ke 
           "textImlaei": "بِسْمِ",
           "textIndopak": "بِسۡمِ",
           "translation": {
-            "text": "In (the) name"
+            "text": "In (the) name",
+            "textId": "dengan nama"
           }
         }
       ]
@@ -414,6 +415,18 @@ pengguna. Backend tidak perlu tahu font yang dipakai.
 Nama field sengaja sama persis dengan nama sumbernya di Content Sync
 (`text_imlaei`, `text_indopak`), jadi tidak ada penerjemahan nama antara
 `qf_raw` dan API.
+
+**`words[].translation` — arti per kata, dua bahasa.** Setiap kata membawa arti
+Inggris dan Indonesia dari resource `word_by_word_translations` QF (59 dan 100).
+
+| Field     | Isi                              | Sumber | Catatan                              |
+| --------- | -------------------------------- | ------ | ------------------------------------ |
+| `text`    | Arti bahasa **Inggris**          | 59     | Selalu terisi                        |
+| `textId`  | Arti bahasa **Indonesia**        | 100    | Bisa kosong untuk 1 kata (sumber QF) |
+
+`text` dipertahankan sebagai nama lama supaya klien yang sudah membacanya tidak
+rusak. Aplikasi berbahasa Indonesia sebaiknya memakai `textId` dan jatuh ke
+`text` bila `textId` kosong.
 
 #### Pemetaan `arabicFontFamily` → font → field
 
