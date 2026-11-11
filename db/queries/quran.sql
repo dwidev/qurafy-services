@@ -40,10 +40,16 @@ WHERE verse_key = $1
 LIMIT 1;
 
 -- name: ListActiveReciters :many
-SELECT id, name, style, sample_audio_url, is_active, created_at
-FROM reciters
-WHERE is_active = true
-ORDER BY id ASC;
+-- has_chapter_audio memisahkan qari yang punya audio full-surah dari qari yang
+-- hanya tersedia untuk audio per ayat. Client memakai flag ini untuk tidak
+-- membuka halaman album yang kosong.
+SELECT r.id, r.name, r.style, r.sample_audio_url, r.is_active, r.created_at,
+       EXISTS (
+           SELECT 1 FROM quran.surah_audio_timings sat WHERE sat.reciter_id = r.id
+       ) AS has_chapter_audio
+FROM reciters r
+WHERE r.is_active = true
+ORDER BY r.id ASC;
 
 -- name: GetReciterByID :one
 SELECT id, name, style, sample_audio_url, is_active, created_at
@@ -51,15 +57,45 @@ FROM reciters
 WHERE id = $1
 LIMIT 1;
 
--- name: GetSurahAudioTiming :one
--- quran.surah_audio_timings tidak punya id maupun created_at: kuncinya adalah
--- (reciter_id, surah_id), dan yang bermakna hanya isi timing-nya. Dua kolom
--- lama tetap diproyeksikan sebagai nilai tetap supaya bentuk row tidak berubah
--- dan mapper tidak perlu bercabang. id selalu 0 karena tidak ada yang membacanya
--- (reader.go hanya memakai VerseTimings).
-SELECT 0::int AS id, reciter_id, surah_id, audio_url, duration_ms, verse_timings, synced_at AS created_at
-FROM quran.surah_audio_timings
-WHERE reciter_id = $1 AND surah_id = $2
+-- name: ListReciterAudioChapters :many
+-- Daftar track satu qari. Sengaja tidak menyertakan verse_timings: daftar 114
+-- surah tidak membutuhkannya, dan payload timing bisa ratusan entri per surah.
+SELECT sat.reciter_id,
+       r.name AS reciter_name,
+       r.style,
+       sat.surah_id,
+       s.name_simple AS chapter_name,
+       s.name_arabic AS chapter_name_arabic,
+       COALESCE(s.name_en, '') AS chapter_name_en,
+       COALESCE(s.name_id, '') AS chapter_name_id,
+       COALESCE(s.revelation_place, '') AS revelation_place,
+       s.verses_count,
+       sat.audio_url,
+       sat.duration_ms
+FROM quran.surah_audio_timings sat
+JOIN quran.surahs s ON s.id = sat.surah_id
+JOIN reciters r ON r.id = sat.reciter_id
+WHERE sat.reciter_id = $1
+ORDER BY sat.surah_id ASC;
+
+-- name: GetAudioTrackDetail :one
+SELECT sat.reciter_id,
+       r.name AS reciter_name,
+       r.style,
+       sat.surah_id,
+       s.name_simple AS chapter_name,
+       s.name_arabic AS chapter_name_arabic,
+       COALESCE(s.name_en, '') AS chapter_name_en,
+       COALESCE(s.name_id, '') AS chapter_name_id,
+       COALESCE(s.revelation_place, '') AS revelation_place,
+       s.verses_count,
+       sat.audio_url,
+       sat.duration_ms,
+       sat.verse_timings
+FROM quran.surah_audio_timings sat
+JOIN quran.surahs s ON s.id = sat.surah_id
+JOIN reciters r ON r.id = sat.reciter_id
+WHERE sat.reciter_id = $1 AND sat.surah_id = $2
 LIMIT 1;
 
 -- name: CountHikmahVersePool :one

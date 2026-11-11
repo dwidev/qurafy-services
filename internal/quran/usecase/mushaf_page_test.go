@@ -109,9 +109,9 @@ func TestMushafPage_VersesPerAyahWithTranslationAndAudio(t *testing.T) {
 				{VerseKey: "2:7", ResourceID: 33, Text: "Terjemahan Indonesia 2:7"},
 			}, nil
 		},
-		getSurahAudioTimingFn: func(_ context.Context, reciterID, surahID int) (entity.SurahAudioTiming, bool, error) {
+		getAudioTrackDetailFn: func(_ context.Context, reciterID, surahID int) (entity.AudioTrackDetail, bool, error) {
 			timingCalls++
-			return entity.SurahAudioTiming{
+			return entity.AudioTrackDetail{
 				VerseTimings: json.RawMessage(`[
 					{"verseKey":"2:6","timestampFrom":1000,"timestampTo":4000,
 					 "segments":[[1,1000,2000],[2,2000,4000]]},

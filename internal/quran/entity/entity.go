@@ -43,22 +43,40 @@ type Verse struct {
 }
 
 type Reciter struct {
-	ID             int       `json:"id"`
-	Name           string    `json:"name"`
-	Style          string    `json:"style"`
-	SampleAudioURL string    `json:"sampleAudioUrl"`
-	IsActive       bool      `json:"isActive"`
-	CreatedAt      time.Time `json:"createdAt"`
+	ID              int       `json:"id"`
+	Name            string    `json:"name"`
+	Style           string    `json:"style"`
+	SampleAudioURL  string    `json:"sampleAudioUrl"`
+	IsActive        bool      `json:"isActive"`
+	HasChapterAudio bool      `json:"hasChapterAudio"`
+	CreatedAt       time.Time `json:"createdAt"`
 }
 
-type SurahAudioTiming struct {
-	ID           int             `json:"id"`
-	ReciterID    int             `json:"reciterId"`
-	SurahID      int             `json:"surahId"`
-	AudioURL     string          `json:"audioUrl"`
-	DurationMs   int             `json:"durationMs"`
+// AudioTrack adalah satu track player: pasangan qari + surah dengan audio
+// penuh. VerseTimings sengaja tidak ada di sini karena daftar track tidak
+// membutuhkannya; detailnya memakai AudioTrackDetail.
+type AudioTrack struct {
+	RecitationID      int    `json:"recitationId"`
+	ReciterName       string `json:"reciterName"`
+	Style             string `json:"style"`
+	ChapterID         int    `json:"chapterId"`
+	ChapterName       string `json:"chapterName"`
+	ChapterNameArabic string `json:"chapterNameArabic"`
+	ChapterNameEn     string `json:"chapterNameEn"`
+	ChapterNameId     string `json:"chapterNameId"`
+	RevelationPlace   string `json:"revelationPlace"`
+	VersesCount       int    `json:"versesCount"`
+	AudioURL          string `json:"audioUrl"`
+	DurationMs        int    `json:"durationMs"`
+	Format            string `json:"format"`
+	// FileSize is 0 when QF does not expose the size for this row. Clients
+	// must treat 0 as unknown, not as an empty file.
+	FileSize int64 `json:"fileSize"`
+}
+
+type AudioTrackDetail struct {
+	AudioTrack
 	VerseTimings json.RawMessage `json:"verseTimings"`
-	CreatedAt    time.Time       `json:"createdAt"`
 }
 
 // HikmahVerse is one entry of the candidate pool the daily verse is drawn from.

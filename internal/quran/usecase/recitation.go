@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
+	"qurafy-services/internal/quran/entity"
+	"qurafy-services/pkg/apperror"
 	"qurafy-services/pkg/quran"
 )
 
@@ -21,20 +24,21 @@ type QiratInfo struct {
 }
 
 type RecitationItem struct {
-	ID             int             `json:"id"`
-	ReciterName    string          `json:"reciterName"`
-	Style          string          `json:"style"`
-	TranslatedName *TranslatedName `json:"translatedName,omitempty"`
-	Qirat          *QiratInfo      `json:"qirat,omitempty"`
-	SampleAudioURL string          `json:"sampleAudioUrl,omitempty"`
+	ID              int             `json:"id"`
+	ReciterName     string          `json:"reciterName"`
+	Style           string          `json:"style"`
+	TranslatedName  *TranslatedName `json:"translatedName,omitempty"`
+	Qirat           *QiratInfo      `json:"qirat,omitempty"`
+	SampleAudioURL  string          `json:"sampleAudioUrl,omitempty"`
+	HasChapterAudio bool            `json:"hasChapterAudio"`
 }
 
+// ChapterAudioFile adalah response detail satu track. Field modern berasal dari
+// entity.AudioTrack; ID dan Duration dipertahankan untuk kompatibilitas dengan
+// consumer lama.
 type ChapterAudioFile struct {
+	entity.AudioTrack
 	ID           int             `json:"id"`
-	ChapterID    int             `json:"chapterId"`
-	FileSize     float64         `json:"fileSize"`
-	Format       string          `json:"format"`
-	AudioURL     string          `json:"audioUrl"`
 	Duration     float64         `json:"duration"`
 	VerseTimings json.RawMessage `json:"verseTimings,omitempty"`
 }
@@ -43,30 +47,6 @@ type AyahAudioItem struct {
 	VerseKey string `json:"verseKey"`
 	URL      string `json:"url"`
 	AudioURL string `json:"audioUrl"`
-}
-
-func formatAudioURL(rawURL string) string {
-	u := strings.TrimSpace(rawURL)
-	if u == "" {
-		return ""
-	}
-
-	if strings.HasPrefix(u, "https://") {
-		return u
-	}
-	if strings.HasPrefix(u, "http://") {
-		return "https://" + strings.TrimPrefix(u, "http://")
-	}
-	if strings.HasPrefix(u, "//") {
-		return "https:" + u
-	}
-
-	trimmed := strings.TrimPrefix(u, "/")
-	if strings.HasPrefix(trimmed, "mirrors.quranicaudio.com/") || strings.HasPrefix(trimmed, "verses.quran.com/") || strings.HasPrefix(trimmed, "download.quranicaudio.com/") {
-		return "https://" + trimmed
-	}
-
-	return "https://verses.quran.com/" + trimmed
 }
 
 func (s *Service) Recitations(ctx context.Context, language string) (json.RawMessage, error) {
@@ -83,15 +63,16 @@ func (s *Service) Recitations(ctx context.Context, language string) (json.RawMes
 
 		items := make([]RecitationItem, len(reciters))
 		for i, r := range reciters {
-			sampleURL := formatAudioURL(r.SampleAudioURL)
+			sampleURL := quran.FormatAudioURL(r.SampleAudioURL)
 			if sampleURL == "" {
 				sampleURL = defaultAyahAudioURL(r.ID, 1, 1)
 			}
 			items[i] = RecitationItem{
-				ID:             r.ID,
-				ReciterName:    r.Name,
-				Style:          r.Style,
-				SampleAudioURL: sampleURL,
+				ID:              r.ID,
+				ReciterName:     r.Name,
+				Style:           r.Style,
+				SampleAudioURL:  sampleURL,
+				HasChapterAudio: r.HasChapterAudio,
 			}
 		}
 		bytes, err := json.Marshal(items)
@@ -103,43 +84,92 @@ func (s *Service) Recitations(ctx context.Context, language string) (json.RawMes
 	})
 }
 
+// ReciterChapters returns every full-surah track of one reciter. An unknown or
+// inactive reciter is a 404; a known reciter with no chapter audio is an empty
+// list, because the reciter may still serve per-ayah audio.
+func (s *Service) ReciterChapters(ctx context.Context, recitationID int) (json.RawMessage, error) {
+	if recitationID <= 0 || recitationID > math.MaxInt16 {
+		return nil, apperror.WithMessage(apperror.ErrInvalidRequest, "recitationId must be a positive integer")
+	}
+
+	cacheKey := fmt.Sprintf("quran:audio:chapters:recitation:%d", recitationID)
+	return s.cached(ctx, cacheKey, func() (json.RawMessage, error) {
+		if s.repo == nil {
+			return nil, apperror.Wrap(apperror.ErrInternal, fmt.Errorf("quran repository not configured"))
+		}
+
+		tracks, err := s.repo.ListReciterAudioChapters(ctx, recitationID)
+		if err != nil {
+			return nil, apperror.Wrap(apperror.ErrInternal, fmt.Errorf("list reciter audio chapters: %w", err))
+		}
+
+		if len(tracks) == 0 {
+			reciter, found, err := s.repo.GetReciterByID(ctx, recitationID)
+			if err != nil {
+				return nil, apperror.Wrap(apperror.ErrInternal, fmt.Errorf("get reciter: %w", err))
+			}
+			if !found || !reciter.IsActive {
+				return nil, apperror.ErrReciterNotFound
+			}
+		}
+
+		for i := range tracks {
+			tracks[i].AudioURL = quran.FormatAudioURL(tracks[i].AudioURL)
+			tracks[i].Format = "mp3"
+		}
+
+		if tracks == nil {
+			tracks = []entity.AudioTrack{}
+		}
+
+		payload, err := json.Marshal(tracks)
+		if err != nil {
+			return nil, apperror.Wrap(apperror.ErrInternal, fmt.Errorf("marshal reciter audio chapters: %w", err))
+		}
+
+		return json.RawMessage(payload), nil
+	})
+}
+
 func (s *Service) ChapterRecitation(ctx context.Context, recitationID, chapter int) (json.RawMessage, error) {
-	if recitationID <= 0 {
-		return nil, fmt.Errorf("recitationId must be a positive integer")
+	if recitationID <= 0 || recitationID > math.MaxInt16 {
+		return nil, apperror.WithMessage(apperror.ErrInvalidRequest, "recitationId must be a positive integer")
 	}
 
 	if chapter < 1 || chapter > 114 {
-		return nil, fmt.Errorf("chapter must be between 1 and 114")
+		return nil, apperror.WithMessage(apperror.ErrInvalidRequest, "chapter must be between 1 and 114")
 	}
 
 	cacheKey := fmt.Sprintf("quran:audio:chapter:%d:recitation:%d", chapter, recitationID)
 	return s.cached(ctx, cacheKey, func() (json.RawMessage, error) {
 		if s.repo == nil {
-			return nil, fmt.Errorf("quran repository not configured")
+			return nil, apperror.Wrap(apperror.ErrInternal, fmt.Errorf("quran repository not configured"))
 		}
 
-		timing, found, err := s.repo.GetSurahAudioTiming(ctx, recitationID, chapter)
+		detail, found, err := s.repo.GetAudioTrackDetail(ctx, recitationID, chapter)
 		if err != nil {
-			return nil, fmt.Errorf("get surah audio timing: %w", err)
+			return nil, apperror.Wrap(apperror.ErrInternal, fmt.Errorf("get audio track: %w", err))
 		}
 		if !found {
-			return nil, fmt.Errorf("audio timing not found for recitation %d chapter %d", recitationID, chapter)
+			return nil, apperror.WithMessage(apperror.ErrAudioTrackNotFound,
+				fmt.Sprintf("audio track not found for recitation %d chapter %d", recitationID, chapter))
 		}
+
+		detail.AudioURL = quran.FormatAudioURL(detail.AudioURL)
+		detail.Format = "mp3"
 
 		response := ChapterAudioFile{
-			ID:           timing.ID,
-			ChapterID:    timing.SurahID,
-			Format:       "mp3",
-			AudioURL:     formatAudioURL(timing.AudioURL),
-			Duration:     float64(timing.DurationMs) / 1000.0,
-			VerseTimings: timing.VerseTimings,
-		}
-		bytes, err := json.Marshal(response)
-		if err != nil {
-			return nil, fmt.Errorf("marshal chapter audio: %w", err)
+			AudioTrack:   detail.AudioTrack,
+			Duration:     float64(detail.DurationMs) / 1000.0,
+			VerseTimings: detail.VerseTimings,
 		}
 
-		return json.RawMessage(bytes), nil
+		payload, err := json.Marshal(response)
+		if err != nil {
+			return nil, apperror.Wrap(apperror.ErrInternal, fmt.Errorf("marshal chapter audio: %w", err))
+		}
+
+		return json.RawMessage(payload), nil
 	})
 }
 

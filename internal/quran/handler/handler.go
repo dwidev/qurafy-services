@@ -123,6 +123,21 @@ func (h *Handler) Recitations(w http.ResponseWriter, r *http.Request) {
 	httpresponse.Respond(w, http.StatusOK, payload, err)
 }
 
+func (h *Handler) ReciterChapters(w http.ResponseWriter, r *http.Request) {
+	param := chi.URLParam(r, "recitationId")
+	if param == "" {
+		param = chi.URLParam(r, "recitation_id")
+	}
+	recitationID, ok := positiveInt(param)
+	if !ok {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "recitationId must be a positive integer"))
+		return
+	}
+
+	payload, err := h.quran.ReciterChapters(r.Context(), recitationID)
+	httpresponse.Respond(w, http.StatusOK, payload, err)
+}
+
 func (h *Handler) ChapterRecitation(w http.ResponseWriter, r *http.Request) {
 	param := chi.URLParam(r, "recitationId")
 	if param == "" {

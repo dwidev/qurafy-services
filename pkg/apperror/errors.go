@@ -99,8 +99,7 @@ var (
 	ErrRelaySlotNotFound     = New("RELAY_SLOT_NOT_FOUND", "portion not found", 404)
 	// ErrNotYourSlot: pemanggil mencoba mencatat sesi pada porsi milik anggota
 	// lain. Sesi baca grup hanya boleh ditulis pemegang porsinya.
-	ErrNotYourSlot = New("NOT_YOUR_SLOT", "this portion belongs to another member", 403)
-	// ErrRelaySlotAlreadyDone: porsi sudah tuntas; tak ada ayat tersisa untuk
+	ErrNotYourSlot = New("NOT_YOUR_SLOT", "this portion belongs to another member", 403) // ErrRelaySlotAlreadyDone: porsi sudah tuntas; tak ada ayat tersisa untuk
 	// dicatat. Klien sebaiknya memuat ulang papan.
 	ErrRelaySlotAlreadyDone = New("RELAY_SLOT_ALREADY_DONE", "this portion is already complete", 409)
 	// ErrGroupNotStarted: grup masih di ruang tunggu (isStarted:false), belum ada
@@ -144,6 +143,11 @@ var (
 	// Calendar.
 	ErrInvalidDateRange     = New("INVALID_DATE_RANGE", "date range is invalid", 400)
 	ErrCalendarRangeTooWide = New("CALENDAR_RANGE_TOO_WIDE", "calendar range must not exceed 42 days", 400)
+
+	// Audio player (full-surah murottal). A reciter that exists but has no
+	// chapter audio is not an error; only an unknown reciter is.
+	ErrReciterNotFound    = New("RECITER_NOT_FOUND", "reciter not found", 404)
+	ErrAudioTrackNotFound = New("AUDIO_TRACK_NOT_FOUND", "audio track not found", 404)
 
 	// Subscription. A webhook that fails its signature check is rejected before
 	// it can touch an entitlement.

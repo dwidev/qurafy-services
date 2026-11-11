@@ -29,6 +29,69 @@ func (q *Queries) CountHikmahVersePool(ctx context.Context, arg CountHikmahVerse
 	return count, err
 }
 
+const getAudioTrackDetail = `-- name: GetAudioTrackDetail :one
+SELECT sat.reciter_id,
+       r.name AS reciter_name,
+       r.style,
+       sat.surah_id,
+       s.name_simple AS chapter_name,
+       s.name_arabic AS chapter_name_arabic,
+       COALESCE(s.name_en, '') AS chapter_name_en,
+       COALESCE(s.name_id, '') AS chapter_name_id,
+       COALESCE(s.revelation_place, '') AS revelation_place,
+       s.verses_count,
+       sat.audio_url,
+       sat.duration_ms,
+       sat.verse_timings
+FROM quran.surah_audio_timings sat
+JOIN quran.surahs s ON s.id = sat.surah_id
+JOIN reciters r ON r.id = sat.reciter_id
+WHERE sat.reciter_id = $1 AND sat.surah_id = $2
+LIMIT 1
+`
+
+type GetAudioTrackDetailParams struct {
+	ReciterID int16
+	SurahID   int16
+}
+
+type GetAudioTrackDetailRow struct {
+	ReciterID         int16
+	ReciterName       string
+	Style             string
+	SurahID           int16
+	ChapterName       string
+	ChapterNameArabic string
+	ChapterNameEn     string
+	ChapterNameID     string
+	RevelationPlace   string
+	VersesCount       int16
+	AudioUrl          string
+	DurationMs        int32
+	VerseTimings      []byte
+}
+
+func (q *Queries) GetAudioTrackDetail(ctx context.Context, arg GetAudioTrackDetailParams) (GetAudioTrackDetailRow, error) {
+	row := q.db.QueryRow(ctx, getAudioTrackDetail, arg.ReciterID, arg.SurahID)
+	var i GetAudioTrackDetailRow
+	err := row.Scan(
+		&i.ReciterID,
+		&i.ReciterName,
+		&i.Style,
+		&i.SurahID,
+		&i.ChapterName,
+		&i.ChapterNameArabic,
+		&i.ChapterNameEn,
+		&i.ChapterNameID,
+		&i.RevelationPlace,
+		&i.VersesCount,
+		&i.AudioUrl,
+		&i.DurationMs,
+		&i.VerseTimings,
+	)
+	return i, err
+}
+
 const getHikmahVersePoolEntry = `-- name: GetHikmahVersePoolEntry :one
 SELECT v.id, v.verse_key, v.translation_id, v.surah_id, v.verse_number,
        s.name_simple
@@ -111,48 +174,6 @@ func (q *Queries) GetReciterByID(ctx context.Context, id int16) (Reciter, error)
 		&i.Style,
 		&i.SampleAudioUrl,
 		&i.IsActive,
-		&i.CreatedAt,
-	)
-	return i, err
-}
-
-const getSurahAudioTiming = `-- name: GetSurahAudioTiming :one
-SELECT 0::int AS id, reciter_id, surah_id, audio_url, duration_ms, verse_timings, synced_at AS created_at
-FROM quran.surah_audio_timings
-WHERE reciter_id = $1 AND surah_id = $2
-LIMIT 1
-`
-
-type GetSurahAudioTimingParams struct {
-	ReciterID int16
-	SurahID   int16
-}
-
-type GetSurahAudioTimingRow struct {
-	ID           int32
-	ReciterID    int16
-	SurahID      int16
-	AudioUrl     string
-	DurationMs   int32
-	VerseTimings []byte
-	CreatedAt    pgtype.Timestamptz
-}
-
-// quran.surah_audio_timings tidak punya id maupun created_at: kuncinya adalah
-// (reciter_id, surah_id), dan yang bermakna hanya isi timing-nya. Dua kolom
-// lama tetap diproyeksikan sebagai nilai tetap supaya bentuk row tidak berubah
-// dan mapper tidak perlu bercabang. id selalu 0 karena tidak ada yang membacanya
-// (reader.go hanya memakai VerseTimings).
-func (q *Queries) GetSurahAudioTiming(ctx context.Context, arg GetSurahAudioTimingParams) (GetSurahAudioTimingRow, error) {
-	row := q.db.QueryRow(ctx, getSurahAudioTiming, arg.ReciterID, arg.SurahID)
-	var i GetSurahAudioTimingRow
-	err := row.Scan(
-		&i.ID,
-		&i.ReciterID,
-		&i.SurahID,
-		&i.AudioUrl,
-		&i.DurationMs,
-		&i.VerseTimings,
 		&i.CreatedAt,
 	)
 	return i, err
@@ -283,21 +304,37 @@ func (q *Queries) GetVerseByKey(ctx context.Context, verseKey string) (QuranVVer
 }
 
 const listActiveReciters = `-- name: ListActiveReciters :many
-SELECT id, name, style, sample_audio_url, is_active, created_at
-FROM reciters
-WHERE is_active = true
-ORDER BY id ASC
+SELECT r.id, r.name, r.style, r.sample_audio_url, r.is_active, r.created_at,
+       EXISTS (
+           SELECT 1 FROM quran.surah_audio_timings sat WHERE sat.reciter_id = r.id
+       ) AS has_chapter_audio
+FROM reciters r
+WHERE r.is_active = true
+ORDER BY r.id ASC
 `
 
-func (q *Queries) ListActiveReciters(ctx context.Context) ([]Reciter, error) {
+type ListActiveRecitersRow struct {
+	ID              int16
+	Name            string
+	Style           string
+	SampleAudioUrl  string
+	IsActive        bool
+	CreatedAt       pgtype.Timestamptz
+	HasChapterAudio bool
+}
+
+// has_chapter_audio memisahkan qari yang punya audio full-surah dari qari yang
+// hanya tersedia untuk audio per ayat. Client memakai flag ini untuk tidak
+// membuka halaman album yang kosong.
+func (q *Queries) ListActiveReciters(ctx context.Context) ([]ListActiveRecitersRow, error) {
 	rows, err := q.db.Query(ctx, listActiveReciters)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Reciter
+	var items []ListActiveRecitersRow
 	for rows.Next() {
-		var i Reciter
+		var i ListActiveRecitersRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Name,
@@ -305,6 +342,77 @@ func (q *Queries) ListActiveReciters(ctx context.Context) ([]Reciter, error) {
 			&i.SampleAudioUrl,
 			&i.IsActive,
 			&i.CreatedAt,
+			&i.HasChapterAudio,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listReciterAudioChapters = `-- name: ListReciterAudioChapters :many
+SELECT sat.reciter_id,
+       r.name AS reciter_name,
+       r.style,
+       sat.surah_id,
+       s.name_simple AS chapter_name,
+       s.name_arabic AS chapter_name_arabic,
+       COALESCE(s.name_en, '') AS chapter_name_en,
+       COALESCE(s.name_id, '') AS chapter_name_id,
+       COALESCE(s.revelation_place, '') AS revelation_place,
+       s.verses_count,
+       sat.audio_url,
+       sat.duration_ms
+FROM quran.surah_audio_timings sat
+JOIN quran.surahs s ON s.id = sat.surah_id
+JOIN reciters r ON r.id = sat.reciter_id
+WHERE sat.reciter_id = $1
+ORDER BY sat.surah_id ASC
+`
+
+type ListReciterAudioChaptersRow struct {
+	ReciterID         int16
+	ReciterName       string
+	Style             string
+	SurahID           int16
+	ChapterName       string
+	ChapterNameArabic string
+	ChapterNameEn     string
+	ChapterNameID     string
+	RevelationPlace   string
+	VersesCount       int16
+	AudioUrl          string
+	DurationMs        int32
+}
+
+// Daftar track satu qari. Sengaja tidak menyertakan verse_timings: daftar 114
+// surah tidak membutuhkannya, dan payload timing bisa ratusan entri per surah.
+func (q *Queries) ListReciterAudioChapters(ctx context.Context, reciterID int16) ([]ListReciterAudioChaptersRow, error) {
+	rows, err := q.db.Query(ctx, listReciterAudioChapters, reciterID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListReciterAudioChaptersRow
+	for rows.Next() {
+		var i ListReciterAudioChaptersRow
+		if err := rows.Scan(
+			&i.ReciterID,
+			&i.ReciterName,
+			&i.Style,
+			&i.SurahID,
+			&i.ChapterName,
+			&i.ChapterNameArabic,
+			&i.ChapterNameEn,
+			&i.ChapterNameID,
+			&i.RevelationPlace,
+			&i.VersesCount,
+			&i.AudioUrl,
+			&i.DurationMs,
 		); err != nil {
 			return nil, err
 		}

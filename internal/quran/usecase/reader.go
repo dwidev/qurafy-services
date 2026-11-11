@@ -241,7 +241,7 @@ func (s *Service) getSurahTimingMap(ctx context.Context, recitationID, surahID i
 	if s.repo == nil {
 		return nil
 	}
-	timing, found, err := s.repo.GetSurahAudioTiming(ctx, recitationID, surahID)
+	timing, found, err := s.repo.GetAudioTrackDetail(ctx, recitationID, surahID)
 	if err != nil || !found {
 		return nil
 	}

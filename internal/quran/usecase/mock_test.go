@@ -17,7 +17,8 @@ type mockQuranRepository struct {
 	getVerseByKeyFn               func(ctx context.Context, verseKey string) (entity.Verse, bool, error)
 	listActiveRecitersFn          func(ctx context.Context) ([]entity.Reciter, error)
 	getReciterByIDFn              func(ctx context.Context, id int) (entity.Reciter, bool, error)
-	getSurahAudioTimingFn         func(ctx context.Context, reciterID, surahID int) (entity.SurahAudioTiming, bool, error)
+	getAudioTrackDetailFn         func(ctx context.Context, reciterID, surahID int) (entity.AudioTrackDetail, bool, error)
+	listReciterAudioChaptersFn    func(ctx context.Context, reciterID int) ([]entity.AudioTrack, error)
 	getMushafPageFn               func(ctx context.Context, page int) (entity.MushafPage, bool, error)
 	listVerseTranslationsByKeysFn func(ctx context.Context, verseKeys []string) ([]entity.VerseTranslation, error)
 	getTafsirByVerseKeyFn         func(ctx context.Context, verseKey string) (entity.Tafsir, bool, error)
@@ -88,11 +89,18 @@ func (m *mockQuranRepository) GetReciterByID(ctx context.Context, id int) (entit
 	return entity.Reciter{}, false, nil
 }
 
-func (m *mockQuranRepository) GetSurahAudioTiming(ctx context.Context, reciterID, surahID int) (entity.SurahAudioTiming, bool, error) {
-	if m.getSurahAudioTimingFn != nil {
-		return m.getSurahAudioTimingFn(ctx, reciterID, surahID)
+func (m *mockQuranRepository) GetAudioTrackDetail(ctx context.Context, reciterID, surahID int) (entity.AudioTrackDetail, bool, error) {
+	if m.getAudioTrackDetailFn != nil {
+		return m.getAudioTrackDetailFn(ctx, reciterID, surahID)
 	}
-	return entity.SurahAudioTiming{}, false, nil
+	return entity.AudioTrackDetail{}, false, nil
+}
+
+func (m *mockQuranRepository) ListReciterAudioChapters(ctx context.Context, reciterID int) ([]entity.AudioTrack, error) {
+	if m.listReciterAudioChaptersFn != nil {
+		return m.listReciterAudioChaptersFn(ctx, reciterID)
+	}
+	return nil, nil
 }
 
 func (m *mockQuranRepository) CountHikmahVersePool(ctx context.Context, minChars, maxChars int) (int, error) {

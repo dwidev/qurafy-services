@@ -218,6 +218,7 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 			quran.With(dependencies.AuthMiddleware).Get("/schedules/{id}/verses", dependencies.Quran.VersesBySchedule)
 			quran.With(dependencies.AuthMiddleware).Get("/groups/{groupId}/relay-slots/{slotId}/verses", dependencies.Quran.VersesByRelaySlot)
 			quran.Get("/recitations", dependencies.Quran.Recitations)
+			quran.Get("/recitations/{recitationId}/chapters", dependencies.Quran.ReciterChapters)
 			quran.Get("/recitations/{recitationId}/chapters/{chapter}", dependencies.Quran.ChapterRecitation)
 			quran.Get("/recitations/{recitationId}/verses/{verseKey}", dependencies.Quran.AyahRecitation)
 			quran.Get("/pages/{page}", dependencies.Quran.MushafPage)

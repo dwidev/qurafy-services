@@ -7,6 +7,7 @@ import (
 
 	"qurafy-services/internal/quran/entity"
 	"qurafy-services/internal/quran/usecase"
+	"qurafy-services/pkg/apperror"
 )
 
 func TestRecitations_FromRepositoryWithCache(t *testing.T) {
@@ -59,13 +60,14 @@ func TestRecitations_FromRepositoryWithCache(t *testing.T) {
 
 func TestChapterRecitation_FromRepository(t *testing.T) {
 	repo := &mockQuranRepository{
-		getSurahAudioTimingFn: func(ctx context.Context, reciterID, surahID int) (entity.SurahAudioTiming, bool, error) {
-			return entity.SurahAudioTiming{
-				ID:           1,
-				ReciterID:    reciterID,
-				SurahID:      surahID,
-				AudioURL:     "https://download.quranicaudio.com/quran/mishaari_raashid_al_3afaasee/001.mp3",
-				DurationMs:   60000,
+		getAudioTrackDetailFn: func(ctx context.Context, reciterID, surahID int) (entity.AudioTrackDetail, bool, error) {
+			return entity.AudioTrackDetail{
+				AudioTrack: entity.AudioTrack{
+					RecitationID: reciterID,
+					ChapterID:    surahID,
+					AudioURL:     "https://download.quranicaudio.com/quran/mishaari_raashid_al_3afaasee/001.mp3",
+					DurationMs:   60000,
+				},
 				VerseTimings: json.RawMessage(`[]`),
 			}, true, nil
 		},
@@ -141,5 +143,143 @@ func TestAyahRecitation_Success(t *testing.T) {
 	}
 	if parsed[0].VerseKey != "1:1" {
 		t.Errorf("expected verseKey '1:1', got %s", parsed[0].VerseKey)
+	}
+}
+
+func TestReciterChapters_ListsTracks(t *testing.T) {
+	repo := &mockQuranRepository{
+		listReciterAudioChaptersFn: func(context.Context, int) ([]entity.AudioTrack, error) {
+			return []entity.AudioTrack{
+				{
+					RecitationID:      7,
+					ReciterName:       "Mishari Rashid al-Afasy",
+					ChapterID:         1,
+					ChapterName:       "Al-Fatihah",
+					ChapterNameArabic: "الفاتحة",
+					VersesCount:       7,
+					AudioURL:          "//download.quranicaudio.com/quran/001.mp3",
+					DurationMs:        35000,
+				},
+				{
+					RecitationID: 7,
+					ChapterID:    2,
+					ChapterName:  "Al-Baqarah",
+					VersesCount:  286,
+					AudioURL:     "https://download.quranicaudio.com/quran/002.mp3",
+					DurationMs:   7265000,
+				},
+			}, nil
+		},
+	}
+
+	payload, err := usecase.New(repo, nil, nil).ReciterChapters(context.Background(), 7)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	var parsed []entity.AudioTrack
+	if err := json.Unmarshal(payload, &parsed); err != nil {
+		t.Fatalf("unmarshal error: %v", err)
+	}
+
+	if len(parsed) != 2 {
+		t.Fatalf("tracks = %d, want 2", len(parsed))
+	}
+
+	if parsed[0].AudioURL != "https://download.quranicaudio.com/quran/001.mp3" {
+		t.Errorf("audioUrl = %q, want normalized https URL", parsed[0].AudioURL)
+	}
+
+	if parsed[0].Format != "mp3" {
+		t.Errorf("format = %q, want mp3", parsed[0].Format)
+	}
+
+	if parsed[1].ChapterID != 2 || parsed[1].DurationMs != 7265000 {
+		t.Errorf("second track = %+v, want chapter 2 with duration", parsed[1])
+	}
+}
+
+func TestReciterChapters_KnownReciterWithoutAudio(t *testing.T) {
+	repo := &mockQuranRepository{
+		getReciterByIDFn: func(context.Context, int) (entity.Reciter, bool, error) {
+			return entity.Reciter{ID: 7, IsActive: true}, true, nil
+		},
+	}
+
+	payload, err := usecase.New(repo, nil, nil).ReciterChapters(context.Background(), 7)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if string(payload) != "[]" {
+		t.Fatalf("payload = %s, want empty array", payload)
+	}
+}
+
+func TestReciterChapters_UnknownReciter(t *testing.T) {
+	repo := &mockQuranRepository{
+		getReciterByIDFn: func(context.Context, int) (entity.Reciter, bool, error) {
+			return entity.Reciter{}, false, nil
+		},
+	}
+
+	_, err := usecase.New(repo, nil, nil).ReciterChapters(context.Background(), 99)
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+
+	appErr, ok := err.(*apperror.Error)
+	if !ok || appErr.Code != "RECITER_NOT_FOUND" {
+		t.Fatalf("error = %v, want RECITER_NOT_FOUND", err)
+	}
+}
+
+func TestChapterRecitation_DetailFields(t *testing.T) {
+	repo := &mockQuranRepository{
+		getAudioTrackDetailFn: func(context.Context, int, int) (entity.AudioTrackDetail, bool, error) {
+			return entity.AudioTrackDetail{
+				AudioTrack: entity.AudioTrack{
+					RecitationID:      7,
+					ReciterName:       "Mishari Rashid al-Afasy",
+					Style:             "Murattal",
+					ChapterID:         1,
+					ChapterName:       "Al-Fatihah",
+					ChapterNameArabic: "الفاتحة",
+					ChapterNameEn:     "The Opening",
+					ChapterNameId:     "Pembukaan",
+					RevelationPlace:   "makkah",
+					VersesCount:       7,
+					AudioURL:          "download.quranicaudio.com/quran/001.mp3",
+					DurationMs:        35000,
+				},
+				VerseTimings: json.RawMessage(`[{"verseKey":"1:1","timestampFrom":0,"timestampTo":4500,"segments":[]}]`),
+			}, true, nil
+		},
+	}
+
+	payload, err := usecase.New(repo, nil, nil).ChapterRecitation(context.Background(), 7, 1)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	var parsed usecase.ChapterAudioFile
+	if err := json.Unmarshal(payload, &parsed); err != nil {
+		t.Fatalf("unmarshal error: %v", err)
+	}
+
+	if parsed.ReciterName != "Mishari Rashid al-Afasy" || parsed.ChapterName != "Al-Fatihah" {
+		t.Errorf("metadata = %q/%q, want reciter and chapter names", parsed.ReciterName, parsed.ChapterName)
+	}
+
+	if parsed.DurationMs != 35000 {
+		t.Errorf("durationMs = %d, want 35000", parsed.DurationMs)
+	}
+
+	if parsed.Duration != 35.0 {
+		t.Errorf("legacy duration = %f, want 35.0", parsed.Duration)
+	}
+
+	if parsed.AudioURL != "https://download.quranicaudio.com/quran/001.mp3" {
+		t.Errorf("audioUrl = %q, want normalized https URL", parsed.AudioURL)
 	}
 }

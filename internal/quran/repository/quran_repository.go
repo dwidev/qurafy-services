@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 
 	"github.com/jackc/pgx/v5"
@@ -133,7 +134,7 @@ func (r *quranRepository) ListActiveReciters(ctx context.Context) ([]entity.Reci
 
 	result := make([]entity.Reciter, len(rows))
 	for i, row := range rows {
-		result[i] = mapReciter(row)
+		result[i] = mapListActiveRecitersRow(row)
 	}
 
 	return result, nil
@@ -151,26 +152,68 @@ func (r *quranRepository) GetReciterByID(ctx context.Context, id int) (entity.Re
 	return mapReciter(row), true, nil
 }
 
-func (r *quranRepository) GetSurahAudioTiming(ctx context.Context, reciterID, surahID int) (entity.SurahAudioTiming, bool, error) {
-	row, err := generated.New(r.pool).GetSurahAudioTiming(ctx, generated.GetSurahAudioTimingParams{
+func (r *quranRepository) ListReciterAudioChapters(ctx context.Context, reciterID int) ([]entity.AudioTrack, error) {
+	rows, err := generated.New(r.pool).ListReciterAudioChapters(ctx, int16(reciterID))
+	if err != nil {
+		return nil, err
+	}
+
+	tracks := make([]entity.AudioTrack, len(rows))
+	for i, row := range rows {
+		tracks[i] = entity.AudioTrack{
+			RecitationID:      int(row.ReciterID),
+			ReciterName:       row.ReciterName,
+			Style:             row.Style,
+			ChapterID:         int(row.SurahID),
+			ChapterName:       row.ChapterName,
+			ChapterNameArabic: row.ChapterNameArabic,
+			ChapterNameEn:     row.ChapterNameEn,
+			ChapterNameId:     row.ChapterNameID,
+			RevelationPlace:   row.RevelationPlace,
+			VersesCount:       int(row.VersesCount),
+			AudioURL:          row.AudioUrl,
+			DurationMs:        int(row.DurationMs),
+			Format:            "mp3",
+		}
+	}
+
+	return tracks, nil
+}
+
+func (r *quranRepository) GetAudioTrackDetail(ctx context.Context, reciterID, surahID int) (entity.AudioTrackDetail, bool, error) {
+	row, err := generated.New(r.pool).GetAudioTrackDetail(ctx, generated.GetAudioTrackDetailParams{
 		ReciterID: int16(reciterID),
 		SurahID:   int16(surahID),
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return entity.SurahAudioTiming{}, false, nil
+			return entity.AudioTrackDetail{}, false, nil
 		}
-		return entity.SurahAudioTiming{}, false, err
+		return entity.AudioTrackDetail{}, false, err
 	}
 
-	return entity.SurahAudioTiming{
-		ID:           int(row.ID),
-		ReciterID:    int(row.ReciterID),
-		SurahID:      int(row.SurahID),
-		AudioURL:     row.AudioUrl,
-		DurationMs:   int(row.DurationMs),
-		VerseTimings: row.VerseTimings,
-		CreatedAt:    row.CreatedAt.Time,
+	verseTimings := json.RawMessage(row.VerseTimings)
+	if len(verseTimings) == 0 {
+		verseTimings = json.RawMessage("[]")
+	}
+
+	return entity.AudioTrackDetail{
+		AudioTrack: entity.AudioTrack{
+			RecitationID:      int(row.ReciterID),
+			ReciterName:       row.ReciterName,
+			Style:             row.Style,
+			ChapterID:         int(row.SurahID),
+			ChapterName:       row.ChapterName,
+			ChapterNameArabic: row.ChapterNameArabic,
+			ChapterNameEn:     row.ChapterNameEn,
+			ChapterNameId:     row.ChapterNameID,
+			RevelationPlace:   row.RevelationPlace,
+			VersesCount:       int(row.VersesCount),
+			AudioURL:          row.AudioUrl,
+			DurationMs:        int(row.DurationMs),
+			Format:            "mp3",
+		},
+		VerseTimings: verseTimings,
 	}, true, nil
 }
 
@@ -345,6 +388,18 @@ func mapReciter(row generated.Reciter) entity.Reciter {
 		SampleAudioURL: row.SampleAudioUrl,
 		IsActive:       row.IsActive,
 		CreatedAt:      row.CreatedAt.Time,
+	}
+}
+
+func mapListActiveRecitersRow(row generated.ListActiveRecitersRow) entity.Reciter {
+	return entity.Reciter{
+		ID:              int(row.ID),
+		Name:            row.Name,
+		Style:           row.Style,
+		SampleAudioURL:  row.SampleAudioUrl,
+		IsActive:        row.IsActive,
+		HasChapterAudio: row.HasChapterAudio,
+		CreatedAt:       row.CreatedAt.Time,
 	}
 }
 

@@ -27,6 +27,9 @@ Business rule di balik tiap endpoint (kenapa suatu validasi ada, bagaimana cara 
   - [2.7 Chapter Recitation Audio](#27-chapter-recitation-audio)
   - [2.8 Ayah Recitation Audio](#28-ayah-recitation-audio)
   - [2.9 Verses by Relay Slot (Khatam Bareng / Reader Grup)](#29-verses-by-relay-slot-khatam-bareng--reader-grup)
+  - [2.10 Mushaf Page (Madani 15 Lines Layout)](#210-mushaf-page-madani-15-lines-layout)
+  - [2.11 Tafsir Ayat](#211-tafsir-ayat)
+  - [2.12 Daftar Track per Qari](#212-daftar-track-per-qari)
 - [3. Khatam Tracker (`/api/v1/tracker/khatam`)](#3-khatam-tracker-apiv1trackerkhatam)
   - [3.1 `ReadingPosition` Value Object](#31-readingposition-value-object)
   - [3.2 Create Khatam Plan](#32-create-khatam-plan)
@@ -233,6 +236,10 @@ Semua endpoint di bawah ini: **Auth:** API Security Headers. Proxy read-only ke 
 | `GET /api/v1/quran/juz/:juz/verses`                            | Ayat per juz                                                |
 | `GET /api/v1/quran/schedules/:id/verses`                       | List ayat sesuai rentang schedule (Focus/Reader mode)       |
 | `GET /api/v1/quran/groups/:groupId/relay-slots/:slotId/verses` | List ayat sesuai rentang porsi grup (Khatam Bareng)         |
+| `GET /api/v1/quran/recitations`                                | Daftar qari murottal + `hasChapterAudio`                    |
+| `GET /api/v1/quran/recitations/:recitationId/chapters`         | Daftar track audio full-surah satu qari                     |
+| `GET /api/v1/quran/recitations/:recitationId/chapters/:chapter`| Detail track audio full-surah + `verseTimings`              |
+| `GET /api/v1/quran/recitations/:recitationId/verses/:verseKey` | Audio per ayat untuk reader                                 |
 | `GET /api/v1/quran/tafsirs/:verseKey`                          | Tafsir ayat (QF + sumber Indonesia on-demand)               |
 
 ### 2.1 Quran Metadata (Master Data)
@@ -684,16 +691,22 @@ bebas PUA dan bisa dirender font apa pun adalah `text_imlaei`. Itu sebabnya
         "name": "Mishari Rashid al-`Afasy",
         "languageName": "indonesian"
       },
+      "hasChapterAudio": true,
       "sampleAudioUrl": "https://verses.quran.com/Alafasy/mp3/001001.mp3"
     }
   ]
 }
 ```
 
+`hasChapterAudio` menandai qari yang punya audio full-surah. Qari dengan nilai `false` tetap tampil
+(apabila masih tersedia untuk audio per ayat), tetapi client tidak boleh membuka halaman album. Detail
+kontrak player: `docs/features/audio-player.md`.
+
 ### 2.7 Chapter Recitation Audio
 
 - **Endpoint:** `GET /api/v1/quran/recitations/:recitationId/chapters/:chapter`
-- **Description:** Mengembalikan audio file streaming per surah untuk qari tertentu.
+- **Auth:** API Security Headers
+- **Description:** Detail satu track player: audio full-surah untuk qari tertentu, lengkap dengan metadata surah dan `verseTimings` untuk highlight ayat. Audio **tidak** diproksikan; client streaming langsung ke CDN.
 
 **Response `200 OK`:**
 
@@ -702,15 +715,41 @@ bebas PUA dan bisa dirender font apa pun adalah `text_imlaei`. Itu sebabnya
   "code": "200",
   "message": "success",
   "data": {
-    "id": 911,
+    "recitationId": 7,
+    "reciterName": "Mishari Rashid al-`Afasy",
+    "style": "Murattal",
     "chapterId": 1,
-    "fileSize": 141979,
-    "format": "mp3",
+    "chapterName": "Al-Fatihah",
+    "chapterNameArabic": "الفاتحة",
+    "chapterNameEn": "The Opening",
+    "chapterNameId": "Pembukaan",
+    "revelationPlace": "makkah",
+    "versesCount": 7,
     "audioUrl": "https://download.quranicaudio.com/quran/mishaari_raashid_al_3afaasee/001.mp3",
-    "duration": 35000
+    "durationMs": 35000,
+    "format": "mp3",
+    "fileSize": 141979,
+    "id": 0,
+    "duration": 35,
+    "verseTimings": [
+      { "verseKey": "1:1", "timestampFrom": 0, "timestampTo": 4500, "segments": [[0, 4500]] }
+    ]
   }
 }
 ```
+
+- `durationMs` adalah sumber kebenaran durasi. `duration` (detik) dan `id` dipertahankan hanya
+  untuk kompatibilitas dan **deprecated**.
+- `fileSize` bernilai `0` bila QF tidak menyediakan ukuran; client harus memperlakukannya sebagai
+  "tidak diketahui", bukan file kosong.
+- `verseTimings` hanya untuk highlight ayat. Pemutaran tetap satu file per surah.
+
+**Error:**
+
+| HTTP  | Code                  | Kapan                                     |
+| ----- | --------------------- | ----------------------------------------- |
+| `400` | `INVALID_REQUEST`     | `recitationId`/`chapter` di luar rentang  |
+| `404` | `AUDIO_TRACK_NOT_FOUND` | Qari tidak punya audio untuk surah itu  |
 
 ### 2.8 Ayah Recitation Audio
 
@@ -987,6 +1026,51 @@ Mengembalikan tafsir untuk satu ayat. Tafsir QF (Ibn Kathir) dibaca dari hasil C
 | 400  | `INVALID_REQUEST`      | `verseKey` bukan format `surah:ayah` atau surah di luar 1–114 |
 | 400  | `TAFSIR_SOURCE_INVALID`| `source` tidak dikenal                                       |
 | 404  | `TAFSIR_NOT_FOUND`     | Tidak ada sumber yang menyediakan tafsir untuk ayat itu      |
+
+### 2.12 Daftar Track per Qari
+
+- **Endpoint:** `GET /api/v1/quran/recitations/:recitationId/chapters`
+- **Auth:** API Security Headers
+- **Description:** Semua track audio full-surah milik satu qari, urut `chapterId` naik. Tidak memuat `verseTimings` — daftar 114 track tidak membutuhkannya. Dipakai halaman album/artist di player.
+
+**Response `200 OK`:**
+
+```json
+{
+  "code": "200",
+  "message": "success",
+  "data": [
+    {
+      "recitationId": 7,
+      "reciterName": "Mishari Rashid al-`Afasy",
+      "style": "Murattal",
+      "chapterId": 1,
+      "chapterName": "Al-Fatihah",
+      "chapterNameArabic": "الفاتحة",
+      "chapterNameEn": "The Opening",
+      "chapterNameId": "Pembukaan",
+      "revelationPlace": "makkah",
+      "versesCount": 7,
+      "audioUrl": "https://download.quranicaudio.com/quran/mishaari_raashid_al_3afaasee/001.mp3",
+      "durationMs": 35000,
+      "format": "mp3",
+      "fileSize": 141979
+    }
+  ]
+}
+```
+
+**Perilaku:**
+
+- `data` bisa `[]` bila qari dikenal tetapi tidak punya audio full-surah.
+- Di-cache Redis 24 jam dengan key `quran:audio:chapters:recitation:{recitationId}`.
+
+**Error:**
+
+| HTTP | Code                | Kapan                                     |
+| ---- | ------------------- | ----------------------------------------- |
+| 400  | `INVALID_REQUEST`   | `recitationId` bukan bilangan positif     |
+| 404  | `RECITER_NOT_FOUND` | Qari tidak ada atau tidak aktif           |
 
 ---
 
@@ -6560,6 +6644,7 @@ GET /api/v1/quran/chapters/:chapter/verses
 GET /api/v1/quran/juz/:juz/verses
 GET /api/v1/quran/schedules/:id/verses
 GET /api/v1/quran/recitations
+GET /api/v1/quran/recitations/:recitationId/chapters
 GET /api/v1/quran/recitations/:recitationId/chapters/:chapter
 GET /api/v1/quran/recitations/:recitationId/verses/:verseKey
 GET /api/v1/quran/tafsirs/:verseKey
@@ -7036,6 +7121,8 @@ Respons error dapat memuat field `data` (opsional) untuk konteks mesin yang dibu
 | `503`       | `PURCHASE_PROVIDER_UNAVAILABLE`                | Kredensial provider IAP belum dikonfigurasi atau toko tidak dapat dihubungi                                                                   |
 | `404`       | `SAVED_VERSE_NOT_FOUND`                        | Resource not found                                                                                                                            |
 | `404`       | `HABIT_NOT_FOUND`                              | Habit tidak ada / bukan milik pemanggil / berstatus `archived`                                                                                |
+| `404`       | `RECITER_NOT_FOUND`                            | Qari tidak ada atau tidak aktif pada daftar track audio                                                                                       |
+| `404`       | `AUDIO_TRACK_NOT_FOUND`                        | Pasangan qari/surah tidak punya audio full-surah                                                                                              |
 | `404`       | `KHATAM_ARCHIVE_NOT_FOUND`                     | Arsip tidak ada, bukan milik pengguna, belum completed, atau completion timestamp tidak valid                                                 |
 | `409`       | `KHATAM_PLAN_ALREADY_ACTIVE`                   | Active plan conflict                                                                                                                          |
 | `409`       | `KHATAM_PLAN_NOT_ACTIVE`                       | Rencana sudah selesai atau dibatalkan                                                                                                         |
