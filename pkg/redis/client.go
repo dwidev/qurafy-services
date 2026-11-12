@@ -34,11 +34,58 @@ type Client struct {
 }
 
 func NewClient(redisURL string) (*Client, error) {
+	options, err := optionsFromURL(redisURL)
+	if err != nil {
+		return nil, err
+	}
+	return &Client{client: redisv9.NewClient(options)}, nil
+}
+
+// Batas waktu eksplisit, bukan default go-redis (dial 5 s, read/write 3 s, retry
+// 3x). Default itu membuat satu Redis tersendat menahan satu request sampai
+// belasan detik: 4 percobaan x 3 s. Cache di service ini selalu fail-open -
+// pemanggil jatuh ke database saat Redis error - jadi menyerah cepat selalu
+// lebih baik daripada menunggu lama.
+const (
+	defaultDialTimeout  = 2 * time.Second
+	defaultReadTimeout  = 1 * time.Second
+	defaultWriteTimeout = 1 * time.Second
+	defaultPoolTimeout  = 2 * time.Second
+	defaultMaxRetries   = 1
+)
+
+// optionsFromURL applies the values above only where the connection string does
+// not already specify one, so an operator can still override them per environment
+// via query params (dial_timeout, read_timeout, write_timeout, pool_timeout,
+// max_retries). MaxRetries 0 is not expressible: zero means "unset" to go-redis,
+// so an explicit "no retries" reads as one retry.
+func optionsFromURL(redisURL string) (*redisv9.Options, error) {
 	options, err := redisv9.ParseURL(redisURL)
 	if err != nil {
 		return nil, fmt.Errorf("parse redis config: %w", err)
 	}
-	return &Client{client: redisv9.NewClient(options)}, nil
+
+	if options.DialTimeout == 0 {
+		options.DialTimeout = defaultDialTimeout
+	}
+
+	if options.ReadTimeout == 0 {
+		options.ReadTimeout = defaultReadTimeout
+	}
+
+	if options.WriteTimeout == 0 {
+		options.WriteTimeout = defaultWriteTimeout
+	}
+
+	if options.PoolTimeout == 0 {
+		options.PoolTimeout = defaultPoolTimeout
+	}
+
+	if options.MaxRetries == 0 {
+		options.MaxRetries = defaultMaxRetries
+	}
+
+	return options, nil
 }
 
 func (client *Client) Ping(ctx context.Context) error {

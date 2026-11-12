@@ -68,6 +68,9 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 	router.Use(appmiddleware.Timezone)
 	router.Use(appmiddleware.RequestLogger(logger))
 	router.Use(appmiddleware.Recoverer(logger))
+	// Inside the recoverer: http.TimeoutHandler re-panics an abandoned handler's
+	// panic in the request goroutine, so the recoverer must sit outside it.
+	router.Use(appmiddleware.Timeout(appmiddleware.RequestTimeout))
 	// Cap every request body once, globally, rather than at each decode site: a
 	// new handler cannot then forget the limit. The one handler that already had
 	// a limit keeps its own, which is tighter and does not depend on this.
