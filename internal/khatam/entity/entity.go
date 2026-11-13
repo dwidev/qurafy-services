@@ -357,6 +357,22 @@ type ScheduleSessionHistory struct {
 	Sessions       []SessionHistoryItem `json:"sessions"`
 }
 
+// ScheduleShareSummary adalah payload aman untuk share card satu jadwal: konteks
+// jadwal yang dibutuhkan kartu plus ringkasan sesinya. Tidak memuat refleksi,
+// catatan tadabbur, maupun daftar sesi mentah.
+type ScheduleShareSummary struct {
+	ScheduleID     string          `json:"scheduleId"`
+	PlanID         string          `json:"planId"`
+	DayNumber      int             `json:"dayNumber"`
+	ScheduledDate  time.Time       `json:"scheduledDate"`
+	StartPosition  ReadingPosition `json:"startPosition"`
+	EndPosition    ReadingPosition `json:"endPosition"`
+	VerseCount     int             `json:"verseCount"`
+	Status         *ScheduleStatus `json:"status"`
+	IsPaused       bool            `json:"isPaused"`
+	SessionSummary *SessionSummary `json:"sessionSummary"`
+}
+
 type PlanSummary struct {
 	ID          string      `json:"id"`
 	Name        *string     `json:"name,omitempty"`

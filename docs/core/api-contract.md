@@ -49,6 +49,7 @@ Business rule di balik tiap endpoint (kenapa suatu validasi ada, bagaimana cara 
   - [3.16 Get Completed Khatam Archive](#316-get-completed-khatam-archive)
   - [3.17 Export Khatam Archive](#317-export-khatam-archive)
   - [3.18 Get Pro Khatam Share Summary](#318-get-pro-khatam-share-summary)
+  - [3.19 Get Schedule Share Summary (Personal)](#319-get-schedule-share-summary-personal)
 - [3.20 Khatam Bareng / Group Khatam](#320-khatam-bareng--group-khatam-apiv1khatamgroups)
   - [3.20.0 Model data (kamus field)](#3200-model-data-kamus-field)
   - [3.20.1 `GET /groups/me` — Grup Milikku](#3201-get-groupsme--grup-milikku)
@@ -73,6 +74,7 @@ Business rule di balik tiap endpoint (kenapa suatu validasi ada, bagaimana cara 
   - [3.20.19 Undangan pending (diundang → Terima/Tolak)](#32019-undangan-pending-diundang--terimatolak)
   - [3.20.20 `POST /groups/{groupId}/sessions` — Catat sesi baca grup](#3220-post-groupsgroupidsessions--catat-sesi-baca-grup)
   - [3.20.22 `GET /groups/{groupId}/relay-slots/{slotId}/sessions` — Riwayat sesi satu porsi](#3222-get-groupsgroupidrelay-slotsslotidsessions--riwayat-sesi-satu-porsi)
+  - [3.20.23 `GET /groups/{groupId}/relay-slots/{slotId}/share` — Share summary satu porsi](#32023-get-groupsgroupidrelay-slotsslotidshare--share-summary-satu-porsi)
 - [4. Reminders (`/api/v1/reminders`)](#4-reminders-apiv1reminders)
   - [4.1 Get Reminders](#41-get-reminders)
   - [4.2 Update Reminders](#42-update-reminders)
@@ -228,19 +230,19 @@ Base URL (local dev): `http://localhost:8080` · Android Emulator: `http://10.0.
 
 Semua endpoint di bawah ini: **Auth:** API Security Headers. Proxy read-only ke Quran.com API v4 / in-memory metadata, response di-cache di Redis (lihat `docs/core/backend-requirements.md` §5).
 
-| Endpoint                                                       | Deskripsi                                                   |
-| -------------------------------------------------------------- | ----------------------------------------------------------- |
-| `GET /api/v1/quran/metadata`                                   | Master data Al-Qur'an (114 Surah, 30 Juz, total ayat/pages) |
-| `GET /api/v1/quran/chapters`                                   | Daftar semua surah                                          |
-| `GET /api/v1/quran/chapters/:chapter/verses`                   | Ayat per surah                                              |
-| `GET /api/v1/quran/juz/:juz/verses`                            | Ayat per juz                                                |
-| `GET /api/v1/quran/schedules/:id/verses`                       | List ayat sesuai rentang schedule (Focus/Reader mode)       |
-| `GET /api/v1/quran/groups/:groupId/relay-slots/:slotId/verses` | List ayat sesuai rentang porsi grup (Khatam Bareng)         |
-| `GET /api/v1/quran/recitations`                                | Daftar qari murottal + `hasChapterAudio`                    |
-| `GET /api/v1/quran/recitations/:recitationId/chapters`         | Daftar track audio full-surah satu qari                     |
-| `GET /api/v1/quran/recitations/:recitationId/chapters/:chapter`| Detail track audio full-surah + `verseTimings`              |
-| `GET /api/v1/quran/recitations/:recitationId/verses/:verseKey` | Audio per ayat untuk reader                                 |
-| `GET /api/v1/quran/tafsirs/:verseKey`                          | Tafsir ayat (QF + sumber Indonesia on-demand)               |
+| Endpoint                                                        | Deskripsi                                                   |
+| --------------------------------------------------------------- | ----------------------------------------------------------- |
+| `GET /api/v1/quran/metadata`                                    | Master data Al-Qur'an (114 Surah, 30 Juz, total ayat/pages) |
+| `GET /api/v1/quran/chapters`                                    | Daftar semua surah                                          |
+| `GET /api/v1/quran/chapters/:chapter/verses`                    | Ayat per surah                                              |
+| `GET /api/v1/quran/juz/:juz/verses`                             | Ayat per juz                                                |
+| `GET /api/v1/quran/schedules/:id/verses`                        | List ayat sesuai rentang schedule (Focus/Reader mode)       |
+| `GET /api/v1/quran/groups/:groupId/relay-slots/:slotId/verses`  | List ayat sesuai rentang porsi grup (Khatam Bareng)         |
+| `GET /api/v1/quran/recitations`                                 | Daftar qari murottal + `hasChapterAudio`                    |
+| `GET /api/v1/quran/recitations/:recitationId/chapters`          | Daftar track audio full-surah satu qari                     |
+| `GET /api/v1/quran/recitations/:recitationId/chapters/:chapter` | Detail track audio full-surah + `verseTimings`              |
+| `GET /api/v1/quran/recitations/:recitationId/verses/:verseKey`  | Audio per ayat untuk reader                                 |
+| `GET /api/v1/quran/tafsirs/:verseKey`                           | Tafsir ayat (QF + sumber Indonesia on-demand)               |
 
 ### 2.1 Quran Metadata (Master Data)
 
@@ -427,10 +429,10 @@ Nama field sengaja sama persis dengan nama sumbernya di Content Sync
 **`words[].translation` — arti per kata, dua bahasa.** Setiap kata membawa arti
 Inggris dan Indonesia dari resource `word_by_word_translations` QF (59 dan 100).
 
-| Field     | Isi                              | Sumber | Catatan                              |
-| --------- | -------------------------------- | ------ | ------------------------------------ |
-| `text`    | Arti bahasa **Inggris**          | 59     | Selalu terisi                        |
-| `textId`  | Arti bahasa **Indonesia**        | 100    | Bisa kosong untuk 1 kata (sumber QF) |
+| Field    | Isi                       | Sumber | Catatan                              |
+| -------- | ------------------------- | ------ | ------------------------------------ |
+| `text`   | Arti bahasa **Inggris**   | 59     | Selalu terisi                        |
+| `textId` | Arti bahasa **Indonesia** | 100    | Bisa kosong untuk 1 kata (sumber QF) |
 
 `text` dipertahankan sebagai nama lama supaya klien yang sudah membacanya tidak
 rusak. Aplikasi berbahasa Indonesia sebaiknya memakai `textId` dan jatuh ke
@@ -732,7 +734,12 @@ kontrak player: `docs/features/audio-player.md`.
     "id": 0,
     "duration": 35,
     "verseTimings": [
-      { "verseKey": "1:1", "timestampFrom": 0, "timestampTo": 4500, "segments": [[0, 4500]] }
+      {
+        "verseKey": "1:1",
+        "timestampFrom": 0,
+        "timestampTo": 4500,
+        "segments": [[0, 4500]]
+      }
     ]
   }
 }
@@ -746,10 +753,10 @@ kontrak player: `docs/features/audio-player.md`.
 
 **Error:**
 
-| HTTP  | Code                  | Kapan                                     |
-| ----- | --------------------- | ----------------------------------------- |
-| `400` | `INVALID_REQUEST`     | `recitationId`/`chapter` di luar rentang  |
-| `404` | `AUDIO_TRACK_NOT_FOUND` | Qari tidak punya audio untuk surah itu  |
+| HTTP  | Code                    | Kapan                                    |
+| ----- | ----------------------- | ---------------------------------------- |
+| `400` | `INVALID_REQUEST`       | `recitationId`/`chapter` di luar rentang |
+| `404` | `AUDIO_TRACK_NOT_FOUND` | Qari tidak punya audio untuk surah itu   |
 
 ### 2.8 Ayah Recitation Audio
 
@@ -979,15 +986,15 @@ Mengembalikan tafsir untuk satu ayat. Tafsir QF (Ibn Kathir) dibaca dari hasil C
 
 **Path Parameters:**
 
-| Parameter  | Type   | Keterangan                  |
-| ---------- | ------ | --------------------------- |
+| Parameter  | Type   | Keterangan                                     |
+| ---------- | ------ | ---------------------------------------------- |
 | `verseKey` | string | Kunci ayat, format `surah:ayah` (mis. `2:255`) |
 
 **Query Parameters:**
 
-| Parameter | Type   | Default | Keterangan                                                                 |
-| --------- | ------ | ------- | -------------------------------------------------------------------------- |
-| `source`  | string | semua   | `qf`, `kemenag`, `mukhtasar`, atau `saadi`. Kosong berarti semua sumber.   |
+| Parameter | Type   | Default | Keterangan                                                               |
+| --------- | ------ | ------- | ------------------------------------------------------------------------ |
+| `source`  | string | semua   | `qf`, `kemenag`, `mukhtasar`, atau `saadi`. Kosong berarti semua sumber. |
 
 **Response `200 OK`:**
 
@@ -1021,11 +1028,11 @@ Mengembalikan tafsir untuk satu ayat. Tafsir QF (Ibn Kathir) dibaca dari hasil C
 
 **Error:**
 
-| HTTP | Code                   | Kapan                                                        |
-| ---- | ---------------------- | ------------------------------------------------------------ |
-| 400  | `INVALID_REQUEST`      | `verseKey` bukan format `surah:ayah` atau surah di luar 1–114 |
-| 400  | `TAFSIR_SOURCE_INVALID`| `source` tidak dikenal                                       |
-| 404  | `TAFSIR_NOT_FOUND`     | Tidak ada sumber yang menyediakan tafsir untuk ayat itu      |
+| HTTP | Code                    | Kapan                                                         |
+| ---- | ----------------------- | ------------------------------------------------------------- |
+| 400  | `INVALID_REQUEST`       | `verseKey` bukan format `surah:ayah` atau surah di luar 1–114 |
+| 400  | `TAFSIR_SOURCE_INVALID` | `source` tidak dikenal                                        |
+| 404  | `TAFSIR_NOT_FOUND`      | Tidak ada sumber yang menyediakan tafsir untuk ayat itu       |
 
 ### 2.12 Daftar Track per Qari
 
@@ -1067,10 +1074,10 @@ Mengembalikan tafsir untuk satu ayat. Tafsir QF (Ibn Kathir) dibaca dari hasil C
 
 **Error:**
 
-| HTTP | Code                | Kapan                                     |
-| ---- | ------------------- | ----------------------------------------- |
-| 400  | `INVALID_REQUEST`   | `recitationId` bukan bilangan positif     |
-| 404  | `RECITER_NOT_FOUND` | Qari tidak ada atau tidak aktif           |
+| HTTP | Code                | Kapan                                 |
+| ---- | ------------------- | ------------------------------------- |
+| 400  | `INVALID_REQUEST`   | `recitationId` bukan bilangan positif |
+| 404  | `RECITER_NOT_FOUND` | Qari tidak ada atau tidak aktif       |
 
 ---
 
@@ -2361,6 +2368,74 @@ Payload tidak memuat nama plan (teks bebas), refleksi, catatan tadabbur, alasan 
 
 ---
 
+### 3.19 Get Schedule Share Summary (Personal)
+
+- **Endpoint:** `GET /api/v1/tracker/khatam/schedules/:id/share`
+- **Auth:** API Security Headers + Bearer Token.
+- **Description:** Payload satu jadwal untuk share card: konteks jadwal + ringkasan sesinya. Hanya jadwal milik pemanggil. Tidak memuat refleksi, catatan tadabbur, daftar sesi mentah, atau nama plan (teks bebas). Tidak di-gate Pro; gating gaya kartu (`share_card_styles`) dilakukan klien dari entitlements.
+
+**Response `200 OK`:**
+
+```json
+{
+  "code": "200",
+  "message": "success",
+  "data": {
+    "scheduleId": "uuid-jadwal",
+    "planId": "uuid-plan",
+    "dayNumber": 12,
+    "scheduledDate": "2026-10-12T00:00:00Z",
+    "startPosition": {
+      "page": 22,
+      "surah": 2,
+      "verse": 1,
+      "juz": 1,
+      "surahNameId": "Al-Baqarah",
+      "surahNameArabic": "البقرة"
+    },
+    "endPosition": {
+      "page": 23,
+      "surah": 2,
+      "verse": 20,
+      "juz": 1,
+      "surahNameId": "Al-Baqarah",
+      "surahNameArabic": "البقرة"
+    },
+    "verseCount": 20,
+    "status": "completed",
+    "isPaused": false,
+    "sessionSummary": {
+      "sessionCount": 2,
+      "totalDuration": { "seconds": 900, "minutes": 15, "hours": 0.3 },
+      "lastReadPosition": {
+        "page": 23,
+        "surah": 2,
+        "verse": 20,
+        "juz": 1,
+        "surahNameId": "Al-Baqarah",
+        "surahNameArabic": "البقرة"
+      },
+      "resumePosition": {
+        "page": 23,
+        "surah": 2,
+        "verse": 21,
+        "juz": 1,
+        "surahNameId": "Al-Baqarah",
+        "surahNameArabic": "البقرة"
+      }
+    }
+  }
+}
+```
+
+- `status`: `completed` / `missed`, atau `null` bila jadwal belum dievaluasi (mis. hari mendatang).
+- `sessionSummary`: `null` bila belum ada sesi.
+- `resumePosition`: `null` bila bacaan sudah sampai ayat terakhir.
+
+**Error:** `401 UNAUTHORIZED`; `404 KHATAM_SCHEDULE_NOT_FOUND` untuk jadwal tidak ditemukan/bukan milik pemanggil.
+
+---
+
 ### 3.20 Khatam Bareng / Group Khatam (`/api/v1/khatam/groups`)
 
 Fitur **khatam berkelompok (estafet)** — satu kelompok, satu mushaf dibagi per porsi giliran. Spesifikasi produk & business rule lengkap: `docs/features/khatam-group.md`; bagian ini adalah **wire shape yang pasti** untuk implementasi mobile.
@@ -2376,32 +2451,33 @@ Fitur **khatam berkelompok (estafet)** — satu kelompok, satu mushaf dibagi per
 
 **Daftar endpoint:**
 
-| Method   | Path                                          | Auth tambahan     | Sukses              | Detail                                                                                      |
-| -------- | --------------------------------------------- | ----------------- | ------------------- | ------------------------------------------------------------------------------------------- |
-| `GET`    | `/groups/me`                                  | Bearer            | `200`               | [§3.20.1](#3201-get-groupsme--grup-milikku)                                                 |
-| `POST`   | `/groups`                                     | Bearer (host)     | `201`               | [§3.20.2](#3202-post-groups--buat-grup)                                                     |
-| `GET`    | `/groups/{groupId}`                           | anggota           | `200`               | [§3.20.3](#3203-get-groupsgroupid--detail-grup)                                             |
-| `GET`    | `/groups/{groupId}/relay-slots`               | anggota           | `200` (berpaginasi) | [§3.20.4](#3204-get-groupsgroupidrelay-slots--papan-giliran-penuh-berpaginasi)              |
-| `POST`   | `/groups/{groupId}/start`                     | host              | `200`               | [§3.20.5](#3205-post-groupsgroupidstart--mulai-grup-host-dari-lobby)                        |
-| `POST`   | `/groups/{groupId}/relay-slots/{slotId}/take` | anggota           | `200`               | [§3.20.6](#3206-post-groupsgroupidrelay-slotsslotidtake--ambil-porsi)                       |
-| `POST`   | `/groups/{groupId}/relay-slots/regenerate`    | host              | `200`               | [§3.20.6b](#3206b-post-groupsgroupidrelay-slotsregenerate--bangun-ulang-papan-giliran-host) |
-| `GET`    | `/groups/{groupId}/invite`                    | host              | `200`               | [§3.20.7](#3207-kelola-undangan-host)                                                       |
-| `POST`   | `/groups/{groupId}/invite/close`              | host              | `200`               | [§3.20.7](#3207-kelola-undangan-host)                                                       |
-| `POST`   | `/groups/{groupId}/invite/reopen`             | host              | `200`               | [§3.20.7](#3207-kelola-undangan-host)                                                       |
-| `POST`   | `/groups/join`                                | Bearer            | `200`               | [§3.20.8](#3208-post-groupsjoin--gabung-via-kodetautan)                                     |
-| `PATCH`  | `/groups/{groupId}`                           | host              | `200`               | [§3.20.9](#3209-patch-groupsgroupid--pengaturan-grup-host)                                  |
-| `PUT`    | `/groups/{groupId}/privacy`                   | anggota (diri)    | `200`               | [§3.20.10](#32010-put-groupsgroupidprivacy--privasi-consent)                                |
-| `DELETE` | `/groups/{groupId}/membership`                | anggota           | `204`               | [§3.20.11](#32011-delete-groupsgroupidmembership--keluar-grup)                              |
-| `DELETE` | `/groups/{groupId}?confirm=true`              | host              | `204`               | [§3.20.17](#32017-delete-groupsgroupid--hapus-grup-permanen-hard-delete)                    |
-| `POST`   | `/groups/{groupId}/restore`                   | anggota           | `200`               | [§3.20.12](#32012-post-groupsgroupidrestore--pulihkan-grup-arsip)                           |
-| `GET`    | `/groups/user-search?q=&excludeIds=`          | Bearer            | `200`               | [§3.20.13](#32013-get-groupsuser-search--cari-pengguna-undang-manual)                       |
-| `GET`    | `/groups/invitations`                         | Bearer            | `200`               | [§3.20.19](#32019-undangan-pending-diundang--terimatolak)                                   |
-| `POST`   | `/groups/{groupId}/invitations/accept`        | Bearer (diundang) | `200`               | [§3.20.19](#32019-undangan-pending-diundang--terimatolak)                                   |
-| `POST`   | `/groups/{groupId}/invitations/reject`        | Bearer (diundang) | `204`               | [§3.20.19](#32019-undangan-pending-diundang--terimatolak)                                   |
-| `GET`    | `/groups/{groupId}/analytics`                 | anggota           | `200`               | [§3.20.14](#32014-get-groupsgroupidanalytics--analitik-grup)                                |
-| `GET`    | `/groups/{groupId}/analytics/relay/{userId}`  | anggota           | `200`               | [§3.20.14](#32014-get-groupsgroupidanalytics--analitik-grup)                                |
-| `GET`    | `/groups/history`                             | Bearer            | `200`               | [§3.20.15](#32015-get-groupshistory--riwayat-grup-daftar)                                   |
-| `GET`    | `/groups/history/{groupId}`                   | peserta grup      | `200`               | [§3.20.16](#32016-get-groupshistorygroupid--detail-riwayat-grup)                            |
+| Method   | Path                                           | Auth tambahan     | Sukses              | Detail                                                                                      |
+| -------- | ---------------------------------------------- | ----------------- | ------------------- | ------------------------------------------------------------------------------------------- |
+| `GET`    | `/groups/me`                                   | Bearer            | `200`               | [§3.20.1](#3201-get-groupsme--grup-milikku)                                                 |
+| `POST`   | `/groups`                                      | Bearer (host)     | `201`               | [§3.20.2](#3202-post-groups--buat-grup)                                                     |
+| `GET`    | `/groups/{groupId}`                            | anggota           | `200`               | [§3.20.3](#3203-get-groupsgroupid--detail-grup)                                             |
+| `GET`    | `/groups/{groupId}/relay-slots`                | anggota           | `200` (berpaginasi) | [§3.20.4](#3204-get-groupsgroupidrelay-slots--papan-giliran-penuh-berpaginasi)              |
+| `POST`   | `/groups/{groupId}/start`                      | host              | `200`               | [§3.20.5](#3205-post-groupsgroupidstart--mulai-grup-host-dari-lobby)                        |
+| `POST`   | `/groups/{groupId}/relay-slots/{slotId}/take`  | anggota           | `200`               | [§3.20.6](#3206-post-groupsgroupidrelay-slotsslotidtake--ambil-porsi)                       |
+| `POST`   | `/groups/{groupId}/relay-slots/regenerate`     | host              | `200`               | [§3.20.6b](#3206b-post-groupsgroupidrelay-slotsregenerate--bangun-ulang-papan-giliran-host) |
+| `GET`    | `/groups/{groupId}/relay-slots/{slotId}/share` | anggota           | `200`               | [§3.20.23](#32023-get-groupsgroupidrelay-slotsslotidshare--share-summary-satu-porsi)        |
+| `GET`    | `/groups/{groupId}/invite`                     | host              | `200`               | [§3.20.7](#3207-kelola-undangan-host)                                                       |
+| `POST`   | `/groups/{groupId}/invite/close`               | host              | `200`               | [§3.20.7](#3207-kelola-undangan-host)                                                       |
+| `POST`   | `/groups/{groupId}/invite/reopen`              | host              | `200`               | [§3.20.7](#3207-kelola-undangan-host)                                                       |
+| `POST`   | `/groups/join`                                 | Bearer            | `200`               | [§3.20.8](#3208-post-groupsjoin--gabung-via-kodetautan)                                     |
+| `PATCH`  | `/groups/{groupId}`                            | host              | `200`               | [§3.20.9](#3209-patch-groupsgroupid--pengaturan-grup-host)                                  |
+| `PUT`    | `/groups/{groupId}/privacy`                    | anggota (diri)    | `200`               | [§3.20.10](#32010-put-groupsgroupidprivacy--privasi-consent)                                |
+| `DELETE` | `/groups/{groupId}/membership`                 | anggota           | `204`               | [§3.20.11](#32011-delete-groupsgroupidmembership--keluar-grup)                              |
+| `DELETE` | `/groups/{groupId}?confirm=true`               | host              | `204`               | [§3.20.17](#32017-delete-groupsgroupid--hapus-grup-permanen-hard-delete)                    |
+| `POST`   | `/groups/{groupId}/restore`                    | anggota           | `200`               | [§3.20.12](#32012-post-groupsgroupidrestore--pulihkan-grup-arsip)                           |
+| `GET`    | `/groups/user-search?q=&excludeIds=`           | Bearer            | `200`               | [§3.20.13](#32013-get-groupsuser-search--cari-pengguna-undang-manual)                       |
+| `GET`    | `/groups/invitations`                          | Bearer            | `200`               | [§3.20.19](#32019-undangan-pending-diundang--terimatolak)                                   |
+| `POST`   | `/groups/{groupId}/invitations/accept`         | Bearer (diundang) | `200`               | [§3.20.19](#32019-undangan-pending-diundang--terimatolak)                                   |
+| `POST`   | `/groups/{groupId}/invitations/reject`         | Bearer (diundang) | `204`               | [§3.20.19](#32019-undangan-pending-diundang--terimatolak)                                   |
+| `GET`    | `/groups/{groupId}/analytics`                  | anggota           | `200`               | [§3.20.14](#32014-get-groupsgroupidanalytics--analitik-grup)                                |
+| `GET`    | `/groups/{groupId}/analytics/relay/{userId}`   | anggota           | `200`               | [§3.20.14](#32014-get-groupsgroupidanalytics--analitik-grup)                                |
+| `GET`    | `/groups/history`                              | Bearer            | `200`               | [§3.20.15](#32015-get-groupshistory--riwayat-grup-daftar)                                   |
+| `GET`    | `/groups/history/{groupId}`                    | peserta grup      | `200`               | [§3.20.16](#32016-get-groupshistorygroupid--detail-riwayat-grup)                            |
 
 > Kode error semua endpoint ini: [§3.20.18 Error register](#32018-error-register-khatam-bareng).
 
@@ -3991,12 +4067,20 @@ dirangkum di memori — tanpa perulangan per porsi.
       "sessionCount": 2,
       "totalDuration": { "seconds": 900, "minutes": 15, "hours": 0.3 },
       "lastReadPosition": {
-        "page": 2, "surah": 2, "verse": 10, "juz": 1,
-        "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة"
+        "page": 2,
+        "surah": 2,
+        "verse": 10,
+        "juz": 1,
+        "surahNameId": "Al-Baqarah",
+        "surahNameArabic": "البقرة"
       },
       "resumePosition": {
-        "page": 2, "surah": 2, "verse": 11, "juz": 1,
-        "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة"
+        "page": 2,
+        "surah": 2,
+        "verse": 11,
+        "juz": 1,
+        "surahNameId": "Al-Baqarah",
+        "surahNameArabic": "البقرة"
       }
     },
     "sessions": [
@@ -4004,12 +4088,20 @@ dirangkum di memori — tanpa perulangan per porsi.
         "id": "uuid-sesi",
         "sessionNumber": 1,
         "startPosition": {
-          "page": 2, "surah": 2, "verse": 1, "juz": 1,
-          "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة"
+          "page": 2,
+          "surah": 2,
+          "verse": 1,
+          "juz": 1,
+          "surahNameId": "Al-Baqarah",
+          "surahNameArabic": "البقرة"
         },
         "endPosition": {
-          "page": 2, "surah": 2, "verse": 5, "juz": 1,
-          "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة"
+          "page": 2,
+          "surah": 2,
+          "verse": 5,
+          "juz": 1,
+          "surahNameId": "Al-Baqarah",
+          "surahNameArabic": "البقرة"
         },
         "startedAt": "2026-09-12T08:00:00Z",
         "endedAt": "2026-09-12T08:10:00Z",
@@ -4027,6 +4119,72 @@ porsi (unit bacaan bersama), bukan aktivitas pribadi pemanggil.
 
 **Error:** `GROUP_NOT_FOUND` / `GROUP_NOT_MEMBER` / `RELAY_SLOT_NOT_FOUND`
 (lihat §3.20.18).
+
+### 3.20.23 `GET /groups/{groupId}/relay-slots/{slotId}/share` — Share summary satu porsi
+
+- **Endpoint:** `GET /api/v1/khatam/groups/{groupId}/relay-slots/{slotId}/share`
+- **Auth:** Bearer Token; pemanggil wajib anggota aktif grup.
+
+Payload share card **satu porsi**: konteks grup + porsi dan ringkasan sesinya. Tidak
+memuat refleksi, catatan pribadi, daftar sesi mentah, atau identitas pemegang porsi.
+Tidak di-gate Pro; gating gaya kartu dilakukan klien dari entitlements.
+
+**Response `200 OK`:**
+
+```json
+{
+  "code": "200",
+  "message": "success",
+  "data": {
+    "groupId": "uuid-grup",
+    "groupName": "Khatam Keluarga",
+    "slotId": "uuid-porsi",
+    "dayNumber": 4,
+    "date": "2026-10-12",
+    "timeRange": "07:00 – 09:00",
+    "verseRange": "Al-Baqarah 1 – 20",
+    "start": {
+      "page": 22,
+      "surah": 2,
+      "verse": 1,
+      "juz": 1,
+      "surahNameId": "Al-Baqarah",
+      "surahNameArabic": "البقرة"
+    },
+    "end": {
+      "page": 23,
+      "surah": 2,
+      "verse": 20,
+      "juz": 1,
+      "surahNameId": "Al-Baqarah",
+      "surahNameArabic": "البقرة"
+    },
+    "verseCount": 20,
+    "status": "done",
+    "sessionSummary": {
+      "sessionCount": 3,
+      "totalDuration": { "seconds": 1500, "minutes": 25, "hours": 0.4 },
+      "lastReadPosition": {
+        "page": 23,
+        "surah": 2,
+        "verse": 20,
+        "juz": 1,
+        "surahNameId": "Al-Baqarah",
+        "surahNameArabic": "البقرة"
+      },
+      "resumePosition": null
+    }
+  }
+}
+```
+
+**Privasi (`BR-GROUP-1`):** `sessionSummary.resumePosition` hanya diisi bila porsi
+milik pemanggil; anggota lain mendapat `null`. `sessionSummary` tetap menggambarkan
+porsi (unit bacaan bersama), bukan aktivitas pribadi pemanggil. `sessionSummary: null`
+bila porsi belum punya sesi.
+
+**Error:** `401 UNAUTHORIZED`; `403 GROUP_NOT_MEMBER`; `404 GROUP_NOT_FOUND`;
+`404 RELAY_SLOT_NOT_FOUND` (lihat §3.20.18).
 
 ### 3.20.18 Error register (Khatam Bareng)
 

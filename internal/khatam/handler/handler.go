@@ -347,6 +347,27 @@ func (h *Handler) Sessions(w http.ResponseWriter, r *http.Request) {
 	httpresponse.Respond(w, http.StatusOK, history, nil)
 }
 
+func (h *Handler) ScheduleShareSummary(w http.ResponseWriter, r *http.Request) {
+	scheduleID := strings.TrimSpace(chi.URLParam(r, "id"))
+	if scheduleID == "" {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "schedule id is required"))
+		return
+	}
+
+	userID, ok := h.userID(w, r)
+	if !ok {
+		return
+	}
+
+	summary, err := h.khatam.ScheduleShareSummary(r.Context(), scheduleID, userID)
+	if err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	httpresponse.Respond(w, http.StatusOK, summary, nil)
+}
+
 func (h *Handler) Complete(w http.ResponseWriter, r *http.Request) {
 	scheduleID := strings.TrimSpace(chi.URLParam(r, "id"))
 	if scheduleID == "" {

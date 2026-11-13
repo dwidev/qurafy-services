@@ -100,6 +100,23 @@ func (h *Handler) SlotSessionHistory(w http.ResponseWriter, r *http.Request) {
 	httpresponse.Success(w, http.StatusOK, history)
 }
 
+// SlotShareSummary — GET /groups/{groupId}/relay-slots/{slotId}/share.
+// Payload share card satu porsi: konteks grup/porsi + ringkasan sesi.
+func (h *Handler) SlotShareSummary(w http.ResponseWriter, r *http.Request) {
+	userID, ok := h.userID(w, r)
+	if !ok {
+		return
+	}
+
+	summary, err := h.groups.SlotShareSummary(r.Context(), chi.URLParam(r, "groupId"), chi.URLParam(r, "slotId"), userID)
+	if err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	httpresponse.Success(w, http.StatusOK, summary)
+}
+
 // resolveStartedAt mengurai startedAt sesi grup.
 //
 // startedAt menentukan activityDate sesi (hari untuk streak dan bar analytics),

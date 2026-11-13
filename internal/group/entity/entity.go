@@ -496,3 +496,21 @@ type RelaySlotSessionItem struct {
 	EndedAt       *string        `json:"endedAt,omitempty"`
 	Duration      Duration       `json:"duration"`
 }
+
+// RelaySlotShareSummary adalah payload aman untuk share card satu porsi estafet:
+// konteks grup + porsi plus ringkasan sesinya. Tidak memuat refleksi, catatan
+// pribadi, daftar sesi mentah, atau identitas pemegang porsi.
+type RelaySlotShareSummary struct {
+	GroupID        string                   `json:"groupId"`
+	GroupName      string                   `json:"groupName"`
+	SlotID         string                   `json:"slotId"`
+	DayNumber      int                      `json:"dayNumber"`
+	Date           string                   `json:"date"`
+	TimeRange      string                   `json:"timeRange"`
+	VerseRange     string                   `json:"verseRange"`
+	Start          *VersePosition           `json:"start"`
+	End            *VersePosition           `json:"end"`
+	VerseCount     *int                     `json:"verseCount"`
+	Status         RelaySlotStatus          `json:"status"`
+	SessionSummary *RelaySlotSessionSummary `json:"sessionSummary"`
+}

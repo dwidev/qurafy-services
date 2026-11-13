@@ -72,6 +72,7 @@ func TestGroupRoutesAreRegistered(t *testing.T) {
 		{http.MethodPost, "/api/v1/khatam/groups/grp-1/start"},
 		{http.MethodPost, "/api/v1/khatam/groups/grp-1/relay-slots/slot-1/take"},
 		{http.MethodGet, "/api/v1/khatam/groups/grp-1/relay-slots/slot-1/sessions"},
+		{http.MethodGet, "/api/v1/khatam/groups/grp-1/relay-slots/slot-1/share"},
 		{http.MethodPost, "/api/v1/khatam/groups/grp-1/relay-slots/regenerate"},
 		{http.MethodGet, "/api/v1/khatam/groups/grp-1/invite"},
 		{http.MethodPost, "/api/v1/khatam/groups/grp-1/invite/close"},
