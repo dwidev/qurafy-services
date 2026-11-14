@@ -178,20 +178,28 @@ func buildDerivedView(habit entity.Habit, activitySet map[string]bool, streak en
 }
 
 func baseView(habit entity.Habit, streak entity.Streak) entity.HabitView {
+	var reminderTime *string
+	if habit.ReminderTime != "" {
+		value := habit.ReminderTime
+		reminderTime = &value
+	}
+
 	return entity.HabitView{
-		ID:            habit.ID,
-		Title:         habit.Title,
-		IconKey:       habit.IconKey,
-		Category:      habit.Category,
-		Mode:          habit.Mode,
-		ScheduleLabel: habit.ScheduleLabel,
-		Target:        habit.Target,
-		TargetUnit:    habit.TargetUnit,
-		IsPinned:      habit.IsPinned,
-		Source:        habit.Source,
-		Status:        habit.Status,
-		Streak:        streak.Count,
-		DoneToday:     streak.DoneToday,
-		Entries:       []entity.EntryView{},
+		ID:              habit.ID,
+		Title:           habit.Title,
+		IconKey:         habit.IconKey,
+		Category:        habit.Category,
+		Mode:            habit.Mode,
+		ScheduleLabel:   habit.ScheduleLabel,
+		Target:          habit.Target,
+		TargetUnit:      habit.TargetUnit,
+		IsPinned:        habit.IsPinned,
+		Source:          habit.Source,
+		Status:          habit.Status,
+		ReminderEnabled: habit.ReminderEnabled,
+		ReminderTime:    reminderTime,
+		Streak:          streak.Count,
+		DoneToday:       streak.DoneToday,
+		Entries:         []entity.EntryView{},
 	}
 }

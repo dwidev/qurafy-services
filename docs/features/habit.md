@@ -43,6 +43,8 @@ Entitas `Habit` memakai field berikut. Wire schema backend harus mengembalikan f
 | `category`       | enum                   | `prayer` \| `worship` \| `quran` \| `selfCare` \| `learning` \| `other` \| `exercise` \| `health` \| `sleep` \| `family` \| `work` \| `social` \| `morning` \| `night` \| `food` \| `finance` \| `hobby` \| `household` \| `creativity` \| `writing` \| `music` \| `hygiene` \| `reflection` \| `productivity` \| `cooking` \| `language` |
 | `mode`           | enum                   | `done` \| `increment`                                                                                 |
 | `scheduleLabel`  | string                 | teks bebas waktu (`"Setelah Subuh"`, `"04:30"`), boleh kosong                                         |
+| `reminderEnabled`| bool                   | `true` bila alarm pengingat habit aktif; default `false`                                              |
+| `reminderTime`   | string \| null         | jam wall-clock `HH:mm` (24 jam) untuk alarm lokal; `null` bila belum diatur                           |
 | `target`         | int \| null            | kuota harian untuk mode `increment`; `null` untuk mode `done`                                         |
 | `targetUnit`     | string                 | satuan target (`"halaman"`, `"menit"`), hanya bila `target` terisi                                    |
 | `isPinned`       | bool                   | habit prioritas, tampil paling atas                                                                   |
@@ -86,12 +88,18 @@ CREATE TABLE habits (
         CHECK (source IN ('manual','derived_tilawah')),
     status TEXT NOT NULL DEFAULT 'active'
         CHECK (status IN ('active','archived')),
+    reminder_enabled BOOLEAN NOT NULL DEFAULT false,
+    reminder_time TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT chk_habit_target
         CHECK (mode = 'increment' OR target IS NULL),
     CONSTRAINT chk_habit_increment_target
-        CHECK (mode <> 'increment' OR (target IS NOT NULL AND target >= 1))
+        CHECK (mode <> 'increment' OR (target IS NOT NULL AND target >= 1)),
+    CONSTRAINT chk_habit_reminder_time
+        CHECK (reminder_time IS NULL OR reminder_time ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'),
+    CONSTRAINT chk_habit_reminder_enabled
+        CHECK (NOT reminder_enabled OR reminder_time IS NOT NULL)
 );
 
 CREATE INDEX idx_habits_user_status ON habits(user_id, status);
@@ -182,6 +190,8 @@ Base path: `/api/v1/habits`. Semua endpoint: **Auth:** API Security Headers + Be
         "isPinned": true,
         "source": "manual",
         "status": "active",
+        "reminderEnabled": true,
+        "reminderTime": "05:00",
         "streak": 12,
         "doneToday": false,
         "entries": [
@@ -202,6 +212,8 @@ Base path: `/api/v1/habits`. Semua endpoint: **Auth:** API Security Headers + Be
         "isPinned": false,
         "source": "derived_tilawah",
         "status": "active",
+        "reminderEnabled": false,
+        "reminderTime": null,
         "streak": 3,
         "doneToday": true,
         "entries": [
@@ -223,6 +235,8 @@ Base path: `/api/v1/habits`. Semua endpoint: **Auth:** API Security Headers + Be
 | `habits[]`       | urut: `isPinned` desc, lalu `createdAt`                                                                                            |
 | `streak`         | streak beruntun berakhir kemarin (hari ini yang belum selesai **tidak** memutus streak)                                            |
 | `doneToday`      | status selesai hari ini menurut `X-Timezone`                                                                                       |
+| `reminderEnabled`| konfigurasi alarm lokal; `false` default                                                                                           |
+| `reminderTime`   | `HH:mm` wall-clock perangkat, atau `null`; tetap terisi walau `reminderEnabled=false`                                              |
 | `entries[]`      | hanya tanggal dalam rentang `from`–`to`, urut menurun. `value` untuk mode `done` selalu `0`/`1`; untuk `increment` adalah hitungan |
 
 `completedDates` (mode `done`: tanggal dengan `value=1`) dan `progressPerDay` (mode `increment`: tanggal → `value`) direkonstruksi dari `entries[]`.
@@ -246,15 +260,18 @@ Base path: `/api/v1/habits`. Semua endpoint: **Auth:** API Security Headers + Be
   "target": null,
   "targetUnit": "",
   "isPinned": false,
-  "source": "manual"
+  "source": "manual",
+  "reminderEnabled": true,
+  "reminderTime": "05:00"
 }
 ```
 
 - `target`/`targetUnit` wajib bila `mode = "increment"` (`target >= 1`), ditolak bila `mode = "done"`.
+- `reminderEnabled` opsional, default `false`; `reminderTime` opsional, default `null`. `reminderTime` wajib berformat `HH:mm` 24 jam. `reminderEnabled = true` mewajibkan `reminderTime` terisi, jika tidak → `400 INVALID_REQUEST`.
 - `iconKey` harus salah satu dari katalog tetap: `sunrise`, `sun`, `cloudSun`, `sunset`, `moon`, `star`, `bookOpen`, `book`, `heart`, `handHeart`, `activity`, `droplet`, `bed`. Nilai lain ditolak `400 INVALID_REQUEST`.
 - `scheduleLabel` maksimal 100 karakter; `targetUnit` maksimal 40 karakter.
 - `category` harus salah satu dari 26 nilai: `prayer`, `worship`, `quran`, `selfCare`, `learning`, `other`, `exercise`, `health`, `sleep`, `family`, `work`, `social`, `morning`, `night`, `food`, `finance`, `hobby`, `household`, `creativity`, `writing`, `music`, `hygiene`, `reflection`, `productivity`, `cooking`, `language`. Checklist sholat fardhu tetap memakai katalog `prayers` (§3.6/§3.7); `category: "prayer"` pada habit hanyalah label, bukan checklist sholat.
-- `source` opsional, default `manual`. Hanya `manual` dan `derived_tilawah` yang diterima. Habit `derived_tilawah` (mis. "Tilawah hari ini") dipaksa `mode = "done"`, `target = null`, `targetUnit = ""`; maksimal **satu per user**.
+- `source` opsional, default `manual`. Hanya `manual` dan `derived_tilawah` yang diterima. Habit `derived_tilawah` (mis. "Tilawah hari ini") dipaksa `mode = "done"`, `target = null`, `targetUnit = ""`, `reminderEnabled = false`, `reminderTime = null`; maksimal **satu per user**.
 - Judul harus unik di antara habit aktif pengguna (tanpa membedakan huruf besar/kecil). Habit yang sudah diarsipkan atau dihapus membebaskan judulnya.
 
 **Response `201 Created`:** objek habit (bentuk sama dengan elemen `habits[]` di §3.1, `entries` kosong).
@@ -263,7 +280,7 @@ Base path: `/api/v1/habits`. Semua endpoint: **Auth:** API Security Headers + Be
 
 | HTTP  | Code              | Kapan                                                                                                |
 | ----- | ----------------- | ---------------------------------------------------------------------------------------------------- |
-| `400` | `INVALID_REQUEST` | `title`/`scheduleLabel` terlalu panjang, `category`/`mode`/`iconKey`/`source` tak dikenal, `target` invalid untuk mode |
+| `400` | `INVALID_REQUEST` | `title`/`scheduleLabel` terlalu panjang, `category`/`mode`/`iconKey`/`source` tak dikenal, `target` invalid untuk mode, `reminderTime` tidak berformat `HH:mm`, atau `reminderEnabled=true` tanpa jam |
 | `422` | `HABIT_DUPLICATE` | User sudah punya habit aktif dengan judul yang sama (tanpa membedakan huruf besar/kecil), atau sudah punya habit `source = "derived_tilawah"` |
 
 ### 3.3 `PATCH /api/v1/habits/:id` — Ubah / arsipkan habit
@@ -277,17 +294,24 @@ Base path: `/api/v1/habits`. Semua endpoint: **Auth:** API Security Headers + Be
   "target": 3,
   "targetUnit": "ayat",
   "isPinned": true,
-  "status": "archived"
+  "status": "archived",
+  "reminderEnabled": true,
+  "reminderTime": "04:30"
 }
 ```
 
 - `status` hanya boleh berpindah `active ↔ archived` (arsip lunak; history `habit_entries` **tidak dihapus**). Untuk menghapus permanen, gunakan §3.8.
 - Perubahan `target` tidak mengubah `habit_entries` masa lalu; hanya memengaruhi penilaian "done" ke depan.
 - `category` tidak dapat diubah lewat PATCH.
+- `reminderEnabled`/`reminderTime` adalah partial update. Field yang tidak dikirim tidak berubah; `reminderTime: null` menghapus jam sekaligus memaksa `reminderEnabled = false`.
+- `reminderEnabled: true` tanpa `reminderTime` memakai jam lama; bila belum ada jam → `400 INVALID_REQUEST`.
+- `reminderEnabled: true` bersama `reminderTime: null` dalam satu request → `400 INVALID_REQUEST`.
+- Request PATCH untuk habit `derived_tilawah` yang memuat field reminder apa pun ditolak **seluruhnya** (`422 HABIT_DERIVED_READ_ONLY`), termasuk `false`/`null`.
+- Mengarsipkan habit **tidak** menghapus konfigurasi reminder; aplikasi membatalkan alarm lokalnya.
 
 **Response `200 OK`:** objek habit terbaru.
 
-**Error:** `404 HABIT_NOT_FOUND` · `400 INVALID_REQUEST` · `422 HABIT_DUPLICATE` (judul bertabrakan dengan habit aktif lain) · `422 HABIT_DERIVED_READ_ONLY` (mengubah habit `derived_tilawah` selain `status`/`isPinned`).
+**Error:** `404 HABIT_NOT_FOUND` · `400 INVALID_REQUEST` (termasuk format `reminderTime` tidak sah atau `reminderEnabled=true` tanpa jam) · `422 HABIT_DUPLICATE` (judul bertabrakan dengan habit aktif lain) · `422 HABIT_DERIVED_READ_ONLY` (mengubah habit `derived_tilawah` selain `status`/`isPinned`, termasuk field reminder apa pun).
 
 ### 3.4 `PUT /api/v1/habits/:id/entries/:date` — Set progres absolut (idempoten)
 
@@ -425,6 +449,8 @@ Base path: `/api/v1/habits`. Semua endpoint: **Auth:** API Security Headers + Be
 6. **Backend source of truth:** status "done" dan `streak` dihitung server; completion tidak pernah dipercaya dari input request tanpa validasi (konsisten dengan PRD rule 10).
 7. **Sholat adalah katalog tetap, bukan habit:** tidak ada `POST`/`PATCH`/`DELETE` sholat; pengguna hanya menandai selesai. Jatah 5/hari dijamin katalog, bukan baris database (`prayer_logs` sparse).
 8. **Hard delete hanya untuk habit:** `DELETE /habits/:id` menghapus habit + entries permanen. Tidak ada hard delete untuk sholat (katalog tetap).
+9. **Reminder habit adalah alarm lokal:** backend hanya menyimpan `reminderEnabled` + `reminderTime`. Tidak ada push server, job penjadwal, log pengiriman, atau gating tier untuk fitur ini.
+10. **Quiet hours tidak berlaku untuk alarm habit:** alarm berbunyi sesuai `reminderTime` perangkat, terlepas dari `quietHours` di `/reminders`. Mobile tidak boleh menyiratkan sebaliknya di UI.
 
 ---
 
@@ -479,6 +505,7 @@ Habit Tracker dan checklist sholat adalah **fitur gratis** untuk semua pengguna 
 
 - Semua tanggal memakai **tanggal lokal user** (`X-Timezone`, fallback `users.timezone`, lalu `Asia/Jakarta`). Header invalid **diabaikan**, bukan `400` (konsisten dengan kalender §11).
 - `entry_date`/`prayer_date` disimpan `DATE` lokal; tidak ada konversi UTC pada boundary harian.
+- `reminderTime` adalah wall-clock `HH:mm` tanpa zona. Backend tidak mengonversi atau memvalidasinya terhadap `X-Timezone`/`users.timezone`; alarm mengikuti zona perangkat saat dijadwalkan.
 - `PUT entries/:date` idempoten alami (nilai absolut). `PUT prayers/.../:date` idempoten karena `done` absolut + PK `(user_id, prayer_date, prayer_key)`. `POST habits` memakai `requestId` untuk dedupe create saat network timeout.
 - Mutasi `increment`/`decrement` yang pernah jadi delta **diganti** set absolut di wire untuk menghindari drift pada retry — request mengirim hitungan akhir, bukan `±1`.
 
@@ -548,7 +575,7 @@ Handler → UseCase.CreateHabit
 - **Indexes:** `habits(user_id, status)`; `habit_entries(habit_id, entry_date)` + unique `(habit_id, entry_date)`; `prayer_logs` PK `(user_id, prayer_date, prayer_key)` sudah cukup untuk read per tanggal. Untuk derivasi tilawah, pakai index `reading_sessions` yang sudah ada (`schedule_id`, `created_at`).
 - **Cache:** read model daftar habit + streak + ringkasan sholat per user di Redis (`habit:user:<id>`, TTL pendek, invalidasi saat mutasi). Bukan source of truth — selalu bisa direkonstruksi dari DB.
 - **Privacy:** `title`, `iconKey`, `scheduleLabel`, `targetUnit`, dan status sholat adalah data pribadi pengguna — jangan dikirim ke analytics, recap, export, share, atau log. `habit_entries`/`prayer_logs` tidak dipakai untuk analytics tanpa izin.
-- **Jobs:** tidak ada job kron untuk v1. Streak dihitung on-demand. (Reminder habit, jika diaktifkan, memakai job reminder yang sudah ada.)
+- **Jobs:** tidak ada job kron untuk v1. Streak dihitung on-demand. Reminder habit adalah alarm lokal perangkat, jadi tidak memakai job reminder server.
 - **Anti-guilt (wajib):** tidak ada status `missed`, tidak ada push/peringatan menghukum, tidak ada skor "reputasi" streak. Hari yang tidak dicentang hanya "belum selesai", tidak pernah dipidana oleh sistem.
 
 ---
@@ -568,6 +595,10 @@ Handler → UseCase.CreateHabit
 - `PUT prayers/...` `prayerKey` tak dikenal / tanggal masa depan → `400 INVALID_REQUEST`.
 - `POST /habits` dengan `category = "prayer"` ditolak `400 INVALID_REQUEST`.
 - Sholat tidak punya jalur create/archive/rename; akses ke sana tidak ada.
+- Reminder default `false`/`null`; `reminderEnabled=true` tanpa jam ditolak; format selain `HH:mm` ditolak.
+- `PATCH` membedakan field reminder tidak dikirim vs `null`; `null` mematikan reminder dan menghapus jam.
+- `derived_tilawah` selalu `reminderEnabled=false`/`reminderTime=null`, dan PATCH field reminder apa pun ditolak `422 HABIT_DERIVED_READ_ONLY`.
+- Arsip habit mempertahankan konfigurasi reminder.
 
 ---
 
@@ -578,7 +609,7 @@ Harus diselesaikan sebelum implementasi; spesifikasi ini sengaja tidak mengarang
 - **Aturan derivasi tilawah persis** — "done" = ada sesi apa pun (`sessionCount > 0`), posisi berubah, atau jadwal `completed`.
 - ~~**Katalog `iconKey` habit final**~~ — **selesai**: allowlist 13 ikon ditegakkan di server (§3.2).
 - **Definisi streak sholat** — hari "lengkap" = 5/5, atau streak per `prayerKey`? Belum ditambahkan ke response v1; tentukan sebelum menambah field `streak` di §3.6.
-- **Reminder habit** — apakah jenis reminder baru `habit` butuh payload/endpoint terpisah, atau cukup menumpang `/reminders` dengan `kind` baru. Penjadwalannya.
+- ~~**Reminder habit**~~ — **selesai**: alarm lokal perangkat, bukan push server. Backend hanya menyimpan `reminderEnabled` + `reminderTime`; tidak ada kind baru di `/reminders`. Quiet hours diabaikan untuk alarm habit.
 - ~~**Integrasi kalender**~~ — **selesai**: habit dipancarkan lewat array `habits[]` (wire: `docs/core/api-contract.md` §11.3; perilaku: `docs/features/calendar.md` §6.2). Setiap habit aktif muncul sejak tanggal `created_at`-nya; yang belum disentuh tampil `value: 0`, dan tanggal lampau yang belum tuntas berstatus `missed`. Satu query agregat `CalendarListHabitEntries` — `generate_series` tanggal × habit (habit difilter `created_at` di zona waktu user), `LEFT JOIN` entry, dan penentuan `done` semuanya di SQL, tanpa N+1 atau agregasi di memori. Hanya habit `source = 'manual'`; `derived_tilawah` tidak dipancarkan karena sudah tercermin sebagai jadwal baca/statistik.
 - **Apakah `GET /plans/active` menambah ringkasan habit/sholat** untuk kartu Home, atau kartu Home membaca `GET /habits` terpisah.
 

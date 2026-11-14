@@ -11,18 +11,20 @@ import (
 )
 
 type CreateHabitInput struct {
-	UserID        string
-	RequestID     string
-	Title         string
-	IconKey       string
-	Category      string
-	Mode          string
-	ScheduleLabel string
-	Target        *int
-	TargetUnit    string
-	IsPinned      bool
-	Source        string
-	Timezone      string
+	UserID          string
+	RequestID       string
+	Title           string
+	IconKey         string
+	Category        string
+	Mode            string
+	ScheduleLabel   string
+	Target          *int
+	TargetUnit      string
+	IsPinned        bool
+	Source          string
+	ReminderEnabled bool
+	ReminderTime    *string
+	Timezone        string
 }
 
 func (s *Service) CreateHabit(ctx context.Context, input CreateHabitInput) (entity.HabitView, error) {
@@ -64,14 +66,27 @@ func (s *Service) CreateHabit(ctx context.Context, input CreateHabitInput) (enti
 	// activity exists, so mode/target are forced to the done shape.
 	var target *int
 	targetUnit := ""
+	reminderEnabled := input.ReminderEnabled
+	reminderTime := ""
 	if source == entity.SourceDerivedTilawah {
 		mode = entity.ModeDone
+		reminderEnabled = false
 	} else {
 		targetUnit, err = validateTarget(mode, input.Target, input.TargetUnit)
 		if err != nil {
 			return entity.HabitView{}, err
 		}
 		target = input.Target
+
+		if input.ReminderTime != nil {
+			reminderTime, err = normalizeReminderTime(*input.ReminderTime)
+			if err != nil {
+				return entity.HabitView{}, err
+			}
+		}
+		if reminderEnabled && reminderTime == "" {
+			return entity.HabitView{}, apperror.WithMessage(apperror.ErrInvalidRequest, "reminderEnabled requires reminderTime")
+		}
 	}
 
 	if err := s.ensureTitleAvailable(ctx, input.UserID, title, "", strings.TrimSpace(input.RequestID)); err != nil {
@@ -79,18 +94,20 @@ func (s *Service) CreateHabit(ctx context.Context, input CreateHabitInput) (enti
 	}
 
 	habit := entity.Habit{
-		UserID:        input.UserID,
-		RequestID:     strings.TrimSpace(input.RequestID),
-		Title:         title,
-		IconKey:       iconKey,
-		Category:      category,
-		Mode:          mode,
-		ScheduleLabel: scheduleLabel,
-		Target:        target,
-		TargetUnit:    targetUnit,
-		IsPinned:      input.IsPinned,
-		Source:        source,
-		Status:        entity.StatusActive,
+		UserID:          input.UserID,
+		RequestID:       strings.TrimSpace(input.RequestID),
+		Title:           title,
+		IconKey:         iconKey,
+		Category:        category,
+		Mode:            mode,
+		ScheduleLabel:   scheduleLabel,
+		Target:          target,
+		TargetUnit:      targetUnit,
+		IsPinned:        input.IsPinned,
+		Source:          source,
+		Status:          entity.StatusActive,
+		ReminderEnabled: reminderEnabled,
+		ReminderTime:    reminderTime,
 	}
 
 	created, err := s.repo.InsertHabit(ctx, habit)

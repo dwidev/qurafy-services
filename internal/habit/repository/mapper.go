@@ -28,20 +28,22 @@ func categoryFromDB(category string) entity.Category {
 
 func mapHabit(row generated.Habit) entity.Habit {
 	habit := entity.Habit{
-		ID:            uuidString(row.ID),
-		UserID:        uuidString(row.UserID),
-		RequestID:     row.RequestID.String,
-		Title:         row.Title,
-		IconKey:       row.IconKey,
-		Category:      categoryFromDB(row.Category),
-		Mode:          entity.Mode(row.Mode),
-		ScheduleLabel: row.ScheduleLabel,
-		TargetUnit:    row.TargetUnit,
-		IsPinned:      row.IsPinned,
-		Source:        entity.Source(row.Source),
-		Status:        entity.Status(row.Status),
-		CreatedAt:     row.CreatedAt.Time,
-		UpdatedAt:     row.UpdatedAt.Time,
+		ID:              uuidString(row.ID),
+		UserID:          uuidString(row.UserID),
+		RequestID:       row.RequestID.String,
+		Title:           row.Title,
+		IconKey:         row.IconKey,
+		Category:        categoryFromDB(row.Category),
+		Mode:            entity.Mode(row.Mode),
+		ScheduleLabel:   row.ScheduleLabel,
+		TargetUnit:      row.TargetUnit,
+		IsPinned:        row.IsPinned,
+		Source:          entity.Source(row.Source),
+		Status:          entity.Status(row.Status),
+		ReminderEnabled: row.ReminderEnabled,
+		ReminderTime:    row.ReminderTime.String,
+		CreatedAt:       row.CreatedAt.Time,
+		UpdatedAt:       row.UpdatedAt.Time,
 	}
 
 	if row.Target.Valid {

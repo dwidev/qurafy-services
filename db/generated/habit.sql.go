@@ -139,6 +139,8 @@ SELECT
     is_pinned,
     source,
     status,
+    reminder_enabled,
+    reminder_time,
     created_at,
     updated_at
 FROM habits
@@ -167,6 +169,8 @@ func (q *Queries) GetHabit(ctx context.Context, arg GetHabitParams) (Habit, erro
 		&i.IsPinned,
 		&i.Source,
 		&i.Status,
+		&i.ReminderEnabled,
+		&i.ReminderTime,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -188,6 +192,8 @@ SELECT
     is_pinned,
     source,
     status,
+    reminder_enabled,
+    reminder_time,
     created_at,
     updated_at
 FROM habits
@@ -216,6 +222,8 @@ func (q *Queries) GetHabitByRequestID(ctx context.Context, arg GetHabitByRequest
 		&i.IsPinned,
 		&i.Source,
 		&i.Status,
+		&i.ReminderEnabled,
+		&i.ReminderTime,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -272,9 +280,11 @@ INSERT INTO habits (
     target_unit,
     is_pinned,
     source,
-    status
+    status,
+    reminder_enabled,
+    reminder_time
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'active'
+    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'active', $12, $13
 )
 ON CONFLICT DO NOTHING
 RETURNING
@@ -291,22 +301,26 @@ RETURNING
     is_pinned,
     source,
     status,
+    reminder_enabled,
+    reminder_time,
     created_at,
     updated_at
 `
 
 type InsertHabitParams struct {
-	UserID        pgtype.UUID
-	RequestID     pgtype.Text
-	Title         string
-	IconKey       string
-	Category      string
-	Mode          string
-	ScheduleLabel string
-	Target        pgtype.Int4
-	TargetUnit    string
-	IsPinned      bool
-	Source        string
+	UserID          pgtype.UUID
+	RequestID       pgtype.Text
+	Title           string
+	IconKey         string
+	Category        string
+	Mode            string
+	ScheduleLabel   string
+	Target          pgtype.Int4
+	TargetUnit      string
+	IsPinned        bool
+	Source          string
+	ReminderEnabled bool
+	ReminderTime    pgtype.Text
 }
 
 func (q *Queries) InsertHabit(ctx context.Context, arg InsertHabitParams) (Habit, error) {
@@ -322,6 +336,8 @@ func (q *Queries) InsertHabit(ctx context.Context, arg InsertHabitParams) (Habit
 		arg.TargetUnit,
 		arg.IsPinned,
 		arg.Source,
+		arg.ReminderEnabled,
+		arg.ReminderTime,
 	)
 	var i Habit
 	err := row.Scan(
@@ -338,6 +354,8 @@ func (q *Queries) InsertHabit(ctx context.Context, arg InsertHabitParams) (Habit
 		&i.IsPinned,
 		&i.Source,
 		&i.Status,
+		&i.ReminderEnabled,
+		&i.ReminderTime,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -560,6 +578,8 @@ SELECT
     is_pinned,
     source,
     status,
+    reminder_enabled,
+    reminder_time,
     created_at,
     updated_at
 FROM habits
@@ -595,6 +615,8 @@ func (q *Queries) ListHabits(ctx context.Context, arg ListHabitsParams) ([]Habit
 			&i.IsPinned,
 			&i.Source,
 			&i.Status,
+			&i.ReminderEnabled,
+			&i.ReminderTime,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
@@ -737,6 +759,8 @@ SET
     target_unit = $6,
     is_pinned = $7,
     status = $8,
+    reminder_enabled = $9,
+    reminder_time = $10,
     updated_at = NOW()
 WHERE id = $1 AND user_id = $2
 RETURNING
@@ -753,19 +777,23 @@ RETURNING
     is_pinned,
     source,
     status,
+    reminder_enabled,
+    reminder_time,
     created_at,
     updated_at
 `
 
 type UpdateHabitParams struct {
-	ID         pgtype.UUID
-	UserID     pgtype.UUID
-	Title      string
-	IconKey    string
-	Target     pgtype.Int4
-	TargetUnit string
-	IsPinned   bool
-	Status     string
+	ID              pgtype.UUID
+	UserID          pgtype.UUID
+	Title           string
+	IconKey         string
+	Target          pgtype.Int4
+	TargetUnit      string
+	IsPinned        bool
+	Status          string
+	ReminderEnabled bool
+	ReminderTime    pgtype.Text
 }
 
 func (q *Queries) UpdateHabit(ctx context.Context, arg UpdateHabitParams) (Habit, error) {
@@ -778,6 +806,8 @@ func (q *Queries) UpdateHabit(ctx context.Context, arg UpdateHabitParams) (Habit
 		arg.TargetUnit,
 		arg.IsPinned,
 		arg.Status,
+		arg.ReminderEnabled,
+		arg.ReminderTime,
 	)
 	var i Habit
 	err := row.Scan(
@@ -794,6 +824,8 @@ func (q *Queries) UpdateHabit(ctx context.Context, arg UpdateHabitParams) (Habit
 		&i.IsPinned,
 		&i.Source,
 		&i.Status,
+		&i.ReminderEnabled,
+		&i.ReminderTime,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)

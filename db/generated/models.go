@@ -105,21 +105,23 @@ type GroupRelaySlot struct {
 }
 
 type Habit struct {
-	ID            pgtype.UUID
-	UserID        pgtype.UUID
-	RequestID     pgtype.Text
-	Title         string
-	IconKey       string
-	Category      string
-	Mode          string
-	ScheduleLabel string
-	Target        pgtype.Int4
-	TargetUnit    string
-	IsPinned      bool
-	Source        string
-	Status        string
-	CreatedAt     pgtype.Timestamptz
-	UpdatedAt     pgtype.Timestamptz
+	ID              pgtype.UUID
+	UserID          pgtype.UUID
+	RequestID       pgtype.Text
+	Title           string
+	IconKey         string
+	Category        string
+	Mode            string
+	ScheduleLabel   string
+	Target          pgtype.Int4
+	TargetUnit      string
+	IsPinned        bool
+	Source          string
+	Status          string
+	ReminderEnabled bool
+	ReminderTime    pgtype.Text
+	CreatedAt       pgtype.Timestamptz
+	UpdatedAt       pgtype.Timestamptz
 }
 
 type HabitEntry struct {

@@ -314,6 +314,10 @@ func date(value string) time.Time {
 
 func intPtr(value int) *int { return &value }
 
+func boolPtr(value bool) *bool { return &value }
+
+func stringPtr(value string) *string { return &value }
+
 func assertCode(t *testing.T, err error, code string) {
 	t.Helper()
 	if err == nil {
@@ -781,4 +785,205 @@ func TestUpdateHabit_DerivedReadOnly(t *testing.T) {
 	if view.Status != entity.StatusArchived {
 		t.Fatalf("expected archived, got %s", view.Status)
 	}
+}
+
+func TestCreateHabit_ReminderDefaultsOff(t *testing.T) {
+	svc := newService(newFakeRepo())
+
+	view, err := svc.CreateHabit(context.Background(), usecase.CreateHabitInput{
+		UserID: "user-1", Title: "T", IconKey: "book", Category: "quran", Mode: "done",
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if view.ReminderEnabled {
+		t.Fatalf("reminder should default to off")
+	}
+	if view.ReminderTime != nil {
+		t.Fatalf("reminderTime should default to null")
+	}
+}
+
+func TestCreateHabit_ReminderValid(t *testing.T) {
+	svc := newService(newFakeRepo())
+
+	view, err := svc.CreateHabit(context.Background(), usecase.CreateHabitInput{
+		UserID: "user-1", Title: "T", IconKey: "book", Category: "quran", Mode: "done",
+		ReminderEnabled: true, ReminderTime: stringPtr("05:00"),
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !view.ReminderEnabled || view.ReminderTime == nil || *view.ReminderTime != "05:00" {
+		t.Fatalf("unexpected reminder view: %+v", view)
+	}
+}
+
+func TestCreateHabit_ReminderEnabledRequiresTime(t *testing.T) {
+	svc := newService(newFakeRepo())
+
+	_, err := svc.CreateHabit(context.Background(), usecase.CreateHabitInput{
+		UserID: "user-1", Title: "T", IconKey: "book", Category: "quran", Mode: "done",
+		ReminderEnabled: true,
+	})
+	assertCode(t, err, "INVALID_REQUEST")
+}
+
+func TestCreateHabit_ReminderRejectsInvalidTime(t *testing.T) {
+	for _, value := range []string{"24:00", "5:00", "-1:00", "05:60", "05.00", ""} {
+		svc := newService(newFakeRepo())
+
+		_, err := svc.CreateHabit(context.Background(), usecase.CreateHabitInput{
+			UserID: "user-1", Title: "T", IconKey: "book", Category: "quran", Mode: "done",
+			ReminderTime: stringPtr(value),
+		})
+		assertCode(t, err, "INVALID_REQUEST")
+	}
+}
+
+func TestCreateHabit_DerivedReminderForcedOff(t *testing.T) {
+	svc := newService(newFakeRepo())
+
+	view, err := svc.CreateHabit(context.Background(), usecase.CreateHabitInput{
+		UserID: "user-1", Title: "Tilawah", IconKey: "book", Category: "quran", Mode: "done",
+		Source: "derived_tilawah", ReminderEnabled: true, ReminderTime: stringPtr("05:00"),
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if view.ReminderEnabled || view.ReminderTime != nil {
+		t.Fatalf("derived habit must not keep a reminder: %+v", view)
+	}
+}
+
+func TestUpdateHabit_ReminderPartialUpdate(t *testing.T) {
+	svc := newService(newFakeRepo())
+	view, err := svc.CreateHabit(context.Background(), usecase.CreateHabitInput{
+		UserID: "user-1", Title: "T", IconKey: "book", Category: "quran", Mode: "done",
+	})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	view, err = svc.UpdateHabit(context.Background(), usecase.UpdateHabitInput{
+		UserID: "user-1", HabitID: view.ID,
+		ReminderEnabled: boolPtr(true), ReminderTimeSet: true, ReminderTime: stringPtr("04:30"),
+		Today: date("2026-11-05"),
+	})
+	if err != nil {
+		t.Fatalf("enable: %v", err)
+	}
+	if !view.ReminderEnabled || view.ReminderTime == nil || *view.ReminderTime != "04:30" {
+		t.Fatalf("unexpected reminder after enable: %+v", view)
+	}
+
+	title := "Baru"
+	view, err = svc.UpdateHabit(context.Background(), usecase.UpdateHabitInput{
+		UserID: "user-1", HabitID: view.ID, Title: &title, Today: date("2026-11-05"),
+	})
+	if err != nil {
+		t.Fatalf("title update: %v", err)
+	}
+	if !view.ReminderEnabled || view.ReminderTime == nil || *view.ReminderTime != "04:30" {
+		t.Fatalf("omitted reminder fields must not change: %+v", view)
+	}
+
+	view, err = svc.UpdateHabit(context.Background(), usecase.UpdateHabitInput{
+		UserID: "user-1", HabitID: view.ID,
+		ReminderEnabled: boolPtr(false), Today: date("2026-11-05"),
+	})
+	if err != nil {
+		t.Fatalf("disable: %v", err)
+	}
+	if view.ReminderEnabled || view.ReminderTime == nil || *view.ReminderTime != "04:30" {
+		t.Fatalf("disable must keep the stored time: %+v", view)
+	}
+
+	view, err = svc.UpdateHabit(context.Background(), usecase.UpdateHabitInput{
+		UserID: "user-1", HabitID: view.ID,
+		ReminderTimeSet: true, ReminderTime: nil, Today: date("2026-11-05"),
+	})
+	if err != nil {
+		t.Fatalf("clear time: %v", err)
+	}
+	if view.ReminderEnabled || view.ReminderTime != nil {
+		t.Fatalf("null time must disable and clear: %+v", view)
+	}
+}
+
+func TestUpdateHabit_ReminderEnabledUsesStoredTime(t *testing.T) {
+	svc := newService(newFakeRepo())
+	view, err := svc.CreateHabit(context.Background(), usecase.CreateHabitInput{
+		UserID: "user-1", Title: "T", IconKey: "book", Category: "quran", Mode: "done",
+		ReminderTime: stringPtr("05:15"),
+	})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	view, err = svc.UpdateHabit(context.Background(), usecase.UpdateHabitInput{
+		UserID: "user-1", HabitID: view.ID,
+		ReminderEnabled: boolPtr(true), Today: date("2026-11-05"),
+	})
+	if err != nil {
+		t.Fatalf("enable: %v", err)
+	}
+	if !view.ReminderEnabled || view.ReminderTime == nil || *view.ReminderTime != "05:15" {
+		t.Fatalf("enable must reuse the stored time: %+v", view)
+	}
+}
+
+func TestUpdateHabit_ReminderEnabledWithoutStoredTime(t *testing.T) {
+	svc := newService(newFakeRepo())
+	view, err := svc.CreateHabit(context.Background(), usecase.CreateHabitInput{
+		UserID: "user-1", Title: "T", IconKey: "book", Category: "quran", Mode: "done",
+	})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	_, err = svc.UpdateHabit(context.Background(), usecase.UpdateHabitInput{
+		UserID: "user-1", HabitID: view.ID,
+		ReminderEnabled: boolPtr(true), Today: date("2026-11-05"),
+	})
+	assertCode(t, err, "INVALID_REQUEST")
+}
+
+func TestUpdateHabit_ReminderEnabledRejectsNullTime(t *testing.T) {
+	svc := newService(newFakeRepo())
+	view, err := svc.CreateHabit(context.Background(), usecase.CreateHabitInput{
+		UserID: "user-1", Title: "T", IconKey: "book", Category: "quran", Mode: "done",
+		ReminderEnabled: true, ReminderTime: stringPtr("05:00"),
+	})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	_, err = svc.UpdateHabit(context.Background(), usecase.UpdateHabitInput{
+		UserID: "user-1", HabitID: view.ID,
+		ReminderEnabled: boolPtr(true), ReminderTimeSet: true, ReminderTime: nil,
+		Today: date("2026-11-05"),
+	})
+	assertCode(t, err, "INVALID_REQUEST")
+}
+
+func TestUpdateHabit_DerivedReminderRejected(t *testing.T) {
+	repo := newFakeRepo()
+	repo.habits["derived-1"] = entity.Habit{
+		ID: "derived-1", UserID: "user-1", Mode: entity.ModeDone,
+		Source: entity.SourceDerivedTilawah, Status: entity.StatusActive,
+	}
+	svc := newService(repo)
+
+	_, err := svc.UpdateHabit(context.Background(), usecase.UpdateHabitInput{
+		UserID: "user-1", HabitID: "derived-1",
+		ReminderEnabled: boolPtr(false), Today: date("2026-11-05"),
+	})
+	assertCode(t, err, "HABIT_DERIVED_READ_ONLY")
+
+	_, err = svc.UpdateHabit(context.Background(), usecase.UpdateHabitInput{
+		UserID: "user-1", HabitID: "derived-1",
+		ReminderTimeSet: true, ReminderTime: nil, Today: date("2026-11-05"),
+	})
+	assertCode(t, err, "HABIT_DERIVED_READ_ONLY")
 }

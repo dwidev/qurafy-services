@@ -24,25 +24,51 @@ func New(habits *usecase.Service) *Handler {
 }
 
 type createHabitRequest struct {
-	RequestID     string `json:"requestId"`
-	Title         string `json:"title"`
-	IconKey       string `json:"iconKey"`
-	Category      string `json:"category"`
-	Mode          string `json:"mode"`
-	ScheduleLabel string `json:"scheduleLabel"`
-	Target        *int   `json:"target"`
-	TargetUnit    string `json:"targetUnit"`
-	IsPinned      bool   `json:"isPinned"`
-	Source        string `json:"source"`
+	RequestID       string  `json:"requestId"`
+	Title           string  `json:"title"`
+	IconKey         string  `json:"iconKey"`
+	Category        string  `json:"category"`
+	Mode            string  `json:"mode"`
+	ScheduleLabel   string  `json:"scheduleLabel"`
+	Target          *int    `json:"target"`
+	TargetUnit      string  `json:"targetUnit"`
+	IsPinned        bool    `json:"isPinned"`
+	Source          string  `json:"source"`
+	ReminderEnabled bool    `json:"reminderEnabled"`
+	ReminderTime    *string `json:"reminderTime"`
 }
 
 type updateHabitRequest struct {
-	Title      *string `json:"title"`
-	IconKey    *string `json:"iconKey"`
-	Target     *int    `json:"target"`
-	TargetUnit *string `json:"targetUnit"`
-	IsPinned   *bool   `json:"isPinned"`
-	Status     *string `json:"status"`
+	Title           *string        `json:"title"`
+	IconKey         *string        `json:"iconKey"`
+	Target          *int           `json:"target"`
+	TargetUnit      *string        `json:"targetUnit"`
+	IsPinned        *bool          `json:"isPinned"`
+	Status          *string        `json:"status"`
+	ReminderEnabled *bool          `json:"reminderEnabled"`
+	ReminderTime    nullableString `json:"reminderTime"`
+}
+
+// nullableString distinguishes an omitted field from an explicit JSON null.
+type nullableString struct {
+	Set   bool
+	Value *string
+}
+
+func (n *nullableString) UnmarshalJSON(data []byte) error {
+	n.Set = true
+	if string(data) == "null" {
+		n.Value = nil
+		return nil
+	}
+
+	var value string
+	if err := json.Unmarshal(data, &value); err != nil {
+		return err
+	}
+	n.Value = &value
+
+	return nil
 }
 
 type setEntryRequest struct {
@@ -100,17 +126,19 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	view, err := h.habits.CreateHabit(r.Context(), usecase.CreateHabitInput{
-		UserID:        userID,
-		RequestID:     req.RequestID,
-		Title:         req.Title,
-		IconKey:       req.IconKey,
-		Category:      req.Category,
-		Mode:          req.Mode,
-		ScheduleLabel: req.ScheduleLabel,
-		Target:        req.Target,
-		TargetUnit:    req.TargetUnit,
-		IsPinned:      req.IsPinned,
-		Source:        req.Source,
+		UserID:          userID,
+		RequestID:       req.RequestID,
+		Title:           req.Title,
+		IconKey:         req.IconKey,
+		Category:        req.Category,
+		Mode:            req.Mode,
+		ScheduleLabel:   req.ScheduleLabel,
+		Target:          req.Target,
+		TargetUnit:      req.TargetUnit,
+		IsPinned:        req.IsPinned,
+		Source:          req.Source,
+		ReminderEnabled: req.ReminderEnabled,
+		ReminderTime:    req.ReminderTime,
 	})
 	if err != nil {
 		httpresponse.AppError(w, err)
@@ -140,15 +168,18 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 
 	view, err := h.habits.UpdateHabit(r.Context(), usecase.UpdateHabitInput{
-		UserID:     userID,
-		HabitID:    id,
-		Title:      req.Title,
-		IconKey:    req.IconKey,
-		Target:     req.Target,
-		TargetUnit: req.TargetUnit,
-		IsPinned:   req.IsPinned,
-		Status:     req.Status,
-		Timezone:   rawTimezone(r),
+		UserID:          userID,
+		HabitID:         id,
+		Title:           req.Title,
+		IconKey:         req.IconKey,
+		Target:          req.Target,
+		TargetUnit:      req.TargetUnit,
+		IsPinned:        req.IsPinned,
+		Status:          req.Status,
+		ReminderEnabled: req.ReminderEnabled,
+		ReminderTimeSet: req.ReminderTime.Set,
+		ReminderTime:    req.ReminderTime.Value,
+		Timezone:        rawTimezone(r),
 	})
 	if err != nil {
 		httpresponse.AppError(w, err)

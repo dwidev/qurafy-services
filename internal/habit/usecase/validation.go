@@ -1,6 +1,7 @@
 package usecase
 
 import (
+	"strconv"
 	"strings"
 
 	"qurafy-services/internal/habit/entity"
@@ -65,6 +66,27 @@ func parseSource(raw string) (entity.Source, error) {
 	}
 
 	return source, nil
+}
+
+// normalizeReminderTime accepts the wall-clock HH:mm format used by the local
+// device alarm. It is deliberately not resolved against a timezone.
+func normalizeReminderTime(raw string) (string, error) {
+	value := strings.TrimSpace(raw)
+	if len(value) != 5 || value[2] != ':' {
+		return "", apperror.WithMessage(apperror.ErrInvalidRequest, "reminderTime must use HH:mm (24-hour)")
+	}
+
+	hour, err := strconv.Atoi(value[:2])
+	if err != nil || hour < 0 || hour > 23 {
+		return "", apperror.WithMessage(apperror.ErrInvalidRequest, "reminderTime must use HH:mm (24-hour)")
+	}
+
+	minute, err := strconv.Atoi(value[3:])
+	if err != nil || minute < 0 || minute > 59 {
+		return "", apperror.WithMessage(apperror.ErrInvalidRequest, "reminderTime must use HH:mm (24-hour)")
+	}
+
+	return value, nil
 }
 
 // validateTarget enforces the target/targetUnit rules for a mode.

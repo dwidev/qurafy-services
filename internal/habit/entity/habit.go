@@ -82,19 +82,21 @@ type Habit struct {
 	UserID string
 	// RequestID is the client-supplied create idempotency key, empty for rows
 	// created without one. It is never sent on the wire.
-	RequestID     string
-	Title         string
-	IconKey       string
-	Category      Category
-	Mode          Mode
-	ScheduleLabel string
-	Target        *int
-	TargetUnit    string
-	IsPinned      bool
-	Source        Source
-	Status        Status
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
+	RequestID       string
+	Title           string
+	IconKey         string
+	Category        Category
+	Mode            Mode
+	ScheduleLabel   string
+	Target          *int
+	TargetUnit      string
+	IsPinned        bool
+	Source          Source
+	Status          Status
+	ReminderEnabled bool
+	ReminderTime    string // wall-clock HH:mm, empty means null
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
 }
 
 // Entry is one (habit, local date) completion/increment row.
@@ -115,20 +117,22 @@ type EntryView struct {
 
 // HabitView is the wire shape returned to clients.
 type HabitView struct {
-	ID            string      `json:"id"`
-	Title         string      `json:"title"`
-	IconKey       string      `json:"iconKey"`
-	Category      Category    `json:"category"`
-	Mode          Mode        `json:"mode"`
-	ScheduleLabel string      `json:"scheduleLabel"`
-	Target        *int        `json:"target"`
-	TargetUnit    string      `json:"targetUnit"`
-	IsPinned      bool        `json:"isPinned"`
-	Source        Source      `json:"source"`
-	Status        Status      `json:"status"`
-	Streak        int         `json:"streak"`
-	DoneToday     bool        `json:"doneToday"`
-	Entries       []EntryView `json:"entries"`
+	ID              string      `json:"id"`
+	Title           string      `json:"title"`
+	IconKey         string      `json:"iconKey"`
+	Category        Category    `json:"category"`
+	Mode            Mode        `json:"mode"`
+	ScheduleLabel   string      `json:"scheduleLabel"`
+	Target          *int        `json:"target"`
+	TargetUnit      string      `json:"targetUnit"`
+	IsPinned        bool        `json:"isPinned"`
+	Source          Source      `json:"source"`
+	Status          Status      `json:"status"`
+	ReminderEnabled bool        `json:"reminderEnabled"`
+	ReminderTime    *string     `json:"reminderTime"`
+	Streak          int         `json:"streak"`
+	DoneToday       bool        `json:"doneToday"`
+	Entries         []EntryView `json:"entries"`
 }
 
 // Dashboard is the GET /habits response: today's prayer checklist plus habits.

@@ -10,16 +10,19 @@ import (
 )
 
 type UpdateHabitInput struct {
-	UserID     string
-	HabitID    string
-	Title      *string
-	IconKey    *string
-	Target     *int
-	TargetUnit *string
-	IsPinned   *bool
-	Status     *string
-	Timezone   string
-	Today      time.Time // optional override (tests)
+	UserID          string
+	HabitID         string
+	Title           *string
+	IconKey         *string
+	Target          *int
+	TargetUnit      *string
+	IsPinned        *bool
+	Status          *string
+	ReminderEnabled *bool
+	ReminderTimeSet bool
+	ReminderTime    *string
+	Timezone        string
+	Today           time.Time // optional override (tests)
 }
 
 func (s *Service) UpdateHabit(ctx context.Context, input UpdateHabitInput) (entity.HabitView, error) {
@@ -39,7 +42,8 @@ func (s *Service) UpdateHabit(ctx context.Context, input UpdateHabitInput) (enti
 	}
 
 	if habit.Source == entity.SourceDerivedTilawah {
-		if input.Title != nil || input.IconKey != nil || input.Target != nil || input.TargetUnit != nil {
+		if input.Title != nil || input.IconKey != nil || input.Target != nil || input.TargetUnit != nil ||
+			input.ReminderEnabled != nil || input.ReminderTimeSet {
 			return entity.HabitView{}, apperror.ErrHabitDerivedReadOnly
 		}
 	}
@@ -79,6 +83,33 @@ func (s *Service) UpdateHabit(ctx context.Context, input UpdateHabitInput) (enti
 			return entity.HabitView{}, apperror.WithMessage(apperror.ErrInvalidRequest, "status must be active or archived")
 		}
 		habit.Status = status
+	}
+
+	if input.ReminderTimeSet {
+		if input.ReminderTime == nil {
+			habit.ReminderTime = ""
+			habit.ReminderEnabled = false
+		} else {
+			reminderTime, validErr := normalizeReminderTime(*input.ReminderTime)
+			if validErr != nil {
+				return entity.HabitView{}, validErr
+			}
+			habit.ReminderTime = reminderTime
+		}
+	}
+
+	if input.ReminderEnabled != nil {
+		if *input.ReminderEnabled {
+			if input.ReminderTimeSet && input.ReminderTime == nil {
+				return entity.HabitView{}, apperror.WithMessage(apperror.ErrInvalidRequest, "reminderEnabled cannot be true when reminderTime is null")
+			}
+			if habit.ReminderTime == "" {
+				return entity.HabitView{}, apperror.WithMessage(apperror.ErrInvalidRequest, "reminderEnabled requires reminderTime")
+			}
+			habit.ReminderEnabled = true
+		} else {
+			habit.ReminderEnabled = false
+		}
 	}
 
 	targetUnit, err := validateTarget(habit.Mode, habit.Target, habit.TargetUnit)

@@ -800,12 +800,18 @@ CREATE TABLE habits (
         CHECK (source IN ('manual','derived_tilawah')),
     status TEXT NOT NULL DEFAULT 'active'
         CHECK (status IN ('active','archived')),
+    reminder_enabled BOOLEAN NOT NULL DEFAULT false,
+    reminder_time TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT chk_habit_target
         CHECK (mode = 'increment' OR target IS NULL),
     CONSTRAINT chk_habit_increment_target
-        CHECK (mode <> 'increment' OR (target IS NOT NULL AND target >= 1))
+        CHECK (mode <> 'increment' OR (target IS NOT NULL AND target >= 1)),
+    CONSTRAINT chk_habit_reminder_time
+        CHECK (reminder_time IS NULL OR reminder_time ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'),
+    CONSTRAINT chk_habit_reminder_enabled
+        CHECK (NOT reminder_enabled OR reminder_time IS NOT NULL)
 );
 
 CREATE INDEX idx_habits_user_status ON habits(user_id, status);

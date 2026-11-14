@@ -13,6 +13,8 @@ SELECT
     is_pinned,
     source,
     status,
+    reminder_enabled,
+    reminder_time,
     created_at,
     updated_at
 FROM habits
@@ -34,6 +36,8 @@ SELECT
     is_pinned,
     source,
     status,
+    reminder_enabled,
+    reminder_time,
     created_at,
     updated_at
 FROM habits
@@ -52,9 +56,11 @@ INSERT INTO habits (
     target_unit,
     is_pinned,
     source,
-    status
+    status,
+    reminder_enabled,
+    reminder_time
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'active'
+    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'active', $12, $13
 )
 ON CONFLICT DO NOTHING
 RETURNING
@@ -71,6 +77,8 @@ RETURNING
     is_pinned,
     source,
     status,
+    reminder_enabled,
+    reminder_time,
     created_at,
     updated_at;
 
@@ -83,6 +91,8 @@ SET
     target_unit = $6,
     is_pinned = $7,
     status = $8,
+    reminder_enabled = $9,
+    reminder_time = $10,
     updated_at = NOW()
 WHERE id = $1 AND user_id = $2
 RETURNING
@@ -99,6 +109,8 @@ RETURNING
     is_pinned,
     source,
     status,
+    reminder_enabled,
+    reminder_time,
     created_at,
     updated_at;
 
@@ -117,6 +129,8 @@ SELECT
     is_pinned,
     source,
     status,
+    reminder_enabled,
+    reminder_time,
     created_at,
     updated_at
 FROM habits

@@ -96,17 +96,19 @@ func (r *habitRepository) InsertHabit(ctx context.Context, habit entity.Habit) (
 	queries := generated.New(r.pool)
 
 	row, err := queries.InsertHabit(ctx, generated.InsertHabitParams{
-		UserID:        uid,
-		RequestID:     textValue(habit.RequestID),
-		Title:         habit.Title,
-		IconKey:       habit.IconKey,
-		Category:      categoryToDB(habit.Category),
-		Mode:          string(habit.Mode),
-		ScheduleLabel: habit.ScheduleLabel,
-		Target:        int4Ptr(habit.Target),
-		TargetUnit:    habit.TargetUnit,
-		IsPinned:      habit.IsPinned,
-		Source:        string(habit.Source),
+		UserID:          uid,
+		RequestID:       textValue(habit.RequestID),
+		Title:           habit.Title,
+		IconKey:         habit.IconKey,
+		Category:        categoryToDB(habit.Category),
+		Mode:            string(habit.Mode),
+		ScheduleLabel:   habit.ScheduleLabel,
+		Target:          int4Ptr(habit.Target),
+		TargetUnit:      habit.TargetUnit,
+		IsPinned:        habit.IsPinned,
+		Source:          string(habit.Source),
+		ReminderEnabled: habit.ReminderEnabled,
+		ReminderTime:    textValue(habit.ReminderTime),
 	})
 	if err == nil {
 		return mapHabit(row), nil
@@ -145,14 +147,16 @@ func (r *habitRepository) UpdateHabit(ctx context.Context, habit entity.Habit) (
 	}
 
 	row, err := generated.New(r.pool).UpdateHabit(ctx, generated.UpdateHabitParams{
-		ID:         habitID,
-		UserID:     uid,
-		Title:      habit.Title,
-		IconKey:    habit.IconKey,
-		Target:     int4Ptr(habit.Target),
-		TargetUnit: habit.TargetUnit,
-		IsPinned:   habit.IsPinned,
-		Status:     string(habit.Status),
+		ID:              habitID,
+		UserID:          uid,
+		Title:           habit.Title,
+		IconKey:         habit.IconKey,
+		Target:          int4Ptr(habit.Target),
+		TargetUnit:      habit.TargetUnit,
+		IsPinned:        habit.IsPinned,
+		Status:          string(habit.Status),
+		ReminderEnabled: habit.ReminderEnabled,
+		ReminderTime:    textValue(habit.ReminderTime),
 	})
 	if err != nil {
 		return entity.Habit{}, err

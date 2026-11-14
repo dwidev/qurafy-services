@@ -6434,6 +6434,8 @@ kosong.
 
 **Zona waktu:** semua tanggal adalah tanggal lokal pengguna — header `X-Timezone` (§0.4) → `users.timezone` → `Asia/Jakarta`. Menulis tanggal masa depan ditolak.
 
+**Pengingat habit:** `reminderEnabled` + `reminderTime` hanya menyimpan konfigurasi alarm harian. Alarm **dijadwalkan lokal oleh perangkat**, bukan push dari server; detail perilaku ada di `docs/features/habit.md` §3.2–§3.3 dan §4. Waktu adalah wall-clock `HH:mm` tanpa zona, mengikuti zona perangkat saat dijadwalkan. Quiet hours di `/reminders` **tidak** berlaku untuk alarm habit.
+
 **Dua konsep yang dipisah:**
 
 | Konsep        | Model                                                      | Dibuat oleh                           |
@@ -6445,22 +6447,24 @@ Katalog sholat tetap: `subuh`/`sunrise`, `dzuhur`/`sun`, `ashar`/`cloudSun`, `ma
 
 **Domain `Habit`:**
 
-| Field           | Tipe          | Keterangan                                                                                                                                                                                                                                                                                                                                |
-| --------------- | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`            | string (UUID) | PK                                                                                                                                                                                                                                                                                                                                        |
-| `title`         | string        | 1–100 karakter                                                                                                                                                                                                                                                                                                                            |
-| `iconKey`       | string        | kunci ikon Lucide, tanpa prefiks                                                                                                                                                                                                                                                                                                          |
-| `category`      | enum          | `prayer` \| `worship` \| `quran` \| `selfCare` \| `learning` \| `other` \| `exercise` \| `health` \| `sleep` \| `family` \| `work` \| `social` \| `morning` \| `night` \| `food` \| `finance` \| `hobby` \| `household` \| `creativity` \| `writing` \| `music` \| `hygiene` \| `reflection` \| `productivity` \| `cooking` \| `language` |
-| `mode`          | enum          | `done` \| `increment`                                                                                                                                                                                                                                                                                                                     |
-| `scheduleLabel` | string        | teks bebas, boleh kosong                                                                                                                                                                                                                                                                                                                  |
-| `target`        | int \| null   | wajib `>= 1` untuk `increment`; `null` untuk `done`                                                                                                                                                                                                                                                                                       |
-| `targetUnit`    | string        | wajib terisi untuk `increment`                                                                                                                                                                                                                                                                                                            |
-| `isPinned`      | bool          | habit prioritas, tampil paling atas                                                                                                                                                                                                                                                                                                       |
-| `source`        | enum          | `manual` \| `derived_tilawah`                                                                                                                                                                                                                                                                                                             |
-| `status`        | enum          | `active` \| `archived`                                                                                                                                                                                                                                                                                                                    |
-| `streak`        | int           | hari selesai beruntun berakhir kemarin; hari ini yang belum selesai **tidak** memutus streak (dihitung server sebagai agregasi SQL)                                                                                                                                                                                                       |
-| `doneToday`     | bool          | selesai hari ini menurut `X-Timezone`                                                                                                                                                                                                                                                                                                     |
-| `entries`       | array         | `{ "date": "YYYY-MM-DD", "value": int }`, urut menurun                                                                                                                                                                                                                                                                                    |
+| Field             | Tipe           | Keterangan                                                                                                                                                                                                                                                                                                                                |
+| ----------------- | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`              | string (UUID)  | PK                                                                                                                                                                                                                                                                                                                                        |
+| `title`           | string         | 1–100 karakter                                                                                                                                                                                                                                                                                                                            |
+| `iconKey`         | string         | kunci ikon Lucide, tanpa prefiks                                                                                                                                                                                                                                                                                                          |
+| `category`        | enum           | `prayer` \| `worship` \| `quran` \| `selfCare` \| `learning` \| `other` \| `exercise` \| `health` \| `sleep` \| `family` \| `work` \| `social` \| `morning` \| `night` \| `food` \| `finance` \| `hobby` \| `household` \| `creativity` \| `writing` \| `music` \| `hygiene` \| `reflection` \| `productivity` \| `cooking` \| `language` |
+| `mode`            | enum           | `done` \| `increment`                                                                                                                                                                                                                                                                                                                     |
+| `scheduleLabel`   | string         | teks bebas, boleh kosong                                                                                                                                                                                                                                                                                                                  |
+| `reminderEnabled` | bool           | `true` bila alarm harian aktif; default `false`                                                                                                                                                                                                                                                                                           |
+| `reminderTime`    | string \| null | wall-clock `HH:mm` (24 jam, tanpa zona), `null` bila belum diatur; tetap terisi walau `reminderEnabled=false`                                                                                                                                                                                                                            |
+| `target`          | int \| null    | wajib `>= 1` untuk `increment`; `null` untuk `done`                                                                                                                                                                                                                                                                                       |
+| `targetUnit`      | string         | wajib terisi untuk `increment`                                                                                                                                                                                                                                                                                                            |
+| `isPinned`        | bool           | habit prioritas, tampil paling atas                                                                                                                                                                                                                                                                                                       |
+| `source`          | enum           | `manual` \| `derived_tilawah`                                                                                                                                                                                                                                                                                                             |
+| `status`          | enum           | `active` \| `archived`                                                                                                                                                                                                                                                                                                                    |
+| `streak`          | int            | hari selesai beruntun berakhir kemarin; hari ini yang belum selesai **tidak** memutus streak (dihitung server sebagai agregasi SQL)                                                                                                                                                                                                       |
+| `doneToday`       | bool           | selesai hari ini menurut `X-Timezone`                                                                                                                                                                                                                                                                                                     |
+| `entries`         | array          | `{ "date": "YYYY-MM-DD", "value": int }`, urut menurun                                                                                                                                                                                                                                                                                    |
 
 ### 12.1 `GET /api/v1/habits` — Daftar habit + checklist sholat hari ini
 
@@ -6529,6 +6533,8 @@ Katalog sholat tetap: `subuh`/`sunrise`, `dzuhur`/`sun`, `ashar`/`cloudSun`, `ma
         "status": "active",
         "streak": 12,
         "doneToday": false,
+        "reminderEnabled": true,
+        "reminderTime": "05:00",
         "entries": [
           { "date": "2026-11-05", "value": 3 },
           { "date": "2026-11-04", "value": 5 }
@@ -6569,25 +6575,28 @@ Habit `derived_tilawah` menyintesis `entries` dari aktivitas bacaan (tanggal den
   "target": null,
   "targetUnit": "",
   "isPinned": false,
-  "source": "manual"
+  "source": "manual",
+  "reminderEnabled": true,
+  "reminderTime": "05:00"
 }
 ```
 
 - `target`/`targetUnit` wajib bila `mode = "increment"`; harus `null`/kosong bila `mode = "done"`.
 - `iconKey` harus salah satu dari allowlist: `sunrise`, `sun`, `cloudSun`, `sunset`, `moon`, `star`, `bookOpen`, `book`, `heart`, `handHeart`, `activity`, `droplet`, `bed`. Nilai lain ditolak `400 INVALID_REQUEST`.
 - `scheduleLabel` maksimal 100 karakter; `targetUnit` maksimal 40 karakter.
+- `reminderEnabled` opsional, default `false`. `reminderTime` opsional, default `null`. Format `reminderTime` wajib `HH:mm` 24 jam. `reminderEnabled = true` mewajibkan `reminderTime` terisi; pelanggaran → `400 INVALID_REQUEST`.
 - `category` harus salah satu dari 26 nilai: `prayer`, `worship`, `quran`, `selfCare`, `learning`, `other`, `exercise`, `health`, `sleep`, `family`, `work`, `social`, `morning`, `night`, `food`, `finance`, `hobby`, `household`, `creativity`, `writing`, `music`, `hygiene`, `reflection`, `productivity`, `cooking`, `language`. Checklist sholat fardhu tetap terpisah di §12.6/§12.7; `category: "prayer"` pada habit hanyalah label.
-- `source` opsional, default `manual`; hanya `manual` atau `derived_tilawah`. `derived_tilawah` dipaksa `mode = "done"`, `target = null`, `targetUnit = ""`, dan maksimal satu per user.
+- `source` opsional, default `manual`; hanya `manual` atau `derived_tilawah`. `derived_tilawah` dipaksa `mode = "done"`, `target = null`, `targetUnit = ""`, `reminderEnabled = false`, `reminderTime = null`, dan maksimal satu per user.
 - Judul harus unik di antara habit aktif pengguna (tanpa membedakan huruf besar/kecil). Habit yang sudah diarsipkan atau dihapus membebaskan judulnya.
 
 **Response `201 Created`:** objek `Habit` (bentuk sama dengan elemen `habits[]` di §12.1, `entries` kosong).
 
 **Error:**
 
-| HTTP  | Code              | Kapan                                                                                                                                         |
-| ----- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `400` | `INVALID_REQUEST` | `title`/`scheduleLabel` terlalu panjang, `category`/`mode`/`iconKey`/`source` tak dikenal, `target` tidak valid untuk mode                    |
-| `422` | `HABIT_DUPLICATE` | User sudah punya habit aktif dengan judul yang sama (tanpa membedakan huruf besar/kecil), atau sudah punya habit `source = "derived_tilawah"` |
+| HTTP  | Code              | Kapan                                                                                                                                                                                                     |
+| ----- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `400` | `INVALID_REQUEST` | `title`/`scheduleLabel` terlalu panjang, `category`/`mode`/`iconKey`/`source` tak dikenal, `target` tidak valid untuk mode, `reminderTime` tidak berformat `HH:mm`, atau `reminderEnabled=true` tanpa jam |
+| `422` | `HABIT_DUPLICATE` | User sudah punya habit aktif dengan judul yang sama (tanpa membedakan huruf besar/kecil), atau sudah punya habit `source = "derived_tilawah"`                                                             |
 
 ### 12.3 `PATCH /api/v1/habits/:id` — Ubah / arsipkan habit
 
@@ -6600,18 +6609,27 @@ Habit `derived_tilawah` menyintesis `entries` dari aktivitas bacaan (tanggal den
   "target": 3,
   "targetUnit": "ayat",
   "isPinned": true,
-  "status": "archived"
+  "status": "archived",
+  "reminderEnabled": true,
+  "reminderTime": "04:30"
 }
 ```
 
 - `status` hanya boleh berpindah `active` ↔ `archived` (arsip lunak; history `habit_entries` **tidak dihapus**).
 - `category` dan `mode` tidak dapat diubah.
 - Perubahan `target` tidak mengubah `habit_entries` masa lalu; hanya memengaruhi penilaian "done" ke depan.
-- Habit `source = "derived_tilawah"` hanya boleh diubah `status`/`isPinned`.
+- `reminderEnabled` dan `reminderTime` bersifat opsional dan **partial update**: field yang tidak dikirim tidak berubah.
+  - `reminderEnabled: false` mematikan alarm tetapi mempertahankan `reminderTime`.
+  - `reminderEnabled: true` tanpa `reminderTime` memakai jam lama; bila jam lama belum ada → `400 INVALID_REQUEST`.
+  - `reminderTime: null` menghapus jam sekaligus memaksa `reminderEnabled = false`.
+  - `reminderEnabled: true` bersama `reminderTime: null` dalam satu request ditolak `400 INVALID_REQUEST`.
+  - Backend wajib membedakan field tidak dikirim vs bernilai `null`.
+- Habit `source = "derived_tilawah"` hanya boleh diubah `status`/`isPinned`; request PATCH yang memuat field reminder apa pun ditolak seluruhnya dengan `422 HABIT_DERIVED_READ_ONLY`.
+- Mengarsipkan habit tidak menghapus konfigurasi reminder; aplikasi membatalkan alarm lokalnya.
 
 **Response `200 OK`:** objek `Habit` terbaru.
 
-**Error:** `404 HABIT_NOT_FOUND` · `400 INVALID_REQUEST` · `422 HABIT_DUPLICATE` (judul bertabrakan dengan habit aktif lain) · `422 HABIT_DERIVED_READ_ONLY`.
+**Error:** `404 HABIT_NOT_FOUND` · `400 INVALID_REQUEST` (termasuk format reminder tidak sah atau `reminderEnabled=true` tanpa jam) · `422 HABIT_DUPLICATE` (judul bertabrakan dengan habit aktif lain) · `422 HABIT_DERIVED_READ_ONLY`.
 
 ### 12.4 `PUT /api/v1/habits/:id/entries/:date` — Set progres absolut (idempoten)
 
