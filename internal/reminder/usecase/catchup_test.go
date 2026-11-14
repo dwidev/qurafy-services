@@ -185,8 +185,8 @@ func TestResumeWaitsForResumeSendHour(t *testing.T) {
 	// The whole night is held: a push about starting again must not wake anyone.
 	for _, at := range []time.Time{
 		time.Date(2026, 10, 23, 0, 5, 0, 0, loc),
-		time.Date(2026, 10, 23, 3, 0, 0, 0, loc),
-		time.Date(2026, 10, 23, 4, 59, 0, 0, loc),
+		time.Date(2026, 10, 23, entity.ResumeSendHour-1, 0, 0, 0, loc),
+		time.Date(2026, 10, 23, entity.ResumeSendHour-1, 59, 0, 0, loc),
 	} {
 		dispatches, repo := run(at)
 
@@ -206,8 +206,8 @@ func TestResumeWaitsForResumeSendHour(t *testing.T) {
 
 	// From the resume hour onwards it goes out.
 	for _, at := range []time.Time{
-		time.Date(2026, 10, 23, 5, 0, 0, 0, loc),
-		time.Date(2026, 10, 23, 5, 5, 0, 0, loc),
+		time.Date(2026, 10, 23, entity.ResumeSendHour, 0, 0, 0, loc),
+		time.Date(2026, 10, 23, entity.ResumeSendHour, 5, 0, 0, loc),
 		time.Date(2026, 10, 23, 18, 0, 0, 0, loc),
 	} {
 		dispatches, _ := run(at)

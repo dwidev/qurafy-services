@@ -162,6 +162,12 @@ func (s *Service) evaluateReminder(
 		// A pause silences the plan's reminders entirely: no daily, weekend, or
 		// behind message goes out while the reader is stepped away. Only the
 		// one-shot resume fires, and only once the pause ends. Not a candidate.
+		//
+		// The row waits for the comeback slot rather than the reader's daily hour:
+		// otherwise it would only come due at, say, 15:00 and the resume would
+		// arrive merged into the daily reminder instead of at ResumeSendHour.
+		decision.NextSendAt = resumeSlotAfter(*pauseEndedOn, loc)
+
 		return decision, nil
 	}
 
@@ -303,9 +309,8 @@ func (s *Service) triggerApplies(
 }
 
 // planPauseState reports where the plan stands relative to a pause. endedOn is
-// the date a pause finished and is nil while a pause is still running or when
-// the plan has never been paused. stillPaused is true only while the pause is
-// still in force.
+// the pause's last day, and is nil only when the plan has never been paused.
+// stillPaused is true while the pause is still in force.
 //
 // The two cases that produce endedOn are the lazy one and the explicit one. A
 // pause that runs out on its own leaves IsPaused true with a PausedUntil in the
@@ -328,7 +333,7 @@ func planPauseState(plan PlanState, localDate time.Time, loc *time.Location) (*t
 		lastPauseDay := localDateOf(*plan.PausedUntil, loc)
 
 		if !localDate.After(lastPauseDay) {
-			return nil, true
+			return &lastPauseDay, true
 		}
 
 		return &lastPauseDay, false
@@ -342,13 +347,22 @@ func planPauseState(plan PlanState, localDate time.Time, loc *time.Location) (*t
 		// readable that day. The comeback message still waits, because the
 		// reader is away until the day ends — so end_date stays paused here.
 		if !localDate.After(ended) {
-			return nil, true
+			return &ended, true
 		}
 
 		return &ended, false
 	}
 
 	return nil, false
+}
+
+// resumeSlotAfter is the first instant the comeback message may go out: the day
+// after the pause's last day, at ResumeSendHour. Holding the row here while the
+// pause runs is what lets the message land at the resume hour instead of waiting
+// for the reader's ordinary daily send hour to make the row due.
+func resumeSlotAfter(pausedUntil time.Time, loc *time.Location) *time.Time {
+	slot := localDayAt(localDateOf(pausedUntil, loc).AddDate(0, 0, 1), entity.ResumeSendHour, loc)
+	return &slot
 }
 
 func withinResumeWindow(pauseEndedOn time.Time, now time.Time, loc *time.Location) bool {
