@@ -2372,7 +2372,7 @@ Payload tidak memuat nama plan (teks bebas), refleksi, catatan tadabbur, alasan 
 
 - **Endpoint:** `GET /api/v1/tracker/khatam/schedules/:id/share`
 - **Auth:** API Security Headers + Bearer Token.
-- **Description:** Payload satu jadwal untuk share card: konteks jadwal + ringkasan sesinya. Hanya jadwal milik pemanggil. Tidak memuat refleksi, catatan tadabbur, daftar sesi mentah, atau nama plan (teks bebas). Tidak di-gate Pro; gating gaya kartu (`share_card_styles`) dilakukan klien dari entitlements.
+- **Description:** Payload satu jadwal untuk share card: konteks jadwal + ringkasan sesinya. Hanya jadwal milik pemanggil. Tidak memuat refleksi, catatan tadabbur, atau daftar sesi mentah. Nama plan ikut dikirim sebagai `planName`; `null` bila plan tidak diberi nama. Tidak di-gate Pro; gating gaya kartu (`share_card_styles`) dilakukan klien dari entitlements.
 
 **Response `200 OK`:**
 
@@ -2383,6 +2383,7 @@ Payload tidak memuat nama plan (teks bebas), refleksi, catatan tadabbur, alasan 
   "data": {
     "scheduleId": "uuid-jadwal",
     "planId": "uuid-plan",
+    "planName": "Khatam Ramadhan",
     "dayNumber": 12,
     "scheduledDate": "2026-10-12T00:00:00Z",
     "startPosition": {

@@ -361,8 +361,10 @@ type ScheduleSessionHistory struct {
 // jadwal yang dibutuhkan kartu plus ringkasan sesinya. Tidak memuat refleksi,
 // catatan tadabbur, maupun daftar sesi mentah.
 type ScheduleShareSummary struct {
-	ScheduleID     string          `json:"scheduleId"`
-	PlanID         string          `json:"planId"`
+	ScheduleID string `json:"scheduleId"`
+	PlanID     string `json:"planId"`
+	// PlanName adalah nama plan pilihan pembaca; null bila plan tidak diberi nama.
+	PlanName       *string         `json:"planName"`
 	DayNumber      int             `json:"dayNumber"`
 	ScheduledDate  time.Time       `json:"scheduledDate"`
 	StartPosition  ReadingPosition `json:"startPosition"`

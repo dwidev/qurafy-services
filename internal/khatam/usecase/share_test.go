@@ -11,6 +11,7 @@ import (
 
 func TestScheduleShareSummary_ReturnsScheduleContextAndSummary(t *testing.T) {
 	status := entity.ScheduleStatusCompleted
+	planName := "Khatam Ramadhan"
 	schedule := entity.PlanSchedule{
 		ID:            "sch-share",
 		PlanID:        "plan-share",
@@ -46,7 +47,13 @@ func TestScheduleShareSummary_ReturnsScheduleContextAndSummary(t *testing.T) {
 		},
 	}
 
-	svc := New(nil, scheduleRepo, sessionRepo, nil, nil)
+	planRepo := &mockPlanRepo{
+		findByIDForUserFn: func(context.Context, string, string) (entity.KhatamPlan, bool, error) {
+			return entity.KhatamPlan{ID: schedule.PlanID, Name: &planName}, true, nil
+		},
+	}
+
+	svc := New(planRepo, scheduleRepo, sessionRepo, nil, nil)
 
 	got, err := svc.ScheduleShareSummary(context.Background(), schedule.ID, "user-1")
 	if err != nil {
@@ -55,6 +62,9 @@ func TestScheduleShareSummary_ReturnsScheduleContextAndSummary(t *testing.T) {
 
 	if got.ScheduleID != schedule.ID || got.PlanID != schedule.PlanID || got.DayNumber != 12 {
 		t.Fatalf("konteks jadwal salah: %+v", got)
+	}
+	if got.PlanName == nil || *got.PlanName != planName {
+		t.Errorf("planName = %v, mau %q", got.PlanName, planName)
 	}
 	if got.StartPosition.SurahNameID != "Al-Baqarah" {
 		t.Errorf("startPosition tidak diperkaya: %+v", got.StartPosition)

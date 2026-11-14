@@ -18,6 +18,14 @@ func (s *Service) ScheduleShareSummary(ctx context.Context, scheduleID, userID s
 		return entity.ScheduleShareSummary{}, err
 	}
 
+	plan, found, err := s.plans.FindByIDForUser(ctx, schedule.PlanID, userID)
+	if err != nil {
+		return entity.ScheduleShareSummary{}, err
+	}
+	if !found {
+		return entity.ScheduleShareSummary{}, errPlanNotFound
+	}
+
 	sessions, err := s.sessions.FindByScheduleID(ctx, schedule.ID)
 	if err != nil {
 		return entity.ScheduleShareSummary{}, err
@@ -26,6 +34,7 @@ func (s *Service) ScheduleShareSummary(ctx context.Context, scheduleID, userID s
 	return entity.ScheduleShareSummary{
 		ScheduleID:     schedule.ID,
 		PlanID:         schedule.PlanID,
+		PlanName:       plan.Name,
 		DayNumber:      schedule.DayNumber,
 		ScheduledDate:  schedule.ScheduledDate,
 		StartPosition:  EnrichPosition(schedule.StartPosition),
