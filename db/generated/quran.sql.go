@@ -165,9 +165,19 @@ WHERE id = $1
 LIMIT 1
 `
 
-func (q *Queries) GetReciterByID(ctx context.Context, id int16) (Reciter, error) {
+type GetReciterByIDRow struct {
+	ID             int16
+	Name           string
+	Style          string
+	SampleAudioUrl string
+	IsActive       bool
+	HasAyahAudio   bool
+	CreatedAt      pgtype.Timestamptz
+}
+
+func (q *Queries) GetReciterByID(ctx context.Context, id int16) (GetReciterByIDRow, error) {
 	row := q.db.QueryRow(ctx, getReciterByID, id)
-	var i Reciter
+	var i GetReciterByIDRow
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
@@ -307,7 +317,7 @@ func (q *Queries) GetVerseByKey(ctx context.Context, verseKey string) (QuranVVer
 const listActiveReciters = `-- name: ListActiveReciters :many
 WITH daftar AS (
     SELECT r.id, r.name, r.style, r.sample_audio_url, r.is_active, r.created_at,
-           r.has_ayah_audio,
+           r.has_ayah_audio, r.popularity_rank,
            EXISTS (
                SELECT 1 FROM quran.surah_audio_timings sat WHERE sat.reciter_id = r.id
            ) AS has_chapter_audio
@@ -323,7 +333,7 @@ WHERE ($1::boolean IS NULL
        OR has_chapter_audio = $2::boolean)
   AND ($3::boolean IS NOT TRUE
        OR LOWER(style) = 'murattal')
-ORDER BY id ASC
+ORDER BY popularity_rank ASC, id ASC
 `
 
 type ListActiveRecitersParams struct {
@@ -352,6 +362,9 @@ type ListActiveRecitersRow struct {
 //	has_ayah_audio     -> qari per ayat vs qari full-surah saja
 //	has_chapter_audio  -> qari yang punya track full-surah
 //	murattal_only      -> hanya style Murattal (dipakai saat has_ayah_audio=false)
+//
+// Urutan mengikuti popularity_rank (kecil = populer). id jadi pemecah seri
+// supaya urutan stabil untuk qari yang belum dinilai (default 1000).
 //
 // EXISTS memakai unique index (reciter_id, surah_id) di quran.surah_audio_timings,
 // jadi biayanya satu index probe per baris, bukan scan tabel.

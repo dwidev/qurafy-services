@@ -404,6 +404,7 @@ type Reciter struct {
 	SampleAudioUrl string
 	IsActive       bool
 	HasAyahAudio   bool
+	PopularityRank int16
 	CreatedAt      pgtype.Timestamptz
 }
 

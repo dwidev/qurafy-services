@@ -49,11 +49,14 @@ LIMIT 1;
 --   has_chapter_audio  -> qari yang punya track full-surah
 --   murattal_only      -> hanya style Murattal (dipakai saat has_ayah_audio=false)
 --
+-- Urutan mengikuti popularity_rank (kecil = populer). id jadi pemecah seri
+-- supaya urutan stabil untuk qari yang belum dinilai (default 1000).
+--
 -- EXISTS memakai unique index (reciter_id, surah_id) di quran.surah_audio_timings,
 -- jadi biayanya satu index probe per baris, bukan scan tabel.
 WITH daftar AS (
     SELECT r.id, r.name, r.style, r.sample_audio_url, r.is_active, r.created_at,
-           r.has_ayah_audio,
+           r.has_ayah_audio, r.popularity_rank,
            EXISTS (
                SELECT 1 FROM quran.surah_audio_timings sat WHERE sat.reciter_id = r.id
            ) AS has_chapter_audio
@@ -69,7 +72,7 @@ WHERE (sqlc.narg('has_ayah_audio')::boolean IS NULL
        OR has_chapter_audio = sqlc.narg('has_chapter_audio')::boolean)
   AND (sqlc.narg('murattal_only')::boolean IS NOT TRUE
        OR LOWER(style) = 'murattal')
-ORDER BY id ASC;
+ORDER BY popularity_rank ASC, id ASC;
 
 -- name: GetReciterByID :one
 SELECT id, name, style, sample_audio_url, is_active, has_ayah_audio, created_at

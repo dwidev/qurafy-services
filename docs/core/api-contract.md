@@ -679,7 +679,7 @@ bebas PUA dan bisa dirender font apa pun adalah `text_imlaei`. Itu sebabnya
   - `language` (optional string, e.g. `id`, `en`)
   - `hasAyahAudio` (optional boolean) — `true` hanya qari yang punya audio per ayat (dipakai picker bacaan); `false` hanya qari full-surah tanpa audio per ayat, dibatasi style `Murattal`. Tidak dikirim = tanpa filter.
   - `hasChapterAudio` (optional boolean) — `true` hanya qari yang punya track full-surah (dipakai picker media player). Tidak dikirim = tanpa filter.
-- **Description:** Mengembalikan daftar qari/reciter murottal beserta URL contoh audio `sampleAudioUrl` (Surah Al-Fatihah ayat 1:1).
+- **Description:** Mengembalikan daftar qari/reciter murottal beserta URL contoh audio `sampleAudioUrl` (Surah Al-Fatihah ayat 1:1). Diurutkan berdasarkan popularitas (`popularity_rank`, kecil = populer), lalu `id` sebagai pemecah seri; qari baru yang belum dinilai berada di akhir.
 
 Nilai boolean selain `true`/`false` ditolak dengan `400 INVALID_REQUEST`. Kedua filter bisa digabung (AND).
 

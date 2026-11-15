@@ -393,7 +393,7 @@ func nullableBool(value *bool) pgtype.Bool {
 	return pgtype.Bool{Bool: *value, Valid: true}
 }
 
-func mapReciter(row generated.Reciter) entity.Reciter {
+func mapReciter(row generated.GetReciterByIDRow) entity.Reciter {
 	return entity.Reciter{
 		ID:             int(row.ID),
 		Name:           row.Name,

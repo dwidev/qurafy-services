@@ -176,6 +176,7 @@ CREATE TABLE reciters (
     sample_audio_url TEXT NOT NULL DEFAULT '',
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     has_ayah_audio BOOLEAN NOT NULL DEFAULT FALSE,
+    popularity_rank SMALLINT NOT NULL DEFAULT 1000,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 

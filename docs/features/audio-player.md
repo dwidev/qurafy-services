@@ -81,6 +81,8 @@ Filter query opsional (tri-state, tidak dikirim = tanpa filter):
 
 Nilai selain `true`/`false` → `400 INVALID_REQUEST`. Di-cache Redis 24 jam dengan key yang memuat filter (`quran:recitations:lang:{language}:ayah:{true|false|any}:chapter:{true|false|any}`).
 
+Urutan daftar mengikuti `popularity_rank` (kecil = populer), `id` sebagai pemecah seri. Mengubah urutan berarti mengubah kolom itu di database, bukan kode.
+
 ### 2.2 `GET /quran/recitations/:recitationId/chapters`
 
 Daftar track milik satu qari, urut `chapterId` naik, **tanpa** `verseTimings`.
