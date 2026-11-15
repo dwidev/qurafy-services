@@ -54,20 +54,32 @@ Base: `/api/v1`. Response mengikuti standar `{"code":"200","message":"success","
 
 ### 2.1 `GET /quran/recitations`
 
-Tambahan field `hasChapterAudio` pada tiap qari. Field lama tidak berubah.
+Tiap qari membawa `hasAyahAudio` dan `hasChapterAudio`. Field lama tidak berubah.
 
 ```json
 {
   "id": 7,
   "reciterName": "Mishari Rashid al-`Afasy",
   "style": "Murattal",
+  "hasAyahAudio": true,
   "hasChapterAudio": true,
   "sampleAudioUrl": "https://verses.quran.com/Alafasy/mp3/001001.mp3"
 }
 ```
 
-- `false` berarti qari tidak punya audio full-surah; client tidak membuka halaman album.
-- Di-cache Redis 24 jam (`quran:recitations:lang:{language}`).
+- `hasAyahAudio=true` → qari boleh dipakai untuk audio bacaan per ayat.
+- `hasAyahAudio=false` → qari hanya punya audio full-surah; mobile memakainya untuk media player.
+- `hasChapterAudio` = `false` berarti qari tidak punya audio full-surah; client tidak membuka halaman album.
+
+Filter query opsional (tri-state, tidak dikirim = tanpa filter):
+
+| Param | Efek |
+| --- | --- |
+| `hasAyahAudio=true` | daftar qari bacaan |
+| `hasChapterAudio=true` | daftar qari media player (termasuk qari lama yang punya keduanya) |
+| `hasAyahAudio=false` | qari full-surah saja, dibatasi style `Murattal` |
+
+Nilai selain `true`/`false` → `400 INVALID_REQUEST`. Di-cache Redis 24 jam dengan key yang memuat filter (`quran:recitations:lang:{language}:ayah:{true|false|any}:chapter:{true|false|any}`).
 
 ### 2.2 `GET /quran/recitations/:recitationId/chapters`
 

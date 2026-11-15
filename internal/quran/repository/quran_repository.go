@@ -126,8 +126,12 @@ func (r *quranRepository) GetVerseByKey(ctx context.Context, verseKey string) (e
 	return mapVerseFromKey(row), true, nil
 }
 
-func (r *quranRepository) ListActiveReciters(ctx context.Context) ([]entity.Reciter, error) {
-	rows, err := generated.New(r.pool).ListActiveReciters(ctx)
+func (r *quranRepository) ListActiveReciters(ctx context.Context, filter ReciterFilter) ([]entity.Reciter, error) {
+	rows, err := generated.New(r.pool).ListActiveReciters(ctx, generated.ListActiveRecitersParams{
+		HasAyahAudio:    nullableBool(filter.HasAyahAudio),
+		HasChapterAudio: nullableBool(filter.HasChapterAudio),
+		MurattalOnly:    nullableBool(&filter.MurattalOnly),
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -380,6 +384,15 @@ func mapVerseFromKey(row generated.QuranVVerse) entity.Verse {
 	}
 }
 
+// nullableBool menerjemahkan pointer filter menjadi argumen SQL opsional.
+func nullableBool(value *bool) pgtype.Bool {
+	if value == nil {
+		return pgtype.Bool{}
+	}
+
+	return pgtype.Bool{Bool: *value, Valid: true}
+}
+
 func mapReciter(row generated.Reciter) entity.Reciter {
 	return entity.Reciter{
 		ID:             int(row.ID),
@@ -387,6 +400,7 @@ func mapReciter(row generated.Reciter) entity.Reciter {
 		Style:          row.Style,
 		SampleAudioURL: row.SampleAudioUrl,
 		IsActive:       row.IsActive,
+		HasAyahAudio:   row.HasAyahAudio,
 		CreatedAt:      row.CreatedAt.Time,
 	}
 }
@@ -398,6 +412,7 @@ func mapListActiveRecitersRow(row generated.ListActiveRecitersRow) entity.Recite
 		Style:           row.Style,
 		SampleAudioURL:  row.SampleAudioUrl,
 		IsActive:        row.IsActive,
+		HasAyahAudio:    row.HasAyahAudio,
 		HasChapterAudio: row.HasChapterAudio,
 		CreatedAt:       row.CreatedAt.Time,
 	}

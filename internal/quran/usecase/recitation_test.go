@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"qurafy-services/internal/quran/entity"
+	"qurafy-services/internal/quran/repository"
 	"qurafy-services/internal/quran/usecase"
 	"qurafy-services/pkg/apperror"
 )
@@ -14,7 +15,7 @@ func TestRecitations_FromRepositoryWithCache(t *testing.T) {
 	cache := &readerCache{values: make(map[string]string)}
 	repoCallCount := 0
 	repo := &mockQuranRepository{
-		listActiveRecitersFn: func(ctx context.Context) ([]entity.Reciter, error) {
+		listActiveRecitersFn: func(ctx context.Context, _ repository.ReciterFilter) ([]entity.Reciter, error) {
 			repoCallCount++
 			return []entity.Reciter{
 				{ID: 7, Name: "Mishari Rashid al-Afasy", Style: "Murattal", SampleAudioURL: "https://verses.quran.com/Alafasy/mp3/001001.mp3"},
@@ -26,7 +27,7 @@ func TestRecitations_FromRepositoryWithCache(t *testing.T) {
 	svc := usecase.New(repo, cache, nil)
 
 	for range 2 {
-		payload, err := svc.Recitations(context.Background(), "")
+		payload, err := svc.Recitations(context.Background(), usecase.ReciterFilter{})
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -109,7 +110,7 @@ func TestAyahRecitation_AllReciterAudioPaths(t *testing.T) {
 		12: "https://mirrors.quranicaudio.com/everyayah/Husary_Muallim_128kbps/001001.mp3",
 	}
 
-	svc := usecase.New(nil, nil, nil)
+	svc := usecase.New(ayahAudioRepo(), nil, nil)
 	for recitationID, wantURL := range want {
 		payload, err := svc.AyahRecitation(context.Background(), recitationID, "1:1")
 		if err != nil {
@@ -127,7 +128,7 @@ func TestAyahRecitation_AllReciterAudioPaths(t *testing.T) {
 }
 
 func TestAyahRecitation_Success(t *testing.T) {
-	svc := usecase.New(nil, nil, nil)
+	svc := usecase.New(ayahAudioRepo(), nil, nil)
 	payload, err := svc.AyahRecitation(context.Background(), 7, "1:1")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)

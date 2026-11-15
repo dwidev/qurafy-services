@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"qurafy-services/internal/quran/entity"
+	"qurafy-services/internal/quran/repository"
 	"qurafy-services/pkg/apperror"
 	"qurafy-services/pkg/quran"
 )
@@ -30,7 +31,71 @@ type RecitationItem struct {
 	TranslatedName  *TranslatedName `json:"translatedName,omitempty"`
 	Qirat           *QiratInfo      `json:"qirat,omitempty"`
 	SampleAudioURL  string          `json:"sampleAudioUrl,omitempty"`
+	HasAyahAudio    bool            `json:"hasAyahAudio"`
 	HasChapterAudio bool            `json:"hasChapterAudio"`
+}
+
+// ReciterFilter adalah filter daftar qari. Pointer nil berarti "tanpa filter";
+// false berarti "hanya yang tidak punya audio per ayat", bukan "tanpa filter".
+type ReciterFilter struct {
+	Language        string
+	HasAyahAudio    *bool
+	HasChapterAudio *bool
+}
+
+func (s *Service) Recitations(ctx context.Context, filter ReciterFilter) (json.RawMessage, error) {
+	cacheKey := fmt.Sprintf("quran:recitations:lang:%s:ayah:%s:chapter:%s",
+		filter.Language, boolLabel(filter.HasAyahAudio), boolLabel(filter.HasChapterAudio))
+	return s.cached(ctx, cacheKey, func() (json.RawMessage, error) {
+		if s.repo == nil {
+			return nil, fmt.Errorf("quran repository not configured")
+		}
+
+		reciters, err := s.repo.ListActiveReciters(ctx, repository.ReciterFilter{
+			HasAyahAudio:    filter.HasAyahAudio,
+			HasChapterAudio: filter.HasChapterAudio,
+			// Qari full-surah saja hanya untuk style Murattal; Mujawwad/Muallim
+			// tetap tersedia lewat jalur qari per ayat.
+			MurattalOnly: filter.HasAyahAudio != nil && !*filter.HasAyahAudio,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("list reciters: %w", err)
+		}
+
+		items := make([]RecitationItem, len(reciters))
+		for i, r := range reciters {
+			sampleURL := quran.FormatAudioURL(r.SampleAudioURL)
+			if sampleURL == "" && r.HasAyahAudio {
+				sampleURL = defaultAyahAudioURL(r.ID, 1, 1)
+			}
+			items[i] = RecitationItem{
+				ID:              r.ID,
+				ReciterName:     r.Name,
+				Style:           r.Style,
+				SampleAudioURL:  sampleURL,
+				HasAyahAudio:    r.HasAyahAudio,
+				HasChapterAudio: r.HasChapterAudio,
+			}
+		}
+		bytes, err := json.Marshal(items)
+		if err != nil {
+			return nil, fmt.Errorf("marshal recitations: %w", err)
+		}
+
+		return json.RawMessage(bytes), nil
+	})
+}
+
+// boolLabel membuat label cache yang membedakan "tanpa filter" dari "false".
+func boolLabel(value *bool) string {
+	if value == nil {
+		return "any"
+	}
+	if *value {
+		return "true"
+	}
+
+	return "false"
 }
 
 // ChapterAudioFile adalah response detail satu track. Field modern berasal dari
@@ -47,41 +112,6 @@ type AyahAudioItem struct {
 	VerseKey string `json:"verseKey"`
 	URL      string `json:"url"`
 	AudioURL string `json:"audioUrl"`
-}
-
-func (s *Service) Recitations(ctx context.Context, language string) (json.RawMessage, error) {
-	cacheKey := fmt.Sprintf("quran:recitations:lang:%s", language)
-	return s.cached(ctx, cacheKey, func() (json.RawMessage, error) {
-		if s.repo == nil {
-			return nil, fmt.Errorf("quran repository not configured")
-		}
-
-		reciters, err := s.repo.ListActiveReciters(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("list reciters: %w", err)
-		}
-
-		items := make([]RecitationItem, len(reciters))
-		for i, r := range reciters {
-			sampleURL := quran.FormatAudioURL(r.SampleAudioURL)
-			if sampleURL == "" {
-				sampleURL = defaultAyahAudioURL(r.ID, 1, 1)
-			}
-			items[i] = RecitationItem{
-				ID:              r.ID,
-				ReciterName:     r.Name,
-				Style:           r.Style,
-				SampleAudioURL:  sampleURL,
-				HasChapterAudio: r.HasChapterAudio,
-			}
-		}
-		bytes, err := json.Marshal(items)
-		if err != nil {
-			return nil, fmt.Errorf("marshal recitations: %w", err)
-		}
-
-		return json.RawMessage(bytes), nil
-	})
 }
 
 // ReciterChapters returns every full-surah track of one reciter. An unknown or
@@ -196,6 +226,24 @@ func (s *Service) AyahRecitation(ctx context.Context, recitationID int, verseKey
 
 	cacheKey := fmt.Sprintf("quran:audio:ayah:%s:recitation:%d", verseKey, recitationID)
 	return s.cached(ctx, cacheKey, func() (json.RawMessage, error) {
+		if s.repo == nil {
+			return nil, apperror.Wrap(apperror.ErrInternal, fmt.Errorf("quran repository not configured"))
+		}
+
+		reciter, found, err := s.repo.GetReciterByID(ctx, recitationID)
+		if err != nil {
+			return nil, apperror.Wrap(apperror.ErrInternal, fmt.Errorf("get reciter: %w", err))
+		}
+		if !found || !reciter.IsActive {
+			return nil, apperror.ErrReciterNotFound
+		}
+		// Qari full-surah tidak punya berkas per ayat. Tanpa penjagaan ini,
+		// defaultAyahAudioURL diam-diam mengembalikan suara qari lain.
+		if !reciter.HasAyahAudio {
+			return nil, apperror.WithMessage(apperror.ErrAyahAudioNotAvailable,
+				fmt.Sprintf("reciter %d has no per-ayah audio", recitationID))
+		}
+
 		audioURL := defaultAyahAudioURL(recitationID, surah, verse)
 		response := []AyahAudioItem{
 			{

@@ -6,6 +6,14 @@ import (
 	"qurafy-services/internal/quran/entity"
 )
 
+// ReciterFilter menyaring daftar qari di database. Pointer nil berarti
+// "tanpa filter"; false bukan berarti "tidak difilter".
+type ReciterFilter struct {
+	HasAyahAudio    *bool
+	HasChapterAudio *bool
+	MurattalOnly    bool
+}
+
 type QuranRepository interface {
 	ListSurahs(ctx context.Context) ([]entity.Surah, error)
 	GetSurahByID(ctx context.Context, id int) (entity.Surah, bool, error)
@@ -14,7 +22,7 @@ type QuranRepository interface {
 	ListVersesByPage(ctx context.Context, page int) ([]entity.Verse, error)
 	ListVersesByGlobalRange(ctx context.Context, fromID, toID int) ([]entity.Verse, error)
 	GetVerseByKey(ctx context.Context, verseKey string) (entity.Verse, bool, error)
-	ListActiveReciters(ctx context.Context) ([]entity.Reciter, error)
+	ListActiveReciters(ctx context.Context, filter ReciterFilter) ([]entity.Reciter, error)
 	GetReciterByID(ctx context.Context, id int) (entity.Reciter, bool, error)
 	// ListReciterAudioChapters returns every full-surah track of one reciter,
 	// ordered by chapter. verseTimings is excluded: a list of 114 tracks does

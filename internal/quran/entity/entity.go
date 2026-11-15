@@ -48,6 +48,7 @@ type Reciter struct {
 	Style           string    `json:"style"`
 	SampleAudioURL  string    `json:"sampleAudioUrl"`
 	IsActive        bool      `json:"isActive"`
+	HasAyahAudio    bool      `json:"hasAyahAudio"`
 	HasChapterAudio bool      `json:"hasChapterAudio"`
 	CreatedAt       time.Time `json:"createdAt"`
 }

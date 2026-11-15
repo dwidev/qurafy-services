@@ -15,7 +15,7 @@ type mockQuranRepository struct {
 	listVersesByPageFn            func(ctx context.Context, page int) ([]entity.Verse, error)
 	listVersesByGlobalRangeFn     func(ctx context.Context, fromID, toID int) ([]entity.Verse, error)
 	getVerseByKeyFn               func(ctx context.Context, verseKey string) (entity.Verse, bool, error)
-	listActiveRecitersFn          func(ctx context.Context) ([]entity.Reciter, error)
+	listActiveRecitersFn          func(ctx context.Context, filter repository.ReciterFilter) ([]entity.Reciter, error)
 	getReciterByIDFn              func(ctx context.Context, id int) (entity.Reciter, bool, error)
 	getAudioTrackDetailFn         func(ctx context.Context, reciterID, surahID int) (entity.AudioTrackDetail, bool, error)
 	listReciterAudioChaptersFn    func(ctx context.Context, reciterID int) ([]entity.AudioTrack, error)
@@ -75,9 +75,9 @@ func (m *mockQuranRepository) GetVerseByKey(ctx context.Context, verseKey string
 	return entity.Verse{}, false, nil
 }
 
-func (m *mockQuranRepository) ListActiveReciters(ctx context.Context) ([]entity.Reciter, error) {
+func (m *mockQuranRepository) ListActiveReciters(ctx context.Context, filter repository.ReciterFilter) ([]entity.Reciter, error) {
 	if m.listActiveRecitersFn != nil {
-		return m.listActiveRecitersFn(ctx)
+		return m.listActiveRecitersFn(ctx, filter)
 	}
 	return nil, nil
 }

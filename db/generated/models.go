@@ -403,6 +403,7 @@ type Reciter struct {
 	Style          string
 	SampleAudioUrl string
 	IsActive       bool
+	HasAyahAudio   bool
 	CreatedAt      pgtype.Timestamptz
 }
 

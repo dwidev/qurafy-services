@@ -119,7 +119,24 @@ func (h *Handler) VersesByRelaySlot(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) Recitations(w http.ResponseWriter, r *http.Request) {
 	language := strings.TrimSpace(r.URL.Query().Get("language"))
-	payload, err := h.quran.Recitations(r.Context(), language)
+
+	hasAyahAudio, ok := optionalBoolParam(r, "hasAyahAudio")
+	if !ok {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "hasAyahAudio must be true or false"))
+		return
+	}
+
+	hasChapterAudio, ok := optionalBoolParam(r, "hasChapterAudio")
+	if !ok {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "hasChapterAudio must be true or false"))
+		return
+	}
+
+	payload, err := h.quran.Recitations(r.Context(), usecase.ReciterFilter{
+		Language:        language,
+		HasAyahAudio:    hasAyahAudio,
+		HasChapterAudio: hasChapterAudio,
+	})
 	httpresponse.Respond(w, http.StatusOK, payload, err)
 }
 
@@ -230,6 +247,22 @@ func (h *Handler) Tafsir(w http.ResponseWriter, r *http.Request) {
 func positiveInt(value string) (int, bool) {
 	parsed, err := strconv.Atoi(value)
 	return parsed, err == nil && parsed > 0
+}
+
+// optionalBoolParam memisahkan "tidak dikirim" (nil) dari "false". Tanpa itu,
+// filter false akan menyamar menjadi permintaan tanpa filter.
+func optionalBoolParam(r *http.Request, name string) (*bool, bool) {
+	raw := strings.TrimSpace(r.URL.Query().Get(name))
+	if raw == "" {
+		return nil, true
+	}
+
+	parsed, err := strconv.ParseBool(raw)
+	if err != nil {
+		return nil, false
+	}
+
+	return &parsed, true
 }
 
 func audioParam(r *http.Request) int {

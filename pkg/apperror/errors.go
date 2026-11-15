@@ -148,6 +148,9 @@ var (
 	// chapter audio is not an error; only an unknown reciter is.
 	ErrReciterNotFound    = New("RECITER_NOT_FOUND", "reciter not found", 404)
 	ErrAudioTrackNotFound = New("AUDIO_TRACK_NOT_FOUND", "audio track not found", 404)
+	// ErrAyahAudioNotAvailable: qari ini hanya punya audio full-surah, jadi
+	// permintaan audio per ayat ditolak alih-alih memutar suara qari lain.
+	ErrAyahAudioNotAvailable = New("AYAH_AUDIO_NOT_AVAILABLE", "per-ayah audio is not available for this reciter", 404)
 
 	// Subscription. A webhook that fails its signature check is rejected before
 	// it can touch an entitlement.

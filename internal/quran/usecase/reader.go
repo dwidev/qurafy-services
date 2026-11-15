@@ -383,7 +383,10 @@ func defaultAyahAudioURL(recitationID, surah, verse int) string {
 	case 12:
 		return fmt.Sprintf("https://mirrors.quranicaudio.com/everyayah/Husary_Muallim_128kbps/%03d%03d.mp3", surah, verse)
 	default:
-		return fmt.Sprintf("https://verses.quran.com/Alafasy/mp3/%03d%03d.mp3", surah, verse)
+		// Qari tanpa berkas per ayat tidak diberi URL. Sebelumnya fallback ke
+		// Alafasy membuat qari yang tidak dikenal memutar suara qari lain tanpa
+		// error; pemanggil (AyahRecitation) sudah menolaknya lebih dulu.
+		return ""
 	}
 }
 

@@ -675,8 +675,13 @@ bebas PUA dan bisa dirender font apa pun adalah `text_imlaei`. Itu sebabnya
 ### 2.6 List Recitations (Qari Murottal)
 
 - **Endpoint:** `GET /api/v1/quran/recitations`
-- **Query Params:** `language` (optional string, e.g. `id`, `en`)
+- **Query Params:**
+  - `language` (optional string, e.g. `id`, `en`)
+  - `hasAyahAudio` (optional boolean) — `true` hanya qari yang punya audio per ayat (dipakai picker bacaan); `false` hanya qari full-surah tanpa audio per ayat, dibatasi style `Murattal`. Tidak dikirim = tanpa filter.
+  - `hasChapterAudio` (optional boolean) — `true` hanya qari yang punya track full-surah (dipakai picker media player). Tidak dikirim = tanpa filter.
 - **Description:** Mengembalikan daftar qari/reciter murottal beserta URL contoh audio `sampleAudioUrl` (Surah Al-Fatihah ayat 1:1).
+
+Nilai boolean selain `true`/`false` ditolak dengan `400 INVALID_REQUEST`. Kedua filter bisa digabung (AND).
 
 **Response `200 OK`:**
 
@@ -693,6 +698,7 @@ bebas PUA dan bisa dirender font apa pun adalah `text_imlaei`. Itu sebabnya
         "name": "Mishari Rashid al-`Afasy",
         "languageName": "indonesian"
       },
+      "hasAyahAudio": true,
       "hasChapterAudio": true,
       "sampleAudioUrl": "https://verses.quran.com/Alafasy/mp3/001001.mp3"
     }
@@ -761,7 +767,14 @@ kontrak player: `docs/features/audio-player.md`.
 ### 2.8 Ayah Recitation Audio
 
 - **Endpoint:** `GET /api/v1/quran/recitations/:recitationId/verses/:verseKey`
-- **Description:** Mengembalikan audio file per ayat (e.g. `1:1`) untuk qari tertentu.
+- **Description:** Mengembalikan audio file per ayat (e.g. `1:1`) untuk qari tertentu. Hanya tersedia untuk qari yang punya audio per ayat; qari full-surah saja ditolak.
+
+**Error:**
+
+| HTTP  | Code                       | Kapan                                                        |
+| ----- | -------------------------- | ------------------------------------------------------------ |
+| `404` | `RECITER_NOT_FOUND`        | `recitationId` tidak dikenal atau tidak aktif                 |
+| `404` | `AYAH_AUDIO_NOT_AVAILABLE` | Qari dikenal, tetapi hanya punya audio full-surah             |
 
 **Response `200 OK`:**
 

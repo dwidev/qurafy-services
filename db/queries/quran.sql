@@ -43,16 +43,36 @@ LIMIT 1;
 -- has_chapter_audio memisahkan qari yang punya audio full-surah dari qari yang
 -- hanya tersedia untuk audio per ayat. Client memakai flag ini untuk tidak
 -- membuka halaman album yang kosong.
-SELECT r.id, r.name, r.style, r.sample_audio_url, r.is_active, r.created_at,
-       EXISTS (
-           SELECT 1 FROM quran.surah_audio_timings sat WHERE sat.reciter_id = r.id
-       ) AS has_chapter_audio
-FROM reciters r
-WHERE r.is_active = true
-ORDER BY r.id ASC;
+--
+-- Filter opsional (nil = tanpa filter):
+--   has_ayah_audio     -> qari per ayat vs qari full-surah saja
+--   has_chapter_audio  -> qari yang punya track full-surah
+--   murattal_only      -> hanya style Murattal (dipakai saat has_ayah_audio=false)
+--
+-- EXISTS memakai unique index (reciter_id, surah_id) di quran.surah_audio_timings,
+-- jadi biayanya satu index probe per baris, bukan scan tabel.
+WITH daftar AS (
+    SELECT r.id, r.name, r.style, r.sample_audio_url, r.is_active, r.created_at,
+           r.has_ayah_audio,
+           EXISTS (
+               SELECT 1 FROM quran.surah_audio_timings sat WHERE sat.reciter_id = r.id
+           ) AS has_chapter_audio
+    FROM reciters r
+    WHERE r.is_active = true
+)
+SELECT id, name, style, sample_audio_url, is_active, created_at,
+       has_ayah_audio, has_chapter_audio
+FROM daftar
+WHERE (sqlc.narg('has_ayah_audio')::boolean IS NULL
+       OR has_ayah_audio = sqlc.narg('has_ayah_audio')::boolean)
+  AND (sqlc.narg('has_chapter_audio')::boolean IS NULL
+       OR has_chapter_audio = sqlc.narg('has_chapter_audio')::boolean)
+  AND (sqlc.narg('murattal_only')::boolean IS NOT TRUE
+       OR LOWER(style) = 'murattal')
+ORDER BY id ASC;
 
 -- name: GetReciterByID :one
-SELECT id, name, style, sample_audio_url, is_active, created_at
+SELECT id, name, style, sample_audio_url, is_active, has_ayah_audio, created_at
 FROM reciters
 WHERE id = $1
 LIMIT 1;

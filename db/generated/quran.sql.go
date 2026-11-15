@@ -159,7 +159,7 @@ func (q *Queries) GetMushafPage(ctx context.Context, pageNumber int16) (GetMusha
 }
 
 const getReciterByID = `-- name: GetReciterByID :one
-SELECT id, name, style, sample_audio_url, is_active, created_at
+SELECT id, name, style, sample_audio_url, is_active, has_ayah_audio, created_at
 FROM reciters
 WHERE id = $1
 LIMIT 1
@@ -174,6 +174,7 @@ func (q *Queries) GetReciterByID(ctx context.Context, id int16) (Reciter, error)
 		&i.Style,
 		&i.SampleAudioUrl,
 		&i.IsActive,
+		&i.HasAyahAudio,
 		&i.CreatedAt,
 	)
 	return i, err
@@ -304,14 +305,32 @@ func (q *Queries) GetVerseByKey(ctx context.Context, verseKey string) (QuranVVer
 }
 
 const listActiveReciters = `-- name: ListActiveReciters :many
-SELECT r.id, r.name, r.style, r.sample_audio_url, r.is_active, r.created_at,
-       EXISTS (
-           SELECT 1 FROM quran.surah_audio_timings sat WHERE sat.reciter_id = r.id
-       ) AS has_chapter_audio
-FROM reciters r
-WHERE r.is_active = true
-ORDER BY r.id ASC
+WITH daftar AS (
+    SELECT r.id, r.name, r.style, r.sample_audio_url, r.is_active, r.created_at,
+           r.has_ayah_audio,
+           EXISTS (
+               SELECT 1 FROM quran.surah_audio_timings sat WHERE sat.reciter_id = r.id
+           ) AS has_chapter_audio
+    FROM reciters r
+    WHERE r.is_active = true
+)
+SELECT id, name, style, sample_audio_url, is_active, created_at,
+       has_ayah_audio, has_chapter_audio
+FROM daftar
+WHERE ($1::boolean IS NULL
+       OR has_ayah_audio = $1::boolean)
+  AND ($2::boolean IS NULL
+       OR has_chapter_audio = $2::boolean)
+  AND ($3::boolean IS NOT TRUE
+       OR LOWER(style) = 'murattal')
+ORDER BY id ASC
 `
+
+type ListActiveRecitersParams struct {
+	HasAyahAudio    pgtype.Bool
+	HasChapterAudio pgtype.Bool
+	MurattalOnly    pgtype.Bool
+}
 
 type ListActiveRecitersRow struct {
 	ID              int16
@@ -320,14 +339,24 @@ type ListActiveRecitersRow struct {
 	SampleAudioUrl  string
 	IsActive        bool
 	CreatedAt       pgtype.Timestamptz
+	HasAyahAudio    bool
 	HasChapterAudio bool
 }
 
 // has_chapter_audio memisahkan qari yang punya audio full-surah dari qari yang
 // hanya tersedia untuk audio per ayat. Client memakai flag ini untuk tidak
 // membuka halaman album yang kosong.
-func (q *Queries) ListActiveReciters(ctx context.Context) ([]ListActiveRecitersRow, error) {
-	rows, err := q.db.Query(ctx, listActiveReciters)
+//
+// Filter opsional (nil = tanpa filter):
+//
+//	has_ayah_audio     -> qari per ayat vs qari full-surah saja
+//	has_chapter_audio  -> qari yang punya track full-surah
+//	murattal_only      -> hanya style Murattal (dipakai saat has_ayah_audio=false)
+//
+// EXISTS memakai unique index (reciter_id, surah_id) di quran.surah_audio_timings,
+// jadi biayanya satu index probe per baris, bukan scan tabel.
+func (q *Queries) ListActiveReciters(ctx context.Context, arg ListActiveRecitersParams) ([]ListActiveRecitersRow, error) {
+	rows, err := q.db.Query(ctx, listActiveReciters, arg.HasAyahAudio, arg.HasChapterAudio, arg.MurattalOnly)
 	if err != nil {
 		return nil, err
 	}
@@ -342,6 +371,7 @@ func (q *Queries) ListActiveReciters(ctx context.Context) ([]ListActiveRecitersR
 			&i.SampleAudioUrl,
 			&i.IsActive,
 			&i.CreatedAt,
+			&i.HasAyahAudio,
 			&i.HasChapterAudio,
 		); err != nil {
 			return nil, err
