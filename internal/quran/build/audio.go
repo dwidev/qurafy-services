@@ -36,34 +36,63 @@ WITH berkas AS (
 	-- cast menghasilkan SQL NULL, INSERT gagal karena surah_id NOT NULL, dan
 	-- seluruh build audio — ratusan baris yang sah — ikut batal hanya karena
 	-- satu baris sampah.
-	SELECT (data->>'audio_recitation_id')::int      AS recitation_id,
-	       (data->>'chapter_id')::int               AS surah_id,
-	       data->>'audio_url'                       AS audio_url,
-	       COALESCE((data->>'duration_ms')::int, 0) AS duration_ms
-	FROM qf_raw.record
-	WHERE resource_group = 'chapter_recitations'
-	  AND record_type = 'chapter_audio_file'
-	  AND jsonb_typeof(data->'audio_recitation_id') = 'number'
-	  AND jsonb_typeof(data->'chapter_id') = 'number'
-	  AND ($2::int IS NULL OR (data->>'audio_recitation_id')::int = $2::int)
-	  AND ($3::int IS NULL OR (data->>'chapter_id')::int = $3::int)
+	--
+	-- DISTINCT ON menutup data QF yang menduplikasi satu surah. Recitation 11
+	-- punya sembilan record chapter 9 dengan URL yang sama; tanpa ini ON
+	-- CONFLICT melihat baris yang sama dua kali dan seluruh build batal
+	-- ("cannot affect row a second time"). URL terpendek dipilih supaya varian
+	-- bergaris miring ganda tidak menang.
+	SELECT DISTINCT ON (recitation_id, surah_id)
+	       recitation_id, surah_id, audio_url, duration_ms
+	FROM (
+		SELECT (data->>'audio_recitation_id')::int      AS recitation_id,
+		       (data->>'chapter_id')::int               AS surah_id,
+		       data->>'audio_url'                       AS audio_url,
+		       COALESCE((data->>'duration_ms')::int, 0) AS duration_ms
+		FROM qf_raw.record
+		WHERE resource_group = 'chapter_recitations'
+		  AND record_type = 'chapter_audio_file'
+		  AND jsonb_typeof(data->'audio_recitation_id') = 'number'
+		  AND jsonb_typeof(data->'chapter_id') = 'number'
+		  AND ($2::int IS NULL OR (data->>'audio_recitation_id')::int = $2::int)
+		  AND ($3::int IS NULL OR (data->>'chapter_id')::int = $3::int)
+	) f
+	ORDER BY recitation_id, surah_id, length(audio_url), audio_url
 ),
 segmen AS (
-	SELECT (data->>'audio_recitation_id')::int AS recitation_id,
-	       (data->>'chapter_id')::int          AS surah_id,
+	-- DISTINCT ON dengan alasan yang sama: record audio_segment dari surah
+	-- yang diduplikasi ikut berlipat. Duplikat punya verse_key dan timestamp
+	-- identik, jadi pasangan itulah kuncinya — bukan verse_number, yang bisa
+	-- saja tidak ada di record tertentu.
+	SELECT recitation_id, surah_id,
 	       jsonb_agg(jsonb_build_object(
-	           'verseKey',      data->>'verse_key',
-	           'timestampFrom', COALESCE((data->>'timestamp_from')::int, 0),
-	           'timestampTo',   COALESCE((data->>'timestamp_to')::int, 0),
-	           'segments',      COALESCE(data->'segments', '[]'::jsonb)
-	       ) ORDER BY (data->>'verse_number')::int) AS verse_timings
-	FROM qf_raw.record
-	WHERE resource_group = 'chapter_recitations'
-	  AND record_type = 'audio_segment'
-	  AND jsonb_typeof(data->'audio_recitation_id') = 'number'
-	  AND jsonb_typeof(data->'chapter_id') = 'number'
-	  AND ($2::int IS NULL OR (data->>'audio_recitation_id')::int = $2::int)
-	  AND ($3::int IS NULL OR (data->>'chapter_id')::int = $3::int)
+	           'verseKey',      verse_key,
+	           'timestampFrom', timestamp_from,
+	           'timestampTo',   timestamp_to,
+	           'segments',      segments
+	       ) ORDER BY verse_number) AS verse_timings
+	FROM (
+		SELECT DISTINCT ON (recitation_id, surah_id, verse_key, timestamp_from, timestamp_to)
+		       recitation_id, surah_id, verse_number, verse_key,
+		       timestamp_from, timestamp_to, segments
+		FROM (
+			SELECT (data->>'audio_recitation_id')::int AS recitation_id,
+			       (data->>'chapter_id')::int          AS surah_id,
+			       (data->>'verse_number')::int        AS verse_number,
+			       data->>'verse_key'                  AS verse_key,
+			       COALESCE((data->>'timestamp_from')::int, 0) AS timestamp_from,
+			       COALESCE((data->>'timestamp_to')::int, 0)   AS timestamp_to,
+			       COALESCE(data->'segments', '[]'::jsonb)     AS segments
+			FROM qf_raw.record
+			WHERE resource_group = 'chapter_recitations'
+			  AND record_type = 'audio_segment'
+			  AND jsonb_typeof(data->'audio_recitation_id') = 'number'
+			  AND jsonb_typeof(data->'chapter_id') = 'number'
+			  AND ($2::int IS NULL OR (data->>'audio_recitation_id')::int = $2::int)
+			  AND ($3::int IS NULL OR (data->>'chapter_id')::int = $3::int)
+		) s
+		ORDER BY recitation_id, surah_id, verse_key, timestamp_from, timestamp_to
+	) d
 	GROUP BY 1, 2
 )
 INSERT INTO quran.surah_audio_timings (
