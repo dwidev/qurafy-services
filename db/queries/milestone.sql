@@ -50,18 +50,14 @@ ON CONFLICT (user_id) DO UPDATE SET
 
 -- name: ListCompletedScheduleRanges :many
 SELECT
+    ps.plan_id,
+    kp.status AS plan_status,
     ps.start_position,
     ps.end_position
 FROM plan_schedules ps
 JOIN khatam_plans kp ON kp.id = ps.plan_id
 WHERE kp.user_id = $1
   AND ps.status = 'completed';
-
--- name: CountCompletedPersonalPlans :one
-SELECT COUNT(*)::int AS count
-FROM khatam_plans
-WHERE user_id = $1
-  AND status = 'completed';
 
 -- name: GetUserReadingLongestStreak :one
 SELECT longest_streak
@@ -83,7 +79,7 @@ WHERE kp.user_id = $1
 ORDER BY rs.started_at ASC;
 
 -- name: ListCompletedPersonalPlanTimes :many
-SELECT completed_at
+SELECT id, completed_at
 FROM khatam_plans
 WHERE user_id = $1
   AND status = 'completed'

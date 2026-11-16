@@ -104,6 +104,8 @@ func (r *milestoneRepository) ListCompletedSchedules(ctx context.Context, tx dat
 		}
 
 		ranges = append(ranges, entity.ScheduleRange{
+			PlanID:     uuid.UUID(row.PlanID.Bytes).String(),
+			PlanStatus: row.PlanStatus,
 			StartSurah: start.Surah,
 			StartVerse: start.Verse,
 			EndSurah:   end.Surah,
@@ -112,20 +114,6 @@ func (r *milestoneRepository) ListCompletedSchedules(ctx context.Context, tx dat
 	}
 
 	return ranges, nil
-}
-
-func (r *milestoneRepository) CountCompletedPlans(ctx context.Context, tx database.Tx, userID string) (int, error) {
-	id, err := parseUUID(userID)
-	if err != nil {
-		return 0, err
-	}
-
-	count, err := generated.New(tx.PgxTx()).CountCompletedPersonalPlans(ctx, id)
-	if err != nil {
-		return 0, err
-	}
-
-	return int(count), nil
 }
 
 func (r *milestoneRepository) GetLongestStreak(ctx context.Context, tx database.Tx, userID string) (int, error) {
@@ -180,7 +168,7 @@ func (r *milestoneRepository) ListPersonalSessionStarts(ctx context.Context, tx 
 	return starts, nil
 }
 
-func (r *milestoneRepository) ListCompletedPlanTimes(ctx context.Context, tx database.Tx, userID string) ([]time.Time, error) {
+func (r *milestoneRepository) ListCompletedPlanTimes(ctx context.Context, tx database.Tx, userID string) ([]entity.CompletedPlan, error) {
 	id, err := parseUUID(userID)
 	if err != nil {
 		return nil, err
@@ -191,14 +179,19 @@ func (r *milestoneRepository) ListCompletedPlanTimes(ctx context.Context, tx dat
 		return nil, err
 	}
 
-	times := make([]time.Time, 0, len(rows))
+	plans := make([]entity.CompletedPlan, 0, len(rows))
 	for _, row := range rows {
-		if row.Valid {
-			times = append(times, row.Time)
+		if !row.CompletedAt.Valid {
+			continue
 		}
+
+		plans = append(plans, entity.CompletedPlan{
+			PlanID:      uuid.UUID(row.ID.Bytes).String(),
+			CompletedAt: row.CompletedAt.Time,
+		})
 	}
 
-	return times, nil
+	return plans, nil
 }
 
 func (r *milestoneRepository) ListTrophies(ctx context.Context, tx database.Tx, userID string) ([]entity.SpecialTrophy, error) {

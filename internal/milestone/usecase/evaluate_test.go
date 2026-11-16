@@ -13,11 +13,10 @@ import (
 type fakeRepository struct {
 	rollup   entity.Rollup
 	ranges   []entity.ScheduleRange
-	khatam   int
 	longest  int
 	created  time.Time
 	sessions []time.Time
-	plans    []time.Time
+	plans    []entity.CompletedPlan
 	trophies map[string]time.Time
 }
 
@@ -38,10 +37,6 @@ func (f *fakeRepository) ListCompletedSchedules(context.Context, database.Tx, st
 	return f.ranges, nil
 }
 
-func (f *fakeRepository) CountCompletedPlans(context.Context, database.Tx, string) (int, error) {
-	return f.khatam, nil
-}
-
 func (f *fakeRepository) GetLongestStreak(context.Context, database.Tx, string) (int, error) {
 	return f.longest, nil
 }
@@ -54,7 +49,7 @@ func (f *fakeRepository) ListPersonalSessionStarts(context.Context, database.Tx,
 	return f.sessions, nil
 }
 
-func (f *fakeRepository) ListCompletedPlanTimes(context.Context, database.Tx, string) ([]time.Time, error) {
+func (f *fakeRepository) ListCompletedPlanTimes(context.Context, database.Tx, string) ([]entity.CompletedPlan, error) {
 	return f.plans, nil
 }
 
@@ -135,6 +130,7 @@ func TestFirstCompletionStillEmitsBadges(t *testing.T) {
 	startSurah, startVerse, _ := quranpkg.JuzStart(1)
 	nextSurah, nextVerse, _ := quranpkg.JuzStart(2)
 	repo.ranges = []entity.ScheduleRange{{
+		PlanID:     "plan-1",
 		StartSurah: startSurah,
 		StartVerse: startVerse,
 		EndSurah:   nextSurah,
@@ -164,6 +160,7 @@ func TestEvaluateCompletionCountsJuzAndActivity(t *testing.T) {
 			BackfilledAt: backfilled(),
 		},
 		ranges: []entity.ScheduleRange{{
+			PlanID:     "plan-1",
 			StartSurah: startSurah,
 			StartVerse: startVerse,
 			EndSurah:   nextSurah,

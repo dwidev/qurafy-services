@@ -6916,7 +6916,7 @@ dikenal di response wajib diabaikan klien.
 | `juzCompleted` | Jumlah juz tuntas, 0–30. Dihitung dari cakupan ayat jadwal `completed`, lintas plan. |
 | `completedJuz` | Nomor juz tuntas, urut naik, tanpa duplikat. Selalu array. |
 | `schedulesCompleted` | Jumlah jadwal personal `completed` seumur hidup; bukan jumlah sesi. |
-| `khatamCount` | Jumlah plan personal `completed`, termasuk khatam berulang. |
+| `khatamCount` | Jumlah plan personal yang menutup seluruh 30 juz dalam plan itu, termasuk khatam berulang. Plan Juz 20–An-Nas tidak dihitung khatam penuh. |
 | `longestStreakDays` | Rekor hari berturut-turut dengan aktivitas bacaan personal. Bukan `currentStreak`. |
 | `specialUnlocked` | Koleksi langka yang sudah terbuka; selalu array. |
 

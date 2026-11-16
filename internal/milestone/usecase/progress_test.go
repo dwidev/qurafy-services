@@ -52,6 +52,40 @@ func TestCompletedJuzRequiresEveryVerse(t *testing.T) {
 	}
 }
 
+func TestFullKhatamRequiresOnePlanToCoverThirtyJuz(t *testing.T) {
+	firstSurah, firstVerse, _ := quranpkg.JuzStart(1)
+	juz20Surah, juz20Verse, _ := quranpkg.JuzStart(20)
+
+	full := entity.ScheduleRange{PlanID: "full", PlanStatus: "completed", StartSurah: firstSurah, StartVerse: firstVerse, EndSurah: 114, EndVerse: 6}
+	partial := entity.ScheduleRange{PlanID: "partial", PlanStatus: "completed", StartSurah: juz20Surah, StartVerse: juz20Verse, EndSurah: 114, EndVerse: 6}
+
+	if got := fullKhatamCount([]entity.ScheduleRange{partial}); got != 0 {
+		t.Fatalf("Juz 20–An-Nas counted as khatam: %d", got)
+	}
+
+	if got := fullKhatamCount([]entity.ScheduleRange{full}); got != 1 {
+		t.Fatalf("full plan count = %d, want 1", got)
+	}
+
+	if got := fullKhatamCount([]entity.ScheduleRange{full, partial}); got != 1 {
+		t.Fatalf("one full + one partial count = %d, want 1", got)
+	}
+
+	// A full Quran split across two plans is not a full khatam plan; the juz
+	// still count toward the lifetime shelf.
+	splitIndex, _ := quranpkg.GlobalVerseIndex(114, 6)
+	mid := splitIndex / 2
+	midSurah, midVerse, _ := quranpkg.VerseFromGlobalIndex(mid)
+	afterSurah, afterVerse, _ := quranpkg.VerseFromGlobalIndex(mid + 1)
+
+	firstHalf := entity.ScheduleRange{PlanID: "a", PlanStatus: "completed", StartSurah: firstSurah, StartVerse: firstVerse, EndSurah: midSurah, EndVerse: midVerse}
+	secondHalf := entity.ScheduleRange{PlanID: "b", PlanStatus: "completed", StartSurah: afterSurah, StartVerse: afterVerse, EndSurah: 114, EndVerse: 6}
+
+	if got := fullKhatamCount([]entity.ScheduleRange{firstHalf, secondHalf}); got != 0 {
+		t.Fatalf("split khatam counted as full plan: %d", got)
+	}
+}
+
 func TestUnlockedBetweenUsesCatalogOrder(t *testing.T) {
 	old := entity.Rollup{}
 	next := entity.Rollup{

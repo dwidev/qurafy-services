@@ -109,8 +109,14 @@ mendapat lencana juz itu.
 
 ### 4.3 `khatamCount`
 
-- Jumlah plan personal berstatus `completed` (khatam 30 juz), termasuk
-  pengulangan.
+- Jumlah plan personal yang **seluruh 30 juznya tercakup jadwal `completed`
+  dalam plan itu**, termasuk pengulangan.
+- Plan yang dimulai dari Juz 20 dan selesai di An-Nas **tidak** dihitung khatam
+  penuh; juz 20–30 tetap menambah `juzCompleted`.
+- Khatam yang dipecah ke beberapa plan tidak menambah `khatamCount`, meskipun
+  total juz unik seumur hidup bisa mencapai 30.
+- Konsekuensinya, `juz_30` bisa terbuka dari gabungan beberapa plan, sedangkan
+  `khatam_1` hanya dari satu plan yang menutup 30 juz.
 - Tidak pernah berkurang saat plan diarsipkan.
 
 ### 4.4 `longestStreakDays`
@@ -265,6 +271,8 @@ Aturan:
 - [ ] Plan dibatalkan/diregenerasi tidak menurunkan `juzCompleted`,
       `schedulesCompleted`, atau `khatamCount`.
 - [ ] Sesi parsial tidak menambah juz.
+- [ ] Plan Juz 20–An-Nas menambah juz 20–30 tetapi tidak menambah `khatamCount`.
+- [ ] Khatam yang dipecah ke beberapa plan tidak menambah `khatamCount`.
 - [ ] Hari jeda tidak memutus `longestStreakDays`.
 - [ ] Bacaan grup tidak menambah metrik mana pun.
 - [ ] Batas hari mengikuti `X-Timezone`, bukan UTC.

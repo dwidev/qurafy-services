@@ -40,10 +40,19 @@ type Rollup struct {
 
 // ScheduleRange is one completed personal schedule's verse interval.
 type ScheduleRange struct {
+	PlanID     string
+	PlanStatus string
 	StartSurah int
 	StartVerse int
 	EndSurah   int
 	EndVerse   int
+}
+
+// CompletedPlan is a finished plan and when it was completed. Milestone uses
+// it only for the Ramadan khatam window.
+type CompletedPlan struct {
+	PlanID      string
+	CompletedAt time.Time
 }
 
 // SessionEvent is emitted after a personal reading session is written.

@@ -17,11 +17,10 @@ type Repository interface {
 	SaveRollup(ctx context.Context, tx database.Tx, rollup entity.Rollup) error
 
 	ListCompletedSchedules(ctx context.Context, tx database.Tx, userID string) ([]entity.ScheduleRange, error)
-	CountCompletedPlans(ctx context.Context, tx database.Tx, userID string) (int, error)
 	GetLongestStreak(ctx context.Context, tx database.Tx, userID string) (int, error)
 	GetUserCreatedAt(ctx context.Context, tx database.Tx, userID string) (time.Time, error)
 	ListPersonalSessionStarts(ctx context.Context, tx database.Tx, userID string) ([]time.Time, error)
-	ListCompletedPlanTimes(ctx context.Context, tx database.Tx, userID string) ([]time.Time, error)
+	ListCompletedPlanTimes(ctx context.Context, tx database.Tx, userID string) ([]entity.CompletedPlan, error)
 
 	ListTrophies(ctx context.Context, tx database.Tx, userID string) ([]entity.SpecialTrophy, error)
 	AddTrophy(ctx context.Context, tx database.Tx, userID, code string, unlockedAt time.Time) (bool, error)

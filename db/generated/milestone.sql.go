@@ -11,20 +11,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const countCompletedPersonalPlans = `-- name: CountCompletedPersonalPlans :one
-SELECT COUNT(*)::int AS count
-FROM khatam_plans
-WHERE user_id = $1
-  AND status = 'completed'
-`
-
-func (q *Queries) CountCompletedPersonalPlans(ctx context.Context, userID pgtype.UUID) (int32, error) {
-	row := q.db.QueryRow(ctx, countCompletedPersonalPlans, userID)
-	var count int32
-	err := row.Scan(&count)
-	return count, err
-}
-
 const createMilestoneRollupIfMissing = `-- name: CreateMilestoneRollupIfMissing :exec
 INSERT INTO user_milestone_rollups (user_id)
 VALUES ($1)
@@ -111,7 +97,7 @@ func (q *Queries) InsertMilestoneTrophy(ctx context.Context, arg InsertMilestone
 }
 
 const listCompletedPersonalPlanTimes = `-- name: ListCompletedPersonalPlanTimes :many
-SELECT completed_at
+SELECT id, completed_at
 FROM khatam_plans
 WHERE user_id = $1
   AND status = 'completed'
@@ -119,19 +105,24 @@ WHERE user_id = $1
 ORDER BY completed_at ASC
 `
 
-func (q *Queries) ListCompletedPersonalPlanTimes(ctx context.Context, userID pgtype.UUID) ([]pgtype.Timestamptz, error) {
+type ListCompletedPersonalPlanTimesRow struct {
+	ID          pgtype.UUID
+	CompletedAt pgtype.Timestamptz
+}
+
+func (q *Queries) ListCompletedPersonalPlanTimes(ctx context.Context, userID pgtype.UUID) ([]ListCompletedPersonalPlanTimesRow, error) {
 	rows, err := q.db.Query(ctx, listCompletedPersonalPlanTimes, userID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []pgtype.Timestamptz
+	var items []ListCompletedPersonalPlanTimesRow
 	for rows.Next() {
-		var completed_at pgtype.Timestamptz
-		if err := rows.Scan(&completed_at); err != nil {
+		var i ListCompletedPersonalPlanTimesRow
+		if err := rows.Scan(&i.ID, &i.CompletedAt); err != nil {
 			return nil, err
 		}
-		items = append(items, completed_at)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -141,6 +132,8 @@ func (q *Queries) ListCompletedPersonalPlanTimes(ctx context.Context, userID pgt
 
 const listCompletedScheduleRanges = `-- name: ListCompletedScheduleRanges :many
 SELECT
+    ps.plan_id,
+    kp.status AS plan_status,
     ps.start_position,
     ps.end_position
 FROM plan_schedules ps
@@ -150,6 +143,8 @@ WHERE kp.user_id = $1
 `
 
 type ListCompletedScheduleRangesRow struct {
+	PlanID        pgtype.UUID
+	PlanStatus    string
 	StartPosition []byte
 	EndPosition   []byte
 }
@@ -163,7 +158,12 @@ func (q *Queries) ListCompletedScheduleRanges(ctx context.Context, userID pgtype
 	var items []ListCompletedScheduleRangesRow
 	for rows.Next() {
 		var i ListCompletedScheduleRangesRow
-		if err := rows.Scan(&i.StartPosition, &i.EndPosition); err != nil {
+		if err := rows.Scan(
+			&i.PlanID,
+			&i.PlanStatus,
+			&i.StartPosition,
+			&i.EndPosition,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

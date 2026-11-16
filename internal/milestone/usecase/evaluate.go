@@ -73,12 +73,7 @@ func (s *Service) EvaluateCompletion(ctx context.Context, tx database.Tx, event 
 
 	rollup.CompletedJuz = completedJuz(ranges)
 	rollup.SchedulesCompleted = len(ranges)
-
-	khatam, err := s.repo.CountCompletedPlans(ctx, tx, event.UserID)
-	if err != nil {
-		return entity.Overlay{}, err
-	}
-	rollup.KhatamCount = khatam
+	rollup.KhatamCount = fullKhatamCount(ranges)
 
 	longest, err := s.repo.GetLongestStreak(ctx, tx, event.UserID)
 	if err != nil {
@@ -107,7 +102,9 @@ func (s *Service) EvaluateCompletion(ctx context.Context, tx database.Tx, event 
 
 	if inRamadan(completedAt, loc) {
 		candidates["ramadan_presence_2027"] = completedAt
-		if event.IsPlanCompleted {
+		// Hanya plan yang benar-benar menutup 30 juz yang boleh membuka trofi
+		// khatam Ramadan; plan Juz 20–An-Nas bukan khatam penuh.
+		if event.IsPlanCompleted && rollup.KhatamCount > previous.KhatamCount {
 			candidates["ramadan_khatam_2027"] = completedAt
 		}
 	}
@@ -137,12 +134,7 @@ func (s *Service) backfill(ctx context.Context, tx database.Tx, rollup *entity.R
 
 	rollup.CompletedJuz = completedJuz(ranges)
 	rollup.SchedulesCompleted = len(ranges)
-
-	khatam, err := s.repo.CountCompletedPlans(ctx, tx, rollup.UserID)
-	if err != nil {
-		return err
-	}
-	rollup.KhatamCount = khatam
+	rollup.KhatamCount = fullKhatamCount(ranges)
 
 	longest, err := s.repo.GetLongestStreak(ctx, tx, rollup.UserID)
 	if err != nil {
@@ -181,11 +173,15 @@ func (s *Service) backfill(ctx context.Context, tx database.Tx, rollup *entity.R
 		return err
 	}
 
-	for _, completedAt := range completedPlans {
-		if inRamadan(completedAt, loc) {
-			if _, seen := candidates["ramadan_khatam_2027"]; !seen {
-				candidates["ramadan_khatam_2027"] = completedAt
-			}
+	fullPlans := fullKhatamPlans(ranges)
+
+	for _, plan := range completedPlans {
+		if !fullPlans[plan.PlanID] || !inRamadan(plan.CompletedAt, loc) {
+			continue
+		}
+
+		if _, seen := candidates["ramadan_khatam_2027"]; !seen {
+			candidates["ramadan_khatam_2027"] = plan.CompletedAt
 		}
 	}
 

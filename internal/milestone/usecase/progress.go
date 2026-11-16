@@ -84,6 +84,37 @@ func completedJuz(ranges []entity.ScheduleRange) []int {
 	return completed
 }
 
+// fullKhatamPlans returns the plans whose own completed schedules cover all
+// 30 juz. A plan that only reads Juz 20–An-Nas is not a full khatam, even
+// though its juz still count toward the lifetime shelf.
+func fullKhatamPlans(ranges []entity.ScheduleRange) map[string]bool {
+	byPlan := make(map[string][]entity.ScheduleRange)
+
+	for _, r := range ranges {
+		byPlan[r.PlanID] = append(byPlan[r.PlanID], r)
+	}
+
+	full := make(map[string]bool, len(byPlan))
+
+	for planID, planRanges := range byPlan {
+		// A cancelled plan can keep fully-read schedules; it must still not
+		// count as a khatam.
+		if planRanges[0].PlanStatus != "completed" {
+			continue
+		}
+
+		if len(completedJuz(planRanges)) == 30 {
+			full[planID] = true
+		}
+	}
+
+	return full
+}
+
+func fullKhatamCount(ranges []entity.ScheduleRange) int {
+	return len(fullKhatamPlans(ranges))
+}
+
 func juzStartIndex(juz int) (int, bool) {
 	surah, verse, err := quranpkg.JuzStart(juz)
 	if err != nil {
