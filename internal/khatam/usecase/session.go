@@ -166,6 +166,8 @@ func (s *Service) CreateSession(ctx context.Context, input CreateSessionInput) (
 	if input.RequestID != nil && *input.RequestID != "" && s.cache != nil {
 		idempotencyKey := "idempotency:" + *input.RequestID
 		if exists, exErr := s.cache.Exists(ctx, idempotencyKey); exErr == nil && exists {
+			milestone := s.milestoneProgress(ctx, input.UserID)
+
 			return entity.CreateSessionResult{
 				ScheduleID:     input.ScheduleID,
 				SessionNumber:  sessionNumber,
@@ -174,6 +176,7 @@ func (s *Service) CreateSession(ctx context.Context, input CreateSessionInput) (
 				Duration:       timeutil.NewDuration(duration),
 				CreatedAt:      time.Now(),
 				SessionSummary: ComputeSessionSummary(existingSessions),
+				Milestone:      milestone,
 			}, nil
 		}
 	}
@@ -229,6 +232,7 @@ func (s *Service) CreateSession(ctx context.Context, input CreateSessionInput) (
 	}
 
 	var created entity.ReadingSession
+	var milestoneOverlay *entity.MilestoneOverlay
 	if s.tx != nil {
 		txn, txErr := s.tx.BeginTx(ctx)
 		if txErr != nil {
@@ -241,6 +245,12 @@ func (s *Service) CreateSession(ctx context.Context, input CreateSessionInput) (
 			ktx = s.newTx(txn)
 		} else {
 			ktx = repository.NewKhatamTx(txn.PgxTx())
+		}
+
+		if s.milestones != nil && planFound && plan.UserID != "" {
+			if mErr := s.milestones.Prepare(ctx, txn, plan.UserID); mErr != nil {
+				return entity.CreateSessionResult{}, fmt.Errorf("prepare milestone: %w", mErr)
+			}
 		}
 
 		var cErr error
@@ -258,6 +268,18 @@ func (s *Service) CreateSession(ctx context.Context, input CreateSessionInput) (
 					"schedule_id", input.ScheduleID,
 					"error", rollErr,
 				)
+			}
+
+			if s.milestones != nil {
+				overlay, mErr := s.milestones.EvaluateSession(ctx, txn, entity.MilestoneSessionEvent{
+					UserID:    plan.UserID,
+					StartedAt: input.StartedAt,
+				})
+				if mErr != nil {
+					return entity.CreateSessionResult{}, fmt.Errorf("evaluate milestone: %w", mErr)
+				}
+
+				milestoneOverlay = &overlay
 			}
 		}
 
@@ -295,6 +317,7 @@ func (s *Service) CreateSession(ctx context.Context, input CreateSessionInput) (
 		// Ringkasan dihitung dari sesi yang tersimpan SEBELUM sesi ini plus sesi
 		// yang baru dibuat, jadi resumePosition langsung menunjuk ayat berikutnya.
 		SessionSummary: ComputeSessionSummary(allSessions),
+		Milestone:      milestoneOverlay,
 	}, nil
 }
 

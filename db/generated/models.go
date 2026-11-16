@@ -541,6 +541,16 @@ type UserDevice struct {
 	UpdatedAt     pgtype.Timestamptz
 }
 
+type UserMilestoneRollup struct {
+	UserID             pgtype.UUID
+	CompletedJuz       []int32
+	SchedulesCompleted int32
+	KhatamCount        int32
+	LongestStreakDays  int32
+	BackfilledAt       pgtype.Timestamptz
+	UpdatedAt          pgtype.Timestamptz
+}
+
 type UserReadingStreak struct {
 	UserID               pgtype.UUID
 	CurrentStreak        int32
@@ -605,6 +615,12 @@ type UserSetting struct {
 	ShowTransliteration bool
 	ShowTajweed         bool
 	UpdatedAt           pgtype.Timestamptz
+}
+
+type UserSpecialTrophy struct {
+	UserID     pgtype.UUID
+	Code       string
+	UnlockedAt pgtype.Timestamptz
 }
 
 type Verse struct {

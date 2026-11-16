@@ -106,6 +106,10 @@ Business rule di balik tiap endpoint (kenapa suatu validasi ada, bagaimana cara 
   - [8.1 Get Global Analytics](#81-get-global-analytics)
   - [8.2 Analytics Tahunan (`overview.type = "yearly"`)](#82-analytics-tahunan-overviewtype--yearly)
   - [8.3 Get Weekly Recap](#83-get-weekly-recap)
+- [13. Milestones (`/api/v1/milestones`)](#13-milestones-apiv1milestones)
+  - [13.1 Katalog lencana](#131-katalog-lencana)
+  - [13.2 `GET /api/v1/milestones`](#132-get-apiv1milestones)
+  - [13.3 Blok `milestone` pada response sesi](#133-blok-milestone-pada-response-sesi)
 - [11. Calendar (`/api/v1/calendar`)](#11-calendar-apiv1calendar)
   - [11.0 Aturan data bersama](#110-aturan-data-bersama)
   - [11.1 `GET /api/v1/calendar` — Kalender Bulanan](#111-get-apiv1calendar--kalender-bulanan)
@@ -1748,12 +1752,21 @@ _(Catatan: `plan.status` pada response create mengikuti aturan status turunan ya
         "surahNameId": "Al-Baqarah",
         "surahNameArabic": "البقرة"
       }
+    },
+    "milestone": {
+      "newlyUnlocked": ["streak_10"],
+      "juzCompleted": 0,
+      "schedulesCompleted": 3,
+      "khatamCount": 0,
+      "longestStreakDays": 10
     }
   }
 }
 ```
 
 `sessionSummary` adalah ringkasan seluruh sesi schedule ini SETELAH sesi yang baru disimpan, sehingga mobile bisa langsung memperbarui posisi lanjut baca tanpa memanggil ulang endpoint riwayat. `resumePosition` menunjuk ayat setelah posisi akhir terjauh — `null` bila bacaan sudah sampai ayat terakhir Al-Qur'an.
+
+`milestone.newlyUnlocked` hanya berisi trofi yang baru terbuka pada aksi ini; replay `requestId` mengembalikan array kosong. `CreateSession` dapat membuka `streak_*` dan koleksi langka berbasis waktu, sedangkan `juz_*`, `activity_*`, dan `khatam_*` baru terbuka lewat endpoint complete.
 
 _(Catatan: `durationSeconds` **minimal 60 detik**. Sesi di bawah satu menit ditolak — bukan diterima lalu dibulatkan — karena baris seperti itu tetap menandai hari sebagai aktif padahal tampil sebagai "0 menit" di riwayat dan rekap. Bila `durationSeconds` tidak dikirim, durasi dihitung dari `startedAt`–`endedAt` dan tunduk pada ambang yang sama. Batas atas tetap 24 jam.)_
 
@@ -1921,10 +1934,19 @@ _(Catatan: `durationSeconds` **minimal 60 detik**, sama seperti `POST /schedules
       "encryptedContent": "U2FsdGVkX1+vupppZksvRf5pq5g5XjFRIipRkw++0019uqYsXIPL...",
       "encryptionIv": "dGVzdC1pdi12YWx1ZQ==",
       "createdAt": "2026-09-06T12:30:00Z"
+    },
+    "milestone": {
+      "newlyUnlocked": ["juz_1", "activity_1"],
+      "juzCompleted": 1,
+      "schedulesCompleted": 1,
+      "khatamCount": 0,
+      "longestStreakDays": 10
     }
   }
 }
 ```
+
+`milestone.newlyUnlocked` memuat trofi yang baru terbuka karena penyelesaian jadwal ini. Replay `requestId` mengembalikan array kosong. `juz_*`, `activity_*`, dan `khatam_*` dievaluasi di sini; `khatam_*` hanya terbuka saat plan mencapai khatam penuh.
 
 ---
 
@@ -6806,6 +6828,128 @@ Habit `derived_tilawah` menyintesis `entries` dari aktivitas bacaan; pagination 
 
 ---
 
+## 13. Milestones (`/api/v1/milestones`)
+
+Milestone adalah angka **seumur hidup** dan tersedia untuk **Free**. Endpoint ini
+tidak boleh memakai gating Pro dan tidak boleh mengembalikan
+`ANALYTICS_PRO_REQUIRED`. Aturan bisnis: `BR-MILESTONE-1 … BR-MILESTONE-13`.
+
+### 13.1 Katalog lencana
+
+Backend hanya memakai `code`, `family`, dan `target` untuk menentukan lencana
+yang baru terbuka. `title`, `tier`, dan `shape` adalah milik aplikasi; kode
+bersifat permanen dan tidak boleh diubah/dihapus setelah dirilis. Kode tak
+dikenal di response wajib diabaikan klien.
+
+| Code | Family | Target | Title | Tier | Shape |
+| --- | --- | --- | --- | --- | --- |
+| `juz_1` | juz | 1 | 1 juz | common | shield |
+| `juz_5` | juz | 5 | 5 juz | common | shield |
+| `juz_10` | juz | 10 | 10 juz | rare | octagon |
+| `juz_15` | juz | 15 | 15 juz | rare | octagon |
+| `juz_20` | juz | 20 | 20 juz | epic | rosette |
+| `juz_25` | juz | 25 | 25 juz | mythic | star |
+| `juz_30` | juz | 30 | Khatam | legendary | crown |
+| `activity_1` | activity | 1 | 1 jadwal | common | shield |
+| `activity_10` | activity | 10 | 10 jadwal | common | shield |
+| `activity_25` | activity | 25 | 25 jadwal | common | shield |
+| `activity_50` | activity | 50 | 50 jadwal | common | shield |
+| `activity_75` | activity | 75 | 75 jadwal | common | shield |
+| `activity_100` | activity | 100 | 100 jadwal | rare | octagon |
+| `activity_150` | activity | 150 | 150 jadwal | rare | octagon |
+| `activity_200` | activity | 200 | 200 jadwal | rare | octagon |
+| `activity_250` | activity | 250 | 250 jadwal | epic | rosette |
+| `activity_300` | activity | 300 | 300 jadwal | epic | rosette |
+| `activity_400` | activity | 400 | 400 jadwal | mythic | star |
+| `activity_500` | activity | 500 | 500 jadwal | legendary | crown |
+| `activity_600` | activity | 600 | 600 jadwal | legendary | dome |
+| `activity_700` | activity | 700 | 700 jadwal | legendary | mihrab |
+| `activity_800` | activity | 800 | 800 jadwal | legendary | lantern |
+| `activity_900` | activity | 900 | 900 jadwal | legendary | shamsa |
+| `activity_1000` | activity | 1000 | 1000 jadwal | legendary | tripleCrown |
+| `streak_10` | streak | 10 | 10 hari streak | common | shield |
+| `streak_20` | streak | 20 | 20 hari streak | rare | octagon |
+| `streak_30` | streak | 30 | 30 hari streak | rare | octagon |
+| `streak_40` | streak | 40 | 40 hari streak | epic | rosette |
+| `streak_50` | streak | 50 | 50 hari streak | epic | rosette |
+| `streak_75` | streak | 75 | 75 hari streak | mythic | star |
+| `streak_100` | streak | 100 | 100 hari streak | legendary | tripleCrown |
+| `khatam_1` | khatam | 1 | Khatam ke-1 | common | shield |
+| `khatam_2` | khatam | 2 | Khatam ke-2 | rare | octagon |
+| `khatam_3` | khatam | 3 | Khatam ke-3 | rare | octagon |
+| `khatam_5` | khatam | 5 | Khatam ke-5 | epic | rosette |
+| `khatam_7` | khatam | 7 | Khatam ke-7 | mythic | star |
+| `khatam_8` | khatam | 8 | Khatam ke-8 | legendary | crown |
+| `khatam_10` | khatam | 10 | Khatam ke-10 | legendary | tripleCrown |
+| `pioneer_2026` | special | — | Perintis 2026 | mythic | shamsa |
+| `ramadan_khatam_2027` | special | — | Khatam Ramadan 2027 | legendary | dome |
+| `dawn_guard` | special | — | Penjaga Fajar | epic | lantern |
+| `night_guard` | special | — | Penjaga Malam | epic | mihrab |
+| `ramadan_presence_2027` | special | — | Ramadan 2027 | rare | ketupat |
+
+### 13.2 `GET /api/v1/milestones`
+
+- **Auth:** API Security Headers + Bearer Token.
+- **Tier:** Free (tanpa gating Pro).
+- **Query/pagination:** tidak ada.
+- **Header:** `X-Timezone` opsional, menentukan batas hari streak.
+
+```json
+{
+  "code": "200",
+  "message": "success",
+  "data": {
+    "juzCompleted": 8,
+    "completedJuz": [1, 2, 3, 4, 5, 6, 7, 8],
+    "schedulesCompleted": 42,
+    "khatamCount": 1,
+    "longestStreakDays": 30,
+    "specialUnlocked": [
+      { "code": "pioneer_2026", "unlockedAt": "2026-01-14T03:00:00Z" }
+    ]
+  }
+}
+```
+
+| Field | Catatan |
+| --- | --- |
+| `juzCompleted` | Jumlah juz tuntas, 0–30. Dihitung dari cakupan ayat jadwal `completed`, lintas plan. |
+| `completedJuz` | Nomor juz tuntas, urut naik, tanpa duplikat. Selalu array. |
+| `schedulesCompleted` | Jumlah jadwal personal `completed` seumur hidup; bukan jumlah sesi. |
+| `khatamCount` | Jumlah plan personal `completed`, termasuk khatam berulang. |
+| `longestStreakDays` | Rekor hari berturut-turut dengan aktivitas bacaan personal. Bukan `currentStreak`. |
+| `specialUnlocked` | Koleksi langka yang sudah terbuka; selalu array. |
+
+Error: `401 UNAUTHORIZED`, `500 INTERNAL_ERROR`.
+
+### 13.3 Blok `milestone` pada response sesi
+
+Response `POST /api/v1/tracker/khatam/schedules/:id/sessions` (§3.10) dan
+`POST /api/v1/tracker/khatam/schedules/:id/complete` (§3.12) membawa field
+tambahan `milestone`:
+
+```json
+"milestone": {
+  "newlyUnlocked": ["juz_1", "streak_10"],
+  "juzCompleted": 6,
+  "schedulesCompleted": 12,
+  "khatamCount": 1,
+  "longestStreakDays": 30
+}
+```
+
+- `newlyUnlocked` hanya berisi lencana yang **baru terbuka pada aksi itu**,
+  termasuk kode `special`. Urut katalog: juz, activity, streak, khatam, special.
+- Replay `requestId` yang sama mengembalikan `newlyUnlocked: []` dan progres
+  saat ini; overlay tidak boleh muncul dua kali.
+- `CreateSession` dapat membuka `streak_*` dan koleksi langka berbasis waktu.
+  `juz_*`, `activity_*`, dan `khatam_*` baru terbuka lewat `Complete`.
+- `schedulesCompleted` dan `khatamCount` tidak berubah pada `CreateSession`.
+- Blok ini tidak mengirim `specialUnlocked` penuh dan tidak mengirim
+  `completedJuz`.
+
+---
+
 ## 9. Endpoint Summary
 
 ```http
@@ -6859,6 +7003,9 @@ GET  /api/v1/tracker/khatam/plans/:id/schedules
 GET  /api/v1/tracker/khatam/schedules/:id/sessions
 POST /api/v1/tracker/khatam/schedules/:id/sessions
 POST /api/v1/tracker/khatam/schedules/:id/complete
+
+# Milestones (Free)
+GET  /api/v1/milestones
 
 # User Settings
 GET   /api/v1/settings

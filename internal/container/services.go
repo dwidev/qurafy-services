@@ -19,6 +19,8 @@ import (
 	habitusecase "qurafy-services/internal/habit/usecase"
 	khatamrepo "qurafy-services/internal/khatam/repository"
 	khatamusecase "qurafy-services/internal/khatam/usecase"
+	milestonerepo "qurafy-services/internal/milestone/repository"
+	milestoneusecase "qurafy-services/internal/milestone/usecase"
 	notificationrepo "qurafy-services/internal/notification/repository"
 	notificationusecase "qurafy-services/internal/notification/usecase"
 	quranrepo "qurafy-services/internal/quran/repository"
@@ -55,6 +57,7 @@ type services struct {
 	notification *notificationusecase.Service
 	subscription *subscriptionusecase.Service
 	user         *userusecase.Service
+	milestone    *milestoneusecase.Service
 
 	// Repositori grup dibawa di sini agar group job bisa membaca tabel grup
 	// langsung tanpa harus lewat usecase (group-notifications.md §11.4).
@@ -68,6 +71,7 @@ func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Log
 	redis := infra.redis
 
 	txBeginner := database.NewTxBeginner(dbPool)
+	milestoneService := milestoneusecase.New(milestonerepo.New(), txBeginner)
 
 	firebaseVerifier, err := appfirebase.NewAuthVerifier(infra.firebaseApp)
 	if err != nil {
@@ -80,6 +84,7 @@ func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Log
 	khatamSessionRepo := khatamrepo.NewSessionRepository(dbPool)
 	khatamService := khatamusecase.New(khatamPlanRepo, khatamScheduleRepo, khatamSessionRepo, txBeginner, redis).
 		WithAnalyticsCache(adapter.NewAnalyticsCacheInvalidator(redis)).
+		WithMilestoneRecorder(adapter.NewMilestoneRecorder(milestoneService)).
 		WithLogger(logger)
 
 	// Subscription (tier provider wired into khatam, analytics, recap, reminder)
@@ -211,6 +216,7 @@ func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Log
 		notification: notificationService,
 		subscription: subscriptionService,
 		user:         userService,
+		milestone:    milestoneService,
 
 		groupRepo:          groupRepo,
 		groupMemberRepo:    groupMemberRepo,

@@ -17,6 +17,7 @@ import (
 	"qurafy-services/internal/httpserver"
 	khatamhandler "qurafy-services/internal/khatam/handler"
 	appmiddleware "qurafy-services/internal/middleware"
+	milestonehandler "qurafy-services/internal/milestone/handler"
 	notificationhandler "qurafy-services/internal/notification/handler"
 	quranhandler "qurafy-services/internal/quran/handler"
 	quranhealth "qurafy-services/internal/quran/health"
@@ -45,6 +46,7 @@ type handlers struct {
 	notification *notificationhandler.Handler
 	subscription *subscriptionhandler.Handler
 	user         *userhandler.Handler
+	milestone    *milestonehandler.Handler
 }
 
 func buildHandlers(svc *services, verifier iap.Verifier, logger *slog.Logger) *handlers {
@@ -63,6 +65,7 @@ func buildHandlers(svc *services, verifier iap.Verifier, logger *slog.Logger) *h
 		notification: notificationhandler.New(svc.notification).WithLogger(logger),
 		subscription: subscriptionhandler.New(svc.subscription, verifier, logger),
 		user:         userhandler.New(svc.user),
+		milestone:    milestonehandler.New(svc.milestone),
 	}
 }
 
@@ -180,5 +183,6 @@ func (c *Container) Router(logger *slog.Logger) http.Handler {
 		Notifications:   c.handlers.notification,
 		Subscriptions:   c.handlers.subscription,
 		User:            c.handlers.user,
+		Milestone:       c.handlers.milestone,
 	})
 }

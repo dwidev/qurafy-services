@@ -22,6 +22,20 @@ type AnalyticsCacheInvalidator interface {
 	InvalidateAnalytics(ctx context.Context, userID string) error
 }
 
+// MilestoneRecorder evaluates lifetime trophies inside the reading
+// transaction. Failure is fatal there: an overlay that disagrees with the
+// committed session is worse than a retry.
+type MilestoneRecorder interface {
+	// Prepare backfills the ladder before the event writes, so Evaluate* can
+	// compare against the pre-event snapshot instead of the event itself.
+	Prepare(ctx context.Context, tx database.Tx, userID string) error
+	EvaluateSession(ctx context.Context, tx database.Tx, event entity.MilestoneSessionEvent) (entity.MilestoneOverlay, error)
+	EvaluateCompletion(ctx context.Context, tx database.Tx, event entity.MilestoneCompletionEvent) (entity.MilestoneOverlay, error)
+	// Progress is the read-only fallback for idempotent replays, where no new
+	// trophy may be emitted.
+	Progress(ctx context.Context, userID string) (entity.MilestoneOverlay, error)
+}
+
 // AchievementRecorder records a moment worth celebrating in the notification
 // centre's list.
 //
@@ -50,6 +64,7 @@ type Service struct {
 	tiers          entitlement.Resolver
 	analyticsCache AnalyticsCacheInvalidator
 	achievements   AchievementRecorder
+	milestones     MilestoneRecorder
 	logger         *slog.Logger
 }
 
@@ -100,6 +115,14 @@ func (s *Service) WithAchievementRecorder(recorder AchievementRecorder) *Service
 	return s
 }
 
+// WithMilestoneRecorder wires the lifetime trophy ladder. It is optional so
+// existing usecase tests and deployments without milestones keep working.
+func (s *Service) WithMilestoneRecorder(recorder MilestoneRecorder) *Service {
+	s.milestones = recorder
+
+	return s
+}
+
 // WithLogger swaps the logger used for side effects whose failure is
 // deliberately not fatal. The default is the process logger, so a swallowed
 // achievement or analytics write is not silent.
@@ -128,6 +151,26 @@ func (s *Service) recordKhatamCompleted(ctx context.Context, userID string, plan
 			"error", err,
 		)
 	}
+}
+
+// milestoneProgress is the read-only path used by idempotent replays. It never
+// runs inside a transaction, and a failure must not turn a successful replay
+// into an error; the next GET /milestones will still be correct.
+func (s *Service) milestoneProgress(ctx context.Context, userID string) *entity.MilestoneOverlay {
+	if s.milestones == nil || userID == "" {
+		return nil
+	}
+
+	overlay, err := s.milestones.Progress(ctx, userID)
+	if err != nil {
+		s.logger.ErrorContext(ctx, "read milestone progress failed",
+			"user_id", userID,
+			"error", err,
+		)
+		return nil
+	}
+
+	return &overlay
 }
 
 // recordFirstPlan emits the welcome celebration for a reader's first plan,

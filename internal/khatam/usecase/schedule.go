@@ -191,6 +191,7 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 				IsPlanCompleted: isPlanCompleted,
 				Progress:        progress,
 				Reflection:      existingRef,
+				Milestone:       s.milestoneProgress(ctx, input.UserID),
 			}, nil
 		}
 	}
@@ -302,6 +303,13 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 		ktx = s.newTx(txn)
 	} else {
 		ktx = repository.NewKhatamTx(txn.PgxTx())
+	}
+
+	var milestoneOverlay *entity.MilestoneOverlay
+	if s.milestones != nil && planFound && plan.UserID != "" {
+		if mErr := s.milestones.Prepare(ctx, txn, plan.UserID); mErr != nil {
+			return entity.CompleteScheduleResult{}, fmt.Errorf("prepare milestone: %w", mErr)
+		}
 	}
 
 	closingSessionCreated := false
@@ -425,6 +433,21 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 		}
 	}
 
+	if s.milestones != nil && planFound && plan.UserID != "" {
+		startedAt := input.EndedAt.Add(-time.Duration(input.DurationSeconds) * time.Second)
+		overlay, mErr := s.milestones.EvaluateCompletion(ctx, txn, entity.MilestoneCompletionEvent{
+			UserID:          plan.UserID,
+			StartedAt:       startedAt,
+			CompletedAt:     input.EndedAt,
+			IsPlanCompleted: isPlanCompleted,
+		})
+		if mErr != nil {
+			return entity.CompleteScheduleResult{}, fmt.Errorf("evaluate milestone: %w", mErr)
+		}
+
+		milestoneOverlay = &overlay
+	}
+
 	if err := txn.Commit(ctx); err != nil {
 		return entity.CompleteScheduleResult{}, fmt.Errorf("commit tx: %w", err)
 	}
@@ -455,6 +478,7 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 		IsPlanCompleted: isPlanCompleted,
 		Progress:        progress,
 		Reflection:      savedReflection,
+		Milestone:       milestoneOverlay,
 	}, nil
 }
 

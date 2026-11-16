@@ -177,6 +177,26 @@ Kalender adalah **peta jadwal yang masih berjalan**, bukan riwayat. Aturan di ba
 
 ---
 
+### 5.7 Milestone & Trofi (`BR-MILESTONE`)
+
+> **Spesifikasi teknis** (katalog kode, wire shape, aturan overlay) ada di `docs/features/milestone.md`. Kontrak API final di `api-contract.md` §13.
+
+1. **BR-MILESTONE-1 — Milestone selalu gratis.** Seluruh metrik, tangga trofi, dan koleksi langka tersedia untuk pengguna Free tanpa gating Pro. `GET /milestones` tidak boleh mengembalikan `ANALYTICS_PRO_REQUIRED`; pemisahan dari analytics Pro adalah alasan endpoint ini ada.
+2. **BR-MILESTONE-2 — Angka milestone bersifat seumur hidup dan tidak pernah turun.** `juzCompleted`, `schedulesCompleted`, `khatamCount`, dan `longestStreakDays` hanya boleh naik. Membatalkan, mengarsipkan, atau meregenerasi plan tidak mengurangi angka yang sudah tercapai.
+3. **BR-MILESTONE-3 — Kode lencana adalah kontrak permanen.** Kode yang sudah dirilis tidak boleh diubah atau dihapus; menambah kode baru diperbolehkan. Klien mengabaikan kode yang tidak dikenal, dan backend tidak mengirim judul, tier, bentuk, atau warna.
+4. **BR-MILESTONE-4 — Juz tuntas diukur dari cakupan ayat.** Satu juz dianggap tuntas hanya bila seluruh ayat dalam rentang juz tercakup jadwal personal berstatus `completed`, dihitung lintas plan dan dideduplikasi per nomor juz. Sesi parsial, field `juz` pada satu posisi, atau pembagian halaman tidak cukup.
+5. **BR-MILESTONE-5 — Hanya aktivitas personal yang dihitung.** Sesi dan porsi Khatam Bareng tidak menambah juz, jadwal, khatam, streak, atau koleksi langka. Ini menegaskan `BR-GROUP-12`.
+6. **BR-MILESTONE-6 — `schedulesCompleted` menghitung jadwal, bukan sesi.** Satu jadwal yang dituntaskan menambah satu, berapa pun jumlah sesinya. Plan batal atau regenerasi tidak menghapus hitungan jadwal yang sudah selesai.
+7. **BR-MILESTONE-7 — `khatamCount` menghitung khatam penuh, termasuk pengulangan.** Sumbernya plan personal berstatus `completed`; khatam berulang menambah angka ini meskipun tidak menambah juz unik.
+8. **BR-MILESTONE-8 — Trofi Istiqamah memakai rekor streak, bukan streak berjalan.** Metriknya `longestStreakDays` (hari berturut-turut dengan aktivitas bacaan personal), mengikuti batas hari `X-Timezone`. Memakai `current_streak` akan membuat trofi yang sudah diraih hilang saat streak putus.
+9. **BR-MILESTONE-9 — Koleksi langka permanen dan dievaluasi di server.** Setiap kode disimpan unik per `user_id + code` beserta `unlocked_at`; event berulang tidak membuat duplikat. Jendela fajar, sepertiga malam, dan Ramadan ditentukan server, memakai `startedAt` sesi untuk trofi waktu dan waktu lokal pengguna.
+10. **BR-MILESTONE-10 — Overlay hanya mengirim delta.** Response `POST /schedules/:id/sessions` dan `POST /schedules/:id/complete` boleh membawa `milestone.newlyUnlocked` berisi lencana yang baru terbuka pada aksi itu. Snapshot penuh tetap milik `GET /milestones`; backend tidak mengirim `achieved[]` atau boolean per trofi.
+11. **BR-MILESTONE-11 — Evaluasi milestone atomik dan idempoten.** Rollup dan trofi diperbarui dalam transaksi yang sama dengan sesi/penyelesaian jadwal. Replay `requestId` yang sama wajib mengembalikan `newlyUnlocked: []` dan tidak boleh memunculkan overlay dua kali.
+12. **BR-MILESTONE-12 — Milestone tidak memakai pusat pemberitahuan.** Trofi tidak membuat baris `notification_items`, tidak mengirim push, dan tidak memakai kuota kategori `pencapaian`. Notifikasi pencapaian yang sudah ada tetap berjalan terpisah tanpa saling menekan.
+13. **BR-MILESTONE-13 — Pengguna lama di-backfill sebelum rilis.** Saat fitur dirilis, metrik dihitung dari riwayat yang ada dan `pioneer_2026` diberikan kepada seluruh akun yang dibuat pada 2026, termasuk akun sebelum rilis.
+
+---
+
 ## 6. Garis Merah Langganan (`MR`)
 
 **Prinsip dasar:** Qurafy menganut model freemium berkeadilan — **tidak menjual ibadah dan tidak menjual isi Al-Qur'an.**
@@ -247,6 +267,7 @@ Kalender adalah **peta jadwal yang masih berjalan**, bukan riwayat. Aturan di ba
 | Kartu Ayat | BR-SHARE-1 … BR-SHARE-10 | 10 | §4.1 | `prd-next-phase.md` §9 |
 | Khatam Bareng | BR-GROUP-1 … BR-GROUP-14 | 14 | §5.5 | `prd-next-phase.md` §10 · `features/khatam-group.md` |
 | Kalender & Agenda Harian | BR-CAL-1 … BR-CAL-10 | 10 | §5.6 | `features/calendar.md` · `api-contract.md` §11 |
+| Milestone & Trofi | BR-MILESTONE-1 … BR-MILESTONE-13 | 13 | §5.7 | `features/milestone.md` · `api-contract.md` §13 |
 | Mode Ramadan | BR-RMD-1 … BR-RMD-11 | 11 | §5.1 | `prd-next-phase.md` §11 |
 | Pusat Pemberitahuan | BR-NOTIF-1 … BR-NOTIF-14 | 14 | §7 | `prd-next-phase.md` §12 |
 | Garis merah langganan | MR-1 … MR-21 | 21 | §6 | `subscription-feature-spec.md` |

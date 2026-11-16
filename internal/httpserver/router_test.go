@@ -10,6 +10,7 @@ import (
 
 	grouphandler "qurafy-services/internal/group/handler"
 	khatamhandler "qurafy-services/internal/khatam/handler"
+	milestonehandler "qurafy-services/internal/milestone/handler"
 	recaphandler "qurafy-services/internal/recap/handler"
 	reminderhandler "qurafy-services/internal/reminder/handler"
 	savedversehandler "qurafy-services/internal/savedverse/handler"
@@ -99,6 +100,26 @@ func TestGroupRoutesAreRegistered(t *testing.T) {
 		if response.Code == http.StatusNotFound {
 			t.Errorf("%s %s: 404, route tidak terdaftar", route.method, target)
 		}
+	}
+}
+
+func TestMilestoneRouteIsRegistered(t *testing.T) {
+	router := NewRouter(slog.Default(), Dependencies{
+		DB:              okPinger{},
+		Redis:           okPinger{},
+		Milestone:       milestonehandler.New(nil),
+		AuthMiddleware:  rejectAuth,
+		RateLimiter:     passthrough,
+		JoinRateLimiter: passthrough,
+		BasicAuth:       passthrough,
+	})
+
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/milestones", nil)
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+
+	if response.Code == http.StatusNotFound {
+		t.Fatal("GET /api/v1/milestones: 404, route tidak terdaftar")
 	}
 }
 

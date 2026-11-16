@@ -14,6 +14,7 @@ import (
 	habithandler "qurafy-services/internal/habit/handler"
 	khatamhandler "qurafy-services/internal/khatam/handler"
 	appmiddleware "qurafy-services/internal/middleware"
+	milestonehandler "qurafy-services/internal/milestone/handler"
 	notificationhandler "qurafy-services/internal/notification/handler"
 	quranhandler "qurafy-services/internal/quran/handler"
 	quranhealthhandler "qurafy-services/internal/quran/health/handler"
@@ -54,6 +55,7 @@ type Dependencies struct {
 	Notifications *notificationhandler.Handler
 	Subscriptions *subscriptionhandler.Handler
 	User          *userhandler.Handler
+	Milestone     *milestonehandler.Handler
 	RateLimiter   func(http.Handler) http.Handler
 	// JoinRateLimiter is a stricter limiter on POST /khatam/groups/join. The
 	// display code is short (6 chars, 30 bits), so brute-forcing it must be
@@ -265,6 +267,15 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 			habits.With(dependencies.RateLimiter).Put("/{id}/entries/{date}", dependencies.Habit.SetEntry)
 			habits.Get("/{id}/entries", dependencies.Habit.ListEntries)
 		})
+
+		// Milestone selalu Free: jangan pasang tier gate di sini.
+		if dependencies.Milestone != nil {
+			api.Route("/milestones", func(milestones chi.Router) {
+				milestones.Use(dependencies.AuthMiddleware)
+
+				milestones.Get("/", dependencies.Milestone.Get)
+			})
+		}
 
 		api.Route("/analytics", func(analytics chi.Router) {
 			analytics.Use(dependencies.AuthMiddleware)

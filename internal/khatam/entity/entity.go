@@ -337,6 +337,9 @@ type CreateSessionResult struct {
 	Duration       timeutil.Duration `json:"duration"`
 	CreatedAt      time.Time         `json:"createdAt"`
 	SessionSummary *SessionSummary   `json:"sessionSummary"`
+	// Milestone hanya terisi bila domain milestone terpasang. Memuat lencana
+	// yang baru terbuka pada aksi ini, bukan snapshot penuh.
+	Milestone *MilestoneOverlay `json:"milestone,omitempty"`
 }
 
 type SessionHistoryItem struct {
@@ -395,6 +398,31 @@ type CompleteScheduleResult struct {
 	IsPlanCompleted bool                `json:"isPlanCompleted"`
 	Progress        OverviewProgress    `json:"progress"`
 	Reflection      *ScheduleReflection `json:"reflection,omitempty"`
+	Milestone       *MilestoneOverlay   `json:"milestone,omitempty"`
+}
+
+// MilestoneSessionEvent is the smallest fact the milestone domain needs after
+// a personal session is written.
+type MilestoneSessionEvent struct {
+	UserID    string
+	StartedAt time.Time
+}
+
+// MilestoneCompletionEvent is emitted once a personal schedule is completed.
+type MilestoneCompletionEvent struct {
+	UserID          string
+	StartedAt       time.Time
+	CompletedAt     time.Time
+	IsPlanCompleted bool
+}
+
+// MilestoneOverlay is the delta the mobile app uses to show a trophy overlay.
+type MilestoneOverlay struct {
+	NewlyUnlocked      []string `json:"newlyUnlocked"`
+	JuzCompleted       int      `json:"juzCompleted"`
+	SchedulesCompleted int      `json:"schedulesCompleted"`
+	KhatamCount        int      `json:"khatamCount"`
+	LongestStreakDays  int      `json:"longestStreakDays"`
 }
 
 type OverviewProgress struct {
