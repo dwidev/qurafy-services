@@ -139,6 +139,7 @@ SELECT
     is_pinned,
     source,
     status,
+    start_date,
     reminder_enabled,
     reminder_time,
     created_at,
@@ -169,6 +170,7 @@ func (q *Queries) GetHabit(ctx context.Context, arg GetHabitParams) (Habit, erro
 		&i.IsPinned,
 		&i.Source,
 		&i.Status,
+		&i.StartDate,
 		&i.ReminderEnabled,
 		&i.ReminderTime,
 		&i.CreatedAt,
@@ -192,6 +194,7 @@ SELECT
     is_pinned,
     source,
     status,
+    start_date,
     reminder_enabled,
     reminder_time,
     created_at,
@@ -222,12 +225,34 @@ func (q *Queries) GetHabitByRequestID(ctx context.Context, arg GetHabitByRequest
 		&i.IsPinned,
 		&i.Source,
 		&i.Status,
+		&i.StartDate,
 		&i.ReminderEnabled,
 		&i.ReminderTime,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const habitHasEntryBefore = `-- name: HabitHasEntryBefore :one
+SELECT EXISTS (
+    SELECT 1
+    FROM habit_entries
+    WHERE habit_id = $1 AND entry_date < $2
+)
+`
+
+type HabitHasEntryBeforeParams struct {
+	HabitID   pgtype.UUID
+	EntryDate pgtype.Date
+}
+
+// Guards moving start_date later than progress the user already has.
+func (q *Queries) HabitHasEntryBefore(ctx context.Context, arg HabitHasEntryBeforeParams) (bool, error) {
+	row := q.db.QueryRow(ctx, habitHasEntryBefore, arg.HabitID, arg.EntryDate)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const habitTitleExists = `-- name: HabitTitleExists :one
@@ -281,10 +306,11 @@ INSERT INTO habits (
     is_pinned,
     source,
     status,
+    start_date,
     reminder_enabled,
     reminder_time
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'active', $12, $13
+    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'active', $12, $13, $14
 )
 ON CONFLICT DO NOTHING
 RETURNING
@@ -301,6 +327,7 @@ RETURNING
     is_pinned,
     source,
     status,
+    start_date,
     reminder_enabled,
     reminder_time,
     created_at,
@@ -319,6 +346,7 @@ type InsertHabitParams struct {
 	TargetUnit      string
 	IsPinned        bool
 	Source          string
+	StartDate       pgtype.Date
 	ReminderEnabled bool
 	ReminderTime    pgtype.Text
 }
@@ -336,6 +364,7 @@ func (q *Queries) InsertHabit(ctx context.Context, arg InsertHabitParams) (Habit
 		arg.TargetUnit,
 		arg.IsPinned,
 		arg.Source,
+		arg.StartDate,
 		arg.ReminderEnabled,
 		arg.ReminderTime,
 	)
@@ -354,6 +383,7 @@ func (q *Queries) InsertHabit(ctx context.Context, arg InsertHabitParams) (Habit
 		&i.IsPinned,
 		&i.Source,
 		&i.Status,
+		&i.StartDate,
 		&i.ReminderEnabled,
 		&i.ReminderTime,
 		&i.CreatedAt,
@@ -578,6 +608,7 @@ SELECT
     is_pinned,
     source,
     status,
+    start_date,
     reminder_enabled,
     reminder_time,
     created_at,
@@ -615,6 +646,7 @@ func (q *Queries) ListHabits(ctx context.Context, arg ListHabitsParams) ([]Habit
 			&i.IsPinned,
 			&i.Source,
 			&i.Status,
+			&i.StartDate,
 			&i.ReminderEnabled,
 			&i.ReminderTime,
 			&i.CreatedAt,
@@ -759,8 +791,9 @@ SET
     target_unit = $6,
     is_pinned = $7,
     status = $8,
-    reminder_enabled = $9,
-    reminder_time = $10,
+    start_date = $9,
+    reminder_enabled = $10,
+    reminder_time = $11,
     updated_at = NOW()
 WHERE id = $1 AND user_id = $2
 RETURNING
@@ -777,6 +810,7 @@ RETURNING
     is_pinned,
     source,
     status,
+    start_date,
     reminder_enabled,
     reminder_time,
     created_at,
@@ -792,6 +826,7 @@ type UpdateHabitParams struct {
 	TargetUnit      string
 	IsPinned        bool
 	Status          string
+	StartDate       pgtype.Date
 	ReminderEnabled bool
 	ReminderTime    pgtype.Text
 }
@@ -806,6 +841,7 @@ func (q *Queries) UpdateHabit(ctx context.Context, arg UpdateHabitParams) (Habit
 		arg.TargetUnit,
 		arg.IsPinned,
 		arg.Status,
+		arg.StartDate,
 		arg.ReminderEnabled,
 		arg.ReminderTime,
 	)
@@ -824,6 +860,7 @@ func (q *Queries) UpdateHabit(ctx context.Context, arg UpdateHabitParams) (Habit
 		&i.IsPinned,
 		&i.Source,
 		&i.Status,
+		&i.StartDate,
 		&i.ReminderEnabled,
 		&i.ReminderTime,
 		&i.CreatedAt,

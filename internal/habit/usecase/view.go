@@ -32,7 +32,7 @@ func (s *Service) singleHabitView(ctx context.Context, habit entity.Habit, today
 			return entity.HabitView{}, apperror.Wrap(apperror.ErrInternal, err)
 		}
 
-		return buildDerivedView(habit, activity, streak, from, today), nil
+		return buildDerivedView(habit, activity, streak, from, today, today), nil
 	}
 
 	entries, _, err := s.repo.ListEntries(ctx, habit.ID, from, today, displayWindowDays, 0)
@@ -45,5 +45,5 @@ func (s *Service) singleHabitView(ctx context.Context, habit entity.Habit, today
 		return entity.HabitView{}, apperror.Wrap(apperror.ErrInternal, err)
 	}
 
-	return buildManualView(habit, entries, streaks[habit.ID], from, today), nil
+	return buildManualView(habit, entries, streaks[habit.ID], from, today, today), nil
 }

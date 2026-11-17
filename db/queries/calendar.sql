@@ -90,7 +90,7 @@ WHERE user_id = $1 AND activity_date >= $2 AND activity_date <= $3
 ORDER BY activity_date;
 
 -- name: CalendarListHabitEntries :many
--- Every active manual habit for every date from its local creation date onward,
+-- Every active manual habit for every date from its start_date onward,
 -- left-joined to that date's entry. Dates before the habit existed are skipped,
 -- and a date with no entry still yields a row (value 0). The done flag is decided
 -- in SQL (same rule as ListHabitStreaks); the usecase only labels missed/pending
@@ -115,7 +115,7 @@ JOIN habits h
     ON h.user_id = $1
    AND h.status = 'active'
    AND h.source = 'manual'
-   AND (h.created_at AT TIME ZONE sqlc.arg(tz)::text)::date <= d.entry_date::date
+   AND h.start_date <= d.entry_date::date
 LEFT JOIN habit_entries e
     ON e.habit_id = h.id
    AND e.entry_date = d.entry_date::date

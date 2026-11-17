@@ -240,7 +240,6 @@ func (r *Repository) ListHabitEntries(ctx context.Context, userID string, from, 
 		UserID:   uid,
 		FromDate: date(from),
 		ToDate:   date(to),
-		Tz:       tz,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("calendar list habit entries: %w", err)

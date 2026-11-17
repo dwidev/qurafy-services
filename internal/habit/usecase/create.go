@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"qurafy-services/internal/habit/entity"
 	"qurafy-services/internal/habit/repository"
@@ -22,9 +23,11 @@ type CreateHabitInput struct {
 	TargetUnit      string
 	IsPinned        bool
 	Source          string
+	StartDate       string
 	ReminderEnabled bool
 	ReminderTime    *string
 	Timezone        string
+	Today           time.Time // optional override (tests)
 }
 
 func (s *Service) CreateHabit(ctx context.Context, input CreateHabitInput) (entity.HabitView, error) {
@@ -58,6 +61,13 @@ func (s *Service) CreateHabit(ctx context.Context, input CreateHabitInput) (enti
 	}
 
 	scheduleLabel, err := normalizeScheduleLabel(input.ScheduleLabel)
+	if err != nil {
+		return entity.HabitView{}, err
+	}
+
+	today := s.resolveToday(ctx, input.UserID, input.Timezone, input.Today)
+
+	startDate, err := parseStartDate(input.StartDate, today)
 	if err != nil {
 		return entity.HabitView{}, err
 	}
@@ -106,6 +116,7 @@ func (s *Service) CreateHabit(ctx context.Context, input CreateHabitInput) (enti
 		IsPinned:        input.IsPinned,
 		Source:          source,
 		Status:          entity.StatusActive,
+		StartDate:       startDate,
 		ReminderEnabled: reminderEnabled,
 		ReminderTime:    reminderTime,
 	}
@@ -119,5 +130,5 @@ func (s *Service) CreateHabit(ctx context.Context, input CreateHabitInput) (enti
 		return entity.HabitView{}, apperror.Wrap(apperror.ErrInternal, err)
 	}
 
-	return buildManualView(created, nil, entity.Streak{}, created.CreatedAt, created.CreatedAt), nil
+	return buildManualView(created, nil, entity.Streak{}, created.CreatedAt, created.CreatedAt, today), nil
 }

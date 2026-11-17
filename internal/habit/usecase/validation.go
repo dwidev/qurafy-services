@@ -3,9 +3,11 @@ package usecase
 import (
 	"strconv"
 	"strings"
+	"time"
 
 	"qurafy-services/internal/habit/entity"
 	"qurafy-services/pkg/apperror"
+	"qurafy-services/pkg/timeutil"
 )
 
 func normalizeTitle(raw string) (string, error) {
@@ -66,6 +68,20 @@ func parseSource(raw string) (entity.Source, error) {
 	}
 
 	return source, nil
+}
+
+// parseStartDate defaults to today when no start date is supplied.
+func parseStartDate(raw string, fallback time.Time) (time.Time, error) {
+	if strings.TrimSpace(raw) == "" {
+		return fallback, nil
+	}
+
+	date, err := timeutil.ParseDate(raw)
+	if err != nil {
+		return time.Time{}, apperror.WithMessage(apperror.ErrInvalidRequest, "startDate must be YYYY-MM-DD")
+	}
+
+	return date, nil
 }
 
 // normalizeReminderTime accepts the wall-clock HH:mm format used by the local

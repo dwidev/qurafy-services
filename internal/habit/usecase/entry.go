@@ -46,6 +46,9 @@ func (s *Service) SetEntry(ctx context.Context, input SetEntryInput) (entity.Ent
 	if date.After(today) {
 		return entity.EntryResult{}, apperror.WithMessage(apperror.ErrInvalidRequest, "date must not be in the future")
 	}
+	if date.Before(habit.StartDate) {
+		return entity.EntryResult{}, apperror.WithMessage(apperror.ErrInvalidRequest, "date must not be before startDate")
+	}
 
 	if habit.Mode == entity.ModeDone {
 		if input.Value != 0 && input.Value != 1 {
@@ -141,12 +144,17 @@ func (s *Service) ListEntries(ctx context.Context, input ListEntriesInput) (List
 
 // listDerivedEntries paginates synthesised activity dates for a derived habit.
 func (s *Service) listDerivedEntries(ctx context.Context, habit entity.Habit, input ListEntriesInput, params pagination.Params) (ListEntriesOutput, error) {
-	total, err := s.repo.CountReadingActivityDates(ctx, habit.UserID, input.From, input.To)
+	from := input.From
+	if from.Before(habit.StartDate) {
+		from = habit.StartDate
+	}
+
+	total, err := s.repo.CountReadingActivityDates(ctx, habit.UserID, from, input.To)
 	if err != nil {
 		return ListEntriesOutput{}, apperror.Wrap(apperror.ErrInternal, err)
 	}
 
-	dates, err := s.repo.ListReadingActivityDates(ctx, habit.UserID, input.From, input.To, params.Limit, params.Offset())
+	dates, err := s.repo.ListReadingActivityDates(ctx, habit.UserID, from, input.To, params.Limit, params.Offset())
 	if err != nil {
 		return ListEntriesOutput{}, apperror.Wrap(apperror.ErrInternal, err)
 	}

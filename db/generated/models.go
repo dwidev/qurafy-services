@@ -118,6 +118,7 @@ type Habit struct {
 	IsPinned        bool
 	Source          string
 	Status          string
+	StartDate       pgtype.Date
 	ReminderEnabled bool
 	ReminderTime    pgtype.Text
 	CreatedAt       pgtype.Timestamptz

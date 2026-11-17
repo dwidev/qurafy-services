@@ -111,6 +111,16 @@ func (f *fakeRepo) DeleteHabit(_ context.Context, userID, id string) (bool, erro
 	return true, nil
 }
 
+func (f *fakeRepo) HabitHasEntryBefore(_ context.Context, habitID string, date time.Time) (bool, error) {
+	for _, entry := range f.entries[habitID] {
+		if entry.Date.Before(date) {
+			return true, nil
+		}
+	}
+
+	return false, nil
+}
+
 func (f *fakeRepo) ListEntriesForUser(_ context.Context, userID string, status entity.Status, from, to time.Time, limit, offset int) ([]entity.Entry, error) {
 	var out []entity.Entry
 	for id, habit := range f.habits {
@@ -484,11 +494,11 @@ func TestUpdateHabit_DuplicateTitleRejected(t *testing.T) {
 func TestSetEntry_RejectsFutureDate(t *testing.T) {
 	repo := newFakeRepo()
 	svc := newService(repo)
+	today := date("2026-11-05")
 	view, _ := svc.CreateHabit(context.Background(), usecase.CreateHabitInput{
-		UserID: "user-1", Title: "T", IconKey: "book", Category: "quran", Mode: "done",
+		UserID: "user-1", Title: "T", IconKey: "book", Category: "quran", Mode: "done", Today: today,
 	})
 
-	today := date("2026-11-05")
 	_, err := svc.SetEntry(context.Background(), usecase.SetEntryInput{
 		UserID: "user-1", HabitID: view.ID, Date: "2026-11-06", Value: 1, Today: today,
 	})
@@ -498,12 +508,13 @@ func TestSetEntry_RejectsFutureDate(t *testing.T) {
 func TestSetEntry_DoneModeRejectsValueAboveOne(t *testing.T) {
 	repo := newFakeRepo()
 	svc := newService(repo)
+	today := date("2026-11-05")
 	view, _ := svc.CreateHabit(context.Background(), usecase.CreateHabitInput{
-		UserID: "user-1", Title: "T", IconKey: "book", Category: "quran", Mode: "done",
+		UserID: "user-1", Title: "T", IconKey: "book", Category: "quran", Mode: "done", Today: today,
 	})
 
 	_, err := svc.SetEntry(context.Background(), usecase.SetEntryInput{
-		UserID: "user-1", HabitID: view.ID, Date: "2026-11-05", Value: 2, Today: date("2026-11-05"),
+		UserID: "user-1", HabitID: view.ID, Date: "2026-11-05", Value: 2, Today: today,
 	})
 	assertCode(t, err, "INVALID_REQUEST")
 }
@@ -511,12 +522,13 @@ func TestSetEntry_DoneModeRejectsValueAboveOne(t *testing.T) {
 func TestSetEntry_Ownership(t *testing.T) {
 	repo := newFakeRepo()
 	svc := newService(repo)
+	today := date("2026-11-05")
 	view, _ := svc.CreateHabit(context.Background(), usecase.CreateHabitInput{
-		UserID: "user-1", Title: "T", IconKey: "book", Category: "quran", Mode: "done",
+		UserID: "user-1", Title: "T", IconKey: "book", Category: "quran", Mode: "done", Today: today,
 	})
 
 	_, err := svc.SetEntry(context.Background(), usecase.SetEntryInput{
-		UserID: "user-2", HabitID: view.ID, Date: "2026-11-05", Value: 1, Today: date("2026-11-05"),
+		UserID: "user-2", HabitID: view.ID, Date: "2026-11-05", Value: 1, Today: today,
 	})
 	assertCode(t, err, "HABIT_NOT_FOUND")
 }
@@ -538,10 +550,10 @@ func TestSetEntry_DerivedReadOnly(t *testing.T) {
 func TestSetEntry_ZeroDeletesRow(t *testing.T) {
 	repo := newFakeRepo()
 	svc := newService(repo)
-	view, _ := svc.CreateHabit(context.Background(), usecase.CreateHabitInput{
-		UserID: "user-1", Title: "T", IconKey: "book", Category: "quran", Mode: "done",
-	})
 	today := date("2026-11-05")
+	view, _ := svc.CreateHabit(context.Background(), usecase.CreateHabitInput{
+		UserID: "user-1", Title: "T", IconKey: "book", Category: "quran", Mode: "done", Today: today,
+	})
 
 	if _, err := svc.SetEntry(context.Background(), usecase.SetEntryInput{
 		UserID: "user-1", HabitID: view.ID, Date: "2026-11-05", Value: 1, Today: today,
@@ -986,4 +998,75 @@ func TestUpdateHabit_DerivedReminderRejected(t *testing.T) {
 		ReminderTimeSet: true, ReminderTime: nil, Today: date("2026-11-05"),
 	})
 	assertCode(t, err, "HABIT_DERIVED_READ_ONLY")
+}
+
+func TestCreateHabit_FutureStartDateIsUpcoming(t *testing.T) {
+	svc := newService(newFakeRepo())
+	today := date("2026-11-05")
+
+	view, err := svc.CreateHabit(context.Background(), usecase.CreateHabitInput{
+		UserID: "user-1", Title: "T", IconKey: "book", Category: "quran", Mode: "done",
+		StartDate: "2026-11-10", Today: today,
+	})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if view.Status != entity.StatusUpcoming || view.StartDate != "2026-11-10" {
+		t.Fatalf("expected upcoming with startDate, got %+v", view)
+	}
+}
+
+func TestCreateHabit_StartDateTodayIsActive(t *testing.T) {
+	svc := newService(newFakeRepo())
+	today := date("2026-11-05")
+
+	view, err := svc.CreateHabit(context.Background(), usecase.CreateHabitInput{
+		UserID: "user-1", Title: "T", IconKey: "book", Category: "quran", Mode: "done", Today: today,
+	})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if view.Status != entity.StatusActive || view.StartDate != "2026-11-05" {
+		t.Fatalf("expected active today, got %+v", view)
+	}
+}
+
+func TestSetEntry_RejectsBeforeStartDate(t *testing.T) {
+	svc := newService(newFakeRepo())
+	today := date("2026-11-05")
+	view, _ := svc.CreateHabit(context.Background(), usecase.CreateHabitInput{
+		UserID: "user-1", Title: "T", IconKey: "book", Category: "quran", Mode: "done",
+		StartDate: "2026-11-03", Today: today,
+	})
+
+	_, err := svc.SetEntry(context.Background(), usecase.SetEntryInput{
+		UserID: "user-1", HabitID: view.ID, Date: "2026-11-02", Value: 1, Today: today,
+	})
+	assertCode(t, err, "INVALID_REQUEST")
+
+	if _, err := svc.SetEntry(context.Background(), usecase.SetEntryInput{
+		UserID: "user-1", HabitID: view.ID, Date: "2026-11-03", Value: 1, Today: today,
+	}); err != nil {
+		t.Fatalf("start date itself must be checkable: %v", err)
+	}
+}
+
+func TestUpdateHabit_StartDateCannotPassExistingEntry(t *testing.T) {
+	repo := newFakeRepo()
+	svc := newService(repo)
+	today := date("2026-11-05")
+	view, _ := svc.CreateHabit(context.Background(), usecase.CreateHabitInput{
+		UserID: "user-1", Title: "T", IconKey: "book", Category: "quran", Mode: "done",
+		StartDate: "2026-11-04", Today: today,
+	})
+	if _, err := svc.SetEntry(context.Background(), usecase.SetEntryInput{
+		UserID: "user-1", HabitID: view.ID, Date: "2026-11-04", Value: 1, Today: today,
+	}); err != nil {
+		t.Fatalf("set entry: %v", err)
+	}
+
+	_, err := svc.UpdateHabit(context.Background(), usecase.UpdateHabitInput{
+		UserID: "user-1", HabitID: view.ID, StartDate: stringPtr("2026-11-05"), Today: today,
+	})
+	assertCode(t, err, "INVALID_REQUEST")
 }

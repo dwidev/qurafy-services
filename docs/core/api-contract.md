@@ -6069,7 +6069,7 @@ Berlaku di ketiga endpoint.
 | Jam slot personal      | Selalu `null`. Hanya `prayerWindow` (key saja, tanpa label)                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | Zona waktu             | Header `X-Timezone` → `users.timezone` → `Asia/Jakarta`. Header invalid **diabaikan**, bukan `400`                                                                                                                                                                                                                                                                                                                                                                                         |
 | Tulis                  | Kalender tidak pernah menulis; `Idempotency-Key` tidak berefek                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| Habit                  | **Setiap** habit aktif `source = 'manual'` muncul sejak tanggal `created_at`-nya (waktu lokal user; tanggal sebelum habit dibuat tidak dibawa) di setiap tanggal rentang; habit tanpa entry tetap tampil dengan `value: 0`. Diagregasi di SQL (`generate_series` tanggal × habit, `LEFT JOIN` entry); `done` ditentukan server (`mode done`: `value >= 1`; `mode increment`: `value >= target`, atau `value > 0` bila tanpa target). Tanggal lampau yang belum tuntas → `status: "missed"` |
+| Habit                  | **Setiap** habit aktif `source = 'manual'` muncul sejak tanggal `startDate`-nya (tanggal sebelum habit mulai tidak dibawa) di setiap tanggal rentang; habit tanpa entry tetap tampil dengan `value: 0`. Diagregasi di SQL (`generate_series` tanggal × habit, `LEFT JOIN` entry); `done` ditentukan server (`mode done`: `value >= 1`; `mode increment`: `value >= target`, atau `value > 0` bila tanpa target). Tanggal lampau yang belum tuntas → `status: "missed"` |
 
 **Nilai `system`:** `personalPlan` (plan khatam pribadi), `group` (Khatam Bareng),
 `habit` (habit harian). Habit `derived_tilawah` tidak dipancarkan — nilainya sudah tercermin
@@ -6426,7 +6426,7 @@ jawab klien. Server hanya mengirim key `prayerWindow`.
 lalu `sourceId` + `id` naik. Deterministik.
 
 **Field `habits[]`:** satu baris untuk **setiap** habit aktif (`source = "manual"`) pada tanggal
-itu, sejak tanggal pembuatannya — tanggal sebelum `createdAt` tidak dibawa. Habit yang belum
+itu, sejak tanggal `startDate`-nya — tanggal sebelum habit mulai tidak dibawa. Habit yang belum
 disentuh tampil `value: 0`; tanggal lampau yang belum tuntas berstatus `"missed"`. Urut `isPinned`
 desc lalu `createdAt`. Terpisah dari `schedules[]` dan **tidak** dihitung ke `counts`.
 `derived_tilawah` tidak pernah muncul.
@@ -6496,7 +6496,8 @@ Katalog sholat tetap: `subuh`/`sunrise`, `dzuhur`/`sun`, `ashar`/`cloudSun`, `ma
 | `targetUnit`      | string         | wajib terisi untuk `increment`                                                                                                                                                                                                                                                                                                            |
 | `isPinned`        | bool           | habit prioritas, tampil paling atas                                                                                                                                                                                                                                                                                                       |
 | `source`          | enum           | `manual` \| `derived_tilawah`                                                                                                                                                                                                                                                                                                             |
-| `status`          | enum           | `active` \| `archived`                                                                                                                                                                                                                                                                                                                    |
+| `status`          | enum           | `active` \| `archived` \| `upcoming` (read-only, diturunkan saat `startDate` > hari ini)                                                                                                                                                                                                                                                  |
+| `startDate`       | string         | tanggal lokal `YYYY-MM-DD` kapan habit mulai bisa dicentang; default hari ini saat dibuat                                                                                                                                                                                                                                                  |
 | `streak`          | int            | hari selesai beruntun berakhir kemarin; hari ini yang belum selesai **tidak** memutus streak (dihitung server sebagai agregasi SQL)                                                                                                                                                                                                       |
 | `doneToday`       | bool           | selesai hari ini menurut `X-Timezone`                                                                                                                                                                                                                                                                                                     |
 | `entries`         | array          | `{ "date": "YYYY-MM-DD", "value": int }`, urut menurun                                                                                                                                                                                                                                                                                    |
@@ -6611,11 +6612,13 @@ Habit `derived_tilawah` menyintesis `entries` dari aktivitas bacaan (tanggal den
   "targetUnit": "",
   "isPinned": false,
   "source": "manual",
+  "startDate": "2026-11-10",
   "reminderEnabled": true,
   "reminderTime": "05:00"
 }
 ```
 
+- `startDate` opsional (`YYYY-MM-DD`, default hari ini menurut `X-Timezone`). Tanggal mulai boleh di masa depan: habit berstatus `upcoming`, tidak bisa dicentang, dan otomatis `active` pada tanggal itu.
 - `target`/`targetUnit` wajib bila `mode = "increment"`; harus `null`/kosong bila `mode = "done"`.
 - `iconKey` harus salah satu dari allowlist: `sunrise`, `sun`, `cloudSun`, `sunset`, `moon`, `star`, `bookOpen`, `book`, `heart`, `handHeart`, `activity`, `droplet`, `bed`. Nilai lain ditolak `400 INVALID_REQUEST`.
 - `scheduleLabel` maksimal 100 karakter; `targetUnit` maksimal 40 karakter.
@@ -6645,12 +6648,14 @@ Habit `derived_tilawah` menyintesis `entries` dari aktivitas bacaan (tanggal den
   "targetUnit": "ayat",
   "isPinned": true,
   "status": "archived",
+  "startDate": "2026-11-10",
   "reminderEnabled": true,
   "reminderTime": "04:30"
 }
 ```
 
-- `status` hanya boleh berpindah `active` ↔ `archived` (arsip lunak; history `habit_entries` **tidak dihapus**).
+- `status` hanya boleh berpindah `active` ↔ `archived` (arsip lunak; history `habit_entries` **tidak dihapus**). `upcoming` adalah status turunan, bukan nilai input.
+- `startDate` boleh diubah (`YYYY-MM-DD`) selama belum ada entry pada tanggal sebelum `startDate` baru; pelanggaran → `400 INVALID_REQUEST`.
 - `category` dan `mode` tidak dapat diubah.
 - Perubahan `target` tidak mengubah `habit_entries` masa lalu; hanya memengaruhi penilaian "done" ke depan.
 - `reminderEnabled` dan `reminderTime` bersifat opsional dan **partial update**: field yang tidak dikirim tidak berubah.
@@ -6668,7 +6673,7 @@ Habit `derived_tilawah` menyintesis `entries` dari aktivitas bacaan (tanggal den
 
 ### 12.4 `PUT /api/v1/habits/:id/entries/:date` — Set progres absolut (idempoten)
 
-- **Path:** `:date` = `YYYY-MM-DD` tanggal lokal user; tanggal masa depan ditolak.
+- **Path:** `:date` = `YYYY-MM-DD` tanggal lokal user; tanggal masa depan atau sebelum `startDate` habit ditolak.
 - **Semantik:** nilai **absolut**, bukan delta — retry/double-tap aman tanpa drift.
 
 **Request Body:**
@@ -6700,7 +6705,7 @@ Habit `derived_tilawah` menyintesis `entries` dari aktivitas bacaan (tanggal den
 
 | HTTP  | Code                      | Kapan                                                          |
 | ----- | ------------------------- | -------------------------------------------------------------- |
-| `400` | `INVALID_REQUEST`         | `date` tidak valid/masa depan, `value` di luar aturan mode     |
+| `400` | `INVALID_REQUEST`         | `date` tidak valid/masa depan/sebelum `startDate`, `value` di luar aturan mode |
 | `404` | `HABIT_NOT_FOUND`         | Habit tidak ada / bukan milik pemanggil / berstatus `archived` |
 | `422` | `HABIT_DERIVED_READ_ONLY` | Menulis entry pada habit `derived_tilawah`                     |
 

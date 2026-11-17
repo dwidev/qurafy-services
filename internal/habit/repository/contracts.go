@@ -25,6 +25,9 @@ type Repository interface {
 	// DeleteHabit hard-deletes the habit and its entries; false means no row
 	// matched the owner.
 	DeleteHabit(ctx context.Context, userID, id string) (bool, error)
+	// HabitHasEntryBefore reports progress stored earlier than date, so a start
+	// date cannot be moved past entries the user already has.
+	HabitHasEntryBefore(ctx context.Context, habitID string, date time.Time) (bool, error)
 
 	ListEntriesForUser(ctx context.Context, userID string, status entity.Status, from, to time.Time, limit, offset int) ([]entity.Entry, error)
 	ListEntries(ctx context.Context, habitID string, from, to time.Time, limit, offset int) ([]entity.Entry, int, error)

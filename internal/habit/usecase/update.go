@@ -18,6 +18,7 @@ type UpdateHabitInput struct {
 	TargetUnit      *string
 	IsPinned        *bool
 	Status          *string
+	StartDate       *string
 	ReminderEnabled *bool
 	ReminderTimeSet bool
 	ReminderTime    *string
@@ -43,7 +44,7 @@ func (s *Service) UpdateHabit(ctx context.Context, input UpdateHabitInput) (enti
 
 	if habit.Source == entity.SourceDerivedTilawah {
 		if input.Title != nil || input.IconKey != nil || input.Target != nil || input.TargetUnit != nil ||
-			input.ReminderEnabled != nil || input.ReminderTimeSet {
+			input.StartDate != nil || input.ReminderEnabled != nil || input.ReminderTimeSet {
 			return entity.HabitView{}, apperror.ErrHabitDerivedReadOnly
 		}
 	}
@@ -75,6 +76,27 @@ func (s *Service) UpdateHabit(ctx context.Context, input UpdateHabitInput) (enti
 
 	if input.IsPinned != nil {
 		habit.IsPinned = *input.IsPinned
+	}
+
+	if input.StartDate != nil {
+		if strings.TrimSpace(*input.StartDate) == "" {
+			return entity.HabitView{}, apperror.WithMessage(apperror.ErrInvalidRequest, "startDate must be YYYY-MM-DD")
+		}
+
+		startDate, validErr := parseStartDate(*input.StartDate, habit.StartDate)
+		if validErr != nil {
+			return entity.HabitView{}, validErr
+		}
+
+		hasEntryBefore, entryErr := s.repo.HabitHasEntryBefore(ctx, habit.ID, startDate)
+		if entryErr != nil {
+			return entity.HabitView{}, apperror.Wrap(apperror.ErrInternal, entryErr)
+		}
+		if hasEntryBefore {
+			return entity.HabitView{}, apperror.WithMessage(apperror.ErrInvalidRequest, "startDate cannot be after an existing entry")
+		}
+
+		habit.StartDate = startDate
 	}
 
 	if input.Status != nil {

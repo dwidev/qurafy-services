@@ -125,19 +125,19 @@ func (s *Service) Dashboard(ctx context.Context, input ListHabitsInput) (entity.
 	views := make([]entity.HabitView, 0, len(habits))
 	for _, habit := range habits {
 		if habit.Source == entity.SourceDerivedTilawah {
-			views = append(views, buildDerivedView(habit, activitySet, reading, from, to))
+			views = append(views, buildDerivedView(habit, activitySet, reading, from, to, today))
 			continue
 		}
 
-		views = append(views, buildManualView(habit, entriesByHabit[habit.ID], streaks[habit.ID], from, to))
+		views = append(views, buildManualView(habit, entriesByHabit[habit.ID], streaks[habit.ID], from, to, today))
 	}
 
 	return entity.Dashboard{Prayers: prayers, Habits: views}, nil
 }
 
 // buildManualView assembles a user-created habit from its stored entries.
-func buildManualView(habit entity.Habit, entries []entity.Entry, streak entity.Streak, from, to time.Time) entity.HabitView {
-	view := baseView(habit, streak)
+func buildManualView(habit entity.Habit, entries []entity.Entry, streak entity.Streak, from, to, today time.Time) entity.HabitView {
+	view := baseView(habit, streak, today)
 
 	for _, entry := range entries {
 		if !withinRange(entry.Date, from, to) {
@@ -155,8 +155,8 @@ func buildManualView(habit entity.Habit, entries []entity.Entry, streak entity.S
 
 // buildDerivedView synthesises entries for a derived-tilawah habit from the
 // user's reading activity dates.
-func buildDerivedView(habit entity.Habit, activitySet map[string]bool, streak entity.Streak, from, to time.Time) entity.HabitView {
-	view := baseView(habit, streak)
+func buildDerivedView(habit entity.Habit, activitySet map[string]bool, streak entity.Streak, from, to, today time.Time) entity.HabitView {
+	view := baseView(habit, streak, today)
 
 	dates := make([]string, 0, len(activitySet))
 	for date := range activitySet {
@@ -164,7 +164,7 @@ func buildDerivedView(habit entity.Habit, activitySet map[string]bool, streak en
 		if err != nil {
 			continue
 		}
-		if withinRange(parsed, from, to) {
+		if withinRange(parsed, from, to) && !parsed.Before(habit.StartDate) {
 			dates = append(dates, date)
 		}
 	}
@@ -177,11 +177,18 @@ func buildDerivedView(habit entity.Habit, activitySet map[string]bool, streak en
 	return view
 }
 
-func baseView(habit entity.Habit, streak entity.Streak) entity.HabitView {
+func baseView(habit entity.Habit, streak entity.Streak, today time.Time) entity.HabitView {
 	var reminderTime *string
 	if habit.ReminderTime != "" {
 		value := habit.ReminderTime
 		reminderTime = &value
+	}
+
+	status := habit.Status
+	upcoming := habit.Status == entity.StatusActive && habit.StartDate.After(today)
+	if upcoming {
+		status = entity.StatusUpcoming
+		streak = entity.Streak{}
 	}
 
 	return entity.HabitView{
@@ -195,7 +202,8 @@ func baseView(habit entity.Habit, streak entity.Streak) entity.HabitView {
 		TargetUnit:      habit.TargetUnit,
 		IsPinned:        habit.IsPinned,
 		Source:          habit.Source,
-		Status:          habit.Status,
+		Status:          status,
+		StartDate:       habit.StartDate.Format(timeutil.DateFormat),
 		ReminderEnabled: habit.ReminderEnabled,
 		ReminderTime:    reminderTime,
 		Streak:          streak.Count,

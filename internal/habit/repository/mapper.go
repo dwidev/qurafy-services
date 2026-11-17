@@ -40,6 +40,7 @@ func mapHabit(row generated.Habit) entity.Habit {
 		IsPinned:        row.IsPinned,
 		Source:          entity.Source(row.Source),
 		Status:          entity.Status(row.Status),
+		StartDate:       row.StartDate.Time,
 		ReminderEnabled: row.ReminderEnabled,
 		ReminderTime:    row.ReminderTime.String,
 		CreatedAt:       row.CreatedAt.Time,

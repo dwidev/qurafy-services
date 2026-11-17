@@ -48,6 +48,8 @@ Entitas `Habit` memakai field berikut. Wire schema backend harus mengembalikan f
 | `target`         | int \| null            | kuota harian untuk mode `increment`; `null` untuk mode `done`                                         |
 | `targetUnit`     | string                 | satuan target (`"halaman"`, `"menit"`), hanya bila `target` terisi                                    |
 | `isPinned`       | bool                   | habit prioritas, tampil paling atas                                                                   |
+| `startDate`      | string `yyyy-MM-dd`    | tanggal lokal pertama habit bisa dicentang; default hari ini saat dibuat                              |
+| `status`         | enum                   | `active` \| `archived` (persisted); `upcoming` diturunkan saat `startDate` > hari ini                |
 | `completedDates` | set `yyyy-MM-dd`       | riwayat mode `done`                                                                                   |
 | `progressPerDay` | map `yyyy-MM-dd` → int | hitungan mode `increment`                                                                             |
 
@@ -88,6 +90,7 @@ CREATE TABLE habits (
         CHECK (source IN ('manual','derived_tilawah')),
     status TEXT NOT NULL DEFAULT 'active'
         CHECK (status IN ('active','archived')),
+    start_date DATE NOT NULL DEFAULT CURRENT_DATE,
     reminder_enabled BOOLEAN NOT NULL DEFAULT false,
     reminder_time TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -261,10 +264,13 @@ Base path: `/api/v1/habits`. Semua endpoint: **Auth:** API Security Headers + Be
   "targetUnit": "",
   "isPinned": false,
   "source": "manual",
+  "startDate": "2026-11-10",
   "reminderEnabled": true,
   "reminderTime": "05:00"
 }
 ```
+
+- `startDate` opsional (`yyyy-MM-dd`, default hari ini menurut `X-Timezone`). Bila di masa depan, habit berstatus turunan `upcoming`: tidak bisa dicentang sampai tanggal itu tiba, lalu otomatis terbaca `active` tanpa job transisi.
 
 - `target`/`targetUnit` wajib bila `mode = "increment"` (`target >= 1`), ditolak bila `mode = "done"`.
 - `reminderEnabled` opsional, default `false`; `reminderTime` opsional, default `null`. `reminderTime` wajib berformat `HH:mm` 24 jam. `reminderEnabled = true` mewajibkan `reminderTime` terisi, jika tidak → `400 INVALID_REQUEST`.
@@ -295,12 +301,14 @@ Base path: `/api/v1/habits`. Semua endpoint: **Auth:** API Security Headers + Be
   "targetUnit": "ayat",
   "isPinned": true,
   "status": "archived",
+  "startDate": "2026-11-10",
   "reminderEnabled": true,
   "reminderTime": "04:30"
 }
 ```
 
-- `status` hanya boleh berpindah `active ↔ archived` (arsip lunak; history `habit_entries` **tidak dihapus**). Untuk menghapus permanen, gunakan §3.8.
+- `status` hanya boleh berpindah `active ↔ archived` (arsip lunak; history `habit_entries` **tidak dihapus**). Untuk menghapus permanen, gunakan §3.8. `upcoming` adalah status turunan, bukan nilai input.
+- `startDate` boleh diubah selama tidak melewati entry yang sudah ada (entry pada tanggal sebelum `startDate` baru → `400 INVALID_REQUEST`).
 - Perubahan `target` tidak mengubah `habit_entries` masa lalu; hanya memengaruhi penilaian "done" ke depan.
 - `category` tidak dapat diubah lewat PATCH.
 - `reminderEnabled`/`reminderTime` adalah partial update. Field yang tidak dikirim tidak berubah; `reminderTime: null` menghapus jam sekaligus memaksa `reminderEnabled = false`.
@@ -443,7 +451,7 @@ Base path: `/api/v1/habits`. Semua endpoint: **Auth:** API Security Headers + Be
 
 1. **Ownership wajib** pada setiap read/mutation habit; habit milik akun lain dijawab `404 HABIT_NOT_FOUND` (tidak membocorkan keberadaan). `prayer_logs` selalu di-scope `user_id` pemanggil.
 2. **Idempotency:** `PUT entries/:date` bersifat absolut → aman retry. `POST habits` memakai `requestId` yang dijamin atomik oleh unique index `(user_id, request_id)` — retry mengembalikan habit yang sama. `PUT prayers/.../:date` absolut `done` → aman retry.
-3. **Boundary tanggal:** `entry_date`/`prayer_date` memakai tanggal lokal user (header `X-Timezone` → `users.timezone` → `Asia/Jakarta`). Menulis tanggal masa depan ditolak.
+3. **Boundary tanggal:** `entry_date`/`prayer_date` memakai tanggal lokal user (header `X-Timezone` → `users.timezone` → `Asia/Jakarta`). Menulis tanggal masa depan atau sebelum `startDate` habit ditolak. `upcoming` tidak disimpan: status diturunkan saat read dari `start_date`, sehingga tidak butuh job transisi.
 4. **Habit turunan tidak bisa ditulis manual** (`422 HABIT_DERIVED_READ_ONLY`); nilainya dihitung server.
 5. **Arsip lunak:** `archived` menyembunyikan habit dari daftar aktif tanpa menghapus history. Restore = `PATCH status: "active"`.
 6. **Backend source of truth:** status "done" dan `streak` dihitung server; completion tidak pernah dipercaya dari input request tanpa validasi (konsisten dengan PRD rule 10).
@@ -610,7 +618,7 @@ Harus diselesaikan sebelum implementasi; spesifikasi ini sengaja tidak mengarang
 - ~~**Katalog `iconKey` habit final**~~ — **selesai**: allowlist 13 ikon ditegakkan di server (§3.2).
 - **Definisi streak sholat** — hari "lengkap" = 5/5, atau streak per `prayerKey`? Belum ditambahkan ke response v1; tentukan sebelum menambah field `streak` di §3.6.
 - ~~**Reminder habit**~~ — **selesai**: alarm lokal perangkat, bukan push server. Backend hanya menyimpan `reminderEnabled` + `reminderTime`; tidak ada kind baru di `/reminders`. Quiet hours diabaikan untuk alarm habit.
-- ~~**Integrasi kalender**~~ — **selesai**: habit dipancarkan lewat array `habits[]` (wire: `docs/core/api-contract.md` §11.3; perilaku: `docs/features/calendar.md` §6.2). Setiap habit aktif muncul sejak tanggal `created_at`-nya; yang belum disentuh tampil `value: 0`, dan tanggal lampau yang belum tuntas berstatus `missed`. Satu query agregat `CalendarListHabitEntries` — `generate_series` tanggal × habit (habit difilter `created_at` di zona waktu user), `LEFT JOIN` entry, dan penentuan `done` semuanya di SQL, tanpa N+1 atau agregasi di memori. Hanya habit `source = 'manual'`; `derived_tilawah` tidak dipancarkan karena sudah tercermin sebagai jadwal baca/statistik.
+- ~~**Integrasi kalender**~~ — **selesai**: habit dipancarkan lewat array `habits[]` (wire: `docs/core/api-contract.md` §11.3; perilaku: `docs/features/calendar.md` §6.2). Setiap habit aktif muncul sejak tanggal `start_date`-nya; yang belum disentuh tampil `value: 0`, dan tanggal lampau yang belum tuntas berstatus `missed`. Satu query agregat `CalendarListHabitEntries` — `generate_series` tanggal × habit (habit difilter `start_date`), `LEFT JOIN` entry, dan penentuan `done` semuanya di SQL, tanpa N+1 atau agregasi di memori. Hanya habit `source = 'manual'`; `derived_tilawah` tidak dipancarkan karena sudah tercermin sebagai jadwal baca/statistik.
 - **Apakah `GET /plans/active` menambah ringkasan habit/sholat** untuk kartu Home, atau kartu Home membaca `GET /habits` terpisah.
 
 ---

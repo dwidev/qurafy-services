@@ -34,6 +34,7 @@ type createHabitRequest struct {
 	TargetUnit      string  `json:"targetUnit"`
 	IsPinned        bool    `json:"isPinned"`
 	Source          string  `json:"source"`
+	StartDate       string  `json:"startDate"`
 	ReminderEnabled bool    `json:"reminderEnabled"`
 	ReminderTime    *string `json:"reminderTime"`
 }
@@ -45,6 +46,7 @@ type updateHabitRequest struct {
 	TargetUnit      *string        `json:"targetUnit"`
 	IsPinned        *bool          `json:"isPinned"`
 	Status          *string        `json:"status"`
+	StartDate       *string        `json:"startDate"`
 	ReminderEnabled *bool          `json:"reminderEnabled"`
 	ReminderTime    nullableString `json:"reminderTime"`
 }
@@ -137,8 +139,10 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		TargetUnit:      req.TargetUnit,
 		IsPinned:        req.IsPinned,
 		Source:          req.Source,
+		StartDate:       req.StartDate,
 		ReminderEnabled: req.ReminderEnabled,
 		ReminderTime:    req.ReminderTime,
+		Timezone:        rawTimezone(r),
 	})
 	if err != nil {
 		httpresponse.AppError(w, err)
@@ -176,6 +180,7 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		TargetUnit:      req.TargetUnit,
 		IsPinned:        req.IsPinned,
 		Status:          req.Status,
+		StartDate:       req.StartDate,
 		ReminderEnabled: req.ReminderEnabled,
 		ReminderTimeSet: req.ReminderTime.Set,
 		ReminderTime:    req.ReminderTime.Value,

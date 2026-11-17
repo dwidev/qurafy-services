@@ -107,6 +107,7 @@ func (r *habitRepository) InsertHabit(ctx context.Context, habit entity.Habit) (
 		TargetUnit:      habit.TargetUnit,
 		IsPinned:        habit.IsPinned,
 		Source:          string(habit.Source),
+		StartDate:       dateValue(habit.StartDate),
 		ReminderEnabled: habit.ReminderEnabled,
 		ReminderTime:    textValue(habit.ReminderTime),
 	})
@@ -155,6 +156,7 @@ func (r *habitRepository) UpdateHabit(ctx context.Context, habit entity.Habit) (
 		TargetUnit:      habit.TargetUnit,
 		IsPinned:        habit.IsPinned,
 		Status:          string(habit.Status),
+		StartDate:       dateValue(habit.StartDate),
 		ReminderEnabled: habit.ReminderEnabled,
 		ReminderTime:    textValue(habit.ReminderTime),
 	})
@@ -184,6 +186,18 @@ func (r *habitRepository) DeleteHabit(ctx context.Context, userID, id string) (b
 	}
 
 	return deleted > 0, nil
+}
+
+func (r *habitRepository) HabitHasEntryBefore(ctx context.Context, habitID string, date time.Time) (bool, error) {
+	hid, err := parseUUID(habitID)
+	if err != nil {
+		return false, err
+	}
+
+	return generated.New(r.pool).HabitHasEntryBefore(ctx, generated.HabitHasEntryBeforeParams{
+		HabitID:   hid,
+		EntryDate: dateValue(date),
+	})
 }
 
 func (r *habitRepository) ListEntriesForUser(ctx context.Context, userID string, status entity.Status, from, to time.Time, limit, offset int) ([]entity.Entry, error) {

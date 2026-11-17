@@ -293,7 +293,7 @@ JOIN habits h
     ON h.user_id = $1
    AND h.status = 'active'
    AND h.source = 'manual'
-   AND (h.created_at AT TIME ZONE $4::text)::date <= d.entry_date::date
+   AND h.start_date <= d.entry_date::date
 LEFT JOIN habit_entries e
     ON e.habit_id = h.id
    AND e.entry_date = d.entry_date::date
@@ -304,7 +304,6 @@ type CalendarListHabitEntriesParams struct {
 	UserID   pgtype.UUID
 	FromDate pgtype.Date
 	ToDate   pgtype.Date
-	Tz       string
 }
 
 type CalendarListHabitEntriesRow struct {
@@ -318,19 +317,14 @@ type CalendarListHabitEntriesRow struct {
 	IsDone    bool
 }
 
-// Every active manual habit for every date from its local creation date onward,
+// Every active manual habit for every date from its start_date onward,
 // left-joined to that date's entry. Dates before the habit existed are skipped,
 // and a date with no entry still yields a row (value 0). The done flag is decided
 // in SQL (same rule as ListHabitStreaks); the usecase only labels missed/pending
 // from the date. derived_tilawah is excluded: its "entries" are synthesized from
 // reading sessions, already shown as plan schedules / stats.
 func (q *Queries) CalendarListHabitEntries(ctx context.Context, arg CalendarListHabitEntriesParams) ([]CalendarListHabitEntriesRow, error) {
-	rows, err := q.db.Query(ctx, calendarListHabitEntries,
-		arg.UserID,
-		arg.FromDate,
-		arg.ToDate,
-		arg.Tz,
-	)
+	rows, err := q.db.Query(ctx, calendarListHabitEntries, arg.UserID, arg.FromDate, arg.ToDate)
 	if err != nil {
 		return nil, err
 	}

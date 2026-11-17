@@ -802,6 +802,7 @@ CREATE TABLE habits (
         CHECK (source IN ('manual','derived_tilawah')),
     status TEXT NOT NULL DEFAULT 'active'
         CHECK (status IN ('active','archived')),
+    start_date DATE NOT NULL DEFAULT CURRENT_DATE,
     reminder_enabled BOOLEAN NOT NULL DEFAULT false,
     reminder_time TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),

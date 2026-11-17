@@ -81,7 +81,7 @@ Porsi yang dipancarkan per grup:
 | porsi milik anggota lain, tidak terbuka | tidak |
 
 **Habit** diikutkan bila `habits.status = 'active'` dan `source = 'manual'`, dan muncul di **setiap**
-tanggal sejak `created_at`-nya (tanggal lokal user; tanggal sebelum habit dibuat tidak dibawa) — satu
+tanggal sejak `start_date`-nya (tanggal sebelum habit mulai tidak dibawa) — satu
 baris per habit per tanggal. Habit tanpa entry tetap tampil dengan `value: 0`. Tanggal lampau yang
 belum tuntas berstatus `missed`; hari ini/depan yang belum disentuh `pending`, sebagian `inProgress`.
 Habit `derived_tilawah` tidak dipancarkan: nilainya disintesis dari sesi baca, dan sesi baca sudah
@@ -415,7 +415,7 @@ kosong.
 
 Habit harian dipancarkan terpisah dari `schedules[]` — bentuknya bukan posisi ayat, jadi ia punya
 array sendiri. **Setiap** habit aktif (`source = "manual"`) muncul di **setiap** tanggal sejak
-`created_at`-nya (tanggal lokal user); tanggal sebelum habit dibuat tidak dibawa. Habit tanpa entry
+`start_date`-nya; tanggal sebelum habit mulai tidak dibawa. Habit tanpa entry
 tampil dengan `value: 0`. Habit `derived_tilawah` tidak muncul (sudah tercermin sebagai jadwal baca /
 statistik harian).
 
@@ -431,7 +431,7 @@ statistik harian).
 
 Agregasi dilakukan **di SQL** (`CalendarListHabitEntries`): `generate_series` tanggal × habit aktif
 di-`LEFT JOIN` ke `habit_entries`, dan penentuan `done` ada di `CASE` SQL. Habit hanya ikut sejak
-`created_at`-nya (dikonversi ke zona waktu user). Server hanya membentuk response — tidak ada N+1
+`start_date`-nya (divalidasi saat create; tidak perlu konversi zona). Server hanya membentuk response — tidak ada N+1
 atau penghitungan status di memori. `status` = `done` bila target tercapai (`mode done` dan
 `value >= 1`, atau `mode increment` dan `value >= target`); `missed` bila tanggal sudah lewat dan
 target tidak tercapai; `inProgress` bila hari ini/depan dan `0 < value < target`; `pending` bila

@@ -69,6 +69,9 @@ type Status string
 const (
 	StatusActive   Status = "active"
 	StatusArchived Status = "archived"
+	// StatusUpcoming is derived on read when an active habit starts in the
+	// future. It is never stored or accepted as input.
+	StatusUpcoming Status = "upcoming"
 )
 
 func (s Status) IsValid() bool {
@@ -82,17 +85,20 @@ type Habit struct {
 	UserID string
 	// RequestID is the client-supplied create idempotency key, empty for rows
 	// created without one. It is never sent on the wire.
-	RequestID       string
-	Title           string
-	IconKey         string
-	Category        Category
-	Mode            Mode
-	ScheduleLabel   string
-	Target          *int
-	TargetUnit      string
-	IsPinned        bool
-	Source          Source
-	Status          Status
+	RequestID     string
+	Title         string
+	IconKey       string
+	Category      Category
+	Mode          Mode
+	ScheduleLabel string
+	Target        *int
+	TargetUnit    string
+	IsPinned      bool
+	Source        Source
+	Status        Status
+	// StartDate is the first local date the habit can be checked, stored at
+	// 00:00 UTC like every other date in this domain.
+	StartDate       time.Time
 	ReminderEnabled bool
 	ReminderTime    string // wall-clock HH:mm, empty means null
 	CreatedAt       time.Time
@@ -128,6 +134,7 @@ type HabitView struct {
 	IsPinned        bool        `json:"isPinned"`
 	Source          Source      `json:"source"`
 	Status          Status      `json:"status"`
+	StartDate       string      `json:"startDate"`
 	ReminderEnabled bool        `json:"reminderEnabled"`
 	ReminderTime    *string     `json:"reminderTime"`
 	Streak          int         `json:"streak"`

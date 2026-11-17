@@ -13,6 +13,7 @@ SELECT
     is_pinned,
     source,
     status,
+    start_date,
     reminder_enabled,
     reminder_time,
     created_at,
@@ -36,6 +37,7 @@ SELECT
     is_pinned,
     source,
     status,
+    start_date,
     reminder_enabled,
     reminder_time,
     created_at,
@@ -57,10 +59,11 @@ INSERT INTO habits (
     is_pinned,
     source,
     status,
+    start_date,
     reminder_enabled,
     reminder_time
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'active', $12, $13
+    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'active', $12, $13, $14
 )
 ON CONFLICT DO NOTHING
 RETURNING
@@ -77,6 +80,7 @@ RETURNING
     is_pinned,
     source,
     status,
+    start_date,
     reminder_enabled,
     reminder_time,
     created_at,
@@ -91,8 +95,9 @@ SET
     target_unit = $6,
     is_pinned = $7,
     status = $8,
-    reminder_enabled = $9,
-    reminder_time = $10,
+    start_date = $9,
+    reminder_enabled = $10,
+    reminder_time = $11,
     updated_at = NOW()
 WHERE id = $1 AND user_id = $2
 RETURNING
@@ -109,6 +114,7 @@ RETURNING
     is_pinned,
     source,
     status,
+    start_date,
     reminder_enabled,
     reminder_time,
     created_at,
@@ -129,6 +135,7 @@ SELECT
     is_pinned,
     source,
     status,
+    start_date,
     reminder_enabled,
     reminder_time,
     created_at,
@@ -259,6 +266,14 @@ islands AS (
 SELECT
     COALESCE(MAX(CASE WHEN last_date >= $2::date - 1 THEN len ELSE 0 END), 0)::int AS streak,
     COALESCE(BOOL_OR(last_date = $2::date), false)::boolean AS done_today;
+
+-- name: HabitHasEntryBefore :one
+-- Guards moving start_date later than progress the user already has.
+SELECT EXISTS (
+    SELECT 1
+    FROM habit_entries
+    WHERE habit_id = $1 AND entry_date < $2
+);
 
 -- name: DeleteHabit :execrows
 -- Hard delete; habit_entries cascade. Returns rows affected so the usecase can
