@@ -41,6 +41,7 @@ Aturan mengikat untuk **seluruh fitur**, termasuk fitur fase berikutnya. Diperlu
 | **BR-CORE-7** | Penyelesaian berjalan **utuh**: berhasil seluruhnya atau tidak sama sekali. | Tidak berubah. |
 | **BR-CORE-8** | Permintaan yang **diulang tidak menghasilkan pencatatan ganda**. | Berlaku untuk pencatatan dari pengingat, kartu ayat, dan kelompok. |
 | **BR-CORE-9** | Kesalahan wajar dikembalikan sebagai **pesan yang jelas**. | Berlaku untuk seluruh fitur baru. |
+| **BR-CORE-10** | Setiap sesi baca menyimpan **sumber pencatatannya**: `app` (dibaca di aplikasi) atau `physical` (dibaca dari Quran fisik, dicatat lewat timer). Flag ini **hanya penanda dan filter** — validasi penyelesaian, streak, milestone, analitik, dan kemajuan kelompok tetap menghitung seluruh sesi tanpa membedakan sumber. Klien **wajib** mengirim `readingSource`; baris historis yang asalnya tidak tercatat bernilai `unknown` dan nilai itu tidak dapat dikirim klien. | Berlaku untuk sesi personal maupun sesi grup. |
 
 ### 2.1 Larangan mengubah atau menghapus masa lalu
 
@@ -260,7 +261,7 @@ Kalender adalah **peta jadwal yang masih berjalan**, bukan riwayat. Aturan di ba
 
 | Domain | ID | Jumlah | Bagian | PRD latar |
 |---|---|---|---|---|
-| Inti produk | BR-CORE-1 … BR-CORE-9 | 9 | §2 | `prd-core.md`, `prd-next-phase.md` §2 |
+| Inti produk | BR-CORE-1 … BR-CORE-10 | 10 | §2 | `prd-core.md`, `prd-next-phase.md` §2 |
 | Pengingat | BR-REM-1 … BR-REM-11 | 11 | §3.1 | `prd-next-phase.md` §5 |
 | Mode Jeda | BR-PAUSE-1 … BR-PAUSE-12 | 12 | §3.2 | `prd-next-phase.md` §6 |
 | Arsip Khatam | BR-ARCH-1 … BR-ARCH-8 | 8 | §3.3 | `prd-next-phase.md` §8 |

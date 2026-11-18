@@ -27,6 +27,7 @@ type createGroupSessionRequest struct {
 	StartedAt       string             `json:"startedAt"`
 	EndedAt         string             `json:"endedAt"`
 	DurationSeconds *int               `json:"durationSeconds"`
+	ReadingSource   string             `json:"readingSource"`
 	RequestID       *string            `json:"requestId"`
 }
 
@@ -68,6 +69,7 @@ func (h *Handler) CreateSession(w http.ResponseWriter, r *http.Request) {
 		StartedAt:       startedAt,
 		EndedAt:         endedAt,
 		DurationSeconds: request.DurationSeconds,
+		ReadingSource:   request.ReadingSource,
 		RequestID:       request.RequestID,
 	}
 	if request.End != nil {

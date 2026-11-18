@@ -51,6 +51,7 @@ func TestCreateSession_RejectsSubMinuteDuration(t *testing.T) {
 
 	seconds := 59
 	_, err := svc.CreateSession(context.Background(), CreateSessionInput{
+		ReadingSource:   "app",
 		ScheduleID:      "sch-1",
 		UserID:          "user-1",
 		StartPosition:   entity.ReadingPosition{Surah: 1, Verse: 1},
@@ -73,6 +74,7 @@ func TestCreateSession_ZeroDurationRejected(t *testing.T) {
 
 	zero := 0
 	_, err := svc.CreateSession(context.Background(), CreateSessionInput{
+		ReadingSource:   "app",
 		ScheduleID:      "sch-1",
 		UserID:          "user-1",
 		StartPosition:   entity.ReadingPosition{Surah: 1, Verse: 1},
@@ -98,6 +100,7 @@ func TestCreateSession_RejectsShortElapsedWindow(t *testing.T) {
 	endedAt := time.Now()
 
 	_, err := svc.CreateSession(context.Background(), CreateSessionInput{
+		ReadingSource: "app",
 		ScheduleID:    "sch-1",
 		UserID:        "user-1",
 		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
@@ -121,6 +124,7 @@ func TestCreateSession_ExactlyOneMinuteAccepted(t *testing.T) {
 
 	sixty := 60
 	result, err := svc.CreateSession(context.Background(), CreateSessionInput{
+		ReadingSource:   "app",
 		ScheduleID:      "sch-1",
 		UserID:          "user-1",
 		StartPosition:   entity.ReadingPosition{Surah: 1, Verse: 1},

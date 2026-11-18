@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"qurafy-services/db/generated"
+	"qurafy-services/pkg/readingsource"
 	"qurafy-services/pkg/requestid"
 )
 
@@ -57,6 +58,7 @@ func (r *sessionRepository) Create(ctx context.Context, session SessionRecord) (
 		StartedAt:       timestamptz(session.StartedAt),
 		EndedAt:         timestamptzPtr(session.EndedAt),
 		DurationSeconds: int4(&session.DurationSeconds),
+		ReadingSource:   string(session.ReadingSource),
 		RequestID:       requestID,
 	})
 	if err != nil {
@@ -137,6 +139,7 @@ func mapSessionRecord(row generated.ReadingSession) SessionRecord {
 		StartedAt:       row.StartedAt.Time,
 		EndedAt:         timePtr(row.EndedAt),
 		DurationSeconds: int4Value(row.DurationSeconds),
+		ReadingSource:   readingsource.Source(row.ReadingSource),
 		CreatedAt:       row.CreatedAt.Time,
 	}
 	if row.RequestID.Valid {

@@ -4,6 +4,7 @@ import (
 	"time"
 
 	quranpkg "qurafy-services/pkg/quran"
+	"qurafy-services/pkg/readingsource"
 	"qurafy-services/pkg/timeutil"
 )
 
@@ -324,8 +325,10 @@ type ReadingSession struct {
 	StartedAt       time.Time        `json:"startedAt"`
 	EndedAt         *time.Time       `json:"endedAt,omitempty"`
 	DurationSeconds *int             `json:"durationSeconds,omitempty"`
-	RequestID       *string          `json:"requestId,omitempty"`
-	CreatedAt       time.Time        `json:"createdAt"`
+	// ReadingSource menandai asal bacaan (BR-CORE-10), bukan input agregasi.
+	ReadingSource readingsource.Source `json:"readingSource"`
+	RequestID     *string              `json:"requestId,omitempty"`
+	CreatedAt     time.Time            `json:"createdAt"`
 }
 
 type CreateSessionResult struct {
@@ -343,13 +346,14 @@ type CreateSessionResult struct {
 }
 
 type SessionHistoryItem struct {
-	ID            string            `json:"id"`
-	SessionNumber int               `json:"sessionNumber"`
-	StartPosition ReadingPosition   `json:"startPosition"`
-	EndPosition   *ReadingPosition  `json:"endPosition,omitempty"`
-	StartedAt     time.Time         `json:"startedAt"`
-	EndedAt       *time.Time        `json:"endedAt,omitempty"`
-	Duration      timeutil.Duration `json:"duration"`
+	ID            string               `json:"id"`
+	SessionNumber int                  `json:"sessionNumber"`
+	StartPosition ReadingPosition      `json:"startPosition"`
+	EndPosition   *ReadingPosition     `json:"endPosition,omitempty"`
+	StartedAt     time.Time            `json:"startedAt"`
+	EndedAt       *time.Time           `json:"endedAt,omitempty"`
+	Duration      timeutil.Duration    `json:"duration"`
+	ReadingSource readingsource.Source `json:"readingSource"`
 }
 
 type ScheduleSessionHistory struct {

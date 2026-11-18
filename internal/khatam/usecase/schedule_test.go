@@ -67,6 +67,7 @@ func TestCompleteSchedule_Success(t *testing.T) {
 
 	reqID := "req-123"
 	result, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
+		ReadingSource:   "app",
 		ScheduleID:      "sch-1",
 		UserID:          "user-1",
 		EndPosition:     entity.ReadingPosition{Surah: 2, Verse: 20},
@@ -171,6 +172,7 @@ func TestCompleteSchedule_AnalyticsFailureIsLoggedAndNonFatal(t *testing.T) {
 
 	reqID := "req-123"
 	result, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
+		ReadingSource:   "app",
 		ScheduleID:      "sch-1",
 		UserID:          "user-1",
 		EndPosition:     entity.ReadingPosition{Surah: 2, Verse: 20},
@@ -219,6 +221,7 @@ func TestCompleteSchedule_HardBoundaryValidation(t *testing.T) {
 
 	// Outside boundary: Surah 2 Verse 50 is past Surah 2 Verse 25
 	_, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
+		ReadingSource:   "app",
 		ScheduleID:      "sch-1",
 		UserID:          "user-1",
 		EndPosition:     entity.ReadingPosition{Surah: 2, Verse: 50},
@@ -273,6 +276,7 @@ func TestCompleteSchedule_PlanCompletedOnFinalVerse(t *testing.T) {
 	}
 
 	result, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
+		ReadingSource:   "app",
 		ScheduleID:      "sch-last",
 		UserID:          "user-1",
 		EndPosition:     entity.ReadingPosition{Surah: 114, Verse: 6},
@@ -341,6 +345,7 @@ func TestCompleteSchedule_PlanStatsIncludeClosingSession(t *testing.T) {
 	svc.newTx = func(database.Tx) repository.KhatamTx { return mockKtx }
 
 	_, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
+		ReadingSource:   "app",
 		ScheduleID:      "sch-last",
 		UserID:          "user-1",
 		EndPosition:     entity.ReadingPosition{Surah: 114, Verse: 6},
@@ -409,6 +414,7 @@ func TestCompleteSchedule_PassesStartPositionToTheRecorder(t *testing.T) {
 	svc.WithAchievementRecorder(recorder)
 
 	_, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
+		ReadingSource:   "app",
 		ScheduleID:      "sch-last",
 		UserID:          "user-1",
 		EndPosition:     entity.ReadingPosition{Surah: 114, Verse: 6},
@@ -449,6 +455,7 @@ func TestCompleteSchedule_Idempotency(t *testing.T) {
 
 	reqID := "req-duplicate"
 	result, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
+		ReadingSource:   "app",
 		ScheduleID:      "sch-1",
 		UserID:          "user-1",
 		EndPosition:     entity.ReadingPosition{Surah: 2, Verse: 25},
@@ -506,6 +513,7 @@ func TestCompleteSchedule_NonUUIDRequestIDHandledGracefully(t *testing.T) {
 	// 13-digit Unix millisecond timestamp like mobile sent
 	reqID := "1789119030579"
 	_, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
+		ReadingSource:   "app",
 		ScheduleID:      "sch-1",
 		UserID:          "user-1",
 		EndPosition:     entity.ReadingPosition{Surah: 2, Verse: 20},
@@ -577,6 +585,7 @@ func TestCompleteSchedule_WithExistingSessions_ClosesRemainingRange(t *testing.T
 	}
 
 	_, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
+		ReadingSource:   "app",
 		ScheduleID:      "sch-1",
 		UserID:          "user-1",
 		EndPosition:     entity.ReadingPosition{Surah: 2, Verse: 56},
@@ -915,6 +924,7 @@ func TestCompleteSchedule_WithReflection(t *testing.T) {
 
 	iv := "sample-iv"
 	result, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
+		ReadingSource:   "app",
 		ScheduleID:      "sch-1",
 		UserID:          "user-1",
 		EndPosition:     entity.ReadingPosition{Surah: 1, Verse: 7},
@@ -1007,6 +1017,7 @@ func TestCompleteSchedule_ActivityDateTimezoneAware(t *testing.T) {
 	// 2026-09-23 22:30:00 UTC = 2026-09-24 05:30:00 WIB (Asia/Jakarta)
 	endedAtUTC := time.Date(2026, 9, 23, 22, 30, 0, 0, time.UTC)
 	_, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
+		ReadingSource:   "app",
 		ScheduleID:      "sch-tz",
 		UserID:          "user-1",
 		EndPosition:     entity.ReadingPosition{Surah: 1, Verse: 7},
@@ -1070,6 +1081,7 @@ func TestCompleteSchedule_SessionLookupErrorFailsFast(t *testing.T) {
 	}
 
 	_, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
+		ReadingSource:   "app",
 		ScheduleID:      "sch-1",
 		UserID:          "user-1",
 		EndPosition:     entity.ReadingPosition{Surah: 2, Verse: 56},
@@ -1105,6 +1117,7 @@ func TestCompleteSchedule_RejectsUnreasonableDuration(t *testing.T) {
 	svc := New(nil, scheduleRepo, nil, nil, nil)
 
 	_, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
+		ReadingSource:   "app",
 		ScheduleID:      "sch-1",
 		UserID:          "user-1",
 		EndPosition:     entity.ReadingPosition{Surah: 2, Verse: 56},
@@ -1160,8 +1173,9 @@ func TestCompleteSchedule_EnrichesClientPositionNames(t *testing.T) {
 	}
 
 	_, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
-		ScheduleID: "sch-1",
-		UserID:     "user-1",
+		ReadingSource: "app",
+		ScheduleID:    "sch-1",
+		UserID:        "user-1",
 		// Nama sengaja dikosongkan, meniru klien yang tak mengirimkannya.
 		EndPosition:     entity.ReadingPosition{Surah: 2, Verse: 56},
 		EndedAt:         time.Now(),

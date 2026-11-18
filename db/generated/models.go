@@ -395,6 +395,7 @@ type ReadingSession struct {
 	EndedAt         pgtype.Timestamptz
 	DurationSeconds pgtype.Int4
 	RequestID       pgtype.UUID
+	ReadingSource   string
 	CreatedAt       pgtype.Timestamptz
 }
 

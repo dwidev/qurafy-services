@@ -51,6 +51,7 @@ func createSession(ctx context.Context, db generated.DBTX, session entity.Readin
 		EndedAt:         timestamptz(session.EndedAt),
 		DurationSeconds: int4(session.DurationSeconds),
 		RequestID:       requestID,
+		ReadingSource:   string(session.ReadingSource),
 	})
 
 	return mapSession(created, err)

@@ -852,7 +852,7 @@ func (q *Queries) FindGroupHistoryForUser(ctx context.Context, arg FindGroupHist
 }
 
 const findGroupReadingSessionsByGroup = `-- name: FindGroupReadingSessionsByGroup :many
-SELECT id, schedule_id, scope, group_id, relay_slot_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at
+SELECT id, schedule_id, scope, group_id, relay_slot_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, reading_source, created_at
 FROM reading_sessions
 WHERE group_id = $1
 ORDER BY started_at ASC, created_at ASC
@@ -880,6 +880,7 @@ func (q *Queries) FindGroupReadingSessionsByGroup(ctx context.Context, groupID p
 			&i.EndedAt,
 			&i.DurationSeconds,
 			&i.RequestID,
+			&i.ReadingSource,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err
@@ -893,7 +894,7 @@ func (q *Queries) FindGroupReadingSessionsByGroup(ctx context.Context, groupID p
 }
 
 const findGroupReadingSessionsByGroupRange = `-- name: FindGroupReadingSessionsByGroupRange :many
-SELECT id, schedule_id, scope, group_id, relay_slot_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at
+SELECT id, schedule_id, scope, group_id, relay_slot_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, reading_source, created_at
 FROM reading_sessions
 WHERE group_id = $1
   AND started_at >= $2::timestamptz
@@ -931,6 +932,7 @@ func (q *Queries) FindGroupReadingSessionsByGroupRange(ctx context.Context, arg 
 			&i.EndedAt,
 			&i.DurationSeconds,
 			&i.RequestID,
+			&i.ReadingSource,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err
@@ -944,7 +946,7 @@ func (q *Queries) FindGroupReadingSessionsByGroupRange(ctx context.Context, arg 
 }
 
 const findGroupReadingSessionsBySlot = `-- name: FindGroupReadingSessionsBySlot :many
-SELECT id, schedule_id, scope, group_id, relay_slot_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at
+SELECT id, schedule_id, scope, group_id, relay_slot_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, reading_source, created_at
 FROM reading_sessions
 WHERE group_id = $1 AND relay_slot_id = $2
 ORDER BY started_at ASC, created_at ASC
@@ -978,6 +980,7 @@ func (q *Queries) FindGroupReadingSessionsBySlot(ctx context.Context, arg FindGr
 			&i.EndedAt,
 			&i.DurationSeconds,
 			&i.RequestID,
+			&i.ReadingSource,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err
@@ -1250,11 +1253,11 @@ func (q *Queries) FindRelaySlotByIDForUpdate(ctx context.Context, arg FindRelayS
 const insertGroupReadingSession = `-- name: InsertGroupReadingSession :one
 INSERT INTO reading_sessions (
     id, scope, group_id, relay_slot_id, schedule_id, start_position, end_position,
-    started_at, ended_at, duration_seconds, request_id, created_at
+    started_at, ended_at, duration_seconds, request_id, reading_source, created_at
 ) VALUES (
-    $1, 'group', $2, $3, NULL, $4, $5, $6, $7, $8, $9, now()
+    $1, 'group', $2, $3, NULL, $4, $5, $6, $7, $8, $9, $10, now()
 )
-RETURNING id, schedule_id, scope, group_id, relay_slot_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at
+RETURNING id, schedule_id, scope, group_id, relay_slot_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, reading_source, created_at
 `
 
 type InsertGroupReadingSessionParams struct {
@@ -1267,6 +1270,7 @@ type InsertGroupReadingSessionParams struct {
 	EndedAt         pgtype.Timestamptz
 	DurationSeconds pgtype.Int4
 	RequestID       pgtype.UUID
+	ReadingSource   string
 }
 
 // Sesi baca anggota grup. scope='group', terikat group_id + relay_slot_id,
@@ -1282,6 +1286,7 @@ func (q *Queries) InsertGroupReadingSession(ctx context.Context, arg InsertGroup
 		arg.EndedAt,
 		arg.DurationSeconds,
 		arg.RequestID,
+		arg.ReadingSource,
 	)
 	var i ReadingSession
 	err := row.Scan(
@@ -1296,6 +1301,7 @@ func (q *Queries) InsertGroupReadingSession(ctx context.Context, arg InsertGroup
 		&i.EndedAt,
 		&i.DurationSeconds,
 		&i.RequestID,
+		&i.ReadingSource,
 		&i.CreatedAt,
 	)
 	return i, err

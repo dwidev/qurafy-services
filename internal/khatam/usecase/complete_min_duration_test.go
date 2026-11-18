@@ -77,6 +77,7 @@ func TestCompleteSchedule_RejectsSubMinuteDuration(t *testing.T) {
 	svc, stored := completeScheduleFixture()
 
 	_, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
+		ReadingSource:   "app",
 		ScheduleID:      "sch-1",
 		UserID:          "user-1",
 		EndPosition:     entity.ReadingPosition{Surah: 1, Verse: 7},
@@ -97,6 +98,7 @@ func TestCompleteSchedule_ZeroDurationRejected(t *testing.T) {
 	svc, stored := completeScheduleFixture()
 
 	_, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
+		ReadingSource:   "app",
 		ScheduleID:      "sch-1",
 		UserID:          "user-1",
 		EndPosition:     entity.ReadingPosition{Surah: 1, Verse: 7},
@@ -118,6 +120,7 @@ func TestCompleteSchedule_ReflectionIsOptional(t *testing.T) {
 	svc, stored := completeScheduleFixture()
 
 	result, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
+		ReadingSource:   "app",
 		ScheduleID:      "sch-1",
 		UserID:          "user-1",
 		EndPosition:     entity.ReadingPosition{Surah: 1, Verse: 7},
@@ -142,6 +145,7 @@ func TestCompleteSchedule_AcceptsExactlyOneMinute(t *testing.T) {
 	svc, stored := completeScheduleFixture()
 
 	if _, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
+		ReadingSource:   "app",
 		ScheduleID:      "sch-1",
 		UserID:          "user-1",
 		EndPosition:     entity.ReadingPosition{Surah: 1, Verse: 7},
@@ -167,6 +171,7 @@ func TestCompleteSchedule_RejectsPartialReflection(t *testing.T) {
 			svc, stored := completeScheduleFixture()
 
 			_, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
+				ReadingSource:   "app",
 				ScheduleID:      "sch-1",
 				UserID:          "user-1",
 				EndPosition:     entity.ReadingPosition{Surah: 1, Verse: 7},

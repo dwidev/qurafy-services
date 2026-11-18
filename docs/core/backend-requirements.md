@@ -313,6 +313,7 @@ CREATE TABLE reading_sessions (
     started_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
     ended_at          TIMESTAMPTZ,
     duration_seconds  INTEGER,
+    reading_source    TEXT NOT NULL DEFAULT 'app' CHECK (reading_source IN ('app', 'physical', 'unknown')), -- BR-CORE-10, penanda saja
     created_at        TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 

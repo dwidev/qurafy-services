@@ -5,6 +5,7 @@ import (
 	"time"
 
 	grouventity "qurafy-services/internal/group/entity"
+	"qurafy-services/pkg/readingsource"
 )
 
 // GroupRecord adalah view persistence sebuah grup untuk keputusan usecase
@@ -272,6 +273,7 @@ type SessionRecord struct {
 	StartedAt       time.Time
 	EndedAt         *time.Time
 	DurationSeconds int
+	ReadingSource   readingsource.Source
 	RequestID       *string
 	CreatedAt       time.Time
 }

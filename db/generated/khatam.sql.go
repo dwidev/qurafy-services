@@ -211,9 +211,9 @@ func (q *Queries) CreateKhatamSchedule(ctx context.Context, arg CreateKhatamSche
 }
 
 const createKhatamSession = `-- name: CreateKhatamSession :one
-INSERT INTO reading_sessions (id, schedule_id, scope, group_id, relay_slot_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at)
-VALUES ($1, $2, 'personal', NULL, NULL, $3, $4, $5, $6, $7, $8, now())
-RETURNING id, schedule_id, scope, group_id, relay_slot_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at
+INSERT INTO reading_sessions (id, schedule_id, scope, group_id, relay_slot_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, reading_source, created_at)
+VALUES ($1, $2, 'personal', NULL, NULL, $3, $4, $5, $6, $7, $8, $9, now())
+RETURNING id, schedule_id, scope, group_id, relay_slot_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, reading_source, created_at
 `
 
 type CreateKhatamSessionParams struct {
@@ -225,6 +225,7 @@ type CreateKhatamSessionParams struct {
 	EndedAt         pgtype.Timestamptz
 	DurationSeconds pgtype.Int4
 	RequestID       pgtype.UUID
+	ReadingSource   string
 }
 
 func (q *Queries) CreateKhatamSession(ctx context.Context, arg CreateKhatamSessionParams) (ReadingSession, error) {
@@ -237,6 +238,7 @@ func (q *Queries) CreateKhatamSession(ctx context.Context, arg CreateKhatamSessi
 		arg.EndedAt,
 		arg.DurationSeconds,
 		arg.RequestID,
+		arg.ReadingSource,
 	)
 	var i ReadingSession
 	err := row.Scan(
@@ -251,6 +253,7 @@ func (q *Queries) CreateKhatamSession(ctx context.Context, arg CreateKhatamSessi
 		&i.EndedAt,
 		&i.DurationSeconds,
 		&i.RequestID,
+		&i.ReadingSource,
 		&i.CreatedAt,
 	)
 	return i, err
@@ -1111,7 +1114,7 @@ func (q *Queries) FindKhatamSchedulesForRecap(ctx context.Context, arg FindKhata
 }
 
 const findKhatamSessionByID = `-- name: FindKhatamSessionByID :one
-SELECT id, schedule_id, scope, group_id, relay_slot_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at
+SELECT id, schedule_id, scope, group_id, relay_slot_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, reading_source, created_at
 FROM reading_sessions
 WHERE id = $1
 LIMIT 1
@@ -1132,13 +1135,14 @@ func (q *Queries) FindKhatamSessionByID(ctx context.Context, id pgtype.UUID) (Re
 		&i.EndedAt,
 		&i.DurationSeconds,
 		&i.RequestID,
+		&i.ReadingSource,
 		&i.CreatedAt,
 	)
 	return i, err
 }
 
 const findKhatamSessionsByPlanID = `-- name: FindKhatamSessionsByPlanID :many
-SELECT rs.id, rs.schedule_id, rs.scope, rs.group_id, rs.relay_slot_id, rs.start_position, rs.end_position, rs.started_at, rs.ended_at, rs.duration_seconds, rs.request_id, rs.created_at
+SELECT rs.id, rs.schedule_id, rs.scope, rs.group_id, rs.relay_slot_id, rs.start_position, rs.end_position, rs.started_at, rs.ended_at, rs.duration_seconds, rs.request_id, rs.reading_source, rs.created_at
 FROM reading_sessions rs
 JOIN plan_schedules ps ON rs.schedule_id = ps.id
 WHERE ps.plan_id = $1
@@ -1166,6 +1170,7 @@ func (q *Queries) FindKhatamSessionsByPlanID(ctx context.Context, planID pgtype.
 			&i.EndedAt,
 			&i.DurationSeconds,
 			&i.RequestID,
+			&i.ReadingSource,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err
@@ -1179,7 +1184,7 @@ func (q *Queries) FindKhatamSessionsByPlanID(ctx context.Context, planID pgtype.
 }
 
 const findKhatamSessionsByScheduleID = `-- name: FindKhatamSessionsByScheduleID :many
-SELECT id, schedule_id, scope, group_id, relay_slot_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at
+SELECT id, schedule_id, scope, group_id, relay_slot_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, reading_source, created_at
 FROM reading_sessions
 WHERE schedule_id = $1
 ORDER BY started_at ASC, created_at ASC
@@ -1206,6 +1211,7 @@ func (q *Queries) FindKhatamSessionsByScheduleID(ctx context.Context, scheduleID
 			&i.EndedAt,
 			&i.DurationSeconds,
 			&i.RequestID,
+			&i.ReadingSource,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err
@@ -1219,7 +1225,7 @@ func (q *Queries) FindKhatamSessionsByScheduleID(ctx context.Context, scheduleID
 }
 
 const findKhatamSessionsByScheduleIDs = `-- name: FindKhatamSessionsByScheduleIDs :many
-SELECT id, schedule_id, scope, group_id, relay_slot_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at
+SELECT id, schedule_id, scope, group_id, relay_slot_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, reading_source, created_at
 FROM reading_sessions
 WHERE schedule_id = ANY($1::uuid[])
 ORDER BY started_at ASC, created_at ASC
@@ -1246,6 +1252,7 @@ func (q *Queries) FindKhatamSessionsByScheduleIDs(ctx context.Context, dollar_1 
 			&i.EndedAt,
 			&i.DurationSeconds,
 			&i.RequestID,
+			&i.ReadingSource,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err

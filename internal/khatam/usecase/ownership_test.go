@@ -145,6 +145,7 @@ func TestCompleteSchedule_RejectsAnotherUsersSchedule(t *testing.T) {
 	svc := New(nil, scheduleRepo, nil, nil, nil)
 
 	_, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
+		ReadingSource:   "app",
 		ScheduleID:      schedule.ID,
 		UserID:          attackerID,
 		EndPosition:     entity.ReadingPosition{Surah: 1, Verse: 5},
@@ -168,6 +169,7 @@ func TestCreateSession_RejectsAnotherUsersSchedule(t *testing.T) {
 	svc := New(nil, scheduleRepo, &mockSessionRepo{}, nil, nil)
 
 	_, err := svc.CreateSession(context.Background(), CreateSessionInput{
+		ReadingSource: "app",
 		ScheduleID:    schedule.ID,
 		UserID:        attackerID,
 		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},

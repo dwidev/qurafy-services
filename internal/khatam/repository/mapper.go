@@ -11,6 +11,7 @@ import (
 	"qurafy-services/db/generated"
 	"qurafy-services/internal/khatam/entity"
 	quranpkg "qurafy-services/pkg/quran"
+	"qurafy-services/pkg/readingsource"
 	"qurafy-services/pkg/timeutil"
 )
 
@@ -283,6 +284,7 @@ func mapSession(row generated.ReadingSession, err error) (entity.ReadingSession,
 		StartedAt:       row.StartedAt.Time,
 		EndedAt:         endedAt,
 		DurationSeconds: duration,
+		ReadingSource:   readingsource.Source(row.ReadingSource),
 		RequestID:       requestID,
 		CreatedAt:       row.CreatedAt.Time,
 	}, nil

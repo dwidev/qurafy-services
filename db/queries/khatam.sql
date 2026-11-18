@@ -107,8 +107,8 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, now(), now())
 RETURNING id, plan_id, day_number, scheduled_date, start_position, end_position, status, created_at, updated_at;
 
 -- name: CreateKhatamSession :one
-INSERT INTO reading_sessions (id, schedule_id, scope, group_id, relay_slot_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at)
-VALUES ($1, $2, 'personal', NULL, NULL, $3, $4, $5, $6, $7, $8, now())
+INSERT INTO reading_sessions (id, schedule_id, scope, group_id, relay_slot_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, reading_source, created_at)
+VALUES ($1, $2, 'personal', NULL, NULL, $3, $4, $5, $6, $7, $8, $9, now())
 RETURNING *;
 
 -- name: FindTodayScheduleByPlanID :one

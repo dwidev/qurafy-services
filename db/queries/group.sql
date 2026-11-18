@@ -681,9 +681,9 @@ RETURNING *;
 -- tanpa schedule_id (porsi relay bukan plan_schedules). BR-GROUP-12.
 INSERT INTO reading_sessions (
     id, scope, group_id, relay_slot_id, schedule_id, start_position, end_position,
-    started_at, ended_at, duration_seconds, request_id, created_at
+    started_at, ended_at, duration_seconds, request_id, reading_source, created_at
 ) VALUES (
-    $1, 'group', $2, $3, NULL, $4, $5, $6, $7, $8, $9, now()
+    $1, 'group', $2, $3, NULL, $4, $5, $6, $7, $8, $9, $10, now()
 )
 RETURNING *;
 

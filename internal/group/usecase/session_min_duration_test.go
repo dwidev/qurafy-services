@@ -21,7 +21,8 @@ func TestCreateGroupSession_RejectsSubMinuteDuration(t *testing.T) {
 			svc, _, groupID, slotID := seedStartedGroup(t, "u-host")
 
 			_, err := svc.CreateGroupSession(context.Background(), CreateGroupSessionInput{
-				GroupID: groupID, UserID: "u-host", SlotID: slotID,
+				ReadingSource: "app",
+				GroupID:       groupID, UserID: "u-host", SlotID: slotID,
 				Start: verse(2, 1), End: ptrVerse(verse(2, 5)),
 				StartedAt: startedAtFixed(), DurationSeconds: ptrInt(seconds),
 			})
@@ -38,7 +39,8 @@ func TestCreateGroupSession_AcceptsExactlyOneMinute(t *testing.T) {
 	svc, _, groupID, slotID := seedStartedGroup(t, "u-host")
 
 	if _, err := svc.CreateGroupSession(context.Background(), CreateGroupSessionInput{
-		GroupID: groupID, UserID: "u-host", SlotID: slotID,
+		ReadingSource: "app",
+		GroupID:       groupID, UserID: "u-host", SlotID: slotID,
 		Start: verse(2, 1), End: ptrVerse(verse(2, 5)),
 		StartedAt: startedAtFixed(), DurationSeconds: ptrInt(60),
 	}); err != nil {

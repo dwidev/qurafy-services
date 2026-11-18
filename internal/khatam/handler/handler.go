@@ -56,15 +56,17 @@ type createSessionRequest struct {
 	StartedAt     string                  `json:"startedAt"`
 	EndedAt       string                  `json:"endedAt"`
 	Duration      *int                    `json:"durationSeconds"`
+	ReadingSource string                  `json:"readingSource"`
 	RequestID     *string                 `json:"requestId"`
 }
 
 type completeScheduleRequest struct {
-	EndPosition entity.ReadingPosition        `json:"endPosition"`
-	EndedAt     string                        `json:"endedAt"`
-	Duration    int                           `json:"durationSeconds"`
-	RequestID   *string                       `json:"requestId"`
-	Reflection  *entity.CreateReflectionInput `json:"reflection"`
+	EndPosition   entity.ReadingPosition        `json:"endPosition"`
+	EndedAt       string                        `json:"endedAt"`
+	Duration      int                           `json:"durationSeconds"`
+	ReadingSource string                        `json:"readingSource"`
+	RequestID     *string                       `json:"requestId"`
+	Reflection    *entity.CreateReflectionInput `json:"reflection"`
 }
 
 type regenerateRequest struct {
@@ -316,6 +318,7 @@ func (h *Handler) CreateSession(w http.ResponseWriter, r *http.Request) {
 		StartedAt:       startedAt,
 		EndedAt:         endedAt,
 		DurationSeconds: request.Duration,
+		ReadingSource:   request.ReadingSource,
 		RequestID:       request.RequestID,
 	})
 	if err != nil {
@@ -398,6 +401,7 @@ func (h *Handler) Complete(w http.ResponseWriter, r *http.Request) {
 		EndPosition:     request.EndPosition,
 		EndedAt:         endedAt,
 		DurationSeconds: request.Duration,
+		ReadingSource:   request.ReadingSource,
 		RequestID:       request.RequestID,
 		Reflection:      request.Reflection,
 	})

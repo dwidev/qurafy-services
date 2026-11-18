@@ -75,6 +75,7 @@ func TestCreateSessionAttachesMilestoneOverlay(t *testing.T) {
 	duration := 600
 
 	result, err := svc.CreateSession(context.Background(), CreateSessionInput{
+		ReadingSource:   "app",
 		ScheduleID:      "sch-1",
 		UserID:          "user-1",
 		StartPosition:   entity.ReadingPosition{Surah: 1, Verse: 1},
@@ -134,6 +135,7 @@ func TestCompleteScheduleAttachesMilestoneOverlay(t *testing.T) {
 	svc.WithMilestoneRecorder(recorder)
 
 	result, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
+		ReadingSource:   "app",
 		ScheduleID:      "sch-1",
 		UserID:          "user-1",
 		EndPosition:     entity.ReadingPosition{Surah: 2, Verse: 20},

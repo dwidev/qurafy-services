@@ -8,6 +8,7 @@ import (
 	"qurafy-services/internal/group/repository"
 	"qurafy-services/pkg/apperror"
 	quranpkg "qurafy-services/pkg/quran"
+	"qurafy-services/pkg/readingsource"
 	"qurafy-services/pkg/requestid"
 	"qurafy-services/pkg/timeutil"
 
@@ -29,7 +30,9 @@ type CreateGroupSessionInput struct {
 	StartedAt       time.Time
 	EndedAt         *time.Time
 	DurationSeconds *int
-	RequestID       *string
+	// ReadingSource wajib: "app" atau "physical" (BR-CORE-10).
+	ReadingSource string
+	RequestID     *string
 }
 
 // CreateGroupSession mencatat satu sesi baca anggota grup (BR-GROUP-11/12).
@@ -45,6 +48,14 @@ type CreateGroupSessionInput struct {
 func (s *Service) CreateGroupSession(ctx context.Context, input CreateGroupSessionInput) (grouventity.CreateGroupSessionResult, error) {
 	if input.GroupID == "" || input.SlotID == "" {
 		return grouventity.CreateGroupSessionResult{}, apperror.ErrInvalidRequest
+	}
+
+	source, ok := readingsource.ParseClient(input.ReadingSource)
+	if !ok {
+		return grouventity.CreateGroupSessionResult{}, apperror.WithMessage(
+			apperror.ErrInvalidRequest,
+			`readingSource is required and must be "app" or "physical"`,
+		)
 	}
 
 	record, err := s.memberGroup(ctx, input.GroupID, input.UserID)
@@ -184,6 +195,7 @@ func (s *Service) CreateGroupSession(ctx context.Context, input CreateGroupSessi
 		StartedAt:       input.StartedAt,
 		EndedAt:         input.EndedAt,
 		DurationSeconds: duration,
+		ReadingSource:   source,
 		RequestID:       &reqID,
 	}
 

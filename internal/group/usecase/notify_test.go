@@ -230,7 +230,8 @@ func TestNotifyGroupCompletedFiresOnCompletion(t *testing.T) {
 
 	// Selesaikan satu-satunya porsi → transisi active → completed.
 	if _, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
-		GroupID: groupID, UserID: "u-host", SlotID: slotID,
+		ReadingSource: "app",
+		GroupID:       groupID, UserID: "u-host", SlotID: slotID,
 		Start: verse(2, 1), End: ptrVerse(verse(2, 20)),
 		StartedAt: startedAtFixed(), DurationSeconds: ptrInt(600),
 	}); err != nil {

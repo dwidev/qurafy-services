@@ -1693,9 +1693,13 @@ _(Catatan: `plan.status` pada response create mengikuti aturan status turunan ya
   "startedAt": "2026-09-06T08:30:00Z",
   "endedAt": "2026-09-06T08:40:00Z",
   "durationSeconds": 600,
+  "readingSource": "app",
   "requestId": "req-1234-5678"
 }
 ```
+
+- `readingSource` **wajib**: `"app"` bila bacaan tercatat dari aplikasi, `"physical"` bila pembaca membaca dari Quran fisik dan hanya mencatat timer. Nilainya penanda (`BR-CORE-10`) — tidak mengubah validasi, batas durasi, maupun perhitungan streak/milestone/analitik.
+- Untuk `"physical"`, `endPosition` boleh tidak dikirim (timer-only). Sesi seperti itu menambah durasi tanpa menambah `pagesRead`.
 
 **Response `201 Created`:**
 
@@ -1774,7 +1778,7 @@ _(Catatan: `durationSeconds` **minimal 60 detik**. Sesi di bawah satu menit dito
 
 | HTTP  | Code              | Kapan                                                                                                                                                |
 | ----- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `422` | `INVALID_REQUEST` | `durationSeconds` kurang dari 60 atau melebihi 24 jam; `endedAt` sebelum `startedAt`; `startPosition` tidak melanjutkan posisi akhir sesi sebelumnya |
+| `422` | `INVALID_REQUEST` | `readingSource` kosong atau bukan `app`/`physical`; `durationSeconds` kurang dari 60 atau melebihi 24 jam; `endedAt` sebelum `startedAt`; `startPosition` tidak melanjutkan posisi akhir sesi sebelumnya |
 
 ### 3.11 Get Reading Session History
 
@@ -1845,7 +1849,8 @@ _(Catatan: `durationSeconds` **minimal 60 detik**. Sesi di bawah satu menit dito
           "seconds": 600,
           "minutes": 10,
           "hours": 0.2
-        }
+        },
+        "readingSource": "app"
       },
       {
         "id": "ses-2",
@@ -1879,6 +1884,8 @@ _(Catatan: `durationSeconds` **minimal 60 detik**. Sesi di bawah satu menit dito
 }
 ```
 
+Setiap elemen `sessions` membawa `readingSource`: `app`, `physical`, atau `unknown` untuk sesi lama yang sumbernya tidak pernah tercatat (`BR-CORE-10`). Nilai ini penanda; `sessionSummary` dan `resumePosition` tetap dihitung dari seluruh sesi.
+
 ### 3.12 Complete Schedule (Mark Today Finished)
 
 - **Endpoint:** `POST /api/v1/tracker/khatam/schedules/:id/complete`
@@ -1892,6 +1899,7 @@ _(Catatan: `durationSeconds` **minimal 60 detik**. Sesi di bawah satu menit dito
   "endPosition": { "page": 21, "surah": 2, "verse": 141 },
   "endedAt": "2026-09-06T12:30:00Z",
   "durationSeconds": 1200,
+  "readingSource": "physical",
   "requestId": "req-complete-123",
   "reflection": {
     "feelingEmoji": "🤲",
@@ -1905,6 +1913,8 @@ _(Catatan: `durationSeconds` **minimal 60 detik**. Sesi di bawah satu menit dito
 _(Catatan: `reflection` bersifat opsional — schedule tetap bisa diselesaikan tanpa refleksi. Bila `reflection` dikirim, `encryptedContent`, `feelingEmoji`, dan `feelingLabel` wajib terisi ketiganya.)_
 
 _(Catatan: `durationSeconds` **minimal 60 detik**, sama seperti `POST /schedules/:id/sessions`, karena endpoint ini juga menulis sesi penutup. Nilai di bawah 60 detik ditolak dengan `INVALID_REQUEST`.)_
+
+_(Catatan: `readingSource` **wajib** (`app` atau `physical`) dan disimpan pada sesi penutup — pembaca yang menuntaskan hari dari Quran fisik mengirim `physical`. Flag ini tidak mengubah validasi posisi maupun perhitungan.)_
 
 **Response `200 OK`:**
 
@@ -3964,9 +3974,12 @@ penulis status `done`, dan yang membuat `collectiveProgressPercent` bergerak.
   "startedAt": "2026-09-12T08:00:00Z",
   "endedAt": "2026-09-12T08:10:00Z",
   "durationSeconds": 600,
+  "readingSource": "physical",
   "requestId": "uuid-opsional"
 }
 ```
+
+- `readingSource` **wajib**: `app` atau `physical` (`BR-CORE-10`). Nilainya hanya penanda — porsi tetap ditutup oleh aturan posisi yang sama, dan progres kolektif tidak membedakan sumber.
 
 - `slotId` **wajib**. Porsi harus milik pemanggil (`403 NOT_YOUR_SLOT` bila bukan).
 - `start` wajib; `end` opsional (tanpa `end`, sesi dihitung sejauh satu ayat).

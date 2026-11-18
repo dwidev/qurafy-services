@@ -92,6 +92,7 @@ CREATE TABLE reading_sessions (
     ended_at TIMESTAMPTZ,
     duration_seconds INTEGER,
     request_id UUID UNIQUE,
+    reading_source TEXT NOT NULL DEFAULT 'app' CHECK (reading_source IN ('app', 'physical', 'unknown')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT chk_reading_sessions_scope_target CHECK (
         (scope = 'personal' AND schedule_id IS NOT NULL AND group_id IS NULL AND relay_slot_id IS NULL)

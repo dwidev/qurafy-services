@@ -9,6 +9,7 @@ import (
 	"qurafy-services/internal/khatam/repository"
 	"qurafy-services/pkg/apperror"
 	quranpkg "qurafy-services/pkg/quran"
+	"qurafy-services/pkg/readingsource"
 	"qurafy-services/pkg/timeutil"
 
 	analyticsentity "qurafy-services/internal/analytics/entity"
@@ -27,12 +28,22 @@ type CreateSessionInput struct {
 	StartedAt       time.Time
 	EndedAt         *time.Time
 	DurationSeconds *int
-	RequestID       *string
+	// ReadingSource wajib: "app" atau "physical" (BR-CORE-10).
+	ReadingSource string
+	RequestID     *string
 }
 
 func (s *Service) CreateSession(ctx context.Context, input CreateSessionInput) (entity.CreateSessionResult, error) {
 	if input.ScheduleID == "" {
 		return entity.CreateSessionResult{}, apperror.ErrInvalidRequest
+	}
+
+	source, ok := readingsource.ParseClient(input.ReadingSource)
+	if !ok {
+		return entity.CreateSessionResult{}, apperror.WithMessage(
+			apperror.ErrInvalidRequest,
+			`readingSource is required and must be "app" or "physical"`,
+		)
 	}
 
 	// Owner-scoped: a schedule id that belongs to another reader reads as not
@@ -191,6 +202,7 @@ func (s *Service) CreateSession(ctx context.Context, input CreateSessionInput) (
 		StartedAt:       input.StartedAt,
 		EndedAt:         input.EndedAt,
 		DurationSeconds: &duration,
+		ReadingSource:   source,
 		RequestID:       &reqID,
 	}
 
@@ -353,6 +365,7 @@ func (s *Service) GetSessionHistory(ctx context.Context, scheduleID, userID stri
 			StartedAt:     sess.StartedAt,
 			EndedAt:       sess.EndedAt,
 			Duration:      timeutil.NewDuration(duration),
+			ReadingSource: sess.ReadingSource,
 		})
 	}
 

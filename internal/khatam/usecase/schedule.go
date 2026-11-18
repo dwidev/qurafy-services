@@ -13,6 +13,7 @@ import (
 	"qurafy-services/pkg/apperror"
 	"qurafy-services/pkg/pagination"
 	quranpkg "qurafy-services/pkg/quran"
+	"qurafy-services/pkg/readingsource"
 	"qurafy-services/pkg/timeutil"
 
 	"github.com/google/uuid"
@@ -145,8 +146,10 @@ type CompleteScheduleInput struct {
 	EndPosition     entity.ReadingPosition
 	EndedAt         time.Time
 	DurationSeconds int
-	RequestID       *string
-	Reflection      *entity.CreateReflectionInput
+	// ReadingSource wajib: "app" atau "physical" (BR-CORE-10).
+	ReadingSource string
+	RequestID     *string
+	Reflection    *entity.CreateReflectionInput
 }
 
 func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleInput) (entity.CompleteScheduleResult, error) {
@@ -197,6 +200,14 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 	}
 
 	reqID := resolveRequestID(input.RequestID)
+
+	source, ok := readingsource.ParseClient(input.ReadingSource)
+	if !ok {
+		return entity.CompleteScheduleResult{}, apperror.WithMessage(
+			apperror.ErrInvalidRequest,
+			`readingSource is required and must be "app" or "physical"`,
+		)
+	}
 
 	if input.EndPosition.Surah <= 0 || input.EndPosition.Verse <= 0 {
 		return entity.CompleteScheduleResult{}, apperror.WithMessage(apperror.ErrInvalidRequest, "endPosition.surah and endPosition.verse are required")
@@ -324,6 +335,7 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 			StartedAt:       startedAt,
 			EndedAt:         &input.EndedAt,
 			DurationSeconds: &input.DurationSeconds,
+			ReadingSource:   source,
 			RequestID:       &reqID,
 		})
 		if err != nil {

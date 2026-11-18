@@ -44,6 +44,7 @@ func TestCreateSession_Success(t *testing.T) {
 	duration := 600
 
 	result, err := svc.CreateSession(context.Background(), CreateSessionInput{
+		ReadingSource:   "app",
 		ScheduleID:      "sch-1",
 		UserID:          "user-1",
 		StartPosition:   entity.ReadingPosition{Surah: 1, Verse: 1},
@@ -111,6 +112,7 @@ func TestCreateSession_HardBoundaryValidation(t *testing.T) {
 
 	// 1. StartPosition before schedule boundary (1:1 is before 2:1)
 	_, err := svc.CreateSession(context.Background(), CreateSessionInput{
+		ReadingSource: "app",
 		ScheduleID:    "sch-1",
 		UserID:        "user-1",
 		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
@@ -122,6 +124,7 @@ func TestCreateSession_HardBoundaryValidation(t *testing.T) {
 
 	// 2. EndPosition after schedule boundary (2:60 is after 2:50)
 	_, err = svc.CreateSession(context.Background(), CreateSessionInput{
+		ReadingSource: "app",
 		ScheduleID:    "sch-1",
 		UserID:        "user-1",
 		StartPosition: entity.ReadingPosition{Surah: 2, Verse: 10},
@@ -134,6 +137,7 @@ func TestCreateSession_HardBoundaryValidation(t *testing.T) {
 
 	// 3a. EndPosition equal to StartPosition
 	_, err = svc.CreateSession(context.Background(), CreateSessionInput{
+		ReadingSource: "app",
 		ScheduleID:    "sch-1",
 		UserID:        "user-1",
 		StartPosition: entity.ReadingPosition{Surah: 2, Verse: 20},
@@ -146,6 +150,7 @@ func TestCreateSession_HardBoundaryValidation(t *testing.T) {
 
 	// 3b. EndPosition before StartPosition
 	_, err = svc.CreateSession(context.Background(), CreateSessionInput{
+		ReadingSource: "app",
 		ScheduleID:    "sch-1",
 		UserID:        "user-1",
 		StartPosition: entity.ReadingPosition{Surah: 2, Verse: 20},
@@ -193,6 +198,7 @@ func TestCreateSession_ContinuityValidation(t *testing.T) {
 
 	// Attempt to start session 2 at 2:10 (same verse as end of session 1) -> invalid continuity
 	_, err := svc.CreateSession(context.Background(), CreateSessionInput{
+		ReadingSource: "app",
 		ScheduleID:    "sch-1",
 		UserID:        "user-1",
 		StartPosition: entity.ReadingPosition{Surah: 2, Verse: 10},
@@ -207,6 +213,7 @@ func TestCreateSession_ContinuityValidation(t *testing.T) {
 	// A saved session must last at least a minute, so the fixture carries 2m.
 	validDuration := 120
 	result, err := svc.CreateSession(context.Background(), CreateSessionInput{
+		ReadingSource:   "app",
 		ScheduleID:      "sch-1",
 		UserID:          "user-1",
 		StartPosition:   entity.ReadingPosition{Surah: 2, Verse: 11},
@@ -342,6 +349,7 @@ func TestCreateSession_MaxLimitExceeded(t *testing.T) {
 
 	svc := New(nil, scheduleRepo, sessionRepo, nil, nil)
 	_, err := svc.CreateSession(context.Background(), CreateSessionInput{
+		ReadingSource: "app",
 		ScheduleID:    "sch-1",
 		UserID:        "user-1",
 		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
@@ -415,6 +423,7 @@ func TestCreateSession_ActivityDateTimezoneAware(t *testing.T) {
 	duration := 600
 
 	_, err := svc.CreateSession(context.Background(), CreateSessionInput{
+		ReadingSource:   "app",
 		ScheduleID:      "sch-tz",
 		UserID:          "user-1",
 		StartPosition:   entity.ReadingPosition{Surah: 1, Verse: 1},
@@ -460,6 +469,7 @@ func TestCreateSession_RejectsEndedAtBeforeStartedAt(t *testing.T) {
 	endedAt := startedAt.Add(-30 * time.Second)
 
 	_, err := svc.CreateSession(context.Background(), CreateSessionInput{
+		ReadingSource: "app",
 		ScheduleID:    "sch-1",
 		UserID:        "user-1",
 		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
@@ -499,6 +509,7 @@ func TestCreateSession_RejectsUnreasonableDuration(t *testing.T) {
 	duration := 25 * 60 * 60 // 25 hours
 
 	_, err := svc.CreateSession(context.Background(), CreateSessionInput{
+		ReadingSource:   "app",
 		ScheduleID:      "sch-1",
 		UserID:          "user-1",
 		StartPosition:   entity.ReadingPosition{Surah: 1, Verse: 1},
@@ -545,6 +556,7 @@ func TestCreateSession_EnrichesClientPositionNames(t *testing.T) {
 	// Nama sengaja dikosongkan, meniru klien yang tak mengirimkannya.
 	validDuration := 120
 	_, err := svc.CreateSession(context.Background(), CreateSessionInput{
+		ReadingSource:   "app",
 		ScheduleID:      "sch-1",
 		UserID:          "user-1",
 		StartPosition:   entity.ReadingPosition{Surah: 1, Verse: 1},
