@@ -57,6 +57,7 @@ var (
 	ErrArchiveShareProRequired           = New("ARCHIVE_SHARE_PRO_REQUIRED", "sharing khatam archive summary requires Qurafy Pro", 422)
 	ErrAnalyticsProRequired              = New("ANALYTICS_PRO_REQUIRED", "historical analytics requires Qurafy Pro", 422)
 	ErrWeeklyRecapProRequired            = New("WEEKLY_RECAP_PRO_REQUIRED", "weekly recap requires Qurafy Pro", 422)
+	ErrMushafThemeProRequired            = New("MUSHAF_THEME_PRO_REQUIRED", "this mushaf theme requires Qurafy Pro", 422)
 
 	// Khatam Groups (Khatam Bareng). Kode diselaraskan dengan mapping error UI
 	// mobile (docs/features/khatam-group.md §7). Sentinel legacy di bawah

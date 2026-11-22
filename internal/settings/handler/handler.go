@@ -20,14 +20,15 @@ func New(settings *usecase.Service) *Handler {
 }
 
 type updateSettingsRequest struct {
-	Theme               *string `json:"theme"`
-	ReaderMode          *string `json:"readerMode"`
-	ArabicFontSize      *int    `json:"arabicFontSize"`
-	ArabicFontFamily    *string `json:"arabicFontFamily"`
-	RecitationID        *int    `json:"recitationId"`
-	ShowTranslation     *bool   `json:"showTranslation"`
-	ShowTransliteration *bool   `json:"showTransliteration"`
-	ShowTajweed         *bool   `json:"showTajweed"`
+	Theme               *string         `json:"theme"`
+	ReaderMode          *string         `json:"readerMode"`
+	ArabicFontSize      *int            `json:"arabicFontSize"`
+	ArabicFontFamily    *string         `json:"arabicFontFamily"`
+	RecitationID        *int            `json:"recitationId"`
+	ShowTranslation     *bool           `json:"showTranslation"`
+	ShowTransliteration *bool           `json:"showTransliteration"`
+	ShowTajweed         *bool           `json:"showTajweed"`
+	MushafTheme         json.RawMessage `json:"mushafTheme"`
 }
 
 func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
@@ -54,6 +55,22 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var mushafTheme *string
+	if request.MushafTheme != nil {
+		if string(request.MushafTheme) == "null" {
+			httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "mushafTheme must not be null"))
+			return
+		}
+
+		var value string
+		if err := json.Unmarshal(request.MushafTheme, &value); err != nil {
+			httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "mushafTheme must be a string"))
+			return
+		}
+
+		mushafTheme = &value
+	}
+
 	_, err := h.settings.UpdateSettings(r.Context(), usecase.UpdateSettingsInput{
 		UserID:              userID,
 		Theme:               request.Theme,
@@ -64,6 +81,7 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		ShowTranslation:     request.ShowTranslation,
 		ShowTransliteration: request.ShowTransliteration,
 		ShowTajweed:         request.ShowTajweed,
+		MushafTheme:         mushafTheme,
 	})
 	if err != nil {
 		httpresponse.AppError(w, err)

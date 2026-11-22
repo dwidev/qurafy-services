@@ -119,7 +119,8 @@ func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Log
 	).WithLogger(logger)
 
 	// Settings
-	settingsService := settingsusecase.New(settingsrepo.NewSettingsRepository(dbPool))
+	settingsService := settingsusecase.New(settingsrepo.NewSettingsRepository(dbPool)).
+		WithTierProvider(tierProvider)
 
 	// User (timezone endpoint dedicated; kolom timezone ada di tabel users).
 	// The same repository feeds habit date resolution so it honours users.timezone.
