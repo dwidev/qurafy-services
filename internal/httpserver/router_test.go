@@ -207,6 +207,7 @@ func TestWriteRoutesAreRateLimited(t *testing.T) {
 		{"update reminders", http.MethodPatch, "/api/v1/reminders"},
 		{"record reminder open", http.MethodPost, "/api/v1/reminders/rem-1/opened"},
 		{"unregister device", http.MethodDelete, "/api/v1/reminders/devices"},
+		{"delete account", http.MethodDelete, "/api/v1/me?confirm=true"},
 		{"update settings", http.MethodPatch, "/api/v1/settings"},
 	}
 

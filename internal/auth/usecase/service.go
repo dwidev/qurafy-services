@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -21,6 +22,7 @@ import (
 
 type IdentityVerifier interface {
 	Verify(context.Context, string) (entity.FirebaseIdentity, error)
+	DeleteUser(context.Context, string) error
 }
 
 type Claims struct {
@@ -37,6 +39,7 @@ type Service struct {
 	secret     []byte
 	accessTTL  time.Duration
 	refreshTTL time.Duration
+	logger     *slog.Logger
 }
 
 func New(
@@ -55,7 +58,13 @@ func New(
 		secret:     []byte(secret),
 		accessTTL:  accessTTL,
 		refreshTTL: refreshTTL,
+		logger:     slog.Default(),
 	}
+}
+
+func (s *Service) WithLogger(logger *slog.Logger) *Service {
+	s.logger = logger
+	return s
 }
 
 func (s *Service) ParseAccessToken(ctx context.Context, raw string) (Claims, error) {

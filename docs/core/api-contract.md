@@ -95,6 +95,7 @@ Business rule di balik tiap endpoint (kenapa suatu validasi ada, bagaimana cara 
   - [6.1 Get User Settings](#61-get-user-settings)
   - [6.2 Update User Settings](#62-update-user-settings)
   - [6.3 User Timezone (`/api/v1/me/timezone`)](#63-user-timezone-apiv1metimezone)
+  - [6.4 `DELETE /api/v1/me` — Hapus akun permanen](#64-delete-apiv1me--hapus-akun-permanen)
 - [7. Saved Verses & Bookmarks (`/api/v1/saved-verses`)](#7-saved-verses--bookmarks-apiv1saved-verses)
   - [7.1 List Saved Verses (Favorites & Bookmarks)](#71-list-saved-verses-favorites--bookmarks)
   - [7.2 Toggle Favorite Verse (Quick Love)](#72-toggle-favorite-verse-quick-love)
@@ -4926,6 +4927,30 @@ Timezone pengguna disimpan di level user (tabel `users`), terpisah dari preferen
 
 > `timezone` adalah nama zona waktu IANA (misal `Asia/Jakarta`, `Asia/Makassar`, `Asia/Jayapura`). Nilai kosong atau tidak valid ditolak (`400`). Default bila belum pernah diset adalah `Asia/Jakarta`.
 
+### 6.4 `DELETE /api/v1/me` — Hapus akun permanen
+
+**Auth:** API Security Headers + Bearer Token.
+
+```http
+DELETE /api/v1/me?confirm=true
+```
+
+Menghapus akun pengguna **secara permanen dan tanpa pemulihan**: baris `users` dihapus, dan seluruh data miliknya ikut terhapus lewat `ON DELETE CASCADE` — rencana khatam, jadwal, sesi bacaan, habit, simpanan ayat, pengaturan, langganan, milestone, pengingat, perangkat, dan notifikasi. Sesi refresh token juga ikut terhapus. Record Firebase Auth pengguna dihapus setelah data database terhapus.
+
+- **Query:** `confirm` **wajib** bernilai `true`. Tanpa itu → `400 INVALID_REQUEST`.
+- **Grup Khatam:** grup yang **di-host** pengguna ikut terhapus permanen untuk semua anggota. Grup tempat pengguna hanya menjadi anggota: keanggotaannya hilang, grup tetap ada untuk anggota lain.
+- **Response `204 No Content`** tanpa body.
+
+**Error:**
+
+| Kode | HTTP | Kondisi |
+| --- | --- | --- |
+| `INVALID_REQUEST` | 400 | `confirm` tidak bernilai `true`. |
+| `UNAUTHORIZED` | 401 | Bearer token tidak ada / tidak valid / sudah dicabut. |
+| `ACCOUNT_DELETE_FAILED` | 500 | Penghapusan baris user gagal di database. |
+
+> Ini satu-satunya jalur yang menghapus riwayat bacaan (`BR-ACCT-1`, pengecualian `BR-CORE-2`). Setelah `204`, access token yang dipakai langsung masuk daftar cabut; klien wajib membersihkan token lokal dan tidak mencoba refresh.
+
 ---
 
 ## 7. Saved Verses & Bookmarks (`/api/v1/saved-verses`)
@@ -6978,6 +7003,7 @@ POST /api/v1/auth/logout
 
 # Entitlement
 GET  /api/v1/me/entitlements
+DELETE /api/v1/me?confirm=true
 # Bentuk response ada di §9.1.1.
 GET  /api/v1/subscriptions/plans
 POST /api/v1/subscriptions/verify

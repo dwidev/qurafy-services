@@ -123,6 +123,7 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 			me.Get("/entitlements", dependencies.Subscriptions.Entitlements)
 			me.Get("/timezone", dependencies.User.GetTimezone)
 			me.With(dependencies.RateLimiter).Put("/timezone", dependencies.User.UpdateTimezone)
+			me.With(dependencies.RateLimiter).Delete("/", dependencies.Auth.DeleteAccount)
 		})
 
 		api.Route("/subscriptions", func(subs chi.Router) {

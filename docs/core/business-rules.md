@@ -51,6 +51,13 @@ Aturan mengikat untuk **seluruh fitur**, termasuk fitur fase berikutnya. Diperlu
 
 > **Catatan asal:** `prd-core.md` §8 menulis sepuluh butir aturan inti tanpa ID. Butir-butir itu dipetakan ke `BR-CORE-1..9` di dokumen ini; butir "jadwal selesai hanya jika seluruh target hari tuntas divalidasi layanan" dan "penyesuaian menghitung ulang dari posisi bacaan nyata terakhir" tercakup oleh `BR-CORE-5`/`BR-CORE-6`/`BR-CORE-3` dan tetap berlaku sebagai rincian turunan.
 
+### 2.2 Hapus akun permanen (`BR-ACCT`)
+
+1. **BR-ACCT-1 — Pengguna dapat menghapus akunnya sendiri secara permanen.** Seluruh data miliknya terhapus tanpa pemulihan: rencana khatam, jadwal, sesi bacaan, habit, simpanan ayat, pengaturan, langganan, milestone, pengingat, perangkat, notifikasi, dan refresh token. Record Firebase Auth pengguna juga dihapus.
+2. **BR-ACCT-2 — Pengecualian `BR-CORE-2` dan §2.1 butir 1.** Penghapusan akun atas permintaan pengguna adalah **satu-satunya** jalur yang boleh menghapus riwayat bacaan. Tidak ada operasi lain (jeda, regenerate, batal, arsip, berhenti berlangganan) yang boleh menghapus riwayat.
+3. **BR-ACCT-3 — Dampak ke grup.** Grup yang di-host pengguna ikut terhapus permanen untuk seluruh anggota. Keanggotaan pengguna di grup orang lain hilang; grup dan riwayat anggota lain tidak disentuh.
+4. **BR-ACCT-4 — Konfirmasi eksplisit.** Penghapusan hanya dijalankan bila klien mengirim `confirm=true`; tanpa itu permintaan ditolak dan tidak ada data yang dihapus.
+
 ---
 
 ## 3. Aturan Fitur Fase A
@@ -262,6 +269,7 @@ Kalender adalah **peta jadwal yang masih berjalan**, bukan riwayat. Aturan di ba
 | Domain | ID | Jumlah | Bagian | PRD latar |
 |---|---|---|---|---|
 | Inti produk | BR-CORE-1 … BR-CORE-10 | 10 | §2 | `prd-core.md`, `prd-next-phase.md` §2 |
+| Hapus akun | BR-ACCT-1 … BR-ACCT-4 | 4 | §2.2 | `api-contract.md` §6.4 |
 | Pengingat | BR-REM-1 … BR-REM-11 | 11 | §3.1 | `prd-next-phase.md` §5 |
 | Mode Jeda | BR-PAUSE-1 … BR-PAUSE-12 | 12 | §3.2 | `prd-next-phase.md` §6 |
 | Arsip Khatam | BR-ARCH-1 … BR-ARCH-8 | 8 | §3.3 | `prd-next-phase.md` §8 |

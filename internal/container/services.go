@@ -116,7 +116,7 @@ func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Log
 		cfg.JWTSecret,
 		cfg.AccessTokenTTL,
 		cfg.RefreshTokenTTL,
-	)
+	).WithLogger(logger)
 
 	// Settings
 	settingsService := settingsusecase.New(settingsrepo.NewSettingsRepository(dbPool))

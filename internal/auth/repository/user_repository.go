@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"qurafy-services/db/generated"
@@ -25,6 +26,21 @@ func (r *userRepository) FindByID(ctx context.Context, id string) (entity.User, 
 		return entity.User{}, err
 	}
 	return mapUser(generated.New(r.pool).FindUserByID(ctx, parsed))
+}
+
+func (r *userRepository) DeleteByID(ctx context.Context, id string) error {
+	parsed, err := parseUUID(id)
+	if err != nil {
+		return err
+	}
+	deleted, err := generated.New(r.pool).DeleteUserByID(ctx, parsed)
+	if err != nil {
+		return err
+	}
+	if deleted == 0 {
+		return pgx.ErrNoRows
+	}
+	return nil
 }
 
 func (r *userRepository) Create(ctx context.Context, user entity.User) (entity.User, error) {

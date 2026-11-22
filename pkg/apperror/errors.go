@@ -36,6 +36,7 @@ var (
 	ErrTokenRevoked        = New("TOKEN_REVOKED", "access token has been revoked", 401)
 	ErrUserMismatch        = New("TOKEN_USER_MISMATCH", "token does not belong to the authenticated user", 403)
 	ErrLogoutFailed        = New("LOGOUT_FAILED", "could not logout", 500)
+	ErrAccountDeleteFailed = New("ACCOUNT_DELETE_FAILED", "could not delete account", 500)
 	ErrInternal            = New("INTERNAL_SERVER_ERROR", "internal server error", 500)
 	ErrDatabaseUnavailable = New("DATABASE_UNAVAILABLE", "database is unavailable", 503)
 	ErrRedisUnavailable    = New("REDIS_UNAVAILABLE", "redis is unavailable", 503)

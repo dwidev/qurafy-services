@@ -69,6 +69,18 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 	return i, err
 }
 
+const deleteUserByID = `-- name: DeleteUserByID :execrows
+DELETE FROM users WHERE id = $1
+`
+
+func (q *Queries) DeleteUserByID(ctx context.Context, id pgtype.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteUserByID, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const findRefreshTokenByIDForUpdate = `-- name: FindRefreshTokenByIDForUpdate :one
 SELECT id, user_id, token_hash, expires_at, revoked_at, created_at
 FROM refresh_tokens WHERE id = $1 FOR UPDATE
