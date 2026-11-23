@@ -9,9 +9,11 @@ import (
 	"qurafy-services/internal/khatam/repository"
 	"qurafy-services/pkg/apperror"
 	quranpkg "qurafy-services/pkg/quran"
+	"qurafy-services/pkg/readingsource"
 	"qurafy-services/pkg/timeutil"
 
 	analyticsentity "qurafy-services/internal/analytics/entity"
+	analyticsusecase "qurafy-services/internal/analytics/usecase"
 
 	"github.com/google/uuid"
 )
@@ -26,12 +28,22 @@ type CreateSessionInput struct {
 	StartedAt       time.Time
 	EndedAt         *time.Time
 	DurationSeconds *int
-	RequestID       *string
+	// ReadingSource wajib: "app" atau "physical" (BR-CORE-10).
+	ReadingSource string
+	RequestID     *string
 }
 
 func (s *Service) CreateSession(ctx context.Context, input CreateSessionInput) (entity.CreateSessionResult, error) {
 	if input.ScheduleID == "" {
 		return entity.CreateSessionResult{}, apperror.ErrInvalidRequest
+	}
+
+	source, ok := readingsource.ParseClient(input.ReadingSource)
+	if !ok {
+		return entity.CreateSessionResult{}, apperror.WithMessage(
+			apperror.ErrInvalidRequest,
+			`readingSource is required and must be "app" or "physical"`,
+		)
 	}
 
 	// Owner-scoped: a schedule id that belongs to another reader reads as not
@@ -138,6 +150,20 @@ func (s *Service) CreateSession(ctx context.Context, input CreateSessionInput) (
 		}
 	}
 
+	// A reading session shorter than a minute is not a reading session. Such a
+	// row is noise: it shows up in history as "0 menit", still counts as a day of
+	// activity, and makes the recap report minutes the reader never spent. The
+	// floor is a full minute rather than the 30-second status threshold so the
+	// stored duration can never round down to zero minutes — every saved session
+	// is at least one whole minute.
+	const minSessionDurationSeconds = 60
+	if duration < minSessionDurationSeconds {
+		return entity.CreateSessionResult{}, apperror.WithMessage(
+			apperror.ErrInvalidRequest,
+			"durationSeconds must be at least 60 seconds to end a session",
+		)
+	}
+
 	// No single reading session can plausibly last a day. A duration past this
 	// ceiling means the payload carried the wrong unit (minutes, millis) or the
 	// wrong clock, and would poison the daily rollup with a huge value.
@@ -151,13 +177,17 @@ func (s *Service) CreateSession(ctx context.Context, input CreateSessionInput) (
 	if input.RequestID != nil && *input.RequestID != "" && s.cache != nil {
 		idempotencyKey := "idempotency:" + *input.RequestID
 		if exists, exErr := s.cache.Exists(ctx, idempotencyKey); exErr == nil && exists {
+			milestone := s.milestoneProgress(ctx, input.UserID)
+
 			return entity.CreateSessionResult{
-				ScheduleID:      input.ScheduleID,
-				SessionNumber:   sessionNumber,
-				StartPosition:   startPos,
-				EndPosition:     endPos,
-				DurationSeconds: duration,
-				CreatedAt:       time.Now(),
+				ScheduleID:     input.ScheduleID,
+				SessionNumber:  sessionNumber,
+				StartPosition:  startPos,
+				EndPosition:    endPos,
+				Duration:       timeutil.NewDuration(duration),
+				CreatedAt:      time.Now(),
+				SessionSummary: ComputeSessionSummary(existingSessions),
+				Milestone:      milestone,
 			}, nil
 		}
 	}
@@ -172,6 +202,7 @@ func (s *Service) CreateSession(ctx context.Context, input CreateSessionInput) (
 		StartedAt:       input.StartedAt,
 		EndedAt:         input.EndedAt,
 		DurationSeconds: &duration,
+		ReadingSource:   source,
 		RequestID:       &reqID,
 	}
 
@@ -213,6 +244,7 @@ func (s *Service) CreateSession(ctx context.Context, input CreateSessionInput) (
 	}
 
 	var created entity.ReadingSession
+	var milestoneOverlay *entity.MilestoneOverlay
 	if s.tx != nil {
 		txn, txErr := s.tx.BeginTx(ctx)
 		if txErr != nil {
@@ -225,6 +257,12 @@ func (s *Service) CreateSession(ctx context.Context, input CreateSessionInput) (
 			ktx = s.newTx(txn)
 		} else {
 			ktx = repository.NewKhatamTx(txn.PgxTx())
+		}
+
+		if s.milestones != nil && planFound && plan.UserID != "" {
+			if mErr := s.milestones.Prepare(ctx, txn, plan.UserID); mErr != nil {
+				return entity.CreateSessionResult{}, fmt.Errorf("prepare milestone: %w", mErr)
+			}
 		}
 
 		var cErr error
@@ -242,6 +280,18 @@ func (s *Service) CreateSession(ctx context.Context, input CreateSessionInput) (
 					"schedule_id", input.ScheduleID,
 					"error", rollErr,
 				)
+			}
+
+			if s.milestones != nil {
+				overlay, mErr := s.milestones.EvaluateSession(ctx, txn, entity.MilestoneSessionEvent{
+					UserID:    plan.UserID,
+					StartedAt: input.StartedAt,
+				})
+				if mErr != nil {
+					return entity.CreateSessionResult{}, fmt.Errorf("evaluate milestone: %w", mErr)
+				}
+
+				milestoneOverlay = &overlay
 			}
 		}
 
@@ -261,17 +311,25 @@ func (s *Service) CreateSession(ctx context.Context, input CreateSessionInput) (
 	}
 
 	if s.cache != nil && planFound && plan.UserID != "" {
-		_ = s.cache.DelPattern(ctx, fmt.Sprintf("analytics:global:%s:*", plan.UserID))
+		_ = s.cache.DelPattern(ctx, analyticsusecase.GlobalCachePattern(plan.UserID))
 	}
 
+	allSessions := make([]entity.ReadingSession, 0, len(existingSessions)+1)
+	allSessions = append(allSessions, existingSessions...)
+	allSessions = append(allSessions, session)
+
 	return entity.CreateSessionResult{
-		SessionID:       created.ID,
-		ScheduleID:      created.ScheduleID,
-		SessionNumber:   sessionNumber,
-		StartPosition:   created.StartPosition,
-		EndPosition:     created.EndPosition,
-		DurationSeconds: duration,
-		CreatedAt:       created.CreatedAt,
+		SessionID:     created.ID,
+		ScheduleID:    created.ScheduleID,
+		SessionNumber: sessionNumber,
+		StartPosition: created.StartPosition,
+		EndPosition:   created.EndPosition,
+		Duration:      timeutil.NewDuration(duration),
+		CreatedAt:     created.CreatedAt,
+		// Ringkasan dihitung dari sesi yang tersimpan SEBELUM sesi ini plus sesi
+		// yang baru dibuat, jadi resumePosition langsung menunjuk ayat berikutnya.
+		SessionSummary: ComputeSessionSummary(allSessions),
+		Milestone:      milestoneOverlay,
 	}, nil
 }
 
@@ -300,20 +358,22 @@ func (s *Service) GetSessionHistory(ctx context.Context, scheduleID, userID stri
 		totalDuration += duration
 
 		items = append(items, entity.SessionHistoryItem{
-			ID:              sess.ID,
-			SessionNumber:   i + 1,
-			StartPosition:   sess.StartPosition,
-			EndPosition:     sess.EndPosition,
-			StartedAt:       sess.StartedAt,
-			EndedAt:         sess.EndedAt,
-			DurationSeconds: duration,
+			ID:            sess.ID,
+			SessionNumber: i + 1,
+			StartPosition: sess.StartPosition,
+			EndPosition:   sess.EndPosition,
+			StartedAt:     sess.StartedAt,
+			EndedAt:       sess.EndedAt,
+			Duration:      timeutil.NewDuration(duration),
+			ReadingSource: sess.ReadingSource,
 		})
 	}
 
 	return entity.ScheduleSessionHistory{
-		ScheduleID:           scheduleID,
-		TotalSessions:        len(sessions),
-		TotalDurationSeconds: totalDuration,
-		Sessions:             items,
+		ScheduleID:     scheduleID,
+		TotalSessions:  len(sessions),
+		TotalDuration:  timeutil.NewDuration(totalDuration),
+		SessionSummary: ComputeSessionSummary(sessions),
+		Sessions:       items,
 	}, nil
 }

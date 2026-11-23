@@ -7,17 +7,19 @@ import (
 	"time"
 
 	analyticsentity "qurafy-services/internal/analytics/entity"
+	analyticsusecase "qurafy-services/internal/analytics/usecase"
 	"qurafy-services/internal/khatam/entity"
 	"qurafy-services/internal/khatam/repository"
 	"qurafy-services/pkg/apperror"
 	"qurafy-services/pkg/pagination"
 	quranpkg "qurafy-services/pkg/quran"
+	"qurafy-services/pkg/readingsource"
 	"qurafy-services/pkg/timeutil"
 
 	"github.com/google/uuid"
 )
 
-func (s *Service) Schedules(ctx context.Context, planID, userID string, params pagination.Params, status string) ([]entity.PlanSchedule, pagination.Meta, error) {
+func (s *Service) Schedules(ctx context.Context, planID, userID string, params pagination.Params, status string, from string) ([]entity.PlanSchedule, pagination.Meta, error) {
 	switch status {
 	case "", "all":
 		status = "all"
@@ -42,7 +44,19 @@ func (s *Service) Schedules(ctx context.Context, planID, userID string, params p
 		return nil, pagination.Meta{}, err
 	}
 
-	schedules, total, err := s.schedules.FindByPlanIDPaginated(ctx, planID, params.Limit, params.Offset(), status)
+	// from=today trims the history and returns the remaining journey, which is
+	// what the plan screen needs. Anything else (including empty) leaves the
+	// full plan visible so existing clients keep their behaviour.
+	var fromDate *time.Time
+	switch from {
+	case "":
+	case "today":
+		fromDate = &today
+	default:
+		return nil, pagination.Meta{}, apperror.WithMessage(apperror.ErrInvalidRequest, "from must be: today")
+	}
+
+	schedules, total, err := s.schedules.FindByPlanIDPaginated(ctx, planID, params.Limit, params.Offset(), status, fromDate)
 	if err != nil {
 		return nil, pagination.Meta{}, err
 	}
@@ -132,8 +146,10 @@ type CompleteScheduleInput struct {
 	EndPosition     entity.ReadingPosition
 	EndedAt         time.Time
 	DurationSeconds int
-	RequestID       *string
-	Reflection      *entity.CreateReflectionInput
+	// ReadingSource wajib: "app" atau "physical" (BR-CORE-10).
+	ReadingSource string
+	RequestID     *string
+	Reflection    *entity.CreateReflectionInput
 }
 
 func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleInput) (entity.CompleteScheduleResult, error) {
@@ -178,11 +194,20 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 				IsPlanCompleted: isPlanCompleted,
 				Progress:        progress,
 				Reflection:      existingRef,
+				Milestone:       s.milestoneProgress(ctx, input.UserID),
 			}, nil
 		}
 	}
 
 	reqID := resolveRequestID(input.RequestID)
+
+	source, ok := readingsource.ParseClient(input.ReadingSource)
+	if !ok {
+		return entity.CompleteScheduleResult{}, apperror.WithMessage(
+			apperror.ErrInvalidRequest,
+			`readingSource is required and must be "app" or "physical"`,
+		)
+	}
 
 	if input.EndPosition.Surah <= 0 || input.EndPosition.Verse <= 0 {
 		return entity.CompleteScheduleResult{}, apperror.WithMessage(apperror.ErrInvalidRequest, "endPosition.surah and endPosition.verse are required")
@@ -208,6 +233,17 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 
 	if input.DurationSeconds < 0 {
 		return entity.CompleteScheduleResult{}, apperror.WithMessage(apperror.ErrInvalidRequest, "durationSeconds cannot be negative")
+	}
+
+	// Same one-minute floor as CreateSession: completing a schedule also closes a
+	// reading session, so a sub-minute value would record the same useless row —
+	// a day that reads "0 menit" while still counting as activity.
+	const minClosingSessionDurationSeconds = 60
+	if input.DurationSeconds < minClosingSessionDurationSeconds {
+		return entity.CompleteScheduleResult{}, apperror.WithMessage(
+			apperror.ErrInvalidRequest,
+			"durationSeconds must be at least 60 seconds to end a session",
+		)
 	}
 
 	// Same ceiling as CreateSession: a closing session that claims to run for
@@ -280,6 +316,13 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 		ktx = repository.NewKhatamTx(txn.PgxTx())
 	}
 
+	var milestoneOverlay *entity.MilestoneOverlay
+	if s.milestones != nil && planFound && plan.UserID != "" {
+		if mErr := s.milestones.Prepare(ctx, txn, plan.UserID); mErr != nil {
+			return entity.CompleteScheduleResult{}, fmt.Errorf("prepare milestone: %w", mErr)
+		}
+	}
+
 	closingSessionCreated := false
 	cmp, cErr := ComparePositions(closingStartPos, endPos)
 	if cErr == nil && cmp <= 0 {
@@ -292,6 +335,7 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 			StartedAt:       startedAt,
 			EndedAt:         &input.EndedAt,
 			DurationSeconds: &input.DurationSeconds,
+			ReadingSource:   source,
 			RequestID:       &reqID,
 		})
 		if err != nil {
@@ -401,6 +445,21 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 		}
 	}
 
+	if s.milestones != nil && planFound && plan.UserID != "" {
+		startedAt := input.EndedAt.Add(-time.Duration(input.DurationSeconds) * time.Second)
+		overlay, mErr := s.milestones.EvaluateCompletion(ctx, txn, entity.MilestoneCompletionEvent{
+			UserID:          plan.UserID,
+			StartedAt:       startedAt,
+			CompletedAt:     input.EndedAt,
+			IsPlanCompleted: isPlanCompleted,
+		})
+		if mErr != nil {
+			return entity.CompleteScheduleResult{}, fmt.Errorf("evaluate milestone: %w", mErr)
+		}
+
+		milestoneOverlay = &overlay
+	}
+
 	if err := txn.Commit(ctx); err != nil {
 		return entity.CompleteScheduleResult{}, fmt.Errorf("commit tx: %w", err)
 	}
@@ -410,7 +469,7 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 	}
 
 	if s.cache != nil && planFound && plan.UserID != "" {
-		_ = s.cache.DelPattern(ctx, fmt.Sprintf("analytics:global:%s:*", plan.UserID))
+		_ = s.cache.DelPattern(ctx, analyticsusecase.GlobalCachePattern(plan.UserID))
 	}
 
 	// The celebration is recorded after the commit, never inside it: a push can
@@ -431,6 +490,7 @@ func (s *Service) CompleteSchedule(ctx context.Context, input CompleteScheduleIn
 		IsPlanCompleted: isPlanCompleted,
 		Progress:        progress,
 		Reflection:      savedReflection,
+		Milestone:       milestoneOverlay,
 	}, nil
 }
 

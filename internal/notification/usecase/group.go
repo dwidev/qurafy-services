@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"qurafy-services/internal/notification/entity"
+	"qurafy-services/internal/notification/repository"
 	"qurafy-services/pkg/push"
 )
 
@@ -19,7 +20,7 @@ import (
 //
 // When groupEnabled is false, nothing is written and nothing is pushed: the
 // whole 'kelompok' category is silent for that reader (BR-NOTIF-14).
-func (s *Service) RecordGroupTurn(ctx context.Context, userID, groupID, groupName string, dayNumber int) error {
+func (s *Service) RecordGroupTurn(ctx context.Context, userID, groupID, groupName string) error {
 	if strings.TrimSpace(userID) == "" || strings.TrimSpace(groupID) == "" {
 		return nil
 	}
@@ -54,6 +55,86 @@ func (s *Service) RecordGroupTurn(ctx context.Context, userID, groupID, groupNam
 	})
 
 	return err
+}
+
+// RecordGroupTurns records "giliran hari ini" for many members of one group in
+// a single batch. It is the fan-out sibling of RecordGroupTurn: instead of one
+// preferences read + one schedule read + one insert per member, the whole group
+// resolves its switches and schedules in two reads and writes one statement.
+//
+// Each member is still stamped with their own local date and gated by their own
+// groupEnabled switch (BR-NOTIF-14), exactly as the single-member path does —
+// only the storage round-trips collapse. It returns how many rows were newly
+// created; a member whose switch is off is skipped without counting.
+func (s *Service) RecordGroupTurns(ctx context.Context, groupID, groupName string, userIDs []string) (int, error) {
+	if strings.TrimSpace(groupID) == "" || len(userIDs) == 0 {
+		return 0, nil
+	}
+
+	// Dedup holders while preserving order, so two slots held by the same member
+	// still produce exactly one row (the dedup key would collapse them anyway,
+	// but this skips the duplicate build).
+	seen := make(map[string]struct{}, len(userIDs))
+	distinct := make([]string, 0, len(userIDs))
+
+	for _, userID := range userIDs {
+		if strings.TrimSpace(userID) == "" {
+			continue
+		}
+		if _, ok := seen[userID]; ok {
+			continue
+		}
+
+		seen[userID] = struct{}{}
+		distinct = append(distinct, userID)
+	}
+
+	if len(distinct) == 0 {
+		return 0, nil
+	}
+
+	preferences, err := s.preferencesOrDefaultsBatch(ctx, distinct)
+	if err != nil {
+		return 0, err
+	}
+
+	schedules, err := s.scheduleForUsers(ctx, distinct)
+	if err != nil {
+		return 0, err
+	}
+
+	message := RenderGroup(entity.KindGroupTurnToday, groupName)
+	payload := groupPayload(entity.KindGroupTurnToday, groupID, groupName)
+
+	rows := make([]repository.GroupTurnRow, 0, len(distinct))
+
+	for _, userID := range distinct {
+		if !preferences[userID].GroupEnabled {
+			continue
+		}
+
+		localDate := localDateOf(s.now(), locationFor(schedules[userID].Timezone))
+
+		rows = append(rows, repository.GroupTurnRow{
+			UserID:    userID,
+			LocalDate: localDate,
+			DedupKey:  groupTurnDedupKey(groupID, userID, localDate),
+		})
+	}
+
+	if len(rows) == 0 {
+		return 0, nil
+	}
+
+	return s.items.CreateGroupTurnRows(ctx, repository.CreateGroupTurnRowsParams{
+		Rows:     rows,
+		Category: entity.CategoryKelompok,
+		Kind:     entity.KindGroupTurnToday,
+		Title:    message.Title,
+		Body:     message.Body,
+		Payload:  payload,
+		SourceID: groupID,
+	})
 }
 
 // RecordRelayOpened records the "porsi dibuka untuk relay" broadcast to every

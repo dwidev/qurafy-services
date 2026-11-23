@@ -92,6 +92,7 @@ CREATE TABLE reading_sessions (
     ended_at TIMESTAMPTZ,
     duration_seconds INTEGER,
     request_id UUID UNIQUE,
+    reading_source TEXT NOT NULL DEFAULT 'app' CHECK (reading_source IN ('app', 'physical', 'unknown')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT chk_reading_sessions_scope_target CHECK (
         (scope = 'personal' AND schedule_id IS NOT NULL AND group_id IS NULL AND relay_slot_id IS NULL)
@@ -125,6 +126,8 @@ CREATE TABLE user_settings (
     recitation_id INTEGER NOT NULL DEFAULT 7 CHECK (recitation_id > 0),
     show_translation BOOLEAN NOT NULL DEFAULT true,
     show_transliteration BOOLEAN NOT NULL DEFAULT true,
+    show_tajweed BOOLEAN NOT NULL DEFAULT false,
+    mushaf_theme TEXT NOT NULL DEFAULT 'classic' CHECK (mushaf_theme IN ('classic', 'zaitun', 'krem', 'gading', 'sutra', 'zamrud', 'marun', 'nila')),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -174,6 +177,8 @@ CREATE TABLE reciters (
     style VARCHAR(100) NOT NULL,
     sample_audio_url TEXT NOT NULL DEFAULT '',
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    has_ayah_audio BOOLEAN NOT NULL DEFAULT FALSE,
+    popularity_rank SMALLINT NOT NULL DEFAULT 1000,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -386,7 +391,7 @@ CREATE TABLE IF NOT EXISTS notification_items (
         'daily', 'weekend', 'behind', 'resume',
         'first_plan', 'khatam_completed',
         'streak_7', 'streak_30', 'streak_100',
-        'juz_5', 'juz_10', 'juz_15',
+        'juz_5', 'juz_10', 'juz_15', 'juz_20', 'juz_25', 'juz_29',
         'daily_verse',
         'weekly_recap',
         'group_turn_today', 'group_relay_opened',
@@ -530,6 +535,8 @@ CREATE TABLE IF NOT EXISTS khatam_groups (
     target_date        DATE NOT NULL,
     is_started         BOOLEAN NOT NULL DEFAULT false,
     is_scheduled       BOOLEAN NOT NULL DEFAULT false,
+    range_start_surah  INT NOT NULL DEFAULT 1,
+    range_start_ayah   INT NOT NULL DEFAULT 1,
     target_start_surah INT,
     target_start_ayah  INT,
     target_end_surah   INT,
@@ -556,12 +563,16 @@ CREATE TABLE IF NOT EXISTS group_members (
     joined_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
     invited_at        TIMESTAMPTZ,
     left_at           TIMESTAMPTZ,
+    -- true = baris ini menempati slot "satu grup aktif per pengguna". Dimatikan
+    -- saat grup completed agar anggota bebas bergabung dengan grup baru tanpa
+    -- kehilangan roster/progres grup lamanya.
+    active_slot       BOOLEAN NOT NULL DEFAULT true,
     UNIQUE (group_id, user_id)
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS uq_group_members_one_active
     ON group_members(user_id)
-    WHERE membership_status = 'active';
+    WHERE membership_status = 'active' AND active_slot;
 
 CREATE INDEX IF NOT EXISTS idx_group_members_pending
     ON group_members(invited_at)
@@ -594,6 +605,8 @@ CREATE INDEX IF NOT EXISTS idx_group_relay_slots_open ON group_relay_slots(group
 CREATE INDEX IF NOT EXISTS idx_group_relay_slots_assignee ON group_relay_slots(assignee_id);
 -- Progres pribadi anggota (myProgressPercent): WHERE group_id = ? AND assignee_id = ?
 CREATE INDEX IF NOT EXISTS idx_group_relay_slots_group_assignee ON group_relay_slots(group_id, assignee_id) WHERE assignee_id IS NOT NULL;
+-- Recap mingguan: porsi grup milik satu user dalam rentang tanggal.
+CREATE INDEX IF NOT EXISTS idx_group_relay_slots_assignee_date ON group_relay_slots(assignee_id, scheduled_date) WHERE assignee_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS group_invites (
     id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -611,3 +624,254 @@ CREATE INDEX IF NOT EXISTS idx_group_invites_group ON group_invites(group_id);
 -- Calendar: plan_schedules difilter per scheduled_date lintas plan.
 CREATE INDEX IF NOT EXISTS idx_plan_schedules_scheduled_date ON plan_schedules(scheduled_date);
 
+-- =============================================================================
+-- Schema `quran` — read model dari Content Sync QF (Layer B).
+--
+-- Ini SALINAN dari migrations/0042 dan 0044, bukan hasil dump otomatis. Sesuai
+-- pola proyek (lihat docs/features/calendar.md M0.2): db/schema.sql disunting
+-- bersamaan dengan tiap migrasi, karena sqlc membaca file INI, bukan folder
+-- migrations/.
+--
+-- Kalau mengubah migrations/0044_quran_schema.sql, salin perubahannya ke sini
+-- juga — kalau tidak, sqlc akan menghasilkan kode yang tidak cocok dengan
+-- database sungguhan.
+--
+-- Isinya hanya yang dipakai query aplikasi. Index dan komentar panjang tidak
+-- disalin; yang menentukan sqlc adalah bentuk tabel dan view.
+-- =============================================================================
+
+CREATE SCHEMA IF NOT EXISTS quran;
+
+CREATE TABLE IF NOT EXISTS quran.surahs (
+    id               smallint PRIMARY KEY,
+    name_arabic      varchar(100) NOT NULL,
+    name_simple      varchar(100) NOT NULL,
+    name_complex     varchar(150),
+    name_en          varchar(150),
+    name_id          varchar(150),
+    revelation_place varchar(20),
+    revelation_order smallint,
+    bismillah_pre    boolean NOT NULL DEFAULT false,
+    verses_count     smallint NOT NULL,
+    start_page       smallint,
+    end_page         smallint,
+    synced_at        timestamptz NOT NULL DEFAULT now()
+);
+
+-- Tiga kolom public.verses TIDAK ada di sini dengan sengaja:
+-- text_uthmani_simple, text_imlaei_simple, text_qpc_hafs. Ketiganya tidak
+-- tersedia di Content Sync dan tidak dirender aplikasi. Lihat komentar panjang
+-- di migrations/0044_quran_schema.sql.
+CREATE TABLE IF NOT EXISTS quran.verses (
+    id                   smallint PRIMARY KEY,
+    surah_id             smallint NOT NULL REFERENCES quran.surahs(id) ON DELETE CASCADE,
+    verse_number         smallint NOT NULL,
+    verse_key            varchar(10) NOT NULL UNIQUE,
+    juz_number           smallint,
+    page_number          smallint,
+    text_uthmani         text NOT NULL,
+    text_uthmani_tajweed text,
+    text_indopak         text,
+    text_imlaei          text,
+    transliteration      text,
+    words                jsonb NOT NULL DEFAULT '[]'::jsonb,
+    synced_at            timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (surah_id, verse_number)
+);
+
+CREATE TABLE IF NOT EXISTS quran.translation_resources (
+    resource_id int PRIMARY KEY,
+    name        text NOT NULL,
+    language    text,
+    author      text,
+    attribution text,
+    enabled     boolean NOT NULL DEFAULT true
+);
+
+CREATE TABLE IF NOT EXISTS quran.translations (
+    resource_id int NOT NULL REFERENCES quran.translation_resources(resource_id) ON DELETE CASCADE,
+    verse_key   varchar(10) NOT NULL,
+    text        text NOT NULL,
+    footnotes   jsonb NOT NULL DEFAULT '[]'::jsonb,
+    synced_at   timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (resource_id, verse_key)
+);
+
+CREATE TABLE IF NOT EXISTS quran.tafsir_resources (
+    resource_id int PRIMARY KEY,
+    name        text NOT NULL,
+    language    text,
+    author      text,
+    attribution text,
+    enabled     boolean NOT NULL DEFAULT true
+);
+
+CREATE TABLE IF NOT EXISTS quran.tafsirs (
+    resource_id          int NOT NULL REFERENCES quran.tafsir_resources(resource_id) ON DELETE CASCADE,
+    verse_key            varchar(10) NOT NULL,
+    text                 text NOT NULL DEFAULT '',
+    group_verse_key_from varchar(10),
+    group_verse_key_to   varchar(10),
+    group_verses_count   smallint,
+    source_updated_at    timestamptz,
+    synced_at            timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (resource_id, verse_key)
+);
+
+CREATE TABLE IF NOT EXISTS quran.surah_audio_timings (
+    reciter_id    smallint NOT NULL,
+    surah_id      smallint NOT NULL,
+    audio_url     text NOT NULL,
+    duration_ms   integer NOT NULL DEFAULT 0,
+    verse_timings jsonb NOT NULL DEFAULT '[]'::jsonb,
+    synced_at     timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (reciter_id, surah_id)
+);
+
+CREATE TABLE IF NOT EXISTS quran.build_log (
+    id               bigserial PRIMARY KEY,
+    resource_group   text NOT NULL,
+    resource_id      text NOT NULL,
+    built_at         timestamptz NOT NULL DEFAULT now(),
+    source_synced_at timestamptz,
+    row_count        int,
+    duration_ms      int,
+    error            text
+);
+
+CREATE TABLE IF NOT EXISTS quran.build_watermark (
+    resource_group text NOT NULL,
+    resource_id    text NOT NULL,
+    last_built_at  timestamptz NOT NULL,
+    row_count      integer NOT NULL DEFAULT 0,
+    updated_at     timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (resource_group, resource_id)
+);
+
+-- View kompatibilitas: bentuk kolomnya mengikuti public.verses, dikurangi tiga
+-- kolom yang dihapus. Query lama cukup mengganti `FROM verses` menjadi
+-- `FROM quran.v_verses`.
+CREATE OR REPLACE VIEW quran.v_verses AS
+SELECT v.id,
+       v.surah_id,
+       v.verse_number,
+       v.verse_key,
+       v.juz_number,
+       v.page_number,
+       v.text_uthmani,
+       v.text_uthmani_tajweed,
+       v.text_indopak,
+       v.text_imlaei,
+       tid.text AS translation_id,
+       ten.text AS translation_en,
+       v.transliteration,
+       v.words,
+       v.synced_at AS created_at
+FROM quran.verses v
+LEFT JOIN quran.translations tid ON tid.verse_key = v.verse_key AND tid.resource_id = 33
+LEFT JOIN quran.translations ten ON ten.verse_key = v.verse_key AND ten.resource_id = 20;
+
+
+-- Mushaf pages: pra-kompilasi per halaman mushaf Madinah (15 baris, KFGQPC).
+-- 604 baris, JSONB lines sudah siap saji. Dibangun oleh Layer B Builder.
+CREATE TABLE quran.mushaf_pages (
+    page_number     SMALLINT PRIMARY KEY CHECK (page_number BETWEEN 1 AND 604),
+    juz_number      SMALLINT NOT NULL CHECK (juz_number BETWEEN 1 AND 30),
+    surahs_on_page  JSONB NOT NULL,
+    lines           JSONB NOT NULL,
+    synced_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+
+-- ============================================
+-- HABIT TRACKER
+-- ============================================
+CREATE TABLE habits (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    request_id TEXT,
+    title TEXT NOT NULL CHECK (char_length(title) BETWEEN 1 AND 100),
+    icon_key TEXT NOT NULL DEFAULT 'star',
+    category TEXT NOT NULL DEFAULT 'other'
+        CHECK (category IN (
+            'prayer','worship','quran','self_care','learning','other',
+            'exercise','health','sleep','family','work','social',
+            'morning','night','food','finance',
+            'hobby','household','creativity','writing','music','hygiene',
+            'reflection','productivity','cooking','language'
+        )),
+    mode TEXT NOT NULL DEFAULT 'done'
+        CHECK (mode IN ('done','increment')),
+    schedule_label TEXT NOT NULL DEFAULT '',
+    target INTEGER,
+    target_unit TEXT NOT NULL DEFAULT '',
+    is_pinned BOOLEAN NOT NULL DEFAULT false,
+    source TEXT NOT NULL DEFAULT 'manual'
+        CHECK (source IN ('manual','derived_tilawah')),
+    status TEXT NOT NULL DEFAULT 'active'
+        CHECK (status IN ('active','archived')),
+    start_date DATE NOT NULL DEFAULT CURRENT_DATE,
+    reminder_enabled BOOLEAN NOT NULL DEFAULT false,
+    reminder_time TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT chk_habit_target
+        CHECK (mode = 'increment' OR target IS NULL),
+    CONSTRAINT chk_habit_increment_target
+        CHECK (mode <> 'increment' OR (target IS NOT NULL AND target >= 1)),
+    CONSTRAINT chk_habit_reminder_time
+        CHECK (reminder_time IS NULL OR reminder_time ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'),
+    CONSTRAINT chk_habit_reminder_enabled
+        CHECK (NOT reminder_enabled OR reminder_time IS NOT NULL)
+);
+
+CREATE INDEX idx_habits_user_status ON habits(user_id, status);
+CREATE UNIQUE INDEX uq_habits_user_request ON habits(user_id, request_id) WHERE request_id IS NOT NULL;
+CREATE UNIQUE INDEX uq_habits_one_derived ON habits(user_id) WHERE source = 'derived_tilawah';
+
+CREATE TABLE habit_entries (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    habit_id UUID NOT NULL REFERENCES habits(id) ON DELETE CASCADE,
+    entry_date DATE NOT NULL,
+    value INTEGER NOT NULL CHECK (value >= 0),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_habit_entry UNIQUE (habit_id, entry_date)
+);
+
+CREATE INDEX idx_habit_entries_habit_date ON habit_entries(habit_id, entry_date);
+
+CREATE TABLE prayer_logs (
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    prayer_date DATE NOT NULL,
+    prayer_key TEXT NOT NULL
+        CHECK (prayer_key IN ('subuh','dzuhur','ashar','maghrib','isya')),
+    completed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (user_id, prayer_date, prayer_key)
+);
+
+CREATE TABLE user_milestone_rollups (
+    user_id              UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    completed_juz        INTEGER[] NOT NULL DEFAULT '{}',
+    schedules_completed  INTEGER NOT NULL DEFAULT 0 CHECK (schedules_completed >= 0),
+    khatam_count         INTEGER NOT NULL DEFAULT 0 CHECK (khatam_count >= 0),
+    longest_streak_days  INTEGER NOT NULL DEFAULT 0 CHECK (longest_streak_days >= 0),
+    backfilled_at        TIMESTAMPTZ NULL,
+    updated_at           TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE user_special_trophies (
+    user_id      UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    code         TEXT NOT NULL,
+    unlocked_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id, code)
+);
+
+CREATE INDEX idx_plan_schedules_completed_by_plan
+    ON plan_schedules(plan_id) WHERE status = 'completed';
+
+CREATE INDEX idx_khatam_plans_completed_by_user
+    ON khatam_plans(user_id) WHERE status = 'completed';
+
+CREATE INDEX idx_reading_sessions_personal_schedule
+    ON reading_sessions(schedule_id) WHERE scope = 'personal';

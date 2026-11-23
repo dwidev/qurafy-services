@@ -883,6 +883,72 @@
           ]
         },
         {
+          "name": "Get Reciter Chapters (Daftar Track)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Key",
+                "value": "{{app_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-App-Secret",
+                "value": "{{app_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Timezone",
+                "value": "{{timezone}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/quran/recitations/7/chapters",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "quran",
+                "recitations",
+                "7",
+                "chapters"
+              ]
+            },
+            "description": "Daftar 114 track audio full-surah milik satu qari. Tanpa verseTimings. Qari tanpa audio full-surah mengembalikan array kosong."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Data is an array', function () {",
+                  "    pm.expect(pm.response.json().data).to.be.an('array');",
+                  "});",
+                  "pm.test('Track has durationMs and audioUrl', function () {",
+                  "    const tracks = pm.response.json().data;",
+                  "    if (tracks.length > 0) {",
+                  "        pm.expect(tracks[0]).to.have.property('durationMs');",
+                  "        pm.expect(tracks[0].audioUrl).to.match(/^https:\\/\\//);",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "Get Ayah Recitation Audio",
           "request": {
             "method": "GET",
@@ -3525,7 +3591,7 @@
           "response": []
         },
         {
-          "name": "Get Yearly Analytics (Pro)",
+          "name": "Get Analytics - Yearly Tab (Pro)",
           "request": {
             "method": "GET",
             "header": [
@@ -3556,17 +3622,21 @@
               }
             ],
             "url": {
-              "raw": "{{base_url}}/api/v1/analytics/yearly?year={{analytics_year}}",
+              "raw": "{{base_url}}/api/v1/analytics?period=year&year={{analytics_year}}",
               "host": [
                 "{{base_url}}"
               ],
               "path": [
                 "api",
                 "v1",
-                "analytics",
-                "yearly"
+                "analytics"
               ],
               "query": [
+                {
+                  "key": "period",
+                  "value": "year",
+                  "description": "Wajib: memilih tab tahunan (overview.type = yearly)"
+                },
                 {
                   "key": "year",
                   "value": "{{analytics_year}}",
@@ -3574,7 +3644,7 @@
                 }
               ]
             },
-            "description": "Mengambil statistik tilawah tahunan kalender (Januari–Desember) dalam 12 bucket. Memerlukan Qurafy Pro — user Free ditolak dengan `422 ANALYTICS_PRO_REQUIRED`. Bulan yang belum berjalan dikembalikan dengan `isAvailable: false` dan metrik bernilai `null`."
+            "description": "Tab tahunan lewat endpoint terpadu: GET /api/v1/analytics?period=year mengembalikan overview.type=yearly berisi 12 bucket bulan kalender (Januari–Desember). Endpoint lama /analytics/yearly sudah dihapus. Memerlukan Qurafy Pro — user Free ditolak dengan `422 ANALYTICS_PRO_REQUIRED`. Bulan yang belum berjalan dikembalikan dengan `isAvailable: false` dan metrik bernilai `null`."
           },
           "event": [
             {

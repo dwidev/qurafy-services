@@ -44,6 +44,7 @@ func TestCreateSession_Success(t *testing.T) {
 	duration := 600
 
 	result, err := svc.CreateSession(context.Background(), CreateSessionInput{
+		ReadingSource:   "app",
 		ScheduleID:      "sch-1",
 		UserID:          "user-1",
 		StartPosition:   entity.ReadingPosition{Surah: 1, Verse: 1},
@@ -60,8 +61,8 @@ func TestCreateSession_Success(t *testing.T) {
 		t.Errorf("expected sessionNumber 1, got %d", result.SessionNumber)
 	}
 
-	if result.DurationSeconds != 600 {
-		t.Errorf("expected durationSeconds 600, got %d", result.DurationSeconds)
+	if result.Duration.Seconds != 600 || result.Duration.Minutes != 10 {
+		t.Errorf("expected duration 600s/10min, got %+v", result.Duration)
 	}
 
 	if result.StartPosition.SurahNameID != "Al-Fatihah" {
@@ -73,6 +74,21 @@ func TestCreateSession_Success(t *testing.T) {
 
 	if result.EndPosition == nil || result.EndPosition.SurahNameID != "Al-Baqarah" {
 		t.Errorf("expected endPosition surahNameId Al-Baqarah, got %+v", result.EndPosition)
+	}
+
+	if result.SessionSummary == nil {
+		t.Fatal("expected sessionSummary after saving, got nil")
+	}
+	if result.SessionSummary.SessionCount != 1 {
+		t.Errorf("expected sessionCount 1, got %d", result.SessionSummary.SessionCount)
+	}
+	if result.SessionSummary.LastReadPosition == nil || result.SessionSummary.LastReadPosition.Verse != 20 {
+		t.Errorf("expected lastReadPosition 2:20, got %+v", result.SessionSummary.LastReadPosition)
+	}
+	if result.SessionSummary.ResumePosition == nil ||
+		result.SessionSummary.ResumePosition.Surah != 2 ||
+		result.SessionSummary.ResumePosition.Verse != 21 {
+		t.Errorf("expected resumePosition 2:21, got %+v", result.SessionSummary.ResumePosition)
 	}
 }
 
@@ -96,6 +112,7 @@ func TestCreateSession_HardBoundaryValidation(t *testing.T) {
 
 	// 1. StartPosition before schedule boundary (1:1 is before 2:1)
 	_, err := svc.CreateSession(context.Background(), CreateSessionInput{
+		ReadingSource: "app",
 		ScheduleID:    "sch-1",
 		UserID:        "user-1",
 		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
@@ -107,6 +124,7 @@ func TestCreateSession_HardBoundaryValidation(t *testing.T) {
 
 	// 2. EndPosition after schedule boundary (2:60 is after 2:50)
 	_, err = svc.CreateSession(context.Background(), CreateSessionInput{
+		ReadingSource: "app",
 		ScheduleID:    "sch-1",
 		UserID:        "user-1",
 		StartPosition: entity.ReadingPosition{Surah: 2, Verse: 10},
@@ -119,6 +137,7 @@ func TestCreateSession_HardBoundaryValidation(t *testing.T) {
 
 	// 3a. EndPosition equal to StartPosition
 	_, err = svc.CreateSession(context.Background(), CreateSessionInput{
+		ReadingSource: "app",
 		ScheduleID:    "sch-1",
 		UserID:        "user-1",
 		StartPosition: entity.ReadingPosition{Surah: 2, Verse: 20},
@@ -131,6 +150,7 @@ func TestCreateSession_HardBoundaryValidation(t *testing.T) {
 
 	// 3b. EndPosition before StartPosition
 	_, err = svc.CreateSession(context.Background(), CreateSessionInput{
+		ReadingSource: "app",
 		ScheduleID:    "sch-1",
 		UserID:        "user-1",
 		StartPosition: entity.ReadingPosition{Surah: 2, Verse: 20},
@@ -178,6 +198,7 @@ func TestCreateSession_ContinuityValidation(t *testing.T) {
 
 	// Attempt to start session 2 at 2:10 (same verse as end of session 1) -> invalid continuity
 	_, err := svc.CreateSession(context.Background(), CreateSessionInput{
+		ReadingSource: "app",
 		ScheduleID:    "sch-1",
 		UserID:        "user-1",
 		StartPosition: entity.ReadingPosition{Surah: 2, Verse: 10},
@@ -188,13 +209,17 @@ func TestCreateSession_ContinuityValidation(t *testing.T) {
 		t.Fatal("expected continuity validation error when startPosition <= last session endPosition")
 	}
 
-	// Attempt to start session 2 at 2:11 (next verse after 2:10) -> valid
+	// Attempt to start session 2 at 2:11 (next verse after 2:10) -> valid.
+	// A saved session must last at least a minute, so the fixture carries 2m.
+	validDuration := 120
 	result, err := svc.CreateSession(context.Background(), CreateSessionInput{
-		ScheduleID:    "sch-1",
-		UserID:        "user-1",
-		StartPosition: entity.ReadingPosition{Surah: 2, Verse: 11},
-		EndPosition:   &entity.ReadingPosition{Surah: 2, Verse: 20},
-		StartedAt:     time.Now(),
+		ReadingSource:   "app",
+		ScheduleID:      "sch-1",
+		UserID:          "user-1",
+		StartPosition:   entity.ReadingPosition{Surah: 2, Verse: 11},
+		EndPosition:     &entity.ReadingPosition{Surah: 2, Verse: 20},
+		StartedAt:       time.Now(),
+		DurationSeconds: &validDuration,
 	})
 	if err != nil {
 		t.Fatalf("unexpected error for valid continuity: %v", err)
@@ -269,12 +294,24 @@ func TestGetSessionHistory_Success(t *testing.T) {
 		t.Errorf("expected totalSessions 2, got %d", history.TotalSessions)
 	}
 
-	if history.TotalDurationSeconds != 1080 {
-		t.Errorf("expected totalDurationSeconds 1080, got %d", history.TotalDurationSeconds)
+	if history.TotalDuration.Seconds != 1080 {
+		t.Errorf("expected totalDurationSeconds 1080, got %d", history.TotalDuration.Seconds)
 	}
 
 	if len(history.Sessions) != 2 {
 		t.Fatalf("expected 2 session items, got %d", len(history.Sessions))
+	}
+
+	if history.SessionSummary == nil {
+		t.Fatal("expected sessionSummary in history, got nil")
+	}
+	if history.SessionSummary.SessionCount != 2 {
+		t.Errorf("expected sessionSummary sessionCount 2, got %d", history.SessionSummary.SessionCount)
+	}
+	if history.SessionSummary.ResumePosition == nil ||
+		history.SessionSummary.ResumePosition.Surah != 2 ||
+		history.SessionSummary.ResumePosition.Verse != 26 {
+		t.Errorf("expected resumePosition 2:26, got %+v", history.SessionSummary.ResumePosition)
 	}
 
 	if history.Sessions[0].SessionNumber != 1 || history.Sessions[1].SessionNumber != 2 {
@@ -312,6 +349,7 @@ func TestCreateSession_MaxLimitExceeded(t *testing.T) {
 
 	svc := New(nil, scheduleRepo, sessionRepo, nil, nil)
 	_, err := svc.CreateSession(context.Background(), CreateSessionInput{
+		ReadingSource: "app",
 		ScheduleID:    "sch-1",
 		UserID:        "user-1",
 		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
@@ -385,6 +423,7 @@ func TestCreateSession_ActivityDateTimezoneAware(t *testing.T) {
 	duration := 600
 
 	_, err := svc.CreateSession(context.Background(), CreateSessionInput{
+		ReadingSource:   "app",
 		ScheduleID:      "sch-tz",
 		UserID:          "user-1",
 		StartPosition:   entity.ReadingPosition{Surah: 1, Verse: 1},
@@ -430,6 +469,7 @@ func TestCreateSession_RejectsEndedAtBeforeStartedAt(t *testing.T) {
 	endedAt := startedAt.Add(-30 * time.Second)
 
 	_, err := svc.CreateSession(context.Background(), CreateSessionInput{
+		ReadingSource: "app",
 		ScheduleID:    "sch-1",
 		UserID:        "user-1",
 		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
@@ -469,6 +509,7 @@ func TestCreateSession_RejectsUnreasonableDuration(t *testing.T) {
 	duration := 25 * 60 * 60 // 25 hours
 
 	_, err := svc.CreateSession(context.Background(), CreateSessionInput{
+		ReadingSource:   "app",
 		ScheduleID:      "sch-1",
 		UserID:          "user-1",
 		StartPosition:   entity.ReadingPosition{Surah: 1, Verse: 1},
@@ -513,12 +554,15 @@ func TestCreateSession_EnrichesClientPositionNames(t *testing.T) {
 	svc := New(nil, scheduleRepo, sessionRepo, nil, nil)
 
 	// Nama sengaja dikosongkan, meniru klien yang tak mengirimkannya.
+	validDuration := 120
 	_, err := svc.CreateSession(context.Background(), CreateSessionInput{
-		ScheduleID:    "sch-1",
-		UserID:        "user-1",
-		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
-		EndPosition:   &entity.ReadingPosition{Surah: 2, Verse: 20},
-		StartedAt:     time.Now(),
+		ReadingSource:   "app",
+		ScheduleID:      "sch-1",
+		UserID:          "user-1",
+		StartPosition:   entity.ReadingPosition{Surah: 1, Verse: 1},
+		EndPosition:     &entity.ReadingPosition{Surah: 2, Verse: 20},
+		StartedAt:       time.Now(),
+		DurationSeconds: &validDuration,
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)

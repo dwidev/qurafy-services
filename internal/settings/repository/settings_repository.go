@@ -53,6 +53,8 @@ func (r *settingsRepository) Upsert(ctx context.Context, settings entity.UserSet
 		RecitationID:        int32(settings.RecitationID),
 		ShowTranslation:     settings.ShowTranslation,
 		ShowTransliteration: settings.ShowTransliteration,
+		ShowTajweed:         settings.ShowTajweed,
+		MushafTheme:         settings.MushafTheme,
 	})
 	if err != nil {
 		return entity.UserSettings{}, err
@@ -79,6 +81,8 @@ func mapSettings(row generated.UserSetting) entity.UserSettings {
 		RecitationID:        int(row.RecitationID),
 		ShowTranslation:     row.ShowTranslation,
 		ShowTransliteration: row.ShowTransliteration,
+		ShowTajweed:         row.ShowTajweed,
+		MushafTheme:         row.MushafTheme,
 		UpdatedAt:           row.UpdatedAt.Time,
 	}
 }

@@ -18,6 +18,10 @@ func (s *Service) UpdateSettings(ctx context.Context, groupID, userID string, na
 		return grouventity.Group{}, err
 	}
 
+	if err := requireActiveGroup(record); err != nil {
+		return grouventity.Group{}, err
+	}
+
 	var trimmedName *string
 	if name != nil {
 		value := strings.TrimSpace(*name)
@@ -58,7 +62,12 @@ func (s *Service) UpdateSettings(ctx context.Context, groupID, userID string, na
 // MENYEMBUNYIKAN lewat endpoint ini, setelah ia bergabung. Berlaku untuk diri
 // sendiri; semua anggota boleh, bukan host-only (§6.10).
 func (s *Service) UpdatePrivacy(ctx context.Context, groupID, userID string, visible bool) error {
-	if _, err := s.memberGroup(ctx, groupID, userID); err != nil {
+	record, err := s.memberGroup(ctx, groupID, userID)
+	if err != nil {
+		return err
+	}
+
+	if err := requireActiveGroup(record); err != nil {
 		return err
 	}
 
@@ -77,6 +86,10 @@ func (s *Service) UpdatePrivacy(ctx context.Context, groupID, userID string, vis
 func (s *Service) Leave(ctx context.Context, groupID, userID string) error {
 	record, err := s.memberGroup(ctx, groupID, userID)
 	if err != nil {
+		return err
+	}
+
+	if err := requireActiveGroup(record); err != nil {
 		return err
 	}
 
@@ -183,6 +196,12 @@ func (s *Service) Restore(ctx context.Context, groupID, userID string) (grouvent
 
 	record.Status = grouventity.GroupStatusActive
 	_ = s.groups.TouchActivity(ctx, groupID)
+
+	// D7: grup arsip yang ternyata sudah menuntaskan semua porsi tidak boleh
+	// hidup lagi sebagai grup aktif 100%. Kembalikan ke completed.
+	if completed, cErr := s.groups.CompleteIfFinished(ctx, groupID); cErr == nil && completed {
+		record.Status = grouventity.GroupStatusCompleted
+	}
 
 	return s.groupViewFor(ctx, record, userID)
 }

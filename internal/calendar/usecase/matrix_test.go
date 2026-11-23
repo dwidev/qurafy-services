@@ -926,3 +926,113 @@ func TestCalendar_GroupNotStarted_SlotStillEmitted(t *testing.T) {
 		t.Errorf("status = %q, want paused", resp.Schedules[0].Status)
 	}
 }
+
+// --- readingDuration: menit baca AKTUAL per item, dari SUM(duration_seconds) ---
+
+func TestCalendar_ReadingDuration_CompletedItem(t *testing.T) {
+	d := testToday()
+	done := "completed"
+
+	src := &fakeSource{
+		plan: &entity.ActivePlan{ID: "p1", Name: "Khatam"},
+		schedules: []entity.PersonalSchedule{{
+			ID: "s1", PlanID: "p1", DayNumber: 1, ScheduledDate: d,
+			StartPosition: pos(66, 1), EndPosition: pos(66, 12),
+			Status: &done,
+			// Dua sesi: 600 + 300 detik = 900 detik.
+			TotalDurationSeconds: 900,
+		}},
+	}
+	svc := New(src).WithToday(func(*time.Location) time.Time { return d })
+
+	resp, err := svc.Day(context.Background(), "u1", d, utc)
+	if err != nil {
+		t.Fatalf("Day() error = %v", err)
+	}
+
+	got := resp.Schedules[0].ReadingDuration
+	if got.Seconds != 900 {
+		t.Errorf("readingDuration.seconds = %d, want 900", got.Seconds)
+	}
+	if got.Minutes != 15 {
+		t.Errorf("readingDuration.minutes = %d, want 15", got.Minutes)
+	}
+	// Estimasi tetap terpisah dan tidak boleh tertukar dengan durasi aktual.
+	if resp.Schedules[0].EstimatedReading != "3m" {
+		t.Errorf("estimatedReading = %q, want 3m (12 ayat x 15 detik)", resp.Schedules[0].EstimatedReading)
+	}
+}
+
+func TestCalendar_ReadingDuration_UnreadIsZero(t *testing.T) {
+	d := testToday()
+
+	src := &fakeSource{
+		plan: &entity.ActivePlan{ID: "p1", Name: "Khatam"},
+		schedules: []entity.PersonalSchedule{{
+			ID: "s1", PlanID: "p1", DayNumber: 1, ScheduledDate: d,
+			StartPosition: pos(1, 1), EndPosition: pos(1, 7),
+			// belum pernah dibaca: tidak ada sesi, SUM = 0
+		}},
+	}
+	svc := New(src).WithToday(func(*time.Location) time.Time { return d })
+
+	resp, err := svc.Day(context.Background(), "u1", d, utc)
+	if err != nil {
+		t.Fatalf("Day() error = %v", err)
+	}
+
+	got := resp.Schedules[0].ReadingDuration
+	if got.Seconds != 0 || got.Minutes != 0 || got.Hours != 0 {
+		t.Errorf("readingDuration = %+v, want zero for an unread item", got)
+	}
+	// Estimasi tetap terisi walau belum dibaca.
+	if resp.Schedules[0].EstimatedReading == "" {
+		t.Error("estimatedReading must still be filled for an unread item")
+	}
+}
+
+// Durasi diambil dari SUM(duration_seconds), bukan dari (endedAt - startedAt).
+// Sesi yang punya jeda besar di antaranya tidak boleh membengkakkan angka.
+func TestCalendar_ReadingDuration_UsesSumNotTimestamps(t *testing.T) {
+	d := testToday()
+	start := d.Add(5 * time.Hour)
+	end := start.Add(10 * time.Hour) // selisih 10 jam
+
+	src := &fakeSource{
+		plan: &entity.ActivePlan{ID: "p1", Name: "Khatam"},
+		schedules: []entity.PersonalSchedule{{
+			ID: "s1", PlanID: "p1", DayNumber: 1, ScheduledDate: d,
+			StartPosition: pos(1, 1), EndPosition: pos(1, 7),
+			FirstStartedAt: &start, LastEndedAt: &end,
+			// Waktu duduk sebenarnya hanya 2 menit.
+			TotalDurationSeconds: 120,
+		}},
+	}
+	svc := New(src).WithToday(func(*time.Location) time.Time { return d })
+
+	resp, err := svc.Day(context.Background(), "u1", d, utc)
+	if err != nil {
+		t.Fatalf("Day() error = %v", err)
+	}
+
+	if got := resp.Schedules[0].ReadingDuration.Seconds; got != 120 {
+		t.Errorf("readingDuration.seconds = %d, want 120 (SUM duration_seconds, bukan 36000)", got)
+	}
+}
+
+// Porsi grup tidak punya durasi per-porsi.
+func TestCalendar_ReadingDuration_GroupSlotZero(t *testing.T) {
+	d := testToday()
+
+	svc := New(groupSource(d, "done", true)).
+		WithToday(func(*time.Location) time.Time { return d })
+
+	resp, err := svc.Day(context.Background(), "u1", d, utc)
+	if err != nil {
+		t.Fatalf("Day() error = %v", err)
+	}
+
+	if got := resp.Schedules[0].ReadingDuration; got.Seconds != 0 {
+		t.Errorf("readingDuration = %+v, want zero for a group slot", got)
+	}
+}

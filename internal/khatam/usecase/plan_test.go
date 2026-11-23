@@ -483,8 +483,8 @@ func TestActivePlan_WithSessionSummary(t *testing.T) {
 		t.Errorf("expected sessionCount 1, got %d", dashboard.CurrentSchedule.SessionSummary.SessionCount)
 	}
 
-	if dashboard.CurrentSchedule.SessionSummary.TotalDurationSeconds != 450 {
-		t.Errorf("expected totalDurationSeconds 450, got %d", dashboard.CurrentSchedule.SessionSummary.TotalDurationSeconds)
+	if dashboard.CurrentSchedule.SessionSummary.TotalDuration.Seconds != 450 {
+		t.Errorf("expected totalDurationSeconds 450, got %d", dashboard.CurrentSchedule.SessionSummary.TotalDuration.Seconds)
 	}
 }
 

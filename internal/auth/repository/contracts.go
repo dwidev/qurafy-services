@@ -10,6 +10,7 @@ type UserRepository interface {
 	FindByFirebaseUID(context.Context, string) (entity.User, error)
 	FindByID(context.Context, string) (entity.User, error)
 	Create(context.Context, entity.User) (entity.User, error)
+	DeleteByID(context.Context, string) error
 }
 
 type AuthRepository interface {

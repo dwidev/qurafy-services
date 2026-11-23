@@ -2,9 +2,12 @@ package usecase
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"qurafy-services/internal/settings/entity"
+	"qurafy-services/pkg/apperror"
+	"qurafy-services/pkg/entitlement"
 )
 
 type mockSettingsRepo struct {
@@ -54,6 +57,10 @@ func TestGetSettings_CreatesDefaultsWhenNotFound(t *testing.T) {
 	if settings.RecitationID != 7 {
 		t.Errorf("expected default recitationID 7, got %d", settings.RecitationID)
 	}
+
+	if settings.MushafTheme != "classic" {
+		t.Errorf("expected default mushafTheme 'classic', got '%s'", settings.MushafTheme)
+	}
 }
 
 func TestUpdateSettings_ValidatesAndUpdates(t *testing.T) {
@@ -71,6 +78,7 @@ func TestUpdateSettings_ValidatesAndUpdates(t *testing.T) {
 	fontFamily := "uthmanic"
 	recitationID := 2
 	showTrans := true
+	showTajweed := false
 
 	updated, err := svc.UpdateSettings(context.Background(), UpdateSettingsInput{
 		UserID:           "user-1",
@@ -80,12 +88,13 @@ func TestUpdateSettings_ValidatesAndUpdates(t *testing.T) {
 		ArabicFontFamily: &fontFamily,
 		RecitationID:     &recitationID,
 		ShowTranslation:  &showTrans,
+		ShowTajweed:      &showTajweed,
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if updated.Theme != "dark" || updated.ReaderMode != "mushaf" || updated.ArabicFontSize != 28 || updated.ArabicFontFamily != "uthmanic" || updated.RecitationID != 2 {
+	if updated.Theme != "dark" || updated.ReaderMode != "mushaf" || updated.ArabicFontSize != 28 || updated.ArabicFontFamily != "uthmanic" || updated.RecitationID != 2 || updated.ShowTajweed != false {
 		t.Errorf("expected updated fields, got %+v", updated)
 	}
 
@@ -167,4 +176,129 @@ func TestUpdateSettings_ValidatesAndUpdates(t *testing.T) {
 	if err == nil {
 		t.Error("expected error for invalid theme 'blue', got nil")
 	}
+}
+
+type mockTierProvider struct {
+	tier entitlement.Tier
+	err  error
+}
+
+func (m mockTierProvider) Tier(context.Context, string) (entitlement.Tier, error) {
+	return m.tier, m.err
+}
+
+func TestUpdateSettings_MushafTheme(t *testing.T) {
+	t.Run("free theme is accepted for free user", func(t *testing.T) {
+		current := entity.DefaultSettings("user-1")
+		repo := &mockSettingsRepo{
+			findByUserIDFn: func(context.Context, string) (entity.UserSettings, bool, error) {
+				return current, true, nil
+			},
+		}
+
+		theme := "zaitun"
+		updated, err := New(repo).UpdateSettings(context.Background(), UpdateSettingsInput{
+			UserID:      "user-1",
+			MushafTheme: &theme,
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		if updated.MushafTheme != "zaitun" {
+			t.Errorf("expected mushafTheme 'zaitun', got '%s'", updated.MushafTheme)
+		}
+	})
+
+	t.Run("pro theme is rejected for free user", func(t *testing.T) {
+		current := entity.DefaultSettings("user-1")
+		upserted := false
+		repo := &mockSettingsRepo{
+			findByUserIDFn: func(context.Context, string) (entity.UserSettings, bool, error) {
+				return current, true, nil
+			},
+			upsertFn: func(_ context.Context, settings entity.UserSettings) (entity.UserSettings, error) {
+				upserted = true
+
+				return settings, nil
+			},
+		}
+
+		theme := "krem"
+		_, err := New(repo).UpdateSettings(context.Background(), UpdateSettingsInput{
+			UserID:      "user-1",
+			MushafTheme: &theme,
+		})
+		if !errors.Is(err, apperror.ErrMushafThemeProRequired) {
+			t.Fatalf("expected ErrMushafThemeProRequired, got %v", err)
+		}
+
+		if upserted {
+			t.Error("rejected theme must not be persisted")
+		}
+	})
+
+	t.Run("pro theme is accepted for pro user", func(t *testing.T) {
+		current := entity.DefaultSettings("user-1")
+		repo := &mockSettingsRepo{
+			findByUserIDFn: func(context.Context, string) (entity.UserSettings, bool, error) {
+				return current, true, nil
+			},
+		}
+		svc := New(repo).WithTierProvider(mockTierProvider{tier: entitlement.TierPro})
+
+		theme := "nila"
+		updated, err := svc.UpdateSettings(context.Background(), UpdateSettingsInput{
+			UserID:      "user-1",
+			MushafTheme: &theme,
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		if updated.MushafTheme != "nila" {
+			t.Errorf("expected mushafTheme 'nila', got '%s'", updated.MushafTheme)
+		}
+	})
+
+	t.Run("unknown theme is rejected", func(t *testing.T) {
+		current := entity.DefaultSettings("user-1")
+		repo := &mockSettingsRepo{
+			findByUserIDFn: func(context.Context, string) (entity.UserSettings, bool, error) {
+				return current, true, nil
+			},
+		}
+
+		theme := "apa-saja"
+		_, err := New(repo).UpdateSettings(context.Background(), UpdateSettingsInput{
+			UserID:      "user-1",
+			MushafTheme: &theme,
+		})
+		if code := apperror.As(err).Code; code != apperror.ErrInvalidRequest.Code {
+			t.Fatalf("expected INVALID_REQUEST, got %s (%v)", code, err)
+		}
+	})
+
+	t.Run("omitted field keeps stored theme", func(t *testing.T) {
+		current := entity.DefaultSettings("user-1")
+		current.MushafTheme = "sutra"
+		repo := &mockSettingsRepo{
+			findByUserIDFn: func(context.Context, string) (entity.UserSettings, bool, error) {
+				return current, true, nil
+			},
+		}
+
+		fontSize := 30
+		updated, err := New(repo).UpdateSettings(context.Background(), UpdateSettingsInput{
+			UserID:         "user-1",
+			ArabicFontSize: &fontSize,
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		if updated.MushafTheme != "sutra" {
+			t.Errorf("expected stored mushafTheme 'sutra', got '%s'", updated.MushafTheme)
+		}
+	})
 }

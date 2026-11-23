@@ -88,15 +88,16 @@ func (r *Repository) ListPersonalSchedules(ctx context.Context, userID string, f
 		}
 
 		result = append(result, entity.PersonalSchedule{
-			ID:             uuid.UUID(row.ID.Bytes).String(),
-			PlanID:         uuid.UUID(row.PlanID.Bytes).String(),
-			DayNumber:      int(row.DayNumber),
-			ScheduledDate:  row.ScheduledDate.Time,
-			StartPosition:  unmarshalPosition(row.StartPosition),
-			EndPosition:    unmarshalPosition(row.EndPosition),
-			Status:         status,
-			FirstStartedAt: firstStartedAt,
-			LastEndedAt:    lastEndedAt,
+			ID:                   uuid.UUID(row.ID.Bytes).String(),
+			PlanID:               uuid.UUID(row.PlanID.Bytes).String(),
+			DayNumber:            int(row.DayNumber),
+			ScheduledDate:        row.ScheduledDate.Time,
+			StartPosition:        unmarshalPosition(row.StartPosition),
+			EndPosition:          unmarshalPosition(row.EndPosition),
+			Status:               status,
+			FirstStartedAt:       firstStartedAt,
+			LastEndedAt:          lastEndedAt,
+			TotalDurationSeconds: int(row.TotalDurationSeconds),
 		})
 	}
 
@@ -222,6 +223,39 @@ func (r *Repository) ListDailyStats(ctx context.Context, userID string, from, to
 			TotalPagesRead:       int(row.TotalPagesRead),
 			TotalVersesRead:      int(row.TotalVersesRead),
 			IsTargetMet:          row.IsTargetMet,
+		})
+	}
+
+	return result, nil
+}
+
+func (r *Repository) ListHabitEntries(ctx context.Context, userID string, from, to time.Time, tz string) ([]entity.HabitEntryRow, error) {
+	uid, err := parseUUID(userID)
+	if err != nil {
+		return nil, nil
+	}
+
+	q := generated.New(r.db)
+	rows, err := q.CalendarListHabitEntries(ctx, generated.CalendarListHabitEntriesParams{
+		UserID:   uid,
+		FromDate: date(from),
+		ToDate:   date(to),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("calendar list habit entries: %w", err)
+	}
+
+	result := make([]entity.HabitEntryRow, 0, len(rows))
+	for _, row := range rows {
+		result = append(result, entity.HabitEntryRow{
+			HabitID:   uuid.UUID(row.HabitID.Bytes).String(),
+			EntryDate: row.EntryDate.Time,
+			Title:     row.Title,
+			IconKey:   row.IconKey,
+			Mode:      row.Mode,
+			Target:    int4(row.Target),
+			Value:     int(row.Value),
+			IsDone:    row.IsDone,
 		})
 	}
 

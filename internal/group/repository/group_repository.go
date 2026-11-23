@@ -22,20 +22,22 @@ func NewGroupRepository(pool *pgxpool.Pool) GroupRepository {
 	return &groupRepository{pool: pool}
 }
 
-func (r *groupRepository) Create(ctx context.Context, hostUserID, name string, mode grouventity.GroupMode, timezone string, startDate, targetDate time.Time, isScheduled bool) (GroupRecord, error) {
+func (r *groupRepository) Create(ctx context.Context, hostUserID, name string, mode grouventity.GroupMode, timezone string, startDate, targetDate time.Time, isScheduled bool, rangeStartSurah, rangeStartAyah int) (GroupRecord, error) {
 	host, err := parseUUID(hostUserID)
 	if err != nil {
 		return GroupRecord{}, err
 	}
 
 	row, err := generated.New(r.pool).CreateKhatamGroup(ctx, generated.CreateKhatamGroupParams{
-		HostUserID:   host,
-		Name:         name,
-		Mode:         string(mode),
-		HostTimezone: timezone,
-		StartDate:    date(startDate),
-		TargetDate:   date(targetDate),
-		IsScheduled:  isScheduled,
+		HostUserID:      host,
+		Name:            name,
+		Mode:            string(mode),
+		HostTimezone:    timezone,
+		StartDate:       date(startDate),
+		TargetDate:      date(targetDate),
+		IsScheduled:     isScheduled,
+		RangeStartSurah: int32(rangeStartSurah),
+		RangeStartAyah:  int32(rangeStartAyah),
 	})
 	if err != nil {
 		return GroupRecord{}, err
@@ -153,23 +155,6 @@ func (r *groupRepository) TouchActivity(ctx context.Context, id string) error {
 	return generated.New(r.pool).TouchKhatamGroupActivity(ctx, parsed)
 }
 
-func (r *groupRepository) ListIdleActive(ctx context.Context, before time.Time, limit int) ([]GroupRecord, error) {
-	rows, err := generated.New(r.pool).ListIdleActiveGroups(ctx, generated.ListIdleActiveGroupsParams{
-		LastActivityAt: timestamptz(before),
-		Limit:          int32(limit),
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	out := make([]GroupRecord, 0, len(rows))
-	for _, row := range rows {
-		out = append(out, mapGroupRecord(row))
-	}
-
-	return out, nil
-}
-
 func (r *groupRepository) ListActiveStartedGroups(ctx context.Context, limit int) ([]GroupRecord, error) {
 	rows, err := generated.New(r.pool).ListActiveStartedGroups(ctx, int32(limit))
 	if err != nil {
@@ -190,14 +175,31 @@ func (r *groupRepository) CompleteIfFinished(ctx context.Context, id string) (bo
 		return false, err
 	}
 
-	rows, err := generated.New(r.pool).CompleteKhatamGroupIfFinished(ctx, parsed)
+	completed, err := generated.New(r.pool).CompleteKhatamGroupIfFinished(ctx, parsed)
 	if err != nil {
 		return false, err
 	}
 
-	// rows == 1 berarti transisi active → completed benar-benar terjadi sekarang;
-	// 0 berarti grup bukan 'active' lagi atau masih ada porsi belum 'done'.
-	return rows > 0, nil
+	// true berarti transisi active → completed benar-benar terjadi sekarang;
+	// false berarti grup bukan 'active' lagi atau masih ada porsi belum 'done'.
+	return completed, nil
+}
+
+func (r *groupRepository) CompleteIfTargetDatePassed(ctx context.Context, id string, today time.Time) (bool, error) {
+	parsed, err := parseUUID(id)
+	if err != nil {
+		return false, err
+	}
+
+	completed, err := generated.New(r.pool).CompleteKhatamGroupAtTargetDate(ctx, generated.CompleteKhatamGroupAtTargetDateParams{
+		ID:    parsed,
+		Today: date(today),
+	})
+	if err != nil {
+		return false, err
+	}
+
+	return completed, nil
 }
 
 func (r *groupRepository) Delete(ctx context.Context, id string) (bool, error) {

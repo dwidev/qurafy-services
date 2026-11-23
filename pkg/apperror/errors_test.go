@@ -19,6 +19,7 @@ func TestAppError_SentinelMapping(t *testing.T) {
 		{apperror.ErrReminderTierRequired, "REMINDER_TIER_REQUIRED", 422},
 		{apperror.ErrAnalyticsProRequired, "ANALYTICS_PRO_REQUIRED", 422},
 		{apperror.ErrWeeklyRecapProRequired, "WEEKLY_RECAP_PRO_REQUIRED", 422},
+		{apperror.ErrMushafThemeProRequired, "MUSHAF_THEME_PRO_REQUIRED", 422},
 		{apperror.ErrGroupKhatamHostProRequired, "GROUP_KHATAM_HOST_PRO_REQUIRED", 422},
 		{apperror.ErrGroupMemberLimitExceeded, "GROUP_MEMBER_LIMIT_EXCEEDED", 422},
 		{apperror.ErrGroupInvitationExpired, "GROUP_INVITATION_EXPIRED", 410},

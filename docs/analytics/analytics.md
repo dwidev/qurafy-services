@@ -8,12 +8,14 @@
 
 ## 1. Arsitektur Data: Normalized Analytical Model
 
-Satu endpoint global `GET /api/v1/analytics` mengembalikan data mentah (angka & ISO timestamp). Sesi tilawah sepenuhnya terikat pada jadwal khatam (`plan_schedules`), tidak ada pencatatan baca mandiri di luar khatam. Mobile client mengolah dan memformat presentasi untuk ketiga tab:
+Satu endpoint global `GET /api/v1/analytics` melayani **semua** tab. `period` wajib dan menentukan tab sekaligus bentuk `overview` yang dikirim; field yang tidak relevan **tidak dikirim** (bukan `null`). Sesi tilawah sepenuhnya terikat pada jadwal khatam (`plan_schedules`), tidak ada pencatatan baca mandiri di luar khatam.
 
-- **Minggu Ini (`week`)**: Mengambil 7 hari terakhir dari `dailyStats`, kalkulasi delta dari `comparison.thisWeek` vs `lastWeek`, menampilkan `recentSessions`.
-- **Bulan Ini (`month`)**: Mengambil tanggal beraktivitas dari `dailyStats` untuk kalender konsistensi & breakdown mingguan, kalkulasi delta dari `comparison.thisMonth` vs `lastMonth`.
-- **Sepanjang Waktu (`allTime`)**: Menggunakan metrik agregat `summary` dan list `completedPlans`.
-- **Global**: `speedInsight` dipakai bersama di semua tab tanpa duplikasi payload.
+- **Minggu Ini (`period=week`)**: `overview.type="weekly"` → `overview.weekly.bars` (7 kolom hari, stacked personal + grup). Plus `comparison` (thisWeek vs lastWeek) dan `recentSessions`. Mengikuti `weekOffset` (`1` = minggu lalu).
+- **Bulan Ini (`period=month`)**: `overview.type="monthly"` → `overview.monthly` (kalender konsistensi + `weeksBreakdown`). Plus `comparison` (thisMonth vs lastMonth). Mengikuti `month`/`year` untuk bulan lampau.
+- **Tahun Ini (`period=year`)**: `overview.type="yearly"` → `overview.yearly.months` (tepat 12 bucket). Menggantikan endpoint lama `GET /api/v1/analytics/yearly` yang **dihapus**. Bulan belum berjalan `isAvailable:false` dengan metrik `null`.
+- **Sepanjang Waktu (`period=all`)**: `overview.type="allTime"` → tanpa rincian rentang; memakai `summary` dan `completedPlans`.
+- **Global (`speedInsight`)**: `averageMinutesPerPage`, `primeTimeWindow`, dan `timeDistribution` **selalu** dihitung untuk rentang `period` yang diminta — satu query agregat terindex (`FindUserTimeDistributionAggregate`) per request, bukan menarik tiap baris harian. Tidak ada mode gabungan: `period` kosong/tak dikenal dinormalisasi ke `all`.
+- **Biaya query per tab**: hanya cabang yang dipilih yang di-query. Tab `week` tidak menghitung 12 bucket tahunan maupun kalender bulanan; tab `year` tidak memuat `comparison`/`recentSessions`/`completedPlans`.
 
 ---
 
@@ -105,9 +107,11 @@ CREATE INDEX idx_user_daily_stats_range ON user_daily_reading_stats(user_id, act
      - `19:30 - 22:30` → `"isya"` (`"Isya / Malam"`)
      - `22:30 - 04:30` → `"night"` (`"Dini Hari / Tahajjud"`)
    - Penugasan interval dihitung berdasarkan waktu mulai sesi (`started_at`).
-   - `timeDistribution` di tabel `user_daily_reading_stats` mencatat jumlah durasi detik per interval.
+   - `time_distribution` di tabel `user_daily_reading_stats` mencatat jumlah durasi detik per interval.
    - `speedInsight.timeDistribution` pada API response mengembalikan **persentase integer (0–100%)** dari total durasi membaca, dengan total kumulatif 100%. Fallback semua 0 jika belum ada durasi.
-   - `primeTimeWindow` mengembalikan label deskriptif interval dengan durasi/frekuensi tertinggi (contoh: `"Ba'da Subuh"`).
+   - **Rentang mengikuti query param `period`** (`week` | `month` | `year` | `all`): `week` = minggu aktif (mengikuti `weekOffset`, jadi `weekOffset=1` → minggu lalu), `month` = bulan `month`/`year`, `year` = tahun `year`, `all` = seluruh sesi. Dihitung dengan satu query agregat terindex (`FindUserTimeDistributionAggregate`, `jsonb_each_text` + `SUM`), bukan menarik tiap baris harian. Bentuk respons tidak berubah.
+   - **`period` wajib dikirim untuk scoping.** Tanpa `period` (atau nilai tak dikenal) berlaku perilaku lama: insight mem-folding seluruh jendela `dailyStats` (gabungan bulan berjalan + minggu lalu + minggu terpilih), sehingga distribusi tetap terisi walau minggu yang dipilih kosong. Kirim `period` agar distribusi benar-benar mencerminkan rentang itu.
+   - `primeTimeWindow` mengembalikan label deskriptif interval dengan durasi/frekuensi tertinggi (contoh: `"Ba'da Subuh"`) untuk rentang yang sama dengan `timeDistribution`. Bila rentang tidak punya bacaan (`sumSeconds == 0`), `primeTimeWindow` dikembalikan **string kosong** dan `timeDistribution` semua 0 — bukan label default yang menyesatkan.
 
 6. **Agregat Komparasi (`comparison`)**:
    - `thisWeek`: Akumulasi Senin s.d hari ini minggu berjalan.

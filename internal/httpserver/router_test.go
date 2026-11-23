@@ -10,6 +10,7 @@ import (
 
 	grouphandler "qurafy-services/internal/group/handler"
 	khatamhandler "qurafy-services/internal/khatam/handler"
+	milestonehandler "qurafy-services/internal/milestone/handler"
 	recaphandler "qurafy-services/internal/recap/handler"
 	reminderhandler "qurafy-services/internal/reminder/handler"
 	savedversehandler "qurafy-services/internal/savedverse/handler"
@@ -71,6 +72,8 @@ func TestGroupRoutesAreRegistered(t *testing.T) {
 		{http.MethodGet, "/api/v1/khatam/groups/grp-1/relay-slots"},
 		{http.MethodPost, "/api/v1/khatam/groups/grp-1/start"},
 		{http.MethodPost, "/api/v1/khatam/groups/grp-1/relay-slots/slot-1/take"},
+		{http.MethodGet, "/api/v1/khatam/groups/grp-1/relay-slots/slot-1/sessions"},
+		{http.MethodGet, "/api/v1/khatam/groups/grp-1/relay-slots/slot-1/share"},
 		{http.MethodPost, "/api/v1/khatam/groups/grp-1/relay-slots/regenerate"},
 		{http.MethodGet, "/api/v1/khatam/groups/grp-1/invite"},
 		{http.MethodPost, "/api/v1/khatam/groups/grp-1/invite/close"},
@@ -97,6 +100,26 @@ func TestGroupRoutesAreRegistered(t *testing.T) {
 		if response.Code == http.StatusNotFound {
 			t.Errorf("%s %s: 404, route tidak terdaftar", route.method, target)
 		}
+	}
+}
+
+func TestMilestoneRouteIsRegistered(t *testing.T) {
+	router := NewRouter(slog.Default(), Dependencies{
+		DB:              okPinger{},
+		Redis:           okPinger{},
+		Milestone:       milestonehandler.New(nil),
+		AuthMiddleware:  rejectAuth,
+		RateLimiter:     passthrough,
+		JoinRateLimiter: passthrough,
+		BasicAuth:       passthrough,
+	})
+
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/milestones", nil)
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+
+	if response.Code == http.StatusNotFound {
+		t.Fatal("GET /api/v1/milestones: 404, route tidak terdaftar")
 	}
 }
 
@@ -133,6 +156,8 @@ func TestPublicRoutesAreRateLimited(t *testing.T) {
 		{"webhook", http.MethodPost, "/api/v1/subscriptions/webhook/app_store"},
 		{"quran metadata", http.MethodGet, "/api/v1/quran/metadata"},
 		{"quran chapters", http.MethodGet, "/api/v1/quran/chapters"},
+		{"quran reciter chapters", http.MethodGet, "/api/v1/quran/recitations/7/chapters"},
+		{"quran tafsirs", http.MethodGet, "/api/v1/quran/tafsirs/1:1"},
 	}
 
 	for _, tc := range cases {
@@ -182,6 +207,7 @@ func TestWriteRoutesAreRateLimited(t *testing.T) {
 		{"update reminders", http.MethodPatch, "/api/v1/reminders"},
 		{"record reminder open", http.MethodPost, "/api/v1/reminders/rem-1/opened"},
 		{"unregister device", http.MethodDelete, "/api/v1/reminders/devices"},
+		{"delete account", http.MethodDelete, "/api/v1/me?confirm=true"},
 		{"update settings", http.MethodPatch, "/api/v1/settings"},
 	}
 

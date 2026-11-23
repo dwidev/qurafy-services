@@ -122,7 +122,7 @@ func TestLeaveThenJoin_ProtectsTodayAndPastSlots(t *testing.T) {
 	// Hari ini = 2026-09-12.
 	store.slots[groupID] = []repository.RelaySlotRecord{
 		slot(groupID, 1, day(2026, 9, 11), 1, 1, 2, 50, grouventity.RelaySlotDone, "u-A"),         // lampau, selesai
-		slot(groupID, 2, day(2026, 9, 12), 2, 51, 2, 200, grouventity.RelaySlotTaken, "u-A"),    // HARI INI, berjalan
+		slot(groupID, 2, day(2026, 9, 12), 2, 51, 2, 200, grouventity.RelaySlotTaken, "u-A"),      // HARI INI, berjalan
 		slot(groupID, 3, day(2026, 9, 13), 2, 201, 4, 100, grouventity.RelaySlotScheduled, "u-A"), // besok
 	}
 

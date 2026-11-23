@@ -42,6 +42,13 @@ func (s *Service) Me(ctx context.Context, userID string) (MeView, error) {
 	// Lazy auto-start: bila jadwal mulai sudah tiba, grup mulai di sini juga.
 	record = s.autoStartIfDue(ctx, record)
 
+	// Lazy close: targetDate lewat → completed. Grup yang baru saja ditutup
+	// bukan lagi "grup aktif" bagi pemanggil (D2).
+	record = s.closeIfTargetDatePassed(ctx, record)
+	if record.Status != "" && record.Status != grouventity.GroupStatusActive {
+		return MeView{Group: nil}, nil
+	}
+
 	group, err := s.groupViewFor(ctx, record, userID)
 	if err != nil {
 		return MeView{}, err
@@ -128,6 +135,10 @@ func (s *Service) Start(ctx context.Context, groupID, userID string, opts StartO
 		return grouventity.Group{}, err
 	}
 
+	if err := requireActiveGroup(record); err != nil {
+		return grouventity.Group{}, err
+	}
+
 	if record.IsStarted {
 		return grouventity.Group{}, apperror.ErrGroupAlreadyStarted
 	}
@@ -187,17 +198,76 @@ func (s *Service) autoStartIfDue(ctx context.Context, record repository.GroupRec
 	}
 
 	return repository.GroupRecord{
-		ID:           started.ID,
-		HostUserID:   record.HostUserID,
-		Name:         started.Name,
-		Mode:         record.Mode,
-		HostTimezone: record.HostTimezone,
-		StartDate:    record.StartDate,
-		TargetDate:   record.TargetDate,
-		IsStarted:    true,
-		IsScheduled:  record.IsScheduled,
-		Status:       record.Status,
+		ID:              started.ID,
+		HostUserID:      record.HostUserID,
+		Name:            started.Name,
+		Mode:            record.Mode,
+		HostTimezone:    record.HostTimezone,
+		StartDate:       record.StartDate,
+		TargetDate:      record.TargetDate,
+		IsStarted:       true,
+		IsScheduled:     record.IsScheduled,
+		RangeStartSurah: record.RangeStartSurah,
+		RangeStartAyah:  record.RangeStartAyah,
+		Status:          record.Status,
 	}
+}
+
+// closeIfTargetDatePassed menutup grup secara lazy ketika targetDate sudah lewat
+// (D5): grup berhenti 'active' walau masih ada porsi missed, sehingga tidak
+// menggantung di slot grup aktif. Mengembalikan record terbaru; kegagalan
+// penandaan tidak menggagalkan jalur baca (status hanya turunan).
+func (s *Service) closeIfTargetDatePassed(ctx context.Context, record repository.GroupRecord) repository.GroupRecord {
+	if record.Status != "" && record.Status != grouventity.GroupStatusActive {
+		return record
+	}
+
+	today := s.todayIn(loadTimezone(record.HostTimezone))
+	if !record.TargetDate.Before(today) {
+		return record
+	}
+
+	completed, err := s.groups.CompleteIfTargetDatePassed(ctx, record.ID, today)
+	if err != nil {
+		s.logger.WarnContext(ctx, "group target-date completion failed",
+			"groupID", record.ID, "error", err)
+		return record
+	}
+	if !completed {
+		return record
+	}
+
+	s.logger.InfoContext(ctx, "khatam group closed at target date", "groupID", record.ID)
+	record.Status = grouventity.GroupStatusCompleted
+	s.notifyGroupCompleted(ctx, record)
+
+	return record
+}
+
+// activeMembership resolves the membership that still occupies the user's
+// "one active group" slot. A group whose targetDate has passed is closed lazily
+// first, so create/join tidak diblokir oleh grup yang sebenarnya sudah berakhir
+// tetapi belum pernah dibaca lewat /groups/me.
+func (s *Service) activeMembership(ctx context.Context, userID string) (repository.MemberRecord, bool, error) {
+	membership, found, err := s.members.FindActiveByUser(ctx, userID)
+	if err != nil || !found {
+		return membership, found, err
+	}
+
+	record, ok, err := s.groups.FindByID(ctx, membership.GroupID)
+	if err != nil {
+		return repository.MemberRecord{}, false, err
+	}
+	if !ok {
+		return repository.MemberRecord{}, false, nil
+	}
+
+	record = s.closeIfTargetDatePassed(ctx, record)
+	if record.Status != "" && record.Status != grouventity.GroupStatusActive {
+		return repository.MemberRecord{}, false, nil
+	}
+
+	return membership, true, nil
 }
 
 // startGroup adalah inti memulai grup yang dipakai baik oleh start manual (Start)
@@ -248,7 +318,12 @@ func (s *Service) startGroup(ctx context.Context, record repository.GroupRecord,
 		startDate = record.TargetDate
 	}
 
-	portions := buildRelayPortions(ordered, startDate, record.TargetDate, loc)
+	startGlobal, gErr := rangeStartGlobal(record.RangeStartSurah, record.RangeStartAyah)
+	if gErr != nil {
+		return grouventity.Group{}, gErr
+	}
+
+	portions := buildRelayPortions(ordered, startGlobal, startDate, record.TargetDate, loc)
 	slots := make([]repository.RelaySlotRecord, 0, len(portions))
 	for _, p := range portions {
 		slots = append(slots, toSlotRecord(p))

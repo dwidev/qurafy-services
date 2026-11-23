@@ -188,19 +188,19 @@ func mapArchiveSession(id pgtype.UUID, startPosition, endPosition []byte, starte
 		value := endedAt.Time
 		ended = &value
 	}
-	var durationSeconds *int
+	var sessionDuration *timeutil.Duration
 	if duration.Valid {
-		value := int(duration.Int32)
-		durationSeconds = &value
+		converted := timeutil.NewDuration(int(duration.Int32))
+		sessionDuration = &converted
 	}
 	return entity.KhatamArchiveSession{
-		SessionID:       uuid.UUID(id.Bytes).String(),
-		SessionNumber:   sessionNumber,
-		StartPosition:   unmarshalPosition(startPosition),
-		EndPosition:     end,
-		StartedAt:       startedAt.Time,
-		EndedAt:         ended,
-		DurationSeconds: durationSeconds,
+		SessionID:     uuid.UUID(id.Bytes).String(),
+		SessionNumber: sessionNumber,
+		StartPosition: unmarshalPosition(startPosition),
+		EndPosition:   end,
+		StartedAt:     startedAt.Time,
+		EndedAt:       ended,
+		Duration:      sessionDuration,
 	}
 }
 
@@ -218,17 +218,17 @@ func mapArchive(id pgtype.UUID, name pgtype.Text, startPosition []byte, startSou
 	}
 
 	return entity.KhatamArchive{
-		PlanID:              uuid.UUID(id.Bytes).String(),
-		Title:               title,
-		StartPosition:       position,
-		StartSource:         entity.StartSource(startSource),
-		StartDate:           startDate.Time.Format("2006-01-02"),
-		CompletedAt:         completedAt.Time,
-		TotalDays:           int(totalDays),
-		TotalReadingSeconds: int(totalReadingSeconds),
-		PagesRead:           int(pagesRead),
-		StartingSurah:       entity.StartingSurah{Number: position.Surah},
-		AdjustmentCount:     adjustments,
+		PlanID:          uuid.UUID(id.Bytes).String(),
+		Title:           title,
+		StartPosition:   position,
+		StartSource:     entity.StartSource(startSource),
+		StartDate:       startDate.Time.Format("2006-01-02"),
+		CompletedAt:     completedAt.Time,
+		TotalDays:       int(totalDays),
+		TotalReading:    timeutil.NewDuration(int(totalReadingSeconds)),
+		PagesRead:       int(pagesRead),
+		StartingSurah:   entity.StartingSurah{Number: position.Surah},
+		AdjustmentCount: adjustments,
 	}
 }
 
@@ -257,6 +257,79 @@ func (r *planRepository) FindActiveByUserID(ctx context.Context, userID string) 
 	plan := mapPlan(row.ID, row.UserID, row.Name, row.StartPosition, row.StartSource, row.StartDate, row.TargetDate, row.Status, row.LastRegeneratedAt, row.PausedUntil, row.SmartRecoveryCount, row.LastSmartRecoveryAt)
 
 	return withDerivedStatus(ctx, plan), true, nil
+}
+
+func (r *planRepository) FindActiveByUserIDs(ctx context.Context, userIDs []string) (map[string]entity.KhatamPlan, error) {
+	if len(userIDs) == 0 {
+		return map[string]entity.KhatamPlan{}, nil
+	}
+
+	parsed, err := parseUUIDs(userIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := generated.New(r.pool).FindActiveKhatamPlansByUserIDs(ctx, parsed)
+	if err != nil {
+		return nil, err
+	}
+
+	plans := make(map[string]entity.KhatamPlan, len(rows))
+
+	for _, row := range rows {
+		userID := uuid.UUID(row.UserID.Bytes).String()
+		plan := mapPlan(row.ID, row.UserID, row.Name, row.StartPosition, row.StartSource, row.StartDate, row.TargetDate, row.Status, row.LastRegeneratedAt, row.PausedUntil, row.SmartRecoveryCount, row.LastSmartRecoveryAt)
+
+		plans[userID] = withDerivedStatus(ctx, plan)
+	}
+
+	return plans, nil
+}
+
+func (r *planRepository) FindActivePlanLastPageByUserID(ctx context.Context, userID string) (entity.ActivePlanLastPage, bool, error) {
+	parsed, err := parseUUID(userID)
+	if err != nil {
+		return entity.ActivePlanLastPage{}, false, err
+	}
+
+	row, err := generated.New(r.pool).FindActivePlanLastPageByUserID(ctx, parsed)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return entity.ActivePlanLastPage{}, false, nil
+		}
+		return entity.ActivePlanLastPage{}, false, err
+	}
+
+	return entity.ActivePlanLastPage{
+		PlanID:   uuid.UUID(row.PlanID.Bytes).String(),
+		LastPage: int(row.LastPage),
+	}, true, nil
+}
+
+func (r *planRepository) FindActivePlanLastPagesByUserIDs(ctx context.Context, userIDs []string) (map[string]entity.ActivePlanLastPage, error) {
+	if len(userIDs) == 0 {
+		return map[string]entity.ActivePlanLastPage{}, nil
+	}
+
+	parsed, err := parseUUIDs(userIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := generated.New(r.pool).FindActivePlanLastPagesByUserIDs(ctx, parsed)
+	if err != nil {
+		return nil, err
+	}
+
+	results := make(map[string]entity.ActivePlanLastPage, len(rows))
+	for _, row := range rows {
+		results[uuid.UUID(row.UserID.Bytes).String()] = entity.ActivePlanLastPage{
+			PlanID:   uuid.UUID(row.PlanID.Bytes).String(),
+			LastPage: int(row.LastPage),
+		}
+	}
+
+	return results, nil
 }
 
 func (r *planRepository) FindByID(ctx context.Context, id string) (entity.KhatamPlan, bool, error) {

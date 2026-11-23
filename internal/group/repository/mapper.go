@@ -143,24 +143,29 @@ type groupRecord struct {
 	// IsScheduled: niat host saat create — grup dijadwalkan mulai otomatis
 	// (startDate di masa depan) vs "mulai hari ini" (manual). Dipakai auto-start
 	// untuk membedakan keduanya setelah tanggalnya tiba.
-	IsScheduled  bool
-	Status       grouventity.GroupStatus
-	LastActivity time.Time
+	IsScheduled bool
+	// RangeStartSurah/Ayah: titik mulai pembagian ayat. 1:1 = seluruh mushaf.
+	RangeStartSurah int
+	RangeStartAyah  int
+	Status          grouventity.GroupStatus
+	LastActivity    time.Time
 }
 
 func mapGroupRecord(row generated.KhatamGroup) groupRecord {
 	return groupRecord{
-		ID:           formatUUID(row.ID),
-		HostUserID:   formatUUID(row.HostUserID),
-		Name:         row.Name,
-		Mode:         grouventity.GroupMode(row.Mode),
-		HostTimezone: row.HostTimezone,
-		StartDate:    row.StartDate.Time,
-		TargetDate:   row.TargetDate.Time,
-		IsStarted:    row.IsStarted,
-		IsScheduled:  row.IsScheduled,
-		Status:       grouventity.GroupStatus(row.Status),
-		LastActivity: row.LastActivityAt.Time,
+		ID:              formatUUID(row.ID),
+		HostUserID:      formatUUID(row.HostUserID),
+		Name:            row.Name,
+		Mode:            grouventity.GroupMode(row.Mode),
+		HostTimezone:    row.HostTimezone,
+		StartDate:       row.StartDate.Time,
+		TargetDate:      row.TargetDate.Time,
+		IsStarted:       row.IsStarted,
+		IsScheduled:     row.IsScheduled,
+		RangeStartSurah: int(row.RangeStartSurah),
+		RangeStartAyah:  int(row.RangeStartAyah),
+		Status:          grouventity.GroupStatus(row.Status),
+		LastActivity:    row.LastActivityAt.Time,
 	}
 }
 

@@ -35,15 +35,20 @@ WHERE plan_id = $1
     OR ($2::text = 'completed' AND status = 'completed')
     OR ($2::text = 'upcoming' AND (status IS NULL OR status != 'completed'))
   )
+  AND (
+    $3::date IS NULL
+    OR scheduled_date >= $3::date
+  )
 `
 
 type CountKhatamSchedulesByPlanIDParams struct {
-	PlanID pgtype.UUID
-	Status string
+	PlanID   pgtype.UUID
+	Status   string
+	FromDate pgtype.Date
 }
 
 func (q *Queries) CountKhatamSchedulesByPlanID(ctx context.Context, arg CountKhatamSchedulesByPlanIDParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countKhatamSchedulesByPlanID, arg.PlanID, arg.Status)
+	row := q.db.QueryRow(ctx, countKhatamSchedulesByPlanID, arg.PlanID, arg.Status, arg.FromDate)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -206,9 +211,9 @@ func (q *Queries) CreateKhatamSchedule(ctx context.Context, arg CreateKhatamSche
 }
 
 const createKhatamSession = `-- name: CreateKhatamSession :one
-INSERT INTO reading_sessions (id, schedule_id, scope, group_id, relay_slot_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at)
-VALUES ($1, $2, 'personal', NULL, NULL, $3, $4, $5, $6, $7, $8, now())
-RETURNING id, schedule_id, scope, group_id, relay_slot_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at
+INSERT INTO reading_sessions (id, schedule_id, scope, group_id, relay_slot_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, reading_source, created_at)
+VALUES ($1, $2, 'personal', NULL, NULL, $3, $4, $5, $6, $7, $8, $9, now())
+RETURNING id, schedule_id, scope, group_id, relay_slot_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, reading_source, created_at
 `
 
 type CreateKhatamSessionParams struct {
@@ -220,6 +225,7 @@ type CreateKhatamSessionParams struct {
 	EndedAt         pgtype.Timestamptz
 	DurationSeconds pgtype.Int4
 	RequestID       pgtype.UUID
+	ReadingSource   string
 }
 
 func (q *Queries) CreateKhatamSession(ctx context.Context, arg CreateKhatamSessionParams) (ReadingSession, error) {
@@ -232,6 +238,7 @@ func (q *Queries) CreateKhatamSession(ctx context.Context, arg CreateKhatamSessi
 		arg.EndedAt,
 		arg.DurationSeconds,
 		arg.RequestID,
+		arg.ReadingSource,
 	)
 	var i ReadingSession
 	err := row.Scan(
@@ -246,6 +253,7 @@ func (q *Queries) CreateKhatamSession(ctx context.Context, arg CreateKhatamSessi
 		&i.EndedAt,
 		&i.DurationSeconds,
 		&i.RequestID,
+		&i.ReadingSource,
 		&i.CreatedAt,
 	)
 	return i, err
@@ -462,7 +470,7 @@ SELECT
     rs.ended_at AS session_ended_at,
     rs.duration_seconds AS session_duration_seconds
 FROM khatam_plans kp
-LEFT JOIN surahs s ON s.id = (kp.start_position->>'surah')::smallint
+LEFT JOIN quran.surahs s ON s.id = (kp.start_position->>'surah')::smallint
 LEFT JOIN plan_schedules ps ON ps.plan_id = kp.id
 LEFT JOIN reading_sessions rs ON rs.schedule_id = ps.id
 WHERE kp.user_id = $1
@@ -591,6 +599,143 @@ func (q *Queries) FindActiveKhatamPlanByUserID(ctx context.Context, userID pgtyp
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const findActiveKhatamPlansByUserIDs = `-- name: FindActiveKhatamPlansByUserIDs :many
+SELECT id, user_id, name, start_position, start_source, start_date, target_date, status, completed_at, total_reading_seconds, total_days, last_regenerated_at, paused_until, smart_recovery_count, last_smart_recovery_at, created_at, updated_at
+FROM khatam_plans
+WHERE user_id = ANY($1::uuid[]) AND status = 'active'
+`
+
+type FindActiveKhatamPlansByUserIDsRow struct {
+	ID                  pgtype.UUID
+	UserID              pgtype.UUID
+	Name                pgtype.Text
+	StartPosition       []byte
+	StartSource         string
+	StartDate           pgtype.Date
+	TargetDate          pgtype.Date
+	Status              string
+	CompletedAt         pgtype.Timestamptz
+	TotalReadingSeconds int32
+	TotalDays           int32
+	LastRegeneratedAt   pgtype.Timestamptz
+	PausedUntil         pgtype.Date
+	SmartRecoveryCount  int32
+	LastSmartRecoveryAt pgtype.Timestamptz
+	CreatedAt           pgtype.Timestamptz
+	UpdatedAt           pgtype.Timestamptz
+}
+
+func (q *Queries) FindActiveKhatamPlansByUserIDs(ctx context.Context, dollar_1 []pgtype.UUID) ([]FindActiveKhatamPlansByUserIDsRow, error) {
+	rows, err := q.db.Query(ctx, findActiveKhatamPlansByUserIDs, dollar_1)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FindActiveKhatamPlansByUserIDsRow
+	for rows.Next() {
+		var i FindActiveKhatamPlansByUserIDsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.Name,
+			&i.StartPosition,
+			&i.StartSource,
+			&i.StartDate,
+			&i.TargetDate,
+			&i.Status,
+			&i.CompletedAt,
+			&i.TotalReadingSeconds,
+			&i.TotalDays,
+			&i.LastRegeneratedAt,
+			&i.PausedUntil,
+			&i.SmartRecoveryCount,
+			&i.LastSmartRecoveryAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const findActivePlanLastPageByUserID = `-- name: FindActivePlanLastPageByUserID :one
+SELECT
+    kp.id AS plan_id,
+    COALESCE(
+        GREATEST(
+            MAX((ps.end_position->>'page')::int) FILTER (WHERE ps.status = 'completed'),
+            MAX((rs.end_position->>'page')::int)
+        ),
+        0
+    )::int AS last_page
+FROM khatam_plans kp
+LEFT JOIN plan_schedules ps ON ps.plan_id = kp.id
+LEFT JOIN reading_sessions rs ON rs.schedule_id = ps.id
+WHERE kp.user_id = $1 AND kp.status = 'active'
+GROUP BY kp.id
+`
+
+type FindActivePlanLastPageByUserIDRow struct {
+	PlanID   pgtype.UUID
+	LastPage int32
+}
+
+func (q *Queries) FindActivePlanLastPageByUserID(ctx context.Context, userID pgtype.UUID) (FindActivePlanLastPageByUserIDRow, error) {
+	row := q.db.QueryRow(ctx, findActivePlanLastPageByUserID, userID)
+	var i FindActivePlanLastPageByUserIDRow
+	err := row.Scan(&i.PlanID, &i.LastPage)
+	return i, err
+}
+
+const findActivePlanLastPagesByUserIDs = `-- name: FindActivePlanLastPagesByUserIDs :many
+SELECT
+    kp.user_id,
+    kp.id AS plan_id,
+    COALESCE(
+        GREATEST(
+            MAX((ps.end_position->>'page')::int) FILTER (WHERE ps.status = 'completed'),
+            MAX((rs.end_position->>'page')::int)
+        ),
+        0
+    )::int AS last_page
+FROM khatam_plans kp
+LEFT JOIN plan_schedules ps ON ps.plan_id = kp.id
+LEFT JOIN reading_sessions rs ON rs.schedule_id = ps.id
+WHERE kp.user_id = ANY($1::uuid[]) AND kp.status = 'active'
+GROUP BY kp.user_id, kp.id
+`
+
+type FindActivePlanLastPagesByUserIDsRow struct {
+	UserID   pgtype.UUID
+	PlanID   pgtype.UUID
+	LastPage int32
+}
+
+func (q *Queries) FindActivePlanLastPagesByUserIDs(ctx context.Context, dollar_1 []pgtype.UUID) ([]FindActivePlanLastPagesByUserIDsRow, error) {
+	rows, err := q.db.Query(ctx, findActivePlanLastPagesByUserIDs, dollar_1)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FindActivePlanLastPagesByUserIDsRow
+	for rows.Next() {
+		var i FindActivePlanLastPagesByUserIDsRow
+		if err := rows.Scan(&i.UserID, &i.PlanID, &i.LastPage); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const findKhatamConsistencyByPlanID = `-- name: FindKhatamConsistencyByPlanID :many
@@ -840,15 +985,20 @@ WHERE plan_id = $1
     OR ($4::text = 'completed' AND status = 'completed')
     OR ($4::text = 'upcoming' AND (status IS NULL OR status != 'completed'))
   )
+  AND (
+    $5::date IS NULL
+    OR scheduled_date >= $5::date
+  )
 ORDER BY day_number
 LIMIT $2 OFFSET $3
 `
 
 type FindKhatamSchedulesByPlanIDPaginatedParams struct {
-	PlanID pgtype.UUID
-	Limit  int32
-	Offset int32
-	Status string
+	PlanID   pgtype.UUID
+	Limit    int32
+	Offset   int32
+	Status   string
+	FromDate pgtype.Date
 }
 
 func (q *Queries) FindKhatamSchedulesByPlanIDPaginated(ctx context.Context, arg FindKhatamSchedulesByPlanIDPaginatedParams) ([]PlanSchedule, error) {
@@ -857,6 +1007,7 @@ func (q *Queries) FindKhatamSchedulesByPlanIDPaginated(ctx context.Context, arg 
 		arg.Limit,
 		arg.Offset,
 		arg.Status,
+		arg.FromDate,
 	)
 	if err != nil {
 		return nil, err
@@ -963,7 +1114,7 @@ func (q *Queries) FindKhatamSchedulesForRecap(ctx context.Context, arg FindKhata
 }
 
 const findKhatamSessionByID = `-- name: FindKhatamSessionByID :one
-SELECT id, schedule_id, scope, group_id, relay_slot_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at
+SELECT id, schedule_id, scope, group_id, relay_slot_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, reading_source, created_at
 FROM reading_sessions
 WHERE id = $1
 LIMIT 1
@@ -984,13 +1135,14 @@ func (q *Queries) FindKhatamSessionByID(ctx context.Context, id pgtype.UUID) (Re
 		&i.EndedAt,
 		&i.DurationSeconds,
 		&i.RequestID,
+		&i.ReadingSource,
 		&i.CreatedAt,
 	)
 	return i, err
 }
 
 const findKhatamSessionsByPlanID = `-- name: FindKhatamSessionsByPlanID :many
-SELECT rs.id, rs.schedule_id, rs.scope, rs.group_id, rs.relay_slot_id, rs.start_position, rs.end_position, rs.started_at, rs.ended_at, rs.duration_seconds, rs.request_id, rs.created_at
+SELECT rs.id, rs.schedule_id, rs.scope, rs.group_id, rs.relay_slot_id, rs.start_position, rs.end_position, rs.started_at, rs.ended_at, rs.duration_seconds, rs.request_id, rs.reading_source, rs.created_at
 FROM reading_sessions rs
 JOIN plan_schedules ps ON rs.schedule_id = ps.id
 WHERE ps.plan_id = $1
@@ -1018,6 +1170,7 @@ func (q *Queries) FindKhatamSessionsByPlanID(ctx context.Context, planID pgtype.
 			&i.EndedAt,
 			&i.DurationSeconds,
 			&i.RequestID,
+			&i.ReadingSource,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err
@@ -1031,7 +1184,7 @@ func (q *Queries) FindKhatamSessionsByPlanID(ctx context.Context, planID pgtype.
 }
 
 const findKhatamSessionsByScheduleID = `-- name: FindKhatamSessionsByScheduleID :many
-SELECT id, schedule_id, scope, group_id, relay_slot_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at
+SELECT id, schedule_id, scope, group_id, relay_slot_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, reading_source, created_at
 FROM reading_sessions
 WHERE schedule_id = $1
 ORDER BY started_at ASC, created_at ASC
@@ -1058,6 +1211,7 @@ func (q *Queries) FindKhatamSessionsByScheduleID(ctx context.Context, scheduleID
 			&i.EndedAt,
 			&i.DurationSeconds,
 			&i.RequestID,
+			&i.ReadingSource,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err
@@ -1071,7 +1225,7 @@ func (q *Queries) FindKhatamSessionsByScheduleID(ctx context.Context, scheduleID
 }
 
 const findKhatamSessionsByScheduleIDs = `-- name: FindKhatamSessionsByScheduleIDs :many
-SELECT id, schedule_id, scope, group_id, relay_slot_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at
+SELECT id, schedule_id, scope, group_id, relay_slot_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, reading_source, created_at
 FROM reading_sessions
 WHERE schedule_id = ANY($1::uuid[])
 ORDER BY started_at ASC, created_at ASC
@@ -1098,6 +1252,7 @@ func (q *Queries) FindKhatamSessionsByScheduleIDs(ctx context.Context, dollar_1 
 			&i.EndedAt,
 			&i.DurationSeconds,
 			&i.RequestID,
+			&i.ReadingSource,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err
@@ -1113,8 +1268,16 @@ func (q *Queries) FindKhatamSessionsByScheduleIDs(ctx context.Context, dollar_1 
 const findKhatamSessionsForRecap = `-- name: FindKhatamSessionsForRecap :many
 SELECT
     rs.id AS session_id,
-    rs.schedule_id,
+    rs.scope,
     ps.scheduled_date,
+    ps.id AS schedule_id,
+    ps.day_number AS schedule_day_number,
+    NULL::uuid AS relay_slot_id,
+    NULL::text AS group_name,
+    NULL::int AS slot_start_surah,
+    NULL::int AS slot_start_ayah,
+    NULL::int AS slot_end_surah,
+    NULL::int AS slot_end_ayah,
     rs.start_position,
     rs.end_position,
     rs.started_at,
@@ -1124,8 +1287,36 @@ FROM reading_sessions rs
 JOIN plan_schedules ps ON ps.id = rs.schedule_id
 JOIN khatam_plans kp ON kp.id = ps.plan_id
 WHERE kp.user_id = $1
+  AND rs.scope = 'personal'
   AND ps.scheduled_date BETWEEN $2 AND $3
-ORDER BY ps.scheduled_date ASC, rs.started_at ASC, rs.created_at ASC
+
+UNION ALL
+
+SELECT
+    rs.id AS session_id,
+    rs.scope,
+    grs.scheduled_date,
+    NULL::uuid AS schedule_id,
+    grs.day_number AS schedule_day_number,
+    grs.id AS relay_slot_id,
+    kg.name AS group_name,
+    grs.start_surah AS slot_start_surah,
+    grs.start_ayah AS slot_start_ayah,
+    grs.end_surah AS slot_end_surah,
+    grs.end_ayah AS slot_end_ayah,
+    rs.start_position,
+    rs.end_position,
+    rs.started_at,
+    rs.ended_at,
+    rs.duration_seconds
+FROM group_relay_slots grs
+JOIN reading_sessions rs ON rs.relay_slot_id = grs.id
+JOIN khatam_groups kg ON kg.id = grs.group_id
+WHERE grs.assignee_id = $1
+  AND grs.scheduled_date BETWEEN $2 AND $3
+  AND rs.scope = 'group'
+
+ORDER BY scheduled_date ASC, started_at ASC
 `
 
 type FindKhatamSessionsForRecapParams struct {
@@ -1135,16 +1326,48 @@ type FindKhatamSessionsForRecapParams struct {
 }
 
 type FindKhatamSessionsForRecapRow struct {
-	SessionID       pgtype.UUID
-	ScheduleID      pgtype.UUID
-	ScheduledDate   pgtype.Date
-	StartPosition   []byte
-	EndPosition     []byte
-	StartedAt       pgtype.Timestamptz
-	EndedAt         pgtype.Timestamptz
-	DurationSeconds pgtype.Int4
+	SessionID         pgtype.UUID
+	Scope             string
+	ScheduledDate     pgtype.Date
+	ScheduleID        pgtype.UUID
+	ScheduleDayNumber int32
+	RelaySlotID       pgtype.UUID
+	GroupName         pgtype.Text
+	SlotStartSurah    pgtype.Int4
+	SlotStartAyah     pgtype.Int4
+	SlotEndSurah      pgtype.Int4
+	SlotEndAyah       pgtype.Int4
+	StartPosition     []byte
+	EndPosition       []byte
+	StartedAt         pgtype.Timestamptz
+	EndedAt           pgtype.Timestamptz
+	DurationSeconds   pgtype.Int4
 }
 
+// Sesi baca pekan itu untuk recap, DIPISAH PER SCOPE.
+//
+// Sesi personal dan grup hidup di baris yang berbeda dan tidak bisa disatukan
+// lewat satu JOIN: constraint chk_reading_sessions_scope_target memaksa sesi
+// personal punya schedule_id (dan relay_slot_id NULL), sedangkan sesi grup
+// punya relay_slot_id (dan schedule_id NULL). Karena itu dipakai UNION ALL —
+// hasilnya tetap SATU query, bukan dua round-trip, dan cabang grup hanya
+// dijalankan untuk rentang tanggal yang diminta.
+//
+// Tanggal sesi grup diambil dari group_relay_slots.scheduled_date (porsi yang
+// dijadwalkan), bukan dari started_at, supaya sesi yang dikerjakan lewat tengah
+// malam tetap menempel ke hari porsi itu.
+//
+// Hanya porsi MILIK USER ($1) yang diambil: `assignee_id` adalah pemegang
+// porsi. Aktivitas anggota lain tidak ikut terkirim.
+//
+// scope dikembalikan sebagai teks agar adapter bisa menandai tiap sesi.
+//
+// Kolom schedule_* membawa identitas jadwal yang menaungi sesi, supaya recap
+// bisa mengelompokkan sesi per JADWAL (bukan per sesi mentah):
+//   - personal: schedule_day_number dari plan_schedules; nama plan & surah
+//     tetap diambil lewat query schedule terpisah (FindKhatamSchedulesForRecap).
+//   - grup: relay_slot_id, day_number, grup, dan rentang surah/ayat dari
+//     group_relay_slots — porsi grup memang tidak punya plan_schedules.
 func (q *Queries) FindKhatamSessionsForRecap(ctx context.Context, arg FindKhatamSessionsForRecapParams) ([]FindKhatamSessionsForRecapRow, error) {
 	rows, err := q.db.Query(ctx, findKhatamSessionsForRecap, arg.UserID, arg.ScheduledDate, arg.ScheduledDate_2)
 	if err != nil {
@@ -1156,8 +1379,16 @@ func (q *Queries) FindKhatamSessionsForRecap(ctx context.Context, arg FindKhatam
 		var i FindKhatamSessionsForRecapRow
 		if err := rows.Scan(
 			&i.SessionID,
-			&i.ScheduleID,
+			&i.Scope,
 			&i.ScheduledDate,
+			&i.ScheduleID,
+			&i.ScheduleDayNumber,
+			&i.RelaySlotID,
+			&i.GroupName,
+			&i.SlotStartSurah,
+			&i.SlotStartAyah,
+			&i.SlotEndSurah,
+			&i.SlotEndAyah,
 			&i.StartPosition,
 			&i.EndPosition,
 			&i.StartedAt,
@@ -1510,7 +1741,7 @@ SELECT
           AND page_number BETWEEN 1 AND 604
     ) AS pages_read
 FROM khatam_plans kp
-LEFT JOIN surahs s ON s.id = (kp.start_position->>'surah')::smallint
+LEFT JOIN quran.surahs s ON s.id = (kp.start_position->>'surah')::smallint
 WHERE kp.id = $1
   AND kp.user_id = $2
   AND kp.status = 'completed'
@@ -1556,34 +1787,54 @@ func (q *Queries) GetKhatamArchiveByUserID(ctx context.Context, arg GetKhatamArc
 }
 
 const getKhatamArchiveDetailRowsByUserID = `-- name: GetKhatamArchiveDetailRowsByUserID :many
+WITH archive AS (
+    SELECT
+        kp.id,
+        kp.name,
+        kp.start_position,
+        kp.start_source,
+        kp.start_date,
+        kp.completed_at,
+        kp.total_days,
+        kp.total_reading_seconds,
+        kp.adjustment_count,
+        COALESCE(s.name_simple, '') AS starting_surah_name,
+        (
+            SELECT count(DISTINCT page_number)::int
+            FROM plan_schedules archive_schedule
+            JOIN reading_sessions archive_session ON archive_session.schedule_id = archive_schedule.id
+            CROSS JOIN LATERAL generate_series(
+                LEAST(
+                    (archive_session.start_position->>'page')::int,
+                    COALESCE((archive_session.end_position->>'page')::int, (archive_session.start_position->>'page')::int)
+                ),
+                GREATEST(
+                    (archive_session.start_position->>'page')::int,
+                    COALESCE((archive_session.end_position->>'page')::int, (archive_session.start_position->>'page')::int)
+                )
+            ) AS page_series(page_number)
+            WHERE archive_schedule.plan_id = kp.id
+              AND page_number BETWEEN 1 AND 604
+        ) AS pages_read
+    FROM khatam_plans kp
+    LEFT JOIN quran.surahs s ON s.id = (kp.start_position->>'surah')::smallint
+    WHERE kp.id = $1
+      AND kp.user_id = $2
+      AND kp.status = 'completed'
+      AND kp.completed_at IS NOT NULL
+)
 SELECT
-    kp.id AS archive_id,
-    kp.name AS archive_name,
-    kp.start_position AS archive_start_position,
-    kp.start_source AS archive_start_source,
-    kp.start_date AS archive_start_date,
-    kp.completed_at AS archive_completed_at,
-    kp.total_days AS archive_total_days,
-    kp.total_reading_seconds AS archive_total_reading_seconds,
-    kp.adjustment_count AS archive_adjustment_count,
-    COALESCE(s.name_simple, '') AS archive_starting_surah_name,
-    (
-        SELECT count(DISTINCT page_number)::int
-        FROM plan_schedules archive_schedule
-        JOIN reading_sessions archive_session ON archive_session.schedule_id = archive_schedule.id
-        CROSS JOIN LATERAL generate_series(
-            LEAST(
-                (archive_session.start_position->>'page')::int,
-                COALESCE((archive_session.end_position->>'page')::int, (archive_session.start_position->>'page')::int)
-            ),
-            GREATEST(
-                (archive_session.start_position->>'page')::int,
-                COALESCE((archive_session.end_position->>'page')::int, (archive_session.start_position->>'page')::int)
-            )
-        ) AS page_series(page_number)
-        WHERE archive_schedule.plan_id = kp.id
-          AND page_number BETWEEN 1 AND 604
-    ) AS archive_pages_read,
+    a.id AS archive_id,
+    a.name AS archive_name,
+    a.start_position AS archive_start_position,
+    a.start_source AS archive_start_source,
+    a.start_date AS archive_start_date,
+    a.completed_at AS archive_completed_at,
+    a.total_days AS archive_total_days,
+    a.total_reading_seconds AS archive_total_reading_seconds,
+    a.adjustment_count AS archive_adjustment_count,
+    a.starting_surah_name AS archive_starting_surah_name,
+    a.pages_read AS archive_pages_read,
     ps.id AS schedule_id,
     ps.day_number,
     ps.scheduled_date,
@@ -1596,14 +1847,9 @@ SELECT
     rs.started_at AS session_started_at,
     rs.ended_at AS session_ended_at,
     rs.duration_seconds AS session_duration_seconds
-FROM khatam_plans kp
-LEFT JOIN surahs s ON s.id = (kp.start_position->>'surah')::smallint
-LEFT JOIN plan_schedules ps ON ps.plan_id = kp.id
+FROM archive a
+LEFT JOIN plan_schedules ps ON ps.plan_id = a.id
 LEFT JOIN reading_sessions rs ON rs.schedule_id = ps.id
-WHERE kp.id = $1
-  AND kp.user_id = $2
-  AND kp.status = 'completed'
-  AND kp.completed_at IS NOT NULL
 ORDER BY ps.scheduled_date ASC NULLS LAST, ps.day_number ASC NULLS LAST, rs.started_at ASC NULLS LAST, rs.created_at ASC NULLS LAST
 `
 
@@ -1638,6 +1884,9 @@ type GetKhatamArchiveDetailRowsByUserIDRow struct {
 	SessionDurationSeconds     pgtype.Int4
 }
 
+// pages_read is a per-plan scalar, so it is computed once in the archive CTE and
+// carried on every row, instead of re-running the correlated page-series
+// subquery once per (schedule × session) row the way the old shape did.
 func (q *Queries) GetKhatamArchiveDetailRowsByUserID(ctx context.Context, arg GetKhatamArchiveDetailRowsByUserIDParams) ([]GetKhatamArchiveDetailRowsByUserIDRow, error) {
 	rows, err := q.db.Query(ctx, getKhatamArchiveDetailRowsByUserID, arg.ID, arg.UserID)
 	if err != nil {
@@ -1811,7 +2060,7 @@ SELECT
           AND page_number BETWEEN 1 AND 604
     ) AS pages_read
 FROM khatam_plans kp
-LEFT JOIN surahs s ON s.id = (kp.start_position->>'surah')::smallint
+LEFT JOIN quran.surahs s ON s.id = (kp.start_position->>'surah')::smallint
 WHERE kp.user_id = $1
   AND kp.status = 'completed'
   AND kp.completed_at IS NOT NULL

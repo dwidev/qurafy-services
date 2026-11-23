@@ -46,6 +46,12 @@ type ProgressReader interface {
 	ListMilestoneCandidates(ctx context.Context, localDate time.Time) ([]entity.Progress, error)
 }
 
+// ActivePlanReader resolves the active plan and its progress for milestone detection.
+type ActivePlanReader interface {
+	ActivePlanLastPageByUserID(ctx context.Context, userID string) (entity.ActivePlanProgress, bool, error)
+	ActivePlanLastPagesByUserIDs(ctx context.Context, userIDs []string) (map[string]entity.ActivePlanProgress, error)
+}
+
 // RecapReader hands over the weekly recap a message is built from. It is
 // implemented by an adapter in cmd/api over the recap domain, so the
 // notification domain never reads recap tables. The summary is numbers-only
@@ -72,6 +78,7 @@ type Service struct {
 	pool        repository.VersePoolRepository
 	devices     DeviceRegistry
 	progress    ProgressReader
+	activePlan  ActivePlanReader
 	schedule    ScheduleReader
 	recap       RecapReader
 	tiers       entitlement.Resolver
@@ -107,6 +114,15 @@ func New(
 		tiers:       entitlement.NewResolver(nil),
 		now:         time.Now,
 	}
+}
+
+// WithActivePlanReader wires the active plan milestone source.
+func (s *Service) WithActivePlanReader(reader ActivePlanReader) *Service {
+	if reader != nil {
+		s.activePlan = reader
+	}
+
+	return s
 }
 
 // WithRecapReader wires the weekly recap source. Without it the recap fan-out
@@ -151,9 +167,10 @@ func (s *Service) WithSender(sender push.Sender) *Service {
 	return s
 }
 
-// tierFor resolves a reader's tier, used to keep the recap inside the Pro plan.
-func (s *Service) tierFor(ctx context.Context, userID string) (entitlement.Tier, error) {
-	return s.tiers.Tier(ctx, userID)
+// tiersFor resolves a whole batch of readers' tiers in one pass, keyed by
+// reader, so a loop over due readers does not issue one tier read per reader.
+func (s *Service) tiersFor(ctx context.Context, userIDs []string) (map[string]entitlement.Tier, error) {
+	return s.tiers.Tiers(ctx, userIDs)
 }
 
 // locationFor resolves a stored timezone. A value that no longer resolves falls
@@ -193,6 +210,30 @@ func (s *Service) preferencesOrDefaults(ctx context.Context, userID string) (ent
 	}
 
 	return defaultPreferences(userID), nil
+}
+
+// preferencesOrDefaultsBatch resolves a whole batch of readers' switches in one
+// read, keyed by reader, falling back to the documented defaults for readers who
+// have no row yet. It is the fan-out counterpart of preferencesOrDefaults: the
+// single reader is only used on the request path, the batch is only used where a
+// loop would otherwise issue one read per reader.
+func (s *Service) preferencesOrDefaultsBatch(ctx context.Context, userIDs []string) (map[string]entity.Preferences, error) {
+	preferences := make(map[string]entity.Preferences, len(userIDs))
+
+	for _, userID := range userIDs {
+		preferences[userID] = defaultPreferences(userID)
+	}
+
+	stored, err := s.preferences.FindMany(ctx, userIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	for userID, pref := range stored {
+		preferences[userID] = pref
+	}
+
+	return preferences, nil
 }
 
 // defaultPreferences is what a reader gets before touching anything.

@@ -9,6 +9,21 @@ import (
 	"qurafy-services/pkg/entitlement"
 )
 
+// TestBuildGroup_Status memastikan wire Group membawa status siklus hidup dan
+// tidak pernah mengirim string kosong (record lama tanpa status = active).
+func TestBuildGroup_Status(t *testing.T) {
+	rec := repository.GroupRecord{ID: "g", Status: grouventity.GroupStatusCompleted}
+
+	if got := buildGroup(rec, viewer{ID: "u"}, nil, 0, nil, 0).Status; got != grouventity.GroupStatusCompleted {
+		t.Fatalf("status = %q, mau completed", got)
+	}
+
+	rec.Status = ""
+	if got := buildGroup(rec, viewer{ID: "u"}, nil, 0, nil, 0).Status; got != grouventity.GroupStatusActive {
+		t.Fatalf("status kosong harus jadi active, dapat %q", got)
+	}
+}
+
 // TestBuildMemberWithProgress_ConsentGatesPercent memastikan persentase hanya
 // dihitung bila consent ada; tanpa consent nil — kecuali pemanggil host, yang
 // melihat semua (BR-GROUP-1 dikalahkan khusus host).
@@ -343,35 +358,38 @@ func TestInviteUsable_HonoursAllGate(t *testing.T) {
 
 // TestSessionSummaryFor merangkum sesi sebuah porsi: jumlah, total durasi, dan
 // posisi terakhir. Ini yang membedakannya dari resumeFrom — ringkasan
-// menggambarkan PORYI (unit bacaan bersama), bukan aktivitas pribadi pemanggil.
+// menggambarkan PORSI (unit bacaan bersama), bukan aktivitas pribadi pemanggil.
 func TestSessionSummaryFor(t *testing.T) {
 	t.Parallel()
 
 	t.Run("tanpa sesi -> nil", func(t *testing.T) {
-		if got := sessionSummaryFor(nil); got != nil {
+		if got := sessionSummaryFor(grouventity.RelaySlotTaken, true, nil); got != nil {
 			t.Fatalf("tanpa sesi harus nil, dapat %+v", got)
 		}
 	})
 
 	t.Run("satu sesi", func(t *testing.T) {
-		got := sessionSummaryFor([]repository.SessionRecord{
+		got := sessionSummaryFor(grouventity.RelaySlotTaken, true, []repository.SessionRecord{
 			{Start: ptrVerse(verse(2, 1)), End: ptrVerse(verse(2, 10)), DurationSeconds: 300},
 		})
-		if got == nil || got.SessionCount != 1 || got.TotalDurationSeconds != 300 {
+		if got == nil || got.SessionCount != 1 || got.TotalDuration.Seconds != 300 {
 			t.Fatalf("ringkasan salah: %+v", got)
 		}
 		if got.LastReadPosition == nil || got.LastReadPosition.Verse != 10 {
 			t.Fatalf("posisi terakhir = %+v, mau Al-Baqarah 10", got.LastReadPosition)
 		}
+		if got.ResumePosition == nil || got.ResumePosition.Verse != 11 {
+			t.Fatalf("posisi lanjut = %+v, mau Al-Baqarah 11", got.ResumePosition)
+		}
 	})
 
 	t.Run("durasi dijumlahkan lintas sesi", func(t *testing.T) {
-		got := sessionSummaryFor([]repository.SessionRecord{
+		got := sessionSummaryFor(grouventity.RelaySlotTaken, true, []repository.SessionRecord{
 			{Start: ptrVerse(verse(2, 1)), End: ptrVerse(verse(2, 5)), DurationSeconds: 120},
 			{Start: ptrVerse(verse(2, 6)), End: ptrVerse(verse(2, 1)), DurationSeconds: 0}, // durasi kosong
 			{Start: ptrVerse(verse(2, 7)), End: ptrVerse(verse(2, 9)), DurationSeconds: 480},
 		})
-		if got.SessionCount != 3 || got.TotalDurationSeconds != 600 {
+		if got.SessionCount != 3 || got.TotalDuration.Seconds != 600 {
 			t.Fatalf("ringkasan = %+v, mau 3 sesi / 600 detik", got)
 		}
 	})
@@ -379,17 +397,22 @@ func TestSessionSummaryFor(t *testing.T) {
 	// Posisi = End sesi TERAKHIR yang punya End, bukan yang terjauh. Mengunci
 	// perbedaan penting dari resumeFrom (yang memakai ujung TERJAUH).
 	t.Run("posisi terakhir dari sesi terakhir, bukan terjauh", func(t *testing.T) {
-		got := sessionSummaryFor([]repository.SessionRecord{
+		got := sessionSummaryFor(grouventity.RelaySlotTaken, true, []repository.SessionRecord{
 			{End: ptrVerse(verse(2, 20)), DurationSeconds: 10}, // terjauh
 			{End: ptrVerse(verse(2, 8)), DurationSeconds: 10},  // terakhir, lebih pendek
 		})
 		if got.LastReadPosition == nil || got.LastReadPosition.Verse != 8 {
 			t.Fatalf("posisi = %+v, mau Al-Baqarah 8 (sesi terakhir, bukan terjauh)", got.LastReadPosition)
 		}
+		// ResumePosition justru memakai ujung TERJAUH — kebalikan dari
+		// LastReadPosition, dan sengaja: ia harus sama dengan ResumeFrom.
+		if got.ResumePosition == nil || got.ResumePosition.Verse != 21 {
+			t.Fatalf("posisi lanjut = %+v, mau Al-Baqarah 21 (ujung terjauh + 1)", got.ResumePosition)
+		}
 	})
 
 	t.Run("sesi tanpa End tak menggeser posisi", func(t *testing.T) {
-		got := sessionSummaryFor([]repository.SessionRecord{
+		got := sessionSummaryFor(grouventity.RelaySlotTaken, true, []repository.SessionRecord{
 			{End: ptrVerse(verse(2, 12)), DurationSeconds: 60},
 			{Start: ptrVerse(verse(2, 13))}, // belum ditutup
 		})
@@ -402,9 +425,37 @@ func TestSessionSummaryFor(t *testing.T) {
 	})
 
 	t.Run("semua sesi tanpa End -> posisi nil", func(t *testing.T) {
-		got := sessionSummaryFor([]repository.SessionRecord{{Start: ptrVerse(verse(2, 1))}})
+		got := sessionSummaryFor(grouventity.RelaySlotTaken, true, []repository.SessionRecord{{Start: ptrVerse(verse(2, 1))}})
 		if got == nil || got.LastReadPosition != nil {
 			t.Fatalf("posisi harus nil bila tak ada End: %+v", got)
+		}
+		if got.ResumePosition != nil {
+			t.Fatalf("posisi lanjut harus nil bila tak ada End: %+v", got.ResumePosition)
+		}
+	})
+
+	// ResumePosition menyatakan seberapa jauh PEMBACA berhenti. Untuk porsi
+	// anggota lain angkanya tak boleh bocor (BR-GROUP-1) — sepola ResumeFrom —
+	// walaupun angka agregat sesi porsi tetap dikirim.
+	t.Run("porsi orang lain -> posisi lanjut nil, ringkasan tetap ada", func(t *testing.T) {
+		got := sessionSummaryFor(grouventity.RelaySlotTaken, false, []repository.SessionRecord{
+			{End: ptrVerse(verse(2, 10)), DurationSeconds: 300},
+		})
+		if got == nil || got.SessionCount != 1 || got.LastReadPosition == nil {
+			t.Fatalf("ringkasan porsi orang lain harus terisi: %+v", got)
+		}
+		if got.ResumePosition != nil {
+			t.Fatalf("posisi lanjut porsi orang lain harus nil, dapat %+v", got.ResumePosition)
+		}
+	})
+
+	// Porsi tuntas tak punya lanjutan — aturan yang sama dengan ResumeFrom.
+	t.Run("porsi done -> posisi lanjut nil", func(t *testing.T) {
+		got := sessionSummaryFor(grouventity.RelaySlotDone, true, []repository.SessionRecord{
+			{End: ptrVerse(verse(2, 10)), DurationSeconds: 300},
+		})
+		if got == nil || got.ResumePosition != nil {
+			t.Fatalf("porsi done: posisi lanjut harus nil, dapat %+v", got)
 		}
 	})
 }

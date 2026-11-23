@@ -41,6 +41,7 @@ Aturan mengikat untuk **seluruh fitur**, termasuk fitur fase berikutnya. Diperlu
 | **BR-CORE-7** | Penyelesaian berjalan **utuh**: berhasil seluruhnya atau tidak sama sekali. | Tidak berubah. |
 | **BR-CORE-8** | Permintaan yang **diulang tidak menghasilkan pencatatan ganda**. | Berlaku untuk pencatatan dari pengingat, kartu ayat, dan kelompok. |
 | **BR-CORE-9** | Kesalahan wajar dikembalikan sebagai **pesan yang jelas**. | Berlaku untuk seluruh fitur baru. |
+| **BR-CORE-10** | Setiap sesi baca menyimpan **sumber pencatatannya**: `app` (dibaca di aplikasi) atau `physical` (dibaca dari Quran fisik, dicatat lewat timer). Flag ini **hanya penanda dan filter** — validasi penyelesaian, streak, milestone, analitik, dan kemajuan kelompok tetap menghitung seluruh sesi tanpa membedakan sumber. Klien **wajib** mengirim `readingSource`; baris historis yang asalnya tidak tercatat bernilai `unknown` dan nilai itu tidak dapat dikirim klien. | Berlaku untuk sesi personal maupun sesi grup. |
 
 ### 2.1 Larangan mengubah atau menghapus masa lalu
 
@@ -49,6 +50,13 @@ Aturan mengikat untuk **seluruh fitur**, termasuk fitur fase berikutnya. Diperlu
 3. **Dilarang menahan** data pengguna sebagai syarat pembayaran.
 
 > **Catatan asal:** `prd-core.md` §8 menulis sepuluh butir aturan inti tanpa ID. Butir-butir itu dipetakan ke `BR-CORE-1..9` di dokumen ini; butir "jadwal selesai hanya jika seluruh target hari tuntas divalidasi layanan" dan "penyesuaian menghitung ulang dari posisi bacaan nyata terakhir" tercakup oleh `BR-CORE-5`/`BR-CORE-6`/`BR-CORE-3` dan tetap berlaku sebagai rincian turunan.
+
+### 2.2 Hapus akun permanen (`BR-ACCT`)
+
+1. **BR-ACCT-1 — Pengguna dapat menghapus akunnya sendiri secara permanen.** Seluruh data miliknya terhapus tanpa pemulihan: rencana khatam, jadwal, sesi bacaan, habit, simpanan ayat, pengaturan, langganan, milestone, pengingat, perangkat, notifikasi, dan refresh token. Record Firebase Auth pengguna juga dihapus.
+2. **BR-ACCT-2 — Pengecualian `BR-CORE-2` dan §2.1 butir 1.** Penghapusan akun atas permintaan pengguna adalah **satu-satunya** jalur yang boleh menghapus riwayat bacaan. Tidak ada operasi lain (jeda, regenerate, batal, arsip, berhenti berlangganan) yang boleh menghapus riwayat.
+3. **BR-ACCT-3 — Dampak ke grup.** Grup yang di-host pengguna ikut terhapus permanen untuk seluruh anggota. Keanggotaan pengguna di grup orang lain hilang; grup dan riwayat anggota lain tidak disentuh.
+4. **BR-ACCT-4 — Konfirmasi eksplisit.** Penghapusan hanya dijalankan bila klien mengirim `confirm=true`; tanpa itu permintaan ditolak dan tidak ada data yang dihapus.
 
 ---
 
@@ -83,7 +91,7 @@ Aturan mengikat untuk **seluruh fitur**, termasuk fitur fase berikutnya. Diperlu
 8. **BR-PAUSE-8 — Selama jeda, pengguna tetap dapat membaca lebih awal bila ingin.** Bacaan itu tetap tercatat dan menggeser posisi lanjutan.
 9. **BR-PAUSE-9 — Jeda tidak mengubah status jadwal yang sudah lampau.** Jadwal yang sudah terlewat tetap terlewat dan tetap tersimpan pada riwayat; penanganannya mengikuti pemulihan otomatis yang sudah berjalan.
 10. **BR-PAUSE-10 — Pengguna tetap dapat membatalkan rencana saat dijeda.** Jeda tidak boleh menjadi jebakan yang mengunci pengguna.
-11. **BR-PAUSE-11 — Selama jeda, pengingat harian dihentikan** dan diganti satu pesan saat jeda berakhir, kecuali pengguna memilih untuk tetap diingatkan.
+11. **BR-PAUSE-11 — Selama jeda, pengingat harian dihentikan** dan diganti satu pesan saat jeda berakhir, kecuali pengguna memilih untuk tetap diingatkan. Jeda berakhir pada batas tanggal (`plan_pauses.end_date`, bertipe `DATE`), dan rentang jeda berlaku **inklusif**: bila jeda mulai 1 dan selesai 5, maka tanggal 1 sampai 5 adalah hari jeda dan pengguna kembali pada tanggal **6**. Karena itu pesan kembali dikirim pada hari setelah `end_date`, bukan pada `end_date` itu sendiri — pada hari itu pengguna masih cuti. Pesan **tidak** dikirim tepat tengah malam: ia ditahan sampai pukul **04:00** waktu lokal (`entity.ResumeSendHour`) agar terbaca sebagai ajakan memulai, bukan push yang membangunkan. Bila proses sempat mati, pesan menyusul pada tick pertama setelah pukul 04:00 selama masih di dalam jendela 72 jam (`entity.ResumeWindow`). Pesan dikirim sekali per jeda, dikunci oleh `reminder_logs.pause_ended_on` yang menyimpan `end_date`.
 12. **BR-PAUSE-12 — Target tanggal bergeser, dan pengguna diberi tahu.** Tidak ada pergeseran target tanpa sepengetahuan pengguna.
 
 ### 3.3 Arsip Khatam dan Statistik per Khatam (`BR-ARCH`)
@@ -140,7 +148,7 @@ Bagian ini paling sensitif: kesalahan pada teks atau makna ayat yang menyebar lu
 
 > **Spesifikasi teknis** (dua mode: algoritma estafet & khatam bersama, skema DB, wire shape API) ada di `docs/features/khatam-group.md`. Aturan bisnisnya di bawah ini berlaku untuk **kedua mode**.
 
-1. **BR-GROUP-1 — Kemajuan terlihat secara bawaan, dapat disembunyikan.** Kemajuan anggota hanya terlihat oleh anggota kelompok yang bersangkutan. Saat bergabung, kemajuan anggota **terlihat secara bawaan** (tidak ada yang disembunyikan); anggota yang menginginkannya privat dapat **menyembunyikannya kapan saja** lewat Setelan Privasi grup setelah bergabung. **Pengecualian: host.** Host grup selalu melihat kemajuan seluruh anggotanya (angka, bacaan, dan nama pemegang porsi) tanpa peduli pilihan privasi anggota — host memerlukan gambaran penuh untuk mengelola kelompok. Flag `hasConsent` tetap tampil apa adanya di wire, dan pengecualian ini **tidak** berlaku antar-anggota biasa maupun untuk host di grup yang bukan miliknya. **Pengecualian kedua: diri sendiri.** Pilihan menyembunyikan kemajuan mengatur apa yang **orang lain** lihat, bukan apa yang anggotanya sendiri lihat tentang dirinya. Anggota yang menyembunyikan kemajuannya **tetap** melihat `progressPercent`, bacaan, dan angka kontribusinya sendiri di seluruh endpoint (Detail, riwayat, analitik, dan respons sesi) — angka diri sendiri **tidak pernah** dikirim `null` karena pilihan privasinya sendiri.
+1. **BR-GROUP-1 — Kemajuan terlihat secara bawaan, dapat disembunyikan.** Kemajuan anggota hanya terlihat oleh anggota kelompok yang bersangkutan. Saat bergabung, kemajuan anggota **terlihat secara bawaan** (tidak ada yang disembunyikan); anggota yang menginginkannya privat dapat **menyembunyikannya kapan saja** lewat Setelan Privasi grup setelah bergabung. **Pengecualian: host.** Host grup selalu melihat kemajuan seluruh anggotanya (angka, bacaan, dan nama pemegang porsi) tanpa peduli pilihan privasi anggota — host memerlukan gambaran penuh untuk mengelola kelompok. Flag `hasConsent` tetap tampil apa adanya di wire, dan pengecualian ini **tidak** berlaku antar-anggota biasa maupun untuk host di grup yang bukan miliknya. **Pengecualian kedua: diri sendiri.** Pilihan menyembunyikan kemajuan mengatur apa yang **orang lain** lihat, bukan apa yang anggotanya sendiri lihat tentang dirinya. Anggota yang menyembunyikan kemajuannya **tetap** melihat `progressPercent`, bacaan, dan angka kontribusinya sendiri di seluruh endpoint (Detail, riwayat, analitik, dan respons sesi) — angka diri sendiri **tidak pernah** dikirim `null` karena pilihan privasinya sendiri. **Pengecualian ketiga: grup yang sudah berakhir.** Setelah grup `completed`/`archived`, analitik grup bersifat historis dan read-only; progres seluruh anggota ditampilkan tanpa disaring consent, karena tidak ada lagi yang bisa disembunyikan atau dikejar. Consent tetap berlaku pada Detail/papan selama grup berjalan.
 2. **BR-GROUP-2 — Anggota dapat keluar kapan saja**, tanpa merusak kelompok dan tanpa kehilangan riwayat bacaan pribadinya.
 3. **BR-GROUP-3 — Dilarang menampilkan peringkat yang mempermalukan.** Tidak ada daftar anggota paling lambat, tidak ada perbandingan antar pengguna, dan tidak ada pemberitahuan yang menyoroti anggota yang tertinggal.
 4. **BR-GROUP-4 — Kelompok tidak memiliki kuasa atas rencana pribadi seseorang.** Rencana pribadi tetap utuh dan tidak dapat diubah, dijeda, atau dibatalkan oleh kelompok.
@@ -174,6 +182,26 @@ Kalender adalah **peta jadwal yang masih berjalan**, bukan riwayat. Aturan di ba
 8. **BR-CAL-8 — Kalender tidak mengarang waktu.** Slot personal **tidak pernah** membawa `startTime`/`endTime` karena memang tidak ada kolomnya; yang dikirim hanya `prayerWindow` berupa **key** (`subuh`…`night`). Label interval (`Ba'da Subuh`) dan jam sholat tidak dikirim server — keduanya butuh perhitungan falak dan preferensi tampilan yang menjadi tanggung jawab klien. Kalender lebih baik diam daripada menebak.
 9. **BR-CAL-9 — Kalender tidak pernah menulis.** Ketiga endpoint kalender murni baca. `Idempotency-Key` tidak diberi efek apa pun, tidak ada rollup yang diperbarui, tidak ada status yang dipersist saat kalender dibaca. Membuka kalender seratus kali tidak mengubah satu baris pun.
 10. **BR-CAL-10 — Zona waktu tidak pernah menggagalkan permintaan.** Zona efektif diambil berurutan: header `X-Timezone` → `users.timezone` → `Asia/Jakarta`. Header yang tidak valid atau tidak dikenal **diabaikan** dan jatuh ke sumber berikutnya, bukan menghasilkan `400`. Kalender adalah layar pertama yang dibuka pengguna; menggagalkannya karena header opsional yang salah akan membuat aplikasi tampak rusak padahal hanya zona waktunya yang tidak dikenali.
+
+---
+
+### 5.7 Milestone & Trofi (`BR-MILESTONE`)
+
+> **Spesifikasi teknis** (katalog kode, wire shape, aturan overlay) ada di `docs/features/milestone.md`. Kontrak API final di `api-contract.md` §13.
+
+1. **BR-MILESTONE-1 — Milestone selalu gratis.** Seluruh metrik, tangga trofi, dan koleksi langka tersedia untuk pengguna Free tanpa gating Pro. `GET /milestones` tidak boleh mengembalikan `ANALYTICS_PRO_REQUIRED`; pemisahan dari analytics Pro adalah alasan endpoint ini ada.
+2. **BR-MILESTONE-2 — Angka milestone bersifat seumur hidup dan tidak pernah turun.** `juzCompleted`, `schedulesCompleted`, `khatamCount`, dan `longestStreakDays` hanya boleh naik. Membatalkan, mengarsipkan, atau meregenerasi plan tidak mengurangi angka yang sudah tercapai.
+3. **BR-MILESTONE-3 — Kode lencana adalah kontrak permanen.** Kode yang sudah dirilis tidak boleh diubah atau dihapus; menambah kode baru diperbolehkan. Klien mengabaikan kode yang tidak dikenal, dan backend tidak mengirim judul, tier, bentuk, atau warna.
+4. **BR-MILESTONE-4 — Juz tuntas diukur dari cakupan ayat.** Satu juz dianggap tuntas hanya bila seluruh ayat dalam rentang juz tercakup jadwal personal berstatus `completed`, dihitung lintas plan dan dideduplikasi per nomor juz. Sesi parsial, field `juz` pada satu posisi, atau pembagian halaman tidak cukup.
+5. **BR-MILESTONE-5 — Hanya aktivitas personal yang dihitung.** Sesi dan porsi Khatam Bareng tidak menambah juz, jadwal, khatam, streak, atau koleksi langka. Ini menegaskan `BR-GROUP-12`.
+6. **BR-MILESTONE-6 — `schedulesCompleted` menghitung jadwal, bukan sesi.** Satu jadwal yang dituntaskan menambah satu, berapa pun jumlah sesinya. Plan batal atau regenerasi tidak menghapus hitungan jadwal yang sudah selesai.
+7. **BR-MILESTONE-7 — `khatamCount` menghitung khatam penuh, termasuk pengulangan.** Satu plan dihitung khatam hanya bila jadwal `completed` dalam plan itu menutup seluruh 30 juz. Plan yang hanya membaca Juz 20–An-Nas tidak menambah `khatamCount`, meskipun juz 20–30 tetap masuk koleksi juz. Khatam berulang menambah angka ini tanpa menambah juz unik.
+8. **BR-MILESTONE-8 — Trofi Istiqamah memakai rekor streak, bukan streak berjalan.** Metriknya `longestStreakDays` (hari berturut-turut dengan aktivitas bacaan personal), mengikuti batas hari `X-Timezone`. Memakai `current_streak` akan membuat trofi yang sudah diraih hilang saat streak putus.
+9. **BR-MILESTONE-9 — Koleksi langka permanen dan dievaluasi di server.** Setiap kode disimpan unik per `user_id + code` beserta `unlocked_at`; event berulang tidak membuat duplikat. Jendela fajar, sepertiga malam, dan Ramadan ditentukan server, memakai `startedAt` sesi untuk trofi waktu dan waktu lokal pengguna.
+10. **BR-MILESTONE-10 — Overlay hanya mengirim delta.** Response `POST /schedules/:id/sessions` dan `POST /schedules/:id/complete` boleh membawa `milestone.newlyUnlocked` berisi lencana yang baru terbuka pada aksi itu. Snapshot penuh tetap milik `GET /milestones`; backend tidak mengirim `achieved[]` atau boolean per trofi.
+11. **BR-MILESTONE-11 — Evaluasi milestone atomik dan idempoten.** Rollup dan trofi diperbarui dalam transaksi yang sama dengan sesi/penyelesaian jadwal. Replay `requestId` yang sama wajib mengembalikan `newlyUnlocked: []` dan tidak boleh memunculkan overlay dua kali.
+12. **BR-MILESTONE-12 — Milestone tidak memakai pusat pemberitahuan.** Trofi tidak membuat baris `notification_items`, tidak mengirim push, dan tidak memakai kuota kategori `pencapaian`. Notifikasi pencapaian yang sudah ada tetap berjalan terpisah tanpa saling menekan.
+13. **BR-MILESTONE-13 — Pengguna lama di-backfill sebelum rilis.** Saat fitur dirilis, metrik dihitung dari riwayat yang ada dan `pioneer_2026` diberikan kepada seluruh akun yang dibuat pada 2026, termasuk akun sebelum rilis.
 
 ---
 
@@ -240,13 +268,15 @@ Kalender adalah **peta jadwal yang masih berjalan**, bukan riwayat. Aturan di ba
 
 | Domain | ID | Jumlah | Bagian | PRD latar |
 |---|---|---|---|---|
-| Inti produk | BR-CORE-1 … BR-CORE-9 | 9 | §2 | `prd-core.md`, `prd-next-phase.md` §2 |
+| Inti produk | BR-CORE-1 … BR-CORE-10 | 10 | §2 | `prd-core.md`, `prd-next-phase.md` §2 |
+| Hapus akun | BR-ACCT-1 … BR-ACCT-4 | 4 | §2.2 | `api-contract.md` §6.4 |
 | Pengingat | BR-REM-1 … BR-REM-11 | 11 | §3.1 | `prd-next-phase.md` §5 |
 | Mode Jeda | BR-PAUSE-1 … BR-PAUSE-12 | 12 | §3.2 | `prd-next-phase.md` §6 |
 | Arsip Khatam | BR-ARCH-1 … BR-ARCH-8 | 8 | §3.3 | `prd-next-phase.md` §8 |
 | Kartu Ayat | BR-SHARE-1 … BR-SHARE-10 | 10 | §4.1 | `prd-next-phase.md` §9 |
 | Khatam Bareng | BR-GROUP-1 … BR-GROUP-14 | 14 | §5.5 | `prd-next-phase.md` §10 · `features/khatam-group.md` |
 | Kalender & Agenda Harian | BR-CAL-1 … BR-CAL-10 | 10 | §5.6 | `features/calendar.md` · `api-contract.md` §11 |
+| Milestone & Trofi | BR-MILESTONE-1 … BR-MILESTONE-13 | 13 | §5.7 | `features/milestone.md` · `api-contract.md` §13 |
 | Mode Ramadan | BR-RMD-1 … BR-RMD-11 | 11 | §5.1 | `prd-next-phase.md` §11 |
 | Pusat Pemberitahuan | BR-NOTIF-1 … BR-NOTIF-14 | 14 | §7 | `prd-next-phase.md` §12 |
 | Garis merah langganan | MR-1 … MR-21 | 21 | §6 | `subscription-feature-spec.md` |

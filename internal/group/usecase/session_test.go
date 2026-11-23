@@ -53,7 +53,8 @@ func TestCreateGroupSession_ClosingSlotMarksDone(t *testing.T) {
 	ctx := context.Background()
 
 	res, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
-		GroupID: groupID, UserID: "u-host", SlotID: slotID,
+		ReadingSource: "app",
+		GroupID:       groupID, UserID: "u-host", SlotID: slotID,
 		Start: verse(2, 1), End: ptrVerse(verse(2, 20)),
 		StartedAt: startedAtFixed(), DurationSeconds: ptrInt(600),
 	})
@@ -82,7 +83,8 @@ func TestCreateGroupSession_PartialKeepsRunning(t *testing.T) {
 	ctx := context.Background()
 
 	res, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
-		GroupID: groupID, UserID: "u-host", SlotID: slotID,
+		ReadingSource: "app",
+		GroupID:       groupID, UserID: "u-host", SlotID: slotID,
 		Start: verse(2, 1), End: ptrVerse(verse(2, 10)),
 		StartedAt: startedAtFixed(), DurationSeconds: ptrInt(300),
 	})
@@ -181,7 +183,8 @@ func TestCreateGroupSession_DoneHasNoResume(t *testing.T) {
 	ctx := context.Background()
 
 	res, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
-		GroupID: groupID, UserID: "u-host", SlotID: slotID,
+		ReadingSource: "app",
+		GroupID:       groupID, UserID: "u-host", SlotID: slotID,
 		Start: verse(2, 1), End: ptrVerse(verse(2, 20)),
 		StartedAt: startedAtFixed(), DurationSeconds: ptrInt(600),
 	})
@@ -208,8 +211,9 @@ func TestCreateGroupSession_NotYourSlot(t *testing.T) {
 	})
 
 	_, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
-		GroupID: groupID, UserID: "u-other", SlotID: slotID,
-		Start: verse(2, 1), End: ptrVerse(verse(2, 20)), StartedAt: startedAtFixed(),
+		ReadingSource: "app",
+		GroupID:       groupID, UserID: "u-other", SlotID: slotID,
+		Start: verse(2, 1), End: ptrVerse(verse(2, 20)), StartedAt: startedAtFixed(), DurationSeconds: ptrInt(600),
 	})
 	if !errors.Is(err, apperror.ErrNotYourSlot) {
 		t.Fatalf("err = %v, mau NOT_YOUR_SLOT", err)
@@ -222,8 +226,9 @@ func TestCreateGroupSession_OutOfBounds(t *testing.T) {
 	ctx := context.Background()
 
 	_, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
-		GroupID: groupID, UserID: "u-host", SlotID: slotID,
-		Start: verse(2, 1), End: ptrVerse(verse(2, 21)), StartedAt: startedAtFixed(),
+		ReadingSource: "app",
+		GroupID:       groupID, UserID: "u-host", SlotID: slotID,
+		Start: verse(2, 1), End: ptrVerse(verse(2, 21)), StartedAt: startedAtFixed(), DurationSeconds: ptrInt(600),
 	})
 	if !hasCode(err, apperror.ErrInvalidRequest) {
 		t.Fatalf("err = %v, mau INVALID_REQUEST", err)
@@ -240,8 +245,9 @@ func TestCreateGroupSession_AlreadyDone(t *testing.T) {
 	}
 
 	_, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
-		GroupID: groupID, UserID: "u-host", SlotID: slotID,
-		Start: verse(2, 1), End: ptrVerse(verse(2, 20)), StartedAt: startedAtFixed(),
+		ReadingSource: "app",
+		GroupID:       groupID, UserID: "u-host", SlotID: slotID,
+		Start: verse(2, 1), End: ptrVerse(verse(2, 20)), StartedAt: startedAtFixed(), DurationSeconds: ptrInt(600),
 	})
 	if !errors.Is(err, apperror.ErrRelaySlotAlreadyDone) {
 		t.Fatalf("err = %v, mau RELAY_SLOT_ALREADY_DONE", err)
@@ -262,7 +268,8 @@ func TestCreateGroupSession_MissedSlotCanBeCompleted(t *testing.T) {
 	store.slots[groupID][0].OpenForRelay = true
 
 	res, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
-		GroupID: groupID, UserID: "u-host", SlotID: slotID,
+		ReadingSource: "app",
+		GroupID:       groupID, UserID: "u-host", SlotID: slotID,
 		Start: verse(2, 1), End: ptrVerse(verse(2, 20)),
 		StartedAt: startedAtFixed(), DurationSeconds: ptrInt(600),
 	})
@@ -293,8 +300,9 @@ func TestCreateGroupSession_GroupNotStarted(t *testing.T) {
 	store.slots[groupID] = []repository.RelaySlotRecord{rec}
 
 	_, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
-		GroupID: groupID, UserID: "u-host", SlotID: rec.ID,
-		Start: verse(2, 1), End: ptrVerse(verse(2, 20)), StartedAt: startedAtFixed(),
+		ReadingSource: "app",
+		GroupID:       groupID, UserID: "u-host", SlotID: rec.ID,
+		Start: verse(2, 1), End: ptrVerse(verse(2, 20)), StartedAt: startedAtFixed(), DurationSeconds: ptrInt(600),
 	})
 	if !errors.Is(err, apperror.ErrGroupNotStarted) {
 		t.Fatalf("err = %v, mau GROUP_NOT_STARTED", err)
@@ -308,16 +316,18 @@ func TestCreateGroupSession_ContinuationEnforced(t *testing.T) {
 
 	// Sesi pertama 2:1..2:10.
 	if _, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
-		GroupID: groupID, UserID: "u-host", SlotID: slotID,
-		Start: verse(2, 1), End: ptrVerse(verse(2, 10)), StartedAt: startedAtFixed(),
+		ReadingSource: "app",
+		GroupID:       groupID, UserID: "u-host", SlotID: slotID,
+		Start: verse(2, 1), End: ptrVerse(verse(2, 10)), StartedAt: startedAtFixed(), DurationSeconds: ptrInt(600),
 	}); err != nil {
 		t.Fatalf("sesi pertama: %v", err)
 	}
 
 	// Mundur ke 2:5 → ditolak.
 	_, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
-		GroupID: groupID, UserID: "u-host", SlotID: slotID,
-		Start: verse(2, 5), End: ptrVerse(verse(2, 12)), StartedAt: startedAtFixed(),
+		ReadingSource: "app",
+		GroupID:       groupID, UserID: "u-host", SlotID: slotID,
+		Start: verse(2, 5), End: ptrVerse(verse(2, 12)), StartedAt: startedAtFixed(), DurationSeconds: ptrInt(600),
 	})
 	if !hasCode(err, apperror.ErrInvalidRequest) {
 		t.Fatalf("err = %v, mau INVALID_REQUEST (mundur)", err)
@@ -325,8 +335,9 @@ func TestCreateGroupSession_ContinuationEnforced(t *testing.T) {
 
 	// Lanjut di 2:11 → diterima.
 	if _, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
-		GroupID: groupID, UserID: "u-host", SlotID: slotID,
-		Start: verse(2, 11), End: ptrVerse(verse(2, 20)), StartedAt: startedAtFixed(),
+		ReadingSource: "app",
+		GroupID:       groupID, UserID: "u-host", SlotID: slotID,
+		Start: verse(2, 11), End: ptrVerse(verse(2, 20)), StartedAt: startedAtFixed(), DurationSeconds: ptrInt(600),
 	}); err != nil {
 		t.Fatalf("sesi lanjutan: %v", err)
 	}
@@ -348,7 +359,8 @@ func TestCreateGroupSession_RecordsScopeGroupRollup(t *testing.T) {
 	store.slots[groupID] = []repository.RelaySlotRecord{rec}
 
 	if _, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
-		GroupID: groupID, UserID: "u-host", SlotID: rec.ID,
+		ReadingSource: "app",
+		GroupID:       groupID, UserID: "u-host", SlotID: rec.ID,
 		Start: verse(2, 1), End: ptrVerse(verse(2, 20)),
 		StartedAt: startedAtFixed(), DurationSeconds: ptrInt(600),
 	}); err != nil {
@@ -363,67 +375,99 @@ func TestCreateGroupSession_RecordsScopeGroupRollup(t *testing.T) {
 	}
 }
 
-// Riwayat sesi menghormati consent: sesi anggota tanpa progress_visible
-// disembunyikan dari anggota lain, tetapi host tetap melihatnya.
-func TestGroupSessionHistory_RespectsConsent(t *testing.T) {
-	svc, store := newTestService(entitlement.TierFree)
+// TestSlotSessionHistory_MirrorsPersonalShape mengunci bahwa riwayat sesi satu
+// porsi mengembalikan bentuk yang sama dengan GET /tracker/khatam/schedules/:id/sessions.
+func TestSlotSessionHistory_MirrorsPersonalShape(t *testing.T) {
+	svc, _, groupID, slotID := seedStartedGroup(t, "u-host")
 	ctx := context.Background()
-	groupID, _ := seedJoinable(t, store, "u-host")
-
-	store.members[groupID] = append(store.members[groupID],
-		repository.MemberRow{UserID: "u-shy", Role: grouventity.MemberRoleMember,
-			ProgressVisible: false, MembershipStatus: grouventity.MembershipActive,
-			JoinedAt: time.Now(), Name: "u-shy"},
-		repository.MemberRow{UserID: "u-viewer", Role: grouventity.MemberRoleMember,
-			ProgressVisible: true, MembershipStatus: grouventity.MembershipActive,
-			JoinedAt: time.Now(), Name: "u-viewer"},
-	)
-
-	g := store.groups[groupID]
-	g.IsStarted = true
-	store.groups[groupID] = g
-
-	hostSlot := slot(groupID, 1, day(2026, 9, 12), 2, 1, 2, 10, grouventity.RelaySlotTaken, "u-host")
-	shySlot := slot(groupID, 2, day(2026, 9, 12), 1, 1, 1, 7, grouventity.RelaySlotTaken, "u-shy")
-	store.slots[groupID] = []repository.RelaySlotRecord{hostSlot, shySlot}
 
 	if _, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
-		GroupID: groupID, UserID: "u-host", SlotID: hostSlot.ID,
-		Start: verse(2, 1), End: ptrVerse(verse(2, 5)), StartedAt: startedAtFixed(),
+		ReadingSource: "app",
+		GroupID:       groupID, UserID: "u-host", SlotID: slotID,
+		Start: verse(2, 1), End: ptrVerse(verse(2, 5)), StartedAt: startedAtFixed(), DurationSeconds: ptrInt(600),
 	}); err != nil {
-		t.Fatalf("sesi host: %v", err)
+		t.Fatalf("sesi 1: %v", err)
 	}
 	if _, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
-		GroupID: groupID, UserID: "u-shy", SlotID: shySlot.ID,
-		Start: verse(1, 1), End: ptrVerse(verse(1, 3)), StartedAt: startedAtFixed(),
+		ReadingSource: "app",
+		GroupID:       groupID, UserID: "u-host", SlotID: slotID,
+		Start: verse(2, 6), End: ptrVerse(verse(2, 10)), StartedAt: startedAtFixed(), DurationSeconds: ptrInt(300),
 	}); err != nil {
-		t.Fatalf("sesi shy: %v", err)
+		t.Fatalf("sesi 2: %v", err)
 	}
 
-	viewerHistory, err := svc.GroupSessionHistory(ctx, groupID, "u-viewer")
+	history, err := svc.SlotSessionHistory(ctx, groupID, slotID, "u-host")
 	if err != nil {
-		t.Fatalf("history viewer: %v", err)
-	}
-	for _, s := range viewerHistory {
-		if s.UserID == "u-shy" {
-			t.Fatalf("viewer tak boleh melihat sesi anggota tanpa consent")
-		}
+		t.Fatalf("SlotSessionHistory: %v", err)
 	}
 
-	hostHistory, err := svc.GroupSessionHistory(ctx, groupID, "u-host")
-	if err != nil {
-		t.Fatalf("history host: %v", err)
+	if history.SlotID != slotID {
+		t.Errorf("slotId = %q, mau %q", history.SlotID, slotID)
 	}
-	if len(hostHistory) != 2 {
-		t.Fatalf("host melihat %d sesi, mau 2", len(hostHistory))
+	if history.TotalSessions != 2 {
+		t.Errorf("totalSessions = %d, mau 2", history.TotalSessions)
+	}
+	if history.TotalDuration.Seconds != 900 {
+		t.Errorf("totalDuration.seconds = %d, mau 900", history.TotalDuration.Seconds)
+	}
+	if len(history.Sessions) != 2 {
+		t.Fatalf("sessions = %d, mau 2", len(history.Sessions))
+	}
+	if history.Sessions[0].SessionNumber != 1 || history.Sessions[1].SessionNumber != 2 {
+		t.Errorf("sessionNumber = %d,%d, mau 1,2", history.Sessions[0].SessionNumber, history.Sessions[1].SessionNumber)
+	}
+	if history.SessionSummary == nil || history.SessionSummary.SessionCount != 2 {
+		t.Fatalf("sessionSummary = %+v, mau sessionCount 2", history.SessionSummary)
+	}
+	if history.SessionSummary.ResumePosition == nil {
+		t.Fatal("pemilik harus melihat resumePosition")
+	}
+	if history.SessionSummary.ResumePosition.Surah != 2 || history.SessionSummary.ResumePosition.Verse != 11 {
+		t.Errorf("resumePosition = %+v, mau 2:11", history.SessionSummary.ResumePosition)
+	}
+}
+
+// TestSlotSessionHistory_NonOwnerGetsNoResume mengunci BR-GROUP-1: posisi lanjut
+// hanya untuk pemilik porsi.
+func TestSlotSessionHistory_NonOwnerGetsNoResume(t *testing.T) {
+	svc, store, groupID, slotID := seedStartedGroup(t, "u-host")
+	ctx := context.Background()
+
+	store.members[groupID] = append(store.members[groupID], repository.MemberRow{
+		UserID: "u-other", Role: grouventity.MemberRoleMember,
+		MembershipStatus: grouventity.MembershipActive, JoinedAt: time.Now(), Name: "u-other",
+	})
+
+	if _, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
+		ReadingSource: "app",
+		GroupID:       groupID, UserID: "u-host", SlotID: slotID,
+		Start: verse(2, 1), End: ptrVerse(verse(2, 5)), StartedAt: startedAtFixed(), DurationSeconds: ptrInt(600),
+	}); err != nil {
+		t.Fatalf("sesi: %v", err)
 	}
 
-	shyHistory, err := svc.GroupSessionHistory(ctx, groupID, "u-shy")
+	history, err := svc.SlotSessionHistory(ctx, groupID, slotID, "u-other")
 	if err != nil {
-		t.Fatalf("history shy: %v", err)
+		t.Fatalf("SlotSessionHistory: %v", err)
 	}
-	if len(shyHistory) != 1 || shyHistory[0].UserID != "u-shy" {
-		t.Fatalf("shy history = %+v", shyHistory)
+	if history.SessionSummary == nil {
+		t.Fatal("sessionSummary harus ada untuk anggota lain")
+	}
+	if history.SessionSummary.ResumePosition != nil {
+		t.Errorf("anggota lain tak boleh melihat resumePosition, dapat %+v", history.SessionSummary.ResumePosition)
+	}
+}
+
+// TestSlotSessionHistory_RejectsNonMemberAndUnknownSlot mengunci akses.
+func TestSlotSessionHistory_RejectsNonMemberAndUnknownSlot(t *testing.T) {
+	svc, _, groupID, slotID := seedStartedGroup(t, "u-host")
+	ctx := context.Background()
+
+	if _, err := svc.SlotSessionHistory(ctx, groupID, slotID, "u-stranger"); !hasCode(err, apperror.ErrGroupNotMember) {
+		t.Fatalf("non-anggota: mau GROUP_NOT_MEMBER, dapat %v", err)
+	}
+	if _, err := svc.SlotSessionHistory(ctx, groupID, "slot-hantu", "u-host"); !hasCode(err, apperror.ErrRelaySlotNotFound) {
+		t.Fatalf("slot tak dikenal: mau RELAY_SLOT_NOT_FOUND, dapat %v", err)
 	}
 }
 
@@ -535,7 +579,8 @@ func TestCreateGroupSession_InvalidatesAnalyticsCache(t *testing.T) {
 	store.slots[groupID] = []repository.RelaySlotRecord{rec}
 
 	if _, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
-		GroupID: groupID, UserID: "u-host", SlotID: rec.ID,
+		ReadingSource: "app",
+		GroupID:       groupID, UserID: "u-host", SlotID: rec.ID,
 		Start: verse(2, 1), End: ptrVerse(verse(2, 20)),
 		StartedAt: startedAtFixed(), DurationSeconds: ptrInt(600),
 	}); err != nil {
@@ -570,7 +615,8 @@ func TestCreateGroupSession_SkipsInvalidationWithoutRollup(t *testing.T) {
 	store.slots[groupID] = []repository.RelaySlotRecord{rec}
 
 	if _, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
-		GroupID: groupID, UserID: "u-host", SlotID: rec.ID,
+		ReadingSource: "app",
+		GroupID:       groupID, UserID: "u-host", SlotID: rec.ID,
 		Start: verse(2, 1), End: ptrVerse(verse(2, 20)),
 		StartedAt: startedAtFixed(), DurationSeconds: ptrInt(600),
 	}); err != nil {
@@ -599,7 +645,8 @@ func TestCreateGroupSession_InvalidationFailureIsNotFatal(t *testing.T) {
 	store.slots[groupID] = []repository.RelaySlotRecord{rec}
 
 	res, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
-		GroupID: groupID, UserID: "u-host", SlotID: rec.ID,
+		ReadingSource: "app",
+		GroupID:       groupID, UserID: "u-host", SlotID: rec.ID,
 		Start: verse(2, 1), End: ptrVerse(verse(2, 20)),
 		StartedAt: startedAtFixed(), DurationSeconds: ptrInt(600),
 	})
@@ -617,7 +664,8 @@ func TestCreateGroupSession_IncludesSlotSummary(t *testing.T) {
 	ctx := context.Background()
 
 	res, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
-		GroupID: groupID, UserID: "u-host", SlotID: slotID,
+		ReadingSource: "app",
+		GroupID:       groupID, UserID: "u-host", SlotID: slotID,
 		Start: verse(2, 1), End: ptrVerse(verse(2, 10)),
 		StartedAt: startedAtFixed(), DurationSeconds: ptrInt(300),
 	})
@@ -629,22 +677,32 @@ func TestCreateGroupSession_IncludesSlotSummary(t *testing.T) {
 	if sum == nil {
 		t.Fatal("sessionSummary harus terisi setelah sesi disimpan")
 	}
-	if sum.SessionCount != 1 || sum.TotalDurationSeconds != 300 {
+	if sum.SessionCount != 1 || sum.TotalDuration.Seconds != 300 {
 		t.Fatalf("ringkasan = %+v, mau 1 sesi / 300 detik", sum)
 	}
 	if sum.LastReadPosition == nil || sum.LastReadPosition.Verse != 10 {
 		t.Fatalf("posisi terakhir = %+v, mau Al-Baqarah 10", sum.LastReadPosition)
 	}
+	// Porsi ini milik pemanggil dan belum tuntas → posisi lanjutnya terisi, dan
+	// harus sama persis dengan resumeFrom di level porsi.
+	if sum.ResumePosition == nil || sum.ResumePosition.Surah != 2 || sum.ResumePosition.Verse != 11 {
+		t.Fatalf("resumePosition = %+v, mau Al-Baqarah 11", sum.ResumePosition)
+	}
+	if res.Slot.ResumeFrom == nil || res.Slot.ResumeFrom.Verse != sum.ResumePosition.Verse {
+		t.Fatalf("resumePosition (%+v) harus sama dengan resumeFrom (%+v)", sum.ResumePosition, res.Slot.ResumeFrom)
+	}
 }
 
 // Ringkasan tetap terisi walau sesi ini menuntaskan porsi: riwayatnya nyata.
-// Yang menjadi null pada porsi tuntas hanyalah resumeFrom.
+// Yang menjadi null pada porsi tuntas hanyalah resumeFrom — dan
+// sessionSummary.resumePosition yang memakai aturan yang sama.
 func TestCreateGroupSession_DoneKeepsSummary(t *testing.T) {
 	svc, _, groupID, slotID := seedStartedGroup(t, "u-host")
 	ctx := context.Background()
 
 	res, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
-		GroupID: groupID, UserID: "u-host", SlotID: slotID,
+		ReadingSource: "app",
+		GroupID:       groupID, UserID: "u-host", SlotID: slotID,
 		Start: verse(2, 1), End: ptrVerse(verse(2, 20)),
 		StartedAt: startedAtFixed(), DurationSeconds: ptrInt(600),
 	})
@@ -661,6 +719,11 @@ func TestCreateGroupSession_DoneKeepsSummary(t *testing.T) {
 	if res.Slot.ResumeFrom != nil {
 		t.Fatalf("resumeFrom porsi tuntas harus null: %+v", res.Slot.ResumeFrom)
 	}
+	// Porsi tuntas tak punya lanjutan — sama seperti resumeFrom di atas, supaya
+	// klien yang membaca posisi lanjut dari sessionSummary tak disesatkan.
+	if res.Slot.SessionSummary.ResumePosition != nil {
+		t.Fatalf("resumePosition porsi tuntas harus null: %+v", res.Slot.SessionSummary.ResumePosition)
+	}
 }
 
 // Sesi grup hanya membaca Surah & Verse dari payload; nama surah yang dikirim
@@ -675,7 +738,8 @@ func TestCreateGroupSession_EnrichesClientPositionNames(t *testing.T) {
 	end := grouventity.VersePosition{Surah: 2, Verse: 10}
 
 	if _, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
-		GroupID: groupID, UserID: "u-host", SlotID: slotID,
+		ReadingSource: "app",
+		GroupID:       groupID, UserID: "u-host", SlotID: slotID,
 		Start: start, End: &end,
 		StartedAt: startedAtFixed(), DurationSeconds: ptrInt(300),
 	}); err != nil {
@@ -723,7 +787,8 @@ func TestCreateGroupSession_LastPortionCompletesGroup(t *testing.T) {
 	}
 
 	if _, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
-		GroupID: groupID, UserID: "u-host", SlotID: slotID,
+		ReadingSource: "app",
+		GroupID:       groupID, UserID: "u-host", SlotID: slotID,
 		Start: verse(2, 1), End: ptrVerse(verse(2, 20)),
 		StartedAt: startedAtFixed(), DurationSeconds: ptrInt(600),
 	}); err != nil {
@@ -746,7 +811,8 @@ func TestCreateGroupSession_GroupStaysActiveWhileSlotsRemain(t *testing.T) {
 	store.slots[groupID] = append(store.slots[groupID], extra)
 
 	if _, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
-		GroupID: groupID, UserID: "u-host", SlotID: slotID,
+		ReadingSource: "app",
+		GroupID:       groupID, UserID: "u-host", SlotID: slotID,
 		Start: verse(2, 1), End: ptrVerse(verse(2, 20)),
 		StartedAt: startedAtFixed(), DurationSeconds: ptrInt(600),
 	}); err != nil {
@@ -810,7 +876,8 @@ func TestCreateGroupSession_CompletionShowsInHistory(t *testing.T) {
 	}
 
 	if _, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
-		GroupID: groupID, UserID: "u-host", SlotID: slotID,
+		ReadingSource: "app",
+		GroupID:       groupID, UserID: "u-host", SlotID: slotID,
 		Start: verse(2, 1), End: ptrVerse(verse(2, 20)),
 		StartedAt: startedAtFixed(), DurationSeconds: ptrInt(600),
 	}); err != nil {
@@ -837,7 +904,8 @@ func TestCreateGroupSession_MyProgressReflectsOwnCompletion(t *testing.T) {
 	ctx := context.Background()
 
 	res, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
-		GroupID: groupID, UserID: "u-host", SlotID: slotID,
+		ReadingSource: "app",
+		GroupID:       groupID, UserID: "u-host", SlotID: slotID,
 		Start: verse(2, 1), End: ptrVerse(verse(2, 20)),
 		StartedAt: startedAtFixed(), DurationSeconds: ptrInt(600),
 	})
@@ -860,7 +928,8 @@ func TestCreateGroupSession_MyProgressZeroBeforeDone(t *testing.T) {
 	ctx := context.Background()
 
 	res, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
-		GroupID: groupID, UserID: "u-host", SlotID: slotID,
+		ReadingSource: "app",
+		GroupID:       groupID, UserID: "u-host", SlotID: slotID,
 		Start: verse(2, 1), End: ptrVerse(verse(2, 10)),
 		StartedAt: startedAtFixed(), DurationSeconds: ptrInt(300),
 	})
@@ -892,7 +961,8 @@ func TestCreateGroupSession_MyProgressMatchesRosterFormula(t *testing.T) {
 	store.slots[groupID] = append(store.slots[groupID], slot(groupID, 1, day(2026, 9, 12), 2, 1, 2, 20, grouventity.RelaySlotTaken, "u-host"))
 
 	res, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
-		GroupID: groupID, UserID: "u-host", SlotID: slotID,
+		ReadingSource: "app",
+		GroupID:       groupID, UserID: "u-host", SlotID: slotID,
 		Start: verse(2, 1), End: ptrVerse(verse(2, 20)),
 		StartedAt: startedAtFixed(), DurationSeconds: ptrInt(600),
 	})
@@ -934,7 +1004,8 @@ func TestCreateGroupSession_MyProgressIsCallerScoped(t *testing.T) {
 	}
 
 	res, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
-		GroupID: groupID, UserID: "u-other", SlotID: otherSlot.ID,
+		ReadingSource: "app",
+		GroupID:       groupID, UserID: "u-other", SlotID: otherSlot.ID,
 		Start: verse(2, 21), End: ptrVerse(verse(2, 40)),
 		StartedAt: startedAtFixed(), DurationSeconds: ptrInt(600),
 	})

@@ -28,6 +28,15 @@ func NewAuthVerifier(app *firebase.App) (*AuthVerifier, error) {
 	return &AuthVerifier{client: client}, nil
 }
 
+// DeleteUser removes the Firebase Auth record so a fresh login cannot reuse the
+// deleted account's identity.
+func (v *AuthVerifier) DeleteUser(ctx context.Context, uid string) error {
+	if strings.TrimSpace(uid) == "" {
+		return nil
+	}
+	return v.client.DeleteUser(ctx, uid)
+}
+
 func (v *AuthVerifier) Verify(ctx context.Context, raw string) (entity.FirebaseIdentity, error) {
 	if strings.TrimSpace(raw) == "" {
 		return entity.FirebaseIdentity{}, apperror.ErrGoogleTokenRequired

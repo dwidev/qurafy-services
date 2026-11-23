@@ -370,6 +370,85 @@ func (q *Queries) FindUserReadingStreak(ctx context.Context, userID pgtype.UUID)
 	return i, err
 }
 
+const findUserTimeDistributionAggregate = `-- name: FindUserTimeDistributionAggregate :one
+WITH totals AS (
+    SELECT
+        COALESCE(SUM(ds.total_duration_seconds), 0)::bigint AS total_seconds,
+        COALESCE(SUM(ds.total_pages_read), 0)::bigint AS total_pages
+    FROM user_daily_reading_stats ds
+    WHERE ds.user_id = $1
+      AND ds.activity_date >= $2
+      AND ds.activity_date <= $3
+),
+windows AS (
+    SELECT
+        kv.key AS window_key,
+        SUM((kv.value)::bigint) AS seconds
+    FROM user_daily_reading_stats ds
+    CROSS JOIN LATERAL jsonb_each_text(ds.time_distribution) AS kv(key, value)
+    WHERE ds.user_id = $1
+      AND ds.activity_date >= $2
+      AND ds.activity_date <= $3
+    GROUP BY kv.key
+)
+SELECT
+    totals.total_seconds,
+    totals.total_pages,
+    COALESCE(SUM(CASE WHEN windows.window_key = 'subuh'   THEN windows.seconds ELSE 0 END), 0)::bigint AS subuh,
+    COALESCE(SUM(CASE WHEN windows.window_key = 'dhuha'   THEN windows.seconds ELSE 0 END), 0)::bigint AS dhuha,
+    COALESCE(SUM(CASE WHEN windows.window_key = 'dzuhur'  THEN windows.seconds ELSE 0 END), 0)::bigint AS dzuhur,
+    COALESCE(SUM(CASE WHEN windows.window_key = 'ashar'   THEN windows.seconds ELSE 0 END), 0)::bigint AS ashar,
+    COALESCE(SUM(CASE WHEN windows.window_key = 'maghrib' THEN windows.seconds ELSE 0 END), 0)::bigint AS maghrib,
+    COALESCE(SUM(CASE WHEN windows.window_key = 'isya'    THEN windows.seconds ELSE 0 END), 0)::bigint AS isya,
+    COALESCE(SUM(CASE WHEN windows.window_key = 'night'   THEN windows.seconds ELSE 0 END), 0)::bigint AS night
+FROM totals
+LEFT JOIN windows ON true
+GROUP BY totals.total_seconds, totals.total_pages
+`
+
+type FindUserTimeDistributionAggregateParams struct {
+	UserID         pgtype.UUID
+	ActivityDate   pgtype.Date
+	ActivityDate_2 pgtype.Date
+}
+
+type FindUserTimeDistributionAggregateRow struct {
+	TotalSeconds int64
+	TotalPages   int64
+	Subuh        int64
+	Dhuha        int64
+	Dzuhur       int64
+	Ashar        int64
+	Maghrib      int64
+	Isya         int64
+	Night        int64
+}
+
+// Satu baris agregat untuk satu rentang tanggal: total detik, total halaman, dan
+// jumlah detik per window sholat. Dijumlahkan di SQL, sehingga tidak perlu
+// menarik setiap baris harian ke aplikasi hanya untuk di-fold. Rentang memakai
+// index (user_id, activity_date). Scope tidak difilter agar sama persis dengan
+// FindUserDailyReadingStatsRange yang lama (personal + group).
+//
+// Per-window SUM memakai jsonb_each_text sehingga menggandakan baris per key;
+// total detik/halaman dihitung di CTE terpisah supaya tidak ikut tergandakan.
+func (q *Queries) FindUserTimeDistributionAggregate(ctx context.Context, arg FindUserTimeDistributionAggregateParams) (FindUserTimeDistributionAggregateRow, error) {
+	row := q.db.QueryRow(ctx, findUserTimeDistributionAggregate, arg.UserID, arg.ActivityDate, arg.ActivityDate_2)
+	var i FindUserTimeDistributionAggregateRow
+	err := row.Scan(
+		&i.TotalSeconds,
+		&i.TotalPages,
+		&i.Subuh,
+		&i.Dhuha,
+		&i.Dzuhur,
+		&i.Ashar,
+		&i.Maghrib,
+		&i.Isya,
+		&i.Night,
+	)
+	return i, err
+}
+
 const getDailyStatsComparisonAggregates = `-- name: GetDailyStatsComparisonAggregates :one
 SELECT
     COALESCE(SUM(total_duration_seconds), 0)::bigint AS duration_seconds,
@@ -427,6 +506,46 @@ type GetUserDailyStatsTotalsRow struct {
 func (q *Queries) GetUserDailyStatsTotals(ctx context.Context, userID pgtype.UUID) (GetUserDailyStatsTotalsRow, error) {
 	row := q.db.QueryRow(ctx, getUserDailyStatsTotals, userID)
 	var i GetUserDailyStatsTotalsRow
+	err := row.Scan(
+		&i.TotalDurationSeconds,
+		&i.TotalPagesRead,
+		&i.TotalVersesRead,
+		&i.TotalSessionsCount,
+	)
+	return i, err
+}
+
+const getUserDailyStatsTotalsRange = `-- name: GetUserDailyStatsTotalsRange :one
+SELECT
+    COALESCE(SUM(total_duration_seconds), 0)::bigint AS total_duration_seconds,
+    COALESCE(SUM(total_pages_read), 0)::bigint AS total_pages_read,
+    COALESCE(SUM(total_verses_read), 0)::bigint AS total_verses_read,
+    COALESCE(SUM(session_count), 0)::bigint AS total_sessions_count
+FROM user_daily_reading_stats
+WHERE user_id = $1 AND activity_date >= $2 AND activity_date <= $3
+`
+
+type GetUserDailyStatsTotalsRangeParams struct {
+	UserID         pgtype.UUID
+	ActivityDate   pgtype.Date
+	ActivityDate_2 pgtype.Date
+}
+
+type GetUserDailyStatsTotalsRangeRow struct {
+	TotalDurationSeconds int64
+	TotalPagesRead       int64
+	TotalVersesRead      int64
+	TotalSessionsCount   int64
+}
+
+// Total baca satu rentang tanggal (personal + Khatam Bareng/group), dibaca dari
+// user_daily_reading_stats. Dipakai summary saat period=week supaya total ayat
+// dan sesi mencerminkan minggu yang dipilih, bukan angka seumur hidup. Rentang
+// memakai index (user_id, activity_date) dan scope tidak difilter agar sama
+// persis dengan GetUserDailyStatsTotals.
+func (q *Queries) GetUserDailyStatsTotalsRange(ctx context.Context, arg GetUserDailyStatsTotalsRangeParams) (GetUserDailyStatsTotalsRangeRow, error) {
+	row := q.db.QueryRow(ctx, getUserDailyStatsTotalsRange, arg.UserID, arg.ActivityDate, arg.ActivityDate_2)
+	var i GetUserDailyStatsTotalsRangeRow
 	err := row.Scan(
 		&i.TotalDurationSeconds,
 		&i.TotalPagesRead,
@@ -636,7 +755,13 @@ ON CONFLICT (user_id) DO UPDATE SET
     total_pages_read = EXCLUDED.total_pages_read,
     total_verses_read = EXCLUDED.total_verses_read,
     total_sessions_count = EXCLUDED.total_sessions_count,
-    total_khatam_completed = EXCLUDED.total_khatam_completed,
+    -- total_khatam_completed is deliberately not updated here.
+    --
+    -- This upsert runs on every reading session, and it has no idea how many
+    -- khatam the reader has finished. Writing EXCLUDED here reset the counter
+    -- to whatever the caller passed, so one reading session after a khatam
+    -- erased it from the analytics. The counter only ever moves through
+    -- IncrementUserKhatamCompleted, which owns it; this statement must not.
     total_active_days = EXCLUDED.total_active_days,
     last_active_date = EXCLUDED.last_active_date,
     updated_at = now()

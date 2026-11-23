@@ -81,7 +81,7 @@ func TestMapArchiveDetailRows_GroupsSessionsAndKeepsEmptyDays(t *testing.T) {
 	if firstDay.Sessions[0].SessionNumber != 1 || firstDay.Sessions[1].SessionNumber != 2 {
 		t.Fatalf("sessions not numbered in order: %+v", firstDay.Sessions)
 	}
-	if firstDay.Sessions[1].EndedAt != nil || firstDay.Sessions[1].DurationSeconds != nil {
+	if firstDay.Sessions[1].EndedAt != nil || firstDay.Sessions[1].Duration != nil {
 		t.Fatalf("nullable session values were not preserved: %+v", firstDay.Sessions[1])
 	}
 	if detail.ReadingHistory.Days[1].Status != nil || detail.ReadingHistory.Days[1].Sessions == nil || len(detail.ReadingHistory.Days[1].Sessions) != 0 {

@@ -50,6 +50,27 @@ func (h *Handler) Refresh(w http.ResponseWriter, r *http.Request) {
 	httpresponse.Success(w, http.StatusOK, pair)
 }
 
+func (h *Handler) DeleteAccount(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("confirm") != "true" {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "confirm=true is required"))
+		return
+	}
+
+	access := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	userID := appmiddleware.UserID(r.Context())
+	if userID == "" {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrUnauthorized, "authenticated user is required"))
+		return
+	}
+
+	if err := h.auth.DeleteAccount(r.Context(), userID, access); err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
 	var request refreshRequest
 	_ = json.NewDecoder(r.Body).Decode(&request)

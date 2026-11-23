@@ -18,6 +18,10 @@ func (s *Service) InviteInfo(ctx context.Context, groupID, userID string) (grouv
 		return grouventity.GroupInvite{}, err
 	}
 
+	if err := requireActiveGroup(record); err != nil {
+		return grouventity.GroupInvite{}, err
+	}
+
 	invite, err := s.ensureInvite(ctx, record)
 	if err != nil {
 		return grouventity.GroupInvite{}, err
@@ -30,6 +34,10 @@ func (s *Service) InviteInfo(ctx context.Context, groupID, userID string) (grouv
 func (s *Service) CloseInvite(ctx context.Context, groupID, userID string) (grouventity.GroupInvite, error) {
 	record, err := s.hostGroup(ctx, groupID, userID)
 	if err != nil {
+		return grouventity.GroupInvite{}, err
+	}
+
+	if err := requireActiveGroup(record); err != nil {
 		return grouventity.GroupInvite{}, err
 	}
 
@@ -65,6 +73,10 @@ func (s *Service) CloseInvite(ctx context.Context, groupID, userID string) (grou
 func (s *Service) ReopenInvite(ctx context.Context, groupID, userID string) (grouventity.GroupInvite, error) {
 	record, err := s.hostGroup(ctx, groupID, userID)
 	if err != nil {
+		return grouventity.GroupInvite{}, err
+	}
+
+	if err := requireActiveGroup(record); err != nil {
 		return grouventity.GroupInvite{}, err
 	}
 
@@ -115,7 +127,7 @@ func (s *Service) Join(ctx context.Context, input JoinInput) (JoinResult, error)
 	}
 
 	// Pemanggil belum boleh punya keanggotaan aktif lain (satu grup aktif, §1).
-	if _, found, err := s.members.FindActiveByUser(ctx, input.UserID); err != nil {
+	if _, found, err := s.activeMembership(ctx, input.UserID); err != nil {
 		return JoinResult{}, err
 	} else if found {
 		return JoinResult{}, apperror.WithMessage(apperror.ErrGroupFull, "you are already an active member of a group")

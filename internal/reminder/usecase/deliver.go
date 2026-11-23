@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"qurafy-services/internal/reminder/entity"
+	"qurafy-services/pkg/entitlement"
 )
 
 // Dispatch is one reminder the caller must deliver. It carries the log id so
@@ -110,9 +111,26 @@ func (s *Service) processUserGroup(
 	loc := locationFor(group[0].Shared.Timezone)
 	localDate := localDateOf(now, loc)
 
-	limits, err := s.reminderLimits(ctx, userID)
+	// Resolve the per-reader state once, not once per due kind. tier and plan are
+	// identical for every kind in the group, and the day's reading is resolved
+	// lazily on first use, so a reader with three due kinds costs one tier read,
+	// one plan read and at most one reading read — not three of each.
+	state := &reminderUserState{}
+
+	tier, err := s.tierFor(ctx, userID)
 	if err != nil {
 		return nil, summary, err
+	}
+	state.tier = tier
+	limits := entitlement.LimitsFor(tier)
+
+	state.plan, state.hasPlan, err = s.activePlanState(ctx, userID)
+	if err != nil {
+		return nil, summary, err
+	}
+
+	resolveReading := func() (DayReading, bool, error) {
+		return s.resolveReading(state, ctx, userID, localDate)
 	}
 
 	sentToday, err := s.logs.CountSentOnDate(ctx, userID, localDate)
@@ -123,7 +141,7 @@ func (s *Service) processUserGroup(
 	decisions := make([]Decision, 0, len(group))
 
 	for _, row := range group {
-		decision, err := s.evaluateReminder(ctx, row, now)
+		decision, err := s.evaluateReminder(ctx, row, now, state, resolveReading)
 		if err != nil {
 			return nil, summary, err
 		}
@@ -357,24 +375,42 @@ func (s *Service) ReconcileDormant(ctx context.Context, now time.Time, limit int
 	revived := 0
 	touched := make([]string, 0, len(dormant))
 
+	// Resolve the per-reader reads once for the whole batch, not once per row:
+	// every dormant row belongs to a distinct reader, so a pass over N rows used
+	// to cost N tier reads and N plan reads. Batch them into one each.
+	userIDs := make([]string, 0, len(dormant))
+
+	for _, row := range dormant {
+		userIDs = append(userIDs, row.Reminder.UserID)
+	}
+
+	tiers, tierErr := s.tiers.Tiers(ctx, userIDs)
+	if tierErr != nil {
+		return revived, tierErr
+	}
+
+	activePlans, planErr := s.hasActivePlans(ctx, userIDs)
+	if planErr != nil {
+		return revived, planErr
+	}
+
 	for _, row := range dormant {
 		loc := locationFor(row.Shared.Timezone)
+		userID := row.Reminder.UserID
 
-		tier, tierErr := s.tierFor(ctx, row.Reminder.UserID)
-		if tierErr != nil {
-			return revived, tierErr
-		}
-
-		if _, ok, stateErr := s.activePlanState(ctx, row.Reminder.UserID); stateErr != nil {
-			return revived, stateErr
-		} else if !ok {
+		// A reader with no active plan keeps their row dormant; the switch stays
+		// on so a future plan revives it through a later reconcile pass.
+		if !activePlans[userID] {
 			touched = append(touched, row.Reminder.ID)
 			continue
 		}
 
 		// Reviving a dormant row schedules its next send, so it must resolve the
 		// effective hour: a downgraded user's stale custom hour must not become
-		// the slot a revived reminder wakes at.
+		// the slot a revived reminder wakes at. An absent tier in the batch map is
+		// the same as Free — the batch resolver leaves unanswered readers out.
+		tier := tiers[userID]
+
 		scheduled := s.effectiveSharedSettings(row.Shared, tier)
 
 		if err := s.reminders.UpdateNextSendAt(ctx, row.Reminder.ID, slotForKind(row.Reminder.Kind, now, scheduled, loc)); err != nil {
@@ -395,8 +431,14 @@ func (s *Service) ReconcileDormant(ctx context.Context, now time.Time, limit int
 // applyCatchUp turns a reminder whose send time is far in the past into a
 // recorded miss. Delivering it late would put a nudge at whatever hour the
 // process happened to come back, which is what quiet hours exist to prevent.
+// A resume is exempt: it is triggered by a pause ending, not by this row's
+// timestamp, and entity.ResumeWindow already bounds how late it may arrive.
 func applyCatchUp(decision Decision, row entity.ScheduledReminder, now time.Time, catchUpWindow time.Duration) Decision {
 	if !decision.Send || row.Reminder.NextSendAt == nil {
+		return decision
+	}
+
+	if decision.Kind == entity.ReminderKindResume {
 		return decision
 	}
 

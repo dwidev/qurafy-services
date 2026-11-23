@@ -1,52 +1,21 @@
 package usecase
 
 import (
-	"context"
 	"time"
 
 	"qurafy-services/internal/analytics/entity"
-	"qurafy-services/pkg/apperror"
-	"qurafy-services/pkg/entitlement"
 	"qurafy-services/pkg/timeutil"
 )
 
-// GetYearlyAnalytics returns the full calendar year as exactly 12 month buckets.
-// Months that have not run yet are marked isAvailable:false with null metrics, so
-// a future day is never counted as a miss. ponytail: no cache here — one ranged
-// scan over an indexed table; add analytics:yearly:{userID}:{year} if load demands.
-func (s *Service) GetYearlyAnalytics(ctx context.Context, userID string, year int) (entity.YearlyAnalytics, error) {
-	if userID == "" {
-		return entity.YearlyAnalytics{}, apperror.ErrUnauthorized
-	}
-
-	tier, err := s.tierFor(ctx, userID)
-	if err != nil {
-		return entity.YearlyAnalytics{}, err
-	}
-	if tier != entitlement.TierPro {
-		return entity.YearlyAnalytics{}, apperror.ErrAnalyticsProRequired
-	}
-
-	today := timeutil.Today(ctx)
-	if year <= 0 {
-		year = today.Year()
-	}
-	if year > today.Year() {
-		return entity.YearlyAnalytics{}, apperror.WithMessage(
-			apperror.ErrInvalidRequest,
-			"year cannot be in the future",
-		)
-	}
-
-	yearStart := time.Date(year, time.January, 1, 0, 0, 0, 0, time.UTC)
-	yearEnd := time.Date(year, time.December, 31, 0, 0, 0, 0, time.UTC)
-
-	dailyStats, _, err := s.repo.FindDailyStatsRange(ctx, userID, yearStart, yearEnd)
-	if err != nil {
-		return entity.YearlyAnalytics{}, err
-	}
-
-	result := entity.YearlyAnalytics{
+// computeYearlyOverview merangkum satu tahun kalender menjadi tepat 12 bucket
+// bulan. Bulan yang belum berjalan ditandai IsAvailable:false dengan metrik nil,
+// sehingga hari di masa depan tidak pernah dihitung sebagai hari terlewat.
+//
+// Fungsi ini murni: seluruh data harian sudah dimuat pemanggil untuk rentang
+// 1 Jan–31 Des, jadi ia tidak melakukan query sendiri. Dengan begitu periode
+// "year" memakai jalur ranged-query yang sama dengan periode lain.
+func computeYearlyOverview(year int, today time.Time, dailyStats []entity.DailyStat) entity.YearlyOverview {
+	result := entity.YearlyOverview{
 		Year:   year,
 		Months: make([]entity.YearlyMonth, 12),
 	}
@@ -100,5 +69,5 @@ func (s *Service) GetYearlyAnalytics(ctx context.Context, userID string, year in
 		result.Months[month-1] = monthEntity
 	}
 
-	return result, nil
+	return result
 }

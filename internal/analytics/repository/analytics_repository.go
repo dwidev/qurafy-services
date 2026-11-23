@@ -67,6 +67,49 @@ func (r *analyticsRepository) FindSummary(ctx context.Context, userID string, to
 	return summary, nil
 }
 
+func (r *analyticsRepository) FindSummaryRange(ctx context.Context, userID string, today, startDate, endDate time.Time) (entity.Summary, error) {
+	parsedUUID, err := parseUUID(userID)
+	if err != nil {
+		return entity.Summary{}, err
+	}
+
+	queries := generated.New(r.db)
+	streak, err := queries.FindUserReadingStreak(ctx, parsedUUID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return entity.Summary{}, nil
+		}
+		return entity.Summary{}, err
+	}
+
+	totals, tErr := queries.GetUserDailyStatsTotalsRange(ctx, generated.GetUserDailyStatsTotalsRangeParams{
+		UserID:         parsedUUID,
+		ActivityDate:   pgtype.Date{Time: startDate, Valid: true},
+		ActivityDate_2: pgtype.Date{Time: endDate, Valid: true},
+	})
+	if tErr != nil {
+		return entity.Summary{}, tErr
+	}
+
+	summary := entity.Summary{
+		TotalReading:         entity.NewDuration(int(totals.TotalDurationSeconds)),
+		TotalPagesRead:       int(totals.TotalPagesRead),
+		TotalVersesRead:      int(totals.TotalVersesRead),
+		TotalSessionsCount:   int(totals.TotalSessionsCount),
+		TotalKhatamCompleted: int(streak.TotalKhatamCompleted),
+		TotalActiveDays:      int(streak.TotalActiveDays),
+		CurrentStreak:        int(streak.CurrentStreak),
+		LongestStreak:        int(streak.LongestStreak),
+	}
+
+	if streak.LastActiveDate.Valid {
+		dateStr := streak.LastActiveDate.Time.Format("2006-01-02")
+		summary.LastActiveDate = &dateStr
+	}
+
+	return summary, nil
+}
+
 func (r *analyticsRepository) FindDailyStatsRange(ctx context.Context, userID string, startDate, endDate time.Time) ([]entity.DailyStat, entity.TimeDistribution, error) {
 	parsedUUID, err := parseUUID(userID)
 	if err != nil {
@@ -113,6 +156,40 @@ func (r *analyticsRepository) FindDailyStatsRange(ctx context.Context, userID st
 	}
 
 	return dailyStats, totalDist, nil
+}
+
+// FindTimeDistributionAggregate folds a date range's daily rollups into a single
+// row in SQL. Unlike FindDailyStatsRange it never carries the per-day rows back,
+// so a wide period (month/year/all-time) costs one indexed aggregate rather than
+// one row per active day in the application.
+func (r *analyticsRepository) FindTimeDistributionAggregate(ctx context.Context, userID string, startDate, endDate time.Time) (entity.TimeDistributionAggregate, error) {
+	parsedUUID, err := parseUUID(userID)
+	if err != nil {
+		return entity.TimeDistributionAggregate{}, err
+	}
+
+	row, err := generated.New(r.db).FindUserTimeDistributionAggregate(ctx, generated.FindUserTimeDistributionAggregateParams{
+		UserID:         parsedUUID,
+		ActivityDate:   pgtype.Date{Time: startDate, Valid: true},
+		ActivityDate_2: pgtype.Date{Time: endDate, Valid: true},
+	})
+	if err != nil {
+		return entity.TimeDistributionAggregate{}, err
+	}
+
+	return entity.TimeDistributionAggregate{
+		TotalSeconds: int(row.TotalSeconds),
+		TotalPages:   int(row.TotalPages),
+		Distribution: entity.TimeDistribution{
+			Subuh:   int(row.Subuh),
+			Dhuha:   int(row.Dhuha),
+			Dzuhur:  int(row.Dzuhur),
+			Ashar:   int(row.Ashar),
+			Maghrib: int(row.Maghrib),
+			Isya:    int(row.Isya),
+			Night:   int(row.Night),
+		},
+	}, nil
 }
 
 func (r *analyticsRepository) GetComparison(
@@ -409,6 +486,11 @@ func (r *analyticsRepository) RecordSessionRollup(
 		}
 	}
 
+	// TotalKhatamCompleted is carried only because the insert needs every
+	// column; on conflict the query keeps the stored value. This upsert runs on
+	// every reading session and cannot know how many khatam the reader has
+	// finished, so it must never decide that number. The counter belongs to
+	// IncrementUserKhatamCompleted alone.
 	_, err = queries.UpsertUserReadingStreak(ctx, generated.UpsertUserReadingStreakParams{
 		UserID:               parsedUUID,
 		CurrentStreak:        int32(currentStreak),

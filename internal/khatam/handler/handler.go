@@ -56,15 +56,17 @@ type createSessionRequest struct {
 	StartedAt     string                  `json:"startedAt"`
 	EndedAt       string                  `json:"endedAt"`
 	Duration      *int                    `json:"durationSeconds"`
+	ReadingSource string                  `json:"readingSource"`
 	RequestID     *string                 `json:"requestId"`
 }
 
 type completeScheduleRequest struct {
-	EndPosition entity.ReadingPosition        `json:"endPosition"`
-	EndedAt     string                        `json:"endedAt"`
-	Duration    int                           `json:"durationSeconds"`
-	RequestID   *string                       `json:"requestId"`
-	Reflection  *entity.CreateReflectionInput `json:"reflection"`
+	EndPosition   entity.ReadingPosition        `json:"endPosition"`
+	EndedAt       string                        `json:"endedAt"`
+	Duration      int                           `json:"durationSeconds"`
+	ReadingSource string                        `json:"readingSource"`
+	RequestID     *string                       `json:"requestId"`
+	Reflection    *entity.CreateReflectionInput `json:"reflection"`
 }
 
 type regenerateRequest struct {
@@ -253,8 +255,9 @@ func (h *Handler) Schedules(w http.ResponseWriter, r *http.Request) {
 	}
 
 	status := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("status")))
+	from := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("from")))
 	params := pagination.FromRequest(r)
-	schedules, meta, err := h.khatam.Schedules(r.Context(), planID, userID, params, status)
+	schedules, meta, err := h.khatam.Schedules(r.Context(), planID, userID, params, status, from)
 	if err != nil {
 		httpresponse.AppError(w, err)
 		return
@@ -315,6 +318,7 @@ func (h *Handler) CreateSession(w http.ResponseWriter, r *http.Request) {
 		StartedAt:       startedAt,
 		EndedAt:         endedAt,
 		DurationSeconds: request.Duration,
+		ReadingSource:   request.ReadingSource,
 		RequestID:       request.RequestID,
 	})
 	if err != nil {
@@ -344,6 +348,27 @@ func (h *Handler) Sessions(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httpresponse.Respond(w, http.StatusOK, history, nil)
+}
+
+func (h *Handler) ScheduleShareSummary(w http.ResponseWriter, r *http.Request) {
+	scheduleID := strings.TrimSpace(chi.URLParam(r, "id"))
+	if scheduleID == "" {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "schedule id is required"))
+		return
+	}
+
+	userID, ok := h.userID(w, r)
+	if !ok {
+		return
+	}
+
+	summary, err := h.khatam.ScheduleShareSummary(r.Context(), scheduleID, userID)
+	if err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	httpresponse.Respond(w, http.StatusOK, summary, nil)
 }
 
 func (h *Handler) Complete(w http.ResponseWriter, r *http.Request) {
@@ -376,6 +401,7 @@ func (h *Handler) Complete(w http.ResponseWriter, r *http.Request) {
 		EndPosition:     request.EndPosition,
 		EndedAt:         endedAt,
 		DurationSeconds: request.Duration,
+		ReadingSource:   request.ReadingSource,
 		RequestID:       request.RequestID,
 		Reflection:      request.Reflection,
 	})

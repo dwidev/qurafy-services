@@ -241,7 +241,7 @@ func (s *Service) getSurahTimingMap(ctx context.Context, recitationID, surahID i
 	if s.repo == nil {
 		return nil
 	}
-	timing, found, err := s.repo.GetSurahAudioTiming(ctx, recitationID, surahID)
+	timing, found, err := s.repo.GetAudioTrackDetail(ctx, recitationID, surahID)
 	if err != nil || !found {
 		return nil
 	}
@@ -249,9 +249,9 @@ func (s *Service) getSurahTimingMap(ctx context.Context, recitationID, surahID i
 }
 
 type rawVerseTiming struct {
-	VerseKey      string  `json:"verse_key"`
-	TimestampFrom int     `json:"timestamp_from"`
-	TimestampTo   int     `json:"timestamp_to"`
+	VerseKey      string  `json:"verseKey"`
+	TimestampFrom int     `json:"timestampFrom"`
+	TimestampTo   int     `json:"timestampTo"`
 	Duration      int     `json:"duration"`
 	Segments      [][]any `json:"segments"`
 }
@@ -317,11 +317,10 @@ func formatVerseMap(v entity.Verse, recitationID int, segments [][]any) map[stri
 		audioMap["segments"] = segments
 	}
 
-	// Default text is Uthmani, with additional specialized script fields
-	qpcHafs := v.TextQpcHafs
-	if qpcHafs == "" {
-		qpcHafs = v.TextUthmani
-	}
+	// Default text is Uthmani. Script khusus (uthmani_simple, imlaei_simple,
+	// qpc_hafs) tidak lagi tersedia: ketiganya tidak ada di Content Sync QF dan
+	// tidak dirender aplikasi, jadi tidak dibuat di quran.verses.
+	// Lihat migrations/0044_quran_schema.sql.
 
 	resMap := map[string]any{
 		"id":              v.ID,
@@ -332,7 +331,7 @@ func formatVerseMap(v entity.Verse, recitationID int, segments [][]any) map[stri
 		"juzNumber":       v.JuzNumber,
 		"bismillahPre":    v.BismillahPre,
 		"textUthmani":     v.TextUthmani,
-		"qpcUthmaniHafs":  qpcHafs,
+		"qpcUthmaniHafs":  v.TextUthmani,
 		"transliteration": v.Transliteration,
 		"words":           wordsParsed,
 		"translations": []map[string]any{
@@ -342,9 +341,6 @@ func formatVerseMap(v entity.Verse, recitationID int, segments [][]any) map[stri
 		"audio": audioMap,
 	}
 
-	if v.TextUthmaniSimple != "" {
-		resMap["textUthmaniSimple"] = v.TextUthmaniSimple
-	}
 	if v.TextUthmaniTajweed != "" {
 		resMap["textUthmaniTajweed"] = v.TextUthmaniTajweed
 	}
@@ -354,31 +350,43 @@ func formatVerseMap(v entity.Verse, recitationID int, segments [][]any) map[stri
 	if v.TextImlaei != "" {
 		resMap["textImlaei"] = v.TextImlaei
 	}
-	if v.TextImlaeiSimple != "" {
-		resMap["textImlaeiSimple"] = v.TextImlaeiSimple
-	}
 
 	return resMap
 }
 
+// Path berkas per ayat mengikuti respons QDC `recitations/{id}/by_ayah`.
+// Husary (6, 12) ada di mirrors.quranicaudio.com, bukan verses.quran.com;
+// nama folder Minshawi juga tanpa "y". Path yang salah menghasilkan 404 dan
+// pemutar audio diam saja.
 func defaultAyahAudioURL(recitationID, surah, verse int) string {
 	switch recitationID {
-	case 7:
-		return fmt.Sprintf("https://verses.quran.com/Alafasy/mp3/%03d%03d.mp3", surah, verse)
-	case 6:
-		return fmt.Sprintf("https://verses.quran.com/Husary/mp3/%03d%03d.mp3", surah, verse)
-	case 12:
-		return fmt.Sprintf("https://verses.quran.com/Husary/Muallim/mp3/%03d%03d.mp3", surah, verse)
+	case 1:
+		return fmt.Sprintf("https://verses.quran.com/AbdulBaset/Mujawwad/mp3/%03d%03d.mp3", surah, verse)
 	case 2:
 		return fmt.Sprintf("https://verses.quran.com/AbdulBaset/Murattal/mp3/%03d%03d.mp3", surah, verse)
-	case 9:
-		return fmt.Sprintf("https://verses.quran.com/Minshawy/Murattal/mp3/%03d%03d.mp3", surah, verse)
-	case 4:
-		return fmt.Sprintf("https://verses.quran.com/Shatri/mp3/%03d%03d.mp3", surah, verse)
 	case 3:
 		return fmt.Sprintf("https://verses.quran.com/Sudais/mp3/%03d%03d.mp3", surah, verse)
-	default:
+	case 4:
+		return fmt.Sprintf("https://verses.quran.com/Shatri/mp3/%03d%03d.mp3", surah, verse)
+	case 5:
+		return fmt.Sprintf("https://verses.quran.com/Rifai/mp3/%03d%03d.mp3", surah, verse)
+	case 6:
+		return fmt.Sprintf("https://mirrors.quranicaudio.com/everyayah/Husary_64kbps/%03d%03d.mp3", surah, verse)
+	case 7:
 		return fmt.Sprintf("https://verses.quran.com/Alafasy/mp3/%03d%03d.mp3", surah, verse)
+	case 8:
+		return fmt.Sprintf("https://verses.quran.com/Minshawi/Mujawwad/mp3/%03d%03d.mp3", surah, verse)
+	case 9:
+		return fmt.Sprintf("https://verses.quran.com/Minshawi/Murattal/mp3/%03d%03d.mp3", surah, verse)
+	case 10:
+		return fmt.Sprintf("https://verses.quran.com/Shuraym/mp3/%03d%03d.mp3", surah, verse)
+	case 12:
+		return fmt.Sprintf("https://mirrors.quranicaudio.com/everyayah/Husary_Muallim_128kbps/%03d%03d.mp3", surah, verse)
+	default:
+		// Qari tanpa berkas per ayat tidak diberi URL. Sebelumnya fallback ke
+		// Alafasy membuat qari yang tidak dikenal memutar suara qari lain tanpa
+		// error; pemanggil (AyahRecitation) sudah menolaknya lebih dulu.
+		return ""
 	}
 }
 

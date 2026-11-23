@@ -11,6 +11,98 @@ import (
 	"qurafy-services/pkg/entitlement"
 )
 
+// TestCreateGroup_RangeStartFromJuz memastikan juz awal diterjemahkan ke posisi
+// surah/ayah pertama juz itu dan ikut tersimpan di record.
+func TestCreateGroup_RangeStartFromJuz(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+
+	group, err := svc.CreateGroup(context.Background(), CreateGroupInput{
+		HostUserID: "u-host", Name: "G", TargetDate: day(2026, 10, 6), StartJuz: 29,
+	})
+	if err != nil {
+		t.Fatalf("CreateGroup: %v", err)
+	}
+
+	rec := store.groups[group.ID]
+	if rec.RangeStartSurah != 67 || rec.RangeStartAyah != 1 {
+		t.Fatalf("range start = %d:%d, mau 67:1", rec.RangeStartSurah, rec.RangeStartAyah)
+	}
+	if group.ReadingRangeStart == nil || group.ReadingRangeStart.Surah != 67 || group.ReadingRangeStart.Verse != 1 {
+		t.Fatalf("readingRangeStart wire = %+v, mau Al-Mulk 1", group.ReadingRangeStart)
+	}
+}
+
+// TestCreateGroup_RangeStartFromSurah memastikan surah awal diterjemahkan ke
+// ayat 1 surah itu.
+func TestCreateGroup_RangeStartFromSurah(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+
+	group, err := svc.CreateGroup(context.Background(), CreateGroupInput{
+		HostUserID: "u-host", Name: "G", TargetDate: day(2026, 10, 6), StartSurah: 78,
+	})
+	if err != nil {
+		t.Fatalf("CreateGroup: %v", err)
+	}
+
+	rec := store.groups[group.ID]
+	if rec.RangeStartSurah != 78 || rec.RangeStartAyah != 1 {
+		t.Fatalf("range start = %d:%d, mau 78:1", rec.RangeStartSurah, rec.RangeStartAyah)
+	}
+}
+
+// TestCreateGroup_RejectsInvalidRange memastikan batas juz 29 dan surah 78
+// (An-Naba), serta larangan mengisi keduanya, ditegakkan.
+func TestCreateGroup_RejectsInvalidRange(t *testing.T) {
+	cases := []struct {
+		name       string
+		juz, surah int
+	}{
+		{"juz too high", 30, 0},
+		{"surah too high", 0, 79},
+		{"both set", 1, 1},
+		{"negative juz", -1, 0},
+		{"negative surah", 0, -1},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, store := newTestService(entitlement.TierFree)
+
+			_, err := svc.CreateGroup(context.Background(), CreateGroupInput{
+				HostUserID: "u-host", Name: "G", TargetDate: day(2026, 10, 6),
+				StartJuz: tc.juz, StartSurah: tc.surah,
+			})
+			if err == nil {
+				t.Fatal("range tak valid diterima")
+			}
+			if got := apperror.As(err).Code; got != "GROUP_RANGE_INVALID" {
+				t.Fatalf("code = %q, mau GROUP_RANGE_INVALID", got)
+			}
+			if len(store.groups) != 0 {
+				t.Fatalf("grup terbuat meski range tak valid: %d", len(store.groups))
+			}
+		})
+	}
+}
+
+// TestCreateGroup_DefaultsToWholeMushaf memastikan tanpa startJuz/startSurah
+// grup tetap membaca seluruh mushaf (1:1).
+func TestCreateGroup_DefaultsToWholeMushaf(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+
+	group, err := svc.CreateGroup(context.Background(), CreateGroupInput{
+		HostUserID: "u-host", Name: "G", TargetDate: day(2026, 10, 6),
+	})
+	if err != nil {
+		t.Fatalf("CreateGroup: %v", err)
+	}
+
+	rec := store.groups[group.ID]
+	if rec.RangeStartSurah != 1 || rec.RangeStartAyah != 1 {
+		t.Fatalf("range start = %d:%d, mau 1:1", rec.RangeStartSurah, rec.RangeStartAyah)
+	}
+}
+
 // TestCreateGroup_DefaultsModeAndTimezone memastikan mode kosong → estafet dan
 // timezone kosong → Asia/Jakarta (default lokasi app, timeutil.DefaultLocation).
 func TestCreateGroup_DefaultsModeAndTimezone(t *testing.T) {

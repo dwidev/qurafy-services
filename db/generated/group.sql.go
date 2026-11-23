@@ -13,9 +13,9 @@ import (
 
 const acceptMembership = `-- name: AcceptMembership :one
 UPDATE group_members
-SET membership_status = 'active', joined_at = now(), invited_at = NULL
+SET membership_status = 'active', joined_at = now(), invited_at = NULL, active_slot = true
 WHERE group_id = $1 AND user_id = $2 AND membership_status = 'pending'
-RETURNING id, group_id, user_id, role, progress_visible, membership_status, joined_at, invited_at, left_at
+RETURNING id, group_id, user_id, role, progress_visible, membership_status, joined_at, invited_at, left_at, active_slot
 `
 
 type AcceptMembershipParams struct {
@@ -36,6 +36,7 @@ func (q *Queries) AcceptMembership(ctx context.Context, arg AcceptMembershipPara
 		&i.JoinedAt,
 		&i.InvitedAt,
 		&i.LeftAt,
+		&i.ActiveSlot,
 	)
 	return i, err
 }
@@ -63,19 +64,69 @@ func (q *Queries) CloseGroupInvite(ctx context.Context, id pgtype.UUID) (GroupIn
 	return i, err
 }
 
-const completeKhatamGroupIfFinished = `-- name: CompleteKhatamGroupIfFinished :execrows
-UPDATE khatam_groups g
-SET status = 'completed', updated_at = now()
-WHERE g.id = $1
-  AND g.status = 'active'
-  AND EXISTS (
-      SELECT 1 FROM group_relay_slots s
-      WHERE s.group_id = g.id
-  )
-  AND NOT EXISTS (
-      SELECT 1 FROM group_relay_slots s
-      WHERE s.group_id = g.id AND s.status <> 'done'
-  )
+const completeKhatamGroupAtTargetDate = `-- name: CompleteKhatamGroupAtTargetDate :one
+WITH closed AS (
+    UPDATE khatam_groups g
+    SET status = 'completed', updated_at = now()
+    WHERE g.id = $1
+      AND g.status = 'active'
+      AND g.target_date < $2
+    RETURNING g.id
+), cleared AS (
+    UPDATE group_members m
+    SET active_slot = false
+    WHERE m.group_id IN (SELECT id FROM closed)
+      AND m.membership_status = 'active'
+), dropped AS (
+    DELETE FROM group_members m
+    WHERE m.group_id IN (SELECT id FROM closed)
+      AND m.membership_status = 'pending'
+)
+SELECT EXISTS (SELECT 1 FROM closed) AS completed
+`
+
+type CompleteKhatamGroupAtTargetDateParams struct {
+	ID    pgtype.UUID
+	Today pgtype.Date
+}
+
+// Penutupan lazy saat targetDate sudah lewat (D5): grup berhenti 'active' walau
+// masih ada porsi missed, supaya tidak menggantung selamanya di slot grup aktif.
+// Efek samping sama dengan CompleteKhatamGroupIfFinished: slot dilepas, pending
+// dibuang. Tanpa syarat "semua porsi done".
+func (q *Queries) CompleteKhatamGroupAtTargetDate(ctx context.Context, arg CompleteKhatamGroupAtTargetDateParams) (bool, error) {
+	row := q.db.QueryRow(ctx, completeKhatamGroupAtTargetDate, arg.ID, arg.Today)
+	var completed bool
+	err := row.Scan(&completed)
+	return completed, err
+}
+
+const completeKhatamGroupIfFinished = `-- name: CompleteKhatamGroupIfFinished :one
+WITH closed AS (
+    UPDATE khatam_groups g
+    SET status = 'completed', updated_at = now()
+    WHERE g.id = $1
+      AND g.status = 'active'
+      AND EXISTS (
+          SELECT 1 FROM group_relay_slots s
+          WHERE s.group_id = g.id
+      )
+      AND NOT EXISTS (
+          SELECT 1 FROM group_relay_slots s
+          WHERE s.group_id = g.id AND s.status <> 'done'
+      )
+    RETURNING g.id
+), cleared AS (
+    UPDATE group_members m
+    SET active_slot = false
+    WHERE m.group_id IN (SELECT id FROM closed)
+      AND m.membership_status = 'active'
+), dropped AS (
+    DELETE FROM group_members m
+    WHERE m.group_id IN (SELECT id FROM closed)
+      AND m.membership_status = 'pending'
+)
+SELECT EXISTS (SELECT 1 FROM closed) AS completed
 `
 
 // Transisi sekali jalan menuju 'completed' (E0, khatam-group.md §10.4).
@@ -83,14 +134,16 @@ WHERE g.id = $1
 // porsi yang belum 'done' — sehingga tick berulang atau dua sesi bersamaan
 // tidak menghasilkan dua transisi. Syarat "ada minimal satu porsi" penting:
 // tanpa itu, grup yang belum pernah di-start (nol porsi) akan ikut ditandai
-// selesai karena NOT EXISTS-nya kosong. Baris terpengaruh (0 atau 1) dipakai
-// pemanggil sebagai penanda "baru saja selesai".
-func (q *Queries) CompleteKhatamGroupIfFinished(ctx context.Context, id pgtype.UUID) (int64, error) {
-	result, err := q.db.Exec(ctx, completeKhatamGroupIfFinished, id)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+// selesai karena NOT EXISTS-nya kosong.
+//
+// Transisi ikut melepas slot grup aktif tiap anggota (active_slot=false) agar
+// mereka bisa membuat/bergabung grup baru, tanpa mengubah membership_status
+// sehingga roster & progres riwayat tetap utuh. Undangan pending dibuang (D8).
+func (q *Queries) CompleteKhatamGroupIfFinished(ctx context.Context, id pgtype.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, completeKhatamGroupIfFinished, id)
+	var completed bool
+	err := row.Scan(&completed)
+	return completed, err
 }
 
 const countActiveGroupsHostedByUser = `-- name: CountActiveGroupsHostedByUser :one
@@ -481,7 +534,7 @@ const createGroupMember = `-- name: CreateGroupMember :one
 
 INSERT INTO group_members (group_id, user_id, role, progress_visible)
 VALUES ($1, $2, $3, $4)
-RETURNING id, group_id, user_id, role, progress_visible, membership_status, joined_at, invited_at, left_at
+RETURNING id, group_id, user_id, role, progress_visible, membership_status, joined_at, invited_at, left_at, active_slot
 `
 
 type CreateGroupMemberParams struct {
@@ -512,6 +565,7 @@ func (q *Queries) CreateGroupMember(ctx context.Context, arg CreateGroupMemberPa
 		&i.JoinedAt,
 		&i.InvitedAt,
 		&i.LeftAt,
+		&i.ActiveSlot,
 	)
 	return i, err
 }
@@ -520,19 +574,22 @@ const createKhatamGroup = `-- name: CreateKhatamGroup :one
 
 
 INSERT INTO khatam_groups (
-    host_user_id, name, mode, host_timezone, start_date, target_date, is_scheduled
-) VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING id, host_user_id, name, mode, host_timezone, start_date, target_date, is_started, is_scheduled, target_start_surah, target_start_ayah, target_end_surah, target_end_ayah, status, created_at, updated_at, last_activity_at
+    host_user_id, name, mode, host_timezone, start_date, target_date, is_scheduled,
+    range_start_surah, range_start_ayah
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+RETURNING id, host_user_id, name, mode, host_timezone, start_date, target_date, is_started, is_scheduled, range_start_surah, range_start_ayah, target_start_surah, target_start_ayah, target_end_surah, target_end_ayah, status, created_at, updated_at, last_activity_at
 `
 
 type CreateKhatamGroupParams struct {
-	HostUserID   pgtype.UUID
-	Name         string
-	Mode         string
-	HostTimezone string
-	StartDate    pgtype.Date
-	TargetDate   pgtype.Date
-	IsScheduled  bool
+	HostUserID      pgtype.UUID
+	Name            string
+	Mode            string
+	HostTimezone    string
+	StartDate       pgtype.Date
+	TargetDate      pgtype.Date
+	IsScheduled     bool
+	RangeStartSurah int32
+	RangeStartAyah  int32
 }
 
 // Khatam Groups (Khatam Bareng, mode estafet). Wire shape & aturan:
@@ -549,6 +606,8 @@ func (q *Queries) CreateKhatamGroup(ctx context.Context, arg CreateKhatamGroupPa
 		arg.StartDate,
 		arg.TargetDate,
 		arg.IsScheduled,
+		arg.RangeStartSurah,
+		arg.RangeStartAyah,
 	)
 	var i KhatamGroup
 	err := row.Scan(
@@ -561,6 +620,8 @@ func (q *Queries) CreateKhatamGroup(ctx context.Context, arg CreateKhatamGroupPa
 		&i.TargetDate,
 		&i.IsStarted,
 		&i.IsScheduled,
+		&i.RangeStartSurah,
+		&i.RangeStartAyah,
 		&i.TargetStartSurah,
 		&i.TargetStartAyah,
 		&i.TargetEndSurah,
@@ -576,7 +637,7 @@ func (q *Queries) CreateKhatamGroup(ctx context.Context, arg CreateKhatamGroupPa
 const createPendingMember = `-- name: CreatePendingMember :one
 INSERT INTO group_members (group_id, user_id, role, progress_visible, membership_status, invited_at)
 VALUES ($1, $2, 'member', $3, 'pending', $4)
-RETURNING id, group_id, user_id, role, progress_visible, membership_status, joined_at, invited_at, left_at
+RETURNING id, group_id, user_id, role, progress_visible, membership_status, joined_at, invited_at, left_at, active_slot
 `
 
 type CreatePendingMemberParams struct {
@@ -604,6 +665,7 @@ func (q *Queries) CreatePendingMember(ctx context.Context, arg CreatePendingMemb
 		&i.JoinedAt,
 		&i.InvitedAt,
 		&i.LeftAt,
+		&i.ActiveSlot,
 	)
 	return i, err
 }
@@ -644,10 +706,13 @@ func (q *Queries) CreateRelaySlots(ctx context.Context, arg CreateRelaySlotsPara
 }
 
 const deleteFutureRelaySlots = `-- name: DeleteFutureRelaySlots :execrows
-DELETE FROM group_relay_slots
-WHERE group_id = $1
-  AND scheduled_date > $2::date
-  AND status <> 'done'
+DELETE FROM group_relay_slots s
+WHERE s.group_id = $1
+  AND s.scheduled_date > $2::date
+  AND s.status <> 'done'
+  AND NOT EXISTS (
+      SELECT 1 FROM reading_sessions rs WHERE rs.relay_slot_id = s.id
+  )
 `
 
 type DeleteFutureRelaySlotsParams struct {
@@ -657,9 +722,15 @@ type DeleteFutureRelaySlotsParams struct {
 
 // Menghapus porsi BELUM SELESAI yang jatuh SETELAH tanggal tertentu, dipakai
 // saat grid porsi dibangun ulang ketika komposisi anggota berubah (BR-GROUP-10).
-// Porsi 'done' (kontribusi historis) TIDAK pernah dihapus. Porsi 'scheduled'
-// (belum diambil) dan 'taken' (sudah diambil, belum tentu dibaca) IKUT dihapus
-// karena slot masa depan belum punya bacaan berjalan.
+// Porsi 'done' (kontribusi historis) TIDAK pernah dihapus.
+//
+// Porsi yang SUDAH PUNYA sesi baca juga tidak pernah dihapus, apa pun statusnya.
+// Status bukan penanda aman untuk dibuang: porsi hanya menjadi 'done' ketika
+// sesi menutup SELURUH ayatnya, jadi pembacaan sebagian meninggalkan sesi
+// sungguhan pada porsi yang masih 'scheduled'/'taken'. Menghapusnya dulu
+// menghilangkan sesi itu lewat ON DELETE CASCADE sementara rollup harian tetap
+// menyimpan detiknya — total analytics lalu menunjuk bacaan yang tak ada lagi.
+// Keberadaan sesi, bukan status, yang menentukan porsi itu aman dibuang.
 func (q *Queries) DeleteFutureRelaySlots(ctx context.Context, arg DeleteFutureRelaySlotsParams) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteFutureRelaySlots, arg.GroupID, arg.AfterDate)
 	if err != nil {
@@ -760,10 +831,13 @@ func (q *Queries) FindActiveInviteByGroup(ctx context.Context, groupID pgtype.UU
 }
 
 const findActiveMembership = `-- name: FindActiveMembership :one
-SELECT id, group_id, user_id, role, progress_visible, membership_status, joined_at, invited_at, left_at FROM group_members
-WHERE user_id = $1 AND membership_status = 'active'
+SELECT id, group_id, user_id, role, progress_visible, membership_status, joined_at, invited_at, left_at, active_slot FROM group_members
+WHERE user_id = $1 AND membership_status = 'active' AND active_slot
 `
 
+// "Grup aktif" = keanggotaan aktif DAN masih memegang slot aktif. Grup yang
+// sudah completed menyimpan barisnya sebagai active (roster/progres utuh),
+// tetapi active_slot=false sehingga tidak lagi muncul di /groups/me.
 func (q *Queries) FindActiveMembership(ctx context.Context, userID pgtype.UUID) (GroupMember, error) {
 	row := q.db.QueryRow(ctx, findActiveMembership, userID)
 	var i GroupMember
@@ -777,12 +851,13 @@ func (q *Queries) FindActiveMembership(ctx context.Context, userID pgtype.UUID) 
 		&i.JoinedAt,
 		&i.InvitedAt,
 		&i.LeftAt,
+		&i.ActiveSlot,
 	)
 	return i, err
 }
 
 const findGroupHistoryForUser = `-- name: FindGroupHistoryForUser :one
-SELECT g.id, g.host_user_id, g.name, g.mode, g.host_timezone, g.start_date, g.target_date, g.is_started, g.is_scheduled, g.target_start_surah, g.target_start_ayah, g.target_end_surah, g.target_end_ayah, g.status, g.created_at, g.updated_at, g.last_activity_at, m.membership_status, m.role AS member_role
+SELECT g.id, g.host_user_id, g.name, g.mode, g.host_timezone, g.start_date, g.target_date, g.is_started, g.is_scheduled, g.range_start_surah, g.range_start_ayah, g.target_start_surah, g.target_start_ayah, g.target_end_surah, g.target_end_ayah, g.status, g.created_at, g.updated_at, g.last_activity_at, m.membership_status, m.role AS member_role
 FROM group_members m
 JOIN khatam_groups g ON g.id = m.group_id
 WHERE m.user_id = $1 AND g.id = $2
@@ -803,6 +878,8 @@ type FindGroupHistoryForUserRow struct {
 	TargetDate       pgtype.Date
 	IsStarted        bool
 	IsScheduled      bool
+	RangeStartSurah  int32
+	RangeStartAyah   int32
 	TargetStartSurah pgtype.Int4
 	TargetStartAyah  pgtype.Int4
 	TargetEndSurah   pgtype.Int4
@@ -828,6 +905,8 @@ func (q *Queries) FindGroupHistoryForUser(ctx context.Context, arg FindGroupHist
 		&i.TargetDate,
 		&i.IsStarted,
 		&i.IsScheduled,
+		&i.RangeStartSurah,
+		&i.RangeStartAyah,
 		&i.TargetStartSurah,
 		&i.TargetStartAyah,
 		&i.TargetEndSurah,
@@ -843,7 +922,7 @@ func (q *Queries) FindGroupHistoryForUser(ctx context.Context, arg FindGroupHist
 }
 
 const findGroupReadingSessionsByGroup = `-- name: FindGroupReadingSessionsByGroup :many
-SELECT id, schedule_id, scope, group_id, relay_slot_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at
+SELECT id, schedule_id, scope, group_id, relay_slot_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, reading_source, created_at
 FROM reading_sessions
 WHERE group_id = $1
 ORDER BY started_at ASC, created_at ASC
@@ -871,6 +950,7 @@ func (q *Queries) FindGroupReadingSessionsByGroup(ctx context.Context, groupID p
 			&i.EndedAt,
 			&i.DurationSeconds,
 			&i.RequestID,
+			&i.ReadingSource,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err
@@ -884,7 +964,7 @@ func (q *Queries) FindGroupReadingSessionsByGroup(ctx context.Context, groupID p
 }
 
 const findGroupReadingSessionsByGroupRange = `-- name: FindGroupReadingSessionsByGroupRange :many
-SELECT id, schedule_id, scope, group_id, relay_slot_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at
+SELECT id, schedule_id, scope, group_id, relay_slot_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, reading_source, created_at
 FROM reading_sessions
 WHERE group_id = $1
   AND started_at >= $2::timestamptz
@@ -922,6 +1002,7 @@ func (q *Queries) FindGroupReadingSessionsByGroupRange(ctx context.Context, arg 
 			&i.EndedAt,
 			&i.DurationSeconds,
 			&i.RequestID,
+			&i.ReadingSource,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err
@@ -935,7 +1016,7 @@ func (q *Queries) FindGroupReadingSessionsByGroupRange(ctx context.Context, arg 
 }
 
 const findGroupReadingSessionsBySlot = `-- name: FindGroupReadingSessionsBySlot :many
-SELECT id, schedule_id, scope, group_id, relay_slot_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at
+SELECT id, schedule_id, scope, group_id, relay_slot_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, reading_source, created_at
 FROM reading_sessions
 WHERE group_id = $1 AND relay_slot_id = $2
 ORDER BY started_at ASC, created_at ASC
@@ -969,6 +1050,7 @@ func (q *Queries) FindGroupReadingSessionsBySlot(ctx context.Context, arg FindGr
 			&i.EndedAt,
 			&i.DurationSeconds,
 			&i.RequestID,
+			&i.ReadingSource,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err
@@ -1002,7 +1084,7 @@ func (q *Queries) FindInviteByCode(ctx context.Context, code string) (GroupInvit
 }
 
 const findKhatamGroupByID = `-- name: FindKhatamGroupByID :one
-SELECT id, host_user_id, name, mode, host_timezone, start_date, target_date, is_started, is_scheduled, target_start_surah, target_start_ayah, target_end_surah, target_end_ayah, status, created_at, updated_at, last_activity_at FROM khatam_groups WHERE id = $1
+SELECT id, host_user_id, name, mode, host_timezone, start_date, target_date, is_started, is_scheduled, range_start_surah, range_start_ayah, target_start_surah, target_start_ayah, target_end_surah, target_end_ayah, status, created_at, updated_at, last_activity_at FROM khatam_groups WHERE id = $1
 `
 
 func (q *Queries) FindKhatamGroupByID(ctx context.Context, id pgtype.UUID) (KhatamGroup, error) {
@@ -1018,6 +1100,8 @@ func (q *Queries) FindKhatamGroupByID(ctx context.Context, id pgtype.UUID) (Khat
 		&i.TargetDate,
 		&i.IsStarted,
 		&i.IsScheduled,
+		&i.RangeStartSurah,
+		&i.RangeStartAyah,
 		&i.TargetStartSurah,
 		&i.TargetStartAyah,
 		&i.TargetEndSurah,
@@ -1031,7 +1115,7 @@ func (q *Queries) FindKhatamGroupByID(ctx context.Context, id pgtype.UUID) (Khat
 }
 
 const findKhatamGroupByIDForUpdate = `-- name: FindKhatamGroupByIDForUpdate :one
-SELECT id, host_user_id, name, mode, host_timezone, start_date, target_date, is_started, is_scheduled, target_start_surah, target_start_ayah, target_end_surah, target_end_ayah, status, created_at, updated_at, last_activity_at FROM khatam_groups WHERE id = $1 FOR UPDATE
+SELECT id, host_user_id, name, mode, host_timezone, start_date, target_date, is_started, is_scheduled, range_start_surah, range_start_ayah, target_start_surah, target_start_ayah, target_end_surah, target_end_ayah, status, created_at, updated_at, last_activity_at FROM khatam_groups WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) FindKhatamGroupByIDForUpdate(ctx context.Context, id pgtype.UUID) (KhatamGroup, error) {
@@ -1047,6 +1131,8 @@ func (q *Queries) FindKhatamGroupByIDForUpdate(ctx context.Context, id pgtype.UU
 		&i.TargetDate,
 		&i.IsStarted,
 		&i.IsScheduled,
+		&i.RangeStartSurah,
+		&i.RangeStartAyah,
 		&i.TargetStartSurah,
 		&i.TargetStartAyah,
 		&i.TargetEndSurah,
@@ -1117,7 +1203,7 @@ func (q *Queries) FindMemberRow(ctx context.Context, arg FindMemberRowParams) ([
 }
 
 const findMembership = `-- name: FindMembership :one
-SELECT id, group_id, user_id, role, progress_visible, membership_status, joined_at, invited_at, left_at FROM group_members
+SELECT id, group_id, user_id, role, progress_visible, membership_status, joined_at, invited_at, left_at, active_slot FROM group_members
 WHERE group_id = $1 AND user_id = $2
 `
 
@@ -1139,12 +1225,13 @@ func (q *Queries) FindMembership(ctx context.Context, arg FindMembershipParams) 
 		&i.JoinedAt,
 		&i.InvitedAt,
 		&i.LeftAt,
+		&i.ActiveSlot,
 	)
 	return i, err
 }
 
 const findPendingMembership = `-- name: FindPendingMembership :one
-SELECT id, group_id, user_id, role, progress_visible, membership_status, joined_at, invited_at, left_at FROM group_members
+SELECT id, group_id, user_id, role, progress_visible, membership_status, joined_at, invited_at, left_at, active_slot FROM group_members
 WHERE group_id = $1 AND user_id = $2 AND membership_status = 'pending'
 `
 
@@ -1166,6 +1253,7 @@ func (q *Queries) FindPendingMembership(ctx context.Context, arg FindPendingMemb
 		&i.JoinedAt,
 		&i.InvitedAt,
 		&i.LeftAt,
+		&i.ActiveSlot,
 	)
 	return i, err
 }
@@ -1241,11 +1329,11 @@ func (q *Queries) FindRelaySlotByIDForUpdate(ctx context.Context, arg FindRelayS
 const insertGroupReadingSession = `-- name: InsertGroupReadingSession :one
 INSERT INTO reading_sessions (
     id, scope, group_id, relay_slot_id, schedule_id, start_position, end_position,
-    started_at, ended_at, duration_seconds, request_id, created_at
+    started_at, ended_at, duration_seconds, request_id, reading_source, created_at
 ) VALUES (
-    $1, 'group', $2, $3, NULL, $4, $5, $6, $7, $8, $9, now()
+    $1, 'group', $2, $3, NULL, $4, $5, $6, $7, $8, $9, $10, now()
 )
-RETURNING id, schedule_id, scope, group_id, relay_slot_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, created_at
+RETURNING id, schedule_id, scope, group_id, relay_slot_id, start_position, end_position, started_at, ended_at, duration_seconds, request_id, reading_source, created_at
 `
 
 type InsertGroupReadingSessionParams struct {
@@ -1258,6 +1346,7 @@ type InsertGroupReadingSessionParams struct {
 	EndedAt         pgtype.Timestamptz
 	DurationSeconds pgtype.Int4
 	RequestID       pgtype.UUID
+	ReadingSource   string
 }
 
 // Sesi baca anggota grup. scope='group', terikat group_id + relay_slot_id,
@@ -1273,6 +1362,7 @@ func (q *Queries) InsertGroupReadingSession(ctx context.Context, arg InsertGroup
 		arg.EndedAt,
 		arg.DurationSeconds,
 		arg.RequestID,
+		arg.ReadingSource,
 	)
 	var i ReadingSession
 	err := row.Scan(
@@ -1287,6 +1377,7 @@ func (q *Queries) InsertGroupReadingSession(ctx context.Context, arg InsertGroup
 		&i.EndedAt,
 		&i.DurationSeconds,
 		&i.RequestID,
+		&i.ReadingSource,
 		&i.CreatedAt,
 	)
 	return i, err
@@ -1294,7 +1385,7 @@ func (q *Queries) InsertGroupReadingSession(ctx context.Context, arg InsertGroup
 
 const leaveGroup = `-- name: LeaveGroup :exec
 UPDATE group_members
-SET membership_status = 'left', left_at = now()
+SET membership_status = 'left', left_at = now(), active_slot = false
 WHERE group_id = $1 AND user_id = $2 AND membership_status = 'active'
 `
 
@@ -1434,7 +1525,7 @@ func (q *Queries) ListActiveMemberRowsByGroupIDs(ctx context.Context, groupIds [
 }
 
 const listActiveMembersByGroup = `-- name: ListActiveMembersByGroup :many
-SELECT id, group_id, user_id, role, progress_visible, membership_status, joined_at, invited_at, left_at FROM group_members
+SELECT id, group_id, user_id, role, progress_visible, membership_status, joined_at, invited_at, left_at, active_slot FROM group_members
 WHERE group_id = $1 AND membership_status = 'active'
 ORDER BY joined_at ASC
 `
@@ -1458,6 +1549,7 @@ func (q *Queries) ListActiveMembersByGroup(ctx context.Context, groupID pgtype.U
 			&i.JoinedAt,
 			&i.InvitedAt,
 			&i.LeftAt,
+			&i.ActiveSlot,
 		); err != nil {
 			return nil, err
 		}
@@ -1470,7 +1562,7 @@ func (q *Queries) ListActiveMembersByGroup(ctx context.Context, groupID pgtype.U
 }
 
 const listActiveStartedGroups = `-- name: ListActiveStartedGroups :many
-SELECT id, host_user_id, name, mode, host_timezone, start_date, target_date, is_started, is_scheduled, target_start_surah, target_start_ayah, target_end_surah, target_end_ayah, status, created_at, updated_at, last_activity_at FROM khatam_groups
+SELECT id, host_user_id, name, mode, host_timezone, start_date, target_date, is_started, is_scheduled, range_start_surah, range_start_ayah, target_start_surah, target_start_ayah, target_end_surah, target_end_ayah, status, created_at, updated_at, last_activity_at FROM khatam_groups
 WHERE status = 'active'
   AND is_started = true
 ORDER BY id
@@ -1499,6 +1591,8 @@ func (q *Queries) ListActiveStartedGroups(ctx context.Context, limit int32) ([]K
 			&i.TargetDate,
 			&i.IsStarted,
 			&i.IsScheduled,
+			&i.RangeStartSurah,
+			&i.RangeStartAyah,
 			&i.TargetStartSurah,
 			&i.TargetStartAyah,
 			&i.TargetEndSurah,
@@ -1652,7 +1746,7 @@ func (q *Queries) ListDoneDatesByGroup(ctx context.Context, groupID pgtype.UUID)
 
 const listGroupHistoryForUser = `-- name: ListGroupHistoryForUser :many
 
-SELECT g.id, g.host_user_id, g.name, g.mode, g.host_timezone, g.start_date, g.target_date, g.is_started, g.is_scheduled, g.target_start_surah, g.target_start_ayah, g.target_end_surah, g.target_end_ayah, g.status, g.created_at, g.updated_at, g.last_activity_at, m.membership_status, m.role AS member_role
+SELECT g.id, g.host_user_id, g.name, g.mode, g.host_timezone, g.start_date, g.target_date, g.is_started, g.is_scheduled, g.range_start_surah, g.range_start_ayah, g.target_start_surah, g.target_start_ayah, g.target_end_surah, g.target_end_ayah, g.status, g.created_at, g.updated_at, g.last_activity_at, m.membership_status, m.role AS member_role
 FROM group_members m
 JOIN khatam_groups g ON g.id = m.group_id
 WHERE m.user_id = $1
@@ -1670,6 +1764,8 @@ type ListGroupHistoryForUserRow struct {
 	TargetDate       pgtype.Date
 	IsStarted        bool
 	IsScheduled      bool
+	RangeStartSurah  int32
+	RangeStartAyah   int32
 	TargetStartSurah pgtype.Int4
 	TargetStartAyah  pgtype.Int4
 	TargetEndSurah   pgtype.Int4
@@ -1704,6 +1800,8 @@ func (q *Queries) ListGroupHistoryForUser(ctx context.Context, userID pgtype.UUI
 			&i.TargetDate,
 			&i.IsStarted,
 			&i.IsScheduled,
+			&i.RangeStartSurah,
+			&i.RangeStartAyah,
 			&i.TargetStartSurah,
 			&i.TargetStartAyah,
 			&i.TargetEndSurah,
@@ -1856,56 +1954,6 @@ func (q *Queries) ListGroupProgressPoints(ctx context.Context, arg ListGroupProg
 	for rows.Next() {
 		var i ListGroupProgressPointsRow
 		if err := rows.Scan(&i.ScheduledDate, &i.Done); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listIdleActiveGroups = `-- name: ListIdleActiveGroups :many
-SELECT id, host_user_id, name, mode, host_timezone, start_date, target_date, is_started, is_scheduled, target_start_surah, target_start_ayah, target_end_surah, target_end_ayah, status, created_at, updated_at, last_activity_at FROM khatam_groups
-WHERE status = 'active'
-  AND last_activity_at < $1
-LIMIT $2
-`
-
-type ListIdleActiveGroupsParams struct {
-	LastActivityAt pgtype.Timestamptz
-	Limit          int32
-}
-
-func (q *Queries) ListIdleActiveGroups(ctx context.Context, arg ListIdleActiveGroupsParams) ([]KhatamGroup, error) {
-	rows, err := q.db.Query(ctx, listIdleActiveGroups, arg.LastActivityAt, arg.Limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []KhatamGroup
-	for rows.Next() {
-		var i KhatamGroup
-		if err := rows.Scan(
-			&i.ID,
-			&i.HostUserID,
-			&i.Name,
-			&i.Mode,
-			&i.HostTimezone,
-			&i.StartDate,
-			&i.TargetDate,
-			&i.IsStarted,
-			&i.IsScheduled,
-			&i.TargetStartSurah,
-			&i.TargetStartAyah,
-			&i.TargetEndSurah,
-			&i.TargetEndAyah,
-			&i.Status,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.LastActivityAt,
-		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -2378,41 +2426,6 @@ func (q *Queries) ListPendingMemberRows(ctx context.Context, groupID pgtype.UUID
 	return items, nil
 }
 
-const listRelaySlotHoldersByGroup = `-- name: ListRelaySlotHoldersByGroup :many
-SELECT id, assignee_id
-FROM group_relay_slots
-WHERE group_id = $1 AND assignee_id IS NOT NULL
-`
-
-type ListRelaySlotHoldersByGroupRow struct {
-	ID         pgtype.UUID
-	AssigneeID pgtype.UUID
-}
-
-// Pasangan (slot_id, assignee_id) untuk seluruh porsi satu grup yang PUNYA
-// pemegang. Dipakai GroupSessionHistory untuk mengatribusikan sesi ke anggotanya
-// tanpa menarik seluruh kolom porsi — hanya id + assignee, dan filter
-// assignee_id IS NOT NULL dilakukan di database, bukan di memori.
-func (q *Queries) ListRelaySlotHoldersByGroup(ctx context.Context, groupID pgtype.UUID) ([]ListRelaySlotHoldersByGroupRow, error) {
-	rows, err := q.db.Query(ctx, listRelaySlotHoldersByGroup, groupID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListRelaySlotHoldersByGroupRow
-	for rows.Next() {
-		var i ListRelaySlotHoldersByGroupRow
-		if err := rows.Scan(&i.ID, &i.AssigneeID); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listRelaySlotsByGroup = `-- name: ListRelaySlotsByGroup :many
 SELECT id, group_id, assignee_id, day_number, scheduled_date, slot_start, slot_end, start_surah, start_ayah, end_surah, end_ayah, status, open_for_relay, completed_at, created_at, updated_at FROM group_relay_slots
 WHERE group_id = $1
@@ -2753,6 +2766,7 @@ const listUserIDsWithActiveMembership = `-- name: ListUserIDsWithActiveMembershi
 SELECT user_id FROM group_members
 WHERE user_id = ANY($1::uuid[])
   AND membership_status = 'active'
+  AND active_slot
 `
 
 // Dari sekumpulan userID kandidat, kembalikan yang SEDANG aktif di grup mana pun.
@@ -2871,9 +2885,9 @@ func (q *Queries) PromoteOldestMemberToHost(ctx context.Context, groupID pgtype.
 
 const reactivateMembership = `-- name: ReactivateMembership :one
 UPDATE group_members
-SET membership_status = 'active', joined_at = now(), left_at = NULL, invited_at = NULL
+SET membership_status = 'active', joined_at = now(), left_at = NULL, invited_at = NULL, active_slot = true
 WHERE group_id = $1 AND user_id = $2 AND membership_status = 'left'
-RETURNING id, group_id, user_id, role, progress_visible, membership_status, joined_at, invited_at, left_at
+RETURNING id, group_id, user_id, role, progress_visible, membership_status, joined_at, invited_at, left_at, active_slot
 `
 
 type ReactivateMembershipParams struct {
@@ -2897,6 +2911,7 @@ func (q *Queries) ReactivateMembership(ctx context.Context, arg ReactivateMember
 		&i.JoinedAt,
 		&i.InvitedAt,
 		&i.LeftAt,
+		&i.ActiveSlot,
 	)
 	return i, err
 }
@@ -2989,7 +3004,7 @@ WHERE u.name ILIKE '%' || $1 || '%'
   AND u.id <> ALL($2::uuid[])
   AND NOT EXISTS (
       SELECT 1 FROM group_members m
-      WHERE m.user_id = u.id AND m.membership_status = 'active'
+      WHERE m.user_id = u.id AND m.membership_status = 'active' AND m.active_slot
   )
 ORDER BY u.name ASC
 LIMIT $3
@@ -3011,8 +3026,12 @@ type SearchUsersForInviteRow struct {
 // User search (invite manual)
 // ---------------------------------------------------------------------------
 // Kandidat undang manual. Dikecualikan: pemanggil + ID yang diminta klien, DAN
-// pengguna yang sedang aktif di grup mana pun (satu grup aktif per pengguna, §1)
-// — mereka tak akan bisa bergabung, jadi jangan ditawarkan.
+// pengguna yang sedang menempati slot grup aktif (satu grup aktif per pengguna,
+// §1) — mereka tak akan bisa bergabung, jadi jangan ditawarkan.
+//
+// Memakai active_slot, bukan membership_status: anggota grup completed tetap
+// berstatus 'active' demi roster/progres, tetapi active_slot=false sehingga
+// mereka sudah bebas bergabung dengan grup baru.
 func (q *Queries) SearchUsersForInvite(ctx context.Context, arg SearchUsersForInviteParams) ([]SearchUsersForInviteRow, error) {
 	rows, err := q.db.Query(ctx, searchUsersForInvite, arg.Query, arg.ExcludeIds, arg.Limit)
 	if err != nil {
@@ -3079,7 +3098,7 @@ const startKhatamGroup = `-- name: StartKhatamGroup :one
 UPDATE khatam_groups
 SET is_started = true, updated_at = now()
 WHERE id = $1 AND is_started = false
-RETURNING id, host_user_id, name, mode, host_timezone, start_date, target_date, is_started, is_scheduled, target_start_surah, target_start_ayah, target_end_surah, target_end_ayah, status, created_at, updated_at, last_activity_at
+RETURNING id, host_user_id, name, mode, host_timezone, start_date, target_date, is_started, is_scheduled, range_start_surah, range_start_ayah, target_start_surah, target_start_ayah, target_end_surah, target_end_ayah, status, created_at, updated_at, last_activity_at
 `
 
 func (q *Queries) StartKhatamGroup(ctx context.Context, id pgtype.UUID) (KhatamGroup, error) {
@@ -3095,6 +3114,8 @@ func (q *Queries) StartKhatamGroup(ctx context.Context, id pgtype.UUID) (KhatamG
 		&i.TargetDate,
 		&i.IsStarted,
 		&i.IsScheduled,
+		&i.RangeStartSurah,
+		&i.RangeStartAyah,
 		&i.TargetStartSurah,
 		&i.TargetStartAyah,
 		&i.TargetEndSurah,
@@ -3114,7 +3135,7 @@ SET is_started = true,
     updated_at = now(),
     last_activity_at = now()
 WHERE id = $2 AND is_started = false
-RETURNING id, host_user_id, name, mode, host_timezone, start_date, target_date, is_started, is_scheduled, target_start_surah, target_start_ayah, target_end_surah, target_end_ayah, status, created_at, updated_at, last_activity_at
+RETURNING id, host_user_id, name, mode, host_timezone, start_date, target_date, is_started, is_scheduled, range_start_surah, range_start_ayah, target_start_surah, target_start_ayah, target_end_surah, target_end_ayah, status, created_at, updated_at, last_activity_at
 `
 
 type StartKhatamGroupAtParams struct {
@@ -3135,6 +3156,8 @@ func (q *Queries) StartKhatamGroupAt(ctx context.Context, arg StartKhatamGroupAt
 		&i.TargetDate,
 		&i.IsStarted,
 		&i.IsScheduled,
+		&i.RangeStartSurah,
+		&i.RangeStartAyah,
 		&i.TargetStartSurah,
 		&i.TargetStartAyah,
 		&i.TargetEndSurah,
@@ -3158,8 +3181,8 @@ SELECT
         END
     ), 0)::bigint AS verses_read
 FROM group_relay_slots s
-LEFT JOIN verses vs ON vs.surah_id = s.start_surah AND vs.verse_number = s.start_ayah
-LEFT JOIN verses ve ON ve.surah_id = s.end_surah AND ve.verse_number = s.end_ayah
+LEFT JOIN quran.verses vs ON vs.surah_id = s.start_surah AND vs.verse_number = s.start_ayah
+LEFT JOIN quran.verses ve ON ve.surah_id = s.end_surah AND ve.verse_number = s.end_ayah
 WHERE s.group_id = $1 AND s.assignee_id IS NOT NULL
 GROUP BY s.assignee_id
 `
@@ -3262,7 +3285,7 @@ SET name = COALESCE($1, name),
     updated_at = now(),
     last_activity_at = now()
 WHERE id = $3
-RETURNING id, host_user_id, name, mode, host_timezone, start_date, target_date, is_started, is_scheduled, target_start_surah, target_start_ayah, target_end_surah, target_end_ayah, status, created_at, updated_at, last_activity_at
+RETURNING id, host_user_id, name, mode, host_timezone, start_date, target_date, is_started, is_scheduled, range_start_surah, range_start_ayah, target_start_surah, target_start_ayah, target_end_surah, target_end_ayah, status, created_at, updated_at, last_activity_at
 `
 
 type UpdateKhatamGroupIdentityParams struct {
@@ -3284,6 +3307,8 @@ func (q *Queries) UpdateKhatamGroupIdentity(ctx context.Context, arg UpdateKhata
 		&i.TargetDate,
 		&i.IsStarted,
 		&i.IsScheduled,
+		&i.RangeStartSurah,
+		&i.RangeStartAyah,
 		&i.TargetStartSurah,
 		&i.TargetStartAyah,
 		&i.TargetEndSurah,

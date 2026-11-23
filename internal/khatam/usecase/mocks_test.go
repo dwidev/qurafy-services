@@ -60,6 +60,46 @@ func (m *mockPlanRepo) FindActiveByUserID(ctx context.Context, userID string) (e
 	return entity.KhatamPlan{}, false, nil
 }
 
+func (m *mockPlanRepo) FindActiveByUserIDs(ctx context.Context, userIDs []string) (map[string]entity.KhatamPlan, error) {
+	plans := make(map[string]entity.KhatamPlan, len(userIDs))
+
+	for _, userID := range userIDs {
+		plan, found, err := m.FindActiveByUserID(ctx, userID)
+		if err != nil {
+			return nil, err
+		}
+		if found {
+			plans[userID] = plan
+		}
+	}
+
+	return plans, nil
+}
+
+func (m *mockPlanRepo) FindActivePlanLastPageByUserID(ctx context.Context, userID string) (entity.ActivePlanLastPage, bool, error) {
+	plan, found, err := m.FindActiveByUserID(ctx, userID)
+	if err != nil || !found {
+		return entity.ActivePlanLastPage{}, false, err
+	}
+	return entity.ActivePlanLastPage{
+		PlanID: plan.ID,
+	}, true, nil
+}
+
+func (m *mockPlanRepo) FindActivePlanLastPagesByUserIDs(ctx context.Context, userIDs []string) (map[string]entity.ActivePlanLastPage, error) {
+	results := make(map[string]entity.ActivePlanLastPage, len(userIDs))
+	for _, userID := range userIDs {
+		plan, found, err := m.FindActivePlanLastPageByUserID(ctx, userID)
+		if err != nil {
+			return nil, err
+		}
+		if found {
+			results[userID] = plan
+		}
+	}
+	return results, nil
+}
+
 func (m *mockPlanRepo) FindByID(ctx context.Context, id string) (entity.KhatamPlan, bool, error) {
 	if m.findByIDFn != nil {
 		return m.findByIDFn(ctx, id)
@@ -171,7 +211,7 @@ func (m *mockPlanRepo) HasAnyPlan(ctx context.Context, userID string) (bool, err
 type mockScheduleRepo struct {
 	createManyFn          func(ctx context.Context, schedules []entity.PlanSchedule) error
 	findByPlanIDFn        func(ctx context.Context, planID string) ([]entity.PlanSchedule, error)
-	findPaginatedFn       func(ctx context.Context, planID string, limit, offset int, status string) ([]entity.PlanSchedule, int, error)
+	findPaginatedFn       func(ctx context.Context, planID string, limit, offset int, status string, fromDate *time.Time) ([]entity.PlanSchedule, int, error)
 	findByIDFn            func(ctx context.Context, id string) (entity.PlanSchedule, bool, error)
 	findByIDForUserFn     func(ctx context.Context, id, userID string) (entity.PlanSchedule, bool, error)
 	ownerOfPlanFn         func(ctx context.Context, planID string) (string, bool, error)
@@ -188,6 +228,7 @@ type mockScheduleRepo struct {
 	pauseRangesFn         func(ctx context.Context, planID string) ([]entity.PauseRange, error)
 	maxDayNumberFn        func(ctx context.Context, planID string) (int, error)
 	lastKeptFn            func(ctx context.Context, planID string) (time.Time, bool, error)
+	findReflectionsFn     func(ctx context.Context, scheduleIDs []string) ([]entity.ScheduleReflection, error)
 }
 
 func (m *mockScheduleRepo) CreateMany(ctx context.Context, schedules []entity.PlanSchedule) error {
@@ -204,9 +245,9 @@ func (m *mockScheduleRepo) FindByPlanID(ctx context.Context, planID string) ([]e
 	return nil, nil
 }
 
-func (m *mockScheduleRepo) FindByPlanIDPaginated(ctx context.Context, planID string, limit, offset int, status string) ([]entity.PlanSchedule, int, error) {
+func (m *mockScheduleRepo) FindByPlanIDPaginated(ctx context.Context, planID string, limit, offset int, status string, fromDate *time.Time) ([]entity.PlanSchedule, int, error) {
 	if m.findPaginatedFn != nil {
-		return m.findPaginatedFn(ctx, planID, limit, offset, status)
+		return m.findPaginatedFn(ctx, planID, limit, offset, status, fromDate)
 	}
 	return nil, 0, nil
 }
@@ -659,6 +700,9 @@ func (m *mockScheduleRepo) FindReflectionByScheduleID(ctx context.Context, sched
 }
 
 func (m *mockScheduleRepo) FindReflectionsByScheduleIDs(ctx context.Context, scheduleIDs []string) ([]entity.ScheduleReflection, error) {
+	if m.findReflectionsFn != nil {
+		return m.findReflectionsFn(ctx, scheduleIDs)
+	}
 	return nil, nil
 }
 

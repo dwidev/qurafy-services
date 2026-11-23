@@ -54,6 +54,15 @@ func (s *Service) FanOutWeeklyRecap(ctx context.Context, now time.Time, limit in
 
 	nextSends := make([]repository.NextSendAt, 0, len(due))
 
+	// Resolve every reader's tier once for the whole batch, rather than one read
+	// per reader inside the loop. A tier that cannot be resolved in bulk falls
+	// back to Free, so an unreadable tier skips the reader rather than failing
+	// the pass — the same best-effort the single-reader path had.
+	tiers, tierErr := s.tiersFor(ctx, dueUserIDs(due))
+	if tierErr != nil {
+		tiers = map[string]entitlement.Tier{}
+	}
+
 	for _, preference := range due {
 		userID := preference.Preferences.UserID
 		loc := locationFor(preference.Schedule.Timezone)
@@ -70,15 +79,7 @@ func (s *Service) FanOutWeeklyRecap(ctx context.Context, now time.Time, limit in
 
 		nextSends = append(nextSends, repository.NextSendAt{UserID: userID, NextSendAt: nextAt})
 
-		tier, tierErr := s.tierFor(ctx, userID)
-		if tierErr != nil {
-			// A tier that cannot be read skips the reader rather than failing the
-			// pass: the next tick tries again, and one unreadable tier must not
-			// hold back every other recap.
-			continue
-		}
-
-		if tier != entitlement.TierPro {
+		if tiers[userID] != entitlement.TierPro {
 			continue
 		}
 
@@ -99,6 +100,24 @@ func (s *Service) FanOutWeeklyRecap(ctx context.Context, now time.Time, limit in
 	}
 
 	return summary, nil
+}
+
+// dueUserIDs extracts the readers from a due batch, each once and in order, so
+// the batched tier read is deterministic.
+func dueUserIDs(due []entity.ScheduledPreference) []string {
+	seen := make(map[string]struct{}, len(due))
+	userIDs := make([]string, 0, len(due))
+
+	for _, preference := range due {
+		if _, ok := seen[preference.Preferences.UserID]; ok {
+			continue
+		}
+
+		seen[preference.Preferences.UserID] = struct{}{}
+		userIDs = append(userIDs, preference.Preferences.UserID)
+	}
+
+	return userIDs
 }
 
 // emitWeeklyRecap writes one reader's recap row if the preceding week has

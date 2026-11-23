@@ -135,6 +135,61 @@ func (s *Service) ResolveTier(ctx context.Context, userID string) (entitlement.T
 	return entitlement.TierPro, nil
 }
 
+// ResolveTiers resolves a whole batch of readers' tiers, keyed by reader. It
+// reads the entitlement cache with a single MGet when the store offers it, so a
+// fan-out does not issue one Redis GET per reader. Cache misses fall through to
+// ResolveTier, which answers from the database and warms the cache, so the
+// batched path stays a strict superset of the single-reader path.
+func (s *Service) ResolveTiers(ctx context.Context, userIDs []string) (map[string]entitlement.Tier, error) {
+	tiers := make(map[string]entitlement.Tier, len(userIDs))
+
+	if len(userIDs) == 0 {
+		return tiers, nil
+	}
+
+	// Warm from the cache in one round-trip when possible.
+	if s.cache != nil {
+		if mgetter, ok := s.cache.(redispkg.MGetter); ok {
+			keys := make([]string, len(userIDs))
+
+			for index, userID := range userIDs {
+				keys[index] = entitlementCacheKey(userID)
+			}
+
+			values, err := mgetter.MGet(ctx, keys...)
+			if err == nil {
+				for index, userID := range userIDs {
+					switch strings.TrimSpace(values[index]) {
+					case string(entitlement.TierPro):
+						tiers[userID] = entitlement.TierPro
+					case string(entitlement.TierFree):
+						tiers[userID] = entitlement.TierFree
+					}
+				}
+			}
+			// A cache error is not an entitlement error: fall through and let
+			// ResolveTier answer from the database below.
+		}
+	}
+
+	// Resolve anything still unanswered, one reader at a time. This also warms
+	// the cache for the next pass.
+	for _, userID := range userIDs {
+		if _, ok := tiers[userID]; ok {
+			continue
+		}
+
+		tier, err := s.ResolveTier(ctx, userID)
+		if err != nil {
+			return nil, err
+		}
+
+		tiers[userID] = tier
+	}
+
+	return tiers, nil
+}
+
 func (s *Service) setTierCache(ctx context.Context, userID string, tier entitlement.Tier) error {
 	if s.cache == nil {
 		return nil

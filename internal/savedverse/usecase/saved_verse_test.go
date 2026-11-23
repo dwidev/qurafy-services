@@ -237,6 +237,12 @@ func TestSavedVerse_BookmarkUpsertAndUpdate(t *testing.T) {
 	if *updated.Note != "Catatan baru" {
 		t.Errorf("expected updated note, got %v", *updated.Note)
 	}
+
+	// The write path returns the full entity (verse text joined in the same
+	// statement), so the update must not drop the verse metadata.
+	if updated.VerseKey == "" || updated.SurahName != "Al-Baqarah" {
+		t.Errorf("expected updated entity to keep verse metadata, got %+v", updated)
+	}
 }
 
 func TestSavedVerse_DeleteByVerse(t *testing.T) {

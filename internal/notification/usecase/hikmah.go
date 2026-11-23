@@ -307,6 +307,7 @@ func (s *Service) ReconcileHikmahDormant(ctx context.Context, now time.Time, lim
 
 	revived := 0
 	touched := make([]string, 0, len(dormant))
+	updates := make([]repository.NextSendAt, 0, len(dormant))
 
 	for _, preference := range dormant {
 		userID := preference.Preferences.UserID
@@ -321,11 +322,14 @@ func (s *Service) ReconcileHikmahDormant(ctx context.Context, now time.Time, lim
 		}
 
 		value := next
-		if err := s.preferences.UpdateNextSendAt(ctx, userID, &value); err != nil {
-			return revived, err
-		}
+		updates = append(updates, repository.NextSendAt{UserID: userID, NextSendAt: &value})
 
 		revived++
+	}
+
+	// One batch write for the whole pass, not one update per reader.
+	if err := s.preferences.UpdateNextSendAtBatch(ctx, updates); err != nil {
+		return revived, err
 	}
 
 	if err := s.preferences.TouchReconciled(ctx, touched, now); err != nil {

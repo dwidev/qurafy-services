@@ -270,6 +270,66 @@ func (q *Queries) CreateDailyVerseRows(ctx context.Context, arg CreateDailyVerse
 	return result.RowsAffected(), nil
 }
 
+const createGroupTurnRows = `-- name: CreateGroupTurnRows :execrows
+INSERT INTO notification_items (
+    user_id,
+    category,
+    kind,
+    local_date,
+    title,
+    body,
+    payload,
+    source_id,
+    dedup_key,
+    push_status
+)
+SELECT
+    u.user_id,
+    $1,
+    $2,
+    d.local_date,
+    $3,
+    $4,
+    $5,
+    $6,
+    k.dedup_key,
+    'pending'
+FROM unnest($7::uuid[]) WITH ORDINALITY AS u(user_id, ord)
+JOIN unnest($8::date[]) WITH ORDINALITY AS d(local_date, ord) USING (ord)
+JOIN unnest($9::text[]) WITH ORDINALITY AS k(dedup_key, ord) USING (ord)
+ON CONFLICT (user_id, dedup_key) DO NOTHING
+`
+
+type CreateGroupTurnRowsParams struct {
+	Category   string
+	Kind       string
+	Title      string
+	Body       string
+	Payload    []byte
+	SourceID   pgtype.UUID
+	UserIds    []pgtype.UUID
+	LocalDates []pgtype.Date
+	DedupKeys  []string
+}
+
+func (q *Queries) CreateGroupTurnRows(ctx context.Context, arg CreateGroupTurnRowsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, createGroupTurnRows,
+		arg.Category,
+		arg.Kind,
+		arg.Title,
+		arg.Body,
+		arg.Payload,
+		arg.SourceID,
+		arg.UserIds,
+		arg.LocalDates,
+		arg.DedupKeys,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const createNotificationItem = `-- name: CreateNotificationItem :one
 INSERT INTO notification_items (
     user_id,
@@ -379,6 +439,40 @@ func (q *Queries) FindDailyVerse(ctx context.Context, verseDate pgtype.Date) (Da
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const findManyNotificationPreferences = `-- name: FindManyNotificationPreferences :many
+SELECT user_id, hikmah_enabled, pencapaian_enabled, group_enabled, hikmah_next_send_at, recap_next_send_at, last_reconciled_at, created_at, updated_at FROM notification_preferences WHERE user_id = ANY($1::uuid[])
+`
+
+func (q *Queries) FindManyNotificationPreferences(ctx context.Context, dollar_1 []pgtype.UUID) ([]NotificationPreference, error) {
+	rows, err := q.db.Query(ctx, findManyNotificationPreferences, dollar_1)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []NotificationPreference
+	for rows.Next() {
+		var i NotificationPreference
+		if err := rows.Scan(
+			&i.UserID,
+			&i.HikmahEnabled,
+			&i.PencapaianEnabled,
+			&i.GroupEnabled,
+			&i.HikmahNextSendAt,
+			&i.RecapNextSendAt,
+			&i.LastReconciledAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const findNotificationPreferences = `-- name: FindNotificationPreferences :one

@@ -62,6 +62,25 @@ func (a *ReminderPlan) HasAnyPlan(ctx context.Context, userID string) (bool, err
 	return a.plans.HasAnyPlan(ctx, userID)
 }
 
+// HasActivePlans reports which readers have a running plan in one statement.
+// The dormant reconcile only needs to know whether a plan exists to wake a row,
+// not the plan's full pause state, so this skips the per-plan pause lookup that
+// ActivePlanState performs.
+func (a *ReminderPlan) HasActivePlans(ctx context.Context, userIDs []string) (map[string]bool, error) {
+	plans, err := a.plans.FindActiveByUserIDs(ctx, userIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	active := make(map[string]bool, len(plans))
+
+	for userID := range plans {
+		active[userID] = true
+	}
+
+	return active, nil
+}
+
 // DayReading describes the plan's schedule for one local date. The day's reading
 // is a range, so both its start and its end are reported: the two ends are what
 // let a message name the passage the reader is due to cover. Nothing here is

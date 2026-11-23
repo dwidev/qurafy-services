@@ -182,6 +182,9 @@ func TestReconcileAchievementsRecordsAJuzMilestone(t *testing.T) {
 		PagesReadToday: 10,
 		LastActiveDate: &lastActive,
 	}}}
+	service.activePlan = &fakeActivePlan{plans: map[string]entity.ActivePlanProgress{
+		"user-1": {PlanID: "plan-1", LastPage: 105},
+	}}
 
 	if _, err := service.ReconcileAchievements(ctx, time.Date(2026, 9, 29, 12, 0, 0, 0, time.UTC), 10); err != nil {
 		t.Fatalf("reconcile: %v", err)

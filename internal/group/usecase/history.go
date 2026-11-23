@@ -26,6 +26,12 @@ func (s *Service) History(ctx context.Context, userID string) ([]grouventity.Gro
 		return nil, err
 	}
 
+	// Lazy close: grup aktif yang targetDate-nya sudah lewat ditutup di sini
+	// agar riwayat tidak menampilkan grup "Aktif" yang sebenarnya sudah berakhir.
+	for i := range rows {
+		rows[i].Group = s.closeIfTargetDatePassed(ctx, rows[i].Group)
+	}
+
 	// Tanpa riwayat: array kosong, dan tidak ada query batch yang perlu jalan.
 	if len(rows) == 0 {
 		return []grouventity.GroupArchiveSummary{}, nil
@@ -86,6 +92,8 @@ func (s *Service) HistoryDetail(ctx context.Context, groupID, userID string) (gr
 		// Bukan peserta grup ini → tidak boleh melihat riwayatnya.
 		return grouventity.GroupHistoryDetail{}, apperror.ErrNotGroupParticipant
 	}
+
+	row.Group = s.closeIfTargetDatePassed(ctx, row.Group)
 
 	summary, progress, err := s.historySummary(ctx, row, userID)
 	if err != nil {

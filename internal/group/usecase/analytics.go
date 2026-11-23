@@ -92,7 +92,7 @@ func (s *Service) Analytics(ctx context.Context, groupID, userID string, params 
 		return grouventity.GroupAnalytics{}, err
 	}
 
-	analytic.Contributions, analytic.MemberDetails, err = s.contributions(ctx, groupID, userID, membersRows, statsByAssignee)
+	analytic.Contributions, analytic.MemberDetails, err = s.contributions(ctx, groupID, userID, membersRows, statsByAssignee, record.Status != "" && record.Status != grouventity.GroupStatusActive)
 	if err != nil {
 		return grouventity.GroupAnalytics{}, err
 	}
@@ -172,11 +172,22 @@ func (s *Service) progressSeries(ctx context.Context, groupID string, from, to t
 // bukan peringkat (BR-GROUP-3). Anggota tanpa consent: kosong + angka 0.
 // statsByAssignee adalah agregat bacaan per pemegang porsi (dari MemberReadingStats),
 // bukan scan papan penuh.
-func (s *Service) contributions(ctx context.Context, groupID, viewerID string, members []repository.MemberRow, statsByAssignee map[string]repository.MemberReadingStats) ([]grouventity.MemberContribution, []grouventity.MemberDetail, error) {
-	v := viewer{ID: viewerID, IsHost: groupIsHost(members, viewerID)}
+func (s *Service) contributions(ctx context.Context, groupID, viewerID string, members []repository.MemberRow, statsByAssignee map[string]repository.MemberReadingStats, revealAll bool) ([]grouventity.MemberContribution, []grouventity.MemberDetail, error) {
+	v := viewer{ID: viewerID, IsHost: groupIsHost(members, viewerID), RevealAll: revealAll}
 
 	contributions := make([]grouventity.MemberContribution, 0, len(members))
 	details := make([]grouventity.MemberDetail, 0, len(members))
+
+	// Peta progres per anggota untuk Member.ProgressPercent. Sebelumnya peta
+	// ini dikirim nil, sehingga semua kartu anggota di analitik menerima
+	// progressPercent null dan UI menampilkannya sebagai 0% walau semua
+	// porsinya tuntas.
+	progressByAssignee := make(map[string]int, len(statsByAssignee))
+	for assigneeID, stat := range statsByAssignee {
+		if stat.Taken > 0 {
+			progressByAssignee[assigneeID] = stat.Done * 100 / stat.Taken
+		}
+	}
 
 	for _, member := range members {
 		stat := statsByAssignee[member.UserID]
@@ -198,7 +209,7 @@ func (s *Service) contributions(ctx context.Context, groupID, viewerID string, m
 			PortionsTaken: taken,
 		})
 
-		details = append(details, buildMemberDetail(member, v, nil, taken, done, versesRead))
+		details = append(details, buildMemberDetail(member, v, progressByAssignee, taken, done, versesRead))
 	}
 
 	return contributions, details, nil

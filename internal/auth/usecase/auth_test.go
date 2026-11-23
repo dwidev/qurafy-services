@@ -13,6 +13,7 @@ type mockUserRepo struct {
 	findByFirebaseUIDFn func(ctx context.Context, uid string) (entity.User, error)
 	findByIDFn          func(ctx context.Context, id string) (entity.User, error)
 	createFn            func(ctx context.Context, u entity.User) (entity.User, error)
+	deleteByIDFn        func(ctx context.Context, id string) error
 }
 
 func (m *mockUserRepo) FindByFirebaseUID(ctx context.Context, uid string) (entity.User, error) {
@@ -34,6 +35,13 @@ func (m *mockUserRepo) Create(ctx context.Context, u entity.User) (entity.User, 
 		return m.createFn(ctx, u)
 	}
 	return u, nil
+}
+
+func (m *mockUserRepo) DeleteByID(ctx context.Context, id string) error {
+	if m.deleteByIDFn != nil {
+		return m.deleteByIDFn(ctx, id)
+	}
+	return nil
 }
 
 type mockAuthRepo struct {
@@ -72,7 +80,8 @@ func (m *mockAuthRepo) Revoke(ctx context.Context, hash string) error {
 }
 
 type mockIdentityVerifier struct {
-	verifyFn func(ctx context.Context, token string) (entity.FirebaseIdentity, error)
+	verifyFn     func(ctx context.Context, token string) (entity.FirebaseIdentity, error)
+	deleteUserFn func(ctx context.Context, uid string) error
 }
 
 func (m *mockIdentityVerifier) Verify(ctx context.Context, token string) (entity.FirebaseIdentity, error) {
@@ -84,6 +93,13 @@ func (m *mockIdentityVerifier) Verify(ctx context.Context, token string) (entity
 		Email:       "test@example.com",
 		Name:        "Test User",
 	}, nil
+}
+
+func (m *mockIdentityVerifier) DeleteUser(ctx context.Context, uid string) error {
+	if m.deleteUserFn != nil {
+		return m.deleteUserFn(ctx, uid)
+	}
+	return nil
 }
 
 type mockRedisStore struct {
@@ -216,6 +232,48 @@ func TestLogout_BlacklistsAccessToken(t *testing.T) {
 	_, parseErr := svc.ParseAccessToken(context.Background(), pair.AccessToken)
 	if parseErr == nil {
 		t.Error("expected parse error on blacklisted token, got nil")
+	}
+}
+
+func TestDeleteAccount_RemovesUserAndRevokesSession(t *testing.T) {
+	var deletedID, deletedFirebaseUID string
+	userRepo := &mockUserRepo{
+		findByIDFn: func(ctx context.Context, id string) (entity.User, error) {
+			return entity.User{ID: id, FirebaseUID: "firebase-uid-1", Email: "test@example.com"}, nil
+		},
+		deleteByIDFn: func(ctx context.Context, id string) error {
+			deletedID = id
+			return nil
+		},
+	}
+	verifier := &mockIdentityVerifier{
+		deleteUserFn: func(ctx context.Context, uid string) error {
+			deletedFirebaseUID = uid
+			return nil
+		},
+	}
+
+	svc := New(userRepo, &mockAuthRepo{}, verifier, newMockRedis(), "supersecretjwtkey1234567890123456", 15*time.Minute, 30*24*time.Hour)
+
+	pair, _, err := svc.issueWithRefresh(context.Background(), entity.User{ID: "user-1", Email: "test@example.com"})
+	if err != nil {
+		t.Fatalf("issue tokens: %v", err)
+	}
+
+	if err := svc.DeleteAccount(context.Background(), "user-1", pair.AccessToken); err != nil {
+		t.Fatalf("unexpected error on delete account: %v", err)
+	}
+
+	if deletedID != "user-1" {
+		t.Errorf("expected user row to be deleted, got %q", deletedID)
+	}
+
+	if deletedFirebaseUID != "firebase-uid-1" {
+		t.Errorf("expected firebase user to be deleted, got %q", deletedFirebaseUID)
+	}
+
+	if _, parseErr := svc.ParseAccessToken(context.Background(), pair.AccessToken); parseErr == nil {
+		t.Error("expected access token rejected after account deletion, got nil")
 	}
 }
 

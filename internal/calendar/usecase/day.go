@@ -15,7 +15,7 @@ func (s *Service) Day(ctx context.Context, userID string, date time.Time, loc *t
 	today := s.today(loc)
 	dateNorm := timeutil.DateOnly(date)
 
-	plan, schedules, slots, pauses, stats, groupInfos, err := s.fetchAll(ctx, userID, dateNorm, dateNorm)
+	plan, schedules, slots, pauses, stats, habits, groupInfos, err := s.fetchAll(ctx, userID, dateNorm, dateNorm, loc.String())
 	if err != nil {
 		return entity.DayResponse{}, err
 	}
@@ -23,6 +23,7 @@ func (s *Service) Day(ctx context.Context, userID string, date time.Time, loc *t
 	pauseSet := buildPauseSet(pauses, dateNorm, dateNorm)
 	groupMap := buildGroupMap(groupInfos)
 	statsByDate := groupStats(stats)
+	habitsByDate := groupHabitEntriesByDate(habits)
 
 	daySchedules := make([]entity.DaySchedule, 0, len(schedules)+len(slots))
 
@@ -54,6 +55,8 @@ func (s *Service) Day(ctx context.Context, userID string, date time.Time, loc *t
 			s := sch.LastEndedAt.Format(time.RFC3339)
 			endedAt = &s
 		}
+
+		readingDuration := entity.NewDuration(sch.TotalDurationSeconds)
 
 		var resumeFrom *entity.Position
 		if sch.LastEndedAt != nil && status != "completed" {
@@ -88,6 +91,7 @@ func (s *Service) Day(ctx context.Context, userID string, date time.Time, loc *t
 			End:              endPos,
 			VerseCount:       verseCount,
 			EstimatedReading: estimated,
+			ReadingDuration:  readingDuration,
 			Juz:              juz,
 			IsMine:           true,
 			IsOpenForRelay:   false,
@@ -242,6 +246,7 @@ func (s *Service) Day(ctx context.Context, userID string, date time.Time, loc *t
 		WeekStart: timeutil.FormatDate(weekStart),
 		Timezone:  loc.String(),
 		Schedules: daySchedules,
+		Habits:    buildHabitItems(habitsByDate[timeutil.FormatDate(dateNorm)], today),
 		Counts:    counts,
 		GroupInfo: groupInfo,
 		Plans:     plans,
@@ -249,46 +254,52 @@ func (s *Service) Day(ctx context.Context, userID string, date time.Time, loc *t
 	}, nil
 }
 
-func (s *Service) fetchAll(ctx context.Context, userID string, from, to time.Time) (
+func (s *Service) fetchAll(ctx context.Context, userID string, from, to time.Time, tz string) (
 	*entity.ActivePlan,
 	[]entity.PersonalSchedule,
 	[]entity.GroupSlot,
 	[]entity.PauseRange,
 	[]entity.DailyStatRow,
+	[]entity.HabitEntryRow,
 	[]entity.GroupInfoRow,
 	error,
 ) {
 	plan, err := s.source.FindActivePlan(ctx, userID)
 	if err != nil {
-		return nil, nil, nil, nil, nil, nil, err
+		return nil, nil, nil, nil, nil, nil, nil, err
 	}
 
 	schedules, err := s.source.ListPersonalSchedules(ctx, userID, from, to)
 	if err != nil {
-		return nil, nil, nil, nil, nil, nil, err
+		return nil, nil, nil, nil, nil, nil, nil, err
 	}
 
 	slots, err := s.source.ListGroupSlots(ctx, userID, from, to)
 	if err != nil {
-		return nil, nil, nil, nil, nil, nil, err
+		return nil, nil, nil, nil, nil, nil, nil, err
 	}
 
 	pauses, err := s.source.ListPauses(ctx, userID, from, to)
 	if err != nil {
-		return nil, nil, nil, nil, nil, nil, err
+		return nil, nil, nil, nil, nil, nil, nil, err
 	}
 
 	stats, err := s.source.ListDailyStats(ctx, userID, from, to)
 	if err != nil {
-		return nil, nil, nil, nil, nil, nil, err
+		return nil, nil, nil, nil, nil, nil, nil, err
+	}
+
+	habits, err := s.source.ListHabitEntries(ctx, userID, from, to, tz)
+	if err != nil {
+		return nil, nil, nil, nil, nil, nil, nil, err
 	}
 
 	groupInfos, err := s.source.ListGroupInfos(ctx, userID)
 	if err != nil {
-		return nil, nil, nil, nil, nil, nil, err
+		return nil, nil, nil, nil, nil, nil, nil, err
 	}
 
-	return plan, schedules, slots, pauses, stats, groupInfos, nil
+	return plan, schedules, slots, pauses, stats, habits, groupInfos, nil
 }
 
 func buildPauseSet(pauses []entity.PauseRange, from, to time.Time) map[string]bool {
@@ -362,6 +373,76 @@ func filterSlotsByDate(slots []entity.GroupSlot, date time.Time) []entity.GroupS
 		}
 	}
 	return result
+}
+
+// groupSlotsByDate buckets group slots by their local date once, so a per-day
+// build can look them up in O(1) instead of scanning the whole slice for each
+// day and each slot. FormatDate keys by DateOnly, matching EqualDate.
+func groupSlotsByDate(slots []entity.GroupSlot) map[string][]entity.GroupSlot {
+	byDate := make(map[string][]entity.GroupSlot, len(slots))
+
+	for _, s := range slots {
+		key := timeutil.FormatDate(s.ScheduledDate)
+		byDate[key] = append(byDate[key], s)
+	}
+
+	return byDate
+}
+
+// groupSchedulesByDate buckets personal schedules by their local date once, the
+// same way groupSlotsByDate does for slots.
+func groupSchedulesByDate(schedules []entity.PersonalSchedule) map[string][]entity.PersonalSchedule {
+	byDate := make(map[string][]entity.PersonalSchedule, len(schedules))
+
+	for _, s := range schedules {
+		key := timeutil.FormatDate(s.ScheduledDate)
+		byDate[key] = append(byDate[key], s)
+	}
+
+	return byDate
+}
+
+// groupHabitEntriesByDate buckets habit rows by their local date once, so day and
+// month loops read O(1) instead of scanning the whole slice per date. The done
+// flag is already decided in SQL; Go only formats.
+func groupHabitEntriesByDate(entries []entity.HabitEntryRow) map[string][]entity.HabitEntryRow {
+	byDate := make(map[string][]entity.HabitEntryRow, len(entries))
+
+	for _, e := range entries {
+		key := timeutil.FormatDate(e.EntryDate)
+		byDate[key] = append(byDate[key], e)
+	}
+
+	return byDate
+}
+
+// buildHabitItems maps source rows to the wire shape. Every active habit yields
+// a row from its creation date onward. A date before today that did not meet the
+// target is "missed"; today/future untouched is "pending", partial is
+// "inProgress", and a met target is "done".
+func buildHabitItems(entries []entity.HabitEntryRow, today time.Time) []entity.HabitItem {
+	items := make([]entity.HabitItem, 0, len(entries))
+	for _, e := range entries {
+		status := "pending"
+		switch {
+		case e.IsDone:
+			status = "done"
+		case e.EntryDate.Before(today):
+			status = "missed"
+		case e.Value > 0:
+			status = "inProgress"
+		}
+		items = append(items, entity.HabitItem{
+			ID:      e.HabitID,
+			Title:   e.Title,
+			IconKey: e.IconKey,
+			Mode:    e.Mode,
+			Value:   e.Value,
+			Target:  e.Target,
+			Status:  status,
+		})
+	}
+	return items
 }
 
 func formatSubtitle(start, end entity.Position, juz *entity.JuzLabel) string {

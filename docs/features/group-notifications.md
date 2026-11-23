@@ -326,7 +326,7 @@ type GroupNotifier interface {
     // RecordGroupTurn records "giliran hari ini" for one member.
     // Called by the group scheduler/job, once per member per day.
     // localDate is the member's local date (TZ member, not host).
-    RecordGroupTurn(ctx context.Context, userID, groupID, groupName string, dayNumber int) error
+    RecordGroupTurn(ctx context.Context, userID, groupID, groupName string) error
 
     // RecordRelayOpened records "porsi dibuka untuk relay" broadcast.
     // Called once per batch with the count of newly-opened portions (ONE
@@ -369,7 +369,7 @@ func NewNotificationGroup(notifications *notificationusecase.Service) *Notificat
 `internal/notification/usecase/group.go` (file baru):
 
 ```go
-func (s *Service) RecordGroupTurn(ctx context.Context, userID, groupID, groupName string, dayNumber int) error
+func (s *Service) RecordGroupTurn(ctx context.Context, userID, groupID, groupName string) error
 func (s *Service) RecordRelayOpened(ctx context.Context, groupID, groupName string, openedCount int, memberIDs []string) (int, error)
 func (s *Service) RecordMemberJoined(ctx context.Context, groupID, groupName, newMemberID string, notifyUserIDs []string) (int, error)
 func (s *Service) RecordInviteAccepted(ctx context.Context, groupID, groupName, newMemberID, hostUserID string) (int, error)

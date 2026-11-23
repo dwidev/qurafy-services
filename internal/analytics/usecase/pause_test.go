@@ -117,15 +117,16 @@ func TestGetAnalytics_MarksPausedCalendarDays(t *testing.T) {
 	})
 
 	data, err := svc.GetAnalytics(context.Background(), "user-1", usecase.AnalyticsParams{
-		Month: targetMonth,
-		Year:  today.Year(),
+		Period: "month",
+		Month:  targetMonth,
+		Year:   today.Year(),
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	statusByDate := make(map[string]string, len(data.MonthlyOverview.Calendar))
-	for _, day := range data.MonthlyOverview.Calendar {
+	statusByDate := make(map[string]string, len(data.Overview.Monthly.Calendar))
+	for _, day := range data.Overview.Monthly.Calendar {
 		statusByDate[day.Date] = day.Status
 	}
 

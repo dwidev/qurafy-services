@@ -11,10 +11,13 @@ import (
 	authhandler "qurafy-services/internal/auth/handler"
 	calendarhandler "qurafy-services/internal/calendar/handler"
 	grouphandler "qurafy-services/internal/group/handler"
+	habithandler "qurafy-services/internal/habit/handler"
 	khatamhandler "qurafy-services/internal/khatam/handler"
 	appmiddleware "qurafy-services/internal/middleware"
+	milestonehandler "qurafy-services/internal/milestone/handler"
 	notificationhandler "qurafy-services/internal/notification/handler"
 	quranhandler "qurafy-services/internal/quran/handler"
+	quranhealthhandler "qurafy-services/internal/quran/health/handler"
 	recaphandler "qurafy-services/internal/recap/handler"
 	reminderhandler "qurafy-services/internal/reminder/handler"
 	savedversehandler "qurafy-services/internal/savedverse/handler"
@@ -39,16 +42,21 @@ type Dependencies struct {
 	Khatam         *khatamhandler.Handler
 	Group          *grouphandler.Handler
 	Quran          *quranhandler.Handler
-	Settings       *settingshandler.Handler
-	SavedVerse     *savedversehandler.Handler
-	Analytics      *analyticshandler.Handler
-	Calendar       *calendarhandler.Handler
-	Recaps         *recaphandler.Handler
-	Reminders      *reminderhandler.Handler
-	Notifications  *notificationhandler.Handler
-	Subscriptions  *subscriptionhandler.Handler
-	User           *userhandler.Handler
-	RateLimiter    func(http.Handler) http.Handler
+	// QuranHealth melaporkan kesegaran data Content Sync. Boleh nil kalau
+	// sync tidak dijalankan di lingkungan ini; route-nya lalu tidak didaftarkan.
+	QuranHealth   *quranhealthhandler.Handler
+	Settings      *settingshandler.Handler
+	SavedVerse    *savedversehandler.Handler
+	Habit         *habithandler.Handler
+	Analytics     *analyticshandler.Handler
+	Calendar      *calendarhandler.Handler
+	Recaps        *recaphandler.Handler
+	Reminders     *reminderhandler.Handler
+	Notifications *notificationhandler.Handler
+	Subscriptions *subscriptionhandler.Handler
+	User          *userhandler.Handler
+	Milestone     *milestonehandler.Handler
+	RateLimiter   func(http.Handler) http.Handler
 	// JoinRateLimiter is a stricter limiter on POST /khatam/groups/join. The
 	// display code is short (6 chars, 30 bits), so brute-forcing it must be
 	// throttled far below the general limit.
@@ -62,6 +70,9 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 	router.Use(appmiddleware.Timezone)
 	router.Use(appmiddleware.RequestLogger(logger))
 	router.Use(appmiddleware.Recoverer(logger))
+	// Inside the recoverer: http.TimeoutHandler re-panics an abandoned handler's
+	// panic in the request goroutine, so the recoverer must sit outside it.
+	router.Use(appmiddleware.Timeout(appmiddleware.RequestTimeout))
 	// Cap every request body once, globally, rather than at each decode site: a
 	// new handler cannot then forget the limit. The one handler that already had
 	// a limit keeps its own, which is tighter and does not depend on this.
@@ -70,6 +81,13 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 	router.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		httpresponse.JSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
+
+	// Kesegaran data quran dipisah dari /healthz: /healthz dipakai load
+	// balancer dan harus tetap cepat serta sederhana, sedangkan endpoint ini
+	// menyentuh database dan kode statusnya dipakai untuk memicu alarm.
+	if dependencies.QuranHealth != nil {
+		router.Get("/healthz/quran", dependencies.QuranHealth.Status)
+	}
 
 	router.Get("/readyz", func(w http.ResponseWriter, request *http.Request) {
 		if err := dependencies.DB.Ping(request.Context()); err != nil {
@@ -105,6 +123,7 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 			me.Get("/entitlements", dependencies.Subscriptions.Entitlements)
 			me.Get("/timezone", dependencies.User.GetTimezone)
 			me.With(dependencies.RateLimiter).Put("/timezone", dependencies.User.UpdateTimezone)
+			me.With(dependencies.RateLimiter).Delete("/", dependencies.Auth.DeleteAccount)
 		})
 
 		api.Route("/subscriptions", func(subs chi.Router) {
@@ -145,6 +164,7 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 			khatam.Get("/plans/{id}/overview", dependencies.Khatam.Overview)
 			khatam.Get("/today", dependencies.Khatam.Today)
 			khatam.Get("/schedules/{id}/sessions", dependencies.Khatam.Sessions)
+			khatam.Get("/schedules/{id}/share", dependencies.Khatam.ScheduleShareSummary)
 			khatam.With(dependencies.RateLimiter).Post("/schedules/{id}/sessions", dependencies.Khatam.CreateSession)
 			khatam.With(dependencies.RateLimiter).Post("/schedules/{id}/complete", dependencies.Khatam.Complete)
 			khatam.With(dependencies.RateLimiter).Post("/plans/{id}/regenerate", dependencies.Khatam.Regenerate)
@@ -175,6 +195,8 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 			groups.Get("/{groupId}/relay-slots", dependencies.Group.RelaySlots)
 			groups.Post("/{groupId}/start", dependencies.Group.Start)
 			groups.Post("/{groupId}/relay-slots/{slotId}/take", dependencies.Group.TakeSlot)
+			groups.Get("/{groupId}/relay-slots/{slotId}/sessions", dependencies.Group.SlotSessionHistory)
+			groups.Get("/{groupId}/relay-slots/{slotId}/share", dependencies.Group.SlotShareSummary)
 			groups.Post("/{groupId}/relay-slots/regenerate", dependencies.Group.RegenerateRelay)
 			groups.Get("/{groupId}/invite", dependencies.Group.InviteInfo)
 			groups.Post("/{groupId}/invite/close", dependencies.Group.CloseInvite)
@@ -189,7 +211,6 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 			groups.Get("/{groupId}/analytics", dependencies.Group.Analytics)
 			groups.Get("/{groupId}/analytics/relay/{userId}", dependencies.Group.MemberRelayAnalytics)
 			groups.Post("/{groupId}/sessions", dependencies.Group.CreateSession)
-			groups.Get("/{groupId}/sessions", dependencies.Group.SessionHistory)
 		})
 
 		api.Route("/quran", func(quran chi.Router) {
@@ -205,8 +226,11 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 			quran.With(dependencies.AuthMiddleware).Get("/schedules/{id}/verses", dependencies.Quran.VersesBySchedule)
 			quran.With(dependencies.AuthMiddleware).Get("/groups/{groupId}/relay-slots/{slotId}/verses", dependencies.Quran.VersesByRelaySlot)
 			quran.Get("/recitations", dependencies.Quran.Recitations)
+			quran.Get("/recitations/{recitationId}/chapters", dependencies.Quran.ReciterChapters)
 			quran.Get("/recitations/{recitationId}/chapters/{chapter}", dependencies.Quran.ChapterRecitation)
 			quran.Get("/recitations/{recitationId}/verses/{verseKey}", dependencies.Quran.AyahRecitation)
+			quran.Get("/pages/{page}", dependencies.Quran.MushafPage)
+			quran.Get("/tafsirs/{verseKey}", dependencies.Quran.Tafsir)
 		})
 
 		api.Route("/settings", func(settings chi.Router) {
@@ -230,11 +254,34 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 			savedVerses.Get("/status", dependencies.SavedVerse.Status)
 		})
 
+		api.Route("/habits", func(habits chi.Router) {
+			habits.Use(dependencies.AuthMiddleware)
+
+			// Literal "prayers" routes are registered before "/{id}" so chi does
+			// not read "prayers" as a habit id.
+			habits.Get("/", dependencies.Habit.Dashboard)
+			habits.With(dependencies.RateLimiter).Post("/", dependencies.Habit.Create)
+			habits.Get("/prayers", dependencies.Habit.ListPrayers)
+			habits.With(dependencies.RateLimiter).Put("/prayers/{prayerKey}/entries/{date}", dependencies.Habit.SetPrayerDone)
+			habits.With(dependencies.RateLimiter).Patch("/{id}", dependencies.Habit.Update)
+			habits.With(dependencies.RateLimiter).Delete("/{id}", dependencies.Habit.Delete)
+			habits.With(dependencies.RateLimiter).Put("/{id}/entries/{date}", dependencies.Habit.SetEntry)
+			habits.Get("/{id}/entries", dependencies.Habit.ListEntries)
+		})
+
+		// Milestone selalu Free: jangan pasang tier gate di sini.
+		if dependencies.Milestone != nil {
+			api.Route("/milestones", func(milestones chi.Router) {
+				milestones.Use(dependencies.AuthMiddleware)
+
+				milestones.Get("/", dependencies.Milestone.Get)
+			})
+		}
+
 		api.Route("/analytics", func(analytics chi.Router) {
 			analytics.Use(dependencies.AuthMiddleware)
 
 			analytics.Get("/", dependencies.Analytics.GetAnalytics)
-			analytics.Get("/yearly", dependencies.Analytics.GetYearlyAnalytics)
 		})
 
 		api.Route("/calendar", func(calendar chi.Router) {

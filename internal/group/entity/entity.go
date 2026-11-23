@@ -1,8 +1,6 @@
 package entity
 
 import (
-	"math"
-
 	quranpkg "qurafy-services/pkg/quran"
 	"qurafy-services/pkg/timeutil"
 )
@@ -88,16 +86,23 @@ type VersePosition = quranpkg.Position
 // memberPreviewLimit) di kartu ringkas seperti GroupArchiveSummary (§6.15).
 // Tidak ada field previewMembers terpisah lagi — satu field, beda panjang.
 type Group struct {
-	ID                        string    `json:"id"`
-	Name                      string    `json:"name"`
-	Mode                      GroupMode `json:"mode"`
-	StartDate                 string    `json:"startDate"`
-	TargetDate                string    `json:"targetDate"`
-	MemberCount               int       `json:"memberCount"`
-	CollectiveProgressPercent int       `json:"collectiveProgressPercent"`
-	IsArchived                bool      `json:"isArchived"`
-	IsHost                    bool      `json:"isHost"`
-	IsStarted                 bool      `json:"isStarted"`
+	ID         string    `json:"id"`
+	Name       string    `json:"name"`
+	Mode       GroupMode `json:"mode"`
+	StartDate  string    `json:"startDate"`
+	TargetDate string    `json:"targetDate"`
+	// ReadingRangeStart adalah titik mulai bacaan grup. Seluruh ayat dari sini
+	// sampai 114:6 dibagi ke porsi estafet. Default 1:1 (seluruh mushaf).
+	ReadingRangeStart         *VersePosition `json:"readingRangeStart"`
+	MemberCount               int            `json:"memberCount"`
+	CollectiveProgressPercent int            `json:"collectiveProgressPercent"`
+	// Status adalah status siklus hidup grup: "active" | "completed" | "archived".
+	// IsArchived tetap dikirim untuk kompatibilitas, tetapi status inilah yang
+	// membedakan grup selesai dari grup yang masih berjalan.
+	Status     GroupStatus `json:"status"`
+	IsArchived bool        `json:"isArchived"`
+	IsHost     bool        `json:"isHost"`
+	IsStarted  bool        `json:"isStarted"`
 	// IsStartLocked: true bila grup dijadwalkan mulai otomatis pada startDate
 	// (di masa depan) sehingga host TIDAK boleh memulai manual lebih awal. Saat
 	// startDate tiba, grup mulai sendiri (lazy) dan flag ini kembali false.
@@ -208,9 +213,26 @@ type RelaySlotMember struct {
 // adalah satu unit bacaan yang diselesaikan bersama, bukan milik satu orang
 // selamanya.
 type RelaySlotSessionSummary struct {
-	SessionCount         int            `json:"sessionCount"`
-	TotalDurationSeconds int            `json:"totalDurationSeconds"`
-	LastReadPosition     *VersePosition `json:"lastReadPosition"`
+	SessionCount     int            `json:"sessionCount"`
+	TotalDuration    Duration       `json:"totalDuration"`
+	LastReadPosition *VersePosition `json:"lastReadPosition"`
+	// ResumePosition: ayat SETELAH ujung sesi TERJAUH porsi ini — rumus yang
+	// sama persis dengan RelaySlot.ResumeFrom dan sessionSummary khatam
+	// personal, sehingga klien boleh memakai satu model SessionSummary untuk
+	// keduanya.
+	//
+	// null bila: porsi BUKAN milik pemanggil (isMe:false), porsi sudah done,
+	// belum ada sesi yang berakhir, atau bacaan sudah sampai ayat terakhir
+	// Al-Qur'an.
+	//
+	// Perhatikan bedanya dengan LastReadPosition: yang itu End sesi
+	// TERAKHIR (posisi terakhir yang disentuh), sedangkan ini ujung TERJAUH
+	// + 1 (posisi lanjut baca). Dua field ini sengaja berbeda maksud.
+	//
+	// Berbeda dari LastReadPosition yang terisi untuk SEMUA porsi, field ini
+	// lebih ketat: posisi lanjut bacaan anggota lain tak boleh bocor
+	// (BR-GROUP-1), sama seperti ResumeFrom di level porsi.
+	ResumePosition *VersePosition `json:"resumePosition"`
 }
 
 // RelaySlotsSummary adalah angka ringkas SELURUH papan giliran satu grup,
@@ -330,40 +352,28 @@ type MemberDetail struct {
 	VersesRead    int         `json:"versesRead"`
 }
 
-// Duration membawa satu durasi dalam tiga satuan sekaligus: detik (sumber
-// kebenaran), menit (round ke menit terdekat, minimal 1 — sama dengan
-// timeutil.SecondsToMinutes), dan jam (float 1 desimal). Klien menampilkan
-// apa pun satuan yang dibutuhkan tanpa kalkulasi ulang.
-type Duration struct {
-	Seconds int     `json:"seconds"`
-	Minutes int     `json:"minutes"`
-	Hours   float64 `json:"hours"`
-}
+// Duration adalah alias tipe durasi bersama (pkg/timeutil.Duration): seconds,
+// minutes, hours dalam satu objek. Satu definisi untuk seluruh API — jangan
+// menambah salinan di package ini.
+type Duration = timeutil.Duration
 
-// NewDuration membangun Duration dari total detik: minutes = round + minimal 1
-// (timeutil.SecondsToMinutes), hours = float 1 desimal. Detik negatif/0 → semua 0.
-func NewDuration(seconds int) Duration {
-	if seconds <= 0 {
-		return Duration{}
-	}
-	minutes := timeutil.SecondsToMinutes(seconds)
-	hours := math.Round(float64(seconds)/3600.0*10) / 10
-	return Duration{Seconds: seconds, Minutes: minutes, Hours: hours}
-}
+// NewDuration adalah konstruktor bersama; aturan pembulatan hidup di
+// timeutil.NewDuration (dari total detik, tanpa minimum 1 menit).
+var NewDuration = timeutil.NewDuration
 
 // PrayerDistribution adalah sebaran durasi baca kolektif grup per interval
 // sholat (detik). Key mengikuti timeutil.PrayerWindowKey: subuh, dhuha, dzuhur,
 // ashar, maghrib, isya, night. PrimeTimeWindow adalah label interval dengan
 // durasi terbesar ("Ba'da Subuh", dsb) — kosong bila belum ada sesi.
 type PrayerDistribution struct {
-	Subuh           int      `json:"subuh"`
-	Dhuha           int      `json:"dhuha"`
-	Dzuhur          int      `json:"dzuhur"`
-	Ashar           int      `json:"ashar"`
-	Maghrib         int      `json:"maghrib"`
-	Isya            int      `json:"isya"`
-	Night           int      `json:"night"`
-	PrimeTimeWindow string   `json:"primeTimeWindow"`
+	Subuh           int    `json:"subuh"`
+	Dhuha           int    `json:"dhuha"`
+	Dzuhur          int    `json:"dzuhur"`
+	Ashar           int    `json:"ashar"`
+	Maghrib         int    `json:"maghrib"`
+	Isya            int    `json:"isya"`
+	Night           int    `json:"night"`
+	PrimeTimeWindow string `json:"primeTimeWindow"`
 	// Total: durasi kolektif dalam tiga satuan sekaligus. Detik adalah sumber
 	// kebenaran; menit & jam memakai aturan yang sama dengan bar mingguan.
 	Total Duration `json:"total"`
@@ -446,16 +456,16 @@ type UserSearchResult struct {
 // GroupSession adalah satu sesi baca anggota grup (BR-GROUP-11/12). Ditulis
 // lewat POST /groups/{id}/sessions; menutup seluruh ayat porsi → porsi 'done'.
 type GroupSession struct {
-	ID              string         `json:"id"`
-	GroupID         string         `json:"groupId"`
-	SlotID          string         `json:"slotId"`
-	UserID          string         `json:"userId"`
-	Start           *VersePosition `json:"start"`
-	End             *VersePosition `json:"end"`
-	StartedAt       string         `json:"startedAt"`
-	EndedAt         *string        `json:"endedAt"`
-	DurationSeconds int            `json:"durationSeconds"`
-	CreatedAt       string         `json:"createdAt"`
+	ID        string         `json:"id"`
+	GroupID   string         `json:"groupId"`
+	SlotID    string         `json:"slotId"`
+	UserID    string         `json:"userId"`
+	Start     *VersePosition `json:"start"`
+	End       *VersePosition `json:"end"`
+	StartedAt string         `json:"startedAt"`
+	EndedAt   *string        `json:"endedAt"`
+	Duration  Duration       `json:"duration"`
+	CreatedAt string         `json:"createdAt"`
 }
 
 // CreateGroupSessionResult adalah hasil POST sesi baca grup: sesi yang dibuat
@@ -470,4 +480,44 @@ type CreateGroupSessionResult struct {
 	// Rumus & nullability-nya identik dengan `progressPercent` roster
 	// (BR-GROUP-1): nil bila pemanggil belum pernah memegang porsi, bukan 0.
 	MyProgressPercent *int `json:"myProgressPercent"`
+}
+
+// RelaySlotSessionHistory meniru ScheduleSessionHistory khatam personal
+// (internal/khatam/entity): riwayat sesi SATU porsi, dikunci relay slot id
+// (analog schedule id). Dipakai GET /groups/{groupId}/relay-slots/{slotId}/sessions.
+type RelaySlotSessionHistory struct {
+	SlotID         string                   `json:"slotId"`
+	TotalSessions  int                      `json:"totalSessions"`
+	TotalDuration  Duration                 `json:"totalDuration"`
+	SessionSummary *RelaySlotSessionSummary `json:"sessionSummary"`
+	Sessions       []RelaySlotSessionItem   `json:"sessions"`
+}
+
+// RelaySlotSessionItem meniru SessionHistoryItem khatam personal.
+type RelaySlotSessionItem struct {
+	ID            string         `json:"id"`
+	SessionNumber int            `json:"sessionNumber"`
+	StartPosition VersePosition  `json:"startPosition"`
+	EndPosition   *VersePosition `json:"endPosition,omitempty"`
+	StartedAt     string         `json:"startedAt"`
+	EndedAt       *string        `json:"endedAt,omitempty"`
+	Duration      Duration       `json:"duration"`
+}
+
+// RelaySlotShareSummary adalah payload aman untuk share card satu porsi estafet:
+// konteks grup + porsi plus ringkasan sesinya. Tidak memuat refleksi, catatan
+// pribadi, daftar sesi mentah, atau identitas pemegang porsi.
+type RelaySlotShareSummary struct {
+	GroupID        string                   `json:"groupId"`
+	GroupName      string                   `json:"groupName"`
+	SlotID         string                   `json:"slotId"`
+	DayNumber      int                      `json:"dayNumber"`
+	Date           string                   `json:"date"`
+	TimeRange      string                   `json:"timeRange"`
+	VerseRange     string                   `json:"verseRange"`
+	Start          *VersePosition           `json:"start"`
+	End            *VersePosition           `json:"end"`
+	VerseCount     *int                     `json:"verseCount"`
+	Status         RelaySlotStatus          `json:"status"`
+	SessionSummary *RelaySlotSessionSummary `json:"sessionSummary"`
 }

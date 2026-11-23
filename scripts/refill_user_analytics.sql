@@ -52,7 +52,7 @@ SELECT user_id AS resolved_user_id FROM target_user;
 -- 1. Refill user_daily_reading_stats — SCOPE PERSONAL
 -- ==========================================================================
 WITH surah_verse_count AS (
-    SELECT surah_id, COUNT(*)::int AS verses FROM verses GROUP BY surah_id
+    SELECT surah_id, COUNT(*)::int AS verses FROM quran.verses GROUP BY surah_id
 ),
 surah_cumulative AS (
     SELECT
@@ -67,7 +67,7 @@ verse_global AS (
         v.verse_number,
         v.page_number,
         (sc.before + v.verse_number)::int AS global_index
-    FROM verses v
+    FROM quran.verses v
     JOIN surah_cumulative sc ON sc.surah_id = v.surah_id
 ),
 session_positions AS (
@@ -205,7 +205,7 @@ ON CONFLICT (user_id, activity_date, scope) DO UPDATE SET
 --    Sesi grup diatribusikan ke group_relay_slots.assignee_id.
 -- ==========================================================================
 WITH surah_verse_count AS (
-    SELECT surah_id, COUNT(*)::int AS verses FROM verses GROUP BY surah_id
+    SELECT surah_id, COUNT(*)::int AS verses FROM quran.verses GROUP BY surah_id
 ),
 surah_cumulative AS (
     SELECT
@@ -220,7 +220,7 @@ verse_global AS (
         v.verse_number,
         v.page_number,
         (sc.before + v.verse_number)::int AS global_index
-    FROM verses v
+    FROM quran.verses v
     JOIN surah_cumulative sc ON sc.surah_id = v.surah_id
 ),
 group_positions AS (

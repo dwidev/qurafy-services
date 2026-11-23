@@ -3,7 +3,6 @@ package entity
 import (
 	"context"
 	"fmt"
-	"math"
 	"time"
 
 	quranpkg "qurafy-services/pkg/quran"
@@ -12,20 +11,14 @@ import (
 
 type Position = quranpkg.Position
 
-type Duration struct {
-	Seconds int     `json:"seconds"`
-	Minutes int     `json:"minutes"`
-	Hours   float64 `json:"hours"`
-}
+// Duration adalah alias tipe durasi bersama (pkg/timeutil.Duration) agar
+// kalender, analytics, dan grup melaporkan angka yang sama untuk sesi yang
+// sama. Satu definisi untuk seluruh API — jangan menambah salinan di sini.
+type Duration = timeutil.Duration
 
-func NewDuration(seconds int) Duration {
-	if seconds <= 0 {
-		return Duration{}
-	}
-	minutes := timeutil.SecondsToMinutes(seconds)
-	hours := math.Round(float64(seconds)/3600.0*10) / 10
-	return Duration{Seconds: seconds, Minutes: minutes, Hours: hours}
-}
+// NewDuration adalah konstruktor bersama; aturan pembulatan hidup di
+// timeutil.NewDuration (dari total detik, tanpa minimum 1 menit).
+var NewDuration = timeutil.NewDuration
 
 type JuzLabel struct {
 	Label string `json:"label"`
@@ -46,31 +39,35 @@ type DeepLink struct {
 }
 
 type DaySchedule struct {
-	ID               string    `json:"id"`
-	System           string    `json:"system"`
-	SourceID         string    `json:"sourceId"`
-	SourceName       string    `json:"sourceName"`
-	Title            string    `json:"title"`
-	Subtitle         string    `json:"subtitle"`
-	Status           string    `json:"status"`
-	DayNumber        int       `json:"dayNumber"`
-	StartTime        *string   `json:"startTime"`
-	EndTime          *string   `json:"endTime"`
-	PrayerWindow     *string   `json:"prayerWindow"`
-	StartedAt        *string   `json:"startedAt"`
-	EndedAt          *string   `json:"endedAt"`
-	CompletedAt      *string   `json:"completedAt"`
-	Start            Position  `json:"start"`
-	End              Position  `json:"end"`
-	VerseCount       int       `json:"verseCount"`
-	EstimatedReading string    `json:"estimatedReading"`
-	Juz              *JuzLabel `json:"juz"`
-	IsMine           bool      `json:"isMine"`
-	IsOpenForRelay   bool      `json:"isOpenForRelay"`
-	IsOverdue        bool      `json:"isOverdue"`
-	Member           *Member   `json:"member"`
-	ResumeFrom       *Position `json:"resumeFrom"`
-	DeepLink         DeepLink  `json:"deepLink"`
+	ID               string   `json:"id"`
+	System           string   `json:"system"`
+	SourceID         string   `json:"sourceId"`
+	SourceName       string   `json:"sourceName"`
+	Title            string   `json:"title"`
+	Subtitle         string   `json:"subtitle"`
+	Status           string   `json:"status"`
+	DayNumber        int      `json:"dayNumber"`
+	StartTime        *string  `json:"startTime"`
+	EndTime          *string  `json:"endTime"`
+	PrayerWindow     *string  `json:"prayerWindow"`
+	StartedAt        *string  `json:"startedAt"`
+	EndedAt          *string  `json:"endedAt"`
+	CompletedAt      *string  `json:"completedAt"`
+	Start            Position `json:"start"`
+	End              Position `json:"end"`
+	VerseCount       int      `json:"verseCount"`
+	EstimatedReading string   `json:"estimatedReading"`
+	// ReadingDuration adalah menit baca AKTUAL item ini (endedAt - startedAt),
+	// bukan estimasi. Bernilai nol untuk item yang belum dibaca, dan untuk
+	// porsi grup (sesi baca grup tidak per-porsi).
+	ReadingDuration Duration  `json:"readingDuration"`
+	Juz             *JuzLabel `json:"juz"`
+	IsMine          bool      `json:"isMine"`
+	IsOpenForRelay  bool      `json:"isOpenForRelay"`
+	IsOverdue       bool      `json:"isOverdue"`
+	Member          *Member   `json:"member"`
+	ResumeFrom      *Position `json:"resumeFrom"`
+	DeepLink        DeepLink  `json:"deepLink"`
 
 	// SortKey dipakai internal untuk sorting deterministik, tidak di-serialize.
 	sortStartTime *string
@@ -129,6 +126,7 @@ type DayResponse struct {
 	WeekStart string        `json:"weekStart"`
 	Timezone  string        `json:"timezone"`
 	Schedules []DaySchedule `json:"schedules"`
+	Habits    []HabitItem   `json:"habits"`
 	Counts    Counts        `json:"counts"`
 	GroupInfo *GroupInfo    `json:"groupInfo"`
 	Plans     []PlanInfo    `json:"plans"`
@@ -139,7 +137,22 @@ type MonthDay struct {
 	Date      string          `json:"date"`
 	IsToday   bool            `json:"isToday"`
 	Schedules []MonthSchedule `json:"schedules"`
+	Habits    []HabitItem     `json:"habits"`
 	Totals    DayTotals       `json:"totals"`
+}
+
+// HabitItem is one habit's completion/increment row on a single date. Every
+// active manual habit appears from its creation date onward; a habit with no
+// entry shows value 0. Past dates that did not meet the target are "missed".
+// Unlike a schedule it carries no Quran position.
+type HabitItem struct {
+	ID      string `json:"id"`
+	Title   string `json:"title"`
+	IconKey string `json:"iconKey"`
+	Mode    string `json:"mode"` // "done" | "increment"
+	Value   int    `json:"value"`
+	Target  *int   `json:"target"` // null for "done" mode
+	Status  string `json:"status"` // "done" | "inProgress" | "pending"
 }
 
 type MonthSchedule struct {
@@ -195,6 +208,9 @@ type PersonalSchedule struct {
 	Status         *string
 	FirstStartedAt *time.Time
 	LastEndedAt    *time.Time
+	// TotalDurationSeconds adalah jumlah duration_seconds seluruh sesi baca
+	// untuk jadwal ini — angka nyata, bukan selisih timestamp.
+	TotalDurationSeconds int
 }
 
 type GroupSlot struct {
@@ -321,6 +337,19 @@ type DailyStatRow struct {
 	IsTargetMet          bool
 }
 
+// HabitEntryRow is one source row: a habit's entry on one local date, with the
+// done flag already decided in SQL.
+type HabitEntryRow struct {
+	HabitID   string
+	EntryDate time.Time
+	Title     string
+	IconKey   string
+	Mode      string
+	Target    *int
+	Value     int
+	IsDone    bool
+}
+
 type GroupInfoRow struct {
 	GroupID      string
 	Name         string
@@ -369,5 +398,6 @@ type Source interface {
 	ListGroupSlots(ctx context.Context, userID string, from, to time.Time) ([]GroupSlot, error)
 	ListPauses(ctx context.Context, userID string, from, to time.Time) ([]PauseRange, error)
 	ListDailyStats(ctx context.Context, userID string, from, to time.Time) ([]DailyStatRow, error)
+	ListHabitEntries(ctx context.Context, userID string, from, to time.Time, tz string) ([]HabitEntryRow, error)
 	ListGroupInfos(ctx context.Context, userID string) ([]GroupInfoRow, error)
 }

@@ -127,7 +127,7 @@ func TestSchedules_RejectsAnotherUsersPlan(t *testing.T) {
 
 	svc := New(planRepo, &mockScheduleRepo{}, nil, nil, nil)
 
-	_, _, err := svc.Schedules(context.Background(), plan.ID, attackerID, pagination.Params{Page: 1, Limit: 10}, "all")
+	_, _, err := svc.Schedules(context.Background(), plan.ID, attackerID, pagination.Params{Page: 1, Limit: 10}, "all", "")
 	assertNotFound(t, err)
 }
 
@@ -145,6 +145,7 @@ func TestCompleteSchedule_RejectsAnotherUsersSchedule(t *testing.T) {
 	svc := New(nil, scheduleRepo, nil, nil, nil)
 
 	_, err := svc.CompleteSchedule(context.Background(), CompleteScheduleInput{
+		ReadingSource:   "app",
 		ScheduleID:      schedule.ID,
 		UserID:          attackerID,
 		EndPosition:     entity.ReadingPosition{Surah: 1, Verse: 5},
@@ -168,6 +169,7 @@ func TestCreateSession_RejectsAnotherUsersSchedule(t *testing.T) {
 	svc := New(nil, scheduleRepo, &mockSessionRepo{}, nil, nil)
 
 	_, err := svc.CreateSession(context.Background(), CreateSessionInput{
+		ReadingSource: "app",
 		ScheduleID:    schedule.ID,
 		UserID:        attackerID,
 		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},

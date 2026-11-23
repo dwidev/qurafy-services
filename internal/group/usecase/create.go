@@ -20,6 +20,12 @@ type CreateGroupInput struct {
 	TargetDate    time.Time
 	Timezone      string
 	InviteUserIDs []string
+	// StartJuz / StartSurah memilih titik MULAI bacaan; sisa mushaf sampai
+	// 114:6 dibagi ke porsi estafet. Isi salah satu saja (0 = tidak dipakai).
+	// StartJuz maksimal 29, StartSurah maksimal 78 (An-Naba). Keduanya kosong =
+	// seluruh mushaf (1:1).
+	StartJuz   int
+	StartSurah int
 	// AutoJoin: bila true, pengguna di InviteUserIDs langsung jadi anggota AKTIF
 	// (tanpa menekan Terima). Bila false (bawaan), mereka masuk sebagai undangan
 	// pending sampai mereka ACC (§6.17).
@@ -84,6 +90,15 @@ func (s *Service) CreateGroup(ctx context.Context, input CreateGroupInput) (grou
 		return grouventity.Group{}, apperror.ErrGroupTargetDateInvalid
 	}
 
+	// Pembuat belum boleh punya keanggotaan aktif (satu grup aktif per pengguna,
+	// §1). Dicek SEBELUM kuota host agar grup lama yang targetDate-nya sudah
+	// lewat ditutup lebih dulu — kalau tidak, ia tetap dihitung sebagai grup
+	// aktif dan host Free terkunci dari membuat grup baru.
+	_, activeFound, mErr := s.activeMembership(ctx, input.HostUserID)
+	if mErr != nil {
+		return grouventity.Group{}, mErr
+	}
+
 	// Kuota host: Free 1 grup, Pro bebas (BR-GROUP-7). Hosted-by count, bukan
 	// keanggotaan; host Pro boleh mengelola beberapa grup (§4).
 	limits, err := s.limitsFor(ctx, input.HostUserID)
@@ -101,15 +116,17 @@ func (s *Service) CreateGroup(ctx context.Context, input CreateGroupInput) (grou
 		}
 	}
 
-	// Pembuat belum boleh punya keanggotaan aktif (satu grup aktif per pengguna,
-	// §1). Ini yang menegakkan partial unique index pada jalur aplikasi juga.
-	if _, found, mErr := s.members.FindActiveByUser(ctx, input.HostUserID); mErr != nil {
-		return grouventity.Group{}, mErr
-	} else if found {
+	if activeFound {
 		return grouventity.Group{}, apperror.WithMessage(apperror.ErrGroupHostLimitExceeded, "you are already an active member of a group")
 	}
 
 	invitees := dedupeIDs(input.InviteUserIDs, input.HostUserID)
+
+	// Titik mulai bacaan: dari juz, dari surah, atau seluruh mushaf.
+	rangeStartSurah, rangeStartAyah, rErr := resolveGroupRangeStart(input.StartJuz, input.StartSurah)
+	if rErr != nil {
+		return grouventity.Group{}, rErr
+	}
 
 	// autoJoin: pengguna yang diundang langsung jadi anggota AKTIF. Peserta aktif
 	// memesan slot, jadi dua penjagaan berlaku yang tidak berlaku untuk pending:
@@ -156,7 +173,7 @@ func (s *Service) CreateGroup(ctx context.Context, input CreateGroupInput) (grou
 	// relatif ke titik ini saat Start — baik start manual maupun otomatis.
 	var created repository.GroupRecord
 	err = s.tx.RunInTx(ctx, func(tx repository.GroupTx) error {
-		group, cErr := tx.CreateGroup(ctx, input.HostUserID, name, grouventity.GroupMode(input.Mode), timezone, startDate, targetDate, isScheduled)
+		group, cErr := tx.CreateGroup(ctx, input.HostUserID, name, grouventity.GroupMode(input.Mode), timezone, startDate, targetDate, isScheduled, rangeStartSurah, rangeStartAyah)
 		if cErr != nil {
 			return cErr
 		}

@@ -5,6 +5,7 @@ import (
 
 	"qurafy-services/internal/settings/entity"
 	"qurafy-services/pkg/apperror"
+	"qurafy-services/pkg/entitlement"
 )
 
 type UpdateSettingsInput struct {
@@ -16,6 +17,8 @@ type UpdateSettingsInput struct {
 	RecitationID        *int
 	ShowTranslation     *bool
 	ShowTransliteration *bool
+	ShowTajweed         *bool
+	MushafTheme         *string
 }
 
 func (s *Service) UpdateSettings(ctx context.Context, input UpdateSettingsInput) (entity.UserSettings, error) {
@@ -72,6 +75,32 @@ func (s *Service) UpdateSettings(ctx context.Context, input UpdateSettingsInput)
 
 	if input.ShowTransliteration != nil {
 		current.ShowTransliteration = *input.ShowTransliteration
+	}
+
+	if input.ShowTajweed != nil {
+		current.ShowTajweed = *input.ShowTajweed
+	}
+
+	if input.MushafTheme != nil {
+		if !entity.IsValidMushafTheme(*input.MushafTheme) {
+			return entity.UserSettings{}, apperror.WithMessage(
+				apperror.ErrInvalidRequest,
+				"mushafTheme must be classic, zaitun, krem, gading, sutra, zamrud, marun, or nila",
+			)
+		}
+
+		if entity.IsProMushafTheme(*input.MushafTheme) {
+			tier, err := s.tiers.Tier(ctx, input.UserID)
+			if err != nil {
+				return entity.UserSettings{}, err
+			}
+
+			if tier != entitlement.TierPro {
+				return entity.UserSettings{}, apperror.ErrMushafThemeProRequired
+			}
+		}
+
+		current.MushafTheme = *input.MushafTheme
 	}
 
 	return s.repo.Upsert(ctx, current)

@@ -49,10 +49,11 @@ type RelaySlotReader interface {
 }
 
 type Service struct {
-	repo       repository.QuranRepository
-	cache      redispkg.Store
-	schedules  ScheduleReader
-	relaySlots RelaySlotReader
+	repo          repository.QuranRepository
+	cache         redispkg.Store
+	schedules     ScheduleReader
+	relaySlots    RelaySlotReader
+	tafsirFetcher TafsirFetcher
 }
 
 const (

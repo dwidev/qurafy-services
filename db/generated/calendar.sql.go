@@ -273,6 +273,85 @@ func (q *Queries) CalendarListGroupSlots(ctx context.Context, arg CalendarListGr
 	return items, nil
 }
 
+const calendarListHabitEntries = `-- name: CalendarListHabitEntries :many
+SELECT
+    h.id AS habit_id,
+    d.entry_date::date AS entry_date,
+    h.title,
+    h.icon_key,
+    h.mode,
+    h.target,
+    COALESCE(e.value, 0)::int AS value,
+    CASE
+        WHEN h.mode = 'done' THEN COALESCE(e.value, 0) >= 1
+        WHEN h.mode = 'increment' AND h.target IS NOT NULL THEN COALESCE(e.value, 0) >= h.target
+        WHEN h.mode = 'increment' AND h.target IS NULL THEN COALESCE(e.value, 0) > 0
+        ELSE false
+    END AS is_done
+FROM generate_series($2::date, $3::date, '1 day') AS d(entry_date)
+JOIN habits h
+    ON h.user_id = $1
+   AND h.status = 'active'
+   AND h.source = 'manual'
+   AND h.start_date <= d.entry_date::date
+LEFT JOIN habit_entries e
+    ON e.habit_id = h.id
+   AND e.entry_date = d.entry_date::date
+ORDER BY d.entry_date, h.is_pinned DESC, h.created_at ASC
+`
+
+type CalendarListHabitEntriesParams struct {
+	UserID   pgtype.UUID
+	FromDate pgtype.Date
+	ToDate   pgtype.Date
+}
+
+type CalendarListHabitEntriesRow struct {
+	HabitID   pgtype.UUID
+	EntryDate pgtype.Date
+	Title     string
+	IconKey   string
+	Mode      string
+	Target    pgtype.Int4
+	Value     int32
+	IsDone    bool
+}
+
+// Every active manual habit for every date from its start_date onward,
+// left-joined to that date's entry. Dates before the habit existed are skipped,
+// and a date with no entry still yields a row (value 0). The done flag is decided
+// in SQL (same rule as ListHabitStreaks); the usecase only labels missed/pending
+// from the date. derived_tilawah is excluded: its "entries" are synthesized from
+// reading sessions, already shown as plan schedules / stats.
+func (q *Queries) CalendarListHabitEntries(ctx context.Context, arg CalendarListHabitEntriesParams) ([]CalendarListHabitEntriesRow, error) {
+	rows, err := q.db.Query(ctx, calendarListHabitEntries, arg.UserID, arg.FromDate, arg.ToDate)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CalendarListHabitEntriesRow
+	for rows.Next() {
+		var i CalendarListHabitEntriesRow
+		if err := rows.Scan(
+			&i.HabitID,
+			&i.EntryDate,
+			&i.Title,
+			&i.IconKey,
+			&i.Mode,
+			&i.Target,
+			&i.Value,
+			&i.IsDone,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const calendarListPauses = `-- name: CalendarListPauses :many
 SELECT pp.id, pp.plan_id, pp.sequence, pp.start_date, pp.end_date
 FROM plan_pauses pp
@@ -331,8 +410,9 @@ SELECT
     ps.start_position,
     ps.end_position,
     ps.status,
-    MIN(rs.started_at) AS first_started_at,
-    MAX(rs.ended_at)   AS last_ended_at
+    MIN(rs.started_at)               AS first_started_at,
+    MAX(rs.ended_at)                 AS last_ended_at,
+    COALESCE(SUM(rs.duration_seconds), 0)::INTEGER AS total_duration_seconds
 FROM plan_schedules ps
 JOIN khatam_plans kp ON kp.id = ps.plan_id
 LEFT JOIN reading_sessions rs ON rs.schedule_id = ps.id AND rs.scope = 'personal'
@@ -350,19 +430,25 @@ type CalendarListPersonalSchedulesParams struct {
 }
 
 type CalendarListPersonalSchedulesRow struct {
-	ID             pgtype.UUID
-	PlanID         pgtype.UUID
-	DayNumber      int32
-	ScheduledDate  pgtype.Date
-	StartPosition  []byte
-	EndPosition    []byte
-	Status         pgtype.Text
-	FirstStartedAt interface{}
-	LastEndedAt    interface{}
+	ID                   pgtype.UUID
+	PlanID               pgtype.UUID
+	DayNumber            int32
+	ScheduledDate        pgtype.Date
+	StartPosition        []byte
+	EndPosition          []byte
+	Status               pgtype.Text
+	FirstStartedAt       interface{}
+	LastEndedAt          interface{}
+	TotalDurationSeconds int32
 }
 
-// Rentang jadwal personal + sesi paling awal (startedAt) dan paling akhir
-// (endedAt) per jadwal. LEFT JOIN karena jadwal tanpa sesi tetap harus muncul.
+// Rentang jadwal personal + sesi paling awal (startedAt), paling akhir
+// (endedAt), dan TOTAL detik baca. LEFT JOIN karena jadwal tanpa sesi tetap
+// harus muncul.
+//
+// duration_seconds dijumlahkan langsung dari kolom, bukan dihitung dari
+// (ended_at - started_at): selisih timestamp ikut menghitung jeda di antara
+// sesi dan bisa membengkak bila satu sesi lupa ditutup.
 func (q *Queries) CalendarListPersonalSchedules(ctx context.Context, arg CalendarListPersonalSchedulesParams) ([]CalendarListPersonalSchedulesRow, error) {
 	rows, err := q.db.Query(ctx, calendarListPersonalSchedules, arg.UserID, arg.ScheduledDate, arg.ScheduledDate_2)
 	if err != nil {
@@ -382,6 +468,7 @@ func (q *Queries) CalendarListPersonalSchedules(ctx context.Context, arg Calenda
 			&i.Status,
 			&i.FirstStartedAt,
 			&i.LastEndedAt,
+			&i.TotalDurationSeconds,
 		); err != nil {
 			return nil, err
 		}

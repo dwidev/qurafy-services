@@ -6,16 +6,22 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	analyticshandler "qurafy-services/internal/analytics/handler"
 	authhandler "qurafy-services/internal/auth/handler"
 	calendarhandler "qurafy-services/internal/calendar/handler"
 	appconfig "qurafy-services/internal/config"
 	grouphandler "qurafy-services/internal/group/handler"
+	habithandler "qurafy-services/internal/habit/handler"
 	"qurafy-services/internal/httpserver"
 	khatamhandler "qurafy-services/internal/khatam/handler"
 	appmiddleware "qurafy-services/internal/middleware"
+	milestonehandler "qurafy-services/internal/milestone/handler"
 	notificationhandler "qurafy-services/internal/notification/handler"
 	quranhandler "qurafy-services/internal/quran/handler"
+	quranhealth "qurafy-services/internal/quran/health"
+	quranhealthhandler "qurafy-services/internal/quran/health/handler"
 	recaphandler "qurafy-services/internal/recap/handler"
 	reminderhandler "qurafy-services/internal/reminder/handler"
 	savedversehandler "qurafy-services/internal/savedverse/handler"
@@ -32,6 +38,7 @@ type handlers struct {
 	quran        *quranhandler.Handler
 	settings     *settingshandler.Handler
 	savedVerse   *savedversehandler.Handler
+	habit        *habithandler.Handler
 	analytics    *analyticshandler.Handler
 	calendar     *calendarhandler.Handler
 	recap        *recaphandler.Handler
@@ -39,6 +46,7 @@ type handlers struct {
 	notification *notificationhandler.Handler
 	subscription *subscriptionhandler.Handler
 	user         *userhandler.Handler
+	milestone    *milestonehandler.Handler
 }
 
 func buildHandlers(svc *services, verifier iap.Verifier, logger *slog.Logger) *handlers {
@@ -49,6 +57,7 @@ func buildHandlers(svc *services, verifier iap.Verifier, logger *slog.Logger) *h
 		quran:        quranhandler.New(svc.quran),
 		settings:     settingshandler.New(svc.settings),
 		savedVerse:   savedversehandler.New(svc.savedVerse),
+		habit:        habithandler.New(svc.habit),
 		analytics:    analyticshandler.New(svc.analytics),
 		calendar:     calendarhandler.New(svc.calendar),
 		recap:        recaphandler.New(svc.recap),
@@ -56,6 +65,7 @@ func buildHandlers(svc *services, verifier iap.Verifier, logger *slog.Logger) *h
 		notification: notificationhandler.New(svc.notification).WithLogger(logger),
 		subscription: subscriptionhandler.New(svc.subscription, verifier, logger),
 		user:         userhandler.New(svc.user),
+		milestone:    milestonehandler.New(svc.milestone),
 	}
 }
 
@@ -127,6 +137,19 @@ func buildIAPVerifier(cfg appconfig.Config) iap.Verifier {
 	return iap.NewMultiVerifier(verifiers)
 }
 
+// quranHealthHandler menyiapkan endpoint /healthz/quran bila sync quran
+// diaktifkan di lingkungan ini. Kalau QURAN_DATA_ENABLED false, nil
+// dikembalikan dan route-nya tidak didaftarkan sama sekali — lebih jelas
+// daripada endpoint yang selalu menjawab "belum pernah sync" padahal sync
+// memang tidak dijalankan di sini.
+func quranHealthHandler(cfg appconfig.Config, pool *pgxpool.Pool) *quranhealthhandler.Handler {
+	if !cfg.QuranDataEnabled {
+		return nil
+	}
+
+	return quranhealthhandler.New(quranhealth.NewReader(pool, nil))
+}
+
 func (c *Container) Router(logger *slog.Logger) http.Handler {
 	// Tag everything the HTTP surface logs with its component, mirroring the job
 	// loggers. One field then separates request traffic from background work in
@@ -149,8 +172,10 @@ func (c *Container) Router(logger *slog.Logger) http.Handler {
 		Khatam:          c.handlers.khatam,
 		Group:           c.handlers.group,
 		Quran:           c.handlers.quran,
+		QuranHealth:     quranHealthHandler(c.cfg, c.DB),
 		Settings:        c.handlers.settings,
 		SavedVerse:      c.handlers.savedVerse,
+		Habit:           c.handlers.habit,
 		Analytics:       c.handlers.analytics,
 		Calendar:        c.handlers.calendar,
 		Recaps:          c.handlers.recap,
@@ -158,5 +183,6 @@ func (c *Container) Router(logger *slog.Logger) http.Handler {
 		Notifications:   c.handlers.notification,
 		Subscriptions:   c.handlers.subscription,
 		User:            c.handlers.user,
+		Milestone:       c.handlers.milestone,
 	})
 }

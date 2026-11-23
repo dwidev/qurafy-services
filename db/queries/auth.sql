@@ -11,6 +11,9 @@ INSERT INTO users (id, firebase_uid, name, email, image, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $5, now(), now())
 RETURNING id, firebase_uid, name, email, image, timezone, created_at, updated_at;
 
+-- name: DeleteUserByID :execrows
+DELETE FROM users WHERE id = $1;
+
 -- name: CreateRefreshToken :exec
 INSERT INTO refresh_tokens (id, user_id, token_hash, expires_at)
 VALUES ($1, $2, $3, $4);

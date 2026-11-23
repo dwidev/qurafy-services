@@ -8,6 +8,7 @@ import (
 	"qurafy-services/internal/group/repository"
 	"qurafy-services/pkg/apperror"
 	quranpkg "qurafy-services/pkg/quran"
+	"qurafy-services/pkg/readingsource"
 	"qurafy-services/pkg/requestid"
 	"qurafy-services/pkg/timeutil"
 
@@ -29,7 +30,9 @@ type CreateGroupSessionInput struct {
 	StartedAt       time.Time
 	EndedAt         *time.Time
 	DurationSeconds *int
-	RequestID       *string
+	// ReadingSource wajib: "app" atau "physical" (BR-CORE-10).
+	ReadingSource string
+	RequestID     *string
 }
 
 // CreateGroupSession mencatat satu sesi baca anggota grup (BR-GROUP-11/12).
@@ -47,8 +50,20 @@ func (s *Service) CreateGroupSession(ctx context.Context, input CreateGroupSessi
 		return grouventity.CreateGroupSessionResult{}, apperror.ErrInvalidRequest
 	}
 
+	source, ok := readingsource.ParseClient(input.ReadingSource)
+	if !ok {
+		return grouventity.CreateGroupSessionResult{}, apperror.WithMessage(
+			apperror.ErrInvalidRequest,
+			`readingSource is required and must be "app" or "physical"`,
+		)
+	}
+
 	record, err := s.memberGroup(ctx, input.GroupID, input.UserID)
 	if err != nil {
+		return grouventity.CreateGroupSessionResult{}, err
+	}
+
+	if err := requireActiveGroup(record); err != nil {
 		return grouventity.CreateGroupSessionResult{}, err
 	}
 
@@ -155,6 +170,18 @@ func (s *Service) CreateGroupSession(ctx context.Context, input CreateGroupSessi
 		}
 	}
 
+	// Same floor as a personal session: a group share shorter than a minute is
+	// not a reading session. Keeping both paths identical means the recap's
+	// per-schedule durations never carry a sub-minute row from either source, and
+	// a client that switches between personal and group logging sees one rule.
+	const minGroupSessionDurationSeconds = 60
+	if duration < minGroupSessionDurationSeconds {
+		return grouventity.CreateGroupSessionResult{}, apperror.WithMessage(
+			apperror.ErrInvalidRequest,
+			"durationSeconds must be at least 60 seconds to end a session",
+		)
+	}
+
 	startPos := versePosition(input.Start.Surah, input.Start.Verse)
 	var endPos *grouventity.VersePosition
 	if input.End != nil {
@@ -172,6 +199,7 @@ func (s *Service) CreateGroupSession(ctx context.Context, input CreateGroupSessi
 		StartedAt:       input.StartedAt,
 		EndedAt:         input.EndedAt,
 		DurationSeconds: duration,
+		ReadingSource:   source,
 		RequestID:       &reqID,
 	}
 
@@ -267,7 +295,12 @@ func (s *Service) CreateGroupSession(ctx context.Context, input CreateGroupSessi
 	// Ringkasan sesi porsi: gabungkan riwayat yang sudah dimuat di awal dengan
 	// sesi yang baru dibuat — `previous` sudah ada di memori, jadi nol query
 	// tambahan. Ringkasan tetap terisi walau porsi kini tuntas (riwayatnya nyata).
-	slotView.SessionSummary = sessionSummaryFor(append(previous, created))
+	//
+	// isOwner selalu true di sini: endpoint menolak sesi pada porsi orang lain
+	// (NOT_YOUR_SLOT). `finalSlot.Status` adalah status SETELAH MarkDone, sehingga
+	// sesi yang tepat menuntaskan porsi menghasilkan resumePosition null —
+	// konsisten dengan ResumeFrom yang juga di-null-kan di bawah.
+	slotView.SessionSummary = sessionSummaryFor(finalSlot.Status, true, append(previous, created))
 	// Petunjuk lanjut: ujung sesi TERJAUH dari porsi ini + 1. `endIdx` sudah
 	// dihitung di atas, jadi tak perlu query ulang. Porsi yang baru saja tuntas
 	// tak punya lanjutan — jaga konsisten dengan resumeFromFor.
@@ -324,50 +357,66 @@ func (s *Service) myProgressPercent(ctx context.Context, groupID, userID string)
 	return &percent
 }
 
-// GroupSessionHistory mengembalikan riwayat sesi baca grup. Hormati consent
-// (BR-GROUP-1): sesi anggota tanpa progress_visible disembunyikan dari anggota
-// lain; host melihat semua; pemanggil selalu melihat sesinya sendiri.
-func (s *Service) GroupSessionHistory(ctx context.Context, groupID, userID string) ([]grouventity.GroupSession, error) {
-	record, err := s.memberGroup(ctx, groupID, userID)
-	if err != nil {
-		return nil, err
+// SlotSessionHistory meniru GetSessionHistory khatam personal: riwayat sesi
+// SATU porsi dikunci relay slot id. Sesi dibaca lewat satu query (FindBySlot),
+// lalu dirangkum di memori dengan sessionSummaryFor — tanpa perulangan per porsi,
+// jadi tak ada N+1.
+func (s *Service) SlotSessionHistory(ctx context.Context, groupID, slotID, userID string) (grouventity.RelaySlotSessionHistory, error) {
+	if groupID == "" || slotID == "" {
+		return grouventity.RelaySlotSessionHistory{}, apperror.ErrInvalidRequest
 	}
 
-	rows, err := s.sessions.FindByGroup(ctx, groupID)
-	if err != nil {
-		return nil, err
+	if _, err := s.memberGroup(ctx, groupID, userID); err != nil {
+		return grouventity.RelaySlotSessionHistory{}, err
 	}
 
-	members, err := s.members.ListActive(ctx, groupID)
+	slot, found, err := s.relaySlots.FindByID(ctx, groupID, slotID)
 	if err != nil {
-		return nil, err
+		return grouventity.RelaySlotSessionHistory{}, err
+	}
+	if !found {
+		return grouventity.RelaySlotSessionHistory{}, apperror.ErrRelaySlotNotFound
 	}
 
-	isHost := record.HostUserID == userID
-	consent := consentMap(members)
-
-	// Map slotID→pemegang, agar tiap sesi bisa diatribusikan ke anggotanya
-	// (sesi hanya menyimpan group_id + relay_slot_id). Hanya id + assignee yang
-	// diambil (filter assignee_id IS NOT NULL di database), bukan seluruh kolom
-	// porsi lalu memfilter di memori.
-	holderBySlot, err := s.relaySlots.ListSlotHoldersByGroup(ctx, groupID)
+	sessions, err := s.sessions.FindBySlot(ctx, groupID, slotID)
 	if err != nil {
-		return nil, err
+		return grouventity.RelaySlotSessionHistory{}, err
 	}
 
-	out := make([]grouventity.GroupSession, 0, len(rows))
-	for _, row := range rows {
-		owner := holderBySlot[row.SlotID]
+	isOwner := slot.AssigneeID != nil && *slot.AssigneeID == userID
 
-		// Privasi: anggota lain hanya melihat sesi yang consent-nya terbuka.
-		if owner != "" && owner != userID && !isHost && !consent[owner] {
-			continue
+	items := make([]grouventity.RelaySlotSessionItem, 0, len(sessions))
+	totalDuration := 0
+	for i, sess := range sessions {
+		totalDuration += sess.DurationSeconds
+
+		start := grouventity.VersePosition{}
+		if sess.Start != nil {
+			start = *sess.Start
 		}
 
-		out = append(out, s.toGroupSessionView(row, owner, row.Start))
+		item := grouventity.RelaySlotSessionItem{
+			ID:            sess.ID,
+			SessionNumber: i + 1,
+			StartPosition: start,
+			EndPosition:   sess.End,
+			StartedAt:     formatTimestamp(sess.StartedAt),
+			Duration:      grouventity.NewDuration(sess.DurationSeconds),
+		}
+		if sess.EndedAt != nil {
+			ended := formatTimestamp(*sess.EndedAt)
+			item.EndedAt = &ended
+		}
+		items = append(items, item)
 	}
 
-	return out, nil
+	return grouventity.RelaySlotSessionHistory{
+		SlotID:         slotID,
+		TotalSessions:  len(sessions),
+		TotalDuration:  grouventity.NewDuration(totalDuration),
+		SessionSummary: sessionSummaryFor(slot.Status, isOwner, sessions),
+		Sessions:       items,
+	}, nil
 }
 
 // toGroupSessionView merakit payload satu sesi grup.
@@ -378,15 +427,15 @@ func (s *Service) toGroupSessionView(rec repository.SessionRecord, ownerID strin
 	}
 
 	view := grouventity.GroupSession{
-		ID:              rec.ID,
-		GroupID:         rec.GroupID,
-		SlotID:          rec.SlotID,
-		UserID:          ownerID,
-		Start:           start,
-		End:             rec.End,
-		StartedAt:       formatTimestamp(rec.StartedAt),
-		DurationSeconds: rec.DurationSeconds,
-		CreatedAt:       formatTimestamp(rec.CreatedAt),
+		ID:        rec.ID,
+		GroupID:   rec.GroupID,
+		SlotID:    rec.SlotID,
+		UserID:    ownerID,
+		Start:     start,
+		End:       rec.End,
+		StartedAt: formatTimestamp(rec.StartedAt),
+		Duration:  grouventity.NewDuration(rec.DurationSeconds),
+		CreatedAt: formatTimestamp(rec.CreatedAt),
 	}
 	if rec.EndedAt != nil {
 		ended := formatTimestamp(*rec.EndedAt)

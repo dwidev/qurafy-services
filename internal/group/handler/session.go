@@ -27,6 +27,7 @@ type createGroupSessionRequest struct {
 	StartedAt       string             `json:"startedAt"`
 	EndedAt         string             `json:"endedAt"`
 	DurationSeconds *int               `json:"durationSeconds"`
+	ReadingSource   string             `json:"readingSource"`
 	RequestID       *string            `json:"requestId"`
 }
 
@@ -68,6 +69,7 @@ func (h *Handler) CreateSession(w http.ResponseWriter, r *http.Request) {
 		StartedAt:       startedAt,
 		EndedAt:         endedAt,
 		DurationSeconds: request.DurationSeconds,
+		ReadingSource:   request.ReadingSource,
 		RequestID:       request.RequestID,
 	}
 	if request.End != nil {
@@ -83,21 +85,38 @@ func (h *Handler) CreateSession(w http.ResponseWriter, r *http.Request) {
 	httpresponse.Success(w, http.StatusCreated, result)
 }
 
-// SessionHistory — GET /groups/{groupId}/sessions. Riwayat sesi baca grup,
-// menghormati consent anggota (BR-GROUP-1).
-func (h *Handler) SessionHistory(w http.ResponseWriter, r *http.Request) {
+// SlotSessionHistory — GET /groups/{groupId}/relay-slots/{slotId}/sessions.
+// Meniru GET /tracker/khatam/schedules/:id/sessions: riwayat sesi SATU porsi.
+func (h *Handler) SlotSessionHistory(w http.ResponseWriter, r *http.Request) {
 	userID, ok := h.userID(w, r)
 	if !ok {
 		return
 	}
 
-	sessions, err := h.groups.GroupSessionHistory(r.Context(), chi.URLParam(r, "groupId"), userID)
+	history, err := h.groups.SlotSessionHistory(r.Context(), chi.URLParam(r, "groupId"), chi.URLParam(r, "slotId"), userID)
 	if err != nil {
 		httpresponse.AppError(w, err)
 		return
 	}
 
-	httpresponse.Success(w, http.StatusOK, map[string]any{"sessions": sessions})
+	httpresponse.Success(w, http.StatusOK, history)
+}
+
+// SlotShareSummary — GET /groups/{groupId}/relay-slots/{slotId}/share.
+// Payload share card satu porsi: konteks grup/porsi + ringkasan sesi.
+func (h *Handler) SlotShareSummary(w http.ResponseWriter, r *http.Request) {
+	userID, ok := h.userID(w, r)
+	if !ok {
+		return
+	}
+
+	summary, err := h.groups.SlotShareSummary(r.Context(), chi.URLParam(r, "groupId"), chi.URLParam(r, "slotId"), userID)
+	if err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	httpresponse.Success(w, http.StatusOK, summary)
 }
 
 // resolveStartedAt mengurai startedAt sesi grup.

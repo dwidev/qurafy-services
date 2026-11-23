@@ -15,11 +15,16 @@ import (
 	appfirebase "qurafy-services/internal/firebase"
 	grouprepo "qurafy-services/internal/group/repository"
 	groupusecase "qurafy-services/internal/group/usecase"
+	habitrepo "qurafy-services/internal/habit/repository"
+	habitusecase "qurafy-services/internal/habit/usecase"
 	khatamrepo "qurafy-services/internal/khatam/repository"
 	khatamusecase "qurafy-services/internal/khatam/usecase"
+	milestonerepo "qurafy-services/internal/milestone/repository"
+	milestoneusecase "qurafy-services/internal/milestone/usecase"
 	notificationrepo "qurafy-services/internal/notification/repository"
 	notificationusecase "qurafy-services/internal/notification/usecase"
 	quranrepo "qurafy-services/internal/quran/repository"
+	"qurafy-services/internal/quran/tafsirfetch"
 	quranusecase "qurafy-services/internal/quran/usecase"
 	recapusecase "qurafy-services/internal/recap/usecase"
 	reminderrepo "qurafy-services/internal/reminder/repository"
@@ -44,6 +49,7 @@ type services struct {
 	quran        *quranusecase.Service
 	settings     *settingsusecase.Service
 	savedVerse   *savedverseusecase.Service
+	habit        *habitusecase.Service
 	analytics    *analyticsusecase.Service
 	calendar     *calendarusecase.Service
 	recap        *recapusecase.Service
@@ -51,6 +57,7 @@ type services struct {
 	notification *notificationusecase.Service
 	subscription *subscriptionusecase.Service
 	user         *userusecase.Service
+	milestone    *milestoneusecase.Service
 
 	// Repositori grup dibawa di sini agar group job bisa membaca tabel grup
 	// langsung tanpa harus lewat usecase (group-notifications.md §11.4).
@@ -64,6 +71,7 @@ func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Log
 	redis := infra.redis
 
 	txBeginner := database.NewTxBeginner(dbPool)
+	milestoneService := milestoneusecase.New(milestonerepo.New(), txBeginner)
 
 	firebaseVerifier, err := appfirebase.NewAuthVerifier(infra.firebaseApp)
 	if err != nil {
@@ -76,6 +84,7 @@ func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Log
 	khatamSessionRepo := khatamrepo.NewSessionRepository(dbPool)
 	khatamService := khatamusecase.New(khatamPlanRepo, khatamScheduleRepo, khatamSessionRepo, txBeginner, redis).
 		WithAnalyticsCache(adapter.NewAnalyticsCacheInvalidator(redis)).
+		WithMilestoneRecorder(adapter.NewMilestoneRecorder(milestoneService)).
 		WithLogger(logger)
 
 	// Subscription (tier provider wired into khatam, analytics, recap, reminder)
@@ -93,7 +102,8 @@ func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Log
 	groupMemberRepo := grouprepo.NewMemberRepository(dbPool)
 	groupRelaySlotRepo := grouprepo.NewRelaySlotRepository(dbPool)
 	quranService := quranusecase.New(quranRepo, redis, adapter.NewQuranSchedule(khatamScheduleRepo)).
-		WithRelaySlotReader(adapter.NewQuranRelaySlot(groupRelaySlotRepo, groupMemberRepo))
+		WithRelaySlotReader(adapter.NewQuranRelaySlot(groupRelaySlotRepo, groupMemberRepo)).
+		WithTafsirFetcher(tafsirfetch.New())
 
 	// Auth
 	userRepo := authrepo.NewUserRepository(dbPool)
@@ -106,16 +116,22 @@ func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Log
 		cfg.JWTSecret,
 		cfg.AccessTokenTTL,
 		cfg.RefreshTokenTTL,
-	)
+	).WithLogger(logger)
 
 	// Settings
-	settingsService := settingsusecase.New(settingsrepo.NewSettingsRepository(dbPool))
+	settingsService := settingsusecase.New(settingsrepo.NewSettingsRepository(dbPool)).
+		WithTierProvider(tierProvider)
 
-	// User (timezone endpoint dedicated; kolom timezone ada di tabel users)
-	userService := userusecase.New(userrepo.NewTimezoneRepository(dbPool))
+	// User (timezone endpoint dedicated; kolom timezone ada di tabel users).
+	// The same repository feeds habit date resolution so it honours users.timezone.
+	timezoneRepo := userrepo.NewTimezoneRepository(dbPool)
+	userService := userusecase.New(timezoneRepo)
 
 	// Saved verses
 	savedVerseService := savedverseusecase.New(savedverserepo.NewSavedVerseRepository(dbPool), redis)
+
+	// Habit tracker (user habits + fixed 5-prayer checklist)
+	habitService := habitusecase.New(habitrepo.NewRepository(dbPool), timezoneRepo)
 
 	// Analytics
 	analyticsRepo := analyticsrepo.NewAnalyticsRepository(dbPool)
@@ -148,7 +164,7 @@ func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Log
 	recapService := recapusecase.New(adapter.NewRecapDailyStats(analyticsRepo)).
 		WithTierProvider(tierProvider).
 		WithPauseRangeReader(adapter.NewRecapPauseRange(khatamPlanRepo)).
-		WithScheduleReader(adapter.NewRecapScheduleSource(khatamScheduleRepo, quranRepo))
+		WithScheduleReader(adapter.NewRecapScheduleSource(khatamScheduleRepo))
 
 	// Reminder
 	reminderPlanAdapter := adapter.NewReminderPlan(khatamPlanRepo, khatamScheduleRepo)
@@ -173,6 +189,7 @@ func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Log
 		adapter.NewNotificationProgress(analyticsRepo),
 		adapter.NewNotificationSchedule(reminderRepo),
 	).
+		WithActivePlanReader(adapter.NewNotificationPlan(khatamPlanRepo)).
 		WithRecapReader(adapter.NewNotificationRecap(recapService)).
 		WithTierProvider(tierProvider).
 		WithSender(sender)
@@ -192,6 +209,7 @@ func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Log
 		quran:        quranService,
 		settings:     settingsService,
 		savedVerse:   savedVerseService,
+		habit:        habitService,
 		analytics:    analyticsService,
 		calendar:     calendarService,
 		recap:        recapService,
@@ -199,6 +217,7 @@ func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Log
 		notification: notificationService,
 		subscription: subscriptionService,
 		user:         userService,
+		milestone:    milestoneService,
 
 		groupRepo:          groupRepo,
 		groupMemberRepo:    groupMemberRepo,

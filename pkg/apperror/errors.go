@@ -36,6 +36,7 @@ var (
 	ErrTokenRevoked        = New("TOKEN_REVOKED", "access token has been revoked", 401)
 	ErrUserMismatch        = New("TOKEN_USER_MISMATCH", "token does not belong to the authenticated user", 403)
 	ErrLogoutFailed        = New("LOGOUT_FAILED", "could not logout", 500)
+	ErrAccountDeleteFailed = New("ACCOUNT_DELETE_FAILED", "could not delete account", 500)
 	ErrInternal            = New("INTERNAL_SERVER_ERROR", "internal server error", 500)
 	ErrDatabaseUnavailable = New("DATABASE_UNAVAILABLE", "database is unavailable", 503)
 	ErrRedisUnavailable    = New("REDIS_UNAVAILABLE", "redis is unavailable", 503)
@@ -56,17 +57,21 @@ var (
 	ErrArchiveShareProRequired           = New("ARCHIVE_SHARE_PRO_REQUIRED", "sharing khatam archive summary requires Qurafy Pro", 422)
 	ErrAnalyticsProRequired              = New("ANALYTICS_PRO_REQUIRED", "historical analytics requires Qurafy Pro", 422)
 	ErrWeeklyRecapProRequired            = New("WEEKLY_RECAP_PRO_REQUIRED", "weekly recap requires Qurafy Pro", 422)
+	ErrMushafThemeProRequired            = New("MUSHAF_THEME_PRO_REQUIRED", "this mushaf theme requires Qurafy Pro", 422)
 
 	// Khatam Groups (Khatam Bareng). Kode diselaraskan dengan mapping error UI
 	// mobile (docs/features/khatam-group.md §7). Sentinel legacy di bawah
 	// (ErrGroupKhatamHostProRequired, ErrGroupMemberLimitExceeded,
 	// ErrGroupInvitationExpired, ErrGroupInvitationInvalid) TIDAK dipakai lagi
 	// dan digantikan kode-kode ini; disimpan demi kompatibilitas.
-	ErrGroupNotFound          = New("GROUP_NOT_FOUND", "group not found", 404)
-	ErrGroupNotMember         = New("GROUP_NOT_MEMBER", "you are not a member of this group", 403)
-	ErrGroupHostOnly          = New("GROUP_HOST_ONLY", "only the host can perform this action", 403)
-	ErrNotGroupParticipant    = New("NOT_GROUP_PARTICIPANT", "this group is not part of your history", 403)
-	ErrGroupAlreadyStarted    = New("GROUP_ALREADY_STARTED", "group has already started", 409)
+	ErrGroupNotFound       = New("GROUP_NOT_FOUND", "group not found", 404)
+	ErrGroupNotMember      = New("GROUP_NOT_MEMBER", "you are not a member of this group", 403)
+	ErrGroupHostOnly       = New("GROUP_HOST_ONLY", "only the host can perform this action", 403)
+	ErrNotGroupParticipant = New("NOT_GROUP_PARTICIPANT", "this group is not part of your history", 403)
+	ErrGroupAlreadyStarted = New("GROUP_ALREADY_STARTED", "group has already started", 409)
+	// ErrGroupNotActive: grup sudah completed/archived. Aksi tulis dan keluar
+	// grup hanya berlaku selama grup masih aktif (D3/D4).
+	ErrGroupNotActive         = New("GROUP_NOT_ACTIVE", "group is no longer active", 409)
 	ErrGroupNotArchived       = New("GROUP_NOT_ARCHIVED", "group is not archived", 409)
 	ErrGroupNameRequired      = New("GROUP_NAME_REQUIRED", "group name is required", 422)
 	ErrGroupTargetDateInvalid = New("GROUP_TARGET_DATE_INVALID", "target date must be in the future", 422)
@@ -81,7 +86,10 @@ var (
 	// ErrGroupTimezoneInvalid: timezone wajib nama IANA (mis. "Asia/Jakarta").
 	// Singkatan seperti "WIB"/"WIT" atau offset "GMT+7" ditolak — dulu diterima
 	// lalu DIAM-DIAM jadi UTC, menggeser seluruh jadwal grup tanpa peringatan.
-	ErrGroupTimezoneInvalid   = New("GROUP_TIMEZONE_INVALID", "timezone must be an IANA name such as Asia/Jakarta", 422)
+	ErrGroupTimezoneInvalid = New("GROUP_TIMEZONE_INVALID", "timezone must be an IANA name such as Asia/Jakarta", 422)
+	// ErrGroupRangeInvalid: titik mulai bacaan grup di luar batas — juz maks 29,
+	// surah maks 78 (An-Naba), atau kedua field diisi bersamaan.
+	ErrGroupRangeInvalid      = New("GROUP_RANGE_INVALID", "reading range start is invalid", 422)
 	ErrGroupEmpty             = New("GROUP_EMPTY", "a group needs at least one member before it can start", 422)
 	ErrGroupHostLimitExceeded = New("GROUP_HOST_LIMIT_EXCEEDED", "your package limits how many groups you can host", 422)
 	ErrGroupFull              = New("GROUP_FULL", "group has reached its member capacity", 409)
@@ -99,8 +107,7 @@ var (
 	ErrRelaySlotNotFound     = New("RELAY_SLOT_NOT_FOUND", "portion not found", 404)
 	// ErrNotYourSlot: pemanggil mencoba mencatat sesi pada porsi milik anggota
 	// lain. Sesi baca grup hanya boleh ditulis pemegang porsinya.
-	ErrNotYourSlot = New("NOT_YOUR_SLOT", "this portion belongs to another member", 403)
-	// ErrRelaySlotAlreadyDone: porsi sudah tuntas; tak ada ayat tersisa untuk
+	ErrNotYourSlot = New("NOT_YOUR_SLOT", "this portion belongs to another member", 403) // ErrRelaySlotAlreadyDone: porsi sudah tuntas; tak ada ayat tersisa untuk
 	// dicatat. Klien sebaiknya memuat ulang papan.
 	ErrRelaySlotAlreadyDone = New("RELAY_SLOT_ALREADY_DONE", "this portion is already complete", 409)
 	// ErrGroupNotStarted: grup masih di ruang tunggu (isStarted:false), belum ada
@@ -125,14 +132,33 @@ var (
 	ErrGroupInvitationExpired     = New("GROUP_INVITATION_EXPIRED", "invitation token has expired or been revoked", 410)
 	ErrGroupInvitationInvalid     = New("GROUP_INVITATION_INVALID", "invitation token is invalid", 404)
 
+	// Habit Tracker (docs/features/habit.md). Prayer needs no not-found code:
+	// the catalogue is fixed, so an unknown prayer key is an invalid request.
+	ErrHabitNotFound        = New("HABIT_NOT_FOUND", "habit not found", 404)
+	ErrHabitDerivedReadOnly = New("HABIT_DERIVED_READ_ONLY", "derived habit can only be archived or pinned", 422)
+	ErrHabitDuplicate       = New("HABIT_DUPLICATE", "habit already exists", 422)
+
 	// Notification centre. There is deliberately no NOTIFICATION_NOT_FOUND:
 	// mark-read answers 204 unconditionally so the endpoint cannot be used to
 	// probe for another reader's notification ids.
 	ErrNotificationCategoryInvalid = New("NOTIFICATION_CATEGORY_INVALID", "notification category is not recognised", 400)
 
+	// Tafsir. Sumber yang tidak dikenal ditolak sebelum menyentuh jaringan;
+	// sumber luar yang tidak punya tafsir untuk ayat tertentu bukan error server.
+	ErrTafsirSourceInvalid = New("TAFSIR_SOURCE_INVALID", "tafsir source is not recognised", 400)
+	ErrTafsirNotFound      = New("TAFSIR_NOT_FOUND", "tafsir is not available for this verse", 404)
+
 	// Calendar.
 	ErrInvalidDateRange     = New("INVALID_DATE_RANGE", "date range is invalid", 400)
 	ErrCalendarRangeTooWide = New("CALENDAR_RANGE_TOO_WIDE", "calendar range must not exceed 42 days", 400)
+
+	// Audio player (full-surah murottal). A reciter that exists but has no
+	// chapter audio is not an error; only an unknown reciter is.
+	ErrReciterNotFound    = New("RECITER_NOT_FOUND", "reciter not found", 404)
+	ErrAudioTrackNotFound = New("AUDIO_TRACK_NOT_FOUND", "audio track not found", 404)
+	// ErrAyahAudioNotAvailable: qari ini hanya punya audio full-surah, jadi
+	// permintaan audio per ayat ditolak alih-alih memutar suara qari lain.
+	ErrAyahAudioNotAvailable = New("AYAH_AUDIO_NOT_AVAILABLE", "per-ayah audio is not available for this reciter", 404)
 
 	// Subscription. A webhook that fails its signature check is rejected before
 	// it can touch an entitlement.

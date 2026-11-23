@@ -15,6 +15,7 @@ type fakeSource struct {
 	slots     []entity.GroupSlot
 	pauses    []entity.PauseRange
 	stats     []entity.DailyStatRow
+	habits    []entity.HabitEntryRow
 	groups    []entity.GroupInfoRow
 }
 
@@ -36,6 +37,10 @@ func (f *fakeSource) ListPauses(_ context.Context, _ string, _, _ time.Time) ([]
 
 func (f *fakeSource) ListDailyStats(_ context.Context, _ string, _, _ time.Time) ([]entity.DailyStatRow, error) {
 	return f.stats, nil
+}
+
+func (f *fakeSource) ListHabitEntries(_ context.Context, _ string, _, _ time.Time, _ string) ([]entity.HabitEntryRow, error) {
+	return f.habits, nil
 }
 
 func (f *fakeSource) ListGroupInfos(_ context.Context, _ string) ([]entity.GroupInfoRow, error) {

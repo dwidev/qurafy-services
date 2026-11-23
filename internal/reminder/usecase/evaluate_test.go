@@ -12,11 +12,14 @@ import (
 // remindDuringPause: while a plan is paused, no reminder goes out at all.
 func TestProcessDue_PausedPlanIsSilent(t *testing.T) {
 	loc := jakartaLocation(t)
-	now := time.Date(2026, 9, 30, 20, 5, 0, 0, loc)
+	now := time.Date(2026, 9, 30, 15, 5, 0, 0, loc)
 	slot := now.Add(-5 * time.Minute)
 	pausedUntil := time.Date(2026, 9, 30, 0, 0, 0, 0, loc)
 
-	reminders := &fakeReminderRepo{due: []entity.ScheduledReminder{dueRow("user-a", slot)}}
+	row := dueRow("user-a", slot)
+	row.Shared.SendHour = 15
+
+	reminders := &fakeReminderRepo{due: []entity.ScheduledReminder{row}}
 	devices := &fakeDeviceRepo{byUser: map[string][]entity.UserDevice{
 		"user-a": {{UserID: "user-a", Token: "tok-a"}},
 	}}
@@ -42,15 +45,25 @@ func TestProcessDue_PausedPlanIsSilent(t *testing.T) {
 	}
 
 	if len(reminders.nextSendAtCalls) != 1 {
-		t.Errorf("expected the row to be rescheduled, got %d writes", len(reminders.nextSendAtCalls))
+		t.Fatalf("expected the row to be rescheduled, got %d writes", len(reminders.nextSendAtCalls))
+	}
+
+	// The next slot is the comeback slot, not the daily hour: otherwise the row
+	// would not fall due until 20:00 and the resume would ride along with the
+	// daily reminder.
+	want := time.Date(2026, 10, 1, entity.ResumeSendHour, 0, 0, 0, loc)
+	if got := reminders.nextSendAtCalls[0].value; got == nil || !got.Equal(want) {
+		t.Errorf("next send = %v, want %s", got, want.Format(time.RFC3339))
 	}
 }
 
 // TestProcessDue_ResumeFiresWhenThePauseEnds is the other half of BR-PAUSE-11:
 // the comeback message still replaces the daily reminder once the pause is over.
+// end_date itself is the reader's last day away, so the message waits for the
+// next day: here the pause ends 30 Sep and the message lands on 1 Oct.
 func TestProcessDue_ResumeFiresWhenThePauseEnds(t *testing.T) {
 	loc := jakartaLocation(t)
-	now := time.Date(2026, 9, 30, 20, 5, 0, 0, loc)
+	now := time.Date(2026, 10, 1, 20, 5, 0, 0, loc)
 	slot := now.Add(-5 * time.Minute)
 	pauseEnded := time.Date(2026, 9, 30, 0, 0, 0, 0, time.UTC)
 
@@ -66,7 +79,7 @@ func TestProcessDue_ResumeFiresWhenThePauseEnds(t *testing.T) {
 // day: the resume is a state-change message, not a quota reminder.
 func TestProcessDue_ResumeIgnoresTheDailyCeiling(t *testing.T) {
 	loc := jakartaLocation(t)
-	now := time.Date(2026, 9, 30, 20, 5, 0, 0, loc)
+	now := time.Date(2026, 10, 1, 20, 5, 0, 0, loc)
 	slot := now.Add(-5 * time.Minute)
 	pauseEnded := time.Date(2026, 9, 30, 0, 0, 0, 0, time.UTC)
 

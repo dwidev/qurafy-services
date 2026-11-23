@@ -118,7 +118,7 @@ func primeWindow(dist grouventity.PrayerDistribution) string {
 func weeklyActivity(today time.Time, secondsByDate map[string]int) grouventity.WeeklyActivityGroup {
 	// Senin pekan ini, di zona host: geser mundur ke Senin dari today.
 	weekday := int(today.Weekday()) // 0 = Minggu
-	monday := today.AddDate(0, 0, -((weekday+6)%7))
+	monday := today.AddDate(0, 0, -((weekday + 6) % 7))
 
 	sunday := monday.AddDate(0, 0, 6)
 	weekRange := formatWeekRange(monday, sunday)
@@ -319,7 +319,7 @@ func (s *Service) MemberRelayAnalytics(ctx context.Context, groupID, viewerID, m
 		readings = append(readings, buildReading(rec))
 	}
 
-	v := viewer{ID: viewerID, IsHost: groupIsHost(membersRows, viewerID)}
+	v := viewer{ID: viewerID, IsHost: groupIsHost(membersRows, viewerID), RevealAll: record.Status != "" && record.Status != grouventity.GroupStatusActive}
 
 	member := buildMember(*target, v, nil)
 	readingsOut := readings

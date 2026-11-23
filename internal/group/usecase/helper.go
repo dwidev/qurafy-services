@@ -6,6 +6,7 @@ import (
 
 	grouventity "qurafy-services/internal/group/entity"
 	"qurafy-services/internal/group/repository"
+	"qurafy-services/pkg/apperror"
 	quranpkg "qurafy-services/pkg/quran"
 )
 
@@ -52,20 +53,42 @@ func buildGroup(record repository.GroupRecord, v viewer, members []repository.Me
 		membersOut = append(membersOut, buildMemberFull(m, v, progressMap))
 	}
 
+	status := record.Status
+	if status == "" {
+		status = grouventity.GroupStatusActive
+	}
+
 	return grouventity.Group{
 		ID:                        record.ID,
 		Name:                      record.Name,
 		Mode:                      record.Mode,
 		StartDate:                 record.StartDate.Format("2006-01-02"),
 		TargetDate:                record.TargetDate.Format("2006-01-02"),
+		ReadingRangeStart:         versePosition(record.RangeStartSurah, record.RangeStartAyah),
 		MemberCount:               len(activeMembers(members)),
 		CollectiveProgressPercent: progressPercent,
+		Status:                    status,
 		IsArchived:                record.Status == grouventity.GroupStatusArchived,
 		IsHost:                    record.HostUserID == v.ID,
 		IsStarted:                 record.IsStarted,
 		IsStartLocked:             record.IsScheduled && !record.IsStarted,
 		Members:                   membersOut,
 	}
+}
+
+// requireActiveGroup menolak aksi tulis pada grup yang sudah completed/archived
+// (D3/D4). Status kosong diperlakukan active demi kompatibilitas record lama.
+func requireActiveGroup(record repository.GroupRecord) error {
+	status := record.Status
+	if status == "" {
+		status = grouventity.GroupStatusActive
+	}
+
+	if status != grouventity.GroupStatusActive {
+		return apperror.ErrGroupNotActive
+	}
+
+	return nil
 }
 
 // viewer adalah sudut pandang pemanggil saat merakit payload. IsHost membuka
@@ -75,6 +98,10 @@ func buildGroup(record repository.GroupRecord, v viewer, members []repository.Me
 type viewer struct {
 	ID     string
 	IsHost bool
+	// RevealAll membuka progres seluruh anggota tanpa memandang consent.
+	// Dipakai analitik grup yang sudah berakhir (completed/archived): datanya
+	// historis dan read-only, jadi privasi progres tidak lagi relevan.
+	RevealAll bool
 }
 
 // canSeeProgress mengembalikan benar bila pemanggil boleh melihat progres
@@ -86,6 +113,9 @@ type viewer struct {
 // progresnya sendiri akan ikut tertahan dan melihat angkanya sebagai null —
 // padahal hanya orang lain yang boleh tertahan.
 func (v viewer) canSeeProgress(memberID string, memberConsent bool) bool {
+	if v.RevealAll {
+		return true
+	}
 	if memberID != "" && memberID == v.ID {
 		return true
 	}
@@ -264,6 +294,40 @@ func buildMemberDetail(m repository.MemberRow, v viewer, progressByUser map[stri
 		PortionsTaken: portionsTaken,
 		VersesRead:    versesRead,
 	}
+}
+
+// resolveGroupRangeStart menerjemahkan pilihan host (juz atau surah) menjadi
+// posisi (surah, ayah) awal bacaan. Batas: juz 1..29 dan surah 1..78 (An-Naba),
+// supaya porsi masih terbagi ke minimal dua juz/surah terakhir.
+func resolveGroupRangeStart(juz, surah int) (int, int, error) {
+	if juz < 0 || surah < 0 {
+		return 0, 0, apperror.WithMessage(apperror.ErrGroupRangeInvalid, "startJuz and startSurah must be positive")
+	}
+	if juz > 0 && surah > 0 {
+		return 0, 0, apperror.WithMessage(apperror.ErrGroupRangeInvalid, "provide either startJuz or startSurah, not both")
+	}
+	if juz > 29 {
+		return 0, 0, apperror.WithMessage(apperror.ErrGroupRangeInvalid, "startJuz must be between 1 and 29")
+	}
+	if surah > 78 {
+		return 0, 0, apperror.WithMessage(apperror.ErrGroupRangeInvalid, "startSurah must be between 1 and 78")
+	}
+	if juz > 0 {
+		return quranpkg.JuzStart(juz)
+	}
+	if surah > 0 {
+		return surah, 1, nil
+	}
+	return 1, 1, nil
+}
+
+// rangeStartGlobal mengembalikan indeks ayat global titik mulai bacaan grup.
+// Record lama tanpa nilai (0) diperlakukan sebagai 1:1.
+func rangeStartGlobal(surah, ayah int) (int, error) {
+	if surah < 1 || ayah < 1 {
+		return 1, nil
+	}
+	return quranpkg.GlobalVerseIndex(surah, ayah)
 }
 
 // versePosition merakit objek VersePosition dari (surah, ayah), menarik nama
@@ -454,15 +518,24 @@ func resumeFromFor(status grouventity.RelaySlotStatus, sessions []repository.Ses
 	return versePosition(surah, ayah)
 }
 
-// sessionSummaryFor merangkum sesi sebuah PORSI: jumlah sesi, total durasi, dan
-// posisi terakhir yang dibaca. nil bila porsi belum punya sesi.
+// sessionSummaryFor merangkum sesi sebuah PORSI: jumlah sesi, total durasi,
+// posisi terakhir yang dibaca, dan posisi lanjut bacanya. nil bila porsi belum
+// punya sesi.
 //
 // Mencerminkan ComputeSessionSummary khatam individu (khatam/usecase/helper.go)
 // supaya bentuknya seragam:
 //   - durasi dijumlahkan; sesi tanpa durasi (0) tak merusak total.
 //   - posisi diambil dari End sesi TERAKHIR yang punya End — bukan Start, bukan
 //     yang terjauh. Sesi tanpa End (masih berjalan) tak menggeser posisi.
-func sessionSummaryFor(sessions []repository.SessionRecord) *grouventity.RelaySlotSessionSummary {
+//   - ResumePosition memakai ujung TERJAUH + 1 (bukan sesi terakhir) agar
+//     definisinya sama persis dengan ResumeFrom & sessionSummary personal.
+//
+// isOwner menentukan boleh-tidaknya ResumePosition diisi: ia menyatakan seberapa
+// jauh PEMBACA berhenti, jadi hanya pemegang porsi sendiri yang boleh membacanya
+// (BR-GROUP-1) — sepola dengan RelaySlot.ResumeFrom. Sesi porsi tetap dihitung
+// untuk semua porsi karena ringkasan menggambarkan porsi (unit bacaan bersama),
+// bukan aktivitas pribadi pemanggil.
+func sessionSummaryFor(status grouventity.RelaySlotStatus, isOwner bool, sessions []repository.SessionRecord) *grouventity.RelaySlotSessionSummary {
 	if len(sessions) == 0 {
 		return nil
 	}
@@ -477,10 +550,19 @@ func sessionSummaryFor(sessions []repository.SessionRecord) *grouventity.RelaySl
 		}
 	}
 
+	// Delegasikan ke resumeFromFor, bukan menyalin ulang perhitungan ujung
+	// terjauh: satu definisi "sudah sampai mana" untuk seluruh sistem. Ini
+	// sekaligus mewarisi aturan status done → nil dan "sudah ayat terakhir" → nil.
+	var resume *grouventity.VersePosition
+	if isOwner {
+		resume = resumeFromFor(status, sessions)
+	}
+
 	return &grouventity.RelaySlotSessionSummary{
-		SessionCount:         len(sessions),
-		TotalDurationSeconds: totalDuration,
-		LastReadPosition:     lastRead,
+		SessionCount:     len(sessions),
+		TotalDuration:    grouventity.NewDuration(totalDuration),
+		LastReadPosition: lastRead,
+		ResumePosition:   resume,
 	}
 }
 

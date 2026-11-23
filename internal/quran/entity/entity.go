@@ -32,12 +32,9 @@ type Verse struct {
 	// carries it, so a cross-surah list can tell where to print the line.
 	BismillahPre       bool            `json:"bismillahPre"`
 	TextUthmani        string          `json:"textUthmani"`
-	TextUthmaniSimple  string          `json:"textUthmaniSimple"`
 	TextUthmaniTajweed string          `json:"textUthmaniTajweed"`
 	TextIndopak        string          `json:"textIndopak"`
 	TextImlaei         string          `json:"textImlaei"`
-	TextImlaeiSimple   string          `json:"textImlaeiSimple"`
-	TextQpcHafs        string          `json:"textQpcHafs"`
 	TranslationId      string          `json:"translationId"`
 	TranslationEn      string          `json:"translationEn"`
 	Transliteration    string          `json:"transliteration"`
@@ -46,22 +43,41 @@ type Verse struct {
 }
 
 type Reciter struct {
-	ID             int       `json:"id"`
-	Name           string    `json:"name"`
-	Style          string    `json:"style"`
-	SampleAudioURL string    `json:"sampleAudioUrl"`
-	IsActive       bool      `json:"isActive"`
-	CreatedAt      time.Time `json:"createdAt"`
+	ID              int       `json:"id"`
+	Name            string    `json:"name"`
+	Style           string    `json:"style"`
+	SampleAudioURL  string    `json:"sampleAudioUrl"`
+	IsActive        bool      `json:"isActive"`
+	HasAyahAudio    bool      `json:"hasAyahAudio"`
+	HasChapterAudio bool      `json:"hasChapterAudio"`
+	CreatedAt       time.Time `json:"createdAt"`
 }
 
-type SurahAudioTiming struct {
-	ID           int             `json:"id"`
-	ReciterID    int             `json:"reciterId"`
-	SurahID      int             `json:"surahId"`
-	AudioURL     string          `json:"audioUrl"`
-	DurationMs   int             `json:"durationMs"`
+// AudioTrack adalah satu track player: pasangan qari + surah dengan audio
+// penuh. VerseTimings sengaja tidak ada di sini karena daftar track tidak
+// membutuhkannya; detailnya memakai AudioTrackDetail.
+type AudioTrack struct {
+	RecitationID      int    `json:"recitationId"`
+	ReciterName       string `json:"reciterName"`
+	Style             string `json:"style"`
+	ChapterID         int    `json:"chapterId"`
+	ChapterName       string `json:"chapterName"`
+	ChapterNameArabic string `json:"chapterNameArabic"`
+	ChapterNameEn     string `json:"chapterNameEn"`
+	ChapterNameId     string `json:"chapterNameId"`
+	RevelationPlace   string `json:"revelationPlace"`
+	VersesCount       int    `json:"versesCount"`
+	AudioURL          string `json:"audioUrl"`
+	DurationMs        int    `json:"durationMs"`
+	Format            string `json:"format"`
+	// FileSize is 0 when QF does not expose the size for this row. Clients
+	// must treat 0 as unknown, not as an empty file.
+	FileSize int64 `json:"fileSize"`
+}
+
+type AudioTrackDetail struct {
+	AudioTrack
 	VerseTimings json.RawMessage `json:"verseTimings"`
-	CreatedAt    time.Time       `json:"createdAt"`
 }
 
 // HikmahVerse is one entry of the candidate pool the daily verse is drawn from.
@@ -77,4 +93,38 @@ type HikmahVerse struct {
 	// The translated meaning (name_id / name_en) is deliberately not used: a push
 	// that says "Sapi Betina" names the surah's meaning, not the surah.
 	SurahName string
+}
+
+// VerseTranslation adalah satu terjemahan satu ayat. Dipakai halaman mushaf,
+// yang butuh terjemahan seluruh ayat di halaman sekaligus dalam satu query.
+type VerseTranslation struct {
+	VerseKey   string
+	ResourceID int
+	Text       string
+}
+
+// Tafsir adalah satu tafsir QF untuk sebuah ayat. Ayat yang diminta bisa berada
+// di tengah grup, jadi VerseKeyFrom/To menyatakan rentang yang dijelaskan teks
+// ini (QF mengelompokkan tafsir beberapa ayat sekaligus).
+type Tafsir struct {
+	ResourceID   int    `json:"resourceId"`
+	Name         string `json:"name"`
+	Language     string `json:"language"`
+	Author       string `json:"author"`
+	Attribution  string `json:"attribution"`
+	VerseKeyFrom string `json:"verseKeyFrom"`
+	VerseKeyTo   string `json:"verseKeyTo"`
+	VersesCount  int    `json:"versesCount"`
+	Text         string `json:"text"`
+}
+
+// MushafPage adalah satu halaman mushaf Madinah (15 baris) yang sudah
+// pra-kompilasi. Lines dan SurahsOnPage disimpan sebagai JSONB di database dan
+// diteruskan apa adanya ke response — tidak di-unmarshal di backend karena
+// mobile yang merender.
+type MushafPage struct {
+	PageNumber   int             `json:"pageNumber"`
+	JuzNumber    int             `json:"juzNumber"`
+	SurahsOnPage json.RawMessage `json:"surahsOnPage"`
+	Lines        json.RawMessage `json:"lines"`
 }

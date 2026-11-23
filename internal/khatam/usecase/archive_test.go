@@ -13,6 +13,7 @@ import (
 	"qurafy-services/pkg/apperror"
 	"qurafy-services/pkg/entitlement"
 	"qurafy-services/pkg/pagination"
+	"qurafy-services/pkg/timeutil"
 )
 
 type failingTierProvider struct{}
@@ -130,10 +131,10 @@ func TestArchive_ReturnsSummaryAndReadingHistoryInOneLookup(t *testing.T) {
 func TestExportArchives_FlattensSessionsAndKeepsEmptyScheduleRows(t *testing.T) {
 	archive := sampleArchive()
 	day := &entity.KhatamArchiveDay{ScheduleID: "schedule-1", DayNumber: 3, ScheduledDate: "2026-09-08", StartPosition: entity.ReadingPosition{Page: 3}, EndPosition: entity.ReadingPosition{Page: 5}}
-	duration := 90
+	dur := timeutil.NewDuration(90)
 	rows := []entity.KhatamArchiveExportRow{
-		{Archive: archive, Day: day, Session: &entity.KhatamArchiveSession{SessionID: "session-1", SessionNumber: 1, StartedAt: time.Date(2026, 9, 8, 8, 0, 0, 0, time.UTC), DurationSeconds: &duration}},
-		{Archive: archive, Day: day, Session: &entity.KhatamArchiveSession{SessionID: "session-2", SessionNumber: 2, StartedAt: time.Date(2026, 9, 8, 9, 0, 0, 0, time.UTC), DurationSeconds: &duration}},
+		{Archive: archive, Day: day, Session: &entity.KhatamArchiveSession{SessionID: "session-1", SessionNumber: 1, StartedAt: time.Date(2026, 9, 8, 8, 0, 0, 0, time.UTC), Duration: &dur}},
+		{Archive: archive, Day: day, Session: &entity.KhatamArchiveSession{SessionID: "session-2", SessionNumber: 2, StartedAt: time.Date(2026, 9, 8, 9, 0, 0, 0, time.UTC), Duration: &dur}},
 		{Archive: archive, Day: &entity.KhatamArchiveDay{ScheduleID: "schedule-2", DayNumber: 4, ScheduledDate: "2026-09-09"}},
 	}
 	service := New(&mockPlanRepo{
@@ -206,16 +207,16 @@ func TestExportArchives_FreeTierRejected(t *testing.T) {
 func sampleArchive() entity.KhatamArchive {
 	adjustments := 0
 	return entity.KhatamArchive{
-		PlanID:              "plan-1",
-		Title:               "Khatam Ramadhan",
-		StartPosition:       entity.ReadingPosition{Page: 1, Surah: 1, Verse: 1, Juz: 1},
-		StartSource:         entity.StartSourceManual,
-		StartDate:           "2026-09-06",
-		CompletedAt:         time.Date(2026, 10, 6, 12, 30, 0, 0, time.UTC),
-		TotalDays:           30,
-		TotalReadingSeconds: 45000,
-		PagesRead:           604,
-		StartingSurah:       entity.StartingSurah{Number: 1},
-		AdjustmentCount:     &adjustments,
+		PlanID:          "plan-1",
+		Title:           "Khatam Ramadhan",
+		StartPosition:   entity.ReadingPosition{Page: 1, Surah: 1, Verse: 1, Juz: 1},
+		StartSource:     entity.StartSourceManual,
+		StartDate:       "2026-09-06",
+		CompletedAt:     time.Date(2026, 10, 6, 12, 30, 0, 0, time.UTC),
+		TotalDays:       30,
+		TotalReading:    timeutil.NewDuration(45000),
+		PagesRead:       604,
+		StartingSurah:   entity.StartingSurah{Number: 1},
+		AdjustmentCount: &adjustments,
 	}
 }

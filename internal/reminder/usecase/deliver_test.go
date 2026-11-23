@@ -100,14 +100,34 @@ func (f *fakeLogRepo) ReclaimStalePending(context.Context, time.Time) (int, erro
 type fakePlanReader struct {
 	state PlanState
 	ok    bool
+
+	// calls counts ActivePlanState invocations, so a test can prove the plan is
+	// read once per reader even when several kinds are due at once.
+	calls int
 }
 
 func (f *fakePlanReader) ActivePlanState(context.Context, string) (PlanState, bool, error) {
+	f.calls++
+
 	return f.state, f.ok, nil
 }
 
 func (f *fakePlanReader) HasAnyPlan(context.Context, string) (bool, error) {
 	return true, nil
+}
+
+func (f *fakePlanReader) HasActivePlans(_ context.Context, userIDs []string) (map[string]bool, error) {
+	f.calls++
+
+	active := make(map[string]bool, len(userIDs))
+
+	if f.ok {
+		for _, userID := range userIDs {
+			active[userID] = true
+		}
+	}
+
+	return active, nil
 }
 
 // fakeReadingReader reports a configurable day reading. By default it reports no
@@ -117,10 +137,43 @@ func (f *fakePlanReader) HasAnyPlan(context.Context, string) (bool, error) {
 type fakeReadingReader struct {
 	hasSchedule bool
 	hasRead     bool
+
+	// calls counts DayReading invocations, so a test can prove the reading is
+	// read at most once per reader even when several kinds are due at once.
+	calls int
 }
 
 func (f *fakeReadingReader) DayReading(context.Context, string, time.Time) (DayReading, bool, error) {
+	f.calls++
+
 	return DayReading{HasRead: f.hasRead}, f.hasSchedule, nil
+}
+
+// countingTierProvider reports a fixed tier and counts both the single-reader and
+// batched reads, so a test can prove a fan-out used Tiers once rather than Tier
+// per reader.
+type countingTierProvider struct {
+	tier       entitlement.Tier
+	tierCalls  int
+	tiersCalls int
+}
+
+func (p *countingTierProvider) Tier(context.Context, string) (entitlement.Tier, error) {
+	p.tierCalls++
+
+	return p.tier, nil
+}
+
+func (p *countingTierProvider) Tiers(_ context.Context, userIDs []string) (map[string]entitlement.Tier, error) {
+	p.tiersCalls++
+
+	tiers := make(map[string]entitlement.Tier, len(userIDs))
+
+	for _, userID := range userIDs {
+		tiers[userID] = p.tier
+	}
+
+	return tiers, nil
 }
 
 func dueRow(userID string, slot time.Time) entity.ScheduledReminder {

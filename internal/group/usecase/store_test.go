@@ -82,6 +82,16 @@ func (m *memStore) resetReadCalls() {
 	m.readCalls = map[string]int{}
 }
 
+// readCall mengembalikan berapa kali satu method baca dipanggil. Dipakai tes
+// regresi N+1 yang menargetkan satu method tertentu (mis. FindByGroup sesi),
+// bukan total seluruh round-trip. Diambil di bawah mutex karena recordCall
+// menulis dari goroutine yang sama dengan pembacaan.
+func (m *memStore) readCall(method string) int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.readCalls[method]
+}
+
 func newMemStore() *memStore {
 	return &memStore{
 		groups:   map[string]repository.GroupRecord{},
@@ -169,16 +179,6 @@ func (m *memStore) TouchActivity(ctx context.Context, id string) error {
 	return nil
 }
 
-func (m *memStore) ListIdleActive(ctx context.Context, before time.Time, limit int) ([]repository.GroupRecord, error) {
-	out := make([]repository.GroupRecord, 0)
-	for _, g := range m.groups {
-		if g.Status == grouventity.GroupStatusActive && g.LastActivity.Before(before) {
-			out = append(out, g)
-		}
-	}
-	return out, nil
-}
-
 func (m *memStore) ListActiveStartedGroups(ctx context.Context, limit int) ([]repository.GroupRecord, error) {
 	out := make([]repository.GroupRecord, 0)
 	for _, g := range m.groups {
@@ -213,6 +213,44 @@ func (m *memStore) CompleteIfFinished(ctx context.Context, id string) (bool, err
 	}
 	rec.Status = grouventity.GroupStatusCompleted
 	m.groups[id] = rec
+
+	// D8: undangan pending dibuang saat grup tuntas.
+	members := m.members[id]
+	kept := members[:0]
+	for _, row := range members {
+		if row.MembershipStatus != grouventity.MembershipPending {
+			kept = append(kept, row)
+		}
+	}
+	m.members[id] = kept
+
+	return true, nil
+}
+
+// CompleteIfTargetDatePassed meniru query CompleteKhatamGroupAtTargetDate:
+// menutup grup active yang targetDate-nya sudah lewat, walau masih ada porsi
+// missed. true hanya pada transisi yang benar-benar terjadi.
+func (m *memStore) CompleteIfTargetDatePassed(ctx context.Context, id string, today time.Time) (bool, error) {
+	rec, ok := m.groups[id]
+	if !ok || rec.Status != grouventity.GroupStatusActive {
+		return false, nil
+	}
+	if !rec.TargetDate.Before(today) {
+		return false, nil
+	}
+	rec.Status = grouventity.GroupStatusCompleted
+	m.groups[id] = rec
+
+	// D8: undangan pending dibuang saat grup ditutup.
+	members := m.members[id]
+	kept := members[:0]
+	for _, row := range members {
+		if row.MembershipStatus != grouventity.MembershipPending {
+			kept = append(kept, row)
+		}
+	}
+	m.members[id] = kept
+
 	return true, nil
 }
 
@@ -220,6 +258,7 @@ func (m *memStore) Delete(ctx context.Context, id string) (bool, error) {
 	if _, ok := m.groups[id]; !ok {
 		return false, nil
 	}
+
 	// Cascade: anggota, porsi, undangan, dan SESI BACA GRUP ikut terhapus.
 	// Sesi ikut hilang karena reading_sessions punya FK ON DELETE CASCADE ke
 	// khatam_groups(id) & group_relay_slots(id) (migrasi 0031). Statistik pribadi
@@ -279,6 +318,10 @@ func (m *memStore) Create(ctx context.Context, groupID, userID string, role grou
 
 func (m *memStore) FindActiveByUser(ctx context.Context, userID string) (repository.MemberRecord, bool, error) {
 	for gid, members := range m.members {
+		rec, ok := m.groups[gid]
+		if !ok || rec.Status != grouventity.GroupStatusActive {
+			continue
+		}
 		for _, row := range members {
 			if row.UserID == userID && row.MembershipStatus == grouventity.MembershipActive {
 				return repository.MemberRecord{UserID: userID, GroupID: gid, Role: row.Role, MembershipStatus: row.MembershipStatus}, true, nil
@@ -560,7 +603,11 @@ func (m *memStore) ListActiveUserIDsAmong(ctx context.Context, userIDs []string)
 	}
 	seen := map[string]bool{}
 	out := []string{}
-	for _, rows := range m.members {
+	for gid, rows := range m.members {
+		rec, ok := m.groups[gid]
+		if !ok || rec.Status != grouventity.GroupStatusActive {
+			continue
+		}
 		for _, row := range rows {
 			if row.MembershipStatus == grouventity.MembershipActive && want[row.UserID] && !seen[row.UserID] {
 				seen[row.UserID] = true
@@ -743,16 +790,6 @@ func (m *memStore) ListOpen(ctx context.Context, groupID string, limit int) ([]r
 	return out, nil
 }
 
-func (m *memStore) ListSlotHoldersByGroup(ctx context.Context, groupID string) (map[string]string, error) {
-	out := make(map[string]string)
-	for _, rec := range m.slots[groupID] {
-		if rec.AssigneeID != nil {
-			out[rec.ID] = *rec.AssigneeID
-		}
-	}
-	return out, nil
-}
-
 func (m *memStore) ListSlotsScheduledOnDate(ctx context.Context, groupID string, onDate time.Time) ([]repository.RelaySlotRecord, error) {
 	out := make([]repository.RelaySlotRecord, 0)
 	day := startOfDay(onDate)
@@ -904,17 +941,36 @@ func (m *memStore) ReassignRemaining(ctx context.Context, groupID string, update
 
 // ReplaceFutureSlots meniru DeleteFutureRelaySlots + CreateRelaySlots dalam satu
 // transaksi: buang porsi belum-selesai SETELAH afterDate, lalu sisipkan baru.
-// Porsi 'done' (historis) dipertahankan; 'scheduled' & 'taken' dihapus karena
-// slot masa depan belum punya bacaan berjalan.
+// Porsi 'done' (historis) dipertahankan, dan porsi yang sudah punya sesi baca
+// juga dipertahankan apa pun statusnya — membaca sebagian meninggalkan sesi
+// sungguhan pada porsi yang masih 'scheduled'/'taken', dan menghapusnya akan
+// membuang sesi itu lewat cascade.
 func (m *memStore) ReplaceFutureSlots(ctx context.Context, groupID string, afterDate time.Time, newSlots []repository.RelaySlotRecord) error {
 	after := startOfDay(afterDate)
 
+	hasSession := make(map[string]bool)
+	for _, rec := range m.sessions[groupID] {
+		hasSession[rec.SlotID] = true
+	}
+
 	kept := make([]repository.RelaySlotRecord, 0, len(m.slots[groupID]))
 	for _, rec := range m.slots[groupID] {
-		remove := rec.ScheduledDate.After(after) && rec.Status != grouventity.RelaySlotDone
+		remove := rec.ScheduledDate.After(after) &&
+			rec.Status != grouventity.RelaySlotDone &&
+			!hasSession[rec.ID]
 		if !remove {
 			kept = append(kept, rec)
+			continue
 		}
+
+		// Cascade: porsi yang benar-benar dibuang ikut membuang sesinya.
+		sessions := m.sessions[groupID][:0]
+		for _, session := range m.sessions[groupID] {
+			if session.SlotID != rec.ID {
+				sessions = append(sessions, session)
+			}
+		}
+		m.sessions[groupID] = sessions
 	}
 	m.slots[groupID] = kept
 
@@ -1302,18 +1358,20 @@ func (m *memStore) tx() repository.GroupTx { return &memTx{store: m} }
 
 type memTx struct{ store *memStore }
 
-func (t *memTx) CreateGroup(ctx context.Context, hostUserID, name string, mode grouventity.GroupMode, timezone string, startDate, targetDate time.Time, isScheduled bool) (repository.GroupRecord, error) {
+func (t *memTx) CreateGroup(ctx context.Context, hostUserID, name string, mode grouventity.GroupMode, timezone string, startDate, targetDate time.Time, isScheduled bool, rangeStartSurah, rangeStartAyah int) (repository.GroupRecord, error) {
 	rec := repository.GroupRecord{
-		ID:           t.store.nextID("grp"),
-		HostUserID:   hostUserID,
-		Name:         name,
-		Mode:         mode,
-		HostTimezone: timezone,
-		StartDate:    startDate,
-		TargetDate:   targetDate,
-		IsScheduled:  isScheduled,
-		Status:       grouventity.GroupStatusActive,
-		LastActivity: time.Now(),
+		ID:              t.store.nextID("grp"),
+		HostUserID:      hostUserID,
+		Name:            name,
+		Mode:            mode,
+		HostTimezone:    timezone,
+		StartDate:       startDate,
+		TargetDate:      targetDate,
+		IsScheduled:     isScheduled,
+		RangeStartSurah: rangeStartSurah,
+		RangeStartAyah:  rangeStartAyah,
+		Status:          grouventity.GroupStatusActive,
+		LastActivity:    time.Now(),
 	}
 	t.store.groups[rec.ID] = rec
 	return rec, nil
@@ -1400,18 +1458,20 @@ func startOfDay(t time.Time) time.Time {
 
 type memGroupRepo struct{ *memStore }
 
-func (r memGroupRepo) Create(ctx context.Context, hostUserID, name string, mode grouventity.GroupMode, timezone string, startDate, targetDate time.Time, isScheduled bool) (repository.GroupRecord, error) {
+func (r memGroupRepo) Create(ctx context.Context, hostUserID, name string, mode grouventity.GroupMode, timezone string, startDate, targetDate time.Time, isScheduled bool, rangeStartSurah, rangeStartAyah int) (repository.GroupRecord, error) {
 	rec := repository.GroupRecord{
-		ID:           r.nextID("grp"),
-		HostUserID:   hostUserID,
-		Name:         name,
-		Mode:         mode,
-		HostTimezone: timezone,
-		StartDate:    startDate,
-		TargetDate:   targetDate,
-		IsScheduled:  isScheduled,
-		Status:       grouventity.GroupStatusActive,
-		LastActivity: time.Now(),
+		ID:              r.nextID("grp"),
+		HostUserID:      hostUserID,
+		Name:            name,
+		Mode:            mode,
+		HostTimezone:    timezone,
+		StartDate:       startDate,
+		TargetDate:      targetDate,
+		IsScheduled:     isScheduled,
+		RangeStartSurah: rangeStartSurah,
+		RangeStartAyah:  rangeStartAyah,
+		Status:          grouventity.GroupStatusActive,
+		LastActivity:    time.Now(),
 	}
 	r.groups[rec.ID] = rec
 	return rec, nil
@@ -1482,6 +1542,7 @@ func (r memSessionRepo) Create(ctx context.Context, session repository.SessionRe
 }
 
 func (r memSessionRepo) FindByGroup(ctx context.Context, groupID string) ([]repository.SessionRecord, error) {
+	r.recordCall("FindByGroup")
 	return r.sessions[groupID], nil
 }
 

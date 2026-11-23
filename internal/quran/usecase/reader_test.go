@@ -214,14 +214,15 @@ func TestVersesByChapter_WithAudioSegments(t *testing.T) {
 				},
 			}, nil
 		},
-		getSurahAudioTimingFn: func(_ context.Context, reciterID, surahID int) (entity.SurahAudioTiming, bool, error) {
-			return entity.SurahAudioTiming{
-				ID:           1,
-				ReciterID:    reciterID,
-				SurahID:      surahID,
-				AudioURL:     "https://example.com/001.mp3",
-				DurationMs:   6000,
-				VerseTimings: json.RawMessage(`[{"verse_key":"1:1","timestamp_from":100,"timestamp_to":600,"segments":[[1,100,300],[2,300,600]]}]`),
+		getAudioTrackDetailFn: func(_ context.Context, reciterID, surahID int) (entity.AudioTrackDetail, bool, error) {
+			return entity.AudioTrackDetail{
+				AudioTrack: entity.AudioTrack{
+					RecitationID: reciterID,
+					ChapterID:    surahID,
+					AudioURL:     "https://example.com/001.mp3",
+					DurationMs:   6000,
+				},
+				VerseTimings: json.RawMessage(`[{"verseKey":"1:1","timestampFrom":100,"timestampTo":600,"segments":[[1,100,300],[2,300,600]]}]`),
 			}, true, nil
 		},
 	}

@@ -2,9 +2,11 @@ package repository
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"qurafy-services/db/generated"
@@ -35,7 +37,7 @@ func (r *quranRepository) ListSurahs(ctx context.Context) ([]entity.Surah, error
 
 	result := make([]entity.Surah, len(rows))
 	for i, row := range rows {
-		result[i] = mapSurah(row)
+		result[i] = mapSurahFromQuran(row)
 	}
 
 	return result, nil
@@ -50,7 +52,7 @@ func (r *quranRepository) GetSurahByID(ctx context.Context, id int) (entity.Sura
 		return entity.Surah{}, false, err
 	}
 
-	return mapSurah(row), true, nil
+	return mapSurahFromQuranOne(row), true, nil
 }
 
 func (r *quranRepository) ListVersesBySurah(ctx context.Context, surahID int) ([]entity.Verse, error) {
@@ -68,7 +70,7 @@ func (r *quranRepository) ListVersesBySurah(ctx context.Context, surahID int) ([
 }
 
 func (r *quranRepository) ListVersesByJuz(ctx context.Context, juz int) ([]entity.Verse, error) {
-	rows, err := generated.New(r.pool).ListVersesByJuz(ctx, int16(juz))
+	rows, err := generated.New(r.pool).ListVersesByJuz(ctx, pgtype.Int2{Int16: int16(juz), Valid: true})
 	if err != nil {
 		return nil, err
 	}
@@ -82,7 +84,7 @@ func (r *quranRepository) ListVersesByJuz(ctx context.Context, juz int) ([]entit
 }
 
 func (r *quranRepository) ListVersesByPage(ctx context.Context, page int) ([]entity.Verse, error) {
-	rows, err := generated.New(r.pool).ListVersesByPage(ctx, int16(page))
+	rows, err := generated.New(r.pool).ListVersesByPage(ctx, pgtype.Int2{Int16: int16(page), Valid: true})
 	if err != nil {
 		return nil, err
 	}
@@ -124,15 +126,19 @@ func (r *quranRepository) GetVerseByKey(ctx context.Context, verseKey string) (e
 	return mapVerseFromKey(row), true, nil
 }
 
-func (r *quranRepository) ListActiveReciters(ctx context.Context) ([]entity.Reciter, error) {
-	rows, err := generated.New(r.pool).ListActiveReciters(ctx)
+func (r *quranRepository) ListActiveReciters(ctx context.Context, filter ReciterFilter) ([]entity.Reciter, error) {
+	rows, err := generated.New(r.pool).ListActiveReciters(ctx, generated.ListActiveRecitersParams{
+		HasAyahAudio:    nullableBool(filter.HasAyahAudio),
+		HasChapterAudio: nullableBool(filter.HasChapterAudio),
+		MurattalOnly:    nullableBool(&filter.MurattalOnly),
+	})
 	if err != nil {
 		return nil, err
 	}
 
 	result := make([]entity.Reciter, len(rows))
 	for i, row := range rows {
-		result[i] = mapReciter(row)
+		result[i] = mapListActiveRecitersRow(row)
 	}
 
 	return result, nil
@@ -150,174 +156,265 @@ func (r *quranRepository) GetReciterByID(ctx context.Context, id int) (entity.Re
 	return mapReciter(row), true, nil
 }
 
-func (r *quranRepository) GetSurahAudioTiming(ctx context.Context, reciterID, surahID int) (entity.SurahAudioTiming, bool, error) {
-	row, err := generated.New(r.pool).GetSurahAudioTiming(ctx, generated.GetSurahAudioTimingParams{
+func (r *quranRepository) ListReciterAudioChapters(ctx context.Context, reciterID int) ([]entity.AudioTrack, error) {
+	rows, err := generated.New(r.pool).ListReciterAudioChapters(ctx, int16(reciterID))
+	if err != nil {
+		return nil, err
+	}
+
+	tracks := make([]entity.AudioTrack, len(rows))
+	for i, row := range rows {
+		tracks[i] = entity.AudioTrack{
+			RecitationID:      int(row.ReciterID),
+			ReciterName:       row.ReciterName,
+			Style:             row.Style,
+			ChapterID:         int(row.SurahID),
+			ChapterName:       row.ChapterName,
+			ChapterNameArabic: row.ChapterNameArabic,
+			ChapterNameEn:     row.ChapterNameEn,
+			ChapterNameId:     row.ChapterNameID,
+			RevelationPlace:   row.RevelationPlace,
+			VersesCount:       int(row.VersesCount),
+			AudioURL:          row.AudioUrl,
+			DurationMs:        int(row.DurationMs),
+			Format:            "mp3",
+		}
+	}
+
+	return tracks, nil
+}
+
+func (r *quranRepository) GetAudioTrackDetail(ctx context.Context, reciterID, surahID int) (entity.AudioTrackDetail, bool, error) {
+	row, err := generated.New(r.pool).GetAudioTrackDetail(ctx, generated.GetAudioTrackDetailParams{
 		ReciterID: int16(reciterID),
 		SurahID:   int16(surahID),
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return entity.SurahAudioTiming{}, false, nil
+			return entity.AudioTrackDetail{}, false, nil
 		}
-		return entity.SurahAudioTiming{}, false, err
+		return entity.AudioTrackDetail{}, false, err
 	}
 
-	return entity.SurahAudioTiming{
-		ID:           int(row.ID),
-		ReciterID:    int(row.ReciterID),
-		SurahID:      int(row.SurahID),
-		AudioURL:     row.AudioUrl,
-		DurationMs:   int(row.DurationMs),
-		VerseTimings: row.VerseTimings,
-		CreatedAt:    row.CreatedAt.Time,
+	verseTimings := json.RawMessage(row.VerseTimings)
+	if len(verseTimings) == 0 {
+		verseTimings = json.RawMessage("[]")
+	}
+
+	return entity.AudioTrackDetail{
+		AudioTrack: entity.AudioTrack{
+			RecitationID:      int(row.ReciterID),
+			ReciterName:       row.ReciterName,
+			Style:             row.Style,
+			ChapterID:         int(row.SurahID),
+			ChapterName:       row.ChapterName,
+			ChapterNameArabic: row.ChapterNameArabic,
+			ChapterNameEn:     row.ChapterNameEn,
+			ChapterNameId:     row.ChapterNameID,
+			RevelationPlace:   row.RevelationPlace,
+			VersesCount:       int(row.VersesCount),
+			AudioURL:          row.AudioUrl,
+			DurationMs:        int(row.DurationMs),
+			Format:            "mp3",
+		},
+		VerseTimings: verseTimings,
 	}, true, nil
 }
 
-func mapSurah(row generated.Surah) entity.Surah {
+// mapSurahFromQuran memetakan baris quran.surahs. Bentuk kolomnya sebagian
+// nullable (name_en, name_id, revelation_place, revelation_order, start_page,
+// end_page) karena disinkronkan dari sumber luar, jadi nil diperlakukan
+// sebagai nilai kosong/0 — sama seperti tampilan sebelumnya.
+func mapSurahFromQuran(row generated.ListSurahsRow) entity.Surah {
 	return entity.Surah{
 		ID:              int(row.ID),
 		NameArabic:      row.NameArabic,
 		NameSimple:      row.NameSimple,
-		NameEn:          row.NameEn,
-		NameId:          row.NameID,
-		RevelationPlace: row.RevelationPlace,
-		RevelationOrder: int(row.RevelationOrder),
+		NameEn:          derefString(row.NameEn),
+		NameId:          derefString(row.NameID),
+		RevelationPlace: derefString(row.RevelationPlace),
+		RevelationOrder: derefInt2(row.RevelationOrder),
 		BismillahPre:    row.BismillahPre,
 		VersesCount:     int(row.VersesCount),
-		StartPage:       int(row.StartPage),
-		EndPage:         int(row.EndPage),
+		StartPage:       derefInt2(row.StartPage),
+		EndPage:         derefInt2(row.EndPage),
 		CreatedAt:       row.CreatedAt.Time,
 	}
 }
 
-func mapVerseFromSurah(row generated.ListVersesBySurahRow) entity.Verse {
+// mapSurahFromQuranOne sama dengan mapSurahFromQuran, untuk GetSurahByID yang
+// menghasilkan tipe row tersendiri meski kolomnya identik.
+func mapSurahFromQuranOne(row generated.GetSurahByIDRow) entity.Surah {
+	return entity.Surah{
+		ID:              int(row.ID),
+		NameArabic:      row.NameArabic,
+		NameSimple:      row.NameSimple,
+		NameEn:          derefString(row.NameEn),
+		NameId:          derefString(row.NameID),
+		RevelationPlace: derefString(row.RevelationPlace),
+		RevelationOrder: derefInt2(row.RevelationOrder),
+		BismillahPre:    row.BismillahPre,
+		VersesCount:     int(row.VersesCount),
+		StartPage:       derefInt2(row.StartPage),
+		EndPage:         derefInt2(row.EndPage),
+		CreatedAt:       row.CreatedAt.Time,
+	}
+}
+
+// derefString mengubah kolom nullable hasil generate sqlc menjadi string biasa.
+// Nil diperlakukan sebagai string kosong, sama seperti perilaku kolom lama di
+// public.verses yang NOT NULL DEFAULT ”.
+func derefString(s pgtype.Text) string {
+	if !s.Valid {
+		return ""
+	}
+	return s.String
+}
+
+// derefInt2 mengubah kolom smallint nullable menjadi int, dengan 0 untuk NULL.
+func derefInt2(n pgtype.Int2) int {
+	if !n.Valid {
+		return 0
+	}
+	return int(n.Int16)
+}
+
+func mapVerseFromSurah(row generated.QuranVVerse) entity.Verse {
 	return entity.Verse{
 		ID:                 int(row.ID),
 		SurahID:            int(row.SurahID),
 		VerseNumber:        int(row.VerseNumber),
 		VerseKey:           row.VerseKey,
-		JuzNumber:          int(row.JuzNumber),
-		PageNumber:         int(row.PageNumber),
+		JuzNumber:          derefInt2(row.JuzNumber),
+		PageNumber:         derefInt2(row.PageNumber),
 		BismillahPre:       verseBismillahPre(int(row.SurahID), int(row.VerseNumber)),
 		TextUthmani:        row.TextUthmani,
-		TextUthmaniSimple:  row.TextUthmaniSimple,
-		TextUthmaniTajweed: row.TextUthmaniTajweed,
-		TextIndopak:        row.TextIndopak,
-		TextImlaei:         row.TextImlaei,
-		TextImlaeiSimple:   row.TextImlaeiSimple,
-		TextQpcHafs:        row.TextQpcHafs,
-		TranslationId:      row.TranslationID,
-		TranslationEn:      row.TranslationEn,
-		Transliteration:    row.Transliteration,
+		TextUthmaniTajweed: derefString(row.TextUthmaniTajweed),
+		TextIndopak:        derefString(row.TextIndopak),
+		TextImlaei:         derefString(row.TextImlaei),
+		TranslationId:      derefString(row.TranslationID),
+		TranslationEn:      derefString(row.TranslationEn),
+		Transliteration:    derefString(row.Transliteration),
 		Words:              row.Words,
 		CreatedAt:          row.CreatedAt.Time,
 	}
 }
 
-func mapVerseFromJuz(row generated.ListVersesByJuzRow) entity.Verse {
+func mapVerseFromJuz(row generated.QuranVVerse) entity.Verse {
 	return entity.Verse{
 		ID:                 int(row.ID),
 		SurahID:            int(row.SurahID),
 		VerseNumber:        int(row.VerseNumber),
 		VerseKey:           row.VerseKey,
-		JuzNumber:          int(row.JuzNumber),
-		PageNumber:         int(row.PageNumber),
+		JuzNumber:          derefInt2(row.JuzNumber),
+		PageNumber:         derefInt2(row.PageNumber),
 		BismillahPre:       verseBismillahPre(int(row.SurahID), int(row.VerseNumber)),
 		TextUthmani:        row.TextUthmani,
-		TextUthmaniSimple:  row.TextUthmaniSimple,
-		TextUthmaniTajweed: row.TextUthmaniTajweed,
-		TextIndopak:        row.TextIndopak,
-		TextImlaei:         row.TextImlaei,
-		TextImlaeiSimple:   row.TextImlaeiSimple,
-		TextQpcHafs:        row.TextQpcHafs,
-		TranslationId:      row.TranslationID,
-		TranslationEn:      row.TranslationEn,
-		Transliteration:    row.Transliteration,
+		TextUthmaniTajweed: derefString(row.TextUthmaniTajweed),
+		TextIndopak:        derefString(row.TextIndopak),
+		TextImlaei:         derefString(row.TextImlaei),
+		TranslationId:      derefString(row.TranslationID),
+		TranslationEn:      derefString(row.TranslationEn),
+		Transliteration:    derefString(row.Transliteration),
 		Words:              row.Words,
 		CreatedAt:          row.CreatedAt.Time,
 	}
 }
 
-func mapVerseFromPage(row generated.ListVersesByPageRow) entity.Verse {
+func mapVerseFromPage(row generated.QuranVVerse) entity.Verse {
 	return entity.Verse{
 		ID:                 int(row.ID),
 		SurahID:            int(row.SurahID),
 		VerseNumber:        int(row.VerseNumber),
 		VerseKey:           row.VerseKey,
-		JuzNumber:          int(row.JuzNumber),
-		PageNumber:         int(row.PageNumber),
+		JuzNumber:          derefInt2(row.JuzNumber),
+		PageNumber:         derefInt2(row.PageNumber),
 		BismillahPre:       verseBismillahPre(int(row.SurahID), int(row.VerseNumber)),
 		TextUthmani:        row.TextUthmani,
-		TextUthmaniSimple:  row.TextUthmaniSimple,
-		TextUthmaniTajweed: row.TextUthmaniTajweed,
-		TextIndopak:        row.TextIndopak,
-		TextImlaei:         row.TextImlaei,
-		TextImlaeiSimple:   row.TextImlaeiSimple,
-		TextQpcHafs:        row.TextQpcHafs,
-		TranslationId:      row.TranslationID,
-		TranslationEn:      row.TranslationEn,
-		Transliteration:    row.Transliteration,
+		TextUthmaniTajweed: derefString(row.TextUthmaniTajweed),
+		TextIndopak:        derefString(row.TextIndopak),
+		TextImlaei:         derefString(row.TextImlaei),
+		TranslationId:      derefString(row.TranslationID),
+		TranslationEn:      derefString(row.TranslationEn),
+		Transliteration:    derefString(row.Transliteration),
 		Words:              row.Words,
 		CreatedAt:          row.CreatedAt.Time,
 	}
 }
 
-func mapVerseFromRange(row generated.ListVersesByGlobalRangeRow) entity.Verse {
+func mapVerseFromRange(row generated.QuranVVerse) entity.Verse {
 	return entity.Verse{
 		ID:                 int(row.ID),
 		SurahID:            int(row.SurahID),
 		VerseNumber:        int(row.VerseNumber),
 		VerseKey:           row.VerseKey,
-		JuzNumber:          int(row.JuzNumber),
-		PageNumber:         int(row.PageNumber),
+		JuzNumber:          derefInt2(row.JuzNumber),
+		PageNumber:         derefInt2(row.PageNumber),
 		BismillahPre:       verseBismillahPre(int(row.SurahID), int(row.VerseNumber)),
 		TextUthmani:        row.TextUthmani,
-		TextUthmaniSimple:  row.TextUthmaniSimple,
-		TextUthmaniTajweed: row.TextUthmaniTajweed,
-		TextIndopak:        row.TextIndopak,
-		TextImlaei:         row.TextImlaei,
-		TextImlaeiSimple:   row.TextImlaeiSimple,
-		TextQpcHafs:        row.TextQpcHafs,
-		TranslationId:      row.TranslationID,
-		TranslationEn:      row.TranslationEn,
-		Transliteration:    row.Transliteration,
+		TextUthmaniTajweed: derefString(row.TextUthmaniTajweed),
+		TextIndopak:        derefString(row.TextIndopak),
+		TextImlaei:         derefString(row.TextImlaei),
+		TranslationId:      derefString(row.TranslationID),
+		TranslationEn:      derefString(row.TranslationEn),
+		Transliteration:    derefString(row.Transliteration),
 		Words:              row.Words,
 		CreatedAt:          row.CreatedAt.Time,
 	}
 }
 
-func mapVerseFromKey(row generated.GetVerseByKeyRow) entity.Verse {
+func mapVerseFromKey(row generated.QuranVVerse) entity.Verse {
 	return entity.Verse{
 		ID:                 int(row.ID),
 		SurahID:            int(row.SurahID),
 		VerseNumber:        int(row.VerseNumber),
 		VerseKey:           row.VerseKey,
-		JuzNumber:          int(row.JuzNumber),
-		PageNumber:         int(row.PageNumber),
+		JuzNumber:          derefInt2(row.JuzNumber),
+		PageNumber:         derefInt2(row.PageNumber),
 		BismillahPre:       verseBismillahPre(int(row.SurahID), int(row.VerseNumber)),
 		TextUthmani:        row.TextUthmani,
-		TextUthmaniSimple:  row.TextUthmaniSimple,
-		TextUthmaniTajweed: row.TextUthmaniTajweed,
-		TextIndopak:        row.TextIndopak,
-		TextImlaei:         row.TextImlaei,
-		TextImlaeiSimple:   row.TextImlaeiSimple,
-		TextQpcHafs:        row.TextQpcHafs,
-		TranslationId:      row.TranslationID,
-		TranslationEn:      row.TranslationEn,
-		Transliteration:    row.Transliteration,
+		TextUthmaniTajweed: derefString(row.TextUthmaniTajweed),
+		TextIndopak:        derefString(row.TextIndopak),
+		TextImlaei:         derefString(row.TextImlaei),
+		TranslationId:      derefString(row.TranslationID),
+		TranslationEn:      derefString(row.TranslationEn),
+		Transliteration:    derefString(row.Transliteration),
 		Words:              row.Words,
 		CreatedAt:          row.CreatedAt.Time,
 	}
 }
 
-func mapReciter(row generated.Reciter) entity.Reciter {
+// nullableBool menerjemahkan pointer filter menjadi argumen SQL opsional.
+func nullableBool(value *bool) pgtype.Bool {
+	if value == nil {
+		return pgtype.Bool{}
+	}
+
+	return pgtype.Bool{Bool: *value, Valid: true}
+}
+
+func mapReciter(row generated.GetReciterByIDRow) entity.Reciter {
 	return entity.Reciter{
 		ID:             int(row.ID),
 		Name:           row.Name,
 		Style:          row.Style,
 		SampleAudioURL: row.SampleAudioUrl,
 		IsActive:       row.IsActive,
+		HasAyahAudio:   row.HasAyahAudio,
 		CreatedAt:      row.CreatedAt.Time,
+	}
+}
+
+func mapListActiveRecitersRow(row generated.ListActiveRecitersRow) entity.Reciter {
+	return entity.Reciter{
+		ID:              int(row.ID),
+		Name:            row.Name,
+		Style:           row.Style,
+		SampleAudioURL:  row.SampleAudioUrl,
+		IsActive:        row.IsActive,
+		HasAyahAudio:    row.HasAyahAudio,
+		HasChapterAudio: row.HasChapterAudio,
+		CreatedAt:       row.CreatedAt.Time,
 	}
 }
 
@@ -355,7 +452,73 @@ func (r *quranRepository) GetHikmahVersePoolEntry(
 		VerseKey:      row.VerseKey,
 		SurahID:       int(row.SurahID),
 		VerseNumber:   int(row.VerseNumber),
-		TranslationID: row.TranslationID,
+		TranslationID: derefString(row.TranslationID),
 		SurahName:     row.NameSimple,
+	}, true, nil
+}
+
+func (r *quranRepository) GetMushafPage(ctx context.Context, page int) (entity.MushafPage, bool, error) {
+	row, err := generated.New(r.pool).GetMushafPage(ctx, int16(page))
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return entity.MushafPage{}, false, nil
+		}
+		return entity.MushafPage{}, false, err
+	}
+
+	return entity.MushafPage{
+		PageNumber:   int(row.PageNumber),
+		JuzNumber:    int(row.JuzNumber),
+		SurahsOnPage: row.SurahsOnPage,
+		Lines:        row.Lines,
+	}, true, nil
+}
+
+func (r *quranRepository) ListVerseTranslationsByKeys(ctx context.Context, verseKeys []string) ([]entity.VerseTranslation, error) {
+	rows, err := generated.New(r.pool).ListVerseTranslationsByKeys(ctx, verseKeys)
+	if err != nil {
+		return nil, err
+	}
+
+	result := make([]entity.VerseTranslation, len(rows))
+	for i, row := range rows {
+		result[i] = entity.VerseTranslation{
+			VerseKey:   row.VerseKey,
+			ResourceID: int(row.ResourceID),
+			Text:       row.Text,
+		}
+	}
+
+	return result, nil
+}
+
+func (r *quranRepository) GetTafsirByVerseKey(ctx context.Context, verseKey string) (entity.Tafsir, bool, error) {
+	row, err := generated.New(r.pool).GetTafsirByVerseKey(ctx, verseKey)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return entity.Tafsir{}, false, nil
+		}
+		return entity.Tafsir{}, false, err
+	}
+
+	from := verseKey
+	if row.GroupVerseKeyFrom.Valid {
+		from = row.GroupVerseKeyFrom.String
+	}
+	to := from
+	if row.GroupVerseKeyTo.Valid {
+		to = row.GroupVerseKeyTo.String
+	}
+
+	return entity.Tafsir{
+		ResourceID:   int(row.ResourceID),
+		Name:         row.Name,
+		Language:     row.Language,
+		Author:       row.Author,
+		Attribution:  row.Attribution,
+		VerseKeyFrom: from,
+		VerseKeyTo:   to,
+		VersesCount:  int(row.GroupVersesCount),
+		Text:         row.Text,
 	}, true, nil
 }

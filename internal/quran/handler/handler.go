@@ -119,7 +119,39 @@ func (h *Handler) VersesByRelaySlot(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) Recitations(w http.ResponseWriter, r *http.Request) {
 	language := strings.TrimSpace(r.URL.Query().Get("language"))
-	payload, err := h.quran.Recitations(r.Context(), language)
+
+	hasAyahAudio, ok := optionalBoolParam(r, "hasAyahAudio")
+	if !ok {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "hasAyahAudio must be true or false"))
+		return
+	}
+
+	hasChapterAudio, ok := optionalBoolParam(r, "hasChapterAudio")
+	if !ok {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "hasChapterAudio must be true or false"))
+		return
+	}
+
+	payload, err := h.quran.Recitations(r.Context(), usecase.ReciterFilter{
+		Language:        language,
+		HasAyahAudio:    hasAyahAudio,
+		HasChapterAudio: hasChapterAudio,
+	})
+	httpresponse.Respond(w, http.StatusOK, payload, err)
+}
+
+func (h *Handler) ReciterChapters(w http.ResponseWriter, r *http.Request) {
+	param := chi.URLParam(r, "recitationId")
+	if param == "" {
+		param = chi.URLParam(r, "recitation_id")
+	}
+	recitationID, ok := positiveInt(param)
+	if !ok {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "recitationId must be a positive integer"))
+		return
+	}
+
+	payload, err := h.quran.ReciterChapters(r.Context(), recitationID)
 	httpresponse.Respond(w, http.StatusOK, payload, err)
 }
 
@@ -168,9 +200,69 @@ func (h *Handler) AyahRecitation(w http.ResponseWriter, r *http.Request) {
 	httpresponse.Respond(w, http.StatusOK, payload, err)
 }
 
+// MushafPage — GET /quran/pages/{page}.
+// Mengembalikan data per halaman mushaf Madinah (15 baris) untuk render
+// vektor/glyph di mobile. Endpoint publik, tidak butuh Bearer token.
+func (h *Handler) MushafPage(w http.ResponseWriter, r *http.Request) {
+	page, ok := positiveInt(chi.URLParam(r, "page"))
+	if !ok {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "page must be a positive integer between 1 and 604"))
+		return
+	}
+
+	audioRecitationID := audioParam(r)
+
+	payload, err := h.quran.MushafPage(r.Context(), page, audioRecitationID)
+	if err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	w.Header().Set("Cache-Control", "public, max-age=604800, immutable")
+	httpresponse.Success(w, http.StatusOK, payload)
+}
+
+// Tafsir — GET /quran/tafsirs/{verseKey}?source=kemenag.
+// Tafsir QF dibaca dari hasil sync; sumber non-QF diambil on-demand dan
+// di-cache per ayat 24 jam.
+func (h *Handler) Tafsir(w http.ResponseWriter, r *http.Request) {
+	verseKey := strings.TrimSpace(chi.URLParam(r, "verseKey"))
+	if verseKey == "" {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "verseKey is required"))
+		return
+	}
+
+	source := strings.TrimSpace(r.URL.Query().Get("source"))
+
+	payload, err := h.quran.Tafsir(r.Context(), verseKey, source)
+	if err != nil {
+		httpresponse.AppError(w, err)
+		return
+	}
+
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	httpresponse.Success(w, http.StatusOK, payload)
+}
+
 func positiveInt(value string) (int, bool) {
 	parsed, err := strconv.Atoi(value)
 	return parsed, err == nil && parsed > 0
+}
+
+// optionalBoolParam memisahkan "tidak dikirim" (nil) dari "false". Tanpa itu,
+// filter false akan menyamar menjadi permintaan tanpa filter.
+func optionalBoolParam(r *http.Request, name string) (*bool, bool) {
+	raw := strings.TrimSpace(r.URL.Query().Get(name))
+	if raw == "" {
+		return nil, true
+	}
+
+	parsed, err := strconv.ParseBool(raw)
+	if err != nil {
+		return nil, false
+	}
+
+	return &parsed, true
 }
 
 func audioParam(r *http.Request) int {

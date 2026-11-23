@@ -83,6 +83,7 @@ type GroupMember struct {
 	JoinedAt         pgtype.Timestamptz
 	InvitedAt        pgtype.Timestamptz
 	LeftAt           pgtype.Timestamptz
+	ActiveSlot       bool
 }
 
 type GroupRelaySlot struct {
@@ -102,6 +103,36 @@ type GroupRelaySlot struct {
 	CompletedAt   pgtype.Timestamptz
 	CreatedAt     pgtype.Timestamptz
 	UpdatedAt     pgtype.Timestamptz
+}
+
+type Habit struct {
+	ID              pgtype.UUID
+	UserID          pgtype.UUID
+	RequestID       pgtype.Text
+	Title           string
+	IconKey         string
+	Category        string
+	Mode            string
+	ScheduleLabel   string
+	Target          pgtype.Int4
+	TargetUnit      string
+	IsPinned        bool
+	Source          string
+	Status          string
+	StartDate       pgtype.Date
+	ReminderEnabled bool
+	ReminderTime    pgtype.Text
+	CreatedAt       pgtype.Timestamptz
+	UpdatedAt       pgtype.Timestamptz
+}
+
+type HabitEntry struct {
+	ID        pgtype.UUID
+	HabitID   pgtype.UUID
+	EntryDate pgtype.Date
+	Value     int32
+	CreatedAt pgtype.Timestamptz
+	UpdatedAt pgtype.Timestamptz
 }
 
 type IapVerification struct {
@@ -134,6 +165,8 @@ type KhatamGroup struct {
 	TargetDate       pgtype.Date
 	IsStarted        bool
 	IsScheduled      bool
+	RangeStartSurah  int32
+	RangeStartAyah   int32
 	TargetStartSurah pgtype.Int4
 	TargetStartAyah  pgtype.Int4
 	TargetEndSurah   pgtype.Int4
@@ -223,6 +256,136 @@ type PlanSchedule struct {
 	UpdatedAt     pgtype.Timestamptz
 }
 
+type PrayerLog struct {
+	UserID      pgtype.UUID
+	PrayerDate  pgtype.Date
+	PrayerKey   string
+	CompletedAt pgtype.Timestamptz
+}
+
+type QuranBuildLog struct {
+	ID             int64
+	ResourceGroup  string
+	ResourceID     string
+	BuiltAt        pgtype.Timestamptz
+	SourceSyncedAt pgtype.Timestamptz
+	RowCount       pgtype.Int4
+	DurationMs     pgtype.Int4
+	Error          pgtype.Text
+}
+
+type QuranBuildWatermark struct {
+	ResourceGroup string
+	ResourceID    string
+	LastBuiltAt   pgtype.Timestamptz
+	RowCount      int32
+	UpdatedAt     pgtype.Timestamptz
+}
+
+type QuranMushafPage struct {
+	PageNumber   int16
+	JuzNumber    int16
+	SurahsOnPage []byte
+	Lines        []byte
+	SyncedAt     pgtype.Timestamptz
+}
+
+type QuranSurah struct {
+	ID              int16
+	NameArabic      string
+	NameSimple      string
+	NameComplex     pgtype.Text
+	NameEn          pgtype.Text
+	NameID          pgtype.Text
+	RevelationPlace pgtype.Text
+	RevelationOrder pgtype.Int2
+	BismillahPre    bool
+	VersesCount     int16
+	StartPage       pgtype.Int2
+	EndPage         pgtype.Int2
+	SyncedAt        pgtype.Timestamptz
+}
+
+type QuranSurahAudioTiming struct {
+	ReciterID    int16
+	SurahID      int16
+	AudioUrl     string
+	DurationMs   int32
+	VerseTimings []byte
+	SyncedAt     pgtype.Timestamptz
+}
+
+type QuranTafsir struct {
+	ResourceID        int32
+	VerseKey          string
+	Text              string
+	GroupVerseKeyFrom pgtype.Text
+	GroupVerseKeyTo   pgtype.Text
+	GroupVersesCount  pgtype.Int2
+	SourceUpdatedAt   pgtype.Timestamptz
+	SyncedAt          pgtype.Timestamptz
+}
+
+type QuranTafsirResource struct {
+	ResourceID  int32
+	Name        string
+	Language    pgtype.Text
+	Author      pgtype.Text
+	Attribution pgtype.Text
+	Enabled     bool
+}
+
+type QuranTranslation struct {
+	ResourceID int32
+	VerseKey   string
+	Text       string
+	Footnotes  []byte
+	SyncedAt   pgtype.Timestamptz
+}
+
+type QuranTranslationResource struct {
+	ResourceID  int32
+	Name        string
+	Language    pgtype.Text
+	Author      pgtype.Text
+	Attribution pgtype.Text
+	Enabled     bool
+}
+
+type QuranVVerse struct {
+	ID                 int16
+	SurahID            int16
+	VerseNumber        int16
+	VerseKey           string
+	JuzNumber          pgtype.Int2
+	PageNumber         pgtype.Int2
+	TextUthmani        string
+	TextUthmaniTajweed pgtype.Text
+	TextIndopak        pgtype.Text
+	TextImlaei         pgtype.Text
+	TranslationID      pgtype.Text
+	TranslationEn      pgtype.Text
+	Transliteration    pgtype.Text
+	Words              []byte
+	CreatedAt          pgtype.Timestamptz
+}
+
+type QuranVerse struct {
+	ID                 int16
+	SurahID            int16
+	VerseNumber        int16
+	VerseKey           string
+	JuzNumber          pgtype.Int2
+	PageNumber         pgtype.Int2
+	TextUthmani        string
+	TextUthmaniTajweed pgtype.Text
+	TextIndopak        pgtype.Text
+	TextImlaei         pgtype.Text
+	Transliteration    pgtype.Text
+	Words              []byte
+	SyncedAt           pgtype.Timestamptz
+}
+
 type ReadingSession struct {
 	ID              pgtype.UUID
 	ScheduleID      pgtype.UUID
@@ -235,6 +398,7 @@ type ReadingSession struct {
 	EndedAt         pgtype.Timestamptz
 	DurationSeconds pgtype.Int4
 	RequestID       pgtype.UUID
+	ReadingSource   string
 	CreatedAt       pgtype.Timestamptz
 }
 
@@ -244,6 +408,8 @@ type Reciter struct {
 	Style          string
 	SampleAudioUrl string
 	IsActive       bool
+	HasAyahAudio   bool
+	PopularityRank int16
 	CreatedAt      pgtype.Timestamptz
 }
 
@@ -380,6 +546,16 @@ type UserDevice struct {
 	UpdatedAt     pgtype.Timestamptz
 }
 
+type UserMilestoneRollup struct {
+	UserID             pgtype.UUID
+	CompletedJuz       []int32
+	SchedulesCompleted int32
+	KhatamCount        int32
+	LongestStreakDays  int32
+	BackfilledAt       pgtype.Timestamptz
+	UpdatedAt          pgtype.Timestamptz
+}
+
 type UserReadingStreak struct {
 	UserID               pgtype.UUID
 	CurrentStreak        int32
@@ -442,7 +618,15 @@ type UserSetting struct {
 	RecitationID        int32
 	ShowTranslation     bool
 	ShowTransliteration bool
+	ShowTajweed         bool
+	MushafTheme         string
 	UpdatedAt           pgtype.Timestamptz
+}
+
+type UserSpecialTrophy struct {
+	UserID     pgtype.UUID
+	Code       string
+	UnlockedAt pgtype.Timestamptz
 }
 
 type Verse struct {

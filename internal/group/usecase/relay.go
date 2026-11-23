@@ -15,6 +15,10 @@ func (s *Service) TakeSlot(ctx context.Context, groupID, slotID, userID string) 
 		return grouventity.RelaySlot{}, err
 	}
 
+	if err := requireActiveGroup(record); err != nil {
+		return grouventity.RelaySlot{}, err
+	}
+
 	// Porsi yang lewat hari giliran dibuka dulu, supaya porsi yang baru saja
 	// lewat tenggat bisa diambil pada panggilan ini juga.
 	loc := loadTimezone(record.HostTimezone)

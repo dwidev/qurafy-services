@@ -24,7 +24,6 @@ type fakeNotifier struct {
 
 type turnCall struct {
 	userID, groupID, groupName string
-	dayNumber                  int
 }
 
 type relayCall struct {
@@ -47,11 +46,20 @@ type completionCall struct {
 	memberIDs          []string
 }
 
-func (f *fakeNotifier) RecordGroupTurn(_ context.Context, userID, groupID, groupName string, dayNumber int) error {
+func (f *fakeNotifier) RecordGroupTurn(_ context.Context, userID, groupID, groupName string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.turns = append(f.turns, turnCall{userID, groupID, groupName, dayNumber})
+	f.turns = append(f.turns, turnCall{userID, groupID, groupName})
 	return nil
+}
+
+func (f *fakeNotifier) RecordGroupTurns(_ context.Context, groupID, groupName string, userIDs []string) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, userID := range userIDs {
+		f.turns = append(f.turns, turnCall{userID, groupID, groupName})
+	}
+	return len(userIDs), nil
 }
 
 func (f *fakeNotifier) RecordRelayOpened(_ context.Context, groupID, groupName string, openedCount int, memberIDs []string) (int, error) {
@@ -222,7 +230,8 @@ func TestNotifyGroupCompletedFiresOnCompletion(t *testing.T) {
 
 	// Selesaikan satu-satunya porsi → transisi active → completed.
 	if _, err := svc.CreateGroupSession(ctx, CreateGroupSessionInput{
-		GroupID: groupID, UserID: "u-host", SlotID: slotID,
+		ReadingSource: "app",
+		GroupID:       groupID, UserID: "u-host", SlotID: slotID,
 		Start: verse(2, 1), End: ptrVerse(verse(2, 20)),
 		StartedAt: startedAtFixed(), DurationSeconds: ptrInt(600),
 	}); err != nil {

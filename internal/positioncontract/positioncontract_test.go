@@ -89,7 +89,7 @@ func TestEveryAPIPositionUsesUnifiedShape(t *testing.T) {
 			Group: grouventity.Group{},
 			RelaySlots: []grouventity.RelaySlot{{
 				Start: &pos, End: &pos, ResumeFrom: &pos,
-				SessionSummary: &grouventity.RelaySlotSessionSummary{LastReadPosition: &pos},
+				SessionSummary: &grouventity.RelaySlotSessionSummary{LastReadPosition: &pos, ResumePosition: &pos},
 			}},
 		},
 		"GET /khatam/groups/{groupId}/relay-slots": []grouventity.RelaySlot{{
@@ -107,9 +107,13 @@ func TestEveryAPIPositionUsesUnifiedShape(t *testing.T) {
 		},
 
 		// --- Recap ---
+		// Posisi recap hidup di dalam schedules[] (satu entri per jadwal), bukan
+		// lagi di level hari.
 		"GET /recap/weekly (dailyBreakdown)": recapentity.DailyRecap{
-			StartPosition: &pos, EndPosition: &pos,
-			Sessions: []recapentity.RecapSession{{StartPosition: &pos, EndPosition: &pos}},
+			Schedules: []recapentity.RecapScheduleEntry{{
+				StartPosition: &pos, EndPosition: &pos,
+				Sessions: []recapentity.RecapSession{{StartPosition: &pos, EndPosition: &pos}},
+			}},
 		},
 
 		// --- Quran verses ---
@@ -173,16 +177,18 @@ func TestNoPositionSurahNameAnywhere(t *testing.T) {
 	groupDetail := grouventity.GroupDetail{
 		RelaySlots: []grouventity.RelaySlot{{
 			Start: ptr(samplePosition()), End: ptr(samplePosition()), ResumeFrom: ptr(samplePosition()),
-			SessionSummary: &grouventity.RelaySlotSessionSummary{LastReadPosition: ptr(samplePosition())},
+			SessionSummary: &grouventity.RelaySlotSessionSummary{LastReadPosition: ptr(samplePosition()), ResumePosition: ptr(samplePosition())},
 		}},
 	}
 
 	body := marshalViaSuccess(t, map[string]any{
-		"plan":           khatamentity.KhatamPlan{StartPosition: samplePosition()},
-		"schedule":       khatamentity.PlanSchedule{StartPosition: samplePosition(), EndPosition: samplePosition()},
-		"group":          groupDetail,
-		"recentSession":  analyticsentity.RecentSession{StartPosition: samplePosition(), EndPosition: ptr(samplePosition())},
-		"recap":          recapentity.DailyRecap{StartPosition: ptr(samplePosition()), EndPosition: ptr(samplePosition())},
+		"plan":          khatamentity.KhatamPlan{StartPosition: samplePosition()},
+		"schedule":      khatamentity.PlanSchedule{StartPosition: samplePosition(), EndPosition: samplePosition()},
+		"group":         groupDetail,
+		"recentSession": analyticsentity.RecentSession{StartPosition: samplePosition(), EndPosition: ptr(samplePosition())},
+		"recap": recapentity.DailyRecap{Schedules: []recapentity.RecapScheduleEntry{
+			{StartPosition: ptr(samplePosition()), EndPosition: ptr(samplePosition())},
+		}},
 		"scheduleVerses": quranusecase.ScheduleVersesResponse{StartPosition: samplePosition(), EndPosition: samplePosition()},
 	})
 
@@ -208,7 +214,7 @@ func TestPaginatedPositionUsesUnifiedShape(t *testing.T) {
 	recorder := httptest.NewRecorder()
 	httpresponse.Paginated(recorder, http.StatusOK, []grouventity.RelaySlot{{
 		Start: &pos, End: &pos, ResumeFrom: &pos,
-		SessionSummary: &grouventity.RelaySlotSessionSummary{LastReadPosition: &pos},
+		SessionSummary: &grouventity.RelaySlotSessionSummary{LastReadPosition: &pos, ResumePosition: &pos},
 	}}, pagination.Meta{Page: 1, Limit: 20, TotalItems: 1, TotalPages: 1, HasNextPage: false})
 
 	var doc any

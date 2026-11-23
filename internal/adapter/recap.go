@@ -2,13 +2,13 @@ package adapter
 
 import (
 	"context"
-	"sync"
+	"sort"
 	"time"
 
+	analyticsentity "qurafy-services/internal/analytics/entity"
 	analyticsrepo "qurafy-services/internal/analytics/repository"
 	khatamentity "qurafy-services/internal/khatam/entity"
 	khatamrepo "qurafy-services/internal/khatam/repository"
-	quranentity "qurafy-services/internal/quran/entity"
 	recapentity "qurafy-services/internal/recap/entity"
 	quranpkg "qurafy-services/pkg/quran"
 	"qurafy-services/pkg/timeutil"
@@ -31,6 +31,9 @@ func (a *RecapDailyStats) FindDailyStatsRange(ctx context.Context, userID string
 		return nil, err
 	}
 
+	// One source row per (date, scope) is preserved as-is: the recap service
+	// splits personal and group the same way the analytics week view does.
+	// Collapsing them here would drop a day's other scope.
 	converted := make([]recapentity.DailyStat, 0, len(stats))
 	for _, stat := range stats {
 		parsedDate, pErr := timeutil.ParseDate(stat.Date)
@@ -40,6 +43,7 @@ func (a *RecapDailyStats) FindDailyStatsRange(ctx context.Context, userID string
 
 		converted = append(converted, recapentity.DailyStat{
 			Date:            parsedDate,
+			Scope:           stat.Scope,
 			DurationSeconds: stat.Duration.Seconds,
 			PagesRead:       stat.PagesRead,
 			VersesRead:      stat.VersesRead,
@@ -83,32 +87,19 @@ func (a *RecapPauseRange) FindPauseRanges(ctx context.Context, userID string) (r
 	return converted, nil
 }
 
-// surahNameLookup resolves a surah number to its Indonesian display name. The
-// quran repository satisfies it; a narrow interface keeps the adapter testable.
-type surahNameLookup interface {
-	GetSurahByID(ctx context.Context, id int) (quranentity.Surah, bool, error)
-}
-
 // RecapScheduleSource exposes the per-date schedule slice (plan name + surah +
 // reflection ciphertext) to the recap domain without letting recap touch khatam
-// tables. Surah names are resolved here: Indonesian from the quran repository,
-// Arabic from the static mushaf metadata.
+// tables. Both surah names come from the static mushaf metadata in pkg/quran,
+// so no per-surah query is needed.
 type RecapScheduleSource struct {
 	schedules khatamrepo.ScheduleRepository
-	surahs    surahNameLookup
-
-	// cache memoises surah names. It is read and written from every request that
-	// builds a recap, and this adapter is a singleton, so the map must be guarded:
-	// a concurrent read and write on a Go map aborts the process outright, and a
-	// panic cannot be recovered from. mu only ever guards cache, never the
-	// repository calls, so locking it does not serialise requests behind I/O.
-	mu    sync.RWMutex
-	cache map[int]recapentity.RecapSchedule
+	// No surah lookup is held here on purpose: names come from the static mushaf
+	// table in pkg/quran, so building a recap never queries per surah.
 }
 
 // NewRecapScheduleSource builds a RecapScheduleSource adapter.
-func NewRecapScheduleSource(schedules khatamrepo.ScheduleRepository, surahs surahNameLookup) *RecapScheduleSource {
-	return &RecapScheduleSource{schedules: schedules, surahs: surahs, cache: make(map[int]recapentity.RecapSchedule)}
+func NewRecapScheduleSource(schedules khatamrepo.ScheduleRepository) *RecapScheduleSource {
+	return &RecapScheduleSource{schedules: schedules}
 }
 
 func (a *RecapScheduleSource) FindSchedulesForRecap(ctx context.Context, userID string, startDate, endDate time.Time) ([]recapentity.RecapSchedule, error) {
@@ -123,17 +114,22 @@ func (a *RecapScheduleSource) FindSchedulesForRecap(ctx context.Context, userID 
 	}
 
 	converted := make([]recapentity.RecapSchedule, 0, len(rows))
-	for _, row := range rows {
-		_, surahNameID, surahNameArabic := a.resolveSurah(ctx, row.StartPosition.Surah)
 
+	// A day is described by its plan schedule, but a group-only day has no plan
+	// row at all: FindSchedulesForRecap reads plan_schedules, and a relay share
+	// never writes one. Without a carrier schedule those sessions would be
+	// dropped even though the day's totals counted them — the recap would show a
+	// group entry with sessionCount 0 while the sessions sit right there. Track
+	// which dates got a row so the leftovers can still be attached below.
+	described := make(map[string]bool, len(rows))
+
+	for _, row := range rows {
 		item := recapentity.RecapSchedule{
-			Date:            timeutil.DateOnly(row.ScheduledDate),
-			DayNumber:       row.DayNumber,
-			TotalDays:       row.PlanTotalDays,
-			PlanName:        row.PlanName,
-			PlanOrder:       planOrderKey(row.PlanStartDate),
-			SurahNameID:     surahNameID,
-			SurahNameArabic: surahNameArabic,
+			Date:      timeutil.DateOnly(row.ScheduledDate),
+			DayNumber: row.DayNumber,
+			TotalDays: row.PlanTotalDays,
+			PlanName:  row.PlanName,
+			PlanOrder: planOrderKey(row.PlanStartDate),
 		}
 
 		if row.EncryptedContent != nil {
@@ -165,10 +161,40 @@ func (a *RecapScheduleSource) FindSchedulesForRecap(ctx context.Context, userID 
 			}
 		}
 
+		described[timeutil.FormatDate(row.ScheduledDate)] = true
 		converted = append(converted, item)
 	}
 
-	return converted, nil
+	// Days whose only reading was a group relay: carry their sessions on a bare
+	// schedule so the recap can still list what was read. The carrier names no
+	// plan, day number or surah, because none of those exist for a relay share.
+	//
+	// Carriers are emitted in date order and merged into the plan rows without
+	// reordering them: the query already sorted its rows, and the recap relies on
+	// that order (day_number within a date), so sorting everything here would
+	// rearrange rows the caller never asked to touch.
+	carriers := make([]recapentity.RecapSchedule, 0, len(sessionsByDate))
+	for dateKey, sessions := range sessionsByDate {
+		if described[dateKey] || len(sessions) == 0 {
+			continue
+		}
+
+		parsed, err := timeutil.ParseDate(dateKey)
+		if err != nil {
+			continue
+		}
+
+		carriers = append(carriers, recapentity.RecapSchedule{
+			Date:     parsed,
+			Sessions: sessions,
+		})
+	}
+
+	sort.SliceStable(carriers, func(i, j int) bool {
+		return carriers[i].Date.Before(carriers[j].Date)
+	})
+
+	return append(converted, carriers...), nil
 }
 
 // planOrderKey turns a plan's start date into a monotonic key so the recap can
@@ -195,8 +221,21 @@ func (a *RecapScheduleSource) sessionsByDate(ctx context.Context, userID string,
 	grouped := make(map[string][]recapentity.RecapSession, len(rows))
 	for _, row := range rows {
 		session := recapentity.RecapSession{
-			StartPosition:   a.buildPosition(ctx, row.StartPosition),
-			DurationSeconds: row.DurationSeconds,
+			SessionID:         row.SessionID,
+			Scope:             row.Scope,
+			StartPosition:     a.buildPosition(ctx, row.StartPosition),
+			Duration:          buildSessionDuration(row.DurationSeconds),
+			ScheduleID:        row.ScheduleID,
+			ScheduleDayNumber: row.ScheduleDayNumber,
+			GroupName:         row.GroupName,
+			SlotStartSurah:    row.SlotStartSurah,
+			SlotStartAyah:     row.SlotStartAyah,
+			SlotEndSurah:      row.SlotEndSurah,
+			SlotEndAyah:       row.SlotEndAyah,
+			ScheduledDate:     timeutil.DateOnly(row.ScheduledDate),
+		}
+		if row.DurationSeconds != nil {
+			session.Seconds = *row.DurationSeconds
 		}
 		if row.EndPosition != nil {
 			session.EndPosition = a.buildPosition(ctx, *row.EndPosition)
@@ -212,6 +251,18 @@ func (a *RecapScheduleSource) sessionsByDate(ctx context.Context, userID string,
 	}
 
 	return grouped, nil
+}
+
+// buildSessionDuration folds the stored seconds into the wire Duration. A
+// session the store never timed returns nil so the JSON block is omitted
+// entirely rather than sent as zeros — the client then shows "tidak tercatat".
+func buildSessionDuration(seconds *int) *analyticsentity.Duration {
+	if seconds == nil {
+		return nil
+	}
+	duration := analyticsentity.NewDuration(*seconds)
+
+	return &duration
 }
 
 // buildPosition maps a stored reading position into the recap shape, resolving
@@ -230,42 +281,26 @@ func (a *RecapScheduleSource) buildPosition(ctx context.Context, pos khatamentit
 	}
 }
 
-// resolveSurah returns the surah id, Indonesian name, and Arabic name. Names are
-// memoised per surah number because a week's schedules repeat the same surah.
+// resolveSurah returns the surah id and both names (Indonesian transliteration
+// and Arabic).
+//
+// It reads the static mushaf table in pkg/quran and therefore performs NO I/O.
+// The surah catalogue is a fixed 114-entry table, identical to the `surahs`
+// table in the database (name_simple / name_arabic), so there is nothing to gain
+// from asking Postgres — only a query to lose. The previous implementation
+// looked the name up per surah through a repository with no cache, which made a
+// week with many distinct surahs issue one query per surah (an N+1 that grew
+// with every session added to the day).
 //
 // The Latin transliteration (name_simple, e.g. "Al-Baqarah") is used, not the
 // translated meaning (name_id, e.g. "Sapi Betina"): the recap names the surah,
 // not its meaning. Same rule as the notification copy — see quranentity.Surah.
-func (a *RecapScheduleSource) resolveSurah(ctx context.Context, surah int) (int, string, string) {
+func (a *RecapScheduleSource) resolveSurah(_ context.Context, surah int) (int, string, string) {
 	if surah <= 0 {
 		return surah, "", ""
 	}
 
-	a.mu.RLock()
-	cached, ok := a.cache[surah]
-	a.mu.RUnlock()
+	meta := quranpkg.SurahByNumber(surah)
 
-	if ok {
-		return surah, cached.SurahNameID, cached.SurahNameArabic
-	}
-
-	nameID := ""
-	if a.surahs != nil {
-		if s, found, err := a.surahs.GetSurahByID(ctx, surah); err == nil && found {
-			nameID = s.NameSimple
-		}
-	}
-
-	nameArabic := quranpkg.SurahByNumber(surah).NameAr
-
-	// Store without the I/O above held under the lock, then re-check so two
-	// requests racing on a cold surah resolve the same value rather than one
-	// overwriting the other's entry.
-	a.mu.Lock()
-	if _, exists := a.cache[surah]; !exists {
-		a.cache[surah] = recapentity.RecapSchedule{SurahNameID: nameID, SurahNameArabic: nameArabic}
-	}
-	a.mu.Unlock()
-
-	return surah, nameID, nameArabic
+	return surah, meta.NameEn, meta.NameAr
 }

@@ -42,6 +42,10 @@ func (s *Service) RegenerateRelay(ctx context.Context, groupID, userID string) (
 		return grouventity.GroupDetail{}, err
 	}
 
+	if err := requireActiveGroup(record); err != nil {
+		return grouventity.GroupDetail{}, err
+	}
+
 	if !record.IsStarted {
 		return grouventity.GroupDetail{}, apperror.ErrGroupNotStarted
 	}
@@ -124,7 +128,11 @@ func (s *Service) regenerateFutureGrid(
 	}
 
 	// Struktur grid penuh dari komposisi terkini; ambil hanya slot masa depan.
-	portions := buildRelayPortions(ordered, record.StartDate, record.TargetDate, loc)
+	rangeStart, gErr := rangeStartGlobal(record.RangeStartSurah, record.RangeStartAyah)
+	if gErr != nil {
+		return gErr
+	}
+	portions := buildRelayPortions(ordered, rangeStart, record.StartDate, record.TargetDate, loc)
 	future := futureGridSlots(portions, today)
 
 	if !hasRemaining {
