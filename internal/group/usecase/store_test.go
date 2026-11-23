@@ -1358,18 +1358,20 @@ func (m *memStore) tx() repository.GroupTx { return &memTx{store: m} }
 
 type memTx struct{ store *memStore }
 
-func (t *memTx) CreateGroup(ctx context.Context, hostUserID, name string, mode grouventity.GroupMode, timezone string, startDate, targetDate time.Time, isScheduled bool) (repository.GroupRecord, error) {
+func (t *memTx) CreateGroup(ctx context.Context, hostUserID, name string, mode grouventity.GroupMode, timezone string, startDate, targetDate time.Time, isScheduled bool, rangeStartSurah, rangeStartAyah int) (repository.GroupRecord, error) {
 	rec := repository.GroupRecord{
-		ID:           t.store.nextID("grp"),
-		HostUserID:   hostUserID,
-		Name:         name,
-		Mode:         mode,
-		HostTimezone: timezone,
-		StartDate:    startDate,
-		TargetDate:   targetDate,
-		IsScheduled:  isScheduled,
-		Status:       grouventity.GroupStatusActive,
-		LastActivity: time.Now(),
+		ID:              t.store.nextID("grp"),
+		HostUserID:      hostUserID,
+		Name:            name,
+		Mode:            mode,
+		HostTimezone:    timezone,
+		StartDate:       startDate,
+		TargetDate:      targetDate,
+		IsScheduled:     isScheduled,
+		RangeStartSurah: rangeStartSurah,
+		RangeStartAyah:  rangeStartAyah,
+		Status:          grouventity.GroupStatusActive,
+		LastActivity:    time.Now(),
 	}
 	t.store.groups[rec.ID] = rec
 	return rec, nil
@@ -1456,18 +1458,20 @@ func startOfDay(t time.Time) time.Time {
 
 type memGroupRepo struct{ *memStore }
 
-func (r memGroupRepo) Create(ctx context.Context, hostUserID, name string, mode grouventity.GroupMode, timezone string, startDate, targetDate time.Time, isScheduled bool) (repository.GroupRecord, error) {
+func (r memGroupRepo) Create(ctx context.Context, hostUserID, name string, mode grouventity.GroupMode, timezone string, startDate, targetDate time.Time, isScheduled bool, rangeStartSurah, rangeStartAyah int) (repository.GroupRecord, error) {
 	rec := repository.GroupRecord{
-		ID:           r.nextID("grp"),
-		HostUserID:   hostUserID,
-		Name:         name,
-		Mode:         mode,
-		HostTimezone: timezone,
-		StartDate:    startDate,
-		TargetDate:   targetDate,
-		IsScheduled:  isScheduled,
-		Status:       grouventity.GroupStatusActive,
-		LastActivity: time.Now(),
+		ID:              r.nextID("grp"),
+		HostUserID:      hostUserID,
+		Name:            name,
+		Mode:            mode,
+		HostTimezone:    timezone,
+		StartDate:       startDate,
+		TargetDate:      targetDate,
+		IsScheduled:     isScheduled,
+		RangeStartSurah: rangeStartSurah,
+		RangeStartAyah:  rangeStartAyah,
+		Status:          grouventity.GroupStatusActive,
+		LastActivity:    time.Now(),
 	}
 	r.groups[rec.ID] = rec
 	return rec, nil

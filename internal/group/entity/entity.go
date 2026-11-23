@@ -86,13 +86,16 @@ type VersePosition = quranpkg.Position
 // memberPreviewLimit) di kartu ringkas seperti GroupArchiveSummary (§6.15).
 // Tidak ada field previewMembers terpisah lagi — satu field, beda panjang.
 type Group struct {
-	ID                        string    `json:"id"`
-	Name                      string    `json:"name"`
-	Mode                      GroupMode `json:"mode"`
-	StartDate                 string    `json:"startDate"`
-	TargetDate                string    `json:"targetDate"`
-	MemberCount               int       `json:"memberCount"`
-	CollectiveProgressPercent int       `json:"collectiveProgressPercent"`
+	ID         string    `json:"id"`
+	Name       string    `json:"name"`
+	Mode       GroupMode `json:"mode"`
+	StartDate  string    `json:"startDate"`
+	TargetDate string    `json:"targetDate"`
+	// ReadingRangeStart adalah titik mulai bacaan grup. Seluruh ayat dari sini
+	// sampai 114:6 dibagi ke porsi estafet. Default 1:1 (seluruh mushaf).
+	ReadingRangeStart         *VersePosition `json:"readingRangeStart"`
+	MemberCount               int            `json:"memberCount"`
+	CollectiveProgressPercent int            `json:"collectiveProgressPercent"`
 	// Status adalah status siklus hidup grup: "active" | "completed" | "archived".
 	// IsArchived tetap dikirim untuk kompatibilitas, tetapi status inilah yang
 	// membedakan grup selesai dari grup yang masih berjalan.

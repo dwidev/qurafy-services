@@ -64,6 +64,7 @@ func buildGroup(record repository.GroupRecord, v viewer, members []repository.Me
 		Mode:                      record.Mode,
 		StartDate:                 record.StartDate.Format("2006-01-02"),
 		TargetDate:                record.TargetDate.Format("2006-01-02"),
+		ReadingRangeStart:         versePosition(record.RangeStartSurah, record.RangeStartAyah),
 		MemberCount:               len(activeMembers(members)),
 		CollectiveProgressPercent: progressPercent,
 		Status:                    status,
@@ -293,6 +294,40 @@ func buildMemberDetail(m repository.MemberRow, v viewer, progressByUser map[stri
 		PortionsTaken: portionsTaken,
 		VersesRead:    versesRead,
 	}
+}
+
+// resolveGroupRangeStart menerjemahkan pilihan host (juz atau surah) menjadi
+// posisi (surah, ayah) awal bacaan. Batas: juz 1..29 dan surah 1..78 (An-Naba),
+// supaya porsi masih terbagi ke minimal dua juz/surah terakhir.
+func resolveGroupRangeStart(juz, surah int) (int, int, error) {
+	if juz < 0 || surah < 0 {
+		return 0, 0, apperror.WithMessage(apperror.ErrGroupRangeInvalid, "startJuz and startSurah must be positive")
+	}
+	if juz > 0 && surah > 0 {
+		return 0, 0, apperror.WithMessage(apperror.ErrGroupRangeInvalid, "provide either startJuz or startSurah, not both")
+	}
+	if juz > 29 {
+		return 0, 0, apperror.WithMessage(apperror.ErrGroupRangeInvalid, "startJuz must be between 1 and 29")
+	}
+	if surah > 78 {
+		return 0, 0, apperror.WithMessage(apperror.ErrGroupRangeInvalid, "startSurah must be between 1 and 78")
+	}
+	if juz > 0 {
+		return quranpkg.JuzStart(juz)
+	}
+	if surah > 0 {
+		return surah, 1, nil
+	}
+	return 1, 1, nil
+}
+
+// rangeStartGlobal mengembalikan indeks ayat global titik mulai bacaan grup.
+// Record lama tanpa nilai (0) diperlakukan sebagai 1:1.
+func rangeStartGlobal(surah, ayah int) (int, error) {
+	if surah < 1 || ayah < 1 {
+		return 1, nil
+	}
+	return quranpkg.GlobalVerseIndex(surah, ayah)
 }
 
 // versePosition merakit objek VersePosition dari (surah, ayah), menarik nama

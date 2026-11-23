@@ -38,29 +38,37 @@ const (
 	slotWindowEndHour   = 23
 )
 
-// buildRelayPortions membagi TotalVerses ayat secara rata ke seluruh anggota,
-// diurutkan hari → slot jam → porsi, sesuai docs/features/khatam-group.md §3.A.
+// buildRelayPortions membagi ayat startGlobal..TotalVerses secara rata ke
+// seluruh anggota, diurutkan hari → slot jam → porsi, sesuai
+// docs/features/khatam-group.md §3.A.
 //
 // Aturan mengikat:
-//   - Pembagian rata: setiap ayat 1..6236 dibagi ke anggota secara bergiliran
-//     per hari, sehingga tidak ada ayat terpotong dan seluruh mushaf tercakup
-//     tepat TotalVerses (BR-GROUP-10).
+//   - Pembagian rata: setiap ayat startGlobal..6236 dibagi ke anggota secara
+//     bergiliran per hari, sehingga tidak ada ayat terpotong dan seluruh rentang
+//     tercakup tepat (BR-GROUP-10).
 //   - Anggota baru bergabung: porsi selesai tetap, porsi belum tersentuh dihitung
 //     ulang (BR-GROUP-10). Lihat RecalculateRemainingPortions.
 //   - Urutan anggota tetap (berdasarkan joined_at).
 //
 // Mengembalikan porsi untuk seluruh anggota; bila anggota kosong, hasil kosong.
-func buildRelayPortions(memberIDs []string, startDate, targetDate time.Time, timezone *time.Location) []relayPortion {
+func buildRelayPortions(memberIDs []string, startGlobal int, startDate, targetDate time.Time, timezone *time.Location) []relayPortion {
 	totalDays := daysBetween(startDate, targetDate)
 	if totalDays < 1 || len(memberIDs) == 0 {
+		return nil
+	}
+
+	if startGlobal < 1 {
+		startGlobal = 1
+	}
+	if startGlobal > TotalVerses {
 		return nil
 	}
 
 	days := buildRelayDays(startDate, totalDays)
 	portionsPerDay := portionsPerDay(len(memberIDs), totalDays)
 
-	// pos = indeks ayat global berikutnya yang belum dibagi (mulai 1).
-	pos := 1
+	// pos = indeks ayat global berikutnya yang belum dibagi (mulai startGlobal).
+	pos := startGlobal
 	allocator := newVerseAllocator()
 	out := make([]relayPortion, 0, totalDays*portionsPerDay)
 

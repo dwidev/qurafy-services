@@ -128,7 +128,11 @@ func (s *Service) regenerateFutureGrid(
 	}
 
 	// Struktur grid penuh dari komposisi terkini; ambil hanya slot masa depan.
-	portions := buildRelayPortions(ordered, record.StartDate, record.TargetDate, loc)
+	rangeStart, gErr := rangeStartGlobal(record.RangeStartSurah, record.RangeStartAyah)
+	if gErr != nil {
+		return gErr
+	}
+	portions := buildRelayPortions(ordered, rangeStart, record.StartDate, record.TargetDate, loc)
 	future := futureGridSlots(portions, today)
 
 	if !hasRemaining {

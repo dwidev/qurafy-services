@@ -51,7 +51,7 @@ func seedStartedRelayGroup(t *testing.T, store *memStore, memberIDs []string) st
 	}
 
 	// Bagi porsi awal untuk seluruh anggota (meniru Start).
-	portions := buildRelayPortions(memberIDs, start, target, time.UTC)
+	portions := buildRelayPortions(memberIDs, 1, start, target, time.UTC)
 	slots := make([]repository.RelaySlotRecord, 0, len(portions))
 	for _, p := range portions {
 		slots = append(slots, toSlotRecord(p))

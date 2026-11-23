@@ -22,20 +22,22 @@ func NewGroupRepository(pool *pgxpool.Pool) GroupRepository {
 	return &groupRepository{pool: pool}
 }
 
-func (r *groupRepository) Create(ctx context.Context, hostUserID, name string, mode grouventity.GroupMode, timezone string, startDate, targetDate time.Time, isScheduled bool) (GroupRecord, error) {
+func (r *groupRepository) Create(ctx context.Context, hostUserID, name string, mode grouventity.GroupMode, timezone string, startDate, targetDate time.Time, isScheduled bool, rangeStartSurah, rangeStartAyah int) (GroupRecord, error) {
 	host, err := parseUUID(hostUserID)
 	if err != nil {
 		return GroupRecord{}, err
 	}
 
 	row, err := generated.New(r.pool).CreateKhatamGroup(ctx, generated.CreateKhatamGroupParams{
-		HostUserID:   host,
-		Name:         name,
-		Mode:         string(mode),
-		HostTimezone: timezone,
-		StartDate:    date(startDate),
-		TargetDate:   date(targetDate),
-		IsScheduled:  isScheduled,
+		HostUserID:      host,
+		Name:            name,
+		Mode:            string(mode),
+		HostTimezone:    timezone,
+		StartDate:       date(startDate),
+		TargetDate:      date(targetDate),
+		IsScheduled:     isScheduled,
+		RangeStartSurah: int32(rangeStartSurah),
+		RangeStartAyah:  int32(rangeStartAyah),
 	})
 	if err != nil {
 		return GroupRecord{}, err

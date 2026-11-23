@@ -137,7 +137,11 @@ func (s *Service) rebuildFutureGrid(
 	loc := loadTimezone(record.HostTimezone)
 
 	// Struktur grid penuh, persis seperti Start: dari startDate grup.
-	portions := buildRelayPortions(ordered, record.StartDate, record.TargetDate, loc)
+	rangeStart, gErr := rangeStartGlobal(record.RangeStartSurah, record.RangeStartAyah)
+	if gErr != nil {
+		return false, gErr
+	}
+	portions := buildRelayPortions(ordered, rangeStart, record.StartDate, record.TargetDate, loc)
 	if len(portions) == 0 {
 		return false, nil
 	}

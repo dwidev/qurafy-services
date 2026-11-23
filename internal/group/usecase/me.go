@@ -198,16 +198,18 @@ func (s *Service) autoStartIfDue(ctx context.Context, record repository.GroupRec
 	}
 
 	return repository.GroupRecord{
-		ID:           started.ID,
-		HostUserID:   record.HostUserID,
-		Name:         started.Name,
-		Mode:         record.Mode,
-		HostTimezone: record.HostTimezone,
-		StartDate:    record.StartDate,
-		TargetDate:   record.TargetDate,
-		IsStarted:    true,
-		IsScheduled:  record.IsScheduled,
-		Status:       record.Status,
+		ID:              started.ID,
+		HostUserID:      record.HostUserID,
+		Name:            started.Name,
+		Mode:            record.Mode,
+		HostTimezone:    record.HostTimezone,
+		StartDate:       record.StartDate,
+		TargetDate:      record.TargetDate,
+		IsStarted:       true,
+		IsScheduled:     record.IsScheduled,
+		RangeStartSurah: record.RangeStartSurah,
+		RangeStartAyah:  record.RangeStartAyah,
+		Status:          record.Status,
 	}
 }
 
@@ -316,7 +318,12 @@ func (s *Service) startGroup(ctx context.Context, record repository.GroupRecord,
 		startDate = record.TargetDate
 	}
 
-	portions := buildRelayPortions(ordered, startDate, record.TargetDate, loc)
+	startGlobal, gErr := rangeStartGlobal(record.RangeStartSurah, record.RangeStartAyah)
+	if gErr != nil {
+		return grouventity.Group{}, gErr
+	}
+
+	portions := buildRelayPortions(ordered, startGlobal, startDate, record.TargetDate, loc)
 	slots := make([]repository.RelaySlotRecord, 0, len(portions))
 	for _, p := range portions {
 		slots = append(slots, toSlotRecord(p))

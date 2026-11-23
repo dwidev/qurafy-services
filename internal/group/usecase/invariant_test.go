@@ -189,7 +189,7 @@ func TestInvariant_InitialDistributionContiguous(t *testing.T) {
 			start := date(2026, 1, 1)
 			target := start.AddDate(0, 0, tc.days-1)
 
-			portions := buildRelayPortions(ids, start, target, time.UTC)
+			portions := buildRelayPortions(ids, 1, start, target, time.UTC)
 			if len(portions) == 0 {
 				t.Fatal("pembagian kosong")
 			}

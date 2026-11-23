@@ -86,7 +86,10 @@ var (
 	// ErrGroupTimezoneInvalid: timezone wajib nama IANA (mis. "Asia/Jakarta").
 	// Singkatan seperti "WIB"/"WIT" atau offset "GMT+7" ditolak — dulu diterima
 	// lalu DIAM-DIAM jadi UTC, menggeser seluruh jadwal grup tanpa peringatan.
-	ErrGroupTimezoneInvalid   = New("GROUP_TIMEZONE_INVALID", "timezone must be an IANA name such as Asia/Jakarta", 422)
+	ErrGroupTimezoneInvalid = New("GROUP_TIMEZONE_INVALID", "timezone must be an IANA name such as Asia/Jakarta", 422)
+	// ErrGroupRangeInvalid: titik mulai bacaan grup di luar batas — juz maks 29,
+	// surah maks 78 (An-Naba), atau kedua field diisi bersamaan.
+	ErrGroupRangeInvalid      = New("GROUP_RANGE_INVALID", "reading range start is invalid", 422)
 	ErrGroupEmpty             = New("GROUP_EMPTY", "a group needs at least one member before it can start", 422)
 	ErrGroupHostLimitExceeded = New("GROUP_HOST_LIMIT_EXCEEDED", "your package limits how many groups you can host", 422)
 	ErrGroupFull              = New("GROUP_FULL", "group has reached its member capacity", 409)

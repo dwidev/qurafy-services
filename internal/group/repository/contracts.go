@@ -75,7 +75,7 @@ type PendingMemberRow = pendingMemberRow
 
 // GroupRepository adalah akses storage untuk grup khatam.
 type GroupRepository interface {
-	Create(ctx context.Context, hostUserID, name string, mode grouventity.GroupMode, timezone string, startDate, targetDate time.Time, isScheduled bool) (GroupRecord, error)
+	Create(ctx context.Context, hostUserID, name string, mode grouventity.GroupMode, timezone string, startDate, targetDate time.Time, isScheduled bool, rangeStartSurah, rangeStartAyah int) (GroupRecord, error)
 	FindByID(ctx context.Context, id string) (GroupRecord, bool, error)
 	// LockForUpdate membaca grup dengan row lock, dipakai saat cek kuota/join
 	// agar cap anggota atomik (GROUP_FULL).
@@ -343,7 +343,7 @@ type UserSearchRecord struct {
 // GroupTx adalah operasi grup yang harus berjalan dalam satu transaksi (mis.
 // pembuatan grup + anggota host pertama + porsi awal, atau join + cap atomik).
 type GroupTx interface {
-	CreateGroup(ctx context.Context, hostUserID, name string, mode grouventity.GroupMode, timezone string, startDate, targetDate time.Time, isScheduled bool) (GroupRecord, error)
+	CreateGroup(ctx context.Context, hostUserID, name string, mode grouventity.GroupMode, timezone string, startDate, targetDate time.Time, isScheduled bool, rangeStartSurah, rangeStartAyah int) (GroupRecord, error)
 	CreateMember(ctx context.Context, groupID, userID string, role grouventity.MemberRole, progressVisible bool) (MemberRecord, error)
 	CreateRelaySlots(ctx context.Context, groupID string, slots []RelaySlotRecord) error
 	LockGroup(ctx context.Context, id string) (GroupRecord, bool, error)

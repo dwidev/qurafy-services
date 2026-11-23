@@ -94,6 +94,7 @@ Khatam Bareng memungkinkan sekelompok pengguna **menuntaskan bacaan bersama-sama
 ### 3.A.1 Definisi
 
 - `T = 6236` — total ayat (`pkg/quran.TotalVerses`).
+- `S` — indeks ayat global titik mulai bacaan (`readingRangeStart`), default 1. Ayat yang dibagi = `S..6236`; mis. mulai juz 29 (`Al-Mulk 1`) → hanya juz 29–30 yang dibagi.
 - `N` — jumlah anggota grup (termasuk host).
 - `D` — jumlah hari = `date(targetDate) − date(startDate) + 1` (TZ host).
 - `startDate` = tanggal grup dibuat (hari ke-1).
@@ -311,6 +312,7 @@ Prefix: `/api/v1/khatam/groups`. Semua endpoint butuh Auth (Security Headers + B
 | `name`                      | string                 | tidak              | Muncul di notifikasi & layar kunci. Tak boleh kosong.                                   |
 | `mode`                      | string                 | tidak              | Terkunci setelah dibuat. **Sementara hanya `"estafet"`**.                               |
 | `targetDate`                | string (ISO-8601 date) | tidak              | Tanggal target. Sisa hari dihitung klien.                                               |
+| `readingRangeStart`         | `VersePosition`        | tidak              | Titik **mulai** bacaan grup; sisa ayat sampai 114:6 yang dibagi ke porsi. `1:1` = seluruh mushaf. |
 | `memberCount`               | int                    | tidak              | Jumlah anggota **AKTIF** (angka, bukan panjang array). **Undangan `pending` tidak dihitung** (§6.17). |
 | `collectiveProgressPercent` | int (0–100)            | tidak              | Progres kolektif. **Bukan** angka pribadi.                                              |
 | `status`                    | string                 | tidak              | Status siklus hidup: `"active"` \| `"completed"` \| `"archived"`.                        |
@@ -488,6 +490,7 @@ Grup yang diikuti pemanggil saat ini. Karena satu pengguna = satu grup, ini satu
   "mode": "estafet",
   "startDate": "2026-09-20",
   "targetDate": "2026-10-06",
+  "startJuz": 29,
   "timezone": "Asia/Jakarta",
   "inviteUserIds": ["u-aisyah", "u-fajar"],
   "autoJoin": false
@@ -500,6 +503,8 @@ Grup yang diikuti pemanggil saat ini. Karena satu pengguna = satu grup, ini satu
 | `mode`          | tidak | Bila kosong, server memakai `"estafet"`. Nilai selain `"estafet"` ditolak `GROUP_MODE_UNSUPPORTED` (§11).   |
 | `startDate`     | tidak | Jadwal mulai. **Kosong = hari ini** (host memulai kapan saja — grup **tak pernah** auto-start). Tanggal **ke depan** = grup **terkunci** (§6.5) lalu **mulai otomatis** saat tanggal tiba. Harus ≥ hari ini (`GROUP_START_DATE_INVALID`) & < `targetDate`. |
 | `targetDate`    | ya    | Harus > hari ini.                                                                                         |
+| `startJuz`      | tidak | Titik mulai bacaan dari **juz** (1–29). Sisa mushaf dari awal juz itu sampai 114:6 dibagi ke porsi. Kosongkan bila memakai `startSurah`; mengisi keduanya → `GROUP_RANGE_INVALID`. |
+| `startSurah`    | tidak | Titik mulai bacaan dari **surah** (ayat 1), maks **An-Naba** (78). Sisa mushaf dari surah itu sampai 114:6 dibagi ke porsi. Kosongkan bila memakai `startJuz`; mengisi keduanya → `GROUP_RANGE_INVALID`. Keduanya kosong = seluruh mushaf. |
 | `timezone`      | tidak | **IANA name**, mis. `Asia/Jakarta`. Bila kosong, server memakai `Asia/Jakarta`. Bukan-IANA (mis. `"WIB"`, `"GMT+7"`) → `422 GROUP_TIMEZONE_INVALID`. Disimpan permanen sebagai zona grup — kirim zona **rumah** pengguna. |
 | `inviteUserIds` | tidak | Pengguna yang diundang saat buat. Nasibnya ditentukan `autoJoin`. Pembuat otomatis jadi host & anggota pertama. |
 | `autoJoin`      | tidak | `true` = yang diundang **langsung jadi anggota aktif** (tanpa Terima). `false` (bawaan) = **undangan pending** (§6.17) sampai mereka Terima. Lihat aturan di bawah. |
@@ -517,7 +522,7 @@ Grup yang diikuti pemanggil saat ini. Karena satu pengguna = satu grup, ini satu
 >
 > **Yang diundang pending belum jadi anggota** sampai mereka menerima undangan (§6.17). Mereka tampil di roster host dengan `membershipStatus:"pending"`, tidak dihitung `memberCount`, dan belum dapat porsi.
 
-**Error:** `422 GROUP_NAME_REQUIRED` · `422 GROUP_MODE_UNSUPPORTED` (mode selain `estafet`) · `422 GROUP_START_DATE_INVALID` · `422 GROUP_TARGET_DATE_INVALID` · `422 GROUP_FULL` (saat `autoJoin:true` melebihi kapasitas) · `422 GROUP_HOST_LIMIT_EXCEEDED` (host Free sudah punya 1 grup).
+**Error:** `422 GROUP_NAME_REQUIRED` · `422 GROUP_MODE_UNSUPPORTED` (mode selain `estafet`) · `422 GROUP_START_DATE_INVALID` · `422 GROUP_TARGET_DATE_INVALID` · `422 GROUP_RANGE_INVALID` · `422 GROUP_FULL` (saat `autoJoin:true` melebihi kapasitas) · `422 GROUP_HOST_LIMIT_EXCEEDED` (host Free sudah punya 1 grup).
 
 ---
 

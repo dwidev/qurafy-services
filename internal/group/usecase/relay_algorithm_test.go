@@ -37,7 +37,7 @@ func TestRelayCoversAllVersesExactly(t *testing.T) {
 
 			start := date(2026, 1, 1)
 			target := start.AddDate(0, 0, tc.days-1)
-			portions := buildRelayPortions(ids, start, target, time.UTC)
+			portions := buildRelayPortions(ids, 1, start, target, time.UTC)
 
 			if len(portions) == 0 {
 				t.Fatal("expected portions, got none")
@@ -66,6 +66,42 @@ func TestRelayCoversAllVersesExactly(t *testing.T) {
 	}
 }
 
+// TestRelayStartsAtRequestedVerse membuktikan pembagian dimulai dari titik
+// rentang yang dipilih host (mis. awal juz 29 = Al-Mulk 1) dan tetap berakhir
+// di 114:6.
+func TestRelayStartsAtRequestedVerse(t *testing.T) {
+	startGlobal, err := quranpkg.GlobalVerseIndex(67, 1)
+	if err != nil {
+		t.Fatalf("GlobalVerseIndex: %v", err)
+	}
+
+	ids := []string{"a", "b", "c"}
+	start := date(2026, 1, 1)
+	target := start.AddDate(0, 0, 29)
+
+	portions := buildRelayPortions(ids, startGlobal, start, target, time.UTC)
+	if len(portions) == 0 {
+		t.Fatal("expected portions, got none")
+	}
+
+	first, err := quranpkg.GlobalVerseIndex(portions[0].StartSurah, portions[0].StartAyah)
+	if err != nil {
+		t.Fatalf("first portion: %v", err)
+	}
+	if first != startGlobal {
+		t.Fatalf("first verse = %d, want %d", first, startGlobal)
+	}
+
+	last := portions[len(portions)-1]
+	lastIdx, err := quranpkg.GlobalVerseIndex(last.EndSurah, last.EndAyah)
+	if err != nil {
+		t.Fatalf("last portion: %v", err)
+	}
+	if lastIdx != quranpkg.TotalVerses {
+		t.Fatalf("last verse = %d, want %d", lastIdx, quranpkg.TotalVerses)
+	}
+}
+
 // TestRelayPortionsAreContiguous membuktikan porsi-porsi berurutan tanpa celah
 // dan tanpa tumpang tindih: akhir porsi N = awal porsi N+1.
 func TestRelayPortionsAreContiguous(t *testing.T) {
@@ -73,7 +109,7 @@ func TestRelayPortionsAreContiguous(t *testing.T) {
 	start := date(2026, 1, 1)
 	target := start.AddDate(0, 0, 29)
 
-	portions := buildRelayPortions(ids, start, target, time.UTC)
+	portions := buildRelayPortions(ids, 1, start, target, time.UTC)
 
 	expectedPrev := 0
 	for i, p := range portions {
@@ -97,7 +133,7 @@ func TestRelayAllMembersGetPortions(t *testing.T) {
 	start := date(2026, 1, 1)
 	target := start.AddDate(0, 0, 89)
 
-	portions := buildRelayPortions(ids, start, target, time.UTC)
+	portions := buildRelayPortions(ids, 1, start, target, time.UTC)
 
 	seen := map[string]bool{}
 	for _, p := range portions {
@@ -117,7 +153,7 @@ func TestRelayDayNumbersSequential(t *testing.T) {
 	start := date(2026, 3, 1)
 	target := start.AddDate(0, 0, 9) // 10 hari
 
-	portions := buildRelayPortions(ids, start, target, time.UTC)
+	portions := buildRelayPortions(ids, 1, start, target, time.UTC)
 
 	maxDay := 0
 	for _, p := range portions {
@@ -134,7 +170,7 @@ func TestRelayDayNumbersSequential(t *testing.T) {
 // TestRelayEmptyMembersReturnsNil membuktikan grup tanpa anggota tidak membagi apa pun.
 func TestRelayEmptyMembersReturnsNil(t *testing.T) {
 	start := date(2026, 1, 1)
-	if got := buildRelayPortions(nil, start, start.AddDate(0, 0, 29), time.UTC); got != nil {
+	if got := buildRelayPortions(nil, 1, start, start.AddDate(0, 0, 29), time.UTC); got != nil {
 		t.Fatalf("expected nil for no members, got %d portions", len(got))
 	}
 }
@@ -149,7 +185,7 @@ func TestRelaySlotWindowWithinBounds(t *testing.T) {
 
 	ids := []string{"a", "b", "c"}
 	start := date(2026, 1, 1)
-	portions := buildRelayPortions(ids, start, start.AddDate(0, 0, 29), loc)
+	portions := buildRelayPortions(ids, 1, start, start.AddDate(0, 0, 29), loc)
 
 	for _, p := range portions {
 		if p.SlotStart == nil || p.SlotEnd == nil {
