@@ -119,6 +119,29 @@ func TestMe_TargetDatePassedClosesGroup(t *testing.T) {
 	}
 }
 
+func TestCreateGroup_ClosesTargetDatePassedGroupFirst(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	// Target 10 Sep, clock 12 Sep: grup belum pernah dibaca lewat /me.
+	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 9, 10))
+
+	group, err := svc.CreateGroup(context.Background(), CreateGroupInput{
+		HostUserID: "u-host",
+		Name:       "Grup Baru",
+		Mode:       "estafet",
+		TargetDate: day(2026, 10, 20),
+		Timezone:   "UTC",
+	})
+	if err != nil {
+		t.Fatalf("CreateGroup harus menutup grup lama lebih dulu: %v", err)
+	}
+	if group.ID == groupID {
+		t.Fatal("harus membuat grup baru, bukan memakai grup lama")
+	}
+	if got := store.groups[groupID].Status; got != grouventity.GroupStatusCompleted {
+		t.Fatalf("grup lama = %q, mau completed", got)
+	}
+}
+
 func TestRestore_AllDoneReturnsCompleted(t *testing.T) {
 	svc, store := newTestService(entitlement.TierFree)
 	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))

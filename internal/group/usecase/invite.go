@@ -127,7 +127,7 @@ func (s *Service) Join(ctx context.Context, input JoinInput) (JoinResult, error)
 	}
 
 	// Pemanggil belum boleh punya keanggotaan aktif lain (satu grup aktif, §1).
-	if _, found, err := s.members.FindActiveByUser(ctx, input.UserID); err != nil {
+	if _, found, err := s.activeMembership(ctx, input.UserID); err != nil {
 		return JoinResult{}, err
 	} else if found {
 		return JoinResult{}, apperror.WithMessage(apperror.ErrGroupFull, "you are already an active member of a group")

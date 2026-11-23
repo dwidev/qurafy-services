@@ -242,6 +242,32 @@ func (s *Service) closeIfTargetDatePassed(ctx context.Context, record repository
 	return record
 }
 
+// activeMembership resolves the membership that still occupies the user's
+// "one active group" slot. A group whose targetDate has passed is closed lazily
+// first, so create/join tidak diblokir oleh grup yang sebenarnya sudah berakhir
+// tetapi belum pernah dibaca lewat /groups/me.
+func (s *Service) activeMembership(ctx context.Context, userID string) (repository.MemberRecord, bool, error) {
+	membership, found, err := s.members.FindActiveByUser(ctx, userID)
+	if err != nil || !found {
+		return membership, found, err
+	}
+
+	record, ok, err := s.groups.FindByID(ctx, membership.GroupID)
+	if err != nil {
+		return repository.MemberRecord{}, false, err
+	}
+	if !ok {
+		return repository.MemberRecord{}, false, nil
+	}
+
+	record = s.closeIfTargetDatePassed(ctx, record)
+	if record.Status != "" && record.Status != grouventity.GroupStatusActive {
+		return repository.MemberRecord{}, false, nil
+	}
+
+	return membership, true, nil
+}
+
 // startGroup adalah inti memulai grup yang dipakai baik oleh start manual (Start)
 // maupun start otomatis (lazy saat tanggal tiba). Pemanggil menjamin `record`
 // belum berjalan; sisa penjagaan (lock, porsi, penandaan) diulang di dalam

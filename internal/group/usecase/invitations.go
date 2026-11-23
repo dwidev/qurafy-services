@@ -102,7 +102,7 @@ func (s *Service) AcceptInvitation(ctx context.Context, groupID, userID string) 
 	}
 
 	// Satu grup aktif per pengguna: bila sudah aktif di grup lain, tolak.
-	if active, aFound, aErr := s.members.FindActiveByUser(ctx, userID); aErr != nil {
+	if active, aFound, aErr := s.activeMembership(ctx, userID); aErr != nil {
 		return grouventity.Group{}, aErr
 	} else if aFound && active.GroupID != groupID {
 		return grouventity.Group{}, apperror.ErrAlreadyInActiveGroup

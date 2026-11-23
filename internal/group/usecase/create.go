@@ -84,6 +84,15 @@ func (s *Service) CreateGroup(ctx context.Context, input CreateGroupInput) (grou
 		return grouventity.Group{}, apperror.ErrGroupTargetDateInvalid
 	}
 
+	// Pembuat belum boleh punya keanggotaan aktif (satu grup aktif per pengguna,
+	// §1). Dicek SEBELUM kuota host agar grup lama yang targetDate-nya sudah
+	// lewat ditutup lebih dulu — kalau tidak, ia tetap dihitung sebagai grup
+	// aktif dan host Free terkunci dari membuat grup baru.
+	_, activeFound, mErr := s.activeMembership(ctx, input.HostUserID)
+	if mErr != nil {
+		return grouventity.Group{}, mErr
+	}
+
 	// Kuota host: Free 1 grup, Pro bebas (BR-GROUP-7). Hosted-by count, bukan
 	// keanggotaan; host Pro boleh mengelola beberapa grup (§4).
 	limits, err := s.limitsFor(ctx, input.HostUserID)
@@ -101,11 +110,7 @@ func (s *Service) CreateGroup(ctx context.Context, input CreateGroupInput) (grou
 		}
 	}
 
-	// Pembuat belum boleh punya keanggotaan aktif (satu grup aktif per pengguna,
-	// §1). Ini yang menegakkan partial unique index pada jalur aplikasi juga.
-	if _, found, mErr := s.members.FindActiveByUser(ctx, input.HostUserID); mErr != nil {
-		return grouventity.Group{}, mErr
-	} else if found {
+	if activeFound {
 		return grouventity.Group{}, apperror.WithMessage(apperror.ErrGroupHostLimitExceeded, "you are already an active member of a group")
 	}
 
