@@ -97,6 +97,10 @@ func requireActiveGroup(record repository.GroupRecord) error {
 type viewer struct {
 	ID     string
 	IsHost bool
+	// RevealAll membuka progres seluruh anggota tanpa memandang consent.
+	// Dipakai analitik grup yang sudah berakhir (completed/archived): datanya
+	// historis dan read-only, jadi privasi progres tidak lagi relevan.
+	RevealAll bool
 }
 
 // canSeeProgress mengembalikan benar bila pemanggil boleh melihat progres
@@ -108,6 +112,9 @@ type viewer struct {
 // progresnya sendiri akan ikut tertahan dan melihat angkanya sebagai null —
 // padahal hanya orang lain yang boleh tertahan.
 func (v viewer) canSeeProgress(memberID string, memberConsent bool) bool {
+	if v.RevealAll {
+		return true
+	}
 	if memberID != "" && memberID == v.ID {
 		return true
 	}

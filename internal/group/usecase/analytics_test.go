@@ -289,3 +289,52 @@ func TestAnalytics_ProgressSeriesIsMonotonicCumulative(t *testing.T) {
 		t.Fatalf("slots salah: %+v", analytic.Slots)
 	}
 }
+
+// TestAnalytics_CompletedGroupRevealsConsent memastikan grup yang sudah berakhir
+// membuka progres seluruh anggota di analitik, walau anggota memilih
+// menyembunyikan progresnya. Data historis read-only; consent tidak lagi
+// relevan untuk dibaca.
+func TestAnalytics_CompletedGroupRevealsConsent(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+
+	group, err := svc.CreateGroup(ctx, CreateGroupInput{
+		HostUserID: "u-host", Name: "G", Mode: "estafet",
+		TargetDate: day(2026, 10, 6), Timezone: "UTC",
+	})
+	if err != nil {
+		t.Fatalf("CreateGroup: %v", err)
+	}
+
+	store.members[group.ID] = append(store.members[group.ID], repository.MemberRow{
+		UserID: "u-viewer", Role: grouventity.MemberRoleMember, ProgressVisible: true,
+		MembershipStatus: grouventity.MembershipActive, JoinedAt: time.Now(), Name: "u-viewer",
+	})
+	store.members[group.ID] = append(store.members[group.ID], repository.MemberRow{
+		UserID: "u-shy", Role: grouventity.MemberRoleMember,
+		MembershipStatus: grouventity.MembershipActive, JoinedAt: time.Now(), Name: "u-shy",
+	})
+	store.slots[group.ID] = []repository.RelaySlotRecord{
+		slotDone(group.ID, day(2026, 9, 5), "u-viewer"),
+		slotDone(group.ID, day(2026, 9, 5), "u-shy"),
+	}
+
+	rec := store.groups[group.ID]
+	rec.Status = grouventity.GroupStatusCompleted
+	store.groups[group.ID] = rec
+
+	analytic, err := svc.Analytics(ctx, group.ID, "u-viewer", AnalyticsParams{})
+	if err != nil {
+		t.Fatalf("Analytics: %v", err)
+	}
+
+	var shy grouventity.MemberDetail
+	for _, d := range analytic.MemberDetails {
+		if d.Member.ID == "u-shy" {
+			shy = d
+		}
+	}
+	if shy.PortionsDone != 1 || shy.VersesRead != 1 {
+		t.Fatalf("grup completed harus membuka progres tanpa consent: %+v", shy)
+	}
+}

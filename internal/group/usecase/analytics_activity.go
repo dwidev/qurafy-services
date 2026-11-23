@@ -319,7 +319,7 @@ func (s *Service) MemberRelayAnalytics(ctx context.Context, groupID, viewerID, m
 		readings = append(readings, buildReading(rec))
 	}
 
-	v := viewer{ID: viewerID, IsHost: groupIsHost(membersRows, viewerID)}
+	v := viewer{ID: viewerID, IsHost: groupIsHost(membersRows, viewerID), RevealAll: record.Status != "" && record.Status != grouventity.GroupStatusActive}
 
 	member := buildMember(*target, v, nil)
 	readingsOut := readings
