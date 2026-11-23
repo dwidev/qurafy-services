@@ -9,6 +9,21 @@ import (
 	"qurafy-services/pkg/entitlement"
 )
 
+// TestBuildGroup_Status memastikan wire Group membawa status siklus hidup dan
+// tidak pernah mengirim string kosong (record lama tanpa status = active).
+func TestBuildGroup_Status(t *testing.T) {
+	rec := repository.GroupRecord{ID: "g", Status: grouventity.GroupStatusCompleted}
+
+	if got := buildGroup(rec, viewer{ID: "u"}, nil, 0, nil, 0).Status; got != grouventity.GroupStatusCompleted {
+		t.Fatalf("status = %q, mau completed", got)
+	}
+
+	rec.Status = ""
+	if got := buildGroup(rec, viewer{ID: "u"}, nil, 0, nil, 0).Status; got != grouventity.GroupStatusActive {
+		t.Fatalf("status kosong harus jadi active, dapat %q", got)
+	}
+}
+
 // TestBuildMemberWithProgress_ConsentGatesPercent memastikan persentase hanya
 // dihitung bila consent ada; tanpa consent nil — kecuali pemanggil host, yang
 // melihat semua (BR-GROUP-1 dikalahkan khusus host).

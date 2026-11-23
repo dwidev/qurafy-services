@@ -71,7 +71,7 @@ Khatam Bareng memungkinkan sekelompok pengguna **menuntaskan bacaan bersama-sama
 | 7   | Join                         | Selalu **gratis, tanpa batas** untuk semua tier (`BR-GROUP-6`)                                                                                                     |
 | 8   | Anggota baru di tengah jalan | Mengikuti **bagian tersisa**; bagian yang belum tersentuh **dihitung ulang** (`BR-GROUP-10`) — lihat §3.A.4                                                        |
 | 9   | Visibilitas kemajuan         | Kemajuan anggota **terlihat secara bawaan**; anggota dapat **menyembunyikannya** lewat Setelan Privasi setelah bergabung (`BR-GROUP-1`). Host selalu melihat semuanya; **diri sendiri selalu melihat progresnya sendiri** walau disembunyikan. Field wire: `hasConsent` + `progressPercent` (nullable) |
-| 10  | Grup idle                    | Diarsipkan otomatis setelah **90 hari tanpa kegiatan**, dapat dipulihkan, tidak pernah dihapus (`BR-GROUP-9`)                                                      |
+| 10  | Grup idle                    | Diarsipkan hanya bila seluruh anggotanya keluar; dapat dipulihkan, tidak pernah dihapus (`BR-GROUP-9`). Arsip otomatis 90 hari **belum** diimplementasikan.          |
 | 11  | Kapasitas                    | Atomik `FOR UPDATE` saat join untuk mencegah race (`GROUP_FULL`)                                                                                                     |
 
 ### 2.2 Keputusan khusus **Mode Estafet**
@@ -313,7 +313,8 @@ Prefix: `/api/v1/khatam/groups`. Semua endpoint butuh Auth (Security Headers + B
 | `targetDate`                | string (ISO-8601 date) | tidak              | Tanggal target. Sisa hari dihitung klien.                                               |
 | `memberCount`               | int                    | tidak              | Jumlah anggota **AKTIF** (angka, bukan panjang array). **Undangan `pending` tidak dihitung** (§6.17). |
 | `collectiveProgressPercent` | int (0–100)            | tidak              | Progres kolektif. **Bukan** angka pribadi.                                              |
-| `isArchived`                | bool                   | tidak              | Arsip bila 90 hari tanpa kegiatan. Default `false`.                                     |
+| `status`                    | string                 | tidak              | Status siklus hidup: `"active"` \| `"completed"` \| `"archived"`.                        |
+| `isArchived`                | bool                   | tidak              | `true` = grup kosong setelah seluruh anggotanya keluar. Default `false`.                 |
 | `isHost`                    | bool                   | tidak              | Apakah pemanggil host grup ini.                                                         |
 | `isStarted`                 | bool                   | tidak              | `false` = masih ruang tunggu (lobby). Porsi/progres belum jalan.                        |
 | `members`                   | array `GroupMember`    | tidak (boleh `[]`) | Daftar anggota **+ undangan pending** (`membershipStatus:"pending"`, §6.17). **Penuh** di `/me`, Detail, History detail; **cuplikan (maks 5)** di kartu ringkas `GroupArchiveSummary` (§6.15). Pakai `memberCount` untuk total — panjang array bisa lebih pendek. Tidak ada field `previewMembers` terpisah. |
@@ -425,7 +426,7 @@ Sumber tunggal halaman **Analitik grup**.
 | `portionsTotal` | int     | tidak    | Total porsi grup. Klien menandai "tuntas penuh" bila `portionsDone >= portionsTotal`.  |
 | `memberCount`   | int     | tidak    | Jumlah anggota yang pernah ikut.                                                       |
 
-> `status` bukan penilaian: `"left"` = pemanggil keluar sebelum tuntas; `"archived"` = arsip otomatis (90 hari tanpa kegiatan). Tak ada urutan "rajin/malas" yang dikirim (`BR-GROUP-3`).
+> `status` bukan penilaian: `"left"` = pemanggil keluar sebelum tuntas; `"archived"` = grup kosong setelah seluruh anggotanya keluar. Tak ada urutan "rajin/malas" yang dikirim (`BR-GROUP-3`).
 
 #### 6.0.7 Label status riwayat → UI
 
@@ -434,7 +435,7 @@ Sumber tunggal halaman **Analitik grup**.
 | `active`    | "Aktif"      | Masih diikuti — pengguna belum keluar/tuntas. |
 | `completed` | "Tuntas"     | Khatam tuntas.                                |
 | `left`      | "Keluar"     | Pengguna keluar sebelum tuntas.               |
-| `archived`  | "Diarsipkan" | Arsip otomatis (90 hari tanpa kegiatan).      |
+| `archived`  | "Diarsipkan" | Grup kosong setelah seluruh anggotanya keluar. |
 
 ---
 
@@ -456,6 +457,7 @@ Grup yang diikuti pemanggil saat ini. Karena satu pengguna = satu grup, ini satu
       "targetDate": "2026-10-06",
       "memberCount": 5,
       "collectiveProgressPercent": 42,
+      "status": "active",
       "isArchived": false,
       "isHost": true,
       "isStarted": true,
@@ -845,6 +847,8 @@ Field opsional — kirim hanya yang berubah. **`mode` TIDAK boleh** ada di sini 
 
 **Response `204`** (tanpa body) atau `200` `data: null`.
 
+**Error:** `409 GROUP_NOT_ACTIVE` — grup sudah `completed`/`archived` dan tidak bisa ditinggalkan.
+
 > Wording dialog konfirmasi UI: judul _"Keluar dari grup ini?"_, isi _"Kamu bisa bergabung lagi lewat tautan undangan baru. Kemajuan yang sudah tercatat tetap tersimpan untukmu."_ Keluar **tidak menyentuh** KhatamPlan pribadi (`BR-GROUP-2`, `BR-GROUP-4`).
 
 > **Host keluar:** kepemilikan dialihkan ke anggota tertua (`joined_at` paling awal); kelompok tinggal 0 anggota → arsip.
@@ -1164,7 +1168,7 @@ CREATE TABLE khatam_groups (
                      CHECK (status IN ('active', 'completed', 'archived')),
     created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
-    last_activity_at TIMESTAMPTZ NOT NULL DEFAULT now()  -- untuk arsip 90 hari (BR-GROUP-9)
+    last_activity_at TIMESTAMPTZ NOT NULL DEFAULT now()  -- jejak aktivitas; job arsip 90 hari belum ada
 );
 
 -- group_members
@@ -1316,7 +1320,7 @@ CREATE TABLE group_invites (
    - **Perlakuan rencana pribadi (`BR-GROUP-13`):** join dengan `personalPlanAction: pause` menjeda plan pribadi **dan** menghitung kuota jeda paket; `keep` tidak mengubah plan pribadi.
    - **Kuota & downgrade (`BR-GROUP-6`, `BR-GROUP-7`, `BR-GROUP-14`):** Free hanya boleh mengelola 1 grup (ke-2 → `GROUP_HOST_LIMIT_EXCEEDED`), kapasitas Free 5 / Pro 50 (ke-(cap+1) → `GROUP_FULL`). **Downgrade host Pro → Free = grandfather:** grup >1 tetap jalan (tak ada yang diarsipkan/dikeluarkan), pembuatan grup baru diblokir `GROUP_HOST_LIMIT_EXCEEDED`, dan *cap* anggota grup ber-anggota >5 terkunci di jumlah saat downgrade (anggota baru → `GROUP_FULL`).
    - **Notifikasi (`BR-NOTIF-14`):** event grup masuk kategori `kelompok`, tunduk jam tenang & batas push, diatur lewat satu sakelar kategori `groupEnabled`; tidak ada notif yang menyoroti anggota tertinggal.
-   - **Lintas:** race konkurensi cap (anggota ke-(cap+1) ditolak `GROUP_FULL`); mode `estafet` immutable setelah create; mode selain `estafet` ditolak `GROUP_MODE_UNSUPPORTED`; job arsip 90 hari + restore (`BR-GROUP-9`).
+   - **Lintas:** race konkurensi cap (anggota ke-(cap+1) ditolak `GROUP_FULL`); mode `estafet` immutable setelah create; mode selain `estafet` ditolak `GROUP_MODE_UNSUPPORTED`; restore grup arsip (`BR-GROUP-9`) — job arsip 90 hari belum diimplementasikan.
 5. `make check` (format, vet, full test) hijau tanpa regresi.
 6. Handoff payload ke tim mobile Flutter didokumentasikan sebelum staging.
 

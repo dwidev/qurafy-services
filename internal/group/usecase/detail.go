@@ -47,8 +47,12 @@ func (s *Service) Detail(ctx context.Context, groupID, userID string) (grouventi
 	loc := loadTimezone(record.HostTimezone)
 
 	// Menerapkan tenggat relay: porsi yang lewat hari giliran langsung terbuka
-	// (§10 butir 3), supaya payload cermin keadaan sebenarnya.
+	// (§10 butir 3), supaya payload cermin keadaan sebenarnya. Dilakukan SEBELUM
+	// penutupan targetDate agar status porsi terakhir sudah final.
 	s.settleRelayDeadlines(ctx, record, loc)
+
+	// Lazy close: targetDate lewat → completed, walau masih ada porsi missed (D5).
+	record = s.closeIfTargetDatePassed(ctx, record)
 
 	membersRows, err := s.members.ListActive(ctx, groupID)
 	if err != nil {
@@ -107,7 +111,7 @@ func (s *Service) Detail(ctx context.Context, groupID, userID string) (grouventi
 	// menarik papan penuh: satu EXISTS lewat agregat, dan hanya untuk host, agar
 	// biaya Detail tetap datar. Anggota biasa selalu false (mereka tak boleh
 	// regenerate), jadi klien bisa langsung memakai flag ini untuk show/hide.
-	if record.HostUserID == userID {
+	if record.HostUserID == userID && (record.Status == "" || record.Status == grouventity.GroupStatusActive) {
 		hasOpenFuture, err := s.relaySlots.ExistsOpenAfter(ctx, groupID, today)
 		if err != nil {
 			return grouventity.GroupDetail{}, err
@@ -232,6 +236,12 @@ func (s *Service) RelaySlots(ctx context.Context, groupID, userID string, params
 // hanya memengaruhi tampilan, bukan kebenaran data.
 func (s *Service) settleRelayDeadlines(ctx context.Context, record repository.GroupRecord, loc *time.Location) {
 	if !record.IsStarted {
+		return
+	}
+
+	// Grup yang sudah selesai/arsip tidak lagi punya tenggat berjalan; status
+	// porsinya dibekukan agar angka riwayat tidak bergerak setelah ditutup.
+	if record.Status != "" && record.Status != grouventity.GroupStatusActive {
 		return
 	}
 

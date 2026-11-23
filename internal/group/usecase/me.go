@@ -42,6 +42,13 @@ func (s *Service) Me(ctx context.Context, userID string) (MeView, error) {
 	// Lazy auto-start: bila jadwal mulai sudah tiba, grup mulai di sini juga.
 	record = s.autoStartIfDue(ctx, record)
 
+	// Lazy close: targetDate lewat → completed. Grup yang baru saja ditutup
+	// bukan lagi "grup aktif" bagi pemanggil (D2).
+	record = s.closeIfTargetDatePassed(ctx, record)
+	if record.Status != "" && record.Status != grouventity.GroupStatusActive {
+		return MeView{Group: nil}, nil
+	}
+
 	group, err := s.groupViewFor(ctx, record, userID)
 	if err != nil {
 		return MeView{}, err
@@ -128,6 +135,10 @@ func (s *Service) Start(ctx context.Context, groupID, userID string, opts StartO
 		return grouventity.Group{}, err
 	}
 
+	if err := requireActiveGroup(record); err != nil {
+		return grouventity.Group{}, err
+	}
+
 	if record.IsStarted {
 		return grouventity.Group{}, apperror.ErrGroupAlreadyStarted
 	}
@@ -198,6 +209,37 @@ func (s *Service) autoStartIfDue(ctx context.Context, record repository.GroupRec
 		IsScheduled:  record.IsScheduled,
 		Status:       record.Status,
 	}
+}
+
+// closeIfTargetDatePassed menutup grup secara lazy ketika targetDate sudah lewat
+// (D5): grup berhenti 'active' walau masih ada porsi missed, sehingga tidak
+// menggantung di slot grup aktif. Mengembalikan record terbaru; kegagalan
+// penandaan tidak menggagalkan jalur baca (status hanya turunan).
+func (s *Service) closeIfTargetDatePassed(ctx context.Context, record repository.GroupRecord) repository.GroupRecord {
+	if record.Status != "" && record.Status != grouventity.GroupStatusActive {
+		return record
+	}
+
+	today := s.todayIn(loadTimezone(record.HostTimezone))
+	if !record.TargetDate.Before(today) {
+		return record
+	}
+
+	completed, err := s.groups.CompleteIfTargetDatePassed(ctx, record.ID, today)
+	if err != nil {
+		s.logger.WarnContext(ctx, "group target-date completion failed",
+			"groupID", record.ID, "error", err)
+		return record
+	}
+	if !completed {
+		return record
+	}
+
+	s.logger.InfoContext(ctx, "khatam group closed at target date", "groupID", record.ID)
+	record.Status = grouventity.GroupStatusCompleted
+	s.notifyGroupCompleted(ctx, record)
+
+	return record
 }
 
 // startGroup adalah inti memulai grup yang dipakai baik oleh start manual (Start)

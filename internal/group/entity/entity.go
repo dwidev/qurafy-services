@@ -93,9 +93,13 @@ type Group struct {
 	TargetDate                string    `json:"targetDate"`
 	MemberCount               int       `json:"memberCount"`
 	CollectiveProgressPercent int       `json:"collectiveProgressPercent"`
-	IsArchived                bool      `json:"isArchived"`
-	IsHost                    bool      `json:"isHost"`
-	IsStarted                 bool      `json:"isStarted"`
+	// Status adalah status siklus hidup grup: "active" | "completed" | "archived".
+	// IsArchived tetap dikirim untuk kompatibilitas, tetapi status inilah yang
+	// membedakan grup selesai dari grup yang masih berjalan.
+	Status     GroupStatus `json:"status"`
+	IsArchived bool        `json:"isArchived"`
+	IsHost     bool        `json:"isHost"`
+	IsStarted  bool        `json:"isStarted"`
 	// IsStartLocked: true bila grup dijadwalkan mulai otomatis pada startDate
 	// (di masa depan) sehingga host TIDAK boleh memulai manual lebih awal. Saat
 	// startDate tiba, grup mulai sendiri (lazy) dan flag ini kembali false.

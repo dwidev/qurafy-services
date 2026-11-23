@@ -561,12 +561,16 @@ CREATE TABLE IF NOT EXISTS group_members (
     joined_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
     invited_at        TIMESTAMPTZ,
     left_at           TIMESTAMPTZ,
+    -- true = baris ini menempati slot "satu grup aktif per pengguna". Dimatikan
+    -- saat grup completed agar anggota bebas bergabung dengan grup baru tanpa
+    -- kehilangan roster/progres grup lamanya.
+    active_slot       BOOLEAN NOT NULL DEFAULT true,
     UNIQUE (group_id, user_id)
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS uq_group_members_one_active
     ON group_members(user_id)
-    WHERE membership_status = 'active';
+    WHERE membership_status = 'active' AND active_slot;
 
 CREATE INDEX IF NOT EXISTS idx_group_members_pending
     ON group_members(invited_at)

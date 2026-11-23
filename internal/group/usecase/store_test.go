@@ -179,16 +179,6 @@ func (m *memStore) TouchActivity(ctx context.Context, id string) error {
 	return nil
 }
 
-func (m *memStore) ListIdleActive(ctx context.Context, before time.Time, limit int) ([]repository.GroupRecord, error) {
-	out := make([]repository.GroupRecord, 0)
-	for _, g := range m.groups {
-		if g.Status == grouventity.GroupStatusActive && g.LastActivity.Before(before) {
-			out = append(out, g)
-		}
-	}
-	return out, nil
-}
-
 func (m *memStore) ListActiveStartedGroups(ctx context.Context, limit int) ([]repository.GroupRecord, error) {
 	out := make([]repository.GroupRecord, 0)
 	for _, g := range m.groups {
@@ -223,6 +213,44 @@ func (m *memStore) CompleteIfFinished(ctx context.Context, id string) (bool, err
 	}
 	rec.Status = grouventity.GroupStatusCompleted
 	m.groups[id] = rec
+
+	// D8: undangan pending dibuang saat grup tuntas.
+	members := m.members[id]
+	kept := members[:0]
+	for _, row := range members {
+		if row.MembershipStatus != grouventity.MembershipPending {
+			kept = append(kept, row)
+		}
+	}
+	m.members[id] = kept
+
+	return true, nil
+}
+
+// CompleteIfTargetDatePassed meniru query CompleteKhatamGroupAtTargetDate:
+// menutup grup active yang targetDate-nya sudah lewat, walau masih ada porsi
+// missed. true hanya pada transisi yang benar-benar terjadi.
+func (m *memStore) CompleteIfTargetDatePassed(ctx context.Context, id string, today time.Time) (bool, error) {
+	rec, ok := m.groups[id]
+	if !ok || rec.Status != grouventity.GroupStatusActive {
+		return false, nil
+	}
+	if !rec.TargetDate.Before(today) {
+		return false, nil
+	}
+	rec.Status = grouventity.GroupStatusCompleted
+	m.groups[id] = rec
+
+	// D8: undangan pending dibuang saat grup ditutup.
+	members := m.members[id]
+	kept := members[:0]
+	for _, row := range members {
+		if row.MembershipStatus != grouventity.MembershipPending {
+			kept = append(kept, row)
+		}
+	}
+	m.members[id] = kept
+
 	return true, nil
 }
 
@@ -230,6 +258,7 @@ func (m *memStore) Delete(ctx context.Context, id string) (bool, error) {
 	if _, ok := m.groups[id]; !ok {
 		return false, nil
 	}
+
 	// Cascade: anggota, porsi, undangan, dan SESI BACA GRUP ikut terhapus.
 	// Sesi ikut hilang karena reading_sessions punya FK ON DELETE CASCADE ke
 	// khatam_groups(id) & group_relay_slots(id) (migrasi 0031). Statistik pribadi
@@ -289,6 +318,10 @@ func (m *memStore) Create(ctx context.Context, groupID, userID string, role grou
 
 func (m *memStore) FindActiveByUser(ctx context.Context, userID string) (repository.MemberRecord, bool, error) {
 	for gid, members := range m.members {
+		rec, ok := m.groups[gid]
+		if !ok || rec.Status != grouventity.GroupStatusActive {
+			continue
+		}
 		for _, row := range members {
 			if row.UserID == userID && row.MembershipStatus == grouventity.MembershipActive {
 				return repository.MemberRecord{UserID: userID, GroupID: gid, Role: row.Role, MembershipStatus: row.MembershipStatus}, true, nil
@@ -570,7 +603,11 @@ func (m *memStore) ListActiveUserIDsAmong(ctx context.Context, userIDs []string)
 	}
 	seen := map[string]bool{}
 	out := []string{}
-	for _, rows := range m.members {
+	for gid, rows := range m.members {
+		rec, ok := m.groups[gid]
+		if !ok || rec.Status != grouventity.GroupStatusActive {
+			continue
+		}
 		for _, row := range rows {
 			if row.MembershipStatus == grouventity.MembershipActive && want[row.UserID] && !seen[row.UserID] {
 				seen[row.UserID] = true

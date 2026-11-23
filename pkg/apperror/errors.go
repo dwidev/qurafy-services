@@ -64,11 +64,14 @@ var (
 	// (ErrGroupKhatamHostProRequired, ErrGroupMemberLimitExceeded,
 	// ErrGroupInvitationExpired, ErrGroupInvitationInvalid) TIDAK dipakai lagi
 	// dan digantikan kode-kode ini; disimpan demi kompatibilitas.
-	ErrGroupNotFound          = New("GROUP_NOT_FOUND", "group not found", 404)
-	ErrGroupNotMember         = New("GROUP_NOT_MEMBER", "you are not a member of this group", 403)
-	ErrGroupHostOnly          = New("GROUP_HOST_ONLY", "only the host can perform this action", 403)
-	ErrNotGroupParticipant    = New("NOT_GROUP_PARTICIPANT", "this group is not part of your history", 403)
-	ErrGroupAlreadyStarted    = New("GROUP_ALREADY_STARTED", "group has already started", 409)
+	ErrGroupNotFound       = New("GROUP_NOT_FOUND", "group not found", 404)
+	ErrGroupNotMember      = New("GROUP_NOT_MEMBER", "you are not a member of this group", 403)
+	ErrGroupHostOnly       = New("GROUP_HOST_ONLY", "only the host can perform this action", 403)
+	ErrNotGroupParticipant = New("NOT_GROUP_PARTICIPANT", "this group is not part of your history", 403)
+	ErrGroupAlreadyStarted = New("GROUP_ALREADY_STARTED", "group has already started", 409)
+	// ErrGroupNotActive: grup sudah completed/archived. Aksi tulis dan keluar
+	// grup hanya berlaku selama grup masih aktif (D3/D4).
+	ErrGroupNotActive         = New("GROUP_NOT_ACTIVE", "group is no longer active", 409)
 	ErrGroupNotArchived       = New("GROUP_NOT_ARCHIVED", "group is not archived", 409)
 	ErrGroupNameRequired      = New("GROUP_NAME_REQUIRED", "group name is required", 422)
 	ErrGroupTargetDateInvalid = New("GROUP_TARGET_DATE_INVALID", "target date must be in the future", 422)

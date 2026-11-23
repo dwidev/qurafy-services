@@ -42,6 +42,10 @@ func (s *Service) RegenerateRelay(ctx context.Context, groupID, userID string) (
 		return grouventity.GroupDetail{}, err
 	}
 
+	if err := requireActiveGroup(record); err != nil {
+		return grouventity.GroupDetail{}, err
+	}
+
 	if !record.IsStarted {
 		return grouventity.GroupDetail{}, apperror.ErrGroupNotStarted
 	}

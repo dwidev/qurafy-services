@@ -2545,6 +2545,7 @@ Model Dart UI mobile **dipetakan 1:1** ke objek di bawah (nama field sama, camel
   "targetDate": "2026-10-06",
   "memberCount": 5,
   "collectiveProgressPercent": 42,
+  "status": "active",
   "isArchived": false,
   "isHost": true,
   "isStarted": true,
@@ -2593,7 +2594,8 @@ Model Dart UI mobile **dipetakan 1:1** ke objek di bawah (nama field sama, camel
 | `targetDate`                | string (`YYYY-MM-DD`) | tidak              | Sisa hari dihitung klien.                                                                                                                                                                                           |
 | `memberCount`               | int                   | tidak              | Jumlah anggota **AKTIF** (angka, bukan panjang array). **Undangan `pending` tidak dihitung.**                                                                                                                       |
 | `collectiveProgressPercent` | int (0–100)           | tidak              | Progres **kolektif**, bukan angka pribadi.                                                                                                                                                                          |
-| `isArchived`                | bool                  | tidak              | `true` = arsip otomatis (90 hari tanpa kegiatan).                                                                                                                                                                   |
+| `status`                    | string                | tidak              | Status siklus hidup: `"active"` (berjalan/lobby) \| `"completed"` (semua porsi tuntas) \| `"archived"` (arsip).                                                                                                     |
+| `isArchived`                | bool                  | tidak              | `true` = grup kosong setelah seluruh anggotanya keluar. Tetap dikirim; `status` yang membedakan selesai dari berjalan.                                                                                             |
 | `isHost`                    | bool                  | tidak              | Pemanggil adalah host grup ini.                                                                                                                                                                                     |
 | `isStarted`                 | bool                  | tidak              | `false` = masih ruang tunggu (lobby); porsi/progres belum jalan.                                                                                                                                                    |
 | `isStartLocked`             | bool                  | tidak              | `true` = grup **dijadwalkan** (`startDate` di masa depan sejak dibuat) dan belum berjalan. Host **tidak boleh** memulai manual kecuali mengirim `startNow:true` (§3.20.5). Bawaan `false`.                          |
@@ -2907,6 +2909,8 @@ Label UI status riwayat: `active` → "Aktif" · `completed` → "Tuntas" · `le
 
 Grup aktif yang diikuti pemanggil. Karena satu pengguna = satu grup aktif, ini satu objek atau `null`.
 
+Grup `completed`/`archived` **tidak** dikembalikan di sini — keduanya pindah ke riwayat (§3.20.15). Keanggotaan tetap tercatat agar roster, progres, dan analitik grup tuntas dapat dibuka; yang dilepas hanya slot "grup aktif".
+
 **Response `200 OK`:**
 
 ```json
@@ -2921,6 +2925,7 @@ Grup aktif yang diikuti pemanggil. Karena satu pengguna = satu grup aktif, ini s
       "targetDate": "2026-10-06",
       "memberCount": 5,
       "collectiveProgressPercent": 42,
+      "status": "active",
       "isArchived": false,
       "isHost": true,
       "isStarted": true,
@@ -3522,6 +3527,8 @@ Field opsional — kirim hanya yang berubah. **`mode` TIDAK boleh** ada di sini 
 **Auth:** Bearer + anggota. Riwayat bacaan **pribadi tidak dihapus** — hanya keanggotaan grup. Keluar **tidak menyentuh** KhatamPlan pribadi (`BR-GROUP-2`, `BR-GROUP-4`).
 
 **Response `204 No Content`** (tanpa body).
+
+**Error:** `409 GROUP_NOT_ACTIVE` — grup sudah `completed`/`archived`. Grup tuntas tidak bisa ditinggalkan; riwayatnya tetap utuh dan read-only.
 
 > Host keluar: kepemilikan dialihkan ke anggota tertua (`joined_at` paling awal); bila kelompok tinggal 0 anggota → arsip.
 
@@ -4246,6 +4253,7 @@ Error mengikuti envelop §0 (`{"code","message"}`). Kode-kode ini **dipetakan ke
 | `GROUP_NOT_MEMBER`            | 403  | Pemanggil bukan anggota.                                                                                                                      |
 | `GROUP_HOST_ONLY`             | 403  | Aksi host dijalankan non-host.                                                                                                                |
 | `GROUP_ALREADY_STARTED`       | 409  | Start grup yang sudah jalan.                                                                                                                  |
+| `GROUP_NOT_ACTIVE`            | 409  | Aksi tulis/keluar pada grup yang sudah `completed`/`archived` (D3/D4).                                                                         |
 | `GROUP_START_LOCKED`          | 409  | Start manual saat `startDate` masih di depan, **tanpa** `startNow:true`. Kirim `{"startNow":true}` untuk membatalkan jadwal & mulai sekarang. |
 | `GROUP_MEMBERS_PENDING`       | 409  | Start saat masih ada anggota belum ACC (`data.pendingMembers`). Ulangi dengan `force:true` untuk menjatuhkan mereka.                          |
 | `GROUP_NOT_ARCHIVED`          | 409  | Restore grup yang tidak arsip.                                                                                                                |
@@ -7531,6 +7539,7 @@ Respons error dapat memuat field `data` (opsional) untuk konteks mesin yang dibu
 | `403`       | `GROUP_NOT_MEMBER`                             | Pemanggil bukan anggota group                                                                                                                 |
 | `403`       | `GROUP_HOST_ONLY`                              | Aksi host dijalankan oleh non-host                                                                                                            |
 | `409`       | `GROUP_ALREADY_STARTED`                        | `POST /groups/:id/start` pada grup yang sudah berjalan                                                                                        |
+| `409`       | `GROUP_NOT_ACTIVE`                             | Aksi tulis/keluar pada grup yang sudah `completed`/`archived`                                                                                 |
 | `409`       | `GROUP_START_LOCKED`                           | `POST /groups/:id/start` saat `startDate` masih di depan tanpa `startNow:true`                                                                |
 | `409`       | `GROUP_MEMBERS_PENDING`                        | `POST /groups/:id/start` saat ada anggota belum ACC (ulangi dengan `force:true`)                                                              |
 | `409`       | `GROUP_NOT_ARCHIVED`                           | `POST /groups/:id/restore` pada grup yang tidak berstatus arsip                                                                               |

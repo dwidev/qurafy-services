@@ -196,9 +196,10 @@ func TestRelaySlots_FilterOpenPaginatesInQuery(t *testing.T) {
 	}
 }
 
-// TestMe_ReturnsArchivedGroupForActiveMember memastikan anggota aktif tetap bisa
-// melihat grupnya walau grup berstatus arsip (perlu untuk layar riwayat/restore).
-func TestMe_ReturnsArchivedGroupForActiveMember(t *testing.T) {
+// TestMe_ArchivedGroupIsNotActive memastikan grup arsip tidak lagi muncul sebagai
+// "grup aktif". Ia pindah ke riwayat; /groups/me hanya untuk grup yang benar-benar
+// berjalan (D2).
+func TestMe_ArchivedGroupIsNotActive(t *testing.T) {
 	svc, store := newTestService(entitlement.TierFree)
 	groupID := seedGroupWithHost(t, store, "u-host", day(2026, 10, 6))
 	g := store.groups[groupID]
@@ -209,8 +210,8 @@ func TestMe_ReturnsArchivedGroupForActiveMember(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Me: %v", err)
 	}
-	if view.Group == nil || !view.Group.IsArchived {
-		t.Fatalf("anggota aktif harus melihat grup arsip dengan isArchived=true: %+v", view.Group)
+	if view.Group != nil {
+		t.Fatalf("grup arsip tidak boleh muncul di /me: %+v", view.Group)
 	}
 }
 

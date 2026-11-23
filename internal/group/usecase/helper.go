@@ -6,6 +6,7 @@ import (
 
 	grouventity "qurafy-services/internal/group/entity"
 	"qurafy-services/internal/group/repository"
+	"qurafy-services/pkg/apperror"
 	quranpkg "qurafy-services/pkg/quran"
 )
 
@@ -52,6 +53,11 @@ func buildGroup(record repository.GroupRecord, v viewer, members []repository.Me
 		membersOut = append(membersOut, buildMemberFull(m, v, progressMap))
 	}
 
+	status := record.Status
+	if status == "" {
+		status = grouventity.GroupStatusActive
+	}
+
 	return grouventity.Group{
 		ID:                        record.ID,
 		Name:                      record.Name,
@@ -60,12 +66,28 @@ func buildGroup(record repository.GroupRecord, v viewer, members []repository.Me
 		TargetDate:                record.TargetDate.Format("2006-01-02"),
 		MemberCount:               len(activeMembers(members)),
 		CollectiveProgressPercent: progressPercent,
+		Status:                    status,
 		IsArchived:                record.Status == grouventity.GroupStatusArchived,
 		IsHost:                    record.HostUserID == v.ID,
 		IsStarted:                 record.IsStarted,
 		IsStartLocked:             record.IsScheduled && !record.IsStarted,
 		Members:                   membersOut,
 	}
+}
+
+// requireActiveGroup menolak aksi tulis pada grup yang sudah completed/archived
+// (D3/D4). Status kosong diperlakukan active demi kompatibilitas record lama.
+func requireActiveGroup(record repository.GroupRecord) error {
+	status := record.Status
+	if status == "" {
+		status = grouventity.GroupStatusActive
+	}
+
+	if status != grouventity.GroupStatusActive {
+		return apperror.ErrGroupNotActive
+	}
+
+	return nil
 }
 
 // viewer adalah sudut pandang pemanggil saat merakit payload. IsHost membuka

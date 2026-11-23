@@ -61,12 +61,6 @@ UPDATE khatam_groups
 SET last_activity_at = now(), updated_at = now()
 WHERE id = $1;
 
--- name: ListIdleActiveGroups :many
-SELECT * FROM khatam_groups
-WHERE status = 'active'
-  AND last_activity_at < $1
-LIMIT $2;
-
 -- name: ListActiveStartedGroups :many
 -- Sumber scan group job notifikasi (group-notifications.md §11.2): semua grup
 -- yang sedang berjalan. `is_started` memastikan grup di ruang tunggu (belum
@@ -77,26 +71,66 @@ WHERE status = 'active'
 ORDER BY id
 LIMIT $1;
 
--- name: CompleteKhatamGroupIfFinished :execrows
+-- name: CompleteKhatamGroupIfFinished :one
 -- Transisi sekali jalan menuju 'completed' (E0, khatam-group.md §10.4).
 -- Hanya menulis bila grup masih 'active', PUNYA minimal satu porsi, dan tak ada
 -- porsi yang belum 'done' — sehingga tick berulang atau dua sesi bersamaan
 -- tidak menghasilkan dua transisi. Syarat "ada minimal satu porsi" penting:
 -- tanpa itu, grup yang belum pernah di-start (nol porsi) akan ikut ditandai
--- selesai karena NOT EXISTS-nya kosong. Baris terpengaruh (0 atau 1) dipakai
--- pemanggil sebagai penanda "baru saja selesai".
-UPDATE khatam_groups g
-SET status = 'completed', updated_at = now()
-WHERE g.id = sqlc.arg('id')
-  AND g.status = 'active'
-  AND EXISTS (
-      SELECT 1 FROM group_relay_slots s
-      WHERE s.group_id = g.id
-  )
-  AND NOT EXISTS (
-      SELECT 1 FROM group_relay_slots s
-      WHERE s.group_id = g.id AND s.status <> 'done'
-  );
+-- selesai karena NOT EXISTS-nya kosong.
+--
+-- Transisi ikut melepas slot grup aktif tiap anggota (active_slot=false) agar
+-- mereka bisa membuat/bergabung grup baru, tanpa mengubah membership_status
+-- sehingga roster & progres riwayat tetap utuh. Undangan pending dibuang (D8).
+WITH closed AS (
+    UPDATE khatam_groups g
+    SET status = 'completed', updated_at = now()
+    WHERE g.id = sqlc.arg('id')
+      AND g.status = 'active'
+      AND EXISTS (
+          SELECT 1 FROM group_relay_slots s
+          WHERE s.group_id = g.id
+      )
+      AND NOT EXISTS (
+          SELECT 1 FROM group_relay_slots s
+          WHERE s.group_id = g.id AND s.status <> 'done'
+      )
+    RETURNING g.id
+), cleared AS (
+    UPDATE group_members m
+    SET active_slot = false
+    WHERE m.group_id IN (SELECT id FROM closed)
+      AND m.membership_status = 'active'
+), dropped AS (
+    DELETE FROM group_members m
+    WHERE m.group_id IN (SELECT id FROM closed)
+      AND m.membership_status = 'pending'
+)
+SELECT EXISTS (SELECT 1 FROM closed) AS completed;
+
+-- name: CompleteKhatamGroupAtTargetDate :one
+-- Penutupan lazy saat targetDate sudah lewat (D5): grup berhenti 'active' walau
+-- masih ada porsi missed, supaya tidak menggantung selamanya di slot grup aktif.
+-- Efek samping sama dengan CompleteKhatamGroupIfFinished: slot dilepas, pending
+-- dibuang. Tanpa syarat "semua porsi done".
+WITH closed AS (
+    UPDATE khatam_groups g
+    SET status = 'completed', updated_at = now()
+    WHERE g.id = sqlc.arg('id')
+      AND g.status = 'active'
+      AND g.target_date < sqlc.arg('today')
+    RETURNING g.id
+), cleared AS (
+    UPDATE group_members m
+    SET active_slot = false
+    WHERE m.group_id IN (SELECT id FROM closed)
+      AND m.membership_status = 'active'
+), dropped AS (
+    DELETE FROM group_members m
+    WHERE m.group_id IN (SELECT id FROM closed)
+      AND m.membership_status = 'pending'
+)
+SELECT EXISTS (SELECT 1 FROM closed) AS completed;
 
 -- name: DeleteKhatamGroup :execrows
 -- Hapus permanen satu grup. group_members, group_relay_slots, dan group_invites
@@ -119,8 +153,11 @@ VALUES ($1, $2, 'member', $3, 'pending', $4)
 RETURNING *;
 
 -- name: FindActiveMembership :one
+-- "Grup aktif" = keanggotaan aktif DAN masih memegang slot aktif. Grup yang
+-- sudah completed menyimpan barisnya sebagai active (roster/progres utuh),
+-- tetapi active_slot=false sehingga tidak lagi muncul di /groups/me.
 SELECT * FROM group_members
-WHERE user_id = $1 AND membership_status = 'active';
+WHERE user_id = $1 AND membership_status = 'active' AND active_slot;
 
 -- name: ListUserIDsWithActiveMembership :many
 -- Dari sekumpulan userID kandidat, kembalikan yang SEDANG aktif di grup mana pun.
@@ -128,7 +165,8 @@ WHERE user_id = $1 AND membership_status = 'active';
 -- aktif per pengguna, §1) alih-alih melanggar partial unique index.
 SELECT user_id FROM group_members
 WHERE user_id = ANY(sqlc.arg('user_ids')::uuid[])
-  AND membership_status = 'active';
+  AND membership_status = 'active'
+  AND active_slot;
 
 -- name: FindMembership :one
 SELECT * FROM group_members
@@ -161,7 +199,7 @@ WHERE group_id = $1 AND user_id = $2 AND membership_status = 'pending';
 
 -- name: AcceptMembership :one
 UPDATE group_members
-SET membership_status = 'active', joined_at = now(), invited_at = NULL
+SET membership_status = 'active', joined_at = now(), invited_at = NULL, active_slot = true
 WHERE group_id = $1 AND user_id = $2 AND membership_status = 'pending'
 RETURNING *;
 
@@ -170,7 +208,7 @@ RETURNING *;
 -- kode: baris keanggotaan yang SAMA diangkat kembali jadi aktif. Wajib UPDATE
 -- (bukan INSERT) karena UNIQUE(group_id, user_id) tetap menyimpan baris 'left'.
 UPDATE group_members
-SET membership_status = 'active', joined_at = now(), left_at = NULL, invited_at = NULL
+SET membership_status = 'active', joined_at = now(), left_at = NULL, invited_at = NULL, active_slot = true
 WHERE group_id = $1 AND user_id = $2 AND membership_status = 'left'
 RETURNING *;
 
@@ -193,7 +231,7 @@ WHERE group_id = $1 AND user_id = $2;
 
 -- name: LeaveGroup :exec
 UPDATE group_members
-SET membership_status = 'left', left_at = now()
+SET membership_status = 'left', left_at = now(), active_slot = false
 WHERE group_id = $1 AND user_id = $2 AND membership_status = 'active';
 
 -- name: PromoteOldestMemberToHost :exec

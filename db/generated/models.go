@@ -83,6 +83,7 @@ type GroupMember struct {
 	JoinedAt         pgtype.Timestamptz
 	InvitedAt        pgtype.Timestamptz
 	LeftAt           pgtype.Timestamptz
+	ActiveSlot       bool
 }
 
 type GroupRelaySlot struct {

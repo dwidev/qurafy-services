@@ -63,6 +63,10 @@ func (s *Service) CreateGroupSession(ctx context.Context, input CreateGroupSessi
 		return grouventity.CreateGroupSessionResult{}, err
 	}
 
+	if err := requireActiveGroup(record); err != nil {
+		return grouventity.CreateGroupSessionResult{}, err
+	}
+
 	// Grup harus sudah berjalan: porsi baru ada setelah start (§6.5).
 	if !record.IsStarted {
 		return grouventity.CreateGroupSessionResult{}, apperror.ErrGroupNotStarted

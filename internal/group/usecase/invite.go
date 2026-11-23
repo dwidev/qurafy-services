@@ -18,6 +18,10 @@ func (s *Service) InviteInfo(ctx context.Context, groupID, userID string) (grouv
 		return grouventity.GroupInvite{}, err
 	}
 
+	if err := requireActiveGroup(record); err != nil {
+		return grouventity.GroupInvite{}, err
+	}
+
 	invite, err := s.ensureInvite(ctx, record)
 	if err != nil {
 		return grouventity.GroupInvite{}, err
@@ -30,6 +34,10 @@ func (s *Service) InviteInfo(ctx context.Context, groupID, userID string) (grouv
 func (s *Service) CloseInvite(ctx context.Context, groupID, userID string) (grouventity.GroupInvite, error) {
 	record, err := s.hostGroup(ctx, groupID, userID)
 	if err != nil {
+		return grouventity.GroupInvite{}, err
+	}
+
+	if err := requireActiveGroup(record); err != nil {
 		return grouventity.GroupInvite{}, err
 	}
 
@@ -65,6 +73,10 @@ func (s *Service) CloseInvite(ctx context.Context, groupID, userID string) (grou
 func (s *Service) ReopenInvite(ctx context.Context, groupID, userID string) (grouventity.GroupInvite, error) {
 	record, err := s.hostGroup(ctx, groupID, userID)
 	if err != nil {
+		return grouventity.GroupInvite{}, err
+	}
+
+	if err := requireActiveGroup(record); err != nil {
 		return grouventity.GroupInvite{}, err
 	}
 

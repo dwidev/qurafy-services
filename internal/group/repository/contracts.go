@@ -85,7 +85,6 @@ type GroupRepository interface {
 	UpdateIdentity(ctx context.Context, id string, name *string, targetDate *time.Time) (GroupRecord, error)
 	SetStatus(ctx context.Context, id string, status grouventity.GroupStatus) error
 	TouchActivity(ctx context.Context, id string) error
-	ListIdleActive(ctx context.Context, before time.Time, limit int) ([]GroupRecord, error)
 	// ListActiveStartedGroups mengembalikan grup yang sedang berjalan (active +
 	// is_started), sumber scan group job notifikasi (group-notifications.md §11.2).
 	ListActiveStartedGroups(ctx context.Context, limit int) ([]GroupRecord, error)
@@ -94,6 +93,9 @@ type GroupRepository interface {
 	// hanya pada pemanggilan yang benar-benar mengubah status (E0,
 	// khatam-group.md §10.4) — dipakai sebagai penanda "baru saja selesai".
 	CompleteIfFinished(ctx context.Context, id string) (bool, error)
+	// CompleteIfTargetDatePassed menutup grup secara lazy ketika targetDate
+	// sudah lewat (D5), walau masih ada porsi missed. true = transisi terjadi.
+	CompleteIfTargetDatePassed(ctx context.Context, id string, today time.Time) (bool, error)
 	// Delete menghapus grup secara permanen. Anggota, porsi relay, dan undangan
 	// ikut terhapus lewat ON DELETE CASCADE. bool false = grup tidak ada.
 	Delete(ctx context.Context, id string) (bool, error)
