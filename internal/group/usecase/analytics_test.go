@@ -337,4 +337,7 @@ func TestAnalytics_CompletedGroupRevealsConsent(t *testing.T) {
 	if shy.PortionsDone != 1 || shy.VersesRead != 1 {
 		t.Fatalf("grup completed harus membuka progres tanpa consent: %+v", shy)
 	}
+	if shy.Member.ProgressPercent == nil || *shy.Member.ProgressPercent != 100 {
+		t.Fatalf("progressPercent anggota harus 100, dapat %+v", shy.Member.ProgressPercent)
+	}
 }

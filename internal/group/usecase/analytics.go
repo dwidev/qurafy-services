@@ -178,6 +178,17 @@ func (s *Service) contributions(ctx context.Context, groupID, viewerID string, m
 	contributions := make([]grouventity.MemberContribution, 0, len(members))
 	details := make([]grouventity.MemberDetail, 0, len(members))
 
+	// Peta progres per anggota untuk Member.ProgressPercent. Sebelumnya peta
+	// ini dikirim nil, sehingga semua kartu anggota di analitik menerima
+	// progressPercent null dan UI menampilkannya sebagai 0% walau semua
+	// porsinya tuntas.
+	progressByAssignee := make(map[string]int, len(statsByAssignee))
+	for assigneeID, stat := range statsByAssignee {
+		if stat.Taken > 0 {
+			progressByAssignee[assigneeID] = stat.Done * 100 / stat.Taken
+		}
+	}
+
 	for _, member := range members {
 		stat := statsByAssignee[member.UserID]
 		done := stat.Done
@@ -198,7 +209,7 @@ func (s *Service) contributions(ctx context.Context, groupID, viewerID string, m
 			PortionsTaken: taken,
 		})
 
-		details = append(details, buildMemberDetail(member, v, nil, taken, done, versesRead))
+		details = append(details, buildMemberDetail(member, v, progressByAssignee, taken, done, versesRead))
 	}
 
 	return contributions, details, nil
