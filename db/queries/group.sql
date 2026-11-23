@@ -795,15 +795,19 @@ RETURNING *;
 
 -- name: SearchUsersForInvite :many
 -- Kandidat undang manual. Dikecualikan: pemanggil + ID yang diminta klien, DAN
--- pengguna yang sedang aktif di grup mana pun (satu grup aktif per pengguna, §1)
--- — mereka tak akan bisa bergabung, jadi jangan ditawarkan.
+-- pengguna yang sedang menempati slot grup aktif (satu grup aktif per pengguna,
+-- §1) — mereka tak akan bisa bergabung, jadi jangan ditawarkan.
+--
+-- Memakai active_slot, bukan membership_status: anggota grup completed tetap
+-- berstatus 'active' demi roster/progres, tetapi active_slot=false sehingga
+-- mereka sudah bebas bergabung dengan grup baru.
 SELECT u.id, u.name, u.image
 FROM users u
 WHERE u.name ILIKE '%' || sqlc.arg('query') || '%'
   AND u.id <> ALL(sqlc.arg('exclude_ids')::uuid[])
   AND NOT EXISTS (
       SELECT 1 FROM group_members m
-      WHERE m.user_id = u.id AND m.membership_status = 'active'
+      WHERE m.user_id = u.id AND m.membership_status = 'active' AND m.active_slot
   )
 ORDER BY u.name ASC
 LIMIT sqlc.arg('limit');

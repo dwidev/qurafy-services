@@ -2983,7 +2983,7 @@ WHERE u.name ILIKE '%' || $1 || '%'
   AND u.id <> ALL($2::uuid[])
   AND NOT EXISTS (
       SELECT 1 FROM group_members m
-      WHERE m.user_id = u.id AND m.membership_status = 'active'
+      WHERE m.user_id = u.id AND m.membership_status = 'active' AND m.active_slot
   )
 ORDER BY u.name ASC
 LIMIT $3
@@ -3005,8 +3005,12 @@ type SearchUsersForInviteRow struct {
 // User search (invite manual)
 // ---------------------------------------------------------------------------
 // Kandidat undang manual. Dikecualikan: pemanggil + ID yang diminta klien, DAN
-// pengguna yang sedang aktif di grup mana pun (satu grup aktif per pengguna, §1)
-// — mereka tak akan bisa bergabung, jadi jangan ditawarkan.
+// pengguna yang sedang menempati slot grup aktif (satu grup aktif per pengguna,
+// §1) — mereka tak akan bisa bergabung, jadi jangan ditawarkan.
+//
+// Memakai active_slot, bukan membership_status: anggota grup completed tetap
+// berstatus 'active' demi roster/progres, tetapi active_slot=false sehingga
+// mereka sudah bebas bergabung dengan grup baru.
 func (q *Queries) SearchUsersForInvite(ctx context.Context, arg SearchUsersForInviteParams) ([]SearchUsersForInviteRow, error) {
 	rows, err := q.db.Query(ctx, searchUsersForInvite, arg.Query, arg.ExcludeIds, arg.Limit)
 	if err != nil {

@@ -167,3 +167,24 @@ func TestRestore_AllDoneReturnsCompleted(t *testing.T) {
 		t.Fatalf("status tersimpan = %q, mau completed", got)
 	}
 }
+
+// TestSearchUsers_IncludesCompletedGroupMember memastikan anggota grup completed
+// bisa diundang lagi. Mereka tetap membership_status='active' (roster utuh),
+// tetapi active_slot=false sehingga tidak lagi menempati slot grup aktif.
+func TestSearchUsers_IncludesCompletedGroupMember(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	groupID := seedGroupWithHost(t, store, "u-done", day(2026, 10, 6))
+	markCompleted(store, groupID)
+
+	results, err := svc.SearchUsers(context.Background(), "u-me", "done", nil)
+	if err != nil {
+		t.Fatalf("SearchUsers: %v", err)
+	}
+
+	for _, r := range results {
+		if r.ID == "u-done" {
+			return
+		}
+	}
+	t.Fatalf("anggota grup completed harus muncul di pencarian: %+v", results)
+}
