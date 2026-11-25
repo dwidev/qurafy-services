@@ -196,3 +196,61 @@ func TestEvaluateCompletionCountsJuzAndActivity(t *testing.T) {
 		}
 	}
 }
+
+func TestPioneerUnlocksOnFirstSessionNotAtSignup(t *testing.T) {
+	trophies := map[string]time.Time{}
+	repo := &fakeRepository{
+		rollup:   entity.Rollup{UserID: "user-1"},
+		created:  time.Date(2026, 1, 2, 3, 0, 0, 0, time.UTC),
+		trophies: trophies,
+	}
+	svc := New(repo, nil)
+
+	// Signup / first GET must not hand out Perintis for free.
+	if err := svc.Prepare(context.Background(), nil, "user-1"); err != nil {
+		t.Fatalf("Prepare: %v", err)
+	}
+	if _, ok := repo.trophies["pioneer_qurafy"]; ok {
+		t.Fatal("pioneer unlocked at signup, want only on first read")
+	}
+
+	// The first personal session opens it.
+	overlay, err := svc.EvaluateSession(context.Background(), nil, entity.SessionEvent{
+		UserID:    "user-1",
+		StartedAt: time.Date(2026, 1, 3, 12, 0, 0, 0, time.UTC),
+	})
+	if err != nil {
+		t.Fatalf("EvaluateSession: %v", err)
+	}
+
+	found := false
+	for _, code := range overlay.NewlyUnlocked {
+		if code == "pioneer_qurafy" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("newlyUnlocked = %v, want pioneer_qurafy", overlay.NewlyUnlocked)
+	}
+}
+
+func TestPioneerBackfilledForExistingReader(t *testing.T) {
+	repo := &fakeRepository{
+		rollup:   entity.Rollup{UserID: "user-1"},
+		created:  time.Date(2026, 1, 2, 3, 0, 0, 0, time.UTC),
+		sessions: []time.Time{time.Date(2026, 1, 5, 5, 0, 0, 0, time.UTC)},
+		trophies: map[string]time.Time{},
+	}
+
+	if err := New(repo, nil).Prepare(context.Background(), nil, "user-1"); err != nil {
+		t.Fatalf("Prepare: %v", err)
+	}
+
+	unlockedAt, ok := repo.trophies["pioneer_qurafy"]
+	if !ok {
+		t.Fatal("existing reader should backfill pioneer_qurafy")
+	}
+	if !unlockedAt.Equal(repo.sessions[0]) {
+		t.Fatalf("unlockedAt = %v, want first read %v", unlockedAt, repo.sessions[0])
+	}
+}

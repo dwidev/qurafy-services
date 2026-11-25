@@ -206,9 +206,13 @@ func inRamadan(t time.Time, loc *time.Location) bool {
 	return !t.Before(start) && t.Before(end)
 }
 
+// pioneerReleaseYear is Qurafy's release year, the only eligibility gate for
+// Perintis Qurafy. Move it here if the release date changes.
+const pioneerReleaseYear = 2026
+
 func pioneerCode(createdAt time.Time) string {
-	if createdAt.UTC().Year() == 2026 {
-		return "pioneer_2026"
+	if createdAt.UTC().Year() == pioneerReleaseYear {
+		return "pioneer_qurafy"
 	}
 
 	return ""

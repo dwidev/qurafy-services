@@ -54,7 +54,7 @@ var catalog = []badge{
 	{code: "khatam_8", family: "khatam", target: 8},
 	{code: "khatam_10", family: "khatam", target: 10},
 
-	{code: "pioneer_2026", family: "special"},
+	{code: "pioneer_qurafy", family: "special"},
 	{code: "ramadan_khatam_2027", family: "special"},
 	{code: "dawn_guard", family: "special"},
 	{code: "night_guard", family: "special"},

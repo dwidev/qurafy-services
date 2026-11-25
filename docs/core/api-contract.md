@@ -6948,7 +6948,7 @@ dikenal di response wajib diabaikan klien.
 | `khatam_7` | khatam | 7 | Khatam ke-7 | mythic | star |
 | `khatam_8` | khatam | 8 | Khatam ke-8 | legendary | crown |
 | `khatam_10` | khatam | 10 | Khatam ke-10 | legendary | tripleCrown |
-| `pioneer_2026` | special | — | Perintis 2026 | mythic | shamsa |
+| `pioneer_qurafy` | special | — | Perintis Qurafy | mythic | shamsa |
 | `ramadan_khatam_2027` | special | — | Khatam Ramadan 2027 | legendary | dome |
 | `dawn_guard` | special | — | Penjaga Fajar | epic | lantern |
 | `night_guard` | special | — | Penjaga Malam | epic | mihrab |
@@ -6972,7 +6972,7 @@ dikenal di response wajib diabaikan klien.
     "khatamCount": 1,
     "longestStreakDays": 30,
     "specialUnlocked": [
-      { "code": "pioneer_2026", "unlockedAt": "2026-01-14T03:00:00Z" }
+      { "code": "pioneer_qurafy", "unlockedAt": "2026-01-14T03:00:00Z" }
     ]
   }
 }
@@ -7011,6 +7011,9 @@ tambahan `milestone`:
   saat ini; overlay tidak boleh muncul dua kali.
 - `CreateSession` dapat membuka `streak_*` dan koleksi langka berbasis waktu.
   `juz_*`, `activity_*`, dan `khatam_*` baru terbuka lewat `Complete`.
+- `pioneer_qurafy` ("Perintis Qurafy") terbuka pada aksi baca personal pertama
+  (sesi atau `Complete`) untuk akun yang dibuat pada tahun rilis Qurafy
+  (konstanta server, saat ini 2026), bukan saat akun dibuat.
 - `schedulesCompleted` dan `khatamCount` tidak berubah pada `CreateSession`.
 - Blok ini tidak mengirim `specialUnlocked` penuh dan tidak mengirim
   `completedJuz`.
