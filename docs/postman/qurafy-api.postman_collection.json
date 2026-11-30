@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "Qurafy API",
-    "description": "Qurafy backend API collection — complete endpoints for Auth, Quran proxy, Khatam tracker, and Settings.\n\nBase URL Variables:\n- `base_url_local` — Local environment base URL (http://localhost:5000)\n- `base_url_uat` — UAT environment base URL (https://api.qurafy.my.id)\n- `base_url_prod` — Prod environment base URL (https://api.qurafy.my.id)\n- `base_url` — Active base URL used by requests (default: http://localhost:5000)\n\nAuth & Session Variables:\n- `app_key` / `app_secret` — API security headers\n- `timezone` — Client IANA timezone header (default: Asia/Jakarta)\n- `firebase_id_token` — set manually before Google Login\n- `access_token` / `refresh_token` / `user_id` — auto-saved on login/refresh\n- `plan_id` / `schedule_id` — auto-saved by Khatam requests\n- `pause_end_date` / `pause_request_id` / `resume_request_id` — Mode Jeda self-test; clear `pause_request_id` to declare a new pause instead of replaying the same one",
+    "description": "Qurafy backend API collection — complete endpoints for Auth, Quran proxy, Khatam tracker, and Settings.\n\nBase URL Variables:\n- `base_url_local` — Local environment base URL (http://localhost:5000)\n- `base_url_uat` — UAT environment base URL (https://api.qurafy.site)\n- `base_url_prod` — Prod environment base URL (https://api.qurafy.site)\n- `base_url` — Active base URL used by requests (default: http://localhost:5000)\n\nAuth & Session Variables:\n- `app_key` / `app_secret` — API security headers\n- `timezone` — Client IANA timezone header (default: Asia/Jakarta)\n- `firebase_id_token` — set manually before Google Login\n- `access_token` / `refresh_token` / `user_id` — auto-saved on login/refresh\n- `plan_id` / `schedule_id` — auto-saved by Khatam requests\n- `pause_end_date` / `pause_request_id` / `resume_request_id` — Mode Jeda self-test; clear `pause_request_id` to declare a new pause instead of replaying the same one",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -12,12 +12,12 @@
     },
     {
       "key": "base_url_uat",
-      "value": "https://api.qurafy.my.id",
+      "value": "https://api-uat.qurafy.site",
       "type": "string"
     },
     {
       "key": "base_url_prod",
-      "value": "https://api.qurafy.my.id",
+      "value": "https://api.qurafy.site",
       "type": "string"
     },
     {

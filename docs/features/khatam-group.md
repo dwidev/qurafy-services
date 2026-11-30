@@ -35,7 +35,7 @@ Khatam Bareng memungkinkan sekelompok pengguna **menuntaskan bacaan bersama-sama
 **Aturan yang mengikat wire shape:**
 
 1. **Tanpa peringkat.** Jangan kirim field yang mengurutkan/membandingkan anggota — termasuk di analitik & riwayat (`BR-GROUP-3`).
-2. **Progress terlihat secara bawaan.** Anggota baru langsung TERLIHAT ke anggota lain; yang bisa dilakukan anggota adalah **menyembunyikan** lewat Setelan Privasi setelah bergabung. Bila disembunyikan, angkanya **tidak** dikirim — bukan `0`. Pakai `hasConsent` + `progressPercent` (nullable). Host selalu melihat semuanya (`BR-GROUP-1` pengecualian host), dan **diri sendiri selalu melihat progresnya sendiri** walau disembunyikan (pengecualian diri sendiri) — consent membatasi apa yang *orang lain* lihat.
+2. **Progress terlihat secara bawaan.** Anggota baru langsung TERLIHAT ke anggota lain; yang bisa dilakukan anggota adalah **menyembunyikan** lewat Setelan Privasi setelah bergabung. Bila disembunyikan, angkanya **tidak** dikirim — bukan `0`. Pakai `hasConsent` + `progressPercent` (nullable). Host selalu melihat semuanya (`BR-GROUP-1` pengecualian host), dan **diri sendiri selalu melihat progresnya sendiri** walau disembunyikan (pengecualian diri sendiri) — consent membatasi apa yang _orang lain_ lihat.
 3. **Mode terkunci** setelah grup dibuat — tak ada endpoint ganti mode.
 4. **Konten pribadi tak bocor** ke grup (refleksi, catatan tadabbur tidak ada di payload grup; `BR-GROUP-5`).
 5. **`missed` netral** — tidak ada makna "gagal".
@@ -60,30 +60,30 @@ Khatam Bareng memungkinkan sekelompok pengguna **menuntaskan bacaan bersama-sama
 
 ### 2.1 Keputusan yang berlaku untuk mode yang dicakup (Estafet)
 
-| #   | Aspek                        | Keputusan                                                                                                                                                          |
-| --- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 1   | Pilihan mode                 | Dipilih host saat `POST /groups` (`mode`). **Immutable** setelah grup dibuat di v1. Untuk saat ini hanya `estafet` yang diterima                                           |
-| 2   | Durasi grup                  | `targetDate` ditentukan host; jumlah hari = selisih hari hari-ini → `targetDate`                                                                                   |
+| #   | Aspek                        | Keputusan                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| --- | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Pilihan mode                 | Dipilih host saat `POST /groups` (`mode`). **Immutable** setelah grup dibuat di v1. Untuk saat ini hanya `estafet` yang diterima                                                                                                                                                                                                                                                                                                   |
+| 2   | Durasi grup                  | `targetDate` ditentukan host; jumlah hari = selisih hari hari-ini → `targetDate`                                                                                                                                                                                                                                                                                                                                                   |
 | 3   | Zona waktu                   | **TZ host** menjadi acuan seluruh grup (hari & slot jam) dan **disimpan permanen** (`host_timezone`). `POST /groups` menerima `timezone` **IANA**; bila kosong server memakai `Asia/Jakarta`. Nilai bukan-IANA (mis. `"WIB"`, `"GMT+7"`) ditolak `422 GROUP_TIMEZONE_INVALID` — bukan diam-diam jatuh ke UTC. Tak ada endpoint untuk mengubahnya nanti, jadi host harus mengirim zona **rumah**-nya, bukan zona perangkat saat itu |
-| 4   | Sumber "selesai"             | **Hanya dari sesi baca app yang tervalidasi** (kemajuan pribadi sah), sesuai `BR-GROUP-11` & `BR-CORE-5`. Klaim manual tidak dihitung sebagai kemajuan sah         |
-| 5   | Baca Quran fisik             | Diakomodasi dengan cara **mencatat sesi di app** setelah selesai (pola sama seperti KhatamPlan pribadi via `POST /schedules/:id/complete`); jadi tetap tervalidasi |
-| 6   | Host                         | **Free**: kelola 1 grup, maks **5 anggota**. **Pro**: maks **50 anggota**, boleh kelola beberapa grup (`BR-GROUP-7`)                                                  |
-| 7   | Join                         | Selalu **gratis, tanpa batas** untuk semua tier (`BR-GROUP-6`)                                                                                                     |
-| 8   | Anggota baru di tengah jalan | Mengikuti **bagian tersisa**; bagian yang belum tersentuh **dihitung ulang** (`BR-GROUP-10`) — lihat §3.A.4                                                        |
-| 9   | Visibilitas kemajuan         | Kemajuan anggota **terlihat secara bawaan**; anggota dapat **menyembunyikannya** lewat Setelan Privasi setelah bergabung (`BR-GROUP-1`). Host selalu melihat semuanya; **diri sendiri selalu melihat progresnya sendiri** walau disembunyikan. Field wire: `hasConsent` + `progressPercent` (nullable) |
-| 10  | Grup idle                    | Diarsipkan hanya bila seluruh anggotanya keluar; dapat dipulihkan, tidak pernah dihapus (`BR-GROUP-9`). Arsip otomatis 90 hari **belum** diimplementasikan.          |
-| 11  | Kapasitas                    | Atomik `FOR UPDATE` saat join untuk mencegah race (`GROUP_FULL`)                                                                                                     |
+| 4   | Sumber "selesai"             | **Hanya dari sesi baca app yang tervalidasi** (kemajuan pribadi sah), sesuai `BR-GROUP-11` & `BR-CORE-5`. Klaim manual tidak dihitung sebagai kemajuan sah                                                                                                                                                                                                                                                                         |
+| 5   | Baca Quran fisik             | Diakomodasi dengan cara **mencatat sesi di app** setelah selesai (pola sama seperti KhatamPlan pribadi via `POST /schedules/:id/complete`); jadi tetap tervalidasi                                                                                                                                                                                                                                                                 |
+| 6   | Host                         | **Free**: kelola 1 grup, maks **5 anggota**. **Pro**: maks **50 anggota**, boleh kelola beberapa grup (`BR-GROUP-7`)                                                                                                                                                                                                                                                                                                               |
+| 7   | Join                         | Selalu **gratis, tanpa batas** untuk semua tier (`BR-GROUP-6`)                                                                                                                                                                                                                                                                                                                                                                     |
+| 8   | Anggota baru di tengah jalan | Mengikuti **bagian tersisa**; bagian yang belum tersentuh **dihitung ulang** (`BR-GROUP-10`) — lihat §3.A.4                                                                                                                                                                                                                                                                                                                        |
+| 9   | Visibilitas kemajuan         | Kemajuan anggota **terlihat secara bawaan**; anggota dapat **menyembunyikannya** lewat Setelan Privasi setelah bergabung (`BR-GROUP-1`). Host selalu melihat semuanya; **diri sendiri selalu melihat progresnya sendiri** walau disembunyikan. Field wire: `hasConsent` + `progressPercent` (nullable)                                                                                                                             |
+| 10  | Grup idle                    | Diarsipkan hanya bila seluruh anggotanya keluar; dapat dipulihkan, tidak pernah dihapus (`BR-GROUP-9`). Arsip otomatis 90 hari **belum** diimplementasikan.                                                                                                                                                                                                                                                                        |
+| 11  | Kapasitas                    | Atomik `FOR UPDATE` saat join untuk mencegah race (`GROUP_FULL`)                                                                                                                                                                                                                                                                                                                                                                   |
 
 ### 2.2 Keputusan khusus **Mode Estafet**
 
-| #   | Aspek             | Keputusan                                                                                                                                            |
-| --- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | Satuan giliran    | Seluruh mushaf dibagi rata, unit pembagian = **ayat**                                                                                                |
-| 2   | Pembagian         | Rata per ayat (`TotalVerses = 6236`), porsi dinyatakan sebagai rentang ayat `surah:ayah → surah:ayah`                                                |
-| 3   | Pembagian waktu   | **Hari → slot waktu (jam) → porsi ayat**. Jika anggota > hari, hari itu dipecah jadi beberapa slot jam (mis. 05:00–07:00 User A, 07:00–09:00 User B) |
-| 4   | Slot jam          | **Hanya penanda/label**, bukan pengikat. Anggota boleh membaca kapan saja pada hari gilirannya                                                       |
-| 5   | Kepemilikan porsi | Porsi terikat ke **orang + hari giliran**. Porsi = milik anggota sampai tenggatnya lewat                                                             |
-| 6   | Bolos & relay     | Tenggat = akhir hari giliran / akhir slot jam. Setelah lewat, porsi **dibuka bebas** (tetap milik pemegang aslinya, tapi siapa pun anggota boleh ambil alih)                                                              |
+| #   | Aspek             | Keputusan                                                                                                                                                    |
+| --- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | Satuan giliran    | Seluruh mushaf dibagi rata, unit pembagian = **ayat**                                                                                                        |
+| 2   | Pembagian         | Rata per ayat (`TotalVerses = 6236`), porsi dinyatakan sebagai rentang ayat `surah:ayah → surah:ayah`                                                        |
+| 3   | Pembagian waktu   | **Hari → slot waktu (jam) → porsi ayat**. Jika anggota > hari, hari itu dipecah jadi beberapa slot jam (mis. 05:00–07:00 User A, 07:00–09:00 User B)         |
+| 4   | Slot jam          | **Hanya penanda/label**, bukan pengikat. Anggota boleh membaca kapan saja pada hari gilirannya                                                               |
+| 5   | Kepemilikan porsi | Porsi terikat ke **orang + hari giliran**. Porsi = milik anggota sampai tenggatnya lewat                                                                     |
+| 6   | Bolos & relay     | Tenggat = akhir hari giliran / akhir slot jam. Setelah lewat, porsi **dibuka bebas** (tetap milik pemegang aslinya, tapi siapa pun anggota boleh ambil alih) |
 
 > Keputusan khusus Mode Khatam Bersama sengaja dihilangkan — lihat §11.
 
@@ -128,18 +128,18 @@ Khatam Bareng memungkinkan sekelompok pengguna **menuntaskan bacaan bersama-sama
   7. Bila **tidak ada porsi setelah hari ini** (semua porsi hari ini ke bawah), rekalkulasi tidak mengubah apa pun (no-op).
   8. **Porsi terbuka (`open_for_relay`) yang jatuh besok ke atas diganti** oleh rekalkulasi: porsi itu kembali punya pemegang hasil pembagian rata ke anggota aktif. Ini keputusan produk — porsi terbuka masa depan dianggap "belum dibagi", bukan hak yang menunggu pengambil. (Porsi terbuka **hari ini/lampau** tetap terbuka; ia termasuk porsi yang tidak disentuh oleh butir 2.)
   9. **Porsi `taken` masa depan ikut dibangun ulang.** Porsi **besok ke atas** berstatus `taken` (sudah diambil, belum tentu dibaca) **ikut dibangun ulang** — slot masa depan belum punya bacaan berjalan, jadi mengambilnya kembali tidak merampas apa pun.
-  > **Implementasi:** grid massa depan dibangun ulang atomik (`ReplaceFutureSlots`: DELETE porsi belum-selesai setelah hari ini + INSERT grid baru, dalam satu transaksi). Porsi `done` (historis) tidak pernah tersentuh; porsi `scheduled` dan `taken` masa depan dihapus lalu dibangun ulang. Diuji lewat `TestGridRebuild_GrowsDailyPortionsWithMembers`.
+     > **Implementasi:** grid massa depan dibangun ulang atomik (`ReplaceFutureSlots`: DELETE porsi belum-selesai setelah hari ini + INSERT grid baru, dalam satu transaksi). Porsi `done` (historis) tidak pernah tersentuh; porsi `scheduled` dan `taken` masa depan dihapus lalu dibangun ulang. Diuji lewat `TestGridRebuild_GrowsDailyPortionsWithMembers`.
 - **Beban anggota lama saat rekalkulasi.** Ketika anggota keluar lalu anggota baru bergabung, rekalkulasi **membagi ulang sisa porsi besok+ kepada SELURUH anggota aktif** (termasuk anggota lama). Jadi anggota lama **tidak** mewarisi jatah penuh anggota yang keluar; bebannya turun kembali mendekati **`6236 / jumlah anggota aktif`** untuk porsi besok ke atas. Anggota lama **tidak pernah** mendapat lebih banyak dari porsi adil tersebut, dan porsi hari ini/lampau/`done` miliknya tidak tersentuh. Diuji lewat `TestLeaveThenJoin_BalancesLoadForRemainingMember`.
 - **Perubahan komposisi diinformasikan** ke seluruh anggota lewat **tampilan di halaman grup** (badge "jadwal diperbarui") — tanpa push khusus (§5.1).
 - **Anggota keluar:** porsi milik anggota keluar yang belum selesai — berstatus `scheduled`, `taken`, **atau** `missed` — **dibuka** (`open_for_relay = true`, `assignee_id` dilepas) sehingga tampil sebagai porsi **terbuka untuk relay**, bukan "tersembunyi". Porsi yang sudah `done` **tidak disentuh** dan tetap tercatat sebagai kontribusi historis orang tersebut (riwayat tidak dihapus, `BR-GROUP-12`). Porsi anggota lain tidak tersentuh.
-  > **Implementasi:** `Leave` wajib memanggil `OpenSlotsByAssignee`. Tanpa itu, porsi menggantung tetap terikat pemegang yang sudah bukan anggota, sehingga anggota lain tak bisa mengambil alih (porsi itu seharusnya tampil sebagai `isOpenForRelay:true`). Setelah membuka porsi, `Leave` **mengumumkan porsi yang BARU terbuka** ke seluruh anggota aktif lewat broadcast `group_relay_opened` (`internal/group/usecase/notify.go::notifyRelayOpened`, best-effort). Ini penting karena job tick `scanRelayOpened` hanya memindai porsi **lewat tenggat** (`scheduled_date < hari ini`), sehingga porsi masa depan yang dibuka karena anggota keluar **tidak akan pernah** tersentuh job — tanpa notifikasi inline, porsi itu terbuka diam-diam. Hanya porsi yang bertransisi ke terbuka pada operasi ini yang diumumkan (selisih himpunan terbuka sebelum/sesudah). `RegenerateRelay` memakai jalur yang sama (defensif: regenerate umumnya justru *menutup* porsi terbuka). Diuji lewat `TestNotifyRelayOpenedOnLeave` dan `TestNotifyRelayOpenedNoopWhenNothingOpens`.
+  > **Implementasi:** `Leave` wajib memanggil `OpenSlotsByAssignee`. Tanpa itu, porsi menggantung tetap terikat pemegang yang sudah bukan anggota, sehingga anggota lain tak bisa mengambil alih (porsi itu seharusnya tampil sebagai `isOpenForRelay:true`). Setelah membuka porsi, `Leave` **mengumumkan porsi yang BARU terbuka** ke seluruh anggota aktif lewat broadcast `group_relay_opened` (`internal/group/usecase/notify.go::notifyRelayOpened`, best-effort). Ini penting karena job tick `scanRelayOpened` hanya memindai porsi **lewat tenggat** (`scheduled_date < hari ini`), sehingga porsi masa depan yang dibuka karena anggota keluar **tidak akan pernah** tersentuh job — tanpa notifikasi inline, porsi itu terbuka diam-diam. Hanya porsi yang bertransisi ke terbuka pada operasi ini yang diumumkan (selisih himpunan terbuka sebelum/sesudah). `RegenerateRelay` memakai jalur yang sama (defensif: regenerate umumnya justru _menutup_ porsi terbuka). Diuji lewat `TestNotifyRelayOpenedOnLeave` dan `TestNotifyRelayOpenedNoopWhenNothingOpens`.
 - **Regenerate manual oleh host (`BR-GROUP-10b`).** Rekalkulasi di atas hanya **terpicu otomatis** saat anggota **bertambah** (join/accept). Saat anggota **berkurang** (keluar/`left`), grid papan masa depan **tidak** ikut menyusut: porsi milik anggota keluar dibuka (`open_for_relay`), tetapi jumlah porsi per hari tetap angka lama, sehingga tersisa porsi "terbuka menggantung" selama-lamanya. Host dapat memicu rekalkulasi secara **manual** lewat `POST /groups/{groupId}/relay-slots/regenerate` untuk membangun ulang grid **besok ke atas** dengan komposisi anggota **aktif terkini** — porsi terbuka masa depan ikut terisi kembali oleh anggota aktif, dan jumlah porsi/hari menyesuaikan (mis. 5 anggota → 2 keluar → grid besok+ jadi 3 porsi/hari, tanpa porsi terbuka di masa depan). Ruang lingkup dan penjagaan **identik** dengan butir 1–9 di atas: porsi hari ini & lampau tidak disentuh, porsi `done` tidak disentuh, dan porsi `taken` besok+ **ikut dibangun ulang** (slot masa depan belum punya bacaan berjalan). Berbeda dari butir 8 (yang hanya mengganti porsi terbuka), regenerate manual **selalu** membangun ulang grid besok+ (tidak ada fast-path "jumlah slot sama") agar komposisi anggota terkini benar-benar diterapkan. Diuji lewat `TestRegenerateRelay_ShrinksGridToActiveMembers`.
 - **Anggota keluar bergabung kembali (rejoin via kode).** Baris keanggotaan `(group_id, user_id)` bersifat **UNIK** dan **tetap ada** meski `membership_status='left'`. Karena itu join **wajib** memakai `switch` status, bukan INSERT buta:
   1. `pending` → `AcceptPendingTx` (angkat undangan jadi aktif);
   2. `left` → `ReactivateLeftTx` (**reaktivasi baris yang sama**, `left_at` dikosongkan);
   3. `active` → idempoten, tidak menyisipkan baris kedua (dan tertangkap lebih dulu oleh pre-check "satu grup aktif");
   4. tidak ada baris → `CreateMember` (anggota baru).
-  > **Bug yang pernah terjadi:** join buta-INSERT untuk pengguna `left` → melanggar `UNIQUE(group_id, user_id)` (SQLSTATE 23505) → **500**. Diuji lewat `TestJoin_LeftMemberRejoinsWithoutDuplicate`. Reaktivasi pada grup berjalan **memicu rekalkulasi** (butir 1–8 di atas).
+     > **Bug yang pernah terjadi:** join buta-INSERT untuk pengguna `left` → melanggar `UNIQUE(group_id, user_id)` (SQLSTATE 23505) → **500**. Diuji lewat `TestJoin_LeftMemberRejoinsWithoutDuplicate`. Reaktivasi pada grup berjalan **memicu rekalkulasi** (butir 1–8 di atas).
 - **Window join tertutup:** dihitung sejak `startDate` sampai `startDate + 7 hari` (TZ host). Setelah itu undangan ditutup permanen dan **komposisi terkunci** sampai khatam selesai — tidak ada rekalkulasi lagi (§5.2).
 - **Grup selesai/arsip tidak menerima anggota baru:** join (lewat kode undangan) dan terima undangan pending pada grup berstatus `completed` atau `archived` ditolak dengan `INVITE_CLOSED`. Kelompoknya sudah menuntaskan bacaannya, jadi anggota baru tak punya porsi untuk dikerjakan. Karena undangan biasanya sudah kedaluwarsa (7 hari) sebelum grup selesai, efek praktisnya kecil — tetapi tanpa penjagaan ini undangan yang belum kedaluwarsa masih bisa menyusupkan anggota ke grup yang sudah tuntas. Diuji lewat `TestJoin_RejectsCompletedGroup` dan `TestAcceptInvitation_RejectsCompletedGroup`.
 - **Perubahan `targetDate`:** hanya menyentuh hari ini ke depan (semangat `BR-CORE-3`); jadwal lampau tidak diubah. Hanya **host** yang berwenang mengubah `targetDate`.
@@ -170,13 +170,13 @@ Hari 30 ⏤ ...          ...    : An-Nas 6  (khatam)
 
 ## 4. Model Hak Akses & Paket
 
-| Peran                           | Free                                  | Qurafy Pro                                    | Penegakan                                      |
-| ------------------------------- | ------------------------------------- | --------------------------------------------- | ---------------------------------------------- |
-| **Host (buat & kelola grup)**   | Boleh, **1 grup**, maks **5 anggota** | Boleh, **beberapa grup**, maks **50 anggota** | `BR-GROUP-7`; cek kuota host via entitlement   |
-| **Join sebagai anggota**        | Gratis, tanpa batas grup              | Gratis, tanpa batas grup                      | `BR-GROUP-6`; atomik cap sesuai kapasitas grup |
-| **Lihat kemajuan kolektif**     | Ya                                    | Ya                                            | `BR-GROUP-1`                                   |
-| **Lihat kemajuan anggota lain** | Hanya bila anggota itu consent        | Hanya bila anggota itu consent                | `BR-GROUP-1`                                   |
-| **Lihat kemajuan seluruh anggota (khusus host)** | **Ya, tanpa consent**    | **Ya, tanpa consent**                         | `BR-GROUP-1` (pengecualian host)               |
+| Peran                                            | Free                                  | Qurafy Pro                                    | Penegakan                                      |
+| ------------------------------------------------ | ------------------------------------- | --------------------------------------------- | ---------------------------------------------- |
+| **Host (buat & kelola grup)**                    | Boleh, **1 grup**, maks **5 anggota** | Boleh, **beberapa grup**, maks **50 anggota** | `BR-GROUP-7`; cek kuota host via entitlement   |
+| **Join sebagai anggota**                         | Gratis, tanpa batas grup              | Gratis, tanpa batas grup                      | `BR-GROUP-6`; atomik cap sesuai kapasitas grup |
+| **Lihat kemajuan kolektif**                      | Ya                                    | Ya                                            | `BR-GROUP-1`                                   |
+| **Lihat kemajuan anggota lain**                  | Hanya bila anggota itu consent        | Hanya bila anggota itu consent                | `BR-GROUP-1`                                   |
+| **Lihat kemajuan seluruh anggota (khusus host)** | **Ya, tanpa consent**                 | **Ya, tanpa consent**                         | `BR-GROUP-1` (pengecualian host)               |
 
 > **Catatan perubahan dari dokumen lama:** dokumen sebelumnya (`subscription-feature-spec.md` §2 & §4.4, roadmap lama) menyatakan _host wajib Pro tanpa kecuali_. Sesuai `BR-GROUP-7` yang otoritatif, **Free kini boleh menjadi host** dengan batas kecil (1 grup, ≤5 anggota). Batas ini berlaku **sama untuk kedua mode** — pilihan mode tidak dipagari tier.
 
@@ -186,13 +186,13 @@ Hari 30 ⏤ ...          ...    : An-Nas 6  (khatam)
 
 Tunduk semangat `MR-11`/`MR-12` (**langganan berakhir tidak menghentikan atau menghapus apa pun**). Saat host Pro yang punya >1 grup, atau grup dengan >5 anggota, turun ke Free:
 
-| Keadaan saat downgrade | Perlakuan |
-| --- | --- |
-| **>1 grup dikelola** | Semua grup **tetap jalan** (grandfather). Host **tidak** bisa membuat grup baru sampai jumlah grup yang dikelola ≤1 (batas Free). Buat grup baru saat masih >1 → `422 GROUP_HOST_LIMIT_EXCEEDED`. |
-| **Grup dengan >5 anggota** | Grup **tetap utuh**; **tidak ada anggota yang dikeluarkan/disisihkan**. Kapasitas efektif grup **dikunci di jumlah anggota saat downgrade** (*high-water mark*) — mis. grup 20 anggota tidak menerima anggota baru sampai jumlahnya turun di bawah 20. Join saat sudah di high-water mark → `409 GROUP_FULL`. |
-| **Data & riwayat** | Tidak ada yang dihapus atau diarsipkan otomatis (`BR-CORE-2`, `BR-GROUP-9`). Grup yang sudah >5 anggota tidak berubah jadi arsip. |
+| Keadaan saat downgrade     | Perlakuan                                                                                                                                                                                                                                                                                                     |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **>1 grup dikelola**       | Semua grup **tetap jalan** (grandfather). Host **tidak** bisa membuat grup baru sampai jumlah grup yang dikelola ≤1 (batas Free). Buat grup baru saat masih >1 → `422 GROUP_HOST_LIMIT_EXCEEDED`.                                                                                                             |
+| **Grup dengan >5 anggota** | Grup **tetap utuh**; **tidak ada anggota yang dikeluarkan/disisihkan**. Kapasitas efektif grup **dikunci di jumlah anggota saat downgrade** (_high-water mark_) — mis. grup 20 anggota tidak menerima anggota baru sampai jumlahnya turun di bawah 20. Join saat sudah di high-water mark → `409 GROUP_FULL`. |
+| **Data & riwayat**         | Tidak ada yang dihapus atau diarsipkan otomatis (`BR-CORE-2`, `BR-GROUP-9`). Grup yang sudah >5 anggota tidak berubah jadi arsip.                                                                                                                                                                             |
 
-> **Ringkas:** downgrade = **membekukan pertumbuhan, bukan memangkas yang sudah ada**. Cek dilakukan saat **aksi penambahan** (buat grup, join), bukan retroaktif. Kapasitas efektif grup = `min(batas paket host terkini, jumlah anggota saat downgrade)` — hanya *cap* anggota **baru**; anggota lama tidak pernah tersentuh.
+> **Ringkas:** downgrade = **membekukan pertumbuhan, bukan memangkas yang sudah ada**. Cek dilakukan saat **aksi penambahan** (buat grup, join), bukan retroaktif. Kapasitas efektif grup = `min(batas paket host terkini, jumlah anggota saat downgrade)` — hanya _cap_ anggota **baru**; anggota lama tidak pernah tersentuh.
 
 **Feature key terkait:** `group_khatam_host` (sudah ada di `internal/subscription/entity/subscription.go`). Feature key ini sekarang bermakna **"memperluas host ke Pro"** (≤50 + multi-grup), bukan lagi gerbang mutlak host.
 
@@ -223,14 +223,14 @@ Kegiatan kelompok memakai **kategori pemberitahuan `kelompok`** (kategori ke-5, 
 
 **Jenis notifikasi & penerima:**
 
-| Kejadian                        | Penerima                              | Push              | Catatan                                                  |
-| ------------------------------- | ------------------------------------- | ----------------- | -------------------------------------------------------- |
-| Giliran hari ini (Mode Estafet) | Anggota yang giliran hari ini         | Ya (dapat diatur) | Pakai **jam kirim pengingat** pengguna (bukan jam baru)  |
-| Porsi dibuka untuk relay        | **Semua** anggota                     | Ya (dapat diatur) | Broadcast tanpa menyebut siapa yang bolos (`BR-GROUP-3`) |
-| Anggota baru bergabung          | Host + anggota lain (join by code **atau** accept saat grup **sudah berjalan**) | Ya (dapat diatur) | Teks netral, tanpa angka                                 |
-| Undangan diterima               | **Host saja** (join by code **atau** accept saat grup **belum mulai**)                    | Ya (dapat diatur) | Group belum jalan → belum ada porsi, jadi wordingnya beda (tidak menyebut porsi) |
-| Kelompok selesai                | Semua anggota                         | Ya (dapat diatur) | Nada pencapaian, tanpa perbandingan                      |
-| Perubahan porsi (rekalkulasi)   | Semua anggota                         | **Tidak**         | Cukup badge/tampilan di **halaman grup**                 |
+| Kejadian                        | Penerima                                                                        | Push              | Catatan                                                                          |
+| ------------------------------- | ------------------------------------------------------------------------------- | ----------------- | -------------------------------------------------------------------------------- |
+| Giliran hari ini (Mode Estafet) | Anggota yang giliran hari ini                                                   | Ya (dapat diatur) | Pakai **jam kirim pengingat** pengguna (bukan jam baru)                          |
+| Porsi dibuka untuk relay        | **Semua** anggota                                                               | Ya (dapat diatur) | Broadcast tanpa menyebut siapa yang bolos (`BR-GROUP-3`)                         |
+| Anggota baru bergabung          | Host + anggota lain (join by code **atau** accept saat grup **sudah berjalan**) | Ya (dapat diatur) | Teks netral, tanpa angka                                                         |
+| Undangan diterima               | **Host saja** (join by code **atau** accept saat grup **belum mulai**)          | Ya (dapat diatur) | Group belum jalan → belum ada porsi, jadi wordingnya beda (tidak menyebut porsi) |
+| Kelompok selesai                | Semua anggota                                                                   | Ya (dapat diatur) | Nada pencapaian, tanpa perbandingan                                              |
+| Perubahan porsi (rekalkulasi)   | Semua anggota                                                                   | **Tidak**         | Cukup badge/tampilan di **halaman grup**                                         |
 
 **Aturan mengikat:**
 
@@ -250,7 +250,7 @@ Kegiatan kelompok memakai **kategori pemberitahuan `kelompok`** (kategori ke-5, 
 - **Window join = 7 hari pertama sejak kelompok mulai** (`startDate` → `startDate + 7 hari`, TZ host). Setelah itu:
   - undangan **ditutup permanen** (`POST /groups/{id}/invite/reopen` pun ditolak `INVITE_WINDOW_EXPIRED`),
   - **komposisi kelompok terkunci** sampai khatam selesai.
-  > **Perhitungan per HARI, bukan per jam.** Batas window dibandingkan pada **tanggal lokal host** (konvensi `DateOnly`), bukan pada instan `startDate + 7 hari`. Hari ke-7 dihitung penuh: selama tanggal lokal host masih ≤ `startDate + 7 hari`, join masih diterima; penolakan mulai hari ke-8. `validUntil` pada payload undangan **diturunkan dari rumus yang sama** (`joinWindowEndDay`) sebagai **akhir hari** (23:59:59 TZ host) — jadi yang ditampilkan benar-benar sama dengan yang ditegakkan. Pernah terjadi bug: `validUntil` memakai jam `startDate`, sehingga tampak sudah kedaluwarsa padahal join masih menerima sepanjang hari itu. Dikunci `TestInviteWindowEnd_MatchesJoinExpiry`.
+    > **Perhitungan per HARI, bukan per jam.** Batas window dibandingkan pada **tanggal lokal host** (konvensi `DateOnly`), bukan pada instan `startDate + 7 hari`. Hari ke-7 dihitung penuh: selama tanggal lokal host masih ≤ `startDate + 7 hari`, join masih diterima; penolakan mulai hari ke-8. `validUntil` pada payload undangan **diturunkan dari rumus yang sama** (`joinWindowEndDay`) sebagai **akhir hari** (23:59:59 TZ host) — jadi yang ditampilkan benar-benar sama dengan yang ditegakkan. Pernah terjadi bug: `validUntil` memakai jam `startDate`, sehingga tampak sudah kedaluwarsa padahal join masih menerima sepanjang hari itu. Dikunci `TestInviteWindowEnd_MatchesJoinExpiry`.
 - **Stop undangan ≠ grup berhenti.** `POST /groups/{id}/invite/close` hanya menutup penerimaan anggota; **jangan** ubah `isStarted`.
 - **V1: host hanya mengelola undangan.** Kemampuan mengeluarkan anggota (kick) **ditunda** ke fase berikutnya.
 - **Host keluar:** kepemilikan dialihkan ke anggota tertua (`joined_at` paling awal); kelompok tinggal 0 anggota → arsip.
@@ -275,30 +275,30 @@ Kegiatan kelompok memakai **kategori pemberitahuan `kelompok`** (kategori ke-5, 
 
 Prefix: `/api/v1/khatam/groups`. Semua endpoint butuh Auth (Security Headers + Bearer Token) + header `X-Timezone` (lihat `api-contract.md` §0). Envelope response = `{"code","message","data"}` (`camelCase`). Wire shape di bagian ini **otoritatif**; salinannya untuk klien mobile ada di `docs/core/api-contract.md` §3.20 (source of truth kontrak bersama), dengan §9 memuat daftar path ringkas.
 
-| Method   | Path                                          | Deskripsi                                                                                         | Gating                                          |
-| -------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
-| `GET`    | `/groups/me`                                  | Grup tunggal yang diikuti pemanggil, atau `null`                                                  | Bearer                                          |
-| `POST`   | `/groups`                                     | Buat grup (pembuat otomatis host & anggota ke-1). Mode `estafet` saja di v1                        | Free ≤1 grup & ≤5 anggota; Pro ≤50 & multi-grup |
-| `GET`    | `/groups/{groupId}`                           | Detail: `group` (dengan `members` penuh) + potongan `relaySlots` + `openRelayCount` | Hanya anggota grup                              |
-| `GET`    | `/groups/{groupId}/relay-slots`               | Papan giliran penuh, **berpaginasi**                                                              | Anggota; tanpa identitas tanpa consent          |
+| Method   | Path                                          | Deskripsi                                                                                                                                                                                                        | Gating                                          |
+| -------- | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| `GET`    | `/groups/me`                                  | Grup tunggal yang diikuti pemanggil, atau `null`                                                                                                                                                                 | Bearer                                          |
+| `POST`   | `/groups`                                     | Buat grup (pembuat otomatis host & anggota ke-1). Mode `estafet` saja di v1                                                                                                                                      | Free ≤1 grup & ≤5 anggota; Pro ≤50 & multi-grup |
+| `GET`    | `/groups/{groupId}`                           | Detail: `group` (dengan `members` penuh) + potongan `relaySlots` + `openRelayCount`                                                                                                                              | Hanya anggota grup                              |
+| `GET`    | `/groups/{groupId}/relay-slots`               | Papan giliran penuh, **berpaginasi**                                                                                                                                                                             | Anggota; tanpa identitas tanpa consent          |
 | `POST`   | `/groups/{groupId}/start`                     | Mulai grup dari ruang tunggu (`isStarted:true`). Host saja. Body opsional `{force}`: bila ada anggota belum ACC → `409 GROUP_MEMBERS_PENDING`; `force:true` menjatuhkan (hapus permanen) yang pending lalu start | Host                                            |
-| `POST`   | `/groups/{groupId}/relay-slots/{slotId}/take` | Ambil porsi terbuka → langsung milik pemanggil. **Atomik**                                        | Anggota; porsi harus `isOpenForRelay`           |
-| `GET`    | `/groups/{groupId}/invite`                    | Info undangan (kode + tautan + status)                                                            | Host                                            |
-| `POST`   | `/groups/{groupId}/invite/close`              | Stop undangan (grup tetap jalan)                                                                  | Host                                            |
-| `POST`   | `/groups/{groupId}/invite/reopen`             | Buka undangan lagi                                                                                | Host                                            |
-| `POST`   | `/groups/join`                                | Gabung via kode/tautan                                                                            | Gratis semua tier; atomik cap                   |
-| `PATCH`  | `/groups/{groupId}`                           | Ubah nama & `targetDate` (mode terkunci)                                                          | Host                                            |
-| `PUT`    | `/groups/{groupId}/privacy`                   | Consent visibilitas progres pemanggil                                                             | Anggota (diri sendiri)                          |
-| `DELETE` | `/groups/{groupId}/membership`                | Keluar grup                                                                                       | Anggota                                         |
-| `DELETE` | `/groups/{groupId}?confirm=true`              | **Hapus grup permanen** (hard delete): anggota keluar otomatis, semua porsi & undangan terhapus    | Host; wajib `confirm=true`                      |
-| `POST`   | `/groups/{groupId}/restore`                   | Pulihkan grup terarsip (`isArchived:true` → `false`)                                              | Anggota; grup harus arsip                       |
-| `GET`    | `/groups/user-search`                         | Cari pengguna untuk undang manual di Buat Grup                                                    | Bearer                                          |
-| `GET`    | `/groups/invitations`                         | Daftar undangan pending pemanggil (belum diterima/ditolak/kedaluwarsa)                            | Bearer                                          |
-| `POST`   | `/groups/{groupId}/invitations/accept`        | Terima undangan pending → jadi anggota aktif (kapasitas dicek ulang)                              | Bearer (penerima undangan)                      |
-| `POST`   | `/groups/{groupId}/invitations/reject`        | Tolak undangan pending                                                                            | Bearer (penerima undangan)                      |
-| `GET`    | `/groups/{groupId}/analytics`                 | Analitik grup (read-only)                                                                         | Anggota                                         |
-| `GET`    | `/groups/history`                             | Riwayat grup yang pernah diikuti (selain grup aktif)                                              | Bearer                                          |
-| `GET`    | `/groups/history/{groupId}`                   | Detail riwayat grup (read-only)                                                                   | Bearer (peserta grup itu)                       |
+| `POST`   | `/groups/{groupId}/relay-slots/{slotId}/take` | Ambil porsi terbuka → langsung milik pemanggil. **Atomik**                                                                                                                                                       | Anggota; porsi harus `isOpenForRelay`           |
+| `GET`    | `/groups/{groupId}/invite`                    | Info undangan (kode + tautan + status)                                                                                                                                                                           | Host                                            |
+| `POST`   | `/groups/{groupId}/invite/close`              | Stop undangan (grup tetap jalan)                                                                                                                                                                                 | Host                                            |
+| `POST`   | `/groups/{groupId}/invite/reopen`             | Buka undangan lagi                                                                                                                                                                                               | Host                                            |
+| `POST`   | `/groups/join`                                | Gabung via kode/tautan                                                                                                                                                                                           | Gratis semua tier; atomik cap                   |
+| `PATCH`  | `/groups/{groupId}`                           | Ubah nama & `targetDate` (mode terkunci)                                                                                                                                                                         | Host                                            |
+| `PUT`    | `/groups/{groupId}/privacy`                   | Consent visibilitas progres pemanggil                                                                                                                                                                            | Anggota (diri sendiri)                          |
+| `DELETE` | `/groups/{groupId}/membership`                | Keluar grup                                                                                                                                                                                                      | Anggota                                         |
+| `DELETE` | `/groups/{groupId}?confirm=true`              | **Hapus grup permanen** (hard delete): anggota keluar otomatis, semua porsi & undangan terhapus                                                                                                                  | Host; wajib `confirm=true`                      |
+| `POST`   | `/groups/{groupId}/restore`                   | Pulihkan grup terarsip (`isArchived:true` → `false`)                                                                                                                                                             | Anggota; grup harus arsip                       |
+| `GET`    | `/groups/user-search`                         | Cari pengguna untuk undang manual di Buat Grup                                                                                                                                                                   | Bearer                                          |
+| `GET`    | `/groups/invitations`                         | Daftar undangan pending pemanggil (belum diterima/ditolak/kedaluwarsa)                                                                                                                                           | Bearer                                          |
+| `POST`   | `/groups/{groupId}/invitations/accept`        | Terima undangan pending → jadi anggota aktif (kapasitas dicek ulang)                                                                                                                                             | Bearer (penerima undangan)                      |
+| `POST`   | `/groups/{groupId}/invitations/reject`        | Tolak undangan pending                                                                                                                                                                                           | Bearer (penerima undangan)                      |
+| `GET`    | `/groups/{groupId}/analytics`                 | Analitik grup (read-only)                                                                                                                                                                                        | Anggota                                         |
+| `GET`    | `/groups/history`                             | Riwayat grup yang pernah diikuti (selain grup aktif)                                                                                                                                                             | Bearer                                          |
+| `GET`    | `/groups/history/{groupId}`                   | Detail riwayat grup (read-only)                                                                                                                                                                                  | Bearer (peserta grup itu)                       |
 
 > **Catatan reservasi path:** literal `me`, `history`, `join`, `user-search`, `invitations` didaftarkan **sebelum** `/{groupId}` agar chi tidak salah mencocokkannya sebagai ID grup.
 
@@ -306,33 +306,33 @@ Prefix: `/api/v1/khatam/groups`. Semua endpoint butuh Auth (Security Headers + B
 
 #### 6.0.1 `Group`
 
-| Field                       | Tipe                   | Nullable           | Catatan                                                                                 |
-| --------------------------- | ---------------------- | ------------------ | --------------------------------------------------------------------------------------- |
-| `id`                        | string                 | tidak              | ID grup.                                                                                |
-| `name`                      | string                 | tidak              | Muncul di notifikasi & layar kunci. Tak boleh kosong.                                   |
-| `mode`                      | string                 | tidak              | Terkunci setelah dibuat. **Sementara hanya `"estafet"`**.                               |
-| `targetDate`                | string (ISO-8601 date) | tidak              | Tanggal target. Sisa hari dihitung klien.                                               |
-| `readingRangeStart`         | `VersePosition`        | tidak              | Titik **mulai** bacaan grup; sisa ayat sampai 114:6 yang dibagi ke porsi. `1:1` = seluruh mushaf. |
-| `memberCount`               | int                    | tidak              | Jumlah anggota **AKTIF** (angka, bukan panjang array). **Undangan `pending` tidak dihitung** (§6.17). |
-| `collectiveProgressPercent` | int (0–100)            | tidak              | Progres kolektif. **Bukan** angka pribadi.                                              |
-| `status`                    | string                 | tidak              | Status siklus hidup: `"active"` \| `"completed"` \| `"archived"`.                        |
-| `isArchived`                | bool                   | tidak              | `true` = grup kosong setelah seluruh anggotanya keluar. Default `false`.                 |
-| `isHost`                    | bool                   | tidak              | Apakah pemanggil host grup ini.                                                         |
-| `isStarted`                 | bool                   | tidak              | `false` = masih ruang tunggu (lobby). Porsi/progres belum jalan.                        |
+| Field                       | Tipe                   | Nullable           | Catatan                                                                                                                                                                                                                                                                                                      |
+| --------------------------- | ---------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `id`                        | string                 | tidak              | ID grup.                                                                                                                                                                                                                                                                                                     |
+| `name`                      | string                 | tidak              | Muncul di notifikasi & layar kunci. Tak boleh kosong.                                                                                                                                                                                                                                                        |
+| `mode`                      | string                 | tidak              | Terkunci setelah dibuat. **Sementara hanya `"estafet"`**.                                                                                                                                                                                                                                                    |
+| `targetDate`                | string (ISO-8601 date) | tidak              | Tanggal target. Sisa hari dihitung klien.                                                                                                                                                                                                                                                                    |
+| `readingRangeStart`         | `VersePosition`        | tidak              | Titik **mulai** bacaan grup; sisa ayat sampai 114:6 yang dibagi ke porsi. `1:1` = seluruh mushaf.                                                                                                                                                                                                            |
+| `memberCount`               | int                    | tidak              | Jumlah anggota **AKTIF** (angka, bukan panjang array). **Undangan `pending` tidak dihitung** (§6.17).                                                                                                                                                                                                        |
+| `collectiveProgressPercent` | int (0–100)            | tidak              | Progres kolektif. **Bukan** angka pribadi.                                                                                                                                                                                                                                                                   |
+| `status`                    | string                 | tidak              | Status siklus hidup: `"active"` \| `"completed"` \| `"archived"`.                                                                                                                                                                                                                                            |
+| `isArchived`                | bool                   | tidak              | `true` = grup kosong setelah seluruh anggotanya keluar. Default `false`.                                                                                                                                                                                                                                     |
+| `isHost`                    | bool                   | tidak              | Apakah pemanggil host grup ini.                                                                                                                                                                                                                                                                              |
+| `isStarted`                 | bool                   | tidak              | `false` = masih ruang tunggu (lobby). Porsi/progres belum jalan.                                                                                                                                                                                                                                             |
 | `members`                   | array `GroupMember`    | tidak (boleh `[]`) | Daftar anggota **+ undangan pending** (`membershipStatus:"pending"`, §6.17). **Penuh** di `/me`, Detail, History detail; **cuplikan (maks 5)** di kartu ringkas `GroupArchiveSummary` (§6.15). Pakai `memberCount` untuk total — panjang array bisa lebih pendek. Tidak ada field `previewMembers` terpisah. |
 
 #### 6.0.2 `GroupMember`
 
-| Field             | Tipe        | Nullable | Catatan                                                                                                                |
-| ----------------- | ----------- | -------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `id`              | string      | tidak    | ID pengguna.                                                                                                           |
-| `name`            | string      | tidak    | Nama tampil.                                                                                                           |
-| `image`           | string      | **ya**   | URL foto profil (mis. foto akun Google). `null` bila pengguna belum punya foto → klien menampilkan avatar inisial. Dipakai klien untuk avatar di roster. |
-| `isHost`          | bool        | tidak    | Host grup.                                                                                                             |
-| `isMe`            | bool        | tidak    | Anggota ini adalah pemanggil. Klien memakai ini untuk mengenali "giliranmu".                                           |
-| `membershipStatus`| string      | tidak    | `"active"` (anggota penuh) \| `"pending"` (diundang, belum Terima, §6.17). Pending tampil di roster host, tanpa progres, tidak dihitung `memberCount`. |
-| `hasConsent`      | bool        | tidak    | Visibilitas progres ke anggota lain. **Bawaan `true` (terlihat)**; anggota dapat menyembunyikannya lewat Setelan Privasi setelah bergabung. Dilaporkan **apa adanya**, termasuk ke host. |
-| `progressPercent` | int (0–100) | **ya**   | **Bermakna bila `hasConsent` `true` ATAU pemanggil host** dan anggota `active`. Bila `false` **dan bukan host**, atau anggota `pending`, kirim `null` — **jangan kirim `0`**. |
+| Field              | Tipe        | Nullable | Catatan                                                                                                                                                                                  |
+| ------------------ | ----------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`               | string      | tidak    | ID pengguna.                                                                                                                                                                             |
+| `name`             | string      | tidak    | Nama tampil.                                                                                                                                                                             |
+| `image`            | string      | **ya**   | URL foto profil (mis. foto akun Google). `null` bila pengguna belum punya foto → klien menampilkan avatar inisial. Dipakai klien untuk avatar di roster.                                 |
+| `isHost`           | bool        | tidak    | Host grup.                                                                                                                                                                               |
+| `isMe`             | bool        | tidak    | Anggota ini adalah pemanggil. Klien memakai ini untuk mengenali "giliranmu".                                                                                                             |
+| `membershipStatus` | string      | tidak    | `"active"` (anggota penuh) \| `"pending"` (diundang, belum Terima, §6.17). Pending tampil di roster host, tanpa progres, tidak dihitung `memberCount`.                                   |
+| `hasConsent`       | bool        | tidak    | Visibilitas progres ke anggota lain. **Bawaan `true` (terlihat)**; anggota dapat menyembunyikannya lewat Setelan Privasi setelah bergabung. Dilaporkan **apa adanya**, termasuk ke host. |
+| `progressPercent`  | int (0–100) | **ya**   | **Bermakna bila `hasConsent` `true` ATAU pemanggil host** dan anggota `active`. Bila `false` **dan bukan host**, atau anggota `pending`, kirim `null` — **jangan kirim `0`**.            |
 
 > **Aturan host:** pemanggil yang merupakan host grup selalu menerima `progressPercent` seluruh anggota, walau `hasConsent` anggota itu `false`. `hasConsent` tetap `false` (apa adanya) — klien host boleh menampilkan angka tanpa label "tersembunyi".
 >
@@ -342,21 +342,21 @@ Prefix: `/api/v1/khatam/groups`. Semua endpoint butuh Auth (Security Headers + B
 
 #### 6.0.3 `RelaySlot` (mode Estafet)
 
-| Field            | Tipe                                                   | Nullable | Catatan                                                                                                    |
-| ---------------- | ------------------------------------------------------ | -------- | ---------------------------------------------------------------------------------------------------------- |
-| `id`             | string                                                 | tidak    |                                                                                                            |
-| `dayNumber`      | int                                                    | tidak    | Nomor hari (mis. 2).                                                                                       |
-| `date`           | string (ISO-8601 date)                                 | tidak    | Tanggal porsi.                                                                                             |
-| `timeRange`      | string                                                 | tidak    | **Perkiraan** rentang jam giliran, mis. `"05:00 – 14:00"`. **Bukan** jadwal mengikat — pemegang bebas membaca kapan saja sepanjang `date`. Deadline = sebelum `23:59:59` pada `date` (§3.A.3). |
-| `verseRange`     | string                                                 | tidak    | Label siap tampil, mis. `"Al-Baqarah 21 – 141"`.                                                           |
-| `start`          | object `VersePosition`                                 | **ya**   | Posisi awal porsi (§6.0.4). `null` bila data terstruktur tak tersedia — kartu jatuh ke `verseRange`.      |
-| `end`            | object `VersePosition`                                 | ya       | Posisi akhir porsi. `null` mengikuti aturan `start`.                                                       |
-| `verseCount`     | int                                                    | ya       | Jumlah ayat porsi.                                                                                         |
-| `status`         | `"scheduled"` \| `"taken"` \| `"done"` \| `"missed"` | tidak    | `scheduled` **termasuk porsi HARI INI yang gilirannya berjalan**; `taken` = sudah diambil/dibaca. **Jangan pakai status untuk "giliranmu"** — pakai `isMe`. `missed` netral. |
-| `member`         | object `RelaySlotMember`                                | **ya**   | Identitas pemegang — **satu-satunya tempat nama pemegang dibawa**: `{ id, name, image }`. Terisi begitu porsi punya pemegang, untuk **siapa pun** (host maupun anggota biasa); `null` **hanya** saat porsi belum dipegang. Papan giliran tidak menegakkan consent privasi progres. |
-| `isMe`           | bool                                                   | tidak    | **`true` bila porsi ini milik pemanggil.** **Klien pakai `isMe` untuk "giliranmu"**, bukan `status`. Default `false`. |
-| `isOpenForRelay` | bool                                                   | tidak    | Porsi boleh diambil siapa saja (termasuk porsi **lewat tenggat** yang masih memegang pemilik aslinya) → UI menampilkan tombol "Ambil". **Selalu `false`** untuk porsi `done` dan porsi milik pemanggil sendiri (`isMe:true`). Default `false`. |
-| `isOverdue`      | bool                                                   | tidak    | Porsi sudah **lewat hari gilirannya** (`date < hari ini`, TZ host) dan belum tuntas. Bisa `true` bersamaan dengan `isMe:true` (porsi lewat tenggat milik pemanggil). Default `false`. |
+| Field            | Tipe                                                 | Nullable | Catatan                                                                                                                                                                                                                                                                            |
+| ---------------- | ---------------------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`             | string                                               | tidak    |                                                                                                                                                                                                                                                                                    |
+| `dayNumber`      | int                                                  | tidak    | Nomor hari (mis. 2).                                                                                                                                                                                                                                                               |
+| `date`           | string (ISO-8601 date)                               | tidak    | Tanggal porsi.                                                                                                                                                                                                                                                                     |
+| `timeRange`      | string                                               | tidak    | **Perkiraan** rentang jam giliran, mis. `"05:00 – 14:00"`. **Bukan** jadwal mengikat — pemegang bebas membaca kapan saja sepanjang `date`. Deadline = sebelum `23:59:59` pada `date` (§3.A.3).                                                                                     |
+| `verseRange`     | string                                               | tidak    | Label siap tampil, mis. `"Al-Baqarah 21 – 141"`.                                                                                                                                                                                                                                   |
+| `start`          | object `VersePosition`                               | **ya**   | Posisi awal porsi (§6.0.4). `null` bila data terstruktur tak tersedia — kartu jatuh ke `verseRange`.                                                                                                                                                                               |
+| `end`            | object `VersePosition`                               | ya       | Posisi akhir porsi. `null` mengikuti aturan `start`.                                                                                                                                                                                                                               |
+| `verseCount`     | int                                                  | ya       | Jumlah ayat porsi.                                                                                                                                                                                                                                                                 |
+| `status`         | `"scheduled"` \| `"taken"` \| `"done"` \| `"missed"` | tidak    | `scheduled` **termasuk porsi HARI INI yang gilirannya berjalan**; `taken` = sudah diambil/dibaca. **Jangan pakai status untuk "giliranmu"** — pakai `isMe`. `missed` netral.                                                                                                       |
+| `member`         | object `RelaySlotMember`                             | **ya**   | Identitas pemegang — **satu-satunya tempat nama pemegang dibawa**: `{ id, name, image }`. Terisi begitu porsi punya pemegang, untuk **siapa pun** (host maupun anggota biasa); `null` **hanya** saat porsi belum dipegang. Papan giliran tidak menegakkan consent privasi progres. |
+| `isMe`           | bool                                                 | tidak    | **`true` bila porsi ini milik pemanggil.** **Klien pakai `isMe` untuk "giliranmu"**, bukan `status`. Default `false`.                                                                                                                                                              |
+| `isOpenForRelay` | bool                                                 | tidak    | Porsi boleh diambil siapa saja (termasuk porsi **lewat tenggat** yang masih memegang pemilik aslinya) → UI menampilkan tombol "Ambil". **Selalu `false`** untuk porsi `done` dan porsi milik pemanggil sendiri (`isMe:true`). Default `false`.                                     |
+| `isOverdue`      | bool                                                 | tidak    | Porsi sudah **lewat hari gilirannya** (`date < hari ini`, TZ host) dan belum tuntas. Bisa `true` bersamaan dengan `isMe:true` (porsi lewat tenggat milik pemanggil). Default `false`.                                                                                              |
 
 > **Semantik `status` (⚠️ sumber bug "bacaan hari ini tidak muncul"):** `scheduled` mencakup porsi **hari ini** yang masih menunggu dibaca — porsi milikmu sering berstatus ini **sebelum** kamu menekan "Mulai baca". Klien **wajib memakai `isMe`** untuk menandai "giliranmu"; memakai `status == "taken"` akan menyembunyikan porsi hari ini yang seharusnya tampil.
 
@@ -366,12 +366,12 @@ Prefix: `/api/v1/khatam/groups`. Semua endpoint butuh Auth (Security Headers + B
 
 Normalisasi `open_for_relay` dilakukan **di DB** untuk porsi `done`: `MarkRelaySlotDone` ikut men-set `open_for_relay = false`, sehingga porsi yang sudah tuntas **tidak pernah** muncul di `?status=open` dan tidak lagi punya tombol "Ambil" (termasuk porsi `missed` yang tadinya open lalu dituntaskan). Di samping itu, read model `buildRelaySlot` tetap menormalkan `isOpenForRelay` ke `false` untuk porsi milik pemanggil sendiri (`isMe:true`) — "membantu diri sendiri" tak masuk akal, dan `TakeRelaySlot` pun menolaknya (`assignee_id IS DISTINCT FROM` pengambil). Kolom `open_for_relay` tetap menjadi sumber kebenaran untuk filter `?status=open` dan klaim atomik `TakeRelaySlot`.
 
-| Keadaan                                        | `member`     | `isOpenForRelay` | `isOverdue` | Yang tampil di UI                                               |
-| ---------------------------------------------- | ------------ | ---------------- | ----------- | --------------------------------------------------------------- |
-| **Terbuka tanpa pemegang** (bisa diambil)      | `null`       | **`true`**       | `false`     | Kartu di zona **"Bagian terbuka"** + tombol **"Ambil"**.        |
-| **Lewat tenggat, masih ada pemegang**          | identitas    | `true` bagi **orang lain**, `false` bagi **pemiliknya** | **`true`**  | Kartu pemilik menandai **"Lewat tenggat"**; anggota lain melihatnya bisa diambil (tombol "Ambil"). |
-| **Belum dipegang** (tidak bisa diambil)        | `null`       | `false`          | `false`     | Label `holderLabel` = **"Belum dipegang"**, tanpa tombol ambil. |
-| Ada pemegang                                   | identitas    | `false`          | bisa `true` | Nama pemegang (dari `member.name`); tandai "Lewat tenggat" bila `isOverdue`. |
+| Keadaan                                   | `member`  | `isOpenForRelay`                                        | `isOverdue` | Yang tampil di UI                                                                                  |
+| ----------------------------------------- | --------- | ------------------------------------------------------- | ----------- | -------------------------------------------------------------------------------------------------- |
+| **Terbuka tanpa pemegang** (bisa diambil) | `null`    | **`true`**                                              | `false`     | Kartu di zona **"Bagian terbuka"** + tombol **"Ambil"**.                                           |
+| **Lewat tenggat, masih ada pemegang**     | identitas | `true` bagi **orang lain**, `false` bagi **pemiliknya** | **`true`**  | Kartu pemilik menandai **"Lewat tenggat"**; anggota lain melihatnya bisa diambil (tombol "Ambil"). |
+| **Belum dipegang** (tidak bisa diambil)   | `null`    | `false`                                                 | `false`     | Label `holderLabel` = **"Belum dipegang"**, tanpa tombol ambil.                                    |
+| Ada pemegang                              | identitas | `false`                                                 | bisa `true` | Nama pemegang (dari `member.name`); tandai "Lewat tenggat" bila `isOverdue`.                       |
 
 > **Papan giliran tidak menyembunyikan identitas pemegang.** Nama pemegang selalu tampil (host maupun anggota biasa) — gerbang `consent` anggota hanya berlaku di **angka progres** (roster `progressPercent`, Analytics, riwayat sesi). `member == null` selalu berarti "Belum dipegang".
 
@@ -396,17 +396,17 @@ Dipakai `RelaySlot.start`/`.end` **dan** `MemberReading.start`/`.end`. Tujuannya
 
 Sumber tunggal halaman **Analitik grup**.
 
-| Field                   | Tipe                       | Nullable           | Catatan                                                                                   |
-| ----------------------- | -------------------------- | ------------------ | ----------------------------------------------------------------------------------------- |
-| `progress`              | array `ProgressPoint`      | tidak (boleh `[]`) | Seri progres **kolektif** harian, urut menaik. Mis. 14–30 titik terakhir.                 |
-| `slots`                 | `SlotBreakdown`            | tidak              | Sebaran status porsi saat ini.                                                            |
-| `contributions`         | array `MemberContribution` | tidak (boleh `[]`) | Kontribusi tiap anggota — **tanpa urutan berarti** (bukan peringkat).                     |
-| `memberDetails`         | array `MemberDetail`       | tidak (boleh `[]`) | Rincian "siapa membaca apa" per anggota. Urut roster, **bukan** peringkat.                |
-| `currentStreak`         | int                        | tidak              | Rentetan hari ini berturut-turut ada ≥1 porsi tuntas.                                     |
-| `longestStreak`         | int                        | tidak              | Rentetan terpanjang sepanjang riwayat grup.                                               |
-| `averagePortionsPerDay` | number (1 desimal)         | tidak              | Rata-rata porsi tuntas per hari. `0` bila belum ada hari berjalan.                        |
-| `rangeStart`            | string (ISO-8601 date)     | tidak              | Awal rentang yang dicakup `progress` (dipakai label hero).                                |
-| `rangeEnd`              | string (ISO-8601 date)     | tidak              | Akhir rentang `progress`.                                                                 |
+| Field                   | Tipe                       | Nullable           | Catatan                                                                    |
+| ----------------------- | -------------------------- | ------------------ | -------------------------------------------------------------------------- |
+| `progress`              | array `ProgressPoint`      | tidak (boleh `[]`) | Seri progres **kolektif** harian, urut menaik. Mis. 14–30 titik terakhir.  |
+| `slots`                 | `SlotBreakdown`            | tidak              | Sebaran status porsi saat ini.                                             |
+| `contributions`         | array `MemberContribution` | tidak (boleh `[]`) | Kontribusi tiap anggota — **tanpa urutan berarti** (bukan peringkat).      |
+| `memberDetails`         | array `MemberDetail`       | tidak (boleh `[]`) | Rincian "siapa membaca apa" per anggota. Urut roster, **bukan** peringkat. |
+| `currentStreak`         | int                        | tidak              | Rentetan hari ini berturut-turut ada ≥1 porsi tuntas.                      |
+| `longestStreak`         | int                        | tidak              | Rentetan terpanjang sepanjang riwayat grup.                                |
+| `averagePortionsPerDay` | number (1 desimal)         | tidak              | Rata-rata porsi tuntas per hari. `0` bila belum ada hari berjalan.         |
+| `rangeStart`            | string (ISO-8601 date)     | tidak              | Awal rentang yang dicakup `progress` (dipakai label hero).                 |
+| `rangeEnd`              | string (ISO-8601 date)     | tidak              | Akhir rentang `progress`.                                                  |
 
 - `SlotBreakdown`: `done`, `taken`, `scheduled`, `missed` (netral), `open` — semua int; total = jumlah kelimanya. `open` = porsi `open_for_relay` (belum dipegang **atau** lewat tenggat yang masih memegang pemiliknya), jadi bisa tumpang tindih dengan `missed`/`taken`.
 - `ProgressPoint`: `{ date, percent }`.
@@ -420,23 +420,23 @@ Sumber tunggal halaman **Analitik grup**.
 
 #### 6.0.6 `GroupArchiveSummary` (riwayat)
 
-| Field           | Tipe    | Nullable | Catatan                                                                                |
-| --------------- | ------- | -------- | -------------------------------------------------------------------------------------- |
+| Field           | Tipe    | Nullable | Catatan                                                                                                                                                     |
+| --------------- | ------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `group`         | `Group` | tidak    | Bentuk sama seperti §6.0.1. Di kartu ringkas ini `group.members` hanya **cuplikan (maks 5)** untuk tumpukan avatar — pakai `group.memberCount` untuk total. |
-| `status`        | string  | tidak    | `"active"` \| `"completed"` \| `"left"` \| `"archived"`.                               |
-| `portionsDone`  | int     | tidak    | Porsi tuntas saat grup berakhir.                                                       |
-| `portionsTotal` | int     | tidak    | Total porsi grup. Klien menandai "tuntas penuh" bila `portionsDone >= portionsTotal`.  |
-| `memberCount`   | int     | tidak    | Jumlah anggota yang pernah ikut.                                                       |
+| `status`        | string  | tidak    | `"active"` \| `"completed"` \| `"left"` \| `"archived"`.                                                                                                    |
+| `portionsDone`  | int     | tidak    | Porsi tuntas saat grup berakhir.                                                                                                                            |
+| `portionsTotal` | int     | tidak    | Total porsi grup. Klien menandai "tuntas penuh" bila `portionsDone >= portionsTotal`.                                                                       |
+| `memberCount`   | int     | tidak    | Jumlah anggota yang pernah ikut.                                                                                                                            |
 
 > `status` bukan penilaian: `"left"` = pemanggil keluar sebelum tuntas; `"archived"` = grup kosong setelah seluruh anggotanya keluar. Tak ada urutan "rajin/malas" yang dikirim (`BR-GROUP-3`).
 
 #### 6.0.7 Label status riwayat → UI
 
-| Nilai       | Label UI     | Arti                                          |
-| ----------- | ------------ | --------------------------------------------- |
-| `active`    | "Aktif"      | Masih diikuti — pengguna belum keluar/tuntas. |
-| `completed` | "Tuntas"     | Khatam tuntas.                                |
-| `left`      | "Keluar"     | Pengguna keluar sebelum tuntas.               |
+| Nilai       | Label UI     | Arti                                           |
+| ----------- | ------------ | ---------------------------------------------- |
+| `active`    | "Aktif"      | Masih diikuti — pengguna belum keluar/tuntas.  |
+| `completed` | "Tuntas"     | Khatam tuntas.                                 |
+| `left`      | "Keluar"     | Pengguna keluar sebelum tuntas.                |
 | `archived`  | "Diarsipkan" | Grup kosong setelah seluruh anggotanya keluar. |
 
 ---
@@ -464,8 +464,24 @@ Grup yang diikuti pemanggil saat ini. Karena satu pengguna = satu grup, ini satu
       "isHost": true,
       "isStarted": true,
       "members": [
-        { "id": "m-1", "name": "Kamu", "image": "https://lh3.googleusercontent.com/a/abc", "isHost": true, "isMe": true, "hasConsent": true, "progressPercent": 46 },
-        { "id": "m-3", "name": "Fajar", "image": null, "isHost": false, "isMe": false, "hasConsent": true, "progressPercent": 30 }
+        {
+          "id": "m-1",
+          "name": "Kamu",
+          "image": "https://lh3.googleusercontent.com/a/abc",
+          "isHost": true,
+          "isMe": true,
+          "hasConsent": true,
+          "progressPercent": 46
+        },
+        {
+          "id": "m-3",
+          "name": "Fajar",
+          "image": null,
+          "isHost": false,
+          "isMe": false,
+          "hasConsent": true,
+          "progressPercent": 30
+        }
       ]
     }
   }
@@ -497,17 +513,17 @@ Grup yang diikuti pemanggil saat ini. Karena satu pengguna = satu grup, ini satu
 }
 ```
 
-| Field           | Wajib | Catatan                                                                                                   |
-| --------------- | ----- | --------------------------------------------------------------------------------------------------------- |
-| `name`          | ya    | Tak boleh kosong/kosong-spasi.                                                                            |
-| `mode`          | tidak | Bila kosong, server memakai `"estafet"`. Nilai selain `"estafet"` ditolak `GROUP_MODE_UNSUPPORTED` (§11).   |
+| Field           | Wajib | Catatan                                                                                                                                                                                                                                                    |
+| --------------- | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`          | ya    | Tak boleh kosong/kosong-spasi.                                                                                                                                                                                                                             |
+| `mode`          | tidak | Bila kosong, server memakai `"estafet"`. Nilai selain `"estafet"` ditolak `GROUP_MODE_UNSUPPORTED` (§11).                                                                                                                                                  |
 | `startDate`     | tidak | Jadwal mulai. **Kosong = hari ini** (host memulai kapan saja — grup **tak pernah** auto-start). Tanggal **ke depan** = grup **terkunci** (§6.5) lalu **mulai otomatis** saat tanggal tiba. Harus ≥ hari ini (`GROUP_START_DATE_INVALID`) & < `targetDate`. |
-| `targetDate`    | ya    | Harus > hari ini.                                                                                         |
-| `startJuz`      | tidak | Titik mulai bacaan dari **juz** (1–29). Sisa mushaf dari awal juz itu sampai 114:6 dibagi ke porsi. Kosongkan bila memakai `startSurah`; mengisi keduanya → `GROUP_RANGE_INVALID`. |
-| `startSurah`    | tidak | Titik mulai bacaan dari **surah** (ayat 1), maks **An-Naba** (78). Sisa mushaf dari surah itu sampai 114:6 dibagi ke porsi. Kosongkan bila memakai `startJuz`; mengisi keduanya → `GROUP_RANGE_INVALID`. Keduanya kosong = seluruh mushaf. |
-| `timezone`      | tidak | **IANA name**, mis. `Asia/Jakarta`. Bila kosong, server memakai `Asia/Jakarta`. Bukan-IANA (mis. `"WIB"`, `"GMT+7"`) → `422 GROUP_TIMEZONE_INVALID`. Disimpan permanen sebagai zona grup — kirim zona **rumah** pengguna. |
-| `inviteUserIds` | tidak | Pengguna yang diundang saat buat. Nasibnya ditentukan `autoJoin`. Pembuat otomatis jadi host & anggota pertama. |
-| `autoJoin`      | tidak | `true` = yang diundang **langsung jadi anggota aktif** (tanpa Terima). `false` (bawaan) = **undangan pending** (§6.17) sampai mereka Terima. Lihat aturan di bawah. |
+| `targetDate`    | ya    | Harus > hari ini.                                                                                                                                                                                                                                          |
+| `startJuz`      | tidak | Titik mulai bacaan dari **juz** (1–29). Sisa mushaf dari awal juz itu sampai 114:6 dibagi ke porsi. Kosongkan bila memakai `startSurah`; mengisi keduanya → `GROUP_RANGE_INVALID`.                                                                         |
+| `startSurah`    | tidak | Titik mulai bacaan dari **surah** (ayat 1), maks **An-Naba** (78). Sisa mushaf dari surah itu sampai 114:6 dibagi ke porsi. Kosongkan bila memakai `startJuz`; mengisi keduanya → `GROUP_RANGE_INVALID`. Keduanya kosong = seluruh mushaf.                 |
+| `timezone`      | tidak | **IANA name**, mis. `Asia/Jakarta`. Bila kosong, server memakai `Asia/Jakarta`. Bukan-IANA (mis. `"WIB"`, `"GMT+7"`) → `422 GROUP_TIMEZONE_INVALID`. Disimpan permanen sebagai zona grup — kirim zona **rumah** pengguna.                                  |
+| `inviteUserIds` | tidak | Pengguna yang diundang saat buat. Nasibnya ditentukan `autoJoin`. Pembuat otomatis jadi host & anggota pertama.                                                                                                                                            |
+| `autoJoin`      | tidak | `true` = yang diundang **langsung jadi anggota aktif** (tanpa Terima). `false` (bawaan) = **undangan pending** (§6.17) sampai mereka Terima. Lihat aturan di bawah.                                                                                        |
 
 **Aturan `autoJoin`:**
 
@@ -536,9 +552,20 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail.
   "message": "success",
   "data": {
     "group": {
-      "id": "grp-estafet-1", "mode": "estafet", "isStarted": true, "memberCount": 5, "...": "...",
+      "id": "grp-estafet-1",
+      "mode": "estafet",
+      "isStarted": true,
+      "memberCount": 5,
+      "...": "...",
       "members": [
-        { "id": "m-1", "name": "Kamu", "isHost": true, "isMe": true, "hasConsent": true, "progressPercent": 46 }
+        {
+          "id": "m-1",
+          "name": "Kamu",
+          "isHost": true,
+          "isMe": true,
+          "hasConsent": true,
+          "progressPercent": 46
+        }
       ]
     },
     "relaySlots": [
@@ -548,8 +575,22 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail.
         "date": "2026-09-13",
         "timeRange": "05:00 – 14:00",
         "verseRange": "Al-Baqarah 41 – 60",
-        "start": { "page": 5, "surah": 2, "verse": 41, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
-        "end": { "page": 7, "surah": 2, "verse": 60, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
+        "start": {
+          "page": 5,
+          "surah": 2,
+          "verse": 41,
+          "juz": 1,
+          "surahNameId": "Al-Baqarah",
+          "surahNameArabic": "البقرة"
+        },
+        "end": {
+          "page": 7,
+          "surah": 2,
+          "verse": 60,
+          "juz": 1,
+          "surahNameId": "Al-Baqarah",
+          "surahNameArabic": "البقرة"
+        },
         "verseCount": 20,
         "status": "taken",
         "member": { "id": "u-1", "name": "Kamu", "image": null },
@@ -567,8 +608,22 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail.
         "date": "2026-09-10",
         "timeRange": "05:00 – 14:00",
         "verseRange": "Al-Baqarah 1 – 40",
-        "start": { "page": 3, "surah": 2, "verse": 1, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
-        "end": { "page": 5, "surah": 2, "verse": 40, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
+        "start": {
+          "page": 3,
+          "surah": 2,
+          "verse": 1,
+          "juz": 1,
+          "surahNameId": "Al-Baqarah",
+          "surahNameArabic": "البقرة"
+        },
+        "end": {
+          "page": 5,
+          "surah": 2,
+          "verse": 40,
+          "juz": 1,
+          "surahNameId": "Al-Baqarah",
+          "surahNameArabic": "البقرة"
+        },
         "verseCount": 40,
         "status": "taken",
         "member": { "id": "u-1", "name": "Kamu", "image": null },
@@ -582,8 +637,22 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail.
         "date": "2026-09-13",
         "timeRange": "05:00 – 14:00",
         "verseRange": "Al-Baqarah 41 – 60",
-        "start": { "page": 5, "surah": 2, "verse": 41, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
-        "end": { "page": 7, "surah": 2, "verse": 60, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
+        "start": {
+          "page": 5,
+          "surah": 2,
+          "verse": 41,
+          "juz": 1,
+          "surahNameId": "Al-Baqarah",
+          "surahNameArabic": "البقرة"
+        },
+        "end": {
+          "page": 7,
+          "surah": 2,
+          "verse": 60,
+          "juz": 1,
+          "surahNameId": "Al-Baqarah",
+          "surahNameArabic": "البقرة"
+        },
         "verseCount": 20,
         "status": "taken",
         "member": { "id": "u-1", "name": "Kamu", "image": null },
@@ -598,12 +667,12 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail.
 
 **Tiga sumber porsi di Detail:**
 
-| Field            | Isi                                                                                       | Dipakai layar Detail untuk                                                       |
-| ---------------- | ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `relaySlots`     | **Potongan** giliran **orang lain** hari ini + giliran (siapa pun, termasuk pemanggil) di hari berikutnya, urut kronologis (mis. total ~5). Porsi pemanggil hari ini & yang lewat tenggat **tidak** di sini — itu `mySlots`. | Daftar **"Giliran berikutnya" (giliran grup)**. |
-| `mySlots`        | **Array `RelaySlot`** — giliran pemanggil dengan `date <= hari ini` yang **belum tuntas** (termasuk porsi pinjaman lewat tenggat). Porsi `done` **tidak** ikut. Urut tanggal menaik (paling terlambat lebih dulu). `[]` bila tak ada (termasuk saat lobby). | **Kartu "Giliranku"** — render satu kartu per entri; entri pertama = paling mendesak. |
-| `openRelayCount` | Angka porsi terbuka yang **bisa dibantu pemanggil** (mis. `7`) — terbuka, **kecuali** porsi **lampau** yang masih dipegang pemanggil sendiri (sudah ada di `mySlots`). Porsi lampau tanpa pemegang / milik anggota lain tetap dihitung. Bisa berbeda antar anggota. | Badge jumlah di label "Bagian terbuka". Selalu sama dengan `pagination.totalItems` dari §6.4 `?status=open`. |
-| `canRegenerateRelay` | bool. `true` hanya bila pemanggil **host**, grup **sudah berjalan**, **dan** ada porsi terbuka di tanggal **> hari ini** (zona host). Selain itu `false` (termasuk semua anggota non-host & lobby). | Show/hide tombol **"Susun ulang"** (§6.6b). `true` ⇒ aksi benar-benar menyusun ulang, bukan no-op. |
+| Field                | Isi                                                                                                                                                                                                                                                                 | Dipakai layar Detail untuk                                                                                   |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `relaySlots`         | **Potongan** giliran **orang lain** hari ini + giliran (siapa pun, termasuk pemanggil) di hari berikutnya, urut kronologis (mis. total ~5). Porsi pemanggil hari ini & yang lewat tenggat **tidak** di sini — itu `mySlots`.                                        | Daftar **"Giliran berikutnya" (giliran grup)**.                                                              |
+| `mySlots`            | **Array `RelaySlot`** — giliran pemanggil dengan `date <= hari ini` yang **belum tuntas** (termasuk porsi pinjaman lewat tenggat). Porsi `done` **tidak** ikut. Urut tanggal menaik (paling terlambat lebih dulu). `[]` bila tak ada (termasuk saat lobby).         | **Kartu "Giliranku"** — render satu kartu per entri; entri pertama = paling mendesak.                        |
+| `openRelayCount`     | Angka porsi terbuka yang **bisa dibantu pemanggil** (mis. `7`) — terbuka, **kecuali** porsi **lampau** yang masih dipegang pemanggil sendiri (sudah ada di `mySlots`). Porsi lampau tanpa pemegang / milik anggota lain tetap dihitung. Bisa berbeda antar anggota. | Badge jumlah di label "Bagian terbuka". Selalu sama dengan `pagination.totalItems` dari §6.4 `?status=open`. |
+| `canRegenerateRelay` | bool. `true` hanya bila pemanggil **host**, grup **sudah berjalan**, **dan** ada porsi terbuka di tanggal **> hari ini** (zona host). Selain itu `false` (termasuk semua anggota non-host & lobby).                                                                 | Show/hide tombol **"Susun ulang"** (§6.6b). `true` ⇒ aksi benar-benar menyusun ulang, bukan no-op.           |
 
 > **`mySlots` selalu hadir sebagai array** (tak pernah `null`; `[]` bila kosong). Porsi **mendatang** (`date > hari ini`) **tidak** ikut di sini — porsi pemanggil yang akan datang tetap muncul di `relaySlots`.
 >
@@ -623,13 +692,13 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail.
 
 **Aturan payload:**
 
-| Field            | Grup berjalan (`isStarted:true`) | Ruang tunggu (`isStarted:false`)            |
-| ---------------- | -------------------------------- | ------------------------------------------- |
-| `relaySlots`     | potongan giliran                 | `[]`                                        |
-| `mySlots`        | giliran pemanggil belum tuntas (termasuk lewat tenggat), urut menaik (`done` tak pernah ikut); `[]` bila tak ada | `[]`                            |
-| `openRelayCount` | total terbuka (`0` bila tak ada) | `0`                                         |
-| `canRegenerateRelay` | host **dan** ada porsi terbuka di hari-hari mendatang | `false` |
-| `group.members`  | daftar anggota (penuh)           | anggota yang sudah bergabung (roster lobby) |
+| Field                | Grup berjalan (`isStarted:true`)                                                                                 | Ruang tunggu (`isStarted:false`)            |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| `relaySlots`         | potongan giliran                                                                                                 | `[]`                                        |
+| `mySlots`            | giliran pemanggil belum tuntas (termasuk lewat tenggat), urut menaik (`done` tak pernah ikut); `[]` bila tak ada | `[]`                                        |
+| `openRelayCount`     | total terbuka (`0` bila tak ada)                                                                                 | `0`                                         |
+| `canRegenerateRelay` | host **dan** ada porsi terbuka di hari-hari mendatang                                                            | `false`                                     |
+| `group.members`      | daftar anggota (penuh)                                                                                           | anggota yang sudah bergabung (roster lobby) |
 
 > **Catatan klien:** porsi terbuka bisa muncul di "Giliran berikutnya"; klien menyaringnya agar tidak dobel. **Papan giliran penuh & bagian terbuka** diambil terpisah & berpaginasi (§6.4).
 >
@@ -645,14 +714,14 @@ Sumber **papan penuh** — detail grup hanya kirim potongan (§6.3).
 
 **Query:**
 
-| Param    | Default  | Catatan                                                                                             |
-| -------- | -------- | --------------------------------------------------------------------------------------------------- |
-| `page`   | `1`      | Halaman (1-based).                                                                                  |
-| `limit`  | `20`     | Jumlah per halaman; maksimum 50 (dijepit bila lebih).                                                |
+| Param    | Default  | Catatan                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| -------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `page`   | `1`      | Halaman (1-based).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `limit`  | `20`     | Jumlah per halaman; maksimum 50 (dijepit bila lebih).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `status` | `all`    | Filter opsional: `scheduled` \| `taken` \| `done` \| `missed` \| `open` (porsi terbuka) \| `all`. `open` difilter **di query** (`open_for_relay`), bukan setelah fetch — agar satu halaman berisi porsi terbuka saja dan `totalItems` akurat. **Khusus `open`:** porsi **lampau** (`scheduled_date` < hari ini, zona host) yang **masih dipegang pemanggil** dilewati dari hasil **dan** `totalItems` — ia sudah tampil di "Giliranku", jadi tak perlu dibantu sendiri. Porsi lampau **tanpa pemegang** atau milik **anggota lain** tetap tampil (merekalah yang bisa membantunya). Hanya berlaku saat `status=open`. |
-| `date`   | —        | Opsional. `YYYY-MM-DD` untuk lompat ke satu hari, atau **`today`** = hari ini menurut **zona host** (server yang resolve; klien tak perlu tahu TZ grup). |
-| `mine`   | `false`  | `true` = hanya giliran yang **masih dipegang pemanggil** (`assigneeId` = pemanggil). Porsi yang sudah dilepas/di-relay ke orang lain tak ikut. |
-| `sort`   | `oldest` | `oldest` = terlama → terbaru (bawaan). `newest` = terbaru → terlama.                                 |
+| `date`   | —        | Opsional. `YYYY-MM-DD` untuk lompat ke satu hari, atau **`today`** = hari ini menurut **zona host** (server yang resolve; klien tak perlu tahu TZ grup).                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `mine`   | `false`  | `true` = hanya giliran yang **masih dipegang pemanggil** (`assigneeId` = pemanggil). Porsi yang sudah dilepas/di-relay ke orang lain tak ikut.                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `sort`   | `oldest` | `oldest` = terlama → terbaru (bawaan). `newest` = terbaru → terlama.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 
 > **Filter dapat digabung (AND).** Contoh: `?date=today&mine=true&sort=newest` = giliran hari ini milik pemanggil, terbaru dulu. Tanpa param apa pun, respons **persis** seperti sebelumnya.
 
@@ -662,8 +731,16 @@ Sumber **papan penuh** — detail grup hanya kirim potongan (§6.3).
 {
   "code": "200",
   "message": "success",
-  "data": [ { "id": "slot-1", "dayNumber": 1, "date": "2026-09-12", "...": "..." } ],
-  "pagination": { "page": 1, "limit": 20, "totalItems": 63, "totalPages": 4, "hasNextPage": true },
+  "data": [
+    { "id": "slot-1", "dayNumber": 1, "date": "2026-09-12", "...": "..." }
+  ],
+  "pagination": {
+    "page": 1,
+    "limit": 20,
+    "totalItems": 63,
+    "totalPages": 4,
+    "hasNextPage": true
+  },
   "summary": { "totalSlots": 63, "doneSlots": 20, "openSlots": 7 }
 }
 ```
@@ -691,13 +768,13 @@ Sumber **papan penuh** — detail grup hanya kirim potongan (§6.3).
 
 **Aturan start (pending & jadwal):**
 
-| Keadaan | `{}` | `{"startNow":true}` | `{"force":true}` |
-| --- | --- | --- | --- |
-| `startDate` depan, tanpa pending | `409 GROUP_START_LOCKED` | **mulai** | `409 GROUP_START_LOCKED` |
-| `startDate` depan, ada pending | `409 GROUP_START_LOCKED` | `409 GROUP_MEMBERS_PENDING` | `409 GROUP_START_LOCKED` |
-| Tak terkunci, tanpa pending | mulai | mulai (diabaikan) | mulai |
-| Tak terkunci, ada pending | `409 GROUP_MEMBERS_PENDING` | `409 GROUP_MEMBERS_PENDING` | mulai (drop pending) |
-| Sudah berjalan | `409 GROUP_ALREADY_STARTED` | idem | idem |
+| Keadaan                          | `{}`                        | `{"startNow":true}`         | `{"force":true}`         |
+| -------------------------------- | --------------------------- | --------------------------- | ------------------------ |
+| `startDate` depan, tanpa pending | `409 GROUP_START_LOCKED`    | **mulai**                   | `409 GROUP_START_LOCKED` |
+| `startDate` depan, ada pending   | `409 GROUP_START_LOCKED`    | `409 GROUP_MEMBERS_PENDING` | `409 GROUP_START_LOCKED` |
+| Tak terkunci, tanpa pending      | mulai                       | mulai (diabaikan)           | mulai                    |
+| Tak terkunci, ada pending        | `409 GROUP_MEMBERS_PENDING` | `409 GROUP_MEMBERS_PENDING` | mulai (drop pending)     |
+| Sudah berjalan                   | `409 GROUP_ALREADY_STARTED` | idem                        | idem                     |
 
 > **`startNow` menggeser `start_date` ke hari ini.** Porsi dibagi dari hari berjalan (bukan tanggal jadwal yang dibatalkan), dan **window join 7 hari ikut bergeser** (§6.7) — konsisten, sebab grup benar-benar mulai hari ini. `startNow` sengaja **tidak** mengabaikan pending: host tetap harus memutuskan sadar lewat `force`.
 
@@ -774,7 +851,7 @@ Sumber **papan penuh** — detail grup hanya kirim potongan (§6.3).
   "message": "success",
   "data": {
     "code": "A2B3C4",
-    "inviteLink": "https://qurafy.app/join/A2B3C4",
+    "inviteLink": "https://qurafy.site/join/A2B3C4",
     "isClosed": false,
     "closedAt": null,
     "validUntil": "2026-09-20T14:00:00Z",
@@ -783,13 +860,13 @@ Sumber **papan penuh** — detail grup hanya kirim potongan (§6.3).
 }
 ```
 
-| Field        | Catatan                                                                                              |
-| ------------ | ---------------------------------------------------------------------------------------------------- |
-| `code`       | Kode unik undangan, **6 karakter** base32 tanpa prefix (mis. `A2B3C4`). Alfabet tanpa `I/O/0/1`.     |
-| `inviteLink` | Tautan yang di-QR-kan & dibagikan.                                                                   |
-| `isClosed`   | `true` = host sudah menekan "Stop undangan". **Grup tetap jalan**; hanya penerimaan anggota ditutup. |
+| Field        | Catatan                                                                                                                                                                                                                                                                                                            |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `code`       | Kode unik undangan, **6 karakter** base32 tanpa prefix (mis. `A2B3C4`). Alfabet tanpa `I/O/0/1`.                                                                                                                                                                                                                   |
+| `inviteLink` | Tautan yang di-QR-kan & dibagikan.                                                                                                                                                                                                                                                                                 |
+| `isClosed`   | `true` = host sudah menekan "Stop undangan". **Grup tetap jalan**; hanya penerimaan anggota ditutup.                                                                                                                                                                                                               |
 | `validUntil` | Batas undangan = akhir hari ke-7 sejak `startDate` grup (lihat §10 butir 1). **Dihitung live dari `start_date`**, bukan dibaca dari kolom `group_invites.expires_at` (kolom itu snapshot yang ditulis saat undangan dibuat — sebelum `start_date` final ditetapkan saat grup start — sehingga tak bisa dipercaya). |
-| `isActive`   | **Otoritas tunggal untuk tombol share.** `true` = bisa dipakai join sekarang: tidak `isClosed`, window 7 hari belum lewat, dan grup masih menerima anggota (`completed`/`archived` ditolak). Dihitung dari predikat yang sama dengan penegakan join; mobile tak perlu menghitung tanggal sendiri. |
+| `isActive`   | **Otoritas tunggal untuk tombol share.** `true` = bisa dipakai join sekarang: tidak `isClosed`, window 7 hari belum lewat, dan grup masih menerima anggota (`completed`/`archived` ditolak). Dihitung dari predikat yang sama dengan penegakan join; mobile tak perlu menghitung tanggal sendiri.                  |
 
 **Stop undangan:** `POST /groups/{groupId}/invite/close` → `data` = objek undangan dengan `isClosed:true`, `closedAt` terisi. **Jangan** ubah `isStarted`.
 
@@ -807,10 +884,10 @@ Sumber **papan penuh** — detail grup hanya kirim potongan (§6.3).
 { "code": "A2B3C4", "personalPlanAction": "keep" }
 ```
 
-| Field                | Catatan                                                                                                                                                                    |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `code`               | Kode dari deep link / tempel manual.                                                                                                                                       |
-| `personalPlanAction` | `keep` (bawaan) \| `pause`. Muncul hanya bila pengguna punya rencana pribadi aktif. `pause` memakai kuota jeda paket (`BR-PAUSE`, `BR-GROUP-13`).                          |
+| Field                | Catatan                                                                                                                                           |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `code`               | Kode dari deep link / tempel manual.                                                                                                              |
+| `personalPlanAction` | `keep` (bawaan) \| `pause`. Muncul hanya bila pengguna punya rencana pribadi aktif. `pause` memakai kuota jeda paket (`BR-PAUSE`, `BR-GROUP-13`). |
 
 **Response `200`:** `data` = `Group` yang diikuti.
 
@@ -924,11 +1001,25 @@ Dipakai layar **Analitik grup** — dibuka dari Detail ("Perjalanan grup" → "A
     ],
     "slots": { "done": 18, "taken": 2, "scheduled": 9, "missed": 3, "open": 2 },
     "contributions": [
-      { "member": { "id": "m-1", "name": "Kamu", "hasConsent": true, "...": "..." }, "portionsDone": 5, "portionsTaken": 6 }
+      {
+        "member": {
+          "id": "m-1",
+          "name": "Kamu",
+          "hasConsent": true,
+          "...": "..."
+        },
+        "portionsDone": 5,
+        "portionsTaken": 6
+      }
     ],
     "memberDetails": [
       {
-        "member": { "id": "m-1", "name": "Kamu", "hasConsent": true, "...": "..." },
+        "member": {
+          "id": "m-1",
+          "name": "Kamu",
+          "hasConsent": true,
+          "...": "..."
+        },
         "portionsDone": 5,
         "portionsTaken": 6,
         "versesRead": 100,
@@ -936,8 +1027,22 @@ Dipakai layar **Analitik grup** — dibuka dari Detail ("Perjalanan grup" → "A
           {
             "id": "slot-3",
             "verseRange": "Al-Baqarah 41 – 60",
-            "start": { "page": 5, "surah": 2, "verse": 41, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
-            "end": { "page": 7, "surah": 2, "verse": 60, "juz": 1, "surahNameId": "Al-Baqarah", "surahNameArabic": "البقرة" },
+            "start": {
+              "page": 5,
+              "surah": 2,
+              "verse": 41,
+              "juz": 1,
+              "surahNameId": "Al-Baqarah",
+              "surahNameArabic": "البقرة"
+            },
+            "end": {
+              "page": 7,
+              "surah": 2,
+              "verse": 60,
+              "juz": 1,
+              "surahNameId": "Al-Baqarah",
+              "surahNameArabic": "البقرة"
+            },
             "verseCount": 20,
             "status": "taken",
             "date": "2026-10-06",
@@ -946,7 +1051,12 @@ Dipakai layar **Analitik grup** — dibuka dari Detail ("Perjalanan grup" → "A
         ]
       },
       {
-        "member": { "id": "m-4", "name": "Nadia", "hasConsent": false, "...": "..." },
+        "member": {
+          "id": "m-4",
+          "name": "Nadia",
+          "hasConsent": false,
+          "...": "..."
+        },
         "portionsDone": 0,
         "portionsTaken": 0,
         "versesRead": 0,
@@ -996,7 +1106,9 @@ Dipimpin tab **"Bareng"**: daftar grup yang pernah/sedang diikuti pemanggil **se
         "isArchived": true,
         "isHost": true,
         "isStarted": true,
-        "members": [ { "id": "m-1", "name": "Kamu", "hasConsent": true, "...": "..." } ]
+        "members": [
+          { "id": "m-1", "name": "Kamu", "hasConsent": true, "...": "..." }
+        ]
       },
       "status": "completed",
       "portionsDone": 30,
@@ -1026,12 +1138,27 @@ Dipakai layar **Detail riwayat**: nama, label status, progres akhir, aksi "Lihat
   "message": "success",
   "data": {
     "group": {
-      "id": "grp-ramadhan-2025", "name": "Khatam Ramadhan 2025", "memberCount": 6, "...": "...",
+      "id": "grp-ramadhan-2025",
+      "name": "Khatam Ramadhan 2025",
+      "memberCount": 6,
+      "...": "...",
       "members": [
-        { "id": "m-1", "name": "Kamu", "isHost": true, "isMe": true, "hasConsent": true, "progressPercent": 100 }
+        {
+          "id": "m-1",
+          "name": "Kamu",
+          "isHost": true,
+          "isMe": true,
+          "hasConsent": true,
+          "progressPercent": 100
+        }
       ]
     },
-    "summary": { "status": "completed", "portionsDone": 30, "portionsTotal": 30, "memberCount": 6 }
+    "summary": {
+      "status": "completed",
+      "portionsDone": 30,
+      "portionsTotal": 30,
+      "memberCount": 6
+    }
   }
 }
 ```
@@ -1044,7 +1171,7 @@ Dipakai layar **Detail riwayat**: nama, label status, progres akhir, aksi "Lihat
 
 ### 6.17 Undangan pending — diundang lalu Terima/Tolak
 
-Undangan manual host (§6.2 `inviteUserIds`) **tidak** langsung menjadikan orang sebagai anggota. Ia masuk sebagai baris **`pending`**: host menunggu yang bersangkutan menekan **Terima** di layarnya sendiri. Ini memisahkan *"diundang"* dari *"bergabung"*.
+Undangan manual host (§6.2 `inviteUserIds`) **tidak** langsung menjadikan orang sebagai anggota. Ia masuk sebagai baris **`pending`**: host menunggu yang bersangkutan menekan **Terima** di layarnya sendiri. Ini memisahkan _"diundang"_ dari _"bergabung"_.
 
 **Mengapa begini.** Host bisa salah memilih orang; alur lama membuat orang itu seketika jadi anggota (dan langsung kebagian porsi). Pending memberi orang yang diundang hak memutuskan, dan menahan pembagian porsi sampai komposisi benar-benar pasti.
 
@@ -1054,28 +1181,34 @@ Undangan manual host (§6.2 `inviteUserIds`) **tidak** langsung menjadikan orang
 - **Pending TIDAK memesan slot.** Kapasitas baru dicek saat Terima; kalau saat itu grup sudah penuh, Terima ditolak `GROUP_FULL` (siapa cepat, dia dapat). Pending tidak pernah "mengunci" slot.
 - **Tampil di roster host** dengan `membershipStatus:"pending"`, `progressPercent:null` — supaya host tahu undangan sudah terkirim tapi belum diterima.
 - **Satu grup aktif per pengguna** tetap berlaku. Terima saat sudah aktif di grup lain → `ALREADY_IN_ACTIVE_GROUP`.
-- **Kedaluwarsa 7 hari.** Undangan lewat 7 hari sejak dikirim dianggap hilang — dihitung *malas* (saat daftar dibaca / saat Terima), tanpa perlu scheduler. Berlaku **7 hari sejak `invitedAt`** (kapan undangan dikirim), bukan sejak `startDate` grup.
+- **Kedaluwarsa 7 hari.** Undangan lewat 7 hari sejak dikirim dianggap hilang — dihitung _malas_ (saat daftar dibaca / saat Terima), tanpa perlu scheduler. Berlaku **7 hari sejak `invitedAt`** (kapan undangan dikirim), bukan sejak `startDate` grup.
 - **Terima juga tunduk pada window join grup.** Selain TTL undangan di atas, Terima ditolak `INVITE_CLOSED` bila **window join grup sudah lewat** (`startDate + 7 hari`, §5.2) atau grup sudah `completed`/`archived`. Tanpa ini, undangan pending jadi jalur pintas menyusupkan anggota setelah komposisi terkunci. Urutan alasan: grup tutup → undangan hilang/kedaluwarsa (`INVITATION_NOT_FOUND`) → window lewat (`INVITE_CLOSED`).
   > **Dua jam yang berbeda, jangan tertukar.** TTL undangan pending bertitik nol `invitedAt`; window join bertitik nol `startDate` grup. Karena itu undangan pending yang dikirim mendekati akhir window akan kedaluwarsa **lebih dulu** oleh window, walau `expiresAt` di `/groups/invitations` masih jauh. Yang mengikat adalah **yang lebih dulu tercapai**.
 - **Join via kode lebih dulu** bila pemanggil sudah punya undangan pending untuk grup itu: `POST /groups/join` (§6.8) mengangkat baris pending yang sama jadi aktif, bukan membuat baris kedua.
 
 **Endpoint:**
 
-| Method | Path | Auth | Sukses |
-| ------ | ---- | ---- | ------ |
-| `GET`  | `/groups/invitations` | Bearer | `200` (`[]` bila kosong) |
-| `POST` | `/groups/{groupId}/invitations/accept` | Bearer (penerima) | `200` (`Group`) |
-| `POST` | `/groups/{groupId}/invitations/reject` | Bearer (penerima) | `204` |
+| Method | Path                                   | Auth              | Sukses                   |
+| ------ | -------------------------------------- | ----------------- | ------------------------ |
+| `GET`  | `/groups/invitations`                  | Bearer            | `200` (`[]` bila kosong) |
+| `POST` | `/groups/{groupId}/invitations/accept` | Bearer (penerima) | `200` (`Group`)          |
+| `POST` | `/groups/{groupId}/invitations/reject` | Bearer (penerima) | `204`                    |
 
 ```json
 // GET /groups/invitations
 {
-  "code": "200", "message": "success",
+  "code": "200",
+  "message": "success",
   "data": [
     {
-      "groupId": "grp-estafet-1", "groupName": "Khatam Keluarga", "mode": "estafet",
-      "targetDate": "2026-10-06", "hostId": "u-host", "hostName": "Fahmi",
-      "invitedAt": "2026-09-12T08:00:00Z", "expiresAt": "2026-09-19T08:00:00Z"
+      "groupId": "grp-estafet-1",
+      "groupName": "Khatam Keluarga",
+      "mode": "estafet",
+      "targetDate": "2026-10-06",
+      "hostId": "u-host",
+      "hostName": "Fahmi",
+      "invitedAt": "2026-09-12T08:00:00Z",
+      "expiresAt": "2026-09-19T08:00:00Z"
     }
   ]
 }
@@ -1091,32 +1224,32 @@ Undangan manual host (§6.2 `inviteUserIds`) **tidak** langsung menjadikan orang
 
 Kode error **diselaraskan dengan mapping error UI** (kode Flutter sudah memakai kode ini).
 
-| Code                        | HTTP | Kapan                                                  |
-| --------------------------- | ---- | ------------------------------------------------------ |
-| `GROUP_NOT_FOUND`           | 404  | `groupId` tak ada.                                     |
-| `GROUP_NOT_MEMBER`          | 403  | Pemanggil bukan anggota.                               |
-| `GROUP_HOST_ONLY`           | 403  | Aksi host dijalankan non-host.                         |
-| `GROUP_ALREADY_STARTED`     | 409  | Start grup yang sudah jalan.                           |
-| `GROUP_START_LOCKED`        | 409  | Start manual saat `startDate` masih di depan (grup berjadwal mulai otomatis). |
+| Code                        | HTTP | Kapan                                                                                                                                |
+| --------------------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `GROUP_NOT_FOUND`           | 404  | `groupId` tak ada.                                                                                                                   |
+| `GROUP_NOT_MEMBER`          | 403  | Pemanggil bukan anggota.                                                                                                             |
+| `GROUP_HOST_ONLY`           | 403  | Aksi host dijalankan non-host.                                                                                                       |
+| `GROUP_ALREADY_STARTED`     | 409  | Start grup yang sudah jalan.                                                                                                         |
+| `GROUP_START_LOCKED`        | 409  | Start manual saat `startDate` masih di depan (grup berjadwal mulai otomatis).                                                        |
 | `GROUP_MEMBERS_PENDING`     | 409  | Start saat masih ada anggota belum ACC; `data.pendingMembers` memuat daftarnya. Ulangi dengan `force:true` untuk menjatuhkan mereka. |
-| `GROUP_NOT_ARCHIVED`        | 409  | Restore grup yang tidak arsip.                         |
-| `GROUP_NAME_REQUIRED`       | 422  | Nama kosong.                                           |
-| `GROUP_START_DATE_INVALID`  | 422  | `startDate` lampau, atau tidak lebih awal dari `targetDate`. |
-| `GROUP_TARGET_DATE_INVALID` | 422  | Tanggal target invalid/lewat.                          |
-| `GROUP_MODE_UNSUPPORTED`    | 422  | Mode selain `estafet` (mode `bersama` belum didukung). |
-| `GROUP_EMPTY`               | 422  | Start grup tanpa anggota minimum.                      |
-| `GROUP_HOST_LIMIT_EXCEEDED` | 422  | Host melebihi kuota grup paketnya (Free: 1 grup).      |
-| `GROUP_FULL`                | 409  | Melebihi kapasitas (Free 5 / Pro 50).                  |
-| `INVITE_CODE_NOT_FOUND`     | 404  | Kode undangan tak dikenal.                             |
-| `INVITE_CLOSED`             | 409  | Undangan ditutup host / window join lewat.             |
-| `INVITE_WINDOW_EXPIRED`     | 409  | Lewat masa berlaku.                                    |
-| `INVITE_ALREADY_CLOSED`     | 409  | Stop ulang undangan yang sudah tutup.                  |
-| `INVITATION_NOT_FOUND`      | 404  | Tak ada undangan pending (belum diundang / diterima / ditolak / kedaluwarsa). |
-| `ALREADY_IN_ACTIVE_GROUP`   | 409  | Terima undangan saat sudah aktif di grup lain.         |
-| `RELAY_SLOT_ALREADY_TAKEN`  | 409  | Porsi sudah dipegang.                                  |
-| `RELAY_SLOT_NOT_OPEN`       | 409  | Porsi tidak terbuka untuk relay.                       |
-| `NOT_GROUP_PARTICIPANT`     | 403  | Grup yang diminta bukan bagian dari riwayat pemanggil. |
-| `PAUSE_QUOTA_EXCEEDED`      | 422  | Gabung dengan `pause` melebihi kuota jeda.             |
+| `GROUP_NOT_ARCHIVED`        | 409  | Restore grup yang tidak arsip.                                                                                                       |
+| `GROUP_NAME_REQUIRED`       | 422  | Nama kosong.                                                                                                                         |
+| `GROUP_START_DATE_INVALID`  | 422  | `startDate` lampau, atau tidak lebih awal dari `targetDate`.                                                                         |
+| `GROUP_TARGET_DATE_INVALID` | 422  | Tanggal target invalid/lewat.                                                                                                        |
+| `GROUP_MODE_UNSUPPORTED`    | 422  | Mode selain `estafet` (mode `bersama` belum didukung).                                                                               |
+| `GROUP_EMPTY`               | 422  | Start grup tanpa anggota minimum.                                                                                                    |
+| `GROUP_HOST_LIMIT_EXCEEDED` | 422  | Host melebihi kuota grup paketnya (Free: 1 grup).                                                                                    |
+| `GROUP_FULL`                | 409  | Melebihi kapasitas (Free 5 / Pro 50).                                                                                                |
+| `INVITE_CODE_NOT_FOUND`     | 404  | Kode undangan tak dikenal.                                                                                                           |
+| `INVITE_CLOSED`             | 409  | Undangan ditutup host / window join lewat.                                                                                           |
+| `INVITE_WINDOW_EXPIRED`     | 409  | Lewat masa berlaku.                                                                                                                  |
+| `INVITE_ALREADY_CLOSED`     | 409  | Stop ulang undangan yang sudah tutup.                                                                                                |
+| `INVITATION_NOT_FOUND`      | 404  | Tak ada undangan pending (belum diundang / diterima / ditolak / kedaluwarsa).                                                        |
+| `ALREADY_IN_ACTIVE_GROUP`   | 409  | Terima undangan saat sudah aktif di grup lain.                                                                                       |
+| `RELAY_SLOT_ALREADY_TAKEN`  | 409  | Porsi sudah dipegang.                                                                                                                |
+| `RELAY_SLOT_NOT_OPEN`       | 409  | Porsi tidak terbuka untuk relay.                                                                                                     |
+| `NOT_GROUP_PARTICIPANT`     | 403  | Grup yang diminta bukan bagian dari riwayat pemanggil.                                                                               |
+| `PAUSE_QUOTA_EXCEEDED`      | 422  | Gabung dengan `pause` melebihi kuota jeda.                                                                                           |
 
 Sentinel baru yang perlu ditambahkan di `pkg/apperror/errors.go`:
 
@@ -1252,7 +1385,7 @@ CREATE TABLE group_invites (
 
 > **Satu grup aktif per pengguna:** `GET /groups/me` mengembalikan satu objek atau `null`. Ditegakkan partial unique index `uq_group_members_one_active`. Riwayat grup lain (sudah keluar/selesai/arsip) muncul lewat `GET /groups/history`.
 
-> **`VersePosition`:** kolom `start_surah`/`start_ayah`/`end_surah`/`end_ayah` dikonversi ke objek `start`/`end` saat serialisasi, dengan `surahNameId`/`surahNameArabic`/`juz`/`page` di-*lookup* dari `pkg/quran`.
+> **`VersePosition`:** kolom `start_surah`/`start_ayah`/`end_surah`/`end_ayah` dikonversi ke objek `start`/`end` saat serialisasi, dengan `surahNameId`/`surahNameArabic`/`juz`/`page` di-_lookup_ dari `pkg/quran`.
 
 > **Token undangan:** 32 byte acak URL-safe (43 karakter base64url), **multi-pakai**, masa berlaku mengikuti `start_date` grup + 7 hari; hanya hash (`token_hash`) yang disimpan (§10 butir 4). Field `code` adalah kode tampil (**6 karakter base32 tanpa prefix**) yang dipakai di QR/tautan dan join.
 
@@ -1267,12 +1400,14 @@ CREATE TABLE group_invites (
 > **Satu-satunya penulis status `done` (`BR-GROUP-11`) — TERIMPLEMENTASI:** `POST /khatam/groups/{groupId}/sessions` (api-contract §3.20.20). Sesi baca tervalidasi yang menutup **seluruh** ayat porsi memanggil `MarkRelaySlotDone` (atomik, idempoten), sehingga `collectiveProgressPercent` grup bergerak. Sebelum ini tak ada query yang menulis `done`, sehingga progres grup selalu 0%.
 >
 > **`resumeFrom` pada `RelaySlot` — TERIMPLEMENTASI:** porsi bisa dibaca bertahap (banyak sesi), dan aturan kelanjutan sudah ditegakkan server (`start` tak boleh mundur dari akhir sesi sebelumnya → `422`). Namun klien tak punya cara **membaca** sampai ayat berapa sudah dibaca, sehingga layar baca harus menebak atau menunggu error. Field `resumeFrom` menutup celah itu: berisi **ujung sesi terjauh + 1 ayat** (bentuk `VersePosition`, sama seperti `start`/`end`), siap dikirim balik sebagai `start` sesi berikutnya.
-> - **Hanya diisi untuk porsi MILIK pemanggil (`isMe:true`)**, dan hanya saat `status` `scheduled`/`taken`/`missed`. Nilai `null` untuk porsi orang lain, porsi yang belum pernah dibaca, dan porsi `done` — supaya progres bacaan anggota tak bocor ke anggota lain (papan giliran hanya membawa *siapa* memegang porsi, bukan seberapa jauh ia membaca). `missed` disertakan karena porsi lewat tenggat masih dipegang pemilik aslinya dan boleh dituntaskan lewat POST sesi.
+>
+> - **Hanya diisi untuk porsi MILIK pemanggil (`isMe:true`)**, dan hanya saat `status` `scheduled`/`taken`/`missed`. Nilai `null` untuk porsi orang lain, porsi yang belum pernah dibaca, dan porsi `done` — supaya progres bacaan anggota tak bocor ke anggota lain (papan giliran hanya membawa _siapa_ memegang porsi, bukan seberapa jauh ia membaca). `missed` disertakan karena porsi lewat tenggat masih dipegang pemilik aslinya dan boleh dituntaskan lewat POST sesi.
 > - **Definisi "sudah sampai mana" dipakai bersama:** ujung **terjauh** (bukan sesi terakhir), persis pola validasi kelanjutan di `CreateGroupSession`; jadi `resumeFrom` yang dipakai sebagai `start` **selalu diterima** server.
 > - Muncul di semua respons yang memuat `RelaySlot`: §3.20.3 Detail, §3.20.4 papan, §3.20.6 take (`null` — porsi baru, belum ada sesi), §3.20.20 catat sesi.
 > - **Tanpa migrasi DB:** dihitung dari `reading_sessions` yang sudah ada, lewat `sessionReader` yang memuat sesi grup **sekali** per request (`FindByGroup`) lalu membaginya per porsi di memori — bukan `FindBySlot` per porsi, jadi tak ada N+1 di papan berpaginasi.
 
 > **`RelaySlot.sessionSummary` — TERIMPLEMENTASI.** Setiap `RelaySlot` (§3.20.3 Detail, §3.20.4 papan, §3.20.20 catat sesi) membawa ringkasan sesi **PORSI** berbentuk `{sessionCount, totalDuration, lastReadPosition, resumePosition}` — sengaja meniru `sessionSummary` khatam personal agar klien memakai satu tipe & parser.
+>
 > - **`lastReadPosition`** = `end` sesi **terakhir** yang berakhir (posisi terakhir yang disentuh).
 > - **`resumePosition`** = ayat setelah ujung **TERJAUH** — rumus yang **sama** dengan `resumeFrom` (keduanya memanggil `resumeFromFor`, satu definisi untuk seluruh sistem). Kedua field ini sengaja berbeda maksud; jangan disamakan.
 > - **Nullability `resumePosition`:** `null` bila porsi **bukan milik pemanggil**, porsi `done`, belum ada sesi berakhir, atau sudah sampai ayat terakhir Al-Qur'an.
@@ -1285,15 +1420,16 @@ CREATE TABLE group_invites (
 
 > **Hapus grup: apa yang ikut hilang & apa yang tetap (`DELETE /groups/{id}`, host saja) — TERIMPLEMENTASI.** Host bisa menghapus grup pada status apa pun (lobby/berjalan/arsip/selesai). Ini **hard delete**, jadi tidak semua data setara perlakuannya — perbedaan ini disengaja, bukan cacat:
 >
-> | Data | Saat grup dihapus | Sebab |
-> | --- | --- | --- |
-> | `group_members`, `group_relay_slots`, `group_invites` | **Hilang** | FK `ON DELETE CASCADE` ke `khatam_groups(id)` |
-> | `reading_sessions` `scope='group'` (sesi baca grup) | **Hilang** | FK `ON DELETE CASCADE` ke `khatam_groups(id)` **dan** `group_relay_slots(id)` (migrasi `0031`) |
-> | `user_daily_reading_stats` (baris `scope='group'` **maupun** `'personal'`) | **Tetap** | Tabel hanya FK ke `users(id)` — **tak punya** `group_id`/`relay_slot_id` |
-> | `user_reading_streaks` (streak & total user) | **Tetap** | idem: terikat ke `users(id)` |
-> | Rencana khatam pribadi anggota | **Tetap** | Hard delete tidak memanggil seam jeda rencana pribadi |
+> | Data                                                                       | Saat grup dihapus | Sebab                                                                                          |
+> | -------------------------------------------------------------------------- | ----------------- | ---------------------------------------------------------------------------------------------- |
+> | `group_members`, `group_relay_slots`, `group_invites`                      | **Hilang**        | FK `ON DELETE CASCADE` ke `khatam_groups(id)`                                                  |
+> | `reading_sessions` `scope='group'` (sesi baca grup)                        | **Hilang**        | FK `ON DELETE CASCADE` ke `khatam_groups(id)` **dan** `group_relay_slots(id)` (migrasi `0031`) |
+> | `user_daily_reading_stats` (baris `scope='group'` **maupun** `'personal'`) | **Tetap**         | Tabel hanya FK ke `users(id)` — **tak punya** `group_id`/`relay_slot_id`                       |
+> | `user_reading_streaks` (streak & total user)                               | **Tetap**         | idem: terikat ke `users(id)`                                                                   |
+> | Rencana khatam pribadi anggota                                             | **Tetap**         | Hard delete tidak memanggil seam jeda rencana pribadi                                          |
 >
 > **Konsekuensinya (contoh alur yang benar):** A bergabung ke Grup A, menyelesaikan bacaannya, lalu Host A menghapus grup.
+>
 > - **Statistik A tetap ada.** Bacaan itu sudah ter-rollup ke `user_daily_reading_stats` A sebagai baris `scope='group'`, dan baris itu **tidak terikat** ke grup — jadi poin/kontribusi A untuk Grup A **tidak ikut terhapus**. Bar mingguan/bulanan A tetap menampilkan segmen grupnya, dan streak boleh tetap tersambung. Ini amanat `BR-GROUP-12`: bacaan grup adalah kontribusi historis user, bukan milik grup.
 > - **Sesi bacaan (detailnya) hilang.** `reading_sessions` ikut ter-cascade karena induknya (grup/porsi) sudah mati. Jadi agregat harian tetap ada, tetapi riwayat per-sesi (porsi mana, ayat berapa) tak bisa lagi ditelusuri.
 >
@@ -1323,7 +1459,7 @@ CREATE TABLE group_invites (
    - **Isolasi data (`BR-GROUP-12`):** sesi `scope = group` tidak masuk `GET /analytics` pribadi; sesi `scope = group` tetap ada setelah anggota keluar.
    - **Sesi baca grup (`BR-GROUP-11`):** catat sesi pada porsi sendiri; menutup **seluruh** ayat porsi → porsi `done` & `collectiveProgressPercent` bergerak (inilah penulis `done` satu-satunya); sesi parsial tetap `taken`; porsi orang lain → `NOT_YOUR_SLOT`; posisi di luar boundary → `422`; `start` mundur dari sesi sebelumnya → `422`; porsi sudah `done` → `RELAY_SLOT_ALREADY_DONE`; grup belum mulai → `GROUP_NOT_STARTED`; idempoten via `requestId`. Rollup ditulis `scope = group` **tanpa** menyentuh streak pribadi; bar analitik (personal+grup) bertumpuk pada hari yang sama.
    - **Perlakuan rencana pribadi (`BR-GROUP-13`):** join dengan `personalPlanAction: pause` menjeda plan pribadi **dan** menghitung kuota jeda paket; `keep` tidak mengubah plan pribadi.
-   - **Kuota & downgrade (`BR-GROUP-6`, `BR-GROUP-7`, `BR-GROUP-14`):** Free hanya boleh mengelola 1 grup (ke-2 → `GROUP_HOST_LIMIT_EXCEEDED`), kapasitas Free 5 / Pro 50 (ke-(cap+1) → `GROUP_FULL`). **Downgrade host Pro → Free = grandfather:** grup >1 tetap jalan (tak ada yang diarsipkan/dikeluarkan), pembuatan grup baru diblokir `GROUP_HOST_LIMIT_EXCEEDED`, dan *cap* anggota grup ber-anggota >5 terkunci di jumlah saat downgrade (anggota baru → `GROUP_FULL`).
+   - **Kuota & downgrade (`BR-GROUP-6`, `BR-GROUP-7`, `BR-GROUP-14`):** Free hanya boleh mengelola 1 grup (ke-2 → `GROUP_HOST_LIMIT_EXCEEDED`), kapasitas Free 5 / Pro 50 (ke-(cap+1) → `GROUP_FULL`). **Downgrade host Pro → Free = grandfather:** grup >1 tetap jalan (tak ada yang diarsipkan/dikeluarkan), pembuatan grup baru diblokir `GROUP_HOST_LIMIT_EXCEEDED`, dan _cap_ anggota grup ber-anggota >5 terkunci di jumlah saat downgrade (anggota baru → `GROUP_FULL`).
    - **Notifikasi (`BR-NOTIF-14`):** event grup masuk kategori `kelompok`, tunduk jam tenang & batas push, diatur lewat satu sakelar kategori `groupEnabled`; tidak ada notif yang menyoroti anggota tertinggal.
    - **Lintas:** race konkurensi cap (anggota ke-(cap+1) ditolak `GROUP_FULL`); mode `estafet` immutable setelah create; mode selain `estafet` ditolak `GROUP_MODE_UNSUPPORTED`; restore grup arsip (`BR-GROUP-9`) — job arsip 90 hari belum diimplementasikan.
 5. `make check` (format, vet, full test) hijau tanpa regresi.
@@ -1333,30 +1469,30 @@ CREATE TABLE group_invites (
 
 ## 10. Keputusan Final Parameter Teknis
 
-| #   | Parameter               | Keputusan                                                                                                                                                                        |
-| --- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | Error kuota host        | **Satu kode**: `GROUP_HOST_LIMIT_EXCEEDED` (422). `GROUP_KHATAM_HOST_PRO_REQUIRED` dipensiunkan/tidak dipakai untuk kasus ini                                                    |
-| 2   | Jendela slot jam        | **05:00–23:00** (18 jam), dibagi rata ke jumlah porsi hari itu (TZ host). Di luar jendela tidak ada giliran                                                                      |
-| 3   | Tenggat relay           | **Tepat akhir hari giliran** (23:59:59 TZ host). Langsung `open_for_relay = true`, tanpa kelonggaran                                                                              |
-| 4   | Kode & token undangan   | Kode tampil **6 karakter base32 tanpa prefix** (32⁶ ≈ 30 bit; `/join` diberi rate limiter ketat); token **32 byte acak URL-safe** (43 karakter base64url), **multi-pakai**, masa berlaku = **`start_date` grup + 7 hari**, disimpan sebagai hash (`token_hash`) |
-| 5   | Cache kuota host        | Pakai **cache entitlement existing** `entitlement:user:<id>` (TTL 5–15 menit). Tanpa cache baru                                                                                    |
-| 6   | Job arsip grup idle     | **Worker tersendiri** (pola `reminderjob`/`notificationjob`): ticker **harian**, di-start dari `cmd/api/main.go`. Murni housekeeping DB — tanpa push/notifikasi                     |
-| 7   | Mode grup               | **Immutable** setelah create (v1). Runtime hanya menerima `estafet`; mode lain → `GROUP_MODE_UNSUPPORTED`                                                                          |
-| 8   | Window join             | **7 hari pertama sejak `start_date`** (TZ host). Setelah itu join ditolak `INVITE_CLOSED`; komposisi terkunci                                                                     |
-| 9   | Accept invitation       | **Langsung masuk** (tanpa approve host), kode **multi-pakai**                                                                                                                      |
-| 10  | Rekalkulasi anggota baru | Porsi selesai tetap; **porsi hari ini ke bawah tidak disentuh**; mulai ayat porsi belum-selesai besok; urutan anggota tetap; anggota baru dapat **porsi terakhir di hari-hari akhir**; tidak wajib mengejar bagian lampau |
-| 11  | Perlakuan rencana pribadi | Saat join user **pilih** `keep` (default) atau `pause`; jeda tunduk kuota paket (`BR-PAUSE`)                                                                                       |
-| 12  | Isolasi data            | Sesi `scope` `personal`/`group` terpisah; tidak saling menyilang (`BR-GROUP-12`)                                                                                                   |
-| 13  | Notifikasi kelompok     | Kategori **`kelompok`** (ke-5); satu sakelar kategori `groupEnabled` (menyala bawaan, semua tier); tunduk jam tenang & kuota kelompok 10/hari; rekalkulasi cukup via halaman grup       |
-| 14  | Ubah `targetDate`       | **Host saja** (`PATCH /groups/{id}`); hanya hari ini ke depan (`BR-CORE-3`)                                                                                                        |
-| 15  | Restore grup            | Endpoint `POST /groups/{id}/restore` (`isArchived:true` → `false`)                                                                                                                 |
-| 16  | Potongan Detail         | `relaySlots` = giliran **orang lain** hari ini + giliran (siapa pun, termasuk pemanggil) di hari berikutnya, urut kronologis (total ~5). Porsi pemanggil **hari ini & lewat tenggat** TIDAK ikut `relaySlots` — disajikan di `mySlots`. `mySlots` = array giliran pemanggil `date <= hari ini` yang **belum tuntas** (termasuk porsi lewat tenggat yang diselamatkan), urut tanggal menaik. Porsi `done` **tidak pernah** ikut (baik hari ini maupun lampau) — `mySlots` = "yang masih harus kubaca", bukan riwayat. `openRelayCount` = angka badge. **Bagian terbuka tidak dikirim di Detail** — daftarnya dari §6.4 (`?status=open`) |
-| 17  | "Terdekat" porsi terbuka | Urut **waktu menaik** (paling awal tiba)                                                                                                                                          |
-| 18  | Jendela analitik        | **30 titik `progress` terakhir**, `rangeStart`–`rangeEnd` konsisten                                                                                                                |
-| 19  | Satu grup aktif         | "Satu" = **keanggotaan yang diikuti** (`GET /groups/me`), bukan hosting. Host Pro boleh kelola beberapa grup; hanya satu yang ia ikuti aktif (§4)                                    |
-| 20  | Downgrade Pro → Free    | **Grandfather**: grup tetap jalan, tidak ada anggota dikeluarkan; hanya pertumbuhan dibekukan (buat grup & join baru). *Cap* anggota dikunci di jumlah saat downgrade (§4.1)         |
-| 21  | Jadwal mulai (`startDate`) | Dipilih saat create; **kosong = hari ini**. Tanggal ke depan → grup terkunci (`isStartLocked`), start manual ditolak `GROUP_START_LOCKED`. Saat tanggal tiba → mulai **otomatis (lazy)** ketika grup dibaca — **hanya** untuk grup berjadwal, dan **berhenti** bila ada pending (host memutuskan). Grup "mulai hari ini" **tak pernah** auto-start. Host boleh **membatalkan jadwal** lebih awal lewat `startNow:true` (§6.5); `start_date` lalu bergeser ke hari ini (window join ikut bergeser). Tidak ada endpoint ubah `startDate`; tak ada scheduler tersendiri |
-| 22  | Auto-join saat create (`autoJoin`) | `true` = undangan langsung **aktif** (tanpa Terima); `false` (bawaan) = pending. Kandidat yang sudah aktif di grup lain **dilewati total** (di luar kendali host). Melebihi kapasitas paket → SELURUH create ditolak `GROUP_FULL` (tegas, bukan potong senyap). Pencarian pengguna ikut mengecualikan yang sudah bergrup aktif |
+| #   | Parameter                          | Keputusan                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| --- | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Error kuota host                   | **Satu kode**: `GROUP_HOST_LIMIT_EXCEEDED` (422). `GROUP_KHATAM_HOST_PRO_REQUIRED` dipensiunkan/tidak dipakai untuk kasus ini                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| 2   | Jendela slot jam                   | **05:00–23:00** (18 jam), dibagi rata ke jumlah porsi hari itu (TZ host). Di luar jendela tidak ada giliran                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| 3   | Tenggat relay                      | **Tepat akhir hari giliran** (23:59:59 TZ host). Langsung `open_for_relay = true`, tanpa kelonggaran                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| 4   | Kode & token undangan              | Kode tampil **6 karakter base32 tanpa prefix** (32⁶ ≈ 30 bit; `/join` diberi rate limiter ketat); token **32 byte acak URL-safe** (43 karakter base64url), **multi-pakai**, masa berlaku = **`start_date` grup + 7 hari**, disimpan sebagai hash (`token_hash`)                                                                                                                                                                                                                                                                                                                                                                        |
+| 5   | Cache kuota host                   | Pakai **cache entitlement existing** `entitlement:user:<id>` (TTL 5–15 menit). Tanpa cache baru                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| 6   | Job arsip grup idle                | **Worker tersendiri** (pola `reminderjob`/`notificationjob`): ticker **harian**, di-start dari `cmd/api/main.go`. Murni housekeeping DB — tanpa push/notifikasi                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| 7   | Mode grup                          | **Immutable** setelah create (v1). Runtime hanya menerima `estafet`; mode lain → `GROUP_MODE_UNSUPPORTED`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| 8   | Window join                        | **7 hari pertama sejak `start_date`** (TZ host). Setelah itu join ditolak `INVITE_CLOSED`; komposisi terkunci                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| 9   | Accept invitation                  | **Langsung masuk** (tanpa approve host), kode **multi-pakai**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| 10  | Rekalkulasi anggota baru           | Porsi selesai tetap; **porsi hari ini ke bawah tidak disentuh**; mulai ayat porsi belum-selesai besok; urutan anggota tetap; anggota baru dapat **porsi terakhir di hari-hari akhir**; tidak wajib mengejar bagian lampau                                                                                                                                                                                                                                                                                                                                                                                                              |
+| 11  | Perlakuan rencana pribadi          | Saat join user **pilih** `keep` (default) atau `pause`; jeda tunduk kuota paket (`BR-PAUSE`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| 12  | Isolasi data                       | Sesi `scope` `personal`/`group` terpisah; tidak saling menyilang (`BR-GROUP-12`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| 13  | Notifikasi kelompok                | Kategori **`kelompok`** (ke-5); satu sakelar kategori `groupEnabled` (menyala bawaan, semua tier); tunduk jam tenang & kuota kelompok 10/hari; rekalkulasi cukup via halaman grup                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| 14  | Ubah `targetDate`                  | **Host saja** (`PATCH /groups/{id}`); hanya hari ini ke depan (`BR-CORE-3`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| 15  | Restore grup                       | Endpoint `POST /groups/{id}/restore` (`isArchived:true` → `false`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| 16  | Potongan Detail                    | `relaySlots` = giliran **orang lain** hari ini + giliran (siapa pun, termasuk pemanggil) di hari berikutnya, urut kronologis (total ~5). Porsi pemanggil **hari ini & lewat tenggat** TIDAK ikut `relaySlots` — disajikan di `mySlots`. `mySlots` = array giliran pemanggil `date <= hari ini` yang **belum tuntas** (termasuk porsi lewat tenggat yang diselamatkan), urut tanggal menaik. Porsi `done` **tidak pernah** ikut (baik hari ini maupun lampau) — `mySlots` = "yang masih harus kubaca", bukan riwayat. `openRelayCount` = angka badge. **Bagian terbuka tidak dikirim di Detail** — daftarnya dari §6.4 (`?status=open`) |
+| 17  | "Terdekat" porsi terbuka           | Urut **waktu menaik** (paling awal tiba)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| 18  | Jendela analitik                   | **30 titik `progress` terakhir**, `rangeStart`–`rangeEnd` konsisten                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| 19  | Satu grup aktif                    | "Satu" = **keanggotaan yang diikuti** (`GET /groups/me`), bukan hosting. Host Pro boleh kelola beberapa grup; hanya satu yang ia ikuti aktif (§4)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| 20  | Downgrade Pro → Free               | **Grandfather**: grup tetap jalan, tidak ada anggota dikeluarkan; hanya pertumbuhan dibekukan (buat grup & join baru). _Cap_ anggota dikunci di jumlah saat downgrade (§4.1)                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| 21  | Jadwal mulai (`startDate`)         | Dipilih saat create; **kosong = hari ini**. Tanggal ke depan → grup terkunci (`isStartLocked`), start manual ditolak `GROUP_START_LOCKED`. Saat tanggal tiba → mulai **otomatis (lazy)** ketika grup dibaca — **hanya** untuk grup berjadwal, dan **berhenti** bila ada pending (host memutuskan). Grup "mulai hari ini" **tak pernah** auto-start. Host boleh **membatalkan jadwal** lebih awal lewat `startNow:true` (§6.5); `start_date` lalu bergeser ke hari ini (window join ikut bergeser). Tidak ada endpoint ubah `startDate`; tak ada scheduler tersendiri                                                                   |
+| 22  | Auto-join saat create (`autoJoin`) | `true` = undangan langsung **aktif** (tanpa Terima); `false` (bawaan) = pending. Kandidat yang sudah aktif di grup lain **dilewati total** (di luar kendali host). Melebihi kapasitas paket → SELURUH create ditolak `GROUP_FULL` (tegas, bukan potong senyap). Pencarian pengguna ikut mengecualikan yang sudah bergrup aktif                                                                                                                                                                                                                                                                                                         |
 
 ### 10.1 Catatan konsekuensi keputusan
 
@@ -1387,14 +1523,14 @@ Ketika mode Bersama dikerjakan nanti, tambahkan: field `targetRange` + `target` 
 
 Dokumen ini adalah **satu-satunya sumber otoritatif** untuk Khatam Bareng di sisi backend — termasuk bentuk wire shape (§6). Dokumen lain hanya boleh memuat ringkasan + rujukan ke sini, tidak boleh menduplikasi detail teknis:
 
-| Dokumen                                             | Peran                                                       | Aturan                                                                              |
-| --------------------------------------------------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `docs/core/business-rules.md` §5.5                  | **Register aturan bisnis (`BR-GROUP-1..14`)**               | Sumber otoritatif teks aturan bisnis; dokumen ini merujuk, tidak menyalin           |
-| `docs/core/business-rules.md` §7                    | **Aturan pemberitahuan (`BR-NOTIF-1..14`)**                 | Notifikasi kelompok merujuk kategori & aturan di sana (`BR-NOTIF-1`, `BR-NOTIF-14`) |
-| `docs/core/prd-next-phase.md` §10                   | PRD bisnis (masalah, tujuan, kriteria, metrik)              | Latar & kriteria; teks aturan merujuk `business-rules.md` §5.5                      |
-| `docs/core/backend-roadmap.md` §12.1                | Ringkasan eksekusi teknis (tahap: estafet lalu bersama)     | Ringkas + rujukan ke dokumen ini; tidak menduplikasi skema/wire shape               |
-| `docs/core/api-contract.md` §9/§10                  | Daftar path & error register                                | Hanya path + baris error; wire shape lengkap ada di §6 dokumen ini                  |
-| `docs/core/subscription-feature-spec.md` §4.4       | Matriks Free vs Pro                                         | Hanya aspek paket; detail merujuk ke dokumen ini                                    |
-| `docs/core/group-khatam-spec.md`                    | **DIHAPUS**                                                 | Digantikan sepenuhnya oleh dokumen ini                                              |
-| `docs/features/khatam-group-from-mobile.md`         | **DIHAPUS**                                                 | Kontrak mobile sudah terserap ke dokumen ini (§6/§7) & `api-contract.md`            |
-| `docs/core/subscription-backend-roadmap.md`         | **DIHAPUS**                                                 | Digabung ke `docs/core/backend-roadmap.md` (satu-satunya roadmap backend)           |
+| Dokumen                                       | Peran                                                   | Aturan                                                                              |
+| --------------------------------------------- | ------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `docs/core/business-rules.md` §5.5            | **Register aturan bisnis (`BR-GROUP-1..14`)**           | Sumber otoritatif teks aturan bisnis; dokumen ini merujuk, tidak menyalin           |
+| `docs/core/business-rules.md` §7              | **Aturan pemberitahuan (`BR-NOTIF-1..14`)**             | Notifikasi kelompok merujuk kategori & aturan di sana (`BR-NOTIF-1`, `BR-NOTIF-14`) |
+| `docs/core/prd-next-phase.md` §10             | PRD bisnis (masalah, tujuan, kriteria, metrik)          | Latar & kriteria; teks aturan merujuk `business-rules.md` §5.5                      |
+| `docs/core/backend-roadmap.md` §12.1          | Ringkasan eksekusi teknis (tahap: estafet lalu bersama) | Ringkas + rujukan ke dokumen ini; tidak menduplikasi skema/wire shape               |
+| `docs/core/api-contract.md` §9/§10            | Daftar path & error register                            | Hanya path + baris error; wire shape lengkap ada di §6 dokumen ini                  |
+| `docs/core/subscription-feature-spec.md` §4.4 | Matriks Free vs Pro                                     | Hanya aspek paket; detail merujuk ke dokumen ini                                    |
+| `docs/core/group-khatam-spec.md`              | **DIHAPUS**                                             | Digantikan sepenuhnya oleh dokumen ini                                              |
+| `docs/features/khatam-group-from-mobile.md`   | **DIHAPUS**                                             | Kontrak mobile sudah terserap ke dokumen ini (§6/§7) & `api-contract.md`            |
+| `docs/core/subscription-backend-roadmap.md`   | **DIHAPUS**                                             | Digabung ke `docs/core/backend-roadmap.md` (satu-satunya roadmap backend)           |
