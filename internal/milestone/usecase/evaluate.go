@@ -35,8 +35,18 @@ func (s *Service) EvaluateSession(ctx context.Context, tx database.Tx, event ent
 	}
 
 	loc := timeutil.LocationFromContext(ctx)
-	candidates := make(map[string]time.Time, 2)
+	candidates := make(map[string]time.Time, 3)
 	for _, code := range timeBadges(event.StartedAt, loc) {
+		candidates[code] = at
+	}
+
+	// Perintis opens on the reader's first personal action, not at signup.
+	createdAt, err := s.repo.GetUserCreatedAt(ctx, tx, event.UserID)
+	if err != nil {
+		return entity.Overlay{}, err
+	}
+
+	if code := pioneerCode(createdAt); code != "" {
 		candidates[code] = at
 	}
 
@@ -94,9 +104,19 @@ func (s *Service) EvaluateCompletion(ctx context.Context, tx database.Tx, event 
 	}
 
 	loc := timeutil.LocationFromContext(ctx)
-	candidates := make(map[string]time.Time, 3)
+	candidates := make(map[string]time.Time, 4)
 
 	for _, code := range timeBadges(startedAt, loc) {
+		candidates[code] = startedAt
+	}
+
+	// Perintis opens on the reader's first personal action, not at signup.
+	createdAt, err := s.repo.GetUserCreatedAt(ctx, tx, event.UserID)
+	if err != nil {
+		return entity.Overlay{}, err
+	}
+
+	if code := pioneerCode(createdAt); code != "" {
 		candidates[code] = startedAt
 	}
 
@@ -147,25 +167,36 @@ func (s *Service) backfill(ctx context.Context, tx database.Tx, rollup *entity.R
 		return err
 	}
 
-	candidates := make(map[string]time.Time, 5)
-
-	if code := pioneerCode(createdAt); code != "" {
-		candidates[code] = createdAt
-	}
-
 	sessions, err := s.repo.ListPersonalSessionStarts(ctx, tx, rollup.UserID)
 	if err != nil {
 		return err
 	}
 
+	candidates := make(map[string]time.Time, 5)
+
 	loc := timeutil.LocationFromContext(ctx)
+	var firstRead time.Time
 
 	for _, startedAt := range sessions {
+		if firstRead.IsZero() || startedAt.Before(firstRead) {
+			firstRead = startedAt
+		}
+
 		for _, code := range timeBadges(startedAt, loc) {
 			if _, seen := candidates[code]; !seen {
 				candidates[code] = startedAt
 			}
 		}
+	}
+
+	// Backfill only readers who already read: Perintis opens on the first
+	// personal action, never at signup.
+	if code := pioneerCode(createdAt); code != "" && (len(sessions) > 0 || len(ranges) > 0) {
+		at := createdAt
+		if !firstRead.IsZero() {
+			at = firstRead
+		}
+		candidates[code] = at
 	}
 
 	completedPlans, err := s.repo.ListCompletedPlanTimes(ctx, tx, rollup.UserID)

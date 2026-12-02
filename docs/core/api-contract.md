@@ -776,10 +776,10 @@ kontrak player: `docs/features/audio-player.md`.
 
 **Error:**
 
-| HTTP  | Code                       | Kapan                                                        |
-| ----- | -------------------------- | ------------------------------------------------------------ |
-| `404` | `RECITER_NOT_FOUND`        | `recitationId` tidak dikenal atau tidak aktif                 |
-| `404` | `AYAH_AUDIO_NOT_AVAILABLE` | Qari dikenal, tetapi hanya punya audio full-surah             |
+| HTTP  | Code                       | Kapan                                             |
+| ----- | -------------------------- | ------------------------------------------------- |
+| `404` | `RECITER_NOT_FOUND`        | `recitationId` tidak dikenal atau tidak aktif     |
+| `404` | `AYAH_AUDIO_NOT_AVAILABLE` | Qari dikenal, tetapi hanya punya audio full-surah |
 
 **Response `200 OK`:**
 
@@ -1777,8 +1777,8 @@ _(Catatan: `durationSeconds` **minimal 60 detik**. Sesi di bawah satu menit dito
 
 **Error tambahan:**
 
-| HTTP  | Code              | Kapan                                                                                                                                                |
-| ----- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| HTTP  | Code              | Kapan                                                                                                                                                                                                    |
+| ----- | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `422` | `INVALID_REQUEST` | `readingSource` kosong atau bukan `app`/`physical`; `durationSeconds` kurang dari 60 atau melebihi 24 jam; `endedAt` sebelum `startedAt`; `startPosition` tidak melanjutkan posisi akhir sesi sebelumnya |
 
 ### 3.11 Get Reading Session History
@@ -2600,11 +2600,11 @@ Model Dart UI mobile **dipetakan 1:1** ke objek di bawah (nama field sama, camel
 | `mode`                      | string                | tidak              | Terkunci setelah dibuat. v1 hanya `"estafet"`.                                                                                                                                                                      |
 | `startDate`                 | string (`YYYY-MM-DD`) | tidak              | Hari grup dijadwalkan mulai (TZ host). Bila masih di depan → grup belum berjalan & terkunci.                                                                                                                        |
 | `targetDate`                | string (`YYYY-MM-DD`) | tidak              | Sisa hari dihitung klien.                                                                                                                                                                                           |
-| `readingRangeStart`         | `VersePosition`       | tidak              | Titik **mulai** bacaan grup. Seluruh ayat dari sini sampai 114:6 dibagi ke porsi estafet. `1:1` = seluruh mushaf. Berbeda dari `rangeStart` di analitik grup (tanggal). |
+| `readingRangeStart`         | `VersePosition`       | tidak              | Titik **mulai** bacaan grup. Seluruh ayat dari sini sampai 114:6 dibagi ke porsi estafet. `1:1` = seluruh mushaf. Berbeda dari `rangeStart` di analitik grup (tanggal).                                             |
 | `memberCount`               | int                   | tidak              | Jumlah anggota **AKTIF** (angka, bukan panjang array). **Undangan `pending` tidak dihitung.**                                                                                                                       |
 | `collectiveProgressPercent` | int (0–100)           | tidak              | Progres **kolektif**, bukan angka pribadi.                                                                                                                                                                          |
 | `status`                    | string                | tidak              | Status siklus hidup: `"active"` (berjalan/lobby) \| `"completed"` (semua porsi tuntas) \| `"archived"` (arsip).                                                                                                     |
-| `isArchived`                | bool                  | tidak              | `true` = grup kosong setelah seluruh anggotanya keluar. Tetap dikirim; `status` yang membedakan selesai dari berjalan.                                                                                             |
+| `isArchived`                | bool                  | tidak              | `true` = grup kosong setelah seluruh anggotanya keluar. Tetap dikirim; `status` yang membedakan selesai dari berjalan.                                                                                              |
 | `isHost`                    | bool                  | tidak              | Pemanggil adalah host grup ini.                                                                                                                                                                                     |
 | `isStarted`                 | bool                  | tidak              | `false` = masih ruang tunggu (lobby); porsi/progres belum jalan.                                                                                                                                                    |
 | `isStartLocked`             | bool                  | tidak              | `true` = grup **dijadwalkan** (`startDate` di masa depan sejak dibuat) dan belum berjalan. Host **tidak boleh** memulai manual kecuali mengirim `startNow:true` (§3.20.5). Bawaan `false`.                          |
@@ -2992,8 +2992,8 @@ Grup `completed`/`archived` **tidak** dikembalikan di sini — keduanya pindah k
 | `mode`          | tidak | Bila kosong, server memakai `"estafet"`. Nilai selain `"estafet"` → `422 GROUP_MODE_UNSUPPORTED`.                                                                                                                                                                                                                                                            |
 | `startDate`     | tidak | Jadwal mulai. **Kosong = hari ini** (host bebas menekan Start kapan saja). Tanggal **ke depan** = grup **terkunci** sampai tanggal itu lalu **mulai otomatis** (§3.20.5). Harus ≥ hari ini → `422 GROUP_START_DATE_INVALID`, dan < `targetDate` → `422 GROUP_TARGET_DATE_INVALID`.                                                                           |
 | `targetDate`    | ya    | Harus > hari ini → `422 GROUP_TARGET_DATE_INVALID`.                                                                                                                                                                                                                                                                                                          |
-| `startJuz`      | tidak | Titik mulai bacaan dari **juz**. Boleh 1–29. Grup membagi ayat dari awal juz itu sampai 114:6. Kosongkan bila memakai `startSurah`. Mengisi keduanya → `422 GROUP_RANGE_INVALID`. Di luar batas → `422 GROUP_RANGE_INVALID`.                                                                                                                              |
-| `startSurah`    | tidak | Titik mulai bacaan dari **surah** (ayat 1). Boleh 1–78 (maks **An-Naba**). Grup membagi ayat dari surah itu sampai 114:6. Kosongkan bila memakai `startJuz`. Mengisi keduanya → `422 GROUP_RANGE_INVALID`. Di luar batas → `422 GROUP_RANGE_INVALID`. Keduanya kosong = seluruh mushaf (1:1). |
+| `startJuz`      | tidak | Titik mulai bacaan dari **juz**. Boleh 1–29. Grup membagi ayat dari awal juz itu sampai 114:6. Kosongkan bila memakai `startSurah`. Mengisi keduanya → `422 GROUP_RANGE_INVALID`. Di luar batas → `422 GROUP_RANGE_INVALID`.                                                                                                                                 |
+| `startSurah`    | tidak | Titik mulai bacaan dari **surah** (ayat 1). Boleh 1–78 (maks **An-Naba**). Grup membagi ayat dari surah itu sampai 114:6. Kosongkan bila memakai `startJuz`. Mengisi keduanya → `422 GROUP_RANGE_INVALID`. Di luar batas → `422 GROUP_RANGE_INVALID`. Keduanya kosong = seluruh mushaf (1:1).                                                                |
 | `timezone`      | tidak | **IANA name**, mis. `Asia/Jakarta`. Bila kosong, server memakai `Asia/Jakarta`. Nilai yang **bukan nama IANA** (mis. `"WIB"`, `"WIT"`, `"GMT+7"`, `"Jakarta"`) → `422 GROUP_TIMEZONE_INVALID`. Zona ini **disimpan permanen** sebagai zona grup (jangan kirim zona perangkat sementara — jadwal grup mengikutinya selamanya). Kirim zona **rumah** pengguna. |
 | `inviteUserIds` | tidak | Pengguna yang diundang. Nasibnya ditentukan `autoJoin` (lihat di bawah). Pembuat otomatis jadi host & anggota pertama.                                                                                                                                                                                                                                       |
 | `autoJoin`      | tidak | `true` = yang diundang **langsung jadi anggota aktif** (tanpa menekan Terima). `false` (bawaan) = masuk sebagai **undangan pending** (`membershipStatus:"pending"`) sampai mereka ACC (§3.20.19). Lihat aturan di bawah.                                                                                                                                     |
@@ -3441,7 +3441,7 @@ Payload digabung supaya satu panggilan cukup untuk layar Detail. Roster anggota 
   "message": "success",
   "data": {
     "code": "A2B3C4",
-    "inviteLink": "https://qurafy.app/join/A2B3C4",
+    "inviteLink": "https://qurafy.site/join/A2B3C4",
     "isClosed": false,
     "closedAt": null,
     "validUntil": "2026-09-20T14:00:00Z",
@@ -4265,7 +4265,7 @@ Error mengikuti envelop §0 (`{"code","message"}`). Kode-kode ini **dipetakan ke
 | `GROUP_NOT_MEMBER`            | 403  | Pemanggil bukan anggota.                                                                                                                      |
 | `GROUP_HOST_ONLY`             | 403  | Aksi host dijalankan non-host.                                                                                                                |
 | `GROUP_ALREADY_STARTED`       | 409  | Start grup yang sudah jalan.                                                                                                                  |
-| `GROUP_NOT_ACTIVE`            | 409  | Aksi tulis/keluar pada grup yang sudah `completed`/`archived` (D3/D4).                                                                         |
+| `GROUP_NOT_ACTIVE`            | 409  | Aksi tulis/keluar pada grup yang sudah `completed`/`archived` (D3/D4).                                                                        |
 | `GROUP_START_LOCKED`          | 409  | Start manual saat `startDate` masih di depan, **tanpa** `startNow:true`. Kirim `{"startNow":true}` untuk membatalkan jadwal & mulai sekarang. |
 | `GROUP_MEMBERS_PENDING`       | 409  | Start saat masih ada anggota belum ACC (`data.pendingMembers`). Ulangi dengan `force:true` untuk menjatuhkan mereka.                          |
 | `GROUP_NOT_ARCHIVED`          | 409  | Restore grup yang tidak arsip.                                                                                                                |
@@ -4967,11 +4967,11 @@ Menghapus akun pengguna **secara permanen dan tanpa pemulihan**: baris `users` d
 
 **Error:**
 
-| Kode | HTTP | Kondisi |
-| --- | --- | --- |
-| `INVALID_REQUEST` | 400 | `confirm` tidak bernilai `true`. |
-| `UNAUTHORIZED` | 401 | Bearer token tidak ada / tidak valid / sudah dicabut. |
-| `ACCOUNT_DELETE_FAILED` | 500 | Penghapusan baris user gagal di database. |
+| Kode                    | HTTP | Kondisi                                               |
+| ----------------------- | ---- | ----------------------------------------------------- |
+| `INVALID_REQUEST`       | 400  | `confirm` tidak bernilai `true`.                      |
+| `UNAUTHORIZED`          | 401  | Bearer token tidak ada / tidak valid / sudah dicabut. |
+| `ACCOUNT_DELETE_FAILED` | 500  | Penghapusan baris user gagal di database.             |
 
 > Ini satu-satunya jalur yang menghapus riwayat bacaan (`BR-ACCT-1`, pengecualian `BR-CORE-2`). Setelah `204`, access token yang dipakai langsung masuk daftar cabut; klien wajib membersihkan token lokal dan tidak mencoba refresh.
 
@@ -6118,19 +6118,19 @@ Tiga endpoint, semuanya `GET` dan read-only. Business rule: BR-CAL-1…10 di
 
 Berlaku di ketiga endpoint.
 
-| Aturan                 | Detail                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Plan personal          | Hanya `khatam_plans.status = 'active'`. Plan `cancelled`/`completed` **tidak pernah** muncul                                                                                                                                                                                                                                                                                                                                                                                               |
-| Grup                   | Hanya `khatam_groups.status = 'active'`; grup `completed`/`archived` tidak muncul                                                                                                                                                                                                                                                                                                                                                                                                          |
-| Grup yang diikuti      | Anggota `membership_status = 'active'` **atau** pemegang porsi `done` (porsi tuntas tetap tampil setelah keluar grup)                                                                                                                                                                                                                                                                                                                                                                      |
-| Porsi yang dipancarkan | Porsi milik pembaca, atau porsi `open_for_relay = true`                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| Status personal        | `completed`/`missed` tersimpan dipakai apa adanya; sisanya diturunkan dari tanggal — lampau → `missed`, hari ini → `today`, depan → `upcoming`                                                                                                                                                                                                                                                                                                                                             |
-| Status grup            | Belum mulai → `paused`; semua `done` → `completed`; sebagian → `partial`; lampau → `missed`; hari ini → `today`; depan → `upcoming`                                                                                                                                                                                                                                                                                                                                                        |
-| Jeda (`plan_pauses`)   | Tanggal dalam rentang jeda → `paused`, **menimpa** `missed`                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| Strip juz              | Menunjuk juz yang memuat **ayat awal** slot, untuk ayat mana pun (bukan hanya batas juz). `null` hanya bila posisi tidak diketahui (porsi grup belum dibagi)                                                                                                                                                                                                                                                                                                                               |
-| Jam slot personal      | Selalu `null`. Hanya `prayerWindow` (key saja, tanpa label)                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| Zona waktu             | Header `X-Timezone` → `users.timezone` → `Asia/Jakarta`. Header invalid **diabaikan**, bukan `400`                                                                                                                                                                                                                                                                                                                                                                                         |
-| Tulis                  | Kalender tidak pernah menulis; `Idempotency-Key` tidak berefek                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Aturan                 | Detail                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Plan personal          | Hanya `khatam_plans.status = 'active'`. Plan `cancelled`/`completed` **tidak pernah** muncul                                                                                                                                                                                                                                                                                                                                                                           |
+| Grup                   | Hanya `khatam_groups.status = 'active'`; grup `completed`/`archived` tidak muncul                                                                                                                                                                                                                                                                                                                                                                                      |
+| Grup yang diikuti      | Anggota `membership_status = 'active'` **atau** pemegang porsi `done` (porsi tuntas tetap tampil setelah keluar grup)                                                                                                                                                                                                                                                                                                                                                  |
+| Porsi yang dipancarkan | Porsi milik pembaca, atau porsi `open_for_relay = true`                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Status personal        | `completed`/`missed` tersimpan dipakai apa adanya; sisanya diturunkan dari tanggal — lampau → `missed`, hari ini → `today`, depan → `upcoming`                                                                                                                                                                                                                                                                                                                         |
+| Status grup            | Belum mulai → `paused`; semua `done` → `completed`; sebagian → `partial`; lampau → `missed`; hari ini → `today`; depan → `upcoming`                                                                                                                                                                                                                                                                                                                                    |
+| Jeda (`plan_pauses`)   | Tanggal dalam rentang jeda → `paused`, **menimpa** `missed`                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Strip juz              | Menunjuk juz yang memuat **ayat awal** slot, untuk ayat mana pun (bukan hanya batas juz). `null` hanya bila posisi tidak diketahui (porsi grup belum dibagi)                                                                                                                                                                                                                                                                                                           |
+| Jam slot personal      | Selalu `null`. Hanya `prayerWindow` (key saja, tanpa label)                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Zona waktu             | Header `X-Timezone` → `users.timezone` → `Asia/Jakarta`. Header invalid **diabaikan**, bukan `400`                                                                                                                                                                                                                                                                                                                                                                     |
+| Tulis                  | Kalender tidak pernah menulis; `Idempotency-Key` tidak berefek                                                                                                                                                                                                                                                                                                                                                                                                         |
 | Habit                  | **Setiap** habit aktif `source = 'manual'` muncul sejak tanggal `startDate`-nya (tanggal sebelum habit mulai tidak dibawa) di setiap tanggal rentang; habit tanpa entry tetap tampil dengan `value: 0`. Diagregasi di SQL (`generate_series` tanggal × habit, `LEFT JOIN` entry); `done` ditentukan server (`mode done`: `value >= 1`; `mode increment`: `value >= target`, atau `value > 0` bila tanpa target). Tanggal lampau yang belum tuntas → `status: "missed"` |
 
 **Nilai `system`:** `personalPlan` (plan khatam pribadi), `group` (Khatam Bareng),
@@ -6553,13 +6553,13 @@ Katalog sholat tetap: `subuh`/`sunrise`, `dzuhur`/`sun`, `ashar`/`cloudSun`, `ma
 | `mode`            | enum           | `done` \| `increment`                                                                                                                                                                                                                                                                                                                     |
 | `scheduleLabel`   | string         | teks bebas, boleh kosong                                                                                                                                                                                                                                                                                                                  |
 | `reminderEnabled` | bool           | `true` bila alarm harian aktif; default `false`                                                                                                                                                                                                                                                                                           |
-| `reminderTime`    | string \| null | wall-clock `HH:mm` (24 jam, tanpa zona), `null` bila belum diatur; tetap terisi walau `reminderEnabled=false`                                                                                                                                                                                                                            |
+| `reminderTime`    | string \| null | wall-clock `HH:mm` (24 jam, tanpa zona), `null` bila belum diatur; tetap terisi walau `reminderEnabled=false`                                                                                                                                                                                                                             |
 | `target`          | int \| null    | wajib `>= 1` untuk `increment`; `null` untuk `done`                                                                                                                                                                                                                                                                                       |
 | `targetUnit`      | string         | wajib terisi untuk `increment`                                                                                                                                                                                                                                                                                                            |
 | `isPinned`        | bool           | habit prioritas, tampil paling atas                                                                                                                                                                                                                                                                                                       |
 | `source`          | enum           | `manual` \| `derived_tilawah`                                                                                                                                                                                                                                                                                                             |
 | `status`          | enum           | `active` \| `archived` \| `upcoming` (read-only, diturunkan saat `startDate` > hari ini)                                                                                                                                                                                                                                                  |
-| `startDate`       | string         | tanggal lokal `YYYY-MM-DD` kapan habit mulai bisa dicentang; default hari ini saat dibuat                                                                                                                                                                                                                                                  |
+| `startDate`       | string         | tanggal lokal `YYYY-MM-DD` kapan habit mulai bisa dicentang; default hari ini saat dibuat                                                                                                                                                                                                                                                 |
 | `streak`          | int            | hari selesai beruntun berakhir kemarin; hari ini yang belum selesai **tidak** memutus streak (dihitung server sebagai agregasi SQL)                                                                                                                                                                                                       |
 | `doneToday`       | bool           | selesai hari ini menurut `X-Timezone`                                                                                                                                                                                                                                                                                                     |
 | `entries`         | array          | `{ "date": "YYYY-MM-DD", "value": int }`, urut menurun                                                                                                                                                                                                                                                                                    |
@@ -6765,11 +6765,11 @@ Habit `derived_tilawah` menyintesis `entries` dari aktivitas bacaan (tanggal den
 
 **Error:**
 
-| HTTP  | Code                      | Kapan                                                          |
-| ----- | ------------------------- | -------------------------------------------------------------- |
+| HTTP  | Code                      | Kapan                                                                          |
+| ----- | ------------------------- | ------------------------------------------------------------------------------ |
 | `400` | `INVALID_REQUEST`         | `date` tidak valid/masa depan/sebelum `startDate`, `value` di luar aturan mode |
-| `404` | `HABIT_NOT_FOUND`         | Habit tidak ada / bukan milik pemanggil / berstatus `archived` |
-| `422` | `HABIT_DERIVED_READ_ONLY` | Menulis entry pada habit `derived_tilawah`                     |
+| `404` | `HABIT_NOT_FOUND`         | Habit tidak ada / bukan milik pemanggil / berstatus `archived`                 |
+| `422` | `HABIT_DERIVED_READ_ONLY` | Menulis entry pada habit `derived_tilawah`                                     |
 
 ### 12.5 `GET /api/v1/habits/:id/entries` — Riwayat per habit (berpaginasi)
 
@@ -6908,51 +6908,51 @@ yang baru terbuka. `title`, `tier`, dan `shape` adalah milik aplikasi; kode
 bersifat permanen dan tidak boleh diubah/dihapus setelah dirilis. Kode tak
 dikenal di response wajib diabaikan klien.
 
-| Code | Family | Target | Title | Tier | Shape |
-| --- | --- | --- | --- | --- | --- |
-| `juz_1` | juz | 1 | 1 juz | common | shield |
-| `juz_5` | juz | 5 | 5 juz | common | shield |
-| `juz_10` | juz | 10 | 10 juz | rare | octagon |
-| `juz_15` | juz | 15 | 15 juz | rare | octagon |
-| `juz_20` | juz | 20 | 20 juz | epic | rosette |
-| `juz_25` | juz | 25 | 25 juz | mythic | star |
-| `juz_30` | juz | 30 | Khatam | legendary | crown |
-| `activity_1` | activity | 1 | 1 jadwal | common | shield |
-| `activity_10` | activity | 10 | 10 jadwal | common | shield |
-| `activity_25` | activity | 25 | 25 jadwal | common | shield |
-| `activity_50` | activity | 50 | 50 jadwal | common | shield |
-| `activity_75` | activity | 75 | 75 jadwal | common | shield |
-| `activity_100` | activity | 100 | 100 jadwal | rare | octagon |
-| `activity_150` | activity | 150 | 150 jadwal | rare | octagon |
-| `activity_200` | activity | 200 | 200 jadwal | rare | octagon |
-| `activity_250` | activity | 250 | 250 jadwal | epic | rosette |
-| `activity_300` | activity | 300 | 300 jadwal | epic | rosette |
-| `activity_400` | activity | 400 | 400 jadwal | mythic | star |
-| `activity_500` | activity | 500 | 500 jadwal | legendary | crown |
-| `activity_600` | activity | 600 | 600 jadwal | legendary | dome |
-| `activity_700` | activity | 700 | 700 jadwal | legendary | mihrab |
-| `activity_800` | activity | 800 | 800 jadwal | legendary | lantern |
-| `activity_900` | activity | 900 | 900 jadwal | legendary | shamsa |
-| `activity_1000` | activity | 1000 | 1000 jadwal | legendary | tripleCrown |
-| `streak_10` | streak | 10 | 10 hari streak | common | shield |
-| `streak_20` | streak | 20 | 20 hari streak | rare | octagon |
-| `streak_30` | streak | 30 | 30 hari streak | rare | octagon |
-| `streak_40` | streak | 40 | 40 hari streak | epic | rosette |
-| `streak_50` | streak | 50 | 50 hari streak | epic | rosette |
-| `streak_75` | streak | 75 | 75 hari streak | mythic | star |
-| `streak_100` | streak | 100 | 100 hari streak | legendary | tripleCrown |
-| `khatam_1` | khatam | 1 | Khatam ke-1 | common | shield |
-| `khatam_2` | khatam | 2 | Khatam ke-2 | rare | octagon |
-| `khatam_3` | khatam | 3 | Khatam ke-3 | rare | octagon |
-| `khatam_5` | khatam | 5 | Khatam ke-5 | epic | rosette |
-| `khatam_7` | khatam | 7 | Khatam ke-7 | mythic | star |
-| `khatam_8` | khatam | 8 | Khatam ke-8 | legendary | crown |
-| `khatam_10` | khatam | 10 | Khatam ke-10 | legendary | tripleCrown |
-| `pioneer_2026` | special | — | Perintis 2026 | mythic | shamsa |
-| `ramadan_khatam_2027` | special | — | Khatam Ramadan 2027 | legendary | dome |
-| `dawn_guard` | special | — | Penjaga Fajar | epic | lantern |
-| `night_guard` | special | — | Penjaga Malam | epic | mihrab |
-| `ramadan_presence_2027` | special | — | Ramadan 2027 | rare | ketupat |
+| Code                    | Family   | Target | Title               | Tier      | Shape       |
+| ----------------------- | -------- | ------ | ------------------- | --------- | ----------- |
+| `juz_1`                 | juz      | 1      | 1 juz               | common    | shield      |
+| `juz_5`                 | juz      | 5      | 5 juz               | common    | shield      |
+| `juz_10`                | juz      | 10     | 10 juz              | rare      | octagon     |
+| `juz_15`                | juz      | 15     | 15 juz              | rare      | octagon     |
+| `juz_20`                | juz      | 20     | 20 juz              | epic      | rosette     |
+| `juz_25`                | juz      | 25     | 25 juz              | mythic    | star        |
+| `juz_30`                | juz      | 30     | Khatam              | legendary | crown       |
+| `activity_1`            | activity | 1      | 1 jadwal            | common    | shield      |
+| `activity_10`           | activity | 10     | 10 jadwal           | common    | shield      |
+| `activity_25`           | activity | 25     | 25 jadwal           | common    | shield      |
+| `activity_50`           | activity | 50     | 50 jadwal           | common    | shield      |
+| `activity_75`           | activity | 75     | 75 jadwal           | common    | shield      |
+| `activity_100`          | activity | 100    | 100 jadwal          | rare      | octagon     |
+| `activity_150`          | activity | 150    | 150 jadwal          | rare      | octagon     |
+| `activity_200`          | activity | 200    | 200 jadwal          | rare      | octagon     |
+| `activity_250`          | activity | 250    | 250 jadwal          | epic      | rosette     |
+| `activity_300`          | activity | 300    | 300 jadwal          | epic      | rosette     |
+| `activity_400`          | activity | 400    | 400 jadwal          | mythic    | star        |
+| `activity_500`          | activity | 500    | 500 jadwal          | legendary | crown       |
+| `activity_600`          | activity | 600    | 600 jadwal          | legendary | dome        |
+| `activity_700`          | activity | 700    | 700 jadwal          | legendary | mihrab      |
+| `activity_800`          | activity | 800    | 800 jadwal          | legendary | lantern     |
+| `activity_900`          | activity | 900    | 900 jadwal          | legendary | shamsa      |
+| `activity_1000`         | activity | 1000   | 1000 jadwal         | legendary | tripleCrown |
+| `streak_10`             | streak   | 10     | 10 hari streak      | common    | shield      |
+| `streak_20`             | streak   | 20     | 20 hari streak      | rare      | octagon     |
+| `streak_30`             | streak   | 30     | 30 hari streak      | rare      | octagon     |
+| `streak_40`             | streak   | 40     | 40 hari streak      | epic      | rosette     |
+| `streak_50`             | streak   | 50     | 50 hari streak      | epic      | rosette     |
+| `streak_75`             | streak   | 75     | 75 hari streak      | mythic    | star        |
+| `streak_100`            | streak   | 100    | 100 hari streak     | legendary | tripleCrown |
+| `khatam_1`              | khatam   | 1      | Khatam ke-1         | common    | shield      |
+| `khatam_2`              | khatam   | 2      | Khatam ke-2         | rare      | octagon     |
+| `khatam_3`              | khatam   | 3      | Khatam ke-3         | rare      | octagon     |
+| `khatam_5`              | khatam   | 5      | Khatam ke-5         | epic      | rosette     |
+| `khatam_7`              | khatam   | 7      | Khatam ke-7         | mythic    | star        |
+| `khatam_8`              | khatam   | 8      | Khatam ke-8         | legendary | crown       |
+| `khatam_10`             | khatam   | 10     | Khatam ke-10        | legendary | tripleCrown |
+| `pioneer_qurafy`        | special  | —      | Perintis Qurafy     | mythic    | shamsa      |
+| `ramadan_khatam_2027`   | special  | —      | Khatam Ramadan 2027 | legendary | dome        |
+| `dawn_guard`            | special  | —      | Penjaga Fajar       | epic      | lantern     |
+| `night_guard`           | special  | —      | Penjaga Malam       | epic      | mihrab      |
+| `ramadan_presence_2027` | special  | —      | Ramadan 2027        | rare      | ketupat     |
 
 ### 13.2 `GET /api/v1/milestones`
 
@@ -6972,20 +6972,20 @@ dikenal di response wajib diabaikan klien.
     "khatamCount": 1,
     "longestStreakDays": 30,
     "specialUnlocked": [
-      { "code": "pioneer_2026", "unlockedAt": "2026-01-14T03:00:00Z" }
+      { "code": "pioneer_qurafy", "unlockedAt": "2026-01-14T03:00:00Z" }
     ]
   }
 }
 ```
 
-| Field | Catatan |
-| --- | --- |
-| `juzCompleted` | Jumlah juz tuntas, 0–30. Dihitung dari cakupan ayat jadwal `completed`, lintas plan. |
-| `completedJuz` | Nomor juz tuntas, urut naik, tanpa duplikat. Selalu array. |
-| `schedulesCompleted` | Jumlah jadwal personal `completed` seumur hidup; bukan jumlah sesi. |
-| `khatamCount` | Jumlah plan personal yang menutup seluruh 30 juz dalam plan itu, termasuk khatam berulang. Plan Juz 20–An-Nas tidak dihitung khatam penuh. |
-| `longestStreakDays` | Rekor hari berturut-turut dengan aktivitas bacaan personal. Bukan `currentStreak`. |
-| `specialUnlocked` | Koleksi langka yang sudah terbuka; selalu array. |
+| Field                | Catatan                                                                                                                                    |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `juzCompleted`       | Jumlah juz tuntas, 0–30. Dihitung dari cakupan ayat jadwal `completed`, lintas plan.                                                       |
+| `completedJuz`       | Nomor juz tuntas, urut naik, tanpa duplikat. Selalu array.                                                                                 |
+| `schedulesCompleted` | Jumlah jadwal personal `completed` seumur hidup; bukan jumlah sesi.                                                                        |
+| `khatamCount`        | Jumlah plan personal yang menutup seluruh 30 juz dalam plan itu, termasuk khatam berulang. Plan Juz 20–An-Nas tidak dihitung khatam penuh. |
+| `longestStreakDays`  | Rekor hari berturut-turut dengan aktivitas bacaan personal. Bukan `currentStreak`.                                                         |
+| `specialUnlocked`    | Koleksi langka yang sudah terbuka; selalu array.                                                                                           |
 
 Error: `401 UNAUTHORIZED`, `500 INTERNAL_ERROR`.
 
@@ -7011,6 +7011,9 @@ tambahan `milestone`:
   saat ini; overlay tidak boleh muncul dua kali.
 - `CreateSession` dapat membuka `streak_*` dan koleksi langka berbasis waktu.
   `juz_*`, `activity_*`, dan `khatam_*` baru terbuka lewat `Complete`.
+- `pioneer_qurafy` ("Perintis Qurafy") terbuka pada aksi baca personal pertama
+  (sesi atau `Complete`) untuk akun yang dibuat pada tahun rilis Qurafy
+  (konstanta server, saat ini 2026), bukan saat akun dibuat.
 - `schedulesCompleted` dan `khatamCount` tidak berubah pada `CreateSession`.
 - Blok ini tidak mengirim `specialUnlocked` penuh dan tidak mengirim
   `completedJuz`.

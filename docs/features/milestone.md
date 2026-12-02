@@ -44,7 +44,7 @@ milik aplikasi.
 | `activity` | `activity_1`, `activity_10`, `activity_25`, `activity_50`, `activity_75`, `activity_100`, `activity_150`, `activity_200`, `activity_250`, `activity_300`, `activity_400`, `activity_500`, `activity_600`, `activity_700`, `activity_800`, `activity_900`, `activity_1000` | 1, 10, 25, 50, 75, 100, 150, 200, 250, 300, 400, 500, 600, 700, 800, 900, 1000 |
 | `streak` | `streak_10`, `streak_20`, `streak_30`, `streak_40`, `streak_50`, `streak_75`, `streak_100` | 10, 20, 30, 40, 50, 75, 100 |
 | `khatam` | `khatam_1`, `khatam_2`, `khatam_3`, `khatam_5`, `khatam_7`, `khatam_8`, `khatam_10` | 1, 2, 3, 5, 7, 8, 10 |
-| `special` | `pioneer_2026`, `ramadan_khatam_2027`, `dawn_guard`, `night_guard`, `ramadan_presence_2027` | — |
+| `special` | `pioneer_qurafy`, `ramadan_khatam_2027`, `dawn_guard`, `night_guard`, `ramadan_presence_2027` | — |
 
 Aturan kode:
 
@@ -139,7 +139,7 @@ selamanya.
 
 | Kode | Syarat buka |
 | --- | --- |
-| `pioneer_2026` | Akun dibuat pada tahun 2026 (UTC). Backfill berlaku untuk akun 2026 sebelum rilis. |
+| `pioneer_qurafy` | "Perintis Qurafy". Akun dibuat pada tahun rilis Qurafy (konstanta server, saat ini 2026 UTC) dan sudah melakukan aksi baca personal pertama. Trofi terbuka pada sesi/penyelesaian jadwal personal pertama, bukan saat akun dibuat; backfill hanya memberi akun tahun rilis yang sudah punya aktivitas baca. Kode `pioneer_qurafy` permanen. |
 | `ramadan_khatam_2027` | Plan personal selesai (khatam) di dalam Ramadan 1448 H. |
 | `dawn_guard` | Sesi personal dimulai pada jendela fajar 04:30–06:30 waktu lokal. |
 | `night_guard` | Sesi personal dimulai pada sepertiga malam terakhir, 01:30–04:30 waktu lokal. |
@@ -181,7 +181,7 @@ Response `200 OK`:
     "khatamCount": 1,
     "longestStreakDays": 30,
     "specialUnlocked": [
-      { "code": "pioneer_2026", "unlockedAt": "2026-01-14T03:00:00Z" }
+      { "code": "pioneer_qurafy", "unlockedAt": "2026-01-14T03:00:00Z" }
     ]
   }
 }
@@ -252,8 +252,10 @@ Aturan:
 5. **Backfill lazy, sekali per pengguna.** Saat rollup pertama kali dibaca atau
    saat event pertama terjadi, hitung `completed_juz`, `schedules_completed`,
    `khatam_count`, dan `longest_streak_days` dari riwayat yang ada; berikan
-   `pioneer_2026` ke akun 2026. Tandai `backfilled_at`. Jalan baca normal tidak
-   menulis rollup.
+   `pioneer_qurafy` hanya bila akun tahun rilis Qurafy (konstanta server, saat
+   ini 2026) sudah punya aktivitas baca personal.
+   Tandai `backfilled_at`. Jalan baca normal tidak menulis rollup. Pengguna baru
+   mendapat `pioneer_qurafy` dari aksi baca pertamanya, bukan dari backfill.
 6. **Filter grup** di semua query: `reading_sessions.scope = 'personal'` dan
    jadwal dari `khatam_plans` personal. Jangan hitung `group_relay_slots`.
 7. **Performa.** Endpoint hanya membaca satu baris rollup + daftar trofi

@@ -201,7 +201,7 @@ Kalender adalah **peta jadwal yang masih berjalan**, bukan riwayat. Aturan di ba
 10. **BR-MILESTONE-10 — Overlay hanya mengirim delta.** Response `POST /schedules/:id/sessions` dan `POST /schedules/:id/complete` boleh membawa `milestone.newlyUnlocked` berisi lencana yang baru terbuka pada aksi itu. Snapshot penuh tetap milik `GET /milestones`; backend tidak mengirim `achieved[]` atau boolean per trofi.
 11. **BR-MILESTONE-11 — Evaluasi milestone atomik dan idempoten.** Rollup dan trofi diperbarui dalam transaksi yang sama dengan sesi/penyelesaian jadwal. Replay `requestId` yang sama wajib mengembalikan `newlyUnlocked: []` dan tidak boleh memunculkan overlay dua kali.
 12. **BR-MILESTONE-12 — Milestone tidak memakai pusat pemberitahuan.** Trofi tidak membuat baris `notification_items`, tidak mengirim push, dan tidak memakai kuota kategori `pencapaian`. Notifikasi pencapaian yang sudah ada tetap berjalan terpisah tanpa saling menekan.
-13. **BR-MILESTONE-13 — Pengguna lama di-backfill sebelum rilis.** Saat fitur dirilis, metrik dihitung dari riwayat yang ada dan `pioneer_2026` diberikan kepada seluruh akun yang dibuat pada 2026, termasuk akun sebelum rilis.
+13. **BR-MILESTONE-13 — Perintis Qurafy terbuka pada bacaan pertama, bukan saat mendaftar.** `pioneer_qurafy` hanya untuk akun yang dibuat pada tahun rilis Qurafy (konstanta server, saat ini 2026 UTC), dan baru terbuka saat aksi baca personal pertama (sesi baca atau penyelesaian jadwal). Backfill sebelum rilis menghitung metrik dari riwayat yang ada dan hanya memberikan `pioneer_qurafy` kepada akun tahun rilis yang sudah memiliki aktivitas baca personal; akun tanpa aktivitas belum mendapatkannya. Nama trofi adalah "Perintis Qurafy"; kode `pioneer_qurafy` permanen dan tidak berubah.
 
 ---
 

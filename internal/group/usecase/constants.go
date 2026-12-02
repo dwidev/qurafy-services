@@ -16,7 +16,7 @@ const (
 	groupIdleArchiveDays = 90
 
 	// inviteLinkBase adalah awalan tautan undangan yang di-QR-kan (§6.7).
-	inviteLinkBase = "https://qurafy.app/join/"
+	inviteLinkBase = "https://qurafy.site/join/"
 )
 
 // hashToken menyimpan token sebagai hash; token mentah tidak pernah disimpan
