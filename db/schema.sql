@@ -128,6 +128,7 @@ CREATE TABLE user_settings (
     show_transliteration BOOLEAN NOT NULL DEFAULT true,
     show_tajweed BOOLEAN NOT NULL DEFAULT false,
     mushaf_theme TEXT NOT NULL DEFAULT 'classic' CHECK (mushaf_theme IN ('classic', 'zaitun', 'krem', 'gading', 'sutra', 'zamrud', 'marun', 'nila')),
+    language TEXT NOT NULL DEFAULT 'id' CHECK (language IN ('id', 'en')),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 

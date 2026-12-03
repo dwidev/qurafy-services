@@ -55,6 +55,7 @@ func (r *settingsRepository) Upsert(ctx context.Context, settings entity.UserSet
 		ShowTransliteration: settings.ShowTransliteration,
 		ShowTajweed:         settings.ShowTajweed,
 		MushafTheme:         settings.MushafTheme,
+		Language:            settings.Language,
 	})
 	if err != nil {
 		return entity.UserSettings{}, err
@@ -83,6 +84,51 @@ func mapSettings(row generated.UserSetting) entity.UserSettings {
 		ShowTransliteration: row.ShowTransliteration,
 		ShowTajweed:         row.ShowTajweed,
 		MushafTheme:         row.MushafTheme,
+		Language:            row.Language,
 		UpdatedAt:           row.UpdatedAt.Time,
 	}
+}
+
+func (r *settingsRepository) FindLanguage(ctx context.Context, userID string) (string, bool, error) {
+	parsed, err := parseUUID(userID)
+	if err != nil {
+		return "", false, err
+	}
+
+	language, err := generated.New(r.pool).FindUserLanguageByUserID(ctx, parsed)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", false, nil
+		}
+		return "", false, err
+	}
+
+	return language, true, nil
+}
+
+func (r *settingsRepository) FindLanguages(ctx context.Context, userIDs []string) (map[string]string, error) {
+	if len(userIDs) == 0 {
+		return nil, nil
+	}
+
+	parsed := make([]pgtype.UUID, 0, len(userIDs))
+	for _, userID := range userIDs {
+		id, err := parseUUID(userID)
+		if err != nil {
+			continue
+		}
+		parsed = append(parsed, id)
+	}
+
+	rows, err := generated.New(r.pool).FindUserLanguagesByUserIDs(ctx, parsed)
+	if err != nil {
+		return nil, err
+	}
+
+	languages := make(map[string]string, len(rows))
+	for _, row := range rows {
+		languages[uuid.UUID(row.UserID.Bytes).String()] = row.Language
+	}
+
+	return languages, nil
 }

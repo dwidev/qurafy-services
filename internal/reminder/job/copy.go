@@ -1,11 +1,9 @@
 package job
 
 import (
-	"fmt"
-	"strconv"
-
 	"qurafy-services/internal/reminder/entity"
 	"qurafy-services/internal/reminder/usecase"
+	"qurafy-services/pkg/i18n"
 )
 
 // Message is the rendered text of one reminder.
@@ -14,9 +12,10 @@ type Message struct {
 	Body  string
 }
 
-// The copy catalog. The text lives here rather than in the database so wording
-// can be corrected without a migration, and so every string can be reviewed in
-// one place against BR-REM-5.
+// The copy catalog lives in pkg/i18n/catalog, embedded per language and loaded
+// once at start. The text is not in the database so wording can be corrected
+// without a migration, and every string can be reviewed in one place against
+// BR-REM-5.
 //
 // The rules these strings follow: never blame, never frighten, never cite a
 // count of missed days, never compare the reader with anyone else, and never
@@ -30,45 +29,39 @@ type Message struct {
 // into an answer, and it is the one thing the schedule already knows that a bare
 // "waktunya membaca" withholds.
 const (
-	dailyTitle = "Waktunya membaca"
-
-	// The daily body is assembled by dailyBody from the day's reading range.
-	// Two shapes exist: a reading that stays inside one surah, and one that runs
-	// across a surah boundary. Both name the start and the end, so the reader
-	// learns the whole passage and not only where it begins.
-	dailyBodySameSurah  = "Hari ini %s, dari %s ayat %d sampai %d."
-	dailyBodyCrossSurah = "Hari ini %s, dari %s ayat %d sampai %s ayat %d."
-
-	// dailyBodyPlain is the fallback when the schedule carries no usable range:
-	// there is a plan but no reading resolved for today. It says something true
-	// without inventing a passage.
-	dailyBodyPlain = "Luangkan waktu sebentar untuk melanjutkan khatam."
-
-	weekendTitle = "Akhir pekan sudah dekat"
-	weekendBody  = "Besok Sabtu. Membaca sedikit lebih awal hari ini membuat akhir pekan terasa lebih lapang."
-
-	behindTitle = "Bacaanmu menunggu"
-	behindBody  = "Satu halaman hari ini sudah cukup untuk mengembalikan langkahmu."
-
-	resumeTitle = "Selamat kembali"
-	resumeBody  = "Jeda sudah selesai dan jadwalmu sudah disusun ulang, mulai dari tempat terakhir kamu berhenti."
+	keyDailyTitle      = "reminder.daily.title"
+	keyDailySameSurah  = "reminder.daily.bodySameSurah"
+	keyDailyCrossSurah = "reminder.daily.bodyCrossSurah"
+	keyDailyPlain      = "reminder.daily.bodyPlain"
+	keyPagesOne        = "reminder.daily.pagesOne"
+	keyPagesMany       = "reminder.daily.pagesMany"
+	keyWeekendTitle    = "reminder.weekend.title"
+	keyWeekendBody     = "reminder.weekend.body"
+	keyBehindTitle     = "reminder.behind.title"
+	keyBehindBody      = "reminder.behind.body"
+	keyResumeTitle     = "reminder.resume.title"
+	keyResumeBody      = "reminder.resume.body"
 )
 
-// Render composes the message for a reminder kind. An unknown kind falls back
-// to the plain daily text rather than sending nothing.
-func Render(kind entity.ReminderKind, facts usecase.ReminderFacts) Message {
+// dailyBodyPlain is the fallback sentence, kept as a variable so the wording
+// lint and the fallback test compare against the catalogue instead of a copy.
+var dailyBodyPlain = i18n.T(i18n.LocaleID, keyDailyPlain)
+
+// Render composes the message for a reminder kind in the reader's language. An
+// unknown kind falls back to the plain daily text rather than sending nothing.
+func Render(locale i18n.Locale, kind entity.ReminderKind, facts usecase.ReminderFacts) Message {
 	switch kind {
 	case entity.ReminderKindWeekend:
-		return Message{Title: weekendTitle, Body: weekendBody}
+		return Message{Title: i18n.T(locale, keyWeekendTitle), Body: i18n.T(locale, keyWeekendBody)}
 
 	case entity.ReminderKindBehind:
-		return Message{Title: behindTitle, Body: behindBody}
+		return Message{Title: i18n.T(locale, keyBehindTitle), Body: i18n.T(locale, keyBehindBody)}
 
 	case entity.ReminderKindResume:
-		return Message{Title: resumeTitle, Body: resumeBody}
+		return Message{Title: i18n.T(locale, keyResumeTitle), Body: i18n.T(locale, keyResumeBody)}
 
 	default:
-		return Message{Title: dailyTitle, Body: dailyBody(facts)}
+		return Message{Title: i18n.T(locale, keyDailyTitle), Body: dailyBody(locale, facts)}
 	}
 }
 
@@ -79,9 +72,9 @@ func Render(kind entity.ReminderKind, facts usecase.ReminderFacts) Message {
 // instead of a half-built range like "dari Al-Baqarah ayat 0". When the end is
 // missing the start stands in for it, which reads as a single-verse day rather
 // than an open-ended one.
-func dailyBody(facts usecase.ReminderFacts) string {
+func dailyBody(locale i18n.Locale, facts usecase.ReminderFacts) string {
 	if facts.Pages <= 0 || facts.StartSurah == "" || facts.StartVerse <= 0 {
-		return dailyBodyPlain
+		return i18n.T(locale, keyDailyPlain)
 	}
 
 	endSurah := facts.EndSurah
@@ -94,37 +87,26 @@ func dailyBody(facts usecase.ReminderFacts) string {
 		endVerse = facts.StartVerse
 	}
 
-	pages := pagesLabel(facts.Pages)
+	pages := pagesLabel(locale, facts.Pages)
 
 	if endSurah == facts.StartSurah {
-		return fmt.Sprintf(dailyBodySameSurah, pages, facts.StartSurah, facts.StartVerse, endVerse)
+		return i18n.T(locale, keyDailySameSurah, pages, facts.StartSurah, facts.StartVerse, endVerse)
 	}
 
-	return fmt.Sprintf(dailyBodyCrossSurah, pages, facts.StartSurah, facts.StartVerse, endSurah, endVerse)
+	return i18n.T(locale, keyDailyCrossSurah, pages, facts.StartSurah, facts.StartVerse, endSurah, endVerse)
 }
 
-func pagesLabel(pages int) string {
+func pagesLabel(locale i18n.Locale, pages int) string {
 	if pages == 1 {
-		return "1 halaman"
+		return i18n.T(locale, keyPagesOne)
 	}
 
-	return strconv.Itoa(pages) + " halaman"
+	return i18n.T(locale, keyPagesMany, pages)
 }
 
 // AllCopy returns every string in the catalog, for the wording lint.
 func AllCopy() []string {
-	return []string{
-		dailyTitle,
-		dailyBodySameSurah,
-		dailyBodyCrossSurah,
-		dailyBodyPlain,
-		weekendTitle,
-		weekendBody,
-		behindTitle,
-		behindBody,
-		resumeTitle,
-		resumeBody,
-	}
+	return i18n.AllStrings("reminder.")
 }
 
 // ForbiddenTerms are the words BR-REM-5 rules out: blame, fear, failure counts,

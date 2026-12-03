@@ -9,6 +9,7 @@ import (
 	reminderentity "qurafy-services/internal/reminder/entity"
 	reminderjob "qurafy-services/internal/reminder/job"
 	reminderusecase "qurafy-services/internal/reminder/usecase"
+	"qurafy-services/pkg/i18n"
 )
 
 // The reader-facing chain, checked in one run rather than one link at a time: a
@@ -38,7 +39,7 @@ func TestComebackRowReachesTheListWithTheCopyTheJobRenders(t *testing.T) {
 	}
 
 	// The real copy the job would push.
-	message := reminderjob.Render(reminderentity.ReminderKindResume, reminderusecase.ReminderFacts{
+	message := reminderjob.Render(i18n.LocaleID, reminderentity.ReminderKindResume, reminderusecase.ReminderFacts{
 		LocalDate: time.Date(2026, 10, 6, 0, 0, 0, 0, loc),
 	})
 

@@ -192,6 +192,7 @@ func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Log
 		WithActivePlanReader(adapter.NewNotificationPlan(khatamPlanRepo)).
 		WithRecapReader(adapter.NewNotificationRecap(recapService)).
 		WithTierProvider(tierProvider).
+		WithLanguageReader(settingsService).
 		WithSender(sender)
 
 	// Cross-domain seam: khatam completions → notification achievements.

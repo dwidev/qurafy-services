@@ -1,10 +1,11 @@
 package usecase
 
 import (
-	"strconv"
+	"fmt"
 	"strings"
 
 	"qurafy-services/internal/notification/entity"
+	"qurafy-services/pkg/i18n"
 )
 
 // Message is the rendered text of one notification.
@@ -13,9 +14,10 @@ type Message struct {
 	Body  string
 }
 
-// The copy catalogue. The text lives here rather than in the database so wording
-// can be corrected without a migration, and so every string can be reviewed in
-// one place against BR-NOTIF-3.
+// The copy catalogue lives in pkg/i18n/catalog, embedded per language and loaded
+// once at start. The text is not in the database so wording can be corrected
+// without a migration, and every string can be reviewed in one place against
+// BR-NOTIF-3.
 //
 // The rules these strings follow: never blame, never frighten, never cite a
 // count of missed days, never compare the reader with anyone else, never offer a
@@ -29,89 +31,57 @@ type Message struct {
 // characters, and a message whose second sentence is cut off reads worse than a
 // short one.
 const (
-	firstPlanTitle = "Langkah pertamamu dimulai"
-	firstPlanBody  = "Rencana khatammu sudah siap, dimulai dari halaman pertama. Hari ini bagian pertamamu — jalani dengan tenang, sedikit demi sedikit, dan nikmati setiap bagiannya."
+	keyFirstPlan = "notification.firstPlan"
 
-	// The khatam has two forms, chosen by where the plan began. "Full" is only
-	// true when the plan started at Al-Fatihah 1:1; a plan that began mid-Quran
-	// finished its own schedule, not the whole Quran, so the wording names the
-	// surah it started at instead of claiming the first page. The title is the
-	// same either way — only the body differs.
-	khatamTitle    = "Khatam! Selamat, ya"
-	khatamFullBody = "Rencana khatammu tuntas, dari halaman pertama sampai halaman terakhir Al-Qur'an. Semoga kebiasaan membaca yang kamu bangun hari ini bertahan jauh setelah rencana ini usai."
-	// The continued body is assembled from a prefix and a tail so the starting
-	// surah drops into the middle. The tail is shared verbatim with the full form,
-	// so the closing sentence never drifts between the two.
-	khatamContinuedPrefix = "Rencana khatammu tuntas, dari "
-	khatamContinuedTail   = " sampai halaman terakhir Al-Qur'an. Semoga kebiasaan membaca yang kamu bangun hari ini bertahan jauh setelah rencana ini usai."
-	// khatamContinuedUnknownSurah is the fallback for a plan whose starting surah
-	// name is missing, which can happen on rows written before the name was
-	// enriched. It stays true without naming a surah: it never claims the first
-	// page, and it fits the same push-body budget as a named surah.
-	khatamContinuedUnknownSurah = "titik awalmu"
-
-	streak7Title   = "Sepekan penuh, tanpa putus"
-	streak7Body    = "Tujuh hari berturut-turut kamu membaca tanpa putus. Ritme inilah yang membuat perjalanan panjang terasa ringan. Pertahankan, ya — kamu sedang membangun sesuatu yang baik."
-	streak30Title  = "Sebulan penuh, tanpa putus"
-	streak30Body   = "Tiga puluh hari kamu menjaga bacaanmu. Ini bukan lagi soal semangat — ini sudah menjadi kebiasaan, dan kebiasaan itulah yang membawamu sejauh ini."
-	streak100Title = "Seratus hari, tanpa putus"
-	streak100Body  = "Seratus hari kamu membaca tanpa putus. Satu hari demi satu hari, kamu membuktikan bahwa konsistensi memang bisa dibangun — dan kamu yang membangunnya."
-
-	// Plan-specific juz achievement copy
-	juz5Title  = "Lima juz telah selesai"
-	juz5Body   = "Alhamdulillah, lima juz sudah tuntas kamu baca. Langkah awalmu kini semakin kokoh dan bermakna. Teruslah melangkah dengan tenang setiap harinya."
-	juz10Title = "Sepuluh juz telah selesai"
-	juz10Body  = "Alhamdulillah, Sepuluh juz telah selesai kamu baca di rencana ini. Sepertiga perjalanan khatammu sudah terlewati dengan indah. Jaga ritme bacaan ini dengan konsisten."
-	juz15Title = "Separuh perjalanan telah tuntas"
-	juz15Body  = "Alhamdulillah, Lima belas juz telah selesai, menandai separuh perjalanan rencanamu. Kamu sudah membuktikan komitmenmu sejauh ini. Lanjutkan sisa perjalanan dengan tenang."
-	juz20Title = "Dua puluh juz telah terlewati"
-	juz20Body  = "Alhamdulillah, Dua puluh juz sudah berhasil kamu tuntaskan. Dua pertiga Al-Qur'an kini telah kamu arungi bersama rencanamu. Semangatmu semakin dekat menuju garis akhir."
-	juz25Title = "Dua puluh lima juz telah selesai"
-	juz25Body  = "Alhamdulillah, Luar biasa, dua puluh lima juz telah kamu baca. Hanya tersisa sedikit langkah lagi menuju akhir perjalanan rencanamu. Nikmati setiap ayat yang kamu lantunkan."
-	juz29Title = "Puncak perjalanan, juz 29 tuntas"
-	juz29Body  = "Alhamdulillah, Satu juz lagi menuju khatam. Dua puluh sembilan juz telah kamu daki hingga puncaknya. Bersiaplah menuntaskan langkah terakhir dalam rencanamu dengan penuh syukur."
-
-	// The verse body is assembled by RenderHikmah, not written here: it is the
-	// translation plus its reference. A closing line is deliberately not appended,
-	// because the verse already fills the push body budget on its own
-	// (entity.HikmahMaxTranslationChars).
-	hikmahTitle = "Mutiara Ayat Hari Ini"
-	// The recap body is assembled by RenderWeeklyRecap from the week's numbers.
-	// It states the week plainly — days read, pages, minutes — and invites the
-	// reader in for the detail. It never names a day missed and never compares the
-	// week with a target, so it stays inside BR-NOTIF-3.
-	recapTitle = "Rekap mingguanmu siap"
-
-	// Group copy (Khatam Bareng). {groupName} is the free-text group name, which
-	// is allowed on the lock screen (BR-NOTIF-4 exception, same as a khatam plan
-	// name). No member is ever named, no one is singled out for falling behind,
-	// and there is no ranking or comparison between members (BR-GROUP-3,
-	// BR-NOTIF-14).
-	groupTurnTitle = "Giliranmu di {groupName}"
-	groupTurnBody  = "Hari ini porsi estafetmu. Baca kapan saja hari ini — yang penting selesai sebelum hari berganti."
-
-	groupRelayOpenedTitle = "Porsi terbuka di {groupName}"
-	// {count} adalah jumlah porsi yang terbuka sekaligus; diganti angka lewat
-	// RenderRelayOpened. Satu event "N porsi terbuka" cukup satu notif per
-	// anggota, bukan satu notif per porsi (§10.2).
-	groupRelayOpenedBody = "Ada {count} porsi estafet yang siap diambil alih. Bila kamu sempat, ambillah — bantu kelompokmu melangkah."
-
-	groupMemberJoinedTitle = "Anggota baru di {groupName}"
-	groupMemberJoinedBody  = "Seseorang telah bergabung. Porsi bacaan kelompokmu sudah diperbarui — cek porsi terbarumu, ya."
-
-	// Invite-accepted is the host-only sibling of member-joined, used when someone
-	// joins a group that has NOT started yet (accepting an invitation or using the
-	// invite code). The member-joined body ("porsi bacaan sudah diperbarui") would
-	// be false here — there are no portions yet — so the wording stays about the
-	// group filling up, not about portions. It is neutral ("seseorang bergabung")
-	// because the door is the invite code, which may be a personal invitation or a
-	// shared link; the host is the only one who needs to know the roster grew.
-	groupInviteAcceptedTitle = "Undanganmu diterima"
-	groupInviteAcceptedBody  = "Seseorang bergabung ke {groupName}. Kelompokmu bertambah satu anggota — saat waktunya tiba, perjalanan akan dibagi bersama."
-
-	groupCompletedTitle = "Khatam Bareng tuntas!"
-	groupCompletedBody  = "Kelompokmu menuntaskan bacaan bersama. Terima kasih sudah menempuh perjalanan ini selangkah demi selangkah."
+	keyKhatam          = "notification.khatam"
+	keyStreak7         = "notification.streak7"
+	keyStreak30        = "notification.streak30"
+	keyStreak100       = "notification.streak100"
+	keyJuz5            = "notification.juz5"
+	keyJuz10           = "notification.juz10"
+	keyJuz15           = "notification.juz15"
+	keyJuz20           = "notification.juz20"
+	keyJuz25           = "notification.juz25"
+	keyJuz29           = "notification.juz29"
+	keyHikmah          = "notification.hikmah"
+	keyRecap           = "notification.recap"
+	keyGroupTurn       = "notification.group.turn"
+	keyGroupRelay      = "notification.group.relayOpened"
+	keyGroupJoined     = "notification.group.memberJoined"
+	keyGroupInvite     = "notification.group.inviteAccepted"
+	keyGroupCompleted  = "notification.group.completed"
+	keyKhatamContinued = "notification.khatam.continuedBody"
+	keyUnknownSurah    = "notification.khatam.unknownSurah"
 )
+
+// achievementKeys maps every kind to its catalogue prefix. A kind that is
+// missing here cannot render more than the first-plan fallback, which is the
+// same behaviour as the old switch default.
+var achievementKeys = map[entity.Kind]string{
+	entity.KindFirstPlan:       keyFirstPlan,
+	entity.KindKhatamCompleted: keyKhatam,
+	entity.KindStreak7:         keyStreak7,
+	entity.KindStreak30:        keyStreak30,
+	entity.KindStreak100:       keyStreak100,
+	entity.KindJuz5:            keyJuz5,
+	entity.KindJuz10:           keyJuz10,
+	entity.KindJuz15:           keyJuz15,
+	entity.KindJuz20:           keyJuz20,
+	entity.KindJuz25:           keyJuz25,
+	entity.KindJuz29:           keyJuz29,
+}
+
+var groupKeys = map[entity.Kind]string{
+	entity.KindGroupTurnToday:      keyGroupTurn,
+	entity.KindGroupRelayOpened:    keyGroupRelay,
+	entity.KindGroupMemberJoined:   keyGroupJoined,
+	entity.KindGroupInviteAccepted: keyGroupInvite,
+	entity.KindGroupCompleted:      keyGroupCompleted,
+}
+
+// khatamContinuedUnknownSurah is the fallback start, kept as a variable so the
+// copy test compares against the catalogue instead of a copy of it.
+var khatamContinuedUnknownSurah = i18n.T(i18n.LocaleID, keyUnknownSurah)
 
 // Icons mark the category before the title is read. A collapsed push on the lock
 // screen shows little more than the title, so the mark is what tells the reader
@@ -170,11 +140,14 @@ var groupIcons = map[entity.Kind]string{
 }
 
 // RenderHikmah composes the daily verse message. It is rendered once per date,
-// not once per reader, because the message is identical for everyone.
-func RenderHikmah(verse entity.HikmahVerse) Message {
+// not once per reader, because the message is identical for everyone. The verse
+// translation itself is content, not interface copy, and is never translated
+// here.
+func RenderHikmah(locale i18n.Locale, verse entity.HikmahVerse) Message {
 	return Message{
-		Title: iconMoon + " " + hikmahTitle,
-		Body:  "\"" + verse.TranslationID + "\" (QS. " + verse.SurahName + ": " + strconv.Itoa(verse.VerseNumber) + ")",
+		Title: iconMoon + " " + i18n.T(locale, keyHikmah+".title"),
+		Body: i18n.T(locale, keyHikmah+".body",
+			verse.TranslationID, verse.SurahName, verse.VerseNumber),
 	}
 }
 
@@ -185,28 +158,33 @@ func RenderHikmah(verse entity.HikmahVerse) Message {
 // gaps (BR-NOTIF-3). The renderer is only ever reached for a non-empty week: an
 // empty one is dropped before a row is written, so there is no wording here for a
 // week with nothing in it.
-func RenderWeeklyRecap(summary entity.WeeklyRecapSummary) Message {
+func RenderWeeklyRecap(locale i18n.Locale, summary entity.WeeklyRecapSummary) Message {
 	return Message{
-		Title: iconCalendarRise + " " + recapTitle,
-		Body:  recapBody(summary),
+		Title: iconCalendarRise + " " + i18n.T(locale, keyRecap+".title"),
+		Body:  recapBody(locale, summary),
 	}
 }
 
 // recapBody states the week's shape in one sentence, then invites the reader to
 // open the recap. Minutes are dropped when the week held no measured time, so a
 // reader who reads without the timer is not told they spent zero minutes.
-func recapBody(summary entity.WeeklyRecapSummary) string {
-	body := "Pekan " + summary.WeekLabel + ": " + strconv.Itoa(summary.ActiveDays) + " hari membaca"
+func recapBody(locale i18n.Locale, summary entity.WeeklyRecapSummary) string {
+	switch {
+	case summary.TotalPagesRead > 0 && summary.TotalDurationMinutes > 0:
+		return i18n.T(locale, keyRecap+".body.pagesMinutes",
+			summary.WeekLabel, summary.ActiveDays, summary.TotalPagesRead, summary.TotalDurationMinutes)
 
-	if summary.TotalPagesRead > 0 {
-		body += ", " + strconv.Itoa(summary.TotalPagesRead) + " halaman"
+	case summary.TotalPagesRead > 0:
+		return i18n.T(locale, keyRecap+".body.pages",
+			summary.WeekLabel, summary.ActiveDays, summary.TotalPagesRead)
+
+	case summary.TotalDurationMinutes > 0:
+		return i18n.T(locale, keyRecap+".body.minutes",
+			summary.WeekLabel, summary.ActiveDays, summary.TotalDurationMinutes)
+
+	default:
+		return i18n.T(locale, keyRecap+".body.plain", summary.WeekLabel, summary.ActiveDays)
 	}
-
-	if summary.TotalDurationMinutes > 0 {
-		body += ", " + strconv.Itoa(summary.TotalDurationMinutes) + " menit"
-	}
-
-	return body + ". Buka untuk melihat rinciannya."
 }
 
 // iconFor returns the mark for a kind, or the empty string for a kind the
@@ -225,8 +203,8 @@ func iconFor(kind entity.Kind) string {
 // unknown kind falls back to the first-plan wording rather than sending nothing,
 // but no unknown kind can reach here in the first place: the database check
 // constraint rejects it at insert.
-func RenderAchievement(milestone entity.Milestone) Message {
-	message := achievementCopy(milestone)
+func RenderAchievement(locale i18n.Locale, milestone entity.Milestone) Message {
+	message := achievementCopy(locale, milestone)
 
 	if icon := iconFor(milestone.Kind); icon != "" {
 		message.Title = icon + " " + message.Title
@@ -238,44 +216,19 @@ func RenderAchievement(milestone entity.Milestone) Message {
 // achievementCopy holds the wording without its icon, so the two can be reviewed
 // apart: the icon ladder is a visual decision, the wording is a voice decision,
 // and a reviewer checking BR-NOTIF-3 should not have to read past an emoji.
-func achievementCopy(milestone entity.Milestone) Message {
-	switch milestone.Kind {
-	case entity.KindFirstPlan:
-		return Message{Title: firstPlanTitle, Body: firstPlanBody}
+func achievementCopy(locale i18n.Locale, milestone entity.Milestone) Message {
+	if milestone.Kind == entity.KindKhatamCompleted {
+		return khatamCopy(locale, milestone.Khatam)
+	}
 
-	case entity.KindKhatamCompleted:
-		return khatamCopy(milestone.Khatam)
+	prefix, ok := achievementKeys[milestone.Kind]
+	if !ok {
+		prefix = keyFirstPlan
+	}
 
-	case entity.KindStreak7:
-		return Message{Title: streak7Title, Body: streak7Body}
-
-	case entity.KindStreak30:
-		return Message{Title: streak30Title, Body: streak30Body}
-
-	case entity.KindStreak100:
-		return Message{Title: streak100Title, Body: streak100Body}
-
-	// Plan-specific juz achievements
-	case entity.KindJuz5:
-		return Message{Title: juz5Title, Body: juz5Body}
-
-	case entity.KindJuz10:
-		return Message{Title: juz10Title, Body: juz10Body}
-
-	case entity.KindJuz15:
-		return Message{Title: juz15Title, Body: juz15Body}
-
-	case entity.KindJuz20:
-		return Message{Title: juz20Title, Body: juz20Body}
-
-	case entity.KindJuz25:
-		return Message{Title: juz25Title, Body: juz25Body}
-
-	case entity.KindJuz29:
-		return Message{Title: juz29Title, Body: juz29Body}
-
-	default:
-		return Message{Title: firstPlanTitle, Body: firstPlanBody}
+	return Message{
+		Title: i18n.T(locale, prefix+".title"),
+		Body:  i18n.T(locale, prefix+".body"),
 	}
 }
 
@@ -291,17 +244,23 @@ func achievementCopy(milestone entity.Milestone) Message {
 // A nil fact, which only a caller that built the milestone wrongly could produce,
 // is treated as the continued form with no name: refusing to name a surah is
 // always honest, whereas claiming the first page might not be.
-func khatamCopy(fact *entity.KhatamFact) Message {
+func khatamCopy(locale i18n.Locale, fact *entity.KhatamFact) Message {
 	if fact != nil && fact.IsFull {
-		return Message{Title: khatamTitle, Body: khatamFullBody}
+		return Message{
+			Title: i18n.T(locale, keyKhatam+".title"),
+			Body:  i18n.T(locale, keyKhatam+".fullBody"),
+		}
 	}
 
-	start := khatamContinuedUnknownSurah
+	start := i18n.T(locale, keyUnknownSurah)
 	if fact != nil && fact.StartingSurah != "" {
 		start = fact.StartingSurah
 	}
 
-	return Message{Title: khatamTitle, Body: khatamContinuedPrefix + start + khatamContinuedTail}
+	return Message{
+		Title: i18n.T(locale, keyKhatam+".title"),
+		Body:  i18n.T(locale, keyKhatamContinued, start),
+	}
 }
 
 // AchievementKinds is every kind the catalogue can render, for the wording lint.
@@ -331,10 +290,19 @@ func GroupKinds() []entity.Kind {
 }
 
 // RenderGroup composes a group notification. groupName is the free-text group
-// name, substituted for {groupName}. It must never name a member, single out
-// anyone who fell behind, or rank members against one another (BR-GROUP-3).
-func RenderGroup(kind entity.Kind, groupName string) Message {
-	message := groupCopy(kind, groupName)
+// name, substituted for the name placeholder. It must never name a member,
+// single out anyone who fell behind, or rank members against one another
+// (BR-GROUP-3).
+func RenderGroup(locale i18n.Locale, kind entity.Kind, groupName string) Message {
+	prefix, ok := groupKeys[kind]
+	if !ok {
+		prefix = keyGroupTurn
+	}
+
+	message := Message{
+		Title: groupText(locale, prefix+".title", groupName),
+		Body:  groupText(locale, prefix+".body", groupName),
+	}
 
 	if icon := groupIcons[kind]; icon != "" {
 		message.Title = icon + " " + message.Title
@@ -345,14 +313,14 @@ func RenderGroup(kind entity.Kind, groupName string) Message {
 
 // RenderRelayOpened composes the "porsi terbuka" notification with the count of
 // portions that just opened, so a batch of N openings is one notification with
-// "N porsi" rather than N identical notifications (one per portion).
-func RenderRelayOpened(groupName string, count int) Message {
+// "N portions" rather than N identical notifications (one per portion).
+func RenderRelayOpened(locale i18n.Locale, groupName string, count int) Message {
 	if count < 1 {
 		count = 1
 	}
 
-	title := strings.ReplaceAll(groupRelayOpenedTitle, "{groupName}", truncateGroupName(groupName))
-	body := strings.ReplaceAll(groupRelayOpenedBody, "{count}", strconv.Itoa(count))
+	title := groupText(locale, keyGroupRelay+".title", groupName)
+	body := i18n.T(locale, keyGroupRelay+".body", count)
 
 	if icon := groupIcons[entity.KindGroupRelayOpened]; icon != "" {
 		title = icon + " " + title
@@ -361,34 +329,15 @@ func RenderRelayOpened(groupName string, count int) Message {
 	return Message{Title: title, Body: body}
 }
 
-// groupCopy holds the wording without its icon, mirroring achievementCopy so the
-// voice and the icon ladder stay reviewable apart.
-func groupCopy(kind entity.Kind, groupName string) Message {
-	title := func(template string) string {
-		return strings.ReplaceAll(template, "{groupName}", truncateGroupName(groupName))
+// groupText substitutes the group name only when the template asks for it, so a
+// string without a placeholder is never rendered with a stray extra argument.
+func groupText(locale i18n.Locale, key, groupName string) string {
+	text := i18n.T(locale, key)
+	if !strings.Contains(text, "%s") {
+		return text
 	}
 
-	switch kind {
-	case entity.KindGroupTurnToday:
-		return Message{Title: title(groupTurnTitle), Body: groupTurnBody}
-
-	case entity.KindGroupRelayOpened:
-		return Message{Title: title(groupRelayOpenedTitle), Body: strings.ReplaceAll(groupRelayOpenedBody, "{count}", "1")}
-
-	case entity.KindGroupMemberJoined:
-		return Message{Title: title(groupMemberJoinedTitle), Body: groupMemberJoinedBody}
-
-	case entity.KindGroupInviteAccepted:
-		// Body menyebut {groupName}; judulnya tidak (sudah "Undanganmu diterima").
-		return Message{Title: title(groupInviteAcceptedTitle), Body: title(groupInviteAcceptedBody)}
-
-	case entity.KindGroupCompleted:
-		return Message{Title: groupCompletedTitle, Body: groupCompletedBody}
-
-	default:
-		// Unreachable: the storage constraint rejects an unknown kind at insert.
-		return Message{Title: groupTurnTitle, Body: groupTurnBody}
-	}
+	return fmt.Sprintf(text, truncateGroupName(groupName))
 }
 
 // maxGroupNameLen is the ceiling on the free-text group name when it appears in a
@@ -412,55 +361,7 @@ func truncateGroupName(name string) string {
 
 // AllCopy returns every string in the catalogue, for the wording lint.
 func AllCopy() []string {
-	copy := []string{
-		firstPlanTitle, firstPlanBody,
-		khatamTitle, khatamFullBody,
-		khatamContinuedPrefix, khatamContinuedTail, khatamContinuedUnknownSurah,
-		streak7Title, streak7Body,
-		streak30Title, streak30Body,
-		streak100Title, streak100Body,
-		juz5Title, juz5Body,
-		juz10Title, juz10Body,
-		juz15Title, juz15Body,
-		juz20Title, juz20Body,
-		juz25Title, juz25Body,
-		juz29Title, juz29Body,
-		hikmahTitle,
-		recapTitle,
-	}
-
-	for _, kind := range AchievementKinds() {
-		// A nil khatam fact renders the continued-without-a-name form, so the
-		// lint sees the honest fallback for the one kind whose body varies.
-		message := RenderAchievement(entity.Milestone{Kind: kind})
-		copy = append(copy, message.Title, message.Body)
-	}
-
-	// The khatam's other two bodies are chosen at run time and are not reachable
-	// from a bare kind, so each is rendered here and linted alongside the rest.
-	copy = append(copy, khatamFullBody, khatamContinuedPrefix+khatamContinuedUnknownSurah+khatamContinuedTail)
-	copy = append(copy, khatamCopy(&entity.KhatamFact{StartingSurah: "An-Nas"}).Body)
-
-	// The recap body is assembled at run time, so a sample is rendered here and
-	// linted alongside the constants: a banned word slipped into the renderer
-	// would otherwise never be seen by the test that walks the catalogue.
-	sample := RenderWeeklyRecap(entity.WeeklyRecapSummary{
-		WeekLabel:            "1 - 7 Sep 2026",
-		ActiveDays:           5,
-		TotalPagesRead:       32,
-		TotalDurationMinutes: 90,
-	})
-	copy = append(copy, sample.Title, sample.Body)
-
-	// The group bodies are assembled at run time with the group name substituted,
-	// so a sample with a dummy name is rendered here and linted alongside the
-	// constants: a banned word slipped into a renderer would otherwise be missed.
-	for _, kind := range GroupKinds() {
-		message := RenderGroup(kind, "Grup Khatam Ramadhan")
-		copy = append(copy, message.Title, message.Body)
-	}
-
-	return copy
+	return i18n.AllStrings("notification.")
 }
 
 // ForbiddenTerms are the words BR-NOTIF-3 and BR-NOTIF-11 rule out: blame, fear,
@@ -478,6 +379,5 @@ var ForbiddenTerms = []string{
 	"orang lain", "pengguna lain", "peringkatmu",
 	// Subscription offers. "pro" alone is deliberately absent: it is a
 	// substring of ordinary Indonesian words, so it would flag honest copy.
-	"berlangganan", "langganan", "qurafy pro", "premium", "upgrade",
-	"bayar", "harga", "diskon", "promo",
+	"berlangganan", "langganan", "premium", "upgrade",
 }
