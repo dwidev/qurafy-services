@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode"
 
+	"qurafy-services/internal/quran/cacheversion"
 	"qurafy-services/internal/quran/entity"
 	"qurafy-services/pkg/pagination"
 	"qurafy-services/pkg/quran"
@@ -99,7 +100,8 @@ func (s *Service) VersesByChapter(ctx context.Context, chapter, page, perPage, a
 		Meta  pagination.Meta `json:"meta"`
 	}
 
-	cacheKey := fmt.Sprintf("quran:chapter:%d:page:%d:per_page:%d:audio:%d", chapter, page, perPage, audioRecitationID)
+	version := cacheversion.Current(ctx, s.cache)
+	cacheKey := fmt.Sprintf("quran:v%s:chapter:%d:page:%d:per_page:%d:audio:%d", version, chapter, page, perPage, audioRecitationID)
 	raw, err := s.cached(ctx, cacheKey, func() (json.RawMessage, error) {
 		if s.repo == nil {
 			return nil, fmt.Errorf("quran repository not configured")
@@ -126,10 +128,11 @@ func (s *Service) VersesByChapter(ctx context.Context, chapter, page, perPage, a
 		}
 
 		timingMap := s.getSurahTimingMap(ctx, audioRecitationID, chapter)
+		resources := s.translationResources(ctx)
 
 		items := make([]map[string]any, len(verses))
 		for i, v := range verses {
-			items[i] = formatVerseMap(v, audioRecitationID, timingMap[v.VerseKey])
+			items[i] = formatVerseMap(v, audioRecitationID, timingMap[v.VerseKey], resources)
 		}
 
 		itemsBytes, err := json.Marshal(items)
@@ -166,7 +169,9 @@ func (s *Service) VersesByJuz(ctx context.Context, juz, audioRecitationID int) (
 		audioRecitationID = quran.DefaultRecitationID
 	}
 
-	return s.cached(ctx, fmt.Sprintf("quran:juz:%d:audio:%d", juz, audioRecitationID), func() (json.RawMessage, error) {
+	version := cacheversion.Current(ctx, s.cache)
+
+	return s.cached(ctx, fmt.Sprintf("quran:v%s:juz:%d:audio:%d", version, juz, audioRecitationID), func() (json.RawMessage, error) {
 		if s.repo == nil {
 			return nil, fmt.Errorf("quran repository not configured")
 		}
@@ -177,6 +182,7 @@ func (s *Service) VersesByJuz(ctx context.Context, juz, audioRecitationID int) (
 		}
 
 		timingCache := make(map[int]map[string][][]any)
+		resources := s.translationResources(ctx)
 		items := make([]map[string]any, len(verses))
 		for i, v := range verses {
 			tmap, ok := timingCache[v.SurahID]
@@ -184,7 +190,7 @@ func (s *Service) VersesByJuz(ctx context.Context, juz, audioRecitationID int) (
 				tmap = s.getSurahTimingMap(ctx, audioRecitationID, v.SurahID)
 				timingCache[v.SurahID] = tmap
 			}
-			items[i] = formatVerseMap(v, audioRecitationID, tmap[v.VerseKey])
+			items[i] = formatVerseMap(v, audioRecitationID, tmap[v.VerseKey], resources)
 		}
 
 		bytes, err := json.Marshal(items)
@@ -201,7 +207,9 @@ func (s *Service) VersesByRange(ctx context.Context, fromKey, toKey string, audi
 		audioRecitationID = quran.DefaultRecitationID
 	}
 
-	return s.cachedWithTTL(ctx, fmt.Sprintf("quran:range:%s:%s:audio:%d", fromKey, toKey, audioRecitationID), rangeCacheTTL, func() (json.RawMessage, error) {
+	version := cacheversion.Current(ctx, s.cache)
+
+	return s.cachedWithTTL(ctx, fmt.Sprintf("quran:v%s:range:%s:%s:audio:%d", version, fromKey, toKey, audioRecitationID), rangeCacheTTL, func() (json.RawMessage, error) {
 		if s.repo == nil {
 			return nil, fmt.Errorf("quran repository not configured")
 		}
@@ -218,6 +226,7 @@ func (s *Service) VersesByRange(ctx context.Context, fromKey, toKey string, audi
 		}
 
 		timingCache := make(map[int]map[string][][]any)
+		resources := s.translationResources(ctx)
 		items := make([]map[string]any, len(verses))
 		for i, v := range verses {
 			tmap, ok := timingCache[v.SurahID]
@@ -225,7 +234,7 @@ func (s *Service) VersesByRange(ctx context.Context, fromKey, toKey string, audi
 				tmap = s.getSurahTimingMap(ctx, audioRecitationID, v.SurahID)
 				timingCache[v.SurahID] = tmap
 			}
-			items[i] = formatVerseMap(v, audioRecitationID, tmap[v.VerseKey])
+			items[i] = formatVerseMap(v, audioRecitationID, tmap[v.VerseKey], resources)
 		}
 
 		bytes, err := json.Marshal(items)
@@ -300,7 +309,7 @@ func parseKeyToGlobalIndex(key string) (int, error) {
 	return quran.GlobalVerseIndex(s, v)
 }
 
-func formatVerseMap(v entity.Verse, recitationID int, segments [][]any) map[string]any {
+func formatVerseMap(v entity.Verse, recitationID int, segments [][]any, resources map[int]entity.TranslationResource) map[string]any {
 	audioURL := defaultAyahAudioURL(recitationID, v.SurahID, v.VerseNumber)
 
 	var wordsParsed any
@@ -335,8 +344,8 @@ func formatVerseMap(v entity.Verse, recitationID int, segments [][]any) map[stri
 		"transliteration": v.Transliteration,
 		"words":           wordsParsed,
 		"translations": []map[string]any{
-			{"resourceId": 33, "language": "id", "name": "Kemenag RI", "text": v.TranslationId},
-			{"resourceId": 20, "language": "en", "name": "Saheeh International", "text": v.TranslationEn},
+			translationEntry(33, "id", "Kemenag RI", v.TranslationId, resources),
+			translationEntry(20, "en", "Saheeh International", v.TranslationEn, resources),
 		},
 		"audio": audioMap,
 	}
@@ -419,4 +428,48 @@ func convertKeysToCamel(v any) any {
 	default:
 		return v
 	}
+}
+
+// translationEntry builds one translations[] item. Author and attribution come
+// from quran.translation_resources; an empty column stays an empty string, never
+// null. Name and language keep their existing values so the additive fields do
+// not change the current shape.
+func translationEntry(resourceID int, language, name, text string, resources map[int]entity.TranslationResource) map[string]any {
+	author := ""
+	attribution := ""
+
+	if resource, ok := resources[resourceID]; ok {
+		author = resource.Author
+		attribution = resource.Attribution
+	}
+
+	return map[string]any{
+		"resourceId":  resourceID,
+		"language":    language,
+		"name":        name,
+		"author":      author,
+		"attribution": attribution,
+		"text":        text,
+	}
+}
+
+// translationResources loads the attribution metadata for the enabled resources.
+// It only runs on a cache miss, together with the verse query. A read failure
+// degrades to empty attribution rather than failing the read.
+func (s *Service) translationResources(ctx context.Context) map[int]entity.TranslationResource {
+	if s.repo == nil {
+		return nil
+	}
+
+	rows, err := s.repo.ListTranslationResources(ctx)
+	if err != nil {
+		return nil
+	}
+
+	resources := make(map[int]entity.TranslationResource, len(rows))
+	for _, row := range rows {
+		resources[row.ResourceID] = row
+	}
+
+	return resources
 }

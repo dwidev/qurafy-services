@@ -103,6 +103,17 @@ type VerseTranslation struct {
 	Text       string
 }
 
+// TranslationResource is the attribution metadata for one translation resource.
+// It is read from quran.translation_resources so the response never carries a
+// stale hardcoded author or licence line.
+type TranslationResource struct {
+	ResourceID  int
+	Name        string
+	Language    string
+	Author      string
+	Attribution string
+}
+
 // Tafsir adalah satu tafsir QF untuk sebuah ayat. Ayat yang diminta bisa berada
 // di tengah grup, jadi VerseKeyFrom/To menyatakan rentang yang dijelaskan teks
 // ini (QF mengelompokkan tafsir beberapa ayat sekaligus).

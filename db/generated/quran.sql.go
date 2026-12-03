@@ -521,6 +521,53 @@ func (q *Queries) ListSurahs(ctx context.Context) ([]ListSurahsRow, error) {
 	return items, nil
 }
 
+const listTranslationResources = `-- name: ListTranslationResources :many
+SELECT resource_id,
+       name,
+       language,
+       COALESCE(author, '') AS author,
+       COALESCE(attribution, '') AS attribution
+FROM quran.translation_resources
+WHERE enabled = true
+ORDER BY resource_id ASC
+`
+
+type ListTranslationResourcesRow struct {
+	ResourceID  int32
+	Name        string
+	Language    pgtype.Text
+	Author      string
+	Attribution string
+}
+
+// Metadata atribusi untuk entri translations[] di respons ayat. Hanya resource
+// yang enabled; urutannya tetap supaya 33 lalu 20 seperti sebelumnya.
+func (q *Queries) ListTranslationResources(ctx context.Context) ([]ListTranslationResourcesRow, error) {
+	rows, err := q.db.Query(ctx, listTranslationResources)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTranslationResourcesRow
+	for rows.Next() {
+		var i ListTranslationResourcesRow
+		if err := rows.Scan(
+			&i.ResourceID,
+			&i.Name,
+			&i.Language,
+			&i.Author,
+			&i.Attribution,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listVerseTranslationsByKeys = `-- name: ListVerseTranslationsByKeys :many
 SELECT verse_key, resource_id, text
 FROM quran.translations

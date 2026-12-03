@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"qurafy-services/internal/quran/cacheversion"
+	"qurafy-services/internal/quran/entity"
 	"qurafy-services/pkg/apperror"
 	"qurafy-services/pkg/quran"
 )
@@ -20,10 +22,12 @@ const (
 // MushafVerseTranslation adalah satu terjemahan ayat, bentuknya sama dengan
 // translations[] di verse list.
 type MushafVerseTranslation struct {
-	ResourceID int    `json:"resourceId"`
-	Language   string `json:"language"`
-	Name       string `json:"name"`
-	Text       string `json:"text"`
+	ResourceID  int    `json:"resourceId"`
+	Language    string `json:"language"`
+	Name        string `json:"name"`
+	Author      string `json:"author"`
+	Attribution string `json:"attribution"`
+	Text        string `json:"text"`
 }
 
 // MushafVerseAudio adalah audio satu ayat pada halaman mushaf. Bentuknya sama
@@ -74,7 +78,8 @@ func (s *Service) MushafPage(ctx context.Context, page, audioRecitationID int) (
 		return nil, fmt.Errorf("quran repository not configured")
 	}
 
-	cacheKey := fmt.Sprintf("quran:mushaf:page:%d:audio:%d", page, audioRecitationID)
+	version := cacheversion.Current(ctx, s.cache)
+	cacheKey := fmt.Sprintf("quran:v%s:mushaf:page:%d:audio:%d", version, page, audioRecitationID)
 
 	// Cache-aside: data mushaf statis (hanya berubah saat Content Sync
 	// rebuild), sehingga TTL 7 hari aman.
@@ -175,6 +180,7 @@ func (s *Service) mushafVerses(ctx context.Context, lines json.RawMessage, recit
 	}
 
 	timingCache := make(map[int]map[string][][]any)
+	resources := s.translationResources(ctx)
 	verses := make([]MushafVerse, len(refs))
 
 	for i, ref := range refs {
@@ -195,8 +201,8 @@ func (s *Service) mushafVerses(ctx context.Context, lines json.RawMessage, recit
 		verses[i] = MushafVerse{
 			VerseKey: ref.verseKey,
 			Translations: []MushafVerseTranslation{
-				{ResourceID: 33, Language: "id", Name: "Kemenag RI", Text: texts[33]},
-				{ResourceID: 20, Language: "en", Name: "Saheeh International", Text: texts[20]},
+				mushafTranslation(33, "id", "Kemenag RI", texts[33], resources),
+				mushafTranslation(20, "en", "Saheeh International", texts[20], resources),
 			},
 			Audio: MushafVerseAudio{
 				URL:      audioURL,
@@ -221,4 +227,25 @@ func verseNumberFromKey(key string) (int, bool) {
 	}
 
 	return number, true
+}
+
+// mushafTranslation builds one translations[] item with the attribution columns
+// from quran.translation_resources. Empty columns stay empty strings.
+func mushafTranslation(resourceID int, language, name, text string, resources map[int]entity.TranslationResource) MushafVerseTranslation {
+	author := ""
+	attribution := ""
+
+	if resource, ok := resources[resourceID]; ok {
+		author = resource.Author
+		attribution = resource.Attribution
+	}
+
+	return MushafVerseTranslation{
+		ResourceID:  resourceID,
+		Language:    language,
+		Name:        name,
+		Author:      author,
+		Attribution: attribution,
+		Text:        text,
+	}
 }
