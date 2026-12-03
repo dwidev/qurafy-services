@@ -140,3 +140,41 @@ func BenchmarkTWithArgs(b *testing.B) {
 		_ = T(LocaleID, "notification.group.relayOpened.body", 3)
 	}
 }
+
+func TestResolveForUser(t *testing.T) {
+	cases := []struct {
+		header string
+		stored string
+		want   Locale
+	}{
+		{"en", "id", LocaleEN},
+		{"id", "en", LocaleID},
+		{"", "en", LocaleEN},
+		{"fr", "en", LocaleEN},
+		{"", "fr", LocaleID},
+		{"", "", LocaleID},
+	}
+
+	for _, tc := range cases {
+		if got := ResolveForUser(tc.header, tc.stored); got != tc.want {
+			t.Errorf("ResolveForUser(%q, %q) = %q, want %q", tc.header, tc.stored, got, tc.want)
+		}
+	}
+}
+
+func TestResolveForPush(t *testing.T) {
+	cases := map[string]Locale{
+		"en": LocaleEN,
+		"id": LocaleID,
+		"EN": LocaleEN,
+		"":   LocaleID,
+		"fr": LocaleID,
+		"xx": LocaleID,
+	}
+
+	for stored, want := range cases {
+		if got := ResolveForPush(stored); got != want {
+			t.Errorf("ResolveForPush(%q) = %q, want %q", stored, got, want)
+		}
+	}
+}

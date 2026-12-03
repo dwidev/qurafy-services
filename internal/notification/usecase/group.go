@@ -40,7 +40,7 @@ func (s *Service) RecordGroupTurn(ctx context.Context, userID, groupID, groupNam
 		return err
 	}
 
-	message := RenderGroup(i18n.Default, entity.KindGroupTurnToday, groupName)
+	message := RenderGroup(s.localeFor(ctx, userID), entity.KindGroupTurnToday, groupName)
 
 	_, _, err = s.items.Create(ctx, entity.Item{
 		UserID:     userID,
@@ -104,10 +104,12 @@ func (s *Service) RecordGroupTurns(ctx context.Context, groupID, groupName strin
 		return 0, err
 	}
 
-	message := RenderGroup(i18n.Default, entity.KindGroupTurnToday, groupName)
 	payload := groupPayload(entity.KindGroupTurnToday, groupID, groupName)
 
-	rows := make([]repository.GroupTurnRow, 0, len(distinct))
+	// The batch carries one title/body, so readers are grouped by their stored
+	// language first: at most two inserts, each in the recipients' language.
+	rowsByLocale := make(map[i18n.Locale][]repository.GroupTurnRow, 2)
+	locales := s.localesFor(ctx, distinct)
 
 	for _, userID := range distinct {
 		if !preferences[userID].GroupEnabled {
@@ -115,27 +117,36 @@ func (s *Service) RecordGroupTurns(ctx context.Context, groupID, groupName strin
 		}
 
 		localDate := localDateOf(s.now(), locationFor(schedules[userID].Timezone))
+		locale := localeForUser(locales, userID)
 
-		rows = append(rows, repository.GroupTurnRow{
+		rowsByLocale[locale] = append(rowsByLocale[locale], repository.GroupTurnRow{
 			UserID:    userID,
 			LocalDate: localDate,
 			DedupKey:  groupTurnDedupKey(groupID, userID, localDate),
 		})
 	}
 
-	if len(rows) == 0 {
-		return 0, nil
+	created := 0
+	for locale, rows := range rowsByLocale {
+		message := RenderGroup(locale, entity.KindGroupTurnToday, groupName)
+
+		count, err := s.items.CreateGroupTurnRows(ctx, repository.CreateGroupTurnRowsParams{
+			Rows:     rows,
+			Category: entity.CategoryKelompok,
+			Kind:     entity.KindGroupTurnToday,
+			Title:    message.Title,
+			Body:     message.Body,
+			Payload:  payload,
+			SourceID: groupID,
+		})
+		if err != nil {
+			return created, err
+		}
+
+		created += count
 	}
 
-	return s.items.CreateGroupTurnRows(ctx, repository.CreateGroupTurnRowsParams{
-		Rows:     rows,
-		Category: entity.CategoryKelompok,
-		Kind:     entity.KindGroupTurnToday,
-		Title:    message.Title,
-		Body:     message.Body,
-		Payload:  payload,
-		SourceID: groupID,
-	})
+	return created, nil
 }
 
 // RecordRelayOpened records the "porsi dibuka untuk relay" broadcast to every
@@ -152,10 +163,10 @@ func (s *Service) RecordRelayOpened(ctx context.Context, groupID, groupName stri
 		return 0, nil
 	}
 
-	message := RenderRelayOpened(i18n.Default, groupName, openedCount)
-
 	// discriminator kosong: dedup per member per hari, bukan per slot.
-	return s.recordGroupBroadcast(ctx, entity.KindGroupRelayOpened, groupID, groupName, "", message, memberIDs)
+	return s.recordGroupBroadcast(ctx, entity.KindGroupRelayOpened, groupID, groupName, "", func(locale i18n.Locale) Message {
+		return RenderRelayOpened(locale, groupName, openedCount)
+	}, memberIDs)
 }
 
 // RecordMemberJoined records "anggota baru bergabung" to the host and the other
@@ -169,9 +180,9 @@ func (s *Service) RecordMemberJoined(ctx context.Context, groupID, groupName, ne
 		return 0, nil
 	}
 
-	message := RenderGroup(i18n.Default, entity.KindGroupMemberJoined, groupName)
-
-	return s.recordGroupBroadcast(ctx, entity.KindGroupMemberJoined, groupID, groupName, newMemberID, message, notifyUserIDs)
+	return s.recordGroupBroadcast(ctx, entity.KindGroupMemberJoined, groupID, groupName, newMemberID, func(locale i18n.Locale) Message {
+		return RenderGroup(locale, entity.KindGroupMemberJoined, groupName)
+	}, notifyUserIDs)
 }
 
 // RecordInviteAccepted records "undangan diterima" to the HOST only, used when
@@ -215,7 +226,7 @@ func (s *Service) RecordInviteAccepted(ctx context.Context, groupID, groupName, 
 		return 0, err
 	}
 
-	message := RenderGroup(i18n.Default, entity.KindGroupInviteAccepted, groupName)
+	message := RenderGroup(s.localeFor(ctx, hostUserID), entity.KindGroupInviteAccepted, groupName)
 
 	item, created, err := s.items.Create(ctx, entity.Item{
 		UserID:     hostUserID,
@@ -315,9 +326,9 @@ func (s *Service) RecordGroupCompleted(ctx context.Context, groupID, groupName s
 		return 0, nil
 	}
 
-	message := RenderGroup(i18n.Default, entity.KindGroupCompleted, groupName)
-
-	return s.recordGroupBroadcast(ctx, entity.KindGroupCompleted, groupID, groupName, "", message, memberIDs)
+	return s.recordGroupBroadcast(ctx, entity.KindGroupCompleted, groupID, groupName, "", func(locale i18n.Locale) Message {
+		return RenderGroup(locale, entity.KindGroupCompleted, groupName)
+	}, memberIDs)
 }
 
 // recordGroupBroadcast writes one row per recipient, each stamped with the
@@ -339,11 +350,13 @@ func (s *Service) recordGroupBroadcast(
 	ctx context.Context,
 	kind entity.Kind,
 	groupID, groupName, discriminator string,
-	message Message,
+	render func(i18n.Locale) Message,
 	recipientIDs []string,
 ) (int, error) {
 	created := 0
 	var firstErr error
+
+	locales := s.localesFor(ctx, recipientIDs)
 
 	for _, userID := range recipientIDs {
 		if strings.TrimSpace(userID) == "" {
@@ -369,6 +382,8 @@ func (s *Service) recordGroupBroadcast(
 			}
 			continue
 		}
+
+		message := render(localeForUser(locales, userID))
 
 		_, new, err := s.items.Create(ctx, entity.Item{
 			UserID:     userID,

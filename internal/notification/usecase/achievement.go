@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"qurafy-services/internal/notification/entity"
-	"qurafy-services/pkg/i18n"
 )
 
 // AchievementInput is what another domain hands over when something worth
@@ -193,7 +192,7 @@ func (s *Service) emitMilestoneItem(
 	localDate time.Time,
 	pushStatus entity.PushStatus,
 ) (entity.Item, bool, error) {
-	message := RenderAchievement(i18n.FromContext(ctx), milestone)
+	message := RenderAchievement(s.localeFor(ctx, userID), milestone)
 
 	payload := map[string]string{
 		"category": string(entity.CategoryPencapaian),

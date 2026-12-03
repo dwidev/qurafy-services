@@ -49,9 +49,21 @@ func FromContext(ctx context.Context) Locale {
 // by q-value, the primary subtag decides, and anything unrecognised, absent or
 // malformed falls back to Default.
 func Resolve(header string) Locale {
+	locale, ok := ResolveStrict(header)
+	if !ok {
+		return Default
+	}
+
+	return locale
+}
+
+// ResolveStrict is Resolve when the caller must know whether the header actually
+// named a supported language. A response for an authenticated reader uses the
+// user's stored language only when the header had nothing usable.
+func ResolveStrict(header string) (Locale, bool) {
 	header = strings.TrimSpace(header)
 	if header == "" {
-		return Default
+		return "", false
 	}
 
 	// Fast path for the two values the app itself sends.
@@ -59,12 +71,12 @@ func Resolve(header string) Locale {
 		switch {
 		case header[0] == 'e' || header[0] == 'E':
 			if header[1] == 'n' || header[1] == 'N' {
-				return LocaleEN
+				return LocaleEN, true
 			}
 
 		case header[0] == 'i' || header[0] == 'I':
 			if header[1] == 'd' || header[1] == 'D' {
-				return LocaleID
+				return LocaleID, true
 			}
 		}
 	}
@@ -90,7 +102,7 @@ func Resolve(header string) Locale {
 	}
 
 	if len(candidates) == 0 {
-		return Default
+		return "", false
 	}
 
 	best := candidates[0]
@@ -100,7 +112,38 @@ func Resolve(header string) Locale {
 		}
 	}
 
-	return best.locale
+	return best.locale, true
+}
+
+// ResolveForUser is the synchronous-response order: the current device language
+// first, then the reader's stored preference, then Default. An anonymous request
+// has no stored preference and ends at Default.
+func ResolveForUser(header, userLanguage string) Locale {
+	if locale, ok := ResolveStrict(header); ok {
+		return locale
+	}
+
+	return ResolveForPush(userLanguage)
+}
+
+// ResolveForPush is the push order: there is no request header, so the stored
+// preference decides, then Default. A value that is not id/en (legacy or manual
+// data) falls back instead of failing the send.
+func ResolveForPush(userLanguage string) Locale {
+	switch strings.ToLower(strings.TrimSpace(userLanguage)) {
+	case string(LocaleEN):
+		return LocaleEN
+	case string(LocaleID):
+		return LocaleID
+	default:
+		return Default
+	}
+}
+
+// UserLanguageReader supplies the language stored in user_settings. Domains that
+// render push text depend on this small port rather than on the settings domain.
+type UserLanguageReader interface {
+	UserLanguage(ctx context.Context, userID string) (string, bool)
 }
 
 // parseTag splits "en-US;q=0.9" into "en-US" and 0.9. A tag without a q-value

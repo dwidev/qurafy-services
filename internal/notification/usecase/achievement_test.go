@@ -374,14 +374,13 @@ func TestKhatamFromLaterAyahOfFatihahIsPartway(t *testing.T) {
 	}
 }
 
-// The push text follows the locale on the request context, so a reader using the
-// English interface receives English copy. A background job has no locale and
-// therefore renders the default.
-func TestFirstPlanPushUsesTheContextLocale(t *testing.T) {
+// The push text follows the recipient's stored language, not the language of a
+// request and not the default.
+func TestFirstPlanPushUsesTheRecipientsLanguage(t *testing.T) {
 	service, items, _, _, _ := testService(t)
-	ctx := i18n.WithLocale(context.Background(), i18n.LocaleEN)
+	service = service.WithLanguageReader(fakeLanguages{"user-1": "en"})
 
-	if _, _, err := service.RecordFirstPlan(ctx, "user-1"); err != nil {
+	if _, _, err := service.RecordFirstPlan(context.Background(), "user-1"); err != nil {
 		t.Fatalf("record: %v", err)
 	}
 
@@ -393,5 +392,26 @@ func TestFirstPlanPushUsesTheContextLocale(t *testing.T) {
 	want := iconSprout + " " + i18n.T(i18n.LocaleEN, "notification.firstPlan.title")
 	if all[0].Title != want {
 		t.Errorf("push title = %q, want %q", all[0].Title, want)
+	}
+}
+
+// A value that is not id/en in the database falls back to the default instead of
+// failing the notification.
+func TestPushFallsBackOnAnInvalidStoredLanguage(t *testing.T) {
+	service, items, _, _, _ := testService(t)
+	service = service.WithLanguageReader(fakeLanguages{"user-1": "fr"})
+
+	if _, _, err := service.RecordFirstPlan(context.Background(), "user-1"); err != nil {
+		t.Fatalf("record: %v", err)
+	}
+
+	all := items.all()
+	if len(all) != 1 {
+		t.Fatalf("expected one row, got %d", len(all))
+	}
+
+	want := iconSprout + " " + i18n.T(i18n.Default, "notification.firstPlan.title")
+	if all[0].Title != want {
+		t.Errorf("push title = %q, want the default %q", all[0].Title, want)
 	}
 }

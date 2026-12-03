@@ -29,6 +29,7 @@ type updateSettingsRequest struct {
 	ShowTransliteration *bool           `json:"showTransliteration"`
 	ShowTajweed         *bool           `json:"showTajweed"`
 	MushafTheme         json.RawMessage `json:"mushafTheme"`
+	Language            *string         `json:"language"`
 }
 
 func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
@@ -82,6 +83,7 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		ShowTransliteration: request.ShowTransliteration,
 		ShowTajweed:         request.ShowTajweed,
 		MushafTheme:         mushafTheme,
+		Language:            request.Language,
 	})
 	if err != nil {
 		httpresponse.AppError(w, err)

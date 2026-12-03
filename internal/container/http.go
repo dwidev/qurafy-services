@@ -159,12 +159,16 @@ func (c *Container) Router(logger *slog.Logger) http.Handler {
 	}
 
 	return httpserver.NewRouter(logger, httpserver.Dependencies{
-		DB:             c.DB,
-		AuthReady:      c.authReady,
-		Redis:          c.Redis,
-		Auth:           c.handlers.auth,
-		AuthMiddleware: appmiddleware.JWTAuth(c.svc.auth),
-		RateLimiter:    appmiddleware.RateLimit(c.Redis, 60, time.Minute),
+		DB:        c.DB,
+		AuthReady: c.authReady,
+		Redis:     c.Redis,
+		Auth:      c.handlers.auth,
+		AuthMiddleware: func(next http.Handler) http.Handler {
+			// Authentication first, then the stored-language fallback: the
+			// fallback needs a principal to look up.
+			return appmiddleware.JWTAuth(c.svc.auth)(appmiddleware.LanguageForUser(c.svc.settings, next))
+		},
+		RateLimiter: appmiddleware.RateLimit(c.Redis, 60, time.Minute),
 		// Limiter khusus /join: kode undangan 6 karakter (30 bit) harus dijaga
 		// ketat dari brute-force, jauh di bawah batas umum 60/menit.
 		JoinRateLimiter: appmiddleware.RateLimit(c.Redis, 10, time.Minute),

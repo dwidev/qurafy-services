@@ -19,6 +19,7 @@ type UpdateSettingsInput struct {
 	ShowTransliteration *bool
 	ShowTajweed         *bool
 	MushafTheme         *string
+	Language            *string
 }
 
 func (s *Service) UpdateSettings(ctx context.Context, input UpdateSettingsInput) (entity.UserSettings, error) {
@@ -79,6 +80,13 @@ func (s *Service) UpdateSettings(ctx context.Context, input UpdateSettingsInput)
 
 	if input.ShowTajweed != nil {
 		current.ShowTajweed = *input.ShowTajweed
+	}
+
+	if input.Language != nil {
+		if !entity.IsValidLanguage(*input.Language) {
+			return entity.UserSettings{}, apperror.WithMessage(apperror.ErrInvalidRequest, "language must be id or en")
+		}
+		current.Language = *input.Language
 	}
 
 	if input.MushafTheme != nil {

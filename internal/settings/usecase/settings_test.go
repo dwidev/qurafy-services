@@ -2,7 +2,9 @@ package usecase
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"qurafy-services/internal/settings/entity"
@@ -27,6 +29,14 @@ func (m *mockSettingsRepo) Upsert(ctx context.Context, settings entity.UserSetti
 		return m.upsertFn(ctx, settings)
 	}
 	return settings, nil
+}
+
+func (m *mockSettingsRepo) FindLanguage(context.Context, string) (string, bool, error) {
+	return "", false, nil
+}
+
+func (m *mockSettingsRepo) FindLanguages(context.Context, []string) (map[string]string, error) {
+	return nil, nil
 }
 
 func TestGetSettings_CreatesDefaultsWhenNotFound(t *testing.T) {
@@ -60,6 +70,10 @@ func TestGetSettings_CreatesDefaultsWhenNotFound(t *testing.T) {
 
 	if settings.MushafTheme != "classic" {
 		t.Errorf("expected default mushafTheme 'classic', got '%s'", settings.MushafTheme)
+	}
+
+	if settings.Language != "id" {
+		t.Errorf("expected default language 'id', got '%s'", settings.Language)
 	}
 }
 
@@ -301,4 +315,52 @@ func TestUpdateSettings_MushafTheme(t *testing.T) {
 			t.Errorf("expected stored mushafTheme 'sutra', got '%s'", updated.MushafTheme)
 		}
 	})
+}
+
+func TestUpdateSettings_Language(t *testing.T) {
+	current := entity.DefaultSettings("user-1")
+	repo := &mockSettingsRepo{
+		findByUserIDFn: func(context.Context, string) (entity.UserSettings, bool, error) {
+			return current, true, nil
+		},
+	}
+	svc := New(repo)
+
+	valid := "en"
+	updated, err := svc.UpdateSettings(context.Background(), UpdateSettingsInput{UserID: "user-1", Language: &valid})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if updated.Language != "en" {
+		t.Errorf("language = %q, want en", updated.Language)
+	}
+
+	invalid := "fr"
+	_, err = svc.UpdateSettings(context.Background(), UpdateSettingsInput{UserID: "user-1", Language: &invalid})
+	if err == nil {
+		t.Fatal("expected an invalid language to be rejected")
+	}
+
+	var appErr *apperror.Error
+	if !errors.As(err, &appErr) || appErr.Code != apperror.ErrInvalidRequest.Code {
+		t.Errorf("error = %v, want INVALID_REQUEST", err)
+	}
+
+	if appErr.HTTPStatus != 400 {
+		t.Errorf("status = %d, want 400", appErr.HTTPStatus)
+	}
+}
+
+// The settings response carries the stored language as a JSON field, so the app
+// can read it back without a separate endpoint.
+func TestUserSettings_MarshalsLanguage(t *testing.T) {
+	raw, err := json.Marshal(entity.DefaultSettings("user-1"))
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+
+	if !strings.Contains(string(raw), `"language":"id"`) {
+		t.Errorf("settings JSON is missing language: %s", raw)
+	}
 }
