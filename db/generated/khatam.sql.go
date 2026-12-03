@@ -738,6 +738,42 @@ func (q *Queries) FindActivePlanLastPagesByUserIDs(ctx context.Context, dollar_1
 	return items, nil
 }
 
+const findActivePlanPauseRangesByUserID = `-- name: FindActivePlanPauseRangesByUserID :many
+SELECT pp.start_date, pp.end_date
+FROM plan_pauses pp
+JOIN khatam_plans kp ON kp.id = pp.plan_id
+WHERE kp.user_id = $1 AND kp.status = 'active'
+ORDER BY pp.start_date ASC
+`
+
+type FindActivePlanPauseRangesByUserIDRow struct {
+	StartDate pgtype.Date
+	EndDate   pgtype.Date
+}
+
+// Freeze scope for the streak is the running plan only (BR-PAUSE-7). A paused
+// range outlives its plan, so a cancelled or completed plan's ranges must not
+// keep freezing the streak of the next journey.
+func (q *Queries) FindActivePlanPauseRangesByUserID(ctx context.Context, userID pgtype.UUID) ([]FindActivePlanPauseRangesByUserIDRow, error) {
+	rows, err := q.db.Query(ctx, findActivePlanPauseRangesByUserID, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FindActivePlanPauseRangesByUserIDRow
+	for rows.Next() {
+		var i FindActivePlanPauseRangesByUserIDRow
+		if err := rows.Scan(&i.StartDate, &i.EndDate); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const findKhatamConsistencyByPlanID = `-- name: FindKhatamConsistencyByPlanID :many
 SELECT day_number, scheduled_date, status
 FROM plan_schedules

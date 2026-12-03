@@ -329,6 +329,16 @@ JOIN khatam_plans kp ON kp.id = pp.plan_id
 WHERE kp.user_id = $1
 ORDER BY pp.start_date ASC;
 
+-- name: FindActivePlanPauseRangesByUserID :many
+-- Freeze scope for the streak is the running plan only (BR-PAUSE-7). A paused
+-- range outlives its plan, so a cancelled or completed plan's ranges must not
+-- keep freezing the streak of the next journey.
+SELECT pp.start_date, pp.end_date
+FROM plan_pauses pp
+JOIN khatam_plans kp ON kp.id = pp.plan_id
+WHERE kp.user_id = $1 AND kp.status = 'active'
+ORDER BY pp.start_date ASC;
+
 -- name: HasAnyKhatamPlan :one
 SELECT EXISTS(SELECT 1 FROM khatam_plans WHERE user_id = $1);
 
