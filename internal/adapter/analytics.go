@@ -5,6 +5,7 @@ import (
 
 	analyticsentity "qurafy-services/internal/analytics/entity"
 	analyticsusecase "qurafy-services/internal/analytics/usecase"
+	khatamentity "qurafy-services/internal/khatam/entity"
 	khatamrepo "qurafy-services/internal/khatam/repository"
 	redispkg "qurafy-services/pkg/redis"
 	"qurafy-services/pkg/timeutil"
@@ -27,8 +28,24 @@ func (a *AnalyticsPauseRange) FindPauseRanges(ctx context.Context, userID string
 		return nil, err
 	}
 
+	return convertPauseRanges(ranges), nil
+}
+
+// FindActivePauseRanges is the streak's freeze scope: the running plan only
+// (BR-PAUSE-7). The calendar keeps using FindPauseRanges because it shows the
+// whole history.
+func (a *AnalyticsPauseRange) FindActivePauseRanges(ctx context.Context, userID string) (analyticsentity.PauseRanges, error) {
+	ranges, err := a.plans.FindActivePlanPauseRangesByUserID(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+
+	return convertPauseRanges(ranges), nil
+}
+
+func convertPauseRanges(ranges []khatamentity.PauseRange) analyticsentity.PauseRanges {
 	if len(ranges) == 0 {
-		return nil, nil
+		return nil
 	}
 
 	converted := make(analyticsentity.PauseRanges, 0, len(ranges))
@@ -39,7 +56,7 @@ func (a *AnalyticsPauseRange) FindPauseRanges(ctx context.Context, userID string
 		})
 	}
 
-	return converted, nil
+	return converted
 }
 
 // AnalyticsCacheInvalidator drops the analytics read model after a pause or

@@ -190,7 +190,7 @@ func (s *Service) GetAnalytics(ctx context.Context, userID string, params Analyt
 	}
 
 	pauseRanges := s.pauseRanges(ctx, userID)
-	applyStreakStaleness(&summary, today, pauseRanges)
+	applyStreakStaleness(&summary, today, s.activePauseRanges(ctx, userID))
 
 	dailyStats, _, err := s.repo.FindDailyStatsRange(ctx, userID, window.queryStart, window.queryEnd)
 	if err != nil {

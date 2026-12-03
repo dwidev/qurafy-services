@@ -201,6 +201,10 @@ func (m *mockPlanRepo) FindPauseRangesByUserID(ctx context.Context, userID strin
 	return nil, nil
 }
 
+func (m *mockPlanRepo) FindActivePlanPauseRangesByUserID(context.Context, string) ([]entity.PauseRange, error) {
+	return nil, nil
+}
+
 func (m *mockPlanRepo) HasAnyPlan(ctx context.Context, userID string) (bool, error) {
 	if m.hasAnyPlanFn != nil {
 		return m.hasAnyPlanFn(ctx, userID)
