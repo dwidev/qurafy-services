@@ -375,12 +375,16 @@ Semua endpoint di bawah ini: **Auth:** API Security Headers. Proxy read-only ke 
           "resourceId": 33,
           "language": "id",
           "name": "Kemenag RI",
+          "author": "Kementerian Agama Republik Indonesia",
+          "attribution": "Terjemahan Kementerian Agama RI, Quran Foundation (resource 33)",
           "text": "Dengan nama Allah Yang Maha Pengasih, Maha Penyayang."
         },
         {
           "resourceId": 20,
           "language": "en",
           "name": "Saheeh International",
+          "author": "Saheeh International",
+          "attribution": "Saheeh International, Quran Foundation (resource 20)",
           "text": "In the name of Allah, the Entirely Merciful, the Especially Merciful."
         }
       ],
@@ -417,6 +421,8 @@ Semua endpoint di bawah ini: **Auth:** API Security Headers. Proxy read-only ke 
   }
 }
 ```
+
+**`translations[]` — dua entri tetap, kini dengan atribusi.** Urutan dan bentuk array tidak berubah: `resourceId` 33 (Kemenag, `id`) lalu 20 (Saheeh International, `en`). Setiap entri membawa `author` dan `attribution` dari `quran.translation_resources`; kolom yang kosong dikirim sebagai string kosong, bukan `null`. `text` tetap string kosong bila resource tidak punya ayat itu.
 
 **`words[]` — dua varian teks per kata.** Setiap kata membawa teksnya sendiri
 dalam dua gaya, sehingga mobile cukup memilih field sesuai preferensi font
@@ -560,12 +566,16 @@ bebas PUA dan bisa dirender font apa pun adalah `text_imlaei`. Itu sebabnya
           "resourceId": 33,
           "language": "id",
           "name": "Kemenag RI",
+          "author": "Kementerian Agama Republik Indonesia",
+          "attribution": "Terjemahan Kementerian Agama RI, Quran Foundation (resource 33)",
           "text": "Dengan nama Allah Yang Maha Pengasih, Maha Penyayang."
         },
         {
           "resourceId": 20,
           "language": "en",
           "name": "Saheeh International",
+          "author": "Saheeh International",
+          "attribution": "Saheeh International, Quran Foundation (resource 20)",
           "text": "In the name of Allah, the Entirely Merciful, the Especially Merciful."
         }
       ],
@@ -637,10 +647,18 @@ bebas PUA dan bisa dirender font apa pun adalah `text_imlaei`. Itu sebabnya
         "translations": [
           {
             "resourceId": 33,
+            "language": "id",
+            "name": "Kemenag RI",
+            "author": "Kementerian Agama Republik Indonesia",
+            "attribution": "Terjemahan Kementerian Agama RI, Quran Foundation (resource 33)",
             "text": "Dengan nama Allah Yang Maha Pengasih, Maha Penyayang."
           },
           {
             "resourceId": 20,
+            "language": "en",
+            "name": "Saheeh International",
+            "author": "Saheeh International",
+            "attribution": "Saheeh International, Quran Foundation (resource 20)",
             "text": "In the name of Allah, the Entirely Merciful, the Especially Merciful."
           }
         ],
@@ -941,12 +959,16 @@ Mengembalikan data satu halaman Al-Qur'an (halaman 1–604) berformat 15 baris m
             "resourceId": 33,
             "language": "id",
             "name": "Kemenag RI",
+            "author": "Kementerian Agama Republik Indonesia",
+            "attribution": "Terjemahan Kementerian Agama RI, Quran Foundation (resource 33)",
             "text": "Sesungguhnya orang-orang kafir ..."
           },
           {
             "resourceId": 20,
             "language": "en",
             "name": "Saheeh International",
+            "author": "Saheeh International",
+            "attribution": "Saheeh International, Quran Foundation (resource 20)",
             "text": "Indeed, those who disbelieve ..."
           }
         ],
@@ -967,7 +989,7 @@ Mengembalikan data satu halaman Al-Qur'an (halaman 1–604) berformat 15 baris m
 **Keterangan `verses[]`:**
 
 - Berisi satu entri per ayat yang punya kata di halaman ini, urut sesuai kemunculan di `lines`. Satu halaman bisa mencakup sampai tiga surah.
-- `translations[]` memakai bentuk yang sama dengan verse list (§2.3): selalu dua entri (`resourceId` 33 Kemenag RI / `id`, dan 20 Saheeh International / `en`). Bila terjemahan tidak tersedia, entri tetap dikirim dengan `text` kosong.
+- `translations[]` memakai bentuk yang sama dengan verse list (§2.3): selalu dua entri (`resourceId` 33 Kemenag RI / `id`, dan 20 Saheeh International / `en`). Bila terjemahan tidak tersedia, entri tetap dikirim dengan `text` kosong. Setiap entri kini juga membawa `author` dan `attribution` dari `quran.translation_resources`; bila kolomnya kosong, nilainya string kosong, bukan `null`.
 - `audio` memakai bentuk yang sama dengan `audio` di verse list (§2.3): `segments` adalah `[wordPosition, startMs, endMs]` **relatif terhadap awal audio ayat itu**. `wordPosition` cocok dengan `words[].positionInVerse`. Ayat tanpa timing tetap disertakan dengan `segments: []` supaya urutan putar di mobile tidak bolong.
 - Terjemahan berlaku untuk ayat utuh. Bila ayat terpotong di batas halaman, mobile tetap menerima terjemahan lengkapnya.
 

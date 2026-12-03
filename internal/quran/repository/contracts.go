@@ -49,6 +49,10 @@ type QuranRepository interface {
 	// RI id, Saheeh International en) for the given verse keys in one query.
 	ListVerseTranslationsByKeys(ctx context.Context, verseKeys []string) ([]entity.VerseTranslation, error)
 
+	// ListTranslationResources returns the enabled translation resources with
+	// their attribution, so the response can carry the licence line.
+	ListTranslationResources(ctx context.Context) ([]entity.TranslationResource, error)
+
 	// GetTafsirByVerseKey returns the QF tafsir (Ibn Kathir) that covers the
 	// verse, resolved to the group start that carries the text.
 	GetTafsirByVerseKey(ctx context.Context, verseKey string) (entity.Tafsir, bool, error)

@@ -151,6 +151,18 @@ FROM quran.translations
 WHERE resource_id IN (20, 33)
   AND verse_key = ANY($1::varchar[]);
 
+-- name: ListTranslationResources :many
+-- Metadata atribusi untuk entri translations[] di respons ayat. Hanya resource
+-- yang enabled; urutannya tetap supaya 33 lalu 20 seperti sebelumnya.
+SELECT resource_id,
+       name,
+       language,
+       COALESCE(author, '') AS author,
+       COALESCE(attribution, '') AS attribution
+FROM quran.translation_resources
+WHERE enabled = true
+ORDER BY resource_id ASC;
+
 -- name: GetTafsirByVerseKey :one
 -- Tafsir QF dikelompokkan per rentang ayat. Baris yang diminta bisa jadi baris
 -- tanpa teks; teks sebenarnya ada di awal grup (group_verse_key_from), jadi

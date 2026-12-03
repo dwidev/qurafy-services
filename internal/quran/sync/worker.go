@@ -56,6 +56,9 @@ type Worker struct {
 	nowFunc  func() time.Time
 	dryRunFg bool
 
+	// contentVersion dinaikkan setelah build Layer B sukses, supaya cache API
+	// yang memuat versi lama tidak lagi dipakai. Boleh nil.
+	contentVersion ContentVersionBumper
 	// layer dijalankan setelah siklus yang mengubah data. Boleh nil: sync tetap
 	// berjalan, hanya read model tidak ikut dirakit.
 	layer LayerBuilder
@@ -337,6 +340,17 @@ func (w *Worker) SetLayerBuilder(b LayerBuilder) {
 	w.layer = b
 }
 
+// ContentVersionBumper menaikkan versi konten yang dipakai key cache API.
+type ContentVersionBumper interface {
+	BumpContentVersion(ctx context.Context) error
+}
+
+// SetContentVersionBumper memasang peningkat versi cache. Tanpa ini build tetap
+// berjalan, tetapi cache API menunggu TTL sebelum melihat data baru.
+func (w *Worker) SetContentVersionBumper(bumper ContentVersionBumper) {
+	w.contentVersion = bumper
+}
+
 // buildLayer menjalankan perakit Layer B bila siklus ini mengubah data.
 func (w *Worker) buildLayer(ctx context.Context, res Result) error {
 	if w.layer == nil {
@@ -358,6 +372,14 @@ func (w *Worker) buildLayer(ctx context.Context, res Result) error {
 		// kalau dibatalkan, token akan dianggap belum maju padahal sudah.
 		w.log.Error("build Layer B gagal; read model tertinggal dari qf_raw", "run_id", res.RunID, "error", err)
 		return fmt.Errorf("build Layer B: %w", err)
+	}
+
+	if w.contentVersion != nil {
+		if err := w.contentVersion.BumpContentVersion(context.WithoutCancel(ctx)); err != nil {
+			// Build sudah menulis read model, jadi kegagalan bump tidak boleh
+			// membatalkan siklus; cukup dicatat supaya terlihat.
+			w.log.Error("gagal menaikkan versi cache quran", "run_id", res.RunID, "error", err)
+		}
 	}
 
 	w.log.Info("build Layer B selesai", "run_id", res.RunID)

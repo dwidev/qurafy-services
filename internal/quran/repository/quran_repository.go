@@ -492,6 +492,26 @@ func (r *quranRepository) ListVerseTranslationsByKeys(ctx context.Context, verse
 	return result, nil
 }
 
+func (r *quranRepository) ListTranslationResources(ctx context.Context) ([]entity.TranslationResource, error) {
+	rows, err := generated.New(r.pool).ListTranslationResources(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	resources := make([]entity.TranslationResource, len(rows))
+	for i, row := range rows {
+		resources[i] = entity.TranslationResource{
+			ResourceID:  int(row.ResourceID),
+			Name:        row.Name,
+			Language:    derefString(row.Language),
+			Author:      row.Author,
+			Attribution: row.Attribution,
+		}
+	}
+
+	return resources, nil
+}
+
 func (r *quranRepository) GetTafsirByVerseKey(ctx context.Context, verseKey string) (entity.Tafsir, bool, error) {
 	row, err := generated.New(r.pool).GetTafsirByVerseKey(ctx, verseKey)
 	if err != nil {
