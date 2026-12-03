@@ -7,6 +7,7 @@ import (
 
 	"qurafy-services/internal/notification/entity"
 	"qurafy-services/internal/notification/repository"
+	"qurafy-services/pkg/i18n"
 	"qurafy-services/pkg/push"
 )
 
@@ -39,7 +40,7 @@ func (s *Service) RecordGroupTurn(ctx context.Context, userID, groupID, groupNam
 		return err
 	}
 
-	message := RenderGroup(entity.KindGroupTurnToday, groupName)
+	message := RenderGroup(i18n.Default, entity.KindGroupTurnToday, groupName)
 
 	_, _, err = s.items.Create(ctx, entity.Item{
 		UserID:     userID,
@@ -103,7 +104,7 @@ func (s *Service) RecordGroupTurns(ctx context.Context, groupID, groupName strin
 		return 0, err
 	}
 
-	message := RenderGroup(entity.KindGroupTurnToday, groupName)
+	message := RenderGroup(i18n.Default, entity.KindGroupTurnToday, groupName)
 	payload := groupPayload(entity.KindGroupTurnToday, groupID, groupName)
 
 	rows := make([]repository.GroupTurnRow, 0, len(distinct))
@@ -151,7 +152,7 @@ func (s *Service) RecordRelayOpened(ctx context.Context, groupID, groupName stri
 		return 0, nil
 	}
 
-	message := RenderRelayOpened(groupName, openedCount)
+	message := RenderRelayOpened(i18n.Default, groupName, openedCount)
 
 	// discriminator kosong: dedup per member per hari, bukan per slot.
 	return s.recordGroupBroadcast(ctx, entity.KindGroupRelayOpened, groupID, groupName, "", message, memberIDs)
@@ -168,7 +169,7 @@ func (s *Service) RecordMemberJoined(ctx context.Context, groupID, groupName, ne
 		return 0, nil
 	}
 
-	message := RenderGroup(entity.KindGroupMemberJoined, groupName)
+	message := RenderGroup(i18n.Default, entity.KindGroupMemberJoined, groupName)
 
 	return s.recordGroupBroadcast(ctx, entity.KindGroupMemberJoined, groupID, groupName, newMemberID, message, notifyUserIDs)
 }
@@ -214,7 +215,7 @@ func (s *Service) RecordInviteAccepted(ctx context.Context, groupID, groupName, 
 		return 0, err
 	}
 
-	message := RenderGroup(entity.KindGroupInviteAccepted, groupName)
+	message := RenderGroup(i18n.Default, entity.KindGroupInviteAccepted, groupName)
 
 	item, created, err := s.items.Create(ctx, entity.Item{
 		UserID:     hostUserID,
@@ -314,7 +315,7 @@ func (s *Service) RecordGroupCompleted(ctx context.Context, groupID, groupName s
 		return 0, nil
 	}
 
-	message := RenderGroup(entity.KindGroupCompleted, groupName)
+	message := RenderGroup(i18n.Default, entity.KindGroupCompleted, groupName)
 
 	return s.recordGroupBroadcast(ctx, entity.KindGroupCompleted, groupID, groupName, "", message, memberIDs)
 }

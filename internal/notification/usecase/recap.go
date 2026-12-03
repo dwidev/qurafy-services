@@ -7,6 +7,7 @@ import (
 	"qurafy-services/internal/notification/entity"
 	"qurafy-services/internal/notification/repository"
 	"qurafy-services/pkg/entitlement"
+	"qurafy-services/pkg/i18n"
 	"qurafy-services/pkg/quiethours"
 )
 
@@ -142,7 +143,7 @@ func (s *Service) emitWeeklyRecap(ctx context.Context, userID string, localDate 
 		return false, nil
 	}
 
-	message := RenderWeeklyRecap(recap)
+	message := RenderWeeklyRecap(i18n.Default, recap)
 
 	_, created, err := s.items.Create(ctx, entity.Item{
 		UserID:    userID,

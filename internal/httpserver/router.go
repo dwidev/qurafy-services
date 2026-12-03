@@ -68,6 +68,7 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 	router := chi.NewRouter()
 	router.Use(middleware.RequestID)
 	router.Use(appmiddleware.Timezone)
+	router.Use(appmiddleware.Language)
 	router.Use(appmiddleware.RequestLogger(logger))
 	router.Use(appmiddleware.Recoverer(logger))
 	// Inside the recoverer: http.TimeoutHandler re-panics an abandoned handler's

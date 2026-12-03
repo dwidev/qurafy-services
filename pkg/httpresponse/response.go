@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"qurafy-services/pkg/apperror"
+	"qurafy-services/pkg/i18n"
 	"qurafy-services/pkg/pagination"
 )
 
@@ -61,9 +62,19 @@ func AppError(w http.ResponseWriter, err error) {
 
 	appErr := apperror.As(err)
 	logErrorWithCaller(context.Background(), appErr, err)
+
+	message := appErr.Message
+	if !appErr.CustomMessage {
+		// The Language middleware mirrors the request locale here, so every
+		// handler gets a localised sentinel message without threading the
+		// request through its error path.
+		locale := i18n.Resolve(w.Header().Get("Content-Language"))
+		message = i18n.Error(locale, appErr.Code, appErr.Message)
+	}
+
 	JSON(w, appErr.HTTPStatus, errorBody{
 		Code:    appErr.Code,
-		Message: appErr.Message,
+		Message: message,
 		Data:    appErr.Data,
 	})
 }

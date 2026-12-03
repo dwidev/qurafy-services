@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"qurafy-services/internal/reminder/usecase"
+	"qurafy-services/pkg/i18n"
 	"qurafy-services/pkg/push"
 	redispkg "qurafy-services/pkg/redis"
 )
@@ -250,7 +251,7 @@ func (j *Job) deliver(ctx context.Context, dispatch usecase.Dispatch) {
 		return
 	}
 
-	message := Render(dispatch.Kind, dispatch.Facts)
+	message := Render(i18n.FromContext(ctx), dispatch.Kind, dispatch.Facts)
 
 	result, err := j.sender.Send(ctx, push.Message{
 		Title: message.Title,
