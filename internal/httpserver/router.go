@@ -12,6 +12,7 @@ import (
 	calendarhandler "qurafy-services/internal/calendar/handler"
 	grouphandler "qurafy-services/internal/group/handler"
 	habithandler "qurafy-services/internal/habit/handler"
+	inspirationhandler "qurafy-services/internal/inspiration/handler"
 	khatamhandler "qurafy-services/internal/khatam/handler"
 	appmiddleware "qurafy-services/internal/middleware"
 	milestonehandler "qurafy-services/internal/milestone/handler"
@@ -42,6 +43,7 @@ type Dependencies struct {
 	Khatam         *khatamhandler.Handler
 	Group          *grouphandler.Handler
 	Quran          *quranhandler.Handler
+	Inspiration    *inspirationhandler.Handler
 	// QuranHealth melaporkan kesegaran data Content Sync. Boleh nil kalau
 	// sync tidak dijalankan di lingkungan ini; route-nya lalu tidak didaftarkan.
 	QuranHealth   *quranhealthhandler.Handler
@@ -232,6 +234,14 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 			quran.Get("/recitations/{recitationId}/verses/{verseKey}", dependencies.Quran.AyahRecitation)
 			quran.Get("/pages/{page}", dependencies.Quran.MushafPage)
 			quran.Get("/tafsirs/{verseKey}", dependencies.Quran.Tafsir)
+		})
+
+		api.Route("/inspiration", func(inspiration chi.Router) {
+			inspiration.Use(dependencies.AuthMiddleware)
+			inspiration.Use(dependencies.RateLimiter)
+
+			inspiration.Get("/categories", dependencies.Inspiration.Categories)
+			inspiration.Get("/categories/{slug}", dependencies.Inspiration.Category)
 		})
 
 		api.Route("/settings", func(settings chi.Router) {

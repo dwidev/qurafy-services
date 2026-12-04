@@ -22,6 +22,10 @@ type QuranRepository interface {
 	ListVersesByPage(ctx context.Context, page int) ([]entity.Verse, error)
 	ListVersesByGlobalRange(ctx context.Context, fromID, toID int) ([]entity.Verse, error)
 	GetVerseByKey(ctx context.Context, verseKey string) (entity.Verse, bool, error)
+
+	// ListVersesByKeys returns every verse matching the keys in one query. It is
+	// the batch form for curated, non-contiguous lists such as inspiration.
+	ListVersesByKeys(ctx context.Context, verseKeys []string) ([]entity.Verse, error)
 	ListActiveReciters(ctx context.Context, filter ReciterFilter) ([]entity.Reciter, error)
 	GetReciterByID(ctx context.Context, id int) (entity.Reciter, bool, error)
 	// ListReciterAudioChapters returns every full-surah track of one reciter,

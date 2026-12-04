@@ -136,5 +136,6 @@
   "error.SUBSCRIPTION_GRANT_INVALID": "permintaan pemberian langganan tidak valid",
   "error.PURCHASE_RECEIPT_INVALID": "struk pembelian tidak dapat diverifikasi",
   "error.PURCHASE_PRODUCT_UNKNOWN": "produk pembelian tidak dikenali",
-  "error.PURCHASE_PROVIDER_UNAVAILABLE": "penyedia pembelian tidak tersedia"
+  "error.PURCHASE_PROVIDER_UNAVAILABLE": "penyedia pembelian tidak tersedia",
+  "error.INSPIRATION_CATEGORY_NOT_FOUND": "kategori inspirasi tidak ditemukan"
 }

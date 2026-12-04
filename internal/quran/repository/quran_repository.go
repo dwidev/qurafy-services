@@ -97,6 +97,20 @@ func (r *quranRepository) ListVersesByPage(ctx context.Context, page int) ([]ent
 	return result, nil
 }
 
+func (r *quranRepository) ListVersesByKeys(ctx context.Context, verseKeys []string) ([]entity.Verse, error) {
+	rows, err := generated.New(r.pool).ListVersesByKeys(ctx, verseKeys)
+	if err != nil {
+		return nil, err
+	}
+
+	result := make([]entity.Verse, len(rows))
+	for i, row := range rows {
+		result[i] = mapVerseFromSurah(row)
+	}
+
+	return result, nil
+}
+
 func (r *quranRepository) ListVersesByGlobalRange(ctx context.Context, fromID, toID int) ([]entity.Verse, error) {
 	rows, err := generated.New(r.pool).ListVersesByGlobalRange(ctx, generated.ListVersesByGlobalRangeParams{
 		ID:   int16(fromID),

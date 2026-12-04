@@ -108,6 +108,7 @@ Business rule di balik tiap endpoint (kenapa suatu validasi ada, bagaimana cara 
   - [8.2 Analytics Tahunan (`overview.type = "yearly"`)](#82-analytics-tahunan-overviewtype--yearly)
   - [8.3 Get Weekly Recap](#83-get-weekly-recap)
 - [13. Milestones (`/api/v1/milestones`)](#13-milestones-apiv1milestones)
+- [14. Inspiration (`/api/v1/inspiration`)](#14-inspiration-apiv1inspiration)
   - [13.1 Katalog lencana](#131-katalog-lencana)
   - [13.2 `GET /api/v1/milestones`](#132-get-apiv1milestones)
   - [13.3 Blok `milestone` pada response sesi](#133-blok-milestone-pada-response-sesi)
@@ -7047,6 +7048,74 @@ tambahan `milestone`:
 
 ---
 
+## 14. Inspiration (`/api/v1/inspiration`)
+
+**Auth:** Bearer. Katalog 12 kategori (10 ayat per kategori) di-embed di binary; teks ayat dan terjemahan dibaca dari tabel Quran saat request. Tidak ada CRUD dan tidak ada tabel baru.
+
+**Bahasa:** query `lang` opsional, hanya `id` atau `en`. Tanpa `lang`, urutannya `Accept-Language` lalu `user_settings.language` lalu `id`. Nilai lain ditolak `400 INVALID_REQUEST` dengan pesan `lang must be id or en`.
+
+### 14.1 `GET /api/v1/inspiration/categories`
+
+**Response `200 OK`:**
+
+```json
+{
+  "code": "200",
+  "message": "success",
+  "data": [
+    {
+      "slug": "patience",
+      "title": "Sabar",
+      "description": "Menahan diri dan tetap taat saat keadaan berat atau lambat berubah.",
+      "quoteCount": 10,
+      "coverAsset": "patience"
+    }
+  ]
+}
+```
+
+`data` berisi array langsung, urut sesuai katalog. `coverAsset` adalah kunci aset cover yang dibundel di app.
+
+### 14.2 `GET /api/v1/inspiration/categories/{slug}`
+
+**Response `200 OK`:**
+
+```json
+{
+  "code": "200",
+  "message": "success",
+  "data": {
+    "slug": "patience",
+    "title": "Sabar",
+    "description": "Menahan diri dan tetap taat saat keadaan berat atau lambat berubah.",
+    "translationResource": {
+      "resourceId": 33,
+      "language": "id",
+      "attribution": "Terjemahan Kementerian Agama RI, Quran Foundation (resource 33)"
+    },
+    "verses": [
+      {
+        "verseKey": "2:45",
+        "surahName": "Al-Baqarah",
+        "surahNameArabic": "البقرة",
+        "surahNumber": 2,
+        "verseNumber": 45,
+        "positionLabel": "Al-Baqarah · 2:45",
+        "textUthmani": "وَٱسْتَعِينُوا۟ بِٱلصَّبْرِ وَٱلصَّلَوٰةِ ...",
+        "translation": "Dan mintalah pertolongan (kepada Allah) dengan sabar dan salat ...",
+        "reference": "QS. Al-Baqarah 2:45"
+      }
+    ]
+  }
+}
+```
+
+- `lang=id` memakai resource 33 (Kemenag), `lang=en` memakai resource 20 (Saheeh International). `translationResource.attribution` dikirim sekali per respons dan wajib ditampilkan.
+- Urutan `verses[]` mengikuti urutan katalog, bukan urutan id ayat.
+- `positionLabel` dipakai share card (`"Al-Baqarah · 2:45"`), `reference` untuk teks kutipan (`"QS. Al-Baqarah 2:45"`).
+- Slug tidak dikenal: `404 INSPIRATION_CATEGORY_NOT_FOUND`.
+- Katalog divalidasi saat startup: 12 kategori, 10 ayat, format `surah:ayah`, dan semua verse key harus ada di `quran.verses` beserta terjemahan 33 dan 20. Key yang hilang menggagalkan start dengan nama key-nya.
+
 ## 9. Endpoint Summary
 
 ```http
@@ -7080,6 +7149,10 @@ GET /api/v1/quran/recitations/:recitationId/chapters
 GET /api/v1/quran/recitations/:recitationId/chapters/:chapter
 GET /api/v1/quran/recitations/:recitationId/verses/:verseKey
 GET /api/v1/quran/tafsirs/:verseKey
+
+# Inspiration (katalog ter-embed)
+GET /api/v1/inspiration/categories
+GET /api/v1/inspiration/categories/:slug
 
 # Khatam Plan
 POST   /api/v1/tracker/khatam/plans
