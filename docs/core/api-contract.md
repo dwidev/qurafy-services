@@ -2893,7 +2893,7 @@ Sumber tunggal layar **Analitik grup** (§3.20.14).
 | `primeTimeWindow` | string     | Label jendela dengan durasi terbanyak (mis. `"subuh"`).                                                                                                |
 | `total`           | `Duration` | Durasi kolektif (`{ seconds, minutes, hours }`), memakai aturan pembulatan yang **sama** dengan bar mingguan/calendar, agar "Durasi baca" tak berbeda. |
 
-**`WeeklyActivityGroup`** — aktivitas per hari pada pekan lalu (Senin–Minggu) di zona host:
+**`WeeklyActivityGroup`** — aktivitas per hari pada pekan yang dipilih (Senin–Minggu) di zona host; bawaan pekan lalu:
 
 | Field           | Tipe              | Catatan                                       |
 | --------------- | ----------------- | --------------------------------------------- |
@@ -2916,7 +2916,7 @@ Sumber tunggal layar **Analitik grup** (§3.20.14).
 
 - `CalendarDay`: `{ date, dayNumber, status: completed|today|missed|upcoming, duration: Duration }`.
 
-> **Jendela `prayerDistribution` & `weeklyActivity`:** keduanya dihitung dari **90 hari terakhir** (hari ini + 89 hari ke belakang) di zona host — **bukan** seluruh riwayat sejak grup berdiri. Ini membatasi beban query agar tak membengkak seiring umur grup, sekaligus tetap menangkap ritme baca kolektif yang relevan. `calendar` dihitung dari bulan yang diminta (`?month=&year=`, bawaan bulan berjalan).
+> **Jendela `prayerDistribution` & `weeklyActivity`:** `prayerDistribution` dihitung dari **90 hari terakhir** (hari ini + 89 hari ke belakang) di zona host — **bukan** seluruh riwayat sejak grup berdiri — sehingga beban query tidak membengkak seiring umur grup. `weeklyActivity` memakai pekan yang dipilih (`?weekStart`, bawaan pekan lalu); bila pekan itu lebih tua dari 90 hari, jendela pengambilan sesi diperluas sampai Senin pekan tersebut agar bar tidak kosong. `calendar` dihitung dari bulan yang diminta (`?month=&year=`, bawaan bulan berjalan).
 
 **Field turunan (JANGAN dikirim server, dihitung klien):** `latestPercent`, `deltaPercent`, `totalVersesRead`, `surahsTouched`, `daysRemaining`, `visibleProgress`, `holderLabel`, `initials`.
 
@@ -3609,6 +3609,8 @@ Field opsional — kirim hanya yang berubah. **`mode` TIDAK boleh** ada di sini 
 ### 3.20.14 `GET /groups/{groupId}/analytics` — Analitik grup
 
 **Auth:** Bearer + anggota. **Read-only.** Dipakai layar **Analitik grup** (dari Detail "Perjalanan grup" atau detail riwayat).
+
+**Query:** `month`, `year` (bulan consistency calendar) dan `weekStart=YYYY-MM-DD` (pekan untuk `weeklyActivity`). `weekStart` opsional; tanpa nilainya dipakai pekan lalu. Nilai di luar rentang grup dijepit ke pekan pertama grup atau pekan yang berakhir di `min(today, targetDate)`. Format selain `YYYY-MM-DD` ditolak `400 INVALID_REQUEST` dengan pesan `weekStart must be YYYY-MM-DD`.
 
 **Response `200 OK`:** `data` = `GroupAnalytics`.
 

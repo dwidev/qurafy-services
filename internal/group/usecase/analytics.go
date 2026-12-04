@@ -14,6 +14,9 @@ import (
 type AnalyticsParams struct {
 	Month int
 	Year  int
+	// WeekStart memilih pekan untuk kartu aktivitas mingguan. Zero berarti
+	// pekan lalu (bawaan). Nilai di luar rentang grup dijepit di usecase.
+	WeekStart time.Time
 }
 
 // Analytics merakit Analitik grup (read-only, §6.14). Consent dijaga ketat:
@@ -131,7 +134,7 @@ func (s *Service) Analytics(ctx context.Context, groupID, userID string, params 
 
 	// Blok meniru analitik personal (§6.0.4): prayer distribution & bar
 	// mingguan dari sesi baca grup; calendar dari query month/year handler.
-	dist, weekly, err := s.analyticsActivity(ctx, groupID, loc, today)
+	dist, weekly, err := s.analyticsActivity(ctx, groupID, loc, today, record.StartDate, record.TargetDate, params.WeekStart)
 	if err != nil {
 		return grouventity.GroupAnalytics{}, err
 	}
