@@ -359,7 +359,7 @@ func TestAnalytics_CompletedGroupUsesItsOwnRange(t *testing.T) {
 	rec := store.groups[group.ID]
 	rec.Status = grouventity.GroupStatusCompleted
 	rec.StartDate = day(2026, 9, 1)
-	rec.TargetDate = day(2026, 9, 30)
+	rec.TargetDate = day(2026, 9, 10)
 	store.groups[group.ID] = rec
 
 	analytic, err := svc.Analytics(ctx, group.ID, "u-host", AnalyticsParams{})
@@ -367,8 +367,117 @@ func TestAnalytics_CompletedGroupUsesItsOwnRange(t *testing.T) {
 		t.Fatalf("Analytics: %v", err)
 	}
 
-	if analytic.RangeStart != "2026-09-01" || analytic.RangeEnd != "2026-09-30" {
-		t.Fatalf("range = %s..%s, want 2026-09-01..2026-09-30", analytic.RangeStart, analytic.RangeEnd)
+	if analytic.RangeStart != "2026-09-01" || analytic.RangeEnd != "2026-09-10" {
+		t.Fatalf("range = %s..%s, want 2026-09-01..2026-09-10", analytic.RangeStart, analytic.RangeEnd)
+	}
+}
+
+// A group can complete before its target because the last portion finished it.
+// The range must end on the last done date, not on a target that is still ahead.
+func TestAnalytics_CompletedEarlyEndsOnLastDoneDate(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+
+	group, err := svc.CreateGroup(ctx, CreateGroupInput{
+		HostUserID: "u-host", Name: "G", Mode: "estafet",
+		TargetDate: day(2026, 10, 6), Timezone: "UTC",
+	})
+	if err != nil {
+		t.Fatalf("CreateGroup: %v", err)
+	}
+
+	store.slots[group.ID] = []repository.RelaySlotRecord{
+		slotDone(group.ID, day(2026, 9, 8), "u-host"),
+		slotDone(group.ID, day(2026, 9, 10), "u-host"),
+	}
+
+	rec := store.groups[group.ID]
+	rec.Status = grouventity.GroupStatusCompleted
+	rec.StartDate = day(2026, 9, 1)
+	rec.TargetDate = day(2026, 10, 6)
+	store.groups[group.ID] = rec
+
+	analytic, err := svc.Analytics(ctx, group.ID, "u-host", AnalyticsParams{})
+	if err != nil {
+		t.Fatalf("Analytics: %v", err)
+	}
+
+	if analytic.RangeEnd != "2026-09-10" {
+		t.Fatalf("rangeEnd = %s, want the last done date 2026-09-10", analytic.RangeEnd)
+	}
+}
+
+// Closed at the target with portions still missed: there is no earlier finish,
+// so the target is the honest end.
+func TestAnalytics_CompletedAtTargetWithMissedSlots(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+
+	group, err := svc.CreateGroup(ctx, CreateGroupInput{
+		HostUserID: "u-host", Name: "G", Mode: "estafet",
+		TargetDate: day(2026, 10, 6), Timezone: "UTC",
+	})
+	if err != nil {
+		t.Fatalf("CreateGroup: %v", err)
+	}
+
+	missed := slotDone(group.ID, day(2026, 9, 6), "u-host")
+	missed.Status = grouventity.RelaySlotMissed
+	store.slots[group.ID] = []repository.RelaySlotRecord{
+		slotDone(group.ID, day(2026, 9, 5), "u-host"),
+		missed,
+	}
+
+	rec := store.groups[group.ID]
+	rec.Status = grouventity.GroupStatusCompleted
+	rec.StartDate = day(2026, 9, 1)
+	rec.TargetDate = day(2026, 9, 10)
+	store.groups[group.ID] = rec
+
+	analytic, err := svc.Analytics(ctx, group.ID, "u-host", AnalyticsParams{})
+	if err != nil {
+		t.Fatalf("Analytics: %v", err)
+	}
+
+	if analytic.RangeEnd != "2026-09-10" {
+		t.Fatalf("rangeEnd = %s, want the target 2026-09-10", analytic.RangeEnd)
+	}
+}
+
+// A target in the future with unfinished portions must not put the chart ahead
+// of today: that is the "still running" impression this change removes.
+func TestAnalytics_FinishedGroupNeverEndsInTheFuture(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+
+	group, err := svc.CreateGroup(ctx, CreateGroupInput{
+		HostUserID: "u-host", Name: "G", Mode: "estafet",
+		TargetDate: day(2026, 10, 6), Timezone: "UTC",
+	})
+	if err != nil {
+		t.Fatalf("CreateGroup: %v", err)
+	}
+
+	missed := slotDone(group.ID, day(2026, 9, 20), "u-host")
+	missed.Status = grouventity.RelaySlotMissed
+	store.slots[group.ID] = []repository.RelaySlotRecord{
+		slotDone(group.ID, day(2026, 9, 1), "u-host"),
+		missed,
+	}
+
+	rec := store.groups[group.ID]
+	rec.Status = grouventity.GroupStatusArchived
+	rec.StartDate = day(2026, 9, 1)
+	rec.TargetDate = day(2026, 10, 6)
+	store.groups[group.ID] = rec
+
+	analytic, err := svc.Analytics(ctx, group.ID, "u-host", AnalyticsParams{})
+	if err != nil {
+		t.Fatalf("Analytics: %v", err)
+	}
+
+	if analytic.RangeEnd != "2026-09-12" {
+		t.Fatalf("rangeEnd = %s, want today 2026-09-12", analytic.RangeEnd)
 	}
 }
 

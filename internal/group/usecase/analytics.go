@@ -88,6 +88,20 @@ func (s *Service) Analytics(ctx context.Context, groupID, userID string, params 
 
 	if finished {
 		rangeEnd = timeutil.DateOnly(record.TargetDate)
+		if rangeEnd.After(today) {
+			rangeEnd = today
+		}
+
+		// Grup bisa selesai lebih awal dari target: CompleteIfFinished berjalan
+		// saat porsi terakhir tuntas. Kalau semua porsi memang tuntas, tanggal
+		// tuntas terakhir itulah akhir sebenarnya, bukan target yang masih depan.
+		if totalSlots > 0 && doneTotal >= totalSlots && len(doneDates) > 0 {
+			rangeEnd = timeutil.DateOnly(doneDates[len(doneDates)-1])
+			if rangeEnd.After(today) {
+				rangeEnd = today
+			}
+		}
+
 		rangeStart = timeutil.DateOnly(record.StartDate)
 	} else if record.StartDate.After(rangeStart) {
 		rangeStart = record.StartDate
