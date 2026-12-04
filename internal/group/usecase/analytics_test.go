@@ -341,3 +341,100 @@ func TestAnalytics_CompletedGroupRevealsConsent(t *testing.T) {
 		t.Fatalf("progressPercent anggota harus 100, dapat %+v", shy.Member.ProgressPercent)
 	}
 }
+
+// A finished group reports the journey it actually ran, not "today": its range
+// ends on the target date and starts on the start date.
+func TestAnalytics_CompletedGroupUsesItsOwnRange(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+
+	group, err := svc.CreateGroup(ctx, CreateGroupInput{
+		HostUserID: "u-host", Name: "G", Mode: "estafet",
+		TargetDate: day(2026, 10, 6), Timezone: "UTC",
+	})
+	if err != nil {
+		t.Fatalf("CreateGroup: %v", err)
+	}
+
+	rec := store.groups[group.ID]
+	rec.Status = grouventity.GroupStatusCompleted
+	rec.StartDate = day(2026, 9, 1)
+	rec.TargetDate = day(2026, 9, 30)
+	store.groups[group.ID] = rec
+
+	analytic, err := svc.Analytics(ctx, group.ID, "u-host", AnalyticsParams{})
+	if err != nil {
+		t.Fatalf("Analytics: %v", err)
+	}
+
+	if analytic.RangeStart != "2026-09-01" || analytic.RangeEnd != "2026-09-30" {
+		t.Fatalf("range = %s..%s, want 2026-09-01..2026-09-30", analytic.RangeStart, analytic.RangeEnd)
+	}
+}
+
+func TestAnalytics_ArchivedGroupUsesItsOwnRange(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+
+	group, err := svc.CreateGroup(ctx, CreateGroupInput{
+		HostUserID: "u-host", Name: "G", Mode: "estafet",
+		TargetDate: day(2026, 10, 6), Timezone: "UTC",
+	})
+	if err != nil {
+		t.Fatalf("CreateGroup: %v", err)
+	}
+
+	rec := store.groups[group.ID]
+	rec.Status = grouventity.GroupStatusArchived
+	rec.StartDate = day(2026, 8, 1)
+	rec.TargetDate = day(2026, 8, 31)
+	store.groups[group.ID] = rec
+
+	analytic, err := svc.Analytics(ctx, group.ID, "u-host", AnalyticsParams{})
+	if err != nil {
+		t.Fatalf("Analytics: %v", err)
+	}
+
+	if analytic.RangeStart != "2026-08-01" || analytic.RangeEnd != "2026-08-31" {
+		t.Fatalf("range = %s..%s, want 2026-08-01..2026-08-31", analytic.RangeStart, analytic.RangeEnd)
+	}
+}
+
+// An active group still ends today, and a malformed start after target must not
+// produce a reversed range.
+func TestAnalytics_ActiveGroupEndsTodayAndClampsReversedRange(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+
+	group, err := svc.CreateGroup(ctx, CreateGroupInput{
+		HostUserID: "u-host", Name: "G", Mode: "estafet",
+		TargetDate: day(2026, 10, 6), Timezone: "UTC",
+	})
+	if err != nil {
+		t.Fatalf("CreateGroup: %v", err)
+	}
+
+	analytic, err := svc.Analytics(ctx, group.ID, "u-host", AnalyticsParams{})
+	if err != nil {
+		t.Fatalf("Analytics: %v", err)
+	}
+
+	if analytic.RangeEnd != "2026-09-12" {
+		t.Fatalf("active rangeEnd = %s, want today 2026-09-12", analytic.RangeEnd)
+	}
+
+	rec := store.groups[group.ID]
+	rec.Status = grouventity.GroupStatusCompleted
+	rec.StartDate = day(2026, 9, 20)
+	rec.TargetDate = day(2026, 9, 1)
+	store.groups[group.ID] = rec
+
+	analytic, err = svc.Analytics(ctx, group.ID, "u-host", AnalyticsParams{})
+	if err != nil {
+		t.Fatalf("Analytics: %v", err)
+	}
+
+	if analytic.RangeStart != analytic.RangeEnd {
+		t.Fatalf("reversed range was not clamped: %s..%s", analytic.RangeStart, analytic.RangeEnd)
+	}
+}

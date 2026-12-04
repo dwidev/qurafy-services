@@ -77,11 +77,26 @@ func (s *Service) Analytics(ctx context.Context, groupID, userID string, params 
 		MemberDetails: []grouventity.MemberDetail{},
 	}
 
-	// Rentang analitik: 30 titik terakhir yang berakhir di hari ini (§10 butir 18).
+	// Rentang analitik. Grup yang sudah selesai atau diarsipkan memakai rentang
+	// perjalanannya sendiri (mulai sampai target), bukan "sampai hari ini":
+	// kalau tidak, hero dan bar tetap menunjuk hari ini meski grup sudah usai.
+	// Grup aktif tetap memakai 30 titik terakhir yang berakhir di hari ini
+	// (§10 butir 18).
+	finished := record.Status == grouventity.GroupStatusCompleted || record.Status == grouventity.GroupStatusArchived
 	rangeEnd := today
-	rangeStart := today.AddDate(0, 0, -(analyticsPointWindow - 1))
-	if record.StartDate.After(rangeStart) {
+	rangeStart := rangeEnd.AddDate(0, 0, -(analyticsPointWindow - 1))
+
+	if finished {
+		rangeEnd = timeutil.DateOnly(record.TargetDate)
+		rangeStart = timeutil.DateOnly(record.StartDate)
+	} else if record.StartDate.After(rangeStart) {
 		rangeStart = record.StartDate
+	}
+
+	// Data lama bisa punya start setelah target. Jangan pernah mengirim rentang
+	// terbalik; titik tunggal lebih baik daripada tanggal yang saling mendahului.
+	if rangeStart.After(rangeEnd) {
+		rangeStart = rangeEnd
 	}
 
 	analytic.RangeStart = dateString(rangeStart)
