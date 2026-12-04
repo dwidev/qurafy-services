@@ -2852,7 +2852,7 @@ Sumber tunggal layar **Analitik grup** (§3.20.14).
 | `contributions`         | array `MemberContribution` | tidak (boleh `[]`) | Kontribusi tiap anggota — **tanpa urutan berarti** (bukan peringkat).      |
 | `memberDetails`         | array `MemberDetail`       | tidak (boleh `[]`) | Rincian "siapa membaca apa" per anggota. Urut roster, **bukan** peringkat. |
 | `prayerDistribution`    | `PrayerDistribution`       | tidak              | Distribusi durasi baca kolektif per jendela sholat (lihat sub-tabel).      |
-| `weeklyActivity`        | `WeeklyActivityGroup`      | tidak              | Aktivitas menit per hari pada pekan berjalan (Senin–Minggu).               |
+| `weeklyActivity`        | `WeeklyActivityGroup`      | tidak              | Aktivitas menit per hari pada pekan lalu (Senin–Minggu).                   |
 | `calendar`              | `GroupCalendar`            | tidak              | Consistency calendar bulanan (dipilih `?month=&year=`).                    |
 | `currentStreak`         | int                        | tidak              | Rentetan hari ini berturut-turut ada ≥1 porsi tuntas.                      |
 | `longestStreak`         | int                        | tidak              | Rentetan terpanjang sepanjang riwayat grup.                                |
@@ -2893,7 +2893,7 @@ Sumber tunggal layar **Analitik grup** (§3.20.14).
 | `primeTimeWindow` | string     | Label jendela dengan durasi terbanyak (mis. `"subuh"`).                                                                                                |
 | `total`           | `Duration` | Durasi kolektif (`{ seconds, minutes, hours }`), memakai aturan pembulatan yang **sama** dengan bar mingguan/calendar, agar "Durasi baca" tak berbeda. |
 
-**`WeeklyActivityGroup`** — aktivitas per hari pada pekan berjalan (Senin–Minggu) di zona host:
+**`WeeklyActivityGroup`** — aktivitas per hari pada pekan lalu (Senin–Minggu) di zona host:
 
 | Field           | Tipe              | Catatan                                       |
 | --------------- | ----------------- | --------------------------------------------- |

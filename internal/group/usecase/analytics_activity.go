@@ -116,11 +116,10 @@ func primeWindow(dist grouventity.PrayerDistribution) string {
 // weeklyActivity menyusun bar Senin–Minggu pekan yang memuat today (zona host).
 // Hari tanpa sesi grup = 0 menit.
 func weeklyActivity(today time.Time, secondsByDate map[string]int) grouventity.WeeklyActivityGroup {
-	// Senin pekan ini, di zona host: geser mundur ke Senin dari today.
-	weekday := int(today.Weekday()) // 0 = Minggu
-	monday := today.AddDate(0, 0, -((weekday + 6) % 7))
-
-	sunday := monday.AddDate(0, 0, 6)
+	// Bar menunjukkan pekan LALU, bukan pekan berjalan: pekan berjalan baru
+	// berisi satu-dua hari sehingga selalu terlihat kosong. IsToday tetap
+	// dihitung apa adanya dan akan false untuk semua bar.
+	monday, sunday := timeutil.LastWeekRange(today)
 	weekRange := formatWeekRange(monday, sunday)
 
 	bars := make([]grouventity.WeeklyBarGroup, 7)

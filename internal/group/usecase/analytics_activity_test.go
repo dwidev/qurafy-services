@@ -35,17 +35,17 @@ func TestAnalyticsActivity_PrayerDistributionAndWeeklyBar(t *testing.T) {
 		t.Fatalf("CreateGroup: %v", err)
 	}
 
-	// 2026-09-07 adalah Senin. Dua sesi di pekan itu: subuh 600 dtk,
-	// maghrib 300 dtk; satu sesi 900 dtk (subuh juga) di luar pekan — tetap
-	// dihitung di distribution (masih dalam jendela 90 hari), tidak di bar
-	// mingguan.
+	// 2026-09-07 adalah Senin pekan lalu (hari ini 15 Sep). Dua sesi di pekan
+	// itu: subuh 600 dtk, maghrib 300 dtk; satu sesi 900 dtk (subuh juga) di
+	// luar pekan — tetap dihitung di distribution (masih dalam jendela 90
+	// hari), tidak di bar mingguan.
 	store.sessions[group.ID] = []repository.SessionRecord{
 		sessionAt(group.ID, time.Date(2026, 9, 7, 5, 30, 0, 0, time.UTC), 600),
 		sessionAt(group.ID, time.Date(2026, 9, 7, 18, 30, 0, 0, time.UTC), 300),
 		sessionAt(group.ID, time.Date(2026, 9, 5, 5, 30, 0, 0, time.UTC), 900),
 	}
 
-	today := time.Date(2026, 9, 8, 0, 0, 0, 0, time.UTC) // Selasa
+	today := time.Date(2026, 9, 15, 0, 0, 0, 0, time.UTC) // Selasa
 	dist, weekly, err := svc.analyticsActivity(ctx, group.ID, time.UTC, today)
 	if err != nil {
 		t.Fatalf("analyticsActivity: %v", err)
@@ -71,6 +71,11 @@ func TestAnalyticsActivity_PrayerDistributionAndWeeklyBar(t *testing.T) {
 	if weekly.Bars[6].Duration.Minutes != 0 || weekly.Bars[6].Day != "Min" {
 		t.Fatalf("bar Minggu harus 0 menit, dapat %+v", weekly.Bars[6])
 	}
+	for _, bar := range weekly.Bars {
+		if bar.IsToday {
+			t.Fatalf("bar pekan lalu tidak boleh ditandai hari ini: %+v", bar)
+		}
+	}
 }
 
 // TestAnalyticsActivity_TotalMinutesMatchesWeeklyBar mengunci insiden "3 vs 4
@@ -88,9 +93,9 @@ func TestAnalyticsActivity_TotalMinutesMatchesWeeklyBar(t *testing.T) {
 		t.Fatalf("CreateGroup: %v", err)
 	}
 
-	// Satu sesi 202 detik pada hari ini (Jumat, 2026-10-16) — persis kasus di laporan.
+	// Satu sesi 202 detik pada Jumat pekan lalu (2026-10-09) — persis kasus di laporan.
 	store.sessions[group.ID] = []repository.SessionRecord{
-		sessionAt(group.ID, time.Date(2026, 10, 16, 15, 0, 0, 0, time.UTC), 202),
+		sessionAt(group.ID, time.Date(2026, 10, 9, 15, 0, 0, 0, time.UTC), 202),
 	}
 
 	today := time.Date(2026, 10, 16, 0, 0, 0, 0, time.UTC)
@@ -133,9 +138,9 @@ func TestAnalyticsActivity_UsesHostLocalDate(t *testing.T) {
 		t.Fatalf("LoadLocation: %v", err)
 	}
 
-	// 2026-10-13 00:30 WIB (Selasa) == 2026-10-12 17:30 UTC (Senin).
+	// 2026-10-06 00:30 WIB (Selasa pekan lalu) == 2026-10-05 17:30 UTC (Senin).
 	store.sessions[group.ID] = []repository.SessionRecord{
-		sessionAt(group.ID, time.Date(2026, 10, 12, 17, 30, 0, 0, time.UTC), 600),
+		sessionAt(group.ID, time.Date(2026, 10, 5, 17, 30, 0, 0, time.UTC), 600),
 	}
 
 	today := time.Date(2026, 10, 13, 0, 0, 0, 0, loc) // Selasa lokal
