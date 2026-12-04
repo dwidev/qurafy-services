@@ -46,6 +46,8 @@ func records() []entity.VerseRecord {
 			SurahNumber:   2,
 			VerseNumber:   153,
 			TextUthmani:   "uthmani-153",
+			TextImlaei:    "imlaei-153",
+			TextIndopak:   "indopak-153",
 			TranslationID: "terjemahan-153",
 			TranslationEN: "translation-153",
 		},
@@ -54,6 +56,8 @@ func records() []entity.VerseRecord {
 			SurahNumber:   2,
 			VerseNumber:   45,
 			TextUthmani:   "uthmani-45",
+			TextImlaei:    "imlaei-45",
+			TextIndopak:   "indopak-45",
 			TranslationID: "terjemahan-45",
 			TranslationEN: "translation-45",
 		},
@@ -95,6 +99,12 @@ func TestCategory_KeepsSeedOrderAndPicksTheLanguage(t *testing.T) {
 
 	if detail.Verses[0].Translation != "translation-45" {
 		t.Errorf("en translation = %q", detail.Verses[0].Translation)
+	}
+
+	if detail.Verses[0].TextUthmani != "uthmani-45" ||
+		detail.Verses[0].TextImlaei != "imlaei-45" ||
+		detail.Verses[0].TextIndopak != "indopak-45" {
+		t.Errorf("text variants = %+v", detail.Verses[0])
 	}
 
 	if detail.Verses[0].SurahName != "Al-Baqarah" || detail.Verses[0].SurahNameArabic != "البقرة" {

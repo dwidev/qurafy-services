@@ -18,7 +18,7 @@ type fakeReader struct{}
 
 func (fakeReader) ListVersesByKeys(context.Context, []string) ([]inspirationentity.VerseRecord, error) {
 	return []inspirationentity.VerseRecord{
-		{VerseKey: "2:45", SurahNumber: 2, VerseNumber: 45, TextUthmani: "arabic", TranslationID: "indo", TranslationEN: "english"},
+		{VerseKey: "2:45", SurahNumber: 2, VerseNumber: 45, TextUthmani: "arabic", TextImlaei: "imlaei", TextIndopak: "indopak", TranslationID: "indo", TranslationEN: "english"},
 	}, nil
 }
 

@@ -3,6 +3,7 @@ package adapter_test
 import (
 	"context"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -48,6 +49,26 @@ func TestInspirationCatalogExistsInQuranDB(t *testing.T) {
 	for _, record := range records {
 		if record.TranslationID == "" || record.TranslationEN == "" {
 			t.Errorf("verse %s is missing a translation (id=%q en=%q)", record.VerseKey, record.TranslationID, record.TranslationEN)
+		}
+
+		if record.TextImlaei == "" || record.TextIndopak == "" {
+			t.Errorf("verse %s is missing a script variant (imlaei=%q indopak=%q)", record.VerseKey, record.TextImlaei, record.TextIndopak)
+		}
+	}
+
+	// 3:89 is the reported case: text_uthmani carries U+06DF (rounded zero) that
+	// the share-card font cannot draw, while text_imlaei is clean.
+	for _, record := range records {
+		if record.VerseKey != "3:89" {
+			continue
+		}
+
+		if !strings.Contains(record.TextUthmani, "\u06df") {
+			t.Error("expected 3:89 text_uthmani to keep its rounded zero")
+		}
+
+		if strings.Contains(record.TextImlaei, "\u06df") {
+			t.Error("expected 3:89 text_imlaei to be free of the rounded zero")
 		}
 	}
 }

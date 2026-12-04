@@ -33,6 +33,8 @@ func (a *InspirationVerseReader) ListVersesByKeys(ctx context.Context, verseKeys
 			SurahNumber:   verse.SurahID,
 			VerseNumber:   verse.VerseNumber,
 			TextUthmani:   verse.TextUthmani,
+			TextImlaei:    verse.TextImlaei,
+			TextIndopak:   verse.TextIndopak,
 			TranslationID: verse.TranslationId,
 			TranslationEN: verse.TranslationEn,
 		}
