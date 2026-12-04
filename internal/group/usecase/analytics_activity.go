@@ -59,6 +59,12 @@ func (s *Service) analyticsActivity(
 		return dist, grouventity.WeeklyActivityGroup{}, err
 	}
 
+	// Distribusi sholat tetap 90 hari, titik. Jendela sesi di atas sengaja
+	// dilebarkan untuk pekan yang diminta, jadi baris di luar jendela tetap
+	// masuk secondsByDate (untuk bar mingguan) tetapi tidak boleh menyentuh dist.
+	distFrom := today.AddDate(0, 0, -(analyticsDistributionDays - 1))
+	distTo := today.AddDate(0, 0, 1)
+
 	// Kumulatif detik per tanggal (zona host) dan per interval sholat.
 	secondsByDate := make(map[string]int, len(sessions))
 	for _, sess := range sessions {
@@ -73,6 +79,11 @@ func (s *Service) analyticsActivity(
 		// bisa salah hari dibanding distribusi sholat yang sudah memakai loc.
 		local := startedAt.In(loc)
 		secondsByDate[dateString(local)] += sess.DurationSeconds
+
+		localDate := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, time.UTC)
+		if localDate.Before(distFrom) || !localDate.Before(distTo) {
+			continue
+		}
 
 		key := timeutil.PrayerWindowKey(startedAt, loc)
 		switch key {
@@ -372,19 +383,24 @@ func selectedWeekMonday(today, startDate, targetDate, requested time.Time) time.
 		monday, _ = timeutil.WeekRangeFor(requested)
 	}
 
-	lower, _ := timeutil.WeekRangeFor(startDate)
 	upper, _ := timeutil.WeekRangeFor(today)
-	if targetMonday, _ := timeutil.WeekRangeFor(targetDate); targetMonday.Before(upper) {
-		upper = targetMonday
+	if !targetDate.IsZero() {
+		if targetMonday, _ := timeutil.WeekRangeFor(targetDate); targetMonday.Before(upper) {
+			upper = targetMonday
+		}
 	}
 
-	// Data lama bisa punya start setelah target. Jaga batas bawah tidak
-	// melewati batas atas sebelum menjepit pekan yang diminta.
-	if lower.After(upper) {
-		lower = upper
+	var lower time.Time
+	if !startDate.IsZero() {
+		lower, _ = timeutil.WeekRangeFor(startDate)
+		// Data lama bisa punya start setelah target. Jaga batas bawah tidak
+		// melewati batas atas sebelum menjepit pekan yang diminta.
+		if lower.After(upper) {
+			lower = upper
+		}
 	}
 
-	if monday.Before(lower) {
+	if !lower.IsZero() && monday.Before(lower) {
 		monday = lower
 	}
 	if monday.After(upper) {

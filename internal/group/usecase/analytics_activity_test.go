@@ -482,3 +482,71 @@ func TestAnalyticsActivity_WeekBeforeStartClampsToStartWeek(t *testing.T) {
 		t.Fatalf("bars start = %s, want the start week 2026-09-14", weekly.Bars[0].Date)
 	}
 }
+
+// Moving the weekly card to an old week must not move the 90-day prayer
+// distribution: the widened session fetch feeds the bars only.
+func TestAnalyticsActivity_OldWeekDoesNotChangePrayerDistribution(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+
+	group, err := svc.CreateGroup(ctx, CreateGroupInput{
+		HostUserID: "u-host", Name: "G", Mode: "estafet",
+		TargetDate: day(2026, 12, 31), Timezone: "UTC",
+	})
+	if err != nil {
+		t.Fatalf("CreateGroup: %v", err)
+	}
+
+	store.sessions[group.ID] = []repository.SessionRecord{
+		sessionAt(group.ID, time.Date(2026, 12, 1, 5, 0, 0, 0, time.UTC), 600),
+		sessionAt(group.ID, time.Date(2026, 6, 17, 18, 0, 0, 0, time.UTC), 300),
+	}
+
+	today := day(2026, 12, 20)
+	startDate := day(2026, 1, 1)
+	targetDate := day(2026, 12, 31)
+
+	defaultDist, _, err := svc.analyticsActivity(ctx, group.ID, time.UTC, today, startDate, targetDate, time.Time{})
+	if err != nil {
+		t.Fatalf("analyticsActivity default: %v", err)
+	}
+
+	oldDist, oldWeekly, err := svc.analyticsActivity(ctx, group.ID, time.UTC, today, startDate, targetDate, day(2026, 6, 16))
+	if err != nil {
+		t.Fatalf("analyticsActivity old week: %v", err)
+	}
+
+	if oldWeekly.Bars[0].Date != "2026-06-15" || oldWeekly.TotalDuration.Minutes != 5 {
+		t.Fatalf("old week weekly = %+v, want 5 minutes in the week of 2026-06-15", oldWeekly)
+	}
+
+	if oldDist.Total.Seconds != defaultDist.Total.Seconds ||
+		oldDist.Subuh != defaultDist.Subuh ||
+		oldDist.Maghrib != defaultDist.Maghrib {
+		t.Fatalf("prayer distribution changed with the week: default=%+v old=%+v", defaultDist, oldDist)
+	}
+
+	if defaultDist.Total.Seconds != 600 || defaultDist.Maghrib != 0 {
+		t.Fatalf("distribution must stay on the 90-day window: %+v", defaultDist)
+	}
+}
+
+// A zero target date means "no target bound", not week one of year one.
+func TestSelectedWeekMonday_ZeroDatesDoNotClampToYearOne(t *testing.T) {
+	today := day(2026, 10, 20)
+
+	got := selectedWeekMonday(today, time.Time{}, time.Time{}, day(2026, 1, 5))
+	if got != day(2026, 1, 5) {
+		t.Fatalf("zero target clamped an old week to %s, want 2026-01-05", got)
+	}
+
+	got = selectedWeekMonday(today, time.Time{}, time.Time{}, day(2026, 11, 30))
+	if want := day(2026, 10, 19); got != want {
+		t.Fatalf("future week = %s, want this week %s", got, want)
+	}
+
+	got = selectedWeekMonday(today, time.Time{}, time.Time{}, time.Time{})
+	if want := day(2026, 10, 12); got != want {
+		t.Fatalf("default week = %s, want last week %s", got, want)
+	}
+}
