@@ -162,6 +162,8 @@ func buildVerse(record entity.VerseRecord, resourceID int) entity.Verse {
 		VerseNumber:     record.VerseNumber,
 		PositionLabel:   fmt.Sprintf("%s · %s", surah.NameEn, record.VerseKey),
 		TextUthmani:     record.TextUthmani,
+		TextImlaei:      record.TextImlaei,
+		TextIndopak:     record.TextIndopak,
 		Translation:     translation,
 		Reference:       fmt.Sprintf("QS. %s %s", surah.NameEn, record.VerseKey),
 	}

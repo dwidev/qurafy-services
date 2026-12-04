@@ -7102,6 +7102,8 @@ tambahan `milestone`:
         "verseNumber": 45,
         "positionLabel": "Al-Baqarah · 2:45",
         "textUthmani": "وَٱسْتَعِينُوا۟ بِٱلصَّبْرِ وَٱلصَّلَوٰةِ ...",
+        "textImlaei": "وَاسْتَعِينُوا بِالصَّبْرِ وَالصَّلَاةِ ...",
+        "textIndopak": "وَاسۡتَعِيۡنُوۡا بِالصَّبۡرِ وَالصَّلٰوةِ ...",
         "translation": "Dan mintalah pertolongan (kepada Allah) dengan sabar dan salat ...",
         "reference": "QS. Al-Baqarah 2:45"
       }
@@ -7113,6 +7115,7 @@ tambahan `milestone`:
 - `lang=id` memakai resource 33 (Kemenag), `lang=en` memakai resource 20 (Saheeh International). `translationResource.attribution` dikirim sekali per respons dan wajib ditampilkan.
 - Urutan `verses[]` mengikuti urutan katalog, bukan urutan id ayat.
 - `positionLabel` dipakai share card (`"Al-Baqarah · 2:45"`), `reference` untuk teks kutipan (`"QS. Al-Baqarah 2:45"`).
+- Tiga varian teks dikirim apa adanya dari Quran: `textUthmani`, `textImlaei`, dan `textIndopak`. Kartu share wajib mengikuti kontrak font yang sama dengan §2.3: font Uthmani/Amiri/Scheherazade memakai `textImlaei`, font IndoPak memakai `textIndopak`. Jangan memakai `textUthmani` untuk kartu berfont non-Uthmani karena karakter seperti U+06DF bisa tampil sebagai dotted circle.
 - Slug tidak dikenal: `404 INSPIRATION_CATEGORY_NOT_FOUND`.
 - Katalog divalidasi saat startup: 12 kategori, 10 ayat, format `surah:ayah`, dan semua verse key harus ada di `quran.verses` beserta terjemahan 33 dan 20. Key yang hilang menggagalkan start dengan nama key-nya.
 

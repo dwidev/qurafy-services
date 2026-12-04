@@ -41,6 +41,8 @@ type Verse struct {
 	VerseNumber     int    `json:"verseNumber"`
 	PositionLabel   string `json:"positionLabel"`
 	TextUthmani     string `json:"textUthmani"`
+	TextImlaei      string `json:"textImlaei"`
+	TextIndopak     string `json:"textIndopak"`
 	Translation     string `json:"translation"`
 	Reference       string `json:"reference"`
 }
@@ -60,6 +62,8 @@ type VerseRecord struct {
 	SurahNumber   int
 	VerseNumber   int
 	TextUthmani   string
+	TextImlaei    string
+	TextIndopak   string
 	TranslationID string
 	TranslationEN string
 }
