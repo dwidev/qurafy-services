@@ -32,15 +32,38 @@ const analyticsDistributionDays = 90
 // Semuanya kolektif: durasi seluruh anggota dijumlahkan per hari/interval.
 // Sesi diambil dalam jendela [today-90d, besok) sehingga query tak membengkak
 // seiring umur grup.
-func (s *Service) analyticsActivity(ctx context.Context, groupID string, loc *time.Location, today time.Time) (grouventity.PrayerDistribution, grouventity.WeeklyActivityGroup, error) {
+func (s *Service) analyticsActivity(
+	ctx context.Context,
+	groupID string,
+	loc *time.Location,
+	today, startDate, targetDate, requested time.Time,
+) (grouventity.PrayerDistribution, grouventity.WeeklyActivityGroup, error) {
 	dist := grouventity.PrayerDistribution{}
 
+	monday := selectedWeekMonday(today, startDate, targetDate, requested)
+
+	// Jendela sesi harus mencakup pekan yang diminta walau pekan itu lebih tua
+	// dari 90 hari; kalau tidak, geser ke pekan lama mengembalikan 0 menit.
 	from := today.AddDate(0, 0, -(analyticsDistributionDays - 1))
+	if monday.Before(from) {
+		from = monday
+	}
+
 	to := today.AddDate(0, 0, 1)
+	if weekEnd := monday.AddDate(0, 0, 7); weekEnd.After(to) {
+		to = weekEnd
+	}
+
 	sessions, err := s.sessions.FindByGroupRange(ctx, groupID, from, to)
 	if err != nil {
 		return dist, grouventity.WeeklyActivityGroup{}, err
 	}
+
+	// Distribusi sholat tetap 90 hari, titik. Jendela sesi di atas sengaja
+	// dilebarkan untuk pekan yang diminta, jadi baris di luar jendela tetap
+	// masuk secondsByDate (untuk bar mingguan) tetapi tidak boleh menyentuh dist.
+	distFrom := today.AddDate(0, 0, -(analyticsDistributionDays - 1))
+	distTo := today.AddDate(0, 0, 1)
 
 	// Kumulatif detik per tanggal (zona host) dan per interval sholat.
 	secondsByDate := make(map[string]int, len(sessions))
@@ -56,6 +79,11 @@ func (s *Service) analyticsActivity(ctx context.Context, groupID string, loc *ti
 		// bisa salah hari dibanding distribusi sholat yang sudah memakai loc.
 		local := startedAt.In(loc)
 		secondsByDate[dateString(local)] += sess.DurationSeconds
+
+		localDate := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, time.UTC)
+		if localDate.Before(distFrom) || !localDate.Before(distTo) {
+			continue
+		}
 
 		key := timeutil.PrayerWindowKey(startedAt, loc)
 		switch key {
@@ -82,7 +110,7 @@ func (s *Service) analyticsActivity(ctx context.Context, groupID string, loc *ti
 	dist.Total = grouventity.NewDuration(totalSeconds)
 	dist.PrimeTimeWindow = primeWindow(dist)
 
-	weekly := weeklyActivity(today, secondsByDate)
+	weekly := weeklyActivity(monday, today, secondsByDate)
 	return dist, weekly, nil
 }
 
@@ -113,13 +141,11 @@ func primeWindow(dist grouventity.PrayerDistribution) string {
 	return timeutil.PrayerWindowLabel(best)
 }
 
-// weeklyActivity menyusun bar Senin–Minggu pekan yang memuat today (zona host).
-// Hari tanpa sesi grup = 0 menit.
-func weeklyActivity(today time.Time, secondsByDate map[string]int) grouventity.WeeklyActivityGroup {
-	// Bar menunjukkan pekan LALU, bukan pekan berjalan: pekan berjalan baru
-	// berisi satu-dua hari sehingga selalu terlihat kosong. IsToday tetap
-	// dihitung apa adanya dan akan false untuk semua bar.
-	monday, sunday := timeutil.LastWeekRange(today)
+// weeklyActivity menyusun bar Senin–Minggu dari Senin yang dipilih. Hari tanpa
+// sesi grup = 0 menit. IsToday tetap dihitung apa adanya, jadi hanya bar hari
+// ini yang menyala saat pekan berjalan yang dipilih.
+func weeklyActivity(monday, today time.Time, secondsByDate map[string]int) grouventity.WeeklyActivityGroup {
+	sunday := monday.AddDate(0, 0, 6)
 	weekRange := formatWeekRange(monday, sunday)
 
 	bars := make([]grouventity.WeeklyBarGroup, 7)
@@ -343,4 +369,43 @@ func (s *Service) MemberRelayAnalytics(ctx context.Context, groupID, viewerID, m
 		PortionsTaken: takenOut,
 		VersesRead:    versesOut,
 	}, nil
+}
+
+// selectedWeekMonday resolves the Monday of the week the reader asked for.
+//
+// The default is last week, not the current one: the current week only ever has
+// one or two days behind it. A requested week is clamped to the life of the
+// group, and never later than the smaller of today's week and the target's
+// week, so the card cannot navigate into a future the group never reached.
+func selectedWeekMonday(today, startDate, targetDate, requested time.Time) time.Time {
+	monday, _ := timeutil.LastWeekRange(today)
+	if !requested.IsZero() {
+		monday, _ = timeutil.WeekRangeFor(requested)
+	}
+
+	upper, _ := timeutil.WeekRangeFor(today)
+	if !targetDate.IsZero() {
+		if targetMonday, _ := timeutil.WeekRangeFor(targetDate); targetMonday.Before(upper) {
+			upper = targetMonday
+		}
+	}
+
+	var lower time.Time
+	if !startDate.IsZero() {
+		lower, _ = timeutil.WeekRangeFor(startDate)
+		// Data lama bisa punya start setelah target. Jaga batas bawah tidak
+		// melewati batas atas sebelum menjepit pekan yang diminta.
+		if lower.After(upper) {
+			lower = upper
+		}
+	}
+
+	if !lower.IsZero() && monday.Before(lower) {
+		monday = lower
+	}
+	if monday.After(upper) {
+		monday = upper
+	}
+
+	return monday
 }
