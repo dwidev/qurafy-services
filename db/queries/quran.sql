@@ -33,6 +33,13 @@ FROM quran.v_verses
 WHERE id >= $1 AND id <= $2
 ORDER BY id ASC;
 
+-- name: ListVersesByKeys :many
+-- Dipakai katalog inspirasi: 10 key acak dalam satu query, bukan N+1.
+SELECT id, surah_id, verse_number, verse_key, juz_number, page_number, text_uthmani, text_uthmani_tajweed, text_indopak, text_imlaei, translation_id, translation_en, transliteration, words, created_at
+FROM quran.v_verses
+WHERE verse_key = ANY($1::varchar[])
+ORDER BY id ASC;
+
 -- name: GetVerseByKey :one
 SELECT id, surah_id, verse_number, verse_key, juz_number, page_number, text_uthmani, text_uthmani_tajweed, text_indopak, text_imlaei, translation_id, translation_en, transliteration, words, created_at
 FROM quran.v_verses

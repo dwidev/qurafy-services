@@ -57,6 +57,31 @@ func JWTAuth(auth *usecase.Service) func(http.Handler) http.Handler {
 	}
 }
 
+// OptionalAuth reads a Bearer token when one is present and never rejects the
+// request. Public content uses it to learn the reader's language for the
+// user_settings fallback while staying readable without a session. An invalid
+// or expired token is treated as anonymous, not as a 401.
+func OptionalAuth(auth *usecase.Service) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			raw, ok := bearerToken(r.Header.Get("Authorization"))
+			if !ok {
+				next.ServeHTTP(w, r)
+				return
+			}
+
+			claims, err := auth.ParseAccessToken(r.Context(), raw)
+			if err != nil {
+				next.ServeHTTP(w, r)
+				return
+			}
+
+			principal := Principal{UserID: claims.UserID, Email: claims.Email}
+			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), contextKey{}, principal)))
+		})
+	}
+}
+
 func bearerToken(header string) (string, bool) {
 	parts := strings.Fields(header)
 	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") || parts[1] == "" {

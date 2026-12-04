@@ -142,6 +142,10 @@ var (
 	ErrHabitDerivedReadOnly = New("HABIT_DERIVED_READ_ONLY", "derived habit can only be archived or pinned", 422)
 	ErrHabitDuplicate       = New("HABIT_DUPLICATE", "habit already exists", 422)
 
+	// Inspiration catalogue. The catalog is embedded; an unknown slug is a
+	// client asking for a card that does not exist.
+	ErrInspirationCategoryNotFound = New("INSPIRATION_CATEGORY_NOT_FOUND", "inspiration category not found", 404)
+
 	// Notification centre. There is deliberately no NOTIFICATION_NOT_FOUND:
 	// mark-read answers 204 unconditionally so the endpoint cannot be used to
 	// probe for another reader's notification ids.

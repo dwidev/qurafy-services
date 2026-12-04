@@ -136,5 +136,6 @@
   "error.SUBSCRIPTION_GRANT_INVALID": "grant request is invalid",
   "error.PURCHASE_RECEIPT_INVALID": "purchase receipt could not be verified",
   "error.PURCHASE_PRODUCT_UNKNOWN": "purchase product is not recognised",
-  "error.PURCHASE_PROVIDER_UNAVAILABLE": "purchase provider is not available"
+  "error.PURCHASE_PROVIDER_UNAVAILABLE": "purchase provider is not available",
+  "error.INSPIRATION_CATEGORY_NOT_FOUND": "inspiration category not found"
 }

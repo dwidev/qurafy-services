@@ -69,6 +69,10 @@ func (m *mockQuranRepository) ListVersesByGlobalRange(ctx context.Context, fromI
 	return nil, nil
 }
 
+func (m *mockQuranRepository) ListVersesByKeys(context.Context, []string) ([]entity.Verse, error) {
+	return nil, nil
+}
+
 func (m *mockQuranRepository) GetVerseByKey(ctx context.Context, verseKey string) (entity.Verse, bool, error) {
 	if m.getVerseByKeyFn != nil {
 		return m.getVerseByKeyFn(ctx, verseKey)

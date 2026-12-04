@@ -15,6 +15,7 @@ import (
 	grouphandler "qurafy-services/internal/group/handler"
 	habithandler "qurafy-services/internal/habit/handler"
 	"qurafy-services/internal/httpserver"
+	inspirationhandler "qurafy-services/internal/inspiration/handler"
 	khatamhandler "qurafy-services/internal/khatam/handler"
 	appmiddleware "qurafy-services/internal/middleware"
 	milestonehandler "qurafy-services/internal/milestone/handler"
@@ -47,6 +48,7 @@ type handlers struct {
 	subscription *subscriptionhandler.Handler
 	user         *userhandler.Handler
 	milestone    *milestonehandler.Handler
+	inspiration  *inspirationhandler.Handler
 }
 
 func buildHandlers(svc *services, verifier iap.Verifier, logger *slog.Logger) *handlers {
@@ -66,6 +68,7 @@ func buildHandlers(svc *services, verifier iap.Verifier, logger *slog.Logger) *h
 		subscription: subscriptionhandler.New(svc.subscription, verifier, logger),
 		user:         userhandler.New(svc.user),
 		milestone:    milestonehandler.New(svc.milestone),
+		inspiration:  inspirationhandler.New(svc.inspiration),
 	}
 }
 
@@ -163,6 +166,9 @@ func (c *Container) Router(logger *slog.Logger) http.Handler {
 		AuthReady: c.authReady,
 		Redis:     c.Redis,
 		Auth:      c.handlers.auth,
+		OptionalAuthMiddleware: func(next http.Handler) http.Handler {
+			return appmiddleware.OptionalAuth(c.svc.auth)(appmiddleware.LanguageForUser(c.svc.settings, next))
+		},
 		AuthMiddleware: func(next http.Handler) http.Handler {
 			// Authentication first, then the stored-language fallback: the
 			// fallback needs a principal to look up.
@@ -178,6 +184,7 @@ func (c *Container) Router(logger *slog.Logger) http.Handler {
 		Quran:           c.handlers.quran,
 		QuranHealth:     quranHealthHandler(c.cfg, c.DB),
 		Settings:        c.handlers.settings,
+		Inspiration:     c.handlers.inspiration,
 		SavedVerse:      c.handlers.savedVerse,
 		Habit:           c.handlers.habit,
 		Analytics:       c.handlers.analytics,
