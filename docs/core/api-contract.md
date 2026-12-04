@@ -7050,7 +7050,7 @@ tambahan `milestone`:
 
 ## 14. Inspiration (`/api/v1/inspiration`)
 
-**Auth:** Bearer. Katalog 12 kategori (10 ayat per kategori) di-embed di binary; teks ayat dan terjemahan dibaca dari tabel Quran saat request. Tidak ada CRUD dan tidak ada tabel baru.
+**Auth:** Publik, sama seperti `/quran`. Bearer opsional: bila ada sesi valid, bahasa cadangan memakai `user_settings.language`; tanpa sesi request tetap dilayani. Katalog 12 kategori (10 ayat per kategori) di-embed di binary; teks ayat dan terjemahan dibaca dari tabel Quran saat request. Tidak ada CRUD dan tidak ada tabel baru.
 
 **Bahasa:** query `lang` opsional, hanya `id` atau `en`. Tanpa `lang`, urutannya `Accept-Language` lalu `user_settings.language` lalu `id`. Nilai lain ditolak `400 INVALID_REQUEST` dengan pesan `lang must be id or en`.
 

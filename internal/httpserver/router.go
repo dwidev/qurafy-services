@@ -44,6 +44,9 @@ type Dependencies struct {
 	Group          *grouphandler.Handler
 	Quran          *quranhandler.Handler
 	Inspiration    *inspirationhandler.Handler
+	// OptionalAuthMiddleware parses a Bearer token when present but never
+	// rejects a request; public content uses it for the language fallback.
+	OptionalAuthMiddleware func(http.Handler) http.Handler
 	// QuranHealth melaporkan kesegaran data Content Sync. Boleh nil kalau
 	// sync tidak dijalankan di lingkungan ini; route-nya lalu tidak didaftarkan.
 	QuranHealth   *quranhealthhandler.Handler
@@ -237,8 +240,12 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 		})
 
 		api.Route("/inspiration", func(inspiration chi.Router) {
-			inspiration.Use(dependencies.AuthMiddleware)
+			// Public read-only content, same posture as the Quran routes. The
+			// optional session is only used to pick the stored language.
 			inspiration.Use(dependencies.RateLimiter)
+			if dependencies.OptionalAuthMiddleware != nil {
+				inspiration.Use(dependencies.OptionalAuthMiddleware)
+			}
 
 			inspiration.Get("/categories", dependencies.Inspiration.Categories)
 			inspiration.Get("/categories/{slug}", dependencies.Inspiration.Category)

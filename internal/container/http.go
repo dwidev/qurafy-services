@@ -166,6 +166,9 @@ func (c *Container) Router(logger *slog.Logger) http.Handler {
 		AuthReady: c.authReady,
 		Redis:     c.Redis,
 		Auth:      c.handlers.auth,
+		OptionalAuthMiddleware: func(next http.Handler) http.Handler {
+			return appmiddleware.OptionalAuth(c.svc.auth)(appmiddleware.LanguageForUser(c.svc.settings, next))
+		},
 		AuthMiddleware: func(next http.Handler) http.Handler {
 			// Authentication first, then the stored-language fallback: the
 			// fallback needs a principal to look up.
