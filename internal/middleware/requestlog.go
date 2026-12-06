@@ -1,14 +1,170 @@
 package middleware
 
 import (
+	"bytes"
+	"encoding/json"
+	"io"
 	"log/slog"
+	"mime"
 	"net/http"
 	"net/url"
 	"sort"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5/middleware"
 )
+
+// maxLoggedBodyBytes bounds how much of a request body is copied into the
+// access log. Bodies here are small JSON documents, so most fit; the cap keeps
+// a large upload from turning one log line into a megabyte.
+const maxLoggedBodyBytes = 8 << 10 // 8 KiB
+
+// sensitiveKeys is matched on a normalised key (lowercase, separators removed)
+// so refreshToken, id_token, X-Api-Key, and api_key are all caught without
+// listing every spelling.
+var sensitiveKeys = []string{
+	"password", "passcode", "token", "secret", "authorization",
+	"apikey", "credential", "signature", "otp",
+}
+
+const maxLoggedFieldRunes = 512
+
+func sensitiveKey(key string) bool {
+	normalised := strings.ToLower(key)
+	normalised = strings.NewReplacer("_", "", "-", "", " ", "").Replace(normalised)
+
+	for _, part := range sensitiveKeys {
+		if strings.Contains(normalised, part) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// sanitizeValues walks decoded JSON and replaces the value of any sensitive key,
+// then caps every remaining text field. Key names are kept so a reader still
+// sees that a token was sent, never what it was.
+func sanitizeValues(value any) any {
+	switch typed := value.(type) {
+	case map[string]any:
+		for key, inner := range typed {
+			if sensitiveKey(key) {
+				typed[key] = "[REDACTED]"
+				continue
+			}
+			typed[key] = sanitizeValues(inner)
+		}
+
+		return typed
+	case []any:
+		for i, inner := range typed {
+			typed[i] = sanitizeValues(inner)
+		}
+
+		return typed
+	case string:
+		return truncateLogString(typed)
+	default:
+		return value
+	}
+}
+
+func truncateLogString(value string) string {
+	if utf8.RuneCountInString(value) <= maxLoggedFieldRunes {
+		return value
+	}
+
+	return string([]rune(value)[:maxLoggedFieldRunes]) + "…"
+}
+
+type loggedBody struct {
+	value     any
+	truncated bool
+	invalid   bool
+	bodyType  string
+}
+
+// bodyForLog reads a copy of a JSON request body, restores it for the handler,
+// and returns the sanitised value. It reads through an explicit cap because it
+// runs outside LimitBody, and it only handles JSON: a form or multipart body
+// cannot be redacted reliably by key.
+//
+// A body larger than the cap is not logged at all: the prefix alone is not
+// valid JSON, and logging it raw would bypass redaction. It is still marked as
+// truncated and invalid.
+func bodyForLog(r *http.Request) loggedBody {
+	if r.Body == nil || r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions {
+		return loggedBody{}
+	}
+
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mediaType == "" {
+		return loggedBody{bodyType: "unknown"}
+	}
+
+	if mediaType != "application/json" && !strings.HasSuffix(mediaType, "+json") {
+		return loggedBody{bodyType: mediaType}
+	}
+
+	original := r.Body
+	read, err := io.ReadAll(io.LimitReader(original, maxLoggedBodyBytes+1))
+	r.Body = struct {
+		io.Reader
+		io.Closer
+	}{io.MultiReader(bytes.NewReader(read), original), original}
+	if err != nil || len(read) == 0 {
+		return loggedBody{}
+	}
+
+	if len(read) > maxLoggedBodyBytes {
+		return loggedBody{truncated: true, invalid: true}
+	}
+
+	var decoded any
+	if err := json.Unmarshal(read, &decoded); err != nil {
+		return loggedBody{invalid: true}
+	}
+
+	return loggedBody{value: sanitizeValues(decoded)}
+}
+
+// queryValues logs the parameter names AND values for a non-GET request, with
+// the same redaction as the body. GET keeps names only (queryKeys).
+func queryValues(rawQuery string) map[string]any {
+	if rawQuery == "" {
+		return nil
+	}
+
+	parsed, err := url.ParseQuery(rawQuery)
+	if err != nil {
+		return nil
+	}
+
+	values := make(map[string]any, len(parsed))
+	for key, entries := range parsed {
+		if sensitiveKey(key) {
+			values[key] = "[REDACTED]"
+			continue
+		}
+
+		cleaned := make([]string, len(entries))
+		for i, entry := range entries {
+			cleaned[i] = truncateLogString(entry)
+		}
+
+		if len(cleaned) == 1 {
+			values[key] = cleaned[0]
+			continue
+		}
+
+		values[key] = cleaned
+	}
+
+	return values
+}
 
 // queryKeys returns the sorted, de-duplicated parameter names in a raw query,
 // with the values dropped. A query that does not parse yields nil rather than
@@ -38,6 +194,7 @@ func RequestLogger(logger *slog.Logger) func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			started := time.Now()
 			ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
+			body := bodyForLog(r)
 			next.ServeHTTP(ww, r)
 
 			duration := time.Since(started)
@@ -57,12 +214,29 @@ func RequestLogger(logger *slog.Logger) func(http.Handler) http.Handler {
 			if userID != "" {
 				attrs = append(attrs, "user_id", userID)
 			}
-			// Only the query keys are logged, never their values. No endpoint
-			// takes a secret in the query string today, but logging the raw query
-			// is a footgun: a future ?token= or ?code= would land in the access
-			// log verbatim. The keys still tell a reader which filters were used.
-			if keys := queryKeys(r.URL.RawQuery); len(keys) > 0 {
-				attrs = append(attrs, "query_keys", keys)
+			// GET keeps names only. A mutating request logs values too, because
+			// the question is usually what was actually sent; redaction below keeps
+			// secrets out.
+			if r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions {
+				if keys := queryKeys(r.URL.RawQuery); len(keys) > 0 {
+					attrs = append(attrs, "query_keys", keys)
+				}
+			} else if query := queryValues(r.URL.RawQuery); len(query) > 0 {
+				attrs = append(attrs, "query", query)
+			}
+			// Path parameters are not logged separately: they are already part of
+			// path (e.g. /api/v1/groups/{groupId} is logged expanded).
+			if body.value != nil {
+				attrs = append(attrs, "body", body.value)
+			}
+			if body.truncated {
+				attrs = append(attrs, "bodyTruncated", true)
+			}
+			if body.invalid {
+				attrs = append(attrs, "invalidJson", true)
+			}
+			if body.bodyType != "" {
+				attrs = append(attrs, "bodyType", body.bodyType)
 			}
 
 			switch {
