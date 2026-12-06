@@ -6,7 +6,7 @@
 #   scripts/backup-db.sh restore-test [file]   # uji restore dump terbaru ke database sementara
 #
 # Dijalankan di host VPS, bukan di dalam container. Retensi default 7 file
-# harian. Lihat docs/ops/runbook-produksi.md untuk pemasangan cron dan
+# harian. Lihat docs/ops/produksi.md untuk pemasangan cron dan
 # konfigurasi salinan keluar server.
 
 set -euo pipefail
