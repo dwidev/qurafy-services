@@ -142,7 +142,7 @@ func (s *Service) emitWeeklyRecap(ctx context.Context, userID string, localDate 
 		return false, nil
 	}
 
-	message := RenderWeeklyRecap(recap)
+	message := RenderWeeklyRecap(s.localeFor(ctx, userID), recap)
 
 	_, created, err := s.items.Create(ctx, entity.Item{
 		UserID:    userID,

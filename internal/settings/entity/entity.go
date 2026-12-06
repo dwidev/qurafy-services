@@ -13,6 +13,7 @@ type UserSettings struct {
 	ShowTransliteration bool      `json:"showTransliteration"`
 	ShowTajweed         bool      `json:"showTajweed"`
 	MushafTheme         string    `json:"mushafTheme"`
+	Language            string    `json:"language"`
 	UpdatedAt           time.Time `json:"updatedAt"`
 }
 
@@ -28,8 +29,14 @@ func DefaultSettings(userID string) UserSettings {
 		ShowTransliteration: true,
 		ShowTajweed:         false,
 		MushafTheme:         MushafThemeClassic,
+		Language:            LanguageIndonesian,
 	}
 }
+
+const (
+	LanguageIndonesian = "id"
+	LanguageEnglish    = "en"
+)
 
 const (
 	MushafThemeClassic = "classic"
@@ -58,4 +65,9 @@ func IsValidMushafTheme(value string) bool {
 // themes are classic and zaitun (docs/features/mushaf-theme.md §2).
 func IsProMushafTheme(value string) bool {
 	return value != MushafThemeClassic && value != MushafThemeZaitun
+}
+
+// IsValidLanguage reports whether value is a language the app can display.
+func IsValidLanguage(value string) bool {
+	return value == LanguageIndonesian || value == LanguageEnglish
 }

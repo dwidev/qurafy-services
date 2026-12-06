@@ -1,0 +1,122 @@
+[
+  {
+    "slug": "patience",
+    "title": { "id": "Sabar", "en": "Patience" },
+    "description": {
+      "id": "Menahan diri dan tetap taat saat keadaan berat atau lambat berubah.",
+      "en": "Holding steady and staying obedient when things are hard or slow to change."
+    },
+    "cover": "patience",
+    "verses": ["2:45", "2:153", "3:200", "8:46", "11:115", "13:24", "16:96", "16:127", "39:10", "103:3"]
+  },
+  {
+    "slug": "gratitude",
+    "title": { "id": "Syukur", "en": "Gratitude" },
+    "description": {
+      "id": "Menyadari nikmat Allah dan memakainya untuk ketaatan.",
+      "en": "Recognising Allah's blessings and using them for obedience."
+    },
+    "cover": "gratitude",
+    "verses": ["2:152", "2:172", "14:7", "16:18", "16:114", "27:19", "27:40", "31:12", "39:66", "55:13"]
+  },
+  {
+    "slug": "faith",
+    "title": { "id": "Iman", "en": "Faith" },
+    "description": {
+      "id": "Keyakinan kepada Allah, malaikat, kitab, rasul, dan hari akhir yang tampak dalam sikap.",
+      "en": "Belief in Allah, the angels, the books, the messengers, and the Last Day, shown in how we live."
+    },
+    "cover": "faith",
+    "verses": ["2:2", "2:177", "2:285", "3:173", "4:136", "8:2", "9:51", "23:1", "49:15", "57:28"]
+  },
+  {
+    "slug": "kindness",
+    "title": { "id": "Kebaikan", "en": "Kindness" },
+    "description": {
+      "id": "Berbuat baik kepada orang tua, kerabat, tetangga, dan siapa pun, termasuk menahan amarah.",
+      "en": "Doing good to parents, relatives, neighbours, and anyone else, including holding back anger."
+    },
+    "cover": "kindness",
+    "verses": ["2:83", "2:195", "3:134", "4:36", "16:90", "25:63", "28:77", "41:34", "55:60", "90:14"]
+  },
+  {
+    "slug": "forgiveness",
+    "title": { "id": "Ampunan", "en": "Forgiveness" },
+    "description": {
+      "id": "Meminta ampun kepada Allah dan memaafkan kesalahan orang lain.",
+      "en": "Asking Allah's forgiveness and forgiving the faults of others."
+    },
+    "cover": "forgiveness",
+    "verses": ["2:263", "3:135", "4:149", "7:199", "15:85", "24:22", "39:53", "42:25", "43:89", "64:14"]
+  },
+  {
+    "slug": "perseverance",
+    "title": { "id": "Keteguhan", "en": "Perseverance" },
+    "description": {
+      "id": "Teguh di jalan yang benar dan terus berusaha saat jalan terasa panjang.",
+      "en": "Staying firm on the right path and keeping going when the road feels long."
+    },
+    "cover": "perseverance",
+    "verses": ["2:286", "3:139", "11:112", "13:11", "15:99", "20:132", "29:69", "41:30", "42:15", "46:13"]
+  },
+  {
+    "slug": "knowledge",
+    "title": { "id": "Ilmu", "en": "Knowledge" },
+    "description": {
+      "id": "Mencari, memahami, dan mengamalkan ilmu; bertanya kepada yang berilmu.",
+      "en": "Seeking, understanding, and practising knowledge; asking those who know."
+    },
+    "cover": "knowledge",
+    "verses": ["2:269", "3:190", "16:43", "17:36", "20:114", "35:28", "39:9", "58:11", "96:1", "96:4"]
+  },
+  {
+    "slug": "prayer-worship",
+    "title": { "id": "Salat & Ibadah", "en": "Prayer & Worship" },
+    "description": {
+      "id": "Salat dan ibadah sebagai poros hubungan dengan Allah.",
+      "en": "Prayer and worship as the axis of a life with Allah."
+    },
+    "cover": "prayer-worship",
+    "verses": ["2:238", "6:162", "14:40", "17:78", "20:14", "29:45", "31:17", "51:56", "73:20", "87:15"]
+  },
+  {
+    "slug": "hope-trust",
+    "title": { "id": "Harap & Tawakal", "en": "Hope & Trust" },
+    "description": {
+      "id": "Berharap rahmat, berdoa, dan bertawakal tanpa berputus asa.",
+      "en": "Hoping for mercy, praying, and trusting Allah without losing hope."
+    },
+    "cover": "hope-trust",
+    "verses": ["2:186", "2:216", "3:159", "7:156", "12:87", "13:28", "33:3", "40:60", "57:23", "65:3"]
+  },
+  {
+    "slug": "repentance",
+    "title": { "id": "Taubat", "en": "Repentance" },
+    "description": {
+      "id": "Kembali kepada Allah, memohon ampun, dan memperbaiki diri.",
+      "en": "Returning to Allah, seeking forgiveness, and mending one's life."
+    },
+    "cover": "repentance",
+    "verses": ["2:222", "3:89", "4:110", "6:54", "11:3", "20:82", "25:70", "39:54", "66:8", "71:10"]
+  },
+  {
+    "slug": "charity",
+    "title": { "id": "Sedekah", "en": "Charity" },
+    "description": {
+      "id": "Memberi dari rezeki, tersembunyi maupun terang, untuk yang membutuhkan.",
+      "en": "Giving from what one has, secretly or openly, to those in need."
+    },
+    "cover": "charity",
+    "verses": ["2:245", "2:261", "2:267", "2:271", "2:274", "3:92", "9:60", "57:18", "63:10", "76:8"]
+  },
+  {
+    "slug": "hardship-relief",
+    "title": { "id": "Ujian & Kelapangan", "en": "Hardship & Relief" },
+    "description": {
+      "id": "Ujian hidup dan janji kelapangan; sikap yang dianjurkan saat ditimpa.",
+      "en": "Life's trials and the promise of relief; how to respond when they come."
+    },
+    "cover": "hardship-relief",
+    "verses": ["2:155", "2:156", "2:157", "2:214", "3:186", "12:86", "21:83", "29:2", "65:7", "94:5"]
+  }
+]

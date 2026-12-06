@@ -7,6 +7,7 @@ import (
 
 	"qurafy-services/internal/reminder/entity"
 	"qurafy-services/internal/reminder/usecase"
+	"qurafy-services/pkg/i18n"
 )
 
 // TestReminderCopyPassesTheWordingLint enforces BR-REM-5 as a rule rather than a
@@ -37,7 +38,7 @@ func TestDailyBodyNamesTheReadingRange(t *testing.T) {
 		EndVerse:   28,
 	}
 
-	body := Render(entity.ReminderKindDaily, sameSurah).Body
+	body := Render(i18n.LocaleID, entity.ReminderKindDaily, sameSurah).Body
 	if body != "Hari ini 4 halaman, dari Al-Baqarah ayat 25 sampai 28." {
 		t.Errorf("unexpected single-surah body: %q", body)
 	}
@@ -54,7 +55,7 @@ func TestDailyBodyNamesTheReadingRange(t *testing.T) {
 		EndVerse:   2,
 	}
 
-	body = Render(entity.ReminderKindDaily, crossSurah).Body
+	body = Render(i18n.LocaleID, entity.ReminderKindDaily, crossSurah).Body
 	if body != "Hari ini 3 halaman, dari Al-Baqarah ayat 280 sampai Ali 'Imran ayat 2." {
 		t.Errorf("unexpected cross-surah body: %q", body)
 	}
@@ -71,7 +72,7 @@ func TestDailyBodyFallsBackWhenThereIsNoRange(t *testing.T) {
 	}
 
 	for name, facts := range cases {
-		if body := Render(entity.ReminderKindDaily, facts).Body; body != dailyBodyPlain {
+		if body := Render(i18n.LocaleID, entity.ReminderKindDaily, facts).Body; body != dailyBodyPlain {
 			t.Errorf("%s: expected the plain fallback, got %q", name, body)
 		}
 	}
@@ -83,7 +84,7 @@ func TestDailyBodyFallsBackWhenThereIsNoRange(t *testing.T) {
 func TestDailyBodySubstitutesAMissingEnd(t *testing.T) {
 	facts := usecase.ReminderFacts{Pages: 1, StartSurah: "An-Nas", StartVerse: 6}
 
-	body := Render(entity.ReminderKindDaily, facts).Body
+	body := Render(i18n.LocaleID, entity.ReminderKindDaily, facts).Body
 	if body != "Hari ini 1 halaman, dari An-Nas ayat 6 sampai 6." {
 		t.Errorf("unexpected body for a missing end: %q", body)
 	}
@@ -114,7 +115,7 @@ func TestReminderBodiesFitThePushBudget(t *testing.T) {
 	}
 
 	for _, kind := range kinds {
-		message := Render(kind, facts)
+		message := Render(i18n.LocaleID, kind, facts)
 
 		if message.Title == "" || message.Body == "" {
 			t.Errorf("kind %s rendered an empty message", kind)

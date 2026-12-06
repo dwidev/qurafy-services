@@ -521,6 +521,53 @@ func (q *Queries) ListSurahs(ctx context.Context) ([]ListSurahsRow, error) {
 	return items, nil
 }
 
+const listTranslationResources = `-- name: ListTranslationResources :many
+SELECT resource_id,
+       name,
+       language,
+       COALESCE(author, '') AS author,
+       COALESCE(attribution, '') AS attribution
+FROM quran.translation_resources
+WHERE enabled = true
+ORDER BY resource_id ASC
+`
+
+type ListTranslationResourcesRow struct {
+	ResourceID  int32
+	Name        string
+	Language    pgtype.Text
+	Author      string
+	Attribution string
+}
+
+// Metadata atribusi untuk entri translations[] di respons ayat. Hanya resource
+// yang enabled; urutannya tetap supaya 33 lalu 20 seperti sebelumnya.
+func (q *Queries) ListTranslationResources(ctx context.Context) ([]ListTranslationResourcesRow, error) {
+	rows, err := q.db.Query(ctx, listTranslationResources)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTranslationResourcesRow
+	for rows.Next() {
+		var i ListTranslationResourcesRow
+		if err := rows.Scan(
+			&i.ResourceID,
+			&i.Name,
+			&i.Language,
+			&i.Author,
+			&i.Attribution,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listVerseTranslationsByKeys = `-- name: ListVerseTranslationsByKeys :many
 SELECT verse_key, resource_id, text
 FROM quran.translations
@@ -614,6 +661,50 @@ ORDER BY id ASC
 
 func (q *Queries) ListVersesByJuz(ctx context.Context, juzNumber pgtype.Int2) ([]QuranVVerse, error) {
 	rows, err := q.db.Query(ctx, listVersesByJuz, juzNumber)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []QuranVVerse
+	for rows.Next() {
+		var i QuranVVerse
+		if err := rows.Scan(
+			&i.ID,
+			&i.SurahID,
+			&i.VerseNumber,
+			&i.VerseKey,
+			&i.JuzNumber,
+			&i.PageNumber,
+			&i.TextUthmani,
+			&i.TextUthmaniTajweed,
+			&i.TextIndopak,
+			&i.TextImlaei,
+			&i.TranslationID,
+			&i.TranslationEn,
+			&i.Transliteration,
+			&i.Words,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listVersesByKeys = `-- name: ListVersesByKeys :many
+SELECT id, surah_id, verse_number, verse_key, juz_number, page_number, text_uthmani, text_uthmani_tajweed, text_indopak, text_imlaei, translation_id, translation_en, transliteration, words, created_at
+FROM quran.v_verses
+WHERE verse_key = ANY($1::varchar[])
+ORDER BY id ASC
+`
+
+// Dipakai katalog inspirasi: 10 key acak dalam satu query, bukan N+1.
+func (q *Queries) ListVersesByKeys(ctx context.Context, dollar_1 []string) ([]QuranVVerse, error) {
+	rows, err := q.db.Query(ctx, listVersesByKeys, dollar_1)
 	if err != nil {
 		return nil, err
 	}

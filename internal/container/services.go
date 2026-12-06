@@ -1,6 +1,7 @@
 package container
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 
@@ -17,6 +18,8 @@ import (
 	groupusecase "qurafy-services/internal/group/usecase"
 	habitrepo "qurafy-services/internal/habit/repository"
 	habitusecase "qurafy-services/internal/habit/usecase"
+	inspirationcatalog "qurafy-services/internal/inspiration/catalog"
+	inspirationusecase "qurafy-services/internal/inspiration/usecase"
 	khatamrepo "qurafy-services/internal/khatam/repository"
 	khatamusecase "qurafy-services/internal/khatam/usecase"
 	milestonerepo "qurafy-services/internal/milestone/repository"
@@ -58,6 +61,7 @@ type services struct {
 	subscription *subscriptionusecase.Service
 	user         *userusecase.Service
 	milestone    *milestoneusecase.Service
+	inspiration  *inspirationusecase.Service
 
 	// Repositori grup dibawa di sini agar group job bisa membaca tabel grup
 	// langsung tanpa harus lewat usecase (group-notifications.md §11.4).
@@ -66,7 +70,7 @@ type services struct {
 	groupRelaySlotRepo grouprepo.RelaySlotRepository
 }
 
-func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Logger, sender push.Sender) (*services, error) {
+func buildServices(ctx context.Context, cfg appconfig.Config, infra *infrastructure, logger *slog.Logger, sender push.Sender) (*services, error) {
 	dbPool := infra.dbPool
 	redis := infra.redis
 
@@ -96,6 +100,16 @@ func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Log
 
 	// Quran
 	quranRepo := quranrepo.NewQuranRepository(dbPool)
+
+	inspirationCategories, err := inspirationcatalog.Load()
+	if err != nil {
+		return nil, err
+	}
+
+	inspirationService := inspirationusecase.New(inspirationCategories, adapter.NewInspirationVerseReader(quranRepo))
+	if err := inspirationService.ValidateCatalog(ctx); err != nil {
+		return nil, err
+	}
 	// Repo grup dibangun di sini karena dipakai juga oleh jalur ayat grup di
 	// bawah; variabelnya dipakai ulang saat merakit groupService dan group job.
 	groupRepo := grouprepo.NewGroupRepository(dbPool)
@@ -192,6 +206,7 @@ func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Log
 		WithActivePlanReader(adapter.NewNotificationPlan(khatamPlanRepo)).
 		WithRecapReader(adapter.NewNotificationRecap(recapService)).
 		WithTierProvider(tierProvider).
+		WithLanguageReader(settingsService).
 		WithSender(sender)
 
 	// Cross-domain seam: khatam completions → notification achievements.
@@ -218,6 +233,7 @@ func buildServices(cfg appconfig.Config, infra *infrastructure, logger *slog.Log
 		subscription: subscriptionService,
 		user:         userService,
 		milestone:    milestoneService,
+		inspiration:  inspirationService,
 
 		groupRepo:          groupRepo,
 		groupMemberRepo:    groupMemberRepo,

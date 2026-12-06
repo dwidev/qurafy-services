@@ -108,6 +108,7 @@ Business rule di balik tiap endpoint (kenapa suatu validasi ada, bagaimana cara 
   - [8.2 Analytics Tahunan (`overview.type = "yearly"`)](#82-analytics-tahunan-overviewtype--yearly)
   - [8.3 Get Weekly Recap](#83-get-weekly-recap)
 - [13. Milestones (`/api/v1/milestones`)](#13-milestones-apiv1milestones)
+- [14. Inspiration (`/api/v1/inspiration`)](#14-inspiration-apiv1inspiration)
   - [13.1 Katalog lencana](#131-katalog-lencana)
   - [13.2 `GET /api/v1/milestones`](#132-get-apiv1milestones)
   - [13.3 Blok `milestone` pada response sesi](#133-blok-milestone-pada-response-sesi)
@@ -375,12 +376,16 @@ Semua endpoint di bawah ini: **Auth:** API Security Headers. Proxy read-only ke 
           "resourceId": 33,
           "language": "id",
           "name": "Kemenag RI",
+          "author": "Kementerian Agama Republik Indonesia",
+          "attribution": "Terjemahan Kementerian Agama RI, Quran Foundation (resource 33)",
           "text": "Dengan nama Allah Yang Maha Pengasih, Maha Penyayang."
         },
         {
           "resourceId": 20,
           "language": "en",
           "name": "Saheeh International",
+          "author": "Saheeh International",
+          "attribution": "Saheeh International, Quran Foundation (resource 20)",
           "text": "In the name of Allah, the Entirely Merciful, the Especially Merciful."
         }
       ],
@@ -417,6 +422,8 @@ Semua endpoint di bawah ini: **Auth:** API Security Headers. Proxy read-only ke 
   }
 }
 ```
+
+**`translations[]` — dua entri tetap, kini dengan atribusi.** Urutan dan bentuk array tidak berubah: `resourceId` 33 (Kemenag, `id`) lalu 20 (Saheeh International, `en`). Setiap entri membawa `author` dan `attribution` dari `quran.translation_resources`; kolom yang kosong dikirim sebagai string kosong, bukan `null`. `text` tetap string kosong bila resource tidak punya ayat itu.
 
 **`words[]` — dua varian teks per kata.** Setiap kata membawa teksnya sendiri
 dalam dua gaya, sehingga mobile cukup memilih field sesuai preferensi font
@@ -560,12 +567,16 @@ bebas PUA dan bisa dirender font apa pun adalah `text_imlaei`. Itu sebabnya
           "resourceId": 33,
           "language": "id",
           "name": "Kemenag RI",
+          "author": "Kementerian Agama Republik Indonesia",
+          "attribution": "Terjemahan Kementerian Agama RI, Quran Foundation (resource 33)",
           "text": "Dengan nama Allah Yang Maha Pengasih, Maha Penyayang."
         },
         {
           "resourceId": 20,
           "language": "en",
           "name": "Saheeh International",
+          "author": "Saheeh International",
+          "attribution": "Saheeh International, Quran Foundation (resource 20)",
           "text": "In the name of Allah, the Entirely Merciful, the Especially Merciful."
         }
       ],
@@ -637,10 +648,18 @@ bebas PUA dan bisa dirender font apa pun adalah `text_imlaei`. Itu sebabnya
         "translations": [
           {
             "resourceId": 33,
+            "language": "id",
+            "name": "Kemenag RI",
+            "author": "Kementerian Agama Republik Indonesia",
+            "attribution": "Terjemahan Kementerian Agama RI, Quran Foundation (resource 33)",
             "text": "Dengan nama Allah Yang Maha Pengasih, Maha Penyayang."
           },
           {
             "resourceId": 20,
+            "language": "en",
+            "name": "Saheeh International",
+            "author": "Saheeh International",
+            "attribution": "Saheeh International, Quran Foundation (resource 20)",
             "text": "In the name of Allah, the Entirely Merciful, the Especially Merciful."
           }
         ],
@@ -941,12 +960,16 @@ Mengembalikan data satu halaman Al-Qur'an (halaman 1–604) berformat 15 baris m
             "resourceId": 33,
             "language": "id",
             "name": "Kemenag RI",
+            "author": "Kementerian Agama Republik Indonesia",
+            "attribution": "Terjemahan Kementerian Agama RI, Quran Foundation (resource 33)",
             "text": "Sesungguhnya orang-orang kafir ..."
           },
           {
             "resourceId": 20,
             "language": "en",
             "name": "Saheeh International",
+            "author": "Saheeh International",
+            "attribution": "Saheeh International, Quran Foundation (resource 20)",
             "text": "Indeed, those who disbelieve ..."
           }
         ],
@@ -967,7 +990,7 @@ Mengembalikan data satu halaman Al-Qur'an (halaman 1–604) berformat 15 baris m
 **Keterangan `verses[]`:**
 
 - Berisi satu entri per ayat yang punya kata di halaman ini, urut sesuai kemunculan di `lines`. Satu halaman bisa mencakup sampai tiga surah.
-- `translations[]` memakai bentuk yang sama dengan verse list (§2.3): selalu dua entri (`resourceId` 33 Kemenag RI / `id`, dan 20 Saheeh International / `en`). Bila terjemahan tidak tersedia, entri tetap dikirim dengan `text` kosong.
+- `translations[]` memakai bentuk yang sama dengan verse list (§2.3): selalu dua entri (`resourceId` 33 Kemenag RI / `id`, dan 20 Saheeh International / `en`). Bila terjemahan tidak tersedia, entri tetap dikirim dengan `text` kosong. Setiap entri kini juga membawa `author` dan `attribution` dari `quran.translation_resources`; bila kolomnya kosong, nilainya string kosong, bukan `null`.
 - `audio` memakai bentuk yang sama dengan `audio` di verse list (§2.3): `segments` adalah `[wordPosition, startMs, endMs]` **relatif terhadap awal audio ayat itu**. `wordPosition` cocok dengan `words[].positionInVerse`. Ayat tanpa timing tetap disertakan dengan `segments: []` supaya urutan putar di mobile tidak bolong.
 - Terjemahan berlaku untuk ayat utuh. Bila ayat terpotong di batas halaman, mobile tetap menerima terjemahan lengkapnya.
 
@@ -2830,7 +2853,7 @@ Sumber tunggal layar **Analitik grup** (§3.20.14).
 | `contributions`         | array `MemberContribution` | tidak (boleh `[]`) | Kontribusi tiap anggota — **tanpa urutan berarti** (bukan peringkat).      |
 | `memberDetails`         | array `MemberDetail`       | tidak (boleh `[]`) | Rincian "siapa membaca apa" per anggota. Urut roster, **bukan** peringkat. |
 | `prayerDistribution`    | `PrayerDistribution`       | tidak              | Distribusi durasi baca kolektif per jendela sholat (lihat sub-tabel).      |
-| `weeklyActivity`        | `WeeklyActivityGroup`      | tidak              | Aktivitas menit per hari pada pekan berjalan (Senin–Minggu).               |
+| `weeklyActivity`        | `WeeklyActivityGroup`      | tidak              | Aktivitas menit per hari pada pekan lalu (Senin–Minggu).                   |
 | `calendar`              | `GroupCalendar`            | tidak              | Consistency calendar bulanan (dipilih `?month=&year=`).                    |
 | `currentStreak`         | int                        | tidak              | Rentetan hari ini berturut-turut ada ≥1 porsi tuntas.                      |
 | `longestStreak`         | int                        | tidak              | Rentetan terpanjang sepanjang riwayat grup.                                |
@@ -2871,7 +2894,7 @@ Sumber tunggal layar **Analitik grup** (§3.20.14).
 | `primeTimeWindow` | string     | Label jendela dengan durasi terbanyak (mis. `"subuh"`).                                                                                                |
 | `total`           | `Duration` | Durasi kolektif (`{ seconds, minutes, hours }`), memakai aturan pembulatan yang **sama** dengan bar mingguan/calendar, agar "Durasi baca" tak berbeda. |
 
-**`WeeklyActivityGroup`** — aktivitas per hari pada pekan berjalan (Senin–Minggu) di zona host:
+**`WeeklyActivityGroup`** — aktivitas per hari pada pekan yang dipilih (Senin–Minggu) di zona host; bawaan pekan lalu:
 
 | Field           | Tipe              | Catatan                                       |
 | --------------- | ----------------- | --------------------------------------------- |
@@ -2894,7 +2917,7 @@ Sumber tunggal layar **Analitik grup** (§3.20.14).
 
 - `CalendarDay`: `{ date, dayNumber, status: completed|today|missed|upcoming, duration: Duration }`.
 
-> **Jendela `prayerDistribution` & `weeklyActivity`:** keduanya dihitung dari **90 hari terakhir** (hari ini + 89 hari ke belakang) di zona host — **bukan** seluruh riwayat sejak grup berdiri. Ini membatasi beban query agar tak membengkak seiring umur grup, sekaligus tetap menangkap ritme baca kolektif yang relevan. `calendar` dihitung dari bulan yang diminta (`?month=&year=`, bawaan bulan berjalan).
+> **Jendela `prayerDistribution` & `weeklyActivity`:** `prayerDistribution` dihitung dari **90 hari terakhir** (hari ini + 89 hari ke belakang) di zona host — **bukan** seluruh riwayat sejak grup berdiri — sehingga beban query tidak membengkak seiring umur grup. `weeklyActivity` memakai pekan yang dipilih (`?weekStart`, bawaan pekan lalu); bila pekan itu lebih tua dari 90 hari, jendela pengambilan sesi diperluas sampai Senin pekan tersebut agar bar tidak kosong. `calendar` dihitung dari bulan yang diminta (`?month=&year=`, bawaan bulan berjalan).
 
 **Field turunan (JANGAN dikirim server, dihitung klien):** `latestPercent`, `deltaPercent`, `totalVersesRead`, `surahsTouched`, `daysRemaining`, `visibleProgress`, `holderLabel`, `initials`.
 
@@ -3587,6 +3610,8 @@ Field opsional — kirim hanya yang berubah. **`mode` TIDAK boleh** ada di sini 
 ### 3.20.14 `GET /groups/{groupId}/analytics` — Analitik grup
 
 **Auth:** Bearer + anggota. **Read-only.** Dipakai layar **Analitik grup** (dari Detail "Perjalanan grup" atau detail riwayat).
+
+**Query:** `month`, `year` (bulan consistency calendar) dan `weekStart=YYYY-MM-DD` (pekan untuk `weeklyActivity`). `weekStart` opsional; tanpa nilainya dipakai pekan lalu. Nilai di luar rentang grup dijepit ke pekan pertama grup atau pekan yang berakhir di `min(today, targetDate)`. Format selain `YYYY-MM-DD` ditolak `400 INVALID_REQUEST` dengan pesan `weekStart must be YYYY-MM-DD`.
 
 **Response `200 OK`:** `data` = `GroupAnalytics`.
 
@@ -4859,6 +4884,7 @@ _(Catatan Android: server memposting lewat channel notifikasi `qurafy_reminders`
     "showTransliteration": true,
     "showTajweed": false,
     "mushafTheme": "classic",
+    "language": "id",
     "updatedAt": "2026-09-06T15:00:00Z"
   }
 }
@@ -4880,7 +4906,8 @@ _(Catatan Android: server memposting lewat channel notifikasi `qurafy_reminders`
   "showTranslation": true,
   "showTransliteration": false,
   "showTajweed": true,
-  "mushafTheme": "krem"
+  "mushafTheme": "krem",
+  "language": "id"
 }
 ```
 
@@ -4904,6 +4931,7 @@ _(Catatan Android: server memposting lewat channel notifikasi `qurafy_reminders`
 - `showTransliteration`: boolean
 - `showTajweed`: boolean
 - `mushafTheme`: `"classic"`, `"zaitun"`, `"krem"`, `"gading"`, `"sutra"`, `"zamrud"`, `"marun"`, atau `"nila"`. `krem`/`gading`/`sutra`/`zamrud`/`marun`/`nila` hanya untuk paket Pro — pengguna Free mendapat `422 MUSHAF_THEME_PRO_REQUIRED`
+- `language`: `"id"` atau `"en"`. Bahasa teks yang digenerate server (push, reminder, pemberitahuan, pesan error). Nilai lain ditolak `400 INVALID_REQUEST`. Untuk respons sinkron, header `Accept-Language` pada request itu menang atas nilai ini; untuk push, nilai inilah yang dipakai. Pengguna lama otomatis bernilai `"id"`.
 
 ### 6.3 User Timezone (`/api/v1/me/timezone`)
 
@@ -7020,6 +7048,77 @@ tambahan `milestone`:
 
 ---
 
+## 14. Inspiration (`/api/v1/inspiration`)
+
+**Auth:** Publik, sama seperti `/quran`. Bearer opsional: bila ada sesi valid, bahasa cadangan memakai `user_settings.language`; tanpa sesi request tetap dilayani. Katalog 12 kategori (10 ayat per kategori) di-embed di binary; teks ayat dan terjemahan dibaca dari tabel Quran saat request. Tidak ada CRUD dan tidak ada tabel baru.
+
+**Bahasa:** query `lang` opsional, hanya `id` atau `en`. Tanpa `lang`, urutannya `Accept-Language` lalu `user_settings.language` lalu `id`. Nilai lain ditolak `400 INVALID_REQUEST` dengan pesan `lang must be id or en`.
+
+### 14.1 `GET /api/v1/inspiration/categories`
+
+**Response `200 OK`:**
+
+```json
+{
+  "code": "200",
+  "message": "success",
+  "data": [
+    {
+      "slug": "patience",
+      "title": "Sabar",
+      "description": "Menahan diri dan tetap taat saat keadaan berat atau lambat berubah.",
+      "quoteCount": 10,
+      "coverAsset": "patience"
+    }
+  ]
+}
+```
+
+`data` berisi array langsung, urut sesuai katalog. `coverAsset` adalah kunci aset cover yang dibundel di app.
+
+### 14.2 `GET /api/v1/inspiration/categories/{slug}`
+
+**Response `200 OK`:**
+
+```json
+{
+  "code": "200",
+  "message": "success",
+  "data": {
+    "slug": "patience",
+    "title": "Sabar",
+    "description": "Menahan diri dan tetap taat saat keadaan berat atau lambat berubah.",
+    "translationResource": {
+      "resourceId": 33,
+      "language": "id",
+      "attribution": "Terjemahan Kementerian Agama RI, Quran Foundation (resource 33)"
+    },
+    "verses": [
+      {
+        "verseKey": "2:45",
+        "surahName": "Al-Baqarah",
+        "surahNameArabic": "البقرة",
+        "surahNumber": 2,
+        "verseNumber": 45,
+        "positionLabel": "Al-Baqarah · 2:45",
+        "textUthmani": "وَٱسْتَعِينُوا۟ بِٱلصَّبْرِ وَٱلصَّلَوٰةِ ...",
+        "textImlaei": "وَاسْتَعِينُوا بِالصَّبْرِ وَالصَّلَاةِ ...",
+        "textIndopak": "وَاسۡتَعِيۡنُوۡا بِالصَّبۡرِ وَالصَّلٰوةِ ...",
+        "translation": "Dan mintalah pertolongan (kepada Allah) dengan sabar dan salat ...",
+        "reference": "QS. Al-Baqarah 2:45"
+      }
+    ]
+  }
+}
+```
+
+- `lang=id` memakai resource 33 (Kemenag), `lang=en` memakai resource 20 (Saheeh International). `translationResource.attribution` dikirim sekali per respons dan wajib ditampilkan.
+- Urutan `verses[]` mengikuti urutan katalog, bukan urutan id ayat.
+- `positionLabel` dipakai share card (`"Al-Baqarah · 2:45"`), `reference` untuk teks kutipan (`"QS. Al-Baqarah 2:45"`).
+- Tiga varian teks dikirim apa adanya dari Quran: `textUthmani`, `textImlaei`, dan `textIndopak`. Kartu share wajib mengikuti kontrak font yang sama dengan §2.3: font Uthmani/Amiri/Scheherazade memakai `textImlaei`, font IndoPak memakai `textIndopak`. Jangan memakai `textUthmani` untuk kartu berfont non-Uthmani karena karakter seperti U+06DF bisa tampil sebagai dotted circle.
+- Slug tidak dikenal: `404 INSPIRATION_CATEGORY_NOT_FOUND`.
+- Katalog divalidasi saat startup: 12 kategori, 10 ayat, format `surah:ayah`, dan semua verse key harus ada di `quran.verses` beserta terjemahan 33 dan 20. Key yang hilang menggagalkan start dengan nama key-nya.
+
 ## 9. Endpoint Summary
 
 ```http
@@ -7053,6 +7152,10 @@ GET /api/v1/quran/recitations/:recitationId/chapters
 GET /api/v1/quran/recitations/:recitationId/chapters/:chapter
 GET /api/v1/quran/recitations/:recitationId/verses/:verseKey
 GET /api/v1/quran/tafsirs/:verseKey
+
+# Inspiration (katalog ter-embed)
+GET /api/v1/inspiration/categories
+GET /api/v1/inspiration/categories/:slug
 
 # Khatam Plan
 POST   /api/v1/tracker/khatam/plans

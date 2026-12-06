@@ -29,8 +29,10 @@ import (
 
 	"qurafy-services/internal/config"
 	"qurafy-services/internal/quran/build"
+	"qurafy-services/internal/quran/cacheversion"
 	"qurafy-services/internal/quran/foundation"
 	"qurafy-services/internal/quran/sync"
+	redispkg "qurafy-services/pkg/redis"
 )
 
 // WIBTimeZone adalah zona acuan untuk jadwal -at.
@@ -87,7 +89,7 @@ type runOptions struct {
 	hasDailyAt bool
 }
 
-func rebuildLayerB(ctx context.Context, pool *pgxpool.Pool, cfg config.SyncConfig, log *slog.Logger) error {
+func rebuildLayerB(ctx context.Context, pool *pgxpool.Pool, cfg config.SyncConfig, log *slog.Logger, bumper sync.ContentVersionBumper) error {
 	client, err := foundation.New(foundation.Config{
 		ClientID:     cfg.QuranClientID,
 		ClientSecret: cfg.QuranClientSecret,
@@ -113,6 +115,11 @@ func rebuildLayerB(ctx context.Context, pool *pgxpool.Pool, cfg config.SyncConfi
 	start := time.Now()
 
 	res, err := b.Run(ctx)
+	if err == nil && bumper != nil {
+		if bumpErr := bumper.BumpContentVersion(context.WithoutCancel(ctx)); bumpErr != nil {
+			log.Error("gagal menaikkan versi cache quran", "error", bumpErr)
+		}
+	}
 
 	log.Info("rakit ulang Layer B selesai",
 		"mode", res.Mode,
@@ -177,8 +184,11 @@ func run(opts runOptions) error {
 		return printStatus(ctx, pool)
 	}
 
+	bumper, closeRedis := newContentVersionBumper(ctx, cfg.RedisURL, log)
+	defer closeRedis()
+
 	if opts.buildOnly {
-		return rebuildLayerB(ctx, pool, cfg, log)
+		return rebuildLayerB(ctx, pool, cfg, log, bumper)
 	}
 
 	if !cfg.QuranDataEnabled {
@@ -221,6 +231,7 @@ func run(opts runOptions) error {
 	}
 	if len(mapped) > 0 {
 		worker.SetLayerBuilder(build.New(pool, build.NewClientChapterNamer(client), log))
+		worker.SetContentVersionBumper(bumper)
 	} else {
 		log.Warn("belum ada qari yang dipetakan; build Layer B dimatikan")
 	}
@@ -419,4 +430,47 @@ func quranEnvironment(authURL string) string {
 	}
 
 	return "production"
+}
+
+// redisContentVersionBumper menaikkan quran:content_version lewat client Redis
+// yang sama dengan konfigurasi API. Tanpa Redis, sync tetap jalan dan cache
+// menunggu TTL.
+type redisContentVersionBumper struct {
+	store redispkg.Store
+	log   *slog.Logger
+}
+
+func (b *redisContentVersionBumper) BumpContentVersion(ctx context.Context) error {
+	if err := cacheversion.Bump(ctx, b.store); err != nil {
+		return err
+	}
+
+	b.log.Info("versi cache quran dinaikkan")
+
+	return nil
+}
+
+func newContentVersionBumper(ctx context.Context, redisURL string, log *slog.Logger) (sync.ContentVersionBumper, func()) {
+	noop := func() {}
+
+	if strings.TrimSpace(redisURL) == "" {
+		log.Warn("REDIS_URL kosong; cache quran tidak akan diinvalidasi setelah sync")
+		return nil, noop
+	}
+
+	client, err := redispkg.NewClient(redisURL)
+	if err != nil {
+		log.Warn("gagal membuat client redis; cache quran tidak akan diinvalidasi setelah sync", "error", err)
+		return nil, noop
+	}
+
+	// Ping sekali supaya salah konfigurasi terlihat di log, bukan baru saat
+	// build selesai.
+	if err := client.Ping(ctx); err != nil {
+		_ = client.Close()
+		log.Warn("redis tidak dapat dijangkau; cache quran tidak akan diinvalidasi setelah sync", "error", err)
+		return nil, noop
+	}
+
+	return &redisContentVersionBumper{store: client, log: log}, func() { _ = client.Close() }
 }

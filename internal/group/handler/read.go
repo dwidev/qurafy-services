@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -134,6 +135,14 @@ func (h *Handler) Analytics(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		params.Year = n
+	}
+	if raw := strings.TrimSpace(query.Get("weekStart")); raw != "" {
+		parsed, err := time.Parse("2006-01-02", raw)
+		if err != nil {
+			httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "weekStart must be YYYY-MM-DD"))
+			return
+		}
+		params.WeekStart = parsed
 	}
 
 	analytics, err := h.groups.Analytics(r.Context(), chi.URLParam(r, "groupId"), userID, params)

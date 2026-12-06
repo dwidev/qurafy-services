@@ -22,6 +22,10 @@ type QuranRepository interface {
 	ListVersesByPage(ctx context.Context, page int) ([]entity.Verse, error)
 	ListVersesByGlobalRange(ctx context.Context, fromID, toID int) ([]entity.Verse, error)
 	GetVerseByKey(ctx context.Context, verseKey string) (entity.Verse, bool, error)
+
+	// ListVersesByKeys returns every verse matching the keys in one query. It is
+	// the batch form for curated, non-contiguous lists such as inspiration.
+	ListVersesByKeys(ctx context.Context, verseKeys []string) ([]entity.Verse, error)
 	ListActiveReciters(ctx context.Context, filter ReciterFilter) ([]entity.Reciter, error)
 	GetReciterByID(ctx context.Context, id int) (entity.Reciter, bool, error)
 	// ListReciterAudioChapters returns every full-surah track of one reciter,
@@ -48,6 +52,10 @@ type QuranRepository interface {
 	// ListVerseTranslationsByKeys returns the two reader translations (Kemenag
 	// RI id, Saheeh International en) for the given verse keys in one query.
 	ListVerseTranslationsByKeys(ctx context.Context, verseKeys []string) ([]entity.VerseTranslation, error)
+
+	// ListTranslationResources returns the enabled translation resources with
+	// their attribution, so the response can carry the licence line.
+	ListTranslationResources(ctx context.Context) ([]entity.TranslationResource, error)
 
 	// GetTafsirByVerseKey returns the QF tafsir (Ibn Kathir) that covers the
 	// verse, resolved to the group start that carries the text.

@@ -3,9 +3,11 @@ package usecase_test
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
+	"qurafy-services/internal/quran/cacheversion"
 	"qurafy-services/internal/quran/entity"
 	"qurafy-services/internal/quran/usecase"
 )
@@ -66,6 +68,12 @@ func TestVersesByChapter_FromRepositoryWithPaginationAndCache(t *testing.T) {
 			}
 			return verses, nil
 		},
+		listTranslationResourcesFn: func(context.Context) ([]entity.TranslationResource, error) {
+			return []entity.TranslationResource{
+				{ResourceID: 33, Author: "Kementerian Agama RI", Attribution: "Terjemahan Kemenag"},
+				{ResourceID: 20, Author: "Saheeh International", Attribution: "Saheeh International"},
+			}, nil
+		},
 	}
 	svc := usecase.New(repo, cache, nil)
 
@@ -87,10 +95,12 @@ func TestVersesByChapter_FromRepositoryWithPaginationAndCache(t *testing.T) {
 			TextUthmani    string `json:"textUthmani"`
 			QpcUthmaniHafs string `json:"qpcUthmaniHafs"`
 			Translations   []struct {
-				ResourceId int    `json:"resourceId"`
-				Language   string `json:"language"`
-				Name       string `json:"name"`
-				Text       string `json:"text"`
+				ResourceId  int    `json:"resourceId"`
+				Language    string `json:"language"`
+				Name        string `json:"name"`
+				Author      string `json:"author"`
+				Attribution string `json:"attribution"`
+				Text        string `json:"text"`
 			} `json:"translations"`
 			Audio struct {
 				URL      string `json:"url"`
@@ -124,19 +134,36 @@ func TestVersesByChapter_FromRepositoryWithPaginationAndCache(t *testing.T) {
 			if v.PageNumber != 2 || v.JuzNumber != 1 || v.TextUthmani != "الم" || v.QpcUthmaniHafs != "الم" {
 				t.Errorf("verse fields mismatch: %+v", v)
 			}
-			if len(v.Translations) == 0 || v.Translations[0].ResourceId != 33 || v.Translations[0].Language != "id" {
+			if len(v.Translations) != 2 {
+				t.Fatalf("translations = %+v, want 2", v.Translations)
+			}
+			if v.Translations[0].ResourceId != 33 || v.Translations[0].Language != "id" {
 				t.Errorf("translation mismatch: %+v", v.Translations)
+			}
+			if v.Translations[0].Author != "Kementerian Agama RI" || v.Translations[0].Attribution != "Terjemahan Kemenag" {
+				t.Errorf("resource 33 attribution = %+v", v.Translations[0])
+			}
+			if v.Translations[1].Author != "Saheeh International" || v.Translations[1].Attribution != "Saheeh International" {
+				t.Errorf("resource 20 attribution = %+v", v.Translations[1])
 			}
 		}
 	}
 
-	const wantKey = "quran:chapter:2:page:2:per_page:20:audio:7"
+	const versionKey = cacheversion.Key
+	const wantKey = "quran:v0:chapter:2:page:2:per_page:20:audio:7"
 	if repoCallCount != 1 {
 		t.Fatalf("Repo calls = %d, want 1", repoCallCount)
 	}
 
-	if len(cache.keys) != 2 || cache.keys[0] != wantKey || cache.keys[1] != wantKey {
-		t.Fatalf("cache keys = %v, want repeated %q", cache.keys, wantKey)
+	want := []string{versionKey, wantKey, versionKey, wantKey}
+	if len(cache.keys) != len(want) {
+		t.Fatalf("cache keys = %v, want %v", cache.keys, want)
+	}
+
+	for i := range want {
+		if cache.keys[i] != want[i] {
+			t.Fatalf("cache keys = %v, want %v", cache.keys, want)
+		}
 	}
 }
 
@@ -270,4 +297,28 @@ func (c *readerCache) Del(_ context.Context, keys ...string) error {
 
 func (c *readerCache) DelPattern(_ context.Context, _ string) error {
 	return nil
+}
+
+// The rebuild version is part of every quran cache key, so a bump after sync
+// makes the next read miss exactly once instead of waiting for the TTL.
+func TestVersesByChapter_CacheKeyCarriesTheContentVersion(t *testing.T) {
+	cache := &readerCache{values: map[string]string{cacheversion.Key: "7"}}
+	repo := &mockQuranRepository{
+		listVersesBySurahFn: func(context.Context, int) ([]entity.Verse, error) {
+			return []entity.Verse{}, nil
+		},
+	}
+
+	svc := usecase.New(repo, cache, nil)
+	if _, _, err := svc.VersesByChapter(context.Background(), 2, 1, 20, 7); err != nil {
+		t.Fatalf("VersesByChapter: %v", err)
+	}
+
+	for _, key := range cache.keys {
+		if strings.HasPrefix(key, "quran:v7:chapter:") {
+			return
+		}
+	}
+
+	t.Fatalf("no cache key carried the version: %v", cache.keys)
 }

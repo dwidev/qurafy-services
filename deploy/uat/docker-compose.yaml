@@ -105,6 +105,9 @@ services:
       # Jam sync harian waktu WIB. Worker menunggu sampai jam ini, jadi jadwal
       # tidak bergeser walau container di-restart.
       - QURAN_SYNC_DAILY_AT=${QURAN_SYNC_DAILY_AT}
+      # Wajib untuk invalidasi cache: tanpa ini worker jalan tapi versi cache
+      # tidak pernah naik, dan ayat baru baru terlihat setelah TTL habis.
+      - REDIS_URL=${REDIS_URL}
       - QURAN_API_BASE_URL=${QURAN_API_BASE_URL}
       - QURAN_API_AUTH_URL=${QURAN_API_AUTH_URL}
       - QURAN_CLIENT_ID=${QURAN_CLIENT_ID}

@@ -620,6 +620,7 @@ type UserSetting struct {
 	ShowTransliteration bool
 	ShowTajweed         bool
 	MushafTheme         string
+	Language            string
 	UpdatedAt           pgtype.Timestamptz
 }
 

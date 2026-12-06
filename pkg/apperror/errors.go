@@ -9,6 +9,10 @@ type Error struct {
 	Code       string
 	Message    string
 	HTTPStatus int
+	// CustomMessage marks a message built for one request (WithMessage). The
+	// central responder translates by code only when this is false, so a
+	// specific message is never replaced by the code's generic wording.
+	CustomMessage bool
 	// Data carries optional machine-readable context for the client, e.g.
 	// `nextAvailableAt` on a quota error. It is nil for most errors.
 	Data map[string]any
@@ -138,6 +142,10 @@ var (
 	ErrHabitDerivedReadOnly = New("HABIT_DERIVED_READ_ONLY", "derived habit can only be archived or pinned", 422)
 	ErrHabitDuplicate       = New("HABIT_DUPLICATE", "habit already exists", 422)
 
+	// Inspiration catalogue. The catalog is embedded; an unknown slug is a
+	// client asking for a card that does not exist.
+	ErrInspirationCategoryNotFound = New("INSPIRATION_CATEGORY_NOT_FOUND", "inspiration category not found", 404)
+
 	// Notification centre. There is deliberately no NOTIFICATION_NOT_FOUND:
 	// mark-read answers 204 unconditionally so the endpoint cannot be used to
 	// probe for another reader's notification ids.
@@ -174,7 +182,7 @@ var (
 )
 
 func WithMessage(base *Error, message string) *Error {
-	return &Error{Code: base.Code, Message: message, HTTPStatus: base.HTTPStatus, Data: base.Data}
+	return &Error{Code: base.Code, Message: message, HTTPStatus: base.HTTPStatus, CustomMessage: true, Data: base.Data}
 }
 
 func WithData(base *Error, data map[string]any) *Error {

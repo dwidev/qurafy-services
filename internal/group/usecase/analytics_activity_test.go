@@ -35,18 +35,18 @@ func TestAnalyticsActivity_PrayerDistributionAndWeeklyBar(t *testing.T) {
 		t.Fatalf("CreateGroup: %v", err)
 	}
 
-	// 2026-09-07 adalah Senin. Dua sesi di pekan itu: subuh 600 dtk,
-	// maghrib 300 dtk; satu sesi 900 dtk (subuh juga) di luar pekan — tetap
-	// dihitung di distribution (masih dalam jendela 90 hari), tidak di bar
-	// mingguan.
+	// 2026-09-07 adalah Senin pekan lalu (hari ini 15 Sep). Dua sesi di pekan
+	// itu: subuh 600 dtk, maghrib 300 dtk; satu sesi 900 dtk (subuh juga) di
+	// luar pekan — tetap dihitung di distribution (masih dalam jendela 90
+	// hari), tidak di bar mingguan.
 	store.sessions[group.ID] = []repository.SessionRecord{
 		sessionAt(group.ID, time.Date(2026, 9, 7, 5, 30, 0, 0, time.UTC), 600),
 		sessionAt(group.ID, time.Date(2026, 9, 7, 18, 30, 0, 0, time.UTC), 300),
 		sessionAt(group.ID, time.Date(2026, 9, 5, 5, 30, 0, 0, time.UTC), 900),
 	}
 
-	today := time.Date(2026, 9, 8, 0, 0, 0, 0, time.UTC) // Selasa
-	dist, weekly, err := svc.analyticsActivity(ctx, group.ID, time.UTC, today)
+	today := time.Date(2026, 9, 15, 0, 0, 0, 0, time.UTC) // Selasa
+	dist, weekly, err := svc.analyticsActivity(ctx, group.ID, time.UTC, today, day(2026, 9, 1), day(2026, 10, 6), time.Time{})
 	if err != nil {
 		t.Fatalf("analyticsActivity: %v", err)
 	}
@@ -71,6 +71,11 @@ func TestAnalyticsActivity_PrayerDistributionAndWeeklyBar(t *testing.T) {
 	if weekly.Bars[6].Duration.Minutes != 0 || weekly.Bars[6].Day != "Min" {
 		t.Fatalf("bar Minggu harus 0 menit, dapat %+v", weekly.Bars[6])
 	}
+	for _, bar := range weekly.Bars {
+		if bar.IsToday {
+			t.Fatalf("bar pekan lalu tidak boleh ditandai hari ini: %+v", bar)
+		}
+	}
 }
 
 // TestAnalyticsActivity_TotalMinutesMatchesWeeklyBar mengunci insiden "3 vs 4
@@ -88,13 +93,13 @@ func TestAnalyticsActivity_TotalMinutesMatchesWeeklyBar(t *testing.T) {
 		t.Fatalf("CreateGroup: %v", err)
 	}
 
-	// Satu sesi 202 detik pada hari ini (Jumat, 2026-10-16) — persis kasus di laporan.
+	// Satu sesi 202 detik pada Jumat pekan lalu (2026-10-09) — persis kasus di laporan.
 	store.sessions[group.ID] = []repository.SessionRecord{
-		sessionAt(group.ID, time.Date(2026, 10, 16, 15, 0, 0, 0, time.UTC), 202),
+		sessionAt(group.ID, time.Date(2026, 10, 9, 15, 0, 0, 0, time.UTC), 202),
 	}
 
 	today := time.Date(2026, 10, 16, 0, 0, 0, 0, time.UTC)
-	dist, weekly, err := svc.analyticsActivity(ctx, group.ID, time.UTC, today)
+	dist, weekly, err := svc.analyticsActivity(ctx, group.ID, time.UTC, today, day(2026, 9, 1), day(2026, 10, 6), time.Time{})
 	if err != nil {
 		t.Fatalf("analyticsActivity: %v", err)
 	}
@@ -133,13 +138,13 @@ func TestAnalyticsActivity_UsesHostLocalDate(t *testing.T) {
 		t.Fatalf("LoadLocation: %v", err)
 	}
 
-	// 2026-10-13 00:30 WIB (Selasa) == 2026-10-12 17:30 UTC (Senin).
+	// 2026-10-06 00:30 WIB (Selasa pekan lalu) == 2026-10-05 17:30 UTC (Senin).
 	store.sessions[group.ID] = []repository.SessionRecord{
-		sessionAt(group.ID, time.Date(2026, 10, 12, 17, 30, 0, 0, time.UTC), 600),
+		sessionAt(group.ID, time.Date(2026, 10, 5, 17, 30, 0, 0, time.UTC), 600),
 	}
 
 	today := time.Date(2026, 10, 13, 0, 0, 0, 0, loc) // Selasa lokal
-	_, weekly, err := svc.analyticsActivity(ctx, group.ID, loc, today)
+	_, weekly, err := svc.analyticsActivity(ctx, group.ID, loc, today, day(2026, 9, 1), day(2026, 10, 6), time.Time{})
 	if err != nil {
 		t.Fatalf("analyticsActivity: %v", err)
 	}
@@ -221,7 +226,7 @@ func TestAnalyticsActivity_ExcludesSessionsOutsideWindow(t *testing.T) {
 		sessionAt(group.ID, time.Date(2026, 3, 1, 5, 0, 0, 0, time.UTC), 9999),
 	}
 
-	dist, _, err := svc.analyticsActivity(ctx, group.ID, time.UTC, today)
+	dist, _, err := svc.analyticsActivity(ctx, group.ID, time.UTC, today, day(2026, 9, 1), day(2026, 10, 6), time.Time{})
 	if err != nil {
 		t.Fatalf("analyticsActivity: %v", err)
 	}
@@ -382,5 +387,166 @@ func TestMemberRelayAnalytics_ConsentGate(t *testing.T) {
 	}
 	if len(self.Readings) != 1 || self.PortionsDone != 1 {
 		t.Fatalf("diri sendiri harus melihat rincian penuh: %+v", self)
+	}
+}
+
+// A requested week older than the 90-day distribution window must still be
+// readable: the session fetch widens to the requested Monday.
+func TestAnalyticsActivity_RequestedOldWeekWidensTheWindow(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+
+	group, err := svc.CreateGroup(ctx, CreateGroupInput{
+		HostUserID: "u-host", Name: "G", Mode: "estafet",
+		TargetDate: day(2026, 12, 31), Timezone: "UTC",
+	})
+	if err != nil {
+		t.Fatalf("CreateGroup: %v", err)
+	}
+
+	store.sessions[group.ID] = []repository.SessionRecord{
+		sessionAt(group.ID, time.Date(2026, 6, 17, 5, 0, 0, 0, time.UTC), 600),
+	}
+
+	today := day(2026, 12, 20)
+	_, weekly, err := svc.analyticsActivity(
+		ctx, group.ID, time.UTC, today,
+		day(2026, 1, 1), day(2026, 12, 31), day(2026, 6, 16),
+	)
+	if err != nil {
+		t.Fatalf("analyticsActivity: %v", err)
+	}
+
+	if weekly.Bars[0].Date != "2026-06-15" {
+		t.Fatalf("bars start = %s, want the requested week 2026-06-15", weekly.Bars[0].Date)
+	}
+	if weekly.Bars[2].Date != "2026-06-17" || weekly.Bars[2].Duration.Minutes != 10 {
+		t.Fatalf("Wednesday bar = %+v, want 10 minutes on 2026-06-17", weekly.Bars[2])
+	}
+	if weekly.TotalDuration.Minutes != 10 {
+		t.Fatalf("total = %d minutes, want 10", weekly.TotalDuration.Minutes)
+	}
+}
+
+// A request later than the group's life clamps to the week ending at the
+// smaller of today's week and the target's week.
+func TestAnalyticsActivity_FutureWeekClampsToTargetWeek(t *testing.T) {
+	svc, _ := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+
+	group, err := svc.CreateGroup(ctx, CreateGroupInput{
+		HostUserID: "u-host", Name: "G", Mode: "estafet",
+		TargetDate: day(2026, 12, 31), Timezone: "UTC",
+	})
+	if err != nil {
+		t.Fatalf("CreateGroup: %v", err)
+	}
+
+	today := day(2026, 10, 20)
+	_, weekly, err := svc.analyticsActivity(
+		ctx, group.ID, time.UTC, today,
+		day(2026, 1, 1), day(2026, 10, 10), day(2026, 12, 1),
+	)
+	if err != nil {
+		t.Fatalf("analyticsActivity: %v", err)
+	}
+
+	if weekly.Bars[0].Date != "2026-10-05" {
+		t.Fatalf("bars start = %s, want the target week 2026-10-05", weekly.Bars[0].Date)
+	}
+}
+
+// A request before the group started clamps to the group's first week.
+func TestAnalyticsActivity_WeekBeforeStartClampsToStartWeek(t *testing.T) {
+	svc, _ := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+
+	group, err := svc.CreateGroup(ctx, CreateGroupInput{
+		HostUserID: "u-host", Name: "G", Mode: "estafet",
+		TargetDate: day(2026, 12, 31), Timezone: "UTC",
+	})
+	if err != nil {
+		t.Fatalf("CreateGroup: %v", err)
+	}
+
+	today := day(2026, 10, 20)
+	_, weekly, err := svc.analyticsActivity(
+		ctx, group.ID, time.UTC, today,
+		day(2026, 9, 20), day(2026, 12, 31), day(2026, 1, 1),
+	)
+	if err != nil {
+		t.Fatalf("analyticsActivity: %v", err)
+	}
+
+	if weekly.Bars[0].Date != "2026-09-14" {
+		t.Fatalf("bars start = %s, want the start week 2026-09-14", weekly.Bars[0].Date)
+	}
+}
+
+// Moving the weekly card to an old week must not move the 90-day prayer
+// distribution: the widened session fetch feeds the bars only.
+func TestAnalyticsActivity_OldWeekDoesNotChangePrayerDistribution(t *testing.T) {
+	svc, store := newTestService(entitlement.TierFree)
+	ctx := context.Background()
+
+	group, err := svc.CreateGroup(ctx, CreateGroupInput{
+		HostUserID: "u-host", Name: "G", Mode: "estafet",
+		TargetDate: day(2026, 12, 31), Timezone: "UTC",
+	})
+	if err != nil {
+		t.Fatalf("CreateGroup: %v", err)
+	}
+
+	store.sessions[group.ID] = []repository.SessionRecord{
+		sessionAt(group.ID, time.Date(2026, 12, 1, 5, 0, 0, 0, time.UTC), 600),
+		sessionAt(group.ID, time.Date(2026, 6, 17, 18, 0, 0, 0, time.UTC), 300),
+	}
+
+	today := day(2026, 12, 20)
+	startDate := day(2026, 1, 1)
+	targetDate := day(2026, 12, 31)
+
+	defaultDist, _, err := svc.analyticsActivity(ctx, group.ID, time.UTC, today, startDate, targetDate, time.Time{})
+	if err != nil {
+		t.Fatalf("analyticsActivity default: %v", err)
+	}
+
+	oldDist, oldWeekly, err := svc.analyticsActivity(ctx, group.ID, time.UTC, today, startDate, targetDate, day(2026, 6, 16))
+	if err != nil {
+		t.Fatalf("analyticsActivity old week: %v", err)
+	}
+
+	if oldWeekly.Bars[0].Date != "2026-06-15" || oldWeekly.TotalDuration.Minutes != 5 {
+		t.Fatalf("old week weekly = %+v, want 5 minutes in the week of 2026-06-15", oldWeekly)
+	}
+
+	if oldDist.Total.Seconds != defaultDist.Total.Seconds ||
+		oldDist.Subuh != defaultDist.Subuh ||
+		oldDist.Maghrib != defaultDist.Maghrib {
+		t.Fatalf("prayer distribution changed with the week: default=%+v old=%+v", defaultDist, oldDist)
+	}
+
+	if defaultDist.Total.Seconds != 600 || defaultDist.Maghrib != 0 {
+		t.Fatalf("distribution must stay on the 90-day window: %+v", defaultDist)
+	}
+}
+
+// A zero target date means "no target bound", not week one of year one.
+func TestSelectedWeekMonday_ZeroDatesDoNotClampToYearOne(t *testing.T) {
+	today := day(2026, 10, 20)
+
+	got := selectedWeekMonday(today, time.Time{}, time.Time{}, day(2026, 1, 5))
+	if got != day(2026, 1, 5) {
+		t.Fatalf("zero target clamped an old week to %s, want 2026-01-05", got)
+	}
+
+	got = selectedWeekMonday(today, time.Time{}, time.Time{}, day(2026, 11, 30))
+	if want := day(2026, 10, 19); got != want {
+		t.Fatalf("future week = %s, want this week %s", got, want)
+	}
+
+	got = selectedWeekMonday(today, time.Time{}, time.Time{}, time.Time{})
+	if want := day(2026, 10, 12); got != want {
+		t.Fatalf("default week = %s, want last week %s", got, want)
 	}
 }

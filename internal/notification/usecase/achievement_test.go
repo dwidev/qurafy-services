@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"qurafy-services/internal/notification/entity"
+	"qurafy-services/pkg/i18n"
 )
 
 // TestKhatamCelebrationHappensOnce is BR-NOTIF-7: a repeated call, whether from a
@@ -370,5 +371,47 @@ func TestKhatamFromLaterAyahOfFatihahIsPartway(t *testing.T) {
 
 	if strings.Contains(all[0].Body, "halaman pertama") {
 		t.Errorf("a plan that began at ayah 3 must not claim the first page, got %q", all[0].Body)
+	}
+}
+
+// The push text follows the recipient's stored language, not the language of a
+// request and not the default.
+func TestFirstPlanPushUsesTheRecipientsLanguage(t *testing.T) {
+	service, items, _, _, _ := testService(t)
+	service = service.WithLanguageReader(fakeLanguages{"user-1": "en"})
+
+	if _, _, err := service.RecordFirstPlan(context.Background(), "user-1"); err != nil {
+		t.Fatalf("record: %v", err)
+	}
+
+	all := items.all()
+	if len(all) != 1 {
+		t.Fatalf("expected one row, got %d", len(all))
+	}
+
+	want := iconSprout + " " + i18n.T(i18n.LocaleEN, "notification.firstPlan.title")
+	if all[0].Title != want {
+		t.Errorf("push title = %q, want %q", all[0].Title, want)
+	}
+}
+
+// A value that is not id/en in the database falls back to the default instead of
+// failing the notification.
+func TestPushFallsBackOnAnInvalidStoredLanguage(t *testing.T) {
+	service, items, _, _, _ := testService(t)
+	service = service.WithLanguageReader(fakeLanguages{"user-1": "fr"})
+
+	if _, _, err := service.RecordFirstPlan(context.Background(), "user-1"); err != nil {
+		t.Fatalf("record: %v", err)
+	}
+
+	all := items.all()
+	if len(all) != 1 {
+		t.Fatalf("expected one row, got %d", len(all))
+	}
+
+	want := iconSprout + " " + i18n.T(i18n.Default, "notification.firstPlan.title")
+	if all[0].Title != want {
+		t.Errorf("push title = %q, want the default %q", all[0].Title, want)
 	}
 }

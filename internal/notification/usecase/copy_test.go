@@ -6,6 +6,7 @@ import (
 	"unicode/utf8"
 
 	"qurafy-services/internal/notification/entity"
+	"qurafy-services/pkg/i18n"
 )
 
 // TestCopyPassesTheWordingLint enforces BR-NOTIF-3 and BR-NOTIF-11 as a rule
@@ -30,7 +31,7 @@ func TestEveryAchievementKindRendersSomething(t *testing.T) {
 	seen := map[string]bool{}
 
 	for _, kind := range AchievementKinds() {
-		message := RenderAchievement(entity.Milestone{Kind: kind})
+		message := RenderAchievement(i18n.LocaleID, entity.Milestone{Kind: kind})
 
 		if message.Title == "" || message.Body == "" {
 			t.Errorf("kind %s rendered an empty message", kind)
@@ -71,7 +72,7 @@ func TestAchievementCopyFitsThePushBodyBudget(t *testing.T) {
 	)
 
 	for _, kind := range AchievementKinds() {
-		message := RenderAchievement(entity.Milestone{Kind: kind})
+		message := RenderAchievement(i18n.LocaleID, entity.Milestone{Kind: kind})
 
 		if runes := utf8.RuneCountInString(message.Body); runes < minBodyRunes {
 			t.Errorf("kind %s: body is %d characters, below the %d floor, so it reads as a status line: %q",
@@ -101,7 +102,7 @@ func TestWeeklyRecapFitsThePushBudget(t *testing.T) {
 
 	// A deliberately long week: a wide date range, and the largest plausible
 	// numbers a seven-day span can produce.
-	message := RenderWeeklyRecap(entity.WeeklyRecapSummary{
+	message := RenderWeeklyRecap(i18n.LocaleID, entity.WeeklyRecapSummary{
 		WeekLabel:            "28 Des 2026 - 3 Jan 2027",
 		ActiveDays:           7,
 		TotalPagesRead:       604,
@@ -141,7 +142,7 @@ func TestEveryAchievementKindHasAnIcon(t *testing.T) {
 			t.Errorf("kind %s: icon %q is %d characters, expected exactly one", kind, icon, runes)
 		}
 
-		if !strings.HasPrefix(RenderAchievement(entity.Milestone{Kind: kind}).Title, icon+" ") {
+		if !strings.HasPrefix(RenderAchievement(i18n.LocaleID, entity.Milestone{Kind: kind}).Title, icon+" ") {
 			t.Errorf("kind %s: rendered title does not open with the icon %q", kind, icon)
 		}
 	}
@@ -153,7 +154,7 @@ func TestBodyCarriesNoIcon(t *testing.T) {
 	const icons = "🌱🌿🌳📖🏅🎉🌙"
 
 	for _, kind := range AchievementKinds() {
-		if body := RenderAchievement(entity.Milestone{Kind: kind}).Body; strings.ContainsAny(body, icons) {
+		if body := RenderAchievement(i18n.LocaleID, entity.Milestone{Kind: kind}).Body; strings.ContainsAny(body, icons) {
 			t.Errorf("kind %s: body carries an icon: %q", kind, body)
 		}
 	}
@@ -164,7 +165,7 @@ func TestBodyCarriesNoIcon(t *testing.T) {
 		SurahName:     "Ali 'Imran",
 	}
 
-	if body := RenderHikmah(verse).Body; strings.ContainsAny(body, icons) {
+	if body := RenderHikmah(i18n.LocaleID, verse).Body; strings.ContainsAny(body, icons) {
 		t.Errorf("hikmah body carries an icon: %q", body)
 	}
 }
@@ -175,7 +176,7 @@ func TestBodyCarriesNoIcon(t *testing.T) {
 func TestHikmahTitleCarriesItsOwnIcon(t *testing.T) {
 	verse := entity.HikmahVerse{VerseNumber: 1, TranslationID: "Terjemahan.", SurahName: "Al-Fatihah"}
 
-	if title := RenderHikmah(verse).Title; !strings.HasPrefix(title, iconMoon+" ") {
+	if title := RenderHikmah(i18n.LocaleID, verse).Title; !strings.HasPrefix(title, iconMoon+" ") {
 		t.Errorf("expected the hikmah title to open with %q, got %q", iconMoon, title)
 	}
 }
@@ -187,7 +188,7 @@ func TestRenderHikmahCarriesTheReference(t *testing.T) {
 		SurahName:     "Ali 'Imran",
 	}
 
-	message := RenderHikmah(verse)
+	message := RenderHikmah(i18n.LocaleID, verse)
 
 	if message.Title == "" {
 		t.Fatal("expected a title")
@@ -212,7 +213,7 @@ func TestRenderHikmahNamesTheSurahByItsLatinName(t *testing.T) {
 		SurahName:     "Al-Baqarah",
 	}
 
-	body := RenderHikmah(verse).Body
+	body := RenderHikmah(i18n.LocaleID, verse).Body
 	if !strings.Contains(body, "Al-Baqarah: 1") {
 		t.Errorf("expected the Latin surah name in the body, got %q", body)
 	}
@@ -225,7 +226,7 @@ func TestRenderHikmahNamesTheSurahByItsLatinName(t *testing.T) {
 // TestKhatamFullBodyClaimsTheWholeQuran pins the full form's wording: only a plan
 // that began at Al-Fatihah 1:1 may claim the first page.
 func TestKhatamFullBodyClaimsTheWholeQuran(t *testing.T) {
-	message := khatamCopy(&entity.KhatamFact{IsFull: true})
+	message := khatamCopy(i18n.LocaleID, &entity.KhatamFact{IsFull: true})
 
 	if !strings.Contains(message.Body, "halaman pertama sampai halaman terakhir") {
 		t.Errorf("expected the whole-Quran wording, got %q", message.Body)
@@ -239,7 +240,7 @@ func TestKhatamFullBodyClaimsTheWholeQuran(t *testing.T) {
 // TestKhatamContinuedBodyNamesTheSurah pins the partway form: it names the surah
 // the plan began at and never claims the first page.
 func TestKhatamContinuedBodyNamesTheSurah(t *testing.T) {
-	message := khatamCopy(&entity.KhatamFact{IsFull: false, StartingSurah: "An-Nas"})
+	message := khatamCopy(i18n.LocaleID, &entity.KhatamFact{IsFull: false, StartingSurah: "An-Nas"})
 
 	if !strings.Contains(message.Body, "An-Nas") {
 		t.Errorf("expected the starting surah to be named, got %q", message.Body)
@@ -254,7 +255,7 @@ func TestKhatamContinuedBodyNamesTheSurah(t *testing.T) {
 // starting surah name is missing: the sentence must still read whole and true,
 // never a half-built phrase and never a claim of the first page.
 func TestKhatamContinuedWithoutNameStaysHonest(t *testing.T) {
-	message := khatamCopy(&entity.KhatamFact{IsFull: false})
+	message := khatamCopy(i18n.LocaleID, &entity.KhatamFact{IsFull: false})
 
 	if !strings.Contains(message.Body, khatamContinuedUnknownSurah) {
 		t.Errorf("expected the partway fallback, got %q", message.Body)
@@ -276,7 +277,7 @@ func TestKhatamContinuedBodyFitsTheBudgetWithTheLongestName(t *testing.T) {
 	const maxBodyRunes = 180
 
 	for _, name := range []string{"An-Nas", "Ali 'Imran", "Al-Muzzammil", "Al-Muthaffifin", "At-Takwir"} {
-		message := khatamCopy(&entity.KhatamFact{IsFull: false, StartingSurah: name})
+		message := khatamCopy(i18n.LocaleID, &entity.KhatamFact{IsFull: false, StartingSurah: name})
 
 		if runes := utf8.RuneCountInString(message.Body); runes > maxBodyRunes {
 			t.Errorf("surah %q: body is %d characters, above the %d ceiling: %q",
@@ -288,8 +289,8 @@ func TestKhatamContinuedBodyFitsTheBudgetWithTheLongestName(t *testing.T) {
 // TestKhatamTitleIsTheSameForBothForms records the choice: only the body tells
 // the two apart, so the title — the half a collapsed push shows — is identical.
 func TestKhatamTitleIsTheSameForBothForms(t *testing.T) {
-	full := khatamCopy(&entity.KhatamFact{IsFull: true})
-	continued := khatamCopy(&entity.KhatamFact{IsFull: false, StartingSurah: "An-Nas"})
+	full := khatamCopy(i18n.LocaleID, &entity.KhatamFact{IsFull: true})
+	continued := khatamCopy(i18n.LocaleID, &entity.KhatamFact{IsFull: false, StartingSurah: "An-Nas"})
 
 	if full.Title != continued.Title {
 		t.Errorf("expected one shared title, got %q and %q", full.Title, continued.Title)
@@ -305,7 +306,7 @@ func TestKhatamTitleIsTheSameForBothForms(t *testing.T) {
 // checked rather than only the raw templates.
 func TestGroupCopyPassesTheWordingLint(t *testing.T) {
 	for _, kind := range GroupKinds() {
-		message := RenderGroup(kind, "Grup Khatam Ramadhan")
+		message := RenderGroup(i18n.LocaleID, kind, "Grup Khatam Ramadhan")
 
 		for _, text := range []string{message.Title, message.Body} {
 			lowered := strings.ToLower(text)
@@ -327,7 +328,7 @@ func TestGroupCopyNamesNoMember(t *testing.T) {
 	memberName := "Budi Santoso"
 
 	for _, kind := range GroupKinds() {
-		message := RenderGroup(kind, "Grup Khatam Ramadhan")
+		message := RenderGroup(i18n.LocaleID, kind, "Grup Khatam Ramadhan")
 
 		if strings.Contains(message.Body, memberName) {
 			t.Errorf("group kind %s: body leaked a member name: %q", kind, message.Body)
@@ -339,13 +340,13 @@ func TestGroupCopyNamesNoMember(t *testing.T) {
 	}
 
 	// The relay-opened body must not call out the original holder who missed.
-	relay := RenderGroup(entity.KindGroupRelayOpened, "Grup Khatam Ramadhan")
+	relay := RenderGroup(i18n.LocaleID, entity.KindGroupRelayOpened, "Grup Khatam Ramadhan")
 	if strings.Contains(relay.Body, "belum") || strings.Contains(relay.Body, "bolos") {
 		t.Errorf("relay-opened body singles out a member: %q", relay.Body)
 	}
 
 	// The completed body must not rank or compare members.
-	completed := RenderGroup(entity.KindGroupCompleted, "Grup Khatam Ramadhan")
+	completed := RenderGroup(i18n.LocaleID, entity.KindGroupCompleted, "Grup Khatam Ramadhan")
 	for _, term := range []string{"pertama", "tercepat", "paling", "peringkat", "dibanding"} {
 		if strings.Contains(strings.ToLower(completed.Body), term) {
 			t.Errorf("completed body ranks members with %q: %q", term, completed.Body)
@@ -353,7 +354,7 @@ func TestGroupCopyNamesNoMember(t *testing.T) {
 	}
 
 	// The member-joined body says "seseorang" without naming the new member.
-	joined := RenderGroup(entity.KindGroupMemberJoined, "Grup Khatam Ramadhan")
+	joined := RenderGroup(i18n.LocaleID, entity.KindGroupMemberJoined, "Grup Khatam Ramadhan")
 	if !strings.Contains(strings.ToLower(joined.Body), "seseorang") {
 		t.Errorf("member-joined body should say 'seseorang' neutrally, got %q", joined.Body)
 	}
@@ -363,7 +364,7 @@ func TestGroupCopyNamesNoMember(t *testing.T) {
 // to the wrong wording.
 func TestEveryGroupKindRendersSomething(t *testing.T) {
 	for _, kind := range GroupKinds() {
-		message := RenderGroup(kind, "Grup Khatam Ramadhan")
+		message := RenderGroup(i18n.LocaleID, kind, "Grup Khatam Ramadhan")
 
 		if message.Title == "" || message.Body == "" {
 			t.Errorf("group kind %s rendered an empty message", kind)
@@ -389,7 +390,7 @@ func TestEveryGroupKindHasAnIcon(t *testing.T) {
 			continue
 		}
 
-		if !strings.HasPrefix(RenderGroup(kind, "Grup Khatam Ramadhan").Title, icon+" ") {
+		if !strings.HasPrefix(RenderGroup(i18n.LocaleID, kind, "Grup Khatam Ramadhan").Title, icon+" ") {
 			t.Errorf("group kind %s: rendered title does not open with the icon %q", kind, icon)
 		}
 	}
@@ -406,7 +407,7 @@ func TestGroupCopyFitsThePushBodyBudget(t *testing.T) {
 	longName := "Grup Khatam Ramadhan 1447H"
 
 	for _, kind := range GroupKinds() {
-		message := RenderGroup(kind, longName)
+		message := RenderGroup(i18n.LocaleID, kind, longName)
 
 		if runes := utf8.RuneCountInString(message.Body); runes > maxBodyRunes {
 			t.Errorf("group kind %s: body is %d characters, above the %d ceiling: %q",
@@ -426,7 +427,7 @@ func TestGroupCopySubstitutesTheGroupName(t *testing.T) {
 		entity.KindGroupRelayOpened,
 		entity.KindGroupMemberJoined,
 	} {
-		message := RenderGroup(kind, groupName)
+		message := RenderGroup(i18n.LocaleID, kind, groupName)
 
 		if !strings.Contains(message.Title, groupName) {
 			t.Errorf("group kind %s: title does not carry the group name: %q", kind, message.Title)
@@ -440,7 +441,7 @@ func TestGroupCopySubstitutesTheGroupName(t *testing.T) {
 	// invite-accepted carries the group name in the BODY, not the title (its
 	// title is the fixed "Undanganmu diterima"), so the body must interpolate it
 	// and never leak the raw placeholder.
-	inviteMessage := RenderGroup(entity.KindGroupInviteAccepted, groupName)
+	inviteMessage := RenderGroup(i18n.LocaleID, entity.KindGroupInviteAccepted, groupName)
 	if !strings.Contains(inviteMessage.Body, groupName) {
 		t.Errorf("invite-accepted body does not carry the group name: %q", inviteMessage.Body)
 	}
@@ -455,7 +456,7 @@ func TestGroupCopySubstitutesTheGroupName(t *testing.T) {
 func TestRenderRelayOpenedCarriesTheCount(t *testing.T) {
 	groupName := "Keluarga Bahagia"
 
-	message := RenderRelayOpened(groupName, 31)
+	message := RenderRelayOpened(i18n.LocaleID, groupName, 31)
 
 	if !strings.Contains(message.Title, groupName) {
 		t.Errorf("title does not carry the group name: %q", message.Title)
@@ -471,7 +472,7 @@ func TestRenderRelayOpenedCarriesTheCount(t *testing.T) {
 	}
 
 	// A non-positive count is clamped to 1 rather than rendering "0 porsi".
-	single := RenderRelayOpened(groupName, 0)
+	single := RenderRelayOpened(i18n.LocaleID, groupName, 0)
 	if !strings.Contains(single.Body, "1 porsi") {
 		t.Errorf("count < 1 should clamp to 1, got %q", single.Body)
 	}
