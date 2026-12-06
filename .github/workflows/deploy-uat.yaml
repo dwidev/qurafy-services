@@ -106,7 +106,10 @@ jobs:
           tags: |
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ needs.gate.outputs.image_tag }}
   deploy:
-    needs: build
+    # gate ikut dibutuhkan di sini karena NEW_TAG diambil dari output-nya.
+    # Tanpa ini needs.gate.outputs.image_tag kosong dan docker pull gagal
+    # dengan "invalid reference format".
+    needs: [gate, build]
     runs-on: ubuntu-latest
     # Environment terpisah supaya secret UAT tidak terbaca job lain dan
     # riwayat deploy per lingkungan terlihat jelas.
