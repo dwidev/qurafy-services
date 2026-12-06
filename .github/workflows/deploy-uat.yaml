@@ -52,7 +52,9 @@ jobs:
             exit 1
           fi
 
-          git fetch --no-tags origin main
+          # Tulis langsung ke ref yang dipakai pengecekan, bukan FETCH_HEAD:
+          # `fetch origin main` saja tidak memperbarui origin/main.
+          git fetch --no-tags origin main:refs/remotes/origin/main
 
           if git show-ref --verify --quiet "refs/tags/$ref"; then
             # Jalur rilis: tag vX.Y.Z yang menempel tepat di commit ini.
