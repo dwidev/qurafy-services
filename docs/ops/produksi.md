@@ -38,6 +38,7 @@ Kapan naik paket: lihat bagian 8.
 4. **Penyedia salinan backup keluar server.** Tanpa ini, backup hanya ada di disk yang sama dengan database.
 5. **Admin dashboard SumoPod dan GHCR**, plus siapa yang menyalakan VPS kalau egress habis (mati total sampai dinyalakan manual).
 6. **Migrasi tetap manual** saat go-live (CI tidak diubah oleh PR ini).
+7. **Tag rilis dan required reviewer.** Tag `vX.Y.Z` hanya dibuat CEO. Pasang required reviewer pada environment `production` di Settings → Environments (sekali): deploy produksi memang manual, tetapi approval ganda ini yang memastikan tidak ada satu pun orang bisa menaikkan produksi sendirian.
 
 ---
 
@@ -113,14 +114,25 @@ Kalau timer bawaan memakai `--standalone`, ubah `/etc/letsencrypt/renewal/<DOMAI
 
 ---
 
-## 4. Deploy, rollback, dan migrasi manual
+## 4. Deploy dari tag, rollback, dan migrasi
 
-### 4.1 Siapkan konfigurasi
+`main` adalah trunk; `development` ditinggalkan. Deploy UAT dipicu tag; deploy produksi **tidak** — ia dijalankan manual dengan memilih tag yang sudah lolos UAT.
+
+- Pola tag: `vX.Y.Z` (mis. `v0.2.0`). Tag lain tidak lolos gate.
+- Tag hanya dibuat **CEO**, tidak pernah oleh agent atau workflow.
+- Commit yang ditag harus sudah menjadi bagian dari `main`. Tag pada commit di luar `main` ditolak `gate` di kedua workflow.
+- Tag hanya memicu UAT. Produksi naik hanya kalau seseorang menjalankan `Deploy Production`, memilih tag itu, dan menyetujui environment `production` — itu tindakan sadar, bukan efek samping tag.
+
+Urutan rilis yang benar: **tag → tunggu UAT hijau → uji manual di UAT → jalankan `Deploy Production` dengan tag yang sama.** Jangan menyetujui produksi sebelum UAT terbukti. Tidak ada mekanisme "produksi otomatis setelah UAT sukses"; satu-satunya penahan rilis yang salah adalah manusia yang memilih tag.
+
+### 4.1 Deploy pertama: sekali, manual
+
+Server belum punya `.env`, sertifikat, dan konfigurasi nginx, jadi deploy tag pertama tetap butuh langkah ini:
 
 ```bash
 sudo mkdir -p /opt/qurafy && sudo chown deploy:deploy /opt/qurafy
 git clone git@github.com:dwidev/qurafy-services.git /opt/qurafy
-cd /opt/qurafy && git checkout <tag-atau-sha>
+cd /opt/qurafy && git checkout <tag-pertama>
 
 cd deploy/prod
 cp .env.example .env
@@ -144,15 +156,11 @@ echo 'deploy/prod/nginx/' >> /opt/qurafy/.git/info/exclude
 echo 'deploy/prod/certbot/' >> /opt/qurafy/.git/info/exclude
 ```
 
-### 4.2 Login GHCR
+Login GHCR di server, lalu migrasi dan jalankan:
 
 ```bash
 echo <PAT-dengan-read:packages> | docker login ghcr.io -u <github-user> --password-stdin
-```
 
-### 4.3 Migrasi manual, lalu jalankan
-
-```bash
 cd /opt/qurafy/deploy/prod
 docker compose pull
 docker compose run --rm api ./qurafy-migrator up
@@ -160,32 +168,60 @@ docker compose up -d
 docker compose ps
 ```
 
-Migrasi sengaja manual: tidak ada langkah otomatis di CI. Jalankan sebelum `up -d`, dan cek keluarannya — kalau ada `ERROR`, jangan lanjut.
-
 `quran-sync` tidak menjalankan migrasi. Dengan `QURAN_DATA_ENABLED=false` worker langsung keluar dan container restart-loop; isi `true` hanya setelah kredensial QF produksi diverifikasi.
+
+### 4.2 Deploy rilis berikutnya
+
+**Langkah 1 — CEO membuat tag:**
+
+```bash
+git checkout main && git pull
+git tag v0.2.0
+git push origin v0.2.0
+```
+
+Tag memicu `Deploy UAT` saja: gate → build image `uat-v0.2.0` → deploy ke UAT.
+
+**Langkah 2 — tunggu UAT hijau dan uji manual di UAT.** Periksa `/healthz`, alur yang berubah, dan log. Rilis yang belum terbukti di sini belum boleh naik.
+
+**Langkah 3 — jalankan `Deploy Production`:**
+
+Actions → `Deploy Production` → **Run workflow** → isi input `tag` dengan tag yang baru diuji (mis. `v0.2.0`) → Run. Job `deploy` menunggu persetujuan reviewer pada environment `production`; setelah disetujui, image `v0.2.0` dibangun, migrasi jalan, dan container diganti di `/opt/qurafy/deploy/prod`.
+
+Kalau input tag tidak ada, workflow gagal di langkah checkout (`couldn't find remote ref`); tidak ada build, tidak ada deploy, dan server tidak tersentuh. Tag yang ada tetapi bukan `vX.Y.Z`, atau commit-nya bukan bagian dari `main`, ditolak `gate` dengan pesan yang menyebut alasannya.
+
+Migrasi database dijalankan otomatis di server sebelum container baru dinaikkan (`qurafy-migrator up`), dengan backup `pg_dump -Fc` diambil lebih dulu.
+
+### 4.3 Kalau deploy gagal di tengah
+
+- **Tag tidak dihapus** dan tidak diubah oleh workflow. Riwayat tetap jujur: rilis itu memang gagal.
+- **Container lama tetap jalan.** Pull gagal atau migrasi gagal → `.env` dikembalikan ke `IMAGE_TAG` sebelumnya dan container lama tidak disentuh.
+- **Healthcheck API gagal** → workflow otomatis mengembalikan `.env` ke tag sebelumnya, menarik ulang image lama, dan menaikkan ulang `api` + `quran-sync`. Deploy tetap ditandai merah.
+- **Smoke test `quran-sync` gagal setelah API sehat** → hanya worker yang dikembalikan; API tetap di versi baru.
+- **Migrasi sudah terlanjur jalan** → mengganti image tidak membatalkan migrasi. Kalau migrasi tidak punya `Down`, restore backup (bagian 5).
+
+Mengulang deploy: jangan hapus lalu push ulang tag yang sama. Untuk UAT, buka run tag itu di tab Actions lalu **Re-run jobs**. Untuk produksi, jalankan lagi `Deploy Production` dengan input tag yang sama. Kalau ada perbaikan kode, buat tag versi berikutnya.
 
 ### 4.4 Verifikasi
 
 ```bash
 curl -fsS https://<DOMAIN>/healthz && echo OK
 curl -fsS https://<DOMAIN>/healthz/quran   # hanya berarti bila sync aktif
-docker compose ps
-docker compose logs --tail=100 api quran-sync
+cd /opt/qurafy/deploy/prod && docker compose ps && docker compose logs --tail=100 api quran-sync
 ```
 
 db, redis, dan api harus `healthy`; nginx tidak restart-loop. Nginx gagal start hampir selalu karena `nginx/default.conf` belum dibuat atau sertifikat belum ada.
 
-### 4.5 Rollback
+### 4.5 Rollback ke tag sebelumnya
 
-Catat tag yang sedang jalan sebelum deploy:
+Cara paling aman, karena memakai jalur yang sama dengan deploy: jalankan `Deploy Production` lagi dengan input tag sebelumnya (mis. `v0.1.0`), lalu setujui environment `production`. Tag lama tetap ada, jadi tidak ada yang perlu dibuat ulang.
 
-```bash
-grep ^IMAGE_TAG .env
-```
-
-Deploy dan rollback memakai langkah yang sama; bedanya hanya tag:
+Cara manual di server, kalau CI tidak bisa dipakai:
 
 ```bash
+cd /opt/qurafy/deploy/prod
+grep ^IMAGE_TAG .env                     # catat tag yang sedang jalan
+sed -i 's/^IMAGE_TAG=.*/IMAGE_TAG=v0.1.0/' .env
 docker compose pull api quran-sync
 docker compose up -d --no-deps api quran-sync
 curl -fsS https://<DOMAIN>/healthz
