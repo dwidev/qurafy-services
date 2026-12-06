@@ -116,7 +116,7 @@ Kalau timer bawaan memakai `--standalone`, ubah `/etc/letsencrypt/renewal/<DOMAI
 
 ## 4. Deploy dari tag, rollback, dan migrasi
 
-`main` adalah trunk; `development` ditinggalkan. Deploy UAT punya dua jalur sesuai tahap pekerjaan; deploy produksi **tidak** menempel ke keduanya — ia dijalankan manual dengan memilih tag yang sudah lolos UAT.
+`main` adalah trunk; `development` ditinggalkan. Ringkasan aturan branch ada di [`docs/branching.md`](../branching.md). Deploy UAT punya dua jalur sesuai tahap pekerjaan; deploy produksi **tidak** menempel ke keduanya — ia dijalankan manual dengan memilih tag yang sudah lolos UAT.
 
 ### Dua jalur UAT
 
