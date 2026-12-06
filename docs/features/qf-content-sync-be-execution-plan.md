@@ -2,6 +2,8 @@
 
 *Versi 1.0 · Dokumen pendamping `migration-seeder-to-QF-content-sync.md` · Fase produk: UAT (pra-rilis)*
 
+> **Catatan (2026-12): sebagian dokumen ini sudah tidak berlaku.** `development` ditinggalkan dan `main` jadi trunk. Deploy UAT dipicu tag `vX.Y.Z`, deploy produksi dijalankan manual dengan input tag. Nomor baris `.github/workflows/deploy-uat.yaml` yang dikutip di bawah sudah bergeser; yang berlaku adalah file di `main` dan `docs/ops/produksi.md`. Isi rencana migrasi QF-nya sendiri tetap berlaku sebagai catatan sejarah.
+
 ## 0. Posisi Dokumen Ini
 
 `migration-seeder-to-QF-content-sync.md` adalah **dokumen keputusan**: kenapa migrasi, aturan QF mana yang mengikat, dan arsitektur target. Dokumen ini adalah **rencana eksekusi backend**: apa yang harus berubah di repo ini, di file mana, dalam urutan apa, dan bagaimana membuktikan tiap langkah benar sebelum lanjut — **dengan data schedules, plans personal, plans group, dan analytics tetap terjaga, hanya konten Quran yang dimigrasikan.**

@@ -2,7 +2,7 @@
 
 Langkah deploy fitur Quran Content Sync ke UAT yang **server dan CI/CD-nya sudah berjalan**. Kalau Anda baru menyiapkan server dari nol, dokumen ini bukan tempatnya — lihat `panduan-setup-cicd-uat.md`.
 
-Terakhir diperbarui: 2026-10-30.
+Terakhir diperbarui: 2026-12-06.
 
 ---
 
@@ -114,15 +114,18 @@ docker compose config >/dev/null && echo "compose VALID" || echo "compose INVALI
 
 ### 4.1 Trigger workflow
 
-Workflow saat ini men-trigger **`feature/calendar`** (`.github/workflows/deploy-uat.yaml` baris 6). Sesuaikan dengan branch yang Anda pakai untuk deploy.
+Workflow deploy UAT **tidak lagi dipicu branch**. Pemicunya tag `vX.Y.Z` dari commit `main`, dan tag dibuat CEO. Lihat `.github/workflows/deploy-uat.yaml` pada `main` dan [`docs/ops/produksi.md`](produksi.md).
 
-### 4.2 Push
+### 4.2 Cabang dan PR
+
+Semua pekerjaan bercabang dari `main` dan masuk lewat PR ke `main`; `development` sudah ditinggalkan. Setelah PR merge, minta CEO membuat tag rilis `vX.Y.Z` dari commit `main`. Tag itulah yang memicu UAT. Produksi dijalankan manual lewat workflow **Deploy Production** dengan tag pilihan.
 
 ```bash
-git checkout feature/quran-content-sync
-git push -u origin feature/quran-content-sync
+git checkout main
+git pull
+git checkout -b <nama-perubahan>
 
-# lalu merge ke branch trigger lewat PR
+# commit, push, lalu buka PR ke main; jangan push langsung ke main
 ```
 
 ### 4.3 Yang dikerjakan pipeline
