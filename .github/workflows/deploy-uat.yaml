@@ -1,11 +1,21 @@
 name: Deploy UAT
 
-# Deploy UAT hanya dari TAG, bukan dari push branch. Tag dibuat CEO, tidak
-# pernah oleh agent atau workflow. Pola sama dengan qurafy_app: vX.Y.Z, dan
-# commit yang ditag harus sudah menjadi bagian dari main.
+# UAT punya dua jalur:
+#   1. push tag vX.Y.Z — calon rilis, sama dengan yang nanti naik ke produksi.
+#   2. workflow_dispatch dengan input `ref` — selama pengembangan, deploy
+#      commit/branch main terbaru tanpa nomor versi.
+#
+# Tidak ada jalur push branch. Agent tidak membuat tag; tag dibuat CEO.
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Commit lengkap (40 karakter), branch, atau tag yang mau dideploy (default main)"
+        required: true
+        default: main
+        type: string
 
 permissions:
   contents: read
@@ -14,40 +24,63 @@ permissions:
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
+  # Input dispatch kalau ada; kalau tidak, ref yang memicu workflow (tag).
+  # Semua nama image dan NEW_TAG di bawah memakai ini, bukan github.ref_name,
+  # supaya dispatch dari main tidak menghasilkan image bernama "uat-main".
+  SOURCE_REF: ${{ inputs.ref || github.ref_name }}
 
 jobs:
   gate:
     runs-on: ubuntu-latest
+    outputs:
+      image_tag: ${{ steps.resolve.outputs.image_tag }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6
         with:
-          fetch-depth: 0   # butuh riwayat untuk membuktikan commit ada di main
+          ref: ${{ env.SOURCE_REF }}
+          fetch-depth: 0   # butuh riwayat + tag untuk memverifikasi commit
 
-      - name: Pastikan dijalankan dari tag vX.Y.Z di main
+      - name: Tentukan jenis ref dan pastikan commit bagian dari main
+        id: resolve
         run: |
           set -euo pipefail
-          tag="$GITHUB_REF_NAME"
+          ref="$SOURCE_REF"
 
-          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "tag '$tag' tidak cocok pola vX.Y.Z; deploy hanya dari tag rilis" >&2
-            exit 1
-          fi
-
-          # GITHUB_REF_NAME harus benar-benar tag di commit ini, bukan nama
-          # branch yang kebetulan mirip.
-          exact="$(git describe --tags --exact-match 2>/dev/null || true)"
-          if [ "$exact" != "$tag" ]; then
-            echo "commit ini tidak bertag tepat $tag (terbaca: '${exact}')" >&2
+          if [ -z "$ref" ]; then
+            echo "ref kosong; isi commit, branch, atau tag" >&2
             exit 1
           fi
 
           git fetch --no-tags origin main
-          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
-            echo "commit $GITHUB_SHA bukan bagian dari main; rilis hanya dari main" >&2
+
+          if git show-ref --verify --quiet "refs/tags/$ref"; then
+            # Jalur rilis: tag vX.Y.Z yang menempel tepat di commit ini.
+            if [[ ! "$ref" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "tag '$ref' tidak cocok pola vX.Y.Z" >&2
+              exit 1
+            fi
+
+            tag_commit="$(git rev-parse "refs/tags/$ref^{commit}")"
+            if [ "$tag_commit" != "$(git rev-parse HEAD)" ]; then
+              echo "commit ini bukan commit tag $ref; deploy tag memakai commit tag itu" >&2
+              exit 1
+            fi
+
+            image_tag="uat-$ref"
+          else
+            # Jalur pengembangan: commit atau branch. Tidak ada pola versi,
+            # tetapi commit tetap harus sudah masuk main.
+            image_tag="uat-$(git rev-parse --short=7 HEAD)"
+          fi
+
+          if ! git merge-base --is-ancestor "$(git rev-parse HEAD)" origin/main; then
+            echo "commit $(git rev-parse HEAD) bukan bagian dari main; UAT hanya menerima kode yang sudah di main" >&2
             exit 1
           fi
-          echo "tag $tag valid dan commit bagian dari main"
+
+          echo "ref=$ref commit=$(git rev-parse HEAD) image_tag=$image_tag"
+          echo "image_tag=$image_tag" >> "$GITHUB_OUTPUT"
 
   build:
     needs: gate
@@ -55,6 +88,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+        with:
+          ref: ${{ env.SOURCE_REF }}
 
       - name: Login to GHCR
         uses: docker/login-action@v3
@@ -69,7 +104,7 @@ jobs:
           context: .
           push: true
           tags: |
-            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:uat-${{ github.ref_name }}
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ needs.gate.outputs.image_tag }}
   deploy:
     needs: build
     runs-on: ubuntu-latest
@@ -94,7 +129,7 @@ jobs:
       - name: Deploy Service to Server
         uses: appleboy/ssh-action@v1
         env:
-          NEW_TAG: "uat-${{ github.ref_name }}"
+          NEW_TAG: "${{ needs.gate.outputs.image_tag }}"
           # Bukan github.actor: PAT dipakai untuk login atas nama PEMILIK token,
           # bukan orang yang memicu workflow. Kalau aktornya kontributor lain,
           # login dengan username aktor akan ditolak walau tokennya valid.
