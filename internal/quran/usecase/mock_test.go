@@ -21,6 +21,7 @@ type mockQuranRepository struct {
 	listReciterAudioChaptersFn    func(ctx context.Context, reciterID int) ([]entity.AudioTrack, error)
 	getMushafPageFn               func(ctx context.Context, page int) (entity.MushafPage, bool, error)
 	listVerseTranslationsByKeysFn func(ctx context.Context, verseKeys []string) ([]entity.VerseTranslation, error)
+	listTranslationResourcesFn    func(ctx context.Context) ([]entity.TranslationResource, error)
 	getTafsirByVerseKeyFn         func(ctx context.Context, verseKey string) (entity.Tafsir, bool, error)
 }
 
@@ -65,6 +66,10 @@ func (m *mockQuranRepository) ListVersesByGlobalRange(ctx context.Context, fromI
 	if m.listVersesByGlobalRangeFn != nil {
 		return m.listVersesByGlobalRangeFn(ctx, fromID, toID)
 	}
+	return nil, nil
+}
+
+func (m *mockQuranRepository) ListVersesByKeys(context.Context, []string) ([]entity.Verse, error) {
 	return nil, nil
 }
 
@@ -133,4 +138,11 @@ func (m *mockQuranRepository) GetTafsirByVerseKey(ctx context.Context, verseKey 
 		return m.getTafsirByVerseKeyFn(ctx, verseKey)
 	}
 	return entity.Tafsir{}, false, nil
+}
+
+func (m *mockQuranRepository) ListTranslationResources(ctx context.Context) ([]entity.TranslationResource, error) {
+	if m.listTranslationResourcesFn != nil {
+		return m.listTranslationResourcesFn(ctx)
+	}
+	return nil, nil
 }

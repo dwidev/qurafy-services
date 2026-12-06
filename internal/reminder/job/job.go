@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"qurafy-services/internal/reminder/usecase"
+	"qurafy-services/pkg/i18n"
 	"qurafy-services/pkg/push"
 	redispkg "qurafy-services/pkg/redis"
 )
@@ -77,6 +78,9 @@ type Job struct {
 	logger    *slog.Logger
 	clock     func() time.Time
 	opts      Options
+	// languages reads the recipient's stored language for push copy. Nil keeps
+	// the default, which is the behaviour of a job without the setting wired.
+	languages i18n.UserLanguageReader
 }
 
 // New builds the job. A nil sender means nothing can be delivered; a tick then
@@ -105,6 +109,12 @@ func New(
 		clock:     time.Now,
 		opts:      opts.withDefaults(),
 	}
+}
+
+// WithLanguageReader wires the recipient's stored language for reminder copy.
+func (j *Job) WithLanguageReader(reader i18n.UserLanguageReader) *Job {
+	j.languages = reader
+	return j
 }
 
 // WithClock swaps the clock. Tests pin it so a tick is deterministic.
@@ -250,7 +260,14 @@ func (j *Job) deliver(ctx context.Context, dispatch usecase.Dispatch) {
 		return
 	}
 
-	message := Render(dispatch.Kind, dispatch.Facts)
+	locale := i18n.Default
+	if j.languages != nil {
+		if language, ok := j.languages.UserLanguage(ctx, dispatch.UserID); ok {
+			locale = i18n.ResolveForPush(language)
+		}
+	}
+
+	message := Render(locale, dispatch.Kind, dispatch.Facts)
 
 	result, err := j.sender.Send(ctx, push.Message{
 		Title: message.Title,

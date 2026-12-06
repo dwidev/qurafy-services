@@ -35,3 +35,21 @@ func (s *Service) GetSettings(ctx context.Context, userID string) (entity.UserSe
 
 	return settings, nil
 }
+
+// UserLanguage exposes the stored language for push rendering and for the
+// response fallback when Accept-Language is absent. It never creates a settings
+// row; a reader without one simply has no stored preference yet.
+func (s *Service) UserLanguage(ctx context.Context, userID string) (string, bool) {
+	language, found, err := s.repo.FindLanguage(ctx, userID)
+	if err != nil || !found {
+		return "", false
+	}
+
+	return language, true
+}
+
+// UserLanguages is the batch form used by a group fan-out. It returns only
+// readers that have a settings row; the rest fall back to the default.
+func (s *Service) UserLanguages(ctx context.Context, userIDs []string) (map[string]string, error) {
+	return s.repo.FindLanguages(ctx, userIDs)
+}

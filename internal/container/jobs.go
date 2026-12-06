@@ -30,7 +30,9 @@ func buildJobs(
 				Interval:      cfg.ReminderTickInterval,
 				CatchUpWindow: cfg.ReminderCatchUp,
 				Concurrency:   cfg.ReminderConcurrency,
-			}).WithProjector(adapter.NewNotificationReminderProjection(svc.notification))
+			}).
+				WithProjector(adapter.NewNotificationReminderProjection(svc.notification)).
+				WithLanguageReader(svc.settings)
 		},
 		notificationFn: func(sender push.Sender) *notificationjob.Job {
 			return notificationjob.New(svc.notification, sender, redis, logger, notificationjob.Options{

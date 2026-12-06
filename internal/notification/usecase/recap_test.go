@@ -9,6 +9,7 @@ import (
 
 	"qurafy-services/internal/notification/entity"
 	"qurafy-services/pkg/entitlement"
+	"qurafy-services/pkg/i18n"
 	"qurafy-services/pkg/quiethours"
 )
 
@@ -262,7 +263,7 @@ func TestNextWeeklySlot_IsNextMondaySix(t *testing.T) {
 // TestRenderWeeklyRecap_NamesTheWeek is the wording check: the body states the
 // week's days, pages, and minutes without naming a missed day.
 func TestRenderWeeklyRecap_NamesTheWeek(t *testing.T) {
-	message := RenderWeeklyRecap(entity.WeeklyRecapSummary{
+	message := RenderWeeklyRecap(i18n.LocaleID, entity.WeeklyRecapSummary{
 		WeekLabel:            "21 - 27 Sep 2026",
 		ActiveDays:           5,
 		TotalPagesRead:       32,
@@ -287,7 +288,7 @@ func TestRenderWeeklyRecap_NamesTheWeek(t *testing.T) {
 // TestRenderWeeklyRecap_DropsUnmeasuredMinutes keeps a reader who reads without
 // the timer from being told the week held zero minutes.
 func TestRenderWeeklyRecap_DropsUnmeasuredMinutes(t *testing.T) {
-	message := RenderWeeklyRecap(entity.WeeklyRecapSummary{
+	message := RenderWeeklyRecap(i18n.LocaleID, entity.WeeklyRecapSummary{
 		WeekLabel:      "21 - 27 Sep 2026",
 		ActiveDays:     5,
 		TotalPagesRead: 32,

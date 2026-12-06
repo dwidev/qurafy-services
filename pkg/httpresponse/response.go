@@ -14,6 +14,7 @@ import (
 	chimiddleware "github.com/go-chi/chi/v5/middleware"
 
 	"qurafy-services/pkg/apperror"
+	"qurafy-services/pkg/i18n"
 	"qurafy-services/pkg/pagination"
 	"qurafy-services/pkg/requestctx"
 )
@@ -71,10 +72,19 @@ func AppError(w http.ResponseWriter, err error, ctx ...context.Context) {
 	}
 
 	appErr := apperror.As(err)
+	message := appErr.Message
+	if !appErr.CustomMessage {
+		// The Language middleware mirrors the request locale here, so every
+		// handler gets a localised sentinel message without threading the
+		// request through its error path.
+		locale := i18n.Resolve(w.Header().Get("Content-Language"))
+		message = i18n.Error(locale, appErr.Code, appErr.Message)
+	}
+
 	logErrorWithCaller(requestCtx, appErr, err)
 	JSON(w, appErr.HTTPStatus, errorBody{
 		Code:      appErr.Code,
-		Message:   appErr.Message,
+		Message:   message,
 		RequestID: chimiddleware.GetReqID(requestCtx),
 		Data:      appErr.Data,
 	})

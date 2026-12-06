@@ -109,6 +109,12 @@ func TestMushafPage_VersesPerAyahWithTranslationAndAudio(t *testing.T) {
 				{VerseKey: "2:7", ResourceID: 33, Text: "Terjemahan Indonesia 2:7"},
 			}, nil
 		},
+		listTranslationResourcesFn: func(context.Context) ([]entity.TranslationResource, error) {
+			return []entity.TranslationResource{
+				{ResourceID: 33, Author: "Kementerian Agama RI", Attribution: "Terjemahan Kemenag"},
+				{ResourceID: 20, Author: "Saheeh International", Attribution: "Saheeh International"},
+			}, nil
+		},
 		getAudioTrackDetailFn: func(_ context.Context, reciterID, surahID int) (entity.AudioTrackDetail, bool, error) {
 			timingCalls++
 			return entity.AudioTrackDetail{
@@ -166,6 +172,12 @@ func TestMushafPage_VersesPerAyahWithTranslationAndAudio(t *testing.T) {
 	if first.Translations[0].ResourceID != 33 || first.Translations[0].Language != "id" ||
 		first.Translations[0].Text != "Terjemahan Indonesia 2:6" {
 		t.Fatalf("terjemahan id salah: %+v", first.Translations[0])
+	}
+	if first.Translations[0].Author != "Kementerian Agama RI" || first.Translations[0].Attribution != "Terjemahan Kemenag" {
+		t.Fatalf("atribusi id salah: %+v", first.Translations[0])
+	}
+	if first.Translations[1].Author != "Saheeh International" || first.Translations[1].Attribution != "Saheeh International" {
+		t.Fatalf("atribusi en salah: %+v", first.Translations[1])
 	}
 	if first.Translations[1].ResourceID != 20 || first.Translations[1].Language != "en" ||
 		first.Translations[1].Text != "English 2:6" {

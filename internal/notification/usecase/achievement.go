@@ -192,7 +192,7 @@ func (s *Service) emitMilestoneItem(
 	localDate time.Time,
 	pushStatus entity.PushStatus,
 ) (entity.Item, bool, error) {
-	message := RenderAchievement(milestone)
+	message := RenderAchievement(s.localeFor(ctx, userID), milestone)
 
 	payload := map[string]string{
 		"category": string(entity.CategoryPencapaian),

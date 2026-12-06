@@ -8,6 +8,7 @@ import (
 	"qurafy-services/internal/notification/entity"
 	"qurafy-services/internal/notification/repository"
 	"qurafy-services/pkg/entitlement"
+	"qurafy-services/pkg/i18n"
 	"qurafy-services/pkg/push"
 	"qurafy-services/pkg/timeutil"
 )
@@ -89,6 +90,18 @@ type Service struct {
 	// still flushes the ordinary queue, so wiring this never takes delivery away
 	// from it.
 	sender push.Sender
+	// languages is the reader's stored language for push copy. Without it the
+	// default language is used, which is the behaviour of a background job that
+	// has no request.
+	languages languageReader
+}
+
+// languageReader is the stored-language port: single lookup for one recipient and
+// a batch lookup for a group fan-out, so a broadcast does not issue one query per
+// member.
+type languageReader interface {
+	i18n.UserLanguageReader
+	UserLanguages(ctx context.Context, userIDs []string) (map[string]string, error)
 }
 
 // New builds the notification service. The readers are optional so the settings
@@ -244,4 +257,55 @@ func defaultPreferences(userID string) entity.Preferences {
 		PencapaianEnabled: entity.DefaultPencapaianEnabled,
 		GroupEnabled:      entity.DefaultGroupEnabled,
 	}
+}
+
+// WithLanguageReader wires the stored language used to render push copy for a
+// recipient. A nil reader keeps the default language.
+func (s *Service) WithLanguageReader(reader languageReader) *Service {
+	s.languages = reader
+	return s
+}
+
+// localeFor is the push locale of one recipient: user_settings.language, then
+// the default. An invalid stored value cannot fail a notification.
+func (s *Service) localeFor(ctx context.Context, userID string) i18n.Locale {
+	if s.languages == nil {
+		return i18n.Default
+	}
+
+	language, ok := s.languages.UserLanguage(ctx, userID)
+	if !ok {
+		return i18n.Default
+	}
+
+	return i18n.ResolveForPush(language)
+}
+
+// localesFor resolves the push language of many recipients in one query. A
+// reader without a settings row is absent from the map and falls back to the
+// default at render time.
+func (s *Service) localesFor(ctx context.Context, userIDs []string) map[string]i18n.Locale {
+	if s.languages == nil || len(userIDs) == 0 {
+		return nil
+	}
+
+	languages, err := s.languages.UserLanguages(ctx, userIDs)
+	if err != nil || len(languages) == 0 {
+		return nil
+	}
+
+	locales := make(map[string]i18n.Locale, len(languages))
+	for userID, language := range languages {
+		locales[userID] = i18n.ResolveForPush(language)
+	}
+
+	return locales
+}
+
+func localeForUser(locales map[string]i18n.Locale, userID string) i18n.Locale {
+	if locale, ok := locales[userID]; ok {
+		return locale
+	}
+
+	return i18n.Default
 }

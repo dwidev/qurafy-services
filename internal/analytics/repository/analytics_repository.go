@@ -461,29 +461,15 @@ func (r *analyticsRepository) RecordSessionRollup(
 		longestStreak = int(existingStreak.LongestStreak)
 		currentStreak = int(existingStreak.CurrentStreak)
 
+		var lastActive *time.Time
 		if existingStreak.LastActiveDate.Valid {
-			lastActive := timeutil.DateOnly(existingStreak.LastActiveDate.Time)
-			yesterday := actDate.AddDate(0, 0, -1)
-
-			if lastActive.Equal(actDate) {
-				// same day
-			} else if lastActive.Equal(yesterday) || pauseRanges.FreezesGap(lastActive, actDate) {
-				// A gap made only of paused days is frozen: the streak continues
-				// from its pre-pause value instead of restarting at 1.
-				currentStreak++
-				totalActiveDays++
-			} else {
-				currentStreak = 1
-				totalActiveDays++
-			}
-		} else {
-			currentStreak = 1
-			totalActiveDays = 1
+			day := timeutil.DateOnly(existingStreak.LastActiveDate.Time)
+			lastActive = &day
 		}
 
-		if currentStreak > longestStreak {
-			longestStreak = currentStreak
-		}
+		currentStreak, longestStreak, totalActiveDays = nextReadingStreak(
+			currentStreak, longestStreak, totalActiveDays, lastActive, actDate, pauseRanges,
+		)
 	}
 
 	// TotalKhatamCompleted is carried only because the insert needs every

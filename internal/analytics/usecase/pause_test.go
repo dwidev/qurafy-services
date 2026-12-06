@@ -13,9 +13,20 @@ import (
 
 type staticPauseRanges struct {
 	ranges entity.PauseRanges
+	// active overrides the streak scope; nil means "same ranges", so older
+	// tests keep describing one running pause.
+	active entity.PauseRanges
 }
 
 func (s staticPauseRanges) FindPauseRanges(context.Context, string) (entity.PauseRanges, error) {
+	return s.ranges, nil
+}
+
+func (s staticPauseRanges) FindActivePauseRanges(context.Context, string) (entity.PauseRanges, error) {
+	if s.active != nil {
+		return s.active, nil
+	}
+
 	return s.ranges, nil
 }
 
@@ -101,6 +112,39 @@ func TestGetAnalytics_ResetsStreakWhenGapWasNotPaused(t *testing.T) {
 
 	if data.Summary.CurrentStreak != 0 {
 		t.Errorf("expected a lapsed streak to reset, got %d", data.Summary.CurrentStreak)
+	}
+}
+
+// BR-PAUSE-7 scope: only the running plan freezes the streak. A pause recorded
+// on a plan that was cancelled and restarted must not keep the next journey's
+// streak alive — otherwise a reader who starts over still sees the old streak.
+func TestGetAnalytics_IgnoresPauseFromFinishedPlan(t *testing.T) {
+	today := dateOnly(timeutil.Today())
+	lastActive := timeutil.FormatDate(today.AddDate(0, 0, -4))
+	oldPlanPause := entity.PauseRanges{
+		{StartDate: today.AddDate(0, 0, -4), EndDate: today.AddDate(0, 0, -1)},
+	}
+
+	repo := &mockAnalyticsRepo{
+		summary: entity.Summary{
+			CurrentStreak:  6,
+			LongestStreak:  6,
+			LastActiveDate: &lastActive,
+		},
+	}
+
+	svc := usecase.New(repo, nil).WithTierProvider(mockTierProvider{tier: entitlement.TierPro}).WithPauseRangeReader(staticPauseRanges{
+		ranges: oldPlanPause,
+		active: entity.PauseRanges{},
+	})
+
+	data, err := svc.GetAnalytics(context.Background(), "user-1", usecase.AnalyticsParams{})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if data.Summary.CurrentStreak != 0 {
+		t.Errorf("expected a finished plan's pause not to freeze the streak, got %d", data.Summary.CurrentStreak)
 	}
 }
 

@@ -1,0 +1,356 @@
+# Produksi — SumoPod Tencent, 2 vCPU / 8 GB / 80 GB
+
+Satu dokumen untuk server produksi Qurafy: keputusan, boot pertama, deploy, backup, pemantauan, dan penelusuran masalah. Stack berjalan dari satu VPS dengan `deploy/prod/docker-compose.yaml`.
+
+`<DOMAIN>` di bawah = domain produksi (mis. `api.qurafy.site`), `<IP>` = IPv4 VPS.
+
+---
+
+## 1. Keputusan dan spesifikasi
+
+**Paket: SumoPod / Tencent, 2 vCPU / 8 GB / 80 GB, region Jakarta, Rp150.000/bulan.** Harga katalog publik SumoPod (bukan harga kontrak). Egress 2,56 TB/bulan, tanpa snapshot/backup otomatis.
+
+Alasan angkanya:
+
+| Komponen | Puncak | Limit di compose |
+|---|---|---|
+| OS + Docker | 0,5 GB | — |
+| nginx | 60 MB | 128 MB |
+| api | 0,8 GB | 1 GB |
+| quran-sync (saat sync) | 0,6 GB | 750 MB |
+| Postgres (shared_buffers 2 GB + 24 koneksi) | 3,1 GB | 3,5 GB |
+| Redis | 0,3 GB | 512 MB |
+| **Total** | **±5,4 GB** | **±5,9 GB** |
+
+Sisa ±2 GB untuk page cache dan cadangan. Di 4 GB, sync harian yang bertumpuk dengan 100 pengguna akan memaksa swap.
+
+Batas kapasitas: disk terpakai ≤48 GB (60% dari 80 GB), database ≤40 GB, RAM terpakai ≤7 GB, CPU p95 ≤60%, ≤35 req/s rata-rata (puncak 60), ≤200 concurrent. Angka ini perhitungan dari kode dan skema, bukan benchmark — pantau minggu pertama.
+
+Kapan naik paket: lihat bagian 8.
+
+---
+
+## 2. Yang wajib diputuskan CEO sebelum server dibeli
+
+1. **Domain produksi** dan email ops. TLS tidak bisa terbit tanpa domain yang sudah mengarah ke IP.
+2. **Firebase harus project yang SAMA dengan aplikasi mobile.** Token Firebase memuat identitas project; kalau server memverifikasi dengan project berbeda, semua login ditolak. `FIREBASE_PROJECT_ID` + file service account harus dari project aplikasi.
+3. **Kredensial Quran Foundation produksi** (client ID/secret production, bukan prelive). Sebaiknya dibuat baru khusus server ini, agar bisa dicabut tanpa mengganggu UAT.
+4. **Penyedia salinan backup keluar server.** Tanpa ini, backup hanya ada di disk yang sama dengan database.
+5. **Admin dashboard SumoPod dan GHCR**, plus siapa yang menyalakan VPS kalau egress habis (mati total sampai dinyalakan manual).
+6. **Migrasi tetap manual** saat go-live (CI tidak diubah oleh PR ini).
+
+---
+
+## 3. Boot pertama di VPS kosong
+
+### 3.1 Beli dan pilih OS
+
+Dashboard SumoPod → VPS → Create: provider **Tencent**, region **Jakarta**, OS **Ubuntu Server 24.04 LTS**, paket starter **2 vCPU / 8 GB / 80 GB**. Simpan root password yang diisi saat pembelian; SumoPod tidak menyimpannya.
+
+Buat A record `<DOMAIN>` → `<IP>` dan tunggu propagasi sebelum certbot.
+
+### 3.2 User non-root
+
+```bash
+ssh root@<IP>
+adduser --disabled-password --gecos "" deploy
+usermod -aG sudo deploy
+mkdir -p /home/deploy/.ssh && chmod 700 /home/deploy/.ssh
+nano /home/deploy/.ssh/authorized_keys   # tempel public key
+chmod 600 /home/deploy/.ssh/authorized_keys
+chown -R deploy:deploy /home/deploy/.ssh
+
+# uji di terminal kedua SEBELUM menutup sesi root:
+ssh deploy@<IP>
+```
+
+Setelah login `deploy` berhasil, kunci login root:
+
+```bash
+sudo sed -i 's/^#\?PermitRootLogin.*/PermitRootLogin no/' /etc/ssh/sshd_config
+sudo systemctl restart ssh
+```
+
+### 3.3 Firewall
+
+```bash
+sudo apt-get update && sudo apt-get install -y ufw
+sudo ufw default deny incoming
+sudo ufw default allow outgoing
+sudo ufw allow 22/tcp && sudo ufw allow 80/tcp && sudo ufw allow 443/tcp
+sudo ufw enable && sudo ufw status verbose
+```
+
+Docker menulis aturan iptables sendiri dan **melewati ufw**. Karena itu db dan redis tidak boleh di-publish di compose (file prod sudah tidak mem-publish keduanya). Jangan menambah `ports:` untuk keduanya.
+
+### 3.4 Docker
+
+```bash
+curl -fsSL https://get.docker.com | sudo sh
+sudo usermod -aG docker deploy
+# logout lalu login lagi
+docker compose version
+```
+
+### 3.5 Sertifikat TLS
+
+Sertifikat dulu, baru nginx: konfigurasi nginx menunjuk file yang harus sudah ada.
+
+```bash
+sudo apt-get install -y certbot
+sudo certbot certonly --standalone -d <DOMAIN> --agree-tos -m <email-ops> --non-interactive
+sudo ls /etc/letsencrypt/live/<DOMAIN>/
+```
+
+Perpanjangan memakai webroot karena port 80 sudah dipakai nginx:
+
+```bash
+sudo certbot renew --webroot -w /opt/qurafy/deploy/prod/certbot/www --quiet
+sudo systemctl list-timers | grep certbot
+```
+
+Kalau timer bawaan memakai `--standalone`, ubah `/etc/letsencrypt/renewal/<DOMAIN>.conf` menjadi `authenticator = webroot` + `webroot_path = /opt/qurafy/deploy/prod/certbot/www`, lalu `sudo certbot renew --dry-run`.
+
+---
+
+## 4. Deploy, rollback, dan migrasi manual
+
+### 4.1 Siapkan konfigurasi
+
+```bash
+sudo mkdir -p /opt/qurafy && sudo chown deploy:deploy /opt/qurafy
+git clone git@github.com:dwidev/qurafy-services.git /opt/qurafy
+cd /opt/qurafy && git checkout <tag-atau-sha>
+
+cd deploy/prod
+cp .env.example .env
+nano .env          # isi semua baris "WAJIB DIISI MANUAL" di komentar atas
+chmod 600 .env
+
+mkdir -p secrets certbot/www
+# dari mesin lokal:
+#   scp firebase-service-account.json deploy@<IP>:/opt/qurafy/deploy/prod/secrets/
+chmod 600 secrets/firebase-service-account.json
+```
+
+Konfigurasi nginx produksi tidak ada di repo (berisi domain dan path sertifikat). Buat dari konfigurasi UAT lalu pastikan tidak ikut ter-commit:
+
+```bash
+mkdir -p nginx
+sed 's/api-uat\.qurafy\.site/<DOMAIN>/g' ../uat/nginx/default.conf > nginx/default.conf
+grep -n '<DOMAIN>' nginx/default.conf   # harus muncul di blok 80 dan 443
+
+echo 'deploy/prod/nginx/' >> /opt/qurafy/.git/info/exclude
+echo 'deploy/prod/certbot/' >> /opt/qurafy/.git/info/exclude
+```
+
+### 4.2 Login GHCR
+
+```bash
+echo <PAT-dengan-read:packages> | docker login ghcr.io -u <github-user> --password-stdin
+```
+
+### 4.3 Migrasi manual, lalu jalankan
+
+```bash
+cd /opt/qurafy/deploy/prod
+docker compose pull
+docker compose run --rm api ./qurafy-migrator up
+docker compose up -d
+docker compose ps
+```
+
+Migrasi sengaja manual: tidak ada langkah otomatis di CI. Jalankan sebelum `up -d`, dan cek keluarannya — kalau ada `ERROR`, jangan lanjut.
+
+`quran-sync` tidak menjalankan migrasi. Dengan `QURAN_DATA_ENABLED=false` worker langsung keluar dan container restart-loop; isi `true` hanya setelah kredensial QF produksi diverifikasi.
+
+### 4.4 Verifikasi
+
+```bash
+curl -fsS https://<DOMAIN>/healthz && echo OK
+curl -fsS https://<DOMAIN>/healthz/quran   # hanya berarti bila sync aktif
+docker compose ps
+docker compose logs --tail=100 api quran-sync
+```
+
+db, redis, dan api harus `healthy`; nginx tidak restart-loop. Nginx gagal start hampir selalu karena `nginx/default.conf` belum dibuat atau sertifikat belum ada.
+
+### 4.5 Rollback
+
+Catat tag yang sedang jalan sebelum deploy:
+
+```bash
+grep ^IMAGE_TAG .env
+```
+
+Deploy dan rollback memakai langkah yang sama; bedanya hanya tag:
+
+```bash
+docker compose pull api quran-sync
+docker compose up -d --no-deps api quran-sync
+curl -fsS https://<DOMAIN>/healthz
+```
+
+Kalau deploy membawa migrasi tanpa `Down`, mengganti image tidak cukup: API lama akan jalan di schema baru. Restore backup (bagian 5) ke database baru, arahkan `DATABASE_URL`, baru jalankan image lama. Jangan restore menimpa database produksi yang masih dipakai.
+
+---
+
+## 5. Backup dan uji restore
+
+### 5.1 Pemasangan sekali
+
+```bash
+sudo mkdir -p /var/backups/qurafy && sudo chown deploy:deploy /var/backups/qurafy
+sudo nano /etc/qurafy-backup.env
+```
+
+Isi:
+
+```
+BACKUP_DIR=/var/backups/qurafy
+RETENTION_DAYS=7
+OFFSITE_REMOTE=
+```
+
+Salinan keluar server wajib. Penyedia belum dipilih; `rclone` mendukung hampir semua object storage:
+
+```bash
+sudo apt-get install -y rclone
+rclone config          # buat remote, mis. "s3" atau "gdrive"
+# isi OFFSITE_REMOTE di /etc/qurafy-backup.env, contoh: OFFSITE_REMOTE=s3:qurafy-backup
+```
+
+Cron harian 02:00 WIB:
+
+```bash
+crontab -e
+# 0 2 * * * set -a; . /etc/qurafy-backup.env; set +a; /opt/qurafy/scripts/backup-db.sh backup >> /var/log/qurafy-backup.log 2>&1
+```
+
+### 5.2 Uji restore
+
+Setelah backup pertama, sebulan sekali, dan sebelum deploy besar:
+
+```bash
+/opt/qurafy/scripts/backup-db.sh restore-test
+```
+
+Script membuat database sementara, me-restore dump terbaru ke sana, memastikan tabel `users` dan riwayat migrasi ada, lalu menghapus database sementara. Database produksi tidak disentuh.
+
+Kalau `OFFSITE_REMOTE` kosong, script tetap jalan tetapi berperingatan — backup yang belum pernah direstore dan belum disalin keluar bukan backup.
+
+### 5.3 Restore manual ke database baru
+
+```bash
+cd /opt/qurafy/deploy/prod
+docker compose exec -T db sh -c 'createdb -U "$POSTGRES_USER" qurafy_restore'
+docker compose exec -T db sh -c 'pg_restore -U "$POSTGRES_USER" -d qurafy_restore --no-owner --exit-on-error' \
+  < /var/backups/qurafy/qurafy-<stamp>.dump
+# verifikasi isi, lalu arahkan DATABASE_URL ke qurafy_restore dan restart api
+```
+
+---
+
+## 6. Pemantauan
+
+Satu baris untuk disk, RAM, dan container:
+
+```bash
+df -h / && free -m && docker stats --no-stream --format 'table {{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}'
+```
+
+Yang dibaca: disk di bawah 48 GB, RAM terpakai di bawah 7 GB, tidak ada container mendekati `mem_limit`-nya.
+
+Status dan galat:
+
+```bash
+cd /opt/qurafy/deploy/prod
+docker compose ps
+docker compose logs --since 24h api | grep -iE 'error|panic'
+```
+
+Egress hanya akurat di dashboard SumoPod → VPS → Usage/Bandwidth. Hitungan di dalam VM tidak sama dengan yang ditagih. Aktifkan notifikasi email kalau tersedia.
+
+### Egress 70%
+
+Batas 2,56 TB/bulan. Waspada **1,8 TB (70%)**, tindakan **2,3 TB (90%)**.
+
+1. Pastikan audio Quran masih dilayani CDN QF: `docker compose logs nginx | awk '{print $7}' | sort | uniq -c | sort -rn | head` tidak boleh menunjukkan path audio besar.
+2. Cari pemakai tak wajar: `docker compose logs nginx | awk '{print $1}' | sort | uniq -c | sort -rn | head`.
+3. Tunda unduh/unggah besar (backup, image) dari VPS ini.
+4. Kalau tetap naik, upgrade paket paling lambat di 2,3 TB. Upgrade permanen, **tidak bisa downgrade**.
+
+### Kalau egress habis
+
+Tencent mematikan VPS otomatis. Bukan bug, bukan kerusakan server. Disk tetap utuh, kuota reset tanggal 1 bulan berikutnya, dan VPS **dinyalakan manual** dari dashboard — tidak menyala sendiri. Pastikan ada orang yang bertanggung jawab menyalakannya.
+
+---
+
+## 7. Logging dan penelusuran masalah
+
+### 7.1 Yang sudah ada
+
+- Log JSON terstruktur (`log/slog`) saat `APP_ENV=production`, yang sudah dipasang di compose.
+- Satu baris per request: `request_id`, `method`, `path`, `status`, `bytes`, `duration_ms`, `user_id` (bila login), dan `query_keys` — hanya nama parameter, nilainya tidak pernah dicatat.
+- Panic ditangkap dan dicatat lengkap dengan stack.
+
+### 7.2 Yang belum ada (perbaikan ada di tangan Sanad)
+
+- `request_id` **tidak dikirim balik ke klien**, tidak di header dan tidak di body error. Pengguna yang mengeluh tidak punya apa pun untuk dikutip.
+- Log galat di `pkg/httpresponse` **tidak memuat `request_id` maupun `user_id`**, jadi baris galat tidak bisa disambungkan ke baris akses.
+- Retensi log lama hanya 30 MB per service, habis dalam hitungan jam. Sekarang 50 MB × 5 = 250 MB per service; total 5 service ±1,25 GB (di bawah 1,5 GB, ±1,6% dari disk 80 GB).
+
+### 7.3 Keadaan akhir yang diharapkan
+
+- Setiap respons (termasuk error) membawa `request_id` — header `X-Request-Id` dan/atau field `request_id` di body error, plus ditampilkan di layar galat aplikasi.
+- Baris galat memuat `request_id` dan `user_id` yang sama dengan baris akses request itu.
+- Retensi 50m × 5 cukup untuk menyelidiki keluhan yang masuk beberapa hari kemudian. Tidak ada Loki/Promtail; satu server, 8 GB, jangan tambah stack.
+
+### 7.4 Alur saat ada keluhan (setelah perbaikan Sanad)
+
+1. Minta pengguna mengirim **request id** dari layar galat.
+2. Cari baris akses:
+   ```bash
+   cd /opt/qurafy/deploy/prod
+   docker compose logs --since 72h api | grep '"request_id":"<id>"'
+   ```
+3. Baris yang sama akan muncul dua kali: baris akses (`http request ...`, ada `path`, `status`, `duration_ms`) dan baris galat (`http request error`, ada `code`, `message`, `error`). Keduanya membawa `user_id` bila pengguna login.
+4. Cocokkan `path` + `status` dengan laporan pengguna, lalu cek apakah masalahnya di query (`log_min_duration_statement=500ms`), di upstream, atau di klien.
+5. Kalau perlu, cari semua request pengguna itu:
+   ```bash
+   docker compose logs --since 72h api | grep '"user_id":"<uuid>"'
+   ```
+
+### 7.5 Alur sementara (sebelum perbaikan terpasang)
+
+Belum ada request id dari klien, jadi penelusuran memakai waktu dan user:
+
+```bash
+docker compose logs --since 2h api | grep '"path":"<path>"'
+docker compose logs --since 72h api | grep '"user_id":"<uuid>"'
+```
+
+Cocokkan `duration_ms`, `status`, dan waktu kejadian. Ini perkiraan, bukan korelasi pasti — itulah alasan bagian 7.2 harus dibereskan sebelum pengguna banyak.
+
+### 7.6 Membaca dan menyimpan log
+
+```bash
+docker compose logs --since 24h --timestamps api
+docker compose logs --since 72h api > /tmp/api-72h.log   # sebelum restart, kalau perlu disimpan
+```
+
+Rotasi ditangani Docker (`50m`, 5 file per service). Jangan menambah logrotate terpisah. Log lama yang sudah terpotong tidak bisa dipulihkan; kalau perlu bukti jangka panjang, simpan hasil `docker compose logs` ke luar server sebelum restart.
+
+---
+
+## 8. Batas kapasitas dan pemicu naik paket
+
+| Pemicu | Ambang | Tindakan |
+|---|---|---|
+| CPU | p95 >60% selama 15 menit, atau `pgxpool.Acquire` p95 >100 ms | tambah vCPU (paket 4/8 Rp560.000 atau 4/8/60 Cloudeka Rp275.000) |
+| Disk / DB | disk >48 GB atau database >40 GB | pindah ke paket disk lebih besar (2/8/100 Rp185.000, 4/8/180 Rp560.000) |
+| RAM | terpakai >7 GB, ada satu `OOMKilled`, atau swap-in >10 MB/detik | naik RAM 8→16 GB |
+| Egress | 1,8 TB waspada, 2,3 TB tindakan | upgrade paket (permanen) |
+| Beban | 200 concurrent rutin | evaluasi ulang kapasitas; 100 adalah target desain |
+
+Satu `OOMKilled` sudah cukup untuk naik RAM; jangan tunggu berulang. Tidak ada snapshot/backup otomatis dari penyedia — backup adalah tanggung jawab kita (bagian 5).

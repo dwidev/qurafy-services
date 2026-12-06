@@ -546,6 +546,25 @@ func (r *planRepository) FindPauseRangesByUserID(ctx context.Context, userID str
 	return mapPauseRangesByUserID(rows), nil
 }
 
+func (r *planRepository) FindActivePlanPauseRangesByUserID(ctx context.Context, userID string) ([]entity.PauseRange, error) {
+	parsed, err := parseUUID(userID)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := generated.New(r.pool).FindActivePlanPauseRangesByUserID(ctx, parsed)
+	if err != nil {
+		return nil, err
+	}
+
+	ranges := make([]entity.PauseRange, 0, len(rows))
+	for _, row := range rows {
+		ranges = append(ranges, entity.PauseRange{StartDate: row.StartDate.Time, EndDate: row.EndDate.Time})
+	}
+
+	return ranges, nil
+}
+
 func (r *planRepository) HasAnyPlan(ctx context.Context, userID string) (bool, error) {
 	parsed, err := parseUUID(userID)
 	if err != nil {

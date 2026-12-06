@@ -11,8 +11,57 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const findUserLanguageByUserID = `-- name: FindUserLanguageByUserID :one
+SELECT language
+FROM user_settings
+WHERE user_id = $1
+LIMIT 1
+`
+
+// Read-only lookup for the locale of a push or a response without
+// Accept-Language. It never creates a settings row.
+func (q *Queries) FindUserLanguageByUserID(ctx context.Context, userID pgtype.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, findUserLanguageByUserID, userID)
+	var language string
+	err := row.Scan(&language)
+	return language, err
+}
+
+const findUserLanguagesByUserIDs = `-- name: FindUserLanguagesByUserIDs :many
+SELECT user_id, language
+FROM user_settings
+WHERE user_id = ANY($1::uuid[])
+`
+
+type FindUserLanguagesByUserIDsRow struct {
+	UserID   pgtype.UUID
+	Language string
+}
+
+// Batch read for a group fan-out: one query for every recipient instead of one
+// per recipient.
+func (q *Queries) FindUserLanguagesByUserIDs(ctx context.Context, dollar_1 []pgtype.UUID) ([]FindUserLanguagesByUserIDsRow, error) {
+	rows, err := q.db.Query(ctx, findUserLanguagesByUserIDs, dollar_1)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FindUserLanguagesByUserIDsRow
+	for rows.Next() {
+		var i FindUserLanguagesByUserIDsRow
+		if err := rows.Scan(&i.UserID, &i.Language); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const findUserSettingsByUserID = `-- name: FindUserSettingsByUserID :one
-SELECT user_id, theme, reader_mode, arabic_font_size, arabic_font_family, recitation_id, show_translation, show_transliteration, show_tajweed, mushaf_theme, updated_at
+SELECT user_id, theme, reader_mode, arabic_font_size, arabic_font_family, recitation_id, show_translation, show_transliteration, show_tajweed, mushaf_theme, language, updated_at
 FROM user_settings
 WHERE user_id = $1
 LIMIT 1
@@ -32,14 +81,15 @@ func (q *Queries) FindUserSettingsByUserID(ctx context.Context, userID pgtype.UU
 		&i.ShowTransliteration,
 		&i.ShowTajweed,
 		&i.MushafTheme,
+		&i.Language,
 		&i.UpdatedAt,
 	)
 	return i, err
 }
 
 const upsertUserSettings = `-- name: UpsertUserSettings :one
-INSERT INTO user_settings (user_id, theme, reader_mode, arabic_font_size, arabic_font_family, recitation_id, show_translation, show_transliteration, show_tajweed, mushaf_theme, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now())
+INSERT INTO user_settings (user_id, theme, reader_mode, arabic_font_size, arabic_font_family, recitation_id, show_translation, show_transliteration, show_tajweed, mushaf_theme, language, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now())
 ON CONFLICT (user_id) DO UPDATE SET
     theme = EXCLUDED.theme,
     reader_mode = EXCLUDED.reader_mode,
@@ -50,8 +100,9 @@ ON CONFLICT (user_id) DO UPDATE SET
     show_transliteration = EXCLUDED.show_transliteration,
     show_tajweed = EXCLUDED.show_tajweed,
     mushaf_theme = EXCLUDED.mushaf_theme,
+    language = EXCLUDED.language,
     updated_at = now()
-RETURNING user_id, theme, reader_mode, arabic_font_size, arabic_font_family, recitation_id, show_translation, show_transliteration, show_tajweed, mushaf_theme, updated_at
+RETURNING user_id, theme, reader_mode, arabic_font_size, arabic_font_family, recitation_id, show_translation, show_transliteration, show_tajweed, mushaf_theme, language, updated_at
 `
 
 type UpsertUserSettingsParams struct {
@@ -65,6 +116,7 @@ type UpsertUserSettingsParams struct {
 	ShowTransliteration bool
 	ShowTajweed         bool
 	MushafTheme         string
+	Language            string
 }
 
 func (q *Queries) UpsertUserSettings(ctx context.Context, arg UpsertUserSettingsParams) (UserSetting, error) {
@@ -79,6 +131,7 @@ func (q *Queries) UpsertUserSettings(ctx context.Context, arg UpsertUserSettings
 		arg.ShowTransliteration,
 		arg.ShowTajweed,
 		arg.MushafTheme,
+		arg.Language,
 	)
 	var i UserSetting
 	err := row.Scan(
@@ -92,6 +145,7 @@ func (q *Queries) UpsertUserSettings(ctx context.Context, arg UpsertUserSettings
 		&i.ShowTransliteration,
 		&i.ShowTajweed,
 		&i.MushafTheme,
+		&i.Language,
 		&i.UpdatedAt,
 	)
 	return i, err

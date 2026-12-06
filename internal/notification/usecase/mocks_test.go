@@ -889,3 +889,23 @@ func newTestService(
 			return time.Date(2026, 9, 29, 12, 0, 0, 0, time.UTC)
 		})
 }
+
+// fakeLanguages is the stored-language port. A reader missing from the map has
+// no settings row and renders in the default language.
+type fakeLanguages map[string]string
+
+func (f fakeLanguages) UserLanguage(_ context.Context, userID string) (string, bool) {
+	language, ok := f[userID]
+	return language, ok
+}
+
+func (f fakeLanguages) UserLanguages(_ context.Context, userIDs []string) (map[string]string, error) {
+	out := make(map[string]string, len(userIDs))
+	for _, userID := range userIDs {
+		if language, ok := f[userID]; ok {
+			out[userID] = language
+		}
+	}
+
+	return out, nil
+}

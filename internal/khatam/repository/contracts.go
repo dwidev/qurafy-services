@@ -38,6 +38,10 @@ type PlanRepository interface {
 	// quota, freeze the streak, or shift the target.
 	DeletePause(ctx context.Context, pauseID string) error
 	FindPauseRangesByUserID(context.Context, string) ([]entity.PauseRange, error)
+	// FindActivePlanPauseRangesByUserID returns the pause windows of the running
+	// plan only. The streak freeze is scoped to that plan (BR-PAUSE-7): ranges of
+	// finished plans stay in history but must not freeze the next journey.
+	FindActivePlanPauseRangesByUserID(context.Context, string) ([]entity.PauseRange, error)
 	// HasAnyPlan reports whether the user has ever created a plan, including
 	// ones since completed. Reminders use it to hold back their offer until the
 	// reader has a plan to be reminded about.

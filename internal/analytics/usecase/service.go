@@ -15,8 +15,13 @@ type TierProvider = entitlement.Provider
 
 // PauseRangeReader supplies the user's khatam pause windows. The khatam domain owns
 // the table; cmd/api adapts it, the same way the quran domain adapts schedules.
+//
+// Two scopes are needed on purpose: the calendar marks every paused day in the
+// user's history, while the streak only freezes days paused by the running plan
+// (BR-PAUSE-7). A finished plan's ranges must not freeze the next journey.
 type PauseRangeReader interface {
 	FindPauseRanges(ctx context.Context, userID string) (entity.PauseRanges, error)
+	FindActivePauseRanges(ctx context.Context, userID string) (entity.PauseRanges, error)
 }
 
 type Service struct {
@@ -60,6 +65,22 @@ func (s *Service) pauseRanges(ctx context.Context, userID string) entity.PauseRa
 	}
 
 	ranges, err := s.pauses.FindPauseRanges(ctx, userID)
+	if err != nil {
+		return nil
+	}
+
+	return ranges
+}
+
+// activePauseRanges is the freeze scope of the streak: the running plan's pauses
+// only. Falling back to nil on error is safe — a failed lookup must not freeze a
+// lapse, so the streak resets instead of silently continuing.
+func (s *Service) activePauseRanges(ctx context.Context, userID string) entity.PauseRanges {
+	if s.pauses == nil {
+		return nil
+	}
+
+	ranges, err := s.pauses.FindActivePauseRanges(ctx, userID)
 	if err != nil {
 		return nil
 	}

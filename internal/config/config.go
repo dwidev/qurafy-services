@@ -306,6 +306,9 @@ func Load() (Config, error) {
 // dengan sync, sehingga penyebab sebenarnya tidak terlihat.
 type SyncConfig struct {
 	DatabaseURL string
+	// RedisURL is optional: without it the sync still works, it just cannot bump
+	// the quran content version that invalidates the API cache.
+	RedisURL string
 
 	QuranAPIBaseURL   string
 	QuranAuthURL      string
@@ -357,6 +360,7 @@ func LoadSync() (SyncConfig, error) {
 
 	return SyncConfig{
 		DatabaseURL:       databaseURL,
+		RedisURL:          optionalEnv("REDIS_URL"),
 		QuranAPIBaseURL:   quranAPIBaseURL,
 		QuranAuthURL:      quranAuthURL,
 		QuranClientID:     quranClientID,

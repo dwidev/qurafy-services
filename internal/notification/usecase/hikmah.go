@@ -6,6 +6,7 @@ import (
 
 	"qurafy-services/internal/notification/entity"
 	"qurafy-services/internal/notification/repository"
+	"qurafy-services/pkg/i18n"
 	"qurafy-services/pkg/quiethours"
 )
 
@@ -83,7 +84,7 @@ func (s *Service) pickVerse(ctx context.Context, localDate time.Time) (entity.Da
 		return entity.DailyVerse{}, nil
 	}
 
-	message := RenderHikmah(verse)
+	message := RenderHikmah(i18n.Default, verse)
 
 	return entity.DailyVerse{
 		VerseDate:     localDate,

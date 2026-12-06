@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"qurafy-services/internal/notification/entity"
+	"qurafy-services/pkg/i18n"
 	"qurafy-services/pkg/push"
 	"qurafy-services/pkg/quiethours"
 )
@@ -901,5 +902,37 @@ func TestRecordGroupTurnsSkipsDisabledAndStampsLocalDate(t *testing.T) {
 	}
 	if _, ok := dates["user-2"]; ok {
 		t.Errorf("disabled user-2 must not have a row")
+	}
+}
+
+// A broadcast renders each recipient in their own stored language, from one
+// batch language read.
+func TestGroupBroadcastUsesEachRecipientsLanguage(t *testing.T) {
+	items := &fakeItemRepo{}
+	preferences := newFakePreferencesRepo()
+
+	service := groupService(items, preferences).WithLanguageReader(fakeLanguages{
+		"user-1": "en",
+		"user-2": "id",
+	})
+
+	if _, err := service.RecordRelayOpened(context.Background(), "group-1", "Grup Keluarga", 2, []string{"user-1", "user-2"}); err != nil {
+		t.Fatalf("record: %v", err)
+	}
+
+	enTitle := i18n.T(i18n.LocaleEN, "notification.group.relayOpened.title", "Grup Keluarga")
+	idTitle := i18n.T(i18n.LocaleID, "notification.group.relayOpened.title", "Grup Keluarga")
+
+	for _, item := range items.all() {
+		switch item.UserID {
+		case "user-1":
+			if !strings.Contains(item.Title, enTitle) {
+				t.Errorf("user-1 title = %q, want %q", item.Title, enTitle)
+			}
+		case "user-2":
+			if !strings.Contains(item.Title, idTitle) {
+				t.Errorf("user-2 title = %q, want %q", item.Title, idTitle)
+			}
+		}
 	}
 }
