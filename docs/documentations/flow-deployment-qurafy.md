@@ -2,33 +2,49 @@
 
 Dokumen ini menjelaskan konsep arsitektur, siklus hidup deployment, prinsip zero downtime, dan penanganan kegagalan pada backend service Qurafy.
 
+`main` adalah trunk. Deploy UAT dipicu tag `vX.Y.Z`; deploy produksi **tidak** ikut terpicu tag, tetapi dijalankan manual dengan memilih tag yang sudah lolos UAT. Prosedur langkah-demi-langkah (termasuk boot pertama server) ada di [`docs/ops/produksi.md`](../ops/produksi.md).
+
 ---
 
 ## 1. Diagram Alur Deployment End-to-End
 
 ```
-[ Developer ]
-     │  git push origin development
-     ▼
-[ GitHub Actions Runner ]
-     │  1. Build multi-stage Docker image (API + Migration binary)
-     │  2. Push image ke GitHub Container Registry (ghcr.io)
-     │  3. SCP compose & nginx config ke UAT Server
-     │  4. Trigger SSH Deployment Script di Server (/opt/qurafy)
-     ▼
+[ Developer ] kerja di branch fitur, buka PR ke main
+      │
+      ▼
+[ main ] merge setelah review
+      │
+      │  CEO membuat tag rilis: git tag v0.2.0 && git push origin v0.2.0
+      ▼
+[ Deploy UAT ]  (otomatis, dipicu tag)
+      │  gate: pola vX.Y.Z, tag ada pada commit, commit bagian dari main
+      │  1. Build multi-stage Docker image (API + migrator + worker)
+      │  2. Push image ghcr.io/<repo>:uat-v0.2.0
+      │  3. SCP compose & nginx config ke server UAT
+      │  4. SSH: deploy ke /opt/qurafy
+      ▼
 [ UAT Server: /opt/qurafy ]
-     │
-     ├── Step 1: Simpan versi stable sebelumnya (PREV_TAG)
-     ├── Step 2: Backup Snapshot PostgreSQL (pg_dump | gzip)
-     ├── Step 3: Pull Docker image versi baru (NEW_TAG)
-     ├── Step 4: Eksekusi Migrasi Database (./qurafy-migrate up)
-     ├── Step 5: Rolling update container API (docker compose up -d api)
-     ├── Step 6: Polling Healthcheck & Readiness Probe (/readyz)
-     │       │
-     │       ├── [ SUCCESS: HTTP 200 ] ──► Selesai (Zero Downtime)
-     │       │
-     │       └── [ FAILED: Timeout ] ──► Auto-Rollback ke PREV_TAG & Exit 1
+      ├── Simpan versi stable sebelumnya (PREV_TAG dari .env)
+      ├── Backup PostgreSQL (pg_dump)
+      ├── Pull image baru (NEW_TAG)
+      ├── Migrasi database (./qurafy-migrator up)
+      ├── Rolling update container API
+      ├── Healthcheck API
+      │     ├── sehat  ──► deploy quran-sync, selesai
+      │     └── gagal  ──► rollback ke PREV_TAG, exit 1
+      ▼
+[ Uji manual di UAT ] healthz, alur yang berubah, log
+      │
+      ▼
+[ Deploy Production ]  (manual: Actions → Deploy Production → input tag)
+      │  gate: sama seperti UAT
+      │  environment production: menunggu approval reviewer
+      │  alur di server sama dengan UAT, direktori /opt/qurafy/deploy/prod
+      ▼
+[ Produksi ]
 ```
+
+Satu tag hanya memicu UAT. Produksi naik hanya kalau seseorang memilih tag itu di `Deploy Production` dan menyetujui environment `production`.
 
 ---
 
@@ -37,17 +53,18 @@ Dokumen ini menjelaskan konsep arsitektur, siklus hidup deployment, prinsip zero
 ### Tahap 1: Build Image & Keamanan Container
 - **Multi-Stage Build:** Source code Go hanya dikompilasi di stage builder. Image runtime akhir berbasis `alpine` minimalis tanpa Go SDK, compiler, atau file source code mentah.
 - **Non-Root User:** Container berjalan di bawah user non-root `appuser:appgroup` untuk mitigasi privilege escalation.
-- **Self-Contained Binaries:** Image memuat binary server (`qurafy-app`), binary migrasi (`qurafy-migrate`), dan file SQL `migrations/`.
+- **Self-Contained Binaries:** Image memuat binary server (`qurafy-app`), binary migrasi (`qurafy-migrator`), worker (`qurafy-quran-sync`), dan file SQL `migrations/`.
 
 ### Tahap 2: Pre-Deploy Database Snapshot (Disaster Recovery)
-- Sebelum skema tabel diubah atau container baru di-start, script deployment membuat dump database terkompresi di server:
+- Sebelum skema tabel diubah atau container baru di-start, script deployment membuat dump database di server:
   ```bash
-  /opt/qurafy/backups/backup_pre_uat-<commit-sha>_<timestamp>.sql.gz
+  /opt/qurafy/backups/backup_<PREV_TAG>_<timestamp>.sql.gz
   ```
+  Produksi memakai `pg_dump -Fc` di `/opt/qurafy/deploy/prod/backups/`.
 - **Tujuan:** Jika migrasi baru memiliki bug data atau perubahan yang merusak integritas, data dapat di-restore 100% ke titik sebelum deploy.
 
 ### Tahap 3: Eksekusi Database Migration
-- Migrasi dijalankan secara terisolasi via container ephemeral (`docker compose run --rm api ./qurafy-migrate up`).
+- Migrasi dijalankan secara terisolasi via container ephemeral (`docker compose run --rm api ./qurafy-migrator up`).
 - **Prinsip Backward Compatibility:** Setiap migration baru harus bersifat *non-breaking* (misal: penambahan kolom nullable / default value), sehingga container versi lama yang sedang melayani request tetap bisa berjalan tanpa error sebelum container baru aktif.
 
 ### Tahap 4: Zero-Downtime Container Switchover
@@ -55,28 +72,31 @@ Dokumen ini menjelaskan konsep arsitektur, siklus hidup deployment, prinsip zero
 - **Graceful Shutdown:** Container lama menerima sinyal `SIGTERM`, menyelesaikan request aktif yang sedang berjalan hingga batas `SHUTDOWN_TIMEOUT` (10 detik), lalu terminate secara bersih.
 - **Nginx Reverse Proxy:** Nginx tetap menerima traffic di port 80/443 dan mem-forward ke upstream container tanpa memutus koneksi client.
 
-### Tahap 5: Health & Readiness Probe Verification
-Setelah container baru start, script CI/CD melakukan polling ke endpoint internal:
-- **`GET /healthz` (Liveness):** Memastikan proses web server Go hidup dan router dapat merespons.
-- **`GET /readyz` (Readiness):** Memastikan aplikasi siap melayani traffic nyata dengan mem-ping PostgreSQL pool dan Redis client.
-- Script melakukan polling setiap 5 detik hingga maksimal 9 percobaan (45 detik).
+### Tahap 5: Healthcheck Verification
+- Script CI/CD membaca status healthcheck Docker container API (`docker inspect --format='{{.State.Health.Status}}'`), polling tiap 5 detik hingga 20 percobaan (100 detik).
+- Setelah API sehat, `quran-sync` dinaikkan dan diuji dengan `./qurafy-quran-sync -status` (worker tidak punya healthcheck karena tidak melayani port).
 
 ### Tahap 6: Automated Rollback on Failure
-- Jika readiness probe tidak mengembalikan status `200 OK` dalam 45 detik:
-  1. Script otomatis mengembalikan `IMAGE_TAG` di `.env.uat` ke tag versi sebelumnya (`PREV_TAG`).
-  2. Menjalankan `docker compose up -d --no-build api` untuk membangkitkan kembali versi stabil.
-  3. Mengeluarkan exit code `1` sehingga pipeline GitHub Actions ditandai **FAIL** dan tim developer langsung menerima notifikasi kegagalan.
+- Jika healthcheck API tidak pernah `healthy`:
+  1. `IMAGE_TAG` di `.env` dikembalikan ke `PREV_TAG`.
+  2. Image lama di-pull ulang lalu `docker compose up -d --no-build api quran-sync`.
+  3. Exit code `1` membuat pipeline GitHub Actions **FAIL**.
+- Kalau smoke test `quran-sync` gagal setelah API sehat, hanya worker yang dikembalikan; API tetap di versi baru.
+- Rollback manual dan kasus "migrasi sudah terlanjur jalan" ada di bagian 4 `docs/ops/produksi.md`.
 
 ---
 
 ## 3. Best Practices Panduan Operasional
 
 1. **Jangan Menyimpan Credentials di Git:**
-   Seluruh kredensial sensitif (`JWT_SECRET`, password DB, API keys) hanya hidup di file `/opt/qurafy/.env.uat` di server atau di GitHub Secrets.
+   Seluruh kredensial sensitif (`JWT_SECRET`, password DB, API keys) hanya hidup di file `.env` di server atau di GitHub Secrets.
 2. **Uji Migrasi Secara Dua Arah (Up & Down):**
-   Setiap migration SQL wajib memiliki blok `-- +goose Up` dan `-- +goose Down` yang valid sebelum di-merge ke branch `development`.
-3. **Pembersihan Backup Berkala:**
-   File snapshot database di `/opt/qurafy/backups/` sebaiknya dirotasi secara berkala (misal menghapus file backup yang berusia lebih dari 30 hari via cron job):
+   Setiap migration SQL wajib memiliki blok `-- +goose Up` dan `-- +goose Down` yang valid sebelum PR di-merge ke `main`. Migrasi yang tidak punya `Down` membuat rollback image tidak cukup — satu-satunya jalan kembali adalah restore backup.
+3. **Rilis hanya dari tag:**
+   Jangan deploy dari branch. Tag `vX.Y.Z` dibuat CEO dari commit `main`; perbaikan berarti tag versi berikutnya, bukan tag yang sama yang dihapus dan dibuat ulang.
+4. **Pembersihan Backup Berkala:**
+   File snapshot database di `/opt/qurafy/backups/` sebaiknya dirotasi secara berkala:
    ```bash
    find /opt/qurafy/backups -type f -name "*.sql.gz" -mtime +30 -delete
    ```
+   Script deploy sudah menyimpan 10 backup terakhir; rotasi tambahan hanya untuk file lama.
