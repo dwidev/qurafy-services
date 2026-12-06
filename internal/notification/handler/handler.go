@@ -123,7 +123,7 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 
 	result, err := h.notifications.List(r.Context(), query)
 	if err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
@@ -148,7 +148,7 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 
 	var request updateNotificationRequest
 	if err := decodeOptionalBody(r, &request); err != nil {
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid JSON body"))
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid JSON body"), r.Context())
 		return
 	}
 
@@ -160,7 +160,7 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if _, err := h.notifications.MarkRead(r.Context(), idParam(r), userID, read); err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
@@ -177,20 +177,20 @@ func (h *Handler) ReadAll(w http.ResponseWriter, r *http.Request) {
 
 	var request readAllRequest
 	if err := decodeOptionalBody(r, &request); err != nil {
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid JSON body"))
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid JSON body"), r.Context())
 		return
 	}
 
 	result, err := h.notifications.MarkAllRead(r.Context(), userID, request.Category)
 	if err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
 	httpresponse.Respond(w, http.StatusOK, readAllResponse{
 		UpdatedCount: result.UpdatedCount,
 		UnreadCount:  result.UnreadCount,
-	}, nil)
+	}, nil, r.Context())
 }
 
 func (h *Handler) UnreadCount(w http.ResponseWriter, r *http.Request) {
@@ -210,7 +210,7 @@ func (h *Handler) UnreadCount(w http.ResponseWriter, r *http.Request) {
 
 	summary, err := h.notifications.UnreadCount(r.Context(), userID)
 	if err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
@@ -223,7 +223,7 @@ func (h *Handler) UnreadCount(w http.ResponseWriter, r *http.Request) {
 	httpresponse.Respond(w, http.StatusOK, unreadCountResponse{
 		Total:      summary.Total,
 		ByCategory: byCategory,
-	}, nil)
+	}, nil, r.Context())
 }
 
 func (h *Handler) GetPreferences(w http.ResponseWriter, r *http.Request) {
@@ -234,11 +234,11 @@ func (h *Handler) GetPreferences(w http.ResponseWriter, r *http.Request) {
 
 	view, err := h.notifications.GetPreferences(r.Context(), userID)
 	if err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
-	httpresponse.Respond(w, http.StatusOK, toPreferencesResponse(view), nil)
+	httpresponse.Respond(w, http.StatusOK, toPreferencesResponse(view), nil, r.Context())
 }
 
 // UpdatePreferences is also what the "switch off" action inside a verse's own
@@ -251,7 +251,7 @@ func (h *Handler) UpdatePreferences(w http.ResponseWriter, r *http.Request) {
 
 	var request updatePreferencesRequest
 	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid JSON body"))
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid JSON body"), r.Context())
 		return
 	}
 
@@ -262,18 +262,18 @@ func (h *Handler) UpdatePreferences(w http.ResponseWriter, r *http.Request) {
 		GroupEnabled:      request.GroupEnabled,
 	})
 	if err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
-	httpresponse.Respond(w, http.StatusOK, toPreferencesResponse(view), nil)
+	httpresponse.Respond(w, http.StatusOK, toPreferencesResponse(view), nil, r.Context())
 }
 
 func authenticatedUser(w http.ResponseWriter, r *http.Request) (string, bool) {
 	userID := appmiddleware.UserID(r.Context())
 
 	if strings.TrimSpace(userID) == "" {
-		httpresponse.AppError(w, apperror.ErrUnauthorized)
+		httpresponse.AppError(w, apperror.ErrUnauthorized, r.Context())
 		return "", false
 	}
 

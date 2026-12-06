@@ -67,6 +67,7 @@ type Dependencies struct {
 func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 	router := chi.NewRouter()
 	router.Use(middleware.RequestID)
+	router.Use(appmiddleware.RequestIDHeader)
 	router.Use(appmiddleware.Timezone)
 	router.Use(appmiddleware.RequestLogger(logger))
 	router.Use(appmiddleware.Recoverer(logger))
@@ -91,16 +92,16 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 
 	router.Get("/readyz", func(w http.ResponseWriter, request *http.Request) {
 		if err := dependencies.DB.Ping(request.Context()); err != nil {
-			httpresponse.AppError(w, apperror.ErrDatabaseUnavailable)
+			httpresponse.AppError(w, apperror.ErrDatabaseUnavailable, request.Context())
 			return
 		}
 		if err := dependencies.Redis.Ping(request.Context()); err != nil {
-			httpresponse.AppError(w, apperror.ErrRedisUnavailable)
+			httpresponse.AppError(w, apperror.ErrRedisUnavailable, request.Context())
 			return
 		}
 		if dependencies.AuthReady != nil {
 			if err := dependencies.AuthReady(); err != nil {
-				httpresponse.AppError(w, apperror.ErrGoogleTokenInvalid)
+				httpresponse.AppError(w, apperror.ErrGoogleTokenInvalid, request.Context())
 				return
 			}
 		}

@@ -40,7 +40,7 @@ func New(reader Reader) *Handler {
 // masalah database, bukan masalah kesegaran data.
 func (h *Handler) Status(w http.ResponseWriter, r *http.Request) {
 	report, err := h.reader.Read(r.Context())
-	httpresponse.Respond(w, statusCode(report.Severity), report, err)
+	httpresponse.Respond(w, statusCode(report.Severity), report, err, r.Context())
 }
 
 // statusCode memetakan tingkat keparahan ke kode HTTP.

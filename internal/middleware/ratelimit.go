@@ -73,13 +73,13 @@ func RateLimit(store redispkg.Store, limit int, window time.Duration) func(http.
 				if err != nil {
 					// Memory fallback should never fail; if it does, fail safely by
 					// rejecting the request rather than opening the limiter.
-					httpresponse.AppError(w, apperror.New("TOO_MANY_REQUESTS", "rate limit unavailable, please try again later", http.StatusTooManyRequests))
+					httpresponse.AppError(w, apperror.New("TOO_MANY_REQUESTS", "rate limit unavailable, please try again later", http.StatusTooManyRequests), r.Context())
 					return
 				}
 			}
 
 			if count > int64(limit) {
-				httpresponse.AppError(w, apperror.New("TOO_MANY_REQUESTS", "rate limit exceeded, please try again later", http.StatusTooManyRequests))
+				httpresponse.AppError(w, apperror.New("TOO_MANY_REQUESTS", "rate limit exceeded, please try again later", http.StatusTooManyRequests), r.Context())
 				return
 			}
 

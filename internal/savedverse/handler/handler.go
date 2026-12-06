@@ -47,7 +47,7 @@ type deleteVerseRequest struct {
 func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	userID := appmiddleware.UserID(r.Context())
 	if strings.TrimSpace(userID) == "" {
-		httpresponse.AppError(w, apperror.ErrUnauthorized)
+		httpresponse.AppError(w, apperror.ErrUnauthorized, r.Context())
 		return
 	}
 
@@ -68,7 +68,7 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 		Limit:  limit,
 	})
 	if err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
@@ -78,13 +78,13 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) ToggleFavorite(w http.ResponseWriter, r *http.Request) {
 	userID := appmiddleware.UserID(r.Context())
 	if strings.TrimSpace(userID) == "" {
-		httpresponse.AppError(w, apperror.ErrUnauthorized)
+		httpresponse.AppError(w, apperror.ErrUnauthorized, r.Context())
 		return
 	}
 
 	var req toggleFavoriteRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid JSON body"))
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid JSON body"), r.Context())
 		return
 	}
 
@@ -94,7 +94,7 @@ func (h *Handler) ToggleFavorite(w http.ResponseWriter, r *http.Request) {
 		VerseNumber: req.VerseNumber,
 	})
 	if err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
@@ -113,13 +113,13 @@ func (h *Handler) ToggleFavorite(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) CreateBookmark(w http.ResponseWriter, r *http.Request) {
 	userID := appmiddleware.UserID(r.Context())
 	if strings.TrimSpace(userID) == "" {
-		httpresponse.AppError(w, apperror.ErrUnauthorized)
+		httpresponse.AppError(w, apperror.ErrUnauthorized, r.Context())
 		return
 	}
 
 	var req createBookmarkRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid JSON body"))
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid JSON body"), r.Context())
 		return
 	}
 
@@ -130,7 +130,7 @@ func (h *Handler) CreateBookmark(w http.ResponseWriter, r *http.Request) {
 		Note:        req.Note,
 	})
 	if err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
@@ -140,19 +140,19 @@ func (h *Handler) CreateBookmark(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) UpdateBookmarkNote(w http.ResponseWriter, r *http.Request) {
 	userID := appmiddleware.UserID(r.Context())
 	if strings.TrimSpace(userID) == "" {
-		httpresponse.AppError(w, apperror.ErrUnauthorized)
+		httpresponse.AppError(w, apperror.ErrUnauthorized, r.Context())
 		return
 	}
 
 	id := chi.URLParam(r, "id")
 	if strings.TrimSpace(id) == "" {
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "bookmark ID is required"))
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "bookmark ID is required"), r.Context())
 		return
 	}
 
 	var req updateBookmarkNoteRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid JSON body"))
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid JSON body"), r.Context())
 		return
 	}
 
@@ -162,7 +162,7 @@ func (h *Handler) UpdateBookmarkNote(w http.ResponseWriter, r *http.Request) {
 		Note:   req.Note,
 	})
 	if err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
@@ -176,14 +176,14 @@ func (h *Handler) UpdateBookmarkNote(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 	userID := appmiddleware.UserID(r.Context())
 	if strings.TrimSpace(userID) == "" {
-		httpresponse.AppError(w, apperror.ErrUnauthorized)
+		httpresponse.AppError(w, apperror.ErrUnauthorized, r.Context())
 		return
 	}
 
 	id := chi.URLParam(r, "id")
 	if strings.TrimSpace(id) != "" {
 		if err := h.savedverse.DeleteByID(r.Context(), userID, id); err != nil {
-			httpresponse.AppError(w, err)
+			httpresponse.AppError(w, err, r.Context())
 			return
 		}
 		httpresponse.Message(w, http.StatusOK, "Simpanan ayat berhasil dihapus")
@@ -208,12 +208,12 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 	if surahStr != "" && verseStr != "" {
 		surahNumber, err = strconv.Atoi(surahStr)
 		if err != nil {
-			httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid surahNumber"))
+			httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid surahNumber"), r.Context())
 			return
 		}
 		verseNumber, err = strconv.Atoi(verseStr)
 		if err != nil {
-			httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid verseNumber"))
+			httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid verseNumber"), r.Context())
 			return
 		}
 	} else if r.Body != nil && r.ContentLength > 0 {
@@ -228,7 +228,7 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if surahNumber <= 0 || verseNumber <= 0 {
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "surahNumber and verseNumber (or ID path) are required"))
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "surahNumber and verseNumber (or ID path) are required"), r.Context())
 		return
 	}
 
@@ -244,7 +244,7 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 		VerseNumber: verseNumber,
 		Type:        verseType,
 	}); err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
@@ -254,7 +254,7 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) Status(w http.ResponseWriter, r *http.Request) {
 	userID := appmiddleware.UserID(r.Context())
 	if strings.TrimSpace(userID) == "" {
-		httpresponse.AppError(w, apperror.ErrUnauthorized)
+		httpresponse.AppError(w, apperror.ErrUnauthorized, r.Context())
 		return
 	}
 
@@ -264,13 +264,13 @@ func (h *Handler) Status(w http.ResponseWriter, r *http.Request) {
 	}
 	surahNumber, err := strconv.Atoi(surahStr)
 	if err != nil || surahNumber < 1 || surahNumber > 114 {
-		httpresponse.AppError(w, usecase.ErrOutOfBoundsVerse)
+		httpresponse.AppError(w, usecase.ErrOutOfBoundsVerse, r.Context())
 		return
 	}
 
 	res, err := h.savedverse.GetStatusBySurah(r.Context(), userID, surahNumber)
 	if err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 

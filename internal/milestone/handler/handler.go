@@ -23,15 +23,15 @@ func New(milestones *usecase.Service) *Handler {
 func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 	userID := strings.TrimSpace(appmiddleware.UserID(r.Context()))
 	if userID == "" {
-		httpresponse.AppError(w, apperror.ErrUnauthorized)
+		httpresponse.AppError(w, apperror.ErrUnauthorized, r.Context())
 		return
 	}
 
 	progress, err := h.milestones.Get(r.Context(), userID)
 	if err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
-	httpresponse.Respond(w, http.StatusOK, progress, nil)
+	httpresponse.Respond(w, http.StatusOK, progress, nil, r.Context())
 }

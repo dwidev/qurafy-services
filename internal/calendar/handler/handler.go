@@ -24,7 +24,7 @@ func New(calendar *usecase.Service) *Handler {
 func (h *Handler) GetDay(w http.ResponseWriter, r *http.Request) {
 	userID := appmiddleware.UserID(r.Context())
 	if strings.TrimSpace(userID) == "" {
-		httpresponse.AppError(w, apperror.ErrUnauthorized)
+		httpresponse.AppError(w, apperror.ErrUnauthorized, r.Context())
 		return
 	}
 
@@ -34,7 +34,7 @@ func (h *Handler) GetDay(w http.ResponseWriter, r *http.Request) {
 	if dateStr := r.URL.Query().Get("date"); dateStr != "" {
 		parsed, err := timeutil.ParseDate(dateStr)
 		if err != nil {
-			httpresponse.AppError(w, apperror.ErrInvalidDateRange)
+			httpresponse.AppError(w, apperror.ErrInvalidDateRange, r.Context())
 			return
 		}
 		date = parsed
@@ -42,17 +42,17 @@ func (h *Handler) GetDay(w http.ResponseWriter, r *http.Request) {
 
 	data, err := h.calendar.Day(r.Context(), userID, date, loc)
 	if err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
-	httpresponse.Respond(w, http.StatusOK, data, nil)
+	httpresponse.Respond(w, http.StatusOK, data, nil, r.Context())
 }
 
 func (h *Handler) GetCalendar(w http.ResponseWriter, r *http.Request) {
 	userID := appmiddleware.UserID(r.Context())
 	if strings.TrimSpace(userID) == "" {
-		httpresponse.AppError(w, apperror.ErrUnauthorized)
+		httpresponse.AppError(w, apperror.ErrUnauthorized, r.Context())
 		return
 	}
 
@@ -65,18 +65,18 @@ func (h *Handler) GetCalendar(w http.ResponseWriter, r *http.Request) {
 		var err error
 		from, err = timeutil.ParseDate(fromStr)
 		if err != nil {
-			httpresponse.AppError(w, apperror.ErrInvalidDateRange)
+			httpresponse.AppError(w, apperror.ErrInvalidDateRange, r.Context())
 			return
 		}
 		to, err = timeutil.ParseDate(toStr)
 		if err != nil {
-			httpresponse.AppError(w, apperror.ErrInvalidDateRange)
+			httpresponse.AppError(w, apperror.ErrInvalidDateRange, r.Context())
 			return
 		}
 	} else if monthStr := q.Get("month"); monthStr != "" {
 		parsed, err := time.Parse("2006-01", monthStr)
 		if err != nil {
-			httpresponse.AppError(w, apperror.ErrInvalidDateRange)
+			httpresponse.AppError(w, apperror.ErrInvalidDateRange, r.Context())
 			return
 		}
 		from, to = timeutil.MonthRange(parsed.Year(), parsed.Month())
@@ -87,17 +87,17 @@ func (h *Handler) GetCalendar(w http.ResponseWriter, r *http.Request) {
 
 	data, err := h.calendar.Month(r.Context(), userID, from, to, loc)
 	if err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
-	httpresponse.Respond(w, http.StatusOK, data, nil)
+	httpresponse.Respond(w, http.StatusOK, data, nil, r.Context())
 }
 
 func (h *Handler) GetWeek(w http.ResponseWriter, r *http.Request) {
 	userID := appmiddleware.UserID(r.Context())
 	if strings.TrimSpace(userID) == "" {
-		httpresponse.AppError(w, apperror.ErrUnauthorized)
+		httpresponse.AppError(w, apperror.ErrUnauthorized, r.Context())
 		return
 	}
 
@@ -107,7 +107,7 @@ func (h *Handler) GetWeek(w http.ResponseWriter, r *http.Request) {
 	if dateStr := r.URL.Query().Get("date"); dateStr != "" {
 		parsed, err := timeutil.ParseDate(dateStr)
 		if err != nil {
-			httpresponse.AppError(w, apperror.ErrInvalidDateRange)
+			httpresponse.AppError(w, apperror.ErrInvalidDateRange, r.Context())
 			return
 		}
 		refDate = parsed
@@ -117,7 +117,7 @@ func (h *Handler) GetWeek(w http.ResponseWriter, r *http.Request) {
 	if wStr := r.URL.Query().Get("weekOffset"); wStr != "" {
 		parsed, err := strconv.Atoi(wStr)
 		if err != nil {
-			httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidDateRange, "weekOffset must be a valid number"))
+			httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidDateRange, "weekOffset must be a valid number"), r.Context())
 			return
 		}
 		weekOffset = parsed
@@ -125,9 +125,9 @@ func (h *Handler) GetWeek(w http.ResponseWriter, r *http.Request) {
 
 	data, err := h.calendar.Week(r.Context(), userID, refDate, weekOffset, loc)
 	if err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
-	httpresponse.Respond(w, http.StatusOK, data, nil)
+	httpresponse.Respond(w, http.StatusOK, data, nil, r.Context())
 }
