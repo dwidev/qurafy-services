@@ -22,7 +22,7 @@ func New(analytics *usecase.Service) *Handler {
 func (h *Handler) GetAnalytics(w http.ResponseWriter, r *http.Request) {
 	userID := appmiddleware.UserID(r.Context())
 	if strings.TrimSpace(userID) == "" {
-		httpresponse.AppError(w, apperror.ErrUnauthorized)
+		httpresponse.AppError(w, apperror.ErrUnauthorized, r.Context())
 		return
 	}
 
@@ -52,7 +52,7 @@ func (h *Handler) GetAnalytics(w http.ResponseWriter, r *http.Request) {
 		if parsed, err := strconv.Atoi(wStr); err == nil {
 			weekOffset = parsed
 		} else {
-			httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "weekOffset must be a valid number"))
+			httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "weekOffset must be a valid number"), r.Context())
 			return
 		}
 	}
@@ -73,9 +73,9 @@ func (h *Handler) GetAnalytics(w http.ResponseWriter, r *http.Request) {
 		Period:      r.URL.Query().Get("period"),
 	})
 	if err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
-	httpresponse.Respond(w, http.StatusOK, data, nil)
+	httpresponse.Respond(w, http.StatusOK, data, nil, r.Context())
 }

@@ -42,7 +42,7 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 
 	targetDate, err := timeutil.ParseDate(strings.TrimSpace(request.TargetDate))
 	if err != nil {
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "targetDate must be YYYY-MM-DD"))
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "targetDate must be YYYY-MM-DD"), r.Context())
 		return
 	}
 
@@ -52,7 +52,7 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	if s := strings.TrimSpace(request.StartDate); s != "" {
 		startDate, err = timeutil.ParseDate(s)
 		if err != nil {
-			httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "startDate must be YYYY-MM-DD"))
+			httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "startDate must be YYYY-MM-DD"), r.Context())
 			return
 		}
 	}
@@ -70,7 +70,7 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		StartSurah:    request.StartSurah,
 	})
 	if err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
@@ -103,7 +103,7 @@ func (h *Handler) Start(w http.ResponseWriter, r *http.Request) {
 	var request startGroupRequest
 	if r.Body != nil {
 		if err := json.NewDecoder(r.Body).Decode(&request); err != nil && !errors.Is(err, io.EOF) {
-			httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid JSON body"))
+			httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid JSON body"), r.Context())
 			return
 		}
 	}
@@ -113,7 +113,7 @@ func (h *Handler) Start(w http.ResponseWriter, r *http.Request) {
 		StartNow: request.StartNow,
 	})
 	if err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
@@ -129,7 +129,7 @@ func (h *Handler) TakeSlot(w http.ResponseWriter, r *http.Request) {
 
 	slot, err := h.groups.TakeSlot(r.Context(), chi.URLParam(r, "groupId"), chi.URLParam(r, "slotId"), userID)
 	if err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
@@ -154,7 +154,7 @@ func (h *Handler) RegenerateRelay(w http.ResponseWriter, r *http.Request) {
 
 	detail, err := h.groups.RegenerateRelay(r.Context(), chi.URLParam(r, "groupId"), userID)
 	if err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
@@ -177,7 +177,7 @@ func (h *Handler) UpdateSettings(w http.ResponseWriter, r *http.Request) {
 	if request.TargetDate != nil {
 		parsed, err := timeutil.ParseDate(strings.TrimSpace(*request.TargetDate))
 		if err != nil {
-			httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "targetDate must be YYYY-MM-DD"))
+			httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "targetDate must be YYYY-MM-DD"), r.Context())
 			return
 		}
 		targetDate = &parsed
@@ -185,7 +185,7 @@ func (h *Handler) UpdateSettings(w http.ResponseWriter, r *http.Request) {
 
 	group, err := h.groups.UpdateSettings(r.Context(), chi.URLParam(r, "groupId"), userID, request.Name, targetDate)
 	if err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
@@ -209,7 +209,7 @@ func (h *Handler) UpdatePrivacy(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.groups.UpdatePrivacy(r.Context(), chi.URLParam(r, "groupId"), userID, request.VisibilityOn); err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
@@ -224,7 +224,7 @@ func (h *Handler) Leave(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.groups.Leave(r.Context(), chi.URLParam(r, "groupId"), userID); err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
@@ -240,7 +240,7 @@ func (h *Handler) Restore(w http.ResponseWriter, r *http.Request) {
 
 	group, err := h.groups.Restore(r.Context(), chi.URLParam(r, "groupId"), userID)
 	if err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
@@ -259,7 +259,7 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 	confirm := strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("confirm")), "true")
 
 	if err := h.groups.DeleteGroup(r.Context(), chi.URLParam(r, "groupId"), userID, confirm); err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
@@ -277,7 +277,7 @@ func (h *Handler) AcceptInvitation(w http.ResponseWriter, r *http.Request) {
 
 	group, err := h.groups.AcceptInvitation(r.Context(), chi.URLParam(r, "groupId"), userID)
 	if err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
@@ -293,7 +293,7 @@ func (h *Handler) RejectInvitation(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.groups.RejectInvitation(r.Context(), chi.URLParam(r, "groupId"), userID); err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 

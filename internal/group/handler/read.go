@@ -24,7 +24,7 @@ func (h *Handler) Me(w http.ResponseWriter, r *http.Request) {
 
 	view, err := h.groups.Me(r.Context(), userID)
 	if err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
@@ -40,7 +40,7 @@ func (h *Handler) Detail(w http.ResponseWriter, r *http.Request) {
 
 	detail, err := h.groups.Detail(r.Context(), chi.URLParam(r, "groupId"), userID)
 	if err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
@@ -73,7 +73,7 @@ func (h *Handler) RelaySlots(w http.ResponseWriter, r *http.Request) {
 	default:
 		parsed, err := timeutil.ParseDate(raw)
 		if err != nil {
-			httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "date must be YYYY-MM-DD or \"today\""))
+			httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "date must be YYYY-MM-DD or \"today\""), r.Context())
 			return
 		}
 		opts.OnDate = &parsed
@@ -85,7 +85,7 @@ func (h *Handler) RelaySlots(w http.ResponseWriter, r *http.Request) {
 	case "true", "1":
 		opts.Mine = true
 	default:
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "mine must be true or false"))
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "mine must be true or false"), r.Context())
 		return
 	}
 
@@ -95,13 +95,13 @@ func (h *Handler) RelaySlots(w http.ResponseWriter, r *http.Request) {
 	case "newest":
 		opts.NewestFirst = true
 	default:
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "sort must be one of: oldest, newest"))
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "sort must be one of: oldest, newest"), r.Context())
 		return
 	}
 
 	slots, meta, summary, err := h.groups.RelaySlots(r.Context(), chi.URLParam(r, "groupId"), userID, params, opts)
 	if err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
@@ -122,7 +122,7 @@ func (h *Handler) Analytics(w http.ResponseWriter, r *http.Request) {
 	if raw := strings.TrimSpace(query.Get("month")); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n < 1 || n > 12 {
-			httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "month must be 1-12"))
+			httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "month must be 1-12"), r.Context())
 			return
 		}
 		params.Month = n
@@ -130,7 +130,7 @@ func (h *Handler) Analytics(w http.ResponseWriter, r *http.Request) {
 	if raw := strings.TrimSpace(query.Get("year")); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n < 2000 || n > 2200 {
-			httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "year must be a valid calendar year"))
+			httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "year must be a valid calendar year"), r.Context())
 			return
 		}
 		params.Year = n
@@ -138,7 +138,7 @@ func (h *Handler) Analytics(w http.ResponseWriter, r *http.Request) {
 
 	analytics, err := h.groups.Analytics(r.Context(), chi.URLParam(r, "groupId"), userID, params)
 	if err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
@@ -156,13 +156,13 @@ func (h *Handler) MemberRelayAnalytics(w http.ResponseWriter, r *http.Request) {
 
 	memberID := chi.URLParam(r, "userId")
 	if strings.TrimSpace(memberID) == "" {
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "userId is required"))
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "userId is required"), r.Context())
 		return
 	}
 
 	result, err := h.groups.MemberRelayAnalytics(r.Context(), chi.URLParam(r, "groupId"), userID, memberID)
 	if err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
@@ -178,7 +178,7 @@ func (h *Handler) History(w http.ResponseWriter, r *http.Request) {
 
 	summaries, err := h.groups.History(r.Context(), userID)
 	if err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
@@ -194,7 +194,7 @@ func (h *Handler) HistoryDetail(w http.ResponseWriter, r *http.Request) {
 
 	detail, err := h.groups.HistoryDetail(r.Context(), chi.URLParam(r, "groupId"), userID)
 	if err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
@@ -210,7 +210,7 @@ func (h *Handler) Invitations(w http.ResponseWriter, r *http.Request) {
 
 	invitations, err := h.groups.ListInvitations(r.Context(), userID)
 	if err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
@@ -229,7 +229,7 @@ func (h *Handler) UserSearch(w http.ResponseWriter, r *http.Request) {
 
 	results, err := h.groups.SearchUsers(r.Context(), userID, query.Get("q"), excludeIDs)
 	if err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
@@ -256,7 +256,7 @@ func parseCSV(raw string) []string {
 // decodeBody membaca JSON body ke target, membalas 400 bila bentuknya salah.
 func decodeBody(w http.ResponseWriter, r *http.Request, target any) bool {
 	if err := json.NewDecoder(r.Body).Decode(target); err != nil {
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid JSON body"))
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid JSON body"), r.Context())
 		return false
 	}
 

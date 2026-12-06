@@ -15,7 +15,7 @@ func BasicAuth(expectedUser, expectedPassword string) func(http.Handler) http.Ha
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			user, pass, ok := parseAppCredentials(r)
 			if !ok || subtle.ConstantTimeCompare([]byte(user), []byte(expectedUser)) != 1 || subtle.ConstantTimeCompare([]byte(pass), []byte(expectedPassword)) != 1 {
-				httpresponse.AppError(w, apperror.New("UNAUTHORIZED", "invalid API security credentials", http.StatusUnauthorized))
+				httpresponse.AppError(w, apperror.New("UNAUTHORIZED", "invalid API security credentials", http.StatusUnauthorized), r.Context())
 				return
 			}
 			next.ServeHTTP(w, r)

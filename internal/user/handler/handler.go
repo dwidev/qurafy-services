@@ -26,32 +26,32 @@ type updateTimezoneRequest struct {
 func (h *Handler) GetTimezone(w http.ResponseWriter, r *http.Request) {
 	userID := appmiddleware.UserID(r.Context())
 	if strings.TrimSpace(userID) == "" {
-		httpresponse.AppError(w, apperror.ErrUnauthorized)
+		httpresponse.AppError(w, apperror.ErrUnauthorized, r.Context())
 		return
 	}
 
 	tz, err := h.timezone.GetTimezone(r.Context(), userID)
-	httpresponse.Respond(w, http.StatusOK, tz, err)
+	httpresponse.Respond(w, http.StatusOK, tz, err, r.Context())
 }
 
 func (h *Handler) UpdateTimezone(w http.ResponseWriter, r *http.Request) {
 	userID := appmiddleware.UserID(r.Context())
 	if strings.TrimSpace(userID) == "" {
-		httpresponse.AppError(w, apperror.ErrUnauthorized)
+		httpresponse.AppError(w, apperror.ErrUnauthorized, r.Context())
 		return
 	}
 
 	var request updateTimezoneRequest
 	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid JSON body"))
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid JSON body"), r.Context())
 		return
 	}
 
 	tz, err := h.timezone.UpdateTimezone(r.Context(), userID, request.Timezone)
 	if err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
-	httpresponse.Respond(w, http.StatusOK, tz, nil)
+	httpresponse.Respond(w, http.StatusOK, tz, nil, r.Context())
 }

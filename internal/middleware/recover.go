@@ -23,7 +23,7 @@ func Recoverer(logger *slog.Logger) func(http.Handler) http.Handler {
 						"panic", recovered,
 						"stack", string(debug.Stack()),
 					)
-					httpresponse.AppError(w, apperror.ErrInternal)
+					httpresponse.AppError(w, apperror.ErrInternal, r.Context())
 				}
 			}()
 			next.ServeHTTP(w, r)

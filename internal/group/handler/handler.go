@@ -43,7 +43,7 @@ func (h *Handler) WithLogger(logger *slog.Logger) *Handler {
 func (h *Handler) userID(w http.ResponseWriter, r *http.Request) (string, bool) {
 	userID := appmiddleware.UserID(r.Context())
 	if strings.TrimSpace(userID) == "" {
-		httpresponse.AppError(w, apperror.ErrUnauthorized)
+		httpresponse.AppError(w, apperror.ErrUnauthorized, r.Context())
 		return "", false
 	}
 

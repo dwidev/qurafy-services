@@ -47,7 +47,7 @@ func (h *Handler) CreateSession(w http.ResponseWriter, r *http.Request) {
 
 	startedAt, err := h.resolveStartedAt(r, request.StartedAt)
 	if err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
@@ -55,7 +55,7 @@ func (h *Handler) CreateSession(w http.ResponseWriter, r *http.Request) {
 	if strings.TrimSpace(request.EndedAt) != "" {
 		parsed, err := time.Parse(time.RFC3339, strings.TrimSpace(request.EndedAt))
 		if err != nil {
-			httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "endedAt must be an RFC3339 timestamp"))
+			httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "endedAt must be an RFC3339 timestamp"), r.Context())
 			return
 		}
 		endedAt = &parsed
@@ -78,7 +78,7 @@ func (h *Handler) CreateSession(w http.ResponseWriter, r *http.Request) {
 
 	result, err := h.groups.CreateGroupSession(r.Context(), input)
 	if err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
@@ -95,7 +95,7 @@ func (h *Handler) SlotSessionHistory(w http.ResponseWriter, r *http.Request) {
 
 	history, err := h.groups.SlotSessionHistory(r.Context(), chi.URLParam(r, "groupId"), chi.URLParam(r, "slotId"), userID)
 	if err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
@@ -112,7 +112,7 @@ func (h *Handler) SlotShareSummary(w http.ResponseWriter, r *http.Request) {
 
 	summary, err := h.groups.SlotShareSummary(r.Context(), chi.URLParam(r, "groupId"), chi.URLParam(r, "slotId"), userID)
 	if err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
