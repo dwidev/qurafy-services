@@ -38,7 +38,7 @@ Kapan naik paket: lihat bagian 8.
 4. **Penyedia salinan backup keluar server.** Tanpa ini, backup hanya ada di disk yang sama dengan database.
 5. **Admin dashboard SumoPod dan GHCR**, plus siapa yang menyalakan VPS kalau egress habis (mati total sampai dinyalakan manual).
 6. **Migrasi tetap manual** saat go-live (CI tidak diubah oleh PR ini).
-7. **Tag rilis dan required reviewer.** Tag `vX.Y.Z` hanya dibuat CEO. Pasang required reviewer pada environment `production` di Settings → Environments (sekali), supaya push tag tidak langsung men-deploy produksi.
+7. **Tag rilis dan required reviewer.** Tag `vX.Y.Z` hanya dibuat CEO. Pasang required reviewer pada environment `production` di Settings → Environments (sekali): deploy produksi memang manual, tetapi approval ganda ini yang memastikan tidak ada satu pun orang bisa menaikkan produksi sendirian.
 
 ---
 
@@ -116,12 +116,14 @@ Kalau timer bawaan memakai `--standalone`, ubah `/etc/letsencrypt/renewal/<DOMAI
 
 ## 4. Deploy dari tag, rollback, dan migrasi
 
-Deploy UAT dan produksi **dipicu tag**, bukan push branch. `main` adalah trunk; `development` ditinggalkan.
+`main` adalah trunk; `development` ditinggalkan. Deploy UAT dipicu tag; deploy produksi **tidak** — ia dijalankan manual dengan memilih tag yang sudah lolos UAT.
 
 - Pola tag: `vX.Y.Z` (mis. `v0.2.0`). Tag lain tidak lolos gate.
-- Tag hanya dibuat **CEO**, tidak pernah oleh agent atau workflow. Workflow hanya bereaksi pada tag yang sudah ada.
-- Commit yang ditag harus sudah menjadi bagian dari `main`. Tag pada commit di luar `main` ditolak `gate`.
-- Satu tag mengirim dua deploy: UAT langsung jalan, produksi menunggu persetujuan reviewer pada environment `production`.
+- Tag hanya dibuat **CEO**, tidak pernah oleh agent atau workflow.
+- Commit yang ditag harus sudah menjadi bagian dari `main`. Tag pada commit di luar `main` ditolak `gate` di kedua workflow.
+- Tag hanya memicu UAT. Produksi naik hanya kalau seseorang menjalankan `Deploy Production`, memilih tag itu, dan menyetujui environment `production` — itu tindakan sadar, bukan efek samping tag.
+
+Urutan rilis yang benar: **tag → tunggu UAT hijau → uji manual di UAT → jalankan `Deploy Production` dengan tag yang sama.** Jangan menyetujui produksi sebelum UAT terbukti. Tidak ada mekanisme "produksi otomatis setelah UAT sukses"; satu-satunya penahan rilis yang salah adalah manusia yang memilih tag.
 
 ### 4.1 Deploy pertama: sekali, manual
 
@@ -168,7 +170,9 @@ docker compose ps
 
 `quran-sync` tidak menjalankan migrasi. Dengan `QURAN_DATA_ENABLED=false` worker langsung keluar dan container restart-loop; isi `true` hanya setelah kredensial QF produksi diverifikasi.
 
-### 4.2 Deploy rilis berikutnya: push tag (CEO)
+### 4.2 Deploy rilis berikutnya
+
+**Langkah 1 — CEO membuat tag:**
 
 ```bash
 git checkout main && git pull
@@ -176,14 +180,17 @@ git tag v0.2.0
 git push origin v0.2.0
 ```
 
-Yang terjadi:
+Tag memicu `Deploy UAT` saja: gate → build image `uat-v0.2.0` → deploy ke UAT.
 
-1. `Deploy UAT` → gate → build image `uat-v0.2.0` → deploy ke UAT.
-2. `Deploy Production` → gate → build image `v0.2.0` → **menunggu reviewer** pada environment `production` → deploy ke `/opt/qurafy/deploy/prod`.
+**Langkah 2 — tunggu UAT hijau dan uji manual di UAT.** Periksa `/healthz`, alur yang berubah, dan log. Rilis yang belum terbukti di sini belum boleh naik.
 
-Migrasi database dijalankan otomatis di server sebelum container baru dinaikkan (`qurafy-migrator up`), dengan backup `pg_dump` diambil lebih dulu.
+**Langkah 3 — jalankan `Deploy Production`:**
 
-Reviewer memeriksa UAT sebelum menyetujui produksi. Persetujuan sebelum UAT selesai berarti produksi menerima versi yang belum diuji.
+Actions → `Deploy Production` → **Run workflow** → isi input `tag` dengan tag yang baru diuji (mis. `v0.2.0`) → Run. Job `deploy` menunggu persetujuan reviewer pada environment `production`; setelah disetujui, image `v0.2.0` dibangun, migrasi jalan, dan container diganti di `/opt/qurafy/deploy/prod`.
+
+Kalau input tag tidak ada, workflow gagal di langkah checkout (`couldn't find remote ref`); tidak ada build, tidak ada deploy, dan server tidak tersentuh. Tag yang ada tetapi bukan `vX.Y.Z`, atau commit-nya bukan bagian dari `main`, ditolak `gate` dengan pesan yang menyebut alasannya.
+
+Migrasi database dijalankan otomatis di server sebelum container baru dinaikkan (`qurafy-migrator up`), dengan backup `pg_dump -Fc` diambil lebih dulu.
 
 ### 4.3 Kalau deploy gagal di tengah
 
@@ -193,7 +200,7 @@ Reviewer memeriksa UAT sebelum menyetujui produksi. Persetujuan sebelum UAT sele
 - **Smoke test `quran-sync` gagal setelah API sehat** → hanya worker yang dikembalikan; API tetap di versi baru.
 - **Migrasi sudah terlanjur jalan** → mengganti image tidak membatalkan migrasi. Kalau migrasi tidak punya `Down`, restore backup (bagian 5).
 
-Mengulang deploy: jangan hapus lalu push ulang tag yang sama. Buka run untuk tag itu di tab Actions lalu **Re-run jobs**; tag tetap sama dan image dibangun ulang dari commit yang sama. Kalau ada perbaikan kode, buat tag versi berikutnya.
+Mengulang deploy: jangan hapus lalu push ulang tag yang sama. Untuk UAT, buka run tag itu di tab Actions lalu **Re-run jobs**. Untuk produksi, jalankan lagi `Deploy Production` dengan input tag yang sama. Kalau ada perbaikan kode, buat tag versi berikutnya.
 
 ### 4.4 Verifikasi
 
@@ -207,7 +214,7 @@ db, redis, dan api harus `healthy`; nginx tidak restart-loop. Nginx gagal start 
 
 ### 4.5 Rollback ke tag sebelumnya
 
-Cara paling aman, karena memakai jalur yang sama dengan deploy: buka run workflow tag sebelumnya di tab Actions lalu **Re-run jobs** dengan environment `production` disetujui ulang.
+Cara paling aman, karena memakai jalur yang sama dengan deploy: jalankan `Deploy Production` lagi dengan input tag sebelumnya (mis. `v0.1.0`), lalu setujui environment `production`. Tag lama tetap ada, jadi tidak ada yang perlu dibuat ulang.
 
 Cara manual di server, kalau CI tidak bisa dipakai:
 

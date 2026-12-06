@@ -1,15 +1,22 @@
 name: Deploy Production
 
-# Deploy produksi HANYA dari TAG, tidak pernah dari push branch. Tag dibuat
-# CEO; workflow ini hanya bereaksi pada tag yang sudah ada.
+# Deploy produksi dijalankan MANUAL dengan memilih tag yang sudah terbukti di
+# UAT. Tidak ada trigger push tag dan tidak ada trigger branch: satu-satunya
+# cara produksi naik adalah seseorang memilih tag itu dan menyetujui
+# environment production.
 #
 # Proteksi berlapis:
-#   1. gate: tag vX.Y.Z dan commit-nya bagian dari main.
+#   1. gate: input tag harus vX.Y.Z, tag harus ada, dan commit tag itu harus
+#      bagian dari main.
 #   2. environment "production": pasang required reviewer di Settings →
-#      Environments, sehingga job deploy menunggu persetujuan manusia.
+#      Environments, sehingga deploy menunggu persetujuan manusia.
 on:
-  push:
-    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag yang sudah lolos UAT (mis. v0.2.0)"
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -18,6 +25,7 @@ permissions:
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
+  TAG: ${{ inputs.tag }}
 
 jobs:
   gate:
@@ -26,27 +34,30 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
         with:
-          fetch-depth: 0   # butuh riwayat untuk membuktikan commit ada di main
+          # Checkout commit dari tag yang dipilih. Tag yang tidak ada membuat
+          # langkah ini gagal, dan tidak ada job berikutnya yang berjalan.
+          ref: ${{ inputs.tag }}
+          fetch-depth: 0   # butuh riwayat + tag untuk memverifikasi commit
 
-      - name: Pastikan dijalankan dari tag vX.Y.Z di main
+      - name: Pastikan tag vX.Y.Z ada dan commit-nya bagian dari main
         run: |
           set -euo pipefail
-          tag="$GITHUB_REF_NAME"
+          tag="$TAG"
 
           if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "tag '$tag' tidak cocok pola vX.Y.Z; deploy hanya dari tag rilis" >&2
             exit 1
           fi
 
-          exact="$(git describe --tags --exact-match 2>/dev/null || true)"
-          if [ "$exact" != "$tag" ]; then
-            echo "commit ini tidak bertag tepat $tag (terbaca: '${exact}')" >&2
+          tag_commit="$(git rev-parse --verify "refs/tags/$tag^{commit}")"
+          if [ "$tag_commit" != "$(git rev-parse HEAD)" ]; then
+            echo "HEAD bukan commit dari tag $tag" >&2
             exit 1
           fi
 
           git fetch --no-tags origin main
-          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
-            echo "commit $GITHUB_SHA bukan bagian dari main; rilis hanya dari main" >&2
+          if ! git merge-base --is-ancestor "$tag_commit" origin/main; then
+            echo "commit $tag_commit bukan bagian dari main; rilis hanya dari main" >&2
             exit 1
           fi
           echo "tag $tag valid dan commit bagian dari main"
@@ -57,6 +68,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.tag }}
 
       - name: Login to GHCR
         uses: docker/login-action@v3
@@ -71,7 +84,7 @@ jobs:
           context: .
           push: true
           tags: |
-            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ github.ref_name }}
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ inputs.tag }}
 
   deploy:
     needs: build
@@ -100,7 +113,7 @@ jobs:
       - name: Deploy Service to Server
         uses: appleboy/ssh-action@v1
         env:
-          NEW_TAG: "${{ github.ref_name }}"
+          NEW_TAG: "${{ inputs.tag }}"
           # Bukan github.actor: PAT dipakai untuk login atas nama PEMILIK token.
           GHCR_USER: dwidev
           GHCR_TOKEN: ${{ secrets.GHCR_READ_TOKEN }}
