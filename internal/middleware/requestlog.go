@@ -14,6 +14,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5/middleware"
+
+	"qurafy-services/pkg/requestctx"
 )
 
 // maxLoggedBodyBytes bounds how much of a request body is copied into the
@@ -194,13 +196,20 @@ func RequestLogger(logger *slog.Logger) func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			started := time.Now()
 			ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
+			// The holder lives in the outer request context; auth fills it deeper
+			// in the chain, and this logger reads it after the handler returns.
+			r = r.WithContext(requestctx.WithHolder(r.Context()))
+
 			body := bodyForLog(r)
 			next.ServeHTTP(ww, r)
 
 			duration := time.Since(started)
 			status := ww.Status()
 			reqID := middleware.GetReqID(r.Context())
-			userID := UserID(r.Context())
+			userID := requestctx.UserID(r.Context())
+			if userID == "" {
+				userID = UserID(r.Context())
+			}
 
 			attrs := []any{
 				"request_id", reqID,

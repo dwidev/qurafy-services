@@ -7491,9 +7491,12 @@ _(Catatan: `provider` bernilai `manual` untuk grant operator; `expiresAt` bernil
 ```json
 {
   "code": "KHATAM_PLAN_ALREADY_ACTIVE",
-  "message": "user already has an active khatam plan"
+  "message": "user already has an active khatam plan",
+  "requestId": "a1b2c3d4-000042"
 }
 ```
+
+Setiap respons (sukses maupun galat) membawa header `X-Request-Id` dengan nilai yang sama dengan `requestId` di body galat dan `request_id` di log server. Pengguna yang melapor cukup mengutip nilai itu untuk penelusuran.
 
 Respons error dapat memuat field `data` (opsional) untuk konteks mesin yang dibutuhkan client, misalnya:
 

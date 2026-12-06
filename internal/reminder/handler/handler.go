@@ -98,7 +98,7 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 	}
 
 	view, err := h.reminders.GetReminders(r.Context(), userID, r.Header.Get("X-Timezone"))
-	httpresponse.Respond(w, http.StatusOK, toResponse(view), err)
+	httpresponse.Respond(w, http.StatusOK, toResponse(view), err, r.Context())
 }
 
 func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
@@ -109,7 +109,7 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 
 	var request updateRemindersRequest
 	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid JSON body"))
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid JSON body"), r.Context())
 		return
 	}
 
@@ -123,11 +123,11 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		Kinds:          request.Kinds,
 	})
 	if err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
-	httpresponse.Respond(w, http.StatusOK, toResponse(view), nil)
+	httpresponse.Respond(w, http.StatusOK, toResponse(view), nil, r.Context())
 }
 
 // Disable answers the one-step action inside the notification (BR-REM-6), so an
@@ -140,12 +140,12 @@ func (h *Handler) Disable(w http.ResponseWriter, r *http.Request) {
 
 	var request disableRequest
 	if err := decodeOptionalBody(r, &request); err != nil {
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid JSON body"))
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid JSON body"), r.Context())
 		return
 	}
 
 	if err := h.reminders.DisableReminders(r.Context(), userID, request.Kind); err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
@@ -160,7 +160,7 @@ func (h *Handler) RegisterDevice(w http.ResponseWriter, r *http.Request) {
 
 	var request registerDeviceRequest
 	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid JSON body"))
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid JSON body"), r.Context())
 		return
 	}
 
@@ -171,7 +171,7 @@ func (h *Handler) RegisterDevice(w http.ResponseWriter, r *http.Request) {
 		request.Platform,
 		request.DeviceID,
 	); err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
@@ -188,12 +188,12 @@ func (h *Handler) UnregisterDevice(w http.ResponseWriter, r *http.Request) {
 
 	var request unregisterDeviceRequest
 	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid JSON body"))
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid JSON body"), r.Context())
 		return
 	}
 
 	if err := h.reminders.UnregisterDevice(r.Context(), userID, request.Token); err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
@@ -211,7 +211,7 @@ func (h *Handler) RecordOpen(w http.ResponseWriter, r *http.Request) {
 
 	var request recordOpenRequest
 	if err := decodeOptionalBody(r, &request); err != nil {
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid JSON body"))
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid JSON body"), r.Context())
 		return
 	}
 
@@ -223,7 +223,7 @@ func (h *Handler) RecordOpen(w http.ResponseWriter, r *http.Request) {
 			httpresponse.AppError(w, apperror.WithMessage(
 				apperror.ErrInvalidRequest,
 				"openedAt must be an RFC3339 timestamp",
-			))
+			), r.Context())
 			return
 		}
 
@@ -237,7 +237,7 @@ func (h *Handler) RecordOpen(w http.ResponseWriter, r *http.Request) {
 			httpresponse.AppError(w, apperror.WithMessage(
 				apperror.ErrInvalidRequest,
 				"source must be one of push_tap, app_open",
-			))
+			), r.Context())
 			return
 		}
 
@@ -245,7 +245,7 @@ func (h *Handler) RecordOpen(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if _, err := h.reminders.RecordOpen(r.Context(), idParam(r), userID, at, source); err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
@@ -256,7 +256,7 @@ func authenticatedUser(w http.ResponseWriter, r *http.Request) (string, bool) {
 	userID := appmiddleware.UserID(r.Context())
 
 	if strings.TrimSpace(userID) == "" {
-		httpresponse.AppError(w, apperror.ErrUnauthorized)
+		httpresponse.AppError(w, apperror.ErrUnauthorized, r.Context())
 		return "", false
 	}
 

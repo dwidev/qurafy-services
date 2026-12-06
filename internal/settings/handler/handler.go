@@ -34,37 +34,37 @@ type updateSettingsRequest struct {
 func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 	userID := appmiddleware.UserID(r.Context())
 	if strings.TrimSpace(userID) == "" {
-		httpresponse.AppError(w, apperror.ErrUnauthorized)
+		httpresponse.AppError(w, apperror.ErrUnauthorized, r.Context())
 		return
 	}
 
 	settings, err := h.settings.GetSettings(r.Context(), userID)
-	httpresponse.Respond(w, http.StatusOK, settings, err)
+	httpresponse.Respond(w, http.StatusOK, settings, err, r.Context())
 }
 
 func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	userID := appmiddleware.UserID(r.Context())
 	if strings.TrimSpace(userID) == "" {
-		httpresponse.AppError(w, apperror.ErrUnauthorized)
+		httpresponse.AppError(w, apperror.ErrUnauthorized, r.Context())
 		return
 	}
 
 	var request updateSettingsRequest
 	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid JSON body"))
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid JSON body"), r.Context())
 		return
 	}
 
 	var mushafTheme *string
 	if request.MushafTheme != nil {
 		if string(request.MushafTheme) == "null" {
-			httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "mushafTheme must not be null"))
+			httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "mushafTheme must not be null"), r.Context())
 			return
 		}
 
 		var value string
 		if err := json.Unmarshal(request.MushafTheme, &value); err != nil {
-			httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "mushafTheme must be a string"))
+			httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "mushafTheme must be a string"), r.Context())
 			return
 		}
 
@@ -84,7 +84,7 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		MushafTheme:         mushafTheme,
 	})
 	if err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 

@@ -18,7 +18,7 @@ func (h *Handler) InviteInfo(w http.ResponseWriter, r *http.Request) {
 
 	invite, err := h.groups.InviteInfo(r.Context(), chi.URLParam(r, "groupId"), userID)
 	if err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
@@ -34,7 +34,7 @@ func (h *Handler) CloseInvite(w http.ResponseWriter, r *http.Request) {
 
 	invite, err := h.groups.CloseInvite(r.Context(), chi.URLParam(r, "groupId"), userID)
 	if err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
@@ -50,7 +50,7 @@ func (h *Handler) ReopenInvite(w http.ResponseWriter, r *http.Request) {
 
 	invite, err := h.groups.ReopenInvite(r.Context(), chi.URLParam(r, "groupId"), userID)
 	if err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
@@ -80,7 +80,7 @@ func (h *Handler) Join(w http.ResponseWriter, r *http.Request) {
 		PersonalPlanAction: request.PersonalPlanAction,
 	})
 	if err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 

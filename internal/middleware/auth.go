@@ -8,6 +8,7 @@ import (
 	"qurafy-services/internal/auth/usecase"
 	"qurafy-services/pkg/apperror"
 	"qurafy-services/pkg/httpresponse"
+	"qurafy-services/pkg/requestctx"
 )
 
 type contextKey struct{}
@@ -43,16 +44,18 @@ func JWTAuth(auth *usecase.Service) func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			raw, ok := bearerToken(r.Header.Get("Authorization"))
 			if !ok {
-				httpresponse.AppError(w, apperror.WithMessage(apperror.ErrUnauthorized, "Bearer token is required"))
+				httpresponse.AppError(w, apperror.WithMessage(apperror.ErrUnauthorized, "Bearer token is required"), r.Context())
 				return
 			}
 			claims, err := auth.ParseAccessToken(r.Context(), raw)
 			if err != nil {
-				httpresponse.AppError(w, err)
+				httpresponse.AppError(w, err, r.Context())
 				return
 			}
 			principal := Principal{UserID: claims.UserID, Email: claims.Email}
-			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), contextKey{}, principal)))
+			ctx := context.WithValue(r.Context(), contextKey{}, principal)
+			ctx = requestctx.WithUserID(ctx, claims.UserID)
+			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
 }

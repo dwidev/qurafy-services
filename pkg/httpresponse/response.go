@@ -11,8 +11,11 @@ import (
 	"strings"
 	"time"
 
+	chimiddleware "github.com/go-chi/chi/v5/middleware"
+
 	"qurafy-services/pkg/apperror"
 	"qurafy-services/pkg/pagination"
+	"qurafy-services/pkg/requestctx"
 )
 
 type Response struct {
@@ -54,29 +57,39 @@ func ErrorJSON(w http.ResponseWriter, status int, code, message string) {
 	})
 }
 
-func AppError(w http.ResponseWriter, err error) {
+// AppError writes the standard error body. The optional context lets a handler
+// pass the request context; the error log then carries the same request_id and
+// user_id as the access log line for that request.
+func AppError(w http.ResponseWriter, err error, ctx ...context.Context) {
 	if err == nil {
 		return
 	}
 
+	requestCtx := context.Background()
+	if len(ctx) > 0 && ctx[0] != nil {
+		requestCtx = ctx[0]
+	}
+
 	appErr := apperror.As(err)
-	logErrorWithCaller(context.Background(), appErr, err)
+	logErrorWithCaller(requestCtx, appErr, err)
 	JSON(w, appErr.HTTPStatus, errorBody{
-		Code:    appErr.Code,
-		Message: appErr.Message,
-		Data:    appErr.Data,
+		Code:      appErr.Code,
+		Message:   appErr.Message,
+		RequestID: chimiddleware.GetReqID(requestCtx),
+		Data:      appErr.Data,
 	})
 }
 
 type errorBody struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
-	Data    any    `json:"data,omitempty"`
+	Code      string `json:"code"`
+	Message   string `json:"message"`
+	RequestID string `json:"requestId,omitempty"`
+	Data      any    `json:"data,omitempty"`
 }
 
-func Respond(w http.ResponseWriter, status int, value any, err error) {
+func Respond(w http.ResponseWriter, status int, value any, err error, ctx ...context.Context) {
 	if err != nil {
-		AppError(w, err)
+		AppError(w, err, ctx...)
 		return
 	}
 
@@ -147,6 +160,14 @@ func logErrorWithCaller(ctx context.Context, appErr *apperror.Error, rawErr erro
 		slog.String("caller", funcName),
 		slog.Any("error", rawErr),
 	)
+
+	if requestID := chimiddleware.GetReqID(ctx); requestID != "" {
+		record.Add(slog.String("request_id", requestID))
+	}
+
+	if userID := requestctx.UserID(ctx); userID != "" {
+		record.Add(slog.String("user_id", userID))
+	}
 
 	_ = logger.Handler().Handle(ctx, record)
 }

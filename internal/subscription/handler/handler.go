@@ -35,17 +35,17 @@ func New(subscriptions *subscriptionUsecase.Service, verifier iap.Verifier, logg
 func (h *Handler) Entitlements(w http.ResponseWriter, r *http.Request) {
 	userID := strings.TrimSpace(appmiddleware.UserID(r.Context()))
 	if userID == "" {
-		httpresponse.AppError(w, apperror.ErrUnauthorized)
+		httpresponse.AppError(w, apperror.ErrUnauthorized, r.Context())
 		return
 	}
 
 	view, err := h.subscriptions.GetEntitlements(r.Context(), userID)
 	if err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
-	httpresponse.Respond(w, http.StatusOK, view, nil)
+	httpresponse.Respond(w, http.StatusOK, view, nil, r.Context())
 }
 
 // Plans serves the purchase catalogue. Prices are not included: the client reads
@@ -54,7 +54,7 @@ func (h *Handler) Entitlements(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) Plans(w http.ResponseWriter, r *http.Request) {
 	plans := h.subscriptions.ListPlans()
 
-	httpresponse.Respond(w, http.StatusOK, map[string]any{"plans": plans}, nil)
+	httpresponse.Respond(w, http.StatusOK, map[string]any{"plans": plans}, nil, r.Context())
 }
 
 // verifyRequest is the client's proof of purchase. The backend verifies it with
@@ -73,13 +73,13 @@ type verifyRequest struct {
 func (h *Handler) Verify(w http.ResponseWriter, r *http.Request) {
 	userID := strings.TrimSpace(appmiddleware.UserID(r.Context()))
 	if userID == "" {
-		httpresponse.AppError(w, apperror.ErrUnauthorized)
+		httpresponse.AppError(w, apperror.ErrUnauthorized, r.Context())
 		return
 	}
 
 	var request verifyRequest
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&request); err != nil {
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid JSON body"))
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid JSON body"), r.Context())
 		return
 	}
 
@@ -90,11 +90,11 @@ func (h *Handler) Verify(w http.ResponseWriter, r *http.Request) {
 		TransactionID: request.TransactionID,
 	})
 	if err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
-	httpresponse.Respond(w, http.StatusOK, view, nil)
+	httpresponse.Respond(w, http.StatusOK, view, nil, r.Context())
 }
 
 // webhookRequest is the provider-neutral envelope every store adapter
@@ -120,7 +120,7 @@ func (h *Handler) Webhook(w http.ResponseWriter, r *http.Request) {
 	provider := strings.TrimSpace(chi.URLParam(r, "provider"))
 	if provider == "" {
 		logger.WarnContext(r.Context(), "subscription webhook rejected: provider is missing")
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "provider is required"))
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "provider is required"), r.Context())
 		return
 	}
 
@@ -132,13 +132,13 @@ func (h *Handler) Webhook(w http.ResponseWriter, r *http.Request) {
 	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	if err != nil {
 		logger.WarnContext(r.Context(), "subscription webhook rejected: could not read request body", "error", err)
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "could not read request body"))
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "could not read request body"), r.Context())
 		return
 	}
 
 	if h.verifier == nil {
 		logger.ErrorContext(r.Context(), "subscription webhook rejected: verifier is not configured")
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInternal, "subscription verifier is not configured"))
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInternal, "subscription verifier is not configured"), r.Context())
 		return
 	}
 
@@ -152,20 +152,20 @@ func (h *Handler) Webhook(w http.ResponseWriter, r *http.Request) {
 			logger.WarnContext(r.Context(), "subscription webhook rejected: signature is invalid")
 		}
 
-		httpresponse.AppError(w, signatureError(err))
+		httpresponse.AppError(w, signatureError(err), r.Context())
 		return
 	}
 
 	request, err := normalizeWebhook(provider, body)
 	if err != nil {
 		logger.WarnContext(r.Context(), "subscription webhook rejected: body could not be normalised", "error", err)
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid webhook body"))
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid webhook body"), r.Context())
 		return
 	}
 
 	if strings.TrimSpace(request.EventID) == "" {
 		logger.WarnContext(r.Context(), "subscription webhook rejected: eventId is missing")
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "eventId is required"))
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "eventId is required"), r.Context())
 		return
 	}
 
@@ -173,7 +173,7 @@ func (h *Handler) Webhook(w http.ResponseWriter, r *http.Request) {
 
 	if strings.TrimSpace(request.EventType) == "" {
 		logger.WarnContext(r.Context(), "subscription webhook rejected: eventType is missing")
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "eventType is required"))
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "eventType is required"), r.Context())
 		return
 	}
 
@@ -185,7 +185,7 @@ func (h *Handler) Webhook(w http.ResponseWriter, r *http.Request) {
 		// The access log already records the 4xx/5xx status; this line says why,
 		// which is the part a status code cannot carry.
 		logger.ErrorContext(r.Context(), "subscription webhook failed to process", "error", err)
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 

@@ -21,21 +21,21 @@ func New(recap *usecase.Service) *Handler {
 func (h *Handler) GetWeeklyRecap(w http.ResponseWriter, r *http.Request) {
 	userID := appmiddleware.UserID(r.Context())
 	if strings.TrimSpace(userID) == "" {
-		httpresponse.AppError(w, apperror.ErrUnauthorized)
+		httpresponse.AppError(w, apperror.ErrUnauthorized, r.Context())
 		return
 	}
 
 	weekStart := r.URL.Query().Get("weekStart")
 	if strings.TrimSpace(weekStart) == "" {
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "weekStart query parameter is required"))
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "weekStart query parameter is required"), r.Context())
 		return
 	}
 
 	data, err := h.recap.GetWeeklyRecap(r.Context(), userID, weekStart)
 	if err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
-	httpresponse.Respond(w, http.StatusOK, data, nil)
+	httpresponse.Respond(w, http.StatusOK, data, nil, r.Context())
 }

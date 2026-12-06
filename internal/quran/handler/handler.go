@@ -30,24 +30,24 @@ func New(quran *usecase.Service) *Handler {
 
 func (h *Handler) Metadata(w http.ResponseWriter, r *http.Request) {
 	payload, err := h.quran.Metadata(r.Context())
-	httpresponse.Respond(w, http.StatusOK, payload, err)
+	httpresponse.Respond(w, http.StatusOK, payload, err, r.Context())
 }
 
 func (h *Handler) Chapters(w http.ResponseWriter, r *http.Request) {
 	payload, err := h.quran.Chapters(r.Context())
-	httpresponse.Respond(w, http.StatusOK, payload, err)
+	httpresponse.Respond(w, http.StatusOK, payload, err, r.Context())
 }
 
 func (h *Handler) VersesByChapter(w http.ResponseWriter, r *http.Request) {
 	chapter, ok := positiveInt(chi.URLParam(r, "chapter"))
 	if !ok {
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "chapter must be a positive integer"))
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "chapter must be a positive integer"), r.Context())
 		return
 	}
 
 	page, perPage, ok := versePaginationParams(r)
 	if !ok {
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "page must be positive and per_page must be between 1 and 50"))
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "page must be positive and per_page must be between 1 and 50"), r.Context())
 		return
 	}
 
@@ -55,7 +55,7 @@ func (h *Handler) VersesByChapter(w http.ResponseWriter, r *http.Request) {
 
 	payload, meta, err := h.quran.VersesByChapter(r.Context(), chapter, page, perPage, audioRecitationID)
 	if err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
@@ -65,33 +65,33 @@ func (h *Handler) VersesByChapter(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) VersesByJuz(w http.ResponseWriter, r *http.Request) {
 	juz, ok := positiveInt(chi.URLParam(r, "juz"))
 	if !ok {
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "juz must be a positive integer"))
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "juz must be a positive integer"), r.Context())
 		return
 	}
 
 	audioRecitationID := audioParam(r)
 
 	payload, err := h.quran.VersesByJuz(r.Context(), juz, audioRecitationID)
-	httpresponse.Respond(w, http.StatusOK, payload, err)
+	httpresponse.Respond(w, http.StatusOK, payload, err, r.Context())
 }
 
 func (h *Handler) VersesBySchedule(w http.ResponseWriter, r *http.Request) {
 	scheduleID := strings.TrimSpace(chi.URLParam(r, "id"))
 	if scheduleID == "" {
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "schedule id is required"))
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "schedule id is required"), r.Context())
 		return
 	}
 
 	userID := strings.TrimSpace(appmiddleware.UserID(r.Context()))
 	if userID == "" {
-		httpresponse.AppError(w, apperror.ErrUnauthorized)
+		httpresponse.AppError(w, apperror.ErrUnauthorized, r.Context())
 		return
 	}
 
 	audioRecitationID := audioParam(r)
 
 	payload, err := h.quran.VersesBySchedule(r.Context(), scheduleID, userID, audioRecitationID)
-	httpresponse.Respond(w, http.StatusOK, payload, err)
+	httpresponse.Respond(w, http.StatusOK, payload, err, r.Context())
 }
 
 // VersesByRelaySlot — GET /quran/groups/{groupId}/relay-slots/{slotId}/verses.
@@ -101,20 +101,20 @@ func (h *Handler) VersesByRelaySlot(w http.ResponseWriter, r *http.Request) {
 	groupID := strings.TrimSpace(chi.URLParam(r, "groupId"))
 	slotID := strings.TrimSpace(chi.URLParam(r, "slotId"))
 	if groupID == "" || slotID == "" {
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "group id and slot id are required"))
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "group id and slot id are required"), r.Context())
 		return
 	}
 
 	userID := strings.TrimSpace(appmiddleware.UserID(r.Context()))
 	if userID == "" {
-		httpresponse.AppError(w, apperror.ErrUnauthorized)
+		httpresponse.AppError(w, apperror.ErrUnauthorized, r.Context())
 		return
 	}
 
 	audioRecitationID := audioParam(r)
 
 	payload, err := h.quran.VersesByRelaySlot(r.Context(), groupID, slotID, userID, audioRecitationID)
-	httpresponse.Respond(w, http.StatusOK, payload, err)
+	httpresponse.Respond(w, http.StatusOK, payload, err, r.Context())
 }
 
 func (h *Handler) Recitations(w http.ResponseWriter, r *http.Request) {
@@ -122,13 +122,13 @@ func (h *Handler) Recitations(w http.ResponseWriter, r *http.Request) {
 
 	hasAyahAudio, ok := optionalBoolParam(r, "hasAyahAudio")
 	if !ok {
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "hasAyahAudio must be true or false"))
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "hasAyahAudio must be true or false"), r.Context())
 		return
 	}
 
 	hasChapterAudio, ok := optionalBoolParam(r, "hasChapterAudio")
 	if !ok {
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "hasChapterAudio must be true or false"))
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "hasChapterAudio must be true or false"), r.Context())
 		return
 	}
 
@@ -137,7 +137,7 @@ func (h *Handler) Recitations(w http.ResponseWriter, r *http.Request) {
 		HasAyahAudio:    hasAyahAudio,
 		HasChapterAudio: hasChapterAudio,
 	})
-	httpresponse.Respond(w, http.StatusOK, payload, err)
+	httpresponse.Respond(w, http.StatusOK, payload, err, r.Context())
 }
 
 func (h *Handler) ReciterChapters(w http.ResponseWriter, r *http.Request) {
@@ -147,12 +147,12 @@ func (h *Handler) ReciterChapters(w http.ResponseWriter, r *http.Request) {
 	}
 	recitationID, ok := positiveInt(param)
 	if !ok {
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "recitationId must be a positive integer"))
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "recitationId must be a positive integer"), r.Context())
 		return
 	}
 
 	payload, err := h.quran.ReciterChapters(r.Context(), recitationID)
-	httpresponse.Respond(w, http.StatusOK, payload, err)
+	httpresponse.Respond(w, http.StatusOK, payload, err, r.Context())
 }
 
 func (h *Handler) ChapterRecitation(w http.ResponseWriter, r *http.Request) {
@@ -162,18 +162,18 @@ func (h *Handler) ChapterRecitation(w http.ResponseWriter, r *http.Request) {
 	}
 	recitationID, ok := positiveInt(param)
 	if !ok {
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "recitationId must be a positive integer"))
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "recitationId must be a positive integer"), r.Context())
 		return
 	}
 
 	chapter, ok := positiveInt(chi.URLParam(r, "chapter"))
 	if !ok {
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "chapter must be a positive integer"))
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "chapter must be a positive integer"), r.Context())
 		return
 	}
 
 	payload, err := h.quran.ChapterRecitation(r.Context(), recitationID, chapter)
-	httpresponse.Respond(w, http.StatusOK, payload, err)
+	httpresponse.Respond(w, http.StatusOK, payload, err, r.Context())
 }
 
 func (h *Handler) AyahRecitation(w http.ResponseWriter, r *http.Request) {
@@ -183,7 +183,7 @@ func (h *Handler) AyahRecitation(w http.ResponseWriter, r *http.Request) {
 	}
 	recitationID, ok := positiveInt(param)
 	if !ok {
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "recitationId must be a positive integer"))
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "recitationId must be a positive integer"), r.Context())
 		return
 	}
 
@@ -192,12 +192,12 @@ func (h *Handler) AyahRecitation(w http.ResponseWriter, r *http.Request) {
 		verseKey = strings.TrimSpace(chi.URLParam(r, "verse_key"))
 	}
 	if verseKey == "" {
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "verseKey is required"))
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "verseKey is required"), r.Context())
 		return
 	}
 
 	payload, err := h.quran.AyahRecitation(r.Context(), recitationID, verseKey)
-	httpresponse.Respond(w, http.StatusOK, payload, err)
+	httpresponse.Respond(w, http.StatusOK, payload, err, r.Context())
 }
 
 // MushafPage — GET /quran/pages/{page}.
@@ -206,7 +206,7 @@ func (h *Handler) AyahRecitation(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) MushafPage(w http.ResponseWriter, r *http.Request) {
 	page, ok := positiveInt(chi.URLParam(r, "page"))
 	if !ok {
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "page must be a positive integer between 1 and 604"))
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "page must be a positive integer between 1 and 604"), r.Context())
 		return
 	}
 
@@ -214,7 +214,7 @@ func (h *Handler) MushafPage(w http.ResponseWriter, r *http.Request) {
 
 	payload, err := h.quran.MushafPage(r.Context(), page, audioRecitationID)
 	if err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
@@ -228,7 +228,7 @@ func (h *Handler) MushafPage(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) Tafsir(w http.ResponseWriter, r *http.Request) {
 	verseKey := strings.TrimSpace(chi.URLParam(r, "verseKey"))
 	if verseKey == "" {
-		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "verseKey is required"))
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "verseKey is required"), r.Context())
 		return
 	}
 
@@ -236,7 +236,7 @@ func (h *Handler) Tafsir(w http.ResponseWriter, r *http.Request) {
 
 	payload, err := h.quran.Tafsir(r.Context(), verseKey, source)
 	if err != nil {
-		httpresponse.AppError(w, err)
+		httpresponse.AppError(w, err, r.Context())
 		return
 	}
 
