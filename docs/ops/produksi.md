@@ -116,7 +116,23 @@ Kalau timer bawaan memakai `--standalone`, ubah `/etc/letsencrypt/renewal/<DOMAI
 
 ## 4. Deploy dari tag, rollback, dan migrasi
 
-`main` adalah trunk; `development` ditinggalkan. Deploy UAT dipicu tag; deploy produksi **tidak** — ia dijalankan manual dengan memilih tag yang sudah lolos UAT.
+`main` adalah trunk; `development` ditinggalkan. Deploy UAT punya dua jalur sesuai tahap pekerjaan; deploy produksi **tidak** menempel ke keduanya — ia dijalankan manual dengan memilih tag yang sudah lolos UAT.
+
+### Dua jalur UAT
+
+| Tahap | Cara | Nama image |
+|---|---|---|
+| Pengembangan: ada commit baru di `main` | **Deploy UAT** manual (`workflow_dispatch`), isi `ref` dengan `main` atau SHA commit lengkap 40 karakter (SHA pendek tidak dikenali `actions/checkout`) | `uat-<short sha>` |
+| Persiapan rilis: kode sudah beku | **Deploy UAT** manual dengan `ref` = tag `vX.Y.Z`, atau push tag itu | `uat-vX.Y.Z` |
+
+Nomor versi hanya dipakai pada jalur kedua. Selama masih ada commit baru, yang penting adalah kode yang mana, bukan nomornya — jadi percobaan harian tidak menghabiskan nomor rilis.
+
+Dua aturan yang membuat kedua jalur tidak saling menabrak:
+
+1. **Setelah tag rilis dibuat, jangan deploy UAT dari commit yang lebih baru** untuk keperluan menguji calon rilis itu. Commit setelah tag adalah isi rilis berikutnya; mencampurnya membuat yang Anda uji bukan yang akan naik.
+2. **Produksi hanya dari tag yang commit-nya sama dengan UAT terakhir.** Bukan "tag yang seharusnya sama", tetapi tag yang benar-benar sudah berjalan dan lolos uji di UAT.
+
+Keduanya juga berlaku untuk `ref` berupa commit: gate menolak commit yang bukan bagian dari `main`, jadi branch pekerjaan tidak bisa didorong ke UAT lewat jalur ini.
 
 - Pola tag: `vX.Y.Z` (mis. `v0.2.0`). Tag lain tidak lolos gate.
 - Tag hanya dibuat **CEO**, tidak pernah oleh agent atau workflow.
