@@ -1,0 +1,245 @@
+name: Deploy Production
+
+# Deploy produksi HANYA dari TAG, tidak pernah dari push branch. Tag dibuat
+# CEO; workflow ini hanya bereaksi pada tag yang sudah ada.
+#
+# Proteksi berlapis:
+#   1. gate: tag vX.Y.Z dan commit-nya bagian dari main.
+#   2. environment "production": pasang required reviewer di Settings →
+#      Environments, sehingga job deploy menunggu persetujuan manusia.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0   # butuh riwayat untuk membuktikan commit ada di main
+
+      - name: Pastikan dijalankan dari tag vX.Y.Z di main
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "tag '$tag' tidak cocok pola vX.Y.Z; deploy hanya dari tag rilis" >&2
+            exit 1
+          fi
+
+          exact="$(git describe --tags --exact-match 2>/dev/null || true)"
+          if [ "$exact" != "$tag" ]; then
+            echo "commit ini tidak bertag tepat $tag (terbaca: '${exact}')" >&2
+            exit 1
+          fi
+
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "commit $GITHUB_SHA bukan bagian dari main; rilis hanya dari main" >&2
+            exit 1
+          fi
+          echo "tag $tag valid dan commit bagian dari main"
+
+  build:
+    needs: gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ github.ref_name }}
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    # Required reviewer dipasang di environment ini. Jangan hapus: tanpa itu
+    # push tag langsung men-deploy ke produksi tanpa persetujuan.
+    environment: production
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Copy deploy file
+        uses: appleboy/scp-action@v1
+        with:
+          host: ${{ secrets.QURAFY_PROD_SERVER_HOST }}
+          port: ${{ secrets.QURAFY_PROD_SERVER_PORT }}
+          username: ${{ secrets.QURAFY_PROD_SERVER_USER }}
+          key: ${{ secrets.QURAFY_PROD_SERVER_SSH_RSA_KEY }}
+          # Hanya compose. nginx/default.conf dan .env produksi sengaja tidak
+          # ikut: keduanya berisi domain, sertifikat, dan rahasia yang dibuat
+          # manual di server. Menimpanya akan memutus TLS dan merusak kredensial.
+          source: "deploy/prod/docker-compose.yaml"
+          target: "/opt/qurafy/deploy/prod"
+          strip_components: 2
+
+      - name: Deploy Service to Server
+        uses: appleboy/ssh-action@v1
+        env:
+          NEW_TAG: "${{ github.ref_name }}"
+          # Bukan github.actor: PAT dipakai untuk login atas nama PEMILIK token.
+          GHCR_USER: dwidev
+          GHCR_TOKEN: ${{ secrets.GHCR_READ_TOKEN }}
+        with:
+          host: ${{ secrets.QURAFY_PROD_SERVER_HOST }}
+          port: ${{ secrets.QURAFY_PROD_SERVER_PORT }}
+          username: ${{ secrets.QURAFY_PROD_SERVER_USER }}
+          key: ${{ secrets.QURAFY_PROD_SERVER_SSH_RSA_KEY }}
+          envs: "NEW_TAG,GHCR_USER,GHCR_TOKEN"
+          script: |
+            set -euo pipefail
+            cd /opt/qurafy/deploy/prod
+
+            echo "=== [0/7] Authenticating to GHCR ==="
+            if [ -z "${GHCR_TOKEN:-}" ]; then
+                echo "ERROR: secret GHCR_READ_TOKEN kosong. Server tidak bisa menarik image private."
+                exit 1
+            fi
+            echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+
+            echo "=== [1/7] Storing Previous Stable Version ==="
+            PREV_TAG=$(grep '^IMAGE_TAG=' .env | cut -d '=' -f2)
+            echo "Previous Tag: $PREV_TAG"
+            echo "Target New Tag: $NEW_TAG"
+
+            if [ "$PREV_TAG" = "$NEW_TAG" ]; then
+                SAME_AS_PREVIOUS=true
+                echo "Catatan: versi berjalan sudah $NEW_TAG (re-run). Rollback tidak akan mengubah versi."
+            else
+                SAME_AS_PREVIOUS=false
+            fi
+
+            echo "=== [2/7] Automated Pre-Deploy Database Backup ==="
+            mkdir -p backups
+            BACKUP_FILE="backups/predeploy_${PREV_TAG}_$(date +%Y%m%d_%H%M%S).dump"
+            if docker ps -q -f name=qurafy-postgres | grep -q .; then
+                # Nama role dan database diambil dari environment container,
+                # bukan ditulis di sini: prod memakai role admin sendiri.
+                if ! docker exec qurafy-postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "$BACKUP_FILE"; then
+                    rm -f "$BACKUP_FILE"
+                    echo "ERROR: backup DB gagal — deploy dihentikan agar migrasi tidak jalan tanpa jaring pengaman"
+                    exit 1
+                fi
+                chmod 600 "$BACKUP_FILE"
+                echo "Backup: $BACKUP_FILE"
+                # Simpan 10 backup terakhir; sisanya dihapus berdasarkan waktu,
+                # bukan nama, karena nama memuat tag yang bisa tidak berurutan.
+                ls -1t backups/predeploy_*.dump 2>/dev/null | tail -n +11 | xargs -r rm -f
+            else
+                echo "Belum ada container postgres — lewati backup (deploy pertama)"
+            fi
+
+            echo "=== [3/7] Pulling New Docker Images ==="
+            sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$NEW_TAG/" .env
+            if ! docker compose pull api quran-sync; then
+                echo "CRITICAL: gagal menarik $NEW_TAG. Mengembalikan .env ke $PREV_TAG."
+                sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$PREV_TAG/" .env
+                exit 1
+            fi
+
+            echo "=== [4/7] Running Database Migrations ==="
+            if ! docker compose run --rm --no-deps api ./qurafy-migrator up; then
+                echo "CRITICAL: migrasi gagal. Mengembalikan .env ke $PREV_TAG."
+                sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$PREV_TAG/" .env
+                exit 1
+            fi
+
+            echo "=== [5/7] Deploying New API Container ==="
+            docker compose up -d --no-build api
+
+            echo "=== [6/7] Healthcheck Verification (API) ==="
+            HEALTHY=false
+            for i in {1..20}; do
+                STATUS=$(docker inspect --format='{{.State.Health.Status}}' qurafy-api 2>/dev/null || echo "not-found")
+                echo "Status ($i/20): $STATUS"
+
+                if [ "$STATUS" = "healthy" ]; then
+                    HEALTHY=true
+                    break
+                fi
+
+                if [ "$STATUS" = "unhealthy" ]; then
+                    docker logs --tail 100 qurafy-api || true
+                    break
+                fi
+
+                sleep 5
+            done
+
+            if [ "$HEALTHY" != true ]; then
+                if [ "$SAME_AS_PREVIOUS" = true ]; then
+                    echo "CRITICAL: healthcheck gagal pada $NEW_TAG, dan versi sebelumnya identik (re-run). Tidak ada rollback."
+                    docker compose ps
+                    docker logs --tail 100 qurafy-api || true
+                    exit 1
+                fi
+
+                echo "CRITICAL: healthcheck gagal. Rollback ke $PREV_TAG..."
+                docker compose ps
+                docker logs --tail 100 qurafy-api || true
+
+                sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$PREV_TAG/" .env
+                docker compose pull api quran-sync
+                docker compose up -d --no-build api quran-sync
+                echo "Rollback ke $PREV_TAG selesai"
+                exit 1
+            fi
+
+            echo "=== [7/7] Deploying Quran Sync Worker ==="
+            docker compose up -d --no-build quran-sync
+
+            SYNC_OK=false
+            for i in {1..6}; do
+                RUNNING=$(docker inspect --format='{{.State.Running}}' qurafy-quran-sync 2>/dev/null || echo "false")
+                if [ "$RUNNING" != "true" ]; then
+                    echo "Worker keluar — kemungkinan masalah konfigurasi atau kredensial."
+                    break
+                fi
+
+                if docker compose exec -T quran-sync ./qurafy-quran-sync -status >/dev/null 2>&1; then
+                    SYNC_OK=true
+                    break
+                fi
+
+                sleep 5
+            done
+
+            if [ "$SYNC_OK" != true ]; then
+                echo "CRITICAL: smoke test quran-sync gagal. Mengembalikan worker ke $PREV_TAG..."
+                docker logs --tail 100 qurafy-quran-sync || true
+
+                docker compose rm -sf quran-sync || true
+                sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$PREV_TAG/" .env
+                docker compose up -d --no-build quran-sync \
+                    && echo "Worker kembali di $PREV_TAG." \
+                    || echo "WARNING: worker tidak bisa dikembalikan ke $PREV_TAG; periksa manual."
+                sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$NEW_TAG/" .env
+                echo "API tetap di $NEW_TAG."
+                exit 1
+            fi
+
+            echo "=== Deployment Succeeded ==="

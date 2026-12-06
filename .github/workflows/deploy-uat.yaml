@@ -1,9 +1,11 @@
-name: Build UAT Image
+name: Deploy UAT
 
+# Deploy UAT hanya dari TAG, bukan dari push branch. Tag dibuat CEO, tidak
+# pernah oleh agent atau workflow. Pola sama dengan qurafy_app: vX.Y.Z, dan
+# commit yang ditag harus sudah menjadi bagian dari main.
 on:
   push:
-    branches:
-      - development
+    tags: ["v*"]
 
 permissions:
   contents: read
@@ -14,7 +16,41 @@ env:
   IMAGE_NAME: ${{ github.repository }}
 
 jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0   # butuh riwayat untuk membuktikan commit ada di main
+
+      - name: Pastikan dijalankan dari tag vX.Y.Z di main
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "tag '$tag' tidak cocok pola vX.Y.Z; deploy hanya dari tag rilis" >&2
+            exit 1
+          fi
+
+          # GITHUB_REF_NAME harus benar-benar tag di commit ini, bukan nama
+          # branch yang kebetulan mirip.
+          exact="$(git describe --tags --exact-match 2>/dev/null || true)"
+          if [ "$exact" != "$tag" ]; then
+            echo "commit ini tidak bertag tepat $tag (terbaca: '${exact}')" >&2
+            exit 1
+          fi
+
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "commit $GITHUB_SHA bukan bagian dari main; rilis hanya dari main" >&2
+            exit 1
+          fi
+          echo "tag $tag valid dan commit bagian dari main"
+
   build:
+    needs: gate
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -33,10 +69,13 @@ jobs:
           context: .
           push: true
           tags: |
-            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:uat-${{ github.sha }}
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:uat-${{ github.ref_name }}
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    # Environment terpisah supaya secret UAT tidak terbaca job lain dan
+    # riwayat deploy per lingkungan terlihat jelas.
+    environment: uat
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -55,7 +94,7 @@ jobs:
       - name: Deploy Service to Server
         uses: appleboy/ssh-action@v1
         env:
-          NEW_TAG: "uat-${{ github.sha }}"
+          NEW_TAG: "uat-${{ github.ref_name }}"
           # Bukan github.actor: PAT dipakai untuk login atas nama PEMILIK token,
           # bukan orang yang memicu workflow. Kalau aktornya kontributor lain,
           # login dengan username aktor akan ditolak walau tokennya valid.
