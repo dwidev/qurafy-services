@@ -249,57 +249,22 @@ Kalau deploy membawa migrasi tanpa `Down`, mengganti image tidak cukup: API lama
 
 ## 5. Backup dan uji restore
 
-### 5.1 Pemasangan sekali
+Runbook lengkap — latar belakang, konsep RPO/RTO, offsite Google Drive, retensi
+GFS, pemasangan, dan semua skenario restore — ada di
+[`backup-restore.md`](backup-restore.md).
 
-```bash
-sudo mkdir -p /var/backups/qurafy && sudo chown deploy:deploy /var/backups/qurafy
-sudo nano /etc/qurafy-backup.env
-```
+Ringkas:
 
-Isi:
+- **Harian 02.00 WIB**: dump database + global role + arsip konfigurasi, lalu
+  diunggah terenkripsi ke Google Drive (`restic` + `rclone`).
+- **Mingguan**: `restic forget --keep-daily 7 --keep-weekly 8 --keep-monthly 6 --prune`.
+- **Sebelum deploy**: workflow mengambil dump `pg_dump -Fc` sendiri.
+- **Uji restore bulanan**: `scripts/backup-db.sh restore-test` dan
+  `restore-offsite`; kuartalan di mesin lain.
+- Backup belum dianggap ada sampai restore dari Drive pernah lulus.
 
-```
-BACKUP_DIR=/var/backups/qurafy
-RETENTION_DAYS=7
-OFFSITE_REMOTE=
-```
-
-Salinan keluar server wajib. Penyedia belum dipilih; `rclone` mendukung hampir semua object storage:
-
-```bash
-sudo apt-get install -y rclone
-rclone config          # buat remote, mis. "s3" atau "gdrive"
-# isi OFFSITE_REMOTE di /etc/qurafy-backup.env, contoh: OFFSITE_REMOTE=s3:qurafy-backup
-```
-
-Cron harian 02:00 WIB:
-
-```bash
-crontab -e
-# 0 2 * * * set -a; . /etc/qurafy-backup.env; set +a; /opt/qurafy/scripts/backup-db.sh backup >> /var/log/qurafy-backup.log 2>&1
-```
-
-### 5.2 Uji restore
-
-Setelah backup pertama, sebulan sekali, dan sebelum deploy besar:
-
-```bash
-/opt/qurafy/scripts/backup-db.sh restore-test
-```
-
-Script membuat database sementara, me-restore dump terbaru ke sana, memastikan tabel `users` dan riwayat migrasi ada, lalu menghapus database sementara. Database produksi tidak disentuh.
-
-Kalau `OFFSITE_REMOTE` kosong, script tetap jalan tetapi berperingatan — backup yang belum pernah direstore dan belum disalin keluar bukan backup.
-
-### 5.3 Restore manual ke database baru
-
-```bash
-cd /opt/qurafy/deploy/prod
-docker compose exec -T db sh -c 'createdb -U "$POSTGRES_USER" qurafy_restore'
-docker compose exec -T db sh -c 'pg_restore -U "$POSTGRES_USER" -d qurafy_restore --no-owner --exit-on-error' \
-  < /var/backups/qurafy/qurafy-<stamp>.dump
-# verifikasi isi, lalu arahkan DATABASE_URL ke qurafy_restore dan restart api
-```
+Jangan memasang cron skema baru sebelum script `backup-db.sh` versi lengkap
+mendarat (lihat status di `backup-restore.md` §15).
 
 ---
 
