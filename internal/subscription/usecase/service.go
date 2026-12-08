@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -267,6 +268,7 @@ func limitsView(tier entitlement.Tier) entity.PauseLimits {
 }
 
 type WebhookPayload struct {
+	ProductID             *string    `json:"productId"`
 	ProviderSubID         *string    `json:"providerSubId"`
 	OriginalTransactionID *string    `json:"originalTransactionId"`
 	UserID                *string    `json:"userId"`
@@ -298,6 +300,32 @@ func (s *Service) ProcessWebhookEvent(ctx context.Context, provider, eventID, ev
 	// is — and the store's retry would then be absorbed as a duplicate.
 	if s.tx == nil {
 		return fmt.Errorf("transaction runner is not configured")
+	}
+
+	var payload WebhookPayload
+	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
+		return fmt.Errorf("decode webhook payload: %w", err)
+	}
+
+	// The reader is resolved from the ledger, never from the payload. A
+	// payload's userId is attacker-controlled if a signature ever leaks, so it
+	// is ignored (SEC-WHK-1). The purchase token or original transaction id
+	// names the subscription the store is talking about.
+	userID, err := s.resolveWebhookUser(ctx, entity.Provider(provider), payload)
+	if err != nil {
+		return err
+	}
+
+	// Play RTDN carries no expiry or trustworthy state of its own. Fetch the
+	// authoritative subscription before writing anything; a store outage must
+	// roll the event back so Pub/Sub retries and the stored expiry is untouched.
+	var playReceipt *iap.Receipt
+	playFetchHandled := false
+	if provider == iap.ProviderPlayStore {
+		playReceipt, playFetchHandled, err = s.fetchPlayNotification(ctx, eventID, payload)
+		if err != nil {
+			return err
+		}
 	}
 
 	txn, err := s.tx.BeginTx(ctx)
@@ -336,36 +364,29 @@ func (s *Service) ProcessWebhookEvent(ctx context.Context, provider, eventID, ev
 		return txn.Commit(ctx)
 	}
 
-	var payload WebhookPayload
-	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
-		return fmt.Errorf("decode webhook payload: %w", err)
+	if playFetchHandled && playReceipt == nil {
+		// Play is configured and refused the token. Do not fall back to the
+		// event type: an untrusted payload must not write an entitlement. The
+		// event is recorded for audit; the token stays as it was.
+		s.logger.WarnContext(ctx, "play notification could not be resolved; ledger left unchanged",
+			"event_id", eventID, "event_type", eventType)
+
+		return txn.Commit(ctx)
 	}
 
-	// The reader is resolved from the ledger, never from the payload. A
-	// payload's userId is attacker-controlled if a signature ever leaks, so it
-	// is ignored (SEC-WHK-1). The purchase token or original transaction id
-	// names the subscription the store is talking about.
-	userID, err := s.resolveWebhookUser(ctx, entity.Provider(provider), payload)
-	if err != nil {
-		return err
-	}
 	if userID == "" {
 		// No row matches this transaction: a webhook for a subscription we never
-		// verified. It is recorded (the event row above) for audit, but nothing
-		// is granted. Returning nil keeps the store from retrying forever.
+		// verified. The store call above may already have acknowledged the
+		// purchase; the event is recorded for audit, and the client's verify will
+		// write the entitlement with the user.
 		s.logger.WarnContext(ctx, "subscription webhook has no matching subscription",
 			"provider", provider, "event_id", eventID, "event_type", eventType)
 
 		return txn.Commit(ctx)
 	}
 
-	status, tier, err := mapWebhookState(eventType, payload)
+	status, tier, err := s.webhookState(eventType, payload, playReceipt)
 	if err != nil {
-		// An unrecognised event type is the failure that used to vanish: the
-		// event was recorded and the reader left unchanged with no trace. It is
-		// logged at warn so a store adding an event type we do not map is
-		// visible rather than silent. The event row still rolls back, so the
-		// store's retry is not lost.
 		s.logger.WarnContext(ctx, "subscription webhook event type is not mapped",
 			"provider", provider,
 			"event_id", eventID,
@@ -376,40 +397,70 @@ func (s *Service) ProcessWebhookEvent(ctx context.Context, provider, eventID, ev
 	}
 
 	startedAt := s.now()
-	if payload.StartedAt != nil && !payload.StartedAt.IsZero() {
-		startedAt = *payload.StartedAt
-	}
-
-	var cancelAtPeriodEnd bool
-	if payload.CancelAtPeriodEnd != nil {
-		cancelAtPeriodEnd = *payload.CancelAtPeriodEnd
-	}
-
-	environment := "production"
-	if payload.Environment != nil && strings.TrimSpace(*payload.Environment) != "" {
-		environment = strings.TrimSpace(*payload.Environment)
-	}
-
 	expiresAt := payload.ExpiresAt
-	if expiresAt == nil && payload.ExpiresDate != nil && *payload.ExpiresDate > 0 {
-		value := time.UnixMilli(*payload.ExpiresDate)
-		expiresAt = &value
+	cancelAtPeriodEnd := false
+	environment := "production"
+	originalTransactionID := payload.OriginalTransactionID
+	providerSubID := payload.ProviderSubID
+
+	if playReceipt != nil {
+		startedAt = playReceipt.PurchasedAt
+		if startedAt.IsZero() {
+			startedAt = s.now()
+		}
+
+		expiresAt = playReceipt.ExpiresAt
+		cancelAtPeriodEnd = !playReceipt.AutoRenewing
+		environment = receiptEnvironment(playReceipt.Environment)
+		originalTransactionID = originalTransactionIDFor(playReceipt)
+		providerSubID = providerSubIDFor(playReceipt)
+	} else {
+		if payload.StartedAt != nil && !payload.StartedAt.IsZero() {
+			startedAt = *payload.StartedAt
+		}
+
+		if payload.CancelAtPeriodEnd != nil {
+			cancelAtPeriodEnd = *payload.CancelAtPeriodEnd
+		}
+
+		if payload.Environment != nil && strings.TrimSpace(*payload.Environment) != "" {
+			environment = strings.TrimSpace(*payload.Environment)
+		}
+
+		if expiresAt == nil && payload.ExpiresDate != nil && *payload.ExpiresDate > 0 {
+			value := time.UnixMilli(*payload.ExpiresDate)
+			expiresAt = &value
+		}
 	}
 
-	_, err = stx.UpsertByProviderSubID(ctx, entity.Subscription{
+	sub := entity.Subscription{
 		UserID:                userID,
 		Tier:                  tier,
 		Status:                status,
 		Provider:              entity.Provider(provider),
-		ProviderSubID:         payload.ProviderSubID,
-		OriginalTransactionID: payload.OriginalTransactionID,
+		ProviderSubID:         providerSubID,
+		OriginalTransactionID: originalTransactionID,
 		StartedAt:             startedAt,
 		ExpiresAt:             expiresAt,
 		CancelAtPeriodEnd:     cancelAtPeriodEnd,
 		Environment:           environment,
-	})
-	if err != nil {
+	}
+
+	if playReceipt != nil {
+		sub.LinkedPurchaseToken = linkedPurchaseToken(*playReceipt)
+	}
+
+	if _, err := stx.UpsertByProviderSubID(ctx, sub); err != nil {
 		return err
+	}
+
+	if playReceipt != nil {
+		linked := strings.TrimSpace(playReceipt.LinkedPurchaseToken)
+		if linked != "" && linked != strings.TrimSpace(playReceipt.PurchaseToken) {
+			if err := s.expireLinkedSubscription(ctx, stx, entity.Provider(provider), linked, s.now()); err != nil {
+				return err
+			}
+		}
 	}
 
 	if err := txn.Commit(ctx); err != nil {
@@ -430,6 +481,86 @@ func (s *Service) ProcessWebhookEvent(ctx context.Context, provider, eventID, ev
 	)
 
 	return nil
+}
+
+// fetchPlayNotification asks Play for the current state of the token in an RTDN.
+// It returns nil when the provider is not configured (development/HMAC path), so
+// the legacy payload mapping still works there. A store outage is returned so the
+// caller rolls the event back and Pub/Sub retries without touching the ledger.
+// fetchPlayNotification returns (receipt, handled, error). handled is false when
+// Play is not configured or the notification has no token, in which case the
+// legacy payload mapping is safe for development. handled is true when Play was
+// asked: receipt nil then means the ledger must not be changed.
+func (s *Service) fetchPlayNotification(ctx context.Context, eventID string, payload WebhookPayload) (*iap.Receipt, bool, error) {
+	client := s.storeClients[iap.ProviderPlayStore]
+	if client == nil {
+		return nil, false, nil
+	}
+
+	token := ""
+	if payload.ProviderSubID != nil {
+		token = strings.TrimSpace(*payload.ProviderSubID)
+	}
+	if token == "" {
+		// A test notification carries no token.
+		return nil, false, nil
+	}
+
+	productID := ""
+	if payload.ProductID != nil {
+		productID = strings.TrimSpace(*payload.ProductID)
+	}
+
+	receipt, err := client.VerifyReceipt(ctx, iap.ReceiptQuery{
+		Provider:      iap.ProviderPlayStore,
+		ProductID:     productID,
+		PurchaseToken: token,
+	})
+	if err != nil {
+		if errors.Is(err, iap.ErrStoreUnavailable) {
+			return nil, true, fmt.Errorf("fetch play subscription for notification: %w", err)
+		}
+
+		s.logger.WarnContext(ctx, "play notification receipt was rejected",
+			"event_id", eventID, "error", err)
+
+		return nil, true, nil
+	}
+
+	if receipt.AckPending {
+		s.logger.WarnContext(ctx, "play notification needs another acknowledgement",
+			"event_id", eventID, "product_id", receipt.ProductID)
+	}
+
+	return &receipt, true, nil
+}
+
+// webhookState prefers the authoritative Play state. Revocation/refund events
+// are the exception: Play may still report the subscription active while the
+// refund is being processed, so the event's own status wins.
+func (s *Service) webhookState(eventType string, payload WebhookPayload, receipt *iap.Receipt) (entity.Status, entity.Tier, error) {
+	normalized := strings.ToLower(strings.TrimSpace(eventType))
+	if receipt != nil {
+		switch normalized {
+		case "revoked", "revoke", "subscription_revoked":
+			return entity.StatusRevoked, entity.TierPro, nil
+		case "refund", "refunded", "subscription_refunded":
+			return entity.StatusRefunded, entity.TierPro, nil
+		default:
+			status, tier := stateFromReceipt(*receipt, s.now())
+			return status, tier, nil
+		}
+	}
+
+	return mapWebhookState(eventType, payload)
+}
+
+func providerSubIDFor(receipt *iap.Receipt) *string {
+	return providerSubID(*receipt)
+}
+
+func originalTransactionIDFor(receipt *iap.Receipt) *string {
+	return originalTransactionID(*receipt)
 }
 
 func mapWebhookState(eventType string, payload WebhookPayload) (entity.Status, entity.Tier, error) {

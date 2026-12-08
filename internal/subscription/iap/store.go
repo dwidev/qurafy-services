@@ -30,6 +30,22 @@ type ReceiptQuery struct {
 	TransactionID string
 }
 
+// State is the store-neutral subscription state. It exists so the usecase can
+// decide entitlement from the store's state rather than from the expiry alone:
+// ON_HOLD and PAUSED are not entitled even with a future expiry, while CANCELED
+// keeps access until the period ends.
+type State string
+
+const (
+	StateActive   State = "active"
+	StateGrace    State = "grace"
+	StateOnHold   State = "on_hold"
+	StatePaused   State = "paused"
+	StateExpired  State = "expired"
+	StateCanceled State = "canceled"
+	StatePending  State = "pending"
+)
+
 // Receipt is the canonical, store-neutral result of a successful verification.
 // It is what the subscription domain writes from, so it must not leak any
 // store-specific shape.
@@ -45,6 +61,16 @@ type Receipt struct {
 	ExpiresAt     *time.Time
 	Environment   string // "production" | "sandbox"
 	AutoRenewing  bool
+	// State is the store's subscription state. Empty for stores that do not
+	// expose one; the usecase then falls back to the expiry.
+	State State
+	// LinkedPurchaseToken is the previous Play token when this purchase is an
+	// upgrade/downgrade of an existing subscription.
+	LinkedPurchaseToken string
+	// AckPending reports that Play still needs an acknowledgement: the ack call
+	// failed, but the purchase is real and must be recorded so the reader is
+	// not charged for nothing. The next verify/RTDN retries it.
+	AckPending bool
 }
 
 // StoreClient verifies a purchase against a real store. One implementation per

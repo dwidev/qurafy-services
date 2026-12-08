@@ -63,9 +63,10 @@ type Config struct {
 	IAPRequiredProviders []string
 
 	// Google Play server-side verification.
-	PlayPackageName        string
-	PlayServiceAccountJSON string
-	PlayPubSubAudience     string
+	PlayPackageName          string
+	PlayServiceAccountJSON   string
+	PlayPubSubAudience       string
+	PlayPubSubServiceAccount string
 
 	// App Store server-side verification.
 	AppleBundleID    string
@@ -169,6 +170,7 @@ func Load() (Config, error) {
 	playPackageName := optionalEnv("PLAY_PACKAGE_NAME")
 	playServiceAccountJSON := optionalEnv("PLAY_SERVICE_ACCOUNT_JSON")
 	playPubSubAudience := optionalEnv("PLAY_PUBSUB_AUDIENCE")
+	playPubSubServiceAccount := optionalEnv("PLAY_PUBSUB_SERVICE_ACCOUNT")
 
 	appleBundleID := optionalEnv("APPLE_BUNDLE_ID")
 	appleIssuerID := optionalEnv("APPLE_ISSUER_ID")
@@ -217,7 +219,7 @@ func Load() (Config, error) {
 	// A provider named as required with no secret would start the process and
 	// then reject every notification from it, which looks like the store being
 	// down. Fail at startup with the missing secret named.
-	problems = collect(problems, validateIAPSecrets(iapRequiredProviders, map[string]string{
+	problems = collect(problems, validateIAPSecrets(iapRequiredProviders, iapAllowHMAC, map[string]string{
 		"play_store": playStoreWebhookSecret,
 		"app_store":  appStoreWebhookSecret,
 	}))
@@ -226,12 +228,14 @@ func Load() (Config, error) {
 	// purchase can never be verified. This is what turns the store integration
 	// on; leaving it unset keeps the provider off rather than half-wired.
 	problems = collect(problems, validateIAPCredentials(iapRequiredProviders, iapCredentials{
-		playPackageName:        playPackageName,
-		playServiceAccountJSON: playServiceAccountJSON,
-		appleBundleID:          appleBundleID,
-		appleIssuerID:          appleIssuerID,
-		appleKeyID:             appleKeyID,
-		applePrivateKey:        applePrivateKey,
+		playPackageName:          playPackageName,
+		playServiceAccountJSON:   playServiceAccountJSON,
+		playPubSubAudience:       playPubSubAudience,
+		playPubSubServiceAccount: playPubSubServiceAccount,
+		appleBundleID:            appleBundleID,
+		appleIssuerID:            appleIssuerID,
+		appleKeyID:               appleKeyID,
+		applePrivateKey:          applePrivateKey,
 	}))
 
 	// The interim HMAC verifier must never be the guard in production: it is a
@@ -273,9 +277,10 @@ func Load() (Config, error) {
 		AppStoreWebhookSecret:  appStoreWebhookSecret,
 		IAPRequiredProviders:   iapRequiredProviders,
 
-		PlayPackageName:        playPackageName,
-		PlayServiceAccountJSON: playServiceAccountJSON,
-		PlayPubSubAudience:     playPubSubAudience,
+		PlayPackageName:          playPackageName,
+		PlayServiceAccountJSON:   playServiceAccountJSON,
+		PlayPubSubAudience:       playPubSubAudience,
+		PlayPubSubServiceAccount: playPubSubServiceAccount,
 
 		AppleBundleID:    appleBundleID,
 		AppleIssuerID:    appleIssuerID,
@@ -505,7 +510,13 @@ func optionalList(key string) []string {
 // required provider without a secret is a deployment that starts and then
 // silently rejects every real notification, so it is rejected at startup with
 // the missing key named.
-func validateIAPSecrets(required []string, secrets map[string]string) error {
+func validateIAPSecrets(required []string, allowHMAC bool, secrets map[string]string) error {
+	if !allowHMAC {
+		// OIDC/Store-signed notifications need no shared secret. The legacy
+		// HMAC path is the only reason to demand one.
+		return nil
+	}
+
 	envKey := map[string]string{
 		"play_store": "PLAY_STORE_WEBHOOK_SECRET",
 		"app_store":  "APP_STORE_WEBHOOK_SECRET",
@@ -618,12 +629,14 @@ func optionalSecondsDefault(key string, fallback time.Duration) time.Duration {
 // server-side. It is a struct rather than a map so a missing field is a compile
 // error at the call site, not a silently empty lookup.
 type iapCredentials struct {
-	playPackageName        string
-	playServiceAccountJSON string
-	appleBundleID          string
-	appleIssuerID          string
-	appleKeyID             string
-	applePrivateKey        string
+	playPackageName          string
+	playServiceAccountJSON   string
+	playPubSubAudience       string
+	playPubSubServiceAccount string
+	appleBundleID            string
+	appleIssuerID            string
+	appleKeyID               string
+	applePrivateKey          string
 }
 
 // validateIAPCredentials requires the server-side credentials for every provider
@@ -634,8 +647,10 @@ func validateIAPCredentials(required []string, creds iapCredentials) error {
 		switch provider {
 		case "play_store":
 			missing := firstMissing(map[string]string{
-				"PLAY_PACKAGE_NAME":         creds.playPackageName,
-				"PLAY_SERVICE_ACCOUNT_JSON": creds.playServiceAccountJSON,
+				"PLAY_PACKAGE_NAME":           creds.playPackageName,
+				"PLAY_SERVICE_ACCOUNT_JSON":   creds.playServiceAccountJSON,
+				"PLAY_PUBSUB_AUDIENCE":        creds.playPubSubAudience,
+				"PLAY_PUBSUB_SERVICE_ACCOUNT": creds.playPubSubServiceAccount,
 			})
 			if missing != "" {
 				return fmt.Errorf("%s is required when IAP_REQUIRED_PROVIDERS includes %q", missing, provider)

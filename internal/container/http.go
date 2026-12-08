@@ -114,8 +114,12 @@ func buildStoreClients(cfg appconfig.Config) map[string]iap.StoreClient {
 func buildIAPVerifier(cfg appconfig.Config) iap.Verifier {
 	verifiers := make(map[string]iap.Verifier)
 
-	if cfg.PlayPubSubAudience != "" {
-		verifiers[iap.ProviderPlayStore] = iap.NewPlayOIDCVerifier(cfg.PlayPubSubAudience, cfg.PlayPackageName)
+	if cfg.PlayPubSubAudience != "" && cfg.PlayPubSubServiceAccount != "" && cfg.PlayPackageName != "" {
+		verifiers[iap.ProviderPlayStore] = iap.NewPlayOIDCVerifier(
+			cfg.PlayPubSubAudience,
+			cfg.PlayPackageName,
+			cfg.PlayPubSubServiceAccount,
+		)
 	}
 
 	if cfg.AppleRootCAsPEM != "" {

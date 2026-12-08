@@ -7331,7 +7331,7 @@ _(Catatan: `limits` disertakan pada **kedua** tier — pengguna Free pun menerim
 
 **Alur verifikasi (toko asli):** verifikasi dilakukan **sebelum** body diubah menjadi entitlement, sehingga permintaan yang tidak lolos tidak pernah menyentuh langganan.
 
-- **Google Play:** RTDN datang sebagai **Pub/Sub push**. Server memverifikasi **OIDC token** pada header `Authorization: Bearer <id_token>` terhadap audience `PLAY_PUBSUB_AUDIENCE` (diverifikasi ke Google), lalu membuka amplop Pub/Sub (`message.data`, base64) menjadi Developer Notification.
+- **Google Play:** RTDN datang sebagai **Pub/Sub push**. Server memverifikasi **OIDC token** pada header `Authorization: Bearer <id_token>` terhadap audience `PLAY_PUBSUB_AUDIENCE` dan memastikan klaim `email`/`email_verified` cocok dengan `PLAY_PUBSUB_SERVICE_ACCOUNT` (diverifikasi ke Google). Setelah itu amplop Pub/Sub (`message.data`, base64) dibuka menjadi Developer Notification; state dan expiry diambil ulang dari Play (`purchases.subscriptionsv2.get`) sebelum ledger ditulis, sehingga event tanpa expiry tidak bisa memberi Pro permanen.
 - **Apple App Store:** App Store Server Notifications **V2**. Body berisi `signedPayload` (JWS). Server memverifikasi rantai sertifikat (`x5c`) terhadap root Apple (`APPLE_ROOT_CA_PEM`) dan tanda tangan ES256-nya.
 - **Development:** bila `IAP_ALLOW_HMAC=true` (hanya build dev) dan kredensial toko belum ada, guard HMAC interim dipakai: header `X-Qurafy-Signature` berisi digest HMAC-SHA256 (hex huruf kecil) dari **raw body** dengan `PLAY_STORE_WEBHOOK_SECRET` / `APP_STORE_WEBHOOK_SECRET`. Guard ini **ditolak** saat start pada build produksi.
 

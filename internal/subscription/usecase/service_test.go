@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"qurafy-services/internal/subscription/entity"
+	"qurafy-services/internal/subscription/iap"
 	subscriptionrepo "qurafy-services/internal/subscription/repository"
 	"qurafy-services/internal/subscription/usecase"
 	"qurafy-services/pkg/database"
@@ -701,4 +702,125 @@ func TestService_GrantPro(t *testing.T) {
 			t.Fatal("expected an error when no transaction runner is wired")
 		}
 	})
+}
+
+// Play RTDN must use the subscription state Play returns now, not the event
+// type alone. The stored expiry must come from the store and stay put when the
+// state does not grant access.
+func TestService_PlayWebhookUsesPlayState(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 10, 2, 8, 0, 0, 0, time.UTC)
+	future := now.Add(20 * 24 * time.Hour)
+	past := now.Add(-time.Hour)
+
+	cases := []struct {
+		name       string
+		state      iap.State
+		expiry     *time.Time
+		wantStatus entity.Status
+		wantActive bool
+	}{
+		{"active future stays active", iap.StateActive, &future, entity.StatusActive, true},
+		{"active past is expired", iap.StateActive, &past, entity.StatusExpired, false},
+		{"canceled future keeps access", iap.StateCanceled, &future, entity.StatusActive, true},
+		{"canceled past is expired", iap.StateCanceled, &past, entity.StatusExpired, false},
+		{"grace future is grace", iap.StateGrace, &future, entity.StatusGrace, true},
+		{"grace past is expired", iap.StateGrace, &past, entity.StatusExpired, false},
+		{"on hold is not entitled", iap.StateOnHold, &future, entity.StatusExpired, false},
+		{"paused is not entitled", iap.StatePaused, &future, entity.StatusExpired, false},
+		{"expired is expired", iap.StateExpired, &past, entity.StatusExpired, false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := newMemorySubRepo()
+			token := "token-state"
+			subID := token
+			productID := entity.PlayProductMonthly
+			repo.latestSubs["user-state"] = entity.Subscription{
+				UserID:        "user-state",
+				Tier:          entity.TierPro,
+				Status:        entity.StatusActive,
+				Provider:      entity.ProviderPlayStore,
+				ProviderSubID: &subID,
+			}
+
+			client := &fakeStoreClient{receipt: iap.Receipt{
+				Provider:              iap.ProviderPlayStore,
+				ProductID:             productID,
+				PurchaseToken:         token,
+				TransactionID:         token,
+				OriginalTransactionID: token,
+				ExpiresAt:             tc.expiry,
+				State:                 tc.state,
+				AutoRenewing:          tc.state == iap.StateActive,
+				Environment:           "production",
+			}}
+
+			svc := newWebhookService(repo, nil, false).
+				WithClock(func() time.Time { return now }).
+				WithStoreClients(map[string]iap.StoreClient{"play_store": client})
+
+			raw, _ := json.Marshal(usecase.WebhookPayload{
+				ProviderSubID: &token,
+				ProductID:     &productID,
+			})
+
+			if err := svc.ProcessWebhookEvent(ctx, "play_store", "evt-"+tc.name, "subscription_"+tc.name, raw); err != nil {
+				t.Fatalf("ProcessWebhookEvent: %v", err)
+			}
+
+			sub := repo.latestSubs["user-state"]
+			if sub.Status != tc.wantStatus {
+				t.Errorf("status = %q, want %q", sub.Status, tc.wantStatus)
+			}
+
+			_, active := repo.activeSubs["user-state"]
+			if active != tc.wantActive {
+				t.Errorf("active = %v, want %v", active, tc.wantActive)
+			}
+
+			if tc.expiry != nil && (sub.ExpiresAt == nil || !sub.ExpiresAt.Equal(*tc.expiry)) {
+				t.Errorf("expiry = %v, want %v", sub.ExpiresAt, tc.expiry)
+			}
+		})
+	}
+}
+
+func TestService_PlayWebhookKeepsExpiryWhenFetchFails(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 10, 2, 8, 0, 0, 0, time.UTC)
+	future := now.Add(20 * 24 * time.Hour)
+	token := "token-outage"
+	subID := token
+
+	repo := newMemorySubRepo()
+	repo.latestSubs["user-outage"] = entity.Subscription{
+		UserID:        "user-outage",
+		Tier:          entity.TierPro,
+		Status:        entity.StatusActive,
+		Provider:      entity.ProviderPlayStore,
+		ProviderSubID: &subID,
+		ExpiresAt:     &future,
+	}
+
+	svc := newWebhookService(repo, nil, false).
+		WithClock(func() time.Time { return now }).
+		WithStoreClients(map[string]iap.StoreClient{
+			"play_store": &fakeStoreClient{err: iap.ErrStoreUnavailable},
+		})
+
+	raw, _ := json.Marshal(usecase.WebhookPayload{ProviderSubID: &token})
+	err := svc.ProcessWebhookEvent(ctx, "play_store", "evt-outage", "subscription_renewed", raw)
+	if err == nil {
+		t.Fatal("expected a store outage to surface so Pub/Sub retries")
+	}
+
+	if len(repo.upsertCalled) != 0 {
+		t.Errorf("store outage must not write a subscription, got %d", len(repo.upsertCalled))
+	}
+
+	if _, exists := repo.events["evt-outage"]; exists {
+		t.Error("the event must roll back so the retry is not absorbed as a duplicate")
+	}
 }
