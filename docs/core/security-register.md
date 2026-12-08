@@ -182,7 +182,7 @@ Attacker yang memanggil `POST /tracker/khatam/schedules/{id}/complete` dengan `{
 1. Verifikasi store nyata menggantikan HMAC: `internal/subscription/iap/play.go` (Google Play Developer API `purchases.subscriptionsv2.get` + acknowledge) dan `internal/subscription/iap/apple.go` (App Store Server API + JWS).
 2. Endpoint klien → server untuk merekam pemetaan: `POST /api/v1/subscriptions/verify` (`VerifyPurchase`) menulis baris `subscriptions` dan `iap_verifications` dalam satu transaksi, dengan identitas diambil dari sesi login (bukan payload).
 3. Webhook **tidak lagi** menurunkan `userId` dari payload: `resolveWebhookUser` mencari baris langganan lewat `providerSubId` (Play purchase token) atau `originalTransactionId` (Apple/perpanjangan Play). Payload `userId` hanya dipakai sebagai jalan terakhir untuk grant dev.
-4. Verifier webhook asli: OIDC Google untuk Pub/Sub push Play (`PLAY_PUBSUB_AUDIENCE`) dan rantai sertifikat JWS Apple (`APPLE_ROOT_CA_PEM`). Guard HMAC interim hanya hidup saat `IAP_ALLOW_HMAC=true`, dan **ditolak saat start pada build produksi** (`validateNoHMACInProduction`).
+4. Verifier webhook asli: OIDC Google untuk Pub/Sub push Play (`PLAY_PUBSUB_AUDIENCE` + email `PLAY_PUBSUB_SERVICE_ACCOUNT`) dan rantai sertifikat JWS Apple (`APPLE_ROOT_CA_PEM`). Guard HMAC interim hanya hidup saat `IAP_ALLOW_HMAC=true`, dan **ditolak saat start pada build produksi** (`validateNoHMACInProduction`).
 5. Token/signature tetap tidak pernah masuk log; `iap_verifications` menyimpan `request_hash`, bukan token mentah.
 
 **Sisa (opsional).** Rotasi secret webhook setelah go-live, dan pembatasan endpoint webhook ke IP/provider dikenal bila memungkinkan.

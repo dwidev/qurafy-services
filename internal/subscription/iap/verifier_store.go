@@ -61,6 +61,10 @@ type PlayOIDCVerifier struct {
 	// the developer notification's packageName is bound here. Empty disables the
 	// check, which only the tests do.
 	packageName string
+	// serviceAccount is the email of the Pub/Sub push service account. Audience
+	// alone is not proof of the sender: any Google service account can mint an
+	// ID token for an arbitrary audience. The email claim is bound here.
+	serviceAccount string
 	// validate is the seam to Google's token verifier, swapped in tests.
 	validate func(ctx context.Context, token, audience string) error
 }
@@ -69,18 +73,19 @@ type PlayOIDCVerifier struct {
 // fully qualified endpoint URL Pub/Sub was configured with). packageName is the
 // app's Play package; a non-empty value makes the verifier reject an RTDN for
 // another package.
-func NewPlayOIDCVerifier(audience, packageName string) *PlayOIDCVerifier {
+func NewPlayOIDCVerifier(audience, packageName, serviceAccount string) *PlayOIDCVerifier {
 	return &PlayOIDCVerifier{
-		audience:    strings.TrimSpace(audience),
-		packageName: strings.TrimSpace(packageName),
-		validate:    defaultOIDCValidate,
+		audience:       strings.TrimSpace(audience),
+		packageName:    strings.TrimSpace(packageName),
+		serviceAccount: strings.TrimSpace(serviceAccount),
+		validate:       defaultOIDCValidate,
 	}
 }
 
 // Verify checks the bearer token on the request against the configured
 // audience. An empty audience is a configuration error and refuses everything.
 func (v *PlayOIDCVerifier) Verify(_ string, r *http.Request, body []byte) error {
-	if v.audience == "" {
+	if v.audience == "" || v.serviceAccount == "" {
 		return ErrUnconfigured
 	}
 
@@ -99,8 +104,53 @@ func (v *PlayOIDCVerifier) Verify(_ string, r *http.Request, body []byte) error 
 		return fmt.Errorf("%w: %v", ErrUnsigned, err)
 	}
 
+	if err := v.verifySender(token); err != nil {
+		return err
+	}
+
 	if err := v.verifyPackage(body); err != nil {
 		return err
+	}
+
+	return nil
+}
+
+// verifySender binds the verified token to the expected Pub/Sub push service
+// account. The token's signature/audience have already been checked; this reads
+// the email claim from the same token.
+func (v *PlayOIDCVerifier) verifySender(token string) error {
+	segments := strings.Split(token, ".")
+	if len(segments) != 3 {
+		return fmt.Errorf("%w: malformed OIDC token", ErrUnsigned)
+	}
+
+	raw, err := base64.RawURLEncoding.DecodeString(segments[1])
+	if err != nil {
+		return fmt.Errorf("%w: decode OIDC claims: %v", ErrUnsigned, err)
+	}
+
+	var claims struct {
+		Email         string `json:"email"`
+		EmailVerified any    `json:"email_verified"`
+	}
+	if err := json.Unmarshal(raw, &claims); err != nil {
+		return fmt.Errorf("%w: decode OIDC claims: %v", ErrUnsigned, err)
+	}
+
+	if !strings.EqualFold(strings.TrimSpace(claims.Email), v.serviceAccount) {
+		return fmt.Errorf("%w: OIDC token email is not the push service account", ErrUnsigned)
+	}
+
+	verified := false
+	switch value := claims.EmailVerified.(type) {
+	case bool:
+		verified = value
+	case string:
+		verified = strings.EqualFold(value, "true")
+	}
+
+	if !verified {
+		return fmt.Errorf("%w: OIDC email is not verified", ErrUnsigned)
 	}
 
 	return nil

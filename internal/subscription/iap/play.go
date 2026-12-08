@@ -74,8 +74,11 @@ func NewPlayClient(ctx context.Context, config PlayConfig) (*PlayClient, error) 
 // playSubscriptionV2 mirrors the fields of purchases.subscriptionsv2.get that
 // the ledger needs. Only a subset is decoded; the API returns much more.
 type playSubscriptionV2 struct {
-	SubscriptionState string `json:"subscriptionState"`
-	LineItems         []struct {
+	SubscriptionState   string    `json:"subscriptionState"`
+	StartTime           string    `json:"startTime"`
+	LinkedPurchaseToken string    `json:"linkedPurchaseToken"`
+	TestPurchase        *struct{} `json:"testPurchase"`
+	LineItems           []struct {
 		ProductID        string `json:"productId"`
 		ExpiryTime       string `json:"expiryTime"`
 		AutoRenewingPlan *struct {
@@ -106,16 +109,27 @@ func (c *PlayClient) VerifyReceipt(ctx context.Context, query ReceiptQuery) (Rec
 		return Receipt{}, err
 	}
 
-	if payload.AcknowledgementState == "ACKNOWLEDGEMENT_STATE_PENDING" {
+	ackPending := false
+	if payload.AcknowledgementState == "ACKNOWLEDGEMENT_STATE_PENDING" && productID != "" {
 		if ackErr := c.acknowledge(ctx, query.PurchaseToken, productID); ackErr != nil {
-			// A failed acknowledge is not fatal to the verification: the
-			// entitlement is real. It is surfaced so an operator can see the miss
-			// before Play auto-refunds. Play has no sandbox flag on the token
-			// itself, so the environment is production.
-			return Receipt{}, fmt.Errorf("%w: acknowledge failed: %v", ErrStoreUnavailable, ackErr)
+			// The purchase is real; refusing it would leave a paid reader with
+			// nothing. Record it and retry the acknowledgement on the next verify
+			// or RTDN, before Play's three-day refund window closes.
+			ackPending = true
 		}
 	}
-	_ = state
+
+	startedAt := time.Now()
+	if strings.TrimSpace(payload.StartTime) != "" {
+		if parsed, err := time.Parse(time.RFC3339, payload.StartTime); err == nil {
+			startedAt = parsed
+		}
+	}
+
+	environment := "production"
+	if payload.TestPurchase != nil {
+		environment = "sandbox"
+	}
 
 	return Receipt{
 		Provider:              ProviderPlayStore,
@@ -123,10 +137,13 @@ func (c *PlayClient) VerifyReceipt(ctx context.Context, query ReceiptQuery) (Rec
 		TransactionID:         query.PurchaseToken,
 		OriginalTransactionID: query.PurchaseToken,
 		PurchaseToken:         query.PurchaseToken,
-		PurchasedAt:           time.Now(),
+		PurchasedAt:           startedAt,
 		ExpiresAt:             expiry,
-		Environment:           "production",
+		Environment:           environment,
 		AutoRenewing:          autoRenewing,
+		State:                 state,
+		LinkedPurchaseToken:   strings.TrimSpace(payload.LinkedPurchaseToken),
+		AckPending:            ackPending,
 	}, nil
 }
 
@@ -134,7 +151,7 @@ func (c *PlayClient) VerifyReceipt(ctx context.Context, query ReceiptQuery) (Rec
 // EXPIRED and CANCELED both mean the subscription no longer grants Pro, but the
 // caller decides the stored status from the expiry, so an expired-but-renewing
 // grace window is not mistaken for a dead subscription.
-func (p playSubscriptionV2) interpret() (string, bool, *time.Time, string, error) {
+func (p playSubscriptionV2) interpret() (State, bool, *time.Time, string, error) {
 	if len(p.LineItems) == 0 {
 		return "", false, nil, "", fmt.Errorf("%w: no line items in play subscription", ErrReceiptInvalid)
 	}
@@ -156,16 +173,22 @@ func (p playSubscriptionV2) interpret() (string, bool, *time.Time, string, error
 	}
 
 	switch p.SubscriptionState {
-	case "SUBSCRIPTION_STATE_ACTIVE",
-		"SUBSCRIPTION_STATE_IN_GRACE_PERIOD",
-		"SUBSCRIPTION_STATE_ON_HOLD",
-		"SUBSCRIPTION_STATE_PAUSED":
-		return p.SubscriptionState, autoRenewing, expiry, item.ProductID, nil
-	case "SUBSCRIPTION_STATE_EXPIRED", "SUBSCRIPTION_STATE_CANCELED":
-		// Verification of a lapsed subscription is not a forgery: it is a real
-		// transaction whose entitlement has ended. It is returned so the ledger
-		// records the expiry rather than a false Pro.
-		return p.SubscriptionState, autoRenewing, expiry, item.ProductID, nil
+	case "SUBSCRIPTION_STATE_ACTIVE":
+		return StateActive, autoRenewing, expiry, item.ProductID, nil
+	case "SUBSCRIPTION_STATE_IN_GRACE_PERIOD":
+		return StateGrace, autoRenewing, expiry, item.ProductID, nil
+	case "SUBSCRIPTION_STATE_ON_HOLD":
+		return StateOnHold, autoRenewing, expiry, item.ProductID, nil
+	case "SUBSCRIPTION_STATE_PAUSED":
+		return StatePaused, autoRenewing, expiry, item.ProductID, nil
+	case "SUBSCRIPTION_STATE_CANCELED":
+		// Cancelled means auto-renew is off, not that access ended. The expiry
+		// decides whether the reader still has Pro.
+		return StateCanceled, autoRenewing, expiry, item.ProductID, nil
+	case "SUBSCRIPTION_STATE_EXPIRED", "SUBSCRIPTION_STATE_PENDING_PURCHASE_CANCELED":
+		return StateExpired, autoRenewing, expiry, item.ProductID, nil
+	case "SUBSCRIPTION_STATE_PENDING":
+		return StatePending, autoRenewing, expiry, item.ProductID, nil
 	default:
 		return "", false, nil, "", fmt.Errorf("%w: unknown subscription state %q", ErrReceiptInvalid, p.SubscriptionState)
 	}

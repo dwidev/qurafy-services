@@ -273,3 +273,100 @@ func ecdsaTestKeyPEM(t *testing.T) []byte {
 
 	return pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})
 }
+
+func TestPlayClient_VerifyReceipt_MapsEveryState(t *testing.T) {
+	expiry := time.Now().Add(24 * time.Hour).UTC().Truncate(time.Second)
+
+	cases := map[string]iap.State{
+		"SUBSCRIPTION_STATE_ACTIVE":                    iap.StateActive,
+		"SUBSCRIPTION_STATE_IN_GRACE_PERIOD":           iap.StateGrace,
+		"SUBSCRIPTION_STATE_ON_HOLD":                   iap.StateOnHold,
+		"SUBSCRIPTION_STATE_PAUSED":                    iap.StatePaused,
+		"SUBSCRIPTION_STATE_CANCELED":                  iap.StateCanceled,
+		"SUBSCRIPTION_STATE_EXPIRED":                   iap.StateExpired,
+		"SUBSCRIPTION_STATE_PENDING":                   iap.StatePending,
+		"SUBSCRIPTION_STATE_PENDING_PURCHASE_CANCELED": iap.StateExpired,
+	}
+
+	for playState, want := range cases {
+		t.Run(playState, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{
+					"subscriptionState": "` + playState + `",
+					"acknowledgementState": "ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED",
+					"startTime": "2026-01-01T00:00:00Z",
+					"linkedPurchaseToken": "old-token",
+					"lineItems": [{
+						"productId": "qurafy_pro_monthly",
+						"expiryTime": "` + expiry.Format(time.RFC3339) + `"
+					}]
+				}`))
+			}))
+			defer server.Close()
+
+			client, _ := iap.NewPlayClient(context.Background(), iap.PlayConfig{
+				PackageName: "app.qurafy.quran",
+				HTTPClient:  server.Client(),
+				BaseURL:     server.URL,
+			})
+
+			receipt, err := client.VerifyReceipt(context.Background(), iap.ReceiptQuery{
+				ProductID:     "qurafy_pro_monthly",
+				PurchaseToken: "token-abc",
+			})
+			if err != nil {
+				t.Fatalf("VerifyReceipt: %v", err)
+			}
+
+			if receipt.State != want {
+				t.Errorf("state = %q, want %q", receipt.State, want)
+			}
+
+			if receipt.LinkedPurchaseToken != "old-token" {
+				t.Errorf("linked token = %q", receipt.LinkedPurchaseToken)
+			}
+
+			if receipt.PurchasedAt.Year() != 2026 || receipt.PurchasedAt.Month() != time.January {
+				t.Errorf("purchasedAt = %v, want Play startTime", receipt.PurchasedAt)
+			}
+		})
+	}
+}
+
+// An acknowledgement failure must not reject a paid purchase; the receipt is
+// returned flagged so the next verify/RTDN retries it.
+func TestPlayClient_VerifyReceipt_AckFailureKeepsReceipt(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, ":acknowledge") {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"subscriptionState": "SUBSCRIPTION_STATE_ACTIVE",
+			"acknowledgementState": "ACKNOWLEDGEMENT_STATE_PENDING",
+			"lineItems": [{"productId": "qurafy_pro_monthly"}]
+		}`))
+	}))
+	defer server.Close()
+
+	client, _ := iap.NewPlayClient(context.Background(), iap.PlayConfig{
+		PackageName: "app.qurafy.quran",
+		HTTPClient:  server.Client(),
+		BaseURL:     server.URL,
+	})
+
+	receipt, err := client.VerifyReceipt(context.Background(), iap.ReceiptQuery{
+		ProductID:     "qurafy_pro_monthly",
+		PurchaseToken: "token-abc",
+	})
+	if err != nil {
+		t.Fatalf("VerifyReceipt returned an error for a real purchase: %v", err)
+	}
+
+	if !receipt.AckPending {
+		t.Error("expected AckPending after a failed acknowledgement")
+	}
+}

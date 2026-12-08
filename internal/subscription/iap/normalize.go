@@ -47,6 +47,7 @@ func NormalizePlayRTDN(body []byte) (NormalizedNotification, error) {
 			Version          string `json:"version"`
 			NotificationType int    `json:"notificationType"`
 			PurchaseToken    string `json:"purchaseToken"`
+			SubscriptionID   string `json:"subscriptionId"`
 		} `json:"subscriptionNotification"`
 		TestNotification *struct {
 			Version string `json:"version"`
@@ -82,6 +83,7 @@ func NormalizePlayRTDN(body []byte) (NormalizedNotification, error) {
 	payload, err := json.Marshal(map[string]string{
 		"purchaseToken":    sub.PurchaseToken,
 		"providerSubId":    sub.PurchaseToken,
+		"productId":        sub.SubscriptionID,
 		"notificationType": fmt.Sprintf("%d", sub.NotificationType),
 		"packageName":      notification.PackageName,
 	})

@@ -71,11 +71,16 @@ func (s *Service) VerifyPurchase(ctx context.Context, userID string, input Verif
 		return freeEntitlements(), apperror.WithMessage(apperror.ErrPurchaseProductUnknown, "verified product does not match the requested product")
 	}
 
-	status, tier := stateFromReceipt(receipt)
+	status, tier := stateFromReceipt(receipt, s.now())
 
 	subscription, replay, err := s.writeVerifiedPurchase(ctx, userID, receipt, status, tier, input)
 	if err != nil {
 		return freeEntitlements(), err
+	}
+
+	if receipt.AckPending {
+		s.logger.WarnContext(ctx, "purchase verification needs another acknowledgement",
+			"provider", provider, "user_id", userID, "product_id", receipt.ProductID)
 	}
 
 	_ = s.InvalidateEntitlement(ctx, userID)
@@ -172,6 +177,12 @@ func (s *Service) writeVerifiedPurchase(
 		return entity.Subscription{}, false, err
 	}
 
+	if linked := strings.TrimSpace(receipt.LinkedPurchaseToken); linked != "" && linked != strings.TrimSpace(receipt.PurchaseToken) {
+		if err := s.expireLinkedSubscription(ctx, stx, entity.Provider(receipt.Provider), linked, now); err != nil {
+			return entity.Subscription{}, false, err
+		}
+	}
+
 	if err := txn.Commit(ctx); err != nil {
 		return entity.Subscription{}, false, err
 	}
@@ -201,12 +212,43 @@ func (s *Service) mapVerifyError(ctx context.Context, userID, provider string, i
 // stateFromReceipt maps the canonical store state to the internal status/tier.
 // A non-expiring verified subscription is active; an already-expired one is
 // recorded as expired so the snapshot is honest rather than silently Pro.
-func stateFromReceipt(receipt iap.Receipt) (entity.Status, entity.Tier) {
-	if receipt.ExpiresAt != nil && !receipt.ExpiresAt.After(time.Now()) {
-		return entity.StatusExpired, entity.TierPro
-	}
+func stateFromReceipt(receipt iap.Receipt, now time.Time) (entity.Status, entity.Tier) {
+	expires := receipt.ExpiresAt
+	future := expires != nil && expires.After(now)
 
-	return entity.StatusActive, entity.TierPro
+	switch receipt.State {
+	case iap.StateOnHold, iap.StatePaused, iap.StatePending, iap.StateExpired:
+		// Play gives no access in these states, even when the stored expiry is
+		// still ahead. The status carries that; the expiry is kept for audit.
+		return entity.StatusExpired, entity.TierPro
+
+	case iap.StateGrace:
+		if future {
+			return entity.StatusGrace, entity.TierPro
+		}
+		return entity.StatusExpired, entity.TierPro
+
+	case iap.StateCanceled:
+		// Canceled means auto-renew is off. Access remains until the paid period
+		// ends, so the expiry decides.
+		if future {
+			return entity.StatusActive, entity.TierPro
+		}
+		return entity.StatusExpired, entity.TierPro
+
+	case iap.StateActive:
+		if future {
+			return entity.StatusActive, entity.TierPro
+		}
+		return entity.StatusExpired, entity.TierPro
+
+	default:
+		// Stores without a state (App Store historically) keep the expiry rule.
+		if expires != nil && !expires.After(now) {
+			return entity.StatusExpired, entity.TierPro
+		}
+		return entity.StatusActive, entity.TierPro
+	}
 }
 
 func providerSubID(receipt iap.Receipt) *string {
@@ -229,10 +271,10 @@ func originalTransactionID(receipt iap.Receipt) *string {
 }
 
 func linkedPurchaseToken(receipt iap.Receipt) *string {
-	if strings.TrimSpace(receipt.PurchaseToken) == "" {
+	if strings.TrimSpace(receipt.LinkedPurchaseToken) == "" {
 		return nil
 	}
-	value := receipt.PurchaseToken
+	value := receipt.LinkedPurchaseToken
 	return &value
 }
 
@@ -250,4 +292,32 @@ func receiptEnvironment(environment string) string {
 func requestHash(input VerifyPurchaseInput) string {
 	sum := sha256.Sum256([]byte(input.Provider + "|" + input.ProductID + "|" + input.PurchaseToken + "|" + input.TransactionID))
 	return hex.EncodeToString(sum[:])
+}
+
+// expireLinkedSubscription retires the previous Play token when a purchase is an
+// upgrade/downgrade. The new row already carries Pro; leaving the old token
+// active would keep a second entitlement alive until its own expiry.
+func (s *Service) expireLinkedSubscription(
+	ctx context.Context,
+	stx subscriptionRepository.SubscriptionTx,
+	provider entity.Provider,
+	linkedToken string,
+	now time.Time,
+) error {
+	linkedToken = strings.TrimSpace(linkedToken)
+	if linkedToken == "" || s.subscriptions == nil {
+		return nil
+	}
+
+	old, found, err := s.subscriptions.FindByProviderSubID(ctx, provider, linkedToken)
+	if err != nil || !found {
+		return err
+	}
+
+	old.Status = entity.StatusExpired
+	old.ExpiresAt = &now
+	old.LastVerifiedAt = &now
+
+	_, err = stx.UpsertByProviderSubID(ctx, old)
+	return err
 }

@@ -43,8 +43,21 @@ func TestMultiVerifier_RoutesByProvider(t *testing.T) {
 	}
 }
 
+const testPushServiceAccount = "push@example.iam.gserviceaccount.com"
+
+// oidcToken builds the three-segment token shape the verifier reads. The test
+// validator skips the signature; only the claims are relevant here.
+func oidcToken(email string, verified bool) string {
+	payload, _ := json.Marshal(map[string]any{
+		"email":          email,
+		"email_verified": verified,
+	})
+
+	return "header." + base64.RawURLEncoding.EncodeToString(payload) + ".signature"
+}
+
 func TestPlayOIDCVerifier_RejectsMissingBearer(t *testing.T) {
-	verifier := iap.NewPlayOIDCVerifier("https://example.com/webhook", "")
+	verifier := iap.NewPlayOIDCVerifier("https://example.com/webhook", "", testPushServiceAccount)
 
 	req := httptest.NewRequest(http.MethodPost, "/", nil)
 	if err := verifier.Verify(iap.ProviderPlayStore, req, nil); !errors.Is(err, iap.ErrUnsigned) {
@@ -53,7 +66,7 @@ func TestPlayOIDCVerifier_RejectsMissingBearer(t *testing.T) {
 }
 
 func TestPlayOIDCVerifier_EmptyAudienceIsUnconfigured(t *testing.T) {
-	verifier := iap.NewPlayOIDCVerifier("", "")
+	verifier := iap.NewPlayOIDCVerifier("", "", testPushServiceAccount)
 
 	req := httptest.NewRequest(http.MethodPost, "/", nil)
 	req.Header.Set("Authorization", "Bearer whatever")
@@ -64,19 +77,41 @@ func TestPlayOIDCVerifier_EmptyAudienceIsUnconfigured(t *testing.T) {
 }
 
 func TestPlayOIDCVerifier_AcceptsValidatedToken(t *testing.T) {
-	verifier := iap.NewPlayOIDCVerifier("https://example.com/webhook", "")
-	verifier.SetValidatorForTest(func(_ context.Context, token, audience string) error {
-		if token != "good-token" || audience != "https://example.com/webhook" {
+	verifier := iap.NewPlayOIDCVerifier("https://example.com/webhook", "", testPushServiceAccount)
+	token := oidcToken(testPushServiceAccount, true)
+	verifier.SetValidatorForTest(func(_ context.Context, presented, audience string) error {
+		if presented != token || audience != "https://example.com/webhook" {
 			return errors.New("unexpected token or audience")
 		}
 		return nil
 	})
 
 	req := httptest.NewRequest(http.MethodPost, "/", nil)
-	req.Header.Set("Authorization", "Bearer good-token")
+	req.Header.Set("Authorization", "Bearer "+token)
 
 	if err := verifier.Verify(iap.ProviderPlayStore, req, nil); err != nil {
 		t.Errorf("expected the token to pass, got %v", err)
+	}
+}
+
+func TestPlayOIDCVerifier_RejectsWrongOrUnverifiedSender(t *testing.T) {
+	cases := map[string]string{
+		"another service account": oidcToken("other@example.iam.gserviceaccount.com", true),
+		"unverified email":        oidcToken(testPushServiceAccount, false),
+	}
+
+	for name, token := range cases {
+		t.Run(name, func(t *testing.T) {
+			verifier := iap.NewPlayOIDCVerifier("https://example.com/webhook", "", testPushServiceAccount)
+			verifier.SetValidatorForTest(func(context.Context, string, string) error { return nil })
+
+			req := httptest.NewRequest(http.MethodPost, "/", nil)
+			req.Header.Set("Authorization", "Bearer "+token)
+
+			if err := verifier.Verify(iap.ProviderPlayStore, req, nil); !errors.Is(err, iap.ErrUnsigned) {
+				t.Fatalf("expected ErrUnsigned, got %v", err)
+			}
+		})
 	}
 }
 
@@ -221,11 +256,11 @@ func TestPlayOIDCVerifier_BindsPackageName(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			verifier := iap.NewPlayOIDCVerifier("https://example.com/webhook", tc.packageName)
+			verifier := iap.NewPlayOIDCVerifier("https://example.com/webhook", tc.packageName, testPushServiceAccount)
 			verifier.SetValidatorForTest(func(context.Context, string, string) error { return nil })
 
 			req := httptest.NewRequest(http.MethodPost, "/", nil)
-			req.Header.Set("Authorization", "Bearer good-token")
+			req.Header.Set("Authorization", "Bearer "+oidcToken(testPushServiceAccount, true))
 
 			err := verifier.Verify(iap.ProviderPlayStore, req, tc.body)
 

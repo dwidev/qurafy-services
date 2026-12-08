@@ -53,7 +53,7 @@ func TestValidateIAPSecrets(t *testing.T) {
 
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
-			err := validateIAPSecrets(testCase.required, secrets)
+			err := validateIAPSecrets(testCase.required, true, secrets)
 
 			if testCase.wantErr && err == nil {
 				t.Fatal("expected an error")
@@ -63,6 +63,17 @@ func TestValidateIAPSecrets(t *testing.T) {
 				t.Fatalf("expected no error, got %v", err)
 			}
 		})
+	}
+}
+
+func TestValidateIAPSecrets_HMACDisabledSkipsSecret(t *testing.T) {
+	// With OIDC/store-signed notifications there is no shared secret to demand.
+	if err := validateIAPSecrets([]string{"play_store"}, false, map[string]string{}); err != nil {
+		t.Fatalf("expected no secret requirement when HMAC is off, got %v", err)
+	}
+
+	if err := validateIAPSecrets([]string{"play_store"}, true, map[string]string{}); err == nil {
+		t.Fatal("expected the HMAC secret to be required when HMAC is on")
 	}
 }
 
@@ -91,12 +102,14 @@ func TestOptionalList(t *testing.T) {
 
 func TestValidateIAPCredentials(t *testing.T) {
 	full := iapCredentials{
-		playPackageName:        "com.qurafy.app",
-		playServiceAccountJSON: "{}",
-		appleBundleID:          "com.qurafy.app",
-		appleIssuerID:          "issuer",
-		appleKeyID:             "key",
-		applePrivateKey:        "-----BEGIN PRIVATE KEY-----",
+		playPackageName:          "com.qurafy.app",
+		playServiceAccountJSON:   "{}",
+		playPubSubAudience:       "https://example.com/webhook",
+		playPubSubServiceAccount: "push@example.iam.gserviceaccount.com",
+		appleBundleID:            "com.qurafy.app",
+		appleIssuerID:            "issuer",
+		appleKeyID:               "key",
+		applePrivateKey:          "-----BEGIN PRIVATE KEY-----",
 	}
 
 	cases := []struct {
@@ -113,6 +126,26 @@ func TestValidateIAPCredentials(t *testing.T) {
 			required: []string{"play_store"},
 			creds:    iapCredentials{playPackageName: "com.qurafy.app"},
 			wantErr:  true,
+		},
+		{
+			name:     "play missing pubsub audience",
+			required: []string{"play_store"},
+			creds: iapCredentials{
+				playPackageName:          "com.qurafy.app",
+				playServiceAccountJSON:   "{}",
+				playPubSubServiceAccount: "push@example.iam.gserviceaccount.com",
+			},
+			wantErr: true,
+		},
+		{
+			name:     "play missing pubsub service account",
+			required: []string{"play_store"},
+			creds: iapCredentials{
+				playPackageName:        "com.qurafy.app",
+				playServiceAccountJSON: "{}",
+				playPubSubAudience:     "https://example.com/webhook",
+			},
+			wantErr: true,
 		},
 		{
 			name:     "apple missing private key",
