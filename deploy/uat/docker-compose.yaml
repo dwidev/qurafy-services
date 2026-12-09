@@ -50,6 +50,15 @@ services:
       - NOTIFICATION_DELIVERY_CONCURRENCY=${NOTIFICATION_DELIVERY_CONCURRENCY}
       - GROUP_NOTIFICATION_ENABLED=${GROUP_NOTIFICATION_ENABLED}
       - GROUP_NOTIFICATION_FLUSH_SECONDS=${GROUP_NOTIFICATION_FLUSH_SECONDS}
+      # IAP/RTDN. Tanpa diteruskan ke container, config menganggap Play belum
+      # dikonfigurasi dan webhook menolak semua notifikasi toko.
+      - IAP_REQUIRED_PROVIDERS=${IAP_REQUIRED_PROVIDERS}
+      - PLAY_PACKAGE_NAME=${PLAY_PACKAGE_NAME}
+      - PLAY_SERVICE_ACCOUNT_JSON=${PLAY_SERVICE_ACCOUNT_JSON}
+      - PLAY_PUBSUB_AUDIENCE=${PLAY_PUBSUB_AUDIENCE}
+      - PLAY_PUBSUB_SERVICE_ACCOUNT=${PLAY_PUBSUB_SERVICE_ACCOUNT}
+      - PLAY_STORE_WEBHOOK_SECRET=${PLAY_STORE_WEBHOOK_SECRET}
+      - IAP_ALLOW_HMAC=${IAP_ALLOW_HMAC}
     volumes:
       - ./secrets/firebase-service-account.json:/app/secrets/firebase-service-account.json:ro
     restart: unless-stopped

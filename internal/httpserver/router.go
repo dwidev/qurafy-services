@@ -114,6 +114,16 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 		httpresponse.JSON(w, http.StatusOK, map[string]string{"status": "ready"})
 	})
 
+	// Store webhooks are called by the store, not by the app, so they must sit
+	// outside the app-credential gate below: Pub/Sub push only carries the OIDC
+	// bearer, and putting the route inside the BasicAuth group rejected every
+	// notification with 401 before the verifier could check it. The verifier is
+	// the authentication here. It is still rate limited: verification runs a
+	// certificate chain and an ECDSA check per request, so an unauthenticated
+	// flood is a CPU cost even though no request can be trusted.
+	router.With(dependencies.RateLimiter).
+		Post("/api/v1/subscriptions/webhook/{provider}", dependencies.Subscriptions.Webhook)
+
 	router.Route("/api/v1", func(api chi.Router) {
 		api.Use(dependencies.BasicAuth)
 
@@ -134,14 +144,6 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 		})
 
 		api.Route("/subscriptions", func(subs chi.Router) {
-			// The webhook is public by design: the store calls it without a
-			// session, and the verifier authenticates the request instead. Play's
-			// arrives as a Pub/Sub push (OIDC bearer), Apple's as a signedPayload
-			// JWS. It is still rate limited: verification runs a certificate chain
-			// and an ECDSA check per request, so an unauthenticated flood is a CPU
-			// cost even though no request can be trusted.
-			subs.With(dependencies.RateLimiter).Post("/webhook/{provider}", dependencies.Subscriptions.Webhook)
-
 			// The catalogue is safe to read once signed in; prices come from the
 			// store SDK on the client.
 			subs.With(dependencies.AuthMiddleware).Get("/plans", dependencies.Subscriptions.Plans)
