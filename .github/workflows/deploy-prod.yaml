@@ -106,7 +106,7 @@ jobs:
           # Hanya compose. nginx/default.conf dan .env produksi sengaja tidak
           # ikut: keduanya berisi domain, sertifikat, dan rahasia yang dibuat
           # manual di server. Menimpanya akan memutus TLS dan merusak kredensial.
-          source: "deploy/prod/docker-compose.yaml"
+          source: "deploy/prod/docker-compose.yaml,deploy/prod/db-role-permission.sql"
           target: "/opt/qurafy/deploy/prod"
           strip_components: 2
 
@@ -127,14 +127,14 @@ jobs:
             set -euo pipefail
             cd /opt/qurafy/deploy/prod
 
-            echo "=== [0/7] Authenticating to GHCR ==="
+            echo "=== [0/8] Authenticating to GHCR ==="
             if [ -z "${GHCR_TOKEN:-}" ]; then
                 echo "ERROR: secret GHCR_READ_TOKEN kosong. Server tidak bisa menarik image private."
                 exit 1
             fi
             echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
 
-            echo "=== [1/7] Storing Previous Stable Version ==="
+            echo "=== [1/8] Storing Previous Stable Version ==="
             PREV_TAG=$(grep '^IMAGE_TAG=' .env | cut -d '=' -f2)
             echo "Previous Tag: $PREV_TAG"
             echo "Target New Tag: $NEW_TAG"
@@ -146,7 +146,7 @@ jobs:
                 SAME_AS_PREVIOUS=false
             fi
 
-            echo "=== [2/7] Automated Pre-Deploy Database Backup ==="
+            echo "=== [2/8] Automated Pre-Deploy Database Backup ==="
             mkdir -p backups
             BACKUP_FILE="backups/predeploy_${PREV_TAG}_$(date +%Y%m%d_%H%M%S).dump"
             if docker ps -q -f name=qurafy-postgres | grep -q .; then
@@ -166,7 +166,7 @@ jobs:
                 echo "Belum ada container postgres — lewati backup (deploy pertama)"
             fi
 
-            echo "=== [3/7] Pulling New Docker Images ==="
+            echo "=== [3/8] Pulling New Docker Images ==="
             sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$NEW_TAG/" .env
             if ! docker compose pull api quran-sync; then
                 echo "CRITICAL: gagal menarik $NEW_TAG. Mengembalikan .env ke $PREV_TAG."
@@ -174,17 +174,53 @@ jobs:
                 exit 1
             fi
 
-            echo "=== [4/7] Running Database Migrations ==="
+            echo "=== [4/8] Applying Database Roles and Permissions ==="
+            # Role, schema qf_raw/quran, dan GRANT harus ada sebelum goose jalan:
+            # migrasi 0042/0044 sengaja gagal kalau schema belum dibuat.
+            for var in APPUSER_PASSWORD MIGRATOR_PASSWORD; do
+                if ! grep -q "^${var}=.." .env; then
+                    echo "ERROR: ${var} kosong di .env — role tidak bisa dibuat."
+                    exit 1
+                fi
+            done
+            # Deploy pertama belum punya container db. Yang sudah berjalan
+            # sengaja tidak disentuh: `compose up` bisa membuat ulang container
+            # dan memutus koneksi API hanya untuk menjalankan SQL idempoten.
+            if [ -z "$(docker ps -q -f name=qurafy-postgres)" ]; then
+                docker compose up -d --no-deps db
+            fi
+            DB_HEALTH=not-found
+            for i in {1..30}; do
+                DB_HEALTH=$(docker inspect --format='{{.State.Health.Status}}' qurafy-postgres 2>/dev/null || echo "not-found")
+                [ "$DB_HEALTH" = "healthy" ] && break
+                sleep 2
+            done
+            if [ "$DB_HEALTH" != "healthy" ]; then
+                echo "ERROR: postgres tidak healthy ($DB_HEALTH). Role tidak dijalankan."
+                docker logs --tail 50 qurafy-postgres || true
+                exit 1
+            fi
+            # Nilai dari .env saat ini, bukan dari environment container yang
+            # mungkin masih versi lama setelah password dirotasi.
+            APP_PW=$(sed -n 's/^APPUSER_PASSWORD=//p' .env)
+            MIG_PW=$(sed -n 's/^MIGRATOR_PASSWORD=//p' .env)
+            docker compose exec -T \
+                -e APPUSER_PASSWORD="$APP_PW" \
+                -e MIGRATOR_PASSWORD="$MIG_PW" \
+                db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
+                < db-role-permission.sql
+
+            echo "=== [5/8] Running Database Migrations ==="
             if ! docker compose run --rm --no-deps api ./qurafy-migrator up; then
                 echo "CRITICAL: migrasi gagal. Mengembalikan .env ke $PREV_TAG."
                 sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$PREV_TAG/" .env
                 exit 1
             fi
 
-            echo "=== [5/7] Deploying New API Container ==="
+            echo "=== [6/8] Deploying New API Container ==="
             docker compose up -d --no-build api
 
-            echo "=== [6/7] Healthcheck Verification (API) ==="
+            echo "=== [7/8] Healthcheck Verification (API) ==="
             HEALTHY=false
             for i in {1..20}; do
                 STATUS=$(docker inspect --format='{{.State.Health.Status}}' qurafy-api 2>/dev/null || echo "not-found")
@@ -222,7 +258,7 @@ jobs:
                 exit 1
             fi
 
-            echo "=== [7/7] Deploying Quran Sync Worker ==="
+            echo "=== [8/8] Deploying Quran Sync Worker ==="
             docker compose up -d --no-build quran-sync
 
             SYNC_OK=false
