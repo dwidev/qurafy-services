@@ -38,6 +38,36 @@ func TestNormalizePlayRTDN_SubscriptionPurchased(t *testing.T) {
 	}
 }
 
+func TestNormalizePlayRTDN_VoidedPurchase(t *testing.T) {
+	developer := `{
+		"version": "1.0",
+		"packageName": "com.qurafy.app",
+		"eventTimeMillis": "1700000000000",
+		"voidedPurchaseNotification": {
+			"purchaseToken": "token-refund",
+			"orderId": "GPA.1-2-3",
+			"productType": 1,
+			"refundType": 1
+		}
+	}`
+	envelope := `{"message":{"messageId":"msg-refund","data":"` + base64.StdEncoding.EncodeToString([]byte(developer)) + `"}}`
+
+	got, err := iap.NormalizePlayRTDN([]byte(envelope))
+	if err != nil {
+		t.Fatalf("NormalizePlayRTDN: %v", err)
+	}
+
+	if got.EventID != "msg-refund" {
+		t.Errorf("event id = %q, want msg-refund", got.EventID)
+	}
+	if got.EventType != "refunded" {
+		t.Errorf("event type = %q, want refunded", got.EventType)
+	}
+	if !strings.Contains(string(got.Payload), "token-refund") {
+		t.Errorf("payload missing purchase token: %s", got.Payload)
+	}
+}
+
 func TestNormalizePlayRTDN_TestNotification(t *testing.T) {
 	developer := `{"version":"1.0","packageName":"com.qurafy.app","testNotification":{"version":"1.0"}}`
 	envelope := `{"message":{"messageId":"msg-9","data":"` + base64.StdEncoding.EncodeToString([]byte(developer)) + `"}}`

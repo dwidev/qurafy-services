@@ -18,8 +18,8 @@ type NormalizedNotification struct {
 
 // NormalizePlayRTDN turns a Pub/Sub push envelope into a NormalizedNotification.
 // The envelope wraps the real message as a base64 blob in message.data; that
-// blob is a DeveloperNotification carrying a subscriptionNotification or a
-// testNotification.
+// blob is a DeveloperNotification carrying a subscriptionNotification, a
+// voidedPurchaseNotification, or a testNotification.
 func NormalizePlayRTDN(body []byte) (NormalizedNotification, error) {
 	var envelope struct {
 		Message struct {
@@ -52,9 +52,45 @@ func NormalizePlayRTDN(body []byte) (NormalizedNotification, error) {
 		TestNotification *struct {
 			Version string `json:"version"`
 		} `json:"testNotification"`
+		// A refund or chargeback arrives as voidedPurchaseNotification, not as
+		// a subscriptionNotification. Without this the event normalises to an
+		// empty event id and the webhook rejects it, leaving Pro access on a
+		// purchase Play has already taken back.
+		VoidedPurchase *struct {
+			PurchaseToken string `json:"purchaseToken"`
+			OrderID       string `json:"orderId"`
+			RefundType    int    `json:"refundType"`
+		} `json:"voidedPurchaseNotification"`
 	}
 	if err := json.Unmarshal(raw, &notification); err != nil {
 		return NormalizedNotification{}, fmt.Errorf("decode developer notification: %w", err)
+	}
+
+	if notification.VoidedPurchase != nil {
+		voided := notification.VoidedPurchase
+
+		payload, err := json.Marshal(map[string]string{
+			"purchaseToken": voided.PurchaseToken,
+			"providerSubId": voided.PurchaseToken,
+			"orderId":       voided.OrderID,
+			"refundType":    fmt.Sprintf("%d", voided.RefundType),
+			"packageName":   notification.PackageName,
+		})
+		if err != nil {
+			return NormalizedNotification{}, err
+		}
+
+		return NormalizedNotification{
+			EventID: firstNonEmpty(
+				envelope.Message.MessageID,
+				voided.OrderID,
+				notification.EventTimeMillis,
+			),
+			// Play voids on both full refunds and chargebacks; either way the
+			// entitlement ends now, which is what "refunded" records.
+			EventType: "refunded",
+			Payload:   payload,
+		}, nil
 	}
 
 	if notification.TestNotification != nil {
