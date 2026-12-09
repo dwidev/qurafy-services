@@ -312,3 +312,90 @@ func TestVerifyPurchase_ExpiresLinkedUpgradeToken(t *testing.T) {
 		t.Errorf("old token status = %q, want expired", old.Status)
 	}
 }
+
+// fakeAwarder records badge awards so the test can assert what billing asked
+// the milestone domain to store.
+type fakeAwarder struct {
+	calls    int
+	userID   string
+	code     string
+	inserted bool
+}
+
+func (f *fakeAwarder) AwardSpecial(_ context.Context, userID, code string) (bool, error) {
+	f.calls++
+	f.userID = userID
+	f.code = code
+	return f.inserted, nil
+}
+
+func TestVerifyPurchase_AwardsProBadgeOnFirstPaidPeriod(t *testing.T) {
+	repo := newMemorySubRepo()
+	client := &fakeStoreClient{receipt: activeReceipt()}
+	awarder := &fakeAwarder{inserted: true}
+	svc := newVerifyService(repo, client, "play_store").WithTrophyAwarder(awarder)
+
+	view, err := svc.VerifyPurchase(context.Background(), verifyUserID, usecase.VerifyPurchaseInput{
+		Provider:      "play_store",
+		ProductID:     entity.PlayProductMonthly,
+		PurchaseToken: "token-001",
+	})
+	if err != nil {
+		t.Fatalf("VerifyPurchase returned error: %v", err)
+	}
+
+	if awarder.calls != 1 {
+		t.Fatalf("badge award calls = %d, want 1", awarder.calls)
+	}
+	if awarder.code != "first_pro_member" || awarder.userID != verifyUserID {
+		t.Errorf("awarded %q to %q, want first_pro_member to %q", awarder.code, awarder.userID, verifyUserID)
+	}
+	if len(view.NewlyUnlocked) != 1 || view.NewlyUnlocked[0] != "first_pro_member" {
+		t.Errorf("newlyUnlocked = %v, want [first_pro_member]", view.NewlyUnlocked)
+	}
+}
+
+func TestVerifyPurchase_DoesNotAwardDuringTrial(t *testing.T) {
+	repo := newMemorySubRepo()
+	trial := activeReceipt()
+	trial.TrialPeriod = true
+	awarder := &fakeAwarder{inserted: true}
+	svc := newVerifyService(repo, &fakeStoreClient{receipt: trial}, "play_store").
+		WithTrophyAwarder(awarder)
+
+	view, err := svc.VerifyPurchase(context.Background(), verifyUserID, usecase.VerifyPurchaseInput{
+		Provider:      "play_store",
+		ProductID:     entity.PlayProductMonthly,
+		PurchaseToken: "token-001",
+	})
+	if err != nil {
+		t.Fatalf("VerifyPurchase returned error: %v", err)
+	}
+
+	if awarder.calls != 0 {
+		t.Errorf("badge awarded during a trial; calls = %d, want 0", awarder.calls)
+	}
+	if len(view.NewlyUnlocked) != 0 {
+		t.Errorf("newlyUnlocked = %v, want empty", view.NewlyUnlocked)
+	}
+}
+
+func TestVerifyPurchase_DoesNotRepeatExistingBadge(t *testing.T) {
+	repo := newMemorySubRepo()
+	awarder := &fakeAwarder{inserted: false}
+	svc := newVerifyService(repo, &fakeStoreClient{receipt: activeReceipt()}, "play_store").
+		WithTrophyAwarder(awarder)
+
+	view, err := svc.VerifyPurchase(context.Background(), verifyUserID, usecase.VerifyPurchaseInput{
+		Provider:      "play_store",
+		ProductID:     entity.PlayProductMonthly,
+		PurchaseToken: "token-001",
+	})
+	if err != nil {
+		t.Fatalf("VerifyPurchase returned error: %v", err)
+	}
+
+	if len(view.NewlyUnlocked) != 0 {
+		t.Errorf("newlyUnlocked = %v, want empty for an already earned badge", view.NewlyUnlocked)
+	}
+}

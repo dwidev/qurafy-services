@@ -71,6 +71,11 @@ type Receipt struct {
 	// failed, but the purchase is real and must be recorded so the reader is
 	// not charged for nothing. The next verify/RTDN retries it.
 	AckPending bool
+	// TrialPeriod is true when the current billing period is an offer period
+	// (a free trial or an introductory offer). Play sells the trial as an offer
+	// on the base plan, so an offer on the current line means the reader has
+	// not paid for this period yet.
+	TrialPeriod bool
 }
 
 // StoreClient verifies a purchase against a real store. One implementation per

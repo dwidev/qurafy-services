@@ -824,3 +824,52 @@ func TestService_PlayWebhookKeepsExpiryWhenFetchFails(t *testing.T) {
 		t.Error("the event must roll back so the retry is not absorbed as a duplicate")
 	}
 }
+
+func TestService_PlayRenewalAwardsProBadge(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC)
+	future := now.Add(30 * 24 * time.Hour)
+	token := "token-paid"
+	productID := entity.PlayProductMonthly
+
+	repo := newMemorySubRepo()
+	repo.latestSubs["user-paid"] = entity.Subscription{
+		UserID:        "user-paid",
+		Tier:          entity.TierPro,
+		Status:        entity.StatusActive,
+		Provider:      entity.ProviderPlayStore,
+		ProviderSubID: &token,
+	}
+
+	client := &fakeStoreClient{receipt: iap.Receipt{
+		Provider:              iap.ProviderPlayStore,
+		ProductID:             productID,
+		PurchaseToken:         token,
+		TransactionID:         token,
+		OriginalTransactionID: token,
+		ExpiresAt:             &future,
+		State:                 iap.StateActive,
+		AutoRenewing:          true,
+		Environment:           "production",
+		// No trial: the current period was paid.
+	}}
+	awarder := &fakeAwarder{inserted: true}
+
+	svc := newWebhookService(repo, nil, false).
+		WithClock(func() time.Time { return now }).
+		WithStoreClients(map[string]iap.StoreClient{"play_store": client}).
+		WithTrophyAwarder(awarder)
+
+	raw, _ := json.Marshal(usecase.WebhookPayload{
+		ProviderSubID: &token,
+		ProductID:     &productID,
+	})
+
+	if err := svc.ProcessWebhookEvent(ctx, "play_store", "evt-paid", "subscription_renewed", raw); err != nil {
+		t.Fatalf("ProcessWebhookEvent: %v", err)
+	}
+
+	if awarder.calls != 1 || awarder.code != "first_pro_member" {
+		t.Errorf("award calls = %d code = %q, want 1 first_pro_member", awarder.calls, awarder.code)
+	}
+}
