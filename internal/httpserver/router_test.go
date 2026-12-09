@@ -143,6 +143,40 @@ func (c *countingLimiter) middleware(next http.Handler) http.Handler {
 	})
 }
 
+// TestStoreWebhookBypassesAppCredentials guards the RTDN path: a Pub/Sub push
+// carries only its OIDC bearer, so a webhook behind the app-credential gate
+// would answer 401 before the verifier ever saw the token.
+func TestStoreWebhookBypassesAppCredentials(t *testing.T) {
+	limiter := &countingLimiter{}
+
+	router := NewRouter(slog.Default(), Dependencies{
+		DB:              okPinger{},
+		Redis:           okPinger{},
+		AuthMiddleware:  rejectAuth,
+		RateLimiter:     limiter.middleware,
+		JoinRateLimiter: passthrough,
+		BasicAuth:       rejectAuth,
+	})
+
+	webhook := httptest.NewRequest(http.MethodPost, "/api/v1/subscriptions/webhook/play_store", nil)
+	webhookResponse := httptest.NewRecorder()
+	router.ServeHTTP(webhookResponse, webhook)
+
+	if webhookResponse.Code != http.StatusOK {
+		t.Fatalf("POST webhook responded %d, want %d; the store callback must not require app credentials",
+			webhookResponse.Code, http.StatusOK)
+	}
+
+	appRoute := httptest.NewRequest(http.MethodGet, "/api/v1/subscriptions/plans", nil)
+	appResponse := httptest.NewRecorder()
+	router.ServeHTTP(appResponse, appRoute)
+
+	if appResponse.Code != http.StatusUnauthorized {
+		t.Fatalf("GET /subscriptions/plans responded %d, want %d; app routes must still require credentials",
+			appResponse.Code, http.StatusUnauthorized)
+	}
+}
+
 // TestPublicRoutesAreRateLimited guards that the unauthenticated, potentially
 // expensive routes carry the general limiter. The webhook runs a certificate
 // chain and an ECDSA check per request; the Quran content routes are open. Both
