@@ -151,4 +151,7 @@ type EntitlementsView struct {
 	CancelAtPeriodEnd bool        `json:"cancelAtPeriodEnd"`
 	Features          []string    `json:"features"`
 	Limits            PauseLimits `json:"limits"`
+	// NewlyUnlocked carries special badges first stored by this call, so the
+	// client celebrates them once. Empty on every ordinary entitlements read.
+	NewlyUnlocked []string `json:"newlyUnlocked,omitempty"`
 }

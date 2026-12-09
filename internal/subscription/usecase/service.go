@@ -31,6 +31,7 @@ type Service struct {
 	now           func() time.Time
 	logger        *slog.Logger
 	storeClients  map[string]iap.StoreClient
+	trophies      SpecialTrophyAwarder
 }
 
 func New(
@@ -64,6 +65,62 @@ func (s *Service) WithStoreClients(clients map[string]iap.StoreClient) *Service 
 	}
 
 	return s
+}
+
+// proBadgeCode is the permanent badge for a reader's first paid period. It is
+// awarded here, not in the milestone domain, because only billing knows whether
+// a period was paid rather than a free trial.
+const proBadgeCode = "first_pro_member"
+
+// SpecialTrophyAwarder stores permanent badges owned by the milestone domain.
+// It reports true only when this call created the badge, so an already-earned
+// badge is never celebrated twice.
+type SpecialTrophyAwarder interface {
+	AwardSpecial(ctx context.Context, userID, code string) (bool, error)
+}
+
+// WithTrophyAwarder wires the badge store. Without it the Pro badge is simply
+// not awarded; billing keeps working.
+func (s *Service) WithTrophyAwarder(awarder SpecialTrophyAwarder) *Service {
+	s.trophies = awarder
+
+	return s
+}
+
+// awardProBadge unlocks the Pro badge once the reader has actually paid. Play
+// reports a free trial as an offer on the current billing period, so a period
+// with no offer is the first paid one; a renewal notification reaches the same
+// state a week later.
+//
+// shortcoming: only Play exposes that signal here. Apple periods are not
+// awarded yet; wire the equivalent when iOS ships.
+func (s *Service) awardProBadge(ctx context.Context, userID string, receipt iap.Receipt, status entity.Status) []string {
+	if s.trophies == nil || userID == "" {
+		return nil
+	}
+
+	if receipt.Provider != iap.ProviderPlayStore || receipt.TrialPeriod {
+		return nil
+	}
+
+	if status != entity.StatusActive && status != entity.StatusGrace {
+		return nil
+	}
+
+	inserted, err := s.trophies.AwardSpecial(ctx, userID, proBadgeCode)
+	if err != nil {
+		// A badge must never fail a purchase or a store notification: the
+		// entitlement is already written and the store will not retry for this.
+		s.logger.WarnContext(ctx, "could not award pro badge", "user_id", userID, "error", err)
+
+		return nil
+	}
+
+	if !inserted {
+		return nil
+	}
+
+	return []string{proBadgeCode}
 }
 
 // WithLogger swaps the logger. It exists for wiring and tests; the default is
@@ -470,6 +527,13 @@ func (s *Service) ProcessWebhookEvent(ctx context.Context, provider, eventID, ev
 	// Invalidation runs after the commit: a cache drop before a failed commit
 	// would only make the next read re-cache the still-correct old tier.
 	_ = s.InvalidateEntitlement(ctx, userID)
+
+	// The first paid renewal is when a trial reader actually pays. The badge is
+	// stored after the entitlement commits, so a badge failure can never roll
+	// back access.
+	if playReceipt != nil {
+		s.awardProBadge(ctx, userID, *playReceipt, status)
+	}
 
 	s.logger.InfoContext(ctx, "subscription webhook applied",
 		"provider", provider,

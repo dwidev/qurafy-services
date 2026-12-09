@@ -3,6 +3,8 @@ package usecase
 import (
 	"context"
 	"sort"
+	"strings"
+	"time"
 
 	"qurafy-services/internal/milestone/entity"
 	"qurafy-services/internal/milestone/repository"
@@ -60,6 +62,36 @@ func (s *Service) Get(ctx context.Context, userID string) (entity.Progress, erro
 	}
 
 	return progressFrom(rollup, trophies), nil
+}
+
+// AwardSpecial unlocks one permanent special badge from outside a reading
+// event, e.g. the Pro badge after a first payment. It returns true only when
+// the badge was newly stored, so the caller can celebrate it exactly once.
+func (s *Service) AwardSpecial(ctx context.Context, userID, code string) (bool, error) {
+	if strings.TrimSpace(userID) == "" {
+		return false, apperror.ErrUnauthorized
+	}
+
+	tx, err := s.tx.BeginTx(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer func() {
+		_ = tx.Rollback(ctx)
+	}()
+
+	unlocked, err := s.applyTrophies(ctx, tx, userID, map[string]time.Time{
+		strings.TrimSpace(code): time.Now().UTC(),
+	})
+	if err != nil {
+		return false, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return false, err
+	}
+
+	return len(unlocked) > 0, nil
 }
 
 // Overlay returns the same ladder values without the full trophy shelf, for

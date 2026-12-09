@@ -95,6 +95,7 @@ func buildServices(ctx context.Context, cfg appconfig.Config, infra *infrastruct
 	subscriptionRepo := subscriptionrepo.New(dbPool)
 	subscriptionService := subscriptionusecase.New(subscriptionRepo, txBeginner, redis).WithLogger(logger)
 	subscriptionService.WithStoreClients(buildStoreClients(cfg))
+	subscriptionService.WithTrophyAwarder(milestoneService)
 	tierProvider := adapter.NewSubscriptionTier(subscriptionService)
 	khatamService.WithTierProvider(tierProvider)
 

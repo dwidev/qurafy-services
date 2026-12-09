@@ -94,7 +94,16 @@ func (s *Service) VerifyPurchase(ctx context.Context, userID string, input Verif
 			"status", string(subscription.Status))
 	}
 
-	return s.GetEntitlements(ctx, userID)
+	newlyUnlocked := s.awardProBadge(ctx, userID, receipt, status)
+
+	view, err := s.GetEntitlements(ctx, userID)
+	if err != nil {
+		return view, err
+	}
+
+	view.NewlyUnlocked = newlyUnlocked
+
+	return view, nil
 }
 
 // writeVerifiedPurchase records the verification row and the entitlement row in

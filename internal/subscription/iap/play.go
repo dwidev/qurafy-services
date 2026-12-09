@@ -84,6 +84,11 @@ type playSubscriptionV2 struct {
 		AutoRenewingPlan *struct {
 			AutoRenewEnabled bool `json:"autoRenewEnabled"`
 		} `json:"autoRenewingPlan"`
+		// OfferDetails is present only while the current period is an offer
+		// (our 7-day free trial). Its absence means the reader paid for it.
+		OfferDetails *struct {
+			OfferID string `json:"offerId"`
+		} `json:"offerDetails"`
 	} `json:"lineItems"`
 	AcknowledgementState string `json:"acknowledgementState"`
 }
@@ -144,7 +149,21 @@ func (c *PlayClient) VerifyReceipt(ctx context.Context, query ReceiptQuery) (Rec
 		State:                 state,
 		LinkedPurchaseToken:   strings.TrimSpace(payload.LinkedPurchaseToken),
 		AckPending:            ackPending,
+		TrialPeriod:           payload.onTrialPeriod(),
 	}, nil
+}
+
+// onTrialPeriod reports whether the current line item is still an offer period.
+// Play exposes no "free" flag; the offer id is the only durable signal, and our
+// catalogue uses an offer solely for the 7-day trial.
+func (p playSubscriptionV2) onTrialPeriod() bool {
+	if len(p.LineItems) == 0 {
+		return false
+	}
+
+	item := p.LineItems[len(p.LineItems)-1]
+
+	return item.OfferDetails != nil && strings.TrimSpace(item.OfferDetails.OfferID) != ""
 }
 
 // interpret maps the Play subscription state onto the pieces the ledger stores.
