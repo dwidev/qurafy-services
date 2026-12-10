@@ -59,6 +59,7 @@ func (s *Service) VerifyPurchase(ctx context.Context, userID string, input Verif
 		ProductID:     productID,
 		PurchaseToken: strings.TrimSpace(input.PurchaseToken),
 		TransactionID: strings.TrimSpace(input.TransactionID),
+		ProductType:   storeProductType(productID),
 	})
 	if err != nil {
 		return freeEntitlements(), s.mapVerifyError(ctx, userID, provider, input, err)
@@ -175,7 +176,7 @@ func (s *Service) writeVerifiedPurchase(
 		LastVerifiedAt:        &now,
 		StartedAt:             startedAt,
 		ExpiresAt:             receipt.ExpiresAt,
-		CancelAtPeriodEnd:     !receipt.AutoRenewing,
+		CancelAtPeriodEnd:     !receipt.AutoRenewing && !receipt.OneTime,
 		Environment:           receiptEnvironment(receipt.Environment),
 		ProductID:             receipt.ProductID,
 	}
@@ -196,6 +197,15 @@ func (s *Service) writeVerifiedPurchase(
 	}
 
 	return created, false, nil
+}
+
+// storeProductType tells the store client which API family reads this SKU.
+func storeProductType(productID string) iap.ProductType {
+	if entity.IsOneTimeProduct(productID) {
+		return iap.ProductTypeOneTime
+	}
+
+	return iap.ProductTypeSubscription
 }
 
 // mapVerifyError turns a StoreClient failure into the client-facing error. A
@@ -221,6 +231,15 @@ func (s *Service) mapVerifyError(ctx context.Context, userID, provider string, i
 // A non-expiring verified subscription is active; an already-expired one is
 // recorded as expired so the snapshot is honest rather than silently Pro.
 func stateFromReceipt(receipt iap.Receipt, now time.Time) (entity.Status, entity.Tier) {
+	// A one-time purchase has no period to reason about: it stays Pro until the
+	// store reports the purchase canceled or still pending.
+	if receipt.OneTime {
+		if receipt.State == iap.StateActive {
+			return entity.StatusActive, entity.TierPro
+		}
+		return entity.StatusExpired, entity.TierPro
+	}
+
 	expires := receipt.ExpiresAt
 	future := expires != nil && expires.After(now)
 

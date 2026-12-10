@@ -7514,7 +7514,7 @@ _(Catatan: baris event dan baris langganan commit dalam **satu transaksi DB**. `
 }
 ```
 
-_(Catatan: `billingPeriod` bernilai ``(Free),`monthly`, atau `yearly`. `productIds`hanya ada untuk paket berbayar.`features`adalah **feature key** untuk gating;`featureItems` adalah **teks siap tampil** (`title`tebal +`subtitle`pendukung, boleh kosong) supaya klien merender daftar fitur apa adanya tanpa menyimpan salinan copy-nya sendiri. Paket Pro bulanan dan tahunan berbagi`features`dan`featureItems`yang sama — yang membedakan hanya harga dan periode.`featureItems`Free berisi apa yang sudah dimiliki pembaca.`features` paket Pro selalu sama dengan daftar di §9.1.1.)_
+_(Catatan: `billingPeriod` bernilai ``(Free),`monthly`, atau `yearly`. `productIds`hanya ada untuk paket berbayar.`features`adalah **feature key** untuk gating;`featureItems` adalah **teks siap tampil** (`title`tebal +`subtitle`pendukung, boleh kosong) supaya klien merender daftar fitur apa adanya tanpa menyimpan salinan copy-nya sendiri. Paket Pro bulanan dan tahunan berbagi`features`dan`featureItems`yang sama — yang membedakan hanya harga dan periode.`featureItems`Free berisi apa yang sudah dimiliki pembaca.`features` paket Pro selalu sama dengan daftar di §9.1.1. Produk sekali beli `qurafy_pro_lifetime` **tidak** ada di katalog ini — tidak dijual lewat paywall — tetapi tetap diterima verify dan muncul di riwayat.)_
 
 **Error:**
 
@@ -7537,7 +7537,7 @@ _(Catatan: `billingPeriod` bernilai ``(Free),`monthly`, atau `yearly`. `productI
 }
 ```
 
-_(Catatan: untuk `app_store`, kirim `transactionId` (bukan `purchaseToken`) yang berisi transaction id atau JWS. `provider` bernilai `play_store` atau `app_store`.)_
+_(Catatan: untuk `app_store`, kirim `transactionId` (bukan `purchaseToken`) yang berisi transaction id atau JWS. `provider` bernilai `play_store` atau `app_store`. Untuk produk sekali beli `qurafy_pro_lifetime`, server memakai `purchases.products.get` dan `purchases.products.acknowledge`, bukan `subscriptionsv2`; entitlement-nya Pro dengan `expiresAt` `null`. Refund/void dari RTDN mencabutnya lewat token tanpa membaca state langganan.)_
 
 **Alur:** (1) cek `productId` ada di katalog; (2) panggil klien toko untuk verifikasi; (3) tulis baris `iap_verifications` dan baris langganan dalam **satu transaksi** (idempotensi lewat `(provider, transactionId, environment)`); (4) invalidasi cache entitlement; (5) kembalikan snapshot terbaru.
 

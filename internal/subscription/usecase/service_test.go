@@ -1148,3 +1148,52 @@ func TestService_PlayWebhookDuplicateDoesNotPushAgain(t *testing.T) {
 		t.Errorf("duplicate RTDN must push once, got %d", len(notifier.calls))
 	}
 }
+
+// A one-time product refund revokes the entitlement by token. Play has no
+// subscription state for it, so subscriptionsv2 must not be called.
+func TestProcessWebhookEvent_LifetimeRefundRevokesWithoutSubscriptionFetch(t *testing.T) {
+	ctx := context.Background()
+	repo := newMemorySubRepo()
+	lifetime := entity.Subscription{
+		UserID:        "user-1",
+		Tier:          entity.TierPro,
+		Status:        entity.StatusActive,
+		Provider:      entity.ProviderPlayStore,
+		ProviderSubID: stringPtr("token-lifetime"),
+		StartedAt:     time.Now().Add(-time.Hour),
+		ProductID:     entity.PlayProductLifetime,
+		Environment:   "production",
+	}
+	repo.latestSubs["user-1"] = lifetime
+	repo.activeSubs["user-1"] = lifetime
+
+	client := &fakeStoreClient{err: errors.New("subscriptionsv2 must not be called for a one-time product")}
+	svc := newWebhookService(repo, nil, false).WithStoreClients(map[string]iap.StoreClient{
+		iap.ProviderPlayStore: client,
+	})
+
+	raw := json.RawMessage(`{"providerSubId":"token-lifetime","productType":2}`)
+	if err := svc.ProcessWebhookEvent(ctx, "play_store", "evt-lifetime-refund", "refunded", raw); err != nil {
+		t.Fatalf("ProcessWebhookEvent: %v", err)
+	}
+
+	if client.calls != 0 {
+		t.Errorf("subscriptionsv2 was queried %d times for a one-time product", client.calls)
+	}
+
+	stored := repo.latestSubs["user-1"]
+	if stored.Status != entity.StatusRefunded {
+		t.Errorf("status = %q, want refunded", stored.Status)
+	}
+	if stored.ProductID != entity.PlayProductLifetime {
+		t.Errorf("product = %q, want the lifetime SKU preserved", stored.ProductID)
+	}
+	if _, stillActive := repo.activeSubs["user-1"]; stillActive {
+		t.Error("a refunded lifetime purchase must not keep Pro")
+	}
+
+	event := repo.events["evt-lifetime-refund"]
+	if event.Status != entity.StatusRefunded || event.UserID != "user-1" {
+		t.Errorf("event = %+v, want a refunded event owned by user-1", event)
+	}
+}

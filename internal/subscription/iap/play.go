@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -101,6 +102,10 @@ func (c *PlayClient) VerifyReceipt(ctx context.Context, query ReceiptQuery) (Rec
 		return Receipt{}, fmt.Errorf("%w: purchase token is required", ErrReceiptInvalid)
 	}
 
+	if query.ProductType == ProductTypeOneTime {
+		return c.verifyOneTimeProduct(ctx, query)
+	}
+
 	endpoint := fmt.Sprintf("%s/applications/%s/purchases/subscriptionsv2/tokens/%s",
 		c.baseURL, url.PathEscape(c.packageName), url.PathEscape(query.PurchaseToken))
 
@@ -151,6 +156,89 @@ func (c *PlayClient) VerifyReceipt(ctx context.Context, query ReceiptQuery) (Rec
 		AckPending:            ackPending,
 		TrialPeriod:           payload.onTrialPeriod(),
 	}, nil
+}
+
+// playProductPurchase mirrors the fields of purchases.products.get that the
+// ledger needs. The API returns much more.
+type playProductPurchase struct {
+	PurchaseState        int    `json:"purchaseState"`
+	AcknowledgementState int    `json:"acknowledgementState"`
+	OrderID              string `json:"orderId"`
+	PurchaseTimeMillis   string `json:"purchaseTimeMillis"`
+	// PurchaseType is only set outside the standard purchase flow: 0 test,
+	// 1 promo, 2 rewarded. Absent means a normal purchase.
+	PurchaseType *int `json:"purchaseType"`
+}
+
+// verifyOneTimeProduct checks a non-renewing product through
+// purchases.products, a different API from subscriptionsv2. Such a purchase has
+// no expiry: the receipt is active until the store voides it.
+func (c *PlayClient) verifyOneTimeProduct(ctx context.Context, query ReceiptQuery) (Receipt, error) {
+	endpoint := fmt.Sprintf("%s/applications/%s/purchases/products/%s/tokens/%s",
+		c.baseURL, url.PathEscape(c.packageName), url.PathEscape(query.ProductID), url.PathEscape(query.PurchaseToken))
+
+	var payload playProductPurchase
+	if err := c.getJSON(ctx, endpoint, &payload); err != nil {
+		return Receipt{}, err
+	}
+
+	state, err := payload.interpret()
+	if err != nil {
+		return Receipt{}, err
+	}
+
+	ackPending := false
+	if state == StateActive && payload.AcknowledgementState == 0 {
+		if ackErr := c.acknowledgeProduct(ctx, query.PurchaseToken, query.ProductID); ackErr != nil {
+			// The purchase is real; refusing it would take away something the
+			// reader paid for. Record it and retry on the next verify.
+			ackPending = true
+		}
+	}
+
+	transactionID := strings.TrimSpace(payload.OrderID)
+	if transactionID == "" {
+		transactionID = query.PurchaseToken
+	}
+
+	environment := "production"
+	if payload.PurchaseType != nil && *payload.PurchaseType == 0 {
+		environment = "sandbox"
+	}
+
+	purchasedAt := time.Now()
+	if strings.TrimSpace(payload.PurchaseTimeMillis) != "" {
+		if millis, err := strconv.ParseInt(strings.TrimSpace(payload.PurchaseTimeMillis), 10, 64); err == nil {
+			purchasedAt = time.UnixMilli(millis)
+		}
+	}
+
+	return Receipt{
+		Provider:      ProviderPlayStore,
+		ProductID:     query.ProductID,
+		TransactionID: transactionID,
+		PurchaseToken: query.PurchaseToken,
+		PurchasedAt:   purchasedAt,
+		Environment:   environment,
+		State:         state,
+		AckPending:    ackPending,
+		OneTime:       true,
+	}, nil
+}
+
+// interpret maps Play's product purchase state. Canceled and pending grant no
+// entitlement; the caller decides what to store.
+func (p playProductPurchase) interpret() (State, error) {
+	switch p.PurchaseState {
+	case 0:
+		return StateActive, nil
+	case 1:
+		return StateCanceled, nil
+	case 2:
+		return StatePending, nil
+	default:
+		return "", fmt.Errorf("%w: unknown product purchase state %d", ErrReceiptInvalid, p.PurchaseState)
+	}
 }
 
 // onTrialPeriod reports whether the current line item is still an offer period.
@@ -217,6 +305,17 @@ func (c *PlayClient) acknowledge(ctx context.Context, purchaseToken, productID s
 	endpoint := fmt.Sprintf("%s/applications/%s/purchases/subscriptions/%s/tokens/%s:acknowledge",
 		c.baseURL, url.PathEscape(c.packageName), url.PathEscape(productID), url.PathEscape(purchaseToken))
 
+	return c.postNoBody(ctx, endpoint)
+}
+
+func (c *PlayClient) acknowledgeProduct(ctx context.Context, purchaseToken, productID string) error {
+	endpoint := fmt.Sprintf("%s/applications/%s/purchases/products/%s/tokens/%s:acknowledge",
+		c.baseURL, url.PathEscape(c.packageName), url.PathEscape(productID), url.PathEscape(purchaseToken))
+
+	return c.postNoBody(ctx, endpoint)
+}
+
+func (c *PlayClient) postNoBody(ctx context.Context, endpoint string) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, nil)
 	if err != nil {
 		return err
