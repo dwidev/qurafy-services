@@ -153,6 +153,7 @@ func TestKnownProductID(t *testing.T) {
 		{entity.PlayProductYearly, true},
 		{entity.AppleProductMonthly, true},
 		{entity.AppleProductYearly, true},
+		{entity.PlayProductLifetime, true},
 		{"qurafy_pro_weekly", false},
 		{"", false},
 	}
@@ -160,6 +161,22 @@ func TestKnownProductID(t *testing.T) {
 	for _, tc := range cases {
 		if got := entity.KnownProductID(tc.productID); got != tc.want {
 			t.Errorf("KnownProductID(%q) = %v, want %v", tc.productID, got, tc.want)
+		}
+	}
+}
+
+// Lifetime is sold outside the paywall: verify must accept it, but the plan
+// catalogue must not offer it.
+func TestLifetimeIsNotInThePaywallCatalogue(t *testing.T) {
+	if !entity.IsOneTimeProduct(entity.PlayProductLifetime) {
+		t.Error("lifetime must be classified as a one-time product")
+	}
+
+	for _, plan := range usecase.New(nil, nil, nil).ListPlans() {
+		for provider, sku := range plan.ProductIDs {
+			if sku == entity.PlayProductLifetime {
+				t.Errorf("lifetime leaked into plan %q for %s", plan.ID, provider)
+			}
 		}
 	}
 }

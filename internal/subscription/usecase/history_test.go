@@ -221,3 +221,42 @@ func TestProcessWebhookEvent_RecordsHistoryFields(t *testing.T) {
 func stringPtr(value string) *string {
 	return &value
 }
+
+// A lifetime purchase keeps Pro alive with no end date, and the timeline names
+// its SKU like any other purchase.
+func TestSubscriptionHistory_LifetimePurchaseShowsProduct(t *testing.T) {
+	ctx := context.Background()
+
+	repo := newMemorySubRepo()
+	repo.latestSubs["user-1"] = entity.Subscription{
+		UserID:      "user-1",
+		Tier:        entity.TierPro,
+		Status:      entity.StatusActive,
+		StartedAt:   historyTime(2),
+		ProductID:   entity.PlayProductLifetime,
+		Environment: "production",
+	}
+	repo.events["lifetime-purchase"] = entity.SubscriptionEvent{
+		EventID:     "lifetime-purchase",
+		EventType:   "purchase",
+		UserID:      "user-1",
+		ProductID:   entity.PlayProductLifetime,
+		Status:      entity.StatusActive,
+		Environment: "production",
+		ProcessedAt: historyTime(2),
+	}
+
+	history, err := usecase.New(repo, nil, nil).SubscriptionHistory(ctx, "user-1", 0)
+	if err != nil {
+		t.Fatalf("SubscriptionHistory: %v", err)
+	}
+	if len(history.Entries) != 2 {
+		t.Fatalf("entries = %+v, want current + purchase", history.Entries)
+	}
+	if history.Entries[0].ProductID != entity.PlayProductLifetime || history.Entries[0].ExpiresAt != nil {
+		t.Errorf("current = %+v, want lifetime with no expiry", history.Entries[0])
+	}
+	if history.Entries[1].Type != "purchase" || history.Entries[1].ProductID != entity.PlayProductLifetime {
+		t.Errorf("purchase = %+v, want the lifetime SKU", history.Entries[1])
+	}
+}

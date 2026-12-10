@@ -143,3 +143,82 @@ func TestNormalizeAppleV2_RejectsMissingPayload(t *testing.T) {
 		t.Fatal("expected an error for a missing signedPayload")
 	}
 }
+
+func TestNormalizePlayRTDN_VoidedOneTimeCarriesProductType(t *testing.T) {
+	developer := `{
+		"version": "1.0",
+		"packageName": "com.qurafy.app",
+		"eventTimeMillis": "1700000000000",
+		"voidedPurchaseNotification": {
+			"purchaseToken": "token-lifetime",
+			"orderId": "GPA.9-9-9",
+			"productType": 2,
+			"refundType": 1
+		}
+	}`
+	envelope := `{"message":{"messageId":"msg-void-life","data":"` + base64.StdEncoding.EncodeToString([]byte(developer)) + `"}}`
+
+	got, err := iap.NormalizePlayRTDN([]byte(envelope))
+	if err != nil {
+		t.Fatalf("NormalizePlayRTDN: %v", err)
+	}
+
+	if got.EventType != "refunded" {
+		t.Errorf("event type = %q, want refunded", got.EventType)
+	}
+	if !strings.Contains(string(got.Payload), `"productType":"2"`) {
+		t.Errorf("payload must mark the one-time product type: %s", got.Payload)
+	}
+}
+
+func TestNormalizePlayRTDN_OneTimeProductPurchased(t *testing.T) {
+	developer := `{
+		"version": "1.0",
+		"packageName": "com.qurafy.app",
+		"eventTimeMillis": "1700000000000",
+		"oneTimeProductNotification": {
+			"version": "1.0",
+			"notificationType": 1,
+			"purchaseToken": "token-lifetime",
+			"sku": "qurafy_pro_lifetime"
+		}
+	}`
+	envelope := `{"message":{"messageId":"msg-one-time","data":"` + base64.StdEncoding.EncodeToString([]byte(developer)) + `"}}`
+
+	got, err := iap.NormalizePlayRTDN([]byte(envelope))
+	if err != nil {
+		t.Fatalf("NormalizePlayRTDN: %v", err)
+	}
+
+	if got.EventType != "purchase" {
+		t.Errorf("event type = %q, want purchase", got.EventType)
+	}
+	payload := string(got.Payload)
+	if !strings.Contains(payload, `"productId":"qurafy_pro_lifetime"`) || !strings.Contains(payload, `"productType":"2"`) {
+		t.Errorf("payload missing sku or product type: %s", payload)
+	}
+}
+
+func TestNormalizePlayRTDN_OneTimeProductCanceledIsRefunded(t *testing.T) {
+	developer := `{
+		"version": "1.0",
+		"packageName": "com.qurafy.app",
+		"eventTimeMillis": "1700000000000",
+		"oneTimeProductNotification": {
+			"version": "1.0",
+			"notificationType": 2,
+			"purchaseToken": "token-lifetime",
+			"sku": "qurafy_pro_lifetime"
+		}
+	}`
+	envelope := `{"message":{"messageId":"msg-one-time-cancel","data":"` + base64.StdEncoding.EncodeToString([]byte(developer)) + `"}}`
+
+	got, err := iap.NormalizePlayRTDN([]byte(envelope))
+	if err != nil {
+		t.Fatalf("NormalizePlayRTDN: %v", err)
+	}
+
+	if got.EventType != "refunded" {
+		t.Errorf("event type = %q, want refunded", got.EventType)
+	}
+}

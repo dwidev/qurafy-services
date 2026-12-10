@@ -1,5 +1,7 @@
 package entity
 
+import "strings"
+
 // Catalog of purchasable plans exposed to clients.
 //
 // The catalog is code, not a table: the set of plans changes only when a new SKU
@@ -48,11 +50,33 @@ type Plan struct {
 // Console and App Store Connect exactly; a mismatch makes verification reject a
 // genuine purchase, so they are named constants rather than inline strings.
 const (
-	PlayProductMonthly  = "qurafy_pro_monthly"
-	PlayProductYearly   = "qurafy_pro_yearly"
+	PlayProductMonthly = "qurafy_pro_monthly"
+	PlayProductYearly  = "qurafy_pro_yearly"
+	// PlayProductLifetime is a one-time purchase that grants Pro with no expiry.
+	// It is deliberately absent from Catalog(): the paywall must not offer it,
+	// but a buyer must still verify and keep the entitlement.
+	PlayProductLifetime = "qurafy_pro_lifetime"
 	AppleProductMonthly = "qurafy.pro.monthly"
 	AppleProductYearly  = "qurafy.pro.yearly"
 )
+
+// oneTimeProductIDs are valid purchases that are not sold through the paywall
+// catalogue, so KnownProductID must accept them without Catalog listing them.
+var oneTimeProductIDs = []string{PlayProductLifetime}
+
+// IsOneTimeProduct reports whether a SKU is bought once instead of renewed. The
+// store call and the cancellation path differ for these, so the distinction is
+// made from the catalogue rather than from a client hint.
+func IsOneTimeProduct(productID string) bool {
+	productID = strings.TrimSpace(productID)
+	for _, sku := range oneTimeProductIDs {
+		if sku == productID {
+			return true
+		}
+	}
+
+	return false
+}
 
 // proFeatureItems is the display copy for the Pro plan feature list. It is the
 // same for the monthly and yearly rows: the difference between them is price
@@ -138,6 +162,10 @@ func cloneFeatureItems(items []PlanFeatureItem) []PlanFeatureItem {
 // verification for an unknown product is rejected before it can write
 // entitlement.
 func KnownProductID(productID string) bool {
+	if IsOneTimeProduct(productID) {
+		return true
+	}
+
 	for _, plan := range Catalog() {
 		for _, sku := range plan.ProductIDs {
 			if sku == productID {

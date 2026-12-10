@@ -370,3 +370,75 @@ func TestPlayClient_VerifyReceipt_AckFailureKeepsReceipt(t *testing.T) {
 		t.Error("expected AckPending after a failed acknowledgement")
 	}
 }
+
+// A one-time product is read and acknowledged through purchases.products, not
+// subscriptionsv2: it has no subscription state and no expiry.
+func TestPlayClient_VerifyReceipt_OneTimeProduct(t *testing.T) {
+	ackCalled := false
+	productPath := ""
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, ":acknowledge") {
+			ackCalled = true
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+
+		productPath = r.URL.Path
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"purchaseState": 0,
+			"acknowledgementState": 0,
+			"orderId": "GPA.1111-2222-3333",
+			"purchaseTimeMillis": "1700000000000"
+		}`))
+	}))
+	defer server.Close()
+
+	client, err := iap.NewPlayClient(context.Background(), iap.PlayConfig{
+		PackageName: "com.qurafy.app",
+		HTTPClient:  server.Client(),
+		BaseURL:     server.URL,
+	})
+	if err != nil {
+		t.Fatalf("NewPlayClient: %v", err)
+	}
+
+	receipt, err := client.VerifyReceipt(context.Background(), iap.ReceiptQuery{
+		Provider:      iap.ProviderPlayStore,
+		ProductID:     "qurafy_pro_lifetime",
+		PurchaseToken: "token-life",
+		ProductType:   iap.ProductTypeOneTime,
+	})
+	if err != nil {
+		t.Fatalf("VerifyReceipt: %v", err)
+	}
+
+	if strings.Contains(productPath, "subscriptionsv2") {
+		t.Errorf("one-time product must not be read through subscriptionsv2: %s", productPath)
+	}
+	if !strings.Contains(productPath, "/purchases/products/qurafy_pro_lifetime/tokens/token-life") {
+		t.Errorf("unexpected product path: %s", productPath)
+	}
+	if !ackCalled {
+		t.Error("pending one-time purchase was not acknowledged")
+	}
+	if receipt.AckPending {
+		t.Error("acknowledgement succeeded, so AckPending must be false")
+	}
+	if !receipt.OneTime || receipt.State != iap.StateActive {
+		t.Errorf("receipt = %+v, want an active one-time product", receipt)
+	}
+	if receipt.ExpiresAt != nil {
+		t.Errorf("expiry = %v, want none", receipt.ExpiresAt)
+	}
+	if receipt.TransactionID != "GPA.1111-2222-3333" {
+		t.Errorf("transaction = %q, want the order id", receipt.TransactionID)
+	}
+	if receipt.PurchasedAt.UnixMilli() != 1700000000000 {
+		t.Errorf("purchased at = %v, want purchaseTimeMillis", receipt.PurchasedAt)
+	}
+	if receipt.Environment != "production" {
+		t.Errorf("environment = %q, want production", receipt.Environment)
+	}
+}

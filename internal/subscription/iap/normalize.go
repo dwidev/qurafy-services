@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -59,8 +60,18 @@ func NormalizePlayRTDN(body []byte) (NormalizedNotification, error) {
 		VoidedPurchase *struct {
 			PurchaseToken string `json:"purchaseToken"`
 			OrderID       string `json:"orderId"`
+			ProductType   int    `json:"productType"`
 			RefundType    int    `json:"refundType"`
 		} `json:"voidedPurchaseNotification"`
+		// A one-time product has its own notification shape: it is never a
+		// subscriptionNotification, so without this branch every purchase and
+		// cancellation would 400 and Pub/Sub would retry forever.
+		OneTimeProduct *struct {
+			Version          string `json:"version"`
+			NotificationType int    `json:"notificationType"`
+			PurchaseToken    string `json:"purchaseToken"`
+			SKU              string `json:"sku"`
+		} `json:"oneTimeProductNotification"`
 	}
 	if err := json.Unmarshal(raw, &notification); err != nil {
 		return NormalizedNotification{}, fmt.Errorf("decode developer notification: %w", err)
@@ -73,6 +84,7 @@ func NormalizePlayRTDN(body []byte) (NormalizedNotification, error) {
 			"purchaseToken": voided.PurchaseToken,
 			"providerSubId": voided.PurchaseToken,
 			"orderId":       voided.OrderID,
+			"productType":   strconv.Itoa(voided.ProductType),
 			"refundType":    fmt.Sprintf("%d", voided.RefundType),
 			"packageName":   notification.PackageName,
 		})
@@ -100,6 +112,38 @@ func NormalizePlayRTDN(body []byte) (NormalizedNotification, error) {
 			EventID:   firstNonEmpty(envelope.Message.MessageID, notification.EventTimeMillis, "play-test"),
 			EventType: "test",
 			Payload:   raw,
+		}, nil
+	}
+
+	if notification.OneTimeProduct != nil {
+		oneTime := notification.OneTimeProduct
+
+		payload, err := json.Marshal(map[string]string{
+			"purchaseToken":    oneTime.PurchaseToken,
+			"providerSubId":    oneTime.PurchaseToken,
+			"productId":        oneTime.SKU,
+			"productType":      "2",
+			"notificationType": fmt.Sprintf("%d", oneTime.NotificationType),
+			"packageName":      notification.PackageName,
+		})
+		if err != nil {
+			return NormalizedNotification{}, err
+		}
+
+		// 1 is purchased, 2 is canceled; a canceled one-time purchase is money
+		// given back, which the ledger records as refunded.
+		eventType := "purchase"
+		if oneTime.NotificationType == 2 {
+			eventType = "refunded"
+		}
+
+		return NormalizedNotification{
+			EventID: firstNonEmpty(
+				envelope.Message.MessageID,
+				fmt.Sprintf("%s-%d-%s", notification.PackageName, oneTime.NotificationType, notification.EventTimeMillis),
+			),
+			EventType: eventType,
+			Payload:   payload,
 		}, nil
 	}
 

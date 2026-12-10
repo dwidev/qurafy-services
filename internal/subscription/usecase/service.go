@@ -473,6 +473,9 @@ type WebhookPayload struct {
 	CancelAtPeriodEnd     *bool      `json:"cancelAtPeriodEnd"`
 	Environment           *string    `json:"environment"`
 	ExpiresDate           *int64     `json:"expiresDate"`
+	// ProductType is Play's notification field: 1 subscription, 2 one-time
+	// product. A one-time product has no subscription state to fetch.
+	ProductType *int `json:"productType"`
 }
 
 func (s *Service) ProcessWebhookEvent(ctx context.Context, provider, eventID, eventType string, raw json.RawMessage) error {
@@ -513,9 +516,12 @@ func (s *Service) ProcessWebhookEvent(ctx context.Context, provider, eventID, ev
 	// Play RTDN carries no expiry or trustworthy state of its own. Fetch the
 	// authoritative subscription before writing anything; a store outage must
 	// roll the event back so Pub/Sub retries and the stored expiry is untouched.
+	// A one-time product is not a subscription, so subscriptionsv2 has nothing
+	// to say about it.
+	oneTime := isOneTimeProduct(payload.ProductType)
 	var playReceipt *iap.Receipt
 	playFetchHandled := false
-	if provider == iap.ProviderPlayStore {
+	if provider == iap.ProviderPlayStore && !oneTime {
 		playReceipt, playFetchHandled, err = s.fetchPlayNotification(ctx, eventID, payload)
 		if err != nil {
 			return err
@@ -590,6 +596,10 @@ func (s *Service) ProcessWebhookEvent(ctx context.Context, provider, eventID, ev
 		)
 
 		return err
+	}
+
+	if oneTime {
+		return s.applyOneTimeEvent(ctx, txn, stx, eventID, userID, entity.Provider(provider), payload, eventType, status)
 	}
 
 	startedAt := s.now()
@@ -692,6 +702,72 @@ func (s *Service) ProcessWebhookEvent(ctx context.Context, provider, eventID, ev
 	)
 
 	s.notifyEntitlementChange(ctx, userID, eventType, status, environment, eventID)
+
+	return nil
+}
+
+// isOneTimeProduct reads Play's notification productType: 1 subscription,
+// 2 one-time product.
+func isOneTimeProduct(productType *int) bool {
+	return productType != nil && *productType == 2
+}
+
+// applyOneTimeEvent updates an entitlement bought once, without asking
+// subscriptionsv2 about it. Play sends no subscription state for such a
+// purchase, so the store lookup would reject a genuine token. The row is keyed
+// by its purchase token, and every other field is kept as verified.
+func (s *Service) applyOneTimeEvent(
+	ctx context.Context,
+	txn database.Tx,
+	stx subscriptionRepository.SubscriptionTx,
+	eventID, userID string,
+	provider entity.Provider,
+	payload WebhookPayload,
+	eventType string,
+	status entity.Status,
+) error {
+	token := ""
+	if payload.ProviderSubID != nil {
+		token = strings.TrimSpace(*payload.ProviderSubID)
+	}
+
+	existing, found, err := s.subscriptions.FindByProviderSubID(ctx, provider, token)
+	if err != nil {
+		return err
+	}
+
+	if !found {
+		// No row to update: the event is kept for audit and the client's verify
+		// will write the entitlement with the reader.
+		return txn.Commit(ctx)
+	}
+
+	existing.Status = status
+	existing.CancelAtPeriodEnd = false
+
+	if _, err := stx.UpsertByProviderSubID(ctx, existing); err != nil {
+		return err
+	}
+
+	if err := stx.SetEventState(ctx, eventID, status, existing.ExpiresAt, existing.Environment); err != nil {
+		return err
+	}
+
+	if err := txn.Commit(ctx); err != nil {
+		return err
+	}
+
+	_ = s.InvalidateEntitlement(ctx, userID)
+
+	s.logger.InfoContext(ctx, "one-time purchase webhook applied",
+		"provider", provider,
+		"event_id", eventID,
+		"event_type", eventType,
+		"user_id", userID,
+		"status", string(status),
+	)
+
+	s.notifyEntitlementChange(ctx, userID, eventType, status, existing.Environment, eventID)
 
 	return nil
 }

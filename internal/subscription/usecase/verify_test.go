@@ -112,7 +112,7 @@ func TestVerifyPurchase_UnknownProductIsRefused(t *testing.T) {
 
 	_, err := svc.VerifyPurchase(context.Background(), verifyUserID, usecase.VerifyPurchaseInput{
 		Provider:      "play_store",
-		ProductID:     "qurafy_pro_lifetime",
+		ProductID:     "qurafy_pro_not_a_sku",
 		PurchaseToken: "token-001",
 	})
 	if got := errorCode(err); got != "PURCHASE_PRODUCT_UNKNOWN" {
@@ -577,5 +577,52 @@ func TestVerifyAndGetEntitlementsSharePendingBadges(t *testing.T) {
 	}
 	if verified.NewlyUnlocked[0] != got.NewlyUnlocked[0] {
 		t.Errorf("verified %v != get %v", verified.NewlyUnlocked, got.NewlyUnlocked)
+	}
+}
+
+// A lifetime purchase is a one-time product: Pro with no expiry and no
+// "cancels at period end" marker.
+func TestVerifyPurchase_LifetimeGrantsProWithoutExpiry(t *testing.T) {
+	repo := newMemorySubRepo()
+	client := &fakeStoreClient{receipt: iap.Receipt{
+		Provider:      "play_store",
+		ProductID:     entity.PlayProductLifetime,
+		TransactionID: "GPA.1111-2222-3333",
+		PurchaseToken: "token-lifetime",
+		PurchasedAt:   time.Now().Add(-time.Minute),
+		Environment:   "production",
+		State:         iap.StateActive,
+		OneTime:       true,
+	}}
+	svc := newVerifyService(repo, client, "play_store")
+
+	view, err := svc.VerifyPurchase(context.Background(), verifyUserID, usecase.VerifyPurchaseInput{
+		Provider:      "play_store",
+		ProductID:     entity.PlayProductLifetime,
+		PurchaseToken: "token-lifetime",
+	})
+	if err != nil {
+		t.Fatalf("VerifyPurchase: %v", err)
+	}
+
+	if client.lastQry.ProductType != iap.ProductTypeOneTime {
+		t.Errorf("store query type = %q, want one_time", client.lastQry.ProductType)
+	}
+	if view.Tier != entity.TierPro || view.ExpiresAt != nil {
+		t.Fatalf("view = %+v, want Pro with no expiry", view)
+	}
+
+	stored := repo.latestSubs[verifyUserID]
+	if stored.ProductID != entity.PlayProductLifetime {
+		t.Errorf("stored product = %q, want lifetime", stored.ProductID)
+	}
+	if stored.Status != entity.StatusActive {
+		t.Errorf("stored status = %q, want active", stored.Status)
+	}
+	if stored.ExpiresAt != nil {
+		t.Errorf("stored expiry = %v, want none", stored.ExpiresAt)
+	}
+	if stored.CancelAtPeriodEnd {
+		t.Error("a one-time purchase never cancels at a period end")
 	}
 }
