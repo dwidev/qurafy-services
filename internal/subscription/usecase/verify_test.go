@@ -320,13 +320,84 @@ type fakeAwarder struct {
 	userID   string
 	code     string
 	inserted bool
+	pending  map[string][]string
 }
 
 func (f *fakeAwarder) AwardSpecial(_ context.Context, userID, code string) (bool, error) {
 	f.calls++
 	f.userID = userID
 	f.code = code
+	if f.inserted {
+		if f.pending == nil {
+			f.pending = make(map[string][]string)
+		}
+		f.pending[userID] = append(f.pending[userID], code)
+	}
 	return f.inserted, nil
+}
+
+func (f *fakeAwarder) PendingSpecial(_ context.Context, userID string) ([]string, error) {
+	return f.pending[userID], nil
+}
+
+func (f *fakeAwarder) AcknowledgeSpecial(_ context.Context, userID string, codes []string) error {
+	if f.pending == nil {
+		return nil
+	}
+
+	acked := make(map[string]struct{}, len(codes))
+	for _, code := range codes {
+		acked[code] = struct{}{}
+	}
+
+	pending := make([]string, 0, len(f.pending[userID]))
+	for _, code := range f.pending[userID] {
+		if _, seen := acked[code]; seen {
+			continue
+		}
+		pending = append(pending, code)
+	}
+	f.pending[userID] = pending
+
+	return nil
+}
+
+// pendingAwarder is a fake whose pending badges belong to named readers, so a
+// test can prove one reader's acknowledgement does not clear another's.
+type pendingAwarder struct {
+	pending map[string][]string
+	acked   map[string][]string
+}
+
+func (f *pendingAwarder) AwardSpecial(context.Context, string, string) (bool, error) {
+	return false, nil
+}
+
+func (f *pendingAwarder) PendingSpecial(_ context.Context, userID string) ([]string, error) {
+	return f.pending[userID], nil
+}
+
+func (f *pendingAwarder) AcknowledgeSpecial(_ context.Context, userID string, codes []string) error {
+	if f.acked == nil {
+		f.acked = make(map[string][]string)
+	}
+
+	acked := make(map[string]struct{}, len(codes))
+	for _, code := range codes {
+		acked[code] = struct{}{}
+	}
+
+	remaining := make([]string, 0, len(f.pending[userID]))
+	for _, code := range f.pending[userID] {
+		if _, seen := acked[code]; seen {
+			f.acked[userID] = append(f.acked[userID], code)
+			continue
+		}
+		remaining = append(remaining, code)
+	}
+	f.pending[userID] = remaining
+
+	return nil
 }
 
 func TestVerifyPurchase_AwardsProBadgeOnFirstPaidPeriod(t *testing.T) {
@@ -397,5 +468,114 @@ func TestVerifyPurchase_DoesNotRepeatExistingBadge(t *testing.T) {
 
 	if len(view.NewlyUnlocked) != 0 {
 		t.Errorf("newlyUnlocked = %v, want empty for an already earned badge", view.NewlyUnlocked)
+	}
+}
+
+// The app learns about badges from the entitlements read, not only from the
+// verify response: a badge awarded by an RTDN renewal must still arrive.
+func TestGetEntitlements_ReturnsPendingBadgesUntilAcknowledged(t *testing.T) {
+	repo := newMemorySubRepo()
+	awarder := &pendingAwarder{pending: map[string][]string{
+		verifyUserID: {"first_pro_member"},
+	}}
+	svc := newVerifyService(repo, nil, "play_store").WithTrophyAwarder(awarder)
+
+	view, err := svc.GetEntitlements(context.Background(), verifyUserID)
+	if err != nil {
+		t.Fatalf("GetEntitlements: %v", err)
+	}
+	if len(view.NewlyUnlocked) != 1 || view.NewlyUnlocked[0] != "first_pro_member" {
+		t.Fatalf("newlyUnlocked = %v, want [first_pro_member]", view.NewlyUnlocked)
+	}
+
+	if err := svc.AcknowledgeEntitlements(context.Background(), verifyUserID, []string{"first_pro_member"}); err != nil {
+		t.Fatalf("AcknowledgeEntitlements: %v", err)
+	}
+
+	view, err = svc.GetEntitlements(context.Background(), verifyUserID)
+	if err != nil {
+		t.Fatalf("GetEntitlements after ack: %v", err)
+	}
+	if len(view.NewlyUnlocked) != 0 {
+		t.Fatalf("newlyUnlocked after ack = %v, want empty", view.NewlyUnlocked)
+	}
+
+	// Idempotent: acknowledging again succeeds and changes nothing.
+	if err := svc.AcknowledgeEntitlements(context.Background(), verifyUserID, []string{"first_pro_member"}); err != nil {
+		t.Fatalf("second AcknowledgeEntitlements: %v", err)
+	}
+}
+
+func TestAcknowledgeEntitlements_IgnoresUnknownAndOtherReadersCodes(t *testing.T) {
+	awarder := &pendingAwarder{
+		pending: map[string][]string{
+			"user-a": {"first_pro_member"},
+			"user-b": {"pioneer_qurafy"},
+		},
+		acked: map[string][]string{},
+	}
+	svc := newVerifyService(newMemorySubRepo(), nil, "play_store").WithTrophyAwarder(awarder)
+
+	// Unknown code and a code belonging to user-a are both ignored for user-b.
+	if err := svc.AcknowledgeEntitlements(context.Background(), "user-b", []string{"unknown", "first_pro_member"}); err != nil {
+		t.Fatalf("AcknowledgeEntitlements: %v", err)
+	}
+
+	view, err := svc.GetEntitlements(context.Background(), "user-a")
+	if err != nil {
+		t.Fatalf("GetEntitlements user-a: %v", err)
+	}
+	if len(view.NewlyUnlocked) != 1 || view.NewlyUnlocked[0] != "first_pro_member" {
+		t.Errorf("user-a newlyUnlocked = %v, want its own badge untouched", view.NewlyUnlocked)
+	}
+
+	view, err = svc.GetEntitlements(context.Background(), "user-b")
+	if err != nil {
+		t.Fatalf("GetEntitlements user-b: %v", err)
+	}
+	if len(view.NewlyUnlocked) != 1 || view.NewlyUnlocked[0] != "pioneer_qurafy" {
+		t.Errorf("user-b newlyUnlocked = %v, want pioneer_qurafy untouched", view.NewlyUnlocked)
+	}
+
+	if err := svc.AcknowledgeEntitlements(context.Background(), "user-b", []string{"pioneer_qurafy"}); err != nil {
+		t.Fatalf("AcknowledgeEntitlements user-b own code: %v", err)
+	}
+
+	view, err = svc.GetEntitlements(context.Background(), "user-b")
+	if err != nil {
+		t.Fatalf("GetEntitlements user-b after ack: %v", err)
+	}
+	if len(view.NewlyUnlocked) != 0 {
+		t.Errorf("user-b newlyUnlocked after ack = %v, want empty", view.NewlyUnlocked)
+	}
+}
+
+// Verify and the plain entitlements read must report the same pending set, so
+// the app cannot see a badge in one response and miss it in the other.
+func TestVerifyAndGetEntitlementsSharePendingBadges(t *testing.T) {
+	repo := newMemorySubRepo()
+	awarder := &fakeAwarder{inserted: true}
+	svc := newVerifyService(repo, &fakeStoreClient{receipt: activeReceipt()}, "play_store").
+		WithTrophyAwarder(awarder)
+
+	verified, err := svc.VerifyPurchase(context.Background(), verifyUserID, usecase.VerifyPurchaseInput{
+		Provider:      "play_store",
+		ProductID:     entity.PlayProductMonthly,
+		PurchaseToken: "token-001",
+	})
+	if err != nil {
+		t.Fatalf("VerifyPurchase: %v", err)
+	}
+
+	got, err := svc.GetEntitlements(context.Background(), verifyUserID)
+	if err != nil {
+		t.Fatalf("GetEntitlements: %v", err)
+	}
+
+	if len(verified.NewlyUnlocked) != 1 || len(got.NewlyUnlocked) != 1 {
+		t.Fatalf("verified = %v, get = %v, want the same single badge", verified.NewlyUnlocked, got.NewlyUnlocked)
+	}
+	if verified.NewlyUnlocked[0] != got.NewlyUnlocked[0] {
+		t.Errorf("verified %v != get %v", verified.NewlyUnlocked, got.NewlyUnlocked)
 	}
 }

@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"sort"
 	"testing"
 	"time"
 
@@ -18,6 +19,7 @@ type fakeRepository struct {
 	sessions []time.Time
 	plans    []entity.CompletedPlan
 	trophies map[string]time.Time
+	notified map[string]time.Time
 }
 
 func (f *fakeRepository) FindRollup(context.Context, database.Tx, string) (entity.Rollup, bool, error) {
@@ -68,6 +70,31 @@ func (f *fakeRepository) AddTrophy(_ context.Context, _ database.Tx, _ string, c
 	}
 	f.trophies[code] = unlockedAt
 	return true, nil
+}
+
+func (f *fakeRepository) ListPendingTrophies(_ context.Context, _ database.Tx, _ string) ([]string, error) {
+	codes := make([]string, 0, len(f.trophies))
+	for code := range f.trophies {
+		if _, seen := f.notified[code]; seen {
+			continue
+		}
+		codes = append(codes, code)
+	}
+	sort.Strings(codes)
+	return codes, nil
+}
+
+func (f *fakeRepository) MarkTrophiesNotified(_ context.Context, _ database.Tx, _ string, codes []string, notifiedAt time.Time) error {
+	for _, code := range codes {
+		if _, exists := f.trophies[code]; !exists {
+			continue
+		}
+		if f.notified == nil {
+			f.notified = make(map[string]time.Time)
+		}
+		f.notified[code] = notifiedAt
+	}
+	return nil
 }
 
 func backfilled() *time.Time {

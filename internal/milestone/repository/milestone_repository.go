@@ -237,6 +237,30 @@ func (r *milestoneRepository) AddTrophy(ctx context.Context, tx database.Tx, use
 	return rows > 0, nil
 }
 
+func (r *milestoneRepository) ListPendingTrophies(ctx context.Context, tx database.Tx, userID string) ([]string, error) {
+	id, err := parseUUID(userID)
+	if err != nil {
+		return nil, err
+	}
+
+	return generated.New(tx.PgxTx()).ListPendingMilestoneTrophies(ctx, id)
+}
+
+func (r *milestoneRepository) MarkTrophiesNotified(ctx context.Context, tx database.Tx, userID string, codes []string, notifiedAt time.Time) error {
+	id, err := parseUUID(userID)
+	if err != nil {
+		return err
+	}
+
+	_, err = generated.New(tx.PgxTx()).MarkMilestoneTrophiesNotified(ctx, generated.MarkMilestoneTrophiesNotifiedParams{
+		UserID:     id,
+		Codes:      codes,
+		NotifiedAt: pgtype.Timestamptz{Time: notifiedAt, Valid: true},
+	})
+
+	return err
+}
+
 func mapRollup(row generated.UserMilestoneRollup) entity.Rollup {
 	completedJuz := make([]int, len(row.CompletedJuz))
 	for i, juz := range row.CompletedJuz {

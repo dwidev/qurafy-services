@@ -290,3 +290,43 @@ func TestHandler_Webhook_MissingEventID(t *testing.T) {
 		t.Fatalf("expected 400, got %d", rr.Code)
 	}
 }
+
+func TestHandler_AcknowledgeEntitlements_Unauthorized(t *testing.T) {
+	h := newHandler(newMemorySubRepo())
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/me/entitlements/acknowledge", strings.NewReader(`{"codes":["first_pro_member"]}`))
+	rr := httptest.NewRecorder()
+
+	h.AcknowledgeEntitlements(rr, req)
+	if rr.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401, got %d", rr.Code)
+	}
+}
+
+func TestHandler_AcknowledgeEntitlements_InvalidBody(t *testing.T) {
+	h := newHandler(newMemorySubRepo())
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/me/entitlements/acknowledge", strings.NewReader(`{`))
+	req = req.WithContext(appmiddleware.WithPrincipal(req.Context(), appmiddleware.Principal{UserID: "u-1"}))
+	rr := httptest.NewRecorder()
+
+	h.AcknowledgeEntitlements(rr, req)
+	if rr.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d: %s", rr.Code, rr.Body.String())
+	}
+}
+
+// Unknown and already-acknowledged codes are ignored: the endpoint answers 200
+// so the app cannot get stuck retrying.
+func TestHandler_AcknowledgeEntitlements_Success(t *testing.T) {
+	h := newHandler(newMemorySubRepo())
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/me/entitlements/acknowledge", strings.NewReader(`{"codes":["first_pro_member","unknown"]}`))
+	req = req.WithContext(appmiddleware.WithPrincipal(req.Context(), appmiddleware.Principal{UserID: "u-1"}))
+	rr := httptest.NewRecorder()
+
+	h.AcknowledgeEntitlements(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rr.Code, rr.Body.String())
+	}
+}

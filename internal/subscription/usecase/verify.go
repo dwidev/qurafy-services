@@ -94,14 +94,12 @@ func (s *Service) VerifyPurchase(ctx context.Context, userID string, input Verif
 			"status", string(subscription.Status))
 	}
 
-	newlyUnlocked := s.awardProBadge(ctx, userID, receipt, status)
+	s.awardProBadge(ctx, userID, receipt, status)
 
 	view, err := s.GetEntitlements(ctx, userID)
 	if err != nil {
 		return view, err
 	}
-
-	view.NewlyUnlocked = newlyUnlocked
 
 	return view, nil
 }
