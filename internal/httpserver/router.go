@@ -138,6 +138,7 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 		api.Route("/me", func(me chi.Router) {
 			me.Use(dependencies.AuthMiddleware)
 			me.Get("/entitlements", dependencies.Subscriptions.Entitlements)
+			me.Get("/subscriptions/history", dependencies.Subscriptions.SubscriptionHistory)
 			me.With(dependencies.RateLimiter).Post("/entitlements/acknowledge", dependencies.Subscriptions.AcknowledgeEntitlements)
 			me.Get("/timezone", dependencies.User.GetTimezone)
 			me.With(dependencies.RateLimiter).Put("/timezone", dependencies.User.UpdateTimezone)

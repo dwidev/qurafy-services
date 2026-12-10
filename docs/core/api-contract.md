@@ -7129,6 +7129,8 @@ POST /api/v1/auth/logout
 
 # Entitlement
 GET  /api/v1/me/entitlements
+POST /api/v1/me/entitlements/acknowledge
+GET  /api/v1/me/subscriptions/history
 DELETE /api/v1/me?confirm=true
 # Bentuk response ada di §9.1.1.
 GET  /api/v1/subscriptions/plans
@@ -7609,6 +7611,47 @@ _(Catatan: `provider` bernilai `manual` untuk grant operator; `expiresAt` bernil
 | ----- | ----------------- | ------------------------------------- |
 | `400` | `INVALID_REQUEST` | Body bukan JSON                       |
 | `401` | `UNAUTHORIZED`    | Bearer Token hilang/tidak valid       |
+
+#### 9.1.7 `GET /api/v1/me/subscriptions/history`
+
+- **Auth:** API Security Headers + Bearer Token.
+- **Description:** Timeline langganan pembaca, terbaru dulu. Entri `current` (langganan yang berlaku sekarang) selalu di depan bila pembaca pernah berlangganan, diikuti event toko. Tidak ada nominal, token, order id, atau payload mentah.
+- **Query:** `limit` opsional (default `20`, maksimum `50`). Jumlah entri yang dikembalikan, termasuk `current`, tidak melebihi `limit`.
+
+**Response `200 OK`:**
+
+```json
+{
+  "entries": [
+    {
+      "type": "current",
+      "productId": "qurafy_pro_monthly",
+      "occurredAt": "2026-12-01T07:00:00Z",
+      "status": "active",
+      "expiresAt": "2027-01-01T07:00:00Z",
+      "environment": "production",
+      "cancelAtPeriodEnd": false
+    },
+    {
+      "type": "renewal",
+      "productId": "qurafy_pro_monthly",
+      "occurredAt": "2026-12-01T07:00:00Z",
+      "status": "active",
+      "expiresAt": "2027-01-01T07:00:00Z",
+      "environment": "production"
+    }
+  ]
+}
+```
+
+_(Catatan: `type` bernilai `current`, `purchase`, `renewal`, `grace`, `cancelled`, `expired`, `refunded`, atau `revoked`. `occurredAt` adalah waktu event diproses server untuk event, dan `startedAt` langganan untuk `current`. `status` adalah keadaan setelah event itu. `environment` bernilai `production` atau `sandbox`; `productId` dan `environment` dihilangkan bila baris lama tidak menyimpannya. `cancelAtPeriodEnd` hanya relevan pada `current`. Event yang tidak bisa dipetakan ke pembaca tidak pernah dikembalikan.)_
+
+**Error:**
+
+| HTTP  | Code              | Kapan                                       |
+| ----- | ----------------- | ------------------------------------------- |
+| `400` | `INVALID_REQUEST` | `limit` bukan bilangan bulat positif        |
+| `401` | `UNAUTHORIZED`    | Bearer Token hilang/tidak valid             |
 
 ---
 

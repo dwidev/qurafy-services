@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
@@ -78,6 +79,10 @@ func (m *memorySubRepo) FindByOriginalTransactionID(_ context.Context, provider 
 	return subscriptionEntity.Subscription{}, false, nil
 }
 
+func (m *memorySubRepo) ListEventsByUserID(_ context.Context, userID string, limit int) ([]subscriptionEntity.SubscriptionEvent, error) {
+	return nil, nil
+}
+
 // fakeTxBeginner and txWriter give the handler test a working transaction seam
 // without a database, so the webhook path can be exercised end to end.
 type fakeTxBeginner struct{}
@@ -94,6 +99,10 @@ type txWriter struct{ repo *memorySubRepo }
 
 func (w txWriter) InsertEvent(ctx context.Context, e subscriptionEntity.SubscriptionEvent) (bool, error) {
 	return w.repo.InsertEvent(ctx, e)
+}
+
+func (w txWriter) SetEventState(context.Context, string, subscriptionEntity.Status, *time.Time, string) error {
+	return nil
 }
 
 func (w txWriter) UpsertByProviderSubID(ctx context.Context, s subscriptionEntity.Subscription) (subscriptionEntity.Subscription, error) {
@@ -328,5 +337,60 @@ func TestHandler_AcknowledgeEntitlements_Success(t *testing.T) {
 	h.AcknowledgeEntitlements(rr, req)
 	if rr.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d: %s", rr.Code, rr.Body.String())
+	}
+}
+
+func TestHandler_SubscriptionHistory_Unauthorized(t *testing.T) {
+	h := newHandler(newMemorySubRepo())
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/me/subscriptions/history", nil)
+	rr := httptest.NewRecorder()
+
+	h.SubscriptionHistory(rr, req)
+	if rr.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401, got %d", rr.Code)
+	}
+}
+
+func TestHandler_SubscriptionHistory_RejectsNonPositiveLimit(t *testing.T) {
+	h := newHandler(newMemorySubRepo())
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/me/subscriptions/history?limit=0", nil)
+	req = req.WithContext(appmiddleware.WithPrincipal(req.Context(), appmiddleware.Principal{UserID: "u-1"}))
+	rr := httptest.NewRecorder()
+
+	h.SubscriptionHistory(rr, req)
+	if rr.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d: %s", rr.Code, rr.Body.String())
+	}
+}
+
+func TestHandler_SubscriptionHistory_ServesCurrentEntry(t *testing.T) {
+	repo := newMemorySubRepo()
+	repo.active["u-1"] = subscriptionEntity.Subscription{
+		UserID:      "u-1",
+		Tier:        subscriptionEntity.TierPro,
+		Status:      subscriptionEntity.StatusActive,
+		StartedAt:   time.Now(),
+		Environment: "production",
+		ProductID:   subscriptionEntity.PlayProductMonthly,
+	}
+	h := newHandler(repo)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/me/subscriptions/history?limit=5", nil)
+	req = req.WithContext(appmiddleware.WithPrincipal(req.Context(), appmiddleware.Principal{UserID: "u-1"}))
+	rr := httptest.NewRecorder()
+
+	h.SubscriptionHistory(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rr.Code, rr.Body.String())
+	}
+
+	body := rr.Body.String()
+	if !strings.Contains(body, `"entries":[{"type":"current"`) {
+		t.Errorf("expected a current entry first, got %s", body)
+	}
+	if strings.Contains(body, "payload") {
+		t.Errorf("history must not expose the raw payload: %s", body)
 	}
 }

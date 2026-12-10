@@ -79,8 +79,11 @@ type Subscription struct {
 	ExpiresAt             *time.Time
 	CancelAtPeriodEnd     bool
 	Environment           string
-	CreatedAt             time.Time
-	UpdatedAt             time.Time
+	// ProductID is the store SKU the subscription was bought as. It is empty
+	// for rows written before the column existed.
+	ProductID string
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 func (s Subscription) IsActive(now time.Time) bool {
@@ -96,13 +99,39 @@ func (s Subscription) IsActive(now time.Time) bool {
 	return true
 }
 
+// SubscriptionEvent is one processed store notification. It is also the source
+// of the reader's billing timeline, which is why the user and the state at that
+// moment are stored on the row: the raw payload is never served to a client.
 type SubscriptionEvent struct {
 	ID          string
 	EventID     string
 	Provider    Provider
 	EventType   string
 	Payload     []byte
+	UserID      string
+	ProductID   string
+	Status      Status
+	ExpiresAt   *time.Time
+	Environment string
 	ProcessedAt time.Time
+}
+
+// SubscriptionHistoryEntry is one row of the billing timeline. It carries no
+// money and no store payload: only what happened, when, and the state it left.
+type SubscriptionHistoryEntry struct {
+	Type              string     `json:"type"`
+	ProductID         string     `json:"productId,omitempty"`
+	OccurredAt        time.Time  `json:"occurredAt"`
+	Status            Status     `json:"status"`
+	ExpiresAt         *time.Time `json:"expiresAt"`
+	Environment       string     `json:"environment,omitempty"`
+	CancelAtPeriodEnd bool       `json:"cancelAtPeriodEnd"`
+}
+
+// SubscriptionHistory is the wire shape of the timeline. Entries is always a
+// list so a reader with no history still gets a renderable response.
+type SubscriptionHistory struct {
+	Entries []SubscriptionHistoryEntry `json:"entries"`
 }
 
 // VerificationStatus is the outcome recorded for one client receipt check.

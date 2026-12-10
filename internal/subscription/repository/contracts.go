@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"time"
 
 	"qurafy-services/internal/subscription/entity"
 )
@@ -37,6 +38,11 @@ type Repository interface {
 	// it was new. A duplicate is not an error: it is how webhook replay is
 	// absorbed.
 	InsertEvent(ctx context.Context, event entity.SubscriptionEvent) (bool, error)
+
+	// ListEventsByUserID returns the reader's billing timeline newest first.
+	// Rows without a user (events the ledger could not match) are never
+	// returned, so one reader's history cannot leak into another's.
+	ListEventsByUserID(ctx context.Context, userID string, limit int) ([]entity.SubscriptionEvent, error)
 }
 
 // SubscriptionTx is the transaction-scoped view of the same writes. The webhook
@@ -48,6 +54,10 @@ type Repository interface {
 // entitlement row must land together, or a repeated verify would look new.
 type SubscriptionTx interface {
 	InsertEvent(ctx context.Context, event entity.SubscriptionEvent) (bool, error)
+	// SetEventState records the state an event left behind. It runs in the same
+	// transaction as the event row, so the timeline cannot show an event whose
+	// subscription write rolled back.
+	SetEventState(ctx context.Context, eventID string, status entity.Status, expiresAt *time.Time, environment string) error
 	UpsertByProviderSubID(ctx context.Context, subscription entity.Subscription) (entity.Subscription, error)
 	// Insert writes a brand-new subscription row. It is used by an operator
 	// grant, which carries no provider subscription id and so cannot key on

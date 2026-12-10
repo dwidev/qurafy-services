@@ -477,6 +477,7 @@ CREATE TABLE IF NOT EXISTS subscriptions (
     expires_at               TIMESTAMPTZ,
     cancel_at_period_end     BOOLEAN NOT NULL DEFAULT false,
     environment              TEXT NOT NULL DEFAULT 'production',
+    product_id               TEXT NULL,
     created_at               TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at               TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -497,11 +498,19 @@ CREATE TABLE IF NOT EXISTS subscription_events (
     provider     TEXT NOT NULL,
     event_type   TEXT NOT NULL,
     payload      JSONB NOT NULL,
+    user_id      UUID NULL REFERENCES users(id) ON DELETE CASCADE,
+    product_id   TEXT NULL,
+    status       TEXT NULL,
+    expires_at   TIMESTAMPTZ NULL,
+    environment  TEXT NULL,
     processed_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE INDEX IF NOT EXISTS idx_subscription_events_provider
     ON subscription_events(provider, processed_at);
+
+CREATE INDEX IF NOT EXISTS idx_subscription_events_user
+    ON subscription_events(user_id, processed_at DESC);
 
 CREATE TABLE IF NOT EXISTS iap_verifications (
     id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),

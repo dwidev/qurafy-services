@@ -71,6 +71,7 @@ func (r *subscriptionRepository) UpsertByProviderSubID(ctx context.Context, subs
 		ExpiresAt:             timestamptz(subscription.ExpiresAt),
 		CancelAtPeriodEnd:     subscription.CancelAtPeriodEnd,
 		Environment:           subscription.Environment,
+		ProductID:             nullableText(subscription.ProductID),
 	})
 	if err != nil {
 		return entity.Subscription{}, err
@@ -110,11 +111,18 @@ func (r *subscriptionRepository) FindByOriginalTransactionID(ctx context.Context
 }
 
 func (r *subscriptionRepository) InsertEvent(ctx context.Context, event entity.SubscriptionEvent) (bool, error) {
+	userID, err := optionalUUID(event.UserID)
+	if err != nil {
+		return false, err
+	}
+
 	row, err := generated.New(r.pool).InsertSubscriptionEvent(ctx, generated.InsertSubscriptionEventParams{
 		EventID:   event.EventID,
 		Provider:  string(event.Provider),
 		EventType: event.EventType,
 		Payload:   event.Payload,
+		UserID:    userID,
+		ProductID: nullableText(event.ProductID),
 	})
 	if err != nil {
 		if isNoRows(err) {
@@ -125,4 +133,45 @@ func (r *subscriptionRepository) InsertEvent(ctx context.Context, event entity.S
 	}
 
 	return row.ID.Valid, nil
+}
+
+func (r *subscriptionRepository) ListEventsByUserID(ctx context.Context, userID string, limit int) ([]entity.SubscriptionEvent, error) {
+	parsed, err := parseUUID(userID)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := generated.New(r.pool).ListSubscriptionEventsByUserID(ctx, generated.ListSubscriptionEventsByUserIDParams{
+		UserID: parsed,
+		Limit:  int32(limit), // limit is clamped by the caller; the cap is far below int32.
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	events := make([]entity.SubscriptionEvent, 0, len(rows))
+	for _, row := range rows {
+		event := entity.SubscriptionEvent{
+			EventID:     row.EventID,
+			Provider:    entity.Provider(row.Provider),
+			EventType:   row.EventType,
+			ProcessedAt: row.ProcessedAt.Time,
+		}
+		if row.ProductID.Valid {
+			event.ProductID = row.ProductID.String
+		}
+		if row.Status.Valid {
+			event.Status = entity.Status(row.Status.String)
+		}
+		if row.ExpiresAt.Valid {
+			expiresAt := row.ExpiresAt.Time
+			event.ExpiresAt = &expiresAt
+		}
+		if row.Environment.Valid {
+			event.Environment = row.Environment.String
+		}
+		events = append(events, event)
+	}
+
+	return events, nil
 }
