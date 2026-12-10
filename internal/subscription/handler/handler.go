@@ -48,6 +48,36 @@ func (h *Handler) Entitlements(w http.ResponseWriter, r *http.Request) {
 	httpresponse.Respond(w, http.StatusOK, view, nil, r.Context())
 }
 
+// acknowledgeRequest names the badges the app has shown. Codes that are
+// unknown, already acknowledged, or not the reader's own are ignored.
+type acknowledgeRequest struct {
+	Codes []string `json:"codes"`
+}
+
+// AcknowledgeEntitlements marks pending badges as seen so they stop appearing
+// in newlyUnlocked. It is idempotent by design: a stale or unknown code must
+// never make the app retry forever.
+func (h *Handler) AcknowledgeEntitlements(w http.ResponseWriter, r *http.Request) {
+	userID := strings.TrimSpace(appmiddleware.UserID(r.Context()))
+	if userID == "" {
+		httpresponse.AppError(w, apperror.ErrUnauthorized, r.Context())
+		return
+	}
+
+	var request acknowledgeRequest
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&request); err != nil {
+		httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "invalid JSON body"), r.Context())
+		return
+	}
+
+	if err := h.subscriptions.AcknowledgeEntitlements(r.Context(), userID, request.Codes); err != nil {
+		httpresponse.AppError(w, err, r.Context())
+		return
+	}
+
+	httpresponse.Respond(w, http.StatusOK, nil, nil, r.Context())
+}
+
 // Plans serves the purchase catalogue. Prices are not included: the client reads
 // the live price from the store SDK and only takes identity, features, and SKUs
 // from here.

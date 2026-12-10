@@ -206,6 +206,34 @@ func (q *Queries) ListMilestoneTrophies(ctx context.Context, userID pgtype.UUID)
 	return items, nil
 }
 
+const listPendingMilestoneTrophies = `-- name: ListPendingMilestoneTrophies :many
+SELECT code
+FROM user_special_trophies
+WHERE user_id = $1
+  AND notified_at IS NULL
+ORDER BY unlocked_at ASC, code ASC
+`
+
+func (q *Queries) ListPendingMilestoneTrophies(ctx context.Context, userID pgtype.UUID) ([]string, error) {
+	rows, err := q.db.Query(ctx, listPendingMilestoneTrophies, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var code string
+		if err := rows.Scan(&code); err != nil {
+			return nil, err
+		}
+		items = append(items, code)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPersonalSessionStartTimes = `-- name: ListPersonalSessionStartTimes :many
 SELECT rs.started_at
 FROM reading_sessions rs
@@ -263,6 +291,28 @@ func (q *Queries) LockMilestoneRollup(ctx context.Context, userID pgtype.UUID) (
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const markMilestoneTrophiesNotified = `-- name: MarkMilestoneTrophiesNotified :execrows
+UPDATE user_special_trophies
+SET notified_at = $1
+WHERE user_id = $2
+  AND code = ANY($3::text[])
+  AND notified_at IS NULL
+`
+
+type MarkMilestoneTrophiesNotifiedParams struct {
+	NotifiedAt pgtype.Timestamptz
+	UserID     pgtype.UUID
+	Codes      []string
+}
+
+func (q *Queries) MarkMilestoneTrophiesNotified(ctx context.Context, arg MarkMilestoneTrophiesNotifiedParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markMilestoneTrophiesNotified, arg.NotifiedAt, arg.UserID, arg.Codes)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const upsertMilestoneRollup = `-- name: UpsertMilestoneRollup :exec

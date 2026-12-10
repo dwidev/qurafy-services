@@ -865,6 +865,7 @@ CREATE TABLE user_special_trophies (
     user_id      UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     code         TEXT NOT NULL,
     unlocked_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    notified_at  TIMESTAMPTZ NULL,
     PRIMARY KEY (user_id, code)
 );
 

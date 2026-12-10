@@ -7304,11 +7304,12 @@ Ringkasan rutenya ada di daftar §9 di atas; bentuk lengkapnya di sini.
     "maxPausesPerPlan": 0,
     "maxTotalShiftDays": 0,
     "maxRemindersPerDay": 3
-  }
+  },
+  "newlyUnlocked": ["first_pro_member"]
 }
 ```
 
-_(Catatan: `tier` bernilai `free` atau `pro`; `status` salah satu dari `none`, `active`, `grace`, `expired`, `refunded`, `revoked`. `expiresAt` bernilai `null` untuk Free maupun langganan tanpa kedaluwarsa. `features` berisi daftar feature key yang **aktif** — inilah yang dibaca klien, bukan `tier`, supaya penambahan kemampuan baru tidak memerlukan perubahan klien.)_
+_(Catatan: `tier` bernilai `free` atau `pro`; `status` salah satu dari `none`, `active`, `grace`, `expired`, `refunded`, `revoked`. `expiresAt` bernilai `null` untuk Free maupun langganan tanpa kedaluwarsa. `features` berisi daftar feature key yang **aktif** — inilah yang dibaca klien, bukan `tier`, supaya penambahan kemampuan baru tidak memerlukan perubahan klien. `newlyUnlocked` berisi kode lencana khusus yang **belum diakui** aplikasi untuk pembaca itu; field ini muncul di GET dan response verify dengan sumber yang sama, dan tidak menandai apa pun. Setelah aplikasi menampilkannya, panggil `POST /api/v1/me/entitlements/acknowledge` (§9.1.6) agar tidak muncul lagi.)_
 
 **`limits` — batas mode jeda per paket:**
 
@@ -7586,6 +7587,28 @@ _(Catatan: `provider` bernilai `manual` untuk grant operator; `expiresAt` bernil
 | HTTP  | Code                         | Kapan                                                      |
 | ----- | ---------------------------- | ---------------------------------------------------------- |
 | `400` | `SUBSCRIPTION_GRANT_INVALID` | Body bukan JSON, `userId` kosong, atau `durationDays` <= 0 |
+
+#### 9.1.6 `POST /api/v1/me/entitlements/acknowledge`
+
+- **Auth:** API Security Headers + Bearer Token + rate limit.
+- **Description:** Menandai lencana dari `newlyUnlocked` sudah ditampilkan aplikasi, sehingga tidak dikembalikan lagi oleh `GET /me/entitlements` maupun response verify. Idempoten: kode yang tidak dikenal, sudah diakui, atau milik pembaca lain diabaikan dan tetap dijawab `200`, supaya aplikasi tidak macet mengulang.
+
+**Request Body:**
+
+```json
+{
+  "codes": ["first_pro_member"]
+}
+```
+
+**Response `200 OK`:** `data` bernilai `null`.
+
+**Error:**
+
+| HTTP  | Code              | Kapan                                 |
+| ----- | ----------------- | ------------------------------------- |
+| `400` | `INVALID_REQUEST` | Body bukan JSON                       |
+| `401` | `UNAUTHORIZED`    | Bearer Token hilang/tidak valid       |
 
 ---
 

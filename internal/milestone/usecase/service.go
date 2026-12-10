@@ -94,6 +94,94 @@ func (s *Service) AwardSpecial(ctx context.Context, userID, code string) (bool, 
 	return len(unlocked) > 0, nil
 }
 
+// PendingSpecial returns the badges the app has not acknowledged yet, oldest
+// first. It is the single source for newlyUnlocked on both the entitlements read
+// and a successful verify, so the badge is not defined twice.
+func (s *Service) PendingSpecial(ctx context.Context, userID string) ([]string, error) {
+	if strings.TrimSpace(userID) == "" {
+		return nil, apperror.ErrUnauthorized
+	}
+
+	tx, err := s.tx.BeginTx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		_ = tx.Rollback(ctx)
+	}()
+
+	codes, err := s.repo.ListPendingTrophies(ctx, tx, userID)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+
+	return codes, nil
+}
+
+// AcknowledgeSpecial marks the given badges as seen. It is idempotent: a code
+// that is unknown, already acknowledged, or belongs to another reader simply
+// matches no row and never fails the request, so the app cannot get stuck
+// retrying an acknowledgement.
+func (s *Service) AcknowledgeSpecial(ctx context.Context, userID string, codes []string) error {
+	if strings.TrimSpace(userID) == "" {
+		return apperror.ErrUnauthorized
+	}
+
+	cleaned := normalizeCodes(codes)
+	if len(cleaned) == 0 {
+		return nil
+	}
+
+	tx, err := s.tx.BeginTx(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		_ = tx.Rollback(ctx)
+	}()
+
+	if err := s.repo.MarkTrophiesNotified(ctx, tx, userID, cleaned, time.Now().UTC()); err != nil {
+		return err
+	}
+
+	return tx.Commit(ctx)
+}
+
+// normalizeCodes trims and dedupes the client's list. The codes come from the
+// app, so an empty or repeated value must not turn into a no-op query per row.
+// The cap keeps one request from building an unbounded SQL array; a reader with
+// more pending badges simply acknowledges the rest on the next call.
+func normalizeCodes(codes []string) []string {
+	const maxAcknowledgedCodes = 100
+
+	seen := make(map[string]struct{}, len(codes))
+	cleaned := make([]string, 0, min(len(codes), maxAcknowledgedCodes))
+
+	for _, code := range codes {
+		code = strings.TrimSpace(code)
+		if code == "" {
+			continue
+		}
+
+		if _, exists := seen[code]; exists {
+			continue
+		}
+
+		seen[code] = struct{}{}
+		cleaned = append(cleaned, code)
+
+		if len(cleaned) == maxAcknowledgedCodes {
+			break
+		}
+	}
+
+	return cleaned
+}
+
 // Overlay returns the same ladder values without the full trophy shelf, for
 // idempotent session replays that must not re-fire an overlay.
 func (s *Service) Overlay(ctx context.Context, userID string) (entity.Overlay, error) {

@@ -24,4 +24,11 @@ type Repository interface {
 
 	ListTrophies(ctx context.Context, tx database.Tx, userID string) ([]entity.SpecialTrophy, error)
 	AddTrophy(ctx context.Context, tx database.Tx, userID, code string, unlockedAt time.Time) (bool, error)
+	// ListPendingTrophies returns the badges the app has not acknowledged yet,
+	// oldest first. Acknowledged rows are excluded rather than deleted: the
+	// badge stays on the shelf.
+	ListPendingTrophies(ctx context.Context, tx database.Tx, userID string) ([]string, error)
+	// MarkTrophiesNotified stamps notified_at on the reader's own pending rows.
+	// Unknown codes and other readers' codes simply match nothing.
+	MarkTrophiesNotified(ctx context.Context, tx database.Tx, userID string, codes []string, notifiedAt time.Time) error
 }

@@ -12,6 +12,7 @@ import (
 	"qurafy-services/internal/subscription/entity"
 	"qurafy-services/internal/subscription/iap"
 	subscriptionRepository "qurafy-services/internal/subscription/repository"
+	"qurafy-services/pkg/apperror"
 	"qurafy-services/pkg/database"
 	"qurafy-services/pkg/entitlement"
 	redispkg "qurafy-services/pkg/redis"
@@ -76,11 +77,17 @@ func (s *Service) WithStoreClients(clients map[string]iap.StoreClient) *Service 
 // a period was paid rather than a free trial.
 const proBadgeCode = "first_pro_member"
 
-// SpecialTrophyAwarder stores permanent badges owned by the milestone domain.
-// It reports true only when this call created the badge, so an already-earned
-// badge is never celebrated twice.
+// SpecialTrophyAwarder stores permanent badges owned by the milestone domain
+// and reports the ones the app has not acknowledged yet. It reports true from
+// AwardSpecial only when this call created the badge, so an already-earned badge
+// is never celebrated twice.
 type SpecialTrophyAwarder interface {
 	AwardSpecial(ctx context.Context, userID, code string) (bool, error)
+	// PendingSpecial returns unacknowledged badge codes, oldest first.
+	PendingSpecial(ctx context.Context, userID string) ([]string, error)
+	// AcknowledgeSpecial marks the reader's own codes as seen. Unknown codes and
+	// other readers' codes are ignored.
+	AcknowledgeSpecial(ctx context.Context, userID string, codes []string) error
 }
 
 // WithTrophyAwarder wires the badge store. Without it the Pro badge is simply
@@ -186,35 +193,30 @@ func webhookNotifyReason(eventType string, status entity.Status) (string, bool) 
 // with no offer is the first paid one; a renewal notification reaches the same
 // state a week later.
 //
+// The badge is stored with notified_at NULL; the pending read in
+// GetEntitlements is what reports it to the app, so there is one definition of
+// newlyUnlocked.
+//
 // shortcoming: only Play exposes that signal here. Apple periods are not
 // awarded yet; wire the equivalent when iOS ships.
-func (s *Service) awardProBadge(ctx context.Context, userID string, receipt iap.Receipt, status entity.Status) []string {
+func (s *Service) awardProBadge(ctx context.Context, userID string, receipt iap.Receipt, status entity.Status) {
 	if s.trophies == nil || userID == "" {
-		return nil
+		return
 	}
 
 	if receipt.Provider != iap.ProviderPlayStore || receipt.TrialPeriod {
-		return nil
+		return
 	}
 
 	if status != entity.StatusActive && status != entity.StatusGrace {
-		return nil
+		return
 	}
 
-	inserted, err := s.trophies.AwardSpecial(ctx, userID, proBadgeCode)
-	if err != nil {
+	if _, err := s.trophies.AwardSpecial(ctx, userID, proBadgeCode); err != nil {
 		// A badge must never fail a purchase or a store notification: the
 		// entitlement is already written and the store will not retry for this.
 		s.logger.WarnContext(ctx, "could not award pro badge", "user_id", userID, "error", err)
-
-		return nil
 	}
-
-	if !inserted {
-		return nil
-	}
-
-	return []string{proBadgeCode}
 }
 
 // WithLogger swaps the logger. It exists for wiring and tests; the default is
@@ -361,21 +363,62 @@ func (s *Service) GetEntitlements(ctx context.Context, userID string) (entity.En
 		return freeEntitlements(), nil
 	}
 
+	view := s.entitlementsForUser(ctx, userID)
+	// Badges are pending until the app acknowledges them, whatever the tier
+	// is: a special badge can belong to a reader who is not Pro.
+	view.NewlyUnlocked = s.pendingSpecialTrophies(ctx, userID)
+
+	return view, nil
+}
+
+// AcknowledgeEntitlements records that the app has shown the given badges, so
+// they stop being returned as newlyUnlocked. It is idempotent and ignores codes
+// that are unknown or not the reader's own.
+func (s *Service) AcknowledgeEntitlements(ctx context.Context, userID string, codes []string) error {
+	if strings.TrimSpace(userID) == "" {
+		return apperror.ErrUnauthorized
+	}
+
+	if s.trophies == nil {
+		return nil
+	}
+
+	return s.trophies.AcknowledgeSpecial(ctx, userID, codes)
+}
+
+// pendingSpecialTrophies never fails an entitlements read: losing the badge
+// notice is recoverable on the next fetch, while refusing the snapshot is not.
+func (s *Service) pendingSpecialTrophies(ctx context.Context, userID string) []string {
+	if s.trophies == nil {
+		return nil
+	}
+
+	codes, err := s.trophies.PendingSpecial(ctx, userID)
+	if err != nil {
+		s.logger.WarnContext(ctx, "could not read pending badges", "user_id", userID, "error", err)
+
+		return nil
+	}
+
+	return codes
+}
+
+func (s *Service) entitlementsForUser(ctx context.Context, userID string) entity.EntitlementsView {
 	tier, err := s.ResolveTier(ctx, userID)
 	if err != nil {
-		return freeEntitlements(), nil
+		return freeEntitlements()
 	}
 	if tier == entitlement.TierFree {
-		return freeEntitlements(), nil
+		return freeEntitlements()
 	}
 
 	if s.subscriptions == nil {
-		return freeEntitlements(), nil
+		return freeEntitlements()
 	}
 
 	subscription, found, err := s.subscriptions.FindActiveByUserID(ctx, userID)
 	if err != nil || !found || !subscription.IsActive(s.now()) {
-		return freeEntitlements(), nil
+		return freeEntitlements()
 	}
 
 	return entity.EntitlementsView{
@@ -385,7 +428,7 @@ func (s *Service) GetEntitlements(ctx context.Context, userID string) (entity.En
 		CancelAtPeriodEnd: subscription.CancelAtPeriodEnd,
 		Features:          append([]string(nil), entity.ProFeatures...),
 		Limits:            limitsView(entitlement.TierPro),
-	}, nil
+	}
 }
 
 // ListPlans returns the purchase catalogue. It needs no user: the catalogue is

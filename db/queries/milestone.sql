@@ -96,3 +96,17 @@ ORDER BY unlocked_at ASC, code ASC;
 INSERT INTO user_special_trophies (user_id, code, unlocked_at)
 VALUES ($1, $2, $3)
 ON CONFLICT (user_id, code) DO NOTHING;
+
+-- name: ListPendingMilestoneTrophies :many
+SELECT code
+FROM user_special_trophies
+WHERE user_id = $1
+  AND notified_at IS NULL
+ORDER BY unlocked_at ASC, code ASC;
+
+-- name: MarkMilestoneTrophiesNotified :execrows
+UPDATE user_special_trophies
+SET notified_at = sqlc.arg(notified_at)
+WHERE user_id = sqlc.arg(user_id)
+  AND code = ANY(sqlc.arg(codes)::text[])
+  AND notified_at IS NULL;

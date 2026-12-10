@@ -628,6 +628,7 @@ type UserSpecialTrophy struct {
 	UserID     pgtype.UUID
 	Code       string
 	UnlockedAt pgtype.Timestamptz
+	NotifiedAt pgtype.Timestamptz
 }
 
 type Verse struct {
