@@ -873,3 +873,245 @@ func TestService_PlayRenewalAwardsProBadge(t *testing.T) {
 		t.Errorf("award calls = %d code = %q, want 1 first_pro_member", awarder.calls, awarder.code)
 	}
 }
+
+// fakeNotifier records the entitlement pushes the webhook emits. The webhook
+// must never depend on the push succeeding, so an err here still has to leave
+// the ledger committed.
+type fakeNotifier struct {
+	calls []notifyCall
+	err   error
+}
+
+type notifyCall struct {
+	userID  string
+	reason  string
+	eventID string
+}
+
+func (f *fakeNotifier) NotifyEntitlement(_ context.Context, userID, reason, eventID string) error {
+	f.calls = append(f.calls, notifyCall{userID: userID, reason: reason, eventID: eventID})
+
+	return f.err
+}
+
+// The push reason is the store event, not the resulting tier: a cancelled
+// subscription is still active until its expiry, but the app is told "cancelled".
+func TestService_PlayWebhookNotifiesEntitlement(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 10, 2, 8, 0, 0, 0, time.UTC)
+	future := now.Add(20 * 24 * time.Hour)
+	past := now.Add(-time.Hour)
+
+	cases := []struct {
+		name      string
+		eventType string
+		state     iap.State
+		expiry    *time.Time
+		want      string
+	}{
+		{"grace is visible", "grace", iap.StateGrace, &future, "grace"},
+		{"on hold is a silent expiry", "grace", iap.StateOnHold, &future, "expired"},
+		{"purchase", "purchase", iap.StateActive, &future, "purchase"},
+		{"renewal", "renewal", iap.StateActive, &future, "renewal"},
+		{"cancelled keeps access but notifies", "cancelled", iap.StateCanceled, &future, "cancelled"},
+		{"expired", "expired", iap.StateExpired, &past, "expired"},
+		{"refunded", "refunded", iap.StateActive, &future, "refunded"},
+		{"revoked", "revoked", iap.StateActive, &future, "revoked"},
+		{"paused", "paused", iap.StatePaused, &future, "paused"},
+		{"unknown event is ignored", "test", iap.StateActive, &future, ""},
+		{"price change is ignored", "price_change", iap.StateActive, &future, ""},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			token := "token-notify"
+			productID := entity.PlayProductMonthly
+			repo := newMemorySubRepo()
+			repo.latestSubs["user-notify"] = entity.Subscription{
+				UserID:        "user-notify",
+				Tier:          entity.TierPro,
+				Status:        entity.StatusActive,
+				Provider:      entity.ProviderPlayStore,
+				ProviderSubID: &token,
+			}
+
+			notifier := &fakeNotifier{}
+			svc := newWebhookService(repo, nil, false).
+				WithClock(func() time.Time { return now }).
+				WithStoreClients(map[string]iap.StoreClient{
+					"play_store": &fakeStoreClient{receipt: iap.Receipt{
+						Provider:              iap.ProviderPlayStore,
+						ProductID:             productID,
+						PurchaseToken:         token,
+						TransactionID:         token,
+						OriginalTransactionID: token,
+						ExpiresAt:             tc.expiry,
+						State:                 tc.state,
+					}},
+				}).
+				WithEntitlementNotifier(notifier)
+
+			raw, _ := json.Marshal(usecase.WebhookPayload{ProviderSubID: &token, ProductID: &productID})
+			if err := svc.ProcessWebhookEvent(ctx, "play_store", "evt-"+tc.name, tc.eventType, raw); err != nil {
+				t.Fatalf("ProcessWebhookEvent: %v", err)
+			}
+
+			if tc.want == "" {
+				if len(notifier.calls) != 0 {
+					t.Fatalf("expected no push, got %+v", notifier.calls)
+				}
+				return
+			}
+
+			if len(notifier.calls) != 1 {
+				t.Fatalf("expected 1 push, got %+v", notifier.calls)
+			}
+
+			call := notifier.calls[0]
+			if call.reason != tc.want {
+				t.Errorf("reason = %q, want %q", call.reason, tc.want)
+			}
+			if call.userID != "user-notify" || call.eventID == "" {
+				t.Errorf("unexpected push target: %+v", call)
+			}
+		})
+	}
+}
+
+func TestService_PlayWebhookSkipsSandboxUnlessEnabled(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 10, 2, 8, 0, 0, 0, time.UTC)
+	future := now.Add(20 * 24 * time.Hour)
+
+	run := func(t *testing.T, sandboxNotifications bool) *fakeNotifier {
+		token := "token-sandbox"
+		productID := entity.PlayProductMonthly
+		repo := newMemorySubRepo()
+		repo.latestSubs["user-sandbox"] = entity.Subscription{
+			UserID:        "user-sandbox",
+			Tier:          entity.TierPro,
+			Status:        entity.StatusActive,
+			Provider:      entity.ProviderPlayStore,
+			ProviderSubID: &token,
+		}
+
+		notifier := &fakeNotifier{}
+		svc := newWebhookService(repo, nil, false).
+			WithClock(func() time.Time { return now }).
+			WithStoreClients(map[string]iap.StoreClient{
+				"play_store": &fakeStoreClient{receipt: iap.Receipt{
+					Provider:              iap.ProviderPlayStore,
+					ProductID:             productID,
+					PurchaseToken:         token,
+					TransactionID:         token,
+					OriginalTransactionID: token,
+					ExpiresAt:             &future,
+					State:                 iap.StateActive,
+					Environment:           "sandbox",
+				}},
+			}).
+			WithEntitlementNotifier(notifier).
+			WithSandboxNotifications(sandboxNotifications)
+
+		raw, _ := json.Marshal(usecase.WebhookPayload{ProviderSubID: &token, ProductID: &productID})
+		if err := svc.ProcessWebhookEvent(ctx, "play_store", "evt-sandbox", "purchase", raw); err != nil {
+			t.Fatalf("ProcessWebhookEvent: %v", err)
+		}
+
+		return notifier
+	}
+
+	if notifier := run(t, false); len(notifier.calls) != 0 {
+		t.Errorf("sandbox purchase must not push by default, got %+v", notifier.calls)
+	}
+
+	if notifier := run(t, true); len(notifier.calls) != 1 {
+		t.Errorf("sandbox purchase must push when enabled, got %+v", notifier.calls)
+	}
+}
+
+func TestService_PlayWebhookSurvivesPushFailure(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 10, 2, 8, 0, 0, 0, time.UTC)
+	future := now.Add(20 * 24 * time.Hour)
+
+	token := "token-push-fail"
+	productID := entity.PlayProductMonthly
+	repo := newMemorySubRepo()
+	repo.latestSubs["user-push-fail"] = entity.Subscription{
+		UserID:        "user-push-fail",
+		Tier:          entity.TierPro,
+		Status:        entity.StatusActive,
+		Provider:      entity.ProviderPlayStore,
+		ProviderSubID: &token,
+	}
+
+	notifier := &fakeNotifier{err: errors.New("fcm down")}
+	svc := newWebhookService(repo, nil, false).
+		WithClock(func() time.Time { return now }).
+		WithStoreClients(map[string]iap.StoreClient{
+			"play_store": &fakeStoreClient{receipt: iap.Receipt{
+				Provider:              iap.ProviderPlayStore,
+				ProductID:             productID,
+				PurchaseToken:         token,
+				TransactionID:         token,
+				OriginalTransactionID: token,
+				ExpiresAt:             &future,
+				State:                 iap.StateActive,
+			}},
+		}).
+		WithEntitlementNotifier(notifier)
+
+	raw, _ := json.Marshal(usecase.WebhookPayload{ProviderSubID: &token, ProductID: &productID})
+	if err := svc.ProcessWebhookEvent(ctx, "play_store", "evt-push-fail", "renewal", raw); err != nil {
+		t.Fatalf("a push failure must not fail the webhook: %v", err)
+	}
+
+	if len(repo.upsertCalled) != 1 {
+		t.Errorf("expected the subscription to be written, got %d", len(repo.upsertCalled))
+	}
+}
+
+func TestService_PlayWebhookDuplicateDoesNotPushAgain(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 10, 2, 8, 0, 0, 0, time.UTC)
+	future := now.Add(20 * 24 * time.Hour)
+
+	token := "token-dup-push"
+	productID := entity.PlayProductMonthly
+	repo := newMemorySubRepo()
+	repo.latestSubs["user-dup-push"] = entity.Subscription{
+		UserID:        "user-dup-push",
+		Tier:          entity.TierPro,
+		Status:        entity.StatusActive,
+		Provider:      entity.ProviderPlayStore,
+		ProviderSubID: &token,
+	}
+
+	notifier := &fakeNotifier{}
+	svc := newWebhookService(repo, nil, false).
+		WithClock(func() time.Time { return now }).
+		WithStoreClients(map[string]iap.StoreClient{
+			"play_store": &fakeStoreClient{receipt: iap.Receipt{
+				Provider:              iap.ProviderPlayStore,
+				ProductID:             productID,
+				PurchaseToken:         token,
+				TransactionID:         token,
+				OriginalTransactionID: token,
+				ExpiresAt:             &future,
+				State:                 iap.StateGrace,
+			}},
+		}).
+		WithEntitlementNotifier(notifier)
+
+	raw, _ := json.Marshal(usecase.WebhookPayload{ProviderSubID: &token, ProductID: &productID})
+	for i := 0; i < 2; i++ {
+		if err := svc.ProcessWebhookEvent(ctx, "play_store", "evt-dup-push", "grace", raw); err != nil {
+			t.Fatalf("ProcessWebhookEvent: %v", err)
+		}
+	}
+
+	if len(notifier.calls) != 1 {
+		t.Errorf("duplicate RTDN must push once, got %d", len(notifier.calls))
+	}
+}

@@ -54,6 +54,9 @@
   "notification.group.completed.title": "Khatam Bareng tuntas!",
   "notification.group.completed.body": "Kelompokmu menuntaskan bacaan bersama. Terima kasih sudah menempuh perjalanan ini selangkah demi selangkah.",
 
+  "subscription.grace.title": "Langganan Qurafy Pro menunggu pembayaran",
+  "subscription.grace.body": "Pembayaran terakhirmu belum selesai diproses. Fitur Pro tetap terbuka sampai masa tenggang berakhir; perbarui pembayaran di Google Play bila ingin melanjutkan.",
+
   "error.INVALID_GOOGLE_TOKEN": "Google ID token tidak valid atau tidak ada",
   "error.EXPIRED_GOOGLE_TOKEN": "Google ID token sudah kedaluwarsa",
   "error.INVALID_ACCESS_TOKEN": "access token tidak valid",

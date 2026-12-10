@@ -32,6 +32,10 @@ type Service struct {
 	logger        *slog.Logger
 	storeClients  map[string]iap.StoreClient
 	trophies      SpecialTrophyAwarder
+	notifier      EntitlementNotifier
+	// notifySandbox forwards sandbox purchases too. It is false in production:
+	// a sandbox renewal is noise on a real reader's phone.
+	notifySandbox bool
 }
 
 func New(
@@ -85,6 +89,96 @@ func (s *Service) WithTrophyAwarder(awarder SpecialTrophyAwarder) *Service {
 	s.trophies = awarder
 
 	return s
+}
+
+// EntitlementNotifier tells the app that a reader's subscription state changed.
+// It is implemented by the notification domain and wired in the container, so
+// billing never imports the push transport or the copy catalogue.
+//
+// The call is best-effort: a push failure must not fail the webhook, because
+// the app still refreshes on resume.
+type EntitlementNotifier interface {
+	NotifyEntitlement(ctx context.Context, userID, reason, eventID string) error
+}
+
+// WithEntitlementNotifier wires the entitlement push. Without it the webhook
+// still commits; the app just learns about the change on its next refresh.
+func (s *Service) WithEntitlementNotifier(notifier EntitlementNotifier) *Service {
+	s.notifier = notifier
+
+	return s
+}
+
+// WithSandboxNotifications forwards sandbox purchases as pushes too. It exists
+// for UAT, where the only purchases are test purchases.
+func (s *Service) WithSandboxNotifications(enabled bool) *Service {
+	s.notifySandbox = enabled
+
+	return s
+}
+
+// notifyEntitlementChange pushes after the commit and cache drop, never before:
+// a push sent first would race the app's read and hand it the old tier. The
+// reason decides the payload (and whether the reader sees anything); unknown
+// events, test notifications, and duplicates send nothing.
+func (s *Service) notifyEntitlementChange(
+	ctx context.Context,
+	userID, eventType string,
+	status entity.Status,
+	environment, eventID string,
+) {
+	if s.notifier == nil || userID == "" {
+		return
+	}
+
+	if strings.EqualFold(strings.TrimSpace(environment), "sandbox") && !s.notifySandbox {
+		return
+	}
+
+	reason, ok := webhookNotifyReason(eventType, status)
+	if !ok {
+		return
+	}
+
+	if err := s.notifier.NotifyEntitlement(ctx, userID, reason, eventID); err != nil {
+		s.logger.WarnContext(ctx, "subscription entitlement push failed",
+			"user_id", userID, "reason", reason, "event_id", eventID, "error", err)
+	}
+}
+
+// webhookNotifyReason maps a store event to the push reason. The reason states
+// what the store did, not the resulting tier: CANCELED keeps access until the
+// period ends, so it is a silent "cancelled" rather than an expiry.
+//
+// A grace event is user-visible only when the subscription is actually in
+// grace; Play reports ON_HOLD as the same notification type, and that state is
+// not entitled, so it is sent as a silent expiry refresh instead.
+func webhookNotifyReason(eventType string, status entity.Status) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(eventType)) {
+	case "purchase":
+		return "purchase", true
+	case "renewal":
+		return "renewal", true
+	case "cancelled", "canceled":
+		return "cancelled", true
+	case "grace":
+		if status == entity.StatusGrace {
+			return "grace", true
+		}
+
+		return "expired", true
+	case "paused":
+		return "paused", true
+	case "expired":
+		return "expired", true
+	case "refunded":
+		return "refunded", true
+	case "revoked":
+		return "revoked", true
+	default:
+		// test, price_change, and any notification Play adds later.
+		return "", false
+	}
 }
 
 // awardProBadge unlocks the Pro badge once the reader has actually paid. Play
@@ -543,6 +637,8 @@ func (s *Service) ProcessWebhookEvent(ctx context.Context, provider, eventID, ev
 		"status", string(status),
 		"tier", string(tier),
 	)
+
+	s.notifyEntitlementChange(ctx, userID, eventType, status, environment, eventID)
 
 	return nil
 }

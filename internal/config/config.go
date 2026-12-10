@@ -81,6 +81,11 @@ type Config struct {
 	// production deployment must leave it false (see validateNoHMACInProduction).
 	IAPAllowHMAC bool
 
+	// IAPNotifySandbox forwards sandbox purchase pushes too. It is only for UAT,
+	// where every purchase is a test purchase; production leaves it false so a
+	// sandbox renewal never reaches a real reader.
+	IAPNotifySandbox bool
+
 	// Quran Foundation Content Sync. Konten Quran hanya masuk database lewat
 	// Content Sync, tidak lewat endpoint reguler.
 	//
@@ -179,6 +184,7 @@ func Load() (Config, error) {
 	appleEnvironment := optionalEnv("APPLE_ENVIRONMENT")
 	appleRootCAsPEM := optionalEnv("APPLE_ROOT_CA_PEM")
 	iapAllowHMAC := optionalBool("IAP_ALLOW_HMAC")
+	iapNotifySandbox := optionalBool("IAP_NOTIFY_SANDBOX")
 
 	// Quran Foundation Content Sync.
 	//
@@ -290,6 +296,8 @@ func Load() (Config, error) {
 		AppleRootCAsPEM:  appleRootCAsPEM,
 
 		IAPAllowHMAC: iapAllowHMAC,
+
+		IAPNotifySandbox: iapNotifySandbox,
 
 		QuranAPIBaseURL:   quranAPIBaseURL,
 		QuranAuthURL:      quranAuthURL,
