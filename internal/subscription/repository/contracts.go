@@ -34,6 +34,11 @@ type Repository interface {
 	// purchase token.
 	FindByOriginalTransactionID(ctx context.Context, provider entity.Provider, originalTransactionID string) (entity.Subscription, bool, error)
 
+	// HasUsedTrial reports whether any of the reader's subscriptions ever
+	// started a free trial. The fact is sticky on the row, so a renewal cannot
+	// make the reader eligible again.
+	HasUsedTrial(ctx context.Context, userID string) (bool, error)
+
 	// InsertEvent records an external event id exactly once and reports whether
 	// it was new. A duplicate is not an error: it is how webhook replay is
 	// absorbed.

@@ -69,6 +69,12 @@ func mapSubscription(row generated.Subscription) entity.Subscription {
 		productID = row.ProductID.String
 	}
 
+	var trialStartedAt *time.Time
+	if row.TrialStartedAt.Valid {
+		value := row.TrialStartedAt.Time
+		trialStartedAt = &value
+	}
+
 	return entity.Subscription{
 		ID:                    uuid.UUID(row.ID.Bytes).String(),
 		UserID:                uuid.UUID(row.UserID.Bytes).String(),
@@ -84,6 +90,7 @@ func mapSubscription(row generated.Subscription) entity.Subscription {
 		CancelAtPeriodEnd:     row.CancelAtPeriodEnd,
 		Environment:           row.Environment,
 		ProductID:             productID,
+		TrialStartedAt:        trialStartedAt,
 		CreatedAt:             row.CreatedAt.Time,
 		UpdatedAt:             row.UpdatedAt.Time,
 	}

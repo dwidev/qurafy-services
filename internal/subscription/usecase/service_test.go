@@ -50,6 +50,11 @@ func (m *memorySubRepo) FindLatestByUserID(_ context.Context, userID string) (en
 }
 
 func (m *memorySubRepo) UpsertByProviderSubID(_ context.Context, s entity.Subscription) (entity.Subscription, error) {
+	// Mirror the SQL COALESCE: a paid renewal must not clear the trial marker.
+	if existing, ok := m.latestSubs[s.UserID]; ok && s.TrialStartedAt == nil {
+		s.TrialStartedAt = existing.TrialStartedAt
+	}
+
 	m.upsertCalled = append(m.upsertCalled, s)
 	m.latestSubs[s.UserID] = s
 	if s.Status == entity.StatusActive || s.Status == entity.StatusGrace {
@@ -76,6 +81,15 @@ func (m *memorySubRepo) FindByOriginalTransactionID(_ context.Context, provider 
 		}
 	}
 	return entity.Subscription{}, false, nil
+}
+
+func (m *memorySubRepo) HasUsedTrial(_ context.Context, userID string) (bool, error) {
+	for _, sub := range m.latestSubs {
+		if sub.UserID == userID && sub.TrialStartedAt != nil {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // Upserted returns the subscriptions written so far, so a test can prove a

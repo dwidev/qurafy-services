@@ -478,6 +478,7 @@ CREATE TABLE IF NOT EXISTS subscriptions (
     cancel_at_period_end     BOOLEAN NOT NULL DEFAULT false,
     environment              TEXT NOT NULL DEFAULT 'production',
     product_id               TEXT NULL,
+    trial_started_at         TIMESTAMPTZ NULL,
     created_at               TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at               TIMESTAMPTZ NOT NULL DEFAULT now()
 );
