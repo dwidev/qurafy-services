@@ -72,6 +72,7 @@ func (r *subscriptionRepository) UpsertByProviderSubID(ctx context.Context, subs
 		CancelAtPeriodEnd:     subscription.CancelAtPeriodEnd,
 		Environment:           subscription.Environment,
 		ProductID:             nullableText(subscription.ProductID),
+		TrialStartedAt:        timestamptz(subscription.TrialStartedAt),
 	})
 	if err != nil {
 		return entity.Subscription{}, err
@@ -108,6 +109,15 @@ func (r *subscriptionRepository) FindByOriginalTransactionID(ctx context.Context
 	}
 
 	return mapSubscription(row), true, nil
+}
+
+func (r *subscriptionRepository) HasUsedTrial(ctx context.Context, userID string) (bool, error) {
+	parsed, err := parseUUID(userID)
+	if err != nil {
+		return false, err
+	}
+
+	return generated.New(r.pool).HasSubscriptionTrialStarted(ctx, parsed)
 }
 
 func (r *subscriptionRepository) InsertEvent(ctx context.Context, event entity.SubscriptionEvent) (bool, error) {

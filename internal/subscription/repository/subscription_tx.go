@@ -74,6 +74,7 @@ func (t *subscriptionTx) UpsertByProviderSubID(ctx context.Context, subscription
 		CancelAtPeriodEnd:     subscription.CancelAtPeriodEnd,
 		Environment:           subscription.Environment,
 		ProductID:             nullableText(subscription.ProductID),
+		TrialStartedAt:        timestamptz(subscription.TrialStartedAt),
 	})
 	if err != nil {
 		return entity.Subscription{}, err
@@ -102,6 +103,7 @@ func (t *subscriptionTx) Insert(ctx context.Context, subscription entity.Subscri
 		CancelAtPeriodEnd:     subscription.CancelAtPeriodEnd,
 		Environment:           subscription.Environment,
 		ProductID:             nullableText(subscription.ProductID),
+		TrialStartedAt:        timestamptz(subscription.TrialStartedAt),
 	})
 	if err != nil {
 		return entity.Subscription{}, err

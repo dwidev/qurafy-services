@@ -83,6 +83,11 @@ func (m *memorySubRepo) ListEventsByUserID(_ context.Context, userID string, lim
 	return nil, nil
 }
 
+func (m *memorySubRepo) HasUsedTrial(_ context.Context, userID string) (bool, error) {
+	s, ok := m.active[userID]
+	return ok && s.TrialStartedAt != nil, nil
+}
+
 // fakeTxBeginner and txWriter give the handler test a working transaction seam
 // without a database, so the webhook path can be exercised end to end.
 type fakeTxBeginner struct{}

@@ -470,6 +470,7 @@ type Subscription struct {
 	CancelAtPeriodEnd     bool
 	Environment           string
 	ProductID             pgtype.Text
+	TrialStartedAt        pgtype.Timestamptz
 	CreatedAt             pgtype.Timestamptz
 	UpdatedAt             pgtype.Timestamptz
 }

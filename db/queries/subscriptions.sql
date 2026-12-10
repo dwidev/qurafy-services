@@ -1,5 +1,5 @@
 -- name: FindActiveSubscriptionByUserID :one
-SELECT id, user_id, tier, status, provider, provider_sub_id, original_transaction_id, linked_purchase_token, last_verified_at, started_at, expires_at, cancel_at_period_end, environment, product_id, created_at, updated_at
+SELECT id, user_id, tier, status, provider, provider_sub_id, original_transaction_id, linked_purchase_token, last_verified_at, started_at, expires_at, cancel_at_period_end, environment, product_id, trial_started_at, created_at, updated_at
 FROM subscriptions
 WHERE user_id = $1
   AND status IN ('active', 'grace')
@@ -11,25 +11,33 @@ ORDER BY
 LIMIT 1;
 
 -- name: FindLatestSubscriptionByUserID :one
-SELECT id, user_id, tier, status, provider, provider_sub_id, original_transaction_id, linked_purchase_token, last_verified_at, started_at, expires_at, cancel_at_period_end, environment, product_id, created_at, updated_at
+SELECT id, user_id, tier, status, provider, provider_sub_id, original_transaction_id, linked_purchase_token, last_verified_at, started_at, expires_at, cancel_at_period_end, environment, product_id, trial_started_at, created_at, updated_at
 FROM subscriptions
 WHERE user_id = $1
 ORDER BY created_at DESC
 LIMIT 1;
 
 -- name: FindSubscriptionByProviderSubID :one
-SELECT id, user_id, tier, status, provider, provider_sub_id, original_transaction_id, linked_purchase_token, last_verified_at, started_at, expires_at, cancel_at_period_end, environment, product_id, created_at, updated_at
+SELECT id, user_id, tier, status, provider, provider_sub_id, original_transaction_id, linked_purchase_token, last_verified_at, started_at, expires_at, cancel_at_period_end, environment, product_id, trial_started_at, created_at, updated_at
 FROM subscriptions
 WHERE provider = $1
   AND provider_sub_id = $2
 LIMIT 1;
 
 -- name: FindSubscriptionByOriginalTransactionID :one
-SELECT id, user_id, tier, status, provider, provider_sub_id, original_transaction_id, linked_purchase_token, last_verified_at, started_at, expires_at, cancel_at_period_end, environment, product_id, created_at, updated_at
+SELECT id, user_id, tier, status, provider, provider_sub_id, original_transaction_id, linked_purchase_token, last_verified_at, started_at, expires_at, cancel_at_period_end, environment, product_id, trial_started_at, created_at, updated_at
 FROM subscriptions
 WHERE provider = $1
   AND original_transaction_id = $2
 LIMIT 1;
+
+-- name: HasSubscriptionTrialStarted :one
+SELECT EXISTS (
+    SELECT 1
+    FROM subscriptions
+    WHERE user_id = $1
+      AND trial_started_at IS NOT NULL
+);
 
 -- name: InsertSubscription :one
 INSERT INTO subscriptions (
@@ -45,9 +53,10 @@ INSERT INTO subscriptions (
     expires_at,
     cancel_at_period_end,
     environment,
-    product_id
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
-RETURNING id, user_id, tier, status, provider, provider_sub_id, original_transaction_id, linked_purchase_token, last_verified_at, started_at, expires_at, cancel_at_period_end, environment, product_id, created_at, updated_at;
+    product_id,
+    trial_started_at
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+RETURNING id, user_id, tier, status, provider, provider_sub_id, original_transaction_id, linked_purchase_token, last_verified_at, started_at, expires_at, cancel_at_period_end, environment, product_id, trial_started_at, created_at, updated_at;
 
 -- name: UpdateSubscriptionStatus :one
 UPDATE subscriptions
@@ -56,7 +65,7 @@ SET status = $2,
     cancel_at_period_end = $4,
     updated_at = now()
 WHERE id = $1
-RETURNING id, user_id, tier, status, provider, provider_sub_id, original_transaction_id, linked_purchase_token, last_verified_at, started_at, expires_at, cancel_at_period_end, environment, product_id, created_at, updated_at;
+RETURNING id, user_id, tier, status, provider, provider_sub_id, original_transaction_id, linked_purchase_token, last_verified_at, started_at, expires_at, cancel_at_period_end, environment, product_id, trial_started_at, created_at, updated_at;
 
 -- name: UpsertSubscriptionByProviderSubID :one
 INSERT INTO subscriptions (
@@ -72,8 +81,9 @@ INSERT INTO subscriptions (
     expires_at,
     cancel_at_period_end,
     environment,
-    product_id
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+    product_id,
+    trial_started_at
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 ON CONFLICT (provider, provider_sub_id) DO UPDATE SET
     user_id = EXCLUDED.user_id,
     tier = EXCLUDED.tier,
@@ -86,8 +96,10 @@ ON CONFLICT (provider, provider_sub_id) DO UPDATE SET
     cancel_at_period_end = EXCLUDED.cancel_at_period_end,
     environment = EXCLUDED.environment,
     product_id = EXCLUDED.product_id,
+    -- Sticky: once a trial was seen, a later paid period cannot clear it.
+    trial_started_at = COALESCE(subscriptions.trial_started_at, EXCLUDED.trial_started_at),
     updated_at = now()
-RETURNING id, user_id, tier, status, provider, provider_sub_id, original_transaction_id, linked_purchase_token, last_verified_at, started_at, expires_at, cancel_at_period_end, environment, product_id, created_at, updated_at;
+RETURNING id, user_id, tier, status, provider, provider_sub_id, original_transaction_id, linked_purchase_token, last_verified_at, started_at, expires_at, cancel_at_period_end, environment, product_id, trial_started_at, created_at, updated_at;
 
 -- name: InsertSubscriptionEvent :one
 INSERT INTO subscription_events (event_id, provider, event_type, payload, user_id, product_id)

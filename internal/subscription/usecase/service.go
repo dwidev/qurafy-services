@@ -367,6 +367,7 @@ func (s *Service) GetEntitlements(ctx context.Context, userID string) (entity.En
 	// Badges are pending until the app acknowledges them, whatever the tier
 	// is: a special badge can belong to a reader who is not Pro.
 	view.NewlyUnlocked = s.pendingSpecialTrophies(ctx, userID)
+	view.TrialEligible = s.trialEligible(ctx, userID)
 
 	return view, nil
 }
@@ -384,6 +385,24 @@ func (s *Service) AcknowledgeEntitlements(ctx context.Context, userID string, co
 	}
 
 	return s.trophies.AcknowledgeSpecial(ctx, userID, codes)
+}
+
+// trialEligible reports whether the reader may still start a free trial. It
+// fails closed: when the ledger cannot be read, the paywall shows the neutral
+// label instead of promising a trial the store will refuse.
+func (s *Service) trialEligible(ctx context.Context, userID string) bool {
+	if s.subscriptions == nil {
+		return true
+	}
+
+	used, err := s.subscriptions.HasUsedTrial(ctx, userID)
+	if err != nil {
+		s.logger.WarnContext(ctx, "could not read trial history", "user_id", userID, "error", err)
+
+		return false
+	}
+
+	return !used
 }
 
 // pendingSpecialTrophies never fails an entitlements read: losing the badge
@@ -651,6 +670,7 @@ func (s *Service) ProcessWebhookEvent(ctx context.Context, provider, eventID, ev
 		CancelAtPeriodEnd:     cancelAtPeriodEnd,
 		Environment:           environment,
 		ProductID:             eventProductID(payload, playReceipt),
+		TrialStartedAt:        trialStartedAt(playReceipt, s.now()),
 	}
 
 	if playReceipt != nil {
@@ -846,6 +866,17 @@ func (s *Service) webhookState(eventType string, payload WebhookPayload, receipt
 
 func providerSubIDFor(receipt *iap.Receipt) *string {
 	return providerSubID(*receipt)
+}
+
+// trialStartedAt records the first moment a trial period was seen. The column is
+// sticky in SQL, so a later paid receipt (nil here) cannot clear it.
+func trialStartedAt(receipt *iap.Receipt, now time.Time) *time.Time {
+	if receipt == nil || !receipt.TrialPeriod {
+		return nil
+	}
+
+	value := now.UTC()
+	return &value
 }
 
 // eventProductID prefers the store's authoritative SKU over the payload, which

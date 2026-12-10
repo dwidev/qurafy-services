@@ -82,8 +82,11 @@ type Subscription struct {
 	// ProductID is the store SKU the subscription was bought as. It is empty
 	// for rows written before the column existed.
 	ProductID string
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	// TrialStartedAt is set once, when a free trial period was first seen. It is
+	// sticky: a later paid period never clears it.
+	TrialStartedAt *time.Time
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
 }
 
 func (s Subscription) IsActive(now time.Time) bool {
@@ -184,4 +187,8 @@ type EntitlementsView struct {
 	// yet, from the same pending set on both the entitlements read and verify.
 	// Acknowledging them clears it.
 	NewlyUnlocked []string `json:"newlyUnlocked,omitempty"`
+	// TrialEligible is false once the reader has ever started a free trial, so
+	// the app can keep the paywall button neutral for them. A missing field
+	// means the same as true for older clients.
+	TrialEligible bool `json:"trialEligible"`
 }
