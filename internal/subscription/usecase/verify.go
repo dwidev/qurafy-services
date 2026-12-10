@@ -177,6 +177,7 @@ func (s *Service) writeVerifiedPurchase(
 		ExpiresAt:             receipt.ExpiresAt,
 		CancelAtPeriodEnd:     !receipt.AutoRenewing,
 		Environment:           receiptEnvironment(receipt.Environment),
+		ProductID:             receipt.ProductID,
 	}
 
 	created, err := stx.UpsertByProviderSubID(ctx, sub)

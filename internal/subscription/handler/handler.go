@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -46,6 +47,35 @@ func (h *Handler) Entitlements(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httpresponse.Respond(w, http.StatusOK, view, nil, r.Context())
+}
+
+// SubscriptionHistory serves the reader's billing timeline: the current
+// subscription first, then the store events newest first. It exposes no amount,
+// token, or order id.
+func (h *Handler) SubscriptionHistory(w http.ResponseWriter, r *http.Request) {
+	userID := strings.TrimSpace(appmiddleware.UserID(r.Context()))
+	if userID == "" {
+		httpresponse.AppError(w, apperror.ErrUnauthorized, r.Context())
+		return
+	}
+
+	limit := 0
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed < 1 {
+			httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "limit must be a positive integer"), r.Context())
+			return
+		}
+		limit = parsed
+	}
+
+	history, err := h.subscriptions.SubscriptionHistory(r.Context(), userID, limit)
+	if err != nil {
+		httpresponse.AppError(w, err, r.Context())
+		return
+	}
+
+	httpresponse.Respond(w, http.StatusOK, history, nil, r.Context())
 }
 
 // acknowledgeRequest names the badges the app has shown. Codes that are

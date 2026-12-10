@@ -27,6 +27,15 @@ func parseUUID(value string) (pgtype.UUID, error) {
 	return pgtype.UUID{Bytes: id, Valid: true}, nil
 }
 
+// optionalUUID lets a nullable owner column stay NULL instead of failing the
+// write: an event the ledger could not match to a reader is still recorded.
+func optionalUUID(value string) (pgtype.UUID, error) {
+	if value == "" {
+		return pgtype.UUID{}, nil
+	}
+	return parseUUID(value)
+}
+
 func mapSubscription(row generated.Subscription) entity.Subscription {
 	var providerSubID *string
 	if row.ProviderSubID.Valid {
@@ -55,6 +64,11 @@ func mapSubscription(row generated.Subscription) entity.Subscription {
 		expiresAt = &value
 	}
 
+	productID := ""
+	if row.ProductID.Valid {
+		productID = row.ProductID.String
+	}
+
 	return entity.Subscription{
 		ID:                    uuid.UUID(row.ID.Bytes).String(),
 		UserID:                uuid.UUID(row.UserID.Bytes).String(),
@@ -69,6 +83,7 @@ func mapSubscription(row generated.Subscription) entity.Subscription {
 		ExpiresAt:             expiresAt,
 		CancelAtPeriodEnd:     row.CancelAtPeriodEnd,
 		Environment:           row.Environment,
+		ProductID:             productID,
 		CreatedAt:             row.CreatedAt.Time,
 		UpdatedAt:             row.UpdatedAt.Time,
 	}
@@ -86,4 +101,13 @@ func timestamptz(value *time.Time) pgtype.Timestamptz {
 		return pgtype.Timestamptz{}
 	}
 	return pgtype.Timestamptz{Time: *value, Valid: true}
+}
+
+// nullableText stores "" as SQL NULL, so an unknown SKU is absent rather than an
+// empty string the client would have to special-case.
+func nullableText(value string) pgtype.Text {
+	if value == "" {
+		return pgtype.Text{}
+	}
+	return pgtype.Text{String: value, Valid: true}
 }

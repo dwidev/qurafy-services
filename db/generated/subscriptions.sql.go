@@ -12,7 +12,7 @@ import (
 )
 
 const findActiveSubscriptionByUserID = `-- name: FindActiveSubscriptionByUserID :one
-SELECT id, user_id, tier, status, provider, provider_sub_id, original_transaction_id, linked_purchase_token, last_verified_at, started_at, expires_at, cancel_at_period_end, environment, created_at, updated_at
+SELECT id, user_id, tier, status, provider, provider_sub_id, original_transaction_id, linked_purchase_token, last_verified_at, started_at, expires_at, cancel_at_period_end, environment, product_id, created_at, updated_at
 FROM subscriptions
 WHERE user_id = $1
   AND status IN ('active', 'grace')
@@ -41,6 +41,7 @@ func (q *Queries) FindActiveSubscriptionByUserID(ctx context.Context, userID pgt
 		&i.ExpiresAt,
 		&i.CancelAtPeriodEnd,
 		&i.Environment,
+		&i.ProductID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -48,7 +49,7 @@ func (q *Queries) FindActiveSubscriptionByUserID(ctx context.Context, userID pgt
 }
 
 const findLatestSubscriptionByUserID = `-- name: FindLatestSubscriptionByUserID :one
-SELECT id, user_id, tier, status, provider, provider_sub_id, original_transaction_id, linked_purchase_token, last_verified_at, started_at, expires_at, cancel_at_period_end, environment, created_at, updated_at
+SELECT id, user_id, tier, status, provider, provider_sub_id, original_transaction_id, linked_purchase_token, last_verified_at, started_at, expires_at, cancel_at_period_end, environment, product_id, created_at, updated_at
 FROM subscriptions
 WHERE user_id = $1
 ORDER BY created_at DESC
@@ -72,6 +73,7 @@ func (q *Queries) FindLatestSubscriptionByUserID(ctx context.Context, userID pgt
 		&i.ExpiresAt,
 		&i.CancelAtPeriodEnd,
 		&i.Environment,
+		&i.ProductID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -79,7 +81,7 @@ func (q *Queries) FindLatestSubscriptionByUserID(ctx context.Context, userID pgt
 }
 
 const findSubscriptionByOriginalTransactionID = `-- name: FindSubscriptionByOriginalTransactionID :one
-SELECT id, user_id, tier, status, provider, provider_sub_id, original_transaction_id, linked_purchase_token, last_verified_at, started_at, expires_at, cancel_at_period_end, environment, created_at, updated_at
+SELECT id, user_id, tier, status, provider, provider_sub_id, original_transaction_id, linked_purchase_token, last_verified_at, started_at, expires_at, cancel_at_period_end, environment, product_id, created_at, updated_at
 FROM subscriptions
 WHERE provider = $1
   AND original_transaction_id = $2
@@ -108,6 +110,7 @@ func (q *Queries) FindSubscriptionByOriginalTransactionID(ctx context.Context, a
 		&i.ExpiresAt,
 		&i.CancelAtPeriodEnd,
 		&i.Environment,
+		&i.ProductID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -115,7 +118,7 @@ func (q *Queries) FindSubscriptionByOriginalTransactionID(ctx context.Context, a
 }
 
 const findSubscriptionByProviderSubID = `-- name: FindSubscriptionByProviderSubID :one
-SELECT id, user_id, tier, status, provider, provider_sub_id, original_transaction_id, linked_purchase_token, last_verified_at, started_at, expires_at, cancel_at_period_end, environment, created_at, updated_at
+SELECT id, user_id, tier, status, provider, provider_sub_id, original_transaction_id, linked_purchase_token, last_verified_at, started_at, expires_at, cancel_at_period_end, environment, product_id, created_at, updated_at
 FROM subscriptions
 WHERE provider = $1
   AND provider_sub_id = $2
@@ -144,6 +147,7 @@ func (q *Queries) FindSubscriptionByProviderSubID(ctx context.Context, arg FindS
 		&i.ExpiresAt,
 		&i.CancelAtPeriodEnd,
 		&i.Environment,
+		&i.ProductID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -212,9 +216,10 @@ INSERT INTO subscriptions (
     started_at,
     expires_at,
     cancel_at_period_end,
-    environment
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-RETURNING id, user_id, tier, status, provider, provider_sub_id, original_transaction_id, linked_purchase_token, last_verified_at, started_at, expires_at, cancel_at_period_end, environment, created_at, updated_at
+    environment,
+    product_id
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+RETURNING id, user_id, tier, status, provider, provider_sub_id, original_transaction_id, linked_purchase_token, last_verified_at, started_at, expires_at, cancel_at_period_end, environment, product_id, created_at, updated_at
 `
 
 type InsertSubscriptionParams struct {
@@ -230,6 +235,7 @@ type InsertSubscriptionParams struct {
 	ExpiresAt             pgtype.Timestamptz
 	CancelAtPeriodEnd     bool
 	Environment           string
+	ProductID             pgtype.Text
 }
 
 func (q *Queries) InsertSubscription(ctx context.Context, arg InsertSubscriptionParams) (Subscription, error) {
@@ -246,6 +252,7 @@ func (q *Queries) InsertSubscription(ctx context.Context, arg InsertSubscription
 		arg.ExpiresAt,
 		arg.CancelAtPeriodEnd,
 		arg.Environment,
+		arg.ProductID,
 	)
 	var i Subscription
 	err := row.Scan(
@@ -262,6 +269,7 @@ func (q *Queries) InsertSubscription(ctx context.Context, arg InsertSubscription
 		&i.ExpiresAt,
 		&i.CancelAtPeriodEnd,
 		&i.Environment,
+		&i.ProductID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -269,10 +277,10 @@ func (q *Queries) InsertSubscription(ctx context.Context, arg InsertSubscription
 }
 
 const insertSubscriptionEvent = `-- name: InsertSubscriptionEvent :one
-INSERT INTO subscription_events (event_id, provider, event_type, payload)
-VALUES ($1, $2, $3, $4)
+INSERT INTO subscription_events (event_id, provider, event_type, payload, user_id, product_id)
+VALUES ($1, $2, $3, $4, $5, $6)
 ON CONFLICT (event_id) DO NOTHING
-RETURNING id, event_id, provider, event_type, payload, processed_at
+RETURNING id, event_id, provider, event_type, payload, user_id, product_id, status, expires_at, environment, processed_at
 `
 
 type InsertSubscriptionEventParams struct {
@@ -280,6 +288,8 @@ type InsertSubscriptionEventParams struct {
 	Provider  string
 	EventType string
 	Payload   []byte
+	UserID    pgtype.UUID
+	ProductID pgtype.Text
 }
 
 func (q *Queries) InsertSubscriptionEvent(ctx context.Context, arg InsertSubscriptionEventParams) (SubscriptionEvent, error) {
@@ -288,6 +298,8 @@ func (q *Queries) InsertSubscriptionEvent(ctx context.Context, arg InsertSubscri
 		arg.Provider,
 		arg.EventType,
 		arg.Payload,
+		arg.UserID,
+		arg.ProductID,
 	)
 	var i SubscriptionEvent
 	err := row.Scan(
@@ -296,9 +308,94 @@ func (q *Queries) InsertSubscriptionEvent(ctx context.Context, arg InsertSubscri
 		&i.Provider,
 		&i.EventType,
 		&i.Payload,
+		&i.UserID,
+		&i.ProductID,
+		&i.Status,
+		&i.ExpiresAt,
+		&i.Environment,
 		&i.ProcessedAt,
 	)
 	return i, err
+}
+
+const listSubscriptionEventsByUserID = `-- name: ListSubscriptionEventsByUserID :many
+SELECT event_id, provider, event_type, product_id, status, expires_at, environment, processed_at
+FROM subscription_events
+WHERE user_id = $1
+  -- test/price_change/paused do not change entitlement; they are audit noise here.
+  AND event_type NOT IN ('test', 'price_change', 'paused')
+ORDER BY processed_at DESC, id DESC
+LIMIT $2::bigint
+`
+
+type ListSubscriptionEventsByUserIDParams struct {
+	UserID   pgtype.UUID
+	RowLimit int64
+}
+
+type ListSubscriptionEventsByUserIDRow struct {
+	EventID     string
+	Provider    string
+	EventType   string
+	ProductID   pgtype.Text
+	Status      pgtype.Text
+	ExpiresAt   pgtype.Timestamptz
+	Environment pgtype.Text
+	ProcessedAt pgtype.Timestamptz
+}
+
+func (q *Queries) ListSubscriptionEventsByUserID(ctx context.Context, arg ListSubscriptionEventsByUserIDParams) ([]ListSubscriptionEventsByUserIDRow, error) {
+	rows, err := q.db.Query(ctx, listSubscriptionEventsByUserID, arg.UserID, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSubscriptionEventsByUserIDRow
+	for rows.Next() {
+		var i ListSubscriptionEventsByUserIDRow
+		if err := rows.Scan(
+			&i.EventID,
+			&i.Provider,
+			&i.EventType,
+			&i.ProductID,
+			&i.Status,
+			&i.ExpiresAt,
+			&i.Environment,
+			&i.ProcessedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const setSubscriptionEventState = `-- name: SetSubscriptionEventState :exec
+UPDATE subscription_events
+SET status = $2,
+    expires_at = $3,
+    environment = $4
+WHERE event_id = $1
+`
+
+type SetSubscriptionEventStateParams struct {
+	EventID     string
+	Status      pgtype.Text
+	ExpiresAt   pgtype.Timestamptz
+	Environment pgtype.Text
+}
+
+func (q *Queries) SetSubscriptionEventState(ctx context.Context, arg SetSubscriptionEventStateParams) error {
+	_, err := q.db.Exec(ctx, setSubscriptionEventState,
+		arg.EventID,
+		arg.Status,
+		arg.ExpiresAt,
+		arg.Environment,
+	)
+	return err
 }
 
 const updateSubscriptionStatus = `-- name: UpdateSubscriptionStatus :one
@@ -308,7 +405,7 @@ SET status = $2,
     cancel_at_period_end = $4,
     updated_at = now()
 WHERE id = $1
-RETURNING id, user_id, tier, status, provider, provider_sub_id, original_transaction_id, linked_purchase_token, last_verified_at, started_at, expires_at, cancel_at_period_end, environment, created_at, updated_at
+RETURNING id, user_id, tier, status, provider, provider_sub_id, original_transaction_id, linked_purchase_token, last_verified_at, started_at, expires_at, cancel_at_period_end, environment, product_id, created_at, updated_at
 `
 
 type UpdateSubscriptionStatusParams struct {
@@ -340,6 +437,7 @@ func (q *Queries) UpdateSubscriptionStatus(ctx context.Context, arg UpdateSubscr
 		&i.ExpiresAt,
 		&i.CancelAtPeriodEnd,
 		&i.Environment,
+		&i.ProductID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -359,8 +457,9 @@ INSERT INTO subscriptions (
     started_at,
     expires_at,
     cancel_at_period_end,
-    environment
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+    environment,
+    product_id
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
 ON CONFLICT (provider, provider_sub_id) DO UPDATE SET
     user_id = EXCLUDED.user_id,
     tier = EXCLUDED.tier,
@@ -372,8 +471,9 @@ ON CONFLICT (provider, provider_sub_id) DO UPDATE SET
     expires_at = EXCLUDED.expires_at,
     cancel_at_period_end = EXCLUDED.cancel_at_period_end,
     environment = EXCLUDED.environment,
+    product_id = EXCLUDED.product_id,
     updated_at = now()
-RETURNING id, user_id, tier, status, provider, provider_sub_id, original_transaction_id, linked_purchase_token, last_verified_at, started_at, expires_at, cancel_at_period_end, environment, created_at, updated_at
+RETURNING id, user_id, tier, status, provider, provider_sub_id, original_transaction_id, linked_purchase_token, last_verified_at, started_at, expires_at, cancel_at_period_end, environment, product_id, created_at, updated_at
 `
 
 type UpsertSubscriptionByProviderSubIDParams struct {
@@ -389,6 +489,7 @@ type UpsertSubscriptionByProviderSubIDParams struct {
 	ExpiresAt             pgtype.Timestamptz
 	CancelAtPeriodEnd     bool
 	Environment           string
+	ProductID             pgtype.Text
 }
 
 func (q *Queries) UpsertSubscriptionByProviderSubID(ctx context.Context, arg UpsertSubscriptionByProviderSubIDParams) (Subscription, error) {
@@ -405,6 +506,7 @@ func (q *Queries) UpsertSubscriptionByProviderSubID(ctx context.Context, arg Ups
 		arg.ExpiresAt,
 		arg.CancelAtPeriodEnd,
 		arg.Environment,
+		arg.ProductID,
 	)
 	var i Subscription
 	err := row.Scan(
@@ -421,6 +523,7 @@ func (q *Queries) UpsertSubscriptionByProviderSubID(ctx context.Context, arg Ups
 		&i.ExpiresAt,
 		&i.CancelAtPeriodEnd,
 		&i.Environment,
+		&i.ProductID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)

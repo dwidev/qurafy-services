@@ -540,6 +540,8 @@ func (s *Service) ProcessWebhookEvent(ctx context.Context, provider, eventID, ev
 		Provider:  entity.Provider(provider),
 		EventType: eventType,
 		Payload:   []byte(raw),
+		UserID:    userID,
+		ProductID: eventProductID(payload, playReceipt),
 	})
 	if err != nil {
 		return err
@@ -638,10 +640,18 @@ func (s *Service) ProcessWebhookEvent(ctx context.Context, provider, eventID, ev
 		ExpiresAt:             expiresAt,
 		CancelAtPeriodEnd:     cancelAtPeriodEnd,
 		Environment:           environment,
+		ProductID:             eventProductID(payload, playReceipt),
 	}
 
 	if playReceipt != nil {
 		sub.LinkedPurchaseToken = linkedPurchaseToken(*playReceipt)
+	}
+
+	// The timeline records the state this event left, in the same transaction as
+	// the event row and the subscription, so history can never show an event
+	// that failed to apply.
+	if err := stx.SetEventState(ctx, eventID, status, expiresAt, environment); err != nil {
+		return err
 	}
 
 	if _, err := stx.UpsertByProviderSubID(ctx, sub); err != nil {
@@ -760,6 +770,20 @@ func (s *Service) webhookState(eventType string, payload WebhookPayload, receipt
 
 func providerSubIDFor(receipt *iap.Receipt) *string {
 	return providerSubID(*receipt)
+}
+
+// eventProductID prefers the store's authoritative SKU over the payload, which
+// is only a hint for legacy and dev deliveries.
+func eventProductID(payload WebhookPayload, receipt *iap.Receipt) string {
+	if receipt != nil && strings.TrimSpace(receipt.ProductID) != "" {
+		return strings.TrimSpace(receipt.ProductID)
+	}
+
+	if payload.ProductID != nil {
+		return strings.TrimSpace(*payload.ProductID)
+	}
+
+	return ""
 }
 
 func originalTransactionIDFor(receipt *iap.Receipt) *string {

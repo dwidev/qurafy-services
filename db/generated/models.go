@@ -469,6 +469,7 @@ type Subscription struct {
 	ExpiresAt             pgtype.Timestamptz
 	CancelAtPeriodEnd     bool
 	Environment           string
+	ProductID             pgtype.Text
 	CreatedAt             pgtype.Timestamptz
 	UpdatedAt             pgtype.Timestamptz
 }
@@ -479,6 +480,11 @@ type SubscriptionEvent struct {
 	Provider    string
 	EventType   string
 	Payload     []byte
+	UserID      pgtype.UUID
+	ProductID   pgtype.Text
+	Status      pgtype.Text
+	ExpiresAt   pgtype.Timestamptz
+	Environment pgtype.Text
 	ProcessedAt pgtype.Timestamptz
 }
 

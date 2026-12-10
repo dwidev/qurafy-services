@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"time"
 
 	"qurafy-services/db/generated"
 	"qurafy-services/internal/subscription/entity"
@@ -20,11 +21,18 @@ func NewSubscriptionTx(tx generated.DBTX) SubscriptionTx {
 }
 
 func (t *subscriptionTx) InsertEvent(ctx context.Context, event entity.SubscriptionEvent) (bool, error) {
+	userID, err := optionalUUID(event.UserID)
+	if err != nil {
+		return false, err
+	}
+
 	row, err := generated.New(t.tx).InsertSubscriptionEvent(ctx, generated.InsertSubscriptionEventParams{
 		EventID:   event.EventID,
 		Provider:  string(event.Provider),
 		EventType: event.EventType,
 		Payload:   event.Payload,
+		UserID:    userID,
+		ProductID: nullableText(event.ProductID),
 	})
 	if err != nil {
 		if isNoRows(err) {
@@ -35,6 +43,15 @@ func (t *subscriptionTx) InsertEvent(ctx context.Context, event entity.Subscript
 	}
 
 	return row.ID.Valid, nil
+}
+
+func (t *subscriptionTx) SetEventState(ctx context.Context, eventID string, status entity.Status, expiresAt *time.Time, environment string) error {
+	return generated.New(t.tx).SetSubscriptionEventState(ctx, generated.SetSubscriptionEventStateParams{
+		EventID:     eventID,
+		Status:      nullableText(string(status)),
+		ExpiresAt:   timestamptz(expiresAt),
+		Environment: nullableText(environment),
+	})
 }
 
 func (t *subscriptionTx) UpsertByProviderSubID(ctx context.Context, subscription entity.Subscription) (entity.Subscription, error) {
@@ -56,6 +73,7 @@ func (t *subscriptionTx) UpsertByProviderSubID(ctx context.Context, subscription
 		ExpiresAt:             timestamptz(subscription.ExpiresAt),
 		CancelAtPeriodEnd:     subscription.CancelAtPeriodEnd,
 		Environment:           subscription.Environment,
+		ProductID:             nullableText(subscription.ProductID),
 	})
 	if err != nil {
 		return entity.Subscription{}, err
@@ -83,6 +101,7 @@ func (t *subscriptionTx) Insert(ctx context.Context, subscription entity.Subscri
 		ExpiresAt:             timestamptz(subscription.ExpiresAt),
 		CancelAtPeriodEnd:     subscription.CancelAtPeriodEnd,
 		Environment:           subscription.Environment,
+		ProductID:             nullableText(subscription.ProductID),
 	})
 	if err != nil {
 		return entity.Subscription{}, err

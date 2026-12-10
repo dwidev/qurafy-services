@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -91,6 +92,26 @@ func (m *memorySubRepo) InsertEvent(_ context.Context, e entity.SubscriptionEven
 	return true, nil
 }
 
+func (m *memorySubRepo) ListEventsByUserID(_ context.Context, userID string, limit int) ([]entity.SubscriptionEvent, error) {
+	events := make([]entity.SubscriptionEvent, 0, len(m.events))
+	for _, e := range m.events {
+		if e.UserID != userID {
+			continue
+		}
+		events = append(events, e)
+	}
+
+	sort.Slice(events, func(i, j int) bool {
+		return events[i].ProcessedAt.After(events[j].ProcessedAt)
+	})
+
+	if len(events) > limit {
+		events = events[:limit]
+	}
+
+	return events, nil
+}
+
 // txSubscriptionWriter models a single database connection. Writes land in the
 // same in-memory repo the service reads from, but only when the tx commits: on
 // rollback the staged event is discarded, exactly like a real ROLLBACK. It is
@@ -108,6 +129,18 @@ func (w *txSubscriptionWriter) InsertEvent(_ context.Context, e entity.Subscript
 	}
 	w.tx.stagedEvent = &e
 	return true, nil
+}
+
+func (w *txSubscriptionWriter) SetEventState(_ context.Context, eventID string, status entity.Status, expiresAt *time.Time, environment string) error {
+	if w.tx.stagedEvent == nil || w.tx.stagedEvent.EventID != eventID {
+		return nil
+	}
+
+	w.tx.stagedEvent.Status = status
+	w.tx.stagedEvent.ExpiresAt = expiresAt
+	w.tx.stagedEvent.Environment = environment
+
+	return nil
 }
 
 func (w *txSubscriptionWriter) UpsertByProviderSubID(_ context.Context, s entity.Subscription) (entity.Subscription, error) {
