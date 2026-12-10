@@ -54,6 +54,9 @@
   "notification.group.completed.title": "Khatam Bareng completed!",
   "notification.group.completed.body": "Your group has completed the reading together. Thank you for walking this journey one step at a time.",
 
+  "subscription.grace.title": "Your Qurafy Pro payment is waiting",
+  "subscription.grace.body": "Your latest payment has not completed yet. Pro stays open until the grace period ends; update your payment in Google Play if you want to continue.",
+
   "error.INVALID_GOOGLE_TOKEN": "Google ID token is invalid or missing",
   "error.EXPIRED_GOOGLE_TOKEN": "Google ID token has expired",
   "error.INVALID_ACCESS_TOKEN": "access token is invalid",

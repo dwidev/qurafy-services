@@ -34,18 +34,28 @@ func (s *FCMSender) Send(ctx context.Context, message Message) (Result, error) {
 
 	multicast := &messaging.MulticastMessage{
 		Tokens: message.Tokens,
-		Notification: &messaging.Notification{
+		Data:   message.Data,
+	}
+
+	if message.Silent {
+		// Data-only: high priority wakes the app, and content-available lets iOS
+		// hand the payload over without showing a banner.
+		multicast.Android = &messaging.AndroidConfig{Priority: "high"}
+		multicast.APNS = &messaging.APNSConfig{
+			Payload: &messaging.APNSPayload{Aps: &messaging.Aps{ContentAvailable: true}},
+		}
+	} else {
+		multicast.Notification = &messaging.Notification{
 			Title: message.Title,
 			Body:  message.Body,
-		},
-		Android: &messaging.AndroidConfig{
+		}
+		multicast.Android = &messaging.AndroidConfig{
 			Priority: "high",
 			Notification: &messaging.AndroidNotification{
 				ChannelID: message.ChannelID,
 				Sound:     "default",
 			},
-		},
-		Data: message.Data,
+		}
 	}
 
 	response, err := s.client.SendEachForMulticast(ctx, multicast)

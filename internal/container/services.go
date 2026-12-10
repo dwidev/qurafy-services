@@ -213,6 +213,12 @@ func buildServices(ctx context.Context, cfg appconfig.Config, infra *infrastruct
 	// Cross-domain seam: khatam completions → notification achievements.
 	khatamService.WithAchievementRecorder(adapter.NewNotificationAchievement(notificationService))
 
+	// Cross-domain seam: billing state changes → entitlement push. The push is
+	// sent after the webhook commits, so the app's follow-up read is never stale.
+	subscriptionService.
+		WithEntitlementNotifier(notificationService).
+		WithSandboxNotifications(cfg.IAPNotifySandbox)
+
 	// Cross-domain seam: group events → notification kelompok. Trigger inline
 	// (join/completion) dan group job memakai seam yang sama (group-notifications.md
 	// §12).

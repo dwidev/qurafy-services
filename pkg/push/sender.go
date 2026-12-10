@@ -18,6 +18,10 @@ type Message struct {
 	// a channel the app registers; an empty value falls back to the provider's own
 	// channel, which the app does not control.
 	ChannelID string
+	// Silent delivers the Data map without a visible notification. It is how the
+	// server tells the app to refresh without interrupting the reader; Title and
+	// Body are ignored when this is set.
+	Silent bool
 }
 
 // The Android notification channels the app registers. FCM posts to the channel
@@ -28,6 +32,9 @@ const (
 	ChannelReminders = "qurafy_reminders"
 	// ChannelNotifications carries the daily verse and achievements.
 	ChannelNotifications = "qurafy_notifications"
+	// ChannelSubscription carries subscription state changes. The app registers
+	// it separately so a reader can tune billing notices without losing the rest.
+	ChannelSubscription = "qurafy_subscription"
 )
 
 // Result is the outcome of one multicast send. StaleTokens holds the tokens the
