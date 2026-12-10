@@ -325,12 +325,12 @@ WHERE user_id = $1
   -- test/price_change/paused do not change entitlement; they are audit noise here.
   AND event_type NOT IN ('test', 'price_change', 'paused')
 ORDER BY processed_at DESC, id DESC
-LIMIT $2
+LIMIT $2::bigint
 `
 
 type ListSubscriptionEventsByUserIDParams struct {
-	UserID pgtype.UUID
-	Limit  int32
+	UserID   pgtype.UUID
+	RowLimit int64
 }
 
 type ListSubscriptionEventsByUserIDRow struct {
@@ -345,7 +345,7 @@ type ListSubscriptionEventsByUserIDRow struct {
 }
 
 func (q *Queries) ListSubscriptionEventsByUserID(ctx context.Context, arg ListSubscriptionEventsByUserIDParams) ([]ListSubscriptionEventsByUserIDRow, error) {
-	rows, err := q.db.Query(ctx, listSubscriptionEventsByUserID, arg.UserID, arg.Limit)
+	rows, err := q.db.Query(ctx, listSubscriptionEventsByUserID, arg.UserID, arg.RowLimit)
 	if err != nil {
 		return nil, err
 	}

@@ -142,8 +142,8 @@ func (r *subscriptionRepository) ListEventsByUserID(ctx context.Context, userID 
 	}
 
 	rows, err := generated.New(r.pool).ListSubscriptionEventsByUserID(ctx, generated.ListSubscriptionEventsByUserIDParams{
-		UserID: parsed,
-		Limit:  int32(limit), // limit is clamped by the caller; the cap is far below int32.
+		UserID:   parsed,
+		RowLimit: int64(limit),
 	})
 	if err != nil {
 		return nil, err

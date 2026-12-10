@@ -32,7 +32,7 @@ func (s *Service) SubscriptionHistory(ctx context.Context, userID string, limit 
 		limit = maxSubscriptionHistoryLimit
 	}
 
-	entries := make([]entity.SubscriptionHistoryEntry, 0, limit)
+	entries := []entity.SubscriptionHistoryEntry{}
 
 	// The current row is included even for a reader with no events yet, so a
 	// fresh purchase never shows an empty history.

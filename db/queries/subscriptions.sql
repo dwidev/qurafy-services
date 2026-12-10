@@ -109,7 +109,7 @@ WHERE user_id = $1
   -- test/price_change/paused do not change entitlement; they are audit noise here.
   AND event_type NOT IN ('test', 'price_change', 'paused')
 ORDER BY processed_at DESC, id DESC
-LIMIT $2;
+LIMIT sqlc.arg(row_limit)::bigint;
 
 -- name: InsertIAPVerification :one
 INSERT INTO iap_verifications (
