@@ -59,6 +59,7 @@ services:
       - PLAY_PUBSUB_SERVICE_ACCOUNT=${PLAY_PUBSUB_SERVICE_ACCOUNT}
       - PLAY_STORE_WEBHOOK_SECRET=${PLAY_STORE_WEBHOOK_SECRET}
       - IAP_ALLOW_HMAC=${IAP_ALLOW_HMAC}
+      - IAP_NOTIFY_SANDBOX=${IAP_NOTIFY_SANDBOX}
     volumes:
       - ./secrets/firebase-service-account.json:/app/secrets/firebase-service-account.json:ro
     restart: unless-stopped
