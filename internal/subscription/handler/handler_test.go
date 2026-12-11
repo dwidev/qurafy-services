@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"io"
 	"log/slog"
@@ -397,5 +398,86 @@ func TestHandler_SubscriptionHistory_ServesCurrentEntry(t *testing.T) {
 	}
 	if strings.Contains(body, "payload") {
 		t.Errorf("history must not expose the raw payload: %s", body)
+	}
+}
+
+func playWebhookEnvelope(developer string) []byte {
+	return []byte(`{"message":{"messageId":"msg-1","data":"` + base64.StdEncoding.EncodeToString([]byte(developer)) + `"}}`)
+}
+
+func TestHandler_Webhook_PendingRefundReviewIsAccepted(t *testing.T) {
+	repo := newMemorySubRepo()
+	h := newHandler(repo)
+
+	router := chi.NewRouter()
+	router.Post("/api/v1/subscriptions/webhook/{provider}", h.Webhook)
+
+	body := playWebhookEnvelope(`{
+		"version": "1.0",
+		"packageName": "com.qurafy.app",
+		"eventTimeMillis": "1700000000000",
+		"pendingRefundReviewNotification": {
+			"orderId": "GPA.3328-2841-1138-40122",
+			"pendingRefundToken": "prt-1",
+			"refundReason": 1
+		}
+	}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/subscriptions/webhook/play_store", bytes.NewReader(body))
+	req.Header.Set(iap.SignatureHeader, sign(body))
+	rr := httptest.NewRecorder()
+
+	router.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rr.Code, rr.Body.String())
+	}
+	if !repo.events["msg-1"] {
+		t.Error("the review notification must be recorded")
+	}
+}
+
+func TestHandler_Webhook_UnknownShapeIsAccepted(t *testing.T) {
+	repo := newMemorySubRepo()
+	h := newHandler(repo)
+
+	router := chi.NewRouter()
+	router.Post("/api/v1/subscriptions/webhook/{provider}", h.Webhook)
+
+	body := playWebhookEnvelope(`{
+		"version": "1.0",
+		"packageName": "com.qurafy.app",
+		"eventTimeMillis": "1700000000000",
+		"somethingNewNotification": {"orderId": "GPA.1"}
+	}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/subscriptions/webhook/play_store", bytes.NewReader(body))
+	req.Header.Set(iap.SignatureHeader, sign(body))
+	rr := httptest.NewRecorder()
+
+	router.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rr.Code, rr.Body.String())
+	}
+	if !repo.events["msg-1"] {
+		t.Error("the unknown notification must be recorded")
+	}
+}
+
+func TestHandler_Webhook_BrokenBodyIsRejected(t *testing.T) {
+	repo := newMemorySubRepo()
+	h := newHandler(repo)
+
+	router := chi.NewRouter()
+	router.Post("/api/v1/subscriptions/webhook/{provider}", h.Webhook)
+
+	body := []byte(`{"message":{"messageId":"msg-broken","data":"%%%not-base64%%%"}}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/subscriptions/webhook/play_store", bytes.NewReader(body))
+	req.Header.Set(iap.SignatureHeader, sign(body))
+	rr := httptest.NewRecorder()
+
+	router.ServeHTTP(rr, req)
+	if rr.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for a broken body, got %d: %s", rr.Code, rr.Body.String())
+	}
+	if len(repo.events) != 0 {
+		t.Errorf("a broken body must not record an event: %v", repo.events)
 	}
 }

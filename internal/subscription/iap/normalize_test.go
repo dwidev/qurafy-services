@@ -222,3 +222,85 @@ func TestNormalizePlayRTDN_OneTimeProductCanceledIsRefunded(t *testing.T) {
 		t.Errorf("event type = %q, want refunded", got.EventType)
 	}
 }
+
+func TestNormalizePlayRTDN_PendingRefundReview(t *testing.T) {
+	developer := `{
+		"version": "1.0",
+		"packageName": "com.qurafy.app",
+		"eventTimeMillis": "1700000000000",
+		"pendingRefundReviewNotification": {
+			"orderId": "GPA.3328-2841-1138-40122",
+			"pendingRefundToken": "prt-1",
+			"refundReason": 1
+		}
+	}`
+	envelope := `{"message":{"messageId":"msg-refund-review","data":"` + base64.StdEncoding.EncodeToString([]byte(developer)) + `"}}`
+
+	got, err := iap.NormalizePlayRTDN([]byte(envelope))
+	if err != nil {
+		t.Fatalf("NormalizePlayRTDN: %v", err)
+	}
+
+	if got.EventID != "msg-refund-review" {
+		t.Errorf("event id = %q, want msg-refund-review", got.EventID)
+	}
+	if got.EventType != "refund_review_pending" {
+		t.Errorf("event type = %q, want refund_review_pending", got.EventType)
+	}
+	payload := string(got.Payload)
+	if !strings.Contains(payload, "GPA.3328-2841-1138-40122") || !strings.Contains(payload, "prt-1") {
+		t.Errorf("payload missing the review fields: %s", payload)
+	}
+}
+
+func TestNormalizePlayRTDN_UnknownShapeIsNoOp(t *testing.T) {
+	developer := `{
+		"version": "1.0",
+		"packageName": "com.qurafy.app",
+		"eventTimeMillis": "1700000000000",
+		"somethingNewNotification": {"orderId": "GPA.1"}
+	}`
+	envelope := `{"message":{"messageId":"msg-new-shape","data":"` + base64.StdEncoding.EncodeToString([]byte(developer)) + `"}}`
+
+	got, err := iap.NormalizePlayRTDN([]byte(envelope))
+	if err != nil {
+		t.Fatalf("NormalizePlayRTDN: %v", err)
+	}
+
+	if got.EventID != "msg-new-shape" {
+		t.Errorf("event id = %q, want msg-new-shape", got.EventID)
+	}
+	if got.EventType != "unknown" {
+		t.Errorf("event type = %q, want unknown", got.EventType)
+	}
+	if !strings.Contains(string(got.Payload), "somethingNewNotification") {
+		t.Errorf("payload must keep the developer notification: %s", got.Payload)
+	}
+}
+
+func TestNormalizePlayRTDN_UnknownSubscriptionCodeIsNoOp(t *testing.T) {
+	got, err := iap.NormalizePlayRTDN([]byte(pubSubEnvelope(t, 99)))
+	if err != nil {
+		t.Fatalf("NormalizePlayRTDN: %v", err)
+	}
+
+	if got.EventType != "unknown" {
+		t.Errorf("event type = %q, want unknown", got.EventType)
+	}
+	if got.EventID != "msg-x" {
+		t.Errorf("event id = %q, want msg-x", got.EventID)
+	}
+}
+
+func TestNormalizePlayRTDN_RejectsBrokenBodies(t *testing.T) {
+	cases := map[string]string{
+		"bad base64":    `{"message":{"messageId":"m","data":"%%%not-base64%%%"}}`,
+		"bad developer": `{"message":{"messageId":"m","data":"` + base64.StdEncoding.EncodeToString([]byte(`not json`)) + `"}}`,
+	}
+
+	for name, body := range cases {
+		if _, err := iap.NormalizePlayRTDN([]byte(body)); err == nil {
+			t.Errorf("%s: expected an error", name)
+		}
+	}
+}

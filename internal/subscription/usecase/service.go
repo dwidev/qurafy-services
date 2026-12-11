@@ -538,9 +538,12 @@ func (s *Service) ProcessWebhookEvent(ctx context.Context, provider, eventID, ev
 	// A one-time product is not a subscription, so subscriptionsv2 has nothing
 	// to say about it.
 	oneTime := isOneTimeProduct(payload.ProductType)
+	// An event we cannot interpret must not touch the entitlement, and it must
+	// not fail either: a 4xx makes Pub/Sub retry it forever.
+	unactionable := isUnactionableWebhookEvent(eventType)
 	var playReceipt *iap.Receipt
 	playFetchHandled := false
-	if provider == iap.ProviderPlayStore && !oneTime {
+	if provider == iap.ProviderPlayStore && !oneTime && !unactionable {
 		playReceipt, playFetchHandled, err = s.fetchPlayNotification(ctx, eventID, payload)
 		if err != nil {
 			return err
@@ -615,6 +618,12 @@ func (s *Service) ProcessWebhookEvent(ctx context.Context, provider, eventID, ev
 		)
 
 		return err
+	}
+
+	if unactionable {
+		// Recorded for audit only: we do not know what it means, so the ledger
+		// is left exactly as it was.
+		return txn.Commit(ctx)
 	}
 
 	if oneTime {
@@ -730,6 +739,17 @@ func (s *Service) ProcessWebhookEvent(ctx context.Context, provider, eventID, ev
 // 2 one-time product.
 func isOneTimeProduct(productType *int) bool {
 	return productType != nil && *productType == 2
+}
+
+// isUnactionableWebhookEvent reports an event we record but must not apply: the
+// refund is still under review, or Play sent a shape we do not map yet.
+func isUnactionableWebhookEvent(eventType string) bool {
+	switch strings.ToLower(strings.TrimSpace(eventType)) {
+	case "refund_review_pending", "unknown":
+		return true
+	default:
+		return false
+	}
 }
 
 // applyOneTimeEvent updates an entitlement bought once, without asking
@@ -925,7 +945,7 @@ func mapWebhookState(eventType string, payload WebhookPayload) (entity.Status, e
 		return entity.StatusRefunded, tier, nil
 	case "revoked", "revoke", "subscription_revoked", "cancelled", "canceled":
 		return entity.StatusRevoked, tier, nil
-	case "test", "price_change", "paused":
+	case "test", "price_change", "paused", "refund_review_pending", "unknown":
 		// These carry no entitlement change; map them to a no-op so the event is
 		// recorded and the endpoint answers 200 rather than logging a warning on
 		// every benign notification.

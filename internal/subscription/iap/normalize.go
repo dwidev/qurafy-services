@@ -72,6 +72,13 @@ func NormalizePlayRTDN(body []byte) (NormalizedNotification, error) {
 			PurchaseToken    string `json:"purchaseToken"`
 			SKU              string `json:"sku"`
 		} `json:"oneTimeProductNotification"`
+		// A refund under review carries no entitlement change of its own; the
+		// final void arrives later. Recorded so Pub/Sub stops retrying.
+		PendingRefundReview *struct {
+			OrderID            string          `json:"orderId"`
+			PendingRefundToken string          `json:"pendingRefundToken"`
+			RefundReason       json.RawMessage `json:"refundReason"`
+		} `json:"pendingRefundReviewNotification"`
 	}
 	if err := json.Unmarshal(raw, &notification); err != nil {
 		return NormalizedNotification{}, fmt.Errorf("decode developer notification: %w", err)
@@ -147,8 +154,40 @@ func NormalizePlayRTDN(body []byte) (NormalizedNotification, error) {
 		}, nil
 	}
 
+	if notification.PendingRefundReview != nil {
+		review := notification.PendingRefundReview
+
+		payload, err := json.Marshal(map[string]any{
+			"orderId":            review.OrderID,
+			"pendingRefundToken": review.PendingRefundToken,
+			"refundReason":       review.RefundReason,
+			"packageName":        notification.PackageName,
+		})
+		if err != nil {
+			return NormalizedNotification{}, err
+		}
+
+		return NormalizedNotification{
+			EventID: firstNonEmpty(
+				envelope.Message.MessageID,
+				fmt.Sprintf("%s-%s", notification.PackageName, notification.EventTimeMillis),
+			),
+			EventType: "refund_review_pending",
+			Payload:   payload,
+		}, nil
+	}
+
 	if notification.SubscriptionNotification == nil {
-		return NormalizedNotification{}, fmt.Errorf("developer notification has no subscriptionNotification")
+		// A shape we do not know yet is not a bad request: Pub/Sub would retry a
+		// 4xx forever. Record it as an unknown no-op instead.
+		return NormalizedNotification{
+			EventID: firstNonEmpty(
+				envelope.Message.MessageID,
+				fmt.Sprintf("%s-%s", notification.PackageName, notification.EventTimeMillis),
+			),
+			EventType: "unknown",
+			Payload:   raw,
+		}, nil
 	}
 
 	sub := notification.SubscriptionNotification
@@ -244,7 +283,9 @@ func playNotificationEventType(code int) string {
 	case 20: // SUBSCRIPTION_PENDING_PURCHASE_CANCELED
 		return "cancelled"
 	default:
-		return fmt.Sprintf("play_notification_%d", code)
+		// A code Play adds later has no known meaning here; the service records
+		// it as a no-op so the notification is not retried forever.
+		return "unknown"
 	}
 }
 

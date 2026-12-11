@@ -1211,3 +1211,63 @@ func TestProcessWebhookEvent_LifetimeRefundRevokesWithoutSubscriptionFetch(t *te
 		t.Errorf("event = %+v, want a refunded event owned by user-1", event)
 	}
 }
+
+// A refund under review and a notification shape we do not map are recorded and
+// answered without touching the entitlement or asking the store.
+func TestProcessWebhookEvent_UnactionableEventsLeaveEntitlementAlone(t *testing.T) {
+	cases := []struct {
+		name      string
+		eventType string
+		payload   string
+	}{
+		{"refund review pending", "refund_review_pending", `{"orderId":"GPA.3328-2841-1138-40122","providerSubId":"token-1"}`},
+		{"unknown shape", "unknown", `{"providerSubId":"token-1","productId":"qurafy_pro_monthly"}`},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			repo := newMemorySubRepo()
+			repo.latestSubs["user-1"] = entity.Subscription{
+				UserID:        "user-1",
+				Tier:          entity.TierPro,
+				Status:        entity.StatusExpired,
+				Provider:      entity.ProviderPlayStore,
+				ProviderSubID: stringPtr("token-1"),
+				StartedAt:     time.Now().Add(-48 * time.Hour),
+				ProductID:     entity.PlayProductMonthly,
+				Environment:   "production",
+			}
+
+			client := &fakeStoreClient{err: errors.New("store must not be queried for a no-op event")}
+			svc := newWebhookService(repo, nil, false).WithStoreClients(map[string]iap.StoreClient{
+				iap.ProviderPlayStore: client,
+			})
+
+			raw := json.RawMessage(tc.payload)
+			if err := svc.ProcessWebhookEvent(ctx, "play_store", "evt-noop", tc.eventType, raw); err != nil {
+				t.Fatalf("ProcessWebhookEvent: %v", err)
+			}
+			// A duplicate is still absorbed, not retried.
+			if err := svc.ProcessWebhookEvent(ctx, "play_store", "evt-noop", tc.eventType, raw); err != nil {
+				t.Fatalf("duplicate ProcessWebhookEvent: %v", err)
+			}
+
+			if client.calls != 0 {
+				t.Errorf("store was queried %d times for a no-op event", client.calls)
+			}
+
+			if stored := repo.latestSubs["user-1"]; stored.Status != entity.StatusExpired {
+				t.Errorf("status = %q, want expired untouched", stored.Status)
+			}
+
+			if len(repo.events) != 1 {
+				t.Errorf("events = %d, want the duplicate absorbed into one", len(repo.events))
+			}
+			event, ok := repo.events["evt-noop"]
+			if !ok || event.UserID != "user-1" {
+				t.Errorf("event = %+v, want it recorded for user-1", event)
+			}
+		})
+	}
+}
