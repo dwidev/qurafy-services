@@ -208,8 +208,12 @@ func (s *Service) writeVerifiedPurchase(
 // recordPurchaseEvent writes the canonical purchase row for the timeline. The
 // store's PURCHASED notification usually arrives before the subscription exists,
 // so it lands with no reader; verify is the first moment that can name one.
-// event_id comes from the store token, which makes a repeated verify a no-op
-// instead of a second timeline entry.
+// event_id comes from the store token, shared with the webhook, so a purchase
+// seen by both paths is stored once.
+//
+// If the webhook got there first, its row has no user_id. Rather than write a
+// second entry, verify fills that row's owner: the timeline then shows one
+// purchase that belongs to the reader.
 func recordPurchaseEvent(
 	ctx context.Context,
 	stx subscriptionRepository.SubscriptionTx,
@@ -253,8 +257,11 @@ func recordPurchaseEvent(
 		return err
 	}
 	if !inserted {
-		// Already recorded: leave the existing row exactly as it is.
-		return nil
+		// The webhook already recorded this canonical purchase, possibly before
+		// the subscription existed and therefore without a reader. Claim that
+		// row for this user instead of writing a second purchase entry; when
+		// verify's own row is already there, this matches nothing.
+		return stx.ClaimPurchaseEventUser(ctx, eventID, subscription.UserID)
 	}
 
 	return stx.SetEventState(ctx, eventID, subscription.Status, subscription.ExpiresAt, subscription.Environment)

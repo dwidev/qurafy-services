@@ -7386,7 +7386,7 @@ _(Catatan: `eventId` dan `eventType` wajib; sisanya opsional dan bergantung jeni
 { "code": "200", "message": "success" }
 ```
 
-_(Catatan: baris event dan baris langganan commit dalam **satu transaksi DB**. `eventId` yang diulang diserap sebagai duplikat — tetap `200`, tidak mengubah apa pun. Jenis notifikasi yang belum dipetakan — termasuk `refund_review_pending` dan `unknown` — tetap dijawab `200` dan dicatat sebagai event tanpa mengubah entitlement, dengan log WARN berisi `event_id`, `event_type`, dan `order_id` bila ada. Hanya body yang tidak dapat dinormalisasi (data kosong, base64 rusak, JSON tidak terbaca) yang ditolak `400`, supaya Pub/Sub tidak mengulang pesan sah terus-menerus.)_
+_(Catatan: baris event dan baris langganan commit dalam **satu transaksi DB**. `eventId` yang diulang diserap sebagai duplikat — tetap `200`, tidak mengubah apa pun. Event `purchase` memakai id kanonik `purchase:<providerSubId>` yang sama dengan verify, sehingga urutan RTDN/verify mana pun tidak menggandakan entri riwayat. Jenis notifikasi yang belum dipetakan — termasuk `refund_review_pending` dan `unknown` — tetap dijawab `200` dan dicatat sebagai event tanpa mengubah entitlement, dengan log WARN berisi `event_id`, `event_type`, dan `order_id` bila ada. Hanya body yang tidak dapat dinormalisasi (data kosong, base64 rusak, JSON tidak terbaca) yang ditolak `400`, supaya Pub/Sub tidak mengulang pesan sah terus-menerus.)_
 
 **Error:**
 

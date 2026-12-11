@@ -54,6 +54,18 @@ func (t *subscriptionTx) SetEventState(ctx context.Context, eventID string, stat
 	})
 }
 
+func (t *subscriptionTx) ClaimPurchaseEventUser(ctx context.Context, eventID, userID string) error {
+	parsed, err := parseUUID(userID)
+	if err != nil {
+		return err
+	}
+
+	return generated.New(t.tx).ClaimPurchaseEventUser(ctx, generated.ClaimPurchaseEventUserParams{
+		EventID: eventID,
+		UserID:  parsed,
+	})
+}
+
 func (t *subscriptionTx) UpsertByProviderSubID(ctx context.Context, subscription entity.Subscription) (entity.Subscription, error) {
 	parsed, err := parseUUID(subscription.UserID)
 	if err != nil {

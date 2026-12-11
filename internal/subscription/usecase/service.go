@@ -495,6 +495,9 @@ type WebhookPayload struct {
 	// ProductType is Play's notification field: 1 subscription, 2 one-time
 	// product. A one-time product has no subscription state to fetch.
 	ProductType *int `json:"productType"`
+	// PurchaseToken is only a fallback for the canonical purchase event id when
+	// a delivery names the token this way instead of providerSubId.
+	PurchaseToken *string `json:"purchaseToken"`
 }
 
 func (s *Service) ProcessWebhookEvent(ctx context.Context, provider, eventID, eventType string, raw json.RawMessage) error {
@@ -521,6 +524,13 @@ func (s *Service) ProcessWebhookEvent(ctx context.Context, provider, eventID, ev
 	var payload WebhookPayload
 	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
 		return fmt.Errorf("decode webhook payload: %w", err)
+	}
+
+	// A purchase has one canonical id shared with verify, so the two paths
+	// dedupe whichever arrives first. Other event types keep the store's id,
+	// because they are distinct moments in the timeline.
+	if canonicalID, ok := canonicalPurchaseEventID(eventType, payload); ok {
+		eventID = canonicalID
 	}
 
 	// The reader is resolved from the ledger, never from the payload. A
@@ -750,6 +760,28 @@ func isUnactionableWebhookEvent(eventType string) bool {
 	default:
 		return false
 	}
+}
+
+// canonicalPurchaseEventID is the id verify also writes for the same purchase.
+// Sharing it means a purchase seen by both the webhook and verify is stored
+// once, whichever path arrives first.
+func canonicalPurchaseEventID(eventType string, payload WebhookPayload) (string, bool) {
+	if !strings.EqualFold(strings.TrimSpace(eventType), "purchase") {
+		return "", false
+	}
+
+	token := ""
+	if payload.ProviderSubID != nil {
+		token = strings.TrimSpace(*payload.ProviderSubID)
+	}
+	if token == "" && payload.PurchaseToken != nil {
+		token = strings.TrimSpace(*payload.PurchaseToken)
+	}
+	if token == "" {
+		return "", false
+	}
+
+	return "purchase:" + token, true
 }
 
 // applyOneTimeEvent updates an entitlement bought once, without asking
