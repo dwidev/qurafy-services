@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -193,11 +194,70 @@ func (s *Service) writeVerifiedPurchase(
 		}
 	}
 
+	if err := recordPurchaseEvent(ctx, stx, sub, receipt); err != nil {
+		return entity.Subscription{}, false, err
+	}
+
 	if err := txn.Commit(ctx); err != nil {
 		return entity.Subscription{}, false, err
 	}
 
 	return created, false, nil
+}
+
+// recordPurchaseEvent writes the canonical purchase row for the timeline. The
+// store's PURCHASED notification usually arrives before the subscription exists,
+// so it lands with no reader; verify is the first moment that can name one.
+// event_id comes from the store token, which makes a repeated verify a no-op
+// instead of a second timeline entry.
+func recordPurchaseEvent(
+	ctx context.Context,
+	stx subscriptionRepository.SubscriptionTx,
+	subscription entity.Subscription,
+	receipt iap.Receipt,
+) error {
+	token := ""
+	if subscription.ProviderSubID != nil {
+		token = strings.TrimSpace(*subscription.ProviderSubID)
+	}
+	if token == "" {
+		// Without a store identity there is no stable event id; skip rather than
+		// invent one that a retry would duplicate.
+		return nil
+	}
+
+	productType := 1
+	if receipt.OneTime {
+		productType = 2
+	}
+
+	payload, err := json.Marshal(map[string]any{
+		"productId":     subscription.ProductID,
+		"providerSubId": token,
+		"productType":   productType,
+	})
+	if err != nil {
+		return err
+	}
+
+	eventID := "purchase:" + token
+	inserted, err := stx.InsertEvent(ctx, entity.SubscriptionEvent{
+		EventID:   eventID,
+		Provider:  subscription.Provider,
+		EventType: "purchase",
+		Payload:   payload,
+		UserID:    subscription.UserID,
+		ProductID: subscription.ProductID,
+	})
+	if err != nil {
+		return err
+	}
+	if !inserted {
+		// Already recorded: leave the existing row exactly as it is.
+		return nil
+	}
+
+	return stx.SetEventState(ctx, eventID, subscription.Status, subscription.ExpiresAt, subscription.Environment)
 }
 
 // storeProductType tells the store client which API family reads this SKU.

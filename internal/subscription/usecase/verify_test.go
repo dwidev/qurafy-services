@@ -3,6 +3,7 @@ package usecase_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -625,4 +626,156 @@ func TestVerifyPurchase_LifetimeGrantsProWithoutExpiry(t *testing.T) {
 	if stored.CancelAtPeriodEnd {
 		t.Error("a one-time purchase never cancels at a period end")
 	}
+}
+
+// Verify is the first moment the reader is known, so it writes the canonical
+// purchase event that the early, readerless RTDN could not.
+func TestVerifyPurchase_WritesCanonicalPurchaseEvent(t *testing.T) {
+	repo := newMemorySubRepo()
+	svc := newVerifyService(repo, &fakeStoreClient{receipt: activeReceipt()}, "play_store")
+
+	if _, err := svc.VerifyPurchase(context.Background(), verifyUserID, usecase.VerifyPurchaseInput{
+		Provider:      "play_store",
+		ProductID:     entity.PlayProductMonthly,
+		PurchaseToken: "token-001",
+	}); err != nil {
+		t.Fatalf("VerifyPurchase: %v", err)
+	}
+
+	event, ok := repo.events["purchase:txn-001"]
+	if !ok {
+		t.Fatalf("purchase event not written; events = %v", keys(repo.events))
+	}
+	if event.EventType != "purchase" {
+		t.Errorf("event type = %q, want purchase", event.EventType)
+	}
+	if event.UserID != verifyUserID {
+		t.Errorf("event user = %q, want %q", event.UserID, verifyUserID)
+	}
+	if event.Provider != entity.ProviderPlayStore {
+		t.Errorf("event provider = %q", event.Provider)
+	}
+	if event.ProductID != entity.PlayProductMonthly {
+		t.Errorf("event product = %q", event.ProductID)
+	}
+	if event.Status != entity.StatusActive {
+		t.Errorf("event status = %q, want active", event.Status)
+	}
+	if event.ExpiresAt == nil {
+		t.Error("subscription purchase event must carry the expiry")
+	}
+}
+
+func TestVerifyPurchase_RepeatVerifyKeepsOnePurchaseEvent(t *testing.T) {
+	repo := newMemorySubRepo()
+	svc := newVerifyService(repo, &fakeStoreClient{receipt: activeReceipt()}, "play_store")
+
+	input := usecase.VerifyPurchaseInput{
+		Provider:      "play_store",
+		ProductID:     entity.PlayProductMonthly,
+		PurchaseToken: "token-001",
+	}
+	for i := 0; i < 2; i++ {
+		if _, err := svc.VerifyPurchase(context.Background(), verifyUserID, input); err != nil {
+			t.Fatalf("VerifyPurchase %d: %v", i+1, err)
+		}
+	}
+
+	if got := countPurchaseEvents(repo); got != 1 {
+		t.Errorf("purchase events = %d, want 1 after a repeated verify", got)
+	}
+}
+
+func TestVerifyPurchase_LifetimeWritesPurchaseEvent(t *testing.T) {
+	repo := newMemorySubRepo()
+	svc := newVerifyService(repo, &fakeStoreClient{receipt: iap.Receipt{
+		Provider:      "play_store",
+		ProductID:     entity.PlayProductLifetime,
+		TransactionID: "GPA.1",
+		PurchaseToken: "token-life",
+		PurchasedAt:   time.Now(),
+		Environment:   "production",
+		State:         iap.StateActive,
+		OneTime:       true,
+	}}, "play_store")
+
+	if _, err := svc.VerifyPurchase(context.Background(), verifyUserID, usecase.VerifyPurchaseInput{
+		Provider:      "play_store",
+		ProductID:     entity.PlayProductLifetime,
+		PurchaseToken: "token-life",
+	}); err != nil {
+		t.Fatalf("VerifyPurchase: %v", err)
+	}
+
+	event, ok := repo.events["purchase:GPA.1"]
+	if !ok {
+		t.Fatalf("lifetime purchase event not written; events = %v", keys(repo.events))
+	}
+	if event.ProductID != entity.PlayProductLifetime {
+		t.Errorf("event product = %q, want lifetime", event.ProductID)
+	}
+	if event.ExpiresAt != nil {
+		t.Errorf("lifetime event expiry = %v, want none", event.ExpiresAt)
+	}
+	if !strings.Contains(string(event.Payload), `"productType":2`) {
+		t.Errorf("lifetime payload must mark the one-time product: %s", event.Payload)
+	}
+}
+
+func TestSubscriptionHistory_IncludesPurchaseFromVerify(t *testing.T) {
+	repo := newMemorySubRepo()
+	svc := newVerifyService(repo, &fakeStoreClient{receipt: activeReceipt()}, "play_store")
+	ctx := context.Background()
+
+	input := usecase.VerifyPurchaseInput{
+		Provider:      "play_store",
+		ProductID:     entity.PlayProductMonthly,
+		PurchaseToken: "token-001",
+	}
+	if _, err := svc.VerifyPurchase(ctx, verifyUserID, input); err != nil {
+		t.Fatalf("VerifyPurchase: %v", err)
+	}
+
+	history, err := svc.SubscriptionHistory(ctx, verifyUserID, 0)
+	if err != nil {
+		t.Fatalf("SubscriptionHistory: %v", err)
+	}
+	if len(history.Entries) != 2 {
+		t.Fatalf("entries = %+v, want current + purchase", history.Entries)
+	}
+	if history.Entries[0].Type != "current" || history.Entries[1].Type != "purchase" {
+		t.Errorf("entry types = %q, %q; want current, purchase", history.Entries[0].Type, history.Entries[1].Type)
+	}
+	if history.Entries[1].ProductID != entity.PlayProductMonthly {
+		t.Errorf("purchase product = %q", history.Entries[1].ProductID)
+	}
+
+	if _, err := svc.VerifyPurchase(ctx, verifyUserID, input); err != nil {
+		t.Fatalf("repeated VerifyPurchase: %v", err)
+	}
+	history, err = svc.SubscriptionHistory(ctx, verifyUserID, 0)
+	if err != nil {
+		t.Fatalf("SubscriptionHistory after replay: %v", err)
+	}
+	if len(history.Entries) != 2 {
+		t.Errorf("entries after replay = %+v, want the purchase not duplicated", history.Entries)
+	}
+}
+
+func countPurchaseEvents(repo *memorySubRepo) int {
+	count := 0
+	for _, event := range repo.events {
+		if event.EventType == "purchase" {
+			count++
+		}
+	}
+	return count
+}
+
+func keys(events map[string]entity.SubscriptionEvent) []string {
+	names := make([]string, 0, len(events))
+	for name := range events {
+		names = append(names, name)
+	}
+	return names
 }
