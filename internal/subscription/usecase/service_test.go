@@ -3,11 +3,13 @@ package usecase_test
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -1270,4 +1272,98 @@ func TestProcessWebhookEvent_UnactionableEventsLeaveEntitlementAlone(t *testing.
 			}
 		})
 	}
+}
+
+// The refund path is exercised through the real normaliser, so a payload type
+// mismatch between iap and WebhookPayload cannot slip through again.
+func TestWebhookFromNormalizedPlayNotification_Refunds(t *testing.T) {
+	const tokenVoid = "token-void"
+	const tokenLife = "token-life"
+
+	voidedBody := func(token string, productType int) []byte {
+		developer := `{"packageName":"com.qurafy.app","eventTimeMillis":"1700000000000","voidedPurchaseNotification":{"purchaseToken":"` +
+			token + `","orderId":"GPA.3387-7888-7191-54631","productType":` + strconv.Itoa(productType) + `,"refundType":1}}`
+		return []byte(`{"message":{"messageId":"msg-void","data":"` + base64.StdEncoding.EncodeToString([]byte(developer)) + `"}}`)
+	}
+
+	t.Run("subscription", func(t *testing.T) {
+		ctx := context.Background()
+		repo := newMemorySubRepo()
+		active := entity.Subscription{
+			UserID:        "user-1",
+			Tier:          entity.TierPro,
+			Status:        entity.StatusActive,
+			Provider:      entity.ProviderPlayStore,
+			ProviderSubID: stringPtr(tokenVoid),
+			StartedAt:     time.Now().Add(-time.Hour),
+			ProductID:     entity.PlayProductMonthly,
+			Environment:   "production",
+		}
+		repo.latestSubs["user-1"] = active
+		repo.activeSubs["user-1"] = active
+
+		receipt := activeReceipt()
+		receipt.PurchaseToken = tokenVoid
+		receipt.TransactionID = "txn-void"
+		receipt.OriginalTransactionID = "orig-void"
+		client := &fakeStoreClient{receipt: receipt}
+		svc := newWebhookService(repo, nil, false).WithStoreClients(map[string]iap.StoreClient{
+			iap.ProviderPlayStore: client,
+		})
+
+		notification, err := iap.NormalizePlayRTDN(voidedBody(tokenVoid, 1))
+		if err != nil {
+			t.Fatalf("NormalizePlayRTDN: %v", err)
+		}
+		if err := svc.ProcessWebhookEvent(ctx, "play_store", notification.EventID, notification.EventType, notification.Payload); err != nil {
+			t.Fatalf("ProcessWebhookEvent: %v", err)
+		}
+
+		if stored := repo.latestSubs["user-1"]; stored.Status != entity.StatusRefunded {
+			t.Errorf("status = %q, want refunded", stored.Status)
+		}
+		if _, activeFound := repo.activeSubs["user-1"]; activeFound {
+			t.Error("a refunded subscription must not keep Pro")
+		}
+	})
+
+	t.Run("lifetime", func(t *testing.T) {
+		ctx := context.Background()
+		repo := newMemorySubRepo()
+		lifetime := entity.Subscription{
+			UserID:        "user-1",
+			Tier:          entity.TierPro,
+			Status:        entity.StatusActive,
+			Provider:      entity.ProviderPlayStore,
+			ProviderSubID: stringPtr(tokenLife),
+			StartedAt:     time.Now().Add(-time.Hour),
+			ProductID:     entity.PlayProductLifetime,
+			Environment:   "production",
+		}
+		repo.latestSubs["user-1"] = lifetime
+		repo.activeSubs["user-1"] = lifetime
+
+		client := &fakeStoreClient{err: errors.New("subscriptionsv2 must not be called for a one-time product")}
+		svc := newWebhookService(repo, nil, false).WithStoreClients(map[string]iap.StoreClient{
+			iap.ProviderPlayStore: client,
+		})
+
+		notification, err := iap.NormalizePlayRTDN(voidedBody(tokenLife, 2))
+		if err != nil {
+			t.Fatalf("NormalizePlayRTDN: %v", err)
+		}
+		if err := svc.ProcessWebhookEvent(ctx, "play_store", notification.EventID, notification.EventType, notification.Payload); err != nil {
+			t.Fatalf("ProcessWebhookEvent: %v", err)
+		}
+
+		if client.calls != 0 {
+			t.Errorf("subscriptionsv2 was queried %d times for a one-time product", client.calls)
+		}
+		if stored := repo.latestSubs["user-1"]; stored.Status != entity.StatusRefunded {
+			t.Errorf("status = %q, want refunded", stored.Status)
+		}
+		if _, activeFound := repo.activeSubs["user-1"]; activeFound {
+			t.Error("a refunded lifetime purchase must not keep Pro")
+		}
+	})
 }

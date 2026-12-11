@@ -2,11 +2,13 @@ package iap_test
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"strconv"
 	"strings"
 	"testing"
 
 	"qurafy-services/internal/subscription/iap"
+	"qurafy-services/internal/subscription/usecase"
 )
 
 func TestNormalizePlayRTDN_SubscriptionPurchased(t *testing.T) {
@@ -166,7 +168,7 @@ func TestNormalizePlayRTDN_VoidedOneTimeCarriesProductType(t *testing.T) {
 	if got.EventType != "refunded" {
 		t.Errorf("event type = %q, want refunded", got.EventType)
 	}
-	if !strings.Contains(string(got.Payload), `"productType":"2"`) {
+	if !strings.Contains(string(got.Payload), `"productType":2`) {
 		t.Errorf("payload must mark the one-time product type: %s", got.Payload)
 	}
 }
@@ -194,7 +196,7 @@ func TestNormalizePlayRTDN_OneTimeProductPurchased(t *testing.T) {
 		t.Errorf("event type = %q, want purchase", got.EventType)
 	}
 	payload := string(got.Payload)
-	if !strings.Contains(payload, `"productId":"qurafy_pro_lifetime"`) || !strings.Contains(payload, `"productType":"2"`) {
+	if !strings.Contains(payload, `"productId":"qurafy_pro_lifetime"`) || !strings.Contains(payload, `"productType":2`) {
 		t.Errorf("payload missing sku or product type: %s", payload)
 	}
 }
@@ -302,5 +304,63 @@ func TestNormalizePlayRTDN_RejectsBrokenBodies(t *testing.T) {
 		if _, err := iap.NormalizePlayRTDN([]byte(body)); err == nil {
 			t.Errorf("%s: expected an error", name)
 		}
+	}
+}
+
+// The payload goes straight into usecase.WebhookPayload, whose ProductType is
+// *int. Sending it as a string made every voided/one-time notification fail to
+// decode, so the refund was retried forever and never applied.
+func TestNormalizePlayRTDN_ProductTypeIsNumeric(t *testing.T) {
+	cases := []struct {
+		name      string
+		developer string
+		want      int
+	}{
+		{
+			name: "voided subscription",
+			developer: `{
+				"packageName": "com.qurafy.app",
+				"eventTimeMillis": "1700000000000",
+				"voidedPurchaseNotification": {
+					"purchaseToken": "token-void",
+					"orderId": "GPA.3387-7888-7191-54631",
+					"productType": 1,
+					"refundType": 1
+				}
+			}`,
+			want: 1,
+		},
+		{
+			name: "one-time product purchase",
+			developer: `{
+				"packageName": "com.qurafy.app",
+				"eventTimeMillis": "1700000000000",
+				"oneTimeProductNotification": {
+					"notificationType": 1,
+					"purchaseToken": "token-life",
+					"sku": "qurafy_pro_lifetime"
+				}
+			}`,
+			want: 2,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			envelope := `{"message":{"messageId":"msg-num","data":"` + base64.StdEncoding.EncodeToString([]byte(tc.developer)) + `"}}`
+
+			got, err := iap.NormalizePlayRTDN([]byte(envelope))
+			if err != nil {
+				t.Fatalf("NormalizePlayRTDN: %v", err)
+			}
+
+			var payload usecase.WebhookPayload
+			if err := json.Unmarshal(got.Payload, &payload); err != nil {
+				t.Fatalf("normalised payload must decode into WebhookPayload: %v", err)
+			}
+			if payload.ProductType == nil || *payload.ProductType != tc.want {
+				t.Errorf("productType = %v, want %d", payload.ProductType, tc.want)
+			}
+		})
 	}
 }

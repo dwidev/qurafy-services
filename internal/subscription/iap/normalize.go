@@ -4,7 +4,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"strconv"
 	"strings"
 )
 
@@ -87,11 +86,11 @@ func NormalizePlayRTDN(body []byte) (NormalizedNotification, error) {
 	if notification.VoidedPurchase != nil {
 		voided := notification.VoidedPurchase
 
-		payload, err := json.Marshal(map[string]string{
+		payload, err := json.Marshal(map[string]any{
 			"purchaseToken": voided.PurchaseToken,
 			"providerSubId": voided.PurchaseToken,
 			"orderId":       voided.OrderID,
-			"productType":   strconv.Itoa(voided.ProductType),
+			"productType":   voided.ProductType,
 			"refundType":    fmt.Sprintf("%d", voided.RefundType),
 			"packageName":   notification.PackageName,
 		})
@@ -125,11 +124,11 @@ func NormalizePlayRTDN(body []byte) (NormalizedNotification, error) {
 	if notification.OneTimeProduct != nil {
 		oneTime := notification.OneTimeProduct
 
-		payload, err := json.Marshal(map[string]string{
+		payload, err := json.Marshal(map[string]any{
 			"purchaseToken":    oneTime.PurchaseToken,
 			"providerSubId":    oneTime.PurchaseToken,
 			"productId":        oneTime.SKU,
-			"productType":      "2",
+			"productType":      2,
 			"notificationType": fmt.Sprintf("%d", oneTime.NotificationType),
 			"packageName":      notification.PackageName,
 		})
