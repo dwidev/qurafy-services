@@ -118,8 +118,9 @@ WHERE event_id = $1;
 SELECT event_id, provider, event_type, product_id, status, expires_at, environment, processed_at
 FROM subscription_events
 WHERE user_id = $1
-  -- test/price_change/paused do not change entitlement; they are audit noise here.
-  AND event_type NOT IN ('test', 'price_change', 'paused')
+  -- test/price_change/paused and the no-op refund-review/unknown events do not
+  -- change entitlement; they are audit noise here.
+  AND event_type NOT IN ('test', 'price_change', 'paused', 'refund_review_pending', 'unknown')
 ORDER BY processed_at DESC, id DESC
 LIMIT sqlc.arg(row_limit)::bigint;
 

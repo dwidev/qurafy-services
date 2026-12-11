@@ -249,8 +249,34 @@ func (h *Handler) Webhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A notification we cannot act on is still a success: the app gets 200 so
+	// Pub/Sub stops retrying. Log it at warn with the order id when there is
+	// one, never the purchase token.
+	if eventType := strings.ToLower(strings.TrimSpace(request.EventType)); eventType == "unknown" || eventType == "refund_review_pending" {
+		warnLogger := logger
+		if orderID := webhookOrderID(request.Payload); orderID != "" {
+			warnLogger = warnLogger.With("order_id", orderID)
+		}
+
+		warnLogger.WarnContext(r.Context(), "subscription webhook recorded without entitlement change")
+	}
+
 	logger.InfoContext(r.Context(), "subscription webhook processed")
 	httpresponse.Success(w, http.StatusOK, nil)
+}
+
+// webhookOrderID reads the order id from the normalised payload when it carries
+// one at the top level. The purchase token is deliberately not read here: it
+// must never reach the logs.
+func webhookOrderID(payload json.RawMessage) string {
+	var fields struct {
+		OrderID string `json:"orderId"`
+	}
+	if err := json.Unmarshal(payload, &fields); err != nil {
+		return ""
+	}
+
+	return strings.TrimSpace(fields.OrderID)
 }
 
 // normalizeWebhook folds a store's raw body into the provider-neutral envelope
