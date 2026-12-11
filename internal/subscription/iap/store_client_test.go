@@ -63,6 +63,9 @@ func TestPlayClient_VerifyReceipt_ActiveSubscription(t *testing.T) {
 	if !receipt.AutoRenewing {
 		t.Error("expected autoRenewing true")
 	}
+	if receipt.TrialPeriod {
+		t.Error("a plain paid period must not be reported as a trial")
+	}
 	if receipt.Environment != "production" {
 		t.Errorf("environment = %q", receipt.Environment)
 	}
@@ -440,5 +443,89 @@ func TestPlayClient_VerifyReceipt_OneTimeProduct(t *testing.T) {
 	}
 	if receipt.Environment != "production" {
 		t.Errorf("environment = %q, want production", receipt.Environment)
+	}
+}
+
+func TestPlayClient_VerifyReceipt_TrialFromOfferPhase(t *testing.T) {
+	expiry := time.Now().Add(7 * 24 * time.Hour).UTC().Truncate(time.Second)
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"subscriptionState": "SUBSCRIPTION_STATE_ACTIVE",
+			"acknowledgementState": "ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED",
+			"lineItems": [{
+				"productId": "qurafy_pro_monthly",
+				"expiryTime": "` + expiry.Format(time.RFC3339) + `",
+				"autoRenewingPlan": {"autoRenewEnabled": true},
+				"offerDetails": {"basePlanId": "monthly-base", "offerId": "monthly-trial-7d"},
+				"offerPhase": {"freeTrial": {}}
+			}]
+		}`))
+	}))
+	defer server.Close()
+
+	client, err := iap.NewPlayClient(context.Background(), iap.PlayConfig{
+		PackageName: "com.qurafy.app",
+		HTTPClient:  server.Client(),
+		BaseURL:     server.URL,
+	})
+	if err != nil {
+		t.Fatalf("NewPlayClient: %v", err)
+	}
+
+	receipt, err := client.VerifyReceipt(context.Background(), iap.ReceiptQuery{
+		Provider:      iap.ProviderPlayStore,
+		ProductID:     "qurafy_pro_monthly",
+		PurchaseToken: "token-trial",
+	})
+	if err != nil {
+		t.Fatalf("VerifyReceipt: %v", err)
+	}
+	if !receipt.TrialPeriod {
+		t.Error("a free-trial offerPhase must set TrialPeriod")
+	}
+}
+
+// Play keeps offerDetails attached after the trial ends; only offerPhase says
+// the current period is paid, which is what unlocks the badge.
+func TestPlayClient_VerifyReceipt_TrialEndedWhileOfferDetailsRemain(t *testing.T) {
+	expiry := time.Now().Add(30 * 24 * time.Hour).UTC().Truncate(time.Second)
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"subscriptionState": "SUBSCRIPTION_STATE_ACTIVE",
+			"acknowledgementState": "ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED",
+			"lineItems": [{
+				"productId": "qurafy_pro_monthly",
+				"expiryTime": "` + expiry.Format(time.RFC3339) + `",
+				"autoRenewingPlan": {"autoRenewEnabled": true},
+				"offerDetails": {"basePlanId": "monthly-base", "offerId": "monthly-trial-7d"},
+				"offerPhase": {"basePrice": {}}
+			}]
+		}`))
+	}))
+	defer server.Close()
+
+	client, err := iap.NewPlayClient(context.Background(), iap.PlayConfig{
+		PackageName: "com.qurafy.app",
+		HTTPClient:  server.Client(),
+		BaseURL:     server.URL,
+	})
+	if err != nil {
+		t.Fatalf("NewPlayClient: %v", err)
+	}
+
+	receipt, err := client.VerifyReceipt(context.Background(), iap.ReceiptQuery{
+		Provider:      iap.ProviderPlayStore,
+		ProductID:     "qurafy_pro_monthly",
+		PurchaseToken: "token-paid",
+	})
+	if err != nil {
+		t.Fatalf("VerifyReceipt: %v", err)
+	}
+	if receipt.TrialPeriod {
+		t.Error("a basePrice phase is paid, so TrialPeriod must be false")
 	}
 }
