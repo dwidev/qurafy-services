@@ -162,6 +162,20 @@ func (w *txSubscriptionWriter) SetEventState(_ context.Context, eventID string, 
 	return nil
 }
 
+// ClaimPurchaseEventUser mirrors the SQL: only a canonical purchase row that
+// still has no reader is updated.
+func (w *txSubscriptionWriter) ClaimPurchaseEventUser(_ context.Context, eventID, userID string) error {
+	event, ok := w.repo.events[eventID]
+	if !ok || event.UserID != "" {
+		return nil
+	}
+
+	event.UserID = userID
+	w.repo.events[eventID] = event
+
+	return nil
+}
+
 func (w *txSubscriptionWriter) UpsertByProviderSubID(_ context.Context, s entity.Subscription) (entity.Subscription, error) {
 	if w.failUpsert {
 		return entity.Subscription{}, errors.New("upsert exploded")
@@ -1455,5 +1469,105 @@ func TestProcessWebhookEvent_BadgeFollowsOfferPhase(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A purchase has one canonical event id in both paths, so the purchase is
+// stored once whichever of webhook and verify runs first.
+func TestWebhookPurchaseAndVerifyShareCanonicalEvent(t *testing.T) {
+	const canonicalID = "purchase:txn-001"
+
+	t.Run("webhook first", func(t *testing.T) {
+		ctx := context.Background()
+		repo := newMemorySubRepo()
+
+		webhookSvc := newWebhookService(repo, nil, false)
+		raw := json.RawMessage(`{"providerSubId":"txn-001","productId":"qurafy_pro_monthly"}`)
+		if err := webhookSvc.ProcessWebhookEvent(ctx, "play_store", "evt-purchase", "purchase", raw); err != nil {
+			t.Fatalf("webhook: %v", err)
+		}
+
+		// The early notification has no subscription to resolve, so it is stored
+		// without a reader.
+		if event := repo.events[canonicalID]; event.UserID != "" {
+			t.Fatalf("orphan event user = %q, want empty", event.UserID)
+		}
+
+		verifySvc := newVerifyService(repo, &fakeStoreClient{receipt: activeReceipt()}, "play_store")
+		if _, err := verifySvc.VerifyPurchase(ctx, verifyUserID, usecase.VerifyPurchaseInput{
+			Provider:      "play_store",
+			ProductID:     entity.PlayProductMonthly,
+			PurchaseToken: "token-001",
+		}); err != nil {
+			t.Fatalf("verify: %v", err)
+		}
+
+		if got := countPurchaseEvents(repo); got != 1 {
+			t.Fatalf("purchase events = %d, want 1", got)
+		}
+		event := repo.events[canonicalID]
+		if event.UserID != verifyUserID {
+			t.Errorf("event user = %q, want %q", event.UserID, verifyUserID)
+		}
+
+		history, err := verifySvc.SubscriptionHistory(ctx, verifyUserID, 0)
+		if err != nil {
+			t.Fatalf("SubscriptionHistory: %v", err)
+		}
+		if len(history.Entries) != 2 || history.Entries[1].Type != "purchase" {
+			t.Errorf("entries = %+v, want current + purchase", history.Entries)
+		}
+	})
+
+	t.Run("verify first", func(t *testing.T) {
+		ctx := context.Background()
+		repo := newMemorySubRepo()
+
+		verifySvc := newVerifyService(repo, &fakeStoreClient{receipt: activeReceipt()}, "play_store")
+		if _, err := verifySvc.VerifyPurchase(ctx, verifyUserID, usecase.VerifyPurchaseInput{
+			Provider:      "play_store",
+			ProductID:     entity.PlayProductMonthly,
+			PurchaseToken: "token-001",
+		}); err != nil {
+			t.Fatalf("verify: %v", err)
+		}
+
+		webhookSvc := newWebhookService(repo, nil, false)
+		raw := json.RawMessage(`{"providerSubId":"txn-001","productId":"qurafy_pro_monthly"}`)
+		if err := webhookSvc.ProcessWebhookEvent(ctx, "play_store", "evt-late-purchase", "purchase", raw); err != nil {
+			t.Fatalf("webhook: %v", err)
+		}
+
+		if got := countPurchaseEvents(repo); got != 1 {
+			t.Errorf("purchase events = %d, want 1", got)
+		}
+		if event := repo.events[canonicalID]; event.UserID != verifyUserID || event.Status != entity.StatusActive {
+			t.Errorf("event = %+v, want the verify row untouched", event)
+		}
+	})
+}
+
+func TestWebhookNonPurchaseEventsKeepMessageID(t *testing.T) {
+	ctx := context.Background()
+	repo := newMemorySubRepo()
+	repo.latestSubs["user-1"] = entity.Subscription{
+		UserID:        "user-1",
+		Tier:          entity.TierPro,
+		Status:        entity.StatusActive,
+		Provider:      entity.ProviderPlayStore,
+		ProviderSubID: stringPtr("token-1"),
+		StartedAt:     time.Now().Add(-time.Hour),
+	}
+	svc := newWebhookService(repo, nil, false)
+	raw := json.RawMessage(`{"providerSubId":"token-1"}`)
+
+	for _, eventType := range []string{"renewal", "refunded", "revoked", "expired", "grace"} {
+		eventID := "evt-" + eventType
+		if err := svc.ProcessWebhookEvent(ctx, "play_store", eventID, eventType, raw); err != nil {
+			t.Fatalf("%s: %v", eventType, err)
+		}
+		if _, ok := repo.events[eventID]; !ok {
+			t.Errorf("%s event not stored under its message id", eventType)
+		}
 	}
 }

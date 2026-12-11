@@ -63,6 +63,10 @@ type SubscriptionTx interface {
 	// transaction as the event row, so the timeline cannot show an event whose
 	// subscription write rolled back.
 	SetEventState(ctx context.Context, eventID string, status entity.Status, expiresAt *time.Time, environment string) error
+	// ClaimPurchaseEventUser fills the reader on a canonical purchase event that
+	// a webhook recorded before the subscription existed. It only touches a
+	// purchase row that still has no owner.
+	ClaimPurchaseEventUser(ctx context.Context, eventID, userID string) error
 	UpsertByProviderSubID(ctx context.Context, subscription entity.Subscription) (entity.Subscription, error)
 	// Insert writes a brand-new subscription row. It is used by an operator
 	// grant, which carries no provider subscription id and so cannot key on

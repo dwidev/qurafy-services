@@ -7386,7 +7386,7 @@ _(Catatan: `eventId` dan `eventType` wajib; sisanya opsional dan bergantung jeni
 { "code": "200", "message": "success" }
 ```
 
-_(Catatan: baris event dan baris langganan commit dalam **satu transaksi DB**. `eventId` yang diulang diserap sebagai duplikat — tetap `200`, tidak mengubah apa pun. Jenis notifikasi yang belum dipetakan — termasuk `refund_review_pending` dan `unknown` — tetap dijawab `200` dan dicatat sebagai event tanpa mengubah entitlement, dengan log WARN berisi `event_id`, `event_type`, dan `order_id` bila ada. Hanya body yang tidak dapat dinormalisasi (data kosong, base64 rusak, JSON tidak terbaca) yang ditolak `400`, supaya Pub/Sub tidak mengulang pesan sah terus-menerus.)_
+_(Catatan: baris event dan baris langganan commit dalam **satu transaksi DB**. `eventId` yang diulang diserap sebagai duplikat — tetap `200`, tidak mengubah apa pun. Event `purchase` memakai id kanonik `purchase:<providerSubId>` yang sama dengan verify, sehingga urutan RTDN/verify mana pun tidak menggandakan entri riwayat. Jenis notifikasi yang belum dipetakan — termasuk `refund_review_pending` dan `unknown` — tetap dijawab `200` dan dicatat sebagai event tanpa mengubah entitlement, dengan log WARN berisi `event_id`, `event_type`, dan `order_id` bila ada. Hanya body yang tidak dapat dinormalisasi (data kosong, base64 rusak, JSON tidak terbaca) yang ditolak `400`, supaya Pub/Sub tidak mengulang pesan sah terus-menerus.)_
 
 **Error:**
 
@@ -7540,7 +7540,9 @@ _(Catatan: `billingPeriod` bernilai ``(Free),`monthly`, atau `yearly`. `productI
 
 _(Catatan: untuk `app_store`, kirim `transactionId` (bukan `purchaseToken`) yang berisi transaction id atau JWS. `provider` bernilai `play_store` atau `app_store`. Untuk produk sekali beli `qurafy_pro_lifetime`, server memakai `purchases.products.get` dan `purchases.products.acknowledge`, bukan `subscriptionsv2`; entitlement-nya Pro dengan `expiresAt` `null`. Refund/void dari RTDN mencabutnya lewat token tanpa membaca state langganan.)_
 
-**Alur:** (1) cek `productId` ada di katalog; (2) panggil klien toko untuk verifikasi; (3) tulis baris `iap_verifications` dan baris langganan dalam **satu transaksi** (idempotensi lewat `(provider, transactionId, environment)`); (4) invalidasi cache entitlement; (5) kembalikan snapshot terbaru.
+**Alur:** (1) cek `productId` ada di katalog; (2) panggil klien toko untuk verifikasi; (3) tulis baris `iap_verifications`, baris langganan, dan event purchase kanonik (`event_id` = `purchase:` + `providerSubId`) dalam **satu transaksi** (idempotensi lewat `(provider, transactionId, environment)` dan unique `event_id`); (4) invalidasi cache entitlement; (5) kembalikan snapshot terbaru.
+
+_(Catatan: event purchase dari verify adalah sumber utama riwayat pembelian pertama, karena RTDN `PURCHASED` biasanya tiba sebelum baris langganan ada sehingga tidak bisa dipetakan ke pembaca. Verify berulang tidak menambah event karena `event_id` unik. Event RTDN yatim tidak di-backfill.)_
 
 **Response `200 OK`** — sama dengan §9.1.1 (`EntitlementsView`).
 

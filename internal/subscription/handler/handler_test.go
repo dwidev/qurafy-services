@@ -111,6 +111,10 @@ func (w txWriter) SetEventState(context.Context, string, subscriptionEntity.Stat
 	return nil
 }
 
+func (w txWriter) ClaimPurchaseEventUser(context.Context, string, string) error {
+	return nil
+}
+
 func (w txWriter) UpsertByProviderSubID(ctx context.Context, s subscriptionEntity.Subscription) (subscriptionEntity.Subscription, error) {
 	return w.repo.UpsertByProviderSubID(ctx, s)
 }

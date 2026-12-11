@@ -192,9 +192,10 @@ func TestProcessWebhookEvent_RecordsHistoryFields(t *testing.T) {
 		t.Fatalf("ProcessWebhookEvent: %v", err)
 	}
 
-	event, ok := repo.events["evt-history"]
+	// A purchase uses the canonical id shared with verify, not the delivery id.
+	event, ok := repo.events["purchase:token-1"]
 	if !ok {
-		t.Fatal("event was not recorded")
+		t.Fatalf("canonical purchase event was not recorded; events = %v", repo.events)
 	}
 	if event.UserID != "user-1" {
 		t.Errorf("event user = %q, want user-1", event.UserID)

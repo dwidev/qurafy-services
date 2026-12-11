@@ -11,6 +11,24 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const claimPurchaseEventUser = `-- name: ClaimPurchaseEventUser :exec
+UPDATE subscription_events
+SET user_id = $1
+WHERE event_id = $2
+  AND event_type = 'purchase'
+  AND user_id IS NULL
+`
+
+type ClaimPurchaseEventUserParams struct {
+	UserID  pgtype.UUID
+	EventID string
+}
+
+func (q *Queries) ClaimPurchaseEventUser(ctx context.Context, arg ClaimPurchaseEventUserParams) error {
+	_, err := q.db.Exec(ctx, claimPurchaseEventUser, arg.UserID, arg.EventID)
+	return err
+}
+
 const findActiveSubscriptionByUserID = `-- name: FindActiveSubscriptionByUserID :one
 SELECT id, user_id, tier, status, provider, provider_sub_id, original_transaction_id, linked_purchase_token, last_verified_at, started_at, expires_at, cancel_at_period_end, environment, product_id, trial_started_at, created_at, updated_at
 FROM subscriptions

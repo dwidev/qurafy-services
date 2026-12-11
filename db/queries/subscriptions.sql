@@ -101,6 +101,13 @@ ON CONFLICT (provider, provider_sub_id) DO UPDATE SET
     updated_at = now()
 RETURNING id, user_id, tier, status, provider, provider_sub_id, original_transaction_id, linked_purchase_token, last_verified_at, started_at, expires_at, cancel_at_period_end, environment, product_id, trial_started_at, created_at, updated_at;
 
+-- name: ClaimPurchaseEventUser :exec
+UPDATE subscription_events
+SET user_id = sqlc.arg(user_id)
+WHERE event_id = sqlc.arg(event_id)
+  AND event_type = 'purchase'
+  AND user_id IS NULL;
+
 -- name: InsertSubscriptionEvent :one
 INSERT INTO subscription_events (event_id, provider, event_type, payload, user_id, product_id)
 VALUES ($1, $2, $3, $4, $5, $6)
