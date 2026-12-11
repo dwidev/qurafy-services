@@ -85,11 +85,17 @@ type playSubscriptionV2 struct {
 		AutoRenewingPlan *struct {
 			AutoRenewEnabled bool `json:"autoRenewEnabled"`
 		} `json:"autoRenewingPlan"`
-		// OfferDetails is present only while the current period is an offer
-		// (our 7-day free trial). Its absence means the reader paid for it.
+		// OfferDetails records the offer the subscription was bought with. Play
+		// keeps it attached after the offer ends, so it cannot say whether the
+		// reader is on a trial right now.
 		OfferDetails *struct {
 			OfferID string `json:"offerId"`
 		} `json:"offerDetails"`
+		// OfferPhase is the phase running right now. Only freeTrial is a trial;
+		// basePrice and introductoryPrice are paid periods.
+		OfferPhase *struct {
+			FreeTrial *struct{} `json:"freeTrial"`
+		} `json:"offerPhase"`
 	} `json:"lineItems"`
 	AcknowledgementState string `json:"acknowledgementState"`
 }
@@ -241,9 +247,10 @@ func (p playProductPurchase) interpret() (State, error) {
 	}
 }
 
-// onTrialPeriod reports whether the current line item is still an offer period.
-// Play exposes no "free" flag; the offer id is the only durable signal, and our
-// catalogue uses an offer solely for the 7-day trial.
+// onTrialPeriod reports whether the current line item is in a free-trial phase.
+// offerDetails survives the trial — Play keeps the purchased offer attached —
+// so it only says which offer was bought. offerPhase says what runs now, and
+// an introductory price is a paid period, not a trial.
 func (p playSubscriptionV2) onTrialPeriod() bool {
 	if len(p.LineItems) == 0 {
 		return false
@@ -251,7 +258,7 @@ func (p playSubscriptionV2) onTrialPeriod() bool {
 
 	item := p.LineItems[len(p.LineItems)-1]
 
-	return item.OfferDetails != nil && strings.TrimSpace(item.OfferDetails.OfferID) != ""
+	return item.OfferPhase != nil && item.OfferPhase.FreeTrial != nil
 }
 
 // interpret maps the Play subscription state onto the pieces the ledger stores.

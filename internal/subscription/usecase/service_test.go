@@ -6,8 +6,11 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"sort"
 	"strconv"
 	"strings"
@@ -1366,4 +1369,91 @@ func TestWebhookFromNormalizedPlayNotification_Refunds(t *testing.T) {
 			t.Error("a refunded lifetime purchase must not keep Pro")
 		}
 	})
+}
+
+// The badge must follow the running offer phase, not offerDetails, which Play
+// keeps attached after the trial ends.
+func TestProcessWebhookEvent_BadgeFollowsOfferPhase(t *testing.T) {
+	cases := []struct {
+		name      string
+		phase     string
+		wantAward int
+	}{
+		{"free trial", `"offerPhase": {"freeTrial": {}}`, 0},
+		{"paid period with trial offer still attached", `"offerPhase": {"basePrice": {}}`, 1},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			now := time.Date(2026, 12, 11, 7, 0, 0, 0, time.UTC)
+			token := "token-after-trial"
+			productID := entity.PlayProductMonthly
+			expiry := now.Add(30 * 24 * time.Hour)
+
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = fmt.Fprintf(w, `{
+					"subscriptionState": "SUBSCRIPTION_STATE_ACTIVE",
+					"acknowledgementState": "ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED",
+					"lineItems": [{
+						"productId": "qurafy_pro_monthly",
+						"expiryTime": "%s",
+						"autoRenewingPlan": {"autoRenewEnabled": true},
+						"offerDetails": {"basePlanId": "monthly-base", "offerId": "monthly-trial-7d"},
+						%s
+					}]
+				}`, expiry.Format(time.RFC3339), tc.phase)
+			}))
+			defer server.Close()
+
+			client, err := iap.NewPlayClient(ctx, iap.PlayConfig{
+				PackageName: "app.qurafy.quran",
+				HTTPClient:  server.Client(),
+				BaseURL:     server.URL,
+			})
+			if err != nil {
+				t.Fatalf("NewPlayClient: %v", err)
+			}
+
+			repo := newMemorySubRepo()
+			repo.latestSubs["user-1"] = entity.Subscription{
+				UserID:        "user-1",
+				Tier:          entity.TierPro,
+				Status:        entity.StatusActive,
+				Provider:      entity.ProviderPlayStore,
+				ProviderSubID: &token,
+			}
+			awarder := &fakeAwarder{inserted: true}
+
+			svc := newWebhookService(repo, nil, false).
+				WithStoreClients(map[string]iap.StoreClient{iap.ProviderPlayStore: client}).
+				WithTrophyAwarder(awarder)
+
+			raw, _ := json.Marshal(usecase.WebhookPayload{
+				ProviderSubID: &token,
+				ProductID:     &productID,
+			})
+			if err := svc.ProcessWebhookEvent(ctx, "play_store", "evt-phase", "renewal", raw); err != nil {
+				t.Fatalf("ProcessWebhookEvent: %v", err)
+			}
+
+			if awarder.calls != tc.wantAward {
+				t.Fatalf("badge award calls = %d, want %d", awarder.calls, tc.wantAward)
+			}
+
+			stored := repo.latestSubs["user-1"]
+			if tc.wantAward == 0 && stored.TrialStartedAt == nil {
+				t.Error("a free-trial phase must still record trial_started_at")
+			}
+			if tc.wantAward == 1 {
+				if stored.TrialStartedAt != nil {
+					t.Errorf("a paid phase must not write trial_started_at: %v", stored.TrialStartedAt)
+				}
+				if len(awarder.pending["user-1"]) != 1 || awarder.pending["user-1"][0] != "first_pro_member" {
+					t.Errorf("stored badges = %v, want first_pro_member", awarder.pending["user-1"])
+				}
+			}
+		})
+	}
 }
