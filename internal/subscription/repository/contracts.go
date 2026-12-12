@@ -39,6 +39,11 @@ type Repository interface {
 	// make the reader eligible again.
 	HasUsedTrial(ctx context.Context, userID string) (bool, error)
 
+	// HasPurchases reports whether the reader has any subscription row or
+	// receipt check, whatever its status. The app uses it to decide whether a
+	// restore call is worth making.
+	HasPurchases(ctx context.Context, userID string) (bool, error)
+
 	// InsertEvent records an external event id exactly once and reports whether
 	// it was new. A duplicate is not an error: it is how webhook replay is
 	// absorbed.

@@ -7308,11 +7308,12 @@ Ringkasan rutenya ada di daftar §9 di atas; bentuk lengkapnya di sini.
     "maxRemindersPerDay": 3
   },
   "newlyUnlocked": ["first_pro_member"],
-  "trialEligible": true
+  "trialEligible": true,
+  "hasPurchases": true
 }
 ```
 
-_(Catatan: `tier` bernilai `free` atau `pro`; `status` salah satu dari `none`, `active`, `grace`, `expired`, `refunded`, `revoked`. `expiresAt` bernilai `null` untuk Free maupun langganan tanpa kedaluwarsa. `features` berisi daftar feature key yang **aktif** — inilah yang dibaca klien, bukan `tier`, supaya penambahan kemampuan baru tidak memerlukan perubahan klien. `newlyUnlocked` berisi kode lencana khusus yang **belum diakui** aplikasi untuk pembaca itu; field ini muncul di GET dan response verify dengan sumber yang sama, dan tidak menandai apa pun. Setelah aplikasi menampilkannya, panggil `POST /api/v1/me/entitlements/acknowledge` (§9.1.6) agar tidak muncul lagi. `trialEligible` bernilai `false` bila pembaca **pernah** memakai trial gratis; app memakainya untuk memilih label tombol paywall yang netral. Field ini hilang hanya pada respons lama, dan app boleh menganggapnya `true`.)_
+_(Catatan: `tier` bernilai `free` atau `pro`; `status` salah satu dari `none`, `active`, `grace`, `expired`, `refunded`, `revoked`. `expiresAt` bernilai `null` untuk Free maupun langganan tanpa kedaluwarsa. `features` berisi daftar feature key yang **aktif** — inilah yang dibaca klien, bukan `tier`, supaya penambahan kemampuan baru tidak memerlukan perubahan klien. `newlyUnlocked` berisi kode lencana khusus yang **belum diakui** aplikasi untuk pembaca itu; field ini muncul di GET dan response verify dengan sumber yang sama, dan tidak menandai apa pun. Setelah aplikasi menampilkannya, panggil `POST /api/v1/me/entitlements/acknowledge` (§9.1.6) agar tidak muncul lagi. `trialEligible` bernilai `false` bila pembaca **pernah** memakai trial gratis; app memakainya untuk memilih label tombol paywall yang netral. Field ini hilang hanya pada respons lama, dan app boleh menganggapnya `true`. `hasPurchases` bernilai `true` bila ada minimal satu baris `subscriptions` atau `iap_verifications` untuk pembaca itu, apa pun statusnya; app memakainya sebagai gate sebelum memanggil restore. Bila lookup gagal, server menjawab `true` (konservatif) dan mencatat WARN.)_
 
 **`limits` — batas mode jeda per paket:**
 

@@ -192,6 +192,22 @@ func (q *Queries) HasSubscriptionTrialStarted(ctx context.Context, userID pgtype
 	return exists, err
 }
 
+const hasUserPurchases = `-- name: HasUserPurchases :one
+SELECT EXISTS (
+    SELECT 1 FROM subscriptions s WHERE s.user_id = $1
+) OR EXISTS (
+    SELECT 1 FROM iap_verifications v WHERE v.user_id = $1
+)
+`
+
+// EXISTS lets each half use its own user_id index; COUNT would scan every row.
+func (q *Queries) HasUserPurchases(ctx context.Context, userID pgtype.UUID) (pgtype.Bool, error) {
+	row := q.db.QueryRow(ctx, hasUserPurchases, userID)
+	var column_1 pgtype.Bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const insertIAPVerification = `-- name: InsertIAPVerification :one
 INSERT INTO iap_verifications (
     user_id,

@@ -33,6 +33,8 @@ type memorySubRepo struct {
 	events        map[string]entity.SubscriptionEvent
 	upsertCalled  []entity.Subscription
 	verifications map[string]entity.IAPVerification
+	// hasPurchasesErr lets a test prove the snapshot survives a failed lookup.
+	hasPurchasesErr error
 }
 
 func newMemorySubRepo() *memorySubRepo {
@@ -94,6 +96,23 @@ func (m *memorySubRepo) HasUsedTrial(_ context.Context, userID string) (bool, er
 			return true, nil
 		}
 	}
+	return false, nil
+}
+
+func (m *memorySubRepo) HasPurchases(_ context.Context, userID string) (bool, error) {
+	if m.hasPurchasesErr != nil {
+		return false, m.hasPurchasesErr
+	}
+
+	if _, ok := m.latestSubs[userID]; ok {
+		return true, nil
+	}
+	for _, verification := range m.verifications {
+		if verification.UserID == userID {
+			return true, nil
+		}
+	}
+
 	return false, nil
 }
 

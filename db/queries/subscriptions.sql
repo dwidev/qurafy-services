@@ -39,6 +39,14 @@ SELECT EXISTS (
       AND trial_started_at IS NOT NULL
 );
 
+-- name: HasUserPurchases :one
+-- EXISTS lets each half use its own user_id index; COUNT would scan every row.
+SELECT EXISTS (
+    SELECT 1 FROM subscriptions s WHERE s.user_id = $1
+) OR EXISTS (
+    SELECT 1 FROM iap_verifications v WHERE v.user_id = $1
+);
+
 -- name: InsertSubscription :one
 INSERT INTO subscriptions (
     user_id,
