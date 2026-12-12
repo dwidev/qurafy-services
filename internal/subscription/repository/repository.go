@@ -124,6 +124,20 @@ func (r *subscriptionRepository) HasUsedTrial(ctx context.Context, userID string
 	return generated.New(r.pool).HasSubscriptionTrialStarted(ctx, parsed)
 }
 
+func (r *subscriptionRepository) HasPurchases(ctx context.Context, userID string) (bool, error) {
+	parsed, err := parseUUID(userID)
+	if err != nil {
+		return false, err
+	}
+
+	found, err := generated.New(r.pool).HasUserPurchases(ctx, parsed)
+	if err != nil {
+		return false, err
+	}
+
+	return found.Bool, nil
+}
+
 func (r *subscriptionRepository) InsertEvent(ctx context.Context, event entity.SubscriptionEvent) (bool, error) {
 	userID, err := optionalUUID(event.UserID)
 	if err != nil {

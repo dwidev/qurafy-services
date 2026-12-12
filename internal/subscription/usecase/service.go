@@ -368,6 +368,7 @@ func (s *Service) GetEntitlements(ctx context.Context, userID string) (entity.En
 	// is: a special badge can belong to a reader who is not Pro.
 	view.NewlyUnlocked = s.pendingSpecialTrophies(ctx, userID)
 	view.TrialEligible = s.trialEligible(ctx, userID)
+	view.HasPurchases = s.hasPurchases(ctx, userID)
 
 	return view, nil
 }
@@ -403,6 +404,24 @@ func (s *Service) trialEligible(ctx context.Context, userID string) bool {
 	}
 
 	return !used
+}
+
+// hasPurchases reports whether the reader has ever had a purchase row. A failed
+// lookup answers true: the app then offers restore, which is recoverable, while
+// a false would silently strand a real purchase.
+func (s *Service) hasPurchases(ctx context.Context, userID string) bool {
+	if s.subscriptions == nil {
+		return true
+	}
+
+	found, err := s.subscriptions.HasPurchases(ctx, userID)
+	if err != nil {
+		s.logger.WarnContext(ctx, "could not read purchase history", "user_id", userID, "error", err)
+
+		return true
+	}
+
+	return found
 }
 
 // pendingSpecialTrophies never fails an entitlements read: losing the badge

@@ -196,4 +196,7 @@ type EntitlementsView struct {
 	// the app can keep the paywall button neutral for them. A missing field
 	// means the same as true for older clients.
 	TrialEligible bool `json:"trialEligible"`
+	// HasPurchases is true when the reader has any subscription row or receipt
+	// check, whatever its status. The app calls restore only when it is true.
+	HasPurchases bool `json:"hasPurchases"`
 }
