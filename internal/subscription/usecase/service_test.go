@@ -1571,3 +1571,91 @@ func TestWebhookNonPurchaseEventsKeepMessageID(t *testing.T) {
 		}
 	}
 }
+
+// A refund is final: the revoked/expired/renewal noise Play sends right after a
+// void must not rewrite the row, though each event is still recorded.
+func TestProcessWebhookEvent_KeepsRefundedAfterLaterStoreEvents(t *testing.T) {
+	cases := []string{"revoked", "expired", "renewal"}
+
+	for _, eventType := range cases {
+		t.Run(eventType, func(t *testing.T) {
+			ctx := context.Background()
+			repo := newMemorySubRepo()
+			repo.latestSubs["user-1"] = entity.Subscription{
+				UserID:        "user-1",
+				Tier:          entity.TierPro,
+				Status:        entity.StatusRefunded,
+				Provider:      entity.ProviderPlayStore,
+				ProviderSubID: stringPtr("token-1"),
+				StartedAt:     time.Now().Add(-time.Hour),
+			}
+
+			svc := newWebhookService(repo, nil, false)
+			raw := json.RawMessage(`{"providerSubId":"token-1"}`)
+			eventID := "evt-after-refund"
+			if err := svc.ProcessWebhookEvent(ctx, "play_store", eventID, eventType, raw); err != nil {
+				t.Fatalf("ProcessWebhookEvent: %v", err)
+			}
+
+			if stored := repo.latestSubs["user-1"]; stored.Status != entity.StatusRefunded {
+				t.Errorf("status = %q, want refunded kept", stored.Status)
+			}
+			if _, ok := repo.events[eventID]; !ok {
+				t.Error("the later event must still be recorded")
+			}
+		})
+	}
+}
+
+// A new store identity is a new purchase even when another token of the same
+// reader was refunded. The webhook can only name the reader once verify has
+// written the row, so this delivery carries the reader in the (signed) payload.
+func TestProcessWebhookEvent_NewTokenAfterRefundStillActivates(t *testing.T) {
+	ctx := context.Background()
+	repo := newMemorySubRepo()
+	repo.latestSubs["user-1"] = entity.Subscription{
+		UserID:        "user-1",
+		Tier:          entity.TierPro,
+		Status:        entity.StatusRefunded,
+		Provider:      entity.ProviderPlayStore,
+		ProviderSubID: stringPtr("token-old"),
+		StartedAt:     time.Now().Add(-48 * time.Hour),
+	}
+
+	svc := newWebhookService(repo, nil, false)
+	raw := json.RawMessage(`{"providerSubId":"token-new","productId":"qurafy_pro_monthly","userId":"user-1"}`)
+	if err := svc.ProcessWebhookEvent(ctx, "play_store", "evt-new-token", "purchase", raw); err != nil {
+		t.Fatalf("ProcessWebhookEvent: %v", err)
+	}
+
+	stored := repo.latestSubs["user-1"]
+	if stored.Status != entity.StatusActive {
+		t.Errorf("status = %q, want active for a new purchase", stored.Status)
+	}
+	if stored.ProviderSubID == nil || *stored.ProviderSubID != "token-new" {
+		t.Errorf("token = %v, want token-new", stored.ProviderSubID)
+	}
+}
+
+func TestProcessWebhookEvent_NormalRenewalStillApplies(t *testing.T) {
+	ctx := context.Background()
+	repo := newMemorySubRepo()
+	repo.latestSubs["user-1"] = entity.Subscription{
+		UserID:        "user-1",
+		Tier:          entity.TierPro,
+		Status:        entity.StatusActive,
+		Provider:      entity.ProviderPlayStore,
+		ProviderSubID: stringPtr("token-1"),
+		StartedAt:     time.Now().Add(-time.Hour),
+	}
+
+	svc := newWebhookService(repo, nil, false)
+	raw := json.RawMessage(`{"providerSubId":"token-1"}`)
+	if err := svc.ProcessWebhookEvent(ctx, "play_store", "evt-renewal-ok", "renewal", raw); err != nil {
+		t.Fatalf("ProcessWebhookEvent: %v", err)
+	}
+
+	if stored := repo.latestSubs["user-1"]; stored.Status != entity.StatusActive {
+		t.Errorf("status = %q, want active", stored.Status)
+	}
+}
