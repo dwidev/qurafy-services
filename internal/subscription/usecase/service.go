@@ -542,6 +542,14 @@ func (s *Service) ProcessWebhookEvent(ctx context.Context, provider, eventID, ev
 		return err
 	}
 
+	// A refund is final. Play emits revoked/expired moments after a void, and
+	// those events must not rewrite a row that is already refunded; they are
+	// still recorded for the timeline.
+	refunded, err := s.subscriptionRefunded(ctx, entity.Provider(provider), payload.ProviderSubID)
+	if err != nil {
+		return err
+	}
+
 	// Play RTDN carries no expiry or trustworthy state of its own. Fetch the
 	// authoritative subscription before writing anything; a store outage must
 	// roll the event back so Pub/Sub retries and the stored expiry is untouched.
@@ -677,6 +685,22 @@ func (s *Service) ProcessWebhookEvent(ctx context.Context, provider, eventID, ev
 		}
 	}
 
+	if refunded && status != entity.StatusRefunded {
+		// Keep the refunded row exactly as it is; the event is still a fact.
+		s.logger.WarnContext(ctx, "subscription event ignored after refund",
+			"provider", provider,
+			"event_id", eventID,
+			"event_type", eventType,
+			"user_id", userID,
+		)
+
+		if err := stx.SetEventState(ctx, eventID, status, expiresAt, environment); err != nil {
+			return err
+		}
+
+		return txn.Commit(ctx)
+	}
+
 	sub := entity.Subscription{
 		UserID:                userID,
 		Tier:                  tier,
@@ -760,6 +784,26 @@ func isUnactionableWebhookEvent(eventType string) bool {
 	default:
 		return false
 	}
+}
+
+// subscriptionRefunded reports whether the row this store identity maps to is
+// already refunded. A refund is final: no later event and no repeated verify may
+// change it.
+func (s *Service) subscriptionRefunded(ctx context.Context, provider entity.Provider, providerSubID *string) (bool, error) {
+	token := ""
+	if providerSubID != nil {
+		token = strings.TrimSpace(*providerSubID)
+	}
+	if token == "" {
+		return false, nil
+	}
+
+	existing, found, err := s.subscriptions.FindByProviderSubID(ctx, provider, token)
+	if err != nil {
+		return false, err
+	}
+
+	return found && existing.Status == entity.StatusRefunded, nil
 }
 
 // canonicalPurchaseEventID is the id verify also writes for the same purchase.

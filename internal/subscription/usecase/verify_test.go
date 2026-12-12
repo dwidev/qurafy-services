@@ -779,3 +779,75 @@ func keys(events map[string]entity.SubscriptionEvent) []string {
 	}
 	return names
 }
+
+// Re-verifying a refunded token must not revive Pro.
+func TestVerifyPurchase_DoesNotReviveRefundedSubscription(t *testing.T) {
+	repo := newMemorySubRepo()
+	repo.latestSubs[verifyUserID] = entity.Subscription{
+		UserID:        verifyUserID,
+		Tier:          entity.TierPro,
+		Status:        entity.StatusRefunded,
+		Provider:      entity.ProviderPlayStore,
+		ProviderSubID: stringPtr("txn-001"),
+		StartedAt:     time.Now().Add(-48 * time.Hour),
+	}
+	awarder := &fakeAwarder{inserted: true}
+	svc := newVerifyService(repo, &fakeStoreClient{receipt: activeReceipt()}, "play_store").
+		WithTrophyAwarder(awarder)
+
+	view, err := svc.VerifyPurchase(context.Background(), verifyUserID, usecase.VerifyPurchaseInput{
+		Provider:      "play_store",
+		ProductID:     entity.PlayProductMonthly,
+		PurchaseToken: "token-001",
+	})
+	if err != nil {
+		t.Fatalf("VerifyPurchase: %v", err)
+	}
+
+	if view.Tier != entity.TierFree {
+		t.Errorf("tier = %q, want free after a refund", view.Tier)
+	}
+	if stored := repo.latestSubs[verifyUserID]; stored.Status != entity.StatusRefunded {
+		t.Errorf("stored status = %q, want refunded kept", stored.Status)
+	}
+	if awarder.calls != 0 {
+		t.Errorf("badge awarded for a refunded token: calls = %d", awarder.calls)
+	}
+	if _, ok := repo.verifications["play_store|txn-001|production"]; ok {
+		t.Error("a refunded token must not write a fresh verification row")
+	}
+}
+
+// A genuinely new store identity is a new purchase, refunded history or not.
+func TestVerifyPurchase_NewTokenAfterRefundStillActivates(t *testing.T) {
+	repo := newMemorySubRepo()
+	repo.latestSubs[verifyUserID] = entity.Subscription{
+		UserID:        verifyUserID,
+		Tier:          entity.TierPro,
+		Status:        entity.StatusRefunded,
+		Provider:      entity.ProviderPlayStore,
+		ProviderSubID: stringPtr("txn-old"),
+		StartedAt:     time.Now().Add(-48 * time.Hour),
+	}
+
+	receipt := activeReceipt()
+	receipt.TransactionID = "txn-new"
+	receipt.PurchaseToken = "token-new"
+	svc := newVerifyService(repo, &fakeStoreClient{receipt: receipt}, "play_store")
+
+	view, err := svc.VerifyPurchase(context.Background(), verifyUserID, usecase.VerifyPurchaseInput{
+		Provider:      "play_store",
+		ProductID:     entity.PlayProductMonthly,
+		PurchaseToken: "token-new",
+	})
+	if err != nil {
+		t.Fatalf("VerifyPurchase: %v", err)
+	}
+
+	if view.Tier != entity.TierPro {
+		t.Errorf("tier = %q, want pro for a new purchase", view.Tier)
+	}
+	if stored := repo.latestSubs[verifyUserID]; stored.Status != entity.StatusActive {
+		t.Errorf("stored status = %q, want active", stored.Status)
+	}
+}
