@@ -1,10 +1,15 @@
 package entity
 
 import (
+	"errors"
 	"time"
 
 	"qurafy-services/pkg/entitlement"
 )
+
+// ErrSubscriptionOwnedByOther reports that a store identity already belongs to
+// another reader. The upsert refuses to move a purchase between accounts.
+var ErrSubscriptionOwnedByOther = errors.New("subscription belongs to another user")
 
 type Tier = entitlement.Tier
 

@@ -73,13 +73,23 @@ func (s *Service) VerifyPurchase(ctx context.Context, userID string, input Verif
 		return freeEntitlements(), apperror.WithMessage(apperror.ErrPurchaseProductUnknown, "verified product does not match the requested product")
 	}
 
-	// A refund is final: re-verifying the same store identity must not revive
-	// Pro. A new purchase has a new token, so it is unaffected.
-	refunded, err := s.subscriptionRefunded(ctx, entity.Provider(receipt.Provider), providerSubID(receipt))
+	// A store identity belongs to the reader who bought it. Refuse to move it,
+	// and keep a refunded row refunded: re-verifying must not revive Pro. A new
+	// purchase has a new token, so it is unaffected.
+	existing, found, err := s.findStoreSubscription(ctx, entity.Provider(receipt.Provider), providerSubID(receipt))
 	if err != nil {
 		return freeEntitlements(), err
 	}
-	if refunded {
+	if found && existing.UserID != userID {
+		s.logger.WarnContext(ctx, "purchase verification rejected: store identity belongs to another user",
+			"provider", provider,
+			"user_id", userID,
+			"owner_user_id", existing.UserID,
+		)
+
+		return freeEntitlements(), apperror.ErrPurchaseAlreadyLinked
+	}
+	if found && existing.Status == entity.StatusRefunded {
 		s.logger.WarnContext(ctx, "purchase verification ignored: subscription is refunded",
 			"provider", provider, "user_id", userID)
 
@@ -203,6 +213,19 @@ func (s *Service) writeVerifiedPurchase(
 
 	created, err := stx.UpsertByProviderSubID(ctx, sub)
 	if err != nil {
+		if errors.Is(err, entity.ErrSubscriptionOwnedByOther) {
+			// A row appeared between the pre-check and the write, or the guard is
+			// the only thing that saw the conflict. Nothing in this transaction
+			// may commit, so the verification row and purchase event roll back.
+			s.logger.WarnContext(ctx, "purchase verification rejected: store identity belongs to another user",
+				"provider", receipt.Provider,
+				"user_id", userID,
+				"verification", "upsert",
+			)
+
+			return entity.Subscription{}, false, apperror.ErrPurchaseAlreadyLinked
+		}
+
 		return entity.Subscription{}, false, err
 	}
 

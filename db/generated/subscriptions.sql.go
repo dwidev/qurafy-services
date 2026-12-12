@@ -520,6 +520,9 @@ ON CONFLICT (provider, provider_sub_id) DO UPDATE SET
     -- Sticky: once a trial was seen, a later paid period cannot clear it.
     trial_started_at = COALESCE(subscriptions.trial_started_at, EXCLUDED.trial_started_at),
     updated_at = now()
+    -- A store identity belongs to the reader who bought it. A conflicting
+    -- upsert from another account updates nothing and returns no row.
+    WHERE subscriptions.user_id = EXCLUDED.user_id
 RETURNING id, user_id, tier, status, provider, provider_sub_id, original_transaction_id, linked_purchase_token, last_verified_at, started_at, expires_at, cancel_at_period_end, environment, product_id, trial_started_at, created_at, updated_at
 `
 

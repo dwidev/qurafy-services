@@ -786,19 +786,25 @@ func isUnactionableWebhookEvent(eventType string) bool {
 	}
 }
 
-// subscriptionRefunded reports whether the row this store identity maps to is
-// already refunded. A refund is final: no later event and no repeated verify may
-// change it.
-func (s *Service) subscriptionRefunded(ctx context.Context, provider entity.Provider, providerSubID *string) (bool, error) {
+// findStoreSubscription looks up the row a store identity maps to. An empty or
+// missing token has no row.
+func (s *Service) findStoreSubscription(ctx context.Context, provider entity.Provider, providerSubID *string) (entity.Subscription, bool, error) {
 	token := ""
 	if providerSubID != nil {
 		token = strings.TrimSpace(*providerSubID)
 	}
 	if token == "" {
-		return false, nil
+		return entity.Subscription{}, false, nil
 	}
 
-	existing, found, err := s.subscriptions.FindByProviderSubID(ctx, provider, token)
+	return s.subscriptions.FindByProviderSubID(ctx, provider, token)
+}
+
+// subscriptionRefunded reports whether the row this store identity maps to is
+// already refunded. A refund is final: no later event and no repeated verify may
+// change it.
+func (s *Service) subscriptionRefunded(ctx context.Context, provider entity.Provider, providerSubID *string) (bool, error) {
+	existing, found, err := s.findStoreSubscription(ctx, provider, providerSubID)
 	if err != nil {
 		return false, err
 	}

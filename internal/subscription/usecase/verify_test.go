@@ -3,6 +3,7 @@ package usecase_test
 import (
 	"context"
 	"errors"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -849,5 +850,123 @@ func TestVerifyPurchase_NewTokenAfterRefundStillActivates(t *testing.T) {
 	}
 	if stored := repo.latestSubs[verifyUserID]; stored.Status != entity.StatusActive {
 		t.Errorf("stored status = %q, want active", stored.Status)
+	}
+}
+
+// A store purchase belongs to the account that bought it. Replaying it from
+// another account must not move the entitlement.
+func TestVerifyPurchase_RefusesTokenOwnedByAnotherUser(t *testing.T) {
+	repo := newMemorySubRepo()
+	owned := entity.Subscription{
+		UserID:        "user-a",
+		Tier:          entity.TierPro,
+		Status:        entity.StatusActive,
+		Provider:      entity.ProviderPlayStore,
+		ProviderSubID: stringPtr("txn-001"),
+		StartedAt:     time.Now().Add(-time.Hour),
+	}
+	repo.latestSubs["user-a"] = owned
+	repo.activeSubs["user-a"] = owned
+
+	awarder := &fakeAwarder{inserted: true}
+	svc := newVerifyService(repo, &fakeStoreClient{receipt: activeReceipt()}, "play_store").
+		WithTrophyAwarder(awarder)
+
+	_, err := svc.VerifyPurchase(context.Background(), "user-b", usecase.VerifyPurchaseInput{
+		Provider:      "play_store",
+		ProductID:     entity.PlayProductMonthly,
+		PurchaseToken: "token-001",
+	})
+
+	if got := errorCode(err); got != "PURCHASE_ALREADY_LINKED" {
+		t.Fatalf("error code = %q, want PURCHASE_ALREADY_LINKED", got)
+	}
+	var appErr *apperror.Error
+	if !errors.As(err, &appErr) || appErr.HTTPStatus != http.StatusConflict {
+		t.Errorf("error = %v, want HTTP 409", err)
+	}
+
+	stored := repo.latestSubs["user-a"]
+	if stored.UserID != "user-a" || stored.Status != entity.StatusActive {
+		t.Errorf("owner row changed: %+v", stored)
+	}
+	if _, moved := repo.latestSubs["user-b"]; moved {
+		t.Error("the purchase was moved to the other user")
+	}
+	if len(repo.verifications) != 0 {
+		t.Error("a rejected verification must not leave a verification row")
+	}
+	if got := countPurchaseEvents(repo); got != 0 {
+		t.Errorf("purchase events = %d, want none", got)
+	}
+	if awarder.calls != 0 {
+		t.Errorf("badge awarded on a rejected verify: calls = %d", awarder.calls)
+	}
+}
+
+func TestVerifyPurchase_RefusesLifetimeOwnedByAnotherUser(t *testing.T) {
+	repo := newMemorySubRepo()
+	owned := entity.Subscription{
+		UserID:        "user-a",
+		Tier:          entity.TierPro,
+		Status:        entity.StatusActive,
+		Provider:      entity.ProviderPlayStore,
+		ProviderSubID: stringPtr("GPA.9"),
+		StartedAt:     time.Now().Add(-time.Hour),
+		ProductID:     entity.PlayProductLifetime,
+	}
+	repo.latestSubs["user-a"] = owned
+	repo.activeSubs["user-a"] = owned
+
+	receipt := iap.Receipt{
+		Provider:      "play_store",
+		ProductID:     entity.PlayProductLifetime,
+		TransactionID: "GPA.9",
+		PurchaseToken: "token-life",
+		PurchasedAt:   time.Now(),
+		Environment:   "production",
+		State:         iap.StateActive,
+		OneTime:       true,
+	}
+	svc := newVerifyService(repo, &fakeStoreClient{receipt: receipt}, "play_store")
+
+	_, err := svc.VerifyPurchase(context.Background(), "user-b", usecase.VerifyPurchaseInput{
+		Provider:      "play_store",
+		ProductID:     entity.PlayProductLifetime,
+		PurchaseToken: "token-life",
+	})
+	if got := errorCode(err); got != "PURCHASE_ALREADY_LINKED" {
+		t.Fatalf("error code = %q, want PURCHASE_ALREADY_LINKED", got)
+	}
+	if stored := repo.latestSubs["user-a"]; stored.Status != entity.StatusActive || stored.UserID != "user-a" {
+		t.Errorf("owner row changed: %+v", stored)
+	}
+}
+
+// The original buyer can verify again: the guard only blocks a different user.
+func TestVerifyPurchase_OwnerCanVerifyAgain(t *testing.T) {
+	repo := newMemorySubRepo()
+	owned := entity.Subscription{
+		UserID:        verifyUserID,
+		Tier:          entity.TierPro,
+		Status:        entity.StatusActive,
+		Provider:      entity.ProviderPlayStore,
+		ProviderSubID: stringPtr("txn-001"),
+		StartedAt:     time.Now().Add(-time.Hour),
+	}
+	repo.latestSubs[verifyUserID] = owned
+	repo.activeSubs[verifyUserID] = owned
+
+	svc := newVerifyService(repo, &fakeStoreClient{receipt: activeReceipt()}, "play_store")
+	view, err := svc.VerifyPurchase(context.Background(), verifyUserID, usecase.VerifyPurchaseInput{
+		Provider:      "play_store",
+		ProductID:     entity.PlayProductMonthly,
+		PurchaseToken: "token-001",
+	})
+	if err != nil {
+		t.Fatalf("VerifyPurchase by the owner: %v", err)
+	}
+	if view.Tier != entity.TierPro {
+		t.Errorf("tier = %q, want pro", view.Tier)
 	}
 }
