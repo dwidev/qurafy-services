@@ -75,6 +75,10 @@ func (r *subscriptionRepository) UpsertByProviderSubID(ctx context.Context, subs
 		TrialStartedAt:        timestamptz(subscription.TrialStartedAt),
 	})
 	if err != nil {
+		if isNoRows(err) {
+			return entity.Subscription{}, entity.ErrSubscriptionOwnedByOther
+		}
+
 		return entity.Subscription{}, err
 	}
 

@@ -7542,7 +7542,7 @@ _(Catatan: untuk `app_store`, kirim `transactionId` (bukan `purchaseToken`) yang
 
 **Alur:** (1) cek `productId` ada di katalog; (2) panggil klien toko untuk verifikasi; (3) tulis baris `iap_verifications`, baris langganan, dan event purchase kanonik (`event_id` = `purchase:` + `providerSubId`) dalam **satu transaksi** (idempotensi lewat `(provider, transactionId, environment)` dan unique `event_id`); (4) invalidasi cache entitlement; (5) kembalikan snapshot terbaru.
 
-_(Catatan: event purchase dari verify adalah sumber utama riwayat pembelian pertama, karena RTDN `PURCHASED` biasanya tiba sebelum baris langganan ada sehingga tidak bisa dipetakan ke pembaca. Verify berulang tidak menambah event karena `event_id` unik. Event RTDN yatim tidak di-backfill. Verify ulang pada token yang barisnya sudah `refunded` tidak menghidupkan Pro: snapshot dikembalikan apa adanya dan kejadiannya dicatat di log.)_
+_(Catatan: event purchase dari verify adalah sumber utama riwayat pembelian pertama, karena RTDN `PURCHASED` biasanya tiba sebelum baris langganan ada sehingga tidak bisa dipetakan ke pembaca. Verify berulang tidak menambah event karena `event_id` unik. Event RTDN yatim tidak di-backfill. Verify ulang pada token yang barisnya sudah `refunded` tidak menghidupkan Pro: snapshot dikembalikan apa adanya dan kejadiannya dicatat di log. Pembelian yang sudah terikat ke akun lain ditolak `409 PURCHASE_ALREADY_LINKED`; guard-nya ada di `ON CONFLICT ... WHERE subscriptions.user_id = EXCLUDED.user_id`, jadi seluruh transaksi verify (verifikasi, langganan, event, badge) tidak menulis sebagian.)_
 
 **Response `200 OK`** — sama dengan §9.1.1 (`EntitlementsView`).
 
@@ -7554,6 +7554,7 @@ _(Catatan: event purchase dari verify adalah sumber utama riwayat pembelian pert
 | `401` | `UNAUTHORIZED`                  | Bearer Token hilang/tidak valid                                            |
 | `422` | `PURCHASE_PRODUCT_UNKNOWN`      | `productId` tidak ada di katalog, atau produk hasil verifikasi tidak cocok |
 | `422` | `PURCHASE_RECEIPT_INVALID`      | Toko menolak bukti pembelian                                               |
+| `409` | `PURCHASE_ALREADY_LINKED`       | Token/pembelian sudah terikat ke akun lain                                 |
 | `503` | `PURCHASE_PROVIDER_UNAVAILABLE` | Kredensial provider belum dikonfigurasi atau toko tidak dapat dihubungi    |
 
 #### 9.1.5 `POST /api/v1/admin/subscriptions/grant`

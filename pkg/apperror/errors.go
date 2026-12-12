@@ -176,8 +176,11 @@ var (
 	// In-app purchase verification. The verdict of a client receipt check:
 	// a rejected receipt (422) is the reader's payload being wrong; an
 	// unavailable store (503) is the server's problem, not theirs.
-	ErrPurchaseReceiptInvalid      = New("PURCHASE_RECEIPT_INVALID", "purchase receipt could not be verified", 422)
-	ErrPurchaseProductUnknown      = New("PURCHASE_PRODUCT_UNKNOWN", "purchase product is not recognised", 422)
+	ErrPurchaseReceiptInvalid = New("PURCHASE_RECEIPT_INVALID", "purchase receipt could not be verified", 422)
+	ErrPurchaseProductUnknown = New("PURCHASE_PRODUCT_UNKNOWN", "purchase product is not recognised", 422)
+	// ErrPurchaseAlreadyLinked refuses to move a store purchase to another
+	// account: the entitlement stays with the reader who bought it.
+	ErrPurchaseAlreadyLinked       = New("PURCHASE_ALREADY_LINKED", "purchase is already linked to another account", 409)
 	ErrPurchaseProviderUnavailable = New("PURCHASE_PROVIDER_UNAVAILABLE", "purchase provider is not available", 503)
 )
 
