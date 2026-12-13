@@ -1,9 +1,14 @@
 package usecase_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -271,5 +276,68 @@ func TestVerifySupport_AlreadyConsumedCountsAsSuccess(t *testing.T) {
 	}
 	if contribution.ConsumeAttempts != 1 {
 		t.Errorf("consume attempts = %d, want 1", contribution.ConsumeAttempts)
+	}
+}
+
+// A failed consume must leave a log a human can act on: store status and body,
+// the retry count, and never the purchase token.
+func TestVerifySupport_ConsumeFailureLogsPlayReason(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"purchaseState":0,"acknowledgementState":1,"orderId":"GPA.LOG","purchaseTimeMillis":"1700000000000"}`))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"error":{"code":500,"message":"Backend Error","errors":[{"reason":"backendError"}]}}`))
+	}))
+	defer server.Close()
+
+	client, err := iap.NewPlayClient(context.Background(), iap.PlayConfig{
+		PackageName: "com.qurafy.app",
+		HTTPClient:  server.Client(),
+		BaseURL:     server.URL,
+	})
+	if err != nil {
+		t.Fatalf("NewPlayClient: %v", err)
+	}
+
+	var logs bytes.Buffer
+	repo := newMemorySubRepo()
+	svc := newVerifyService(repo, client, "play_store").
+		WithLogger(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+
+	// The 500 is a store failure, not a consume completion: verify must still
+	// succeed and the row must stay verified for a later retry.
+	view, err := svc.VerifyPurchase(context.Background(), verifyUserID, verifySupportInput(entity.SupportProduct19K, "token-log"))
+	if err != nil {
+		t.Fatalf("verify must not fail on a consume error: %v", err)
+	}
+	if view.Tier != entity.TierFree {
+		t.Errorf("support must not change the tier, got %q", view.Tier)
+	}
+
+	contribution := repo.support[supportKey(entity.ProviderPlayStore, "GPA.LOG")]
+	if contribution.State != entity.SupportVerified {
+		t.Errorf("state = %q, want verified for a later retry", contribution.State)
+	}
+	if contribution.ConsumeAttempts != 1 {
+		t.Errorf("consume attempts = %d, want 1", contribution.ConsumeAttempts)
+	}
+
+	out := logs.String()
+	for _, want := range []string{
+		"support consume failed; will retry",
+		"http_status=500",
+		"consume_attempts=1",
+		"Backend Error",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("consume log missing %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "token-log") {
+		t.Errorf("the purchase token leaked into logs:\n%s", out)
 	}
 }

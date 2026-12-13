@@ -503,8 +503,8 @@ func (m *memorySubRepo) MarkSupportContributionConsumed(context.Context, subscri
 	return nil
 }
 
-func (m *memorySubRepo) RecordSupportConsumeAttempt(context.Context, subscriptionEntity.Provider, string) error {
-	return nil
+func (m *memorySubRepo) RecordSupportConsumeAttempt(context.Context, subscriptionEntity.Provider, string) (int, error) {
+	return 0, nil
 }
 
 func (m *memorySubRepo) MarkSupportContributionRefunded(context.Context, subscriptionEntity.Provider, string) error {
