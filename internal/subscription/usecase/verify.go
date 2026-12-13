@@ -73,6 +73,12 @@ func (s *Service) VerifyPurchase(ctx context.Context, userID string, input Verif
 		return freeEntitlements(), apperror.WithMessage(apperror.ErrPurchaseProductUnknown, "verified product does not match the requested product")
 	}
 
+	// Dukungan Qurafy is a consumable one-time purchase: it must never touch the
+	// subscription ledger or the tier.
+	if entity.IsSupportProduct(productID) {
+		return s.verifySupport(ctx, userID, provider, receipt)
+	}
+
 	// A store identity belongs to the reader who bought it. Refuse to move it,
 	// and keep a refunded row refunded: re-verifying must not revive Pro. A new
 	// purchase has a new token, so it is unaffected.

@@ -635,6 +635,16 @@ func (s *Service) ProcessWebhookEvent(ctx context.Context, provider, eventID, ev
 		return txn.Commit(ctx)
 	}
 
+	// Dukungan Qurafy never reaches the subscription ledger, so it is handled
+	// before the reader lookup (a support token has no subscription row).
+	support, err := s.isSupportNotification(ctx, entity.Provider(provider), payload)
+	if err != nil {
+		return err
+	}
+	if support {
+		return s.applySupportEvent(ctx, txn, entity.Provider(provider), payload, eventType)
+	}
+
 	if userID == "" {
 		// No row matches this transaction: a webhook for a subscription we never
 		// verified. The store call above may already have acknowledged the

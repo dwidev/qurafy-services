@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -202,4 +203,78 @@ func (r *subscriptionRepository) ListEventsByUserID(ctx context.Context, userID 
 	}
 
 	return events, nil
+}
+
+func (r *subscriptionRepository) UpsertSupportContribution(ctx context.Context, contribution entity.SupportContribution) (entity.SupportContribution, error) {
+	parsed, err := parseUUID(contribution.UserID)
+	if err != nil {
+		return entity.SupportContribution{}, err
+	}
+
+	row, err := generated.New(r.pool).UpsertSupportContribution(ctx, generated.UpsertSupportContributionParams{
+		UserID:        parsed,
+		Provider:      string(contribution.Provider),
+		ProviderSubID: contribution.ProviderSubID,
+		ProductID:     contribution.ProductID,
+	})
+	if err != nil {
+		if isNoRows(err) {
+			return entity.SupportContribution{}, entity.ErrSupportOwnedByOther
+		}
+
+		return entity.SupportContribution{}, err
+	}
+
+	return mapSupportContribution(row), nil
+}
+
+func (r *subscriptionRepository) FindSupportContribution(ctx context.Context, provider entity.Provider, providerSubID string) (entity.SupportContribution, bool, error) {
+	row, err := generated.New(r.pool).FindSupportContribution(ctx, generated.FindSupportContributionParams{
+		Provider:      string(provider),
+		ProviderSubID: providerSubID,
+	})
+	if err != nil {
+		if isNoRows(err) {
+			return entity.SupportContribution{}, false, nil
+		}
+
+		return entity.SupportContribution{}, false, err
+	}
+
+	return mapSupportContribution(row), true, nil
+}
+
+func (r *subscriptionRepository) MarkSupportContributionConsumed(ctx context.Context, provider entity.Provider, providerSubID string) error {
+	return generated.New(r.pool).MarkSupportContributionConsumed(ctx, generated.MarkSupportContributionConsumedParams{
+		Provider:      string(provider),
+		ProviderSubID: providerSubID,
+	})
+}
+
+func (r *subscriptionRepository) RecordSupportConsumeAttempt(ctx context.Context, provider entity.Provider, providerSubID string) error {
+	return generated.New(r.pool).RecordSupportConsumeAttempt(ctx, generated.RecordSupportConsumeAttemptParams{
+		Provider:      string(provider),
+		ProviderSubID: providerSubID,
+	})
+}
+
+func (r *subscriptionRepository) MarkSupportContributionRefunded(ctx context.Context, provider entity.Provider, providerSubID string) error {
+	return generated.New(r.pool).MarkSupportContributionRefunded(ctx, generated.MarkSupportContributionRefundedParams{
+		Provider:      string(provider),
+		ProviderSubID: providerSubID,
+	})
+}
+
+func mapSupportContribution(row generated.SupportContribution) entity.SupportContribution {
+	return entity.SupportContribution{
+		ID:              uuid.UUID(row.ID.Bytes).String(),
+		UserID:          uuid.UUID(row.UserID.Bytes).String(),
+		Provider:        entity.Provider(row.Provider),
+		ProviderSubID:   row.ProviderSubID,
+		ProductID:       row.ProductID,
+		State:           entity.SupportState(row.State),
+		ConsumeAttempts: int(row.ConsumeAttempts),
+		CreatedAt:       row.CreatedAt.Time,
+		UpdatedAt:       row.UpdatedAt.Time,
+	}
 }

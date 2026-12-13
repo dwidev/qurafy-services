@@ -7516,7 +7516,7 @@ _(Catatan: baris event dan baris langganan commit dalam **satu transaksi DB**. `
 }
 ```
 
-_(Catatan: `billingPeriod` bernilai ``(Free),`monthly`, atau `yearly`. `productIds`hanya ada untuk paket berbayar.`features`adalah **feature key** untuk gating;`featureItems` adalah **teks siap tampil** (`title`tebal +`subtitle`pendukung, boleh kosong) supaya klien merender daftar fitur apa adanya tanpa menyimpan salinan copy-nya sendiri. Paket Pro bulanan dan tahunan berbagi`features`dan`featureItems`yang sama — yang membedakan hanya harga dan periode.`featureItems`Free berisi apa yang sudah dimiliki pembaca.`features` paket Pro selalu sama dengan daftar di §9.1.1. Produk sekali beli `qurafy_pro_lifetime` **tidak** ada di katalog ini — tidak dijual lewat paywall — tetapi tetap diterima verify dan muncul di riwayat.)_
+_(Catatan: `billingPeriod` bernilai ``(Free),`monthly`, atau `yearly`. `productIds`hanya ada untuk paket berbayar.`features`adalah **feature key** untuk gating;`featureItems` adalah **teks siap tampil** (`title`tebal +`subtitle`pendukung, boleh kosong) supaya klien merender daftar fitur apa adanya tanpa menyimpan salinan copy-nya sendiri. Paket Pro bulanan dan tahunan berbagi`features`dan`featureItems`yang sama — yang membedakan hanya harga dan periode.`featureItems`Free berisi apa yang sudah dimiliki pembaca.`features` paket Pro selalu sama dengan daftar di §9.1.1. Produk sekali beli `qurafy_pro_lifetime` dan enam SKU Dukungan Qurafy (`qurafy_support_19k` … `qurafy_support_499k`) **tidak** ada di katalog ini — tidak dijual lewat paywall — tetapi tetap diterima verify. Dukungan Qurafy tidak pernah mengubah tier.)_
 
 **Error:**
 
@@ -7544,6 +7544,8 @@ _(Catatan: untuk `app_store`, kirim `transactionId` (bukan `purchaseToken`) yang
 **Alur:** (1) cek `productId` ada di katalog; (2) panggil klien toko untuk verifikasi; (3) tulis baris `iap_verifications`, baris langganan, dan event purchase kanonik (`event_id` = `purchase:` + `providerSubId`) dalam **satu transaksi** (idempotensi lewat `(provider, transactionId, environment)` dan unique `event_id`); (4) invalidasi cache entitlement; (5) kembalikan snapshot terbaru.
 
 _(Catatan: event purchase dari verify adalah sumber utama riwayat pembelian pertama, karena RTDN `PURCHASED` biasanya tiba sebelum baris langganan ada sehingga tidak bisa dipetakan ke pembaca. Verify berulang tidak menambah event karena `event_id` unik. Event RTDN yatim tidak di-backfill. Verify ulang pada token yang barisnya sudah `refunded` tidak menghidupkan Pro: snapshot dikembalikan apa adanya dan kejadiannya dicatat di log. Pembelian yang sudah terikat ke akun lain ditolak `409 PURCHASE_ALREADY_LINKED`; guard-nya ada di `ON CONFLICT ... WHERE subscriptions.user_id = EXCLUDED.user_id`, jadi seluruh transaksi verify (verifikasi, langganan, event, badge) tidak menulis sebagian.)_
+
+_(Dukungan Qurafy: untuk `productId` `qurafy_support_19k`/`39k`/`79k`/`149k`/`299k`/`499k`, verify memakai jalur produk sekali beli, mencatat kontribusi (bukan baris langganan), memberi badge permanen `supporter_qurafy` pada dukungan pertama, lalu men-consume pembelian di toko agar SKU yang sama bisa dibeli lagi. Respons tetap `EntitlementsView`; tier tidak berubah dan `newlyUnlocked` berisi `supporter_qurafy` hanya untuk badge yang belum diakui. Gagal consume tidak menggagalkan verify: kontribusi tetap `verified` dan dicoba lagi pada verify/RTDN berikutnya.)_
 
 **Response `200 OK`** — sama dengan §9.1.1 (`EntitlementsView`).
 

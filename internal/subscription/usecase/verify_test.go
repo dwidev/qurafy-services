@@ -26,10 +26,13 @@ func errorCode(err error) string {
 // fakeStoreClient is a StoreClient whose verdict the test controls, so the
 // verification path is exercised without a real store call.
 type fakeStoreClient struct {
-	receipt iap.Receipt
-	err     error
-	lastQry iap.ReceiptQuery
-	calls   int
+	receipt      iap.Receipt
+	err          error
+	lastQry      iap.ReceiptQuery
+	calls        int
+	consumeErr   error
+	consumeCalls int
+	lastConsume  iap.ReceiptQuery
 }
 
 func (f *fakeStoreClient) VerifyReceipt(_ context.Context, query iap.ReceiptQuery) (iap.Receipt, error) {
@@ -39,6 +42,12 @@ func (f *fakeStoreClient) VerifyReceipt(_ context.Context, query iap.ReceiptQuer
 		return iap.Receipt{}, f.err
 	}
 	return f.receipt, nil
+}
+
+func (f *fakeStoreClient) ConsumeProduct(_ context.Context, query iap.ReceiptQuery) error {
+	f.consumeCalls++
+	f.lastConsume = query
+	return f.consumeErr
 }
 
 func activeReceipt() iap.Receipt {
@@ -323,19 +332,34 @@ type fakeAwarder struct {
 	code     string
 	inserted bool
 	pending  map[string][]string
+	awarded  map[string]map[string]bool
 }
 
 func (f *fakeAwarder) AwardSpecial(_ context.Context, userID, code string) (bool, error) {
 	f.calls++
 	f.userID = userID
 	f.code = code
-	if f.inserted {
-		if f.pending == nil {
-			f.pending = make(map[string][]string)
-		}
-		f.pending[userID] = append(f.pending[userID], code)
+	if !f.inserted {
+		return false, nil
 	}
-	return f.inserted, nil
+
+	if f.awarded == nil {
+		f.awarded = make(map[string]map[string]bool)
+	}
+	if f.awarded[userID] == nil {
+		f.awarded[userID] = make(map[string]bool)
+	}
+	if f.awarded[userID][code] {
+		return false, nil
+	}
+	f.awarded[userID][code] = true
+
+	if f.pending == nil {
+		f.pending = make(map[string][]string)
+	}
+	f.pending[userID] = append(f.pending[userID], code)
+
+	return true, nil
 }
 
 func (f *fakeAwarder) PendingSpecial(_ context.Context, userID string) ([]string, error) {

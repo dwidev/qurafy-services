@@ -1,0 +1,40 @@
+-- name: UpsertSupportContribution :one
+-- A store purchase is recorded once. The conditional update refuses to move a
+-- contribution between readers and leaves a refunded row refunded.
+INSERT INTO support_contributions (user_id, provider, provider_sub_id, product_id, state)
+VALUES ($1, $2, $3, $4, 'verified')
+ON CONFLICT (provider, provider_sub_id) DO UPDATE SET
+    updated_at = now()
+    WHERE support_contributions.user_id = EXCLUDED.user_id
+RETURNING id, user_id, provider, provider_sub_id, product_id, state, consume_attempts, created_at, updated_at;
+
+-- name: FindSupportContribution :one
+SELECT id, user_id, provider, provider_sub_id, product_id, state, consume_attempts, created_at, updated_at
+FROM support_contributions
+WHERE provider = $1
+  AND provider_sub_id = $2;
+
+-- name: MarkSupportContributionConsumed :exec
+UPDATE support_contributions
+SET state = 'consumed',
+    consume_attempts = consume_attempts + 1,
+    updated_at = now()
+WHERE provider = $1
+  AND provider_sub_id = $2
+  AND state = 'verified';
+
+-- name: RecordSupportConsumeAttempt :exec
+UPDATE support_contributions
+SET consume_attempts = consume_attempts + 1,
+    updated_at = now()
+WHERE provider = $1
+  AND provider_sub_id = $2
+  AND state = 'verified';
+
+-- name: MarkSupportContributionRefunded :exec
+-- The badge stays: support is a gift, and a refund does not un-thank the reader.
+UPDATE support_contributions
+SET state = 'refunded',
+    updated_at = now()
+WHERE provider = $1
+  AND provider_sub_id = $2;

@@ -1,0 +1,251 @@
+package usecase_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"testing"
+	"time"
+
+	"qurafy-services/internal/subscription/entity"
+	"qurafy-services/internal/subscription/iap"
+	"qurafy-services/internal/subscription/usecase"
+)
+
+func supportReceipt(productID, transactionID, token string) iap.Receipt {
+	return iap.Receipt{
+		Provider:      "play_store",
+		ProductID:     productID,
+		TransactionID: transactionID,
+		PurchaseToken: token,
+		PurchasedAt:   time.Now(),
+		Environment:   "production",
+		State:         iap.StateActive,
+		OneTime:       true,
+	}
+}
+
+func verifySupportInput(productID, token string) usecase.VerifyPurchaseInput {
+	return usecase.VerifyPurchaseInput{
+		Provider:      "play_store",
+		ProductID:     productID,
+		PurchaseToken: token,
+	}
+}
+
+func TestVerifySupport_FirstPurchaseRecordsContributionAndBadge(t *testing.T) {
+	repo := newMemorySubRepo()
+	client := &fakeStoreClient{receipt: supportReceipt(entity.SupportProduct19K, "GPA.SUPPORT", "token-support")}
+	awarder := &fakeAwarder{inserted: true}
+	svc := newVerifyService(repo, client, "play_store").WithTrophyAwarder(awarder)
+
+	view, err := svc.VerifyPurchase(context.Background(), verifyUserID, verifySupportInput(entity.SupportProduct19K, "token-support"))
+	if err != nil {
+		t.Fatalf("VerifyPurchase: %v", err)
+	}
+
+	contribution, ok := repo.support[supportKey(entity.ProviderPlayStore, "GPA.SUPPORT")]
+	if !ok {
+		t.Fatalf("contribution not recorded; support = %v", repo.support)
+	}
+	if contribution.UserID != verifyUserID || contribution.ProductID != entity.SupportProduct19K {
+		t.Errorf("contribution = %+v", contribution)
+	}
+	if contribution.State != entity.SupportConsumed {
+		t.Errorf("state = %q, want consumed", contribution.State)
+	}
+
+	if client.consumeCalls != 1 {
+		t.Errorf("consume calls = %d, want 1", client.consumeCalls)
+	}
+	if client.lastConsume.ProductID != entity.SupportProduct19K {
+		t.Errorf("consumed product = %q", client.lastConsume.ProductID)
+	}
+
+	if len(repo.latestSubs) != 0 || len(repo.upsertCalled) != 0 {
+		t.Errorf("support must not write a subscription: %+v %+v", repo.latestSubs, repo.upsertCalled)
+	}
+	if view.Tier != entity.TierFree {
+		t.Errorf("tier = %q, want free", view.Tier)
+	}
+	if len(view.NewlyUnlocked) != 1 || view.NewlyUnlocked[0] != "supporter_qurafy" {
+		t.Errorf("newlyUnlocked = %v, want [supporter_qurafy]", view.NewlyUnlocked)
+	}
+}
+
+func TestVerifySupport_SameTokenTwiceIsIdempotent(t *testing.T) {
+	repo := newMemorySubRepo()
+	client := &fakeStoreClient{receipt: supportReceipt(entity.SupportProduct19K, "GPA.SUPPORT", "token-support")}
+	awarder := &fakeAwarder{inserted: true}
+	svc := newVerifyService(repo, client, "play_store").WithTrophyAwarder(awarder)
+
+	for i := 0; i < 2; i++ {
+		if _, err := svc.VerifyPurchase(context.Background(), verifyUserID, verifySupportInput(entity.SupportProduct19K, "token-support")); err != nil {
+			t.Fatalf("VerifyPurchase %d: %v", i+1, err)
+		}
+	}
+
+	if len(repo.support) != 1 {
+		t.Errorf("contributions = %d, want 1", len(repo.support))
+	}
+	if client.consumeCalls != 1 {
+		t.Errorf("consume calls = %d, want 1 (a consumed purchase is not consumed again)", client.consumeCalls)
+	}
+	if len(awarder.pending[verifyUserID]) != 1 {
+		t.Errorf("stored badges = %v, want one supporter_qurafy", awarder.pending[verifyUserID])
+	}
+}
+
+func TestVerifySupport_SecondSupportDoesNotCelebrateAgain(t *testing.T) {
+	ctx := context.Background()
+	repo := newMemorySubRepo()
+	client := &fakeStoreClient{receipt: supportReceipt(entity.SupportProduct19K, "GPA.SUPPORT1", "token-1")}
+	awarder := &fakeAwarder{inserted: true}
+	svc := newVerifyService(repo, client, "play_store").WithTrophyAwarder(awarder)
+
+	if _, err := svc.VerifyPurchase(ctx, verifyUserID, verifySupportInput(entity.SupportProduct19K, "token-1")); err != nil {
+		t.Fatalf("first VerifyPurchase: %v", err)
+	}
+	if err := svc.AcknowledgeEntitlements(ctx, verifyUserID, []string{"supporter_qurafy"}); err != nil {
+		t.Fatalf("acknowledge: %v", err)
+	}
+
+	client.receipt = supportReceipt(entity.SupportProduct39K, "GPA.SUPPORT2", "token-2")
+	view, err := svc.VerifyPurchase(ctx, verifyUserID, verifySupportInput(entity.SupportProduct39K, "token-2"))
+	if err != nil {
+		t.Fatalf("second VerifyPurchase: %v", err)
+	}
+
+	if len(repo.support) != 2 {
+		t.Errorf("contributions = %d, want 2", len(repo.support))
+	}
+	if len(view.NewlyUnlocked) != 0 {
+		t.Errorf("newlyUnlocked = %v, want empty for a repeat supporter", view.NewlyUnlocked)
+	}
+}
+
+func TestVerifySupport_ConsumeFailureDoesNotFailVerifyAndRetries(t *testing.T) {
+	ctx := context.Background()
+	repo := newMemorySubRepo()
+	client := &fakeStoreClient{
+		receipt:    supportReceipt(entity.SupportProduct79K, "GPA.SUPPORT", "token-support"),
+		consumeErr: errors.New("play is down"),
+	}
+	svc := newVerifyService(repo, client, "play_store")
+
+	if _, err := svc.VerifyPurchase(ctx, verifyUserID, verifySupportInput(entity.SupportProduct79K, "token-support")); err != nil {
+		t.Fatalf("verify must succeed even when consume fails: %v", err)
+	}
+
+	contribution := repo.support[supportKey(entity.ProviderPlayStore, "GPA.SUPPORT")]
+	if contribution.State != entity.SupportVerified {
+		t.Errorf("state = %q, want verified", contribution.State)
+	}
+	if contribution.ConsumeAttempts != 1 {
+		t.Errorf("consume attempts = %d, want 1", contribution.ConsumeAttempts)
+	}
+
+	// The next verify retries the consume.
+	client.consumeErr = nil
+	if _, err := svc.VerifyPurchase(ctx, verifyUserID, verifySupportInput(entity.SupportProduct79K, "token-support")); err != nil {
+		t.Fatalf("retry verify: %v", err)
+	}
+
+	contribution = repo.support[supportKey(entity.ProviderPlayStore, "GPA.SUPPORT")]
+	if contribution.State != entity.SupportConsumed {
+		t.Errorf("state after retry = %q, want consumed", contribution.State)
+	}
+	// One failed attempt plus the successful one.
+	if contribution.ConsumeAttempts != 2 {
+		t.Errorf("consume attempts after success = %d, want 2", contribution.ConsumeAttempts)
+	}
+}
+
+func TestVerifySupport_RefusesPurchaseOwnedByAnotherUser(t *testing.T) {
+	repo := newMemorySubRepo()
+	repo.support[supportKey(entity.ProviderPlayStore, "GPA.SUPPORT")] = entity.SupportContribution{
+		UserID:        "user-a",
+		Provider:      entity.ProviderPlayStore,
+		ProviderSubID: "GPA.SUPPORT",
+		ProductID:     entity.SupportProduct19K,
+		State:         entity.SupportConsumed,
+	}
+	awarder := &fakeAwarder{inserted: true}
+	svc := newVerifyService(repo, &fakeStoreClient{
+		receipt: supportReceipt(entity.SupportProduct19K, "GPA.SUPPORT", "token-support"),
+	}, "play_store").WithTrophyAwarder(awarder)
+
+	_, err := svc.VerifyPurchase(context.Background(), verifyUserID, verifySupportInput(entity.SupportProduct19K, "token-support"))
+	if got := errorCode(err); got != "PURCHASE_ALREADY_LINKED" {
+		t.Fatalf("error code = %q, want PURCHASE_ALREADY_LINKED", got)
+	}
+	if stored := repo.support[supportKey(entity.ProviderPlayStore, "GPA.SUPPORT")]; stored.UserID != "user-a" {
+		t.Errorf("contribution moved to %q", stored.UserID)
+	}
+	if awarder.calls != 0 {
+		t.Errorf("badge awarded on a rejected support verify: calls = %d", awarder.calls)
+	}
+}
+
+func TestProcessWebhookEvent_SupportPurchaseRetriesConsumeWithoutEntitlementChange(t *testing.T) {
+	ctx := context.Background()
+	repo := newMemorySubRepo()
+	repo.support[supportKey(entity.ProviderPlayStore, "token-support")] = entity.SupportContribution{
+		UserID:        verifyUserID,
+		Provider:      entity.ProviderPlayStore,
+		ProviderSubID: "token-support",
+		ProductID:     entity.SupportProduct19K,
+		State:         entity.SupportVerified,
+	}
+	client := &fakeStoreClient{}
+	svc := newWebhookService(repo, nil, false).WithStoreClients(map[string]iap.StoreClient{
+		iap.ProviderPlayStore: client,
+	})
+
+	raw := json.RawMessage(`{"providerSubId":"token-support","productId":"qurafy_support_19k","productType":2}`)
+	if err := svc.ProcessWebhookEvent(ctx, "play_store", "evt-support", "purchase", raw); err != nil {
+		t.Fatalf("ProcessWebhookEvent: %v", err)
+	}
+
+	if client.consumeCalls != 1 {
+		t.Errorf("consume calls = %d, want the RTDN retry", client.consumeCalls)
+	}
+	if contribution := repo.support[supportKey(entity.ProviderPlayStore, "token-support")]; contribution.State != entity.SupportConsumed {
+		t.Errorf("state = %q, want consumed", contribution.State)
+	}
+	if len(repo.latestSubs) != 0 {
+		t.Errorf("support RTDN must not write a subscription: %+v", repo.latestSubs)
+	}
+}
+
+func TestProcessWebhookEvent_SupportRefundKeepsBadgeAndPro(t *testing.T) {
+	ctx := context.Background()
+	repo := newMemorySubRepo()
+	key := supportKey(entity.ProviderPlayStore, "token-support")
+	repo.support[key] = entity.SupportContribution{
+		UserID:        verifyUserID,
+		Provider:      entity.ProviderPlayStore,
+		ProviderSubID: "token-support",
+		ProductID:     entity.SupportProduct19K,
+		State:         entity.SupportConsumed,
+	}
+	awarder := &fakeAwarder{inserted: true, pending: map[string][]string{
+		verifyUserID: {"supporter_qurafy"},
+	}}
+	svc := newWebhookService(repo, nil, false).WithTrophyAwarder(awarder)
+
+	raw := json.RawMessage(`{"providerSubId":"token-support","productType":2}`)
+	if err := svc.ProcessWebhookEvent(ctx, "play_store", "evt-support-refund", "refunded", raw); err != nil {
+		t.Fatalf("ProcessWebhookEvent: %v", err)
+	}
+
+	if contribution := repo.support[key]; contribution.State != entity.SupportRefunded {
+		t.Errorf("state = %q, want refunded", contribution.State)
+	}
+	if len(awarder.pending[verifyUserID]) != 1 {
+		t.Errorf("badge was taken back: %v", awarder.pending[verifyUserID])
+	}
+	if len(repo.latestSubs) != 0 {
+		t.Errorf("support refund must not touch subscriptions: %+v", repo.latestSubs)
+	}
+}

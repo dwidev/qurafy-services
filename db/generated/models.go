@@ -489,6 +489,18 @@ type SubscriptionEvent struct {
 	ProcessedAt pgtype.Timestamptz
 }
 
+type SupportContribution struct {
+	ID              pgtype.UUID
+	UserID          pgtype.UUID
+	Provider        string
+	ProviderSubID   string
+	ProductID       string
+	State           string
+	ConsumeAttempts int32
+	CreatedAt       pgtype.Timestamptz
+	UpdatedAt       pgtype.Timestamptz
+}
+
 type Surah struct {
 	ID              int16
 	NameArabic      string
