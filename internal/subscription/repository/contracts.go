@@ -54,8 +54,9 @@ type Repository interface {
 	// MarkSupportContributionConsumed records a successful store consume.
 	MarkSupportContributionConsumed(ctx context.Context, provider entity.Provider, providerSubID string) error
 
-	// RecordSupportConsumeAttempt counts a failed consume so the retry is visible.
-	RecordSupportConsumeAttempt(ctx context.Context, provider entity.Provider, providerSubID string) error
+	// RecordSupportConsumeAttempt counts a failed consume and returns the new
+	// attempt count, so the log line can show how many retries already happened.
+	RecordSupportConsumeAttempt(ctx context.Context, provider entity.Provider, providerSubID string) (int, error)
 
 	// MarkSupportContributionRefunded records a voided support purchase.
 	MarkSupportContributionRefunded(ctx context.Context, provider entity.Provider, providerSubID string) error

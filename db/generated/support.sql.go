@@ -79,13 +79,14 @@ func (q *Queries) MarkSupportContributionRefunded(ctx context.Context, arg MarkS
 	return err
 }
 
-const recordSupportConsumeAttempt = `-- name: RecordSupportConsumeAttempt :exec
+const recordSupportConsumeAttempt = `-- name: RecordSupportConsumeAttempt :one
 UPDATE support_contributions
 SET consume_attempts = consume_attempts + 1,
     updated_at = now()
 WHERE provider = $1
   AND provider_sub_id = $2
   AND state = 'verified'
+RETURNING consume_attempts
 `
 
 type RecordSupportConsumeAttemptParams struct {
@@ -93,9 +94,11 @@ type RecordSupportConsumeAttemptParams struct {
 	ProviderSubID string
 }
 
-func (q *Queries) RecordSupportConsumeAttempt(ctx context.Context, arg RecordSupportConsumeAttemptParams) error {
-	_, err := q.db.Exec(ctx, recordSupportConsumeAttempt, arg.Provider, arg.ProviderSubID)
-	return err
+func (q *Queries) RecordSupportConsumeAttempt(ctx context.Context, arg RecordSupportConsumeAttemptParams) (int32, error) {
+	row := q.db.QueryRow(ctx, recordSupportConsumeAttempt, arg.Provider, arg.ProviderSubID)
+	var consume_attempts int32
+	err := row.Scan(&consume_attempts)
+	return consume_attempts, err
 }
 
 const upsertSupportContribution = `-- name: UpsertSupportContribution :one

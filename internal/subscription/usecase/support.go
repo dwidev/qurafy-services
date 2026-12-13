@@ -135,11 +135,38 @@ func (s *Service) consumeSupport(ctx context.Context, provider entity.Provider, 
 		return
 	}
 
-	s.logger.WarnContext(ctx, "support consume failed; will retry", "provider", provider, "product_id", productID)
-
-	if recordErr := s.subscriptions.RecordSupportConsumeAttempt(ctx, provider, token); recordErr != nil {
+	attempts, recordErr := s.subscriptions.RecordSupportConsumeAttempt(ctx, provider, token)
+	if recordErr != nil {
 		s.logger.WarnContext(ctx, "could not record support consume attempt", "provider", provider, "error", recordErr)
 	}
+
+	attrs := []any{
+		"provider", provider,
+		"product_id", productID,
+		"error", err,
+		"consume_attempts", attempts,
+	}
+	// The store's status and body are what tell a transient outage from a token
+	// the store rejects; without them the retry line is blind.
+	if status, body, ok := iap.PlayErrorDetails(err); ok {
+		attrs = append(attrs, "http_status", status, "response_body", truncateStoreBody(body))
+	}
+
+	s.logger.WarnContext(ctx, "support consume failed; will retry", attrs...)
+}
+
+// truncateStoreBody keeps a store response short enough for a log line without
+// cutting a UTF-8 rune in half.
+func truncateStoreBody(body string) string {
+	const max = 256
+
+	body = strings.TrimSpace(body)
+	runes := []rune(body)
+	if len(runes) <= max {
+		return body
+	}
+
+	return string(runes[:max]) + "..."
 }
 
 // isSupportNotification reports whether a delivery concerns a support purchase.

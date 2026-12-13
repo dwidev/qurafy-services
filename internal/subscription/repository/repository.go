@@ -251,11 +251,21 @@ func (r *subscriptionRepository) MarkSupportContributionConsumed(ctx context.Con
 	})
 }
 
-func (r *subscriptionRepository) RecordSupportConsumeAttempt(ctx context.Context, provider entity.Provider, providerSubID string) error {
-	return generated.New(r.pool).RecordSupportConsumeAttempt(ctx, generated.RecordSupportConsumeAttemptParams{
+func (r *subscriptionRepository) RecordSupportConsumeAttempt(ctx context.Context, provider entity.Provider, providerSubID string) (int, error) {
+	attempts, err := generated.New(r.pool).RecordSupportConsumeAttempt(ctx, generated.RecordSupportConsumeAttemptParams{
 		Provider:      string(provider),
 		ProviderSubID: providerSubID,
 	})
+	if err != nil {
+		if isNoRows(err) {
+			// The row moved on (consumed/refunded): there is no attempt to count.
+			return 0, nil
+		}
+
+		return 0, err
+	}
+
+	return int(attempts), nil
 }
 
 func (r *subscriptionRepository) MarkSupportContributionRefunded(ctx context.Context, provider entity.Provider, providerSubID string) error {

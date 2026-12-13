@@ -400,6 +400,17 @@ func isAlreadyConsumed(err error) bool {
 		strings.Contains(body, "purchasealreadyconsumed")
 }
 
+// PlayErrorDetails exposes the status and raw body a Play request error carries,
+// so a caller can log why a call failed without parsing the formatted message.
+func PlayErrorDetails(err error) (status int, body string, ok bool) {
+	var requestErr *playRequestError
+	if !errors.As(err, &requestErr) {
+		return 0, "", false
+	}
+
+	return requestErr.Status, requestErr.Body, true
+}
+
 func (c *PlayClient) getJSON(ctx context.Context, endpoint string, target any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {

@@ -1718,15 +1718,15 @@ func (m *memorySubRepo) MarkSupportContributionConsumed(_ context.Context, provi
 	return nil
 }
 
-func (m *memorySubRepo) RecordSupportConsumeAttempt(_ context.Context, provider entity.Provider, providerSubID string) error {
+func (m *memorySubRepo) RecordSupportConsumeAttempt(_ context.Context, provider entity.Provider, providerSubID string) (int, error) {
 	key := supportKey(provider, providerSubID)
 	contribution, ok := m.support[key]
 	if !ok || contribution.State != entity.SupportVerified {
-		return nil
+		return 0, nil
 	}
 	contribution.ConsumeAttempts++
 	m.support[key] = contribution
-	return nil
+	return contribution.ConsumeAttempts, nil
 }
 
 func (m *memorySubRepo) MarkSupportContributionRefunded(_ context.Context, provider entity.Provider, providerSubID string) error {

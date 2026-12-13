@@ -23,13 +23,14 @@ WHERE provider = $1
   AND provider_sub_id = $2
   AND state = 'verified';
 
--- name: RecordSupportConsumeAttempt :exec
+-- name: RecordSupportConsumeAttempt :one
 UPDATE support_contributions
 SET consume_attempts = consume_attempts + 1,
     updated_at = now()
 WHERE provider = $1
   AND provider_sub_id = $2
-  AND state = 'verified';
+  AND state = 'verified'
+RETURNING consume_attempts;
 
 -- name: MarkSupportContributionRefunded :exec
 -- The badge stays: support is a gift, and a refund does not un-thank the reader.
