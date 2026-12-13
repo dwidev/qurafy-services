@@ -44,6 +44,22 @@ type Repository interface {
 	// restore call is worth making.
 	HasPurchases(ctx context.Context, userID string) (bool, error)
 
+	// UpsertSupportContribution records a Dukungan Qurafy purchase once. It
+	// refuses to move the purchase to another reader.
+	UpsertSupportContribution(ctx context.Context, contribution entity.SupportContribution) (entity.SupportContribution, error)
+
+	// FindSupportContribution looks up a support purchase by its store identity.
+	FindSupportContribution(ctx context.Context, provider entity.Provider, providerSubID string) (entity.SupportContribution, bool, error)
+
+	// MarkSupportContributionConsumed records a successful store consume.
+	MarkSupportContributionConsumed(ctx context.Context, provider entity.Provider, providerSubID string) error
+
+	// RecordSupportConsumeAttempt counts a failed consume so the retry is visible.
+	RecordSupportConsumeAttempt(ctx context.Context, provider entity.Provider, providerSubID string) error
+
+	// MarkSupportContributionRefunded records a voided support purchase.
+	MarkSupportContributionRefunded(ctx context.Context, provider entity.Provider, providerSubID string) error
+
 	// InsertEvent records an external event id exactly once and reports whether
 	// it was new. A duplicate is not an error: it is how webhook replay is
 	// absorbed.

@@ -98,4 +98,7 @@ type StoreClient interface {
 	// VerifyReceipt verifies the purchase with the store and returns its
 	// canonical state, or ErrReceiptInvalid / ErrStoreUnavailable.
 	VerifyReceipt(ctx context.Context, query ReceiptQuery) (Receipt, error)
+	// ConsumeProduct marks a consumable one-time product as used, so the reader
+	// can buy it again. A failure is not fatal: the caller retries later.
+	ConsumeProduct(ctx context.Context, query ReceiptQuery) error
 }

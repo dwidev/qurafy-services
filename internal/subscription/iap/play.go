@@ -322,6 +322,19 @@ func (c *PlayClient) acknowledgeProduct(ctx context.Context, purchaseToken, prod
 	return c.postNoBody(ctx, endpoint)
 }
 
+// ConsumeProduct marks a consumable one-time purchase as used, which is what
+// lets the reader buy the same support SKU again.
+func (c *PlayClient) ConsumeProduct(ctx context.Context, query ReceiptQuery) error {
+	if strings.TrimSpace(query.PurchaseToken) == "" {
+		return fmt.Errorf("%w: purchase token is required", ErrReceiptInvalid)
+	}
+
+	endpoint := fmt.Sprintf("%s/applications/%s/purchases/products/%s/tokens/%s:consume",
+		c.baseURL, url.PathEscape(c.packageName), url.PathEscape(query.ProductID), url.PathEscape(query.PurchaseToken))
+
+	return c.postNoBody(ctx, endpoint)
+}
+
 func (c *PlayClient) postNoBody(ctx context.Context, endpoint string) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, nil)
 	if err != nil {
@@ -339,7 +352,7 @@ func (c *PlayClient) postNoBody(ctx context.Context, endpoint string) error {
 	}
 
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
-	return fmt.Errorf("acknowledge status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	return fmt.Errorf("play request status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
 }
 
 func (c *PlayClient) getJSON(ctx context.Context, endpoint string, target any) error {

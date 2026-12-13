@@ -180,3 +180,35 @@ func TestLifetimeIsNotInThePaywallCatalogue(t *testing.T) {
 		}
 	}
 }
+
+// Support SKUs are accepted by verify but never offered on the paywall.
+func TestSupportProductsAreKnownButNotInPaywall(t *testing.T) {
+	skus := []string{
+		entity.SupportProduct19K,
+		entity.SupportProduct39K,
+		entity.SupportProduct79K,
+		entity.SupportProduct149K,
+		entity.SupportProduct299K,
+		entity.SupportProduct499K,
+	}
+
+	for _, sku := range skus {
+		if !entity.IsSupportProduct(sku) {
+			t.Errorf("%q is not classified as support", sku)
+		}
+		if !entity.IsOneTimeProduct(sku) {
+			t.Errorf("%q must use the one-time product path", sku)
+		}
+		if !entity.KnownProductID(sku) {
+			t.Errorf("%q must be accepted by verify", sku)
+		}
+	}
+
+	for _, plan := range usecase.New(nil, nil, nil).ListPlans() {
+		for provider, productID := range plan.ProductIDs {
+			if entity.IsSupportProduct(productID) {
+				t.Errorf("support SKU leaked into plan %q for %s", plan.ID, provider)
+			}
+		}
+	}
+}

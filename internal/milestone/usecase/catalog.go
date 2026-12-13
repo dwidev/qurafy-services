@@ -59,6 +59,9 @@ var catalog = []badge{
 	{code: "dawn_guard", family: "special"},
 	{code: "night_guard", family: "special"},
 	{code: "ramadan_presence_2027", family: "special"},
+	// Awarded by the subscription domain on the first Dukungan Qurafy purchase,
+	// not by a reading event. Listed here so applyTrophies accepts the code.
+	{code: "supporter_qurafy", family: "special"},
 	// Awarded by the subscription domain after the first paid period, not by a
 	// reading event. Listed here so applyTrophies accepts and stores the code.
 	{code: "first_pro_member", family: "special"},

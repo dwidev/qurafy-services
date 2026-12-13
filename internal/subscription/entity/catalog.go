@@ -64,11 +64,47 @@ const (
 // catalogue, so KnownProductID must accept them without Catalog listing them.
 var oneTimeProductIDs = []string{PlayProductLifetime}
 
+// Support SKUs ("Dukungan Qurafy") are consumable one-time products. They buy a
+// thank-you badge, never Pro, so they are absent from Catalog() too.
+const (
+	SupportProduct19K  = "qurafy_support_19k"
+	SupportProduct39K  = "qurafy_support_39k"
+	SupportProduct79K  = "qurafy_support_79k"
+	SupportProduct149K = "qurafy_support_149k"
+	SupportProduct299K = "qurafy_support_299k"
+	SupportProduct499K = "qurafy_support_499k"
+)
+
+var supportProductIDs = []string{
+	SupportProduct19K,
+	SupportProduct39K,
+	SupportProduct79K,
+	SupportProduct149K,
+	SupportProduct299K,
+	SupportProduct499K,
+}
+
+// IsSupportProduct reports whether a SKU is a Dukungan Qurafy purchase.
+func IsSupportProduct(productID string) bool {
+	productID = strings.TrimSpace(productID)
+	for _, sku := range supportProductIDs {
+		if sku == productID {
+			return true
+		}
+	}
+
+	return false
+}
+
 // IsOneTimeProduct reports whether a SKU is bought once instead of renewed. The
 // store call and the cancellation path differ for these, so the distinction is
 // made from the catalogue rather than from a client hint.
 func IsOneTimeProduct(productID string) bool {
 	productID = strings.TrimSpace(productID)
+	if IsSupportProduct(productID) {
+		return true
+	}
+
 	for _, sku := range oneTimeProductIDs {
 		if sku == productID {
 			return true

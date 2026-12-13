@@ -528,6 +528,22 @@ CREATE TABLE IF NOT EXISTS iap_verifications (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_iap_verifications_transaction
     ON iap_verifications (provider, transaction_id, environment);
 
+CREATE TABLE IF NOT EXISTS support_contributions (
+    id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id          UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    provider         TEXT NOT NULL,
+    provider_sub_id  TEXT NOT NULL,
+    product_id       TEXT NOT NULL,
+    state            TEXT NOT NULL DEFAULT 'verified' CHECK (state IN ('verified', 'consumed', 'refunded')),
+    consume_attempts INTEGER NOT NULL DEFAULT 0 CHECK (consume_attempts >= 0),
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT uq_support_contributions_provider_sub UNIQUE (provider, provider_sub_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_support_contributions_user
+    ON support_contributions(user_id, created_at DESC);
+
 CREATE INDEX IF NOT EXISTS idx_iap_verifications_user
     ON iap_verifications (user_id, created_at DESC);
 

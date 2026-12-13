@@ -490,3 +490,23 @@ func TestHandler_Webhook_BrokenBodyIsRejected(t *testing.T) {
 		t.Errorf("a broken body must not record an event: %v", repo.events)
 	}
 }
+
+func (m *memorySubRepo) UpsertSupportContribution(_ context.Context, contribution subscriptionEntity.SupportContribution) (subscriptionEntity.SupportContribution, error) {
+	return contribution, nil
+}
+
+func (m *memorySubRepo) FindSupportContribution(context.Context, subscriptionEntity.Provider, string) (subscriptionEntity.SupportContribution, bool, error) {
+	return subscriptionEntity.SupportContribution{}, false, nil
+}
+
+func (m *memorySubRepo) MarkSupportContributionConsumed(context.Context, subscriptionEntity.Provider, string) error {
+	return nil
+}
+
+func (m *memorySubRepo) RecordSupportConsumeAttempt(context.Context, subscriptionEntity.Provider, string) error {
+	return nil
+}
+
+func (m *memorySubRepo) MarkSupportContributionRefunded(context.Context, subscriptionEntity.Provider, string) error {
+	return nil
+}

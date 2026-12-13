@@ -33,6 +33,7 @@ type memorySubRepo struct {
 	events        map[string]entity.SubscriptionEvent
 	upsertCalled  []entity.Subscription
 	verifications map[string]entity.IAPVerification
+	support       map[string]entity.SupportContribution
 	// hasPurchasesErr lets a test prove the snapshot survives a failed lookup.
 	hasPurchasesErr error
 }
@@ -43,6 +44,7 @@ func newMemorySubRepo() *memorySubRepo {
 		latestSubs:    make(map[string]entity.Subscription),
 		events:        make(map[string]entity.SubscriptionEvent),
 		verifications: make(map[string]entity.IAPVerification),
+		support:       make(map[string]entity.SupportContribution),
 	}
 }
 
@@ -1677,4 +1679,63 @@ func TestProcessWebhookEvent_NormalRenewalStillApplies(t *testing.T) {
 	if stored := repo.latestSubs["user-1"]; stored.Status != entity.StatusActive {
 		t.Errorf("status = %q, want active", stored.Status)
 	}
+}
+
+func supportKey(provider entity.Provider, providerSubID string) string {
+	return string(provider) + "|" + providerSubID
+}
+
+func (m *memorySubRepo) UpsertSupportContribution(_ context.Context, contribution entity.SupportContribution) (entity.SupportContribution, error) {
+	key := supportKey(contribution.Provider, contribution.ProviderSubID)
+	if existing, ok := m.support[key]; ok {
+		if existing.UserID != contribution.UserID {
+			return entity.SupportContribution{}, entity.ErrSupportOwnedByOther
+		}
+		return existing, nil
+	}
+
+	contribution.ID = "support-" + contribution.ProviderSubID
+	contribution.State = entity.SupportVerified
+	m.support[key] = contribution
+
+	return contribution, nil
+}
+
+func (m *memorySubRepo) FindSupportContribution(_ context.Context, provider entity.Provider, providerSubID string) (entity.SupportContribution, bool, error) {
+	contribution, ok := m.support[supportKey(provider, providerSubID)]
+	return contribution, ok, nil
+}
+
+func (m *memorySubRepo) MarkSupportContributionConsumed(_ context.Context, provider entity.Provider, providerSubID string) error {
+	key := supportKey(provider, providerSubID)
+	contribution, ok := m.support[key]
+	if !ok || contribution.State != entity.SupportVerified {
+		return nil
+	}
+	contribution.State = entity.SupportConsumed
+	contribution.ConsumeAttempts++
+	m.support[key] = contribution
+	return nil
+}
+
+func (m *memorySubRepo) RecordSupportConsumeAttempt(_ context.Context, provider entity.Provider, providerSubID string) error {
+	key := supportKey(provider, providerSubID)
+	contribution, ok := m.support[key]
+	if !ok || contribution.State != entity.SupportVerified {
+		return nil
+	}
+	contribution.ConsumeAttempts++
+	m.support[key] = contribution
+	return nil
+}
+
+func (m *memorySubRepo) MarkSupportContributionRefunded(_ context.Context, provider entity.Provider, providerSubID string) error {
+	key := supportKey(provider, providerSubID)
+	contribution, ok := m.support[key]
+	if !ok {
+		return nil
+	}
+	contribution.State = entity.SupportRefunded
+	m.support[key] = contribution
+	return nil
 }

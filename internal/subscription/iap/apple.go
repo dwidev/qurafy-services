@@ -314,3 +314,9 @@ func firstNonEmpty(values ...string) string {
 	}
 	return ""
 }
+
+// ConsumeProduct is not supported here: the App Store has no server-side
+// consume in this flow, and Dukungan Qurafy SKUs are Play products.
+func (c *AppleClient) ConsumeProduct(context.Context, ReceiptQuery) error {
+	return fmt.Errorf("app_store does not support consuming products")
+}
