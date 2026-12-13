@@ -376,6 +376,17 @@ func (e *playRequestError) Error() string {
 // isAlreadyConsumed reports Play's refusal when the product was consumed before
 // (the in-app purchase SDK auto-consumes by default). That is the end state we
 // want, not a failure to retry forever.
+//
+// Play does not say so: a consumed one-time product answers HTTP 400 with the
+// generic body
+//
+//	{"error":{"code":400,"message":"Invalid Value","errors":[{"reason":"invalid"}]}}
+//
+// The same body is also used for a token the store does not recognise, so the
+// match is only safe where the token was just proven valid: verify has just had
+// a 200 from purchases.products.get for it, and the RTDN retry only runs for a
+// contribution recorded from such a verify. Checking consumptionState cannot
+// help — GET on a consumed one-time product also answers 400 "Invalid Value".
 func isAlreadyConsumed(err error) bool {
 	var requestErr *playRequestError
 	if !errors.As(err, &requestErr) || requestErr.Status != http.StatusBadRequest {
@@ -383,7 +394,8 @@ func isAlreadyConsumed(err error) bool {
 	}
 
 	body := strings.ToLower(requestErr.Body)
-	return strings.Contains(body, "already been consumed") ||
+	return strings.Contains(body, "invalid value") ||
+		strings.Contains(body, "already been consumed") ||
 		strings.Contains(body, "already consumed") ||
 		strings.Contains(body, "purchasealreadyconsumed")
 }
