@@ -19,9 +19,13 @@ const supporterBadgeCode = "supporter_qurafy"
 // the badge and consumes the product at the store. It never writes a
 // subscription: support does not change the reader's tier.
 func (s *Service) verifySupport(ctx context.Context, userID, provider string, receipt iap.Receipt) (entity.EntitlementsView, error) {
-	token := ""
-	if storeID := providerSubID(receipt); storeID != nil {
-		token = *storeID
+	// One support purchase is identified by the Play purchase token: consume,
+	// RTDN, and the retry path all use it. The order id (TransactionID) is
+	// optional in the client request, so using it here would split one purchase
+	// into two rows when a later verify carries it.
+	token := strings.TrimSpace(receipt.PurchaseToken)
+	if token == "" {
+		token = strings.TrimSpace(receipt.TransactionID)
 	}
 	if token == "" {
 		return freeEntitlements(), apperror.WithMessage(apperror.ErrInvalidRequest, "purchase token is required")
