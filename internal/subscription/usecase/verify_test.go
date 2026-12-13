@@ -327,12 +327,13 @@ func TestVerifyPurchase_ExpiresLinkedUpgradeToken(t *testing.T) {
 // fakeAwarder records badge awards so the test can assert what billing asked
 // the milestone domain to store.
 type fakeAwarder struct {
-	calls    int
-	userID   string
-	code     string
-	inserted bool
-	pending  map[string][]string
-	awarded  map[string]map[string]bool
+	calls     int
+	userID    string
+	code      string
+	inserted  bool
+	pending   map[string][]string
+	awarded   map[string]map[string]bool
+	revokeErr error
 }
 
 func (f *fakeAwarder) AwardSpecial(_ context.Context, userID, code string) (bool, error) {
@@ -364,6 +365,34 @@ func (f *fakeAwarder) AwardSpecial(_ context.Context, userID, code string) (bool
 
 func (f *fakeAwarder) PendingSpecial(_ context.Context, userID string) ([]string, error) {
 	return f.pending[userID], nil
+}
+
+// RevokeSpecial mirrors the store: the badge disappears from both the shelf and
+// the pending set.
+func (f *fakeAwarder) RevokeSpecial(_ context.Context, userID, code string) (bool, error) {
+	if f.revokeErr != nil {
+		return false, f.revokeErr
+	}
+
+	removed := false
+	if f.awarded != nil && f.awarded[userID][code] {
+		delete(f.awarded[userID], code)
+		removed = true
+	}
+
+	if f.pending != nil {
+		kept := make([]string, 0, len(f.pending[userID]))
+		for _, existing := range f.pending[userID] {
+			if existing == code {
+				removed = true
+				continue
+			}
+			kept = append(kept, existing)
+		}
+		f.pending[userID] = kept
+	}
+
+	return removed, nil
 }
 
 func (f *fakeAwarder) AcknowledgeSpecial(_ context.Context, userID string, codes []string) error {
@@ -993,4 +1022,8 @@ func TestVerifyPurchase_OwnerCanVerifyAgain(t *testing.T) {
 	if view.Tier != entity.TierPro {
 		t.Errorf("tier = %q, want pro", view.Tier)
 	}
+}
+
+func (f *pendingAwarder) RevokeSpecial(_ context.Context, userID, code string) (bool, error) {
+	return false, nil
 }

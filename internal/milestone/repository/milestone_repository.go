@@ -237,6 +237,23 @@ func (r *milestoneRepository) AddTrophy(ctx context.Context, tx database.Tx, use
 	return rows > 0, nil
 }
 
+func (r *milestoneRepository) DeleteTrophy(ctx context.Context, tx database.Tx, userID, code string) (bool, error) {
+	id, err := parseUUID(userID)
+	if err != nil {
+		return false, err
+	}
+
+	rows, err := generated.New(tx.PgxTx()).DeleteMilestoneTrophy(ctx, generated.DeleteMilestoneTrophyParams{
+		UserID: id,
+		Code:   code,
+	})
+	if err != nil {
+		return false, err
+	}
+
+	return rows > 0, nil
+}
+
 func (r *milestoneRepository) ListPendingTrophies(ctx context.Context, tx database.Tx, userID string) ([]string, error) {
 	id, err := parseUUID(userID)
 	if err != nil {

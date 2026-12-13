@@ -11,6 +11,22 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countActiveSupportContributions = `-- name: CountActiveSupportContributions :one
+SELECT COUNT(*)
+FROM support_contributions
+WHERE user_id = $1
+  AND state <> 'refunded'
+`
+
+// A contribution stops counting once it is refunded; the badge is only kept
+// for readers who still have at least one that was not refunded.
+func (q *Queries) CountActiveSupportContributions(ctx context.Context, userID pgtype.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countActiveSupportContributions, userID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const findSupportContribution = `-- name: FindSupportContribution :one
 SELECT id, user_id, provider, provider_sub_id, product_id, state, consume_attempts, created_at, updated_at
 FROM support_contributions
@@ -73,7 +89,9 @@ type MarkSupportContributionRefundedParams struct {
 	ProviderSubID string
 }
 
-// The badge stays: support is a gift, and a refund does not un-thank the reader.
+// The badge is revoked once the reader has no contribution left that was not
+// refunded; while any other contribution remains, it stays. A later valid
+// support awards it again.
 func (q *Queries) MarkSupportContributionRefunded(ctx context.Context, arg MarkSupportContributionRefundedParams) error {
 	_, err := q.db.Exec(ctx, markSupportContributionRefunded, arg.Provider, arg.ProviderSubID)
 	return err

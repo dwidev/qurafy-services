@@ -33,9 +33,19 @@ WHERE provider = $1
 RETURNING consume_attempts;
 
 -- name: MarkSupportContributionRefunded :exec
--- The badge stays: support is a gift, and a refund does not un-thank the reader.
+-- The badge is revoked once the reader has no contribution left that was not
+-- refunded; while any other contribution remains, it stays. A later valid
+-- support awards it again.
 UPDATE support_contributions
 SET state = 'refunded',
     updated_at = now()
 WHERE provider = $1
   AND provider_sub_id = $2;
+
+-- name: CountActiveSupportContributions :one
+-- A contribution stops counting once it is refunded; the badge is only kept
+-- for readers who still have at least one that was not refunded.
+SELECT COUNT(*)
+FROM support_contributions
+WHERE user_id = $1
+  AND state <> 'refunded';

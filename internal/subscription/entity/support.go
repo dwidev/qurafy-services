@@ -18,7 +18,9 @@ const (
 	SupportVerified SupportState = "verified"
 	// SupportConsumed means the store accepted the consume call.
 	SupportConsumed SupportState = "consumed"
-	// SupportRefunded means Play voided the purchase. The badge stays.
+	// SupportRefunded means Play voided the purchase. If it was the reader's last
+	// contribution that was not refunded, the supporter badge is revoked; a later
+	// valid support awards it again.
 	SupportRefunded SupportState = "refunded"
 )
 

@@ -288,3 +288,17 @@ func mapSupportContribution(row generated.SupportContribution) entity.SupportCon
 		UpdatedAt:       row.UpdatedAt.Time,
 	}
 }
+
+func (r *subscriptionRepository) CountActiveSupportContributions(ctx context.Context, userID string) (int, error) {
+	parsed, err := parseUUID(userID)
+	if err != nil {
+		return 0, err
+	}
+
+	count, err := generated.New(r.pool).CountActiveSupportContributions(ctx, parsed)
+	if err != nil {
+		return 0, err
+	}
+
+	return int(count), nil
+}

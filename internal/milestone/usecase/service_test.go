@@ -76,3 +76,33 @@ func TestPendingSpecialUntilAcknowledged(t *testing.T) {
 		t.Fatalf("second AcknowledgeSpecial: %v", err)
 	}
 }
+
+func TestRevokeSpecialRemovesAndCanBeAwardedAgain(t *testing.T) {
+	repo := &fakeRepository{trophies: map[string]time.Time{}}
+	svc := New(repo, noopBeginner{})
+	ctx := context.Background()
+
+	if inserted, err := svc.AwardSpecial(ctx, "user-1", "supporter_qurafy"); err != nil || !inserted {
+		t.Fatalf("AwardSpecial: inserted=%v err=%v", inserted, err)
+	}
+
+	removed, err := svc.RevokeSpecial(ctx, "user-1", "supporter_qurafy")
+	if err != nil {
+		t.Fatalf("RevokeSpecial: %v", err)
+	}
+	if !removed {
+		t.Fatal("an existing badge must report removed")
+	}
+	if _, exists := repo.trophies["supporter_qurafy"]; exists {
+		t.Error("badge row survived the revoke")
+	}
+
+	// A revoked badge is gone for good: revoking again is a no-op, and a later
+	// award inserts a fresh row.
+	if removed, err := svc.RevokeSpecial(ctx, "user-1", "supporter_qurafy"); err != nil || removed {
+		t.Errorf("second revoke: removed=%v err=%v", removed, err)
+	}
+	if inserted, err := svc.AwardSpecial(ctx, "user-1", "supporter_qurafy"); err != nil || !inserted {
+		t.Errorf("re-award: inserted=%v err=%v", inserted, err)
+	}
+}

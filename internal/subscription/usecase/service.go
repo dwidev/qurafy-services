@@ -88,6 +88,9 @@ type SpecialTrophyAwarder interface {
 	// AcknowledgeSpecial marks the reader's own codes as seen. Unknown codes and
 	// other readers' codes are ignored.
 	AcknowledgeSpecial(ctx context.Context, userID string, codes []string) error
+	// RevokeSpecial removes a badge that no longer applies, e.g. a supporter
+	// badge after every contribution was refunded.
+	RevokeSpecial(ctx context.Context, userID, code string) (bool, error)
 }
 
 // WithTrophyAwarder wires the badge store. Without it the Pro badge is simply
