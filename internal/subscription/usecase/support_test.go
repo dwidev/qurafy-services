@@ -49,7 +49,7 @@ func TestVerifySupport_FirstPurchaseRecordsContributionAndBadge(t *testing.T) {
 		t.Fatalf("VerifyPurchase: %v", err)
 	}
 
-	contribution, ok := repo.support[supportKey(entity.ProviderPlayStore, "GPA.SUPPORT")]
+	contribution, ok := repo.support[supportKey(entity.ProviderPlayStore, "token-support")]
 	if !ok {
 		t.Fatalf("contribution not recorded; support = %v", repo.support)
 	}
@@ -142,7 +142,7 @@ func TestVerifySupport_ConsumeFailureDoesNotFailVerifyAndRetries(t *testing.T) {
 		t.Fatalf("verify must succeed even when consume fails: %v", err)
 	}
 
-	contribution := repo.support[supportKey(entity.ProviderPlayStore, "GPA.SUPPORT")]
+	contribution := repo.support[supportKey(entity.ProviderPlayStore, "token-support")]
 	if contribution.State != entity.SupportVerified {
 		t.Errorf("state = %q, want verified", contribution.State)
 	}
@@ -156,7 +156,7 @@ func TestVerifySupport_ConsumeFailureDoesNotFailVerifyAndRetries(t *testing.T) {
 		t.Fatalf("retry verify: %v", err)
 	}
 
-	contribution = repo.support[supportKey(entity.ProviderPlayStore, "GPA.SUPPORT")]
+	contribution = repo.support[supportKey(entity.ProviderPlayStore, "token-support")]
 	if contribution.State != entity.SupportConsumed {
 		t.Errorf("state after retry = %q, want consumed", contribution.State)
 	}
@@ -168,10 +168,10 @@ func TestVerifySupport_ConsumeFailureDoesNotFailVerifyAndRetries(t *testing.T) {
 
 func TestVerifySupport_RefusesPurchaseOwnedByAnotherUser(t *testing.T) {
 	repo := newMemorySubRepo()
-	repo.support[supportKey(entity.ProviderPlayStore, "GPA.SUPPORT")] = entity.SupportContribution{
+	repo.support[supportKey(entity.ProviderPlayStore, "token-support")] = entity.SupportContribution{
 		UserID:        "user-a",
 		Provider:      entity.ProviderPlayStore,
-		ProviderSubID: "GPA.SUPPORT",
+		ProviderSubID: "token-support",
 		ProductID:     entity.SupportProduct19K,
 		State:         entity.SupportConsumed,
 	}
@@ -184,7 +184,7 @@ func TestVerifySupport_RefusesPurchaseOwnedByAnotherUser(t *testing.T) {
 	if got := errorCode(err); got != "PURCHASE_ALREADY_LINKED" {
 		t.Fatalf("error code = %q, want PURCHASE_ALREADY_LINKED", got)
 	}
-	if stored := repo.support[supportKey(entity.ProviderPlayStore, "GPA.SUPPORT")]; stored.UserID != "user-a" {
+	if stored := repo.support[supportKey(entity.ProviderPlayStore, "token-support")]; stored.UserID != "user-a" {
 		t.Errorf("contribution moved to %q", stored.UserID)
 	}
 	if awarder.calls != 0 {
@@ -270,7 +270,7 @@ func TestVerifySupport_AlreadyConsumedCountsAsSuccess(t *testing.T) {
 		t.Fatalf("VerifyPurchase: %v", err)
 	}
 
-	contribution := repo.support[supportKey(entity.ProviderPlayStore, "GPA.SUPPORT")]
+	contribution := repo.support[supportKey(entity.ProviderPlayStore, "token-support")]
 	if contribution.State != entity.SupportConsumed {
 		t.Errorf("state = %q, want consumed for an already consumed purchase", contribution.State)
 	}
@@ -318,7 +318,7 @@ func TestVerifySupport_ConsumeFailureLogsPlayReason(t *testing.T) {
 		t.Errorf("support must not change the tier, got %q", view.Tier)
 	}
 
-	contribution := repo.support[supportKey(entity.ProviderPlayStore, "GPA.LOG")]
+	contribution := repo.support[supportKey(entity.ProviderPlayStore, "token-log")]
 	if contribution.State != entity.SupportVerified {
 		t.Errorf("state = %q, want verified for a later retry", contribution.State)
 	}
@@ -339,5 +339,41 @@ func TestVerifySupport_ConsumeFailureLogsPlayReason(t *testing.T) {
 	}
 	if strings.Contains(out, "token-log") {
 		t.Errorf("the purchase token leaked into logs:\n%s", out)
+	}
+}
+
+// A purchase can arrive once without the optional order id and once with it.
+// Identity must stay the Play purchase token, or the same purchase becomes two
+// contribution rows (one stuck verified, one consumed).
+func TestVerifySupport_IdentityUsesPurchaseTokenNotOrderID(t *testing.T) {
+	ctx := context.Background()
+	repo := newMemorySubRepo()
+	client := &fakeStoreClient{receipt: supportReceipt(entity.SupportProduct299K, "", "token-299")}
+	awarder := &fakeAwarder{inserted: true}
+	svc := newVerifyService(repo, client, "play_store").WithTrophyAwarder(awarder)
+
+	if _, err := svc.VerifyPurchase(ctx, verifyUserID, verifySupportInput(entity.SupportProduct299K, "token-299")); err != nil {
+		t.Fatalf("first verify (no order id): %v", err)
+	}
+
+	// The same purchase verifies again, this time carrying the Play order id.
+	client.receipt = supportReceipt(entity.SupportProduct299K, "GPA.3304-5947-2884-61593", "token-299")
+	if _, err := svc.VerifyPurchase(ctx, verifyUserID, verifySupportInput(entity.SupportProduct299K, "token-299")); err != nil {
+		t.Fatalf("second verify (with order id): %v", err)
+	}
+
+	if len(repo.support) != 1 {
+		t.Fatalf("contributions = %d, want 1; support = %v", len(repo.support), repo.support)
+	}
+
+	contribution, ok := repo.support[supportKey(entity.ProviderPlayStore, "token-299")]
+	if !ok {
+		t.Fatalf("contribution is not keyed by the purchase token: %v", repo.support)
+	}
+	if contribution.ProviderSubID != "token-299" {
+		t.Errorf("provider_sub_id = %q, want the purchase token", contribution.ProviderSubID)
+	}
+	if contribution.State != entity.SupportConsumed {
+		t.Errorf("state = %q, want consumed", contribution.State)
 	}
 }
