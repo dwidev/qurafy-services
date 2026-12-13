@@ -200,7 +200,9 @@ func (s *Service) isSupportNotification(ctx context.Context, provider entity.Pro
 }
 
 // applySupportEvent keeps support out of the subscription ledger: it records a
-// refund, or retries a pending consume. The badge is never taken back.
+// refund, or retries a pending consume. A refund revokes the supporter badge
+// once the reader has no contribution left that was not refunded; a later valid
+// support awards it again.
 func (s *Service) applySupportEvent(ctx context.Context, txn database.Tx, provider entity.Provider, payload WebhookPayload, eventType string) error {
 	token := webhookProviderSubID(payload)
 	refundedUserID := ""

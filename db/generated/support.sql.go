@@ -89,7 +89,9 @@ type MarkSupportContributionRefundedParams struct {
 	ProviderSubID string
 }
 
-// The badge stays: support is a gift, and a refund does not un-thank the reader.
+// The badge is revoked once the reader has no contribution left that was not
+// refunded; while any other contribution remains, it stays. A later valid
+// support awards it again.
 func (q *Queries) MarkSupportContributionRefunded(ctx context.Context, arg MarkSupportContributionRefundedParams) error {
 	_, err := q.db.Exec(ctx, markSupportContributionRefunded, arg.Provider, arg.ProviderSubID)
 	return err
