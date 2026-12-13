@@ -570,3 +570,37 @@ func TestPlayClient_ConsumeProduct(t *testing.T) {
 		t.Errorf("consume path = %q", consumePath)
 	}
 }
+
+// The in-app purchase SDK consumes by default, so Play refuses a second consume.
+// That refusal is the desired end state, not a failure to retry.
+func TestPlayClient_ConsumeProduct_AlreadyConsumedIsReported(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, ":consume") {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":{"code":400,"message":"The product purchase has already been consumed.","errors":[{"reason":"invalidPurchaseState"}]}}`))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer server.Close()
+
+	client, err := iap.NewPlayClient(context.Background(), iap.PlayConfig{
+		PackageName: "com.qurafy.app",
+		HTTPClient:  server.Client(),
+		BaseURL:     server.URL,
+	})
+	if err != nil {
+		t.Fatalf("NewPlayClient: %v", err)
+	}
+
+	err = client.ConsumeProduct(context.Background(), iap.ReceiptQuery{
+		Provider:      iap.ProviderPlayStore,
+		ProductID:     "qurafy_support_19k",
+		PurchaseToken: "token-support",
+		ProductType:   iap.ProductTypeOneTime,
+	})
+	if !errors.Is(err, iap.ErrAlreadyConsumed) {
+		t.Fatalf("error = %v, want ErrAlreadyConsumed", err)
+	}
+}
