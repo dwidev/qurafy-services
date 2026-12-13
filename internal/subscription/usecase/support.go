@@ -27,6 +27,13 @@ func (s *Service) verifySupport(ctx context.Context, userID, provider string, re
 		return freeEntitlements(), apperror.WithMessage(apperror.ErrInvalidRequest, "purchase token is required")
 	}
 
+	// Knowing whether this token was already recorded distinguishes a normal
+	// replay from an operator reset that removed the badge row.
+	_, existed, err := s.subscriptions.FindSupportContribution(ctx, entity.Provider(receipt.Provider), token)
+	if err != nil {
+		return freeEntitlements(), err
+	}
+
 	contribution, err := s.subscriptions.UpsertSupportContribution(ctx, entity.SupportContribution{
 		UserID:        userID,
 		Provider:      entity.Provider(receipt.Provider),
@@ -44,10 +51,25 @@ func (s *Service) verifySupport(ctx context.Context, userID, provider string, re
 		return freeEntitlements(), err
 	}
 
+	s.logger.InfoContext(ctx, "support contribution recorded",
+		"provider", provider,
+		"user_id", userID,
+		"product_id", contribution.ProductID,
+		"state", string(contribution.State),
+		"consume_attempts", contribution.ConsumeAttempts,
+		"existed", existed,
+	)
+
 	if contribution.State != entity.SupportRefunded {
 		// The badge comes before the consume: the reader paid either way, and a
 		// failed consume must not hide the thank-you.
-		s.awardSupporterBadge(ctx, userID)
+		if awarded := s.awardSupporterBadge(ctx, userID); awarded && existed {
+			// The reader already had a contribution, so the badge should have
+			// existed too. Seeing it inserted means a trophy row went missing
+			// outside this flow (an operator reset), which is worth surfacing.
+			s.logger.WarnContext(ctx, "supporter badge re-awarded for an existing contribution",
+				"user_id", userID, "provider", provider, "product_id", contribution.ProductID)
+		}
 	}
 
 	if contribution.State == entity.SupportVerified {
@@ -62,14 +84,21 @@ func (s *Service) verifySupport(ctx context.Context, userID, provider string, re
 	return view, nil
 }
 
-func (s *Service) awardSupporterBadge(ctx context.Context, userID string) {
+func (s *Service) awardSupporterBadge(ctx context.Context, userID string) bool {
 	if s.trophies == nil || userID == "" {
-		return
+		return false
 	}
 
-	if _, err := s.trophies.AwardSpecial(ctx, userID, supporterBadgeCode); err != nil {
+	inserted, err := s.trophies.AwardSpecial(ctx, userID, supporterBadgeCode)
+	if err != nil {
 		s.logger.WarnContext(ctx, "could not award supporter badge", "user_id", userID, "error", err)
+
+		return false
 	}
+
+	s.logger.InfoContext(ctx, "supporter badge award", "user_id", userID, "inserted", inserted)
+
+	return inserted
 }
 
 // consumeSupport consumes the purchase at the store. A failure is not fatal: the
@@ -87,18 +116,29 @@ func (s *Service) consumeSupport(ctx context.Context, provider entity.Provider, 
 		PurchaseToken: token,
 		ProductType:   iap.ProductTypeOneTime,
 	})
-	if err != nil {
-		s.logger.WarnContext(ctx, "support consume failed; will retry", "provider", provider, "product_id", productID)
-
-		if recordErr := s.subscriptions.RecordSupportConsumeAttempt(ctx, provider, token); recordErr != nil {
-			s.logger.WarnContext(ctx, "could not record support consume attempt", "provider", provider, "error", recordErr)
+	if err == nil {
+		if err := s.subscriptions.MarkSupportContributionConsumed(ctx, provider, token); err != nil {
+			s.logger.WarnContext(ctx, "could not mark support contribution consumed", "provider", provider, "error", err)
 		}
+		s.logger.InfoContext(ctx, "support contribution consumed at store", "provider", provider, "product_id", productID)
 
 		return
 	}
 
-	if err := s.subscriptions.MarkSupportContributionConsumed(ctx, provider, token); err != nil {
-		s.logger.WarnContext(ctx, "could not mark support contribution consumed", "provider", provider, "error", err)
+	if errors.Is(err, iap.ErrAlreadyConsumed) {
+		// The client SDK consumed it first; the product is in the state we want.
+		if markErr := s.subscriptions.MarkSupportContributionConsumed(ctx, provider, token); markErr != nil {
+			s.logger.WarnContext(ctx, "could not mark support contribution consumed", "provider", provider, "error", markErr)
+		}
+		s.logger.InfoContext(ctx, "support contribution was already consumed at store", "provider", provider, "product_id", productID)
+
+		return
+	}
+
+	s.logger.WarnContext(ctx, "support consume failed; will retry", "provider", provider, "product_id", productID)
+
+	if recordErr := s.subscriptions.RecordSupportConsumeAttempt(ctx, provider, token); recordErr != nil {
+		s.logger.WarnContext(ctx, "could not record support consume attempt", "provider", provider, "error", recordErr)
 	}
 }
 

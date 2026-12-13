@@ -3,6 +3,7 @@ package iap
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -332,7 +333,13 @@ func (c *PlayClient) ConsumeProduct(ctx context.Context, query ReceiptQuery) err
 	endpoint := fmt.Sprintf("%s/applications/%s/purchases/products/%s/tokens/%s:consume",
 		c.baseURL, url.PathEscape(c.packageName), url.PathEscape(query.ProductID), url.PathEscape(query.PurchaseToken))
 
-	return c.postNoBody(ctx, endpoint)
+	err := c.postNoBody(ctx, endpoint)
+	if err != nil && isAlreadyConsumed(err) {
+		// The client SDK consumed it already; treat it as done.
+		return fmt.Errorf("%w: %v", ErrAlreadyConsumed, err)
+	}
+
+	return err
 }
 
 func (c *PlayClient) postNoBody(ctx context.Context, endpoint string) error {
@@ -352,7 +359,33 @@ func (c *PlayClient) postNoBody(ctx context.Context, endpoint string) error {
 	}
 
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
-	return fmt.Errorf("play request status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	return &playRequestError{Status: resp.StatusCode, Body: strings.TrimSpace(string(body))}
+}
+
+// playRequestError keeps the store's status and body so a caller can tell an
+// expected refusal (e.g. an already consumed product) from a real failure.
+type playRequestError struct {
+	Status int
+	Body   string
+}
+
+func (e *playRequestError) Error() string {
+	return fmt.Sprintf("play request status %d: %s", e.Status, e.Body)
+}
+
+// isAlreadyConsumed reports Play's refusal when the product was consumed before
+// (the in-app purchase SDK auto-consumes by default). That is the end state we
+// want, not a failure to retry forever.
+func isAlreadyConsumed(err error) bool {
+	var requestErr *playRequestError
+	if !errors.As(err, &requestErr) || requestErr.Status != http.StatusBadRequest {
+		return false
+	}
+
+	body := strings.ToLower(requestErr.Body)
+	return strings.Contains(body, "already been consumed") ||
+		strings.Contains(body, "already consumed") ||
+		strings.Contains(body, "purchasealreadyconsumed")
 }
 
 func (c *PlayClient) getJSON(ctx context.Context, endpoint string, target any) error {

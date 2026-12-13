@@ -30,6 +30,10 @@ const (
 	ProductTypeOneTime      ProductType = "one_time"
 )
 
+// ErrAlreadyConsumed means the store refused to consume a purchase because it
+// was consumed before. For a consumable product that is the desired end state.
+var ErrAlreadyConsumed = errors.New("purchase is already consumed")
+
 // ReceiptQuery is what a client presents for verification. Exactly which field
 // carries the proof depends on the store: Play uses PurchaseToken; the App
 // Store uses either TransactionID (looked up server-side) or a JWS blob.

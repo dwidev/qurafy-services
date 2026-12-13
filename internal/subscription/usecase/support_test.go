@@ -249,3 +249,27 @@ func TestProcessWebhookEvent_SupportRefundKeepsBadgeAndPro(t *testing.T) {
 		t.Errorf("support refund must not touch subscriptions: %+v", repo.latestSubs)
 	}
 }
+
+// A purchase the client SDK already consumed must be recorded as consumed, not
+// retried forever.
+func TestVerifySupport_AlreadyConsumedCountsAsSuccess(t *testing.T) {
+	ctx := context.Background()
+	repo := newMemorySubRepo()
+	client := &fakeStoreClient{
+		receipt:    supportReceipt(entity.SupportProduct19K, "GPA.SUPPORT", "token-support"),
+		consumeErr: iap.ErrAlreadyConsumed,
+	}
+	svc := newVerifyService(repo, client, "play_store")
+
+	if _, err := svc.VerifyPurchase(ctx, verifyUserID, verifySupportInput(entity.SupportProduct19K, "token-support")); err != nil {
+		t.Fatalf("VerifyPurchase: %v", err)
+	}
+
+	contribution := repo.support[supportKey(entity.ProviderPlayStore, "GPA.SUPPORT")]
+	if contribution.State != entity.SupportConsumed {
+		t.Errorf("state = %q, want consumed for an already consumed purchase", contribution.State)
+	}
+	if contribution.ConsumeAttempts != 1 {
+		t.Errorf("consume attempts = %d, want 1", contribution.ConsumeAttempts)
+	}
+}
