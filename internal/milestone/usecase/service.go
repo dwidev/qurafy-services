@@ -94,6 +94,34 @@ func (s *Service) AwardSpecial(ctx context.Context, userID, code string) (bool, 
 	return len(unlocked) > 0, nil
 }
 
+// RevokeSpecial removes a permanent badge that no longer applies, e.g. a
+// supporter badge after every contribution was refunded. It reports whether a
+// row was actually removed; a missing row is not an error.
+func (s *Service) RevokeSpecial(ctx context.Context, userID, code string) (bool, error) {
+	if strings.TrimSpace(userID) == "" {
+		return false, apperror.ErrUnauthorized
+	}
+
+	tx, err := s.tx.BeginTx(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer func() {
+		_ = tx.Rollback(ctx)
+	}()
+
+	removed, err := s.repo.DeleteTrophy(ctx, tx, userID, strings.TrimSpace(code))
+	if err != nil {
+		return false, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return false, err
+	}
+
+	return removed, nil
+}
+
 // PendingSpecial returns the badges the app has not acknowledged yet, oldest
 // first. It is the single source for newlyUnlocked on both the entitlements read
 // and a successful verify, so the badge is not defined twice.

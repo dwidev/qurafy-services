@@ -58,6 +58,10 @@ type Repository interface {
 	// attempt count, so the log line can show how many retries already happened.
 	RecordSupportConsumeAttempt(ctx context.Context, provider entity.Provider, providerSubID string) (int, error)
 
+	// CountActiveSupportContributions counts the reader's contributions that were
+	// not refunded. Zero means a revoked supporter badge must not be re-awarded.
+	CountActiveSupportContributions(ctx context.Context, userID string) (int, error)
+
 	// MarkSupportContributionRefunded records a voided support purchase.
 	MarkSupportContributionRefunded(ctx context.Context, provider entity.Provider, providerSubID string) error
 

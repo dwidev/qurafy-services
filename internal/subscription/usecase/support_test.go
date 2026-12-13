@@ -223,7 +223,9 @@ func TestProcessWebhookEvent_SupportPurchaseRetriesConsumeWithoutEntitlementChan
 	}
 }
 
-func TestProcessWebhookEvent_SupportRefundKeepsBadgeAndPro(t *testing.T) {
+// The badge belongs to readers who still have a support purchase that was not
+// refunded: refunding the only one takes it back.
+func TestProcessWebhookEvent_SupportRefundRevokesBadgeWhenNoActiveContribution(t *testing.T) {
 	ctx := context.Background()
 	repo := newMemorySubRepo()
 	key := supportKey(entity.ProviderPlayStore, "token-support")
@@ -234,9 +236,11 @@ func TestProcessWebhookEvent_SupportRefundKeepsBadgeAndPro(t *testing.T) {
 		ProductID:     entity.SupportProduct19K,
 		State:         entity.SupportConsumed,
 	}
-	awarder := &fakeAwarder{inserted: true, pending: map[string][]string{
-		verifyUserID: {"supporter_qurafy"},
-	}}
+	awarder := &fakeAwarder{
+		inserted: true,
+		pending:  map[string][]string{verifyUserID: {"supporter_qurafy"}},
+		awarded:  map[string]map[string]bool{verifyUserID: {"supporter_qurafy": true}},
+	}
 	svc := newWebhookService(repo, nil, false).WithTrophyAwarder(awarder)
 
 	raw := json.RawMessage(`{"providerSubId":"token-support","productType":2}`)
@@ -247,11 +251,130 @@ func TestProcessWebhookEvent_SupportRefundKeepsBadgeAndPro(t *testing.T) {
 	if contribution := repo.support[key]; contribution.State != entity.SupportRefunded {
 		t.Errorf("state = %q, want refunded", contribution.State)
 	}
-	if len(awarder.pending[verifyUserID]) != 1 {
-		t.Errorf("badge was taken back: %v", awarder.pending[verifyUserID])
+	if len(awarder.pending[verifyUserID]) != 0 {
+		t.Errorf("badge was kept without an active contribution: %v", awarder.pending[verifyUserID])
+	}
+	if awarder.awarded[verifyUserID]["supporter_qurafy"] {
+		t.Error("badge row still exists after the last contribution was refunded")
+	}
+	if _, exists := repo.support[key]; !exists {
+		t.Error("refunding must not delete the contribution row")
 	}
 	if len(repo.latestSubs) != 0 {
 		t.Errorf("support refund must not touch subscriptions: %+v", repo.latestSubs)
+	}
+}
+
+func TestProcessWebhookEvent_SupportRefundKeepsBadgeWhenAnotherContributionRemains(t *testing.T) {
+	ctx := context.Background()
+	repo := newMemorySubRepo()
+	refundedKey := supportKey(entity.ProviderPlayStore, "token-a")
+	keptKey := supportKey(entity.ProviderPlayStore, "token-b")
+	for _, key := range []string{refundedKey, keptKey} {
+		repo.support[key] = entity.SupportContribution{
+			UserID:        verifyUserID,
+			Provider:      entity.ProviderPlayStore,
+			ProviderSubID: strings.TrimPrefix(key, "play_store|"),
+			ProductID:     entity.SupportProduct19K,
+			State:         entity.SupportConsumed,
+		}
+	}
+	awarder := &fakeAwarder{
+		inserted: true,
+		pending:  map[string][]string{verifyUserID: {"supporter_qurafy"}},
+		awarded:  map[string]map[string]bool{verifyUserID: {"supporter_qurafy": true}},
+	}
+	svc := newWebhookService(repo, nil, false).WithTrophyAwarder(awarder)
+
+	raw := json.RawMessage(`{"providerSubId":"token-a","productType":2}`)
+	if err := svc.ProcessWebhookEvent(ctx, "play_store", "evt-support-refund", "refunded", raw); err != nil {
+		t.Fatalf("ProcessWebhookEvent: %v", err)
+	}
+
+	if contribution := repo.support[refundedKey]; contribution.State != entity.SupportRefunded {
+		t.Errorf("refunded state = %q", contribution.State)
+	}
+	if contribution := repo.support[keptKey]; contribution.State != entity.SupportConsumed {
+		t.Errorf("other contribution changed: %q", contribution.State)
+	}
+	if len(awarder.pending[verifyUserID]) != 1 {
+		t.Errorf("badge must stay while another contribution is active: %v", awarder.pending[verifyUserID])
+	}
+}
+
+// After the badge is revoked, a new valid support awards it again, which is what
+// makes the overlay show once more.
+func TestSupportRefundThenNewSupportAwardsBadgeAgain(t *testing.T) {
+	ctx := context.Background()
+	repo := newMemorySubRepo()
+	oldKey := supportKey(entity.ProviderPlayStore, "token-old")
+	repo.support[oldKey] = entity.SupportContribution{
+		UserID:        verifyUserID,
+		Provider:      entity.ProviderPlayStore,
+		ProviderSubID: "token-old",
+		ProductID:     entity.SupportProduct19K,
+		State:         entity.SupportConsumed,
+	}
+	awarder := &fakeAwarder{
+		inserted: true,
+		pending:  map[string][]string{verifyUserID: {"supporter_qurafy"}},
+		awarded:  map[string]map[string]bool{verifyUserID: {"supporter_qurafy": true}},
+	}
+	webhookSvc := newWebhookService(repo, nil, false).WithTrophyAwarder(awarder)
+
+	raw := json.RawMessage(`{"providerSubId":"token-old","productType":2}`)
+	if err := webhookSvc.ProcessWebhookEvent(ctx, "play_store", "evt-support-refund", "refunded", raw); err != nil {
+		t.Fatalf("refund: %v", err)
+	}
+	if len(awarder.pending[verifyUserID]) != 0 {
+		t.Fatalf("badge was not revoked before the new support: %v", awarder.pending[verifyUserID])
+	}
+
+	verifySvc := newVerifyService(repo, &fakeStoreClient{
+		receipt: supportReceipt(entity.SupportProduct39K, "", "token-new"),
+	}, "play_store").WithTrophyAwarder(awarder)
+
+	view, err := verifySvc.VerifyPurchase(ctx, verifyUserID, verifySupportInput(entity.SupportProduct39K, "token-new"))
+	if err != nil {
+		t.Fatalf("new support verify: %v", err)
+	}
+	if len(view.NewlyUnlocked) != 1 || view.NewlyUnlocked[0] != "supporter_qurafy" {
+		t.Errorf("newlyUnlocked = %v, want the badge awarded again", view.NewlyUnlocked)
+	}
+	if len(awarder.pending[verifyUserID]) != 1 {
+		t.Errorf("badge not stored again: %v", awarder.pending[verifyUserID])
+	}
+}
+
+// A trophy-store failure must not fail the webhook or undo the refund.
+func TestProcessWebhookEvent_SupportRefundSurvivesRevokeFailure(t *testing.T) {
+	ctx := context.Background()
+	repo := newMemorySubRepo()
+	key := supportKey(entity.ProviderPlayStore, "token-support")
+	repo.support[key] = entity.SupportContribution{
+		UserID:        verifyUserID,
+		Provider:      entity.ProviderPlayStore,
+		ProviderSubID: "token-support",
+		ProductID:     entity.SupportProduct19K,
+		State:         entity.SupportConsumed,
+	}
+	awarder := &fakeAwarder{
+		inserted:  true,
+		revokeErr: errors.New("trophy store is down"),
+		pending:   map[string][]string{verifyUserID: {"supporter_qurafy"}},
+	}
+	svc := newWebhookService(repo, nil, false).WithTrophyAwarder(awarder)
+
+	raw := json.RawMessage(`{"providerSubId":"token-support","productType":2}`)
+	if err := svc.ProcessWebhookEvent(ctx, "play_store", "evt-support-refund", "refunded", raw); err != nil {
+		t.Fatalf("a revoke failure must not fail the webhook: %v", err)
+	}
+
+	if contribution := repo.support[key]; contribution.State != entity.SupportRefunded {
+		t.Errorf("state = %q, want refunded recorded", contribution.State)
+	}
+	if _, exists := repo.support[key]; !exists {
+		t.Error("the contribution row must stay")
 	}
 }
 

@@ -1739,3 +1739,13 @@ func (m *memorySubRepo) MarkSupportContributionRefunded(_ context.Context, provi
 	m.support[key] = contribution
 	return nil
 }
+
+func (m *memorySubRepo) CountActiveSupportContributions(_ context.Context, userID string) (int, error) {
+	count := 0
+	for _, contribution := range m.support {
+		if contribution.UserID == userID && contribution.State != entity.SupportRefunded {
+			count++
+		}
+	}
+	return count, nil
+}

@@ -39,3 +39,11 @@ SET state = 'refunded',
     updated_at = now()
 WHERE provider = $1
   AND provider_sub_id = $2;
+
+-- name: CountActiveSupportContributions :one
+-- A contribution stops counting once it is refunded; the badge is only kept
+-- for readers who still have at least one that was not refunded.
+SELECT COUNT(*)
+FROM support_contributions
+WHERE user_id = $1
+  AND state <> 'refunded';

@@ -510,3 +510,7 @@ func (m *memorySubRepo) RecordSupportConsumeAttempt(context.Context, subscriptio
 func (m *memorySubRepo) MarkSupportContributionRefunded(context.Context, subscriptionEntity.Provider, string) error {
 	return nil
 }
+
+func (m *memorySubRepo) CountActiveSupportContributions(context.Context, string) (int, error) {
+	return 0, nil
+}

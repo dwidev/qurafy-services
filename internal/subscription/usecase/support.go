@@ -203,6 +203,7 @@ func (s *Service) isSupportNotification(ctx context.Context, provider entity.Pro
 // refund, or retries a pending consume. The badge is never taken back.
 func (s *Service) applySupportEvent(ctx context.Context, txn database.Tx, provider entity.Provider, payload WebhookPayload, eventType string) error {
 	token := webhookProviderSubID(payload)
+	refundedUserID := ""
 
 	if token != "" {
 		contribution, found, err := s.subscriptions.FindSupportContribution(ctx, provider, token)
@@ -215,6 +216,8 @@ func (s *Service) applySupportEvent(ctx context.Context, txn database.Tx, provid
 				if err := s.subscriptions.MarkSupportContributionRefunded(ctx, provider, token); err != nil {
 					return err
 				}
+
+				refundedUserID = contribution.UserID
 			} else if contribution.State == entity.SupportVerified {
 				productID := contribution.ProductID
 				if payload.ProductID != nil && strings.TrimSpace(*payload.ProductID) != "" {
@@ -226,7 +229,47 @@ func (s *Service) applySupportEvent(ctx context.Context, txn database.Tx, provid
 		}
 	}
 
-	return txn.Commit(ctx)
+	if err := txn.Commit(ctx); err != nil {
+		return err
+	}
+
+	// The refund is committed before the badge is touched: the trophy store runs
+	// its own transaction, and a failed revoke must never undo the refund. This
+	// mirrors the award, which also runs after its commit.
+	if refundedUserID != "" {
+		s.revokeSupporterBadgeIfUnsupported(ctx, refundedUserID)
+	}
+
+	return nil
+}
+
+// revokeSupporterBadgeIfUnsupported removes the supporter badge once the reader
+// has no contribution left that was not refunded. It never fails the caller: a
+// missed revoke is logged, and a later valid support awards the badge again.
+func (s *Service) revokeSupporterBadgeIfUnsupported(ctx context.Context, userID string) {
+	if s.trophies == nil || userID == "" {
+		return
+	}
+
+	active, err := s.subscriptions.CountActiveSupportContributions(ctx, userID)
+	if err != nil {
+		s.logger.WarnContext(ctx, "could not count support contributions for badge revoke",
+			"user_id", userID, "error", err)
+
+		return
+	}
+	if active > 0 {
+		return
+	}
+
+	removed, err := s.trophies.RevokeSpecial(ctx, userID, supporterBadgeCode)
+	if err != nil {
+		s.logger.WarnContext(ctx, "could not revoke supporter badge", "user_id", userID, "error", err)
+
+		return
+	}
+
+	s.logger.InfoContext(ctx, "supporter badge revoked", "user_id", userID, "removed", removed)
 }
 
 func isSupportRefundEvent(eventType string) bool {

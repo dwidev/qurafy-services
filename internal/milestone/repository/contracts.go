@@ -24,6 +24,9 @@ type Repository interface {
 
 	ListTrophies(ctx context.Context, tx database.Tx, userID string) ([]entity.SpecialTrophy, error)
 	AddTrophy(ctx context.Context, tx database.Tx, userID, code string, unlockedAt time.Time) (bool, error)
+	// DeleteTrophy removes one badge the reader no longer qualifies for. It is
+	// the only delete: badges are otherwise permanent.
+	DeleteTrophy(ctx context.Context, tx database.Tx, userID, code string) (bool, error)
 	// ListPendingTrophies returns the badges the app has not acknowledged yet,
 	// oldest first. Acknowledged rows are excluded rather than deleted: the
 	// badge stays on the shelf.

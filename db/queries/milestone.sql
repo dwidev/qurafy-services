@@ -110,3 +110,8 @@ SET notified_at = sqlc.arg(notified_at)
 WHERE user_id = sqlc.arg(user_id)
   AND code = ANY(sqlc.arg(codes)::text[])
   AND notified_at IS NULL;
+
+-- name: DeleteMilestoneTrophy :execrows
+DELETE FROM user_special_trophies
+WHERE user_id = $1
+  AND code = $2;

@@ -22,6 +22,25 @@ func (q *Queries) CreateMilestoneRollupIfMissing(ctx context.Context, userID pgt
 	return err
 }
 
+const deleteMilestoneTrophy = `-- name: DeleteMilestoneTrophy :execrows
+DELETE FROM user_special_trophies
+WHERE user_id = $1
+  AND code = $2
+`
+
+type DeleteMilestoneTrophyParams struct {
+	UserID pgtype.UUID
+	Code   string
+}
+
+func (q *Queries) DeleteMilestoneTrophy(ctx context.Context, arg DeleteMilestoneTrophyParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteMilestoneTrophy, arg.UserID, arg.Code)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const findMilestoneRollup = `-- name: FindMilestoneRollup :one
 SELECT
     user_id,

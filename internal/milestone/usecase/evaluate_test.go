@@ -281,3 +281,11 @@ func TestPioneerBackfilledForExistingReader(t *testing.T) {
 		t.Fatalf("unlockedAt = %v, want first read %v", unlockedAt, repo.sessions[0])
 	}
 }
+
+func (f *fakeRepository) DeleteTrophy(_ context.Context, _ database.Tx, _ string, code string) (bool, error) {
+	if _, exists := f.trophies[code]; !exists {
+		return false, nil
+	}
+	delete(f.trophies, code)
+	return true, nil
+}
