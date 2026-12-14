@@ -246,6 +246,10 @@ Tidak ikut dibackup:
 
 ## 8. Pemasangan
 
+Catatan pemasangan yang benar-benar dijalankan di UAT (akun, path, cron,
+troubleshooting) ada di [`backup-uat-setup.md`](backup-uat-setup.md). Bagian di
+bawah adalah versi umum untuk produksi.
+
 Contoh memakai produksi. Untuk UAT lihat §8.7.
 
 ### 8.1 Siapkan akun Google
