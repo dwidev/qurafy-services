@@ -49,7 +49,7 @@ waktu dan bergantung pada kredensial QF. Tetap ikut dibackup.
 |---|---|---|---|---|
 | UAT | hanya sebelum deploy, `pg_dump` plain `.sql.gz` | `/opt/qurafy/backups` | 10 file | **tidak** |
 | Prod | sebelum deploy, `pg_dump -Fc` | `deploy/prod/backups` | 10 file | **tidak** |
-| Prod | script harian `scripts/backup-db.sh` sudah ada | `/var/backups/qurafy` | 7 hari | **belum aktif** (`OFFSITE_REMOTE` kosong) |
+| Prod | script harian `scripts/backup-db.sh` sudah ada | `/var/backups/qurafy` | 7 hari | **belum aktif** (`RESTIC_REPOSITORY` kosong) |
 | Prod | cron harian | — | — | **belum dipasang** |
 
 Empat cacat yang membuat skema lama belum cukup:
@@ -344,14 +344,18 @@ BACKUP_DIR=/var/backups/qurafy
 RETENTION_DAYS=7
 
 RESTIC_REPOSITORY=rclone:gdrive:qurafy-backup
-RESTIC_PASSWORD='<password dari password manager>'
+RESTIC_PASSWORD_FILE=/home/deploy/.config/restic/prod.pass
 
-# Kosongkan HANYA untuk uji lokal. Script akan berperingatan.
-OFFSITE_REMOTE=
+# Nama service Postgres di compose. UAT: postgres.
+DB_SERVICE=db
+# Berkas yang ikut diarsipkan ke snapshot (berisi .env, aman karena restic
+# mengenkripsi snapshot).
+CONFIG_FILES="docker-compose.yaml .env"
 ```
 
-`OFFSITE_REMOTE` tidak lagi dipakai untuk skema ini (rclone dipanggil oleh
-restic). Dibiarkan untuk kompatibilitas script lama.
+`OFFSITE_REMOTE` dari skema lama tidak dipakai lagi: salinan keluar sekarang
+selalu lewat restic, dan tanpa `RESTIC_REPOSITORY` skrip berisik dengan
+peringatan alih-alih diam-diam hanya menyimpan di disk.
 
 ### 8.6 Cron
 
@@ -651,14 +655,15 @@ Untuk volume ini ukurannya kecil; kalau perlu, tambahkan logrotate mingguan
 |---|---|
 | `scripts/backup-db.sh` — `backup` + `restore-test` (dump, retensi lokal) | **sudah ada** |
 | Deploy prod — backup pre-deploy | **sudah ada** |
-| `scripts/backup-db.sh` — globals + arsip konfigurasi + restic + `prune` + `restore-offsite` | **belum**, menyusul satu PR |
-| `docs/ops/produksi.md` §5 | menunjuk ke dokumen ini setelah PR yang sama |
-| Pemasangan di UAT | menunggu izin, setelah runbook disetujui |
+| `scripts/backup-db.sh` — globals + `.env` + restic + `prune` + `restore-offsite` | **sudah ada** |
+| `docs/ops/produksi.md` §5 | menunjuk ke dokumen ini |
+| Pemasangan di UAT | snapshot + uji restore lulus 14 Des; cron belum |
 | Pemasangan di produksi | setelah UAT lulus satu malam |
 | Alert backup gagal | belum; pekerjaan terpisah |
 
-Sampai PR script mendarat, jangan memasang cron skema baru: `backup-db.sh` versi
-sekarang belum mengunggah ke Drive dan belum menangani GFS.
+Tanpa `RESTIC_REPOSITORY` skrip tetap membuat dump lokal dan mencetak
+peringatan, jadi cron yang terpasang tidak pernah "sukses diam-diam" tanpa
+salinan offsite.
 
 ---
 
