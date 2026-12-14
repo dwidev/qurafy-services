@@ -1,22 +1,30 @@
 #!/usr/bin/env bash
 #
-# Backup harian Postgres produksi Qurafy.
+# Backup harian Postgres Qurafy.
 #
-#   scripts/backup-db.sh backup                # dump + retensi + salin keluar (kalau dikonfigurasi)
-#   scripts/backup-db.sh restore-test [file]   # uji restore dump terbaru ke database sementara
+#   scripts/backup-db.sh backup              # dump + globals + arsip konfigurasi + kirim ke repo restic
+#   scripts/backup-db.sh restore-test [file] # uji restore dump terbaru ke database sementara
+#   scripts/backup-db.sh restore-offsite     # unduh snapshot terakhir dari restic, lalu uji restore
+#   scripts/backup-db.sh prune               # retensi GFS di repo restic (jadwal mingguan)
 #
-# Dijalankan di host VPS, bukan di dalam container. Retensi default 7 file
-# harian. Lihat docs/ops/produksi.md untuk pemasangan cron dan
-# konfigurasi salinan keluar server.
+# Dijalankan di host VPS, bukan di dalam container. Lihat
+# docs/ops/backup-restore.md untuk pemasangan cron, konfigurasi restic dan
+# runbook restore.
 
 set -euo pipefail
 
 PROD_DIR="${PROD_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../deploy/prod" && pwd)}"
 BACKUP_DIR="${BACKUP_DIR:-/var/backups/qurafy}"
 RETENTION_DAYS="${RETENTION_DAYS:-7}"
-# Opsional. Contoh: "gdrive:qurafy-backup" atau "s3:qurafy-backup".
-# Kosong = salinan keluar dilewati (dan itu diperingatkan, bukan didiamkan).
-OFFSITE_REMOTE="${OFFSITE_REMOTE:-}"
+# Repo restic, mis. "rclone:gdrive:qurafy-backup". Kosong = hanya salinan lokal
+# (dan itu diperingatkan, bukan didiamkan).
+RESTIC_REPOSITORY="${RESTIC_REPOSITORY:-}"
+# restic membaca password dari RESTIC_PASSWORD atau RESTIC_PASSWORD_FILE.
+# File lebih aman karena tidak muncul di `ps`.
+RESTIC_PASSWORD_FILE="${RESTIC_PASSWORD_FILE:-}"
+# Berkas konfigurasi yang ikut diarsipkan. Berisi .env, jadi hanya aman karena
+# restic mengenkripsi seluruh snapshot.
+CONFIG_FILES="${CONFIG_FILES:-docker-compose.yaml .env}"
 
 stamp() { date +%Y%m%d-%H%M%S; }
 
@@ -29,6 +37,41 @@ db_exec() {
 
 latest_dump() {
   ls -1t "$BACKUP_DIR"/qurafy-*.dump 2>/dev/null | head -1
+}
+
+restic_ready() {
+  [ -n "$RESTIC_REPOSITORY" ] || die "RESTIC_REPOSITORY kosong; isi di /etc/qurafy-backup.env"
+  command -v restic >/dev/null || die "RESTIC_REPOSITORY diisi tetapi restic tidak terpasang"
+  if [ -n "$RESTIC_PASSWORD_FILE" ]; then
+    [ -r "$RESTIC_PASSWORD_FILE" ] || die "RESTIC_PASSWORD_FILE tidak terbaca: $RESTIC_PASSWORD_FILE"
+    export RESTIC_PASSWORD_FILE
+  fi
+  [ -n "${RESTIC_PASSWORD:-}" ] || [ -n "$RESTIC_PASSWORD_FILE" ] \
+    || die "isi RESTIC_PASSWORD atau RESTIC_PASSWORD_FILE"
+  export RESTIC_REPOSITORY
+}
+
+# pg_dumpall -g menyimpan role dan tablespace: tanpa itu restore punya data
+# tetapi tidak punya pemiliknya.
+dump_globals() {
+  local file="$BACKUP_DIR/globals-$(stamp).sql"
+  db_exec sh -c 'pg_dumpall -U "$POSTGRES_USER" -g' > "$file"
+  [ -s "$file" ] || { rm -f "$file"; die "dump globals kosong"; }
+  chmod 600 "$file"
+  echo "$file"
+}
+
+archive_config() {
+  local file="$BACKUP_DIR/config-$(stamp).tar.gz"
+  local present=()
+  local name
+  for name in $CONFIG_FILES; do
+    [ -e "$PROD_DIR/$name" ] && present+=("$name")
+  done
+  [ "${#present[@]}" -gt 0 ] || die "tidak ada berkas konfigurasi di $PROD_DIR ($CONFIG_FILES)"
+  tar -czf "$file" -C "$PROD_DIR" "${present[@]}"
+  chmod 600 "$file"
+  echo "$file"
 }
 
 do_backup() {
@@ -47,22 +90,33 @@ do_backup() {
   fi
   chmod 600 "$file"
 
-  # Retensi: simpan RETENTION_DAYS file harian terakhir.
-  find "$BACKUP_DIR" -maxdepth 1 -name 'qurafy-*.dump' \
+  local globals config
+  globals="$(dump_globals)"
+  config="$(archive_config)"
+
+  # Retensi lokal: simpan RETENTION_DAYS berkas terakhir per jenis.
+  find "$BACKUP_DIR" -maxdepth 1 \( -name 'qurafy-*.dump' -o -name 'globals-*.sql' -o -name 'config-*.tar.gz' \) \
     -mtime "+$((RETENTION_DAYS - 1))" -delete
 
-  echo "Ukuran: $(du -h "$file" | cut -f1). Tersimpan: $(ls -1 "$BACKUP_DIR"/qurafy-*.dump | wc -l | tr -d ' ') file."
+  echo "Ukuran: $(du -h "$file" | cut -f1). Tersimpan: $(ls -1 "$BACKUP_DIR"/qurafy-*.dump | wc -l | tr -d ' ') dump."
 
-  # Salin keluar server. Penyedia belum dipilih; rclone mendukung hampir
-  # semua object storage, jadi konfigurasinya cukup satu remote.
-  if [ -n "$OFFSITE_REMOTE" ]; then
-    command -v rclone >/dev/null || die "OFFSITE_REMOTE diisi tetapi rclone tidak terpasang"
-    rclone copy "$file" "$OFFSITE_REMOTE"
-    echo "Disalin ke $OFFSITE_REMOTE"
+  # Snapshot offsite: dump + globals + konfigurasi dalam satu snapshot, supaya
+  # restore ke server baru tidak perlu menebak isi .env.
+  if [ -n "$RESTIC_REPOSITORY" ]; then
+    restic_ready
+    restic backup --tag daily "$file" "$globals" "$config"
+    echo "Snapshot tersimpan di $RESTIC_REPOSITORY"
   else
-    echo "PERINGATAN: OFFSITE_REMOTE kosong. Backup hanya ada di disk VPS ini."
-    echo "           Konfigurasi rclone lalu isi OFFSITE_REMOTE di /etc/qurafy-backup.env."
+    echo "PERINGATAN: RESTIC_REPOSITORY kosong. Backup hanya ada di disk VPS ini."
+    echo "           Isi RESTIC_REPOSITORY di /etc/qurafy-backup.env; lihat docs/ops/backup-restore.md §8."
   fi
+}
+
+do_prune() {
+  restic_ready
+  # GFS: 7 harian, 8 mingguan, 6 bulanan. Prune mingguan saja; harian hanya
+  # membebani Drive API.
+  restic forget --keep-daily 7 --keep-weekly 8 --keep-monthly 6 --prune
 }
 
 do_restore_test() {
@@ -73,7 +127,9 @@ do_restore_test() {
   fi
   [ -f "$file" ] || die "file tidak ditemukan: $file"
 
-  local db="restore_test_$(stamp | tr -d '-')"
+  # Bukan `local`: cleanup() dipanggil dari trap EXIT, di luar jangkauan local,
+  # dan set -u akan menggagalkan skrip yang sebenarnya sukses.
+  db="restore_test_$(stamp | tr -d '-')"
   local exit_code=0
 
   echo "Uji restore $file ke database sementara $db"
@@ -101,11 +157,29 @@ do_restore_test() {
   return "$exit_code"
 }
 
+do_restore_offsite() {
+  restic_ready
+  local tmp rc=0 dump
+  tmp="$(mktemp -d)"
+  echo "Unduh snapshot terakhir dari $RESTIC_REPOSITORY ke $tmp"
+  restic restore latest --target "$tmp"
+  dump="$(find "$tmp" -name 'qurafy-*.dump' -print -quit)"
+  if [ -z "$dump" ]; then
+    rm -rf "$tmp"
+    die "snapshot terakhir tidak memuat dump qurafy-*.dump"
+  fi
+  do_restore_test "$dump" || rc=$?
+  rm -rf "$tmp"
+  return "$rc"
+}
+
 case "${1:-}" in
   backup) do_backup ;;
   restore-test) shift; do_restore_test "${1:-}" ;;
+  restore-offsite) do_restore_offsite ;;
+  prune) do_prune ;;
   *)
-    echo "Pemakaian: $0 {backup|restore-test [file.dump]}" >&2
+    echo "Pemakaian: $0 {backup|restore-test [file.dump]|restore-offsite|prune}" >&2
     exit 2
     ;;
 esac
