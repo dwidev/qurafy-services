@@ -200,15 +200,24 @@ jobs:
                 docker logs --tail 50 qurafy-postgres || true
                 exit 1
             fi
-            # Nilai dari .env saat ini, bukan dari environment container yang
-            # mungkin masih versi lama setelah password dirotasi.
-            APP_PW=$(sed -n 's/^APPUSER_PASSWORD=//p' .env)
-            MIG_PW=$(sed -n 's/^MIGRATOR_PASSWORD=//p' .env)
-            docker compose exec -T \
-                -e APPUSER_PASSWORD="$APP_PW" \
-                -e MIGRATOR_PASSWORD="$MIG_PW" \
-                db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
-                < db-role-permission.sql
+            # SQL role cukup jalan sekali (deploy pertama). Deploy berikutnya
+            # dilewati supaya role tidak disentuh; sinkronisasi manual ada di
+            # docs/ops/produksi.md bagian 4.1.
+            ROLE_COUNT=$(docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "SELECT count(*) FROM pg_roles WHERE rolname IN ('\''appuser'\'','\''migrator'\'')"' | tr -d '[:space:]')
+            SCHEMA_COUNT=$(docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "SELECT count(*) FROM pg_namespace WHERE nspname IN ('\''qf_raw'\'','\''quran'\'')"' | tr -d '[:space:]')
+            if [ "$ROLE_COUNT" = "2" ] && [ "$SCHEMA_COUNT" = "2" ]; then
+                echo "Role dan schema sudah ada — SQL role dilewati."
+            else
+                # Nilai dari .env saat ini, bukan dari environment container yang
+                # mungkin masih versi lama setelah password dirotasi.
+                APP_PW=$(sed -n 's/^APPUSER_PASSWORD=//p' .env)
+                MIG_PW=$(sed -n 's/^MIGRATOR_PASSWORD=//p' .env)
+                docker compose exec -T \
+                    -e APPUSER_PASSWORD="$APP_PW" \
+                    -e MIGRATOR_PASSWORD="$MIG_PW" \
+                    db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
+                    < db-role-permission.sql
+            fi
 
             echo "=== [5/8] Running Database Migrations ==="
             if ! docker compose run --rm --no-deps api ./qurafy-migrator up; then

@@ -39,7 +39,7 @@ Kapan naik paket: lihat bagian 8.
 5. **Admin dashboard SumoPod dan GHCR**, plus siapa yang menyalakan VPS kalau egress habis (mati total sampai dinyalakan manual).
 6. **Migrasi tetap manual** saat go-live (CI tidak diubah oleh PR ini).
 7. **Tag rilis dan required reviewer.** Tag `vX.Y.Z` hanya dibuat CEO. Pasang required reviewer pada environment `production` di Settings → Environments (sekali): deploy produksi memang manual, tetapi approval ganda ini yang memastikan tidak ada satu pun orang bisa menaikkan produksi sendirian.
-8. **Password role `appuser` dan `migrator`.** Isi `APPUSER_PASSWORD` dan `MIGRATOR_PASSWORD` di `.env`, nilainya harus sama dengan password di `DATABASE_URL`/`DATABASE_URL_MIGRATOR`. Deploy memakai nilai ini untuk membuat/menyelaraskan role sebelum migrasi.
+8. **Password role `appuser` dan `migrator`.** Isi `APPUSER_PASSWORD` dan `MIGRATOR_PASSWORD` di `.env`, nilainya harus sama dengan password di `DATABASE_URL`/`DATABASE_URL_MIGRATOR`. Deploy pertama memakai nilai ini untuk membuat role dan schema; setelah itu deploy tidak mengubahnya lagi (sinkronisasi manual: perintah psql di bagian 4.1).
 
 ---
 
@@ -197,6 +197,8 @@ docker compose up -d
 docker compose ps
 ```
 
+Perintah `psql ... < db-role-permission.sql` di atas juga dipakai untuk sinkronisasi manual role/izin/password di luar deploy; workflow hanya menjalankannya saat role atau schema belum lengkap.
+
 `quran-sync` tidak menjalankan migrasi. Dengan `QURAN_DATA_ENABLED=false` worker langsung keluar dan container restart-loop; isi `true` hanya setelah kredensial QF produksi diverifikasi.
 
 ### 4.2 Deploy rilis berikutnya
@@ -219,7 +221,7 @@ Actions → `Deploy Production` → **Run workflow** → isi input `tag` dengan 
 
 Kalau input tag tidak ada, workflow gagal di langkah checkout (`couldn't find remote ref`); tidak ada build, tidak ada deploy, dan server tidak tersentuh. Tag yang ada tetapi bukan `vX.Y.Z`, atau commit-nya bukan bagian dari `main`, ditolak `gate` dengan pesan yang menyebut alasannya.
 
-Sebelum migrasi, deploy menjalankan `deploy/prod/db-role-permission.sql` sebagai admin: membuat/menyelaraskan role `appuser` dan `migrator`, schema `qf_raw` dan `quran`, serta izinnya. Berkas ini idempoten dan wajib jalan sebelum goose, karena migrasi 0042/0044 menolak berjalan tanpa schema tersebut. Setelah itu migrasi dijalankan (`qurafy-migrator up`), dengan backup `pg_dump -Fc` diambil lebih dulu.
+Sebelum migrasi, deploy menjalankan `deploy/prod/db-role-permission.sql` sebagai admin hanya selama role `appuser`/`migrator` atau schema `qf_raw`/`quran` belum lengkap — praktisnya cuma di deploy pertama. Kalau semuanya sudah ada, langkah ini dilewati sehingga deploy berikutnya tidak menyentuh role. Untuk menyinkronkan ulang role/izin/password secara manual (mis. setelah rotasi password di `.env`), jalankan perintah psql di bagian 4.1. Migrasi 0042/0044 menolak berjalan tanpa schema tersebut. Setelah itu migrasi dijalankan (`qurafy-migrator up`), dengan backup `pg_dump -Fc` diambil lebih dulu.
 
 ### 4.3 Kalau deploy gagal di tengah
 
