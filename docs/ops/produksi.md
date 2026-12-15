@@ -1,6 +1,6 @@
 # Produksi — SumoPod Tencent, 2 vCPU / 8 GB / 80 GB
 
-Satu dokumen untuk server produksi Qurafy: keputusan, boot pertama, deploy, backup, pemantauan, dan penelusuran masalah. Stack berjalan dari satu VPS dengan `deploy/prod/docker-compose.yaml`.
+Satu dokumen untuk server produksi Qurafy: keputusan, boot pertama, deploy, backup, pemantauan, dan penelusuran masalah. Stack berjalan dari satu VPS dengan `/opt/qurafy/docker-compose.yaml` (salinan `deploy/prod/docker-compose.yaml` di repo).
 
 `<DOMAIN>` di bawah = domain produksi (mis. `api.qurafy.site`), `<IP>` = IPv4 VPS.
 
@@ -107,11 +107,11 @@ sudo ls /etc/letsencrypt/live/<DOMAIN>/
 Perpanjangan memakai webroot karena port 80 sudah dipakai nginx:
 
 ```bash
-sudo certbot renew --webroot -w /opt/qurafy/deploy/prod/certbot/www --quiet
+sudo certbot renew --webroot -w /opt/qurafy/certbot/www --quiet
 sudo systemctl list-timers | grep certbot
 ```
 
-Kalau timer bawaan memakai `--standalone`, ubah `/etc/letsencrypt/renewal/<DOMAIN>.conf` menjadi `authenticator = webroot` + `webroot_path = /opt/qurafy/deploy/prod/certbot/www`, lalu `sudo certbot renew --dry-run`.
+Kalau timer bawaan memakai `--standalone`, ubah `/etc/letsencrypt/renewal/<DOMAIN>.conf` menjadi `authenticator = webroot` + `webroot_path = /opt/qurafy/certbot/www`, lalu `sudo certbot renew --dry-run`.
 
 ---
 
@@ -144,33 +144,34 @@ Urutan rilis yang benar: **tag → tunggu UAT hijau → uji manual di UAT → ja
 
 ### 4.1 Deploy pertama: sekali, manual
 
-Server belum punya `.env`, sertifikat, dan konfigurasi nginx, jadi deploy tag pertama tetap butuh langkah ini:
+Server belum punya `.env`, sertifikat, dan konfigurasi nginx, jadi deploy tag pertama tetap butuh langkah ini. Repo tidak di-clone penuh di server; `/opt/qurafy` hanya berisi file deploy, sama seperti layout UAT:
 
 ```bash
 sudo mkdir -p /opt/qurafy && sudo chown deploy:deploy /opt/qurafy
-git clone git@github.com:dwidev/qurafy-services.git /opt/qurafy
-cd /opt/qurafy && git checkout <tag-pertama>
+cd /opt/qurafy
 
-cd deploy/prod
+# dari mesin lokal, salin file deploy dari tag pertama (tanpa source):
+#   git show <tag-pertama>:deploy/prod/docker-compose.yaml > docker-compose.yaml
+#   git show <tag-pertama>:deploy/prod/db-role-permission.sql > db-role-permission.sql
+#   git show <tag-pertama>:deploy/prod/.env.example > .env.example
+#   scp docker-compose.yaml db-role-permission.sql .env.example deploy@<IP>:/opt/qurafy/
+#   scp scripts/backup-db.sh deploy@<IP>:/home/deploy/bin/backup-db.sh
+
 cp .env.example .env
 nano .env          # isi semua baris "WAJIB DIISI MANUAL" di komentar atas
 chmod 600 .env
 
-mkdir -p secrets certbot/www
+mkdir -p secrets certbot/www nginx
 # dari mesin lokal:
-#   scp firebase-service-account.json deploy@<IP>:/opt/qurafy/deploy/prod/secrets/
+#   scp firebase-service-account.json deploy@<IP>:/opt/qurafy/secrets/
 chmod 600 secrets/firebase-service-account.json
 ```
 
-Konfigurasi nginx produksi tidak ada di repo (berisi domain dan path sertifikat). Buat dari konfigurasi UAT lalu pastikan tidak ikut ter-commit:
+Konfigurasi nginx produksi tidak ada di repo (berisi domain dan path sertifikat). Buat dari konfigurasi UAT di mesin lokal lalu salin ke server:
 
 ```bash
-mkdir -p nginx
-sed 's/api-uat\.qurafy\.site/<DOMAIN>/g' ../uat/nginx/default.conf > nginx/default.conf
-grep -n '<DOMAIN>' nginx/default.conf   # harus muncul di blok 80 dan 443
-
-echo 'deploy/prod/nginx/' >> /opt/qurafy/.git/info/exclude
-echo 'deploy/prod/certbot/' >> /opt/qurafy/.git/info/exclude
+sed 's/api-uat\.qurafy\.site/<DOMAIN>/g' deploy/uat/nginx/default.conf > nginx/default.conf
+scp nginx/default.conf deploy@<IP>:/opt/qurafy/nginx/default.conf
 ```
 
 Login GHCR di server, lalu migrasi dan jalankan:
@@ -178,7 +179,7 @@ Login GHCR di server, lalu migrasi dan jalankan:
 ```bash
 echo <PAT-dengan-read:packages> | docker login ghcr.io -u <github-user> --password-stdin
 
-cd /opt/qurafy/deploy/prod
+cd /opt/qurafy
 docker compose pull
 docker compose up -d --no-deps db
 
@@ -214,7 +215,7 @@ Tag memicu `Deploy UAT` saja: gate → build image `uat-v0.2.0` → deploy ke UA
 
 **Langkah 3 — jalankan `Deploy Production`:**
 
-Actions → `Deploy Production` → **Run workflow** → isi input `tag` dengan tag yang baru diuji (mis. `v0.2.0`) → Run. Job `deploy` menunggu persetujuan reviewer pada environment `production`; setelah disetujui, image `v0.2.0` dibangun, migrasi jalan, dan container diganti di `/opt/qurafy/deploy/prod`.
+Actions → `Deploy Production` → **Run workflow** → isi input `tag` dengan tag yang baru diuji (mis. `v0.2.0`) → Run. Job `deploy` menunggu persetujuan reviewer pada environment `production`; setelah disetujui, image `v0.2.0` dibangun, migrasi jalan, dan container diganti di `/opt/qurafy`.
 
 Kalau input tag tidak ada, workflow gagal di langkah checkout (`couldn't find remote ref`); tidak ada build, tidak ada deploy, dan server tidak tersentuh. Tag yang ada tetapi bukan `vX.Y.Z`, atau commit-nya bukan bagian dari `main`, ditolak `gate` dengan pesan yang menyebut alasannya.
 
@@ -235,7 +236,7 @@ Mengulang deploy: jangan hapus lalu push ulang tag yang sama. Untuk UAT, buka ru
 ```bash
 curl -fsS https://<DOMAIN>/healthz && echo OK
 curl -fsS https://<DOMAIN>/healthz/quran   # hanya berarti bila sync aktif
-cd /opt/qurafy/deploy/prod && docker compose ps && docker compose logs --tail=100 api quran-sync
+cd /opt/qurafy && docker compose ps && docker compose logs --tail=100 api quran-sync
 ```
 
 db, redis, dan api harus `healthy`; nginx tidak restart-loop. Nginx gagal start hampir selalu karena `nginx/default.conf` belum dibuat atau sertifikat belum ada.
@@ -247,7 +248,7 @@ Cara paling aman, karena memakai jalur yang sama dengan deploy: jalankan `Deploy
 Cara manual di server, kalau CI tidak bisa dipakai:
 
 ```bash
-cd /opt/qurafy/deploy/prod
+cd /opt/qurafy
 grep ^IMAGE_TAG .env                     # catat tag yang sedang jalan
 sed -i 's/^IMAGE_TAG=.*/IMAGE_TAG=v0.1.0/' .env
 docker compose pull api quran-sync
@@ -293,7 +294,7 @@ Yang dibaca: disk di bawah 48 GB, RAM terpakai di bawah 7 GB, tidak ada containe
 Status dan galat:
 
 ```bash
-cd /opt/qurafy/deploy/prod
+cd /opt/qurafy
 docker compose ps
 docker compose logs --since 24h api | grep -iE 'error|panic'
 ```
@@ -340,7 +341,7 @@ Tencent mematikan VPS otomatis. Bukan bug, bukan kerusakan server. Disk tetap ut
 1. Minta pengguna mengirim **request id** dari layar galat.
 2. Cari baris akses:
    ```bash
-   cd /opt/qurafy/deploy/prod
+   cd /opt/qurafy
    docker compose logs --since 72h api | grep '"request_id":"<id>"'
    ```
 3. Baris yang sama akan muncul dua kali: baris akses (`http request ...`, ada `path`, `status`, `duration_ms`) dan baris galat (`http request error`, ada `code`, `message`, `error`). Keduanya membawa `user_id` bila pengguna login.

@@ -107,7 +107,7 @@ jobs:
           # ikut: keduanya berisi domain, sertifikat, dan rahasia yang dibuat
           # manual di server. Menimpanya akan memutus TLS dan merusak kredensial.
           source: "deploy/prod/docker-compose.yaml,deploy/prod/db-role-permission.sql"
-          target: "/opt/qurafy/deploy/prod"
+          target: "/opt/qurafy"
           strip_components: 2
 
       - name: Deploy Service to Server
@@ -125,7 +125,7 @@ jobs:
           envs: "NEW_TAG,GHCR_USER,GHCR_TOKEN"
           script: |
             set -euo pipefail
-            cd /opt/qurafy/deploy/prod
+            cd /opt/qurafy
 
             echo "=== [0/8] Authenticating to GHCR ==="
             if [ -z "${GHCR_TOKEN:-}" ]; then
