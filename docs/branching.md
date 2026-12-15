@@ -1,29 +1,44 @@
 # Branching — Qurafy services (backend)
 
-Backend **tidak** memakai release branch. `main` adalah satu-satunya jalur integrasi.
-Ini berbeda dari `qurafy_app` yang memakai `release/x.y.z` karena toko menuntut satu
-build yang diuji dan diunggah; backend tidak punya toko, jadi satu trunk cukup.
+Backend memakai model yang sama dengan `qurafy_app`: **`release/x.y.z` adalah
+branch siklus rilis**, `main` adalah cermin produksi yang hanya diperbarui
+setelah rilis produksi selesai.
 
-| Branch | Isi |
+| Branch / tag | Isi |
 | --- | --- |
-| `main` | Trunk. Semua PR fitur, perbaikan, dan dokumentasi masuk ke sini. |
-| `feat/*`, `fix/*`, `docs/*`, `ci/*` | Dicabang dari `main`, PR kembali ke `main`, dihapus setelah merge. |
-| tag `vX.Y.Z` | Penanda rilis. Dibuat **CEO**, tidak pernah oleh agent atau workflow. |
+| `main` | Cermin produksi. Tidak menerima PR fitur. Hanya di-update dari `release/x.y.z` setelah rilis produksi (CEO merge sendiri atau memerintahkan Rais). |
+| `release/x.y.z` | Siklus rilis aktif, mis. `release/0.0.1`. Dicabang dari `main`. Semua PR fitur/fix/docs selama siklus menargetkan branch ini. Push ke sini otomatis Deploy UAT. |
+| `feat/*`, `fix/*`, `docs/*`, `ci/*` | Dicabang dari `release/x.y.z` (atau `main` untuk hotfix), PR kembali ke branch asal, dihapus setelah merge. |
+| tag `vX.Y.Z` | Penanda rilis, dibuat **CEO** di `release/x.y.z` pada commit yang sudah lolos UAT. Dipakai Deploy Production. |
 
-## Aturan
+## Versi
 
-1. **PR selalu ke `main`.** Tidak ada PR ke branch rilis, karena branch rilis tidak ada di sini.
-2. **Tag dibuat CEO**, hanya pada commit yang sudah menjadi bagian dari `main`.
-3. **Deploy UAT dua jalur** (`docs/ops/produksi.md` §4): dispatch commit/`main` selama pengembangan, tag `vX.Y.Z` saat menyiapkan calon rilis.
-4. **Deploy produksi manual**, memilih tag yang sudah lolos UAT, dengan persetujuan environment `production`. Tag yang belum pernah jalan di UAT tidak dipakai.
-5. **`development` sudah ditinggalkan.** Jangan buat branch itu lagi.
+- Versi backend mengikuti versi rilis aplikasi: rilis app `1.0.0` memakai backend `v1.0.0`.
+- **Sebelum rilis pertama ke Play Store, versi yang dipakai `0.0.1`** (`release/0.0.1`, tag `v0.0.1`). Naik ke `1.0.0` saat rilis Play Store pertama.
+- Build number (`+N`) hanya milik app (versionCode Play); backend tidak punya build number.
+- Tag yang sudah pernah naik ke produksi tidak dihapus atau dipindah. Sebelum rilis produksi pertama, tag lama yang belum pernah dipakai boleh dihapus lalu dibuat ulang di commit terbaru `release/x.y.z`.
 
-## Kenapa berbeda dari mobile
+## Alur rilis backend
 
-| | `qurafy_app` | `qurafy-services` |
-| --- | --- | --- |
-| Jalur integrasi | `release/x.y.z` | `main` |
-| `main` | cermin store, hanya fast-forward setelah rollout 100% | trunk, menerima PR kapan pun |
-| Alasan | satu build harus diuji dan diunggah ke toko | deploy dikendalikan tag + persetujuan manual, bukan unggahan |
+1. **Buka siklus**: CEO/agent membuat `release/x.y.z` dari `main` (mis. `git checkout -b release/0.0.1 origin/main && git push -u origin release/0.0.1`). Push pertama langsung memicu Deploy UAT (`uat-<sha>`).
+2. **Kerja di siklus**: PR selalu ke `release/x.y.z` (bukan `main`). Setiap commit yang masuk ke branch ini otomatis Deploy UAT.
+3. **Kode beku**: CEO membuat dan push tag `vX.Y.Z` di commit `release/x.y.z`. Push tag memicu Deploy UAT dengan image `uat-vX.Y.Z` — commit yang sama dengan calon produksi.
+4. **Uji UAT**: cek `https://api-uat.qurafy.site/healthz` dan alur yang berubah. Jangan push commit baru ke `release/x.y.z` selama menguji tag itu; commit setelah tag adalah isi rilis berikutnya.
+5. **Produksi**: CEO menjalankan `Deploy Production` dengan input tag `vX.Y.Z`, lalu menyetujui environment `production`. Gate hanya menerima tag yang commit-nya ada di `release/x.y.z` yang sesuai.
+6. **Tutup siklus**: setelah produksi sehat, merge `release/x.y.z` ke `main` (CEO manual atau perintah ke Rais). **Branch `release/x.y.z` tidak dihapus** — disimpan sebagai jejak rilis supaya tag lama tetap lolos gate untuk rollback. `main` sekarang mencerminkan produksi; siklus berikutnya (versi baru) dicabang dari `main`.
+
+## Hotfix
+
+- **Tidak ada siklus berjalan**: cabang `release/x.y.z` (PATCH naik) dari `main`, perbaiki, tag `vX.Y.Z`, Deploy UAT → produksi, merge ke `main`.
+- **Ada siklus berjalan**: perbaiki di branch siklus itu (atau cabang `fix/*` dari `main` lalu merge `main` ke `release/x.y.z` bila bug juga ada di produksi), tag PATCH baru, deploy, merge ke `main` setelah produksi sehat.
+
+## Yang tidak boleh
+
+1. PR fitur langsung ke `main`.
+2. Push ke `main` selain merge dari `release/x.y.z` setelah rilis produksi.
+3. Tag di luar pola `vX.Y.Z`, atau tag yang tidak dibuat dari `release/x.y.z`.
+4. Agent membuat/menghapus tag — tag hanya dibuat CEO.
+5. Deploy UAT dari commit di luar branch `release/*` — gate menolaknya; `main` bukan lagi jalur UAT.
+6. Menghapus branch `release/x.y.z` yang tag-nya sudah dipakai — gate produksi membutuhkannya untuk verifikasi dan rollback.
 
 Aturan mobile ada di `qurafy_app/docs/branching.md`.
