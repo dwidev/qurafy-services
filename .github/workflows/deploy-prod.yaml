@@ -145,6 +145,13 @@ jobs:
             echo "Previous Tag: $PREV_TAG"
             echo "Target New Tag: $NEW_TAG"
 
+            # Placeholder di .env.example (ISI_TAG_IMAGE) bukan versi nyata;
+            # deploy pertama tidak punya versi untuk di-rollback.
+            HAS_PREVIOUS=false
+            if [[ "$PREV_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+                HAS_PREVIOUS=true
+            fi
+
             if [ "$PREV_TAG" = "$NEW_TAG" ]; then
                 SAME_AS_PREVIOUS=true
                 echo "Catatan: versi berjalan sudah $NEW_TAG (re-run). Rollback tidak akan mengubah versi."
@@ -229,6 +236,14 @@ jobs:
             done
 
             if [ "$HEALTHY" != true ]; then
+                if [ "$HAS_PREVIOUS" != true ]; then
+                    echo "CRITICAL: healthcheck gagal pada deploy pertama ($NEW_TAG). Tidak ada versi sebelumnya untuk di-rollback; API dihentikan."
+                    docker compose ps
+                    docker logs --tail 100 qurafy-api || true
+                    docker compose stop api || true
+                    exit 1
+                fi
+
                 if [ "$SAME_AS_PREVIOUS" = true ]; then
                     echo "CRITICAL: healthcheck gagal pada $NEW_TAG, dan versi sebelumnya identik (re-run). Tidak ada rollback."
                     docker compose ps

@@ -162,7 +162,9 @@ chmod 600 .env
 mkdir -p secrets certbot/www nginx
 # dari mesin lokal:
 #   scp firebase-service-account.json deploy@<IP>:/opt/qurafy/secrets/
-chmod 600 secrets/firebase-service-account.json
+# Container berjalan sebagai user non-root, jadi file harus bisa dibaca
+# user tersebut: 644 (seperti UAT). 600 membuat API gagal start.
+chmod 644 secrets/firebase-service-account.json
 ```
 
 Konfigurasi nginx produksi tidak ada di repo (berisi domain dan path sertifikat). Buat dari konfigurasi UAT di mesin lokal lalu salin ke server:
@@ -191,6 +193,10 @@ docker compose exec -T -e APPUSER_PASSWORD="$APP_PW" -e MIGRATOR_PASSWORD="$MIG_
   < db-role-permission.sql
 
 docker compose run --rm api ./qurafy-migrator up
+
+# Deploy pertama saja: API menolak start kalau data Quran belum ada.
+docker compose run --rm --no-deps quran-sync ./qurafy-quran-sync
+
 docker compose up -d
 docker compose ps
 ```
@@ -200,6 +206,13 @@ Perintah `psql ... < db-role-permission.sql` di atas dijalankan manual sekali se
 `quran-sync` tidak menjalankan migrasi. Dengan `QURAN_DATA_ENABLED=false` worker langsung keluar dan container restart-loop; isi `true` hanya setelah kredensial QF produksi diverifikasi.
 
 ### 4.2 Deploy rilis berikutnya
+
+**Langkah 0 — pastikan data Quran sudah ada (sekali, manual).** Workflow tidak menjalankan sync awal; kalau `quran.verses` masih kosong, API akan gagal healthcheck dan deploy dianggap gagal. Jalankan di server sebelum deploy pertama:
+
+```bash
+cd /opt/qurafy
+docker compose run --rm --no-deps quran-sync ./qurafy-quran-sync
+```
 
 **Langkah 1 — CEO membuat tag di branch rilis:**
 
