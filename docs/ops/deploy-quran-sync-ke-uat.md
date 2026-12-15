@@ -118,7 +118,7 @@ Workflow deploy UAT **tidak lagi dipicu branch**. Pemicunya tag `vX.Y.Z` dari co
 
 ### 4.2 Cabang dan PR
 
-Semua pekerjaan bercabang dari `main` dan masuk lewat PR ke `main`; `development` sudah ditinggalkan. Setelah PR merge, minta CEO membuat tag rilis `vX.Y.Z` dari commit `main`. Tag itulah yang memicu UAT. Produksi dijalankan manual lewat workflow **Deploy Production** dengan tag pilihan.
+Semua pekerjaan bercabang dari branch rilis `release/x.y.z` dan masuk lewat PR ke branch itu; `development` sudah ditinggalkan. Push ke `release/x.y.z` otomatis memicu UAT. Tag `vX.Y.Z` dibuat CEO di commit branch rilis dan hanya dipakai workflow **Deploy Production** (push tag tidak memicu UAT).
 
 ```bash
 git checkout main

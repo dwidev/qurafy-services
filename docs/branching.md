@@ -9,7 +9,7 @@ setelah rilis produksi selesai.
 | `main` | Cermin produksi. Tidak menerima PR fitur. Hanya di-update dari `release/x.y.z` setelah rilis produksi (CEO merge sendiri atau memerintahkan Rais). |
 | `release/x.y.z` | Siklus rilis aktif, mis. `release/0.0.1`. Dicabang dari `main`. Semua PR fitur/fix/docs selama siklus menargetkan branch ini. Push ke sini otomatis Deploy UAT. |
 | `feat/*`, `fix/*`, `docs/*`, `ci/*` | Dicabang dari `release/x.y.z` (atau `main` untuk hotfix), PR kembali ke branch asal, dihapus setelah merge. |
-| tag `vX.Y.Z` | Penanda rilis, dibuat **CEO** di `release/x.y.z` pada commit yang sudah lolos UAT. Dipakai Deploy Production. |
+| tag `vX.Y.Z` | Penanda rilis, dibuat **CEO** di `release/x.y.z` pada commit yang sudah lolos UAT. Hanya dipakai Deploy Production; push tag tidak memicu UAT. |
 
 ## Versi
 
@@ -22,8 +22,8 @@ setelah rilis produksi selesai.
 
 1. **Buka siklus**: CEO/agent membuat `release/x.y.z` dari `main` (mis. `git checkout -b release/0.0.1 origin/main && git push -u origin release/0.0.1`). Push pertama langsung memicu Deploy UAT (`uat-<sha>`).
 2. **Kerja di siklus**: PR selalu ke `release/x.y.z` (bukan `main`). Setiap commit yang masuk ke branch ini otomatis Deploy UAT.
-3. **Kode beku**: CEO membuat dan push tag `vX.Y.Z` di commit `release/x.y.z`. Push tag memicu Deploy UAT dengan image `uat-vX.Y.Z` — commit yang sama dengan calon produksi.
-4. **Uji UAT**: cek `https://api-uat.qurafy.site/healthz` dan alur yang berubah. Jangan push commit baru ke `release/x.y.z` selama menguji tag itu; commit setelah tag adalah isi rilis berikutnya.
+3. **Kode beku**: CEO membuat dan push tag `vX.Y.Z` di commit `release/x.y.z`. Push tag **tidak** memicu UAT; tag khusus dipakai `Deploy Production` dengan commit yang sama. UAT tetap memakai commit branch `release/x.y.z`.
+4. **Uji UAT**: cek `https://api-uat.qurafy.site/healthz` dan alur yang berubah. Jangan push commit baru ke `release/x.y.z` setelah tag dibuat; commit setelah tag adalah isi rilis berikutnya.
 5. **Produksi**: CEO menjalankan `Deploy Production` dengan input tag `vX.Y.Z`, lalu menyetujui environment `production`. Gate hanya menerima tag yang commit-nya ada di `release/x.y.z` yang sesuai.
 6. **Tutup siklus**: setelah produksi sehat, merge `release/x.y.z` ke `main` (CEO manual atau perintah ke Rais). **Branch `release/x.y.z` tidak dihapus** — disimpan sebagai jejak rilis supaya tag lama tetap lolos gate untuk rollback. `main` sekarang mencerminkan produksi; siklus berikutnya (versi baru) dicabang dari `main`.
 

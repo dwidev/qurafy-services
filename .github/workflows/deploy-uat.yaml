@@ -2,21 +2,18 @@ name: Deploy UAT
 
 # UAT adalah lingkungan uji calon rilis:
 #   1. push ke branch release/x.y.z — otomatis build + deploy image uat-<sha>.
-#   2. push tag vX.Y.Z (dibuat dari branch release/x.y.z) — deploy uat-vX.Y.Z,
-#      commit yang sama dengan yang nanti naik ke produksi.
-#   3. workflow_dispatch — deploy ulang release/x.y.z, tag vX.Y.Z, atau commit
-#      yang ada di dalam branch release.
+#   2. workflow_dispatch — deploy ulang branch release/x.y.z atau commit yang
+#      ada di dalam branch release.
 #
-# Commit di luar branch release/* tidak dideploy ke UAT. Agent tidak membuat
-# tag; tag dibuat CEO.
+# Tag tidak memicu UAT: tag vX.Y.Z khusus untuk Deploy Production. Commit di
+# luar branch release/* tidak dideploy ke UAT.
 on:
   push:
     branches: ["release/**"]
-    tags: ["v*"]
   workflow_dispatch:
     inputs:
       ref:
-        description: "Branch release/x.y.z, tag vX.Y.Z, atau commit di branch release"
+        description: "Branch release/x.y.z atau commit di branch release"
         required: true
         type: string
 
@@ -27,9 +24,8 @@ permissions:
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
-  # Input dispatch kalau ada; kalau tidak, ref yang memicu workflow (tag).
-  # Semua nama image dan NEW_TAG di bawah memakai ini, bukan github.ref_name,
-  # supaya dispatch dari main tidak menghasilkan image bernama "uat-main".
+  # Input dispatch kalau ada; kalau tidak, branch release yang memicu workflow.
+  # Semua nama image dan NEW_TAG di bawah memakai ini, bukan github.ref_name.
   SOURCE_REF: ${{ inputs.ref || github.ref_name }}
 
 jobs:
@@ -42,62 +38,33 @@ jobs:
         uses: actions/checkout@v6
         with:
           ref: ${{ env.SOURCE_REF }}
-          fetch-depth: 0   # butuh riwayat + tag untuk memverifikasi commit
+          fetch-depth: 0   # butuh riwayat untuk memverifikasi branch rilis
 
-      - name: Tentukan jenis ref dan pastikan commit bagian dari branch release
+      - name: Pastikan commit bagian dari branch release
         id: resolve
         run: |
           set -euo pipefail
           ref="$SOURCE_REF"
 
           if [ -z "$ref" ]; then
-            echo "ref kosong; isi branch release/x.y.z, tag vX.Y.Z, atau commit di branch release" >&2
+            echo "ref kosong; isi branch release/x.y.z atau commit di branch release" >&2
             exit 1
           fi
 
-          git fetch --no-tags origin '+refs/heads/release/*:refs/remotes/origin/release/*' '+refs/tags/*:refs/tags/*'
+          git fetch --no-tags origin '+refs/heads/release/*:refs/remotes/origin/release/*'
           head_commit="$(git rev-parse HEAD)"
+          image_tag="uat-$(git rev-parse --short=7 HEAD)"
 
-          if git show-ref --verify --quiet "refs/tags/$ref"; then
-            # Jalur rilis: tag vX.Y.Z harus ada di branch release/x.y.z.
-            if [[ ! "$ref" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-              echo "tag '$ref' tidak cocok pola vX.Y.Z" >&2
-              exit 1
+          found=""
+          for release_ref in $(git for-each-ref --format='%(refname)' refs/remotes/origin/release/); do
+            if git merge-base --is-ancestor "$head_commit" "$release_ref"; then
+              found="$release_ref"
+              break
             fi
-
-            tag_commit="$(git rev-parse "refs/tags/$ref^{commit}")"
-            if [ "$tag_commit" != "$head_commit" ]; then
-              echo "commit ini bukan commit tag $ref; deploy tag memakai commit tag itu" >&2
-              exit 1
-            fi
-
-            version="${ref#v}"
-            release_ref="refs/remotes/origin/release/$version"
-            if ! git show-ref --verify --quiet "$release_ref"; then
-              echo "branch release/$version tidak ada; tag rilis harus dibuat dari branch release/x.y.z (branch rilis disimpan, jangan dihapus)" >&2
-              exit 1
-            fi
-            if ! git merge-base --is-ancestor "$tag_commit" "$release_ref"; then
-              echo "commit tag $ref bukan bagian dari release/$version" >&2
-              exit 1
-            fi
-
-            image_tag="uat-$ref"
-          else
-            # Jalur pengembangan: commit harus bagian dari salah satu branch
-            # release/*. main, feat/*, dan branch lain ditolak.
-            image_tag="uat-$(git rev-parse --short=7 HEAD)"
-            found=""
-            for release_ref in $(git for-each-ref --format='%(refname)' refs/remotes/origin/release/); do
-              if git merge-base --is-ancestor "$head_commit" "$release_ref"; then
-                found="$release_ref"
-                break
-              fi
-            done
-            if [ -z "$found" ]; then
-              echo "commit $head_commit bukan bagian dari branch release/*; UAT hanya menerima commit di release/x.y.z" >&2
-              exit 1
-            fi
+          done
+          if [ -z "$found" ]; then
+            echo "commit $head_commit bukan bagian dari branch release/*; UAT hanya menerima commit di release/x.y.z" >&2
+            exit 1
           fi
 
           echo "ref=$ref commit=$head_commit image_tag=$image_tag"
