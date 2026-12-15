@@ -262,7 +262,10 @@ jobs:
                 exit 1
             fi
 
-            echo "=== [8/8] Deploying Quran Sync Worker ==="
+            echo "=== [8/8] Deploying Nginx and Quran Sync Worker ==="
+            # nginx tidak ikut `up -d api`; tanpa langkah ini deploy pertama
+            # sukses tetapi port 80/443 tetap kosong.
+            docker compose up -d --no-build nginx
             docker compose up -d --no-build quran-sync
 
             SYNC_OK=false
