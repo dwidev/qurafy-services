@@ -162,7 +162,9 @@ chmod 600 .env
 mkdir -p secrets certbot/www nginx
 # dari mesin lokal:
 #   scp firebase-service-account.json deploy@<IP>:/opt/qurafy/secrets/
-chmod 600 secrets/firebase-service-account.json
+# Container berjalan sebagai user non-root, jadi file harus bisa dibaca
+# user tersebut: 644 (seperti UAT). 600 membuat API gagal start.
+chmod 644 secrets/firebase-service-account.json
 ```
 
 Konfigurasi nginx produksi tidak ada di repo (berisi domain dan path sertifikat). Buat dari konfigurasi UAT di mesin lokal lalu salin ke server:
@@ -191,6 +193,10 @@ docker compose exec -T -e APPUSER_PASSWORD="$APP_PW" -e MIGRATOR_PASSWORD="$MIG_
   < db-role-permission.sql
 
 docker compose run --rm api ./qurafy-migrator up
+
+# Deploy pertama saja: API menolak start kalau data Quran belum ada.
+docker compose run --rm --no-deps quran-sync ./qurafy-quran-sync
+
 docker compose up -d
 docker compose ps
 ```
