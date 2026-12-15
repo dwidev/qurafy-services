@@ -123,10 +123,10 @@ Backend memakai branch siklus `release/x.y.z`; `main` adalah cermin produksi dan
 
 | Tahap | Cara | Nama image |
 |---|---|---|
-| Pengembangan di siklus rilis: commit masuk ke `release/x.y.z` | Push ke `release/x.y.z` → **otomatis** Deploy UAT | `uat-<short sha>` |
-| Persiapan rilis: kode sudah beku | Push tag `vX.Y.Z` di commit `release/x.y.z` (atau **Deploy UAT** manual dengan `ref` = tag itu) | `uat-vX.Y.Z` |
+| Commit masuk ke `release/x.y.z` | Push ke `release/x.y.z` → **otomatis** Deploy UAT | `uat-<short sha>` |
+| Deploy ulang | **Deploy UAT** manual (`workflow_dispatch`) dengan `ref` = branch rilis atau commit di dalamnya | `uat-<short sha>` |
 
-Commit di luar branch `release/*` ditolak gate — `main` bukan jalur UAT. `workflow_dispatch` tetap ada untuk deploy ulang branch rilis, tag, atau commit yang ada di dalam branch rilis.
+Commit di luar branch `release/*` ditolak gate — `main` bukan jalur UAT dan tag tidak memicu UAT.
 
 Dua aturan yang membuat kedua jalur tidak saling menabrak:
 
@@ -136,7 +136,7 @@ Dua aturan yang membuat kedua jalur tidak saling menabrak:
 - Pola tag: `vX.Y.Z` (mis. `v0.0.1` sebelum rilis Play Store pertama, lalu `v1.0.0`). Tag lain tidak lolos gate. Versi backend mengikuti versi rilis aplikasi; aturan lengkap di [`docs/branching.md`](../branching.md).
 - Tag hanya dibuat **CEO**, tidak pernah oleh agent atau workflow, di commit `release/x.y.z`.
 - Gate produksi menerima tag yang commit-nya ada di branch `release/x.y.z` yang sesuai; branch rilis disimpan (tidak dihapus) supaya tag lama tetap bisa di-re-deploy untuk rollback.
-- Tag hanya memicu UAT. Produksi naik hanya kalau seseorang menjalankan `Deploy Production`, memilih tag itu, dan menyetujui environment `production` — itu tindakan sadar, bukan efek samping tag.
+- Tag tidak memicu UAT. Produksi naik hanya kalau seseorang menjalankan `Deploy Production`, memilih tag itu, dan menyetujui environment `production` — itu tindakan sadar, bukan efek samping tag.
 
 Urutan rilis yang benar: **tag → tunggu UAT hijau → uji manual di UAT → jalankan `Deploy Production` dengan tag yang sama → merge `release/x.y.z` ke `main`.** Jangan menyetujui produksi sebelum UAT terbukti. Tidak ada mekanisme "produksi otomatis setelah UAT sukses"; satu-satunya penahan rilis yang salah adalah manusia yang memilih tag.
 
@@ -210,9 +210,9 @@ git tag v0.0.1
 git push origin v0.0.1
 ```
 
-Tag memicu `Deploy UAT` saja: gate → build image `uat-v0.0.1` → deploy ke UAT.
+Tag tidak memicu deploy apa pun; UAT sudah diuji dari branch `release/0.0.1`. Tag hanya menandai commit mana yang boleh naik ke produksi.
 
-**Langkah 2 — tunggu UAT hijau dan uji manual di UAT.** Periksa `/healthz`, alur yang berubah, dan log. Rilis yang belum terbukti di sini belum boleh naik.
+**Langkah 2 — pastikan UAT untuk commit itu sudah hijau dan diuji manual.** Periksa `/healthz`, alur yang berubah, dan log. Rilis yang belum terbukti di sini belum boleh naik.
 
 **Langkah 3 — jalankan `Deploy Production`:**
 
@@ -232,7 +232,7 @@ Workflow tidak menjalankan `db-role-permission.sql`; role, schema, dan izin dibu
 - **Smoke test `quran-sync` gagal setelah API sehat** → hanya worker yang dikembalikan; API tetap di versi baru.
 - **Migrasi sudah terlanjur jalan** → mengganti image tidak membatalkan migrasi. Kalau migrasi tidak punya `Down`, restore backup (bagian 5).
 
-Mengulang deploy: jangan hapus lalu push ulang tag yang sama. Untuk UAT, buka run tag itu di tab Actions lalu **Re-run jobs**. Untuk produksi, jalankan lagi `Deploy Production` dengan input tag yang sama. Kalau ada perbaikan kode, buat tag versi berikutnya.
+Mengulang deploy: jangan hapus lalu push ulang tag yang sama. Untuk UAT, jalankan `Deploy UAT` manual dengan `ref` = branch rilis/commit. Untuk produksi, jalankan lagi `Deploy Production` dengan input tag yang sama. Kalau ada perbaikan kode, buat tag versi berikutnya.
 
 ### 4.4 Verifikasi
 

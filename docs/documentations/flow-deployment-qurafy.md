@@ -2,7 +2,7 @@
 
 Dokumen ini menjelaskan konsep arsitektur, siklus hidup deployment, prinsip zero downtime, dan penanganan kegagalan pada backend service Qurafy.
 
-Backend memakai branch siklus `release/x.y.z`; `main` adalah cermin produksi dan baru di-update setelah rilis produksi. Push ke `release/x.y.z` otomatis Deploy UAT (`uat-<sha>`); tag `vX.Y.Z` di branch itu memicu UAT `uat-vX.Y.Z`; deploy produksi dijalankan manual dengan memilih tag yang sudah lolos UAT. Aturan lengkap di [`docs/branching.md`](../branching.md); prosedur langkah-demi-langkah ada di [`docs/ops/produksi.md`](../ops/produksi.md).
+Backend memakai branch siklus `release/x.y.z`; `main` adalah cermin produksi dan baru di-update setelah rilis produksi. Push ke `release/x.y.z` otomatis Deploy UAT (`uat-<sha>`); tag `vX.Y.Z` tidak memicu UAT, tetapi dipilih saat deploy produksi manual untuk commit yang sudah lolos UAT. Aturan lengkap di [`docs/branching.md`](../branching.md); prosedur langkah-demi-langkah ada di [`docs/ops/produksi.md`](../ops/produksi.md).
 
 ---
 
@@ -19,7 +19,7 @@ Backend memakai branch siklus `release/x.y.z`; `main` adalah cermin produksi dan
 [ Deploy UAT ]  (otomatis, dipicu tag)
       │  gate: pola vX.Y.Z, tag ada pada commit, commit bagian dari release/x.y.z
       │  1. Build multi-stage Docker image (API + migrator + worker)
-      │  2. Push image ghcr.io/<repo>:uat-v0.0.1
+      │  2. Push image ghcr.io/<repo>:uat-<sha>
       │  3. SCP compose & nginx config ke server UAT
       │  4. SSH: deploy ke /opt/qurafy
       ▼
@@ -44,7 +44,7 @@ Backend memakai branch siklus `release/x.y.z`; `main` adalah cermin produksi dan
 [ Produksi ]
 ```
 
-Satu tag hanya memicu UAT. Produksi naik hanya kalau seseorang memilih tag itu di `Deploy Production` dan menyetujui environment `production`.
+Push tag tidak memicu UAT. Produksi naik hanya kalau seseorang memilih tag itu di `Deploy Production` dan menyetujui environment `production`.
 
 ---
 
