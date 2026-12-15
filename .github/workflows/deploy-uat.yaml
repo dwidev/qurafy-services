@@ -1,20 +1,23 @@
 name: Deploy UAT
 
-# UAT punya dua jalur:
-#   1. push tag vX.Y.Z — calon rilis, sama dengan yang nanti naik ke produksi.
-#   2. workflow_dispatch dengan input `ref` — selama pengembangan, deploy
-#      commit/branch main terbaru tanpa nomor versi.
+# UAT adalah lingkungan uji calon rilis:
+#   1. push ke branch release/x.y.z — otomatis build + deploy image uat-<sha>.
+#   2. push tag vX.Y.Z (dibuat dari branch release/x.y.z) — deploy uat-vX.Y.Z,
+#      commit yang sama dengan yang nanti naik ke produksi.
+#   3. workflow_dispatch — deploy ulang release/x.y.z, tag vX.Y.Z, atau commit
+#      yang ada di dalam branch release.
 #
-# Tidak ada jalur push branch. Agent tidak membuat tag; tag dibuat CEO.
+# Commit di luar branch release/* tidak dideploy ke UAT. Agent tidak membuat
+# tag; tag dibuat CEO.
 on:
   push:
+    branches: ["release/**"]
     tags: ["v*"]
   workflow_dispatch:
     inputs:
       ref:
-        description: "Commit lengkap (40 karakter), branch, atau tag yang mau dideploy (default main)"
+        description: "Branch release/x.y.z, tag vX.Y.Z, atau commit di branch release"
         required: true
-        default: main
         type: string
 
 permissions:
@@ -41,45 +44,63 @@ jobs:
           ref: ${{ env.SOURCE_REF }}
           fetch-depth: 0   # butuh riwayat + tag untuk memverifikasi commit
 
-      - name: Tentukan jenis ref dan pastikan commit bagian dari main
+      - name: Tentukan jenis ref dan pastikan commit bagian dari branch release
         id: resolve
         run: |
           set -euo pipefail
           ref="$SOURCE_REF"
 
           if [ -z "$ref" ]; then
-            echo "ref kosong; isi commit, branch, atau tag" >&2
+            echo "ref kosong; isi branch release/x.y.z, tag vX.Y.Z, atau commit di branch release" >&2
             exit 1
           fi
 
-          git fetch --no-tags origin main
+          git fetch --no-tags origin '+refs/heads/release/*:refs/remotes/origin/release/*' '+refs/tags/*:refs/tags/*'
+          head_commit="$(git rev-parse HEAD)"
 
           if git show-ref --verify --quiet "refs/tags/$ref"; then
-            # Jalur rilis: tag vX.Y.Z yang menempel tepat di commit ini.
+            # Jalur rilis: tag vX.Y.Z harus ada di branch release/x.y.z.
             if [[ ! "$ref" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
               echo "tag '$ref' tidak cocok pola vX.Y.Z" >&2
               exit 1
             fi
 
             tag_commit="$(git rev-parse "refs/tags/$ref^{commit}")"
-            if [ "$tag_commit" != "$(git rev-parse HEAD)" ]; then
+            if [ "$tag_commit" != "$head_commit" ]; then
               echo "commit ini bukan commit tag $ref; deploy tag memakai commit tag itu" >&2
+              exit 1
+            fi
+
+            version="${ref#v}"
+            release_ref="refs/remotes/origin/release/$version"
+            if ! git show-ref --verify --quiet "$release_ref"; then
+              echo "branch release/$version tidak ada; tag rilis harus dibuat dari branch release/x.y.z (branch rilis disimpan, jangan dihapus)" >&2
+              exit 1
+            fi
+            if ! git merge-base --is-ancestor "$tag_commit" "$release_ref"; then
+              echo "commit tag $ref bukan bagian dari release/$version" >&2
               exit 1
             fi
 
             image_tag="uat-$ref"
           else
-            # Jalur pengembangan: commit atau branch. Tidak ada pola versi,
-            # tetapi commit tetap harus sudah masuk main.
+            # Jalur pengembangan: commit harus bagian dari salah satu branch
+            # release/*. main, feat/*, dan branch lain ditolak.
             image_tag="uat-$(git rev-parse --short=7 HEAD)"
+            found=""
+            for release_ref in $(git for-each-ref --format='%(refname)' refs/remotes/origin/release/); do
+              if git merge-base --is-ancestor "$head_commit" "$release_ref"; then
+                found="$release_ref"
+                break
+              fi
+            done
+            if [ -z "$found" ]; then
+              echo "commit $head_commit bukan bagian dari branch release/*; UAT hanya menerima commit di release/x.y.z" >&2
+              exit 1
+            fi
           fi
 
-          if ! git merge-base --is-ancestor "$(git rev-parse HEAD)" origin/main; then
-            echo "commit $(git rev-parse HEAD) bukan bagian dari main; UAT hanya menerima kode yang sudah di main" >&2
-            exit 1
-          fi
-
-          echo "ref=$ref commit=$(git rev-parse HEAD) image_tag=$image_tag"
+          echo "ref=$ref commit=$head_commit image_tag=$image_tag"
           echo "image_tag=$image_tag" >> "$GITHUB_OUTPUT"
 
   build:
