@@ -39,7 +39,7 @@ Kapan naik paket: lihat bagian 8.
 5. **Admin dashboard SumoPod dan GHCR**, plus siapa yang menyalakan VPS kalau egress habis (mati total sampai dinyalakan manual).
 6. **Migrasi tetap manual** saat go-live (CI tidak diubah oleh PR ini).
 7. **Tag rilis dan required reviewer.** Tag `vX.Y.Z` hanya dibuat CEO. Pasang required reviewer pada environment `production` di Settings → Environments (sekali): deploy produksi memang manual, tetapi approval ganda ini yang memastikan tidak ada satu pun orang bisa menaikkan produksi sendirian.
-8. **Password role `appuser` dan `migrator`.** Isi `APPUSER_PASSWORD` dan `MIGRATOR_PASSWORD` di `.env`, nilainya harus sama dengan password di `DATABASE_URL`/`DATABASE_URL_MIGRATOR`. Deploy memakai nilai ini untuk membuat/menyelaraskan role sebelum migrasi.
+8. **Password role `appuser` dan `migrator`.** Isi `APPUSER_PASSWORD` dan `MIGRATOR_PASSWORD` di `.env`, nilainya harus sama dengan password di `DATABASE_URL`/`DATABASE_URL_MIGRATOR`. Role dan schema **tidak** dibuat workflow: jalankan sekali perintah psql di bagian 4.1 sebelum deploy pertama, dan ulangi manual hanya kalau password/role diubah.
 
 ---
 
@@ -117,30 +117,28 @@ Kalau timer bawaan memakai `--standalone`, ubah `/etc/letsencrypt/renewal/<DOMAI
 
 ## 4. Deploy dari tag, rollback, dan migrasi
 
-`main` adalah trunk; `development` ditinggalkan. Ringkasan aturan branch ada di [`docs/branching.md`](../branching.md). Deploy UAT punya dua jalur sesuai tahap pekerjaan; deploy produksi **tidak** menempel ke keduanya — ia dijalankan manual dengan memilih tag yang sudah lolos UAT.
+Backend memakai branch siklus `release/x.y.z`; `main` adalah cermin produksi dan baru di-update setelah rilis produksi (CEO merge sendiri atau memerintahkan Rais). Ringkasan aturan branch ada di [`docs/branching.md`](../branching.md). Deploy UAT otomatis dari branch rilis; deploy produksi manual dengan memilih tag yang sudah lolos UAT.
 
-### Dua jalur UAT
+### Jalur UAT
 
 | Tahap | Cara | Nama image |
 |---|---|---|
-| Pengembangan: ada commit baru di `main` | **Deploy UAT** manual (`workflow_dispatch`), isi `ref` dengan `main` atau SHA commit lengkap 40 karakter (SHA pendek tidak dikenali `actions/checkout`) | `uat-<short sha>` |
-| Persiapan rilis: kode sudah beku | **Deploy UAT** manual dengan `ref` = tag `vX.Y.Z`, atau push tag itu | `uat-vX.Y.Z` |
+| Pengembangan di siklus rilis: commit masuk ke `release/x.y.z` | Push ke `release/x.y.z` → **otomatis** Deploy UAT | `uat-<short sha>` |
+| Persiapan rilis: kode sudah beku | Push tag `vX.Y.Z` di commit `release/x.y.z` (atau **Deploy UAT** manual dengan `ref` = tag itu) | `uat-vX.Y.Z` |
 
-Nomor versi hanya dipakai pada jalur kedua. Selama masih ada commit baru, yang penting adalah kode yang mana, bukan nomornya — jadi percobaan harian tidak menghabiskan nomor rilis.
+Commit di luar branch `release/*` ditolak gate — `main` bukan jalur UAT. `workflow_dispatch` tetap ada untuk deploy ulang branch rilis, tag, atau commit yang ada di dalam branch rilis.
 
 Dua aturan yang membuat kedua jalur tidak saling menabrak:
 
-1. **Setelah tag rilis dibuat, jangan deploy UAT dari commit yang lebih baru** untuk keperluan menguji calon rilis itu. Commit setelah tag adalah isi rilis berikutnya; mencampurnya membuat yang Anda uji bukan yang akan naik.
+1. **Setelah tag rilis dibuat, jangan push commit baru ke `release/x.y.z`** selama menguji calon rilis itu. Commit setelah tag adalah isi rilis berikutnya; mencampurnya membuat yang Anda uji bukan yang akan naik.
 2. **Produksi hanya dari tag yang commit-nya sama dengan UAT terakhir.** Bukan "tag yang seharusnya sama", tetapi tag yang benar-benar sudah berjalan dan lolos uji di UAT.
 
-Keduanya juga berlaku untuk `ref` berupa commit: gate menolak commit yang bukan bagian dari `main`, jadi branch pekerjaan tidak bisa didorong ke UAT lewat jalur ini.
-
-- Pola tag: `vX.Y.Z` (mis. `v0.2.0`). Tag lain tidak lolos gate.
-- Tag hanya dibuat **CEO**, tidak pernah oleh agent atau workflow.
-- Commit yang ditag harus sudah menjadi bagian dari `main`. Tag pada commit di luar `main` ditolak `gate` di kedua workflow.
+- Pola tag: `vX.Y.Z` (mis. `v0.0.1` sebelum rilis Play Store pertama, lalu `v1.0.0`). Tag lain tidak lolos gate. Versi backend mengikuti versi rilis aplikasi; aturan lengkap di [`docs/branching.md`](../branching.md).
+- Tag hanya dibuat **CEO**, tidak pernah oleh agent atau workflow, di commit `release/x.y.z`.
+- Gate produksi menerima tag yang commit-nya ada di branch `release/x.y.z` yang sesuai; branch rilis disimpan (tidak dihapus) supaya tag lama tetap bisa di-re-deploy untuk rollback.
 - Tag hanya memicu UAT. Produksi naik hanya kalau seseorang menjalankan `Deploy Production`, memilih tag itu, dan menyetujui environment `production` — itu tindakan sadar, bukan efek samping tag.
 
-Urutan rilis yang benar: **tag → tunggu UAT hijau → uji manual di UAT → jalankan `Deploy Production` dengan tag yang sama.** Jangan menyetujui produksi sebelum UAT terbukti. Tidak ada mekanisme "produksi otomatis setelah UAT sukses"; satu-satunya penahan rilis yang salah adalah manusia yang memilih tag.
+Urutan rilis yang benar: **tag → tunggu UAT hijau → uji manual di UAT → jalankan `Deploy Production` dengan tag yang sama → merge `release/x.y.z` ke `main`.** Jangan menyetujui produksi sebelum UAT terbukti. Tidak ada mekanisme "produksi otomatis setelah UAT sukses"; satu-satunya penahan rilis yang salah adalah manusia yang memilih tag.
 
 ### 4.1 Deploy pertama: sekali, manual
 
@@ -184,8 +182,8 @@ docker compose pull
 docker compose up -d --no-deps db
 
 # Role, schema qf_raw/quran, dan izin. Wajib sebelum migrasi: goose sengaja
-# gagal kalau schema belum ada. Deploy berikutnya menjalankan langkah ini
-# otomatis di workflow, jadi ini hanya untuk deploy pertama/keadaan darurat.
+# gagal kalau schema belum ada. Dijalankan manual sekali di sini; workflow
+# tidak menjalankan SQL ini. Ulangi manual kalau password role dirotasi.
 APP_PW=$(sed -n 's/^APPUSER_PASSWORD=//p' .env)
 MIG_PW=$(sed -n 's/^MIGRATOR_PASSWORD=//p' .env)
 docker compose exec -T -e APPUSER_PASSWORD="$APP_PW" -e MIGRATOR_PASSWORD="$MIG_PW" \
@@ -197,29 +195,34 @@ docker compose up -d
 docker compose ps
 ```
 
+Perintah `psql ... < db-role-permission.sql` di atas dijalankan manual sekali sebelum deploy pertama; workflow tidak menjalankan SQL role. Kalau deploy pertama lewat `Deploy Production`, cukup jalankan sampai perintah psql itu (db + role + schema), lalu biarkan workflow menjalankan migrasi dan container. Kalau mau manual penuh, lanjutkan sisa blok di atas.
+
 `quran-sync` tidak menjalankan migrasi. Dengan `QURAN_DATA_ENABLED=false` worker langsung keluar dan container restart-loop; isi `true` hanya setelah kredensial QF produksi diverifikasi.
 
 ### 4.2 Deploy rilis berikutnya
 
-**Langkah 1 — CEO membuat tag:**
+**Langkah 1 — CEO membuat tag di branch rilis:**
 
 ```bash
-git checkout main && git pull
-git tag v0.2.0
-git push origin v0.2.0
+git fetch origin
+git checkout -B release/0.0.1 origin/release/0.0.1
+git tag v0.0.1
+git push origin v0.0.1
 ```
 
-Tag memicu `Deploy UAT` saja: gate → build image `uat-v0.2.0` → deploy ke UAT.
+Tag memicu `Deploy UAT` saja: gate → build image `uat-v0.0.1` → deploy ke UAT.
 
 **Langkah 2 — tunggu UAT hijau dan uji manual di UAT.** Periksa `/healthz`, alur yang berubah, dan log. Rilis yang belum terbukti di sini belum boleh naik.
 
 **Langkah 3 — jalankan `Deploy Production`:**
 
-Actions → `Deploy Production` → **Run workflow** → isi input `tag` dengan tag yang baru diuji (mis. `v0.2.0`) → Run. Job `deploy` menunggu persetujuan reviewer pada environment `production`; setelah disetujui, image `v0.2.0` dibangun, migrasi jalan, dan container diganti di `/opt/qurafy`.
+Actions → `Deploy Production` → **Run workflow** → isi input `tag` dengan tag yang baru diuji (mis. `v0.0.1`) → Run. Job `deploy` menunggu persetujuan reviewer pada environment `production`; setelah disetujui, image `v0.0.1` dibangun, migrasi jalan, dan container diganti di `/opt/qurafy`.
 
-Kalau input tag tidak ada, workflow gagal di langkah checkout (`couldn't find remote ref`); tidak ada build, tidak ada deploy, dan server tidak tersentuh. Tag yang ada tetapi bukan `vX.Y.Z`, atau commit-nya bukan bagian dari `main`, ditolak `gate` dengan pesan yang menyebut alasannya.
+Kalau input tag tidak ada, workflow gagal di langkah checkout (`couldn't find remote ref`); tidak ada build, tidak ada deploy, dan server tidak tersentuh. Tag yang ada tetapi bukan `vX.Y.Z`, atau commit-nya bukan bagian dari `release/x.y.z`, ditolak `gate` dengan pesan yang menyebut alasannya.
 
-Sebelum migrasi, deploy menjalankan `deploy/prod/db-role-permission.sql` sebagai admin: membuat/menyelaraskan role `appuser` dan `migrator`, schema `qf_raw` dan `quran`, serta izinnya. Berkas ini idempoten dan wajib jalan sebelum goose, karena migrasi 0042/0044 menolak berjalan tanpa schema tersebut. Setelah itu migrasi dijalankan (`qurafy-migrator up`), dengan backup `pg_dump -Fc` diambil lebih dulu.
+**Langkah 4 — tutup siklus.** Setelah produksi sehat, merge `release/x.y.z` ke `main` (CEO manual atau perintah ke Rais). Branch `release/x.y.z` tetap disimpan sebagai jejak rilis; `main` kembali mencerminkan produksi.
+
+Workflow tidak menjalankan `db-role-permission.sql`; role, schema, dan izin dibuat manual dengan perintah psql di bagian 4.1 sebelum deploy pertama (dan diulang manual setelah rotasi password di `.env`). Sebelum migrasi, workflow hanya memastikan container `db` healthy. Lalu migrasi dijalankan (`qurafy-migrator up`), dengan backup `pg_dump -Fc` diambil lebih dulu. Migrasi 0042/0044 menolak berjalan kalau schema `qf_raw`/`quran` belum dibuat manual.
 
 ### 4.3 Kalau deploy gagal di tengah
 
