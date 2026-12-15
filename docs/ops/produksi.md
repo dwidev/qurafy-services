@@ -135,7 +135,7 @@ Dua aturan yang membuat kedua jalur tidak saling menabrak:
 
 Keduanya juga berlaku untuk `ref` berupa commit: gate menolak commit yang bukan bagian dari `main`, jadi branch pekerjaan tidak bisa didorong ke UAT lewat jalur ini.
 
-- Pola tag: `vX.Y.Z` (mis. `v0.2.0`). Tag lain tidak lolos gate.
+- Pola tag: `vX.Y.Z` (mis. `v1.0.0`). Tag lain tidak lolos gate. Versi backend mengikuti versi rilis aplikasi (app `1.0.0` = backend `v1.0.0`); aturan lengkap di [`docs/branching.md`](../branching.md).
 - Tag hanya dibuat **CEO**, tidak pernah oleh agent atau workflow.
 - Commit yang ditag harus sudah menjadi bagian dari `main`. Tag pada commit di luar `main` ditolak `gate` di kedua workflow.
 - Tag hanya memicu UAT. Produksi naik hanya kalau seseorang menjalankan `Deploy Production`, memilih tag itu, dan menyetujui environment `production` — itu tindakan sadar, bukan efek samping tag.
@@ -231,7 +231,7 @@ Workflow tidak menjalankan `db-role-permission.sql`; role, schema, dan izin dibu
 - **Smoke test `quran-sync` gagal setelah API sehat** → hanya worker yang dikembalikan; API tetap di versi baru.
 - **Migrasi sudah terlanjur jalan** → mengganti image tidak membatalkan migrasi. Kalau migrasi tidak punya `Down`, restore backup (bagian 5).
 
-Mengulang deploy: jangan hapus lalu push ulang tag yang sama. Untuk UAT, buka run tag itu di tab Actions lalu **Re-run jobs**. Untuk produksi, jalankan lagi `Deploy Production` dengan input tag yang sama. Kalau ada perbaikan kode, buat tag versi berikutnya.
+Mengulang deploy: jangan hapus lalu push ulang tag yang sama. Untuk UAT, buka run tag itu di tab Actions lalu **Re-run jobs**. Untuk produksi, jalankan lagi `Deploy Production` dengan input tag yang sama. Kalau ada perbaikan kode, buat tag versi berikutnya. Satu-satunya pengecualian: sebelum rilis produksi pertama, tag lama yang belum pernah dipakai boleh dihapus dan dibuat ulang di `main` terbaru supaya nomor versi rilis pertama tetap `v1.0.0`.
 
 ### 4.4 Verifikasi
 
