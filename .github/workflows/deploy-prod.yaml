@@ -7,7 +7,7 @@ name: Deploy Production
 #
 # Proteksi berlapis:
 #   1. gate: input tag harus vX.Y.Z, tag harus ada, dan commit tag itu harus
-#      bagian dari main.
+#      bagian dari branch release/x.y.z yang sesuai (branch rilis disimpan).
 #   2. environment "production": pasang required reviewer di Settings →
 #      Environments, sehingga deploy menunggu persetujuan manusia.
 on:
@@ -39,7 +39,7 @@ jobs:
           ref: ${{ inputs.tag }}
           fetch-depth: 0   # butuh riwayat + tag untuk memverifikasi commit
 
-      - name: Pastikan tag vX.Y.Z ada dan commit-nya bagian dari main
+      - name: Pastikan tag vX.Y.Z ada di branch release/x.y.z
         run: |
           set -euo pipefail
           tag="$TAG"
@@ -55,12 +55,18 @@ jobs:
             exit 1
           fi
 
-          git fetch --no-tags origin main
-          if ! git merge-base --is-ancestor "$tag_commit" origin/main; then
-            echo "commit $tag_commit bukan bagian dari main; rilis hanya dari main" >&2
+          git fetch --no-tags origin '+refs/heads/release/*:refs/remotes/origin/release/*'
+          version="${tag#v}"
+          release_ref="refs/remotes/origin/release/$version"
+          if ! git show-ref --verify --quiet "$release_ref"; then
+            echo "branch release/$version tidak ada; tag rilis harus dibuat dari branch release/x.y.z (branch rilis disimpan, jangan dihapus)" >&2
             exit 1
           fi
-          echo "tag $tag valid dan commit bagian dari main"
+          if ! git merge-base --is-ancestor "$tag_commit" "$release_ref"; then
+            echo "commit $tag_commit bukan bagian dari release/$version" >&2
+            exit 1
+          fi
+          echo "tag $tag valid dan ada di release/$version"
 
   build:
     needs: gate

@@ -2,24 +2,24 @@
 
 Dokumen ini menjelaskan konsep arsitektur, siklus hidup deployment, prinsip zero downtime, dan penanganan kegagalan pada backend service Qurafy.
 
-`main` adalah trunk. Deploy UAT dipicu tag `vX.Y.Z`; deploy produksi **tidak** ikut terpicu tag, tetapi dijalankan manual dengan memilih tag yang sudah lolos UAT. Prosedur langkah-demi-langkah (termasuk boot pertama server) ada di [`docs/ops/produksi.md`](../ops/produksi.md).
+Backend memakai branch siklus `release/x.y.z`; `main` adalah cermin produksi dan baru di-update setelah rilis produksi. Push ke `release/x.y.z` otomatis Deploy UAT (`uat-<sha>`); tag `vX.Y.Z` di branch itu memicu UAT `uat-vX.Y.Z`; deploy produksi dijalankan manual dengan memilih tag yang sudah lolos UAT. Aturan lengkap di [`docs/branching.md`](../branching.md); prosedur langkah-demi-langkah ada di [`docs/ops/produksi.md`](../ops/produksi.md).
 
 ---
 
 ## 1. Diagram Alur Deployment End-to-End
 
 ```
-[ Developer ] kerja di branch fitur, buka PR ke main
+[ Developer ] kerja di branch fitur, buka PR ke release/x.y.z
       │
       ▼
-[ main ] merge setelah review
+[ release/x.y.z ] merge setelah review → Deploy UAT otomatis (uat-<sha>)
       │
-      │  CEO membuat tag rilis: git tag v0.2.0 && git push origin v0.2.0
+      │  CEO membuat tag rilis: git tag v0.0.1 && git push origin v0.0.1
       ▼
 [ Deploy UAT ]  (otomatis, dipicu tag)
-      │  gate: pola vX.Y.Z, tag ada pada commit, commit bagian dari main
+      │  gate: pola vX.Y.Z, tag ada pada commit, commit bagian dari release/x.y.z
       │  1. Build multi-stage Docker image (API + migrator + worker)
-      │  2. Push image ghcr.io/<repo>:uat-v0.2.0
+      │  2. Push image ghcr.io/<repo>:uat-v0.0.1
       │  3. SCP compose & nginx config ke server UAT
       │  4. SSH: deploy ke /opt/qurafy
       ▼
@@ -93,7 +93,7 @@ Satu tag hanya memicu UAT. Produksi naik hanya kalau seseorang memilih tag itu d
 2. **Uji Migrasi Secara Dua Arah (Up & Down):**
    Setiap migration SQL wajib memiliki blok `-- +goose Up` dan `-- +goose Down` yang valid sebelum PR di-merge ke `main`. Migrasi yang tidak punya `Down` membuat rollback image tidak cukup — satu-satunya jalan kembali adalah restore backup.
 3. **Rilis hanya dari tag:**
-   Jangan deploy dari branch. Tag `vX.Y.Z` dibuat CEO dari commit `main`; perbaikan berarti tag versi berikutnya, bukan tag yang sama yang dihapus dan dibuat ulang.
+   Jangan deploy produksi dari branch. Tag `vX.Y.Z` dibuat CEO di commit `release/x.y.z`; setelah produksi sehat, `release/x.y.z` di-merge ke `main`. Perbaikan berarti tag versi berikutnya, bukan tag yang sama yang dihapus dan dibuat ulang (kecuali sebelum rilis produksi pertama).
 4. **Pembersihan Backup Berkala:**
    File snapshot database di `/opt/qurafy/backups/` sebaiknya dirotasi secara berkala:
    ```bash
