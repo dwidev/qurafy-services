@@ -133,14 +133,14 @@ jobs:
             set -euo pipefail
             cd /opt/qurafy
 
-            echo "=== [0/8] Authenticating to GHCR ==="
+            echo "=== [0/9] Authenticating to GHCR ==="
             if [ -z "${GHCR_TOKEN:-}" ]; then
                 echo "ERROR: secret GHCR_READ_TOKEN kosong. Server tidak bisa menarik image private."
                 exit 1
             fi
             echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
 
-            echo "=== [1/8] Storing Previous Stable Version ==="
+            echo "=== [1/9] Storing Previous Stable Version ==="
             PREV_TAG=$(grep '^IMAGE_TAG=' .env | cut -d '=' -f2)
             echo "Previous Tag: $PREV_TAG"
             echo "Target New Tag: $NEW_TAG"
@@ -159,7 +159,7 @@ jobs:
                 SAME_AS_PREVIOUS=false
             fi
 
-            echo "=== [2/8] Automated Pre-Deploy Database Backup ==="
+            echo "=== [2/9] Automated Pre-Deploy Database Backup ==="
             mkdir -p backups
             BACKUP_FILE="backups/predeploy_${PREV_TAG}_$(date +%Y%m%d_%H%M%S).dump"
             if docker ps -q -f name=qurafy-postgres | grep -q .; then
@@ -179,7 +179,7 @@ jobs:
                 echo "Belum ada container postgres — lewati backup (deploy pertama)"
             fi
 
-            echo "=== [3/8] Pulling New Docker Images ==="
+            echo "=== [3/9] Pulling New Docker Images ==="
             sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$NEW_TAG/" .env
             if ! docker compose pull api quran-sync; then
                 echo "CRITICAL: gagal menarik $NEW_TAG. Mengembalikan .env ke $PREV_TAG."
@@ -187,7 +187,7 @@ jobs:
                 exit 1
             fi
 
-            echo "=== [4/8] Memastikan Postgres Berjalan ==="
+            echo "=== [4/9] Memastikan Postgres Berjalan ==="
             # Role, schema, dan izin TIDAK dibuat workflow: jalankan manual
             # db-role-permission.sql sebelum deploy pertama (docs/ops/produksi.md
             # bagian 4.1). Di sini hanya memastikan container db hidup.
@@ -206,7 +206,7 @@ jobs:
                 exit 1
             fi
 
-            echo "=== [5/8] Running Database Migrations ==="
+            echo "=== [5/9] Running Database Migrations ==="
             if ! docker compose run --rm --no-deps api ./qurafy-migrator up; then
                 echo "CRITICAL: migrasi gagal. Mengembalikan .env ke $PREV_TAG."
                 sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$PREV_TAG/" .env
