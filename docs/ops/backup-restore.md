@@ -48,7 +48,7 @@ waktu dan bergantung pada kredensial QF. Tetap ikut dibackup.
 | Lingkaran | Backup | Lokasi | Retensi | Offsite |
 |---|---|---|---|---|
 | UAT | hanya sebelum deploy, `pg_dump` plain `.sql.gz` | `/opt/qurafy/backups` | 10 file | **tidak** |
-| Prod | sebelum deploy, `pg_dump -Fc` | `deploy/prod/backups` | 10 file | **tidak** |
+| Prod | sebelum deploy, `pg_dump -Fc` | `/opt/qurafy/backups` | 10 file | **tidak** |
 | Prod | script harian `scripts/backup-db.sh` sudah ada | `/var/backups/qurafy` | 7 hari | **belum aktif** (`RESTIC_REPOSITORY` kosong) |
 | Prod | cron harian | — | — | **belum dipasang** |
 
@@ -245,6 +245,10 @@ Tidak ikut dibackup:
 ---
 
 ## 8. Pemasangan
+
+Catatan pemasangan yang benar-benar dijalankan di UAT (akun, path, cron,
+troubleshooting) ada di [`backup-uat-setup.md`](backup-uat-setup.md). Bagian di
+bawah adalah versi umum untuk produksi.
 
 Contoh memakai produksi. Untuk UAT lihat §8.7.
 
@@ -493,7 +497,7 @@ Kalau langkah ini tidak pernah lulus, backup offsite belum ada gunanya.
 
 1. Hentikan API agar tidak ada tulisan baru:
    ```bash
-   cd /opt/qurafy/deploy/prod
+   cd /opt/qurafy
    docker compose stop api quran-sync
    ```
 2. Restore ke database baru (`qurafy_restore`) memakai dump yang dipilih:
@@ -531,7 +535,7 @@ export RESTIC_PASSWORD='<dari password manager>'
    ```bash
    restic restore latest --target /tmp/restore-config --include '/var/backups/qurafy/qurafy-config-*'
    ```
-   Ekstrak `.env`, `secrets/`, `nginx/` ke `deploy/prod/`, lalu `chmod 600`.
+   Ekstrak `.env`, `secrets/`, `nginx/` ke `/opt/qurafy/`, lalu `chmod 600`.
 3. **Ambil dump terbaru:**
    ```bash
    restic restore latest --target /tmp/restore-db --include '/var/backups/qurafy/qurafy-*.dump'

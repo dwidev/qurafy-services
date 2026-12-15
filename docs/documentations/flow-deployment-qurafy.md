@@ -39,7 +39,7 @@ Dokumen ini menjelaskan konsep arsitektur, siklus hidup deployment, prinsip zero
 [ Deploy Production ]  (manual: Actions → Deploy Production → input tag)
       │  gate: sama seperti UAT
       │  environment production: menunggu approval reviewer
-      │  alur di server sama dengan UAT, direktori /opt/qurafy/deploy/prod
+      │  alur di server sama dengan UAT, direktori /opt/qurafy
       ▼
 [ Produksi ]
 ```
@@ -60,7 +60,7 @@ Satu tag hanya memicu UAT. Produksi naik hanya kalau seseorang memilih tag itu d
   ```bash
   /opt/qurafy/backups/backup_<PREV_TAG>_<timestamp>.sql.gz
   ```
-  Produksi memakai `pg_dump -Fc` di `/opt/qurafy/deploy/prod/backups/`.
+  Produksi memakai `pg_dump -Fc` di `/opt/qurafy/backups/`.
 - **Tujuan:** Jika migrasi baru memiliki bug data atau perubahan yang merusak integritas, data dapat di-restore 100% ke titik sebelum deploy.
 
 ### Tahap 3: Eksekusi Database Migration
