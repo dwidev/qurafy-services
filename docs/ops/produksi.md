@@ -207,6 +207,13 @@ Perintah `psql ... < db-role-permission.sql` di atas dijalankan manual sekali se
 
 ### 4.2 Deploy rilis berikutnya
 
+**Langkah 0 — pastikan data Quran sudah ada (sekali, manual).** Workflow tidak menjalankan sync awal; kalau `quran.verses` masih kosong, API akan gagal healthcheck dan deploy dianggap gagal. Jalankan di server sebelum deploy pertama:
+
+```bash
+cd /opt/qurafy
+docker compose run --rm --no-deps quran-sync ./qurafy-quran-sync
+```
+
 **Langkah 1 — CEO membuat tag di branch rilis:**
 
 ```bash
