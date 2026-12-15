@@ -217,7 +217,7 @@ jobs:
             # API menolak start kalau katalog inspirasi menunjuk ayat yang
             # belum ada. Di deploy pertama schema ada tetapi datanya kosong,
             # jadi jalankan satu siklus sync sebelum API dinyalakan.
-            QURAN_VERSES=$(docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "SELECT count(*) FROM quran.verse"' | tr -d '[:space:]')
+            QURAN_VERSES=$(docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "SELECT count(*) FROM quran.verses"' | tr -d '[:space:]')
             if [ "${QURAN_VERSES:-0}" = "0" ]; then
                 echo "quran.verse kosong — menjalankan sync awal (bisa beberapa menit)"
                 if ! docker compose run --rm --no-deps quran-sync ./qurafy-quran-sync; then
