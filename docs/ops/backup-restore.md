@@ -350,7 +350,7 @@ RETENTION_DAYS=7
 RESTIC_REPOSITORY=rclone:gdrive:qurafy-backup
 RESTIC_PASSWORD_FILE=/home/deploy/.config/restic/prod.pass
 
-# Nama service Postgres di compose. UAT: postgres.
+# Nama service Postgres di compose. UAT dan prod memakai "db".
 DB_SERVICE=db
 # Berkas yang ikut diarsipkan ke snapshot (berisi .env, aman karena restic
 # mengenkripsi snapshot).

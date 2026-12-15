@@ -15,7 +15,7 @@ set -euo pipefail
 PROD_DIR="${PROD_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../deploy/prod" && pwd)}"
 BACKUP_DIR="${BACKUP_DIR:-/var/backups/qurafy}"
 RETENTION_DAYS="${RETENTION_DAYS:-7}"
-# Nama service Postgres di docker compose (UAT: postgres).
+# Nama service Postgres di docker compose (UAT dan prod sama-sama memakai "db").
 DB_SERVICE="${DB_SERVICE:-db}"
 # Berkas yang ikut diarsipkan. Berisi .env, jadi hanya aman karena restic
 # mengenkripsi seluruh snapshot. Yang tidak ada dilewati.
