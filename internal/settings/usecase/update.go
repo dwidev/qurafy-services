@@ -27,6 +27,8 @@ type UpdateSettingsInput struct {
 	ClearDailyTargetMinutes bool
 	HaidEnabled             *bool
 	HaidQuranNotice         *bool
+	PeriodLengthDays        *int
+	ClearPeriodLengthDays   bool
 }
 
 func (s *Service) UpdateSettings(ctx context.Context, input UpdateSettingsInput) (entity.UserSettings, error) {
@@ -126,6 +128,17 @@ func (s *Service) UpdateSettings(ctx context.Context, input UpdateSettingsInput)
 
 	if input.HaidQuranNotice != nil {
 		current.HaidQuranNotice = *input.HaidQuranNotice
+	}
+
+	if input.PeriodLengthDays != nil && !entity.IsValidPeriodLengthDays(*input.PeriodLengthDays) {
+		return entity.UserSettings{}, apperror.WithMessage(apperror.ErrInvalidRequest, "periodLengthDays must be between 3 and 10")
+	}
+
+	if input.ClearPeriodLengthDays {
+		current.PeriodLengthDays = nil
+	} else if input.PeriodLengthDays != nil {
+		value := *input.PeriodLengthDays
+		current.PeriodLengthDays = &value
 	}
 
 	if input.MushafTheme != nil {

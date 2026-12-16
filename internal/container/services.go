@@ -94,10 +94,6 @@ func buildServices(ctx context.Context, cfg appconfig.Config, infra *infrastruct
 		WithMilestoneRecorder(adapter.NewMilestoneRecorder(milestoneService)).
 		WithLogger(logger)
 
-	haidService := haidusecase.New(haidrepo.New(dbPool)).
-		WithPlanExcluder(khatamService).
-		WithLogger(logger)
-
 	// Subscription (tier provider wired into khatam, analytics, recap, reminder)
 	subscriptionRepo := subscriptionrepo.New(dbPool)
 	subscriptionService := subscriptionusecase.New(subscriptionRepo, txBeginner, redis).WithLogger(logger)
@@ -144,6 +140,18 @@ func buildServices(ctx context.Context, cfg appconfig.Config, infra *infrastruct
 	settingsService := settingsusecase.New(settingsrepo.NewSettingsRepository(dbPool)).
 		WithTierProvider(tierProvider).
 		WithAnalyticsCache(adapter.NewAnalyticsCacheInvalidator(redis))
+
+	// Haid tracker and its H-day push. The plan seam is wired through adapters so
+	// neither domain imports the other; the reminder push shares the FCM sender.
+	deviceRepo := reminderrepo.NewDeviceRepository(dbPool)
+	haidService := haidusecase.New(haidrepo.New(dbPool)).
+		WithPlanFinisher(adapter.NewHaidPlanFinisher(khatamService)).
+		WithPeriodLengthReader(settingsService).
+		WithDeviceTokens(adapter.NewNotificationDevice(deviceRepo)).
+		WithLanguageReader(settingsService).
+		WithSender(sender).
+		WithLogger(logger)
+	khatamService.WithHaidState(adapter.NewKhatamHaidState(haidService))
 
 	// User (timezone endpoint dedicated; kolom timezone ada di tabel users).
 	// The same repository feeds habit date resolution so it honours users.timezone.
@@ -192,7 +200,6 @@ func buildServices(ctx context.Context, cfg appconfig.Config, infra *infrastruct
 	// Reminder
 	reminderPlanAdapter := adapter.NewReminderPlan(khatamPlanRepo, khatamScheduleRepo)
 	reminderRepo := reminderrepo.NewReminderRepository(dbPool)
-	deviceRepo := reminderrepo.NewDeviceRepository(dbPool)
 	reminderService := reminderusecase.New(
 		reminderRepo,
 		deviceRepo,

@@ -69,14 +69,14 @@ func (r *scheduleRepository) FindByPlanID(ctx context.Context, id string) ([]ent
 	if err != nil {
 		return nil, err
 	}
-	excludedRanges, err := r.excludedRangesByPlanID(ctx, parsed)
+	haidStart, err := r.activeHaidStartByPlanID(ctx, parsed)
 	if err != nil {
 		return nil, err
 	}
 
 	items := make([]entity.PlanSchedule, 0, len(rows))
 	for _, row := range rows {
-		item, mapErr := mapSchedule(ctx, row, ranges, excludedRanges, nil)
+		item, mapErr := mapSchedule(ctx, row, ranges, haidStart, nil)
 		if mapErr != nil {
 			return nil, mapErr
 		}
@@ -124,14 +124,14 @@ func (r *scheduleRepository) FindByPlanIDPaginated(ctx context.Context, id strin
 	if err != nil {
 		return nil, 0, err
 	}
-	excludedRanges, err := r.excludedRangesByPlanID(ctx, parsed)
+	haidStart, err := r.activeHaidStartByPlanID(ctx, parsed)
 	if err != nil {
 		return nil, 0, err
 	}
 
 	items := make([]entity.PlanSchedule, 0, len(rows))
 	for _, row := range rows {
-		item, mapErr := mapSchedule(ctx, row, ranges, excludedRanges, nil)
+		item, mapErr := mapSchedule(ctx, row, ranges, haidStart, nil)
 		if mapErr != nil {
 			return nil, 0, mapErr
 		}
@@ -188,14 +188,14 @@ func (r *scheduleRepository) FindConsistencyByPlanID(ctx context.Context, id str
 	if err != nil {
 		return nil, err
 	}
-	excludedRanges, err := r.excludedRangesByPlanID(ctx, parsed)
+	haidStart, err := r.activeHaidStartByPlanID(ctx, parsed)
 	if err != nil {
 		return nil, err
 	}
 
 	items := make([]entity.ScheduleConsistency, 0, len(rows))
 	for _, row := range rows {
-		items = append(items, mapScheduleConsistency(ctx, row, ranges, excludedRanges))
+		items = append(items, mapScheduleConsistency(ctx, row, ranges, haidStart))
 	}
 
 	return items, nil
@@ -219,12 +219,12 @@ func (r *scheduleRepository) FindByID(ctx context.Context, id string) (entity.Pl
 	if err != nil {
 		return entity.PlanSchedule{}, false, err
 	}
-	excludedRanges, err := r.excludedRangesByPlanID(ctx, parsed)
+	haidStart, err := r.activeHaidStartByPlanID(ctx, parsed)
 	if err != nil {
 		return entity.PlanSchedule{}, false, err
 	}
 
-	item, mapErr := mapSchedule(ctx, row, ranges, excludedRanges, nil)
+	item, mapErr := mapSchedule(ctx, row, ranges, haidStart, nil)
 	return item, true, mapErr
 }
 
@@ -260,12 +260,12 @@ func (r *scheduleRepository) FindByIDForUser(ctx context.Context, id, userID str
 	if err != nil {
 		return entity.PlanSchedule{}, false, err
 	}
-	excludedRanges, err := r.excludedRangesByPlanID(ctx, planID)
+	haidStart, err := r.activeHaidStartByPlanID(ctx, planID)
 	if err != nil {
 		return entity.PlanSchedule{}, false, err
 	}
 
-	item, mapErr := mapSchedule(ctx, row, ranges, excludedRanges, nil)
+	item, mapErr := mapSchedule(ctx, row, ranges, haidStart, nil)
 	return item, true, mapErr
 }
 
@@ -290,12 +290,12 @@ func (r *scheduleRepository) FindTodayByPlanID(ctx context.Context, planID strin
 	if err != nil {
 		return entity.PlanSchedule{}, false, err
 	}
-	excludedRanges, err := r.excludedRangesByPlanID(ctx, parsed)
+	haidStart, err := r.activeHaidStartByPlanID(ctx, parsed)
 	if err != nil {
 		return entity.PlanSchedule{}, false, err
 	}
 
-	item, mapErr := mapSchedule(ctx, row, ranges, excludedRanges, nil)
+	item, mapErr := mapSchedule(ctx, row, ranges, haidStart, nil)
 	return item, true, mapErr
 }
 
@@ -320,12 +320,12 @@ func (r *scheduleRepository) FindNextUpcomingByPlanID(ctx context.Context, planI
 	if err != nil {
 		return entity.PlanSchedule{}, false, err
 	}
-	excludedRanges, err := r.excludedRangesByPlanID(ctx, parsed)
+	haidStart, err := r.activeHaidStartByPlanID(ctx, parsed)
 	if err != nil {
 		return entity.PlanSchedule{}, false, err
 	}
 
-	item, mapErr := mapSchedule(ctx, row, ranges, excludedRanges, nil)
+	item, mapErr := mapSchedule(ctx, row, ranges, haidStart, nil)
 	return item, true, mapErr
 }
 
@@ -440,15 +440,21 @@ func (r *scheduleRepository) FindLastKeptScheduleDate(ctx context.Context, planI
 	return row.Time, true, nil
 }
 
-// pauseRangesByPlanID loads the plan's pause windows so derived schedule statuses
-// can report paused instead of missed. Ranges are empty for plans never paused.
-func (r *scheduleRepository) excludedRangesByPlanID(ctx context.Context, planID pgtype.UUID) ([]entity.ExcludedRange, error) {
-	rows, err := generated.New(r.pool).FindPlanExcludedRangesByPlanID(ctx, planID)
+// activeHaidStartByPlanID returns the open period's started_on, so schedule
+// statuses from that date on derive paused instead of missed while haid runs.
+func (r *scheduleRepository) activeHaidStartByPlanID(ctx context.Context, planID pgtype.UUID) (*time.Time, error) {
+	startedOn, err := generated.New(r.pool).FindOpenMenstrualCycleStartByPlanID(ctx, planID)
 	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
 		return nil, err
 	}
-
-	return mapExcludedDayRows(rows), nil
+	if !startedOn.Valid {
+		return nil, nil
+	}
+	value := startedOn.Time
+	return &value, nil
 }
 
 func (r *scheduleRepository) pauseRangesByPlanID(ctx context.Context, planID pgtype.UUID) ([]entity.PauseRange, error) {

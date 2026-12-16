@@ -6,6 +6,7 @@ import (
 	"qurafy-services/internal/adapter"
 	appconfig "qurafy-services/internal/config"
 	groupjob "qurafy-services/internal/group/job"
+	haidjob "qurafy-services/internal/haid/job"
 	notificationjob "qurafy-services/internal/notification/job"
 	reminderjob "qurafy-services/internal/reminder/job"
 	"qurafy-services/pkg/push"
@@ -16,6 +17,7 @@ type jobs struct {
 	reminderFn     func(sender push.Sender) *reminderjob.Job
 	notificationFn func(sender push.Sender) *notificationjob.Job
 	groupFn        func() *groupjob.Job
+	haidFn         func() *haidjob.Job
 }
 
 func buildJobs(
@@ -51,6 +53,9 @@ func buildJobs(
 				logger,
 				groupjob.Options{FlushInterval: cfg.GroupJobFlushInterval},
 			)
+		},
+		haidFn: func() *haidjob.Job {
+			return haidjob.New(svc.haid, logger, haidjob.Options{})
 		},
 	}
 }

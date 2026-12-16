@@ -112,5 +112,7 @@ func launchJobs(ctx context.Context, app *container.Container) *jobGroup {
 		group.start(ctx, app.GroupJob().Run)
 	}
 
+	group.start(ctx, app.HaidJob().Run)
+
 	return group
 }

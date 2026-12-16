@@ -60,6 +60,7 @@ func (r *settingsRepository) Upsert(ctx context.Context, settings entity.UserSet
 		DailyTargetMinutes:  nullableInt2(settings.DailyTargetMinutes),
 		HaidEnabled:         settings.HaidEnabled,
 		HaidQuranNotice:     settings.HaidQuranNotice,
+		PeriodLengthDays:    nullableInt2(settings.PeriodLengthDays),
 	})
 	if err != nil {
 		return entity.UserSettings{}, err
@@ -103,6 +104,12 @@ func mapSettings(row generated.UserSetting) entity.UserSettings {
 		dailyTargetMinutes = &value
 	}
 
+	var periodLengthDays *int
+	if row.PeriodLengthDays.Valid {
+		value := int(row.PeriodLengthDays.Int16)
+		periodLengthDays = &value
+	}
+
 	return entity.UserSettings{
 		UserID:              uuid.UUID(row.UserID.Bytes).String(),
 		Theme:               row.Theme,
@@ -119,8 +126,28 @@ func mapSettings(row generated.UserSetting) entity.UserSettings {
 		DailyTargetMinutes:  dailyTargetMinutes,
 		HaidEnabled:         row.HaidEnabled,
 		HaidQuranNotice:     row.HaidQuranNotice,
+		PeriodLengthDays:    periodLengthDays,
 		UpdatedAt:           row.UpdatedAt.Time,
 	}
+}
+
+func (r *settingsRepository) FindPeriodLengthDays(ctx context.Context, userID string) (int, bool, error) {
+	parsed, err := parseUUID(userID)
+	if err != nil {
+		return 0, false, err
+	}
+
+	value, err := generated.New(r.pool).FindPeriodLengthDaysByUserID(ctx, parsed)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return 0, false, nil
+		}
+		return 0, false, err
+	}
+	if !value.Valid {
+		return 0, false, nil
+	}
+	return int(value.Int16), true, nil
 }
 
 func (r *settingsRepository) FindLanguage(ctx context.Context, userID string) (string, bool, error) {

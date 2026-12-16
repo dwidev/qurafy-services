@@ -65,6 +65,7 @@ type Service struct {
 	analyticsCache AnalyticsCacheInvalidator
 	achievements   AchievementRecorder
 	milestones     MilestoneRecorder
+	haid           HaidStateReader
 	logger         *slog.Logger
 }
 
@@ -119,6 +120,13 @@ func (s *Service) WithAchievementRecorder(recorder AchievementRecorder) *Service
 // existing usecase tests and deployments without milestones keep working.
 func (s *Service) WithMilestoneRecorder(recorder MilestoneRecorder) *Service {
 	s.milestones = recorder
+
+	return s
+}
+
+// WithHaidState wires the haid tracker's open-period state into plan payloads.
+func (s *Service) WithHaidState(reader HaidStateReader) *Service {
+	s.haid = reader
 
 	return s
 }

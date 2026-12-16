@@ -8,6 +8,7 @@ import (
 
 	appconfig "qurafy-services/internal/config"
 	groupjob "qurafy-services/internal/group/job"
+	haidjob "qurafy-services/internal/haid/job"
 	notificationjob "qurafy-services/internal/notification/job"
 	reminderjob "qurafy-services/internal/reminder/job"
 	"qurafy-services/pkg/push"
@@ -128,6 +129,11 @@ func (c *Container) NotificationJob() *notificationjob.Job {
 // its own: it only records facts, and the notification job flushes the push.
 func (c *Container) GroupJob() *groupjob.Job {
 	return c.jobs.groupFn()
+}
+
+// HaidJob returns the assembled haid H-day reminder job.
+func (c *Container) HaidJob() *haidjob.Job {
+	return c.jobs.haidFn()
 }
 
 // authReady reports whether Firebase Auth was built. New only returns a

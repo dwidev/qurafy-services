@@ -28,13 +28,6 @@ func parseUUID(value string) (pgtype.UUID, error) {
 	return pgtype.UUID{Bytes: id, Valid: true}, nil
 }
 
-func optionalUUID(value string) (pgtype.UUID, error) {
-	if value == "" {
-		return pgtype.UUID{}, nil
-	}
-	return parseUUID(value)
-}
-
 func date(value time.Time) pgtype.Date {
 	return pgtype.Date{Time: value.UTC(), Valid: true}
 }
@@ -68,6 +61,10 @@ func mapPeriod(row generated.MenstrualCycle) entity.Period {
 	if row.Note.Valid {
 		note := row.Note.String
 		period.Note = &note
+	}
+	if row.PlanChoiceApplied.Valid {
+		choice := row.PlanChoiceApplied.String
+		period.PlanChoiceApplied = &choice
 	}
 	return period
 }
@@ -176,6 +173,32 @@ func (r *repository) Update(ctx context.Context, id, userID string, startedOn ti
 	return mapPeriod(row), nil
 }
 
+func (r *repository) Finish(ctx context.Context, id, userID string, startedOn, endedOn time.Time, note *string, planChoice string) (entity.Period, bool, error) {
+	parsedID, err := parseUUID(id)
+	if err != nil {
+		return entity.Period{}, false, err
+	}
+	parsedUser, err := parseUUID(userID)
+	if err != nil {
+		return entity.Period{}, false, err
+	}
+	row, err := generated.New(r.pool).FinishMenstrualCycle(ctx, generated.FinishMenstrualCycleParams{
+		ID:                parsedID,
+		StartedOn:         date(startedOn),
+		EndedOn:           date(endedOn),
+		Note:              nullableText(note),
+		PlanChoiceApplied: nullableText(&planChoice),
+		UserID:            parsedUser,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return entity.Period{}, false, nil
+		}
+		return entity.Period{}, false, err
+	}
+	return mapPeriod(row), true, nil
+}
+
 func (r *repository) Delete(ctx context.Context, id, userID string) (bool, error) {
 	parsedID, err := parseUUID(id)
 	if err != nil {
@@ -186,6 +209,36 @@ func (r *repository) Delete(ctx context.Context, id, userID string) (bool, error
 		return false, err
 	}
 	rows, err := generated.New(r.pool).DeleteMenstrualCycle(ctx, generated.DeleteMenstrualCycleParams{ID: parsedID, UserID: parsedUser})
+	if err != nil {
+		return false, err
+	}
+	return rows > 0, nil
+}
+
+func (r *repository) ListOpenForReminder(ctx context.Context) ([]entity.ReminderCandidate, error) {
+	rows, err := generated.New(r.pool).ListOpenMenstrualCyclesForReminder(ctx)
+	if err != nil {
+		return nil, err
+	}
+	candidates := make([]entity.ReminderCandidate, 0, len(rows))
+	for _, row := range rows {
+		candidates = append(candidates, entity.ReminderCandidate{
+			PeriodID:         uuid.UUID(row.ID.Bytes).String(),
+			UserID:           uuid.UUID(row.UserID.Bytes).String(),
+			StartedOn:        row.StartedOn.Time,
+			Timezone:         row.Timezone,
+			PeriodLengthDays: int(row.PeriodLengthDays),
+		})
+	}
+	return candidates, nil
+}
+
+func (r *repository) ClaimReminder(ctx context.Context, id string) (bool, error) {
+	parsed, err := parseUUID(id)
+	if err != nil {
+		return false, err
+	}
+	rows, err := generated.New(r.pool).ClaimMenstrualCycleHReminder(ctx, parsed)
 	if err != nil {
 		return false, err
 	}

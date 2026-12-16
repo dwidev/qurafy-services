@@ -53,3 +53,9 @@ func (s *Service) UserLanguage(ctx context.Context, userID string) (string, bool
 func (s *Service) UserLanguages(ctx context.Context, userIDs []string) (map[string]string, error) {
 	return s.repo.FindLanguages(ctx, userIDs)
 }
+
+// PeriodLengthDays exposes the stored haid length without creating a settings
+// row. The bool is false when the reader has not chosen one.
+func (s *Service) PeriodLengthDays(ctx context.Context, userID string) (int, bool, error) {
+	return s.repo.FindPeriodLengthDays(ctx, userID)
+}
