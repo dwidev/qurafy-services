@@ -186,7 +186,21 @@ func TestPeriodLengthDays_SetValidateAndClear(t *testing.T) {
 
 func TestProfileOnboardingCompleted_DefaultFalseAndPersistsTrue(t *testing.T) {
 	ctx := context.Background()
-	repo := &mockSettingsRepo{}
+	var stored entity.UserSettings
+	hasStored := false
+	repo := &mockSettingsRepo{
+		findByUserIDFn: func(context.Context, string) (entity.UserSettings, bool, error) {
+			if !hasStored {
+				return entity.UserSettings{}, false, nil
+			}
+			return stored, true, nil
+		},
+		upsertFn: func(_ context.Context, settings entity.UserSettings) (entity.UserSettings, error) {
+			stored = settings
+			hasStored = true
+			return settings, nil
+		},
+	}
 	svc := New(repo)
 
 	current, err := svc.GetSettings(ctx, "user-1")
@@ -217,15 +231,18 @@ func TestProfileOnboardingCompleted_DefaultFalseAndPersistsTrue(t *testing.T) {
 		t.Errorf("profileOnboardingCompleted = false, want true")
 	}
 
-	reopened, err := svc.UpdateSettings(ctx, UpdateSettingsInput{
-		UserID:                     "user-1",
-		ProfileOnboardingCompleted: &completed,
-		Theme:                      strPtr("dark"),
+	// PATCH parsial tanpa field ini tidak boleh mengubah nilai yang tersimpan.
+	unrelated, err := svc.UpdateSettings(ctx, UpdateSettingsInput{
+		UserID: "user-1",
+		Theme:  strPtr("dark"),
 	})
 	if err != nil {
-		t.Fatalf("second update: %v", err)
+		t.Fatalf("partial update: %v", err)
 	}
-	if !reopened.ProfileOnboardingCompleted {
-		t.Errorf("profileOnboardingCompleted lost after unrelated update")
+	if !unrelated.ProfileOnboardingCompleted {
+		t.Errorf("profileOnboardingCompleted lost after partial update without the field")
+	}
+	if unrelated.Theme != "dark" {
+		t.Errorf("theme = %q, want dark", unrelated.Theme)
 	}
 }
