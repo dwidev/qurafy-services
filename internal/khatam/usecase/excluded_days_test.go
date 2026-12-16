@@ -49,6 +49,9 @@ func newExcludedFixture(t *testing.T) *excludedFixture {
 		findByIDFn: func(context.Context, string) (entity.KhatamPlan, bool, error) {
 			return *plan, true, nil
 		},
+		findActiveFn: func(context.Context, string) (entity.KhatamPlan, bool, error) {
+			return *plan, true, nil
+		},
 		excludedRangesFn: func(context.Context, string) ([]entity.ExcludedRange, error) {
 			return ktx.excludedRanges, nil
 		},
@@ -259,3 +262,60 @@ func TestExcludedConsistencyAndStreakSkipExcludedDays(t *testing.T) {
 }
 
 func statusPtr(s entity.ScheduleStatus) *entity.ScheduleStatus { return &s }
+
+func TestSyncHaidRange_MovesAndRemovesLinkedRange(t *testing.T) {
+	ctx := context.Background()
+	f := newExcludedFixture(t)
+	oldTarget := f.plan.TargetDate
+
+	if err := f.svc.SyncHaidRange(ctx, "user-1", "cycle-1", f.today, f.today.AddDate(0, 0, 4)); err != nil {
+		t.Fatalf("SyncHaidRange: %v", err)
+	}
+	if len(f.ktx.excludedRanges) != 1 {
+		t.Fatalf("ranges = %d, want 1", len(f.ktx.excludedRanges))
+	}
+	linked := f.ktx.excludedRanges[0]
+	if linked.HaidCycleID == nil || *linked.HaidCycleID != "cycle-1" {
+		t.Errorf("haid cycle link = %v", linked.HaidCycleID)
+	}
+	if !timeutil.EqualDate(f.plan.TargetDate, oldTarget.AddDate(0, 0, 5)) {
+		t.Errorf("target = %s, want +5 days", timeutil.FormatDate(f.plan.TargetDate))
+	}
+
+	// Finishing earlier shrinks the same row and gives the extra days back.
+	if err := f.svc.SyncHaidRange(ctx, "user-1", "cycle-1", f.today, f.today.AddDate(0, 0, 1)); err != nil {
+		t.Fatalf("second sync: %v", err)
+	}
+	if len(f.ktx.excludedRanges) != 1 {
+		t.Fatalf("ranges after update = %d, want 1", len(f.ktx.excludedRanges))
+	}
+	if !timeutil.EqualDate(f.plan.TargetDate, oldTarget.AddDate(0, 0, 2)) {
+		t.Errorf("target after shrink = %s, want +2 days", timeutil.FormatDate(f.plan.TargetDate))
+	}
+
+	if err := f.svc.RemoveHaidRange(ctx, "user-1", "cycle-1"); err != nil {
+		t.Fatalf("RemoveHaidRange: %v", err)
+	}
+	if len(f.ktx.excludedRanges) != 0 {
+		t.Errorf("ranges after remove = %d, want 0", len(f.ktx.excludedRanges))
+	}
+	if !timeutil.EqualDate(f.plan.TargetDate, oldTarget) {
+		t.Errorf("target after remove = %s, want %s", timeutil.FormatDate(f.plan.TargetDate), timeutil.FormatDate(oldTarget))
+	}
+}
+
+func TestSyncHaidRange_OldCycleNeverMovesThePlan(t *testing.T) {
+	ctx := context.Background()
+	f := newExcludedFixture(t)
+	oldTarget := f.plan.TargetDate
+
+	if err := f.svc.SyncHaidRange(ctx, "user-1", "cycle-old", f.today.AddDate(0, 0, -10), f.today.AddDate(0, 0, -6)); err != nil {
+		t.Fatalf("SyncHaidRange: %v", err)
+	}
+	if len(f.ktx.excludedRanges) != 0 {
+		t.Errorf("historical cycle created a range: %+v", f.ktx.excludedRanges)
+	}
+	if !timeutil.EqualDate(f.plan.TargetDate, oldTarget) {
+		t.Errorf("historical cycle moved target to %s", timeutil.FormatDate(f.plan.TargetDate))
+	}
+}

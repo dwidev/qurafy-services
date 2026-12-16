@@ -18,6 +18,8 @@ import (
 	groupusecase "qurafy-services/internal/group/usecase"
 	habitrepo "qurafy-services/internal/habit/repository"
 	habitusecase "qurafy-services/internal/habit/usecase"
+	haidrepo "qurafy-services/internal/haid/repository"
+	haidusecase "qurafy-services/internal/haid/usecase"
 	inspirationcatalog "qurafy-services/internal/inspiration/catalog"
 	inspirationusecase "qurafy-services/internal/inspiration/usecase"
 	khatamrepo "qurafy-services/internal/khatam/repository"
@@ -49,6 +51,7 @@ type services struct {
 	auth         *authusecase.Service
 	khatam       *khatamusecase.Service
 	group        *groupusecase.Service
+	haid         *haidusecase.Service
 	quran        *quranusecase.Service
 	settings     *settingsusecase.Service
 	savedVerse   *savedverseusecase.Service
@@ -89,6 +92,10 @@ func buildServices(ctx context.Context, cfg appconfig.Config, infra *infrastruct
 	khatamService := khatamusecase.New(khatamPlanRepo, khatamScheduleRepo, khatamSessionRepo, txBeginner, redis).
 		WithAnalyticsCache(adapter.NewAnalyticsCacheInvalidator(redis)).
 		WithMilestoneRecorder(adapter.NewMilestoneRecorder(milestoneService)).
+		WithLogger(logger)
+
+	haidService := haidusecase.New(haidrepo.New(dbPool)).
+		WithPlanExcluder(khatamService).
 		WithLogger(logger)
 
 	// Subscription (tier provider wired into khatam, analytics, recap, reminder)
@@ -242,6 +249,7 @@ func buildServices(ctx context.Context, cfg appconfig.Config, infra *infrastruct
 		user:         userService,
 		milestone:    milestoneService,
 		inspiration:  inspirationService,
+		haid:         haidService,
 
 		groupRepo:          groupRepo,
 		groupMemberRepo:    groupMemberRepo,

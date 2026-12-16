@@ -32,6 +32,8 @@ type updateSettingsRequest struct {
 	Language            *string         `json:"language"`
 	Gender              json.RawMessage `json:"gender"`
 	DailyTargetMinutes  json.RawMessage `json:"dailyTargetMinutes"`
+	HaidEnabled         *bool           `json:"haidEnabled"`
+	HaidQuranNotice     *bool           `json:"haidQuranNotice"`
 }
 
 func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
@@ -120,6 +122,8 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		ClearGender:             clearGender,
 		DailyTargetMinutes:      dailyTargetMinutes,
 		ClearDailyTargetMinutes: clearDailyTarget,
+		HaidEnabled:             request.HaidEnabled,
+		HaidQuranNotice:         request.HaidQuranNotice,
 	})
 	if err != nil {
 		httpresponse.AppError(w, err, r.Context())

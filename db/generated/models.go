@@ -198,6 +198,16 @@ type KhatamPlan struct {
 	UpdatedAt           pgtype.Timestamptz
 }
 
+type MenstrualCycle struct {
+	ID        pgtype.UUID
+	UserID    pgtype.UUID
+	StartedOn pgtype.Date
+	EndedOn   pgtype.Date
+	Note      pgtype.Text
+	CreatedAt pgtype.Timestamptz
+	UpdatedAt pgtype.Timestamptz
+}
+
 type NotificationItem struct {
 	ID                pgtype.UUID
 	UserID            pgtype.UUID
@@ -232,11 +242,12 @@ type NotificationPreference struct {
 }
 
 type PlanExcludedDay struct {
-	ID        pgtype.UUID
-	PlanID    pgtype.UUID
-	StartDate pgtype.Date
-	EndDate   pgtype.Date
-	CreatedAt pgtype.Timestamptz
+	ID          pgtype.UUID
+	PlanID      pgtype.UUID
+	StartDate   pgtype.Date
+	EndDate     pgtype.Date
+	HaidCycleID pgtype.UUID
+	CreatedAt   pgtype.Timestamptz
 }
 
 type PlanPause struct {
@@ -650,6 +661,8 @@ type UserSetting struct {
 	Language            string
 	Gender              pgtype.Text
 	DailyTargetMinutes  pgtype.Int2
+	HaidEnabled         bool
+	HaidQuranNotice     bool
 	UpdatedAt           pgtype.Timestamptz
 }
 

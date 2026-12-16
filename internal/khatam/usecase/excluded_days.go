@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"sort"
 	"time"
 
 	"github.com/google/uuid"
@@ -233,11 +234,13 @@ func rangesOverlap(a, b entity.ExcludedRange) bool {
 	return !timeutil.BeforeDate(aEnd, bStart) && !timeutil.BeforeDate(bEnd, aStart)
 }
 
-// excludedDaysFrom counts excluded days from the plan start onwards; days before
-// the plan existed are not owed and never shift anything.
+// excludedDaysFrom counts the union of excluded days from the plan start
+// onwards. Days before the plan existed are not owed, and overlapping ranges
+// (a manual one and a haid-linked one) never double-count a shift.
 func excludedDaysFrom(ranges []entity.ExcludedRange, planStart time.Time) int {
 	floor := timeutil.DateOnly(planStart)
-	total := 0
+	type span struct{ start, end time.Time }
+	spans := make([]span, 0, len(ranges))
 	for _, window := range ranges {
 		start := timeutil.DateOnly(window.StartDate)
 		end := timeutil.DateOnly(window.EndDate)
@@ -247,7 +250,28 @@ func excludedDaysFrom(ranges []entity.ExcludedRange, planStart time.Time) int {
 		if timeutil.BeforeDate(start, floor) {
 			start = floor
 		}
-		total += timeutil.DaysInclusive(start, end)
+		spans = append(spans, span{start: start, end: end})
+	}
+	sort.Slice(spans, func(i, j int) bool { return spans[i].start.Before(spans[j].start) })
+
+	total := 0
+	var current span
+	for i, s := range spans {
+		if i == 0 {
+			current = s
+			continue
+		}
+		if !timeutil.AfterDate(s.start, current.end.AddDate(0, 0, 1)) {
+			if timeutil.AfterDate(s.end, current.end) {
+				current.end = s.end
+			}
+			continue
+		}
+		total += timeutil.DaysInclusive(current.start, current.end)
+		current = s
+	}
+	if len(spans) > 0 {
+		total += timeutil.DaysInclusive(current.start, current.end)
 	}
 
 	return total
@@ -261,6 +285,163 @@ func (s *Service) attachExcludedRanges(ctx context.Context, plan *entity.KhatamP
 
 	plan.ExcludedRanges = ranges
 	plan.ExcludedDays = excludedDaysFrom(ranges, plan.StartDate)
+
+	return nil
+}
+
+// SyncHaidRange mirrors a haid cycle as one excluded range on the reader's
+// active plan: opening or finishing a period moves the range, and finishing it
+// earlier shrinks the range so the remaining days are owed again. A cycle whose
+// start is outside the 7-day backdate window (an old period recorded for the
+// history) never shifts the plan; any linked range from when it was current is
+// removed. No active plan is a no-op.
+func (s *Service) SyncHaidRange(ctx context.Context, userID, cycleID string, start, end time.Time) error {
+	plan, found, err := s.plans.FindActiveByUserID(ctx, userID)
+	if err != nil || !found {
+		return err
+	}
+
+	today := timeutil.Today(ctx)
+	startDate := timeutil.DateOnly(start)
+	endDate := timeutil.DateOnly(end)
+	if timeutil.BeforeDate(endDate, startDate) {
+		endDate = startDate
+	}
+	maxEnd := startDate.AddDate(0, 0, maxExcludedRangeDays-1)
+	if timeutil.AfterDate(endDate, maxEnd) {
+		endDate = maxEnd
+	}
+
+	wantRange := !timeutil.BeforeDate(startDate, today.AddDate(0, 0, -maxExcludedBackdateDays))
+
+	ktx, txn, err := s.beginLockedTx(ctx, plan.ID)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		_ = txn.Rollback(ctx)
+	}()
+
+	existing, err := s.plans.FindExcludedRangesByPlanID(ctx, plan.ID)
+	if err != nil {
+		return err
+	}
+
+	var linked *entity.ExcludedRange
+	kept := make([]entity.ExcludedRange, 0, len(existing)+1)
+	for i := range existing {
+		if existing[i].HaidCycleID != nil && *existing[i].HaidCycleID == cycleID {
+			linked = &existing[i]
+			continue
+		}
+		kept = append(kept, existing[i])
+	}
+
+	if !wantRange && linked == nil {
+		return nil
+	}
+
+	oldDays := excludedDaysFrom(existing, plan.StartDate)
+	newRanges := kept
+	if wantRange {
+		cycle := cycleID
+		target := entity.ExcludedRange{
+			ID:          uuid.NewString(),
+			PlanID:      plan.ID,
+			StartDate:   startDate,
+			EndDate:     endDate,
+			HaidCycleID: &cycle,
+		}
+		if linked != nil {
+			target.ID = linked.ID
+			if err := ktx.UpdateExcludedRange(ctx, target); err != nil {
+				return err
+			}
+		} else if err := ktx.CreateExcludedRange(ctx, target); err != nil {
+			return err
+		}
+		newRanges = append(newRanges, target)
+	} else if linked != nil {
+		if err := ktx.DeleteExcludedRange(ctx, plan.ID, linked.ID); err != nil {
+			return err
+		}
+	}
+
+	newDays := excludedDaysFrom(newRanges, plan.StartDate)
+	pauseShift, err := s.plans.SumPauseShiftDaysByPlanID(ctx, plan.ID)
+	if err != nil {
+		return err
+	}
+	if pauseShift+newDays > maxExcludedShiftDays {
+		s.logger.WarnContext(ctx, "haid excluded range skipped: plan shift cap reached",
+			"user_id", userID, "plan_id", plan.ID)
+		return nil
+	}
+
+	if err := s.rebuildForExcluded(ctx, ktx, plan, today, newDays-oldDays); err != nil {
+		return err
+	}
+
+	if err := txn.Commit(ctx); err != nil {
+		return err
+	}
+
+	s.invalidateAnalytics(ctx, userID)
+
+	return nil
+}
+
+// RemoveHaidRange removes the excluded range linked to a deleted haid cycle.
+func (s *Service) RemoveHaidRange(ctx context.Context, userID, cycleID string) error {
+	plan, found, err := s.plans.FindActiveByUserID(ctx, userID)
+	if err != nil || !found {
+		return err
+	}
+
+	today := timeutil.Today(ctx)
+
+	ktx, txn, err := s.beginLockedTx(ctx, plan.ID)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		_ = txn.Rollback(ctx)
+	}()
+
+	existing, err := s.plans.FindExcludedRangesByPlanID(ctx, plan.ID)
+	if err != nil {
+		return err
+	}
+
+	var linked *entity.ExcludedRange
+	remaining := make([]entity.ExcludedRange, 0, len(existing))
+	for i := range existing {
+		if existing[i].HaidCycleID != nil && *existing[i].HaidCycleID == cycleID {
+			linked = &existing[i]
+			continue
+		}
+		remaining = append(remaining, existing[i])
+	}
+	if linked == nil {
+		return nil
+	}
+
+	oldDays := excludedDaysFrom(existing, plan.StartDate)
+	newDays := excludedDaysFrom(remaining, plan.StartDate)
+
+	if err := ktx.DeleteExcludedRange(ctx, plan.ID, linked.ID); err != nil {
+		return err
+	}
+
+	if err := s.rebuildForExcluded(ctx, ktx, plan, today, newDays-oldDays); err != nil {
+		return err
+	}
+
+	if err := txn.Commit(ctx); err != nil {
+		return err
+	}
+
+	s.invalidateAnalytics(ctx, userID)
 
 	return nil
 }

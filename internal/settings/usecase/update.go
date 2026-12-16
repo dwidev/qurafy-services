@@ -25,6 +25,8 @@ type UpdateSettingsInput struct {
 	ClearGender             bool
 	DailyTargetMinutes      *int
 	ClearDailyTargetMinutes bool
+	HaidEnabled             *bool
+	HaidQuranNotice         *bool
 }
 
 func (s *Service) UpdateSettings(ctx context.Context, input UpdateSettingsInput) (entity.UserSettings, error) {
@@ -116,6 +118,14 @@ func (s *Service) UpdateSettings(ctx context.Context, input UpdateSettingsInput)
 	} else if input.DailyTargetMinutes != nil {
 		value := *input.DailyTargetMinutes
 		current.DailyTargetMinutes = &value
+	}
+
+	if input.HaidEnabled != nil {
+		current.HaidEnabled = *input.HaidEnabled
+	}
+
+	if input.HaidQuranNotice != nil {
+		current.HaidQuranNotice = *input.HaidQuranNotice
 	}
 
 	if input.MushafTheme != nil {

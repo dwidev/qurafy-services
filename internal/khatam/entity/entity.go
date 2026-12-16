@@ -281,6 +281,10 @@ type ExcludedRange struct {
 	PlanID    string    `json:"planId,omitempty"`
 	StartDate time.Time `json:"startDate"`
 	EndDate   time.Time `json:"endDate"`
+	// HaidCycleID links a range created by the haid tracker so it can be moved or
+	// removed with the cycle. It is never serialized: the plan payload must not
+	// reveal that a neutral "excluded" range is a menstrual period.
+	HaidCycleID *string `json:"-"`
 }
 
 type PauseProjection struct {

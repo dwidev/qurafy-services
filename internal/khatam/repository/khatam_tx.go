@@ -294,11 +294,17 @@ func (h *khatamTx) CreateExcludedRange(ctx context.Context, excluded entity.Excl
 		return err
 	}
 
+	haidCycleID, err := optionalUUID(excluded.HaidCycleID)
+	if err != nil {
+		return err
+	}
+
 	_, err = generated.New(h.tx).CreatePlanExcludedRange(ctx, generated.CreatePlanExcludedRangeParams{
-		ID:        id,
-		PlanID:    planID,
-		StartDate: date(excluded.StartDate),
-		EndDate:   date(excluded.EndDate),
+		ID:          id,
+		PlanID:      planID,
+		StartDate:   date(excluded.StartDate),
+		EndDate:     date(excluded.EndDate),
+		HaidCycleID: haidCycleID,
 	})
 
 	return err
@@ -336,4 +342,11 @@ func (h *khatamTx) DeleteExcludedRange(ctx context.Context, planID, id string) e
 		ID:     parsedID,
 		PlanID: parsedPlan,
 	})
+}
+
+func optionalUUID(value *string) (pgtype.UUID, error) {
+	if value == nil || *value == "" {
+		return pgtype.UUID{}, nil
+	}
+	return parseUUID(*value)
 }

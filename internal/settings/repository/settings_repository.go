@@ -58,6 +58,8 @@ func (r *settingsRepository) Upsert(ctx context.Context, settings entity.UserSet
 		Language:            settings.Language,
 		Gender:              nullableText(settings.Gender),
 		DailyTargetMinutes:  nullableInt2(settings.DailyTargetMinutes),
+		HaidEnabled:         settings.HaidEnabled,
+		HaidQuranNotice:     settings.HaidQuranNotice,
 	})
 	if err != nil {
 		return entity.UserSettings{}, err
@@ -115,6 +117,8 @@ func mapSettings(row generated.UserSetting) entity.UserSettings {
 		Language:            row.Language,
 		Gender:              gender,
 		DailyTargetMinutes:  dailyTargetMinutes,
+		HaidEnabled:         row.HaidEnabled,
+		HaidQuranNotice:     row.HaidQuranNotice,
 		UpdatedAt:           row.UpdatedAt.Time,
 	}
 }

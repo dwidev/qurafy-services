@@ -4907,6 +4907,8 @@ _(Catatan Android: server memposting lewat channel notifikasi `qurafy_reminders`
     "language": "id",
     "gender": null,
     "dailyTargetMinutes": null,
+    "haidEnabled": false,
+    "haidQuranNotice": true,
     "updatedAt": "2026-09-06T15:00:00Z"
   }
 }
@@ -4958,6 +4960,8 @@ _(Catatan Android: server memposting lewat channel notifikasi `qurafy_reminders`
 - `language`: `"id"` atau `"en"`. Bahasa teks yang digenerate server (push, reminder, pemberitahuan, pesan error). Nilai lain ditolak `400 INVALID_REQUEST`. Untuk respons sinkron, header `Accept-Language` pada request itu menang atas nilai ini; untuk push, nilai inilah yang dipakai. Pengguna lama otomatis bernilai `"id"`.
 - `gender`: `"male"`, `"female"`, atau `null` (menghapus jawaban). Pengguna lama bernilai `null`. Nilai lain ditolak `400 INVALID_REQUEST`.
 - `dailyTargetMinutes`: integer **`5` s/d `240`**, atau `null` (menghapus; Analytics memakai default 20). Nilai lain ditolak `400 INVALID_REQUEST`. Perubahan field ini membuang cache Analytics pengguna, dan `weekly.dailyTargetMinutes` serta `isTargetMet` (`menit personal >=target` ATAU jadwal khatam selesai) mengikuti angka ini.
+- `haidEnabled`: boolean, default `false` (sakelar fitur tracker haid di perangkat ini).
+- `haidQuranNotice`: boolean, default `true` (pemberitahuan lembut baca Quran saat haid).
 
 ### 6.3 User Timezone (`/api/v1/me/timezone`)
 
@@ -5030,6 +5034,32 @@ Menghapus akun pengguna **secara permanen dan tanpa pemulihan**: baris `users` d
 > Ini satu-satunya jalur yang menghapus riwayat bacaan (`BR-ACCT-1`, pengecualian `BR-CORE-2`). Setelah `204`, access token yang dipakai langsung masuk daftar cabut; klien wajib membersihkan token lokal dan tidak mencoba refresh.
 
 ---
+
+### 6.4 Haid Tracker (`/api/v1/me/haid`)
+
+**Auth:** Bearer Token untuk semua endpoint. **Privasi:** body dan query request pada prefix `/api/v1/me/haid` tidak pernah dicatat di access log; yang tersimpan hanya tanggal siklus, status selesai, dan catatan opsional.
+
+| Endpoint | Isi |
+| --- | --- |
+| `GET /api/v1/me/haid/periods` | `{ "periods": [Period], "summary": Summary }` urut `startedOn` terbaru |
+| `GET /api/v1/me/haid/summary` | `Summary` saja |
+| `POST /api/v1/me/haid/periods` | Body `{ "startedOn": "YYYY-MM-DD", "endedOn"?: "YYYY-MM-DD", "note"?: "..." }` → `201` + `Period`. `startedOn` sama mengembalikan baris yang ada (idempoten) |
+| `PATCH /api/v1/me/haid/periods/{id}` | Body parsial `{ "startedOn"?, "endedOn"?: "YYYY-MM-DD"\|null, "note"?: "..."\|null }` → `200` + `Period` |
+| `DELETE /api/v1/me/haid/periods/{id}` | `200` data `null` |
+
+```json
+// Period
+{ "id": "uuid", "startedOn": "2026-12-12T00:00:00Z", "endedOn": "2026-12-16T00:00:00Z", "note": null, "createdAt": "...", "updatedAt": "..." }
+// Summary
+{ "completedPeriods": 2, "averageCycleDays": 28, "averagePeriodDays": 5,
+  "predictedStartFrom": "2027-01-07T00:00:00Z", "predictedStartTo": "2027-01-11T00:00:00Z", "activePeriodId": null }
+```
+
+Aturan: tanggal harus `YYYY-MM-DD`, tidak di masa depan, `endedOn >= startedOn`; `note` maks 500 karakter; hanya boleh satu periode terbuka (kalau masih ada → `409 HAID_PERIOD_ACTIVE`); `startedOn` ganda → `409 HAID_PERIOD_EXISTS` (kecuali POST idempoten mengembalikan baris yang ada). Prediksi butuh minimal dua siklus selesai: `averageCycleDays` = rata-rata jarak antar-awal siklus selesai dibatasi 21–40 hari, `predictedStart*` = ±2 hari dari awal terakhir + rata-rata; sebelum itu field prediksi `null`. `averagePeriodDays` = rata-rata lama haid siklus selesai (atau `null`).
+
+**Integrasi khatam:** periode terbuka memakai rentang hari dikecualikan (§3.14.1) dari `startedOn` sampai prediksi selesai (rata-rata lama haid, default 7 hari, maks 14 hari) pada rencana `active`; mengisi `endedOn` mempersempit rentang ke tanggal sebenarnya; menghapus periode menghapus rentang tertaut. Siklus yang dimulai lebih dari 7 hari lalu tidak menggeser rencana. Rentang ini tidak menampilkan tautan haid di payload rencana.
+
+**Error:** `400 INVALID_REQUEST` (body/tanggal salah format), `400 HAID_PERIOD_INVALID`, `400 HAID_NOTE_TOO_LONG`, `404 HAID_PERIOD_NOT_FOUND`, `409 HAID_PERIOD_ACTIVE`, `409 HAID_PERIOD_EXISTS`, `401 UNAUTHORIZED`.
 
 ## 7. Saved Verses & Bookmarks (`/api/v1/saved-verses`)
 

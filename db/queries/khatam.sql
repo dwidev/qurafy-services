@@ -713,7 +713,7 @@ GROUP BY kp.user_id, kp.id;
 
 
 -- name: FindPlanExcludedRangesByPlanID :many
-SELECT id, plan_id, start_date, end_date, created_at
+SELECT id, plan_id, start_date, end_date, haid_cycle_id, created_at
 FROM plan_excluded_days
 WHERE plan_id = $1
 ORDER BY start_date ASC;
@@ -734,8 +734,8 @@ WHERE kp.user_id = $1
 ORDER BY pe.start_date ASC;
 
 -- name: CreatePlanExcludedRange :one
-INSERT INTO plan_excluded_days (id, plan_id, start_date, end_date)
-VALUES ($1, $2, $3, $4)
+INSERT INTO plan_excluded_days (id, plan_id, start_date, end_date, haid_cycle_id)
+VALUES ($1, $2, $3, $4, sqlc.narg('haid_cycle_id'))
 RETURNING id, start_date, end_date;
 
 -- name: UpdatePlanExcludedRange :exec

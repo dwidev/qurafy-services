@@ -386,11 +386,17 @@ func mapScheduleReflection(row generated.ScheduleReflection, err error) (entity.
 func mapExcludedDayRows(rows []generated.PlanExcludedDay) []entity.ExcludedRange {
 	ranges := make([]entity.ExcludedRange, 0, len(rows))
 	for _, row := range rows {
+		var haidCycleID *string
+		if row.HaidCycleID.Valid {
+			value := uuid.UUID(row.HaidCycleID.Bytes).String()
+			haidCycleID = &value
+		}
 		ranges = append(ranges, entity.ExcludedRange{
-			ID:        uuid.UUID(row.ID.Bytes).String(),
-			PlanID:    uuid.UUID(row.PlanID.Bytes).String(),
-			StartDate: row.StartDate.Time,
-			EndDate:   row.EndDate.Time,
+			ID:          uuid.UUID(row.ID.Bytes).String(),
+			PlanID:      uuid.UUID(row.PlanID.Bytes).String(),
+			StartDate:   row.StartDate.Time,
+			EndDate:     row.EndDate.Time,
+			HaidCycleID: haidCycleID,
 		})
 	}
 	return ranges

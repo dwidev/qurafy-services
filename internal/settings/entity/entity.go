@@ -18,8 +18,12 @@ type UserSettings struct {
 	Gender *string `json:"gender"`
 	// DailyTargetMinutes is the analytics target in minutes; nil keeps the
 	// default of 20 so old rows need no backfill.
-	DailyTargetMinutes *int      `json:"dailyTargetMinutes"`
-	UpdatedAt          time.Time `json:"updatedAt"`
+	DailyTargetMinutes *int `json:"dailyTargetMinutes"`
+	// HaidEnabled is the reader's tracker toggle; HaidQuranNotice is the soft
+	// reading notice consent. Both are preferences only, never health data.
+	HaidEnabled     bool      `json:"haidEnabled"`
+	HaidQuranNotice bool      `json:"haidQuranNotice"`
+	UpdatedAt       time.Time `json:"updatedAt"`
 }
 
 func DefaultSettings(userID string) UserSettings {
@@ -35,6 +39,7 @@ func DefaultSettings(userID string) UserSettings {
 		ShowTajweed:         false,
 		MushafTheme:         MushafThemeClassic,
 		Language:            LanguageIndonesian,
+		HaidQuranNotice:     true,
 	}
 }
 

@@ -111,3 +111,27 @@ func contains(haystack, needle string) bool {
 	}
 	return false
 }
+
+func TestProfileFields_HaidSettingsDefaultAndToggle(t *testing.T) {
+	ctx := context.Background()
+	svc := New(&mockSettingsRepo{})
+
+	current, err := svc.GetSettings(ctx, "user-1")
+	if err != nil {
+		t.Fatalf("GetSettings: %v", err)
+	}
+	if current.HaidEnabled || !current.HaidQuranNotice {
+		t.Errorf("haid defaults = %v/%v, want false/true", current.HaidEnabled, current.HaidQuranNotice)
+	}
+
+	enabled, notice := true, false
+	updated, err := svc.UpdateSettings(ctx, UpdateSettingsInput{
+		UserID: "user-1", HaidEnabled: &enabled, HaidQuranNotice: &notice,
+	})
+	if err != nil {
+		t.Fatalf("UpdateSettings: %v", err)
+	}
+	if !updated.HaidEnabled || updated.HaidQuranNotice {
+		t.Errorf("haid settings = %v/%v, want true/false", updated.HaidEnabled, updated.HaidQuranNotice)
+	}
+}

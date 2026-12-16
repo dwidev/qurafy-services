@@ -260,16 +260,17 @@ func (q *Queries) CreateKhatamSession(ctx context.Context, arg CreateKhatamSessi
 }
 
 const createPlanExcludedRange = `-- name: CreatePlanExcludedRange :one
-INSERT INTO plan_excluded_days (id, plan_id, start_date, end_date)
-VALUES ($1, $2, $3, $4)
+INSERT INTO plan_excluded_days (id, plan_id, start_date, end_date, haid_cycle_id)
+VALUES ($1, $2, $3, $4, $5)
 RETURNING id, start_date, end_date
 `
 
 type CreatePlanExcludedRangeParams struct {
-	ID        pgtype.UUID
-	PlanID    pgtype.UUID
-	StartDate pgtype.Date
-	EndDate   pgtype.Date
+	ID          pgtype.UUID
+	PlanID      pgtype.UUID
+	StartDate   pgtype.Date
+	EndDate     pgtype.Date
+	HaidCycleID pgtype.UUID
 }
 
 type CreatePlanExcludedRangeRow struct {
@@ -284,6 +285,7 @@ func (q *Queries) CreatePlanExcludedRange(ctx context.Context, arg CreatePlanExc
 		arg.PlanID,
 		arg.StartDate,
 		arg.EndDate,
+		arg.HaidCycleID,
 	)
 	var i CreatePlanExcludedRangeRow
 	err := row.Scan(&i.ID, &i.StartDate, &i.EndDate)
@@ -1725,7 +1727,7 @@ func (q *Queries) FindPauseRangesByUserID(ctx context.Context, userID pgtype.UUI
 }
 
 const findPlanExcludedRangesByPlanID = `-- name: FindPlanExcludedRangesByPlanID :many
-SELECT id, plan_id, start_date, end_date, created_at
+SELECT id, plan_id, start_date, end_date, haid_cycle_id, created_at
 FROM plan_excluded_days
 WHERE plan_id = $1
 ORDER BY start_date ASC
@@ -1745,6 +1747,7 @@ func (q *Queries) FindPlanExcludedRangesByPlanID(ctx context.Context, planID pgt
 			&i.PlanID,
 			&i.StartDate,
 			&i.EndDate,
+			&i.HaidCycleID,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err
