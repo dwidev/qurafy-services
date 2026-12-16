@@ -150,6 +150,7 @@ CREATE TABLE user_settings (
     haid_enabled BOOLEAN NOT NULL DEFAULT false,
     haid_quran_notice BOOLEAN NOT NULL DEFAULT true,
     period_length_days SMALLINT NULL CHECK (period_length_days BETWEEN 3 AND 10),
+    profile_onboarding_completed BOOLEAN NOT NULL DEFAULT false,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
