@@ -182,22 +182,14 @@ func withinPauseRange(scheduledDate time.Time, ranges []entity.PauseRange) bool 
 	return false
 }
 
-func withinExcludedRange(scheduledDate time.Time, ranges []entity.ExcludedRange) bool {
-	date := timeutil.DateOnly(scheduledDate)
-
-	for _, window := range ranges {
-		start := timeutil.DateOnly(window.StartDate)
-		end := timeutil.DateOnly(window.EndDate)
-
-		if !date.Before(start) && !date.After(end) {
-			return true
-		}
+func withinActiveHaid(scheduledDate time.Time, haidStart *time.Time) bool {
+	if haidStart == nil {
+		return false
 	}
-
-	return false
+	return !timeutil.BeforeDate(scheduledDate, *haidStart)
 }
 
-func mapSchedule(ctx context.Context, row generated.PlanSchedule, ranges []entity.PauseRange, excluded []entity.ExcludedRange, err error) (entity.PlanSchedule, error) {
+func mapSchedule(ctx context.Context, row generated.PlanSchedule, ranges []entity.PauseRange, haidStart *time.Time, err error) (entity.PlanSchedule, error) {
 	if err != nil {
 		return entity.PlanSchedule{}, err
 	}
@@ -206,14 +198,13 @@ func mapSchedule(ctx context.Context, row generated.PlanSchedule, ranges []entit
 	var status entity.ScheduleStatus
 	if row.Status.Valid {
 		status = entity.ScheduleStatus(row.Status.String)
-		if status == entity.ScheduleStatusMissed && withinExcludedRange(row.ScheduledDate.Time, excluded) {
-			status = entity.ScheduleStatusExcluded
+		if status == entity.ScheduleStatusMissed && withinActiveHaid(row.ScheduledDate.Time, haidStart) {
+			status = entity.ScheduleStatusPaused
+			isPaused = true
 		}
-	} else if withinPauseRange(row.ScheduledDate.Time, ranges) {
+	} else if withinPauseRange(row.ScheduledDate.Time, ranges) || withinActiveHaid(row.ScheduledDate.Time, haidStart) {
 		status = entity.ScheduleStatusPaused
 		isPaused = true
-	} else if withinExcludedRange(row.ScheduledDate.Time, excluded) {
-		status = entity.ScheduleStatusExcluded
 	} else {
 		sDate := row.ScheduledDate.Time
 		if timeutil.IsPast(sDate, ctx) {
@@ -243,17 +234,15 @@ func mapSchedule(ctx context.Context, row generated.PlanSchedule, ranges []entit
 	}, nil
 }
 
-func mapScheduleConsistency(ctx context.Context, row generated.FindKhatamConsistencyByPlanIDRow, ranges []entity.PauseRange, excluded []entity.ExcludedRange) entity.ScheduleConsistency {
+func mapScheduleConsistency(ctx context.Context, row generated.FindKhatamConsistencyByPlanIDRow, ranges []entity.PauseRange, haidStart *time.Time) entity.ScheduleConsistency {
 	var status entity.ScheduleStatus
 	if row.Status.Valid && row.Status.String != "" {
 		status = entity.ScheduleStatus(row.Status.String)
-		if status == entity.ScheduleStatusMissed && withinExcludedRange(row.ScheduledDate.Time, excluded) {
-			status = entity.ScheduleStatusExcluded
+		if status == entity.ScheduleStatusMissed && withinActiveHaid(row.ScheduledDate.Time, haidStart) {
+			status = entity.ScheduleStatusPaused
 		}
-	} else if withinPauseRange(row.ScheduledDate.Time, ranges) {
+	} else if withinPauseRange(row.ScheduledDate.Time, ranges) || withinActiveHaid(row.ScheduledDate.Time, haidStart) {
 		status = entity.ScheduleStatusPaused
-	} else if withinExcludedRange(row.ScheduledDate.Time, excluded) {
-		status = entity.ScheduleStatusExcluded
 	} else {
 		sDate := row.ScheduledDate.Time
 		if timeutil.IsPast(sDate, ctx) {
@@ -381,23 +370,4 @@ func mapScheduleReflection(row generated.ScheduleReflection, err error) (entity.
 		CreatedAt:        row.CreatedAt.Time,
 		UpdatedAt:        row.UpdatedAt.Time,
 	}, nil
-}
-
-func mapExcludedDayRows(rows []generated.PlanExcludedDay) []entity.ExcludedRange {
-	ranges := make([]entity.ExcludedRange, 0, len(rows))
-	for _, row := range rows {
-		var haidCycleID *string
-		if row.HaidCycleID.Valid {
-			value := uuid.UUID(row.HaidCycleID.Bytes).String()
-			haidCycleID = &value
-		}
-		ranges = append(ranges, entity.ExcludedRange{
-			ID:          uuid.UUID(row.ID.Bytes).String(),
-			PlanID:      uuid.UUID(row.PlanID.Bytes).String(),
-			StartDate:   row.StartDate.Time,
-			EndDate:     row.EndDate.Time,
-			HaidCycleID: haidCycleID,
-		})
-	}
-	return ranges
 }

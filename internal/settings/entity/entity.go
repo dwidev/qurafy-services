@@ -21,9 +21,12 @@ type UserSettings struct {
 	DailyTargetMinutes *int `json:"dailyTargetMinutes"`
 	// HaidEnabled is the reader's tracker toggle; HaidQuranNotice is the soft
 	// reading notice consent. Both are preferences only, never health data.
-	HaidEnabled     bool      `json:"haidEnabled"`
-	HaidQuranNotice bool      `json:"haidQuranNotice"`
-	UpdatedAt       time.Time `json:"updatedAt"`
+	HaidEnabled bool `json:"haidEnabled"`
+	// PeriodLengthDays is the reader's usual haid length (3-10); nil falls back
+	// to 7 days when the server computes H.
+	HaidQuranNotice  bool      `json:"haidQuranNotice"`
+	PeriodLengthDays *int      `json:"periodLengthDays"`
+	UpdatedAt        time.Time `json:"updatedAt"`
 }
 
 func DefaultSettings(userID string) UserSettings {
@@ -54,6 +57,9 @@ const (
 	DefaultDailyTargetMinutes = 20
 	MinDailyTargetMinutes     = 5
 	MaxDailyTargetMinutes     = 240
+	DefaultPeriodLengthDays   = 7
+	MinPeriodLengthDays       = 3
+	MaxPeriodLengthDays       = 10
 )
 
 // IsValidGender reports whether value is one of the stored profile genders.
@@ -64,6 +70,11 @@ func IsValidGender(value string) bool {
 // IsValidDailyTargetMinutes reports whether value is inside the accepted range.
 func IsValidDailyTargetMinutes(value int) bool {
 	return value >= MinDailyTargetMinutes && value <= MaxDailyTargetMinutes
+}
+
+// IsValidPeriodLengthDays reports whether value is inside the accepted range.
+func IsValidPeriodLengthDays(value int) bool {
+	return value >= MinPeriodLengthDays && value <= MaxPeriodLengthDays
 }
 
 const (

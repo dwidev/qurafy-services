@@ -135,3 +135,51 @@ func TestProfileFields_HaidSettingsDefaultAndToggle(t *testing.T) {
 		t.Errorf("haid settings = %v/%v, want true/false", updated.HaidEnabled, updated.HaidQuranNotice)
 	}
 }
+
+func TestPeriodLengthDays_SetValidateAndClear(t *testing.T) {
+	ctx := context.Background()
+	repo := &mockSettingsRepo{}
+	svc := New(repo)
+
+	current, err := svc.GetSettings(ctx, "user-1")
+	if err != nil {
+		t.Fatalf("GetSettings: %v", err)
+	}
+	if current.PeriodLengthDays != nil {
+		t.Fatalf("default periodLengthDays = %v, want nil", *current.PeriodLengthDays)
+	}
+
+	body, err := json.Marshal(current)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if !contains(string(body), `"periodLengthDays":null`) {
+		t.Errorf("payload missing null periodLengthDays: %s", body)
+	}
+
+	five := 5
+	updated, err := svc.UpdateSettings(ctx, UpdateSettingsInput{UserID: "user-1", PeriodLengthDays: &five})
+	if err != nil {
+		t.Fatalf("set: %v", err)
+	}
+	if updated.PeriodLengthDays == nil || *updated.PeriodLengthDays != 5 {
+		t.Errorf("periodLengthDays = %v, want 5", updated.PeriodLengthDays)
+	}
+
+	cleared, err := svc.UpdateSettings(ctx, UpdateSettingsInput{UserID: "user-1", ClearPeriodLengthDays: true})
+	if err != nil {
+		t.Fatalf("clear: %v", err)
+	}
+	if cleared.PeriodLengthDays != nil {
+		t.Errorf("clear failed: %v", *cleared.PeriodLengthDays)
+	}
+
+	for _, bad := range []int{2, 11} {
+		value := bad
+		_, err := svc.UpdateSettings(ctx, UpdateSettingsInput{UserID: "user-1", PeriodLengthDays: &value})
+		var appErr *apperror.Error
+		if !errors.As(err, &appErr) || appErr.HTTPStatus != 400 {
+			t.Errorf("periodLengthDays %d error = %v, want 400", bad, err)
+		}
+	}
+}

@@ -3,6 +3,7 @@ package repository
 import (
 	"strings"
 	"testing"
+	"time"
 
 	quranpkg "qurafy-services/pkg/quran"
 )
@@ -71,5 +72,18 @@ func TestMarshalPosition_NewShape(t *testing.T) {
 	}
 	if strings.Contains(raw, `"surahName"`) {
 		t.Errorf("bentuk lama `surahName` masih ditulis: %s", raw)
+	}
+}
+
+func TestWithinActiveHaid_IncludesOpenPeriodStartOnwards(t *testing.T) {
+	start := time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC)
+	if withinActiveHaid(start.AddDate(0, 0, -1), &start) {
+		t.Error("day before haid start must not be paused")
+	}
+	if !withinActiveHaid(start, &start) || !withinActiveHaid(start.AddDate(0, 0, 5), &start) {
+		t.Error("days from haid start onwards must derive paused")
+	}
+	if withinActiveHaid(start, nil) {
+		t.Error("nil haid start must not pause")
 	}
 }

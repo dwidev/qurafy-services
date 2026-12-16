@@ -39,6 +39,10 @@ func (m *mockSettingsRepo) FindLanguages(context.Context, []string) (map[string]
 	return nil, nil
 }
 
+func (m *mockSettingsRepo) FindPeriodLengthDays(context.Context, string) (int, bool, error) {
+	return 0, false, nil
+}
+
 func TestGetSettings_CreatesDefaultsWhenNotFound(t *testing.T) {
 	repo := &mockSettingsRepo{}
 	svc := New(repo)

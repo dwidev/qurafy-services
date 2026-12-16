@@ -34,6 +34,7 @@ type updateSettingsRequest struct {
 	DailyTargetMinutes  json.RawMessage `json:"dailyTargetMinutes"`
 	HaidEnabled         *bool           `json:"haidEnabled"`
 	HaidQuranNotice     *bool           `json:"haidQuranNotice"`
+	PeriodLengthDays    json.RawMessage `json:"periodLengthDays"`
 }
 
 func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
@@ -106,6 +107,21 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	var periodLengthDays *int
+	clearPeriodLength := false
+	if request.PeriodLengthDays != nil {
+		if string(request.PeriodLengthDays) == "null" {
+			clearPeriodLength = true
+		} else {
+			var value int
+			if err := json.Unmarshal(request.PeriodLengthDays, &value); err != nil {
+				httpresponse.AppError(w, apperror.WithMessage(apperror.ErrInvalidRequest, "periodLengthDays must be an integer or null"), r.Context())
+				return
+			}
+			periodLengthDays = &value
+		}
+	}
+
 	_, err := h.settings.UpdateSettings(r.Context(), usecase.UpdateSettingsInput{
 		UserID:                  userID,
 		Theme:                   request.Theme,
@@ -124,6 +140,8 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		ClearDailyTargetMinutes: clearDailyTarget,
 		HaidEnabled:             request.HaidEnabled,
 		HaidQuranNotice:         request.HaidQuranNotice,
+		PeriodLengthDays:        periodLengthDays,
+		ClearPeriodLengthDays:   clearPeriodLength,
 	})
 	if err != nil {
 		httpresponse.AppError(w, err, r.Context())

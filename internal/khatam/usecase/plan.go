@@ -136,7 +136,7 @@ func (s *Service) ActivePlan(ctx context.Context, userID string) (entity.ActiveP
 		return entity.ActivePlanDashboard{}, err
 	}
 
-	if err := s.attachExcludedRanges(ctx, &plan); err != nil {
+	if err := s.attachHaidPause(ctx, &plan); err != nil {
 		return entity.ActivePlanDashboard{}, err
 	}
 
@@ -241,7 +241,7 @@ func (s *Service) Detail(ctx context.Context, planID, userID string) (entity.Kha
 		return entity.KhatamPlan{}, err
 	}
 
-	if err := s.attachExcludedRanges(ctx, &plan); err != nil {
+	if err := s.attachHaidPause(ctx, &plan); err != nil {
 		return entity.KhatamPlan{}, err
 	}
 

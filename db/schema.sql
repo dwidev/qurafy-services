@@ -65,25 +65,14 @@ CREATE TABLE plan_pauses (
 
 CREATE INDEX idx_plan_pauses_plan_id ON plan_pauses(plan_id);
 
-CREATE TABLE plan_excluded_days (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    plan_id UUID NOT NULL REFERENCES khatam_plans(id) ON DELETE CASCADE,
-    start_date DATE NOT NULL,
-    end_date DATE NOT NULL,
-    haid_cycle_id UUID NULL REFERENCES menstrual_cycles(id) ON DELETE SET NULL,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    CONSTRAINT ck_plan_excluded_range CHECK (end_date >= start_date),
-    CONSTRAINT ck_plan_excluded_length CHECK (end_date - start_date <= 13)
-);
-
-CREATE INDEX idx_plan_excluded_plan_id ON plan_excluded_days(plan_id, start_date);
-
 CREATE TABLE menstrual_cycles (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     started_on DATE NOT NULL,
     ended_on DATE NULL,
     note TEXT NULL,
+    plan_choice_applied TEXT NULL CHECK (plan_choice_applied IN ('keep', 'shift')),
+    h_reminder_sent_at TIMESTAMPTZ NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT ck_menstrual_cycles_range CHECK (ended_on IS NULL OR ended_on >= started_on),
@@ -160,6 +149,7 @@ CREATE TABLE user_settings (
     daily_target_minutes SMALLINT NULL CHECK (daily_target_minutes BETWEEN 5 AND 240),
     haid_enabled BOOLEAN NOT NULL DEFAULT false,
     haid_quran_notice BOOLEAN NOT NULL DEFAULT true,
+    period_length_days SMALLINT NULL CHECK (period_length_days BETWEEN 3 AND 10),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 

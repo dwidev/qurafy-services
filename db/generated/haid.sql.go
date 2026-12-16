@@ -11,10 +11,27 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const claimMenstrualCycleHReminder = `-- name: ClaimMenstrualCycleHReminder :execrows
+UPDATE menstrual_cycles
+SET h_reminder_sent_at = now(),
+    updated_at = now()
+WHERE id = $1
+  AND ended_on IS NULL
+  AND h_reminder_sent_at IS NULL
+`
+
+func (q *Queries) ClaimMenstrualCycleHReminder(ctx context.Context, id pgtype.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, claimMenstrualCycleHReminder, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const createMenstrualCycle = `-- name: CreateMenstrualCycle :one
 INSERT INTO menstrual_cycles (user_id, started_on, ended_on, note)
 VALUES ($1, $2, $3, $4)
-RETURNING id, user_id, started_on, ended_on, note, created_at, updated_at
+RETURNING id, user_id, started_on, ended_on, note, plan_choice_applied, h_reminder_sent_at, created_at, updated_at
 `
 
 type CreateMenstrualCycleParams struct {
@@ -38,6 +55,8 @@ func (q *Queries) CreateMenstrualCycle(ctx context.Context, arg CreateMenstrualC
 		&i.StartedOn,
 		&i.EndedOn,
 		&i.Note,
+		&i.PlanChoiceApplied,
+		&i.HReminderSentAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -64,7 +83,7 @@ func (q *Queries) DeleteMenstrualCycle(ctx context.Context, arg DeleteMenstrualC
 }
 
 const findMenstrualCycleByIDForUser = `-- name: FindMenstrualCycleByIDForUser :one
-SELECT id, user_id, started_on, ended_on, note, created_at, updated_at
+SELECT id, user_id, started_on, ended_on, note, plan_choice_applied, h_reminder_sent_at, created_at, updated_at
 FROM menstrual_cycles
 WHERE id = $1
   AND user_id = $2
@@ -84,6 +103,8 @@ func (q *Queries) FindMenstrualCycleByIDForUser(ctx context.Context, arg FindMen
 		&i.StartedOn,
 		&i.EndedOn,
 		&i.Note,
+		&i.PlanChoiceApplied,
+		&i.HReminderSentAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -91,7 +112,7 @@ func (q *Queries) FindMenstrualCycleByIDForUser(ctx context.Context, arg FindMen
 }
 
 const findMenstrualCycleByStartedOn = `-- name: FindMenstrualCycleByStartedOn :one
-SELECT id, user_id, started_on, ended_on, note, created_at, updated_at
+SELECT id, user_id, started_on, ended_on, note, plan_choice_applied, h_reminder_sent_at, created_at, updated_at
 FROM menstrual_cycles
 WHERE user_id = $1
   AND started_on = $2
@@ -111,6 +132,8 @@ func (q *Queries) FindMenstrualCycleByStartedOn(ctx context.Context, arg FindMen
 		&i.StartedOn,
 		&i.EndedOn,
 		&i.Note,
+		&i.PlanChoiceApplied,
+		&i.HReminderSentAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -118,7 +141,7 @@ func (q *Queries) FindMenstrualCycleByStartedOn(ctx context.Context, arg FindMen
 }
 
 const findOpenMenstrualCycle = `-- name: FindOpenMenstrualCycle :one
-SELECT id, user_id, started_on, ended_on, note, created_at, updated_at
+SELECT id, user_id, started_on, ended_on, note, plan_choice_applied, h_reminder_sent_at, created_at, updated_at
 FROM menstrual_cycles
 WHERE user_id = $1
   AND ended_on IS NULL
@@ -135,6 +158,57 @@ func (q *Queries) FindOpenMenstrualCycle(ctx context.Context, userID pgtype.UUID
 		&i.StartedOn,
 		&i.EndedOn,
 		&i.Note,
+		&i.PlanChoiceApplied,
+		&i.HReminderSentAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const finishMenstrualCycle = `-- name: FinishMenstrualCycle :one
+UPDATE menstrual_cycles
+SET started_on = $2,
+    ended_on = $3,
+    note = $4,
+    plan_choice_applied = $5,
+    updated_at = now()
+WHERE id = $1
+  AND user_id = $6
+  AND ended_on IS NULL
+  AND plan_choice_applied IS NULL
+RETURNING id, user_id, started_on, ended_on, note, plan_choice_applied, h_reminder_sent_at, created_at, updated_at
+`
+
+type FinishMenstrualCycleParams struct {
+	ID                pgtype.UUID
+	StartedOn         pgtype.Date
+	EndedOn           pgtype.Date
+	Note              pgtype.Text
+	PlanChoiceApplied pgtype.Text
+	UserID            pgtype.UUID
+}
+
+// Atomic finish claim: only an open cycle that has never applied a plan choice
+// can be claimed once, so a retried PATCH cannot shift the plan twice.
+func (q *Queries) FinishMenstrualCycle(ctx context.Context, arg FinishMenstrualCycleParams) (MenstrualCycle, error) {
+	row := q.db.QueryRow(ctx, finishMenstrualCycle,
+		arg.ID,
+		arg.StartedOn,
+		arg.EndedOn,
+		arg.Note,
+		arg.PlanChoiceApplied,
+		arg.UserID,
+	)
+	var i MenstrualCycle
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.StartedOn,
+		&i.EndedOn,
+		&i.Note,
+		&i.PlanChoiceApplied,
+		&i.HReminderSentAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -142,7 +216,7 @@ func (q *Queries) FindOpenMenstrualCycle(ctx context.Context, userID pgtype.UUID
 }
 
 const listMenstrualCycles = `-- name: ListMenstrualCycles :many
-SELECT id, user_id, started_on, ended_on, note, created_at, updated_at
+SELECT id, user_id, started_on, ended_on, note, plan_choice_applied, h_reminder_sent_at, created_at, updated_at
 FROM menstrual_cycles
 WHERE user_id = $1
 ORDER BY started_on DESC
@@ -163,8 +237,54 @@ func (q *Queries) ListMenstrualCycles(ctx context.Context, userID pgtype.UUID) (
 			&i.StartedOn,
 			&i.EndedOn,
 			&i.Note,
+			&i.PlanChoiceApplied,
+			&i.HReminderSentAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOpenMenstrualCyclesForReminder = `-- name: ListOpenMenstrualCyclesForReminder :many
+SELECT mc.id, mc.user_id, mc.started_on, u.timezone,
+       COALESCE(us.period_length_days, 7)::int AS period_length_days
+FROM menstrual_cycles mc
+JOIN users u ON u.id = mc.user_id
+LEFT JOIN user_settings us ON us.user_id = mc.user_id
+WHERE mc.ended_on IS NULL
+  AND mc.h_reminder_sent_at IS NULL
+`
+
+type ListOpenMenstrualCyclesForReminderRow struct {
+	ID               pgtype.UUID
+	UserID           pgtype.UUID
+	StartedOn        pgtype.Date
+	Timezone         string
+	PeriodLengthDays int32
+}
+
+func (q *Queries) ListOpenMenstrualCyclesForReminder(ctx context.Context) ([]ListOpenMenstrualCyclesForReminderRow, error) {
+	rows, err := q.db.Query(ctx, listOpenMenstrualCyclesForReminder)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOpenMenstrualCyclesForReminderRow
+	for rows.Next() {
+		var i ListOpenMenstrualCyclesForReminderRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.StartedOn,
+			&i.Timezone,
+			&i.PeriodLengthDays,
 		); err != nil {
 			return nil, err
 		}
@@ -184,7 +304,7 @@ SET started_on = $2,
     updated_at = now()
 WHERE id = $1
   AND user_id = $5
-RETURNING id, user_id, started_on, ended_on, note, created_at, updated_at
+RETURNING id, user_id, started_on, ended_on, note, plan_choice_applied, h_reminder_sent_at, created_at, updated_at
 `
 
 type UpdateMenstrualCycleParams struct {
@@ -210,6 +330,8 @@ func (q *Queries) UpdateMenstrualCycle(ctx context.Context, arg UpdateMenstrualC
 		&i.StartedOn,
 		&i.EndedOn,
 		&i.Note,
+		&i.PlanChoiceApplied,
+		&i.HReminderSentAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)

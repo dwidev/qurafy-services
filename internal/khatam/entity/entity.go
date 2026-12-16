@@ -38,12 +38,10 @@ const (
 	ScheduleStatusToday     ScheduleStatus = "today"
 	ScheduleStatusUpComing  ScheduleStatus = "upcoming"
 	ScheduleStatusCompleted ScheduleStatus = "completed"
-	// ScheduleStatusPaused is derived from a plan pause range and is never persisted:
-	// plan_schedules.status only stores completed and missed.
+	// ScheduleStatusPaused is derived from a plan pause range or an active haid
+	// pause and is never persisted: plan_schedules.status only stores completed
+	// and missed.
 	ScheduleStatusPaused ScheduleStatus = "paused"
-	// ScheduleStatusExcluded is derived from an excluded-days range and is never
-	// persisted: the day is not owed and does not break the streak.
-	ScheduleStatusExcluded ScheduleStatus = "excluded"
 )
 
 type StartSource string
@@ -192,10 +190,18 @@ type KhatamPlan struct {
 	LastSmartRecoveryAt *time.Time      `json:"lastSmartRecoveryAt,omitempty"`
 	Pauses              []PlanPause     `json:"pauses"`
 	IsFullKhatam        bool            `json:"isFullKhatam"`
-	// ExcludedDays is the number of excluded days inside the plan; the client
-	// paints those neutral dates from ExcludedRanges instead of a schedule row.
-	ExcludedDays   int             `json:"excludedDays"`
-	ExcludedRanges []ExcludedRange `json:"excludedRanges"`
+	// HaidPause is present while a menstrual period is open; the app swaps the
+	// Khatam Planner for the Haid Pause page and finishes at the chosen plan.
+	HaidPause *HaidPause `json:"haidPause"`
+}
+
+// HaidPause is the derived haid-pause state of the active plan. ExpectedEndOn
+// is H = started_on + period_length_days - 1; the H 08:00 local push is the
+// reminder that the reader can finish the period.
+type HaidPause struct {
+	PeriodID      string    `json:"periodId"`
+	StartedOn     time.Time `json:"startedOn"`
+	ExpectedEndOn time.Time `json:"expectedEndOn"`
 }
 
 // Notification is the server-authored text of a moment the reader is told about
@@ -273,18 +279,6 @@ type PlanPause struct {
 type PauseRange struct {
 	StartDate time.Time `json:"startDate"`
 	EndDate   time.Time `json:"endDate"`
-}
-
-// ExcludedRange is one inclusive window of days the plan does not owe.
-type ExcludedRange struct {
-	ID        string    `json:"id"`
-	PlanID    string    `json:"planId,omitempty"`
-	StartDate time.Time `json:"startDate"`
-	EndDate   time.Time `json:"endDate"`
-	// HaidCycleID links a range created by the haid tracker so it can be moved or
-	// removed with the cycle. It is never serialized: the plan payload must not
-	// reveal that a neutral "excluded" range is a menstrual period.
-	HaidCycleID *string `json:"-"`
 }
 
 type PauseProjection struct {
@@ -410,10 +404,7 @@ type PlanSummary struct {
 	IsPaused    bool        `json:"isPaused"`
 	PausedUntil *time.Time  `json:"pausedUntil"`
 	Pauses      []PlanPause `json:"pauses"`
-	// ExcludedDays / ExcludedRanges describe days the plan does not owe, e.g.
-	// a menstrual period. They are hints for the calendar, never an entitlement.
-	ExcludedDays   int             `json:"excludedDays"`
-	ExcludedRanges []ExcludedRange `json:"excludedRanges"`
+	HaidPause   *HaidPause  `json:"haidPause"`
 	// IsFullKhatam menandakan khatam penuh (mulai dari Al-Fatihah ayat 1);
 	// selain itu berarti lanjut dari surah/ayat tertentu.
 	IsFullKhatam bool `json:"isFullKhatam"`

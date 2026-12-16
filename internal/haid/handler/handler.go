@@ -60,8 +60,8 @@ func (h *Handler) Summary(w http.ResponseWriter, r *http.Request) {
 	httpresponse.Respond(w, http.StatusOK, summary, err, r.Context())
 }
 
-// Create records a period start (or a completed historical cycle) and mirrors it
-// onto the active khatam plan as excluded days.
+// Create records a period start (or a completed historical cycle). Starting a
+// period never shifts the khatam plan; the plan pauses while the period is open.
 func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	userID, ok := h.userID(w, r)
 	if !ok {
@@ -100,12 +100,14 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 }
 
 type updateRequest struct {
-	StartedOn *string         `json:"startedOn"`
-	EndedOn   json.RawMessage `json:"endedOn"`
-	Note      json.RawMessage `json:"note"`
+	StartedOn  *string         `json:"startedOn"`
+	EndedOn    json.RawMessage `json:"endedOn"`
+	Note       json.RawMessage `json:"note"`
+	PlanChoice *string         `json:"planChoice"`
 }
 
-// Update edits a cycle; endedOn null reopens it, endedOn date finishes it.
+// Update edits a cycle; endedOn null reopens it, endedOn date finishes it and
+// requires planChoice keep|shift for the active khatam plan.
 func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	userID, ok := h.userID(w, r)
 	if !ok {
@@ -124,7 +126,7 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	input := usecase.UpdateInput{UserID: userID, ID: id}
+	input := usecase.UpdateInput{UserID: userID, ID: id, PlanChoice: request.PlanChoice}
 
 	if request.StartedOn != nil {
 		parsed, parseErr := timeutil.ParseDate(strings.TrimSpace(*request.StartedOn))
@@ -168,7 +170,7 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	httpresponse.Respond(w, http.StatusOK, period, err, r.Context())
 }
 
-// Delete removes a cycle and its excluded-day range.
+// Delete removes a cycle.
 func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 	userID, ok := h.userID(w, r)
 	if !ok {

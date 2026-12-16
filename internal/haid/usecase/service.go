@@ -10,35 +10,76 @@ import (
 	"qurafy-services/internal/haid/entity"
 	"qurafy-services/internal/haid/repository"
 	"qurafy-services/pkg/apperror"
+	"qurafy-services/pkg/i18n"
+	"qurafy-services/pkg/push"
 	"qurafy-services/pkg/timeutil"
 )
 
 const (
 	defaultPeriodDays = 7
+	minPeriodLength   = 3
+	maxPeriodLength   = 10
 	minCycleDays      = 21
 	maxCycleDays      = 40
 	maxNoteRunes      = 500
+	reminderSendHour  = 8
+	reminderDeepLink  = "qurafy://haid/pause"
+	reminderPushType  = "haid_pause"
 )
 
-// PlanExcluder mirrors haid cycles onto the active khatam plan. It is
-// best-effort: saving a cycle never fails because the schedule could not move.
-type PlanExcluder interface {
-	SyncHaidRange(ctx context.Context, userID, cycleID string, start, end time.Time) error
-	RemoveHaidRange(ctx context.Context, userID, cycleID string) error
+// PlanFinisher applies the reader's keep/shift choice to their active khatam
+// plan when a haid period finishes.
+type PlanFinisher interface {
+	FinishHaidPause(ctx context.Context, userID, periodID string, startedOn, endedOn time.Time, choice string) error
+}
+
+// PeriodLengthReader reads the reader's stored haid length (3-10).
+type PeriodLengthReader interface {
+	PeriodLengthDays(ctx context.Context, userID string) (int, bool, error)
+}
+
+// DeviceTokenReader resolves active push tokens and retires stale ones.
+type DeviceTokenReader interface {
+	ActiveTokensForUsers(ctx context.Context, userIDs []string) (map[string][]string, error)
+	InvalidateTokens(ctx context.Context, tokens []string) error
 }
 
 type Service struct {
-	repo   repository.Repository
-	plans  PlanExcluder
-	logger *slog.Logger
+	repo          repository.Repository
+	plans         PlanFinisher
+	periodLengths PeriodLengthReader
+	tokens        DeviceTokenReader
+	languages     i18n.UserLanguageReader
+	sender        push.Sender
+	logger        *slog.Logger
 }
 
 func New(repo repository.Repository) *Service {
 	return &Service{repo: repo, logger: slog.Default()}
 }
 
-func (s *Service) WithPlanExcluder(excluder PlanExcluder) *Service {
-	s.plans = excluder
+func (s *Service) WithPlanFinisher(finisher PlanFinisher) *Service {
+	s.plans = finisher
+	return s
+}
+
+func (s *Service) WithPeriodLengthReader(reader PeriodLengthReader) *Service {
+	s.periodLengths = reader
+	return s
+}
+
+func (s *Service) WithDeviceTokens(reader DeviceTokenReader) *Service {
+	s.tokens = reader
+	return s
+}
+
+func (s *Service) WithLanguageReader(reader i18n.UserLanguageReader) *Service {
+	s.languages = reader
+	return s
+}
+
+func (s *Service) WithSender(sender push.Sender) *Service {
+	s.sender = sender
 	return s
 }
 
@@ -50,11 +91,13 @@ func (s *Service) WithLogger(logger *slog.Logger) *Service {
 }
 
 var (
-	errRangeInvalid = apperror.New("HAID_PERIOD_INVALID", "dates must be valid, not in the future, and endedOn must be on or after startedOn", 400)
-	errNoteTooLong  = apperror.New("HAID_NOTE_TOO_LONG", "note must be at most 500 characters", 400)
-	errPeriodActive = apperror.New("HAID_PERIOD_ACTIVE", "another period is still open; finish it first", 409)
-	errPeriodExists = apperror.New("HAID_PERIOD_EXISTS", "a period with this start date already exists", 409)
-	errNotFound     = apperror.New("HAID_PERIOD_NOT_FOUND", "period not found", 404)
+	errRangeInvalid       = apperror.New("HAID_PERIOD_INVALID", "dates must be valid, not in the future, and endedOn must be on or after startedOn", 400)
+	errNoteTooLong        = apperror.New("HAID_NOTE_TOO_LONG", "note must be at most 500 characters", 400)
+	errPeriodActive       = apperror.New("HAID_PERIOD_ACTIVE", "another period is still open; finish it first", 409)
+	errPeriodExists       = apperror.New("HAID_PERIOD_EXISTS", "a period with this start date already exists", 409)
+	errNotFound           = apperror.New("HAID_PERIOD_NOT_FOUND", "period not found", 404)
+	errPlanChoiceRequired = apperror.New("HAID_PLAN_CHOICE_REQUIRED", "planChoice is required when finishing a period: keep or shift", 400)
+	errPlanChoiceInvalid  = apperror.New("HAID_PLAN_CHOICE_INVALID", "planChoice must be keep or shift", 400)
 )
 
 type CreateInput struct {
@@ -72,6 +115,7 @@ type UpdateInput struct {
 	EndedOnSet bool
 	Note       *string
 	NoteSet    bool
+	PlanChoice *string
 }
 
 func (s *Service) List(ctx context.Context, userID string) (entity.ListView, error) {
@@ -80,7 +124,20 @@ func (s *Service) List(ctx context.Context, userID string) (entity.ListView, err
 		return entity.ListView{}, err
 	}
 
+	length := s.effectivePeriodLength(ctx, userID)
+	s.decoratePeriods(periods, length)
 	summary := Summarize(periods, timeutil.Today(ctx))
+	summary.PeriodLengthDays = length
+	if summary.ActivePeriodID != nil {
+		for i := range periods {
+			if periods[i].ID == *summary.ActivePeriodID {
+				expected := periods[i].ExpectedEndOn
+				summary.ActiveExpectedEndOn = &expected
+				break
+			}
+		}
+	}
+
 	return entity.ListView{Periods: periods, Summary: summary}, nil
 }
 
@@ -89,7 +146,20 @@ func (s *Service) Summary(ctx context.Context, userID string) (entity.Summary, e
 	if err != nil {
 		return entity.Summary{}, err
 	}
-	return Summarize(periods, timeutil.Today(ctx)), nil
+	length := s.effectivePeriodLength(ctx, userID)
+	s.decoratePeriods(periods, length)
+	summary := Summarize(periods, timeutil.Today(ctx))
+	summary.PeriodLengthDays = length
+	if summary.ActivePeriodID != nil {
+		for i := range periods {
+			if periods[i].ID == *summary.ActivePeriodID {
+				expected := periods[i].ExpectedEndOn
+				summary.ActiveExpectedEndOn = &expected
+				break
+			}
+		}
+	}
+	return summary, nil
 }
 
 func (s *Service) list(ctx context.Context, userID string) ([]entity.Period, error) {
@@ -97,6 +167,56 @@ func (s *Service) list(ctx context.Context, userID string) ([]entity.Period, err
 		return nil, apperror.ErrUnauthorized
 	}
 	return s.repo.ListPeriods(ctx, userID)
+}
+
+// ActivePause returns the reader's open period with its computed H date, used
+// by the khatam plan payload while haid pause is active.
+func (s *Service) ActivePause(ctx context.Context, userID string) (entity.ActivePause, bool, error) {
+	if strings.TrimSpace(userID) == "" {
+		return entity.ActivePause{}, false, apperror.ErrUnauthorized
+	}
+	period, found, err := s.repo.FindOpen(ctx, userID)
+	if err != nil || !found {
+		return entity.ActivePause{}, false, err
+	}
+	length := s.effectivePeriodLength(ctx, userID)
+	started := timeutil.DateOnly(period.StartedOn)
+	return entity.ActivePause{
+		PeriodID:         period.ID,
+		StartedOn:        started,
+		ExpectedEndOn:    expectedEndOn(started, length),
+		PeriodLengthDays: length,
+	}, true, nil
+}
+
+func expectedEndOn(startedOn time.Time, length int) time.Time {
+	return timeutil.DateOnly(startedOn).AddDate(0, 0, length-1)
+}
+
+func (s *Service) decoratePeriods(periods []entity.Period, length int) {
+	for i := range periods {
+		periods[i].ExpectedEndOn = expectedEndOn(periods[i].StartedOn, length)
+	}
+}
+
+func (s *Service) decoratePeriod(period entity.Period, length int) entity.Period {
+	period.ExpectedEndOn = expectedEndOn(period.StartedOn, length)
+	return period
+}
+
+func (s *Service) effectivePeriodLength(ctx context.Context, userID string) int {
+	if s.periodLengths == nil {
+		return defaultPeriodDays
+	}
+	value, found, err := s.periodLengths.PeriodLengthDays(ctx, userID)
+	if err != nil {
+		s.logger.WarnContext(ctx, "could not read period length", "user_id", userID, "error", err)
+		return defaultPeriodDays
+	}
+	if !found || value < minPeriodLength || value > maxPeriodLength {
+		return defaultPeriodDays
+	}
+	return value
 }
 
 func (s *Service) Create(ctx context.Context, input CreateInput) (entity.Period, error) {
@@ -128,7 +248,7 @@ func (s *Service) Create(ctx context.Context, input CreateInput) (entity.Period,
 	if existing, found, lookupErr := s.repo.FindByStartedOn(ctx, input.UserID, start); lookupErr != nil {
 		return entity.Period{}, lookupErr
 	} else if found {
-		return existing, nil
+		return s.decoratePeriod(existing, s.effectivePeriodLength(ctx, input.UserID)), nil
 	}
 
 	if ended == nil {
@@ -144,8 +264,7 @@ func (s *Service) Create(ctx context.Context, input CreateInput) (entity.Period,
 		return entity.Period{}, err
 	}
 
-	s.syncPlan(ctx, input.UserID, created)
-	return created, nil
+	return s.decoratePeriod(created, s.effectivePeriodLength(ctx, input.UserID)), nil
 }
 
 func (s *Service) Update(ctx context.Context, input UpdateInput) (entity.Period, error) {
@@ -204,13 +323,71 @@ func (s *Service) Update(ctx context.Context, input UpdateInput) (entity.Period,
 		}
 	}
 
+	length := s.effectivePeriodLength(ctx, input.UserID)
+
+	// Finishing an open period requires the keep/shift choice and applies it to
+	// the active plan exactly once.
+	if input.EndedOnSet && current.EndedOn == nil && ended != nil {
+		choice, choiceErr := normalizePlanChoice(input.PlanChoice)
+		if choiceErr != nil {
+			return entity.Period{}, choiceErr
+		}
+		if current.PlanChoiceApplied == nil {
+			finished, claimed, finishErr := s.repo.Finish(ctx, input.ID, input.UserID, start, *ended, note, string(choice))
+			if finishErr != nil {
+				return entity.Period{}, finishErr
+			}
+			if claimed {
+				s.finishPlan(ctx, input.UserID, finished, choice)
+				return s.decoratePeriod(finished, length), nil
+			}
+			existing, exists, lookupErr := s.repo.FindByIDForUser(ctx, input.ID, input.UserID)
+			if lookupErr != nil {
+				return entity.Period{}, lookupErr
+			}
+			if !exists {
+				return entity.Period{}, errNotFound
+			}
+			return s.decoratePeriod(existing, length), nil
+		}
+		// A reopened period that already applied its plan choice closes without
+		// shifting the plan a second time.
+		closed, closeErr := s.repo.Update(ctx, input.ID, input.UserID, start, ended, note)
+		if closeErr != nil {
+			return entity.Period{}, closeErr
+		}
+		return s.decoratePeriod(closed, length), nil
+	}
+
 	updated, err := s.repo.Update(ctx, input.ID, input.UserID, start, ended, note)
 	if err != nil {
 		return entity.Period{}, err
 	}
 
-	s.syncPlan(ctx, input.UserID, updated)
-	return updated, nil
+	return s.decoratePeriod(updated, length), nil
+}
+
+func normalizePlanChoice(raw *string) (entity.PlanChoice, error) {
+	if raw == nil || strings.TrimSpace(*raw) == "" {
+		return "", errPlanChoiceRequired
+	}
+	switch entity.PlanChoice(strings.TrimSpace(*raw)) {
+	case entity.PlanChoiceKeep:
+		return entity.PlanChoiceKeep, nil
+	case entity.PlanChoiceShift:
+		return entity.PlanChoiceShift, nil
+	default:
+		return "", errPlanChoiceInvalid
+	}
+}
+
+func (s *Service) finishPlan(ctx context.Context, userID string, period entity.Period, choice entity.PlanChoice) {
+	if s.plans == nil || period.EndedOn == nil {
+		return
+	}
+	if err := s.plans.FinishHaidPause(ctx, userID, period.ID, timeutil.DateOnly(period.StartedOn), timeutil.DateOnly(*period.EndedOn), string(choice)); err != nil {
+		s.logger.WarnContext(ctx, "could not apply haid finish to khatam plan", "user_id", userID, "period_id", period.ID, "error", err)
+	}
 }
 
 func (s *Service) Delete(ctx context.Context, id, userID string) error {
@@ -224,15 +401,8 @@ func (s *Service) Delete(ctx context.Context, id, userID string) error {
 	if !found {
 		return errNotFound
 	}
-	if _, err := s.repo.Delete(ctx, id, userID); err != nil {
-		return err
-	}
-	if s.plans != nil {
-		if syncErr := s.plans.RemoveHaidRange(ctx, userID, id); syncErr != nil {
-			s.logger.WarnContext(ctx, "could not remove haid excluded range", "user_id", userID, "error", syncErr)
-		}
-	}
-	return nil
+	_, err = s.repo.Delete(ctx, id, userID)
+	return err
 }
 
 func normalizeNote(note *string) (*string, error) {
@@ -249,39 +419,120 @@ func normalizeNote(note *string) (*string, error) {
 	return &value, nil
 }
 
-// syncPlan mirrors the cycle's date range onto the active plan. The range ends
-// at endedOn when known, otherwise at the predicted period length so the plan
-// can already move while the period is running.
-func (s *Service) syncPlan(ctx context.Context, userID string, period entity.Period) {
-	if s.plans == nil {
-		return
+// RunReminderPass sends the one-shot H-day 08:00 push for open periods whose
+// local day is H and whose local hour is at or past 08:00. The atomically
+// claimed h_reminder_sent_at column makes the send idempotent across ticks and
+// replicas; a period finished before H is never listed, and a day already past
+// H is skipped rather than sent late.
+func (s *Service) RunReminderPass(ctx context.Context, now time.Time) (entity.ReminderSummary, error) {
+	var summary entity.ReminderSummary
+	if s.repo == nil {
+		return summary, nil
+	}
+	candidates, err := s.repo.ListOpenForReminder(ctx)
+	if err != nil {
+		return summary, err
 	}
 
-	end := period.StartedOn
-	if period.EndedOn != nil {
-		end = *period.EndedOn
-	} else {
-		periods, err := s.repo.ListPeriods(ctx, userID)
-		if err != nil {
-			s.logger.WarnContext(ctx, "could not read periods for open haid range", "user_id", userID, "error", err)
+	due := make([]entity.ReminderCandidate, 0, len(candidates))
+	for _, candidate := range candidates {
+		loc := timeutil.DefaultLocation()
+		if loaded, loadErr := time.LoadLocation(strings.TrimSpace(candidate.Timezone)); loadErr == nil && loaded != nil {
+			loc = loaded
 		}
-		summary := Summarize(periods, timeutil.Today(ctx))
-		days := defaultPeriodDays
-		if summary.AveragePeriodDays != nil {
-			days = *summary.AveragePeriodDays
+		localNow := now.In(loc)
+		if localNow.Hour() < reminderSendHour {
+			continue
 		}
-		if days < 1 {
-			days = 1
+		year, month, day := localNow.Date()
+		localToday := time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
+		length := candidate.PeriodLengthDays
+		if length < minPeriodLength || length > maxPeriodLength {
+			length = defaultPeriodDays
 		}
-		if days > 14 {
-			days = 14
+		if !localToday.Equal(expectedEndOn(candidate.StartedOn, length)) {
+			continue
 		}
-		end = period.StartedOn.AddDate(0, 0, days-1)
+		due = append(due, candidate)
+	}
+	summary.Due = len(due)
+	if len(due) == 0 {
+		return summary, nil
+	}
+	if s.sender == nil {
+		s.logger.WarnContext(ctx, "haid reminder sender is not configured")
+		return summary, nil
 	}
 
-	if err := s.plans.SyncHaidRange(ctx, userID, period.ID, period.StartedOn, end); err != nil {
-		s.logger.WarnContext(ctx, "could not sync haid excluded range", "user_id", userID, "error", err)
+	tokensByUser := map[string][]string{}
+	if s.tokens != nil {
+		userIDs := make([]string, 0, len(due))
+		seen := make(map[string]struct{}, len(due))
+		for _, candidate := range due {
+			if _, ok := seen[candidate.UserID]; ok {
+				continue
+			}
+			seen[candidate.UserID] = struct{}{}
+			userIDs = append(userIDs, candidate.UserID)
+		}
+		fetched, tokenErr := s.tokens.ActiveTokensForUsers(ctx, userIDs)
+		if tokenErr != nil {
+			return summary, tokenErr
+		}
+		tokensByUser = fetched
 	}
+
+	for _, candidate := range due {
+		tokens := tokensByUser[candidate.UserID]
+		if len(tokens) == 0 {
+			continue
+		}
+		claimed, claimErr := s.repo.ClaimReminder(ctx, candidate.PeriodID)
+		if claimErr != nil {
+			s.logger.ErrorContext(ctx, "claim haid reminder failed", "error", claimErr)
+			summary.Failed++
+			continue
+		}
+		if !claimed {
+			continue
+		}
+
+		locale := i18n.Default
+		if s.languages != nil {
+			if language, ok := s.languages.UserLanguage(ctx, candidate.UserID); ok {
+				locale = i18n.ResolveForPush(language)
+			}
+		}
+
+		result, sendErr := s.sender.Send(ctx, push.Message{
+			Title: i18n.T(locale, "haid.pause.reminder.title"),
+			Body:  i18n.T(locale, "haid.pause.reminder.body"),
+			Data: map[string]string{
+				"type":     reminderPushType,
+				"periodId": candidate.PeriodID,
+				"deepLink": reminderDeepLink,
+			},
+			Tokens:    tokens,
+			ChannelID: push.ChannelReminders,
+		})
+		if sendErr != nil {
+			s.logger.ErrorContext(ctx, "haid reminder delivery failed")
+			summary.Failed++
+			continue
+		}
+		if result.SuccessCount == 0 {
+			summary.Failed++
+		} else {
+			summary.Sent++
+		}
+		if len(result.StaleTokens) > 0 && s.tokens != nil {
+			if invalidateErr := s.tokens.InvalidateTokens(ctx, result.StaleTokens); invalidateErr != nil {
+				s.logger.ErrorContext(ctx, "invalidate stale haid tokens failed", "error", invalidateErr)
+			}
+		}
+	}
+
+	return summary, nil
 }
 
 // Summarize computes cycle averages and the predicted next window from the

@@ -259,39 +259,6 @@ func (q *Queries) CreateKhatamSession(ctx context.Context, arg CreateKhatamSessi
 	return i, err
 }
 
-const createPlanExcludedRange = `-- name: CreatePlanExcludedRange :one
-INSERT INTO plan_excluded_days (id, plan_id, start_date, end_date, haid_cycle_id)
-VALUES ($1, $2, $3, $4, $5)
-RETURNING id, start_date, end_date
-`
-
-type CreatePlanExcludedRangeParams struct {
-	ID          pgtype.UUID
-	PlanID      pgtype.UUID
-	StartDate   pgtype.Date
-	EndDate     pgtype.Date
-	HaidCycleID pgtype.UUID
-}
-
-type CreatePlanExcludedRangeRow struct {
-	ID        pgtype.UUID
-	StartDate pgtype.Date
-	EndDate   pgtype.Date
-}
-
-func (q *Queries) CreatePlanExcludedRange(ctx context.Context, arg CreatePlanExcludedRangeParams) (CreatePlanExcludedRangeRow, error) {
-	row := q.db.QueryRow(ctx, createPlanExcludedRange,
-		arg.ID,
-		arg.PlanID,
-		arg.StartDate,
-		arg.EndDate,
-		arg.HaidCycleID,
-	)
-	var i CreatePlanExcludedRangeRow
-	err := row.Scan(&i.ID, &i.StartDate, &i.EndDate)
-	return i, err
-}
-
 const createPlanPause = `-- name: CreatePlanPause :one
 INSERT INTO plan_pauses (id, plan_id, sequence, start_date, end_date, shift_days, reason_code, reason_note, created_at, updated_at)
 VALUES (
@@ -417,22 +384,6 @@ func (q *Queries) DeleteFutureKhatamSchedules(ctx context.Context, arg DeleteFut
 	return err
 }
 
-const deletePlanExcludedRange = `-- name: DeletePlanExcludedRange :exec
-DELETE FROM plan_excluded_days
-WHERE id = $1
-  AND plan_id = $2
-`
-
-type DeletePlanExcludedRangeParams struct {
-	ID     pgtype.UUID
-	PlanID pgtype.UUID
-}
-
-func (q *Queries) DeletePlanExcludedRange(ctx context.Context, arg DeletePlanExcludedRangeParams) error {
-	_, err := q.db.Exec(ctx, deletePlanExcludedRange, arg.ID, arg.PlanID)
-	return err
-}
-
 const deletePlanPause = `-- name: DeletePlanPause :exec
 DELETE FROM plan_pauses
 WHERE id = $1
@@ -459,21 +410,23 @@ func (q *Queries) DeleteRunningPausesByPlanID(ctx context.Context, planID pgtype
 	return err
 }
 
-const deleteUntouchedSchedulesInExcludedRanges = `-- name: DeleteUntouchedSchedulesInExcludedRanges :exec
+const deleteUntouchedSchedulesInDateRange = `-- name: DeleteUntouchedSchedulesInDateRange :exec
 DELETE FROM plan_schedules ps
 WHERE ps.plan_id = $1
+  AND ps.scheduled_date BETWEEN $2 AND $3
   AND (ps.status IS NULL OR ps.status = 'missed')
-  AND EXISTS (
-      SELECT 1 FROM plan_excluded_days pe
-      WHERE pe.plan_id = ps.plan_id
-        AND ps.scheduled_date BETWEEN pe.start_date AND pe.end_date
-  )
   AND NOT EXISTS (SELECT 1 FROM reading_sessions rs WHERE rs.schedule_id = ps.id)
   AND NOT EXISTS (SELECT 1 FROM schedule_reflections sr WHERE sr.schedule_id = ps.id)
 `
 
-func (q *Queries) DeleteUntouchedSchedulesInExcludedRanges(ctx context.Context, planID pgtype.UUID) error {
-	_, err := q.db.Exec(ctx, deleteUntouchedSchedulesInExcludedRanges, planID)
+type DeleteUntouchedSchedulesInDateRangeParams struct {
+	PlanID          pgtype.UUID
+	ScheduledDate   pgtype.Date
+	ScheduledDate_2 pgtype.Date
+}
+
+func (q *Queries) DeleteUntouchedSchedulesInDateRange(ctx context.Context, arg DeleteUntouchedSchedulesInDateRangeParams) error {
+	_, err := q.db.Exec(ctx, deleteUntouchedSchedulesInDateRange, arg.PlanID, arg.ScheduledDate, arg.ScheduledDate_2)
 	return err
 }
 
@@ -721,47 +674,6 @@ func (q *Queries) FindActiveKhatamPlansByUserIDs(ctx context.Context, dollar_1 [
 			&i.LastSmartRecoveryAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const findActivePlanExcludedRangesByUserID = `-- name: FindActivePlanExcludedRangesByUserID :many
-SELECT pe.id, pe.plan_id, pe.start_date, pe.end_date
-FROM plan_excluded_days pe
-JOIN khatam_plans kp ON kp.id = pe.plan_id
-WHERE kp.user_id = $1
-  AND kp.status = 'active'
-ORDER BY pe.start_date ASC
-`
-
-type FindActivePlanExcludedRangesByUserIDRow struct {
-	ID        pgtype.UUID
-	PlanID    pgtype.UUID
-	StartDate pgtype.Date
-	EndDate   pgtype.Date
-}
-
-func (q *Queries) FindActivePlanExcludedRangesByUserID(ctx context.Context, userID pgtype.UUID) ([]FindActivePlanExcludedRangesByUserIDRow, error) {
-	rows, err := q.db.Query(ctx, findActivePlanExcludedRangesByUserID, userID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []FindActivePlanExcludedRangesByUserIDRow
-	for rows.Next() {
-		var i FindActivePlanExcludedRangesByUserIDRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.PlanID,
-			&i.StartDate,
-			&i.EndDate,
 		); err != nil {
 			return nil, err
 		}
@@ -1661,6 +1573,23 @@ func (q *Queries) FindNextUpcomingScheduleByPlanID(ctx context.Context, arg Find
 	return i, err
 }
 
+const findOpenMenstrualCycleStartByPlanID = `-- name: FindOpenMenstrualCycleStartByPlanID :one
+SELECT mc.started_on
+FROM menstrual_cycles mc
+JOIN khatam_plans kp ON kp.user_id = mc.user_id
+WHERE kp.id = $1
+  AND mc.ended_on IS NULL
+ORDER BY mc.started_on DESC
+LIMIT 1
+`
+
+func (q *Queries) FindOpenMenstrualCycleStartByPlanID(ctx context.Context, id pgtype.UUID) (pgtype.Date, error) {
+	row := q.db.QueryRow(ctx, findOpenMenstrualCycleStartByPlanID, id)
+	var started_on pgtype.Date
+	err := row.Scan(&started_on)
+	return started_on, err
+}
+
 const findPauseRangesByPlanID = `-- name: FindPauseRangesByPlanID :many
 SELECT start_date, end_date
 FROM plan_pauses
@@ -1716,80 +1645,6 @@ func (q *Queries) FindPauseRangesByUserID(ctx context.Context, userID pgtype.UUI
 	for rows.Next() {
 		var i FindPauseRangesByUserIDRow
 		if err := rows.Scan(&i.StartDate, &i.EndDate); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const findPlanExcludedRangesByPlanID = `-- name: FindPlanExcludedRangesByPlanID :many
-SELECT id, plan_id, start_date, end_date, haid_cycle_id, created_at
-FROM plan_excluded_days
-WHERE plan_id = $1
-ORDER BY start_date ASC
-`
-
-func (q *Queries) FindPlanExcludedRangesByPlanID(ctx context.Context, planID pgtype.UUID) ([]PlanExcludedDay, error) {
-	rows, err := q.db.Query(ctx, findPlanExcludedRangesByPlanID, planID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []PlanExcludedDay
-	for rows.Next() {
-		var i PlanExcludedDay
-		if err := rows.Scan(
-			&i.ID,
-			&i.PlanID,
-			&i.StartDate,
-			&i.EndDate,
-			&i.HaidCycleID,
-			&i.CreatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const findPlanExcludedRangesByUserID = `-- name: FindPlanExcludedRangesByUserID :many
-SELECT pe.id, pe.plan_id, pe.start_date, pe.end_date
-FROM plan_excluded_days pe
-JOIN khatam_plans kp ON kp.id = pe.plan_id
-WHERE kp.user_id = $1
-ORDER BY pe.start_date ASC
-`
-
-type FindPlanExcludedRangesByUserIDRow struct {
-	ID        pgtype.UUID
-	PlanID    pgtype.UUID
-	StartDate pgtype.Date
-	EndDate   pgtype.Date
-}
-
-func (q *Queries) FindPlanExcludedRangesByUserID(ctx context.Context, userID pgtype.UUID) ([]FindPlanExcludedRangesByUserIDRow, error) {
-	rows, err := q.db.Query(ctx, findPlanExcludedRangesByUserID, userID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []FindPlanExcludedRangesByUserIDRow
-	for rows.Next() {
-		var i FindPlanExcludedRangesByUserIDRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.PlanID,
-			&i.StartDate,
-			&i.EndDate,
-		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -2364,9 +2219,12 @@ WHERE ps.plan_id = $1
         AND ps.scheduled_date BETWEEN pp.start_date AND pp.end_date
   )
   AND NOT EXISTS (
-      SELECT 1 FROM plan_excluded_days pe
-      WHERE pe.plan_id = ps.plan_id
-        AND ps.scheduled_date BETWEEN pe.start_date AND pe.end_date
+      SELECT 1
+      FROM menstrual_cycles mc
+      JOIN khatam_plans kp ON kp.id = ps.plan_id
+      WHERE kp.user_id = mc.user_id
+        AND mc.ended_on IS NULL
+        AND ps.scheduled_date >= mc.started_on
   )
 `
 
@@ -2461,31 +2319,6 @@ type UpdateKhatamScheduleStatusParams struct {
 
 func (q *Queries) UpdateKhatamScheduleStatus(ctx context.Context, arg UpdateKhatamScheduleStatusParams) error {
 	_, err := q.db.Exec(ctx, updateKhatamScheduleStatus, arg.ID, arg.Status)
-	return err
-}
-
-const updatePlanExcludedRange = `-- name: UpdatePlanExcludedRange :exec
-UPDATE plan_excluded_days
-SET start_date = $2,
-    end_date = $3
-WHERE id = $1
-  AND plan_id = $4
-`
-
-type UpdatePlanExcludedRangeParams struct {
-	ID        pgtype.UUID
-	StartDate pgtype.Date
-	EndDate   pgtype.Date
-	PlanID    pgtype.UUID
-}
-
-func (q *Queries) UpdatePlanExcludedRange(ctx context.Context, arg UpdatePlanExcludedRangeParams) error {
-	_, err := q.db.Exec(ctx, updatePlanExcludedRange,
-		arg.ID,
-		arg.StartDate,
-		arg.EndDate,
-		arg.PlanID,
-	)
 	return err
 }
 
