@@ -274,3 +274,79 @@ func (h *khatamTx) MaxDayNumber(ctx context.Context, planID string) (int, error)
 
 	return int(maxDay), nil
 }
+
+func (h *khatamTx) DeleteUntouchedSchedulesInExcludedRanges(ctx context.Context, planID string) error {
+	parsed, err := parseUUID(planID)
+	if err != nil {
+		return err
+	}
+
+	return generated.New(h.tx).DeleteUntouchedSchedulesInExcludedRanges(ctx, parsed)
+}
+
+func (h *khatamTx) CreateExcludedRange(ctx context.Context, excluded entity.ExcludedRange) error {
+	id, err := parseUUID(excluded.ID)
+	if err != nil {
+		return err
+	}
+	planID, err := parseUUID(excluded.PlanID)
+	if err != nil {
+		return err
+	}
+
+	haidCycleID, err := optionalUUID(excluded.HaidCycleID)
+	if err != nil {
+		return err
+	}
+
+	_, err = generated.New(h.tx).CreatePlanExcludedRange(ctx, generated.CreatePlanExcludedRangeParams{
+		ID:          id,
+		PlanID:      planID,
+		StartDate:   date(excluded.StartDate),
+		EndDate:     date(excluded.EndDate),
+		HaidCycleID: haidCycleID,
+	})
+
+	return err
+}
+
+func (h *khatamTx) UpdateExcludedRange(ctx context.Context, excluded entity.ExcludedRange) error {
+	id, err := parseUUID(excluded.ID)
+	if err != nil {
+		return err
+	}
+	planID, err := parseUUID(excluded.PlanID)
+	if err != nil {
+		return err
+	}
+
+	return generated.New(h.tx).UpdatePlanExcludedRange(ctx, generated.UpdatePlanExcludedRangeParams{
+		ID:        id,
+		StartDate: date(excluded.StartDate),
+		EndDate:   date(excluded.EndDate),
+		PlanID:    planID,
+	})
+}
+
+func (h *khatamTx) DeleteExcludedRange(ctx context.Context, planID, id string) error {
+	parsedPlan, err := parseUUID(planID)
+	if err != nil {
+		return err
+	}
+	parsedID, err := parseUUID(id)
+	if err != nil {
+		return err
+	}
+
+	return generated.New(h.tx).DeletePlanExcludedRange(ctx, generated.DeletePlanExcludedRangeParams{
+		ID:     parsedID,
+		PlanID: parsedPlan,
+	})
+}
+
+func optionalUUID(value *string) (pgtype.UUID, error) {
+	if value == nil || *value == "" {
+		return pgtype.UUID{}, nil
+	}
+	return parseUUID(*value)
+}

@@ -1,5 +1,5 @@
 -- name: FindUserSettingsByUserID :one
-SELECT user_id, theme, reader_mode, arabic_font_size, arabic_font_family, recitation_id, show_translation, show_transliteration, show_tajweed, mushaf_theme, language, updated_at
+SELECT user_id, theme, reader_mode, arabic_font_size, arabic_font_family, recitation_id, show_translation, show_transliteration, show_tajweed, mushaf_theme, language, gender, daily_target_minutes, haid_enabled, haid_quran_notice, updated_at
 FROM user_settings
 WHERE user_id = $1
 LIMIT 1;
@@ -13,8 +13,8 @@ WHERE user_id = $1
 LIMIT 1;
 
 -- name: UpsertUserSettings :one
-INSERT INTO user_settings (user_id, theme, reader_mode, arabic_font_size, arabic_font_family, recitation_id, show_translation, show_transliteration, show_tajweed, mushaf_theme, language, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now())
+INSERT INTO user_settings (user_id, theme, reader_mode, arabic_font_size, arabic_font_family, recitation_id, show_translation, show_transliteration, show_tajweed, mushaf_theme, language, gender, daily_target_minutes, haid_enabled, haid_quran_notice, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, now())
 ON CONFLICT (user_id) DO UPDATE SET
     theme = EXCLUDED.theme,
     reader_mode = EXCLUDED.reader_mode,
@@ -26,8 +26,12 @@ ON CONFLICT (user_id) DO UPDATE SET
     show_tajweed = EXCLUDED.show_tajweed,
     mushaf_theme = EXCLUDED.mushaf_theme,
     language = EXCLUDED.language,
+    gender = EXCLUDED.gender,
+    daily_target_minutes = EXCLUDED.daily_target_minutes,
+    haid_enabled = EXCLUDED.haid_enabled,
+    haid_quran_notice = EXCLUDED.haid_quran_notice,
     updated_at = now()
-RETURNING user_id, theme, reader_mode, arabic_font_size, arabic_font_family, recitation_id, show_translation, show_transliteration, show_tajweed, mushaf_theme, language, updated_at;
+RETURNING user_id, theme, reader_mode, arabic_font_size, arabic_font_family, recitation_id, show_translation, show_transliteration, show_tajweed, mushaf_theme, language, gender, daily_target_minutes, haid_enabled, haid_quran_notice, updated_at;
 
 -- name: FindUserLanguagesByUserIDs :many
 -- Batch read for a group fan-out: one query for every recipient instead of one
@@ -35,3 +39,11 @@ RETURNING user_id, theme, reader_mode, arabic_font_size, arabic_font_family, rec
 SELECT user_id, language
 FROM user_settings
 WHERE user_id = ANY($1::uuid[]);
+
+-- name: FindDailyTargetMinutesByUserID :one
+-- Target harian pembaca; NULL means the caller falls back to the default. Read
+-- only, never creates a settings row.
+SELECT daily_target_minutes
+FROM user_settings
+WHERE user_id = $1
+LIMIT 1;

@@ -213,3 +213,7 @@ func TestGetAnalyticsHandler_MissingPeriodDefaultsToAll(t *testing.T) {
 		t.Fatalf("all tab must carry completedPlans, got %d", len(data.CompletedPlans))
 	}
 }
+
+func (r *periodRepo) FindDailyTargetMinutes(context.Context, string) (int, bool, error) {
+	return 0, false, nil
+}

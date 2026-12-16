@@ -30,6 +30,30 @@ type mockPlanRepo struct {
 	deletePauseFn  func(ctx context.Context, pauseID string) error
 	rangesByUserFn func(ctx context.Context, userID string) ([]entity.PauseRange, error)
 	hasAnyPlanFn   func(ctx context.Context, userID string) (bool, error)
+
+	excludedRangesFn       func(ctx context.Context, planID string) ([]entity.ExcludedRange, error)
+	excludedRangesByUserFn func(ctx context.Context, userID string) ([]entity.ExcludedRange, error)
+}
+
+func (m *mockPlanRepo) FindExcludedRangesByPlanID(ctx context.Context, planID string) ([]entity.ExcludedRange, error) {
+	if m.excludedRangesFn != nil {
+		return m.excludedRangesFn(ctx, planID)
+	}
+	return nil, nil
+}
+
+func (m *mockPlanRepo) FindExcludedRangesByUserID(ctx context.Context, userID string) ([]entity.ExcludedRange, error) {
+	if m.excludedRangesByUserFn != nil {
+		return m.excludedRangesByUserFn(ctx, userID)
+	}
+	return nil, nil
+}
+
+func (m *mockPlanRepo) FindActivePlanExcludedRangesByUserID(ctx context.Context, userID string) ([]entity.ExcludedRange, error) {
+	if m.excludedRangesByUserFn != nil {
+		return m.excludedRangesByUserFn(ctx, userID)
+	}
+	return nil, nil
 }
 
 func (m *mockPlanRepo) ListArchives(ctx context.Context, userID string, limit, offset int) ([]entity.KhatamArchive, int, error) {
@@ -475,19 +499,21 @@ type mockKhatamTx struct {
 	recordRollupFn          func(ctx context.Context, userID string, activityDate time.Time, durationSeconds, pagesRead, versesRead int, windowKey string) error
 	recordTargetMetFn       func(ctx context.Context, userID string, activityDate time.Time) error
 
-	lockPlanFn            func(ctx context.Context, planID string) error
-	createPauseFn         func(ctx context.Context, pause entity.PlanPause) (entity.PlanPause, error)
-	updatePauseFn         func(ctx context.Context, pauseID string, endDate time.Time, shiftDays int) error
-	deletePauseFn         func(ctx context.Context, pauseID string) error
-	deleteRunningPausesFn func(ctx context.Context, planID string) error
-	setPausedUntilFn      func(ctx context.Context, planID string, pausedUntil *time.Time) error
-	updateTargetDateFn    func(ctx context.Context, planID string, targetDate time.Time) error
-	incrementAdjustmentFn func(ctx context.Context, planID string) error
-	recordSmartRecoveryFn func(ctx context.Context, planID string) error
-	deleteFutureFn        func(ctx context.Context, planID string, from time.Time) error
-	deleteUntouchedFn     func(ctx context.Context, planID string) error
-	maxDayNumberFn        func(ctx context.Context, planID string) int
-	createSchedulesFn     func(ctx context.Context, schedules []entity.PlanSchedule) error
+	lockPlanFn                func(ctx context.Context, planID string) error
+	createPauseFn             func(ctx context.Context, pause entity.PlanPause) (entity.PlanPause, error)
+	updatePauseFn             func(ctx context.Context, pauseID string, endDate time.Time, shiftDays int) error
+	deletePauseFn             func(ctx context.Context, pauseID string) error
+	deleteRunningPausesFn     func(ctx context.Context, planID string) error
+	setPausedUntilFn          func(ctx context.Context, planID string, pausedUntil *time.Time) error
+	updateTargetDateFn        func(ctx context.Context, planID string, targetDate time.Time) error
+	incrementAdjustmentFn     func(ctx context.Context, planID string) error
+	recordSmartRecoveryFn     func(ctx context.Context, planID string) error
+	deleteFutureFn            func(ctx context.Context, planID string, from time.Time) error
+	deleteUntouchedFn         func(ctx context.Context, planID string) error
+	deleteExcludedUntouchedFn func(ctx context.Context, planID string) error
+	excludedRanges            []entity.ExcludedRange
+	maxDayNumberFn            func(ctx context.Context, planID string) int
+	createSchedulesFn         func(ctx context.Context, schedules []entity.PlanSchedule) error
 
 	locked           bool
 	createdPlans     []entity.KhatamPlan
@@ -659,6 +685,40 @@ func (m *mockKhatamTx) DeleteFutureSchedules(ctx context.Context, planID string,
 		return m.deleteFutureFn(ctx, planID, from)
 	}
 	m.deletedFrom = &from
+	return nil
+}
+
+func (m *mockKhatamTx) DeleteUntouchedSchedulesInExcludedRanges(ctx context.Context, planID string) error {
+	if m.deleteExcludedUntouchedFn != nil {
+		return m.deleteExcludedUntouchedFn(ctx, planID)
+	}
+	return nil
+}
+
+func (m *mockKhatamTx) CreateExcludedRange(_ context.Context, excluded entity.ExcludedRange) error {
+	m.excludedRanges = append(m.excludedRanges, excluded)
+	return nil
+}
+
+func (m *mockKhatamTx) UpdateExcludedRange(_ context.Context, excluded entity.ExcludedRange) error {
+	for i := range m.excludedRanges {
+		if m.excludedRanges[i].ID == excluded.ID {
+			m.excludedRanges[i] = excluded
+			return nil
+		}
+	}
+	m.excludedRanges = append(m.excludedRanges, excluded)
+	return nil
+}
+
+func (m *mockKhatamTx) DeleteExcludedRange(_ context.Context, _ string, id string) error {
+	kept := m.excludedRanges[:0]
+	for _, r := range m.excludedRanges {
+		if r.ID != id {
+			kept = append(kept, r)
+		}
+	}
+	m.excludedRanges = kept
 	return nil
 }
 

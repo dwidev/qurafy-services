@@ -14,6 +14,7 @@ import (
 	appconfig "qurafy-services/internal/config"
 	grouphandler "qurafy-services/internal/group/handler"
 	habithandler "qurafy-services/internal/habit/handler"
+	haidhandler "qurafy-services/internal/haid/handler"
 	"qurafy-services/internal/httpserver"
 	inspirationhandler "qurafy-services/internal/inspiration/handler"
 	khatamhandler "qurafy-services/internal/khatam/handler"
@@ -49,6 +50,7 @@ type handlers struct {
 	user         *userhandler.Handler
 	milestone    *milestonehandler.Handler
 	inspiration  *inspirationhandler.Handler
+	haid         *haidhandler.Handler
 }
 
 func buildHandlers(svc *services, verifier iap.Verifier, logger *slog.Logger) *handlers {
@@ -69,6 +71,7 @@ func buildHandlers(svc *services, verifier iap.Verifier, logger *slog.Logger) *h
 		user:         userhandler.New(svc.user),
 		milestone:    milestonehandler.New(svc.milestone),
 		inspiration:  inspirationhandler.New(svc.inspiration),
+		haid:         haidhandler.New(svc.haid),
 	}
 }
 

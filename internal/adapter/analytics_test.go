@@ -24,6 +24,18 @@ func (s stubPlanRepo) FindActivePlanPauseRangesByUserID(context.Context, string)
 	return s.active, nil
 }
 
+func (s stubPlanRepo) FindExcludedRangesByPlanID(context.Context, string) ([]khatamentity.ExcludedRange, error) {
+	return nil, nil
+}
+
+func (s stubPlanRepo) FindExcludedRangesByUserID(context.Context, string) ([]khatamentity.ExcludedRange, error) {
+	return nil, nil
+}
+
+func (s stubPlanRepo) FindActivePlanExcludedRangesByUserID(context.Context, string) ([]khatamentity.ExcludedRange, error) {
+	return nil, nil
+}
+
 // The streak must read the running plan's pause windows only; the calendar keeps
 // the whole history through the other method (BR-PAUSE-7).
 func TestAnalyticsPauseRange_ActiveScopeIsSeparateFromHistory(t *testing.T) {

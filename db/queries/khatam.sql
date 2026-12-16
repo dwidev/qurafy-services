@@ -210,6 +210,11 @@ WHERE ps.plan_id = $1
       SELECT 1 FROM plan_pauses pp
       WHERE pp.plan_id = ps.plan_id
         AND ps.scheduled_date BETWEEN pp.start_date AND pp.end_date
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM plan_excluded_days pe
+      WHERE pe.plan_id = ps.plan_id
+        AND ps.scheduled_date BETWEEN pe.start_date AND pe.end_date
   );
 
 -- name: CountMissedSchedulesSinceDate :one
@@ -706,3 +711,53 @@ LEFT JOIN reading_sessions rs ON rs.schedule_id = ps.id
 WHERE kp.user_id = ANY($1::uuid[]) AND kp.status = 'active'
 GROUP BY kp.user_id, kp.id;
 
+
+-- name: FindPlanExcludedRangesByPlanID :many
+SELECT id, plan_id, start_date, end_date, haid_cycle_id, created_at
+FROM plan_excluded_days
+WHERE plan_id = $1
+ORDER BY start_date ASC;
+
+-- name: FindPlanExcludedRangesByUserID :many
+SELECT pe.id, pe.plan_id, pe.start_date, pe.end_date
+FROM plan_excluded_days pe
+JOIN khatam_plans kp ON kp.id = pe.plan_id
+WHERE kp.user_id = $1
+ORDER BY pe.start_date ASC;
+
+-- name: FindActivePlanExcludedRangesByUserID :many
+SELECT pe.id, pe.plan_id, pe.start_date, pe.end_date
+FROM plan_excluded_days pe
+JOIN khatam_plans kp ON kp.id = pe.plan_id
+WHERE kp.user_id = $1
+  AND kp.status = 'active'
+ORDER BY pe.start_date ASC;
+
+-- name: CreatePlanExcludedRange :one
+INSERT INTO plan_excluded_days (id, plan_id, start_date, end_date, haid_cycle_id)
+VALUES ($1, $2, $3, $4, sqlc.narg('haid_cycle_id'))
+RETURNING id, start_date, end_date;
+
+-- name: UpdatePlanExcludedRange :exec
+UPDATE plan_excluded_days
+SET start_date = $2,
+    end_date = $3
+WHERE id = $1
+  AND plan_id = $4;
+
+-- name: DeletePlanExcludedRange :exec
+DELETE FROM plan_excluded_days
+WHERE id = $1
+  AND plan_id = $2;
+
+-- name: DeleteUntouchedSchedulesInExcludedRanges :exec
+DELETE FROM plan_schedules ps
+WHERE ps.plan_id = $1
+  AND (ps.status IS NULL OR ps.status = 'missed')
+  AND EXISTS (
+      SELECT 1 FROM plan_excluded_days pe
+      WHERE pe.plan_id = ps.plan_id
+        AND ps.scheduled_date BETWEEN pe.start_date AND pe.end_date
+  )
+  AND NOT EXISTS (SELECT 1 FROM reading_sessions rs WHERE rs.schedule_id = ps.id)
+  AND NOT EXISTS (SELECT 1 FROM schedule_reflections sr WHERE sr.schedule_id = ps.id);

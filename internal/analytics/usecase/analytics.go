@@ -19,10 +19,13 @@ const (
 	minDays            = 7
 	maxDays            = 90
 	defaultRecentLimit = 5
-	minRecentLimit     = 1
-	maxRecentLimit     = 20
-	maxWeekOffset      = 260
-	cacheTTL           = 1 * time.Hour
+	// defaultDailyTargetMinutes is the analytics target when the reader never
+	// set one, matching the behaviour before the setting existed.
+	defaultDailyTargetMinutes = 20
+	minRecentLimit            = 1
+	maxRecentLimit            = 20
+	maxWeekOffset             = 260
+	cacheTTL                  = 1 * time.Hour
 	// analyticsCachePrefix adalah satu-satunya sumber kebenaran bentuk key cache
 	// analytics. Writer (GetAnalytics) dan semua invalidator (GlobalCachePattern
 	// serta domain khatam) wajib merujuk konstanta ini, supaya mengganti skema
@@ -141,6 +144,13 @@ func (s *Service) GetAnalytics(ctx context.Context, userID string, params Analyt
 			}
 		}
 	}
+	targetMinutes := defaultDailyTargetMinutes
+	if minutes, found, targetErr := s.repo.FindDailyTargetMinutes(ctx, userID); targetErr != nil {
+		return entity.AnalyticsData{}, targetErr
+	} else if found {
+		targetMinutes = minutes
+	}
+
 	monthStart := time.Date(targetYear, time.Month(targetMonth), 1, 0, 0, 0, 0, time.UTC)
 	monthEnd := monthStart.AddDate(0, 1, -1)
 
@@ -230,7 +240,7 @@ func (s *Service) GetAnalytics(ctx context.Context, userID string, params Analyt
 			return entity.AnalyticsData{}, sessErr
 		}
 
-		weekly := computeWeeklyOverview(thisWeekStart, today, dailyStats)
+		weekly := computeWeeklyOverview(thisWeekStart, today, dailyStats, targetMinutes)
 		result.Overview = entity.AnalyticsOverview{Type: entity.OverviewWeekly, Weekly: &weekly}
 		result.Comparison = &comparison
 		result.RecentSessions = recentSessions
@@ -454,7 +464,7 @@ var indonesianFullMonths = []string{
 	"Juli", "Agustus", "September", "Oktober", "November", "Desember",
 }
 
-func computeWeeklyOverview(thisWeekMonday, today time.Time, dailyStats []entity.DailyStat) entity.WeeklyOverview {
+func computeWeeklyOverview(thisWeekMonday, today time.Time, dailyStats []entity.DailyStat, targetMinutes int) entity.WeeklyOverview {
 	// Baris rollup ber-scope: satu hari bisa punya entri personal DAN grup.
 	// Bar per hari memisahkan keduanya (stacked), tapi total mingguan
 	// (TotalDuration/TotalPagesRead) menjumlahkan personal + group.
@@ -507,6 +517,9 @@ func computeWeeklyOverview(thisWeekMonday, today time.Time, dailyStats []entity.
 				// yang boleh menandai target tercapai.
 				isTargetMet = seg.personal.IsTargetMet
 			}
+			if personalSeconds >= targetMinutes*60 {
+				isTargetMet = true
+			}
 			if seg.hasG {
 				groupSeconds = seg.group.Duration.Seconds
 				groupPages = seg.group.PagesRead
@@ -532,7 +545,7 @@ func computeWeeklyOverview(thisWeekMonday, today time.Time, dailyStats []entity.
 		WeekRange:          weekRange,
 		TotalDuration:      entity.NewDuration(totalDurationSeconds),
 		TotalPagesRead:     totalPagesRead,
-		DailyTargetMinutes: 20,
+		DailyTargetMinutes: targetMinutes,
 		Bars:               bars,
 	}
 }

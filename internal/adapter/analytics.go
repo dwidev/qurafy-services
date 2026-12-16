@@ -28,7 +28,12 @@ func (a *AnalyticsPauseRange) FindPauseRanges(ctx context.Context, userID string
 		return nil, err
 	}
 
-	return convertPauseRanges(ranges), nil
+	excluded, err := a.plans.FindExcludedRangesByUserID(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+
+	return append(convertPauseRanges(ranges), convertExcludedRanges(excluded)...), nil
 }
 
 // FindActivePauseRanges is the streak's freeze scope: the running plan only
@@ -40,7 +45,28 @@ func (a *AnalyticsPauseRange) FindActivePauseRanges(ctx context.Context, userID 
 		return nil, err
 	}
 
-	return convertPauseRanges(ranges), nil
+	excluded, err := a.plans.FindActivePlanExcludedRangesByUserID(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+
+	return append(convertPauseRanges(ranges), convertExcludedRanges(excluded)...), nil
+}
+
+func convertExcludedRanges(ranges []khatamentity.ExcludedRange) analyticsentity.PauseRanges {
+	if len(ranges) == 0 {
+		return nil
+	}
+
+	converted := make(analyticsentity.PauseRanges, 0, len(ranges))
+	for _, window := range ranges {
+		converted = append(converted, analyticsentity.PauseRange{
+			StartDate: timeutil.DateOnly(window.StartDate),
+			EndDate:   timeutil.DateOnly(window.EndDate),
+		})
+	}
+
+	return converted
 }
 
 func convertPauseRanges(ranges []khatamentity.PauseRange) analyticsentity.PauseRanges {

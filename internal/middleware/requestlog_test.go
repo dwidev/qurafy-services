@@ -3,6 +3,7 @@ package middleware_test
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -127,5 +128,65 @@ func TestRequestLoggerLevelFollowsStatus(t *testing.T) {
 				t.Errorf("expected level %s for status %d, got %v", tc.level, tc.status, got)
 			}
 		})
+	}
+}
+
+func TestRequestLoggerSkipsBodyAndQueryForHaidRoutes(t *testing.T) {
+	var buf bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+
+	var received string
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		received = string(raw)
+		w.WriteHeader(http.StatusCreated)
+	})
+
+	body := `{"startedOn":"2020-01-02","note":"catatan pribadi"}`
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/me/haid/periods?startedOn=2020-01-02", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+
+	middleware.RequestLogger(logger)(next).ServeHTTP(recorder, req)
+
+	if received != body {
+		t.Fatalf("handler must still receive the body, got %q", received)
+	}
+
+	logged := buf.String()
+	for _, leak := range []string{"2020-01-02", "catatan pribadi", "startedOn", "query", `"body"`} {
+		if strings.Contains(logged, leak) {
+			t.Errorf("haid request leaked %q into the log: %s", leak, logged)
+		}
+	}
+}
+
+func TestRequestLoggerSkipsBodyForExcludedDaysRoute(t *testing.T) {
+	var buf bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+
+	var received string
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		received = string(raw)
+		w.WriteHeader(http.StatusOK)
+	})
+
+	body := `{"startDate":"2020-02-03","endDate":"2020-02-05"}`
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/tracker/khatam/plans/plan-1/excluded-days?startDate=2020-02-03", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+
+	middleware.RequestLogger(logger)(next).ServeHTTP(recorder, req)
+
+	if received != body {
+		t.Fatalf("handler must still receive the body, got %q", received)
+	}
+
+	logged := buf.String()
+	for _, leak := range []string{"2020-02-03", "2020-02-05", "startDate", "endDate", `"body"`, "query"} {
+		if strings.Contains(logged, leak) {
+			t.Errorf("excluded-days request leaked %q into the log: %s", leak, logged)
+		}
 	}
 }

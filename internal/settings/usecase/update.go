@@ -20,6 +20,13 @@ type UpdateSettingsInput struct {
 	ShowTajweed         *bool
 	MushafTheme         *string
 	Language            *string
+	// Gender/DailyTargetMinutes set a value; Clear* removes it (PATCH null).
+	Gender                  *string
+	ClearGender             bool
+	DailyTargetMinutes      *int
+	ClearDailyTargetMinutes bool
+	HaidEnabled             *bool
+	HaidQuranNotice         *bool
 }
 
 func (s *Service) UpdateSettings(ctx context.Context, input UpdateSettingsInput) (entity.UserSettings, error) {
@@ -89,6 +96,38 @@ func (s *Service) UpdateSettings(ctx context.Context, input UpdateSettingsInput)
 		current.Language = *input.Language
 	}
 
+	if input.Gender != nil {
+		if !entity.IsValidGender(*input.Gender) {
+			return entity.UserSettings{}, apperror.WithMessage(apperror.ErrInvalidRequest, "gender must be male or female")
+		}
+	}
+
+	if input.DailyTargetMinutes != nil && !entity.IsValidDailyTargetMinutes(*input.DailyTargetMinutes) {
+		return entity.UserSettings{}, apperror.WithMessage(apperror.ErrInvalidRequest, "dailyTargetMinutes must be between 5 and 240")
+	}
+
+	if input.ClearGender {
+		current.Gender = nil
+	} else if input.Gender != nil {
+		value := *input.Gender
+		current.Gender = &value
+	}
+
+	if input.ClearDailyTargetMinutes {
+		current.DailyTargetMinutes = nil
+	} else if input.DailyTargetMinutes != nil {
+		value := *input.DailyTargetMinutes
+		current.DailyTargetMinutes = &value
+	}
+
+	if input.HaidEnabled != nil {
+		current.HaidEnabled = *input.HaidEnabled
+	}
+
+	if input.HaidQuranNotice != nil {
+		current.HaidQuranNotice = *input.HaidQuranNotice
+	}
+
 	if input.MushafTheme != nil {
 		if !entity.IsValidMushafTheme(*input.MushafTheme) {
 			return entity.UserSettings{}, apperror.WithMessage(
@@ -111,5 +150,16 @@ func (s *Service) UpdateSettings(ctx context.Context, input UpdateSettingsInput)
 		current.MushafTheme = *input.MushafTheme
 	}
 
-	return s.repo.Upsert(ctx, current)
+	updated, err := s.repo.Upsert(ctx, current)
+	if err != nil {
+		return entity.UserSettings{}, err
+	}
+
+	// The analytics snapshot caches the daily target, so a settings change must
+	// drop it or the chart line would stay put for up to an hour.
+	if s.analyticsCache != nil {
+		_ = s.analyticsCache.InvalidateAnalytics(ctx, input.UserID)
+	}
+
+	return updated, nil
 }
