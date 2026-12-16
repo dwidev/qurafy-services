@@ -195,10 +195,11 @@ func queryKeys(rawQuery string) []string {
 	return keys
 }
 
-// isPrivateRequestPath reports routes whose payload is sensitive health data
-// (haid tracker). Their bodies and query values are never logged.
+// isPrivateRequestPath reports routes whose payload can carry menstrual-cycle
+// dates: the haid tracker and the excluded-days range endpoint (the app may
+// submit the same dates there). Their bodies and query values are never logged.
 func isPrivateRequestPath(path string) bool {
-	return strings.HasPrefix(path, "/api/v1/me/haid")
+	return strings.HasPrefix(path, "/api/v1/me/haid") || strings.Contains(path, "/excluded-days")
 }
 
 func RequestLogger(logger *slog.Logger) func(http.Handler) http.Handler {

@@ -2153,6 +2153,8 @@ Aturan: rentang maksimal 14 hari; `startDate` maksimal mundur 7 hari dari hari i
 | `409` | `KHATAM_PLAN_NOT_ACTIVE` | Rencana bukan `active` |
 | `422` | `EXCLUDED_SHIFT_EXCEEDED` | Total pergeseran rencana > 90 hari |
 
+Body dan query endpoint `excluded-days` tidak dicatat di access log karena dapat memuat tanggal haid.
+
 ### 3.15 List Completed Khatam Archives
 
 - **Endpoint:** `GET /api/v1/tracker/khatam/plans?status=completed`
@@ -5037,7 +5039,7 @@ Menghapus akun pengguna **secara permanen dan tanpa pemulihan**: baris `users` d
 
 ### 6.4 Haid Tracker (`/api/v1/me/haid`)
 
-**Auth:** Bearer Token untuk semua endpoint. **Privasi:** body dan query request pada prefix `/api/v1/me/haid` tidak pernah dicatat di access log; yang tersimpan hanya tanggal siklus, status selesai, dan catatan opsional.
+**Auth:** Bearer Token untuk semua endpoint. **Privasi:** body dan query request pada prefix `/api/v1/me/haid` dan endpoint `excluded-days` tidak pernah dicatat di access log; yang tersimpan hanya tanggal siklus, status selesai, dan catatan opsional.
 
 | Endpoint | Isi |
 | --- | --- |
