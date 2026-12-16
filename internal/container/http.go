@@ -202,5 +202,6 @@ func (c *Container) Router(logger *slog.Logger) http.Handler {
 		Subscriptions:   c.handlers.subscription,
 		User:            c.handlers.user,
 		Milestone:       c.handlers.milestone,
+		Haid:            c.handlers.haid,
 	})
 }
