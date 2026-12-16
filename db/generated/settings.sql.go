@@ -11,6 +11,22 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const findDailyTargetMinutesByUserID = `-- name: FindDailyTargetMinutesByUserID :one
+SELECT daily_target_minutes
+FROM user_settings
+WHERE user_id = $1
+LIMIT 1
+`
+
+// Target harian pembaca; NULL means the caller falls back to the default. Read
+// only, never creates a settings row.
+func (q *Queries) FindDailyTargetMinutesByUserID(ctx context.Context, userID pgtype.UUID) (pgtype.Int2, error) {
+	row := q.db.QueryRow(ctx, findDailyTargetMinutesByUserID, userID)
+	var daily_target_minutes pgtype.Int2
+	err := row.Scan(&daily_target_minutes)
+	return daily_target_minutes, err
+}
+
 const findUserLanguageByUserID = `-- name: FindUserLanguageByUserID :one
 SELECT language
 FROM user_settings
@@ -61,7 +77,7 @@ func (q *Queries) FindUserLanguagesByUserIDs(ctx context.Context, dollar_1 []pgt
 }
 
 const findUserSettingsByUserID = `-- name: FindUserSettingsByUserID :one
-SELECT user_id, theme, reader_mode, arabic_font_size, arabic_font_family, recitation_id, show_translation, show_transliteration, show_tajweed, mushaf_theme, language, updated_at
+SELECT user_id, theme, reader_mode, arabic_font_size, arabic_font_family, recitation_id, show_translation, show_transliteration, show_tajweed, mushaf_theme, language, gender, daily_target_minutes, updated_at
 FROM user_settings
 WHERE user_id = $1
 LIMIT 1
@@ -82,14 +98,16 @@ func (q *Queries) FindUserSettingsByUserID(ctx context.Context, userID pgtype.UU
 		&i.ShowTajweed,
 		&i.MushafTheme,
 		&i.Language,
+		&i.Gender,
+		&i.DailyTargetMinutes,
 		&i.UpdatedAt,
 	)
 	return i, err
 }
 
 const upsertUserSettings = `-- name: UpsertUserSettings :one
-INSERT INTO user_settings (user_id, theme, reader_mode, arabic_font_size, arabic_font_family, recitation_id, show_translation, show_transliteration, show_tajweed, mushaf_theme, language, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now())
+INSERT INTO user_settings (user_id, theme, reader_mode, arabic_font_size, arabic_font_family, recitation_id, show_translation, show_transliteration, show_tajweed, mushaf_theme, language, gender, daily_target_minutes, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, now())
 ON CONFLICT (user_id) DO UPDATE SET
     theme = EXCLUDED.theme,
     reader_mode = EXCLUDED.reader_mode,
@@ -101,8 +119,10 @@ ON CONFLICT (user_id) DO UPDATE SET
     show_tajweed = EXCLUDED.show_tajweed,
     mushaf_theme = EXCLUDED.mushaf_theme,
     language = EXCLUDED.language,
+    gender = EXCLUDED.gender,
+    daily_target_minutes = EXCLUDED.daily_target_minutes,
     updated_at = now()
-RETURNING user_id, theme, reader_mode, arabic_font_size, arabic_font_family, recitation_id, show_translation, show_transliteration, show_tajweed, mushaf_theme, language, updated_at
+RETURNING user_id, theme, reader_mode, arabic_font_size, arabic_font_family, recitation_id, show_translation, show_transliteration, show_tajweed, mushaf_theme, language, gender, daily_target_minutes, updated_at
 `
 
 type UpsertUserSettingsParams struct {
@@ -117,6 +137,8 @@ type UpsertUserSettingsParams struct {
 	ShowTajweed         bool
 	MushafTheme         string
 	Language            string
+	Gender              pgtype.Text
+	DailyTargetMinutes  pgtype.Int2
 }
 
 func (q *Queries) UpsertUserSettings(ctx context.Context, arg UpsertUserSettingsParams) (UserSetting, error) {
@@ -132,6 +154,8 @@ func (q *Queries) UpsertUserSettings(ctx context.Context, arg UpsertUserSettings
 		arg.ShowTajweed,
 		arg.MushafTheme,
 		arg.Language,
+		arg.Gender,
+		arg.DailyTargetMinutes,
 	)
 	var i UserSetting
 	err := row.Scan(
@@ -146,6 +170,8 @@ func (q *Queries) UpsertUserSettings(ctx context.Context, arg UpsertUserSettings
 		&i.ShowTajweed,
 		&i.MushafTheme,
 		&i.Language,
+		&i.Gender,
+		&i.DailyTargetMinutes,
 		&i.UpdatedAt,
 	)
 	return i, err

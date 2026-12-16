@@ -2133,6 +2133,26 @@ _(Catatan: `schedules` berisi deretan jadwal baru dari hari resume sampai `targe
 | `409` | `PLAN_NOT_PAUSED`        | Rencana tidak sedang dijeda                 |
 | `409` | `KHATAM_PLAN_NOT_ACTIVE` | Rencana sudah `completed`/`cancelled`       |
 
+#### 3.14.1 Hari Dikecualikan (mis. Haid)
+
+Mekanisme terpisah dari mode jeda: hari yang dikecualikan tidak ditagih, tidak berstatus `missed`, membekukan rentetan, dan menggeser `targetDate` sejumlah hari yang dikecualikan. Tidak ada kuota paket. Rencana tetap `active` (tidak memakai `plan_pauses`).
+
+- **Endpoint tambah:** `POST /api/v1/tracker/khatam/plans/{id}/excluded-days` — Auth + rate limit.
+- **Body:** `{ "startDate": "2026-12-12", "endDate": "2026-12-18" }` (inklusif, `YYYY-MM-DD`).
+- **Endpoint hapus:** `DELETE /api/v1/tracker/khatam/plans/{id}/excluded-days/{excludedId}` — Auth + rate limit.
+- **Response keduanya:** `PlanOverview` terbaru (§3.4) dengan `plan.excludedDays` dan `plan.excludedRanges[]` (`{id, startDate, endDate}`).
+
+Aturan: rentang maksimal 14 hari; `startDate` maksimal mundur 7 hari dari hari ini; rentang yang beririsan digabung menjadi satu; total pergeseran (pause + dikecualikan) per rencana maksimal 90 hari; hanya rencana `active` milik pembaca. Jadwal yang sudah `completed` tidak dibatalkan; hari terlewat yang tercakup berubah menjadi `excluded`. Di daftar jadwal/konsistensi, hari dikecualikan berstatus `"excluded"` (virtual, tidak disimpan di kolom `status`). `GET plans/active`, `GET plans/{id}`, dan `GET plans/{id}/overview` menyertakan `excludedDays` dan `excludedRanges`.
+
+| HTTP | Code | Kapan |
+| ---- | ---- | ----- |
+| `400` | `EXCLUDED_RANGE_INVALID` | `endDate` sebelum `startDate` atau tanggal tidak valid |
+| `400` | `EXCLUDED_RANGE_TOO_LONG` | Rentang (termasuk hasil penggabungan) > 14 hari |
+| `400` | `EXCLUDED_RANGE_TOO_OLD` | `startDate` lebih dari 7 hari ke belakang |
+| `404` | `EXCLUDED_RANGE_NOT_FOUND` | `excludedId` tidak ada di rencana itu |
+| `409` | `KHATAM_PLAN_NOT_ACTIVE` | Rencana bukan `active` |
+| `422` | `EXCLUDED_SHIFT_EXCEEDED` | Total pergeseran rencana > 90 hari |
+
 ### 3.15 List Completed Khatam Archives
 
 - **Endpoint:** `GET /api/v1/tracker/khatam/plans?status=completed`
@@ -4885,6 +4905,8 @@ _(Catatan Android: server memposting lewat channel notifikasi `qurafy_reminders`
     "showTajweed": false,
     "mushafTheme": "classic",
     "language": "id",
+    "gender": null,
+    "dailyTargetMinutes": null,
     "updatedAt": "2026-09-06T15:00:00Z"
   }
 }
@@ -4907,7 +4929,9 @@ _(Catatan Android: server memposting lewat channel notifikasi `qurafy_reminders`
   "showTransliteration": false,
   "showTajweed": true,
   "mushafTheme": "krem",
-  "language": "id"
+  "language": "id",
+  "gender": "female",
+  "dailyTargetMinutes": 45
 }
 ```
 
@@ -4932,6 +4956,8 @@ _(Catatan Android: server memposting lewat channel notifikasi `qurafy_reminders`
 - `showTajweed`: boolean
 - `mushafTheme`: `"classic"`, `"zaitun"`, `"krem"`, `"gading"`, `"sutra"`, `"zamrud"`, `"marun"`, atau `"nila"`. `krem`/`gading`/`sutra`/`zamrud`/`marun`/`nila` hanya untuk paket Pro — pengguna Free mendapat `422 MUSHAF_THEME_PRO_REQUIRED`
 - `language`: `"id"` atau `"en"`. Bahasa teks yang digenerate server (push, reminder, pemberitahuan, pesan error). Nilai lain ditolak `400 INVALID_REQUEST`. Untuk respons sinkron, header `Accept-Language` pada request itu menang atas nilai ini; untuk push, nilai inilah yang dipakai. Pengguna lama otomatis bernilai `"id"`.
+- `gender`: `"male"`, `"female"`, atau `null` (menghapus jawaban). Pengguna lama bernilai `null`. Nilai lain ditolak `400 INVALID_REQUEST`.
+- `dailyTargetMinutes`: integer **`5` s/d `240`**, atau `null` (menghapus; Analytics memakai default 20). Nilai lain ditolak `400 INVALID_REQUEST`. Perubahan field ini membuang cache Analytics pengguna, dan `weekly.dailyTargetMinutes` serta `isTargetMet` (`menit personal >=target` ATAU jadwal khatam selesai) mengikuti angka ini.
 
 ### 6.3 User Timezone (`/api/v1/me/timezone`)
 

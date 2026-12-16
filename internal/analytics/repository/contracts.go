@@ -15,6 +15,9 @@ type AnalyticsRepository interface {
 	// minggu supaya "total ayat" & "total sesi" mencerminkan minggu terpilih.
 	FindSummaryRange(ctx context.Context, userID string, today, startDate, endDate time.Time) (entity.Summary, error)
 	FindDailyStatsRange(ctx context.Context, userID string, startDate, endDate time.Time) ([]entity.DailyStat, entity.TimeDistribution, error)
+	// FindDailyTargetMinutes returns the reader's daily target in minutes.
+	// found is false when the setting is unset; the caller falls back to 20.
+	FindDailyTargetMinutes(ctx context.Context, userID string) (minutes int, found bool, err error)
 	// FindTimeDistributionAggregate folds the daily rollups of a date range in
 	// SQL into one row: total seconds, total pages, and seconds per prayer
 	// window. It is the period-scoped source for speedInsight.timeDistribution,

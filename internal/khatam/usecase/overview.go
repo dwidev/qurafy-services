@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"slices"
+	"strings"
 	"time"
 
 	"qurafy-services/internal/khatam/entity"
@@ -40,6 +41,13 @@ func (s *Service) Overview(ctx context.Context, planID, userID string) (entity.P
 	}
 
 	plan.Pauses = pauses
+
+	excludedRanges, err := s.plans.FindExcludedRangesByPlanID(ctx, plan.ID)
+	if err != nil {
+		return entity.PlanOverview{}, err
+	}
+	plan.ExcludedRanges = excludedRanges
+	plan.ExcludedDays = excludedDaysFrom(excludedRanges, plan.StartDate)
 
 	today := timeutil.Today(ctx)
 
@@ -107,7 +115,7 @@ func (s *Service) Overview(ctx context.Context, planID, userID string) (entity.P
 	}
 
 	scheduleItems := computeScheduleItems(topSchedules, sessionsMap, reflectionsMap)
-	consistency := computeConsistencyFromRows(consistencyRows)
+	consistency := computeConsistencyFromRows(consistencyRows, excludedRanges, plan.StartDate, plan.TargetDate)
 
 	if progress.hasMissedSchedule {
 		lockReason := "MISSED_SCHEDULE_NEEDS_RECOVERY"
@@ -121,15 +129,17 @@ func (s *Service) Overview(ctx context.Context, planID, userID string) (entity.P
 
 	overview := entity.PlanOverview{
 		Plan: entity.PlanSummary{
-			ID:           plan.ID,
-			Name:         plan.Name,
-			StartDate:    plan.StartDate,
-			TargetDate:   plan.TargetDate,
-			Status:       plan.Status,
-			IsPaused:     plan.IsPaused,
-			PausedUntil:  plan.PausedUntil,
-			Pauses:       plan.Pauses,
-			IsFullKhatam: plan.IsFullKhatam,
+			ID:             plan.ID,
+			Name:           plan.Name,
+			StartDate:      plan.StartDate,
+			TargetDate:     plan.TargetDate,
+			Status:         plan.Status,
+			IsPaused:       plan.IsPaused,
+			PausedUntil:    plan.PausedUntil,
+			Pauses:         plan.Pauses,
+			IsFullKhatam:   plan.IsFullKhatam,
+			ExcludedDays:   plan.ExcludedDays,
+			ExcludedRanges: plan.ExcludedRanges,
 		},
 		Progress: entity.OverviewProgress{
 			DayNumber:         progress.dayNumber,
@@ -189,7 +199,7 @@ func computeProgressFromStats(totalDays, completedDays int, rows []entity.Schedu
 
 	dayNumber := 0
 	for _, r := range rows {
-		if !timeutil.AfterDate(r.ScheduledDate, today) {
+		if r.DayNumber > 0 && !timeutil.AfterDate(r.ScheduledDate, today) {
 			dayNumber = r.DayNumber
 		}
 	}
@@ -247,8 +257,9 @@ func computeStreakFromRows(rows []entity.ScheduleConsistency) int {
 			continue
 		}
 
-		// A paused day is frozen: it neither breaks the streak nor extends it.
-		if status == entity.ScheduleStatusPaused {
+		// A paused or excluded day is frozen: it neither breaks the streak nor
+		// extends it.
+		if status == entity.ScheduleStatusPaused || status == entity.ScheduleStatusExcluded {
 			continue
 		}
 
@@ -260,6 +271,18 @@ func computeStreakFromRows(rows []entity.ScheduleConsistency) int {
 	}
 
 	return streak
+}
+
+func dateInExcluded(date time.Time, excluded []entity.ExcludedRange) bool {
+	day := timeutil.DateOnly(date)
+	for _, window := range excluded {
+		start := timeutil.DateOnly(window.StartDate)
+		end := timeutil.DateOnly(window.EndDate)
+		if !timeutil.BeforeDate(day, start) && !timeutil.AfterDate(day, end) {
+			return true
+		}
+	}
+	return false
 }
 
 func computeScheduleItems(schedules []entity.PlanSchedule, sessionsMap map[string][]entity.ReadingSession, reflectionsMap map[string]entity.ScheduleReflection) []entity.OverviewScheduleItem {
@@ -303,20 +326,58 @@ func computeScheduleItems(schedules []entity.PlanSchedule, sessionsMap map[strin
 	return items
 }
 
-func computeConsistencyFromRows(rows []entity.ScheduleConsistency) []entity.ConsistencyEntry {
+func computeConsistencyFromRows(rows []entity.ScheduleConsistency, excluded []entity.ExcludedRange, planStart, planEnd time.Time) []entity.ConsistencyEntry {
 	entries := make([]entity.ConsistencyEntry, 0, len(rows))
+	seen := make(map[string]struct{}, len(rows))
 
 	for _, r := range rows {
 		var status string
 		if r.Status != nil {
 			status = string(*r.Status)
+			if *r.Status == entity.ScheduleStatusMissed && dateInExcluded(r.ScheduledDate, excluded) {
+				status = string(entity.ScheduleStatusExcluded)
+			}
 		}
 
+		date := timeutil.FormatDate(r.ScheduledDate)
+		seen[date] = struct{}{}
 		entries = append(entries, entity.ConsistencyEntry{
-			Date:   timeutil.FormatDate(r.ScheduledDate),
+			Date:   date,
 			Status: status,
 		})
 	}
+
+	// Past excluded days lose their schedule row when the range is added (they
+	// are no longer missed), and future excluded days within the plan have a row
+	// already. Any excluded date without a row is added as "excluded" so the
+	// calendar can paint it neutral.
+	floor := timeutil.DateOnly(planStart)
+	ceil := timeutil.DateOnly(planEnd)
+	for _, window := range excluded {
+		start := timeutil.DateOnly(window.StartDate)
+		end := timeutil.DateOnly(window.EndDate)
+		if timeutil.BeforeDate(start, floor) {
+			start = floor
+		}
+		if timeutil.AfterDate(end, ceil) {
+			end = ceil
+		}
+		for d := start; !timeutil.AfterDate(d, end); d = d.AddDate(0, 0, 1) {
+			date := timeutil.FormatDate(d)
+			if _, exists := seen[date]; exists {
+				continue
+			}
+			seen[date] = struct{}{}
+			entries = append(entries, entity.ConsistencyEntry{
+				Date:   date,
+				Status: string(entity.ScheduleStatusExcluded),
+			})
+		}
+	}
+
+	slices.SortFunc(entries, func(a, b entity.ConsistencyEntry) int {
+		return strings.Compare(a.Date, b.Date)
+	})
 
 	return entries
 }

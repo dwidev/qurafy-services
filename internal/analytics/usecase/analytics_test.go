@@ -24,13 +24,14 @@ func (m mockTierProvider) Tier(context.Context, string) (entitlement.Tier, error
 }
 
 type mockAnalyticsRepo struct {
-	summary        entity.Summary
-	dailyStats     []entity.DailyStat
-	distSeconds    entity.TimeDistribution
-	comparison     entity.Comparison
-	recentSessions []entity.RecentSession
-	completedPlans []entity.CompletedPlan
-	err            error
+	dailyTargetMinutes int
+	summary            entity.Summary
+	dailyStats         []entity.DailyStat
+	distSeconds        entity.TimeDistribution
+	comparison         entity.Comparison
+	recentSessions     []entity.RecentSession
+	completedPlans     []entity.CompletedPlan
+	err                error
 	// periodAggregate backs FindTimeDistributionAggregate. When aggregateSet is
 	// true the returned aggregate is used as-is (so a test can assert the
 	// scoped range is honoured); otherwise the legacy distSeconds is folded.
@@ -563,5 +564,57 @@ func TestGetAnalytics_WeeksBreakdownSumsBothScopes(t *testing.T) {
 	}
 	if wb.Duration.Seconds != 900 {
 		t.Errorf("weeksBreakdown[%d].Duration.Seconds = %d, mau 900 (personal 600 + group 300)", weekIdx, wb.Duration.Seconds)
+	}
+}
+
+func (m *mockAnalyticsRepo) FindDailyTargetMinutes(context.Context, string) (int, bool, error) {
+	if m.dailyTargetMinutes == 0 {
+		return 0, false, nil
+	}
+	return m.dailyTargetMinutes, true, nil
+}
+
+// The weekly target line follows user_settings.daily_target_minutes, and a bar
+// is met when personal seconds reach that target even if the khatam rollup did
+// not mark it. Unset falls back to 20.
+func TestGetAnalytics_WeeklyTargetUsesUserSetting(t *testing.T) {
+	today := timeutil.Today(context.Background())
+	dateStr := today.Format(timeutil.DateFormat)
+	stats := []entity.DailyStat{
+		{Date: dateStr, Duration: entity.NewDuration(30 * 60), PagesRead: 5},
+	}
+
+	for _, tc := range []struct {
+		name       string
+		setting    int
+		wantTarget int
+		wantMet    bool
+	}{
+		{"default 20", 0, 20, true},
+		{"45 minutes", 45, 45, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := &mockAnalyticsRepo{dailyTargetMinutes: tc.setting, dailyStats: stats}
+			svc := usecase.New(repo, newMockRedis()).WithTierProvider(mockTierProvider{tier: entitlement.TierPro})
+
+			res, err := svc.GetAnalytics(context.Background(), "user-123", usecase.AnalyticsParams{Period: "week"})
+			if err != nil {
+				t.Fatalf("GetAnalytics: %v", err)
+			}
+			if res.Overview.Weekly == nil {
+				t.Fatal("weekly overview missing")
+			}
+			weekly := res.Overview.Weekly
+			if weekly.DailyTargetMinutes != tc.wantTarget {
+				t.Errorf("dailyTargetMinutes = %d, want %d", weekly.DailyTargetMinutes, tc.wantTarget)
+			}
+			bar, ok := findBar(weekly.Bars, dateStr)
+			if !ok {
+				t.Fatalf("bar for %s missing", dateStr)
+			}
+			if bar.IsTargetMet != tc.wantMet {
+				t.Errorf("isTargetMet = %v, want %v", bar.IsTargetMet, tc.wantMet)
+			}
+		})
 	}
 }

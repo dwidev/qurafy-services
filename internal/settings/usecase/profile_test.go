@@ -1,0 +1,113 @@
+package usecase
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"testing"
+
+	"qurafy-services/internal/settings/entity"
+	"qurafy-services/pkg/apperror"
+)
+
+type recordingInvalidator struct {
+	users []string
+}
+
+func (r *recordingInvalidator) InvalidateAnalytics(_ context.Context, userID string) error {
+	r.users = append(r.users, userID)
+	return nil
+}
+
+func TestProfileFields_DefaultNullAndSetClear(t *testing.T) {
+	ctx := context.Background()
+	repo := &mockSettingsRepo{}
+	invalidator := &recordingInvalidator{}
+	svc := New(repo).WithAnalyticsCache(invalidator)
+
+	current, err := svc.GetSettings(ctx, "user-1")
+	if err != nil {
+		t.Fatalf("GetSettings: %v", err)
+	}
+	if current.Gender != nil || current.DailyTargetMinutes != nil {
+		t.Fatalf("defaults must be null, got gender=%v target=%v", current.Gender, current.DailyTargetMinutes)
+	}
+
+	body, err := json.Marshal(current)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	for _, want := range []string{`"gender":null`, `"dailyTargetMinutes":null`} {
+		if !contains(string(body), want) {
+			t.Errorf("payload missing %s: %s", want, body)
+		}
+	}
+
+	gender := entity.GenderFemale
+	minutes := 45
+	updated, err := svc.UpdateSettings(ctx, UpdateSettingsInput{
+		UserID:             "user-1",
+		Gender:             &gender,
+		DailyTargetMinutes: &minutes,
+	})
+	if err != nil {
+		t.Fatalf("UpdateSettings: %v", err)
+	}
+	if updated.Gender == nil || *updated.Gender != "female" {
+		t.Errorf("gender = %v, want female", updated.Gender)
+	}
+	if updated.DailyTargetMinutes == nil || *updated.DailyTargetMinutes != 45 {
+		t.Errorf("target = %v, want 45", updated.DailyTargetMinutes)
+	}
+	if len(invalidator.users) != 1 || invalidator.users[0] != "user-1" {
+		t.Errorf("analytics cache was not invalidated: %v", invalidator.users)
+	}
+
+	cleared, err := svc.UpdateSettings(ctx, UpdateSettingsInput{
+		UserID:                  "user-1",
+		ClearGender:             true,
+		ClearDailyTargetMinutes: true,
+	})
+	if err != nil {
+		t.Fatalf("clear: %v", err)
+	}
+	if cleared.Gender != nil || cleared.DailyTargetMinutes != nil {
+		t.Errorf("clear failed: gender=%v target=%v", cleared.Gender, cleared.DailyTargetMinutes)
+	}
+}
+
+func TestProfileFields_ValidationRejectsBadValues(t *testing.T) {
+	ctx := context.Background()
+	svc := New(&mockSettingsRepo{})
+
+	cases := []struct {
+		name  string
+		input UpdateSettingsInput
+	}{
+		{"gender x", UpdateSettingsInput{UserID: "user-1", Gender: strPtr("x")}},
+		{"target 4", UpdateSettingsInput{UserID: "user-1", DailyTargetMinutes: intPtr(4)}},
+		{"target 241", UpdateSettingsInput{UserID: "user-1", DailyTargetMinutes: intPtr(241)}},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := svc.UpdateSettings(ctx, tc.input)
+			var appErr *apperror.Error
+			if !errors.As(err, &appErr) || appErr.HTTPStatus != 400 {
+				t.Fatalf("error = %v, want 400 invalid request", err)
+			}
+		})
+	}
+}
+
+func strPtr(v string) *string { return &v }
+func intPtr(v int) *int       { return &v }
+
+func contains(haystack, needle string) bool {
+	for i := 0; i+len(needle) <= len(haystack); i++ {
+		if haystack[i:i+len(needle)] == needle {
+			return true
+		}
+	}
+	return false
+}

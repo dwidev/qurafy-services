@@ -231,6 +231,14 @@ type NotificationPreference struct {
 	UpdatedAt         pgtype.Timestamptz
 }
 
+type PlanExcludedDay struct {
+	ID        pgtype.UUID
+	PlanID    pgtype.UUID
+	StartDate pgtype.Date
+	EndDate   pgtype.Date
+	CreatedAt pgtype.Timestamptz
+}
+
 type PlanPause struct {
 	ID         pgtype.UUID
 	PlanID     pgtype.UUID
@@ -640,6 +648,8 @@ type UserSetting struct {
 	ShowTajweed         bool
 	MushafTheme         string
 	Language            string
+	Gender              pgtype.Text
+	DailyTargetMinutes  pgtype.Int2
 	UpdatedAt           pgtype.Timestamptz
 }
 

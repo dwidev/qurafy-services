@@ -38,6 +38,9 @@ type PlanRepository interface {
 	// quota, freeze the streak, or shift the target.
 	DeletePause(ctx context.Context, pauseID string) error
 	FindPauseRangesByUserID(context.Context, string) ([]entity.PauseRange, error)
+	FindExcludedRangesByPlanID(ctx context.Context, planID string) ([]entity.ExcludedRange, error)
+	FindExcludedRangesByUserID(ctx context.Context, userID string) ([]entity.ExcludedRange, error)
+	FindActivePlanExcludedRangesByUserID(ctx context.Context, userID string) ([]entity.ExcludedRange, error)
 	// FindActivePlanPauseRangesByUserID returns the pause windows of the running
 	// plan only. The streak freeze is scoped to that plan (BR-PAUSE-7): ranges of
 	// finished plans stay in history but must not freeze the next journey.
@@ -112,6 +115,10 @@ type KhatamTx interface {
 	RecordSmartRecovery(context.Context, string) error
 	DeleteFutureSchedules(context.Context, string, time.Time) error
 	DeleteUntouchedSchedulesInPauseRanges(context.Context, string) error
+	DeleteUntouchedSchedulesInExcludedRanges(context.Context, string) error
+	CreateExcludedRange(ctx context.Context, excluded entity.ExcludedRange) error
+	UpdateExcludedRange(ctx context.Context, excluded entity.ExcludedRange) error
+	DeleteExcludedRange(ctx context.Context, planID, id string) error
 	MaxDayNumber(context.Context, string) (int, error)
 	CreateSchedules(context.Context, []entity.PlanSchedule) error
 }

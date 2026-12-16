@@ -65,6 +65,18 @@ CREATE TABLE plan_pauses (
 
 CREATE INDEX idx_plan_pauses_plan_id ON plan_pauses(plan_id);
 
+CREATE TABLE plan_excluded_days (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    plan_id UUID NOT NULL REFERENCES khatam_plans(id) ON DELETE CASCADE,
+    start_date DATE NOT NULL,
+    end_date DATE NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT ck_plan_excluded_range CHECK (end_date >= start_date),
+    CONSTRAINT ck_plan_excluded_length CHECK (end_date - start_date <= 13)
+);
+
+CREATE INDEX idx_plan_excluded_plan_id ON plan_excluded_days(plan_id, start_date);
+
 CREATE TABLE plan_schedules (
     id UUID PRIMARY KEY,
     plan_id UUID NOT NULL REFERENCES khatam_plans(id) ON DELETE CASCADE,
@@ -129,6 +141,8 @@ CREATE TABLE user_settings (
     show_tajweed BOOLEAN NOT NULL DEFAULT false,
     mushaf_theme TEXT NOT NULL DEFAULT 'classic' CHECK (mushaf_theme IN ('classic', 'zaitun', 'krem', 'gading', 'sutra', 'zamrud', 'marun', 'nila')),
     language TEXT NOT NULL DEFAULT 'id' CHECK (language IN ('id', 'en')),
+    gender TEXT NULL CHECK (gender IN ('male', 'female')),
+    daily_target_minutes SMALLINT NULL CHECK (daily_target_minutes BETWEEN 5 AND 240),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 

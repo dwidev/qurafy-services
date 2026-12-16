@@ -639,3 +639,23 @@ func (r *analyticsRepository) ListMilestoneCandidates(
 
 	return candidates, nil
 }
+
+func (r *analyticsRepository) FindDailyTargetMinutes(ctx context.Context, userID string) (int, bool, error) {
+	parsed, err := parseUUID(userID)
+	if err != nil {
+		return 0, false, err
+	}
+
+	value, err := generated.New(r.db).FindDailyTargetMinutesByUserID(ctx, parsed)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return 0, false, nil
+		}
+		return 0, false, err
+	}
+	if !value.Valid {
+		return 0, false, nil
+	}
+
+	return int(value.Int16), true, nil
+}

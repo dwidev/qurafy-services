@@ -3,18 +3,23 @@ package entity
 import "time"
 
 type UserSettings struct {
-	UserID              string    `json:"userId"`
-	Theme               string    `json:"theme"`
-	ReaderMode          string    `json:"readerMode"`
-	ArabicFontSize      int       `json:"arabicFontSize"`
-	ArabicFontFamily    string    `json:"arabicFontFamily"`
-	RecitationID        int       `json:"recitationId"`
-	ShowTranslation     bool      `json:"showTranslation"`
-	ShowTransliteration bool      `json:"showTransliteration"`
-	ShowTajweed         bool      `json:"showTajweed"`
-	MushafTheme         string    `json:"mushafTheme"`
-	Language            string    `json:"language"`
-	UpdatedAt           time.Time `json:"updatedAt"`
+	UserID              string `json:"userId"`
+	Theme               string `json:"theme"`
+	ReaderMode          string `json:"readerMode"`
+	ArabicFontSize      int    `json:"arabicFontSize"`
+	ArabicFontFamily    string `json:"arabicFontFamily"`
+	RecitationID        int    `json:"recitationId"`
+	ShowTranslation     bool   `json:"showTranslation"`
+	ShowTransliteration bool   `json:"showTransliteration"`
+	ShowTajweed         bool   `json:"showTajweed"`
+	MushafTheme         string `json:"mushafTheme"`
+	Language            string `json:"language"`
+	// Gender is "male", "female", or nil when the reader skipped the question.
+	Gender *string `json:"gender"`
+	// DailyTargetMinutes is the analytics target in minutes; nil keeps the
+	// default of 20 so old rows need no backfill.
+	DailyTargetMinutes *int      `json:"dailyTargetMinutes"`
+	UpdatedAt          time.Time `json:"updatedAt"`
 }
 
 func DefaultSettings(userID string) UserSettings {
@@ -37,6 +42,24 @@ const (
 	LanguageIndonesian = "id"
 	LanguageEnglish    = "en"
 )
+
+const (
+	GenderMale                = "male"
+	GenderFemale              = "female"
+	DefaultDailyTargetMinutes = 20
+	MinDailyTargetMinutes     = 5
+	MaxDailyTargetMinutes     = 240
+)
+
+// IsValidGender reports whether value is one of the stored profile genders.
+func IsValidGender(value string) bool {
+	return value == GenderMale || value == GenderFemale
+}
+
+// IsValidDailyTargetMinutes reports whether value is inside the accepted range.
+func IsValidDailyTargetMinutes(value int) bool {
+	return value >= MinDailyTargetMinutes && value <= MaxDailyTargetMinutes
+}
 
 const (
 	MushafThemeClassic = "classic"

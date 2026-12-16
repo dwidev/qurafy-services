@@ -56,6 +56,8 @@ func (r *settingsRepository) Upsert(ctx context.Context, settings entity.UserSet
 		ShowTajweed:         settings.ShowTajweed,
 		MushafTheme:         settings.MushafTheme,
 		Language:            settings.Language,
+		Gender:              nullableText(settings.Gender),
+		DailyTargetMinutes:  nullableInt2(settings.DailyTargetMinutes),
 	})
 	if err != nil {
 		return entity.UserSettings{}, err
@@ -72,7 +74,33 @@ func parseUUID(value string) (pgtype.UUID, error) {
 	return pgtype.UUID{Bytes: id, Valid: true}, nil
 }
 
+func nullableText(value *string) pgtype.Text {
+	if value == nil {
+		return pgtype.Text{}
+	}
+	return pgtype.Text{String: *value, Valid: true}
+}
+
+func nullableInt2(value *int) pgtype.Int2 {
+	if value == nil {
+		return pgtype.Int2{}
+	}
+	return pgtype.Int2{Int16: int16(*value), Valid: true}
+}
+
 func mapSettings(row generated.UserSetting) entity.UserSettings {
+	var gender *string
+	if row.Gender.Valid {
+		value := row.Gender.String
+		gender = &value
+	}
+
+	var dailyTargetMinutes *int
+	if row.DailyTargetMinutes.Valid {
+		value := int(row.DailyTargetMinutes.Int16)
+		dailyTargetMinutes = &value
+	}
+
 	return entity.UserSettings{
 		UserID:              uuid.UUID(row.UserID.Bytes).String(),
 		Theme:               row.Theme,
@@ -85,6 +113,8 @@ func mapSettings(row generated.UserSetting) entity.UserSettings {
 		ShowTajweed:         row.ShowTajweed,
 		MushafTheme:         row.MushafTheme,
 		Language:            row.Language,
+		Gender:              gender,
+		DailyTargetMinutes:  dailyTargetMinutes,
 		UpdatedAt:           row.UpdatedAt.Time,
 	}
 }

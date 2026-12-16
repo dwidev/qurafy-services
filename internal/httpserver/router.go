@@ -182,6 +182,8 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 			khatam.With(dependencies.RateLimiter).Post("/plans/{id}/cancel", dependencies.Khatam.Cancel)
 			khatam.With(dependencies.RateLimiter).Post("/plans/{id}/pause", dependencies.Khatam.Pause)
 			khatam.With(dependencies.RateLimiter).Post("/plans/{id}/resume", dependencies.Khatam.Resume)
+			khatam.With(dependencies.RateLimiter).Post("/plans/{id}/excluded-days", dependencies.Khatam.AddExcludedRange)
+			khatam.With(dependencies.RateLimiter).Delete("/plans/{id}/excluded-days/{excludedId}", dependencies.Khatam.RemoveExcludedRange)
 		})
 
 		// Khatam Bareng — kelompok khatam estafet. Prefix dari

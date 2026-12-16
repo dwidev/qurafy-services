@@ -135,7 +135,8 @@ func buildServices(ctx context.Context, cfg appconfig.Config, infra *infrastruct
 
 	// Settings
 	settingsService := settingsusecase.New(settingsrepo.NewSettingsRepository(dbPool)).
-		WithTierProvider(tierProvider)
+		WithTierProvider(tierProvider).
+		WithAnalyticsCache(adapter.NewAnalyticsCacheInvalidator(redis))
 
 	// User (timezone endpoint dedicated; kolom timezone ada di tabel users).
 	// The same repository feeds habit date resolution so it honours users.timezone.
