@@ -24,9 +24,12 @@ type UserSettings struct {
 	HaidEnabled bool `json:"haidEnabled"`
 	// PeriodLengthDays is the reader's usual haid length (3-10); nil falls back
 	// to 7 days when the server computes H.
-	HaidQuranNotice  bool      `json:"haidQuranNotice"`
-	PeriodLengthDays *int      `json:"periodLengthDays"`
-	UpdatedAt        time.Time `json:"updatedAt"`
+	HaidQuranNotice  bool `json:"haidQuranNotice"`
+	PeriodLengthDays *int `json:"periodLengthDays"`
+	// ProfileOnboardingCompleted is stored per account so a second account on
+	// the same device still gets its own onboarding; default false.
+	ProfileOnboardingCompleted bool      `json:"profileOnboardingCompleted"`
+	UpdatedAt                  time.Time `json:"updatedAt"`
 }
 
 func DefaultSettings(userID string) UserSettings {

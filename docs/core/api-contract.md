@@ -4895,6 +4895,7 @@ _(Catatan Android: server memposting lewat channel notifikasi `qurafy_reminders`
     "haidEnabled": false,
     "haidQuranNotice": true,
     "periodLengthDays": null,
+    "profileOnboardingCompleted": false,
     "updatedAt": "2026-09-06T15:00:00Z"
   }
 }
@@ -4920,7 +4921,8 @@ _(Catatan Android: server memposting lewat channel notifikasi `qurafy_reminders`
   "language": "id",
   "gender": "female",
   "dailyTargetMinutes": 45,
-  "periodLengthDays": 5
+  "periodLengthDays": 5,
+  "profileOnboardingCompleted": true
 }
 ```
 
@@ -4949,6 +4951,7 @@ _(Catatan Android: server memposting lewat channel notifikasi `qurafy_reminders`
 - `dailyTargetMinutes`: integer **`5` s/d `240`**, atau `null` (menghapus; Analytics memakai default 20). Nilai lain ditolak `400 INVALID_REQUEST`. Perubahan field ini membuang cache Analytics pengguna, dan `weekly.dailyTargetMinutes` serta `isTargetMet` (`menit personal >=target` ATAU jadwal khatam selesai) mengikuti angka ini.
 - `haidEnabled`: boolean, default `false` (sakelar fitur tracker haid di perangkat ini).
 - `haidQuranNotice`: boolean, default `true` (pemberitahuan lembut baca Quran saat haid).
+- `profileOnboardingCompleted`: boolean, default `false`. Flag onboarding profil disimpan di server per akun (bukan per perangkat) sehingga akun berbeda di perangkat yang sama punya status onboarding masing-masing. Aplikasi mengirim `true` saat selesai/lewati onboarding profil dan membaca nilai ini di GET untuk menentukan perlu tidaknya overlay tampil. Nilai non-boolean ditolak `400 INVALID_REQUEST`.
 - `periodLengthDays`: integer **`3` s/d `10`**, atau `null` (menghapus; server memakai default 7). Lama haid yang dipakai menghitung H = `startedOn + periodLengthDays - 1` untuk periode aktif, `expectedEndOn`, dan push pengingat hari H. Nilai lain ditolak `400 INVALID_REQUEST`.
 
 ### 6.3 User Timezone (`/api/v1/me/timezone`)

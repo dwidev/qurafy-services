@@ -183,3 +183,49 @@ func TestPeriodLengthDays_SetValidateAndClear(t *testing.T) {
 		}
 	}
 }
+
+func TestProfileOnboardingCompleted_DefaultFalseAndPersistsTrue(t *testing.T) {
+	ctx := context.Background()
+	repo := &mockSettingsRepo{}
+	svc := New(repo)
+
+	current, err := svc.GetSettings(ctx, "user-1")
+	if err != nil {
+		t.Fatalf("GetSettings: %v", err)
+	}
+	if current.ProfileOnboardingCompleted {
+		t.Fatalf("default profileOnboardingCompleted = true, want false")
+	}
+
+	body, err := json.Marshal(current)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if !contains(string(body), `"profileOnboardingCompleted":false`) {
+		t.Errorf("payload missing false profileOnboardingCompleted: %s", body)
+	}
+
+	completed := true
+	updated, err := svc.UpdateSettings(ctx, UpdateSettingsInput{
+		UserID:                     "user-1",
+		ProfileOnboardingCompleted: &completed,
+	})
+	if err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	if !updated.ProfileOnboardingCompleted {
+		t.Errorf("profileOnboardingCompleted = false, want true")
+	}
+
+	reopened, err := svc.UpdateSettings(ctx, UpdateSettingsInput{
+		UserID:                     "user-1",
+		ProfileOnboardingCompleted: &completed,
+		Theme:                      strPtr("dark"),
+	})
+	if err != nil {
+		t.Fatalf("second update: %v", err)
+	}
+	if !reopened.ProfileOnboardingCompleted {
+		t.Errorf("profileOnboardingCompleted lost after unrelated update")
+	}
+}

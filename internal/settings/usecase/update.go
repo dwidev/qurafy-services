@@ -21,14 +21,15 @@ type UpdateSettingsInput struct {
 	MushafTheme         *string
 	Language            *string
 	// Gender/DailyTargetMinutes set a value; Clear* removes it (PATCH null).
-	Gender                  *string
-	ClearGender             bool
-	DailyTargetMinutes      *int
-	ClearDailyTargetMinutes bool
-	HaidEnabled             *bool
-	HaidQuranNotice         *bool
-	PeriodLengthDays        *int
-	ClearPeriodLengthDays   bool
+	Gender                     *string
+	ClearGender                bool
+	DailyTargetMinutes         *int
+	ClearDailyTargetMinutes    bool
+	HaidEnabled                *bool
+	HaidQuranNotice            *bool
+	PeriodLengthDays           *int
+	ClearPeriodLengthDays      bool
+	ProfileOnboardingCompleted *bool
 }
 
 func (s *Service) UpdateSettings(ctx context.Context, input UpdateSettingsInput) (entity.UserSettings, error) {
@@ -128,6 +129,10 @@ func (s *Service) UpdateSettings(ctx context.Context, input UpdateSettingsInput)
 
 	if input.HaidQuranNotice != nil {
 		current.HaidQuranNotice = *input.HaidQuranNotice
+	}
+
+	if input.ProfileOnboardingCompleted != nil {
+		current.ProfileOnboardingCompleted = *input.ProfileOnboardingCompleted
 	}
 
 	if input.PeriodLengthDays != nil && !entity.IsValidPeriodLengthDays(*input.PeriodLengthDays) {

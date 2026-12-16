@@ -641,23 +641,24 @@ type UserSavedVerse struct {
 }
 
 type UserSetting struct {
-	UserID              pgtype.UUID
-	Theme               string
-	ReaderMode          string
-	ArabicFontSize      int32
-	ArabicFontFamily    string
-	RecitationID        int32
-	ShowTranslation     bool
-	ShowTransliteration bool
-	ShowTajweed         bool
-	MushafTheme         string
-	Language            string
-	Gender              pgtype.Text
-	DailyTargetMinutes  pgtype.Int2
-	HaidEnabled         bool
-	HaidQuranNotice     bool
-	PeriodLengthDays    pgtype.Int2
-	UpdatedAt           pgtype.Timestamptz
+	UserID                     pgtype.UUID
+	Theme                      string
+	ReaderMode                 string
+	ArabicFontSize             int32
+	ArabicFontFamily           string
+	RecitationID               int32
+	ShowTranslation            bool
+	ShowTransliteration        bool
+	ShowTajweed                bool
+	MushafTheme                string
+	Language                   string
+	Gender                     pgtype.Text
+	DailyTargetMinutes         pgtype.Int2
+	HaidEnabled                bool
+	HaidQuranNotice            bool
+	PeriodLengthDays           pgtype.Int2
+	ProfileOnboardingCompleted bool
+	UpdatedAt                  pgtype.Timestamptz
 }
 
 type UserSpecialTrophy struct {

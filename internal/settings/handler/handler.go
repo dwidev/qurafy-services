@@ -20,21 +20,22 @@ func New(settings *usecase.Service) *Handler {
 }
 
 type updateSettingsRequest struct {
-	Theme               *string         `json:"theme"`
-	ReaderMode          *string         `json:"readerMode"`
-	ArabicFontSize      *int            `json:"arabicFontSize"`
-	ArabicFontFamily    *string         `json:"arabicFontFamily"`
-	RecitationID        *int            `json:"recitationId"`
-	ShowTranslation     *bool           `json:"showTranslation"`
-	ShowTransliteration *bool           `json:"showTransliteration"`
-	ShowTajweed         *bool           `json:"showTajweed"`
-	MushafTheme         json.RawMessage `json:"mushafTheme"`
-	Language            *string         `json:"language"`
-	Gender              json.RawMessage `json:"gender"`
-	DailyTargetMinutes  json.RawMessage `json:"dailyTargetMinutes"`
-	HaidEnabled         *bool           `json:"haidEnabled"`
-	HaidQuranNotice     *bool           `json:"haidQuranNotice"`
-	PeriodLengthDays    json.RawMessage `json:"periodLengthDays"`
+	Theme                      *string         `json:"theme"`
+	ReaderMode                 *string         `json:"readerMode"`
+	ArabicFontSize             *int            `json:"arabicFontSize"`
+	ArabicFontFamily           *string         `json:"arabicFontFamily"`
+	RecitationID               *int            `json:"recitationId"`
+	ShowTranslation            *bool           `json:"showTranslation"`
+	ShowTransliteration        *bool           `json:"showTransliteration"`
+	ShowTajweed                *bool           `json:"showTajweed"`
+	MushafTheme                json.RawMessage `json:"mushafTheme"`
+	Language                   *string         `json:"language"`
+	Gender                     json.RawMessage `json:"gender"`
+	DailyTargetMinutes         json.RawMessage `json:"dailyTargetMinutes"`
+	HaidEnabled                *bool           `json:"haidEnabled"`
+	HaidQuranNotice            *bool           `json:"haidQuranNotice"`
+	PeriodLengthDays           json.RawMessage `json:"periodLengthDays"`
+	ProfileOnboardingCompleted *bool           `json:"profileOnboardingCompleted"`
 }
 
 func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
@@ -123,25 +124,26 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 
 	_, err := h.settings.UpdateSettings(r.Context(), usecase.UpdateSettingsInput{
-		UserID:                  userID,
-		Theme:                   request.Theme,
-		ReaderMode:              request.ReaderMode,
-		ArabicFontSize:          request.ArabicFontSize,
-		ArabicFontFamily:        request.ArabicFontFamily,
-		RecitationID:            request.RecitationID,
-		ShowTranslation:         request.ShowTranslation,
-		ShowTransliteration:     request.ShowTransliteration,
-		ShowTajweed:             request.ShowTajweed,
-		MushafTheme:             mushafTheme,
-		Language:                request.Language,
-		Gender:                  gender,
-		ClearGender:             clearGender,
-		DailyTargetMinutes:      dailyTargetMinutes,
-		ClearDailyTargetMinutes: clearDailyTarget,
-		HaidEnabled:             request.HaidEnabled,
-		HaidQuranNotice:         request.HaidQuranNotice,
-		PeriodLengthDays:        periodLengthDays,
-		ClearPeriodLengthDays:   clearPeriodLength,
+		UserID:                     userID,
+		Theme:                      request.Theme,
+		ReaderMode:                 request.ReaderMode,
+		ArabicFontSize:             request.ArabicFontSize,
+		ArabicFontFamily:           request.ArabicFontFamily,
+		RecitationID:               request.RecitationID,
+		ShowTranslation:            request.ShowTranslation,
+		ShowTransliteration:        request.ShowTransliteration,
+		ShowTajweed:                request.ShowTajweed,
+		MushafTheme:                mushafTheme,
+		Language:                   request.Language,
+		Gender:                     gender,
+		ClearGender:                clearGender,
+		DailyTargetMinutes:         dailyTargetMinutes,
+		ClearDailyTargetMinutes:    clearDailyTarget,
+		HaidEnabled:                request.HaidEnabled,
+		HaidQuranNotice:            request.HaidQuranNotice,
+		PeriodLengthDays:           periodLengthDays,
+		ClearPeriodLengthDays:      clearPeriodLength,
+		ProfileOnboardingCompleted: request.ProfileOnboardingCompleted,
 	})
 	if err != nil {
 		httpresponse.AppError(w, err, r.Context())
