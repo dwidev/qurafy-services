@@ -297,12 +297,41 @@ func TestUpdateSettings_MushafTheme(t *testing.T) {
 		}
 	})
 
-	t.Run("omitted field keeps stored theme", func(t *testing.T) {
+	t.Run("omitted field keeps stored theme for pro user", func(t *testing.T) {
 		current := entity.DefaultSettings("user-1")
 		current.MushafTheme = "sutra"
 		repo := &mockSettingsRepo{
 			findByUserIDFn: func(context.Context, string) (entity.UserSettings, bool, error) {
 				return current, true, nil
+			},
+		}
+		svc := New(repo).WithTierProvider(mockTierProvider{tier: entitlement.TierPro})
+
+		fontSize := 30
+		updated, err := svc.UpdateSettings(context.Background(), UpdateSettingsInput{
+			UserID:         "user-1",
+			ArabicFontSize: &fontSize,
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		if updated.MushafTheme != "sutra" {
+			t.Errorf("expected stored mushafTheme 'sutra', got '%s'", updated.MushafTheme)
+		}
+	})
+
+	t.Run("downgraded user with stored pro theme gets classic on unrelated patch", func(t *testing.T) {
+		current := entity.DefaultSettings("user-1")
+		current.MushafTheme = "gading"
+		var saved entity.UserSettings
+		repo := &mockSettingsRepo{
+			findByUserIDFn: func(context.Context, string) (entity.UserSettings, bool, error) {
+				return current, true, nil
+			},
+			upsertFn: func(_ context.Context, settings entity.UserSettings) (entity.UserSettings, error) {
+				saved = settings
+				return settings, nil
 			},
 		}
 
@@ -315,10 +344,100 @@ func TestUpdateSettings_MushafTheme(t *testing.T) {
 			t.Fatalf("unexpected error: %v", err)
 		}
 
-		if updated.MushafTheme != "sutra" {
-			t.Errorf("expected stored mushafTheme 'sutra', got '%s'", updated.MushafTheme)
+		if updated.MushafTheme != "classic" || saved.MushafTheme != "classic" {
+			t.Errorf("expected downgraded mushafTheme reset to classic, got %q (saved %q)", updated.MushafTheme, saved.MushafTheme)
 		}
 	})
+
+	t.Run("stale client echoing stored pro theme is reset, not rejected", func(t *testing.T) {
+		current := entity.DefaultSettings("user-1")
+		current.MushafTheme = "gading"
+		repo := &mockSettingsRepo{
+			findByUserIDFn: func(context.Context, string) (entity.UserSettings, bool, error) {
+				return current, true, nil
+			},
+		}
+
+		theme := "gading"
+		updated, err := New(repo).UpdateSettings(context.Background(), UpdateSettingsInput{
+			UserID:      "user-1",
+			MushafTheme: &theme,
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		if updated.MushafTheme != "classic" {
+			t.Errorf("expected stale pro theme reset to classic, got '%s'", updated.MushafTheme)
+		}
+	})
+
+	t.Run("downgraded user picking a different pro theme is still rejected", func(t *testing.T) {
+		current := entity.DefaultSettings("user-1")
+		current.MushafTheme = "gading"
+		repo := &mockSettingsRepo{
+			findByUserIDFn: func(context.Context, string) (entity.UserSettings, bool, error) {
+				return current, true, nil
+			},
+		}
+
+		theme := "nila"
+		_, err := New(repo).UpdateSettings(context.Background(), UpdateSettingsInput{
+			UserID:      "user-1",
+			MushafTheme: &theme,
+		})
+		if !errors.Is(err, apperror.ErrMushafThemeProRequired) {
+			t.Fatalf("expected ErrMushafThemeProRequired, got %v", err)
+		}
+	})
+}
+
+func TestGetSettings_ResetsProMushafThemeForFreeUser(t *testing.T) {
+	stored := entity.DefaultSettings("user-1")
+	stored.MushafTheme = "gading"
+	var saved *entity.UserSettings
+	repo := &mockSettingsRepo{
+		findByUserIDFn: func(context.Context, string) (entity.UserSettings, bool, error) {
+			if saved != nil {
+				return *saved, true, nil
+			}
+			return stored, true, nil
+		},
+		upsertFn: func(_ context.Context, settings entity.UserSettings) (entity.UserSettings, error) {
+			copy := settings
+			saved = &copy
+			return settings, nil
+		},
+	}
+
+	settings, err := New(repo).GetSettings(context.Background(), "user-1")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if settings.MushafTheme != "classic" {
+		t.Fatalf("expected downgraded mushafTheme 'classic', got '%s'", settings.MushafTheme)
+	}
+	if saved == nil || saved.MushafTheme != "classic" {
+		t.Fatalf("expected reset to be persisted, saved=%+v", saved)
+	}
+
+	proSaved := false
+	proRepo := &mockSettingsRepo{
+		findByUserIDFn: func(context.Context, string) (entity.UserSettings, bool, error) {
+			return stored, true, nil
+		},
+		upsertFn: func(_ context.Context, settings entity.UserSettings) (entity.UserSettings, error) {
+			proSaved = true
+			return settings, nil
+		},
+	}
+	proSettings, err := New(proRepo).WithTierProvider(mockTierProvider{tier: entitlement.TierPro}).GetSettings(context.Background(), "user-1")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if proSettings.MushafTheme != "gading" || proSaved {
+		t.Fatalf("expected pro user to keep stored theme without upsert, got %q saved=%v", proSettings.MushafTheme, proSaved)
+	}
 }
 
 func TestUpdateSettings_Language(t *testing.T) {

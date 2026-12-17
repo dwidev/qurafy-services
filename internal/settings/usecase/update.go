@@ -37,9 +37,36 @@ func (s *Service) UpdateSettings(ctx context.Context, input UpdateSettingsInput)
 		return entity.UserSettings{}, apperror.ErrInvalidRequest
 	}
 
-	current, err := s.GetSettings(ctx, input.UserID)
+	current, err := s.getRawSettings(ctx, input.UserID)
 	if err != nil {
 		return entity.UserSettings{}, err
+	}
+
+	var tier *entitlement.Tier
+	resolveTier := func() (entitlement.Tier, error) {
+		if tier != nil {
+			return *tier, nil
+		}
+		resolved, err := s.tiers.Tier(ctx, input.UserID)
+		if err != nil {
+			return "", err
+		}
+		tier = &resolved
+		return resolved, nil
+	}
+
+	// Downgraded reader: bring the stored Pro theme back to the Free default so
+	// it does not poison the rest of the settings (and later PATCHes) with 422.
+	previousProTheme := ""
+	if entity.IsProMushafTheme(current.MushafTheme) {
+		resolved, err := resolveTier()
+		if err != nil {
+			return entity.UserSettings{}, err
+		}
+		if resolved != entitlement.TierPro {
+			previousProTheme = current.MushafTheme
+			current.MushafTheme = entity.MushafThemeClassic
+		}
 	}
 
 	if input.Theme != nil {
@@ -155,17 +182,24 @@ func (s *Service) UpdateSettings(ctx context.Context, input UpdateSettingsInput)
 		}
 
 		if entity.IsProMushafTheme(*input.MushafTheme) {
-			tier, err := s.tiers.Tier(ctx, input.UserID)
+			resolved, err := resolveTier()
 			if err != nil {
 				return entity.UserSettings{}, err
 			}
 
-			if tier != entitlement.TierPro {
-				return entity.UserSettings{}, apperror.ErrMushafThemeProRequired
+			if resolved != entitlement.TierPro {
+				// A stale client sending back the Pro theme it had before the
+				// downgrade is treated as "keep the Free default", not a new
+				// Pro request. Picking another Pro theme still fails with 422.
+				if previousProTheme == "" || *input.MushafTheme != previousProTheme {
+					return entity.UserSettings{}, apperror.ErrMushafThemeProRequired
+				}
+			} else {
+				current.MushafTheme = *input.MushafTheme
 			}
+		} else {
+			current.MushafTheme = *input.MushafTheme
 		}
-
-		current.MushafTheme = *input.MushafTheme
 	}
 
 	updated, err := s.repo.Upsert(ctx, current)
