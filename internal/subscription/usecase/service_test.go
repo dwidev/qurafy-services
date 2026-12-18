@@ -270,6 +270,7 @@ func newWebhookService(repo *memorySubRepo, cache *memoryCache, failUpsert bool)
 	}
 
 	svc := usecase.New(repo, &fakeTxBeginner{repo: repo}, cache).WithLogger(discardLogger())
+	svc.WithLegacyWebhookPayloadUserID(true)
 	svc.WithTxFactory(func(txn database.Tx) subscriptionrepo.SubscriptionTx {
 		fake, _ := txn.(*fakeTx)
 
@@ -1748,4 +1749,34 @@ func (m *memorySubRepo) CountActiveSupportContributions(_ context.Context, userI
 		}
 	}
 	return count, nil
+}
+
+func TestProcessWebhookEvent_IgnoresPayloadUserIDByDefault(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 10, 2, 8, 0, 0, 0, time.UTC)
+	future := now.Add(30 * 24 * time.Hour)
+	repo := newMemorySubRepo()
+	cache := newMemoryCache()
+	svc := usecase.New(repo, &fakeTxBeginner{repo: repo}, cache).WithLogger(discardLogger())
+	svc.WithTxFactory(func(txn database.Tx) subscriptionrepo.SubscriptionTx {
+		fake, _ := txn.(*fakeTx)
+		return &txSubscriptionWriter{tx: fake, repo: repo}
+	})
+
+	claimedUser := "attacker-controlled-user"
+	subID := "sub-not-in-ledger"
+	payload, _ := json.Marshal(usecase.WebhookPayload{
+		ProviderSubID: &subID,
+		UserID:        &claimedUser,
+		ExpiresAt:     &future,
+	})
+	if err := svc.ProcessWebhookEvent(ctx, "play_store", "evt-no-fallback", "purchase", payload); err != nil {
+		t.Fatalf("ProcessWebhookEvent: %v", err)
+	}
+	if len(repo.upsertCalled) != 0 {
+		t.Fatalf("payload userId created entitlement for %q: %+v", claimedUser, repo.Upserted())
+	}
+	if event, ok := repo.events["evt-no-fallback"]; ok && event.UserID != "" {
+		t.Errorf("event userId = %q, want empty without ledger match", event.UserID)
+	}
 }

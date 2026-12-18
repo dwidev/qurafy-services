@@ -1,7 +1,9 @@
 services:
   nginx:
-    image: nginx:alpine
+    image: nginx:1.27.5-alpine
     container_name: qurafy-nginx
+    security_opt:
+      - no-new-privileges:true
     volumes:
       # Dibuat dari runbook (docs/ops/produksi.md), tidak ikut repo
       # karena berisi domain dan path sertifikat produksi.
@@ -26,6 +28,10 @@ services:
   api:
     image: ghcr.io/dwidev/qurafy-services:${IMAGE_TAG}
     container_name: qurafy-api
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     environment:
       - PORT=${PORT}
       - APP_VERSION=${APP_VERSION}
@@ -40,6 +46,7 @@ services:
       - SHUTDOWN_TIMEOUT=${SHUTDOWN_TIMEOUT}
       - BASIC_AUTH_USER=${BASIC_AUTH_USER}
       - BASIC_AUTH_PASSWORD=${BASIC_AUTH_PASSWORD}
+      - TRUSTED_PROXIES=${TRUSTED_PROXIES:-}
       - FIREBASE_PROJECT_ID=${FIREBASE_PROJECT_ID}
       - GOOGLE_APPLICATION_CREDENTIALS=${GOOGLE_APPLICATION_CREDENTIALS}
       - QURAN_API_BASE_URL=${QURAN_API_BASE_URL}
@@ -112,6 +119,10 @@ services:
   quran-sync:
     image: ghcr.io/dwidev/qurafy-services:${IMAGE_TAG}
     container_name: qurafy-quran-sync
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     command:
       [
         "./qurafy-quran-sync",
@@ -155,8 +166,10 @@ services:
         max-file: "5"
 
   db:
-    image: postgres:18-alpine
+    image: postgres:18.7-alpine
     container_name: qurafy-postgres
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
     # Diteruskan ke `postgres` sebagai flag -c. Tanpa ini Postgres memakai
     # default 128MB shared_buffers dan 100 max_connections.
@@ -193,8 +206,10 @@ services:
         max-file: "5"
 
   redis:
-    image: redis:7-alpine
+    image: redis:7.4.6-alpine
     container_name: qurafy-redis
+    security_opt:
+      - no-new-privileges:true
     command:
       - redis-server
       - --maxmemory

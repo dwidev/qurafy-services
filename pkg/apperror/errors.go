@@ -181,6 +181,7 @@ var (
 	// ErrPurchaseAlreadyLinked refuses to move a store purchase to another
 	// account: the entitlement stays with the reader who bought it.
 	ErrPurchaseAlreadyLinked       = New("PURCHASE_ALREADY_LINKED", "purchase is already linked to another account", 409)
+	ErrPurchaseAccountMismatch     = New("PURCHASE_ACCOUNT_MISMATCH", "purchase belongs to a different account", 409)
 	ErrPurchaseProviderUnavailable = New("PURCHASE_PROVIDER_UNAVAILABLE", "purchase provider is not available", 503)
 )
 

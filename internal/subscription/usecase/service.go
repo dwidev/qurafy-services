@@ -37,6 +37,9 @@ type Service struct {
 	// notifySandbox forwards sandbox purchases too. It is false in production:
 	// a sandbox renewal is noise on a real reader's phone.
 	notifySandbox bool
+	// allowPayloadUserID re-enables the legacy dev-only webhook fallback that
+	// trusts payload.userId when the ledger has no row. Production leaves false.
+	allowPayloadUserID bool
 }
 
 func New(
@@ -123,6 +126,14 @@ func (s *Service) WithEntitlementNotifier(notifier EntitlementNotifier) *Service
 // for UAT, where the only purchases are test purchases.
 func (s *Service) WithSandboxNotifications(enabled bool) *Service {
 	s.notifySandbox = enabled
+
+	return s
+}
+
+// WithLegacyWebhookPayloadUserID re-enables the dev-only fallback that trusts a
+// userId field in a signed webhook payload. It must stay false outside dev.
+func (s *Service) WithLegacyWebhookPayloadUserID(enabled bool) *Service {
+	s.allowPayloadUserID = enabled
 
 	return s
 }
@@ -1098,11 +1109,10 @@ func (s *Service) resolveWebhookUser(ctx context.Context, provider entity.Provid
 		}
 	}
 
-	// SEC-WHK-1 fallback: an operator-granted Pro legitimately carries a userId
-	// in a signed dev payload, and there is no store row yet. Accept it only as a
-	// last resort, and never for a real store provider the ledger knows nothing
-	// about.
-	if payload.UserID != nil && strings.TrimSpace(*payload.UserID) != "" {
+	// SEC-WHK-1 fallback: a signed dev payload may carry a userId when the
+	// ledger has no row yet. It is disabled by default and only re-enabled by
+	// the explicit dev flag; real deployments resolve the owner from the ledger.
+	if s.allowPayloadUserID && payload.UserID != nil && strings.TrimSpace(*payload.UserID) != "" {
 		return strings.TrimSpace(*payload.UserID), nil
 	}
 

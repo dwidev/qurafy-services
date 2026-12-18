@@ -51,6 +51,7 @@ func TestRequestLogger_IncludesUserIDAfterAuth(t *testing.T) {
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer:    "qurafy",
 			Subject:   "user-42",
+			Audience:  jwt.ClaimStrings{"qurafy-api"},
 			ID:        "token-1",
 			IssuedAt:  jwt.NewNumericDate(time.Now()),
 			ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Minute)),

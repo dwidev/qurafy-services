@@ -73,6 +73,18 @@ func (s *Service) VerifyPurchase(ctx context.Context, userID string, input Verif
 		return freeEntitlements(), apperror.WithMessage(apperror.ErrPurchaseProductUnknown, "verified product does not match the requested product")
 	}
 
+	// The store-bound account id (Play obfuscatedExternalAccountId / Apple
+	// appAccountToken) must name the reader verifying the purchase. A receipt
+	// that carries another account's binding is refused before it can award an
+	// entitlement; old purchases with no binding keep the ledger guard below.
+	if err := verifyAccountBinding(userID, provider, receipt.AccountID); err != nil {
+		s.logger.WarnContext(ctx, "purchase verification rejected: store account binding does not match",
+			"provider", provider,
+			"user_id", userID,
+		)
+		return freeEntitlements(), err
+	}
+
 	// Dukungan Qurafy is a consumable one-time purchase: it must never touch the
 	// subscription ledger or the tier.
 	if entity.IsSupportProduct(productID) {
@@ -462,4 +474,29 @@ func (s *Service) expireLinkedSubscription(
 
 	_, err = stx.UpsertByProviderSubID(ctx, old)
 	return err
+}
+
+// verifyAccountBinding compares the store-bound account id with the SHA-256
+// prefix the app sends at purchase time (Play obfuscatedAccountId, and the UUID
+// form of the same 32 hex chars for Apple appAccountToken). An empty store value
+// means an older purchase without binding and is left to the ledger guard.
+func verifyAccountBinding(userID, provider, storeAccountID string) error {
+	trimmed := strings.TrimSpace(storeAccountID)
+	if trimmed == "" {
+		return nil
+	}
+	if normalizeAccountID(trimmed) != expectedAccountID(userID) {
+		return apperror.ErrPurchaseAccountMismatch
+	}
+	return nil
+}
+
+func expectedAccountID(userID string) string {
+	sum := sha256.Sum256([]byte(userID))
+	return hex.EncodeToString(sum[:])[:32]
+}
+
+func normalizeAccountID(value string) string {
+	normalized := strings.ToLower(strings.TrimSpace(value))
+	return strings.ReplaceAll(normalized, "-", "")
 }

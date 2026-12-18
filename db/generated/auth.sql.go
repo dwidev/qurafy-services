@@ -12,8 +12,8 @@ import (
 )
 
 const createRefreshToken = `-- name: CreateRefreshToken :exec
-INSERT INTO refresh_tokens (id, user_id, token_hash, expires_at)
-VALUES ($1, $2, $3, $4)
+INSERT INTO refresh_tokens (id, user_id, token_hash, expires_at, family_id)
+VALUES ($1, $2, $3, $4, $5)
 `
 
 type CreateRefreshTokenParams struct {
@@ -21,6 +21,7 @@ type CreateRefreshTokenParams struct {
 	UserID    pgtype.UUID
 	TokenHash string
 	ExpiresAt pgtype.Timestamptz
+	FamilyID  pgtype.UUID
 }
 
 func (q *Queries) CreateRefreshToken(ctx context.Context, arg CreateRefreshTokenParams) error {
@@ -29,6 +30,7 @@ func (q *Queries) CreateRefreshToken(ctx context.Context, arg CreateRefreshToken
 		arg.UserID,
 		arg.TokenHash,
 		arg.ExpiresAt,
+		arg.FamilyID,
 	)
 	return err
 }
@@ -82,7 +84,7 @@ func (q *Queries) DeleteUserByID(ctx context.Context, id pgtype.UUID) (int64, er
 }
 
 const findRefreshTokenByIDForUpdate = `-- name: FindRefreshTokenByIDForUpdate :one
-SELECT id, user_id, token_hash, expires_at, revoked_at, created_at
+SELECT id, user_id, token_hash, expires_at, revoked_at, family_id, created_at
 FROM refresh_tokens WHERE id = $1 FOR UPDATE
 `
 
@@ -95,13 +97,14 @@ func (q *Queries) FindRefreshTokenByIDForUpdate(ctx context.Context, id pgtype.U
 		&i.TokenHash,
 		&i.ExpiresAt,
 		&i.RevokedAt,
+		&i.FamilyID,
 		&i.CreatedAt,
 	)
 	return i, err
 }
 
 const findRefreshTokenForUpdate = `-- name: FindRefreshTokenForUpdate :one
-SELECT id, user_id, token_hash, expires_at, revoked_at, created_at
+SELECT id, user_id, token_hash, expires_at, revoked_at, family_id, created_at
 FROM refresh_tokens WHERE token_hash = $1 FOR UPDATE
 `
 
@@ -114,6 +117,7 @@ func (q *Queries) FindRefreshTokenForUpdate(ctx context.Context, tokenHash strin
 		&i.TokenHash,
 		&i.ExpiresAt,
 		&i.RevokedAt,
+		&i.FamilyID,
 		&i.CreatedAt,
 	)
 	return i, err
@@ -167,5 +171,43 @@ UPDATE refresh_tokens SET revoked_at = now() WHERE id = $1 AND revoked_at IS NUL
 
 func (q *Queries) RevokeRefreshToken(ctx context.Context, id pgtype.UUID) error {
 	_, err := q.db.Exec(ctx, revokeRefreshToken, id)
+	return err
+}
+
+const revokeRefreshTokenByUserAndHash = `-- name: RevokeRefreshTokenByUserAndHash :exec
+UPDATE refresh_tokens
+SET revoked_at = now()
+WHERE token_hash = $1 AND user_id = $2 AND revoked_at IS NULL
+`
+
+type RevokeRefreshTokenByUserAndHashParams struct {
+	TokenHash string
+	UserID    pgtype.UUID
+}
+
+func (q *Queries) RevokeRefreshTokenByUserAndHash(ctx context.Context, arg RevokeRefreshTokenByUserAndHashParams) error {
+	_, err := q.db.Exec(ctx, revokeRefreshTokenByUserAndHash, arg.TokenHash, arg.UserID)
+	return err
+}
+
+const revokeRefreshTokenFamily = `-- name: RevokeRefreshTokenFamily :exec
+UPDATE refresh_tokens
+SET revoked_at = now()
+WHERE family_id = $1 AND revoked_at IS NULL
+`
+
+func (q *Queries) RevokeRefreshTokenFamily(ctx context.Context, familyID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, revokeRefreshTokenFamily, familyID)
+	return err
+}
+
+const revokeRefreshTokensByUserID = `-- name: RevokeRefreshTokensByUserID :exec
+UPDATE refresh_tokens
+SET revoked_at = now()
+WHERE user_id = $1 AND revoked_at IS NULL
+`
+
+func (q *Queries) RevokeRefreshTokensByUserID(ctx context.Context, userID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, revokeRefreshTokensByUserID, userID)
 	return err
 }

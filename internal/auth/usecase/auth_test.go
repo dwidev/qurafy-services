@@ -6,7 +6,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
+
 	"qurafy-services/internal/auth/entity"
+	authrepo "qurafy-services/internal/auth/repository"
+	"qurafy-services/pkg/apperror"
 )
 
 type mockUserRepo struct {
@@ -45,10 +49,12 @@ func (m *mockUserRepo) DeleteByID(ctx context.Context, id string) error {
 }
 
 type mockAuthRepo struct {
-	createFn        func(ctx context.Context, token entity.RefreshToken) error
-	findForUpdateFn func(ctx context.Context, hash string) (entity.RefreshToken, error)
-	rotateFn        func(ctx context.Context, oldID string, next entity.RefreshToken) error
-	revokeFn        func(ctx context.Context, hash string) error
+	createFn           func(ctx context.Context, token entity.RefreshToken) error
+	findForUpdateFn    func(ctx context.Context, hash string) (entity.RefreshToken, error)
+	rotateFn           func(ctx context.Context, oldID string, next entity.RefreshToken) error
+	revokeFn           func(ctx context.Context, userID, hash string) error
+	revokeAllForUserFn func(ctx context.Context, userID string) error
+	revokeFamilyFn     func(ctx context.Context, familyID string) error
 }
 
 func (m *mockAuthRepo) Create(ctx context.Context, token entity.RefreshToken) error {
@@ -72,9 +78,23 @@ func (m *mockAuthRepo) Rotate(ctx context.Context, oldID string, next entity.Ref
 	return nil
 }
 
-func (m *mockAuthRepo) Revoke(ctx context.Context, hash string) error {
+func (m *mockAuthRepo) Revoke(ctx context.Context, userID, hash string) error {
 	if m.revokeFn != nil {
-		return m.revokeFn(ctx, hash)
+		return m.revokeFn(ctx, userID, hash)
+	}
+	return nil
+}
+
+func (m *mockAuthRepo) RevokeAllForUser(ctx context.Context, userID string) error {
+	if m.revokeAllForUserFn != nil {
+		return m.revokeAllForUserFn(ctx, userID)
+	}
+	return nil
+}
+
+func (m *mockAuthRepo) RevokeFamily(ctx context.Context, familyID string) error {
+	if m.revokeFamilyFn != nil {
+		return m.revokeFamilyFn(ctx, familyID)
 	}
 	return nil
 }
@@ -206,7 +226,7 @@ func TestLogout_BlacklistsAccessToken(t *testing.T) {
 	redisStore := newMockRedis()
 	var revokedHash string
 	authRepo := &mockAuthRepo{
-		revokeFn: func(ctx context.Context, hash string) error {
+		revokeFn: func(ctx context.Context, userID, hash string) error {
 			revokedHash = hash
 			return nil
 		},
@@ -286,4 +306,128 @@ func (m *mockRedisStore) Del(ctx context.Context, keys ...string) error {
 
 func (m *mockRedisStore) DelPattern(ctx context.Context, pattern string) error {
 	return nil
+}
+
+func TestParseAccessToken_RequiresIssuerAndAudience(t *testing.T) {
+	secret := "0123456789abcdef0123456789abcdef"
+	svc := New(&mockUserRepo{}, &mockAuthRepo{}, nil, newMockRedis(), secret, 15*time.Minute, 30*24*time.Hour)
+
+	pair, _, err := svc.issueWithRefresh(context.Background(), entity.User{ID: "user-1", Email: "u@example.com"})
+	if err != nil {
+		t.Fatalf("issue: %v", err)
+	}
+	claims, err := svc.ParseAccessToken(context.Background(), pair.AccessToken)
+	if err != nil {
+		t.Fatalf("parse valid token: %v", err)
+	}
+	if claims.UserID != "user-1" {
+		t.Errorf("user = %q", claims.UserID)
+	}
+
+	noAudience, _ := jwt.NewWithClaims(jwt.SigningMethodHS256, Claims{
+		UserID: "user-1",
+		RegisteredClaims: jwt.RegisteredClaims{
+			Issuer:    "qurafy",
+			Subject:   "user-1",
+			ID:        "token-no-aud",
+			IssuedAt:  jwt.NewNumericDate(time.Now()),
+			ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Minute)),
+		},
+	}).SignedString([]byte(secret))
+	if _, err := svc.ParseAccessToken(context.Background(), noAudience); err == nil || apperror.As(err).Code != "INVALID_ACCESS_TOKEN" {
+		t.Errorf("token without audience error = %v, want INVALID_ACCESS_TOKEN", err)
+	}
+
+	wrongIssuer, _ := jwt.NewWithClaims(jwt.SigningMethodHS256, Claims{
+		UserID: "user-1",
+		RegisteredClaims: jwt.RegisteredClaims{
+			Issuer:    "someone-else",
+			Subject:   "user-1",
+			Audience:  jwt.ClaimStrings{jwtAudience},
+			ID:        "token-wrong-iss",
+			IssuedAt:  jwt.NewNumericDate(time.Now()),
+			ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Minute)),
+		},
+	}).SignedString([]byte(secret))
+	if _, err := svc.ParseAccessToken(context.Background(), wrongIssuer); err == nil || apperror.As(err).Code != "INVALID_ACCESS_TOKEN" {
+		t.Errorf("token with wrong issuer error = %v, want INVALID_ACCESS_TOKEN", err)
+	}
+}
+
+func TestLogout_WithoutRefreshTokenRevokesAllForUser(t *testing.T) {
+	var revokedUser string
+	authRepo := &mockAuthRepo{
+		revokeAllForUserFn: func(_ context.Context, userID string) error {
+			revokedUser = userID
+			return nil
+		},
+	}
+	svc := New(&mockUserRepo{}, authRepo, nil, newMockRedis(), "0123456789abcdef0123456789abcdef", 15*time.Minute, 30*24*time.Hour)
+	pair, _, err := svc.issueWithRefresh(context.Background(), entity.User{ID: "user-1", Email: "u@example.com"})
+	if err != nil {
+		t.Fatalf("issue: %v", err)
+	}
+	if err := svc.Logout(context.Background(), "user-1", "", pair.AccessToken); err != nil {
+		t.Fatalf("logout: %v", err)
+	}
+	if revokedUser != "user-1" {
+		t.Errorf("revoke-all user = %q, want user-1", revokedUser)
+	}
+}
+
+func TestRefresh_RevokedTokenReuseRevokesFamilyAndReturns401(t *testing.T) {
+	revokedAt := time.Now().Add(-time.Minute)
+	var revokedFamily string
+	authRepo := &mockAuthRepo{
+		findForUpdateFn: func(context.Context, string) (entity.RefreshToken, error) {
+			return entity.RefreshToken{
+				ID: "rt-old", UserID: "user-1", FamilyID: "family-1",
+				ExpiresAt: time.Now().Add(time.Hour), RevokedAt: &revokedAt,
+			}, nil
+		},
+		revokeFamilyFn: func(_ context.Context, familyID string) error {
+			revokedFamily = familyID
+			return nil
+		},
+	}
+	svc := New(&mockUserRepo{}, authRepo, nil, newMockRedis(), "0123456789abcdef0123456789abcdef", 15*time.Minute, 30*24*time.Hour)
+	_, err := svc.Refresh(context.Background(), "raw")
+	if err == nil || apperror.As(err).Code != "INVALID_REFRESH_TOKEN" {
+		t.Fatalf("err = %v, want INVALID_REFRESH_TOKEN", err)
+	}
+	if revokedFamily != "family-1" {
+		t.Errorf("revoked family = %q, want family-1", revokedFamily)
+	}
+}
+
+func TestRefresh_RaceRotateMapsTo401AndRevokesFamily(t *testing.T) {
+	var revokedFamily string
+	userRepo := &mockUserRepo{
+		findByIDFn: func(context.Context, string) (entity.User, error) {
+			return entity.User{ID: "user-1", Email: "u@example.com"}, nil
+		},
+	}
+	authRepo := &mockAuthRepo{
+		findForUpdateFn: func(context.Context, string) (entity.RefreshToken, error) {
+			return entity.RefreshToken{
+				ID: "rt-active", UserID: "user-1", FamilyID: "family-2",
+				ExpiresAt: time.Now().Add(time.Hour),
+			}, nil
+		},
+		rotateFn: func(context.Context, string, entity.RefreshToken) error {
+			return authrepo.ErrRefreshTokenInactive
+		},
+		revokeFamilyFn: func(_ context.Context, familyID string) error {
+			revokedFamily = familyID
+			return nil
+		},
+	}
+	svc := New(userRepo, authRepo, nil, newMockRedis(), "0123456789abcdef0123456789abcdef", 15*time.Minute, 30*24*time.Hour)
+	_, err := svc.Refresh(context.Background(), "raw")
+	if err == nil || apperror.As(err).Code != "INVALID_REFRESH_TOKEN" {
+		t.Fatalf("err = %v, want INVALID_REFRESH_TOKEN", err)
+	}
+	if revokedFamily != "family-2" {
+		t.Errorf("revoked family = %q, want family-2", revokedFamily)
+	}
 }

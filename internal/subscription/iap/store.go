@@ -86,6 +86,10 @@ type Receipt struct {
 	// failed, but the purchase is real and must be recorded so the reader is
 	// not charged for nothing. The next verify/RTDN retries it.
 	AckPending bool
+	// AccountID is the store-bound account identifier from the receipt:
+	// Play's obfuscatedExternalAccountId or Apple's appAccountToken. Empty on
+	// purchases made before the client started binding the account.
+	AccountID string
 	// OneTime marks a purchase that is bought once and never renews. It has no
 	// expiry, so the entitlement is Pro without an end date.
 	OneTime bool

@@ -34,6 +34,7 @@ type RefreshToken struct {
 	ID        string
 	UserID    string
 	Hash      string
+	FamilyID  string
 	ExpiresAt time.Time
 	RevokedAt *time.Time
 }

@@ -431,6 +431,7 @@ type RefreshToken struct {
 	TokenHash string
 	ExpiresAt pgtype.Timestamptz
 	RevokedAt pgtype.Timestamptz
+	FamilyID  pgtype.UUID
 	CreatedAt pgtype.Timestamptz
 }
 
