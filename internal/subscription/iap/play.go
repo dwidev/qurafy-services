@@ -80,7 +80,10 @@ type playSubscriptionV2 struct {
 	StartTime           string    `json:"startTime"`
 	LinkedPurchaseToken string    `json:"linkedPurchaseToken"`
 	TestPurchase        *struct{} `json:"testPurchase"`
-	LineItems           []struct {
+	ExternalAccountIDs  *struct {
+		ObfuscatedExternalAccountID string `json:"obfuscatedExternalAccountId"`
+	} `json:"externalAccountIdentifiers"`
+	LineItems []struct {
 		ProductID        string `json:"productId"`
 		ExpiryTime       string `json:"expiryTime"`
 		AutoRenewingPlan *struct {
@@ -162,6 +165,7 @@ func (c *PlayClient) VerifyReceipt(ctx context.Context, query ReceiptQuery) (Rec
 		LinkedPurchaseToken:   strings.TrimSpace(payload.LinkedPurchaseToken),
 		AckPending:            ackPending,
 		TrialPeriod:           payload.onTrialPeriod(),
+		AccountID:             playAccountID(payload.ExternalAccountIDs),
 	}, nil
 }
 
@@ -172,6 +176,7 @@ type playProductPurchase struct {
 	AcknowledgementState int    `json:"acknowledgementState"`
 	OrderID              string `json:"orderId"`
 	PurchaseTimeMillis   string `json:"purchaseTimeMillis"`
+	ObfuscatedAccountID  string `json:"obfuscatedExternalAccountId"`
 	// PurchaseType is only set outside the standard purchase flow: 0 test,
 	// 1 promo, 2 rewarded. Absent means a normal purchase.
 	PurchaseType *int `json:"purchaseType"`
@@ -230,6 +235,7 @@ func (c *PlayClient) verifyOneTimeProduct(ctx context.Context, query ReceiptQuer
 		State:         state,
 		AckPending:    ackPending,
 		OneTime:       true,
+		AccountID:     strings.TrimSpace(payload.ObfuscatedAccountID),
 	}, nil
 }
 
@@ -446,4 +452,13 @@ func (c *PlayClient) getJSON(ctx context.Context, endpoint string, target any) e
 	}
 
 	return nil
+}
+
+func playAccountID(external *struct {
+	ObfuscatedExternalAccountID string `json:"obfuscatedExternalAccountId"`
+}) string {
+	if external == nil {
+		return ""
+	}
+	return strings.TrimSpace(external.ObfuscatedExternalAccountID)
 }

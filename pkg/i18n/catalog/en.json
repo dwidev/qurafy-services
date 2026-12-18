@@ -144,5 +144,6 @@
   "haid.pause.reminder.title": "Your haid day",
   "haid.pause.reminder.body": "Haid Pause is active. Open the Haid Pause page when ready to resume your khatam plan and choose a schedule adjustment.",
   "error.HAID_PLAN_CHOICE_REQUIRED": "choose a plan adjustment when finishing haid: keep or shift",
-  "error.HAID_PLAN_CHOICE_INVALID": "plan adjustment must be keep or shift"
+  "error.HAID_PLAN_CHOICE_INVALID": "plan adjustment must be keep or shift",
+  "error.PURCHASE_ACCOUNT_MISMATCH": "this purchase is bound to a different account"
 }

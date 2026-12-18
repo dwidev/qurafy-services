@@ -2,6 +2,8 @@ package usecase_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"net/http"
 	"strings"
@@ -1026,4 +1028,43 @@ func TestVerifyPurchase_OwnerCanVerifyAgain(t *testing.T) {
 
 func (f *pendingAwarder) RevokeSpecial(_ context.Context, userID, code string) (bool, error) {
 	return false, nil
+}
+
+func TestVerifyPurchase_StoreAccountBinding(t *testing.T) {
+	hash := sha256.Sum256([]byte(verifyUserID))
+	matching := hex.EncodeToString(hash[:])[:32]
+	uuidForm := matching[0:8] + "-" + matching[8:12] + "-" + matching[12:16] + "-" + matching[16:20] + "-" + matching[20:32]
+
+	cases := []struct {
+		name      string
+		accountID string
+		wantCode  string
+	}{
+		{name: "missing binding is allowed for old purchases", accountID: "", wantCode: ""},
+		{name: "matching play hash passes", accountID: matching, wantCode: ""},
+		{name: "matching apple uuid passes", accountID: uuidForm, wantCode: ""},
+		{name: "mismatched account is rejected", accountID: "someone-else-hash", wantCode: "PURCHASE_ACCOUNT_MISMATCH"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := newMemorySubRepo()
+			receipt := activeReceipt()
+			receipt.AccountID = tc.accountID
+			client := &fakeStoreClient{receipt: receipt}
+			svc := newVerifyService(repo, client, "play_store")
+
+			_, err := svc.VerifyPurchase(context.Background(), verifyUserID, usecase.VerifyPurchaseInput{
+				Provider: "play_store", ProductID: entity.PlayProductMonthly, PurchaseToken: "token-001",
+			})
+			if tc.wantCode == "" && err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if tc.wantCode != "" && errorCode(err) != tc.wantCode {
+				t.Fatalf("code = %q, want %q", errorCode(err), tc.wantCode)
+			}
+			if tc.wantCode != "" && len(repo.Upserted()) != 0 {
+				t.Fatal("mismatched account must not write a subscription")
+			}
+		})
+	}
 }

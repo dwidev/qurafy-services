@@ -68,7 +68,10 @@ type Dependencies struct {
 	// display code is short (6 chars, 30 bits), so brute-forcing it must be
 	// throttled far below the general limit.
 	JoinRateLimiter func(http.Handler) http.Handler
-	BasicAuth       func(http.Handler) http.Handler
+	// BasicAuthLimiter runs before BasicAuth on every /api/v1 request so bad
+	// app credentials cannot be brute-forced without a ceiling.
+	BasicAuthLimiter func(http.Handler) http.Handler
+	BasicAuth        func(http.Handler) http.Handler
 }
 
 func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
@@ -127,6 +130,9 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 		Post("/api/v1/subscriptions/webhook/{provider}", dependencies.Subscriptions.Webhook)
 
 	router.Route("/api/v1", func(api chi.Router) {
+		if dependencies.BasicAuthLimiter != nil {
+			api.Use(dependencies.BasicAuthLimiter)
+		}
 		api.Use(dependencies.BasicAuth)
 
 		api.Route("/auth", func(auth chi.Router) {

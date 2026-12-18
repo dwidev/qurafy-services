@@ -18,9 +18,11 @@ func (s *Service) Logout(ctx context.Context, userID, refreshRaw, accessRaw stri
 	}
 
 	if refreshRaw != "" {
-		if err := s.refresh.Revoke(ctx, hashToken(refreshRaw)); err != nil {
+		if err := s.refresh.Revoke(ctx, userID, hashToken(refreshRaw)); err != nil {
 			return apperror.Wrap(apperror.ErrLogoutFailed, err)
 		}
+	} else if err := s.refresh.RevokeAllForUser(ctx, userID); err != nil {
+		return apperror.Wrap(apperror.ErrLogoutFailed, err)
 	}
 
 	remaining := time.Until(claims.ExpiresAt.Time)

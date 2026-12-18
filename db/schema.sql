@@ -15,6 +15,7 @@ CREATE TABLE refresh_tokens (
     token_hash TEXT NOT NULL UNIQUE,
     expires_at TIMESTAMPTZ NOT NULL,
     revoked_at TIMESTAMPTZ,
+    family_id UUID NOT NULL,
     created_at TIMESTAMPTZ NOT NULL
 );
 

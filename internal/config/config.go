@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"sort"
@@ -20,6 +21,7 @@ import (
 // job that spun on a 300-nanosecond timer. Both looked like bugs somewhere else.
 // Failing at startup with the missing key named is cheaper than either.
 type Config struct {
+	AppEnv            string
 	AppVersion        string
 	Port              string
 	DatabaseURL       string
@@ -31,6 +33,9 @@ type Config struct {
 	RefreshTokenTTL   time.Duration
 	BasicAuthUser     string
 	BasicAuthPassword string
+	// TrustedProxies are the CIDRs whose X-Forwarded-* headers are trusted for
+	// client-IP rate limiting. Defaults to loopback and private/Docker networks.
+	TrustedProxies []string
 
 	ReminderEnabled         bool
 	ReminderTickInterval    time.Duration
@@ -86,6 +91,11 @@ type Config struct {
 	// sandbox renewal never reaches a real reader.
 	IAPNotifySandbox bool
 
+	// AllowWebhookPayloadUserID re-enables the legacy dev-only fallback that
+	// trusts a userId field in a signed webhook payload when the ledger has no
+	// row yet. It is forced off outside APP_ENV=dev.
+	AllowWebhookPayloadUserID bool
+
 	// Quran Foundation Content Sync. Konten Quran hanya masuk database lewat
 	// Content Sync, tidak lewat endpoint reguler.
 	//
@@ -117,6 +127,8 @@ func Load() (Config, error) {
 	redisURL, err := requireEnv("REDIS_URL")
 	problems = collect(problems, err)
 
+	appEnv := optionalEnv("APP_ENV")
+
 	jwtSecret, err := requireEnv("JWT_SECRET")
 	problems = collect(problems, err)
 
@@ -127,6 +139,13 @@ func Load() (Config, error) {
 	problems = collect(problems, err)
 
 	basicAuthPassword, err := requireEnv("BASIC_AUTH_PASSWORD")
+	problems = collect(problems, err)
+
+	trustedProxiesRaw := optionalEnv("TRUSTED_PROXIES")
+	if trustedProxiesRaw == "" {
+		trustedProxiesRaw = defaultTrustedProxies
+	}
+	trustedProxies, err := parseTrustedProxies(trustedProxiesRaw)
 	problems = collect(problems, err)
 
 	shutdownTimeout, err := requireSeconds("SHUTDOWN_TIMEOUT")
@@ -185,6 +204,8 @@ func Load() (Config, error) {
 	appleRootCAsPEM := optionalEnv("APPLE_ROOT_CA_PEM")
 	iapAllowHMAC := optionalBool("IAP_ALLOW_HMAC")
 	iapNotifySandbox := optionalBool("IAP_NOTIFY_SANDBOX")
+	allowWebhookPayloadUserIDRequested := optionalBool("IAP_ALLOW_PAYLOAD_USER_ID")
+	allowWebhookPayloadUserID := allowWebhookPayloadUserIDRequested && isDevEnv(appEnv)
 
 	// Quran Foundation Content Sync.
 	//
@@ -222,6 +243,11 @@ func Load() (Config, error) {
 	// startup rather than at 03:00.
 	problems = collect(problems, validateReminderWindow(reminderTick, reminderCatchUp))
 
+	// Weak or placeholder auth secrets must never start a real deployment. A
+	// local dev environment may bypass this only with APP_ENV=dev.
+	problems = collect(problems, validateAuthSecrets(appEnv, jwtSecret, basicAuthPassword))
+	problems = collect(problems, validateDevOnlyFlags(appEnv, allowWebhookPayloadUserIDRequested))
+
 	// A provider named as required with no secret would start the process and
 	// then reject every notification from it, which looks like the store being
 	// down. Fail at startup with the missing secret named.
@@ -253,6 +279,7 @@ func Load() (Config, error) {
 	}
 
 	return Config{
+		AppEnv:            appEnv,
 		AppVersion:        appVersion,
 		Port:              port,
 		DatabaseURL:       databaseURL,
@@ -264,6 +291,7 @@ func Load() (Config, error) {
 		RefreshTokenTTL:   refreshTTL,
 		BasicAuthUser:     basicAuthUser,
 		BasicAuthPassword: basicAuthPassword,
+		TrustedProxies:    trustedProxies,
 
 		ReminderEnabled:         reminderEnabled,
 		ReminderTickInterval:    reminderTick,
@@ -297,7 +325,8 @@ func Load() (Config, error) {
 
 		IAPAllowHMAC: iapAllowHMAC,
 
-		IAPNotifySandbox: iapNotifySandbox,
+		IAPNotifySandbox:          iapNotifySandbox,
+		AllowWebhookPayloadUserID: allowWebhookPayloadUserID,
 
 		QuranAPIBaseURL:   quranAPIBaseURL,
 		QuranAuthURL:      quranAuthURL,
@@ -722,4 +751,87 @@ func optionalSendHour(key string) (int, error) {
 	}
 
 	return hour, nil
+}
+
+const defaultTrustedProxies = "127.0.0.1/32,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+
+func isDevEnv(appEnv string) bool {
+	return strings.EqualFold(strings.TrimSpace(appEnv), "dev")
+}
+
+func parseTrustedProxies(raw string) ([]string, error) {
+	parts := strings.Split(raw, ",")
+	proxies := make([]string, 0, len(parts))
+	for _, part := range parts {
+		trimmed := strings.TrimSpace(part)
+		if trimmed == "" {
+			continue
+		}
+		if _, _, err := net.ParseCIDR(trimmed); err != nil {
+			return nil, fmt.Errorf("TRUSTED_PROXIES entry %q is not a valid CIDR", trimmed)
+		}
+		proxies = append(proxies, trimmed)
+	}
+	if len(proxies) == 0 {
+		return nil, fmt.Errorf("TRUSTED_PROXIES must contain at least one CIDR or be left unset for the safe default")
+	}
+	return proxies, nil
+}
+
+func validateAuthSecrets(appEnv, jwtSecret, basicAuthPassword string) error {
+	if isDevEnv(appEnv) {
+		return nil
+	}
+	var problems []error
+	if err := validateJWTSecret(jwtSecret); err != nil {
+		problems = append(problems, err)
+	}
+	if err := validateBasicAuthPassword(basicAuthPassword); err != nil {
+		problems = append(problems, err)
+	}
+	return errors.Join(problems...)
+}
+
+func validateJWTSecret(secret string) error {
+	value := strings.TrimSpace(secret)
+	if len(value) < 32 {
+		return fmt.Errorf("JWT_SECRET must be at least 32 characters; use `openssl rand -hex 32`")
+	}
+	if hasPlaceholderSecret(value) {
+		return fmt.Errorf("JWT_SECRET looks like a placeholder or weak example; use `openssl rand -hex 32`")
+	}
+	return nil
+}
+
+func validateBasicAuthPassword(password string) error {
+	value := strings.TrimSpace(password)
+	if len(value) < 16 {
+		return fmt.Errorf("BASIC_AUTH_PASSWORD must be at least 16 characters; use `openssl rand -hex 24`")
+	}
+	if hasPlaceholderSecret(value) {
+		return fmt.Errorf("BASIC_AUTH_PASSWORD looks like a placeholder or weak example; use `openssl rand -hex 24`")
+	}
+	return nil
+}
+
+func hasPlaceholderSecret(value string) bool {
+	lower := strings.ToLower(value)
+	markers := []string{
+		"isi_", "change-me", "changeme", "contoh", "example", "placeholder",
+		"local-development", "qurafyjwtsecret", "secret_secret", "password",
+		"qurafy_secret", "your_secret", "replace-me",
+	}
+	for _, marker := range markers {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+func validateDevOnlyFlags(appEnv string, allowPayloadUserID bool) error {
+	if allowPayloadUserID && !isDevEnv(appEnv) {
+		return fmt.Errorf("IAP_ALLOW_PAYLOAD_USER_ID is only allowed when APP_ENV=dev")
+	}
+	return nil
 }

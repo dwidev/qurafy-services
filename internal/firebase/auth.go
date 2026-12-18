@@ -3,6 +3,7 @@ package firebase
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	firebase "firebase.google.com/go/v4"
@@ -15,6 +16,7 @@ import (
 // AuthVerifier verifies Firebase ID tokens.
 type AuthVerifier struct {
 	client *auth.Client
+	logger *slog.Logger
 }
 
 // NewAuthVerifier builds the token verifier on an app created by NewApp, so the
@@ -25,7 +27,16 @@ func NewAuthVerifier(app *firebase.App) (*AuthVerifier, error) {
 		return nil, fmt.Errorf("initialize Firebase Auth client: %w", err)
 	}
 
-	return &AuthVerifier{client: client}, nil
+	return &AuthVerifier{client: client, logger: slog.Default()}, nil
+}
+
+// WithLogger swaps the logger used for internal verification diagnostics. The
+// detailed provider error is logged here, never returned to the client.
+func (v *AuthVerifier) WithLogger(logger *slog.Logger) *AuthVerifier {
+	if logger != nil {
+		v.logger = logger
+	}
+	return v
 }
 
 // DeleteUser removes the Firebase Auth record so a fresh login cannot reuse the
@@ -51,7 +62,8 @@ func (v *AuthVerifier) Verify(ctx context.Context, raw string) (entity.FirebaseI
 		if auth.IsIDTokenInvalid(err) || strings.Contains(errStr, "invalid") {
 			return entity.FirebaseIdentity{}, apperror.ErrGoogleTokenInvalid
 		}
-		return entity.FirebaseIdentity{}, apperror.WithMessage(apperror.ErrGoogleTokenInvalid, fmt.Sprintf("Google token verification failed: %v", err))
+		v.logger.WarnContext(ctx, "firebase token verification failed", "error", err)
+		return entity.FirebaseIdentity{}, apperror.ErrGoogleTokenInvalid
 	}
 
 	identity := entity.FirebaseIdentity{FirebaseUID: token.UID}
@@ -66,7 +78,8 @@ func (v *AuthVerifier) Verify(ctx context.Context, raw string) (entity.FirebaseI
 	}
 
 	if identity.FirebaseUID == "" || identity.Email == "" {
-		return entity.FirebaseIdentity{}, apperror.WithMessage(apperror.ErrGoogleTokenInvalid, "Google ID token missing email or UID claim")
+		v.logger.WarnContext(ctx, "firebase token missing required claims")
+		return entity.FirebaseIdentity{}, apperror.ErrGoogleTokenInvalid
 	}
 
 	return identity, nil

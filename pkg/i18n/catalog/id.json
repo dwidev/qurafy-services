@@ -144,5 +144,6 @@
   "haid.pause.reminder.title": "Hari haid kamu",
   "haid.pause.reminder.body": "Haid Pause aktif. Buka halaman Haid Pause saat siap untuk melanjutkan rencana khatam dan memilih penyesuaian jadwal.",
   "error.HAID_PLAN_CHOICE_REQUIRED": "pilih penyesuaian rencana saat selesai haid: keep atau shift",
-  "error.HAID_PLAN_CHOICE_INVALID": "pilihan penyesuaian harus keep atau shift"
+  "error.HAID_PLAN_CHOICE_INVALID": "pilihan penyesuaian harus keep atau shift",
+  "error.PURCHASE_ACCOUNT_MISMATCH": "pembelian ini terikat ke akun lain"
 }

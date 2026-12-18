@@ -84,6 +84,7 @@ func buildServices(ctx context.Context, cfg appconfig.Config, infra *infrastruct
 	if err != nil {
 		return nil, fmt.Errorf("firebase auth verifier: %w", err)
 	}
+	firebaseVerifier.WithLogger(logger)
 
 	// Khatam
 	khatamPlanRepo := khatamrepo.NewPlanRepository(dbPool)
@@ -98,6 +99,7 @@ func buildServices(ctx context.Context, cfg appconfig.Config, infra *infrastruct
 	subscriptionRepo := subscriptionrepo.New(dbPool)
 	subscriptionService := subscriptionusecase.New(subscriptionRepo, txBeginner, redis).WithLogger(logger)
 	subscriptionService.WithStoreClients(buildStoreClients(cfg))
+	subscriptionService.WithLegacyWebhookPayloadUserID(cfg.AllowWebhookPayloadUserID)
 	subscriptionService.WithTrophyAwarder(milestoneService)
 	tierProvider := adapter.NewSubscriptionTier(subscriptionService)
 	khatamService.WithTierProvider(tierProvider)

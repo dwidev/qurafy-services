@@ -296,3 +296,47 @@ func TestQuranEnvironment(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateAuthSecrets_RejectsWeakAndPlaceholder(t *testing.T) {
+	strongJWT := "0123456789abcdef0123456789abcdef0123456789abcdef"
+	strongBasic := "abcdef0123456789abcdef"
+
+	cases := []struct {
+		name    string
+		appEnv  string
+		jwt     string
+		basic   string
+		wantErr bool
+	}{
+		{name: "strong production secrets pass", appEnv: "production", jwt: strongJWT, basic: strongBasic},
+		{name: "dev bypasses weak local example", appEnv: "dev", jwt: "local-development-secret-change-me", basic: "secret_secret"},
+		{name: "non-dev weak jwt rejected", appEnv: "uat", jwt: "short", basic: strongBasic, wantErr: true},
+		{name: "placeholder jwt rejected", appEnv: "production", jwt: "ISI_HASIL_OPENSSL_RAND_HEX_32_xxxxxxxxxxxxxxxx", basic: strongBasic, wantErr: true},
+		{name: "weak basic password rejected", appEnv: "production", jwt: strongJWT, basic: "short", wantErr: true},
+		{name: "placeholder basic password rejected", appEnv: "production", jwt: strongJWT, basic: "ISI_PASSWORD_BASIC_AUTH", wantErr: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := validateAuthSecrets(tc.appEnv, tc.jwt, tc.basic)
+			if tc.wantErr && err == nil {
+				t.Fatal("expected error")
+			}
+			if !tc.wantErr && err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+		})
+	}
+}
+
+func TestParseTrustedProxies(t *testing.T) {
+	proxies, err := parseTrustedProxies("127.0.0.1/32, 172.16.0.0/12")
+	if err != nil || len(proxies) != 2 {
+		t.Fatalf("parse valid = %v err=%v", proxies, err)
+	}
+	if _, err := parseTrustedProxies("not-a-cidr"); err == nil {
+		t.Fatal("expected invalid CIDR error")
+	}
+	if _, err := parseTrustedProxies(" , "); err == nil {
+		t.Fatal("expected empty list error")
+	}
+}
