@@ -210,6 +210,14 @@ WHERE ps.plan_id = $1
       SELECT 1 FROM plan_pauses pp
       WHERE pp.plan_id = ps.plan_id
         AND ps.scheduled_date BETWEEN pp.start_date AND pp.end_date
+  )
+  AND NOT EXISTS (
+      SELECT 1
+      FROM menstrual_cycles mc
+      JOIN khatam_plans kp ON kp.id = ps.plan_id
+      WHERE kp.user_id = mc.user_id
+        AND mc.ended_on IS NULL
+        AND ps.scheduled_date >= mc.started_on
   );
 
 -- name: CountMissedSchedulesSinceDate :one
@@ -706,3 +714,19 @@ LEFT JOIN reading_sessions rs ON rs.schedule_id = ps.id
 WHERE kp.user_id = ANY($1::uuid[]) AND kp.status = 'active'
 GROUP BY kp.user_id, kp.id;
 
+-- name: FindOpenMenstrualCycleStartByPlanID :one
+SELECT mc.started_on
+FROM menstrual_cycles mc
+JOIN khatam_plans kp ON kp.user_id = mc.user_id
+WHERE kp.id = $1
+  AND mc.ended_on IS NULL
+ORDER BY mc.started_on DESC
+LIMIT 1;
+
+-- name: DeleteUntouchedSchedulesInDateRange :exec
+DELETE FROM plan_schedules ps
+WHERE ps.plan_id = $1
+  AND ps.scheduled_date BETWEEN $2 AND $3
+  AND (ps.status IS NULL OR ps.status = 'missed')
+  AND NOT EXISTS (SELECT 1 FROM reading_sessions rs WHERE rs.schedule_id = ps.id)
+  AND NOT EXISTS (SELECT 1 FROM schedule_reflections sr WHERE sr.schedule_id = ps.id);

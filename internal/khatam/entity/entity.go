@@ -38,8 +38,9 @@ const (
 	ScheduleStatusToday     ScheduleStatus = "today"
 	ScheduleStatusUpComing  ScheduleStatus = "upcoming"
 	ScheduleStatusCompleted ScheduleStatus = "completed"
-	// ScheduleStatusPaused is derived from a plan pause range and is never persisted:
-	// plan_schedules.status only stores completed and missed.
+	// ScheduleStatusPaused is derived from a plan pause range or an active haid
+	// pause and is never persisted: plan_schedules.status only stores completed
+	// and missed.
 	ScheduleStatusPaused ScheduleStatus = "paused"
 )
 
@@ -189,6 +190,18 @@ type KhatamPlan struct {
 	LastSmartRecoveryAt *time.Time      `json:"lastSmartRecoveryAt,omitempty"`
 	Pauses              []PlanPause     `json:"pauses"`
 	IsFullKhatam        bool            `json:"isFullKhatam"`
+	// HaidPause is present while a menstrual period is open; the app swaps the
+	// Khatam Planner for the Haid Pause page and finishes at the chosen plan.
+	HaidPause *HaidPause `json:"haidPause"`
+}
+
+// HaidPause is the derived haid-pause state of the active plan. ExpectedEndOn
+// is H = started_on + period_length_days - 1; the H 08:00 local push is the
+// reminder that the reader can finish the period.
+type HaidPause struct {
+	PeriodID      string    `json:"periodId"`
+	StartedOn     time.Time `json:"startedOn"`
+	ExpectedEndOn time.Time `json:"expectedEndOn"`
 }
 
 // Notification is the server-authored text of a moment the reader is told about
@@ -391,6 +404,7 @@ type PlanSummary struct {
 	IsPaused    bool        `json:"isPaused"`
 	PausedUntil *time.Time  `json:"pausedUntil"`
 	Pauses      []PlanPause `json:"pauses"`
+	HaidPause   *HaidPause  `json:"haidPause"`
 	// IsFullKhatam menandakan khatam penuh (mulai dari Al-Fatihah ayat 1);
 	// selain itu berarti lanjut dari surah/ayat tertentu.
 	IsFullKhatam bool `json:"isFullKhatam"`

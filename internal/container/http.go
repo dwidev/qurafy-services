@@ -14,6 +14,7 @@ import (
 	appconfig "qurafy-services/internal/config"
 	grouphandler "qurafy-services/internal/group/handler"
 	habithandler "qurafy-services/internal/habit/handler"
+	haidhandler "qurafy-services/internal/haid/handler"
 	"qurafy-services/internal/httpserver"
 	inspirationhandler "qurafy-services/internal/inspiration/handler"
 	khatamhandler "qurafy-services/internal/khatam/handler"
@@ -49,6 +50,7 @@ type handlers struct {
 	user         *userhandler.Handler
 	milestone    *milestonehandler.Handler
 	inspiration  *inspirationhandler.Handler
+	haid         *haidhandler.Handler
 }
 
 func buildHandlers(svc *services, verifier iap.Verifier, logger *slog.Logger) *handlers {
@@ -69,6 +71,7 @@ func buildHandlers(svc *services, verifier iap.Verifier, logger *slog.Logger) *h
 		user:         userhandler.New(svc.user),
 		milestone:    milestonehandler.New(svc.milestone),
 		inspiration:  inspirationhandler.New(svc.inspiration),
+		haid:         haidhandler.New(svc.haid),
 	}
 }
 
@@ -178,26 +181,30 @@ func (c *Container) Router(logger *slog.Logger) http.Handler {
 			// fallback needs a principal to look up.
 			return appmiddleware.JWTAuth(c.svc.auth)(appmiddleware.LanguageForUser(c.svc.settings, next))
 		},
-		RateLimiter: appmiddleware.RateLimit(c.Redis, 60, time.Minute),
+		RateLimiter: appmiddleware.RateLimitWithTrustedProxies(c.Redis, 60, time.Minute, c.cfg.TrustedProxies),
 		// Limiter khusus /join: kode undangan 6 karakter (30 bit) harus dijaga
 		// ketat dari brute-force, jauh di bawah batas umum 60/menit.
-		JoinRateLimiter: appmiddleware.RateLimit(c.Redis, 10, time.Minute),
-		BasicAuth:       appmiddleware.BasicAuth(c.cfg.BasicAuthUser, c.cfg.BasicAuthPassword),
-		Khatam:          c.handlers.khatam,
-		Group:           c.handlers.group,
-		Quran:           c.handlers.quran,
-		QuranHealth:     quranHealthHandler(c.cfg, c.DB),
-		Settings:        c.handlers.settings,
-		Inspiration:     c.handlers.inspiration,
-		SavedVerse:      c.handlers.savedVerse,
-		Habit:           c.handlers.habit,
-		Analytics:       c.handlers.analytics,
-		Calendar:        c.handlers.calendar,
-		Recaps:          c.handlers.recap,
-		Reminders:       c.handlers.reminder,
-		Notifications:   c.handlers.notification,
-		Subscriptions:   c.handlers.subscription,
-		User:            c.handlers.user,
-		Milestone:       c.handlers.milestone,
+		JoinRateLimiter: appmiddleware.RateLimitWithTrustedProxies(c.Redis, 10, time.Minute, c.cfg.TrustedProxies),
+		// Limiter fail-closed sebelum BasicAuth agar percobaan kredensial
+		// aplikasi yang salah/brute-force tidak menjadi tebakan tanpa batas.
+		BasicAuthLimiter: appmiddleware.RateLimitWithTrustedProxies(c.Redis, 120, time.Minute, c.cfg.TrustedProxies),
+		BasicAuth:        appmiddleware.BasicAuth(c.cfg.BasicAuthUser, c.cfg.BasicAuthPassword),
+		Khatam:           c.handlers.khatam,
+		Group:            c.handlers.group,
+		Quran:            c.handlers.quran,
+		QuranHealth:      quranHealthHandler(c.cfg, c.DB),
+		Settings:         c.handlers.settings,
+		Inspiration:      c.handlers.inspiration,
+		SavedVerse:       c.handlers.savedVerse,
+		Habit:            c.handlers.habit,
+		Analytics:        c.handlers.analytics,
+		Calendar:         c.handlers.calendar,
+		Recaps:           c.handlers.recap,
+		Reminders:        c.handlers.reminder,
+		Notifications:    c.handlers.notification,
+		Subscriptions:    c.handlers.subscription,
+		User:             c.handlers.user,
+		Milestone:        c.handlers.milestone,
+		Haid:             c.handlers.haid,
 	})
 }

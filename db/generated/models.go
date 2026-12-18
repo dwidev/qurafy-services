@@ -198,6 +198,18 @@ type KhatamPlan struct {
 	UpdatedAt           pgtype.Timestamptz
 }
 
+type MenstrualCycle struct {
+	ID                pgtype.UUID
+	UserID            pgtype.UUID
+	StartedOn         pgtype.Date
+	EndedOn           pgtype.Date
+	Note              pgtype.Text
+	PlanChoiceApplied pgtype.Text
+	HReminderSentAt   pgtype.Timestamptz
+	CreatedAt         pgtype.Timestamptz
+	UpdatedAt         pgtype.Timestamptz
+}
+
 type NotificationItem struct {
 	ID                pgtype.UUID
 	UserID            pgtype.UUID
@@ -419,6 +431,7 @@ type RefreshToken struct {
 	TokenHash string
 	ExpiresAt pgtype.Timestamptz
 	RevokedAt pgtype.Timestamptz
+	FamilyID  pgtype.UUID
 	CreatedAt pgtype.Timestamptz
 }
 
@@ -629,18 +642,24 @@ type UserSavedVerse struct {
 }
 
 type UserSetting struct {
-	UserID              pgtype.UUID
-	Theme               string
-	ReaderMode          string
-	ArabicFontSize      int32
-	ArabicFontFamily    string
-	RecitationID        int32
-	ShowTranslation     bool
-	ShowTransliteration bool
-	ShowTajweed         bool
-	MushafTheme         string
-	Language            string
-	UpdatedAt           pgtype.Timestamptz
+	UserID                     pgtype.UUID
+	Theme                      string
+	ReaderMode                 string
+	ArabicFontSize             int32
+	ArabicFontFamily           string
+	RecitationID               int32
+	ShowTranslation            bool
+	ShowTransliteration        bool
+	ShowTajweed                bool
+	MushafTheme                string
+	Language                   string
+	Gender                     pgtype.Text
+	DailyTargetMinutes         pgtype.Int2
+	HaidEnabled                bool
+	HaidQuranNotice            bool
+	PeriodLengthDays           pgtype.Int2
+	ProfileOnboardingCompleted bool
+	UpdatedAt                  pgtype.Timestamptz
 }
 
 type UserSpecialTrophy struct {

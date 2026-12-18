@@ -25,6 +25,11 @@ type IdentityVerifier interface {
 	DeleteUser(context.Context, string) error
 }
 
+const (
+	jwtIssuer   = "qurafy"
+	jwtAudience = "qurafy-api"
+)
+
 type Claims struct {
 	UserID string `json:"user_id"`
 	Email  string `json:"email"`
@@ -92,8 +97,9 @@ func (s *Service) issueWithRefresh(_ context.Context, user entity.User) (entity.
 		UserID: user.ID,
 		Email:  user.Email,
 		RegisteredClaims: jwt.RegisteredClaims{
-			Issuer:    "qurafy",
+			Issuer:    jwtIssuer,
 			Subject:   user.ID,
+			Audience:  jwt.ClaimStrings{jwtAudience},
 			ID:        accessID,
 			IssuedAt:  jwt.NewNumericDate(now),
 			ExpiresAt: jwt.NewNumericDate(now.Add(s.accessTTL)),
@@ -112,14 +118,16 @@ func (s *Service) issueWithRefresh(_ context.Context, user entity.User) (entity.
 
 	refreshRaw := base64.RawURLEncoding.EncodeToString(raw)
 
+	tokenID := uuid.NewString()
 	return entity.TokenPair{
 		AccessToken:  access,
 		RefreshToken: refreshRaw,
 		ExpiresIn:    int64(s.accessTTL.Seconds()),
 	}, entity.RefreshToken{
-		ID:        uuid.NewString(),
+		ID:        tokenID,
 		UserID:    user.ID,
 		Hash:      hashToken(refreshRaw),
+		FamilyID:  tokenID,
 		ExpiresAt: now.Add(s.refreshTTL),
 	}, nil
 }
@@ -135,7 +143,12 @@ func (s *Service) parse(ctx context.Context, raw string) (Claims, error) {
 			return nil, apperror.ErrAccessTokenInvalid
 		}
 		return s.secret, nil
-	})
+	},
+		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
+		jwt.WithIssuer(jwtIssuer),
+		jwt.WithAudience(jwtAudience),
+		jwt.WithExpirationRequired(),
+	)
 	if err != nil {
 		if errors.Is(err, jwt.ErrTokenExpired) {
 			return Claims{}, apperror.ErrAccessTokenExpired

@@ -102,6 +102,10 @@ func bodyForLog(r *http.Request) loggedBody {
 		return loggedBody{}
 	}
 
+	if isPrivateRequestPath(r.URL.Path) {
+		return loggedBody{}
+	}
+
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || mediaType == "" {
 		return loggedBody{bodyType: "unknown"}
@@ -191,6 +195,12 @@ func queryKeys(rawQuery string) []string {
 	return keys
 }
 
+// isPrivateRequestPath reports routes whose payload can carry menstrual-cycle
+// dates: the haid tracker. Their bodies and query values are never logged.
+func isPrivateRequestPath(path string) bool {
+	return strings.HasPrefix(path, "/api/v1/me/haid")
+}
+
 func RequestLogger(logger *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -200,6 +210,7 @@ func RequestLogger(logger *slog.Logger) func(http.Handler) http.Handler {
 			// in the chain, and this logger reads it after the handler returns.
 			r = r.WithContext(requestctx.WithHolder(r.Context()))
 
+			privatePath := isPrivateRequestPath(r.URL.Path)
 			body := bodyForLog(r)
 			next.ServeHTTP(ww, r)
 
@@ -226,12 +237,16 @@ func RequestLogger(logger *slog.Logger) func(http.Handler) http.Handler {
 			// GET keeps names only. A mutating request logs values too, because
 			// the question is usually what was actually sent; redaction below keeps
 			// secrets out.
-			if r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions {
-				if keys := queryKeys(r.URL.RawQuery); len(keys) > 0 {
-					attrs = append(attrs, "query_keys", keys)
+			// Health data never reaches the access log, neither as a body nor as
+			// query values: a period date in a log line is a privacy leak.
+			if !privatePath {
+				if r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions {
+					if keys := queryKeys(r.URL.RawQuery); len(keys) > 0 {
+						attrs = append(attrs, "query_keys", keys)
+					}
+				} else if query := queryValues(r.URL.RawQuery); len(query) > 0 {
+					attrs = append(attrs, "query", query)
 				}
-			} else if query := queryValues(r.URL.RawQuery); len(query) > 0 {
-				attrs = append(attrs, "query", query)
 			}
 			// Path parameters are not logged separately: they are already part of
 			// path (e.g. /api/v1/groups/{groupId} is logged expanded).

@@ -136,6 +136,10 @@ func (s *Service) ActivePlan(ctx context.Context, userID string) (entity.ActiveP
 		return entity.ActivePlanDashboard{}, err
 	}
 
+	if err := s.attachHaidPause(ctx, &plan); err != nil {
+		return entity.ActivePlanDashboard{}, err
+	}
+
 	totalDays, completedDays, err := s.schedules.GetProgressStats(ctx, plan.ID)
 	if err != nil {
 		return entity.ActivePlanDashboard{}, err
@@ -234,6 +238,10 @@ func (s *Service) Detail(ctx context.Context, planID, userID string) (entity.Kha
 	}
 
 	if err := s.attachPauses(ctx, &plan); err != nil {
+		return entity.KhatamPlan{}, err
+	}
+
+	if err := s.attachHaidPause(ctx, &plan); err != nil {
 		return entity.KhatamPlan{}, err
 	}
 

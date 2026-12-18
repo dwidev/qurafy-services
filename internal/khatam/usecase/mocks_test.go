@@ -486,6 +486,7 @@ type mockKhatamTx struct {
 	recordSmartRecoveryFn func(ctx context.Context, planID string) error
 	deleteFutureFn        func(ctx context.Context, planID string, from time.Time) error
 	deleteUntouchedFn     func(ctx context.Context, planID string) error
+	deleteDateRangeFn     func(ctx context.Context, planID string, startDate, endDate time.Time) error
 	maxDayNumberFn        func(ctx context.Context, planID string) int
 	createSchedulesFn     func(ctx context.Context, schedules []entity.PlanSchedule) error
 
@@ -499,6 +500,7 @@ type mockKhatamTx struct {
 	targetDate       time.Time
 	deletedFrom      *time.Time
 	deletedUntouched bool
+	deletedRange     *[2]time.Time
 	createdSchedules []entity.PlanSchedule
 }
 
@@ -659,6 +661,14 @@ func (m *mockKhatamTx) DeleteFutureSchedules(ctx context.Context, planID string,
 		return m.deleteFutureFn(ctx, planID, from)
 	}
 	m.deletedFrom = &from
+	return nil
+}
+
+func (m *mockKhatamTx) DeleteUntouchedSchedulesInDateRange(ctx context.Context, planID string, startDate, endDate time.Time) error {
+	if m.deleteDateRangeFn != nil {
+		return m.deleteDateRangeFn(ctx, planID, startDate, endDate)
+	}
+	m.deletedRange = &[2]time.Time{startDate, endDate}
 	return nil
 }
 

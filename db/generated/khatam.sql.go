@@ -410,6 +410,26 @@ func (q *Queries) DeleteRunningPausesByPlanID(ctx context.Context, planID pgtype
 	return err
 }
 
+const deleteUntouchedSchedulesInDateRange = `-- name: DeleteUntouchedSchedulesInDateRange :exec
+DELETE FROM plan_schedules ps
+WHERE ps.plan_id = $1
+  AND ps.scheduled_date BETWEEN $2 AND $3
+  AND (ps.status IS NULL OR ps.status = 'missed')
+  AND NOT EXISTS (SELECT 1 FROM reading_sessions rs WHERE rs.schedule_id = ps.id)
+  AND NOT EXISTS (SELECT 1 FROM schedule_reflections sr WHERE sr.schedule_id = ps.id)
+`
+
+type DeleteUntouchedSchedulesInDateRangeParams struct {
+	PlanID          pgtype.UUID
+	ScheduledDate   pgtype.Date
+	ScheduledDate_2 pgtype.Date
+}
+
+func (q *Queries) DeleteUntouchedSchedulesInDateRange(ctx context.Context, arg DeleteUntouchedSchedulesInDateRangeParams) error {
+	_, err := q.db.Exec(ctx, deleteUntouchedSchedulesInDateRange, arg.PlanID, arg.ScheduledDate, arg.ScheduledDate_2)
+	return err
+}
+
 const deleteUntouchedSchedulesInPauseRanges = `-- name: DeleteUntouchedSchedulesInPauseRanges :exec
 DELETE FROM plan_schedules ps
 WHERE ps.plan_id = $1
@@ -1553,6 +1573,23 @@ func (q *Queries) FindNextUpcomingScheduleByPlanID(ctx context.Context, arg Find
 	return i, err
 }
 
+const findOpenMenstrualCycleStartByPlanID = `-- name: FindOpenMenstrualCycleStartByPlanID :one
+SELECT mc.started_on
+FROM menstrual_cycles mc
+JOIN khatam_plans kp ON kp.user_id = mc.user_id
+WHERE kp.id = $1
+  AND mc.ended_on IS NULL
+ORDER BY mc.started_on DESC
+LIMIT 1
+`
+
+func (q *Queries) FindOpenMenstrualCycleStartByPlanID(ctx context.Context, id pgtype.UUID) (pgtype.Date, error) {
+	row := q.db.QueryRow(ctx, findOpenMenstrualCycleStartByPlanID, id)
+	var started_on pgtype.Date
+	err := row.Scan(&started_on)
+	return started_on, err
+}
+
 const findPauseRangesByPlanID = `-- name: FindPauseRangesByPlanID :many
 SELECT start_date, end_date
 FROM plan_pauses
@@ -2180,6 +2217,14 @@ WHERE ps.plan_id = $1
       SELECT 1 FROM plan_pauses pp
       WHERE pp.plan_id = ps.plan_id
         AND ps.scheduled_date BETWEEN pp.start_date AND pp.end_date
+  )
+  AND NOT EXISTS (
+      SELECT 1
+      FROM menstrual_cycles mc
+      JOIN khatam_plans kp ON kp.id = ps.plan_id
+      WHERE kp.user_id = mc.user_id
+        AND mc.ended_on IS NULL
+        AND ps.scheduled_date >= mc.started_on
   )
 `
 

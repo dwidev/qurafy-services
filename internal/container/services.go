@@ -18,6 +18,8 @@ import (
 	groupusecase "qurafy-services/internal/group/usecase"
 	habitrepo "qurafy-services/internal/habit/repository"
 	habitusecase "qurafy-services/internal/habit/usecase"
+	haidrepo "qurafy-services/internal/haid/repository"
+	haidusecase "qurafy-services/internal/haid/usecase"
 	inspirationcatalog "qurafy-services/internal/inspiration/catalog"
 	inspirationusecase "qurafy-services/internal/inspiration/usecase"
 	khatamrepo "qurafy-services/internal/khatam/repository"
@@ -49,6 +51,7 @@ type services struct {
 	auth         *authusecase.Service
 	khatam       *khatamusecase.Service
 	group        *groupusecase.Service
+	haid         *haidusecase.Service
 	quran        *quranusecase.Service
 	settings     *settingsusecase.Service
 	savedVerse   *savedverseusecase.Service
@@ -81,6 +84,7 @@ func buildServices(ctx context.Context, cfg appconfig.Config, infra *infrastruct
 	if err != nil {
 		return nil, fmt.Errorf("firebase auth verifier: %w", err)
 	}
+	firebaseVerifier.WithLogger(logger)
 
 	// Khatam
 	khatamPlanRepo := khatamrepo.NewPlanRepository(dbPool)
@@ -95,6 +99,7 @@ func buildServices(ctx context.Context, cfg appconfig.Config, infra *infrastruct
 	subscriptionRepo := subscriptionrepo.New(dbPool)
 	subscriptionService := subscriptionusecase.New(subscriptionRepo, txBeginner, redis).WithLogger(logger)
 	subscriptionService.WithStoreClients(buildStoreClients(cfg))
+	subscriptionService.WithLegacyWebhookPayloadUserID(cfg.AllowWebhookPayloadUserID)
 	subscriptionService.WithTrophyAwarder(milestoneService)
 	tierProvider := adapter.NewSubscriptionTier(subscriptionService)
 	khatamService.WithTierProvider(tierProvider)
@@ -135,7 +140,20 @@ func buildServices(ctx context.Context, cfg appconfig.Config, infra *infrastruct
 
 	// Settings
 	settingsService := settingsusecase.New(settingsrepo.NewSettingsRepository(dbPool)).
-		WithTierProvider(tierProvider)
+		WithTierProvider(tierProvider).
+		WithAnalyticsCache(adapter.NewAnalyticsCacheInvalidator(redis))
+
+	// Haid tracker and its H-day push. The plan seam is wired through adapters so
+	// neither domain imports the other; the reminder push shares the FCM sender.
+	deviceRepo := reminderrepo.NewDeviceRepository(dbPool)
+	haidService := haidusecase.New(haidrepo.New(dbPool)).
+		WithPlanFinisher(adapter.NewHaidPlanFinisher(khatamService)).
+		WithPeriodLengthReader(settingsService).
+		WithDeviceTokens(adapter.NewNotificationDevice(deviceRepo)).
+		WithLanguageReader(settingsService).
+		WithSender(sender).
+		WithLogger(logger)
+	khatamService.WithHaidState(adapter.NewKhatamHaidState(haidService))
 
 	// User (timezone endpoint dedicated; kolom timezone ada di tabel users).
 	// The same repository feeds habit date resolution so it honours users.timezone.
@@ -184,7 +202,6 @@ func buildServices(ctx context.Context, cfg appconfig.Config, infra *infrastruct
 	// Reminder
 	reminderPlanAdapter := adapter.NewReminderPlan(khatamPlanRepo, khatamScheduleRepo)
 	reminderRepo := reminderrepo.NewReminderRepository(dbPool)
-	deviceRepo := reminderrepo.NewDeviceRepository(dbPool)
 	reminderService := reminderusecase.New(
 		reminderRepo,
 		deviceRepo,
@@ -241,6 +258,7 @@ func buildServices(ctx context.Context, cfg appconfig.Config, infra *infrastruct
 		user:         userService,
 		milestone:    milestoneService,
 		inspiration:  inspirationService,
+		haid:         haidService,
 
 		groupRepo:          groupRepo,
 		groupMemberRepo:    groupMemberRepo,

@@ -284,3 +284,36 @@ var (
 	_ database.Pinger = okPinger{}
 	_ redis.Pinger    = okPinger{}
 )
+
+type recordingPassthrough struct{ applied int }
+
+func (r *recordingPassthrough) middleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		r.applied++
+		next.ServeHTTP(w, req)
+	})
+}
+
+func TestAPIRoutesRateLimitBeforeBasicAuth(t *testing.T) {
+	limiter := &recordingPassthrough{}
+	router := NewRouter(slog.Default(), Dependencies{
+		DB:               okPinger{},
+		Redis:            okPinger{},
+		AuthMiddleware:   rejectAuth,
+		RateLimiter:      passthrough,
+		JoinRateLimiter:  passthrough,
+		BasicAuthLimiter: limiter.middleware,
+		BasicAuth:        rejectAuth,
+	})
+
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/settings", nil)
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+
+	if limiter.applied != 1 {
+		t.Fatalf("BasicAuthLimiter applied = %d, want 1", limiter.applied)
+	}
+	if response.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401 from BasicAuth after limiter", response.Code)
+	}
+}

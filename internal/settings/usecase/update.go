@@ -20,6 +20,16 @@ type UpdateSettingsInput struct {
 	ShowTajweed         *bool
 	MushafTheme         *string
 	Language            *string
+	// Gender/DailyTargetMinutes set a value; Clear* removes it (PATCH null).
+	Gender                     *string
+	ClearGender                bool
+	DailyTargetMinutes         *int
+	ClearDailyTargetMinutes    bool
+	HaidEnabled                *bool
+	HaidQuranNotice            *bool
+	PeriodLengthDays           *int
+	ClearPeriodLengthDays      bool
+	ProfileOnboardingCompleted *bool
 }
 
 func (s *Service) UpdateSettings(ctx context.Context, input UpdateSettingsInput) (entity.UserSettings, error) {
@@ -27,9 +37,36 @@ func (s *Service) UpdateSettings(ctx context.Context, input UpdateSettingsInput)
 		return entity.UserSettings{}, apperror.ErrInvalidRequest
 	}
 
-	current, err := s.GetSettings(ctx, input.UserID)
+	current, err := s.getRawSettings(ctx, input.UserID)
 	if err != nil {
 		return entity.UserSettings{}, err
+	}
+
+	var tier *entitlement.Tier
+	resolveTier := func() (entitlement.Tier, error) {
+		if tier != nil {
+			return *tier, nil
+		}
+		resolved, err := s.tiers.Tier(ctx, input.UserID)
+		if err != nil {
+			return "", err
+		}
+		tier = &resolved
+		return resolved, nil
+	}
+
+	// Downgraded reader: bring the stored Pro theme back to the Free default so
+	// it does not poison the rest of the settings (and later PATCHes) with 422.
+	previousProTheme := ""
+	if entity.IsProMushafTheme(current.MushafTheme) {
+		resolved, err := resolveTier()
+		if err != nil {
+			return entity.UserSettings{}, err
+		}
+		if resolved != entitlement.TierPro {
+			previousProTheme = current.MushafTheme
+			current.MushafTheme = entity.MushafThemeClassic
+		}
 	}
 
 	if input.Theme != nil {
@@ -89,6 +126,53 @@ func (s *Service) UpdateSettings(ctx context.Context, input UpdateSettingsInput)
 		current.Language = *input.Language
 	}
 
+	if input.Gender != nil {
+		if !entity.IsValidGender(*input.Gender) {
+			return entity.UserSettings{}, apperror.WithMessage(apperror.ErrInvalidRequest, "gender must be male or female")
+		}
+	}
+
+	if input.DailyTargetMinutes != nil && !entity.IsValidDailyTargetMinutes(*input.DailyTargetMinutes) {
+		return entity.UserSettings{}, apperror.WithMessage(apperror.ErrInvalidRequest, "dailyTargetMinutes must be between 5 and 240")
+	}
+
+	if input.ClearGender {
+		current.Gender = nil
+	} else if input.Gender != nil {
+		value := *input.Gender
+		current.Gender = &value
+	}
+
+	if input.ClearDailyTargetMinutes {
+		current.DailyTargetMinutes = nil
+	} else if input.DailyTargetMinutes != nil {
+		value := *input.DailyTargetMinutes
+		current.DailyTargetMinutes = &value
+	}
+
+	if input.HaidEnabled != nil {
+		current.HaidEnabled = *input.HaidEnabled
+	}
+
+	if input.HaidQuranNotice != nil {
+		current.HaidQuranNotice = *input.HaidQuranNotice
+	}
+
+	if input.ProfileOnboardingCompleted != nil {
+		current.ProfileOnboardingCompleted = *input.ProfileOnboardingCompleted
+	}
+
+	if input.PeriodLengthDays != nil && !entity.IsValidPeriodLengthDays(*input.PeriodLengthDays) {
+		return entity.UserSettings{}, apperror.WithMessage(apperror.ErrInvalidRequest, "periodLengthDays must be between 3 and 10")
+	}
+
+	if input.ClearPeriodLengthDays {
+		current.PeriodLengthDays = nil
+	} else if input.PeriodLengthDays != nil {
+		value := *input.PeriodLengthDays
+		current.PeriodLengthDays = &value
+	}
+
 	if input.MushafTheme != nil {
 		if !entity.IsValidMushafTheme(*input.MushafTheme) {
 			return entity.UserSettings{}, apperror.WithMessage(
@@ -98,18 +182,36 @@ func (s *Service) UpdateSettings(ctx context.Context, input UpdateSettingsInput)
 		}
 
 		if entity.IsProMushafTheme(*input.MushafTheme) {
-			tier, err := s.tiers.Tier(ctx, input.UserID)
+			resolved, err := resolveTier()
 			if err != nil {
 				return entity.UserSettings{}, err
 			}
 
-			if tier != entitlement.TierPro {
-				return entity.UserSettings{}, apperror.ErrMushafThemeProRequired
+			if resolved != entitlement.TierPro {
+				// A stale client sending back the Pro theme it had before the
+				// downgrade is treated as "keep the Free default", not a new
+				// Pro request. Picking another Pro theme still fails with 422.
+				if previousProTheme == "" || *input.MushafTheme != previousProTheme {
+					return entity.UserSettings{}, apperror.ErrMushafThemeProRequired
+				}
+			} else {
+				current.MushafTheme = *input.MushafTheme
 			}
+		} else {
+			current.MushafTheme = *input.MushafTheme
 		}
-
-		current.MushafTheme = *input.MushafTheme
 	}
 
-	return s.repo.Upsert(ctx, current)
+	updated, err := s.repo.Upsert(ctx, current)
+	if err != nil {
+		return entity.UserSettings{}, err
+	}
+
+	// The analytics snapshot caches the daily target, so a settings change must
+	// drop it or the chart line would stay put for up to an hour.
+	if s.analyticsCache != nil {
+		_ = s.analyticsCache.InvalidateAnalytics(ctx, input.UserID)
+	}
+
+	return updated, nil
 }

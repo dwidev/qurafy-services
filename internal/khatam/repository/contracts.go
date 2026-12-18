@@ -112,6 +112,7 @@ type KhatamTx interface {
 	RecordSmartRecovery(context.Context, string) error
 	DeleteFutureSchedules(context.Context, string, time.Time) error
 	DeleteUntouchedSchedulesInPauseRanges(context.Context, string) error
+	DeleteUntouchedSchedulesInDateRange(ctx context.Context, planID string, startDate, endDate time.Time) error
 	MaxDayNumber(context.Context, string) (int, error)
 	CreateSchedules(context.Context, []entity.PlanSchedule) error
 }

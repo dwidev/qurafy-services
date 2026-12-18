@@ -34,7 +34,11 @@ func mapRefresh(row generated.RefreshToken) entity.RefreshToken {
 	if row.RevokedAt.Valid {
 		revoked = &row.RevokedAt.Time
 	}
-	return entity.RefreshToken{ID: uuid.UUID(row.ID.Bytes).String(), UserID: uuid.UUID(row.UserID.Bytes).String(), Hash: row.TokenHash, ExpiresAt: row.ExpiresAt.Time, RevokedAt: revoked}
+	familyID := ""
+	if row.FamilyID.Valid {
+		familyID = uuid.UUID(row.FamilyID.Bytes).String()
+	}
+	return entity.RefreshToken{ID: uuid.UUID(row.ID.Bytes).String(), UserID: uuid.UUID(row.UserID.Bytes).String(), Hash: row.TokenHash, FamilyID: familyID, ExpiresAt: row.ExpiresAt.Time, RevokedAt: revoked}
 }
 
 func text(value *string) pgtype.Text {

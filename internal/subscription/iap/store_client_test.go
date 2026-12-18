@@ -638,3 +638,80 @@ func TestPlayClient_ConsumeProduct_OtherBadRequestIsFailure(t *testing.T) {
 		t.Errorf("a different 400 was mistaken for an already consumed purchase: %v", err)
 	}
 }
+
+func TestPlayClient_VerifyReceipt_DecodesObfuscatedAccountID(t *testing.T) {
+	expiry := time.Now().Add(24 * time.Hour).UTC().Truncate(time.Second)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"subscriptionState": "SUBSCRIPTION_STATE_ACTIVE",
+			"acknowledgementState": "ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED",
+			"externalAccountIdentifiers": {"obfuscatedExternalAccountId": "account-hash-123"},
+			"lineItems": [{"productId": "qurafy_pro_monthly", "expiryTime": "` + expiry.Format(time.RFC3339) + `"}]
+		}`))
+	}))
+	defer server.Close()
+	client, _ := iap.NewPlayClient(context.Background(), iap.PlayConfig{
+		PackageName: "com.qurafy.app", HTTPClient: server.Client(), BaseURL: server.URL,
+	})
+	receipt, err := client.VerifyReceipt(context.Background(), iap.ReceiptQuery{
+		ProductID: "qurafy_pro_monthly", PurchaseToken: "token-abc",
+	})
+	if err != nil {
+		t.Fatalf("VerifyReceipt: %v", err)
+	}
+	if receipt.AccountID != "account-hash-123" {
+		t.Errorf("AccountID = %q, want account-hash-123", receipt.AccountID)
+	}
+}
+
+func TestPlayClient_VerifyReceipt_OneTimeAccountID(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"purchaseState": 0,
+			"acknowledgementState": 1,
+			"orderId": "GPA.1",
+			"obfuscatedExternalAccountId": "account-hash-life"
+		}`))
+	}))
+	defer server.Close()
+	client, _ := iap.NewPlayClient(context.Background(), iap.PlayConfig{
+		PackageName: "com.qurafy.app", HTTPClient: server.Client(), BaseURL: server.URL,
+	})
+	receipt, err := client.VerifyReceipt(context.Background(), iap.ReceiptQuery{
+		Provider: "play_store", ProductID: "qurafy_pro_lifetime", PurchaseToken: "token-life", ProductType: iap.ProductTypeOneTime,
+	})
+	if err != nil {
+		t.Fatalf("VerifyReceipt: %v", err)
+	}
+	if receipt.AccountID != "account-hash-life" {
+		t.Errorf("AccountID = %q, want account-hash-life", receipt.AccountID)
+	}
+}
+
+func TestAppleClient_VerifyReceipt_DecodesAppAccountToken(t *testing.T) {
+	expiryMillis := time.Now().Add(15 * 24 * time.Hour).UnixMilli()
+	transactionJWS := makeAppleJWS(t, `{
+		"transactionId": "txn-acc", "originalTransactionId": "orig-acc",
+		"productId": "qurafy.pro.monthly", "purchaseDate": 1700000000000,
+		"expiresDate": `+strconv.FormatInt(expiryMillis, 10)+`,
+		"environment": "Production", "appAccountToken": "12345678-1234-1234-1234-123456789abc"
+	}`)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":[{"lastTransactions":[{"originalTransactionId":"orig-acc","status":1,"signedTransactionInfo":"` + transactionJWS + `"}]}]}`))
+	}))
+	defer server.Close()
+	client, _ := iap.NewAppleClient(iap.AppleConfig{
+		BundleID: "com.qurafy.app", IssuerID: "issuer-1", KeyID: "key-1",
+		PrivateKeyPEM: ecdsaTestKeyPEM(t), HTTPClient: server.Client(), BaseURL: server.URL,
+	})
+	receipt, err := client.VerifyReceipt(context.Background(), iap.ReceiptQuery{TransactionID: "txn-acc"})
+	if err != nil {
+		t.Fatalf("VerifyReceipt: %v", err)
+	}
+	if receipt.AccountID != "12345678-1234-1234-1234-123456789abc" {
+		t.Errorf("AccountID = %q", receipt.AccountID)
+	}
+}

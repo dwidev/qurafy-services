@@ -12,6 +12,7 @@ import (
 	calendarhandler "qurafy-services/internal/calendar/handler"
 	grouphandler "qurafy-services/internal/group/handler"
 	habithandler "qurafy-services/internal/habit/handler"
+	haidhandler "qurafy-services/internal/haid/handler"
 	inspirationhandler "qurafy-services/internal/inspiration/handler"
 	khatamhandler "qurafy-services/internal/khatam/handler"
 	appmiddleware "qurafy-services/internal/middleware"
@@ -44,6 +45,7 @@ type Dependencies struct {
 	Group          *grouphandler.Handler
 	Quran          *quranhandler.Handler
 	Inspiration    *inspirationhandler.Handler
+	Haid           *haidhandler.Handler
 	// OptionalAuthMiddleware parses a Bearer token when present but never
 	// rejects a request; public content uses it for the language fallback.
 	OptionalAuthMiddleware func(http.Handler) http.Handler
@@ -66,7 +68,10 @@ type Dependencies struct {
 	// display code is short (6 chars, 30 bits), so brute-forcing it must be
 	// throttled far below the general limit.
 	JoinRateLimiter func(http.Handler) http.Handler
-	BasicAuth       func(http.Handler) http.Handler
+	// BasicAuthLimiter runs before BasicAuth on every /api/v1 request so bad
+	// app credentials cannot be brute-forced without a ceiling.
+	BasicAuthLimiter func(http.Handler) http.Handler
+	BasicAuth        func(http.Handler) http.Handler
 }
 
 func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
@@ -125,6 +130,9 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 		Post("/api/v1/subscriptions/webhook/{provider}", dependencies.Subscriptions.Webhook)
 
 	router.Route("/api/v1", func(api chi.Router) {
+		if dependencies.BasicAuthLimiter != nil {
+			api.Use(dependencies.BasicAuthLimiter)
+		}
 		api.Use(dependencies.BasicAuth)
 
 		api.Route("/auth", func(auth chi.Router) {
@@ -141,6 +149,11 @@ func NewRouter(logger *slog.Logger, dependencies Dependencies) http.Handler {
 			me.Get("/subscriptions/history", dependencies.Subscriptions.SubscriptionHistory)
 			me.With(dependencies.RateLimiter).Post("/entitlements/acknowledge", dependencies.Subscriptions.AcknowledgeEntitlements)
 			me.Get("/timezone", dependencies.User.GetTimezone)
+			me.Get("/haid/periods", dependencies.Haid.List)
+			me.Get("/haid/summary", dependencies.Haid.Summary)
+			me.With(dependencies.RateLimiter).Post("/haid/periods", dependencies.Haid.Create)
+			me.With(dependencies.RateLimiter).Patch("/haid/periods/{id}", dependencies.Haid.Update)
+			me.With(dependencies.RateLimiter).Delete("/haid/periods/{id}", dependencies.Haid.Delete)
 			me.With(dependencies.RateLimiter).Put("/timezone", dependencies.User.UpdateTimezone)
 			me.With(dependencies.RateLimiter).Delete("/", dependencies.Auth.DeleteAccount)
 		})

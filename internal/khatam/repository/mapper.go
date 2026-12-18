@@ -182,7 +182,14 @@ func withinPauseRange(scheduledDate time.Time, ranges []entity.PauseRange) bool 
 	return false
 }
 
-func mapSchedule(ctx context.Context, row generated.PlanSchedule, ranges []entity.PauseRange, err error) (entity.PlanSchedule, error) {
+func withinActiveHaid(scheduledDate time.Time, haidStart *time.Time) bool {
+	if haidStart == nil {
+		return false
+	}
+	return !timeutil.BeforeDate(scheduledDate, *haidStart)
+}
+
+func mapSchedule(ctx context.Context, row generated.PlanSchedule, ranges []entity.PauseRange, haidStart *time.Time, err error) (entity.PlanSchedule, error) {
 	if err != nil {
 		return entity.PlanSchedule{}, err
 	}
@@ -191,7 +198,11 @@ func mapSchedule(ctx context.Context, row generated.PlanSchedule, ranges []entit
 	var status entity.ScheduleStatus
 	if row.Status.Valid {
 		status = entity.ScheduleStatus(row.Status.String)
-	} else if withinPauseRange(row.ScheduledDate.Time, ranges) {
+		if status == entity.ScheduleStatusMissed && withinActiveHaid(row.ScheduledDate.Time, haidStart) {
+			status = entity.ScheduleStatusPaused
+			isPaused = true
+		}
+	} else if withinPauseRange(row.ScheduledDate.Time, ranges) || withinActiveHaid(row.ScheduledDate.Time, haidStart) {
 		status = entity.ScheduleStatusPaused
 		isPaused = true
 	} else {
@@ -223,11 +234,14 @@ func mapSchedule(ctx context.Context, row generated.PlanSchedule, ranges []entit
 	}, nil
 }
 
-func mapScheduleConsistency(ctx context.Context, row generated.FindKhatamConsistencyByPlanIDRow, ranges []entity.PauseRange) entity.ScheduleConsistency {
+func mapScheduleConsistency(ctx context.Context, row generated.FindKhatamConsistencyByPlanIDRow, ranges []entity.PauseRange, haidStart *time.Time) entity.ScheduleConsistency {
 	var status entity.ScheduleStatus
 	if row.Status.Valid && row.Status.String != "" {
 		status = entity.ScheduleStatus(row.Status.String)
-	} else if withinPauseRange(row.ScheduledDate.Time, ranges) {
+		if status == entity.ScheduleStatusMissed && withinActiveHaid(row.ScheduledDate.Time, haidStart) {
+			status = entity.ScheduleStatusPaused
+		}
+	} else if withinPauseRange(row.ScheduledDate.Time, ranges) || withinActiveHaid(row.ScheduledDate.Time, haidStart) {
 		status = entity.ScheduleStatusPaused
 	} else {
 		sDate := row.ScheduledDate.Time

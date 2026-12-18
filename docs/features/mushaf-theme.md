@@ -166,16 +166,18 @@ terkunci + paywall), jadi 422 hanya jaring pengaman.
 
 ## 6. Downgrade Pro → Free
 
-Jangan menghapus atau menimpa `mushaf_theme` saat langganan berakhir.
+Keputusan produk: tema Pro dikembalikan ke default Free (`classic`) saat
+pengguna kembali ke Free.
 
-- `GET /settings` tetap mengembalikan nilai tersimpan.
-- Klien menampilkan halaman dengan tema itu, tetapi pilihan tema Pro tampil
-  terkunci dan tidak bisa diganti sampai pengguna berlangganan lagi.
-- `PATCH` ke tema Pro oleh pengguna Free tetap ditolak (§5), termasuk bila
-  nilainya sama dengan yang tersimpan.
-- Bila produk memutuskan tema Pro harus otomatis kembali ke `classic` saat
-  downgrade, lakukan di job entitlement dan dokumentasikan terpisah — jangan
-  diam-diam menormalkan di `GET`.
+- `GET /settings` untuk pengguna Free yang masih menyimpan tema Pro
+  mengembalikan `classic` dan menyimpannya kembali ke database.
+- `PATCH` apa pun dari pengguna Free yang barisnya masih menyimpan tema Pro
+  menormalkan tema ke `classic` (tidak lagi gagal 422 karena payload penuh
+  aplikasi ikut membawa tema lama).
+- Klien lama yang mengirim ulang tema Pro yang tersimpan (nilai sama) dianggap
+  mempertahankan default Free, bukan permintaan Pro baru.
+- `PATCH` ke tema Pro lain oleh pengguna Free tetap ditolak
+  `422 MUSHAF_THEME_PRO_REQUIRED` (§5).
 
 ---
 
@@ -200,7 +202,7 @@ Jangan menghapus atau menimpa `mushaf_theme` saat langganan berakhir.
 - [ ] `PATCH` tanpa field `mushafTheme` → nilai lama tetap.
 - [ ] `PATCH` dengan field lain saja tidak mengubah `mushafTheme`.
 - [ ] Dua perangkat akun yang sama: simpan tema di A, buka settings di B → tema sama.
-- [ ] Pengguna Pro downgrade: GET tetap mengembalikan tema lama; PATCH ke tema Pro ditolak.
+- [ ] Pengguna Pro downgrade: GET mengembalikan dan menyimpan `classic`; PATCH tema Pro lain ditolak 422.
 
 ---
 

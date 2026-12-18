@@ -15,6 +15,7 @@ CREATE TABLE refresh_tokens (
     token_hash TEXT NOT NULL UNIQUE,
     expires_at TIMESTAMPTZ NOT NULL,
     revoked_at TIMESTAMPTZ,
+    family_id UUID NOT NULL,
     created_at TIMESTAMPTZ NOT NULL
 );
 
@@ -64,6 +65,22 @@ CREATE TABLE plan_pauses (
 );
 
 CREATE INDEX idx_plan_pauses_plan_id ON plan_pauses(plan_id);
+
+CREATE TABLE menstrual_cycles (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    started_on DATE NOT NULL,
+    ended_on DATE NULL,
+    note TEXT NULL,
+    plan_choice_applied TEXT NULL CHECK (plan_choice_applied IN ('keep', 'shift')),
+    h_reminder_sent_at TIMESTAMPTZ NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT ck_menstrual_cycles_range CHECK (ended_on IS NULL OR ended_on >= started_on),
+    CONSTRAINT uq_menstrual_cycles_user_start UNIQUE (user_id, started_on)
+);
+
+CREATE INDEX idx_menstrual_cycles_user_start ON menstrual_cycles(user_id, started_on DESC);
 
 CREATE TABLE plan_schedules (
     id UUID PRIMARY KEY,
@@ -129,6 +146,12 @@ CREATE TABLE user_settings (
     show_tajweed BOOLEAN NOT NULL DEFAULT false,
     mushaf_theme TEXT NOT NULL DEFAULT 'classic' CHECK (mushaf_theme IN ('classic', 'zaitun', 'krem', 'gading', 'sutra', 'zamrud', 'marun', 'nila')),
     language TEXT NOT NULL DEFAULT 'id' CHECK (language IN ('id', 'en')),
+    gender TEXT NULL CHECK (gender IN ('male', 'female')),
+    daily_target_minutes SMALLINT NULL CHECK (daily_target_minutes BETWEEN 5 AND 240),
+    haid_enabled BOOLEAN NOT NULL DEFAULT false,
+    haid_quran_notice BOOLEAN NOT NULL DEFAULT true,
+    period_length_days SMALLINT NULL CHECK (period_length_days BETWEEN 3 AND 10),
+    profile_onboarding_completed BOOLEAN NOT NULL DEFAULT false,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 

@@ -274,3 +274,16 @@ func (h *khatamTx) MaxDayNumber(ctx context.Context, planID string) (int, error)
 
 	return int(maxDay), nil
 }
+
+func (h *khatamTx) DeleteUntouchedSchedulesInDateRange(ctx context.Context, planID string, startDate, endDate time.Time) error {
+	parsed, err := parseUUID(planID)
+	if err != nil {
+		return err
+	}
+
+	return generated.New(h.tx).DeleteUntouchedSchedulesInDateRange(ctx, generated.DeleteUntouchedSchedulesInDateRangeParams{
+		PlanID:          parsed,
+		ScheduledDate:   date(startDate),
+		ScheduledDate_2: date(endDate),
+	})
+}

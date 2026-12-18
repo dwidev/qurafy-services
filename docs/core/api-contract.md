@@ -1195,6 +1195,7 @@ Semua field posisi (start/end plan, schedule, session) memakai struktur sama:
       "isPaused": false,
       "pausedUntil": null,
       "pauses": [],
+      "haidPause": null,
       "isFullKhatam": true
     },
     "schedules": [
@@ -1272,6 +1273,7 @@ _(Catatan: `plan.status` pada response create mengikuti aturan status turunan ya
       "isPaused": false,
       "pausedUntil": null,
       "pauses": [],
+      "haidPause": null,
       "isFullKhatam": true
     },
     "currentSchedule": {
@@ -1386,6 +1388,7 @@ _(Catatan: `plan.status` pada response create mengikuti aturan status turunan ya
       "isPaused": false,
       "pausedUntil": null,
       "pauses": [],
+      "haidPause": null,
       "isFullKhatam": true
     },
     "progress": {
@@ -1523,6 +1526,8 @@ _(Catatan: `plan.status` pada response create mengikuti aturan status turunan ya
 ```
 
 **Catatan status konsistensi:** `paused` adalah status **turunan** — tidak pernah disimpan di database. Hari yang berada di dalam rentang jeda (`pauses[]`) dilaporkan sebagai `paused`, bukan `missed`, dan tidak memutus `progress.streak`. Status persisted pada `plan_schedules` tetap hanya `completed` dan `missed` (§3.13).
+
+**Haid Pause:** selama periode haid terbuka (`GET/POST/PATCH /api/v1/me/haid`), plan aktif membawa `haidPause: { "periodId", "startedOn", "expectedEndOn" }` (null bila tidak ada periode terbuka) pada `GET /api/v1/tracker/khatam/plans/active`, `GET /plans/{id}`, dan `plan.haidPause` di `GET /plans/{id}/overview`. Selama `haidPause` non-null, tanggal jadwal mulai `startedOn` dilaporkan berstatus turunan `paused`, tidak ada hari yang ditandai `missed`, dan `targetDate` tidak bergeser; aplikasi mengganti Khatam Planner dengan halaman Haid Pause. Saat user menyelesaikan haid lewat `PATCH /api/v1/me/haid/periods/{id}` dengan `planChoice` (`keep`|`shift`) (§6.4), backend menerapkan penyesuaian ke rencana aktif: hari `[startedOn, endedOn]` menjadi libur, jadwal belum tersentuh di rentang itu dihapus, dan sisa bacaan disusun ulang mulai `endedOn + 1` (atau anchor normal bila lebih lambat). `keep` mempertahankan `targetDate`; `shift` memundurkan `targetDate` sebesar durasi aktual inklusif `endedOn - startedOn + 1` hari.
 
 ### 3.6 Regenerate / Update Plan Target Date
 
@@ -4885,6 +4890,12 @@ _(Catatan Android: server memposting lewat channel notifikasi `qurafy_reminders`
     "showTajweed": false,
     "mushafTheme": "classic",
     "language": "id",
+    "gender": null,
+    "dailyTargetMinutes": null,
+    "haidEnabled": false,
+    "haidQuranNotice": true,
+    "periodLengthDays": null,
+    "profileOnboardingCompleted": false,
     "updatedAt": "2026-09-06T15:00:00Z"
   }
 }
@@ -4907,7 +4918,11 @@ _(Catatan Android: server memposting lewat channel notifikasi `qurafy_reminders`
   "showTransliteration": false,
   "showTajweed": true,
   "mushafTheme": "krem",
-  "language": "id"
+  "language": "id",
+  "gender": "female",
+  "dailyTargetMinutes": 45,
+  "periodLengthDays": 5,
+  "profileOnboardingCompleted": true
 }
 ```
 
@@ -4932,6 +4947,12 @@ _(Catatan Android: server memposting lewat channel notifikasi `qurafy_reminders`
 - `showTajweed`: boolean
 - `mushafTheme`: `"classic"`, `"zaitun"`, `"krem"`, `"gading"`, `"sutra"`, `"zamrud"`, `"marun"`, atau `"nila"`. `krem`/`gading`/`sutra`/`zamrud`/`marun`/`nila` hanya untuk paket Pro — pengguna Free mendapat `422 MUSHAF_THEME_PRO_REQUIRED`
 - `language`: `"id"` atau `"en"`. Bahasa teks yang digenerate server (push, reminder, pemberitahuan, pesan error). Nilai lain ditolak `400 INVALID_REQUEST`. Untuk respons sinkron, header `Accept-Language` pada request itu menang atas nilai ini; untuk push, nilai inilah yang dipakai. Pengguna lama otomatis bernilai `"id"`.
+- `gender`: `"male"`, `"female"`, atau `null` (menghapus jawaban). Pengguna lama bernilai `null`. Nilai lain ditolak `400 INVALID_REQUEST`.
+- `dailyTargetMinutes`: integer **`5` s/d `240`**, atau `null` (menghapus; Analytics memakai default 20). Nilai lain ditolak `400 INVALID_REQUEST`. Perubahan field ini membuang cache Analytics pengguna, dan `weekly.dailyTargetMinutes` serta `isTargetMet` (`menit personal >=target` ATAU jadwal khatam selesai) mengikuti angka ini.
+- `haidEnabled`: boolean, default `false` (sakelar fitur tracker haid di perangkat ini).
+- `haidQuranNotice`: boolean, default `true` (pemberitahuan lembut baca Quran saat haid).
+- `profileOnboardingCompleted`: boolean, default `false`. Flag onboarding profil disimpan di server per akun (bukan per perangkat) sehingga akun berbeda di perangkat yang sama punya status onboarding masing-masing. Aplikasi mengirim `true` saat selesai/lewati onboarding profil dan membaca nilai ini di GET untuk menentukan perlu tidaknya overlay tampil. Nilai non-boolean ditolak `400 INVALID_REQUEST`.
+- `periodLengthDays`: integer **`3` s/d `10`**, atau `null` (menghapus; server memakai default 7). Lama haid yang dipakai menghitung H = `startedOn + periodLengthDays - 1` untuk periode aktif, `expectedEndOn`, dan push pengingat hari H. Nilai lain ditolak `400 INVALID_REQUEST`.
 
 ### 6.3 User Timezone (`/api/v1/me/timezone`)
 
@@ -5004,6 +5025,40 @@ Menghapus akun pengguna **secara permanen dan tanpa pemulihan**: baris `users` d
 > Ini satu-satunya jalur yang menghapus riwayat bacaan (`BR-ACCT-1`, pengecualian `BR-CORE-2`). Setelah `204`, access token yang dipakai langsung masuk daftar cabut; klien wajib membersihkan token lokal dan tidak mencoba refresh.
 
 ---
+
+### 6.4 Haid Tracker (`/api/v1/me/haid`)
+
+**Auth:** Bearer Token untuk semua endpoint. **Privasi:** body dan query request pada prefix `/api/v1/me/haid` tidak pernah dicatat di access log; yang tersimpan hanya tanggal siklus, status selesai, pilihan plan, status kirim pengingat, dan catatan opsional.
+
+| Endpoint | Isi |
+| --- | --- |
+| `GET /api/v1/me/haid/periods` | `{ "periods": [Period], "summary": Summary }` urut `startedOn` terbaru |
+| `GET /api/v1/me/haid/summary` | `Summary` saja |
+| `POST /api/v1/me/haid/periods` | Body `{ "startedOn": "YYYY-MM-DD", "endedOn"?: "YYYY-MM-DD", "note"?: "..." }` → `201` + `Period`. `startedOn` sama mengembalikan baris yang ada (idempoten). Mulai haid tidak menggeser rencana khatam |
+| `PATCH /api/v1/me/haid/periods/{id}` | Body parsial `{ "startedOn"?, "endedOn"?: "YYYY-MM-DD"\|null, "note"?: "..."\|null, "planChoice"?: "keep"\|"shift" }` → `200` + `Period`. Saat transisi periode terbuka → selesai (`endedOn` bertanggal), `planChoice` **wajib** dikirim |
+| `DELETE /api/v1/me/haid/periods/{id}` | `200` data `null` |
+
+```json
+// Period
+{ "id": "uuid", "startedOn": "2026-12-12T00:00:00Z", "endedOn": null, "note": null,
+  "expectedEndOn": "2026-12-16T00:00:00Z", "createdAt": "...", "updatedAt": "..." }
+// Summary
+{ "completedPeriods": 2, "averageCycleDays": 28, "averagePeriodDays": 5,
+  "predictedStartFrom": "2027-01-07T00:00:00Z", "predictedStartTo": "2027-01-11T00:00:00Z",
+  "activePeriodId": null, "periodLengthDays": 5, "activeExpectedEndOn": null }
+```
+
+Aturan: tanggal harus `YYYY-MM-DD`, tidak di masa depan, `endedOn >= startedOn`; `note` maks 500 karakter; hanya boleh satu periode terbuka (kalau masih ada → `409 HAID_PERIOD_ACTIVE`); `startedOn` ganda → `409 HAID_PERIOD_EXISTS` (kecuali POST idempoten mengembalikan baris yang ada). Periode **tidak** otomatis selesai pada H — tetap terbuka sampai user menandai selesai (`endedOn` = tanggal klik) dan boleh melewati H. H = `startedOn + periodLengthDays - 1` dihitung server dengan `periodLengthDays` dari settings (default 7 bila `null`); `Period.expectedEndOn` memuat H, `Summary.periodLengthDays` memuat nilai efektif, dan `Summary.activeExpectedEndOn` memuat H periode terbuka (null bila tidak ada). Prediksi butuh minimal dua siklus selesai: `averageCycleDays` = rata-rata jarak antar-awal siklus selesai dibatasi 21–40 hari, `predictedStartFrom`/`predictedStartTo` = ±2 hari dari awal terakhir + rata-rata; sebelum itu field prediksi `null`. `averagePeriodDays` = rata-rata lama haid siklus selesai (atau `null`).
+
+**Selesai haid dan penyesuaian rencana:** saat user memilih selesai, aplikasi wajib mengirim `planChoice` pada PATCH yang mengisi `endedOn`:
+- `keep`: `targetDate` tetap; hari haid `[startedOn, endedOn]` menjadi libur, jadwal setelah haid mengikuti tanggal target awal (bacaan tersisa disusun ulang mulai `endedOn + 1`).
+- `shift`: `targetDate` dimundurkan sebesar durasi aktual inklusif `endedOn - startedOn + 1` hari; jadwal disusun ulang mulai `endedOn + 1`.
+
+Penyesuaian hanya diterapkan ke rencana `active` milik user (no-op bila tidak ada rencana aktif), idempoten per periode (retry PATCH yang sama atau menyelesaikan ulang periode yang pernah diterapkan tidak menggeser dua kali), dan tidak membatalkan jadwal yang sudah `completed` atau punya sesi bacaan/refleksi. Selama periode terbuka, rencana membawa `haidPause` (§3.4) dan tanggal mulai `startedOn` berstatus `paused` — tidak ada `missed` dan tidak ada pergeseran target sebelum user selesai dan memilih.
+
+**Pengingat push hari H:** server mengirim satu push FCM pada hari H pukul 08:00 waktu user (zona `users.timezone`) hanya jika periode masih terbuka; tidak dikirim bila periode sudah selesai sebelum H, tidak diulang keesokan hari, dan idempoten sekali per periode (`h_reminder_sent_at`). Channel `qurafy_reminders`; `data` push: `{ "type": "haid_pause", "periodId": "uuid", "deepLink": "qurafy://haid/pause" }`. Aplikasi menangani notifikasi lokal saat selesai lebih cepat.
+
+**Error:** `400 INVALID_REQUEST` (body/tanggal salah format), `400 HAID_PERIOD_INVALID`, `400 HAID_NOTE_TOO_LONG`, `400 HAID_PLAN_CHOICE_REQUIRED` (selesai tanpa `planChoice`), `400 HAID_PLAN_CHOICE_INVALID` (`planChoice` bukan `keep`/`shift`), `404 HAID_PERIOD_NOT_FOUND`, `409 HAID_PERIOD_ACTIVE`, `409 HAID_PERIOD_EXISTS`, `401 UNAUTHORIZED`.
 
 ## 7. Saved Verses & Bookmarks (`/api/v1/saved-verses`)
 

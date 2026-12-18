@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"slices"
+	"strings"
 	"time"
 
 	"qurafy-services/internal/khatam/entity"
@@ -40,6 +41,10 @@ func (s *Service) Overview(ctx context.Context, planID, userID string) (entity.P
 	}
 
 	plan.Pauses = pauses
+
+	if err := s.attachHaidPause(ctx, &plan); err != nil {
+		return entity.PlanOverview{}, err
+	}
 
 	today := timeutil.Today(ctx)
 
@@ -129,6 +134,7 @@ func (s *Service) Overview(ctx context.Context, planID, userID string) (entity.P
 			IsPaused:     plan.IsPaused,
 			PausedUntil:  plan.PausedUntil,
 			Pauses:       plan.Pauses,
+			HaidPause:    plan.HaidPause,
 			IsFullKhatam: plan.IsFullKhatam,
 		},
 		Progress: entity.OverviewProgress{
@@ -189,7 +195,7 @@ func computeProgressFromStats(totalDays, completedDays int, rows []entity.Schedu
 
 	dayNumber := 0
 	for _, r := range rows {
-		if !timeutil.AfterDate(r.ScheduledDate, today) {
+		if r.DayNumber > 0 && !timeutil.AfterDate(r.ScheduledDate, today) {
 			dayNumber = r.DayNumber
 		}
 	}
@@ -317,6 +323,10 @@ func computeConsistencyFromRows(rows []entity.ScheduleConsistency) []entity.Cons
 			Status: status,
 		})
 	}
+
+	slices.SortFunc(entries, func(a, b entity.ConsistencyEntry) int {
+		return strings.Compare(a.Date, b.Date)
+	})
 
 	return entries
 }

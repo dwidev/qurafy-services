@@ -160,6 +160,7 @@ type appleTransactionInfo struct {
 	ExpiresDate           int64  `json:"expiresDate"`
 	Type                  string `json:"type"`
 	Environment           string `json:"environment"`
+	AppAccountToken       string `json:"appAccountToken"`
 }
 
 // VerifyReceipt resolves the transaction's current state with the App Store
@@ -243,6 +244,7 @@ func (c *AppleClient) interpret(payload appleStatusResponse) (Receipt, error) {
 		ExpiresAt:             expiresAt,
 		Environment:           environment,
 		AutoRenewing:          last.Status == 1 || last.Status == 4,
+		AccountID:             strings.TrimSpace(info.AppAccountToken),
 	}, nil
 }
 
