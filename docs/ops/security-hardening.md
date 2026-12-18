@@ -41,8 +41,8 @@ yang sama ke `/opt/qurafy/nginx/default.conf` di server produksi lalu
   `postgres:18.7-alpine` (cek kompatibilitas sebelum deploy).
 - `security_opt: no-new-privileges:true` di semua service; `cap_drop: ALL` di
   `api` dan `quran-sync` (keduanya non-root).
-- UAT Postgres dipublish hanya ke loopback `127.0.0.1:5432:5432` (tidak lagi
-  `0.0.0.0`).
+- Temuan Low #10 (publish Postgres `5432:5432` di UAT) sengaja di-skip sesuai
+  keputusan CEO; port UAT dibiarkan terbuka untuk kebutuhan operasional UAT.
 - Salin perubahan `deploy/prod/docker-compose.yaml` ke
   `/opt/qurafy/docker-compose.yaml` di server produksi sebelum deploy tag
   berikutnya; jangan menerapkan langsung ke server dari sesi ini.
