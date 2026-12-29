@@ -113,6 +113,13 @@ func (s *Service) Overview(ctx context.Context, planID, userID string) (entity.P
 
 	scheduleItems := computeScheduleItems(topSchedules, sessionsMap, reflectionsMap)
 	consistency := computeConsistencyFromRows(consistencyRows)
+	if s.haid != nil {
+		closedPeriods, haidErr := s.haid.ClosedHaidPeriods(ctx, userID)
+		if haidErr != nil {
+			return entity.PlanOverview{}, haidErr
+		}
+		consistency = mergeHaidHolidayConsistency(consistency, closedPeriods, plan.StartDate, plan.TargetDate)
+	}
 
 	if progress.hasMissedSchedule {
 		lockReason := "MISSED_SCHEDULE_NEEDS_RECOVERY"
@@ -329,4 +336,64 @@ func computeConsistencyFromRows(rows []entity.ScheduleConsistency) []entity.Cons
 	})
 
 	return entries
+}
+
+// mergeHaidHolidayConsistency adds derived "haid" entries for finished haid
+// dates inside the plan range that have no schedule-backed consistency row.
+// Existing dates (completed, paused, missed, upcoming, etc.) are never replaced
+// or duplicated. Progress and streak are computed from the original schedule
+// rows before this merge, so holiday markers cannot change them.
+func mergeHaidHolidayConsistency(entries []entity.ConsistencyEntry, periods []ClosedHaidRange, planStart, planEnd time.Time) []entity.ConsistencyEntry {
+	if len(periods) == 0 {
+		return entries
+	}
+
+	seen := make(map[string]struct{}, len(entries))
+	merged := make([]entity.ConsistencyEntry, len(entries))
+	copy(merged, entries)
+	for _, entry := range merged {
+		seen[entry.Date] = struct{}{}
+	}
+
+	floor := timeutil.DateOnly(planStart)
+	ceil := timeutil.DateOnly(planEnd)
+	if timeutil.AfterDate(floor, ceil) {
+		return entries
+	}
+
+	for _, period := range periods {
+		if period.StartedOn.IsZero() || period.EndedOn.IsZero() {
+			continue
+		}
+		start := timeutil.DateOnly(period.StartedOn)
+		end := timeutil.DateOnly(period.EndedOn)
+		if timeutil.BeforeDate(end, start) {
+			continue
+		}
+		if timeutil.BeforeDate(start, floor) {
+			start = floor
+		}
+		if timeutil.AfterDate(end, ceil) {
+			end = ceil
+		}
+		if timeutil.AfterDate(start, end) {
+			continue
+		}
+		for day := start; !timeutil.AfterDate(day, end); day = day.AddDate(0, 0, 1) {
+			date := timeutil.FormatDate(day)
+			if _, exists := seen[date]; exists {
+				continue
+			}
+			seen[date] = struct{}{}
+			merged = append(merged, entity.ConsistencyEntry{
+				Date:   date,
+				Status: string(entity.ScheduleStatusHaid),
+			})
+		}
+	}
+
+	slices.SortFunc(merged, func(a, b entity.ConsistencyEntry) int {
+		return strings.Compare(a.Date, b.Date)
+	})
+	return merged
 }

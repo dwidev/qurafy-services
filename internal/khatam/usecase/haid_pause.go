@@ -16,10 +16,17 @@ type ActiveHaidState struct {
 	ExpectedEndOn time.Time
 }
 
-// HaidStateReader exposes the open haid period without khatam importing the
-// haid domain.
+// ClosedHaidRange is one finished haid period's inclusive date range, used to
+// paint haid holidays on the overview consistency calendar.
+type ClosedHaidRange struct {
+	StartedOn time.Time
+	EndedOn   time.Time
+}
+
+// HaidStateReader exposes haid periods without khatam importing the haid domain.
 type HaidStateReader interface {
 	ActiveHaid(ctx context.Context, userID string) (ActiveHaidState, bool, error)
+	ClosedHaidPeriods(ctx context.Context, userID string) ([]ClosedHaidRange, error)
 }
 
 // HaidPlanChoice is the reader's keep/shift decision on finishing haid.

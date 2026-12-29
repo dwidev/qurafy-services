@@ -189,6 +189,25 @@ func (s *Service) ActivePause(ctx context.Context, userID string) (entity.Active
 	}, true, nil
 }
 
+// ClosedPeriods returns only finished periods for consumers outside the haid
+// screens (e.g. the khatam consistency calendar's holiday markers).
+func (s *Service) ClosedPeriods(ctx context.Context, userID string) ([]entity.Period, error) {
+	if strings.TrimSpace(userID) == "" {
+		return nil, apperror.ErrUnauthorized
+	}
+	periods, err := s.repo.ListPeriods(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	closed := make([]entity.Period, 0, len(periods))
+	for _, period := range periods {
+		if period.EndedOn != nil {
+			closed = append(closed, period)
+		}
+	}
+	return closed, nil
+}
+
 func expectedEndOn(startedOn time.Time, length int) time.Time {
 	return timeutil.DateOnly(startedOn).AddDate(0, 0, length-1)
 }

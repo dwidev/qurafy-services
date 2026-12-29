@@ -12,12 +12,17 @@ import (
 )
 
 type fakeHaidState struct {
-	state ActiveHaidState
-	found bool
+	state  ActiveHaidState
+	found  bool
+	closed []ClosedHaidRange
 }
 
 func (f fakeHaidState) ActiveHaid(context.Context, string) (ActiveHaidState, bool, error) {
 	return f.state, f.found, nil
+}
+
+func (f fakeHaidState) ClosedHaidPeriods(context.Context, string) ([]ClosedHaidRange, error) {
+	return f.closed, nil
 }
 
 func newHaidPauseFixture(t *testing.T) (*Service, *entity.KhatamPlan, *mockKhatamTx, time.Time) {
