@@ -19,13 +19,14 @@ func NewHaidPlanFinisher(khatam *khatamusecase.Service) *HaidPlanFinisher {
 	return &HaidPlanFinisher{khatam: khatam}
 }
 
-func (a *HaidPlanFinisher) FinishHaidPause(ctx context.Context, userID, periodID string, startedOn, endedOn time.Time, choice string) error {
+func (a *HaidPlanFinisher) FinishHaidPause(ctx context.Context, userID, periodID string, startedOn, endedOn time.Time, choice string, resumeOn string) error {
 	return a.khatam.FinishHaidPause(ctx, khatamusecase.FinishHaidPauseInput{
 		UserID:    userID,
 		PeriodID:  periodID,
 		StartedOn: startedOn,
 		EndedOn:   endedOn,
 		Choice:    khatamusecase.HaidPlanChoice(choice),
+		ResumeOn:  khatamusecase.HaidResumeOn(resumeOn),
 	})
 }
 

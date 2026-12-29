@@ -11,6 +11,15 @@ const (
 	PlanChoiceShift PlanChoice = "shift"
 )
 
+// ResumeOn is when the reader wants the rebuilt khatam schedule to resume after
+// finishing haid: on the ended date itself or the following day.
+type ResumeOn string
+
+const (
+	ResumeOnToday    ResumeOn = "today"
+	ResumeOnTomorrow ResumeOn = "tomorrow"
+)
+
 // Period is one recorded menstrual cycle. Only the dates and an optional free
 // note are stored; nothing else about the reader's health is derived server-side.
 // EndedOn nil means the period is still running. ExpectedEndOn is H, computed

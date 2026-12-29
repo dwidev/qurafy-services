@@ -30,7 +30,7 @@ const (
 // PlanFinisher applies the reader's keep/shift choice to their active khatam
 // plan when a haid period finishes.
 type PlanFinisher interface {
-	FinishHaidPause(ctx context.Context, userID, periodID string, startedOn, endedOn time.Time, choice string) error
+	FinishHaidPause(ctx context.Context, userID, periodID string, startedOn, endedOn time.Time, choice string, resumeOn string) error
 }
 
 // PeriodLengthReader reads the reader's stored haid length (3-10).
@@ -98,6 +98,7 @@ var (
 	errNotFound           = apperror.New("HAID_PERIOD_NOT_FOUND", "period not found", 404)
 	errPlanChoiceRequired = apperror.New("HAID_PLAN_CHOICE_REQUIRED", "planChoice is required when finishing a period: keep or shift", 400)
 	errPlanChoiceInvalid  = apperror.New("HAID_PLAN_CHOICE_INVALID", "planChoice must be keep or shift", 400)
+	errResumeOnInvalid    = apperror.New("HAID_RESUME_ON_INVALID", "resumeOn must be today or tomorrow", 400)
 )
 
 type CreateInput struct {
@@ -116,6 +117,7 @@ type UpdateInput struct {
 	Note       *string
 	NoteSet    bool
 	PlanChoice *string
+	ResumeOn   *string
 }
 
 func (s *Service) List(ctx context.Context, userID string) (entity.ListView, error) {
@@ -351,13 +353,17 @@ func (s *Service) Update(ctx context.Context, input UpdateInput) (entity.Period,
 		if choiceErr != nil {
 			return entity.Period{}, choiceErr
 		}
+		resumeOn, resumeErr := normalizeResumeOn(input.ResumeOn)
+		if resumeErr != nil {
+			return entity.Period{}, resumeErr
+		}
 		if current.PlanChoiceApplied == nil {
 			finished, claimed, finishErr := s.repo.Finish(ctx, input.ID, input.UserID, start, *ended, note, string(choice))
 			if finishErr != nil {
 				return entity.Period{}, finishErr
 			}
 			if claimed {
-				s.finishPlan(ctx, input.UserID, finished, choice)
+				s.finishPlan(ctx, input.UserID, finished, choice, resumeOn)
 				return s.decoratePeriod(finished, length), nil
 			}
 			existing, exists, lookupErr := s.repo.FindByIDForUser(ctx, input.ID, input.UserID)
@@ -400,11 +406,25 @@ func normalizePlanChoice(raw *string) (entity.PlanChoice, error) {
 	}
 }
 
-func (s *Service) finishPlan(ctx context.Context, userID string, period entity.Period, choice entity.PlanChoice) {
+func normalizeResumeOn(raw *string) (entity.ResumeOn, error) {
+	if raw == nil || strings.TrimSpace(*raw) == "" {
+		return entity.ResumeOnTomorrow, nil
+	}
+	switch entity.ResumeOn(strings.TrimSpace(*raw)) {
+	case entity.ResumeOnToday:
+		return entity.ResumeOnToday, nil
+	case entity.ResumeOnTomorrow:
+		return entity.ResumeOnTomorrow, nil
+	default:
+		return "", errResumeOnInvalid
+	}
+}
+
+func (s *Service) finishPlan(ctx context.Context, userID string, period entity.Period, choice entity.PlanChoice, resumeOn entity.ResumeOn) {
 	if s.plans == nil || period.EndedOn == nil {
 		return
 	}
-	if err := s.plans.FinishHaidPause(ctx, userID, period.ID, timeutil.DateOnly(period.StartedOn), timeutil.DateOnly(*period.EndedOn), string(choice)); err != nil {
+	if err := s.plans.FinishHaidPause(ctx, userID, period.ID, timeutil.DateOnly(period.StartedOn), timeutil.DateOnly(*period.EndedOn), string(choice), string(resumeOn)); err != nil {
 		s.logger.WarnContext(ctx, "could not apply haid finish to khatam plan", "user_id", userID, "period_id", period.ID, "error", err)
 	}
 }

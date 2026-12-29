@@ -104,10 +104,12 @@ type updateRequest struct {
 	EndedOn    json.RawMessage `json:"endedOn"`
 	Note       json.RawMessage `json:"note"`
 	PlanChoice *string         `json:"planChoice"`
+	ResumeOn   *string         `json:"resumeOn"`
 }
 
 // Update edits a cycle; endedOn null reopens it, endedOn date finishes it and
-// requires planChoice keep|shift for the active khatam plan.
+// requires planChoice keep|shift (and optional resumeOn today|tomorrow, default
+// tomorrow) for the active khatam plan.
 func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	userID, ok := h.userID(w, r)
 	if !ok {
@@ -126,7 +128,7 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	input := usecase.UpdateInput{UserID: userID, ID: id, PlanChoice: request.PlanChoice}
+	input := usecase.UpdateInput{UserID: userID, ID: id, PlanChoice: request.PlanChoice, ResumeOn: request.ResumeOn}
 
 	if request.StartedOn != nil {
 		parsed, parseErr := timeutil.ParseDate(strings.TrimSpace(*request.StartedOn))

@@ -150,6 +150,7 @@ type finishCall struct {
 	start    time.Time
 	end      time.Time
 	choice   string
+	resumeOn string
 }
 
 type fakeFinisher struct {
@@ -157,8 +158,8 @@ type fakeFinisher struct {
 	err   error
 }
 
-func (f *fakeFinisher) FinishHaidPause(_ context.Context, userID, periodID string, startedOn, endedOn time.Time, choice string) error {
-	f.calls = append(f.calls, finishCall{userID: userID, periodID: periodID, start: startedOn, end: endedOn, choice: choice})
+func (f *fakeFinisher) FinishHaidPause(_ context.Context, userID, periodID string, startedOn, endedOn time.Time, choice string, resumeOn string) error {
+	f.calls = append(f.calls, finishCall{userID: userID, periodID: periodID, start: startedOn, end: endedOn, choice: choice, resumeOn: resumeOn})
 	return f.err
 }
 
@@ -292,7 +293,7 @@ func TestFinishRequiresChoiceAndAppliesPlanOnce(t *testing.T) {
 		t.Fatalf("finisher calls = %d, want 1", len(finisher.calls))
 	}
 	call := finisher.calls[0]
-	if call.choice != "shift" || !timeutil.EqualDate(call.start, started) || !timeutil.EqualDate(call.end, today) {
+	if call.choice != "shift" || call.resumeOn != "tomorrow" || !timeutil.EqualDate(call.start, started) || !timeutil.EqualDate(call.end, today) {
 		t.Errorf("finisher call = %+v", call)
 	}
 
@@ -530,3 +531,55 @@ func TestClosedPeriods_ReturnsOnlyFinishedPeriods(t *testing.T) {
 		t.Fatalf("closed = %+v, want only p1", closed)
 	}
 }
+
+func TestFinishResumeOnValidationAndExplicitToday(t *testing.T) {
+	ctx := context.Background()
+	today := timeutil.Today(ctx)
+	started := today.AddDate(0, 0, -2)
+
+	cases := []struct {
+		name       string
+		resumeOn   *string
+		wantCode   string
+		wantResume string
+	}{
+		{name: "invalid resumeOn is rejected", resumeOn: strPtr("later"), wantCode: "HAID_RESUME_ON_INVALID"},
+		{name: "today is forwarded", resumeOn: strPtr("today"), wantResume: "today"},
+		{name: "tomorrow is forwarded", resumeOn: strPtr("tomorrow"), wantResume: "tomorrow"},
+		{name: "empty defaults to tomorrow", resumeOn: strPtr(""), wantResume: "tomorrow"},
+		{name: "nil defaults to tomorrow", resumeOn: nil, wantResume: "tomorrow"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := newMemoryRepo()
+			finisher := &fakeFinisher{}
+			svc := New(repo).WithPlanFinisher(finisher)
+			period, err := svc.Create(ctx, CreateInput{UserID: "user-1", StartedOn: started})
+			if err != nil {
+				t.Fatalf("Create: %v", err)
+			}
+			choice := "keep"
+			_, err = svc.Update(ctx, UpdateInput{
+				UserID: "user-1", ID: period.ID, EndedOn: &today, EndedOnSet: true,
+				PlanChoice: &choice, ResumeOn: tc.resumeOn,
+			})
+			if tc.wantCode != "" {
+				if errCode(err) != tc.wantCode {
+					t.Fatalf("error code = %q, want %q (err=%v)", errCode(err), tc.wantCode, err)
+				}
+				if len(finisher.calls) != 0 {
+					t.Fatalf("invalid finish must not call plan finisher: %+v", finisher.calls)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Update: %v", err)
+			}
+			if len(finisher.calls) != 1 || finisher.calls[0].resumeOn != tc.wantResume {
+				t.Fatalf("finisher calls = %+v, want resumeOn %q", finisher.calls, tc.wantResume)
+			}
+		})
+	}
+}
+
+func strPtr(v string) *string { return &v }
