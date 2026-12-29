@@ -37,12 +37,22 @@ const (
 	HaidPlanChoiceShift HaidPlanChoice = "shift"
 )
 
+// HaidResumeOn chooses whether the rebuilt schedule resumes on endedOn (today)
+// or the day after endedOn (tomorrow, the default).
+type HaidResumeOn string
+
+const (
+	HaidResumeOnToday    HaidResumeOn = "today"
+	HaidResumeOnTomorrow HaidResumeOn = "tomorrow"
+)
+
 type FinishHaidPauseInput struct {
 	UserID    string
 	PeriodID  string
 	StartedOn time.Time
 	EndedOn   time.Time
 	Choice    HaidPlanChoice
+	ResumeOn  HaidResumeOn
 }
 
 func (s *Service) attachHaidPause(ctx context.Context, plan *entity.KhatamPlan) error {
@@ -81,6 +91,12 @@ func (s *Service) FinishHaidPause(ctx context.Context, input FinishHaidPauseInpu
 	if input.Choice != HaidPlanChoiceKeep && input.Choice != HaidPlanChoiceShift {
 		return apperror.WithMessage(apperror.ErrInvalidRequest, "choice must be keep or shift")
 	}
+	if input.ResumeOn == "" {
+		input.ResumeOn = HaidResumeOnTomorrow
+	}
+	if input.ResumeOn != HaidResumeOnToday && input.ResumeOn != HaidResumeOnTomorrow {
+		return apperror.WithMessage(apperror.ErrInvalidRequest, "resumeOn must be today or tomorrow")
+	}
 	if input.StartedOn.IsZero() || input.EndedOn.IsZero() {
 		return apperror.WithMessage(apperror.ErrInvalidRequest, "startedOn and endedOn are required")
 	}
@@ -106,6 +122,9 @@ func (s *Service) FinishHaidPause(ctx context.Context, input FinishHaidPauseInpu
 		return err
 	}
 	resumeFloor := ended.AddDate(0, 0, 1)
+	if input.ResumeOn == HaidResumeOnToday {
+		resumeFloor = ended
+	}
 	if timeutil.AfterDate(resumeFloor, anchor.StartDate) {
 		anchor.StartDate = resumeFloor
 	}

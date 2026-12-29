@@ -5035,7 +5035,7 @@ Menghapus akun pengguna **secara permanen dan tanpa pemulihan**: baris `users` d
 | `GET /api/v1/me/haid/periods` | `{ "periods": [Period], "summary": Summary }` urut `startedOn` terbaru |
 | `GET /api/v1/me/haid/summary` | `Summary` saja |
 | `POST /api/v1/me/haid/periods` | Body `{ "startedOn": "YYYY-MM-DD", "endedOn"?: "YYYY-MM-DD", "note"?: "..." }` → `201` + `Period`. `startedOn` sama mengembalikan baris yang ada (idempoten). Mulai haid tidak menggeser rencana khatam |
-| `PATCH /api/v1/me/haid/periods/{id}` | Body parsial `{ "startedOn"?, "endedOn"?: "YYYY-MM-DD"\|null, "note"?: "..."\|null, "planChoice"?: "keep"\|"shift" }` → `200` + `Period`. Saat transisi periode terbuka → selesai (`endedOn` bertanggal), `planChoice` **wajib** dikirim |
+| `PATCH /api/v1/me/haid/periods/{id}` | Body parsial `{ "startedOn"?, "endedOn"?: "YYYY-MM-DD"\|null, "note"?: "..."\|null, "planChoice"?: "keep"\|"shift", "resumeOn"?: "today"\|"tomorrow" }` → `200` + `Period`. Saat transisi periode terbuka → selesai (`endedOn` bertanggal), `planChoice` **wajib** dikirim; `resumeOn` opsional (default `tomorrow`) |
 | `DELETE /api/v1/me/haid/periods/{id}` | `200` data `null` |
 
 ```json
@@ -5051,14 +5051,15 @@ Menghapus akun pengguna **secara permanen dan tanpa pemulihan**: baris `users` d
 Aturan: tanggal harus `YYYY-MM-DD`, tidak di masa depan, `endedOn >= startedOn`; `note` maks 500 karakter; hanya boleh satu periode terbuka (kalau masih ada → `409 HAID_PERIOD_ACTIVE`); `startedOn` ganda → `409 HAID_PERIOD_EXISTS` (kecuali POST idempoten mengembalikan baris yang ada). Periode **tidak** otomatis selesai pada H — tetap terbuka sampai user menandai selesai (`endedOn` = tanggal klik) dan boleh melewati H. H = `startedOn + periodLengthDays - 1` dihitung server dengan `periodLengthDays` dari settings (default 7 bila `null`); `Period.expectedEndOn` memuat H, `Summary.periodLengthDays` memuat nilai efektif, dan `Summary.activeExpectedEndOn` memuat H periode terbuka (null bila tidak ada). Prediksi butuh minimal dua siklus selesai: `averageCycleDays` = rata-rata jarak antar-awal siklus selesai dibatasi 21–40 hari, `predictedStartFrom`/`predictedStartTo` = ±2 hari dari awal terakhir + rata-rata; sebelum itu field prediksi `null`. `averagePeriodDays` = rata-rata lama haid siklus selesai (atau `null`).
 
 **Selesai haid dan penyesuaian rencana:** saat user memilih selesai, aplikasi wajib mengirim `planChoice` pada PATCH yang mengisi `endedOn`:
-- `keep`: `targetDate` tetap; hari haid `[startedOn, endedOn]` menjadi libur, jadwal setelah haid mengikuti tanggal target awal (bacaan tersisa disusun ulang mulai `endedOn + 1`).
-- `shift`: `targetDate` dimundurkan sebesar durasi aktual inklusif `endedOn - startedOn + 1` hari; jadwal disusun ulang mulai `endedOn + 1`.
+- `keep`: `targetDate` tetap; hari haid `[startedOn, endedOn]` menjadi libur, jadwal setelah haid mengikuti tanggal target awal (bacaan tersisa disusun ulang mulai `resumeOn`).
+- `shift`: `targetDate` dimundurkan sebesar durasi aktual inklusif `endedOn - startedOn + 1` hari; jadwal disusun ulang mulai `resumeOn`.
+- `resumeOn` (opsional, hanya berlaku saat periode ditutup): `today` = jadwal khatam dibangun ulang mulai tanggal selesai haid (`endedOn`, hari ini); `tomorrow` = mulai `endedOn + 1` (default bila field tidak dikirim/null/kosong). Nilai lain ditolak `400 HAID_RESUME_ON_INVALID`. Saat reopen (`endedOn: null`) field ini diabaikan. Hari haid yang sudah lewat dan tidak punya baris jadwal tetap tampil sebagai status konsistensi `"haid"`; bila `today` dipilih, tanggal `endedOn` punya baris jadwal sehingga tidak dianggap libur.
 
 Penyesuaian hanya diterapkan ke rencana `active` milik user (no-op bila tidak ada rencana aktif), idempoten per periode (retry PATCH yang sama atau menyelesaikan ulang periode yang pernah diterapkan tidak menggeser dua kali), dan tidak membatalkan jadwal yang sudah `completed` atau punya sesi bacaan/refleksi. Selama periode terbuka, rencana membawa `haidPause` (§3.4) dan tanggal mulai `startedOn` berstatus `paused` — tidak ada `missed` dan tidak ada pergeseran target sebelum user selesai dan memilih.
 
 **Pengingat push hari H:** server mengirim satu push FCM pada hari H pukul 08:00 waktu user (zona `users.timezone`) hanya jika periode masih terbuka; tidak dikirim bila periode sudah selesai sebelum H, tidak diulang keesokan hari, dan idempoten sekali per periode (`h_reminder_sent_at`). Channel `qurafy_reminders`; `data` push: `{ "type": "haid_pause", "periodId": "uuid", "deepLink": "qurafy://haid/pause" }`. Aplikasi menangani notifikasi lokal saat selesai lebih cepat.
 
-**Error:** `400 INVALID_REQUEST` (body/tanggal salah format), `400 HAID_PERIOD_INVALID`, `400 HAID_NOTE_TOO_LONG`, `400 HAID_PLAN_CHOICE_REQUIRED` (selesai tanpa `planChoice`), `400 HAID_PLAN_CHOICE_INVALID` (`planChoice` bukan `keep`/`shift`), `404 HAID_PERIOD_NOT_FOUND`, `409 HAID_PERIOD_ACTIVE`, `409 HAID_PERIOD_EXISTS`, `401 UNAUTHORIZED`.
+**Error:** `400 INVALID_REQUEST` (body/tanggal salah format), `400 HAID_PERIOD_INVALID`, `400 HAID_NOTE_TOO_LONG`, `400 HAID_PLAN_CHOICE_REQUIRED` (selesai tanpa `planChoice`), `400 HAID_PLAN_CHOICE_INVALID` (`planChoice` bukan `keep`/`shift`), `400 HAID_RESUME_ON_INVALID` (`resumeOn` bukan `today`/`tomorrow`), `404 HAID_PERIOD_NOT_FOUND`, `409 HAID_PERIOD_ACTIVE`, `409 HAID_PERIOD_EXISTS`, `401 UNAUTHORIZED`.
 
 ## 7. Saved Verses & Bookmarks (`/api/v1/saved-verses`)
 

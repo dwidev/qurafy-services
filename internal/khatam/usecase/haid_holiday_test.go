@@ -159,3 +159,101 @@ func TestMergeHaidHolidayConsistency_ClampsAndDeduplicates(t *testing.T) {
 		}
 	}
 }
+
+func TestOverview_AfterFinishHaidPauseResumeToday_KeepsTodayRowAndHaidHolidays(t *testing.T) {
+	ctx := context.Background()
+	today := timeutil.Today(ctx)
+	plan := &entity.KhatamPlan{
+		ID:            "plan-1",
+		UserID:        "user-1",
+		StartPosition: entity.ReadingPosition{Surah: 1, Verse: 1},
+		StartDate:     today.AddDate(0, 0, -10),
+		TargetDate:    today.AddDate(0, 0, 20),
+		Status:        entity.PlanStatusActive,
+	}
+	planRepo := &mockPlanRepo{
+		findActiveFn: func(context.Context, string) (entity.KhatamPlan, bool, error) {
+			return *plan, true, nil
+		},
+		findByIDFn: func(context.Context, string) (entity.KhatamPlan, bool, error) {
+			return *plan, true, nil
+		},
+	}
+	completed := entity.ScheduleStatusCompleted
+	todayStatus := entity.ScheduleStatusToday
+	upcoming := entity.ScheduleStatusUpComing
+	rows := []entity.ScheduleConsistency{
+		{DayNumber: 8, ScheduledDate: today.AddDate(0, 0, -4), Status: &completed},
+		{DayNumber: 9, ScheduledDate: today.AddDate(0, 0, -3), Status: &completed},
+		{DayNumber: 11, ScheduledDate: today, Status: &todayStatus},
+		{DayNumber: 12, ScheduledDate: today.AddDate(0, 0, 1), Status: &upcoming},
+	}
+	scheduleRepo := &mockScheduleRepo{
+		findConsistencyFn: func(context.Context, string) ([]entity.ScheduleConsistency, error) {
+			return rows, nil
+		},
+		getProgressStatsFn: func(context.Context, string) (int, int, error) {
+			return 20, 2, nil
+		},
+		getSchedulesSummaryFn: func(context.Context, string) (entity.PlanSchedulesSummary, error) {
+			return entity.PlanSchedulesSummary{Total: 20, Upcoming: 18, Completed: 2}, nil
+		},
+		findPaginatedFn: func(context.Context, string, int, int, string, *time.Time) ([]entity.PlanSchedule, int, error) {
+			return nil, 0, nil
+		},
+		findTodayFn: func(context.Context, string, time.Time) (entity.PlanSchedule, bool, error) {
+			return entity.PlanSchedule{}, false, nil
+		},
+	}
+	ktx := &mockKhatamTx{
+		maxDayNumberFn: func(context.Context, string) int { return 10 },
+	}
+	svc := New(planRepo, scheduleRepo, nil, &mockTxBeginner{}, newMockRedisStore())
+	svc.newTx = func(database.Tx) repository.KhatamTx { return ktx }
+
+	started := today.AddDate(0, 0, -2)
+	ended := today
+	if err := svc.FinishHaidPause(ctx, FinishHaidPauseInput{
+		UserID: "user-1", PeriodID: "period-1", StartedOn: started, EndedOn: ended,
+		Choice: HaidPlanChoiceShift, ResumeOn: HaidResumeOnToday,
+	}); err != nil {
+		t.Fatalf("FinishHaidPause: %v", err)
+	}
+	if ktx.deletedFrom == nil || !timeutil.EqualDate(*ktx.deletedFrom, today) {
+		t.Fatalf("delete future from = %v, want today", ktx.deletedFrom)
+	}
+	if len(ktx.createdSchedules) == 0 || !timeutil.EqualDate(ktx.createdSchedules[0].ScheduledDate, today) {
+		t.Fatalf("first rebuilt schedule = %+v, want today", ktx.createdSchedules)
+	}
+	plan.TargetDate = ktx.targetDate
+
+	baseline, err := New(planRepo, scheduleRepo, nil, nil, nil).Overview(ctx, plan.ID, plan.UserID)
+	if err != nil {
+		t.Fatalf("baseline Overview: %v", err)
+	}
+	svc.WithHaidState(fakeHaidState{closed: []ClosedHaidRange{{StartedOn: started, EndedOn: ended}}})
+	overview, err := svc.Overview(ctx, plan.ID, plan.UserID)
+	if err != nil {
+		t.Fatalf("Overview: %v", err)
+	}
+	if overview.Progress != baseline.Progress {
+		t.Errorf("progress changed: got %+v, want %+v", overview.Progress, baseline.Progress)
+	}
+
+	statuses := make(map[string]string, len(overview.Consistency))
+	for _, entry := range overview.Consistency {
+		if _, dup := statuses[entry.Date]; dup {
+			t.Errorf("duplicate date %s", entry.Date)
+		}
+		statuses[entry.Date] = entry.Status
+	}
+	if len(statuses) != 6 {
+		t.Fatalf("consistency entries = %d, want 6: %+v", len(statuses), overview.Consistency)
+	}
+	if statuses[timeutil.FormatDate(started)] != "haid" || statuses[timeutil.FormatDate(today.AddDate(0, 0, -1))] != "haid" {
+		t.Errorf("earlier haid days not marked haid: %+v", statuses)
+	}
+	if statuses[timeutil.FormatDate(today)] != "today" {
+		t.Errorf("today schedule row must stay 'today', got %q", statuses[timeutil.FormatDate(today)])
+	}
+}
