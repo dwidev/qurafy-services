@@ -42,6 +42,9 @@ const (
 	// pause and is never persisted: plan_schedules.status only stores completed
 	// and missed.
 	ScheduleStatusPaused ScheduleStatus = "paused"
+	// ScheduleStatusHaid marks a finished haid holiday in the overview
+	// consistency calendar only; it is never persisted in plan_schedules.
+	ScheduleStatusHaid ScheduleStatus = "haid"
 )
 
 type StartSource string

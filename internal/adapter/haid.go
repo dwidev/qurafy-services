@@ -6,6 +6,7 @@ import (
 
 	haidusecase "qurafy-services/internal/haid/usecase"
 	khatamusecase "qurafy-services/internal/khatam/usecase"
+	"qurafy-services/pkg/timeutil"
 )
 
 // HaidPlanFinisher bridges the haid finish choice to the khatam plan rebuild
@@ -48,4 +49,22 @@ func (a *KhatamHaidState) ActiveHaid(ctx context.Context, userID string) (khatam
 		StartedOn:     active.StartedOn,
 		ExpectedEndOn: active.ExpectedEndOn,
 	}, true, nil
+}
+
+func (a *KhatamHaidState) ClosedHaidPeriods(ctx context.Context, userID string) ([]khatamusecase.ClosedHaidRange, error) {
+	periods, err := a.haid.ClosedPeriods(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	ranges := make([]khatamusecase.ClosedHaidRange, 0, len(periods))
+	for _, period := range periods {
+		if period.EndedOn == nil {
+			continue
+		}
+		ranges = append(ranges, khatamusecase.ClosedHaidRange{
+			StartedOn: timeutil.DateOnly(period.StartedOn),
+			EndedOn:   timeutil.DateOnly(*period.EndedOn),
+		})
+	}
+	return ranges, nil
 }

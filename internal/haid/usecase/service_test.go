@@ -513,3 +513,20 @@ func TestSummary_PredictionNeedsTwoCompletedCycles(t *testing.T) {
 			timeutil.FormatDate(wantFrom), timeutil.FormatDate(wantTo))
 	}
 }
+
+func TestClosedPeriods_ReturnsOnlyFinishedPeriods(t *testing.T) {
+	repo := newMemoryRepo()
+	closedAt := time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC)
+	repo.periods = []entity.Period{
+		{ID: "p1", UserID: "user-1", StartedOn: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), EndedOn: &closedAt},
+		{ID: "p2", UserID: "user-1", StartedOn: time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)},
+		{ID: "p3", UserID: "user-2", StartedOn: time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC), EndedOn: &closedAt},
+	}
+	closed, err := New(repo).ClosedPeriods(context.Background(), "user-1")
+	if err != nil {
+		t.Fatalf("ClosedPeriods: %v", err)
+	}
+	if len(closed) != 1 || closed[0].ID != "p1" {
+		t.Fatalf("closed = %+v, want only p1", closed)
+	}
+}
